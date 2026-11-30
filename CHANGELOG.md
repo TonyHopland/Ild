@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **The diff range list on a work item's Files tab now scrolls instead of squashing when there are many commits.**
+
 ### Changed
 
 - **ILD no longer ships any allow list.** The network policy starts empty in `monitor`, and **Add allowed hosts from the log** in Settings → Network turns what you saw into allow entries; entries an earlier version seeded remain and can be deleted there.

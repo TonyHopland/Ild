@@ -1527,12 +1527,15 @@
   align-items: center;
   gap: 0.35rem;
   min-width: 0;
+  flex-shrink: 0;
   overflow: hidden;
   white-space: nowrap;
 }
 
 .wiv2-range-option input {
   flex-shrink: 0;
+  min-width: 0.9rem;
+  min-height: 0.9rem;
 }
 
 .wiv2-range-option:has(input:disabled) {
@@ -1555,6 +1558,7 @@
   color: #a0a0b0;
   font-style: italic;
   white-space: normal;
+  flex-shrink: 0;
 }
 
 .wiv2-files-list {
