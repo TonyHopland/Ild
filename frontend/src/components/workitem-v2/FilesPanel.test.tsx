@@ -1,3 +1,4 @@
+import { StrictMode } from "react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vite-plus/test";
 import { render, screen, fireEvent, cleanup, act, within } from "@testing-library/react";
 import FilesPanel, { FILES_REFRESH_DEBOUNCE_MS, workItemKey } from "./FilesPanel";
@@ -12,7 +13,7 @@ import {
 } from "../../types";
 import * as authServices from "../../services/auth";
 import * as saveBlobModule from "../../utils/saveBlob";
-import { advancedCopy, rerenderThroughDebounce, settle } from "../../test-support";
+import { rerenderThroughDebounce, settle } from "../../test-support";
 
 // Every panel asks for the commit list it offers ranges from; one with no
 // commits of its own leaves the rest of the panel exactly as it was.
@@ -303,7 +304,7 @@ describe("FilesPanel", () => {
     await rerenderThroughDebounce(
       view,
       FILES_REFRESH_DEBOUNCE_MS,
-      <FilesPanel workItem={advancedCopy(workItem, { currentNodeLabel: "next-node" })} />,
+      <FilesPanel workItem={{ ...workItem, currentNodeLabel: "next-node" }} />,
     );
 
     expect(screen.getByText("b.ts")).toBeTruthy();
@@ -342,29 +343,46 @@ describe("FilesPanel", () => {
       expect(getFileCommits).toHaveBeenCalledTimes(1);
     });
 
-    test("a status change reloads the files once for a burst, and leaves the commits alone", async () => {
+    test("a status change reloads the files once for a burst, and reloads the commits once", async () => {
       const { workItem, getFiles, getFileCommits, handDown } = await mountCounted();
       await handDown(
-        advancedCopy(workItem, { status: WorkItemStatus.Done }),
-        advancedCopy(workItem, { status: WorkItemStatus.HumanFeedback }),
-        advancedCopy(workItem, { status: WorkItemStatus.Done }),
+        { ...workItem, status: WorkItemStatus.Done },
+        { ...workItem, status: WorkItemStatus.HumanFeedback },
+        { ...workItem, status: WorkItemStatus.Done },
       );
       expect(getFiles).toHaveBeenCalledTimes(2);
-      expect(getFileCommits).toHaveBeenCalledTimes(1);
+      expect(getFileCommits).toHaveBeenCalledTimes(2);
     });
 
-    test("the run moving to another node reloads the files in the same status", async () => {
+    test("the run moving to another node reloads the files and the commits in the same status", async () => {
       const { workItem, getFiles, getFileCommits, handDown } = await mountCounted();
-      await handDown(advancedCopy(workItem, { currentNodeLabel: "Implement" }));
+      await handDown({ ...workItem, currentNodeLabel: "Implement" });
       expect(getFiles).toHaveBeenCalledTimes(2);
-      await handDown(advancedCopy(workItem, { currentNodeLabel: "Review" }));
+      expect(getFileCommits).toHaveBeenCalledTimes(2);
+      await handDown({ ...workItem, currentNodeLabel: "Review" });
       expect(getFiles).toHaveBeenCalledTimes(3);
-      expect(getFileCommits).toHaveBeenCalledTimes(1);
+      expect(getFileCommits).toHaveBeenCalledTimes(3);
+    });
+
+    test("React's dev double mount costs no extra reload", async () => {
+      const getFiles = vi.spyOn(authServices.workItemService, "getFiles").mockResolvedValue({
+        worktreePath: "/tmp/wt",
+        files: [],
+      });
+      await act(async () => {
+        render(
+          <StrictMode>
+            <FilesPanel workItem={makeWorkItem()} />
+          </StrictMode>,
+        );
+      });
+      await rerenderThroughDebounce({ rerender: () => {} }, FILES_REFRESH_DEBOUNCE_MS);
+      expect(getFiles).toHaveBeenCalledTimes(1);
     });
 
     test("a new run reloads the commits as well", async () => {
       const { workItem, getFiles, getFileCommits, handDown } = await mountCounted();
-      await handDown(advancedCopy(workItem, { currentLoopRunId: "run-2" }));
+      await handDown({ ...workItem, currentLoopRunId: "run-2" });
       expect(getFiles).toHaveBeenCalledTimes(2);
       expect(getFileCommits).toHaveBeenCalledTimes(2);
     });
@@ -401,7 +419,7 @@ describe("FilesPanel", () => {
     await rerenderThroughDebounce(
       view,
       FILES_REFRESH_DEBOUNCE_MS,
-      <FilesPanel workItem={advancedCopy(workItem, { currentNodeLabel: "next-node" })} />,
+      <FilesPanel workItem={{ ...workItem, currentNodeLabel: "next-node" }} />,
     );
 
     // The folder the user opened stays open and now lists both files.
@@ -898,7 +916,7 @@ describe("FilesPanel SVG preview", () => {
     await rerenderThroughDebounce(
       view,
       FILES_REFRESH_DEBOUNCE_MS,
-      <FilesPanel workItem={advancedCopy(workItem, { currentNodeLabel: "next-node" })} />,
+      <FilesPanel workItem={{ ...workItem, currentNodeLabel: "next-node" }} />,
     );
     expect(screen.queryByText(/could not be drawn/)).toBeNull();
     expect(screen.getByRole("img")).toBeTruthy();
@@ -1279,7 +1297,7 @@ describe("FilesPanel editing", () => {
     await rerenderThroughDebounce(
       view,
       FILES_REFRESH_DEBOUNCE_MS,
-      <FilesPanel workItem={advancedCopy(workItem, { currentNodeLabel: "next-node" })} />,
+      <FilesPanel workItem={{ ...workItem, currentNodeLabel: "next-node" }} />,
     );
 
     expect((screen.getByLabelText("Contents of a.ts") as HTMLTextAreaElement).value).toBe(
@@ -1292,7 +1310,7 @@ describe("FilesPanel editing", () => {
     await rerenderThroughDebounce(
       view,
       FILES_REFRESH_DEBOUNCE_MS,
-      <FilesPanel workItem={advancedCopy(workItem, { currentNodeLabel: "later-node" })} />,
+      <FilesPanel workItem={{ ...workItem, currentNodeLabel: "later-node" }} />,
     );
     expect(screen.getByText("refreshed by the run")).toBeTruthy();
   });
@@ -1815,7 +1833,7 @@ describe("FilesPanel diff range", () => {
         await rerenderThroughDebounce(
           view,
           FILES_REFRESH_DEBOUNCE_MS,
-          <FilesPanel workItem={advancedCopy(workItem, { currentLoopRunId: `run-${++runs}` })} />,
+          <FilesPanel workItem={{ ...workItem, currentLoopRunId: `run-${++runs}` }} />,
         );
         await settle(4);
       },

@@ -287,17 +287,29 @@ export default function FilesPanel({ workItem }: { workItem: WorkItem }) {
   }, []);
 
   // The parent refetches the work item every time the run advances and passes
-  // down a fresh object, so re-pull the file list and the open file when a
-  // field that moves with the run changes (status, run, current node) rather
-  // than on every new object, and debounced so a burst of run events costs one
-  // reload. The first load runs at once.
-  const { status, currentLoopRunId, currentNodeLabel } = workItem;
+  // down a fresh object, so re-pull the file list, the commits and the open
+  // file when a field that moves with the run changes (status, run, current
+  // node) rather than on every new object, and debounced so a burst of run
+  // events costs one reload. The first load runs at once.
+  const { id: workItemId, worktreePath, status, currentLoopRunId, currentNodeLabel } = workItem;
   const draftRef = useRef(draft);
   draftRef.current = draft;
+  const loadedKeyRef = useRef<string | null>(null);
   useEffect(() => {
+    // Nothing moved since the last load: React's dev-only double mount lands here.
+    const key = JSON.stringify([
+      workItemId,
+      worktreePath,
+      status,
+      currentLoopRunId,
+      currentNodeLabel,
+    ]);
+    if (loadedKeyRef.current === key) return;
     const run = () => {
+      loadedKeyRef.current = key;
       void refresh(!loadedRef.current);
       loadedRef.current = true;
+      void loadCommits();
       // An open editor holds text that exists nowhere else yet, so the silent
       // re-pull that keeps the viewer current is exactly what would destroy it.
       // The tree still refreshes above; only the open file is left alone.
@@ -311,12 +323,16 @@ export default function FilesPanel({ workItem }: { workItem: WorkItem }) {
     }
     const timer = setTimeout(run, FILES_REFRESH_DEBOUNCE_MS);
     return () => clearTimeout(timer);
-  }, [refresh, loadContent, status, currentLoopRunId, currentNodeLabel]);
-
-  // Commits are what a run adds to the branch, so they only need pulling for another item, worktree or run.
-  useEffect(() => {
-    void loadCommits();
-  }, [loadCommits, currentLoopRunId]);
+  }, [
+    refresh,
+    loadCommits,
+    loadContent,
+    workItemId,
+    worktreePath,
+    status,
+    currentLoopRunId,
+    currentNodeLabel,
+  ]);
 
   // Keyed on the range, not the selection: a refresh that keeps the range must cost no extra read.
   useEffect(() => {

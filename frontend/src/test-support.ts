@@ -503,14 +503,6 @@ export function deferred<T = void>(): Deferred<T> {
 }
 
 /**
- * A copy of the item as the parent hands it down when the run advances. With
- * no overrides it is an equal copy; pass the fields that moved.
- */
-export function advancedCopy(workItem: WorkItem, overrides: Partial<WorkItem> = {}): WorkItem {
-  return { ...workItem, ...overrides };
-}
-
-/**
  * Hands the Files panel the given elements as a parent does when a run
  * advances, then lets its refresh debounce run out on a fake clock scoped to
  * this call, so nothing sleeps for real.

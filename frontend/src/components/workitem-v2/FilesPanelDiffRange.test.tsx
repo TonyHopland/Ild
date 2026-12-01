@@ -9,7 +9,7 @@ import {
   WorktreeFileContent,
 } from "../../types";
 import * as authServices from "../../services/auth";
-import { advancedCopy, rerenderThroughDebounce, settle } from "../../test-support";
+import { rerenderThroughDebounce, settle } from "../../test-support";
 
 afterEach(() => {
   cleanup();
@@ -82,7 +82,7 @@ async function mount() {
     await rerenderThroughDebounce(
       view,
       FILES_REFRESH_DEBOUNCE_MS,
-      <FilesPanel workItem={advancedCopy(workItem, { currentLoopRunId: `run-${++runs}` })} />,
+      <FilesPanel workItem={{ ...workItem, currentLoopRunId: `run-${++runs}` }} />,
     );
     await settle(4);
   };
