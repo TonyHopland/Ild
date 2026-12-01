@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test, vi } from "vite-plus/test";
 import { render, screen, fireEvent, cleanup, act } from "@testing-library/react";
-import FilesPanel from "./FilesPanel";
+import FilesPanel, { FILES_REFRESH_DEBOUNCE_MS } from "./FilesPanel";
 import {
   WorkItem,
   WorkItemStatus,
@@ -9,7 +9,7 @@ import {
   WorktreeFileContent,
 } from "../../types";
 import * as authServices from "../../services/auth";
-import { advancedCopy, settle, waitOutRefreshDebounce } from "../../test-support";
+import { advancedCopy, rerenderThroughDebounce, settle } from "../../test-support";
 
 afterEach(() => {
   cleanup();
@@ -71,6 +71,7 @@ function fileUnder(range?: WorktreeDiffRange): WorktreeFileContent {
 }
 
 async function mount() {
+  let runs = 0;
   const workItem = makeWorkItem();
   let view!: ReturnType<typeof render>;
   await act(async () => {
@@ -78,10 +79,11 @@ async function mount() {
   });
   await settle(4);
   return async () => {
-    await act(async () => {
-      view.rerender(<FilesPanel workItem={advancedCopy(workItem)} />);
-    });
-    await waitOutRefreshDebounce();
+    await rerenderThroughDebounce(
+      view,
+      FILES_REFRESH_DEBOUNCE_MS,
+      <FilesPanel workItem={advancedCopy(workItem, { currentLoopRunId: `run-${++runs}` })} />,
+    );
     await settle(4);
   };
 }

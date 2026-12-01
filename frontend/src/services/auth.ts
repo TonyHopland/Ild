@@ -220,6 +220,8 @@ export const authService = {
   },
 };
 
+// Several hooks refetch the same item on one run event; they share a request
+// rather than each making their own. Callers get their own shallow copy.
 const workItemInFlight = new Map<string, Promise<WorkItem>>();
 
 export const workItemService = {
@@ -250,14 +252,16 @@ export const workItemService = {
   },
 
   /** Concurrent calls for one id share a single request; a later call fetches afresh. */
-  getById: (id: string): Promise<WorkItem> => {
-    const existing = workItemInFlight.get(id);
-    if (existing) return existing;
-    const request = api.get<WorkItem>(`/workitems/${id}`).finally(() => {
-      if (workItemInFlight.get(id) === request) workItemInFlight.delete(id);
-    });
-    workItemInFlight.set(id, request);
-    return request;
+  getById: async (id: string): Promise<WorkItem> => {
+    let request = workItemInFlight.get(id);
+    if (!request) {
+      const started: Promise<WorkItem> = api.get<WorkItem>(`/workitems/${id}`).finally(() => {
+        if (workItemInFlight.get(id) === started) workItemInFlight.delete(id);
+      });
+      workItemInFlight.set(id, started);
+      request = started;
+    }
+    return { ...(await request) };
   },
 
   create: async (data: Partial<WorkItem>): Promise<WorkItem> => {

@@ -1,6 +1,6 @@
 // Shared helpers for tests. Not a test file itself, so it is outside the
 // `src/**/*.test.{ts,tsx}` include and never collected as a suite.
-import { useSyncExternalStore } from "react";
+import { useSyncExternalStore, type ReactElement } from "react";
 import { act, fireEvent, screen, within } from "@testing-library/react";
 import { vi, type Mock } from "vite-plus/test";
 import type { SignalRConnection } from "./hooks/useSignalR";
@@ -502,21 +502,34 @@ export function deferred<T = void>(): Deferred<T> {
   return { promise, resolve, reject };
 }
 
-let advanceTick = 0;
-
 /**
- * A copy of the item as the parent hands it down when the run advances: the
- * status differs from the last copy's, so panels keyed on the item's fields
- * see a real change and reload.
+ * A copy of the item as the parent hands it down when the run advances. With
+ * no overrides it is an equal copy; pass the fields that moved.
  */
-export function advancedCopy(workItem: WorkItem): WorkItem {
-  const status = advanceTick++ % 2 === 0 ? WorkItemStatus.Done : WorkItemStatus.HumanFeedback;
-  return { ...workItem, status, currentLoopRunId: `run-${advanceTick}` };
+export function advancedCopy(workItem: WorkItem, overrides: Partial<WorkItem> = {}): WorkItem {
+  return { ...workItem, ...overrides };
 }
 
-/** Waits out the Files panel's refresh debounce on the real clock. */
-export async function waitOutRefreshDebounce(): Promise<void> {
-  await act(async () => {
-    await new Promise((resolve) => setTimeout(resolve, 600));
-  });
+/**
+ * Hands the Files panel the given elements as a parent does when a run
+ * advances, then lets its refresh debounce run out on a fake clock scoped to
+ * this call, so nothing sleeps for real.
+ */
+export async function rerenderThroughDebounce(
+  view: { rerender: (ui: ReactElement) => void },
+  debounceMs: number,
+  ...uis: ReactElement[]
+): Promise<void> {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  try {
+    await act(async () => {
+      for (const ui of uis) view.rerender(ui);
+    });
+    await act(async () => {
+      vi.advanceTimersByTime(debounceMs);
+    });
+    await flushPromises();
+  } finally {
+    vi.useRealTimers();
+  }
 }

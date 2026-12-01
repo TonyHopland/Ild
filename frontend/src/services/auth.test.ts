@@ -393,6 +393,7 @@ describe("networkService.updateForward", () => {
       workItemService.getById("wi-1"),
     ]);
     expect(a).toEqual(b);
+    expect(a).not.toBe(b);
     expect(fetchSpy).toHaveBeenCalledTimes(1);
 
     await workItemService.getById("wi-1");

@@ -79,7 +79,7 @@ const PREVIEW_RENDERER: Record<PreviewKind, (content: string, path: string) => R
 };
 
 /** Quiet period that folds a burst of work item updates into one reload. */
-const FILES_REFRESH_DEBOUNCE_MS = 500;
+export const FILES_REFRESH_DEBOUNCE_MS = 500;
 
 /**
  * What makes the panel's contents a different thing to load: another work item,
@@ -287,22 +287,17 @@ export default function FilesPanel({ workItem }: { workItem: WorkItem }) {
   }, []);
 
   // The parent refetches the work item every time the run advances and passes
-  // down a fresh object, so re-pull the file list and the open file when the
-  // fields that can change the worktree change. Keyed on those primitives, not
-  // the object, and debounced so a burst of run events costs one reload.
+  // down a fresh object, so re-pull the file list and the open file when a
+  // field that moves with the run changes (status, run, current node) rather
+  // than on every new object, and debounced so a burst of run events costs one
+  // reload. The first load runs at once.
+  const { status, currentLoopRunId, currentNodeLabel } = workItem;
   const draftRef = useRef(draft);
   draftRef.current = draft;
-  const commitsKeyRef = useRef<string | null>(null);
-  const { id: workItemId, worktreePath, status, currentLoopRunId } = workItem;
   useEffect(() => {
     const run = () => {
       void refresh(!loadedRef.current);
       loadedRef.current = true;
-      const commitsKey = `${workItemId}:${worktreePath ?? ""}:${currentLoopRunId ?? ""}`;
-      if (commitsKeyRef.current !== commitsKey) {
-        commitsKeyRef.current = commitsKey;
-        void loadCommits();
-      }
       // An open editor holds text that exists nowhere else yet, so the silent
       // re-pull that keeps the viewer current is exactly what would destroy it.
       // The tree still refreshes above; only the open file is left alone.
@@ -316,8 +311,12 @@ export default function FilesPanel({ workItem }: { workItem: WorkItem }) {
     }
     const timer = setTimeout(run, FILES_REFRESH_DEBOUNCE_MS);
     return () => clearTimeout(timer);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [workItemId, worktreePath, status, currentLoopRunId]);
+  }, [refresh, loadContent, status, currentLoopRunId, currentNodeLabel]);
+
+  // Commits are what a run adds to the branch, so they only need pulling for another item, worktree or run.
+  useEffect(() => {
+    void loadCommits();
+  }, [loadCommits, currentLoopRunId]);
 
   // Keyed on the range, not the selection: a refresh that keeps the range must cost no extra read.
   useEffect(() => {
