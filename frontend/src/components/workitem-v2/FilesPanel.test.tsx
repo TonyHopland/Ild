@@ -12,7 +12,7 @@ import {
 } from "../../types";
 import * as authServices from "../../services/auth";
 import * as saveBlobModule from "../../utils/saveBlob";
-import { settle } from "../../test-support";
+import { advancedCopy, settle, waitOutRefreshDebounce } from "../../test-support";
 
 // Every panel asks for the commit list it offers ranges from; one with no
 // commits of its own leaves the rest of the panel exactly as it was.
@@ -301,14 +301,64 @@ describe("FilesPanel", () => {
 
     // The parent refetches the work item and hands down a fresh object (same id).
     await act(async () => {
-      view.rerender(<FilesPanel workItem={{ ...workItem }} />);
+      view.rerender(<FilesPanel workItem={advancedCopy(workItem)} />);
       await Promise.resolve();
       await Promise.resolve();
     });
+    await waitOutRefreshDebounce();
 
     expect(screen.getByText("b.ts")).toBeTruthy();
     expect(screen.getByText("after")).toBeTruthy();
     expect(screen.queryByText("before")).toBeNull();
+  });
+
+  test("a fresh object with the same key fields reloads nothing; a status change does, once per burst", async () => {
+    const getFiles = vi.spyOn(authServices.workItemService, "getFiles").mockResolvedValue({
+      worktreePath: "/tmp/wt",
+      files: [{ path: "a.ts", changeStatus: "none" }],
+    });
+    const getFileCommits = vi.mocked(authServices.workItemService.getFileCommits);
+
+    const workItem = makeWorkItem();
+    let view!: ReturnType<typeof render>;
+    await act(async () => {
+      view = render(<FilesPanel workItem={workItem} />);
+      await Promise.resolve();
+    });
+    await settle(4);
+    expect(getFiles).toHaveBeenCalledTimes(1);
+    expect(getFileCommits).toHaveBeenCalledTimes(1);
+
+    // Equal key fields: no reload, even after the debounce has passed.
+    await act(async () => {
+      view.rerender(<FilesPanel workItem={{ ...workItem, title: "renamed" }} />);
+    });
+    await waitOutRefreshDebounce();
+    expect(getFiles).toHaveBeenCalledTimes(1);
+
+    // A burst of status changes coalesces into one file reload; commits stay put.
+    await act(async () => {
+      view.rerender(<FilesPanel workItem={{ ...workItem, status: WorkItemStatus.Done }} />);
+      view.rerender(
+        <FilesPanel workItem={{ ...workItem, status: WorkItemStatus.HumanFeedback }} />,
+      );
+      view.rerender(<FilesPanel workItem={{ ...workItem, status: WorkItemStatus.Done }} />);
+    });
+    await waitOutRefreshDebounce();
+    expect(getFiles).toHaveBeenCalledTimes(2);
+    expect(getFileCommits).toHaveBeenCalledTimes(1);
+
+    // A new run does reload the commits.
+    await act(async () => {
+      view.rerender(
+        <FilesPanel
+          workItem={{ ...workItem, status: WorkItemStatus.Done, currentLoopRunId: "run-2" }}
+        />,
+      );
+    });
+    await waitOutRefreshDebounce();
+    expect(getFiles).toHaveBeenCalledTimes(3);
+    expect(getFileCommits).toHaveBeenCalledTimes(2);
   });
 
   test("keeps expanded folders open across a background refresh", async () => {
@@ -340,10 +390,11 @@ describe("FilesPanel", () => {
     });
 
     await act(async () => {
-      view.rerender(<FilesPanel workItem={{ ...workItem }} />);
+      view.rerender(<FilesPanel workItem={advancedCopy(workItem)} />);
       await Promise.resolve();
       await Promise.resolve();
     });
+    await waitOutRefreshDebounce();
 
     // The folder the user opened stays open and now lists both files.
     expect(screen.getByText("a.ts")).toBeTruthy();
@@ -837,10 +888,11 @@ describe("FilesPanel SVG preview", () => {
     // component's own doing, where the case above recovers by being remounted.
     markup = CIRCLE;
     await act(async () => {
-      view.rerender(<FilesPanel workItem={{ ...workItem }} />);
+      view.rerender(<FilesPanel workItem={advancedCopy(workItem)} />);
       await Promise.resolve();
       await Promise.resolve();
     });
+    await waitOutRefreshDebounce();
     expect(screen.queryByText(/could not be drawn/)).toBeNull();
     expect(screen.getByRole("img")).toBeTruthy();
   });
@@ -1218,10 +1270,11 @@ describe("FilesPanel editing", () => {
     // take the draft with it, so it must not run for the file being edited.
     getFileContent.mockResolvedValue({ ...TEXT_FILE, content: "refreshed by the run" });
     await act(async () => {
-      view.rerender(<FilesPanel workItem={{ ...workItem }} />);
+      view.rerender(<FilesPanel workItem={advancedCopy(workItem)} />);
       await Promise.resolve();
       await Promise.resolve();
     });
+    await waitOutRefreshDebounce();
 
     expect((screen.getByLabelText("Contents of a.ts") as HTMLTextAreaElement).value).toBe(
       "unsaved work",
@@ -1231,10 +1284,11 @@ describe("FilesPanel editing", () => {
     // Once the edit is out of the way the viewer catches up again.
     await click("Cancel");
     await act(async () => {
-      view.rerender(<FilesPanel workItem={{ ...workItem }} />);
+      view.rerender(<FilesPanel workItem={advancedCopy(workItem)} />);
       await Promise.resolve();
       await Promise.resolve();
     });
+    await waitOutRefreshDebounce();
     expect(screen.getByText("refreshed by the run")).toBeTruthy();
   });
 
@@ -1753,8 +1807,9 @@ describe("FilesPanel diff range", () => {
       /** The parent hands down a fresh copy of the same item, as it does when the run advances. */
       refresh: async () => {
         await act(async () => {
-          view.rerender(<FilesPanel workItem={{ ...workItem }} />);
+          view.rerender(<FilesPanel workItem={advancedCopy(workItem)} />);
         });
+        await waitOutRefreshDebounce();
         await settle(4);
       },
       switchTo: async (next: WorkItem) => {

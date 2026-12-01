@@ -501,3 +501,22 @@ export function deferred<T = void>(): Deferred<T> {
   });
   return { promise, resolve, reject };
 }
+
+let advanceTick = 0;
+
+/**
+ * A copy of the item as the parent hands it down when the run advances: the
+ * status differs from the last copy's, so panels keyed on the item's fields
+ * see a real change and reload.
+ */
+export function advancedCopy(workItem: WorkItem): WorkItem {
+  const status = advanceTick++ % 2 === 0 ? WorkItemStatus.Done : WorkItemStatus.HumanFeedback;
+  return { ...workItem, status, currentLoopRunId: `run-${advanceTick}` };
+}
+
+/** Waits out the Files panel's refresh debounce on the real clock. */
+export async function waitOutRefreshDebounce(): Promise<void> {
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 600));
+  });
+}

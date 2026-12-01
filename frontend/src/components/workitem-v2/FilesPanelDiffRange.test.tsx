@@ -9,7 +9,7 @@ import {
   WorktreeFileContent,
 } from "../../types";
 import * as authServices from "../../services/auth";
-import { settle } from "../../test-support";
+import { advancedCopy, settle, waitOutRefreshDebounce } from "../../test-support";
 
 afterEach(() => {
   cleanup();
@@ -79,8 +79,9 @@ async function mount() {
   await settle(4);
   return async () => {
     await act(async () => {
-      view.rerender(<FilesPanel workItem={{ ...workItem }} />);
+      view.rerender(<FilesPanel workItem={advancedCopy(workItem)} />);
     });
+    await waitOutRefreshDebounce();
     await settle(4);
   };
 }

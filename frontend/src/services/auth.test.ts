@@ -384,4 +384,28 @@ describe("networkService.updateForward", () => {
     });
     expect(result).toEqual(forward);
   });
+
+  test("getById shares one request between concurrent calls and fetches again once it settles", async () => {
+    fetchSpy.mockImplementation(async () => okJsonResponse({ id: "wi-1" }));
+
+    const [a, b] = await Promise.all([
+      workItemService.getById("wi-1"),
+      workItemService.getById("wi-1"),
+    ]);
+    expect(a).toEqual(b);
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+
+    await workItemService.getById("wi-1");
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
+
+    await workItemService.getById("wi-2");
+    expect(fetchSpy).toHaveBeenCalledTimes(3);
+  });
+
+  test("getById lets the next call retry after a failed request", async () => {
+    fetchSpy.mockRejectedValueOnce(new Error("down"));
+    await expect(workItemService.getById("wi-9")).rejects.toThrow();
+    fetchSpy.mockResolvedValueOnce(okJsonResponse({ id: "wi-9" }));
+    await expect(workItemService.getById("wi-9")).resolves.toEqual({ id: "wi-9" });
+  });
 });

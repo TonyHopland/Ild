@@ -6,9 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
-
 ### Fixed
 
+
+- **The Files tab and work item dialog make far fewer requests while a run advances.** Bursts of updates now collapse into one reload instead of a dozen repeated calls.
 - **The diff range list on a work item's Files tab now scrolls instead of squashing when there are many commits.**
 
 ### Changed

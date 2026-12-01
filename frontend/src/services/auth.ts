@@ -220,6 +220,8 @@ export const authService = {
   },
 };
 
+const workItemInFlight = new Map<string, Promise<WorkItem>>();
+
 export const workItemService = {
   getAll: async (opts?: { skip?: number; take?: number }): Promise<WorkItem[]> => {
     return api.get<WorkItem[]>(`/workitems${pageQuery(opts)}`);
@@ -247,8 +249,15 @@ export const workItemService = {
     return api.get<string[]>("/workitems/tags");
   },
 
-  getById: async (id: string): Promise<WorkItem> => {
-    return api.get<WorkItem>(`/workitems/${id}`);
+  /** Concurrent calls for one id share a single request; a later call fetches afresh. */
+  getById: (id: string): Promise<WorkItem> => {
+    const existing = workItemInFlight.get(id);
+    if (existing) return existing;
+    const request = api.get<WorkItem>(`/workitems/${id}`).finally(() => {
+      if (workItemInFlight.get(id) === request) workItemInFlight.delete(id);
+    });
+    workItemInFlight.set(id, request);
+    return request;
   },
 
   create: async (data: Partial<WorkItem>): Promise<WorkItem> => {
