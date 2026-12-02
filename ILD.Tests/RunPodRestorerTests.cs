@@ -37,6 +37,7 @@ public class RunPodRestorerTests
             Db.Context.LoopTemplateVersions.Add(version);
             Db.Context.LoopRuns.Add(Run);
             Db.Context.SaveChanges();
+            Host.SetupGet(x => x.Kind).Returns(RunHostKind.Kubernetes);
             Restorer = new RunPodRestorer(Db.LoopRuns, Host.Object, Events.Object, NullLogger<RunPodRestorer>.Instance);
         }
 
@@ -103,6 +104,16 @@ public class RunPodRestorerTests
         Assert.True(await h.Restorer.IsLostAsync(Worktree, Ct));
 
         h.Host.Setup(x => x.GetTerminationAsync(h.Run.Id, It.IsAny<DateTimeOffset?>(), It.IsAny<CancellationToken>())).ReturnsAsync((RunTermination?)null);
+        Assert.False(await h.Restorer.IsLostAsync(Worktree, Ct));
+    }
+
+    [Fact]
+    public async Task A_lost_container_on_a_host_that_cannot_make_it_again_is_not_reported_lost()
+    {
+        using var h = new Harness();
+        h.Host.SetupGet(x => x.Kind).Returns(RunHostKind.Container);
+        h.PodGone(null);
+
         Assert.False(await h.Restorer.IsLostAsync(Worktree, Ct));
     }
 

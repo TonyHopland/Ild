@@ -36,8 +36,11 @@ public interface IRunPodRestorer
 
 public sealed class RunPodRestorer(ILoopRunStore runs, IRunHost host, IEventLogService events, ILogger<RunPodRestorer> logger) : IRunPodRestorer
 {
+    // Only a Kubernetes run is made again from a record kept with it; a lost Docker or Podman container is not reported here, since a
+    // Restore pod button for it would end in a refusal.
     public async Task<bool> IsLostAsync(string worktreePath, CancellationToken ct = default)
-        => await runs.GetByWorktreePathAsync(worktreePath) is { } run
+        => host.Kind == RunHostKind.Kubernetes
+           && await runs.GetByWorktreePathAsync(worktreePath) is { } run
            && !host.PredatesContainers(run.WorktreePath)
            && await host.GetTerminationAsync(run.Id, ct: ct) is { Kind: RunTerminationKind.PodLost };
 

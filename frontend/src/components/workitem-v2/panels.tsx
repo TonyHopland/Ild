@@ -981,9 +981,10 @@ function RepoEnvEditor({
 export function PreviewPanel({ workItem, detail }: { workItem: WorkItem; detail: WorkItemDetail }) {
   const { preview, previewLoading, previewStarting, previewError, previewPodLost } = detail;
 
+  const [restoreNote, setRestoreNote] = useState<string | null>(null);
+
   // User-edited port overrides keyed by port alias. Only touched aliases live
   // here so untouched services keep the backend's automatic port allocation.
-  const [restoreNote, setRestoreNote] = useState<string | null>(null);
   const [portInputs, setPortInputs] = useState<Record<string, string>>({});
   const serviceAliases = preview?.services?.map((s) => s.portAlias).join(",") ?? "";
   // Reset edits when the set of services changes (e.g. a different profile).

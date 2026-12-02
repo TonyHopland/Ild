@@ -40,7 +40,7 @@ public sealed record RunTermination(
 
     /// <summary>What a command in a run whose <paramref name="noun"/> (pod or container) is gone is told, with the way on.</summary>
     public static string LostText(string noun)
-        => $"The run {noun} no longer exists. Restore the {noun} from the run's page, or retry the node: ILD makes the {noun} again with the work it kept. If the retry fails the same way, what the run had not pushed is lost and the work item has to be started again.";
+        => $"The run {noun} no longer exists. Retry the node: ILD makes the {noun} again with the work it kept. If the retry fails the same way, what the run had not pushed is lost and the work item has to be started again.";
 
     /// <summary>The reason a node that failed this way is parked with: its own for an out-of-memory kill, the generic one for the rest.</summary>
     public string HumanFeedbackReason => Kind == RunTerminationKind.OutOfMemory ? HumanFeedbackReasons.OutOfMemory : HumanFeedbackReasons.NodeFailed;
