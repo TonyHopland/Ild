@@ -1,5 +1,6 @@
 using ILD.Core.Services.RunHosts;
 using ILD.Api.Controllers;
+using ILD.Core.Services.Implementations;
 using ILD.Core.Services.Interfaces;
 using ILD.Data.DTOs;
 using ILD.Data.Entities;
@@ -21,6 +22,7 @@ public class WorkItemPreviewTests
         public TestDb Db { get; } = new();
         public Mock<IWorktreePreviewService> Preview { get; } = new();
         public Mock<IWorkItemNotifier> Notifier { get; } = new();
+        public Mock<IRunPodRestorer> Pods { get; } = new();
         public WorkItemPreview Module { get; }
         public string Id { get; } = Guid.NewGuid().ToString();
 
@@ -30,7 +32,7 @@ public class WorkItemPreviewTests
             var view = item ?? new WorkItemView { WorktreePath = WorktreePath };
             view.Id = Id;
             workItems.Setup(m => m.GetWorkItemAsync(Id)).ReturnsAsync(known ? view : null);
-            Module = new WorkItemPreview(workItems.Object, Preview.Object, Db.Providers, NoPackageFeeds.Resolver, Notifier.Object);
+            Module = new WorkItemPreview(workItems.Object, Preview.Object, Db.Providers, NoPackageFeeds.Resolver, Notifier.Object, Pods.Object);
         }
 
         public void Dispose() => Db.Dispose();
@@ -105,6 +107,24 @@ public class WorkItemPreviewTests
 
         AssertRefused(result, PreviewRefusal.PodLost, lost.Message);
         Assert.IsType<Microsoft.AspNetCore.Mvc.ConflictObjectResult>(result.ToActionResult());
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Starting_a_preview_in_a_run_whose_pod_is_gone_is_a_pod_lost_refusal_and_nothing_starts(bool service)
+    {
+        using var h = new Harness();
+        h.Pods.Setup(p => p.IsLostAsync(WorktreePath, It.IsAny<CancellationToken>())).ReturnsAsync(true);
+
+        var result = service
+            ? await h.Module.StartServiceAsync(h.Id, "web", new WorktreePreviewStartRequest(), false)
+            : await h.Module.StartAsync(h.Id, new WorktreePreviewStartRequest { Wait = false });
+
+        AssertRefused(result, PreviewRefusal.PodLost);
+        Assert.IsType<ConflictObjectResult>(result.ToActionResult());
+        Assert.Empty(h.Preview.Invocations);
+        h.NoBroadcast();
     }
 
     [Theory]
@@ -343,7 +363,7 @@ public class WorkItemPreviewTests
         var workItems = new Mock<IWorkItemManager>();
         item.Id = h.Id;
         workItems.Setup(m => m.GetWorkItemAsync(h.Id)).ReturnsAsync(item);
-        return new WorkItemPreview(workItems.Object, h.Preview.Object, h.Db.Providers, NoPackageFeeds.Resolver, h.Notifier.Object);
+        return new WorkItemPreview(workItems.Object, h.Preview.Object, h.Db.Providers, NoPackageFeeds.Resolver, h.Notifier.Object, h.Pods.Object);
     }
 
     private static async Task<(Guid Run, Guid Edited)> SeedRepositoriesAsync(TestDb db, bool keepData)
