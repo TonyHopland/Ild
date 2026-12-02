@@ -295,15 +295,13 @@ export default function FilesPanel({ workItem }: { workItem: WorkItem }) {
   const draftRef = useRef(draft);
   draftRef.current = draft;
   const loadedKeyRef = useRef<string | null>(null);
+  const key = useMemo(
+    () => JSON.stringify([workItemId, worktreePath, status, currentLoopRunId, currentNodeLabel]),
+    [workItemId, worktreePath, status, currentLoopRunId, currentNodeLabel],
+  );
   useEffect(() => {
-    // Nothing moved since the last load: React's dev-only double mount lands here.
-    const key = JSON.stringify([
-      workItemId,
-      worktreePath,
-      status,
-      currentLoopRunId,
-      currentNodeLabel,
-    ]);
+    // Nothing moved since the last load: React's dev-only double mount lands here,
+    // and so does a state that returns to the last loaded one within the debounce.
     if (loadedKeyRef.current === key) return;
     const run = () => {
       loadedKeyRef.current = key;
@@ -323,16 +321,7 @@ export default function FilesPanel({ workItem }: { workItem: WorkItem }) {
     }
     const timer = setTimeout(run, FILES_REFRESH_DEBOUNCE_MS);
     return () => clearTimeout(timer);
-  }, [
-    refresh,
-    loadCommits,
-    loadContent,
-    workItemId,
-    worktreePath,
-    status,
-    currentLoopRunId,
-    currentNodeLabel,
-  ]);
+  }, [key, refresh, loadCommits, loadContent]);
 
   // Keyed on the range, not the selection: a refresh that keeps the range must cost no extra read.
   useEffect(() => {

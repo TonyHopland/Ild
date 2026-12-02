@@ -13,7 +13,7 @@ import {
 } from "../../types";
 import * as authServices from "../../services/auth";
 import * as saveBlobModule from "../../utils/saveBlob";
-import { rerenderThroughDebounce, settle } from "../../test-support";
+import { rerenderThroughDebounce, settle, withFakeDebounceClock } from "../../test-support";
 
 // Every panel asks for the commit list it offers ranges from; one with no
 // commits of its own leaves the rest of the panel exactly as it was.
@@ -369,14 +369,13 @@ describe("FilesPanel", () => {
         worktreePath: "/tmp/wt",
         files: [],
       });
-      await act(async () => {
+      await withFakeDebounceClock(FILES_REFRESH_DEBOUNCE_MS, () => {
         render(
           <StrictMode>
             <FilesPanel workItem={makeWorkItem()} />
           </StrictMode>,
         );
       });
-      await rerenderThroughDebounce({ rerender: () => {} }, FILES_REFRESH_DEBOUNCE_MS);
       expect(getFiles).toHaveBeenCalledTimes(1);
     });
 

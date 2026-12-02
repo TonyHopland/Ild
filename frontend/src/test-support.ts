@@ -512,10 +512,23 @@ export async function rerenderThroughDebounce(
   debounceMs: number,
   ...uis: ReactElement[]
 ): Promise<void> {
+  await withFakeDebounceClock(debounceMs, async () => {
+    for (const ui of uis) view.rerender(ui);
+  });
+}
+
+/**
+ * Runs `act` on a fake clock scoped to this call, then lets `debounceMs` pass,
+ * so a debounce the action starts runs out without anything sleeping for real.
+ */
+export async function withFakeDebounceClock(
+  debounceMs: number,
+  action: () => Promise<void> | void,
+): Promise<void> {
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
   try {
     await act(async () => {
-      for (const ui of uis) view.rerender(ui);
+      await action();
     });
     await act(async () => {
       vi.advanceTimersByTime(debounceMs);
