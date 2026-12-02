@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { loopRunService } from "../../services/auth";
+import RestorePodButton, { isPodLost } from "./RestorePodButton";
 import type { ContainerStats as Stats } from "../../types";
 
 /** How often the figures are read while the tab is open. */
@@ -77,13 +78,19 @@ function Meter({ label, usage, limit, format, unit }: MeterProps) {
  */
 export default function ContainerStats({
   loopRunId,
+  workItemId,
   active,
 }: {
   loopRunId: string;
+  workItemId: string;
   active: boolean;
 }) {
   const [stats, setStats] = useState<Stats | null>(null);
   const [failed, setFailed] = useState(false);
+  const [podLost, setPodLost] = useState(false);
+  // Bumped after a restore, so the reads start again at once.
+  const [restored, setRestored] = useState(0);
+  const [restoreNote, setRestoreNote] = useState<string | null>(null);
 
   useEffect(() => {
     if (!active) return;
@@ -95,9 +102,11 @@ export default function ContainerStats({
         if (cancelled) return;
         setStats(next);
         setFailed(false);
-      } catch {
+        setPodLost(false);
+      } catch (e) {
         if (cancelled) return;
         setFailed(true);
+        setPodLost(isPodLost(e));
       }
       // The next read starts once this one has answered, so a slow engine is never asked twice at once.
       if (!cancelled) timer = setTimeout(() => void read(), STATS_POLL_MS);
@@ -107,7 +116,7 @@ export default function ContainerStats({
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [loopRunId, active]);
+  }, [loopRunId, active, restored]);
 
   let body;
   if (stats === null && !failed) {
@@ -160,6 +169,19 @@ export default function ContainerStats({
     );
   } else if (stats?.state === "stopped" && !failed) {
     body = <p className="wiv2-stats-note">Container not running</p>;
+  } else if (podLost) {
+    body = (
+      <>
+        <p className="wiv2-stats-note">The run's pod no longer exists.</p>
+        <RestorePodButton
+          workItemId={workItemId}
+          onRestored={(message) => {
+            setRestoreNote(message);
+            setRestored((n) => n + 1);
+          }}
+        />
+      </>
+    );
   } else {
     body = <p className="wiv2-stats-note">Stats unavailable</p>;
   }
@@ -167,6 +189,11 @@ export default function ContainerStats({
   return (
     <div className="wiv2-container-stats" aria-label="Container stats" role="region">
       {body}
+      {restoreNote && !podLost && (
+        <p className="wiv2-stats-note" role="status">
+          {restoreNote}
+        </p>
+      )}
     </div>
   );
 }

@@ -93,12 +93,13 @@ public class LoopRunsControllerTests
         Assert.Equal("ild/wi-1-run-a", run.BranchName);
     }
 
-    private static LoopRunsController EditorController(LoopRun? run, Mock<IRunHost> host)
+    private static LoopRunsController EditorController(LoopRun? run, Mock<IRunHost> host, bool podLost = false)
     {
         var store = new Mock<ILoopRunStore>();
         if (run is not null) store.Setup(s => s.GetByIdAsync(run.Id)).ReturnsAsync(run);
         var controller = BuildController(store, new Mock<IRunReclaimer>());
-        controller.HttpContext.RequestServices = new ServiceCollection().AddSingleton(host.Object).AddSingleton(host.As<IRunHostOperator>().Object).BuildServiceProvider();
+        controller.HttpContext.RequestServices = new ServiceCollection().AddSingleton(host.Object).AddSingleton(host.As<IRunHostOperator>().Object)
+            .AddSingleton(Mock.Of<ILD.Core.Services.Implementations.IRunPodRestorer>(p => p.IsLostAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()) == Task.FromResult(podLost))).BuildServiceProvider();
         return controller;
     }
 
@@ -117,6 +118,17 @@ public class LoopRunsControllerTests
     {
         var id = Guid.NewGuid();
         return new LoopRun { Id = id, WorkItemId = "wi-1", Status = status, WorktreePath = RunPaths.WorkingDirectory(id) };
+    }
+
+    [Fact]
+    public async Task ContainerStats_answer_run_pod_lost_when_the_runs_pod_no_longer_exists()
+    {
+        var run = ContainerRun();
+
+        var result = await EditorController(run, EditorHost(RunHostKind.Container), podLost: true).GetContainerStats(run.Id.ToString());
+
+        var conflict = Assert.IsType<ConflictObjectResult>(result);
+        Assert.Equal("run-pod-lost", conflict.Value!.GetType().GetProperty("code")!.GetValue(conflict.Value));
     }
 
     [Fact]

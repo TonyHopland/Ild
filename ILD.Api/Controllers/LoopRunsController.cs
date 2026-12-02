@@ -722,6 +722,7 @@ public class LoopRunsController : ControllerBase
     /// <c>running</c> with the figures the engine exposes, <c>stopped</c> when the container is not running, and <c>unavailable</c>
     /// on a host with no container to ask or an engine that does not answer.
     /// </summary>
+    /// <remarks>409 <c>run-pod-lost</c> when the run's pod no longer exists.</remarks>
     [HttpGet("{id}/container-stats")]
     public async Task<IActionResult> GetContainerStats(string id)
     {
@@ -730,6 +731,10 @@ public class LoopRunsController : ControllerBase
 
         var run = await _loopRunStore.GetByIdAsync(guid);
         if (run is null) return NotFound();
+        // The tab offers to restore the pod rather than read "unavailable" (ADR-0040).
+        if (!string.IsNullOrEmpty(run.WorktreePath)
+            && await HttpContext.RequestServices.GetRequiredService<IRunPodRestorer>().IsLostAsync(run.WorktreePath, HttpContext.RequestAborted))
+            return Conflict(new { error = RunTermination.LostText("pod"), code = "run-pod-lost" });
         var op = HttpContext.RequestServices.GetRunHostOperator();
         if (op.Kind != RunHostKind.Container || HttpContext.RequestServices.GetRunHolders().RunOf(run.WorktreePath) is not { } owner)
             return Ok(new { state = "unavailable" });

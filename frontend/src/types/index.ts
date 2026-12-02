@@ -1327,6 +1327,8 @@ export interface ApiError {
   status: number;
   message: string;
   details?: unknown;
+  /** The server's machine-readable reason, when it gave one (`run-pod-lost`). */
+  code?: string;
 }
 
 export interface SignalRMessage {

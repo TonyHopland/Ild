@@ -27,10 +27,12 @@ async function send(endpoint: string, options: RequestInit = {}): Promise<Respon
     const errorBody = await response.text();
     let message = errorBody || response.statusText;
     let details: unknown;
+    let code: string | undefined;
     try {
       const parsed = JSON.parse(errorBody);
       message = parsed.error || parsed.message || message;
       details = parsed;
+      code = typeof parsed.code === "string" ? parsed.code : undefined;
     } catch {
       // not JSON, use raw body
     }
@@ -38,6 +40,7 @@ async function send(endpoint: string, options: RequestInit = {}): Promise<Respon
       status: response.status,
       message,
       details,
+      code,
     };
     throw error;
   }

@@ -19,6 +19,7 @@ import {
   loopRunService,
   aiProviderService,
 } from "../../services/auth";
+import { isPodLost } from "./RestorePodButton";
 import { useSignalR } from "../../hooks/useSignalR";
 import { useSharedWorkItemHub } from "../../hooks/useWorkItemHub";
 import { useAttachmentLimits, useAttachmentStaging } from "./useAttachmentStaging";
@@ -126,6 +127,7 @@ export function useWorkItemDetail(workItem: WorkItem | null, onSave: (wi: WorkIt
   // its progress never touch previewLoading.
   const [previewStarting, setPreviewStarting] = useState(false);
   const [previewError, setPreviewError] = useState<string | null>(null);
+  const [previewPodLost, setPreviewPodLost] = useState(false);
   const [pushBranchLoading, setPushBranchLoading] = useState(false);
   const [pushBranchError, setPushBranchError] = useState<string | null>(null);
   const [pushBranchMessage, setPushBranchMessage] = useState<string | null>(null);
@@ -343,6 +345,7 @@ export function useWorkItemDetail(workItem: WorkItem | null, onSave: (wi: WorkIt
         if (!quiet) {
           setPreview(null);
           setPreviewError(null);
+          setPreviewPodLost(false);
         }
         return;
       }
@@ -353,6 +356,7 @@ export function useWorkItemDetail(workItem: WorkItem | null, onSave: (wi: WorkIt
       if (!quiet) {
         setPreviewLoading(true);
         setPreviewError(null);
+        setPreviewPodLost(false);
       }
       try {
         const result = await workItemService.getPreview(workItem.id);
@@ -363,6 +367,7 @@ export function useWorkItemDetail(workItem: WorkItem | null, onSave: (wi: WorkIt
           const message =
             (error as { message?: string })?.message ?? "Failed to load preview status.";
           setPreviewError(message);
+          setPreviewPodLost(isPodLost(error));
         }
         setPreview(null);
       } finally {
@@ -388,6 +393,7 @@ export function useWorkItemDetail(workItem: WorkItem | null, onSave: (wi: WorkIt
     ) => {
       setBusy(true);
       setPreviewError(null);
+      setPreviewPodLost(false);
       writesInFlight.current++;
       let failed = false;
       try {
@@ -398,6 +404,7 @@ export function useWorkItemDetail(workItem: WorkItem | null, onSave: (wi: WorkIt
         writeGen.current++;
         failed = true;
         setPreviewError((error as { message?: string })?.message ?? failure);
+        setPreviewPodLost(isPodLost(error));
       } finally {
         writesInFlight.current--;
         setBusy(false);
@@ -1119,6 +1126,7 @@ export function useWorkItemDetail(workItem: WorkItem | null, onSave: (wi: WorkIt
     previewLoading,
     previewStarting,
     previewError,
+    previewPodLost,
     refreshPreview,
     handleStartPreview,
     handleStopPreview,
