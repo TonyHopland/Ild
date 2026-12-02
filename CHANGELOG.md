@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **The Files tab and work item dialog make far fewer requests while a run advances.** Bursts of updates collapse into one reload, and simultaneous reads of one work item share a single request.
 - **The diff range list on a work item's Files tab now scrolls instead of squashing when there are many commits.**
 
 ### Changed

@@ -1,6 +1,6 @@
 // Shared helpers for tests. Not a test file itself, so it is outside the
 // `src/**/*.test.{ts,tsx}` include and never collected as a suite.
-import { useSyncExternalStore } from "react";
+import { useSyncExternalStore, type ReactElement } from "react";
 import { act, fireEvent, screen, within } from "@testing-library/react";
 import { vi, type Mock } from "vite-plus/test";
 import type { SignalRConnection } from "./hooks/useSignalR";
@@ -500,4 +500,41 @@ export function deferred<T = void>(): Deferred<T> {
     reject = rej;
   });
   return { promise, resolve, reject };
+}
+
+/**
+ * Hands the Files panel the given elements as a parent does when a run
+ * advances, then lets its refresh debounce run out on a fake clock scoped to
+ * this call, so nothing sleeps for real.
+ */
+export async function rerenderThroughDebounce(
+  view: { rerender: (ui: ReactElement) => void },
+  debounceMs: number,
+  ...uis: ReactElement[]
+): Promise<void> {
+  await withFakeDebounceClock(debounceMs, async () => {
+    for (const ui of uis) view.rerender(ui);
+  });
+}
+
+/**
+ * Runs `act` on a fake clock scoped to this call, then lets `debounceMs` pass,
+ * so a debounce the action starts runs out without anything sleeping for real.
+ */
+export async function withFakeDebounceClock(
+  debounceMs: number,
+  action: () => Promise<void> | void,
+): Promise<void> {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  try {
+    await act(async () => {
+      await action();
+    });
+    await act(async () => {
+      vi.advanceTimersByTime(debounceMs);
+    });
+    await flushPromises();
+  } finally {
+    vi.useRealTimers();
+  }
 }

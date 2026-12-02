@@ -78,6 +78,9 @@ const PREVIEW_RENDERER: Record<PreviewKind, (content: string, path: string) => R
   svg: (content, path) => <SvgView svg={content} path={path} />,
 };
 
+/** Quiet period that folds a burst of work item updates into one reload. */
+export const FILES_REFRESH_DEBOUNCE_MS = 500;
+
 /**
  * What makes the panel's contents a different thing to load: another work item,
  * or the same one on another worktree. The dialog keys the panel by it, so each
@@ -283,22 +286,42 @@ export default function FilesPanel({ workItem }: { workItem: WorkItem }) {
     };
   }, []);
 
-  // The parent refetches the work item every time the run advances (node/run
-  // state changes) and passes down a fresh object, so re-pull the file list and
-  // the open file whenever the work item updates. This keeps the explorer in
-  // sync with the worktree without a manual page refresh.
+  // The parent refetches the work item every time the run advances and passes
+  // down a fresh object, so re-pull the file list, the commits and the open
+  // file when a field that moves with the run changes (status, run, current
+  // node) rather than on every new object, and debounced so a burst of run
+  // events costs one reload. The first load runs at once.
+  const { id: workItemId, worktreePath, status, currentLoopRunId, currentNodeLabel } = workItem;
+  const draftRef = useRef(draft);
+  draftRef.current = draft;
+  const loadedKeyRef = useRef<string | null>(null);
+  const key = useMemo(
+    () => JSON.stringify([workItemId, worktreePath, status, currentLoopRunId, currentNodeLabel]),
+    [workItemId, worktreePath, status, currentLoopRunId, currentNodeLabel],
+  );
   useEffect(() => {
-    void refresh(!loadedRef.current);
-    loadedRef.current = true;
-    void loadCommits();
-    // An open editor holds text that exists nowhere else yet, so the silent
-    // re-pull that keeps the viewer current is exactly what would destroy it.
-    // The tree still refreshes above; only the open file is left alone.
-    if (selectedPathRef.current && draft === null) {
-      void loadContent(selectedPathRef.current, false);
+    // Nothing moved since the last load: React's dev-only double mount lands here,
+    // and so does a state that returns to the last loaded one within the debounce.
+    if (loadedKeyRef.current === key) return;
+    const run = () => {
+      loadedKeyRef.current = key;
+      void refresh(!loadedRef.current);
+      loadedRef.current = true;
+      void loadCommits();
+      // An open editor holds text that exists nowhere else yet, so the silent
+      // re-pull that keeps the viewer current is exactly what would destroy it.
+      // The tree still refreshes above; only the open file is left alone.
+      if (selectedPathRef.current && draftRef.current === null) {
+        void loadContent(selectedPathRef.current, false);
+      }
+    };
+    if (!loadedRef.current) {
+      run();
+      return;
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [workItem]);
+    const timer = setTimeout(run, FILES_REFRESH_DEBOUNCE_MS);
+    return () => clearTimeout(timer);
+  }, [key, refresh, loadCommits, loadContent]);
 
   // Keyed on the range, not the selection: a refresh that keeps the range must cost no extra read.
   useEffect(() => {

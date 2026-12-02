@@ -1,6 +1,7 @@
+import { StrictMode } from "react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vite-plus/test";
 import { render, screen, fireEvent, cleanup, act, within } from "@testing-library/react";
-import FilesPanel, { workItemKey } from "./FilesPanel";
+import FilesPanel, { FILES_REFRESH_DEBOUNCE_MS, workItemKey } from "./FilesPanel";
 import {
   WorkItem,
   WorkItemStatus,
@@ -12,7 +13,7 @@ import {
 } from "../../types";
 import * as authServices from "../../services/auth";
 import * as saveBlobModule from "../../utils/saveBlob";
-import { settle } from "../../test-support";
+import { rerenderThroughDebounce, settle, withFakeDebounceClock } from "../../test-support";
 
 // Every panel asks for the commit list it offers ranges from; one with no
 // commits of its own leaves the rest of the panel exactly as it was.
@@ -300,15 +301,90 @@ describe("FilesPanel", () => {
     });
 
     // The parent refetches the work item and hands down a fresh object (same id).
-    await act(async () => {
-      view.rerender(<FilesPanel workItem={{ ...workItem }} />);
-      await Promise.resolve();
-      await Promise.resolve();
-    });
+    await rerenderThroughDebounce(
+      view,
+      FILES_REFRESH_DEBOUNCE_MS,
+      <FilesPanel workItem={{ ...workItem, currentNodeLabel: "next-node" }} />,
+    );
 
     expect(screen.getByText("b.ts")).toBeTruthy();
     expect(screen.getByText("after")).toBeTruthy();
     expect(screen.queryByText("before")).toBeNull();
+  });
+
+  describe("what makes the panel reload", () => {
+    async function mountCounted() {
+      const getFiles = vi.spyOn(authServices.workItemService, "getFiles").mockResolvedValue({
+        worktreePath: "/tmp/wt",
+        files: [{ path: "a.ts", changeStatus: "none" }],
+      });
+      const getFileCommits = vi.mocked(authServices.workItemService.getFileCommits);
+      const workItem = makeWorkItem();
+      let view!: ReturnType<typeof render>;
+      await act(async () => {
+        view = render(<FilesPanel workItem={workItem} />);
+      });
+      await settle(4);
+      expect(getFiles).toHaveBeenCalledTimes(1);
+      expect(getFileCommits).toHaveBeenCalledTimes(1);
+      const handDown = (...items: WorkItem[]) =>
+        rerenderThroughDebounce(
+          view,
+          FILES_REFRESH_DEBOUNCE_MS,
+          ...items.map((item) => <FilesPanel workItem={item} />),
+        );
+      return { workItem, getFiles, getFileCommits, handDown };
+    }
+
+    test("a fresh object with the same run fields reloads nothing", async () => {
+      const { workItem, getFiles, getFileCommits, handDown } = await mountCounted();
+      await handDown({ ...workItem, title: "renamed" });
+      expect(getFiles).toHaveBeenCalledTimes(1);
+      expect(getFileCommits).toHaveBeenCalledTimes(1);
+    });
+
+    test("a status change reloads the files once for a burst, and reloads the commits once", async () => {
+      const { workItem, getFiles, getFileCommits, handDown } = await mountCounted();
+      await handDown(
+        { ...workItem, status: WorkItemStatus.Done },
+        { ...workItem, status: WorkItemStatus.HumanFeedback },
+        { ...workItem, status: WorkItemStatus.Done },
+      );
+      expect(getFiles).toHaveBeenCalledTimes(2);
+      expect(getFileCommits).toHaveBeenCalledTimes(2);
+    });
+
+    test("the run moving to another node reloads the files and the commits in the same status", async () => {
+      const { workItem, getFiles, getFileCommits, handDown } = await mountCounted();
+      await handDown({ ...workItem, currentNodeLabel: "Implement" });
+      expect(getFiles).toHaveBeenCalledTimes(2);
+      expect(getFileCommits).toHaveBeenCalledTimes(2);
+      await handDown({ ...workItem, currentNodeLabel: "Review" });
+      expect(getFiles).toHaveBeenCalledTimes(3);
+      expect(getFileCommits).toHaveBeenCalledTimes(3);
+    });
+
+    test("React's dev double mount costs no extra reload", async () => {
+      const getFiles = vi.spyOn(authServices.workItemService, "getFiles").mockResolvedValue({
+        worktreePath: "/tmp/wt",
+        files: [],
+      });
+      await withFakeDebounceClock(FILES_REFRESH_DEBOUNCE_MS, () => {
+        render(
+          <StrictMode>
+            <FilesPanel workItem={makeWorkItem()} />
+          </StrictMode>,
+        );
+      });
+      expect(getFiles).toHaveBeenCalledTimes(1);
+    });
+
+    test("a new run reloads the commits as well", async () => {
+      const { workItem, getFiles, getFileCommits, handDown } = await mountCounted();
+      await handDown({ ...workItem, currentLoopRunId: "run-2" });
+      expect(getFiles).toHaveBeenCalledTimes(2);
+      expect(getFileCommits).toHaveBeenCalledTimes(2);
+    });
   });
 
   test("keeps expanded folders open across a background refresh", async () => {
@@ -339,11 +415,11 @@ describe("FilesPanel", () => {
       ],
     });
 
-    await act(async () => {
-      view.rerender(<FilesPanel workItem={{ ...workItem }} />);
-      await Promise.resolve();
-      await Promise.resolve();
-    });
+    await rerenderThroughDebounce(
+      view,
+      FILES_REFRESH_DEBOUNCE_MS,
+      <FilesPanel workItem={{ ...workItem, currentNodeLabel: "next-node" }} />,
+    );
 
     // The folder the user opened stays open and now lists both files.
     expect(screen.getByText("a.ts")).toBeTruthy();
@@ -836,11 +912,11 @@ describe("FilesPanel SVG preview", () => {
     // new bytes in without unmounting the viewer — so recovering here is the
     // component's own doing, where the case above recovers by being remounted.
     markup = CIRCLE;
-    await act(async () => {
-      view.rerender(<FilesPanel workItem={{ ...workItem }} />);
-      await Promise.resolve();
-      await Promise.resolve();
-    });
+    await rerenderThroughDebounce(
+      view,
+      FILES_REFRESH_DEBOUNCE_MS,
+      <FilesPanel workItem={{ ...workItem, currentNodeLabel: "next-node" }} />,
+    );
     expect(screen.queryByText(/could not be drawn/)).toBeNull();
     expect(screen.getByRole("img")).toBeTruthy();
   });
@@ -1217,11 +1293,11 @@ describe("FilesPanel editing", () => {
     // editor is open. The silent re-pull that keeps the viewer current would
     // take the draft with it, so it must not run for the file being edited.
     getFileContent.mockResolvedValue({ ...TEXT_FILE, content: "refreshed by the run" });
-    await act(async () => {
-      view.rerender(<FilesPanel workItem={{ ...workItem }} />);
-      await Promise.resolve();
-      await Promise.resolve();
-    });
+    await rerenderThroughDebounce(
+      view,
+      FILES_REFRESH_DEBOUNCE_MS,
+      <FilesPanel workItem={{ ...workItem, currentNodeLabel: "next-node" }} />,
+    );
 
     expect((screen.getByLabelText("Contents of a.ts") as HTMLTextAreaElement).value).toBe(
       "unsaved work",
@@ -1230,11 +1306,11 @@ describe("FilesPanel editing", () => {
 
     // Once the edit is out of the way the viewer catches up again.
     await click("Cancel");
-    await act(async () => {
-      view.rerender(<FilesPanel workItem={{ ...workItem }} />);
-      await Promise.resolve();
-      await Promise.resolve();
-    });
+    await rerenderThroughDebounce(
+      view,
+      FILES_REFRESH_DEBOUNCE_MS,
+      <FilesPanel workItem={{ ...workItem, currentNodeLabel: "later-node" }} />,
+    );
     expect(screen.getByText("refreshed by the run")).toBeTruthy();
   });
 
@@ -1745,6 +1821,7 @@ describe("FilesPanel diff range", () => {
 
   async function mount(workItem: WorkItem) {
     let view!: ReturnType<typeof render>;
+    let runs = 0;
     await act(async () => {
       view = render(<FilesPanel workItem={workItem} />);
     });
@@ -1752,9 +1829,11 @@ describe("FilesPanel diff range", () => {
     return {
       /** The parent hands down a fresh copy of the same item, as it does when the run advances. */
       refresh: async () => {
-        await act(async () => {
-          view.rerender(<FilesPanel workItem={{ ...workItem }} />);
-        });
+        await rerenderThroughDebounce(
+          view,
+          FILES_REFRESH_DEBOUNCE_MS,
+          <FilesPanel workItem={{ ...workItem, currentLoopRunId: `run-${++runs}` }} />,
+        );
         await settle(4);
       },
       switchTo: async (next: WorkItem) => {
