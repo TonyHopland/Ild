@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { loopRunService } from "../../services/auth";
-import RestorePodButton, { isPodLost } from "./RestorePodButton";
+import { RestorePod, isPodLost, useRestoreNote } from "./RestorePodButton";
 import type { ContainerStats as Stats } from "../../types";
 
 /** How often the figures are read while the tab is open. */
@@ -90,10 +90,13 @@ export default function ContainerStats({
   const [podLost, setPodLost] = useState(false);
   // Bumped after a restore, so the reads start again at once.
   const [restored, setRestored] = useState(0);
-  const [restoreNote, setRestoreNote] = useState<string | null>(null);
+  const restore = useRestoreNote();
+  const { readStarted } = restore;
 
   useEffect(() => {
     if (!active) return;
+    // The reads a restore starts show its note; the ones after them end it.
+    readStarted();
     let cancelled = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const read = async () => {
@@ -116,7 +119,7 @@ export default function ContainerStats({
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [loopRunId, active, restored]);
+  }, [loopRunId, active, restored, readStarted]);
 
   let body;
   if (stats === null && !failed) {
@@ -170,18 +173,7 @@ export default function ContainerStats({
   } else if (stats?.state === "stopped" && !failed) {
     body = <p className="wiv2-stats-note">Container not running</p>;
   } else if (podLost) {
-    body = (
-      <>
-        <p className="wiv2-stats-note">The run's pod no longer exists.</p>
-        <RestorePodButton
-          workItemId={workItemId}
-          onRestored={(message) => {
-            setRestoreNote(message);
-            setRestored((n) => n + 1);
-          }}
-        />
-      </>
-    );
+    body = <p className="wiv2-stats-note">The run's pod no longer exists.</p>;
   } else {
     body = <p className="wiv2-stats-note">Stats unavailable</p>;
   }
@@ -189,11 +181,12 @@ export default function ContainerStats({
   return (
     <div className="wiv2-container-stats" aria-label="Container stats" role="region">
       {body}
-      {restoreNote && !podLost && (
-        <p className="wiv2-stats-note" role="status">
-          {restoreNote}
-        </p>
-      )}
+      <RestorePod
+        workItemId={workItemId}
+        lost={podLost}
+        restore={restore}
+        reload={() => setRestored((n) => n + 1)}
+      />
     </div>
   );
 }

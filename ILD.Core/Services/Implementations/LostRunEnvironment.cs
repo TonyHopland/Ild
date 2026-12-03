@@ -18,12 +18,18 @@ internal static class LostRunEnvironment
         try
         {
             if (await host.RecoverAsync(run.Id, ct) is not { } recovered) return;
-            logger.LogWarning("Run {RunId}: {Recovered}", run.Id, recovered);
-            if (events is not null) await events.AppendAsync(run.Id, EventType.RunRecovered, recovered, nodeId);
+            await RecordAsync(events, logger, LogLevel.Warning, run.Id, recovered, nodeId);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             logger.LogWarning(ex, "Run {RunId}: its lost environment could not be made again", run.Id);
         }
+    }
+
+    /// <summary>Logs what came back of a run's lost environment and appends it to the run as <see cref="EventType.RunRecovered"/>.</summary>
+    public static async Task RecordAsync(IEventLogService? events, ILogger logger, LogLevel level, Guid runId, string recovered, Guid? nodeId = null)
+    {
+        logger.Log(level, "Run {RunId}: {Recovered}", runId, recovered);
+        if (events is not null) await events.AppendAsync(runId, EventType.RunRecovered, recovered, nodeId);
     }
 }

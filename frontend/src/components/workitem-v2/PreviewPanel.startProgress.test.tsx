@@ -61,6 +61,7 @@ function renderPanel(
     previewLoading: false,
     previewStarting: false,
     previewError: null,
+    previewRestore: { note: null, noted: () => {}, clear: () => {}, readStarted: () => {} },
     repositories: [],
     reloadRepositories: async () => {},
     refreshPreview: async () => {},

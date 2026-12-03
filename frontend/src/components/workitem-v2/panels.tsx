@@ -27,7 +27,7 @@ import { feedbackReasonLabel, pillClass, type Tone } from "../../utils/labels";
 import { failureMessage } from "./RunDetailSections";
 import { repositoryName } from "../../utils/repositoryName";
 import { PR_AWAITING_MERGE } from "./offers";
-import RestorePodButton from "./RestorePodButton";
+import { RestorePod } from "./RestorePodButton";
 import {
   NODE_FAILED,
   nodeOffersResume,
@@ -981,8 +981,6 @@ function RepoEnvEditor({
 export function PreviewPanel({ workItem, detail }: { workItem: WorkItem; detail: WorkItemDetail }) {
   const { preview, previewLoading, previewStarting, previewError, previewPodLost } = detail;
 
-  const [restoreNote, setRestoreNote] = useState<string | null>(null);
-
   // User-edited port overrides keyed by port alias. Only touched aliases live
   // here so untouched services keep the backend's automatic port allocation.
   const [portInputs, setPortInputs] = useState<Record<string, string>>({});
@@ -1042,20 +1040,12 @@ export function PreviewPanel({ workItem, detail }: { workItem: WorkItem; detail:
         </div>
       )}
       {previewError && <div className="preview-message preview-error">{previewError}</div>}
-      {restoreNote && !previewError && (
-        <div className="preview-message" role="status">
-          {restoreNote}
-        </div>
-      )}
-      {previewError && previewPodLost && (
-        <RestorePodButton
-          workItemId={workItem.id}
-          onRestored={(message) => {
-            setRestoreNote(message);
-            void detail.refreshPreview();
-          }}
-        />
-      )}
+      <RestorePod
+        workItemId={workItem.id}
+        lost={!!previewError && previewPodLost}
+        restore={detail.previewRestore}
+        reload={() => void detail.refreshPreview()}
+      />
       {!previewError && preview?.message && (
         <div className="preview-message">{preview.message}</div>
       )}

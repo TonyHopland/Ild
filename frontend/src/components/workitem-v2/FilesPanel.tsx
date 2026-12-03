@@ -9,7 +9,7 @@ import {
   WorktreeDiffRange,
 } from "../../types";
 import { workItemService } from "../../services/auth";
-import RestorePodButton, { isPodLost } from "./RestorePodButton";
+import { RestorePod, isPodLost, useRestoreNote } from "./RestorePodButton";
 import { buildFileTree, FileTreeNode } from "../../utils/fileTree";
 import {
   ALL_CHANGES,
@@ -154,7 +154,7 @@ export default function FilesPanel({ workItem }: { workItem: WorkItem }) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [podLost, setPodLost] = useState(false);
-  const [restoreNote, setRestoreNote] = useState<string | null>(null);
+  const restore = useRestoreNote();
   const [changesOnly, setChangesOnly] = useState(false);
   // Folder expansion defaults differ by scope: the "All files" view starts
   // collapsed (VS-style), while the "Changes" view starts expanded (PR-style).
@@ -215,6 +215,7 @@ export default function FilesPanel({ workItem }: { workItem: WorkItem }) {
   const refresh = useCallback(
     async (showLoading: boolean) => {
       const request = ++listRequestRef.current;
+      restore.readStarted();
       if (!workItem.worktreePath) {
         setFiles([]);
         return;
@@ -238,7 +239,7 @@ export default function FilesPanel({ workItem }: { workItem: WorkItem }) {
         if (listRequestRef.current === request) setLoading(false);
       }
     },
-    [workItem.id, workItem.worktreePath],
+    [workItem.id, workItem.worktreePath, restore.readStarted],
   );
 
   const loadCommits = useCallback(async () => {
@@ -551,21 +552,15 @@ export default function FilesPanel({ workItem }: { workItem: WorkItem }) {
         <div className="wiv2-files-list">
           {loading && <div className="wiv2-empty">Loading files…</div>}
           {error && <div className="preview-message preview-error">{error}</div>}
-          {restoreNote && !error && (
-            <div className="preview-message" role="status">
-              {restoreNote}
-            </div>
-          )}
-          {error && podLost && (
-            <RestorePodButton
-              workItemId={workItem.id}
-              onRestored={(message) => {
-                setRestoreNote(message);
-                void refresh(true);
-                void loadCommits();
-              }}
-            />
-          )}
+          <RestorePod
+            workItemId={workItem.id}
+            lost={error !== null && podLost}
+            restore={restore}
+            reload={() => {
+              void refresh(true);
+              void loadCommits();
+            }}
+          />
           {!loading && !error && visibleFiles.length === 0 && (
             <div className="wiv2-empty">
               {!changesOnly

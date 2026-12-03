@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test, vi } from "vite-plus/test";
 import { render, screen, fireEvent, cleanup, act } from "@testing-library/react";
 import FilesPanel from "./FilesPanel";
 import ContainerStats from "./ContainerStats";
-import RestorePodButton from "./RestorePodButton";
+import RestorePodButton, { RestorePod, useRestoreNote } from "./RestorePodButton";
 import { PreviewPanel } from "./panels";
 import { WorkItem, WorkItemStatus } from "../../types";
 import type { WorkItemDetail } from "./useWorkItemDetail";
@@ -104,6 +104,7 @@ describe("Restore pod", () => {
       previewLoading: false,
       previewError: LOST.message,
       previewPodLost: true,
+      previewRestore: { note: null, noted: vi.fn(), clear: vi.fn(), readStarted: vi.fn() },
       repositories: [],
       reloadRepositories: async () => {},
       refreshPreview,
@@ -122,6 +123,7 @@ describe("Restore pod", () => {
       previewLoading: false,
       previewError: "nope",
       previewPodLost: false,
+      previewRestore: { note: null, noted: vi.fn(), clear: vi.fn(), readStarted: vi.fn() },
       repositories: [],
       reloadRepositories: async () => {},
     } as unknown as WorkItemDetail;
@@ -168,5 +170,59 @@ describe("Restore pod", () => {
     await act(async () => fail({ status: 409, message: "Nothing to make it from." }));
     expect(screen.getByRole("alert").textContent).toBe("Nothing to make it from.");
     expect(screen.getByRole("button", { name: "Restore pod" })).toBeTruthy();
+  });
+});
+
+describe("Restore pod note", () => {
+  function Harness({ lost }: { lost: boolean }) {
+    const restore = useRestoreNote();
+    return (
+      <>
+        <button onClick={() => restore.readStarted()}>read</button>
+        <RestorePod
+          workItemId="wi-1"
+          lost={lost}
+          restore={restore}
+          reload={() => restore.readStarted()}
+        />
+      </>
+    );
+  }
+
+  test("what came back stays through the read the restore starts, ends with the next read, and never returns", async () => {
+    vi.spyOn(authServices.workItemService, "restorePod").mockResolvedValue({
+      restored: true,
+      message: "Back from the checkpoint.",
+    });
+    const view = render(<Harness lost />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Restore pod" }));
+    await flush();
+    view.rerender(<Harness lost={false} />);
+    expect(screen.getByText("Back from the checkpoint.")).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "read" }));
+    expect(screen.queryByText("Back from the checkpoint.")).toBeNull();
+
+    view.rerender(<Harness lost />);
+    view.rerender(<Harness lost={false} />);
+    expect(screen.queryByText("Back from the checkpoint.")).toBeNull();
+  });
+
+  test("a note is dropped when the pod is lost again", async () => {
+    vi.spyOn(authServices.workItemService, "restorePod").mockResolvedValue({
+      restored: true,
+      message: "First time.",
+    });
+    const view = render(<Harness lost />);
+    fireEvent.click(screen.getByRole("button", { name: "Restore pod" }));
+    await flush();
+    view.rerender(<Harness lost={false} />);
+    expect(screen.getByText("First time.")).toBeTruthy();
+
+    view.rerender(<Harness lost />);
+    view.rerender(<Harness lost={false} />);
+
+    expect(screen.queryByText("First time.")).toBeNull();
   });
 });

@@ -724,25 +724,27 @@ public class LoopRunsController : ControllerBase
     /// </summary>
     /// <remarks>409 <c>run-pod-lost</c> when the run's pod no longer exists.</remarks>
     [HttpGet("{id}/container-stats")]
-    public async Task<IActionResult> GetContainerStats(string id)
+    public async Task<IActionResult> GetContainerStats(string id, [FromServices] IRunPodRestorer pods)
     {
         if (!Guid.TryParse(id, out var guid))
             return BadRequest(new { error = "Invalid GUID" });
 
         var run = await _loopRunStore.GetByIdAsync(guid);
         if (run is null) return NotFound();
-        // The tab offers to restore the pod rather than read "unavailable" (ADR-0040).
-        if (!string.IsNullOrEmpty(run.WorktreePath)
-            && await HttpContext.RequestServices.GetRequiredService<IRunPodRestorer>().IsLostAsync(run.WorktreePath, HttpContext.RequestAborted))
-            return Conflict(new { error = RunTermination.LostText("pod"), code = "run-pod-lost" });
         var op = HttpContext.RequestServices.GetRunHostOperator();
-        if (op.Kind != RunHostKind.Container || HttpContext.RequestServices.GetRunHolders().RunOf(run.WorktreePath) is not { } owner)
-            return Ok(new { state = "unavailable" });
+        var owner = op.Kind == RunHostKind.Container ? HttpContext.RequestServices.GetRunHolders().RunOf(run.WorktreePath) : null;
 
-        ContainerStats? stats;
-        try { stats = await op.GetStatsAsync(owner, HttpContext.RequestAborted); }
-        catch (Exception ex) when (ex is not OperationCanceledException) { stats = null; }
-        if (stats is null) return Ok(new { state = "unavailable" });
+        ContainerStats? stats = null;
+        if (owner is { } askable)
+        {
+            try { stats = await op.GetStatsAsync(askable, HttpContext.RequestAborted); }
+            catch (Exception ex) when (ex is not OperationCanceledException) { stats = null; }
+        }
+        // Only when there are no figures is the pod looked for: the tab then offers to restore it rather than read "unavailable" (ADR-0040).
+        if (stats is not { Running: true } && !string.IsNullOrEmpty(run.WorktreePath)
+            && await pods.LostRunAsync(run.WorktreePath, HttpContext.RequestAborted) is not null)
+            return Conflict(new RunPodLostResponse(RunTermination.LostText("pod"), RunPodLostResponse.RunPodLost));
+        if (owner is null || stats is null) return Ok(new { state = "unavailable" });
         if (!stats.Running) return Ok(new { state = "stopped" });
         return Ok(new
         {
@@ -757,4 +759,10 @@ public class LoopRunsController : ControllerBase
             diskWriteBytes = stats.DiskWriteBytes,
         });
     }
+}
+
+/// <summary>The 409 body for a call that needs a run's pod when it is gone; the UI offers to restore it on <see cref="Code"/>.</summary>
+public sealed record RunPodLostResponse(string Error, string Code)
+{
+    public const string RunPodLost = "run-pod-lost";
 }

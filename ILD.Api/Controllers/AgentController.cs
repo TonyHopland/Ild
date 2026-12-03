@@ -622,7 +622,7 @@ public class AgentController : ControllerBase, IActionFilter
         if (await CallerMayTouchAsync(id) is { } forbidden)
             return forbidden;
 
-        return await ForCallerAsync(id, _preview.StartAsync(id, request));
+        return await ForCallerAsync(id, _preview.StartAsync(id, request, HttpContext.RequestAborted));
     }
 
     [HttpPost("workitems/{id}/preview/stop")]
@@ -640,7 +640,7 @@ public class AgentController : ControllerBase, IActionFilter
         if (await CallerMayTouchAsync(id) is { } forbidden)
             return forbidden;
 
-        return await ForCallerAsync(id, _preview.StartServiceAsync(id, service, request, startDependencies: false));
+        return await ForCallerAsync(id, _preview.StartServiceAsync(id, service, request, startDependencies: false, HttpContext.RequestAborted));
     }
 
     [HttpPost("workitems/{id}/preview/services/{service}/stop")]

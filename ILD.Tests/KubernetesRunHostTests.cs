@@ -1866,6 +1866,19 @@ public sealed class KubernetesRunHostTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Two_requests_to_make_a_lost_pod_again_at_once_make_it_once_and_the_second_finds_it_there()
+    {
+        await CreateRunAsync();
+        var ct = TestContext.Current.CancellationToken;
+        await _api.Client().CoreV1.DeleteNamespacedPodAsync(Name(_run), FakeKubernetesApi.Namespace, cancellationToken: ct);
+
+        var answers = await Task.WhenAll(_host.RecoverAsync(_run, ct), _host.RecoverAsync(_run, ct), _host.RecoverAsync(_run, ct));
+
+        Assert.Single(answers, a => a is not null);
+        Assert.Equal(2, _api.Created.Count(c => c == $"pods/{Name(_run)}"));
+    }
+
+    [Fact]
     public async Task A_run_with_no_record_of_what_it_was_made_from_is_not_made_again()
     {
         await CreateRunAsync();

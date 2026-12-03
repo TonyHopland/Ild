@@ -406,16 +406,16 @@ public class WorkItemsController : ControllerBase
         => (await _preview.GetStatusAsync(id)).ToActionResult();
 
     [HttpPost("{id}/preview/start")]
-    public async Task<IActionResult> StartPreview(string id, [FromBody] WorktreePreviewStartRequest? request)
-        => (await _preview.StartAsync(id, request)).ToActionResult();
+    public async Task<IActionResult> StartPreview(string id, [FromBody] WorktreePreviewStartRequest? request, CancellationToken ct)
+        => (await _preview.StartAsync(id, request, ct)).ToActionResult();
 
     [HttpPost("{id}/preview/stop")]
     public async Task<IActionResult> StopPreview(string id)
         => (await _preview.StopAsync(id)).ToActionResult();
 
     [HttpPost("{id}/preview/services/{service}/start")]
-    public async Task<IActionResult> StartPreviewService(string id, string service, [FromBody] WorktreePreviewStartRequest? request)
-        => (await _preview.StartServiceAsync(id, service, request, startDependencies: request?.StartDependencies == true)).ToActionResult();
+    public async Task<IActionResult> StartPreviewService(string id, string service, [FromBody] WorktreePreviewStartRequest? request, CancellationToken ct)
+        => (await _preview.StartServiceAsync(id, service, request, startDependencies: request?.StartDependencies == true, ct)).ToActionResult();
 
     [HttpPost("{id}/preview/services/{service}/stop")]
     public async Task<IActionResult> StopPreviewService(string id, string service)

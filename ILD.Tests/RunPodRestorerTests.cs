@@ -4,6 +4,7 @@ using ILD.Core.Services.Interfaces;
 using ILD.Core.Services.RunHosts;
 using ILD.Data.Entities;
 using ILD.Data.Enums;
+using ILD.Data.Stores.Interfaces;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
@@ -18,7 +19,8 @@ public class RunPodRestorerTests
 
     private sealed class Harness : IDisposable
     {
-        public TestDb Db { get; } = new();
+        /// <summary>Strict, with only the lookup of the run: any write or status transition the restorer made would throw.</summary>
+        public Mock<ILoopRunStore> Store { get; } = new(MockBehavior.Strict);
         public Mock<IRunHost> Host { get; } = new();
         public Mock<IEventLogService> Events { get; } = new();
         public LoopRun Run { get; }
@@ -26,19 +28,11 @@ public class RunPodRestorerTests
 
         public Harness(LoopRunStatus status = LoopRunStatus.WaitingHuman)
         {
-            var template = new LoopTemplate { Id = Guid.NewGuid(), Name = "t" };
-            var version = new LoopTemplateVersion { Id = Guid.NewGuid(), LoopTemplateId = template.Id, VersionNumber = 1 };
-            Run = new LoopRun
-            {
-                Id = Guid.NewGuid(), WorkItemId = "1", LoopTemplateVersionId = version.Id, Status = status,
-                WorktreePath = Worktree, StartedAt = DateTime.UtcNow, CreatedAt = DateTime.UtcNow,
-            };
-            Db.Context.LoopTemplates.Add(template);
-            Db.Context.LoopTemplateVersions.Add(version);
-            Db.Context.LoopRuns.Add(Run);
-            Db.Context.SaveChanges();
+            Run = new LoopRun { Id = Guid.NewGuid(), WorkItemId = "1", Status = status, WorktreePath = Worktree };
+            Store.Setup(s => s.GetByWorktreePathAsync(Worktree)).ReturnsAsync(Run);
+            Store.Setup(s => s.GetByWorktreePathAsync(It.Is<string>(p => p != Worktree))).ReturnsAsync((LoopRun?)null);
             Host.SetupGet(x => x.Kind).Returns(RunHostKind.Kubernetes);
-            Restorer = new RunPodRestorer(Db.LoopRuns, Host.Object, Events.Object, NullLogger<RunPodRestorer>.Instance);
+            Restorer = new RunPodRestorer(Store.Object, Host.Object, Events.Object, NullLogger<RunPodRestorer>.Instance);
         }
 
         public void PodGone(string? recovered)
@@ -48,7 +42,7 @@ public class RunPodRestorerTests
                 .ReturnsAsync(recovered is null ? new RunTermination(RunTerminationKind.PodLost) : null);
         }
 
-        public void Dispose() => Db.Dispose();
+        public void Dispose() { }
     }
 
     [Fact]
@@ -62,8 +56,10 @@ public class RunPodRestorerTests
         Assert.Equal(RunPodRestoreOutcome.Restored, result.Outcome);
         Assert.Contains("all of it is back", result.Message);
         h.Events.Verify(e => e.AppendAsync(h.Run.Id, EventType.RunRecovered, result.Message, null, null, null), Times.Once);
-        h.Db.Context.ChangeTracker.Clear();
-        Assert.Equal(LoopRunStatus.WaitingHuman, h.Db.Context.LoopRuns.Single(r => r.Id == h.Run.Id).Status);
+        // The strict store would have thrown at any write; the run object is the one it was given.
+        h.Store.Verify(s => s.GetByWorktreePathAsync(Worktree), Times.Once);
+        h.Store.VerifyNoOtherCalls();
+        Assert.Equal(LoopRunStatus.WaitingHuman, h.Run.Status);
     }
 
     [Fact]
@@ -88,12 +84,26 @@ public class RunPodRestorerTests
     }
 
     [Fact]
+    public async Task A_host_that_cannot_make_a_run_again_says_so_instead_of_claiming_the_pod_is_there()
+    {
+        using var h = new Harness();
+        h.Host.SetupGet(x => x.Kind).Returns(RunHostKind.Container);
+        h.Host.Setup(x => x.RecoverAsync(h.Run.Id, It.IsAny<CancellationToken>())).ReturnsAsync((string?)null);
+
+        var result = await h.Restorer.RestoreAsync(Worktree, Ct);
+
+        Assert.Equal(RunPodRestoreOutcome.CannotRestore, result.Outcome);
+        Assert.DoesNotContain("already present", result.Message);
+        h.Host.Verify(x => x.RecoverAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
     public async Task A_worktree_no_run_holds_is_no_run()
     {
         using var h = new Harness();
 
         Assert.Equal(RunPodRestoreOutcome.NoRun, (await h.Restorer.RestoreAsync("/elsewhere", Ct)).Outcome);
-        Assert.False(await h.Restorer.IsLostAsync("/elsewhere", Ct));
+        Assert.Null(await h.Restorer.LostRunAsync("/elsewhere", Ct));
     }
 
     [Fact]
@@ -101,10 +111,10 @@ public class RunPodRestorerTests
     {
         using var h = new Harness();
         h.PodGone(null);
-        Assert.True(await h.Restorer.IsLostAsync(Worktree, Ct));
+        Assert.Equal(h.Run.Id, await h.Restorer.LostRunAsync(Worktree, Ct));
 
         h.Host.Setup(x => x.GetTerminationAsync(h.Run.Id, It.IsAny<DateTimeOffset?>(), It.IsAny<CancellationToken>())).ReturnsAsync((RunTermination?)null);
-        Assert.False(await h.Restorer.IsLostAsync(Worktree, Ct));
+        Assert.Null(await h.Restorer.LostRunAsync(Worktree, Ct));
     }
 
     [Fact]
@@ -114,7 +124,7 @@ public class RunPodRestorerTests
         h.Host.SetupGet(x => x.Kind).Returns(RunHostKind.Container);
         h.PodGone(null);
 
-        Assert.False(await h.Restorer.IsLostAsync(Worktree, Ct));
+        Assert.Null(await h.Restorer.LostRunAsync(Worktree, Ct));
     }
 
     [Theory]

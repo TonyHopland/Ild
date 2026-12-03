@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { workItemService } from "../../services/auth";
 import type { ApiError } from "../../types";
 
@@ -10,10 +10,71 @@ export function isPodLost(error: unknown): boolean {
 }
 
 /**
- * Offered where the run's pod is needed and gone: makes it again with the work it kept, without running a node or messaging the AI.
- * Shows progress and a failure; on success calls `onRestored` with what came back, which the tab shows once it has read again
- * (the button itself is gone by then).
+ * What a restore said, kept after the button is gone (the tab has read again and no longer needs the pod). It lasts until the
+ * read after that one starts, and is dropped when the pod is lost again, so a stale note never comes back.
  */
+export function useRestoreNote() {
+  const [note, setNote] = useState<string | null>(null);
+  // The read a restore starts is the one that shows its note; the next read ends it.
+  const ownRead = useRef(false);
+
+  const noted = useCallback((message: string) => {
+    ownRead.current = true;
+    setNote(message);
+  }, []);
+  const clear = useCallback(() => {
+    ownRead.current = false;
+    setNote(null);
+  }, []);
+  const readStarted = useCallback(() => {
+    if (ownRead.current) ownRead.current = false;
+    else setNote(null);
+  }, []);
+
+  return { note, noted, clear, readStarted };
+}
+
+export type RestoreNote = ReturnType<typeof useRestoreNote>;
+
+/**
+ * Where a tab needs the run's pod: the Restore pod button while it is `lost`, then what came back. `reload` makes the tab read again;
+ * call `restore.readStarted()` at the start of each of its reads.
+ */
+export function RestorePod({
+  workItemId,
+  lost,
+  restore,
+  reload,
+}: {
+  workItemId: string;
+  lost: boolean;
+  restore: RestoreNote;
+  reload: () => void;
+}) {
+  const { clear } = restore;
+  useEffect(() => {
+    if (lost) clear();
+  }, [lost, clear]);
+
+  if (lost) {
+    return (
+      <RestorePodButton
+        workItemId={workItemId}
+        onRestored={(message) => {
+          restore.noted(message);
+          reload();
+        }}
+      />
+    );
+  }
+  return restore.note ? (
+    <div className="preview-message" role="status">
+      {restore.note}
+    </div>
+  ) : null;
+}
+
+/** Makes the run's lost pod again, without running a node or messaging the AI. Shows progress and a failure; a success goes to `onRestored`. */
 export default function RestorePodButton({
   workItemId,
   onRestored,

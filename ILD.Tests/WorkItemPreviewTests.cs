@@ -52,9 +52,9 @@ public class WorkItemPreviewTests
     public static IEnumerable<object[]> Routes()
     {
         yield return Route("status", (m, id) => m.GetStatusAsync(id));
-        yield return Route("start", (m, id) => m.StartAsync(id, new WorktreePreviewStartRequest()));
+        yield return Route("start", (m, id) => m.StartAsync(id, new WorktreePreviewStartRequest(), TestContext.Current.CancellationToken));
         yield return Route("stop", (m, id) => m.StopAsync(id));
-        yield return Route("start-service", (m, id) => m.StartServiceAsync(id, "web", new WorktreePreviewStartRequest(), false));
+        yield return Route("start-service", (m, id) => m.StartServiceAsync(id, "web", new WorktreePreviewStartRequest(), false, TestContext.Current.CancellationToken));
         yield return Route("stop-service", (m, id) => m.StopServiceAsync(id, "web"));
         yield return Route("get-config", (m, id) => m.GetServiceConfigAsync(id, "web"));
         yield return Route("update-config", (m, id) => m.UpdateServiceConfigAsync(id, "web", new WorktreePreviewServiceConfigUpdateRequest { Config = "{}" }));
@@ -115,11 +115,11 @@ public class WorkItemPreviewTests
     public async Task Starting_a_preview_in_a_run_whose_pod_is_gone_is_a_pod_lost_refusal_and_nothing_starts(bool service)
     {
         using var h = new Harness();
-        h.Pods.Setup(p => p.IsLostAsync(WorktreePath, It.IsAny<CancellationToken>())).ReturnsAsync(true);
+        h.Pods.Setup(p => p.LostRunAsync(WorktreePath, It.IsAny<CancellationToken>())).ReturnsAsync(Guid.NewGuid());
 
         var result = service
-            ? await h.Module.StartServiceAsync(h.Id, "web", new WorktreePreviewStartRequest(), false)
-            : await h.Module.StartAsync(h.Id, new WorktreePreviewStartRequest { Wait = false });
+            ? await h.Module.StartServiceAsync(h.Id, "web", new WorktreePreviewStartRequest(), false, TestContext.Current.CancellationToken)
+            : await h.Module.StartAsync(h.Id, new WorktreePreviewStartRequest { Wait = false }, TestContext.Current.CancellationToken);
 
         AssertRefused(result, PreviewRefusal.PodLost);
         Assert.IsType<ConflictObjectResult>(result.ToActionResult());
@@ -166,9 +166,9 @@ public class WorkItemPreviewTests
         await h.Module.GetLogAsync(h.Id, "web");
         h.NoBroadcast();
 
-        await h.Module.StartAsync(h.Id, null);
+        await h.Module.StartAsync(h.Id, null, TestContext.Current.CancellationToken);
         await h.Module.StopAsync(h.Id);
-        await h.Module.StartServiceAsync(h.Id, "web", null, false);
+        await h.Module.StartServiceAsync(h.Id, "web", null, false, TestContext.Current.CancellationToken);
         await h.Module.StopServiceAsync(h.Id, "web");
         h.Notifier.Verify(n => n.PreviewStateChangedAsync(h.Id), Times.Exactly(4));
     }
@@ -184,7 +184,7 @@ public class WorkItemPreviewTests
         h.Preview.Setup(p => p.BeginStartAsync(WorktreePath, It.IsAny<WorktreePreviewStartOptions?>(), It.IsAny<CancellationToken>())).ReturnsAsync(Answer("starting"));
         var request = wait is { } w ? new WorktreePreviewStartRequest { Wait = w } : null;
 
-        var result = await h.Module.StartAsync(h.Id, request);
+        var result = await h.Module.StartAsync(h.Id, request, TestContext.Current.CancellationToken);
 
         Assert.Null(result.Refusal);
         var background = wait == false;
@@ -202,7 +202,7 @@ public class WorkItemPreviewTests
             .Callback<string, WorktreePreviewStartOptions?, CancellationToken>((_, o, _) => captured = o)
             .ReturnsAsync(Answer());
 
-        await h.Module.StartAsync(h.Id, new WorktreePreviewStartRequest { ProfileName = "app", SkipInstall = true, PublicHost = "h" });
+        await h.Module.StartAsync(h.Id, new WorktreePreviewStartRequest { ProfileName = "app", SkipInstall = true, PublicHost = "h" }, TestContext.Current.CancellationToken);
 
         Assert.Equal("app", captured!.ProfileName);
         Assert.True(captured.SkipInstall);
@@ -222,7 +222,7 @@ public class WorkItemPreviewTests
             .ReturnsAsync(Answer());
 
         // The request's own flag is ignored: the caller decides, and the agent route says false.
-        await h.Module.StartServiceAsync(h.Id, "web", new WorktreePreviewStartRequest { StartDependencies = !startDependencies }, startDependencies);
+        await h.Module.StartServiceAsync(h.Id, "web", new WorktreePreviewStartRequest { StartDependencies = !startDependencies }, startDependencies, TestContext.Current.CancellationToken);
 
         Assert.Equal(startDependencies, captured!.StartDependencies);
     }
@@ -236,7 +236,7 @@ public class WorkItemPreviewTests
             .Callback<string, WorktreePreviewStartOptions?, CancellationToken>((_, o, _) => captured = o)
             .ReturnsAsync(Answer());
 
-        await h.Module.StartAsync(h.Id, new WorktreePreviewStartRequest { StartDependencies = true });
+        await h.Module.StartAsync(h.Id, new WorktreePreviewStartRequest { StartDependencies = true }, TestContext.Current.CancellationToken);
 
         Assert.False(captured!.StartDependencies);
     }
@@ -248,7 +248,7 @@ public class WorkItemPreviewTests
     {
         using var h = new Harness(known: false);
 
-        AssertRefused(await h.Module.StartServiceAsync(h.Id, service, null, false), PreviewRefusal.Refused, "service is required.");
+        AssertRefused(await h.Module.StartServiceAsync(h.Id, service, null, false, TestContext.Current.CancellationToken), PreviewRefusal.Refused, "service is required.");
         AssertRefused(await h.Module.StopServiceAsync(h.Id, service), PreviewRefusal.Refused, "service is required.");
         AssertRefused(await h.Module.GetServiceConfigAsync(h.Id, service), PreviewRefusal.Refused, "service is required.");
         AssertRefused(await h.Module.GetLogAsync(h.Id, service), PreviewRefusal.Refused, "service is required.");
@@ -325,8 +325,8 @@ public class WorkItemPreviewTests
             .Callback<string, string, WorktreePreviewStartOptions?, CancellationToken>((_, _, o, _) => captured.Add(o))
             .ReturnsAsync(Answer());
 
-        await module.StartAsync(h.Id, new WorktreePreviewStartRequest());
-        await module.StartServiceAsync(h.Id, "web", new WorktreePreviewStartRequest(), false);
+        await module.StartAsync(h.Id, new WorktreePreviewStartRequest(), TestContext.Current.CancellationToken);
+        await module.StartServiceAsync(h.Id, "web", new WorktreePreviewStartRequest(), false, TestContext.Current.CancellationToken);
 
         Assert.Equal(2, captured.Count);
         Assert.All(captured, o => Assert.Equal("API_TOKEN=from-run-repo", o!.CustomEnv));
@@ -347,9 +347,9 @@ public class WorkItemPreviewTests
         var withRepository = ModuleOver(h, new WorkItemView { Title = "A title", WorktreePath = WorktreePath, RepositoryId = editedRepo, RunRepositoryId = runRepo });
         var withoutRepository = ModuleOver(h, new WorkItemView { Title = "A title", WorktreePath = WorktreePath });
 
-        await withRepository.StartAsync(h.Id, new WorktreePreviewStartRequest());
-        await withRepository.StartServiceAsync(h.Id, "web", new WorktreePreviewStartRequest(), false);
-        await withoutRepository.StartAsync(h.Id, new WorktreePreviewStartRequest());
+        await withRepository.StartAsync(h.Id, new WorktreePreviewStartRequest(), TestContext.Current.CancellationToken);
+        await withRepository.StartServiceAsync(h.Id, "web", new WorktreePreviewStartRequest(), false, TestContext.Current.CancellationToken);
+        await withoutRepository.StartAsync(h.Id, new WorktreePreviewStartRequest(), TestContext.Current.CancellationToken);
 
         var expected = new PreviewVolumeScope(runRepo, true, h.Id, "A title");
         Assert.Equal(3, captured.Count);

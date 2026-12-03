@@ -19,7 +19,7 @@ import {
   loopRunService,
   aiProviderService,
 } from "../../services/auth";
-import { isPodLost } from "./RestorePodButton";
+import { isPodLost, useRestoreNote } from "./RestorePodButton";
 import { useSignalR } from "../../hooks/useSignalR";
 import { useSharedWorkItemHub } from "../../hooks/useWorkItemHub";
 import { useAttachmentLimits, useAttachmentStaging } from "./useAttachmentStaging";
@@ -128,6 +128,7 @@ export function useWorkItemDetail(workItem: WorkItem | null, onSave: (wi: WorkIt
   const [previewStarting, setPreviewStarting] = useState(false);
   const [previewError, setPreviewError] = useState<string | null>(null);
   const [previewPodLost, setPreviewPodLost] = useState(false);
+  const previewRestore = useRestoreNote();
   const [pushBranchLoading, setPushBranchLoading] = useState(false);
   const [pushBranchError, setPushBranchError] = useState<string | null>(null);
   const [pushBranchMessage, setPushBranchMessage] = useState<string | null>(null);
@@ -341,6 +342,7 @@ export function useWorkItemDetail(workItem: WorkItem | null, onSave: (wi: WorkIt
   // write, whose stale snapshot would otherwise stay on screen with its controls locked.
   const readPreview = useCallback(
     async (quiet: boolean, clearOnFailure = false) => {
+      previewRestore.readStarted();
       if (!workItem?.id || !workItem.worktreePath) {
         if (!quiet) {
           setPreview(null);
@@ -374,7 +376,7 @@ export function useWorkItemDetail(workItem: WorkItem | null, onSave: (wi: WorkIt
         if (!quiet) setPreviewLoading(false);
       }
     },
-    [workItem?.id, workItem?.worktreePath],
+    [workItem?.id, workItem?.worktreePath, previewRestore.readStarted],
   );
 
   const refreshPreview = useCallback(() => readPreview(false), [readPreview]);
@@ -1127,6 +1129,7 @@ export function useWorkItemDetail(workItem: WorkItem | null, onSave: (wi: WorkIt
     previewStarting,
     previewError,
     previewPodLost,
+    previewRestore,
     refreshPreview,
     handleStartPreview,
     handleStopPreview,

@@ -1,6 +1,7 @@
 using ILD.Core.Services.RunHosts.Local;
 using ILD.Api.Controllers;
 using ILD.Api.Services;
+using ILD.Core.Services.Implementations;
 using ILD.Core.Services.Interfaces;
 using ILD.Core.Services.RunHosts;
 using ILD.Core.Services.RunHosts.Container;
@@ -93,13 +94,12 @@ public class LoopRunsControllerTests
         Assert.Equal("ild/wi-1-run-a", run.BranchName);
     }
 
-    private static LoopRunsController EditorController(LoopRun? run, Mock<IRunHost> host, bool podLost = false)
+    private static LoopRunsController EditorController(LoopRun? run, Mock<IRunHost> host)
     {
         var store = new Mock<ILoopRunStore>();
         if (run is not null) store.Setup(s => s.GetByIdAsync(run.Id)).ReturnsAsync(run);
         var controller = BuildController(store, new Mock<IRunReclaimer>());
-        controller.HttpContext.RequestServices = new ServiceCollection().AddSingleton(host.Object).AddSingleton(host.As<IRunHostOperator>().Object)
-            .AddSingleton(Mock.Of<ILD.Core.Services.Implementations.IRunPodRestorer>(p => p.IsLostAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()) == Task.FromResult(podLost))).BuildServiceProvider();
+        controller.HttpContext.RequestServices = new ServiceCollection().AddSingleton(host.Object).AddSingleton(host.As<IRunHostOperator>().Object).BuildServiceProvider();
         return controller;
     }
 
@@ -120,15 +120,33 @@ public class LoopRunsControllerTests
         return new LoopRun { Id = id, WorkItemId = "wi-1", Status = status, WorktreePath = RunPaths.WorkingDirectory(id) };
     }
 
+    private static IRunPodRestorer NotLost => Mock.Of<IRunPodRestorer>();
+
     [Fact]
-    public async Task ContainerStats_answer_run_pod_lost_when_the_runs_pod_no_longer_exists()
+    public async Task ContainerStats_without_figures_answer_run_pod_lost_when_the_runs_pod_no_longer_exists()
     {
         var run = ContainerRun();
+        var pods = new Mock<IRunPodRestorer>();
+        pods.Setup(p => p.LostRunAsync(run.WorktreePath!, It.IsAny<CancellationToken>())).ReturnsAsync(run.Id);
 
-        var result = await EditorController(run, EditorHost(RunHostKind.Container), podLost: true).GetContainerStats(run.Id.ToString());
+        var result = await EditorController(run, EditorHost(RunHostKind.Container)).GetContainerStats(run.Id.ToString(), pods.Object);
 
         var conflict = Assert.IsType<ConflictObjectResult>(result);
-        Assert.Equal("run-pod-lost", conflict.Value!.GetType().GetProperty("code")!.GetValue(conflict.Value));
+        Assert.Equal(new RunPodLostResponse(RunTermination.LostText("pod"), "run-pod-lost"), conflict.Value);
+    }
+
+    [Fact]
+    public async Task ContainerStats_with_figures_never_look_for_a_lost_pod()
+    {
+        var run = ContainerRun();
+        var host = EditorHost(RunHostKind.Container);
+        host.As<IRunHostOperator>().Setup(h => h.GetStatsAsync(run.Id, It.IsAny<CancellationToken>())).ReturnsAsync(new ContainerStats(true, CpuCores: 1));
+        var pods = new Mock<IRunPodRestorer>();
+
+        var result = await EditorController(run, host).GetContainerStats(run.Id.ToString(), pods.Object);
+
+        Assert.IsType<OkObjectResult>(result);
+        pods.VerifyNoOtherCalls();
     }
 
     [Fact]
@@ -139,7 +157,7 @@ public class LoopRunsControllerTests
         host.As<IRunHostOperator>().Setup(h => h.GetStatsAsync(run.Id, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new ContainerStats(true, CpuCores: 1.2, CpuLimitCores: 4, MemoryBytes: 100, MemoryLimitBytes: 200, NetworkRxBytes: 5));
 
-        var result = await EditorController(run, host).GetContainerStats(run.Id.ToString());
+        var result = await EditorController(run, host).GetContainerStats(run.Id.ToString(), NotLost);
 
         var payload = Assert.IsType<OkObjectResult>(result).Value!;
         object? Field(string name) => payload.GetType().GetProperty(name)!.GetValue(payload);
@@ -158,7 +176,7 @@ public class LoopRunsControllerTests
         var host = EditorHost(RunHostKind.Container);
         host.As<IRunHostOperator>().Setup(h => h.GetStatsAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync(ContainerStats.NotRunning);
 
-        var result = await EditorController(run, host).GetContainerStats(run.Id.ToString());
+        var result = await EditorController(run, host).GetContainerStats(run.Id.ToString(), NotLost);
 
         var payload = Assert.IsType<OkObjectResult>(result).Value!;
         Assert.Equal("stopped", payload.GetType().GetProperty("state")!.GetValue(payload));
@@ -173,7 +191,7 @@ public class LoopRunsControllerTests
         var host = EditorHost(kind);
         host.As<IRunHostOperator>().Setup(h => h.GetStatsAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync((ContainerStats?)null);
 
-        var result = await EditorController(run, host).GetContainerStats(run.Id.ToString());
+        var result = await EditorController(run, host).GetContainerStats(run.Id.ToString(), NotLost);
 
         var payload = Assert.IsType<OkObjectResult>(result).Value!;
         Assert.Equal("unavailable", payload.GetType().GetProperty("state")!.GetValue(payload));
@@ -186,7 +204,7 @@ public class LoopRunsControllerTests
         var host = EditorHost(RunHostKind.Container);
         host.As<IRunHostOperator>().Setup(h => h.GetStatsAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ThrowsAsync(new IOException("socket gone"));
 
-        var result = await EditorController(run, host).GetContainerStats(run.Id.ToString());
+        var result = await EditorController(run, host).GetContainerStats(run.Id.ToString(), NotLost);
 
         var payload = Assert.IsType<OkObjectResult>(result).Value!;
         Assert.Equal("unavailable", payload.GetType().GetProperty("state")!.GetValue(payload));
@@ -195,7 +213,7 @@ public class LoopRunsControllerTests
     [Fact]
     public async Task ContainerStats_is_not_found_for_an_unknown_run()
     {
-        var result = await EditorController(null, EditorHost(RunHostKind.Container)).GetContainerStats(Guid.NewGuid().ToString());
+        var result = await EditorController(null, EditorHost(RunHostKind.Container)).GetContainerStats(Guid.NewGuid().ToString(), NotLost);
 
         Assert.IsType<NotFoundResult>(result);
     }
