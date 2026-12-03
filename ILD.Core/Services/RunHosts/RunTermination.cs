@@ -67,6 +67,9 @@ public sealed record RunTermination(
 public sealed class RunPodLostException(Guid run, string text)
     : InvalidOperationException(text)
 {
+    /// <summary>The code of the API's 409 answer for a lost pod.</summary>
+    public const string Code = "run-pod-lost";
+
     public Guid Run { get; } = run;
 
     /// <summary>The lost pod behind <paramref name="failure"/>, however deep it was wrapped; null when that is not what failed.</summary>
@@ -77,3 +80,6 @@ public sealed class RunPodLostException(Guid run, string text)
         return null;
     }
 }
+
+/// <summary>The 409 body every API answer to a <see cref="RunPodLostException"/> carries; the UI offers to restore the pod on <see cref="RunPodLostException.Code"/>.</summary>
+public sealed record RunPodLostResponse(string Error, string Code = RunPodLostException.Code);

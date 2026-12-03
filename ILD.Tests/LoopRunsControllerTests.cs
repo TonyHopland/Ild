@@ -132,7 +132,7 @@ public class LoopRunsControllerTests
         var result = await EditorController(run, EditorHost(RunHostKind.Container)).GetContainerStats(run.Id.ToString(), pods.Object);
 
         var conflict = Assert.IsType<ConflictObjectResult>(result);
-        Assert.Equal(new RunPodLostResponse(RunTermination.LostText("pod"), "run-pod-lost"), conflict.Value);
+        Assert.Equal(new RunPodLostResponse(RunTermination.LostText("pod"), RunPodLostException.Code), conflict.Value);
     }
 
     [Fact]

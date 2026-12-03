@@ -57,7 +57,7 @@ public sealed class PreviewResult<T>
         null => new OkObjectResult(_value),
         PreviewRefusal.WorkItemNotFound => new NotFoundResult(),
         PreviewRefusal.ConfigNotFound => new NotFoundObjectResult(new { error = Message }),
-        PreviewRefusal.PodLost => new ConflictObjectResult(new { error = Message, code = "run-pod-lost" }),
+        PreviewRefusal.PodLost => new ConflictObjectResult(new RunPodLostResponse(Message ?? "")),
         _ => new BadRequestObjectResult(new { error = Message }),
     };
 }
