@@ -12,6 +12,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Browse repositories from a regular chat.** Tick **Repositories** when starting a chat to let it clone and read your repos.
 - **Bring back a lost run pod without messaging the AI.** Files, Preview and Container offer a **Restore pod** button when the pod is gone.
 
+### Security
+
+- **Updated `ws` to 7.5.14 and 8.23.0**, which fixes a denial of service from unbounded pong responses.
+
 ### Fixed
 
 - **Starting a preview in a run whose pod is gone now says so instead of staying on starting.**
