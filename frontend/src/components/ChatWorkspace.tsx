@@ -642,6 +642,8 @@ export default function ChatWorkspace({
       const next = new Set(prev);
       if (next.has(key)) next.delete(key);
       else next.add(key);
+      // Repositories works through ILD features, so it goes when they do.
+      if (key === "ild" && !next.has("ild")) next.delete("repositories");
       return next;
     });
   };

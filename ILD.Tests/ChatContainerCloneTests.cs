@@ -131,7 +131,7 @@ public sealed class ChatContainerCloneTests : IDisposable
 
         var result = await Cloner().CloneAsync(_chat, repo.Id.ToString(), branch: null, Ct);
 
-        Assert.Equal(ChatRepositoryCloneOutcome.NotScheduledChat, result.Outcome);
+        Assert.Equal(ChatRepositoryCloneOutcome.RepositoriesNotEnabled, result.Outcome);
         Assert.Contains("Repositories", result.Message);
     }
 

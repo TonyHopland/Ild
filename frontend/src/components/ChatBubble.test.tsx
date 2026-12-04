@@ -192,14 +192,21 @@ describe("ChatBubble", () => {
 
     fireEvent.click(repositories);
     expect(repositories.checked).toBe(true);
+
+    // Without ILD features the option is unticked and disabled, and stays off when they return.
     fireEvent.click(screen.getByLabelText("ILD features"));
+    expect(repositories.checked).toBe(false);
     expect(repositories.disabled).toBe(true);
     fireEvent.click(screen.getByLabelText("ILD features"));
+    expect(repositories.disabled).toBe(false);
+    expect(repositories.checked).toBe(false);
+
+    fireEvent.click(repositories);
     fireEvent.click(screen.getByText("Start chat"));
 
-    await waitFor(() =>
-      expect(chatService.start).toHaveBeenCalledWith("p1", ["repositories", "ild"]),
-    );
+    await waitFor(() => expect(chatService.start).toHaveBeenCalled());
+    const [, sent] = chatService.start.mock.calls[0] as [string, string[]];
+    expect([...sent].sort()).toEqual(["ild", "repositories"]);
   });
 
   test("starting a chat locks in the session and reveals the input box", async () => {

@@ -29,7 +29,7 @@ public static class ChatRepositoryCloneHttpResult
         var status = result.Outcome switch
         {
             ChatRepositoryCloneOutcome.UnknownChat
-                or ChatRepositoryCloneOutcome.NotScheduledChat
+                or ChatRepositoryCloneOutcome.RepositoriesNotEnabled
                 or ChatRepositoryCloneOutcome.NotAllowed => StatusCodes.Status403Forbidden,
             ChatRepositoryCloneOutcome.UnknownRepository
                 or ChatRepositoryCloneOutcome.BranchNotFound => StatusCodes.Status404NotFound,

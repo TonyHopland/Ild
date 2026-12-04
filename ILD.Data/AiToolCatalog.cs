@@ -31,6 +31,10 @@ public static class AiToolCatalog
     /// <summary>Only ILD's own tools, for a CLI whose workspace tools ILD cannot turn on or off.</summary>
     public static readonly IReadOnlyList<AiToolDefinition> IldOnlyTools = [IldTool];
 
+    /// <summary>The keys of a session's persisted tool allowlist (<c>ChatSession.ToolAllowlistCsv</c>).</summary>
+    public static string[] ParseAllowlist(string toolAllowlistCsv)
+        => toolAllowlistCsv.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+
     public static IReadOnlyList<string> GetDefaultToolKeys(AgentAdapterTraits traits)
         => traits.SupportedTools
             .Where(tool => tool.DefaultEnabled)

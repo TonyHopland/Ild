@@ -92,8 +92,8 @@ public sealed class ChatRepositoryCloner : IChatRepositoryCloner
         var schedule = chat.ScheduleId is { } scheduleId
             ? await _db.ChatSchedules.AsNoTracking().SingleOrDefaultAsync(s => s.Id == scheduleId, cancellationToken)
             : null;
-        if (schedule is null && !HasRepositoriesTool(chat.ToolAllowlistCsv))
-            return Refused(ChatRepositoryCloneOutcome.NotScheduledChat,
+        if (schedule is null && !AiToolCatalog.ParseAllowlist(chat.ToolAllowlistCsv).Contains(AiToolCatalog.Repositories, StringComparer.OrdinalIgnoreCase))
+            return Refused(ChatRepositoryCloneOutcome.RepositoriesNotEnabled,
                 "This chat cannot clone repositories: it needs the Repositories option, ticked when the chat starts, or a chat schedule whose repository allowlist decides which.");
 
         if (!Guid.TryParse(repositoryId, out var id) || await _providers.GetRepositoryByIdAsync(id) is not { } repo)
@@ -132,10 +132,6 @@ public sealed class ChatRepositoryCloner : IChatRepositoryCloner
             throw;
         }
     }
-
-    private static bool HasRepositoriesTool(string toolAllowlistCsv)
-        => toolAllowlistCsv.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-            .Contains(AiToolCatalog.Repositories, StringComparer.OrdinalIgnoreCase);
 
     private static bool Allows(ChatSchedule schedule, Guid repositoryId) => schedule.RepositoryScope switch
     {

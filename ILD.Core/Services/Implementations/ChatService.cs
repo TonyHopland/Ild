@@ -312,8 +312,7 @@ public sealed class ChatService : IChatService
             return;
         }
 
-        var tools = session.ToolAllowlistCsv
-            .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        var tools = AiToolCatalog.ParseAllowlist(session.ToolAllowlistCsv);
 
         // Resolve the ambient per-turn Chat Context (ADR-0011): a preamble naming
         // the open work item that is pushed into the model context, plus the
@@ -961,7 +960,7 @@ public sealed class ChatService : IChatService
             session.Name,
             session.AiProviderId,
             session.ProviderType,
-            session.ToolAllowlistCsv.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries),
+            AiToolCatalog.ParseAllowlist(session.ToolAllowlistCsv),
             session.CreatedAt,
             messages.Select(ToView).ToList());
 }

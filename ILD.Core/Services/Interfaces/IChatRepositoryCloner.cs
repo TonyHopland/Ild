@@ -31,8 +31,8 @@ public enum ChatRepositoryCloneOutcome
     /// <summary>The chat-session header names no chat.</summary>
     UnknownChat,
 
-    /// <summary>The chat was not started by a schedule (or its schedule was deleted), so it has no allowlist.</summary>
-    NotScheduledChat,
+    /// <summary>The chat has no schedule (or its schedule was deleted) and was not started with the Repositories option.</summary>
+    RepositoriesNotEnabled,
 
     /// <summary>The schedule's repository allowlist does not include the repository.</summary>
     NotAllowed,
