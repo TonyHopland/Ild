@@ -194,7 +194,11 @@ public sealed class ChatService : IChatService
         // Fail fast if no adapter handles the provider type.
         _ = _registry.ResolveForProvider(provider);
 
-        var normalizedTools = AiToolCatalog.NormalizeSelectedToolKeys(_registry.GetTraits(provider.Type), tools);
+        var normalizedTools = AiToolCatalog.NormalizeSelectedToolKeys(_registry.GetTraits(provider.Type), tools).ToList();
+        // Repository access works through the ild tool's MCP server, so it is kept only with it.
+        if (tools?.Contains(AiToolCatalog.Repositories, StringComparer.OrdinalIgnoreCase) == true
+            && normalizedTools.Contains(AiToolCatalog.Ild, StringComparer.OrdinalIgnoreCase))
+            normalizedTools.Add(AiToolCatalog.Repositories);
 
         var id = Guid.NewGuid();
         var scratchPath = _runHost.ChatFolderPath(id, _options.ScratchRoot);

@@ -178,6 +178,30 @@ describe("ChatBubble", () => {
     );
   });
 
+  test("the Repositories option is off by default, needs ILD features and is sent when ticked", async () => {
+    chatService.listHistory.mockResolvedValue([]);
+    aiProviderService.getAll.mockResolvedValue([provider]);
+    chatService.start.mockResolvedValue(chatSession({ name: null }));
+    chatService.getById.mockResolvedValue(chatSession({ name: null }));
+
+    await renderChatBubble();
+    fireEvent.click(await screen.findByLabelText("Open chat"));
+    fireEvent.change(await screen.findByLabelText("AI provider"), { target: { value: "p1" } });
+    const repositories = screen.getByLabelText("Repositories") as HTMLInputElement;
+    expect(repositories.checked).toBe(false);
+
+    fireEvent.click(repositories);
+    expect(repositories.checked).toBe(true);
+    fireEvent.click(screen.getByLabelText("ILD features"));
+    expect(repositories.disabled).toBe(true);
+    fireEvent.click(screen.getByLabelText("ILD features"));
+    fireEvent.click(screen.getByText("Start chat"));
+
+    await waitFor(() =>
+      expect(chatService.start).toHaveBeenCalledWith("p1", ["ild", "repositories"]),
+    );
+  });
+
   test("starting a chat locks in the session and reveals the input box", async () => {
     chatService.listHistory.mockResolvedValue([]);
     aiProviderService.getAll.mockResolvedValue([provider]);

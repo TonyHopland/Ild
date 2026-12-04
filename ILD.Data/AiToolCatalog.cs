@@ -9,6 +9,13 @@ public static class AiToolCatalog
     public const string Execute = "execute";
     public const string Ild = "ild";
 
+    /// <summary>
+    /// Chat-only: lets a regular chat clone any repository (ADR-0014). Not in any
+    /// adapter's supported tools, so loops never get it; <c>ChatService.StartAsync</c>
+    /// adds it to a chat's allowlist beside <see cref="Ild"/>.
+    /// </summary>
+    public const string Repositories = "repositories";
+
     private static readonly AiToolDefinition IldTool =
         new(Ild, "Ild", "Use ILD-specific tools such as work item and loop APIs.");
 

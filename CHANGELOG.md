@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Browse repositories from a regular chat.** Tick **Repositories** when starting a chat to let it clone and read your repos.
 - **Bring back a lost run pod without messaging the AI.** Files, Preview and Container offer a **Restore pod** button when the pod is gone.
 
 ### Fixed

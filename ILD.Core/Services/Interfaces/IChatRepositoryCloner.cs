@@ -1,7 +1,7 @@
 namespace ILD.Core.Services.Interfaces;
 
 /// <summary>
-/// Clones a repository into a scheduled chat's scratch folder, or updates the
+/// Clones a repository into a chat's scratch folder, or updates the
 /// clone it made there before, for the chat's <c>clone_repository</c> tool.
 /// ILD fetches its own base clone of the repository with the remote provider's
 /// credentials; the chat's clone is filled from that base clone by git running
