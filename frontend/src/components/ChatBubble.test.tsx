@@ -198,7 +198,7 @@ describe("ChatBubble", () => {
     fireEvent.click(screen.getByText("Start chat"));
 
     await waitFor(() =>
-      expect(chatService.start).toHaveBeenCalledWith("p1", ["ild", "repositories"]),
+      expect(chatService.start).toHaveBeenCalledWith("p1", ["repositories", "ild"]),
     );
   });
 
