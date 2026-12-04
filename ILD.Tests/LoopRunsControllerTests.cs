@@ -136,6 +136,33 @@ public class LoopRunsControllerTests
     }
 
     [Fact]
+    public async Task ContainerStats_on_Kubernetes_look_for_the_lost_pod_once_per_request_and_read_no_figures()
+    {
+        var run = ContainerRun();
+        var host = EditorHost(RunHostKind.Kubernetes);
+        var pods = new Mock<IRunPodRestorer>();
+        pods.Setup(p => p.LostRunAsync(run.WorktreePath!, It.IsAny<CancellationToken>())).ReturnsAsync(run.Id);
+
+        var result = await EditorController(run, host).GetContainerStats(run.Id.ToString(), pods.Object);
+
+        Assert.Equal(new RunPodLostResponse(RunTermination.LostText("pod"), RunPodLostException.Code), Assert.IsType<ConflictObjectResult>(result).Value);
+        pods.Verify(p => p.LostRunAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Once);
+        host.As<IRunHostOperator>().Verify(h => h.GetStatsAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task ContainerStats_on_Kubernetes_with_the_pod_there_are_unavailable_after_one_look()
+    {
+        var run = ContainerRun();
+        var pods = new Mock<IRunPodRestorer>();
+
+        var result = await EditorController(run, EditorHost(RunHostKind.Kubernetes)).GetContainerStats(run.Id.ToString(), pods.Object);
+
+        Assert.IsType<OkObjectResult>(result);
+        pods.Verify(p => p.LostRunAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
     public async Task ContainerStats_with_figures_never_look_for_a_lost_pod()
     {
         var run = ContainerRun();

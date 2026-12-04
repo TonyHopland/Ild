@@ -73,7 +73,8 @@ function Meter({ label, usage, limit, format, unit }: MeterProps) {
 }
 
 /**
- * The run container's CPU, memory, network and disk use, read every couple of seconds while `active`. Network and disk
+ * The run container's CPU, memory, network and disk use, read every couple of seconds while `active` and the answer is live figures; any
+ * other answer ends the polling, and a person reads again (Refresh, or a restore). Network and disk
  * show only when the container engine exposes them.
  */
 export default function ContainerStats({
@@ -88,38 +89,44 @@ export default function ContainerStats({
   const [stats, setStats] = useState<Stats | null>(null);
   const [failed, setFailed] = useState(false);
   const [podLost, setPodLost] = useState(false);
-  // Bumped after a restore, so the reads start again at once.
-  const [restored, setRestored] = useState(0);
+  // Whether the last answer was one to keep polling after: only live figures are. Any other answer ends the loop, and a person reads again.
+  const [polling, setPolling] = useState(false);
+  const [reading, setReading] = useState(false);
+  // Bumped by a restore or a Refresh, which read once more.
+  const [again, setAgain] = useState(0);
   const restore = useRestoreNote();
-  const { readStarted } = restore;
+  const readThrough = restore.read;
 
   useEffect(() => {
     if (!active) return;
-    // The reads a restore starts show its note; the ones after them end it.
-    readStarted();
     let cancelled = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const read = async () => {
+      setReading(true);
+      let keepPolling = false;
       try {
-        const next = await loopRunService.getContainerStats(loopRunId);
+        const next = await readThrough(() => loopRunService.getContainerStats(loopRunId));
         if (cancelled) return;
         setStats(next);
         setFailed(false);
         setPodLost(false);
+        keepPolling = next.state === "running";
       } catch (e) {
         if (cancelled) return;
         setFailed(true);
         setPodLost(isPodLost(e));
       }
+      setReading(false);
+      setPolling(keepPolling);
       // The next read starts once this one has answered, so a slow engine is never asked twice at once.
-      if (!cancelled) timer = setTimeout(() => void read(), STATS_POLL_MS);
+      if (keepPolling) timer = setTimeout(() => void read(), STATS_POLL_MS);
     };
     void read();
     return () => {
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [loopRunId, active, restored, readStarted]);
+  }, [loopRunId, active, again, readThrough]);
 
   let body;
   if (stats === null && !failed) {
@@ -185,8 +192,18 @@ export default function ContainerStats({
         workItemId={workItemId}
         lost={podLost}
         restore={restore}
-        reload={() => setRestored((n) => n + 1)}
+        reload={() => setAgain((n) => n + 1)}
       />
+      {!polling && (
+        <button
+          type="button"
+          className="btn btn-sm btn-ghost"
+          disabled={reading}
+          onClick={() => setAgain((n) => n + 1)}
+        >
+          {reading ? "Refreshing…" : failed || stats?.state !== "running" ? "Try again" : "Refresh"}
+        </button>
+      )}
     </div>
   );
 }

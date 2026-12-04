@@ -61,7 +61,12 @@ function renderPanel(
     previewLoading: false,
     previewStarting: false,
     previewError: null,
-    previewRestore: { note: null, noted: () => {}, clear: () => {}, readStarted: () => {} },
+    previewRestore: {
+      note: null,
+      noted: () => {},
+      clear: () => {},
+      read: <T,>(f: () => Promise<T>) => f(),
+    },
     repositories: [],
     reloadRepositories: async () => {},
     refreshPreview: async () => {},

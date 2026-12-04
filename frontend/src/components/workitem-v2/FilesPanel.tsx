@@ -215,7 +215,6 @@ export default function FilesPanel({ workItem }: { workItem: WorkItem }) {
   const refresh = useCallback(
     async (showLoading: boolean) => {
       const request = ++listRequestRef.current;
-      restore.readStarted();
       if (!workItem.worktreePath) {
         setFiles([]);
         return;
@@ -225,9 +224,11 @@ export default function FilesPanel({ workItem }: { workItem: WorkItem }) {
       setError(null);
       setPodLost(false);
       try {
-        const result = await (range
-          ? workItemService.getFiles(workItem.id, range)
-          : workItemService.getFiles(workItem.id));
+        const result = await restore.read(() =>
+          range
+            ? workItemService.getFiles(workItem.id, range)
+            : workItemService.getFiles(workItem.id),
+        );
         if (listRequestRef.current !== request) return;
         setFiles(Array.isArray(result?.files) ? result.files : []);
       } catch (e) {
@@ -239,7 +240,7 @@ export default function FilesPanel({ workItem }: { workItem: WorkItem }) {
         if (listRequestRef.current === request) setLoading(false);
       }
     },
-    [workItem.id, workItem.worktreePath, restore.readStarted],
+    [workItem.id, workItem.worktreePath, restore.read],
   );
 
   const loadCommits = useCallback(async () => {

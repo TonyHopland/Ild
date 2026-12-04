@@ -26,19 +26,21 @@ export function useRestoreNote() {
     ownRead.current = false;
     setNote(null);
   }, []);
-  const readStarted = useCallback(() => {
+  // Every read of a tab goes through this, so none can forget to end the note: the first one after a restore keeps it, the next drops it.
+  const read = useCallback(<T,>(fetch: () => Promise<T>): Promise<T> => {
     if (ownRead.current) ownRead.current = false;
     else setNote(null);
+    return fetch();
   }, []);
 
-  return { note, noted, clear, readStarted };
+  return { note, noted, clear, read };
 }
 
 export type RestoreNote = ReturnType<typeof useRestoreNote>;
 
 /**
  * Where a tab needs the run's pod: the Restore pod button while it is `lost`, then what came back. `reload` makes the tab read again;
- * call `restore.readStarted()` at the start of each of its reads.
+ * run each of its reads through `restore.read`, which ends the note.
  */
 export function RestorePod({
   workItemId,

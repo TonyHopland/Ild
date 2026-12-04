@@ -59,7 +59,12 @@ function makeDetail(): WorkItemDetail {
     preview: null,
     previewLoading: false,
     previewError: null,
-    previewRestore: { note: null, noted: () => {}, clear: () => {}, readStarted: () => {} },
+    previewRestore: {
+      note: null,
+      noted: () => {},
+      clear: () => {},
+      read: <T,>(f: () => Promise<T>) => f(),
+    },
     repositories: [repo("repo-a", "alpha"), repo("repo-b", "beta")],
     reloadRepositories: async () => {},
     handleStartPreview: async () => {},

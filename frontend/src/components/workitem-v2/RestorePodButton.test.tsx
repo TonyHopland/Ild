@@ -104,7 +104,12 @@ describe("Restore pod", () => {
       previewLoading: false,
       previewError: LOST.message,
       previewPodLost: true,
-      previewRestore: { note: null, noted: vi.fn(), clear: vi.fn(), readStarted: vi.fn() },
+      previewRestore: {
+        note: null,
+        noted: vi.fn(),
+        clear: vi.fn(),
+        read: <T,>(f: () => Promise<T>) => f(),
+      },
       repositories: [],
       reloadRepositories: async () => {},
       refreshPreview,
@@ -123,7 +128,12 @@ describe("Restore pod", () => {
       previewLoading: false,
       previewError: "nope",
       previewPodLost: false,
-      previewRestore: { note: null, noted: vi.fn(), clear: vi.fn(), readStarted: vi.fn() },
+      previewRestore: {
+        note: null,
+        noted: vi.fn(),
+        clear: vi.fn(),
+        read: <T,>(f: () => Promise<T>) => f(),
+      },
       repositories: [],
       reloadRepositories: async () => {},
     } as unknown as WorkItemDetail;
@@ -152,6 +162,28 @@ describe("Restore pod", () => {
     expect(screen.getByText("Back from the checkpoint.")).toBeTruthy();
   });
 
+  test("the Container tab's note ends with the read after the one the restore starts", async () => {
+    const stats = vi
+      .spyOn(authServices.loopRunService, "getContainerStats")
+      .mockRejectedValueOnce(LOST)
+      .mockResolvedValue({ state: "stopped" });
+    vi.spyOn(authServices.workItemService, "restorePod").mockResolvedValue({
+      restored: true,
+      message: "Back from the checkpoint.",
+    });
+    render(<ContainerStats loopRunId="run-1" workItemId="wi-1" active />);
+    await flush();
+    fireEvent.click(screen.getByRole("button", { name: "Restore pod" }));
+    await flush();
+    expect(screen.getByText("Back from the checkpoint.")).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await flush();
+
+    expect(stats).toHaveBeenCalledTimes(3);
+    expect(screen.queryByText("Back from the checkpoint.")).toBeNull();
+  });
+
   test("progress is shown while restoring and a failure is told", async () => {
     let fail: (e: unknown) => void = () => {};
     vi.spyOn(authServices.workItemService, "restorePod").mockReturnValue(
@@ -178,12 +210,12 @@ describe("Restore pod note", () => {
     const restore = useRestoreNote();
     return (
       <>
-        <button onClick={() => restore.readStarted()}>read</button>
+        <button onClick={() => void restore.read(async () => {})}>read</button>
         <RestorePod
           workItemId="wi-1"
           lost={lost}
           restore={restore}
-          reload={() => restore.readStarted()}
+          reload={() => void restore.read(async () => {})}
         />
       </>
     );

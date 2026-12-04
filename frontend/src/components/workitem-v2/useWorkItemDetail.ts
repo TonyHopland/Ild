@@ -342,7 +342,6 @@ export function useWorkItemDetail(workItem: WorkItem | null, onSave: (wi: WorkIt
   // write, whose stale snapshot would otherwise stay on screen with its controls locked.
   const readPreview = useCallback(
     async (quiet: boolean, clearOnFailure = false) => {
-      previewRestore.readStarted();
       if (!workItem?.id || !workItem.worktreePath) {
         if (!quiet) {
           setPreview(null);
@@ -361,7 +360,7 @@ export function useWorkItemDetail(workItem: WorkItem | null, onSave: (wi: WorkIt
         setPreviewPodLost(false);
       }
       try {
-        const result = await workItemService.getPreview(workItem.id);
+        const result = await previewRestore.read(() => workItemService.getPreview(workItem.id));
         if (isCurrent()) setPreview(result);
       } catch (error) {
         if (!isCurrent() || (quiet && !clearOnFailure)) return;
@@ -376,7 +375,7 @@ export function useWorkItemDetail(workItem: WorkItem | null, onSave: (wi: WorkIt
         if (!quiet) setPreviewLoading(false);
       }
     },
-    [workItem?.id, workItem?.worktreePath, previewRestore.readStarted],
+    [workItem?.id, workItem?.worktreePath, previewRestore.read],
   );
 
   const refreshPreview = useCallback(() => readPreview(false), [readPreview]);
