@@ -19,6 +19,7 @@ import {
   loopRunService,
   aiProviderService,
 } from "../../services/auth";
+import { isPodLost, useRestoreNote } from "./RestorePodButton";
 import { useSignalR } from "../../hooks/useSignalR";
 import { useSharedWorkItemHub } from "../../hooks/useWorkItemHub";
 import { useAttachmentLimits, useAttachmentStaging } from "./useAttachmentStaging";
@@ -126,6 +127,8 @@ export function useWorkItemDetail(workItem: WorkItem | null, onSave: (wi: WorkIt
   // its progress never touch previewLoading.
   const [previewStarting, setPreviewStarting] = useState(false);
   const [previewError, setPreviewError] = useState<string | null>(null);
+  const [previewPodLost, setPreviewPodLost] = useState(false);
+  const previewRestore = useRestoreNote();
   const [pushBranchLoading, setPushBranchLoading] = useState(false);
   const [pushBranchError, setPushBranchError] = useState<string | null>(null);
   const [pushBranchMessage, setPushBranchMessage] = useState<string | null>(null);
@@ -343,6 +346,7 @@ export function useWorkItemDetail(workItem: WorkItem | null, onSave: (wi: WorkIt
         if (!quiet) {
           setPreview(null);
           setPreviewError(null);
+          setPreviewPodLost(false);
         }
         return;
       }
@@ -353,9 +357,10 @@ export function useWorkItemDetail(workItem: WorkItem | null, onSave: (wi: WorkIt
       if (!quiet) {
         setPreviewLoading(true);
         setPreviewError(null);
+        setPreviewPodLost(false);
       }
       try {
-        const result = await workItemService.getPreview(workItem.id);
+        const result = await previewRestore.read(() => workItemService.getPreview(workItem.id));
         if (isCurrent()) setPreview(result);
       } catch (error) {
         if (!isCurrent() || (quiet && !clearOnFailure)) return;
@@ -363,13 +368,14 @@ export function useWorkItemDetail(workItem: WorkItem | null, onSave: (wi: WorkIt
           const message =
             (error as { message?: string })?.message ?? "Failed to load preview status.";
           setPreviewError(message);
+          setPreviewPodLost(isPodLost(error));
         }
         setPreview(null);
       } finally {
         if (!quiet) setPreviewLoading(false);
       }
     },
-    [workItem?.id, workItem?.worktreePath],
+    [workItem?.id, workItem?.worktreePath, previewRestore.read],
   );
 
   const refreshPreview = useCallback(() => readPreview(false), [readPreview]);
@@ -388,6 +394,7 @@ export function useWorkItemDetail(workItem: WorkItem | null, onSave: (wi: WorkIt
     ) => {
       setBusy(true);
       setPreviewError(null);
+      setPreviewPodLost(false);
       writesInFlight.current++;
       let failed = false;
       try {
@@ -398,6 +405,7 @@ export function useWorkItemDetail(workItem: WorkItem | null, onSave: (wi: WorkIt
         writeGen.current++;
         failed = true;
         setPreviewError((error as { message?: string })?.message ?? failure);
+        setPreviewPodLost(isPodLost(error));
       } finally {
         writesInFlight.current--;
         setBusy(false);
@@ -1119,6 +1127,8 @@ export function useWorkItemDetail(workItem: WorkItem | null, onSave: (wi: WorkIt
     previewLoading,
     previewStarting,
     previewError,
+    previewPodLost,
+    previewRestore,
     refreshPreview,
     handleStartPreview,
     handleStopPreview,

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test, vi } from "vite-plus/test";
-import { render, screen, cleanup, act } from "@testing-library/react";
+import { render, screen, cleanup, act, fireEvent } from "@testing-library/react";
 import ContainerStats, { STATS_POLL_MS, formatBytes } from "./ContainerStats";
 import * as authServices from "../../services/auth";
 import type { ContainerStats as Stats } from "../../types";
@@ -36,7 +36,7 @@ describe("ContainerStats", () => {
       memoryBytes: 2.1 * GIB,
       memoryLimitBytes: 8 * GIB,
     });
-    render(<ContainerStats loopRunId="run-1" active />);
+    render(<ContainerStats loopRunId="run-1" workItemId="wi-1" active />);
 
     expect(await screen.findByText("1.2 / 4 CPU · 30%")).toBeTruthy();
     expect(screen.getByText("2.1 GiB / 8.0 GiB · 26%")).toBeTruthy();
@@ -50,7 +50,7 @@ describe("ContainerStats", () => {
 
   test("shows only the usage, with no bar, when there is no limit", async () => {
     mockStats({ state: "running", cpuCores: 0.5, cpuLimitCores: null, memoryBytes: GIB });
-    render(<ContainerStats loopRunId="run-1" active />);
+    render(<ContainerStats loopRunId="run-1" workItemId="wi-1" active />);
 
     expect((await screen.findAllByText("no limit")).length).toBe(2);
     expect(screen.queryByRole("progressbar")).toBeNull();
@@ -58,7 +58,7 @@ describe("ContainerStats", () => {
 
   test("shows network and disk only when the engine exposes them", async () => {
     mockStats({ state: "running", cpuCores: 1, cpuLimitCores: 2 });
-    const { unmount } = render(<ContainerStats loopRunId="run-1" active />);
+    const { unmount } = render(<ContainerStats loopRunId="run-1" workItemId="wi-1" active />);
     await screen.findByText("1 / 2 CPU · 50%");
     expect(screen.queryByText("Network")).toBeNull();
     expect(screen.queryByText("Disk")).toBeNull();
@@ -71,14 +71,14 @@ describe("ContainerStats", () => {
       diskReadBytes: 1024 ** 2,
       diskWriteBytes: 0,
     });
-    render(<ContainerStats loopRunId="run-1" active />);
+    render(<ContainerStats loopRunId="run-1" workItemId="wi-1" active />);
     expect(await screen.findByText("↓ 2.0 KiB · ↑ 512 B")).toBeTruthy();
     expect(screen.getByText("read 1.0 MiB · written 0 B")).toBeTruthy();
   });
 
   test("says the container is not running when it is stopped", async () => {
     mockStats({ state: "stopped" });
-    render(<ContainerStats loopRunId="run-1" active />);
+    render(<ContainerStats loopRunId="run-1" workItemId="wi-1" active />);
 
     expect(await screen.findByText("Container not running")).toBeTruthy();
   });
@@ -88,7 +88,7 @@ describe("ContainerStats", () => {
     ["the request fails", new Error("boom")],
   ])("says the stats are unavailable when %s", async (_name, answer) => {
     mockStats(answer);
-    render(<ContainerStats loopRunId="run-1" active />);
+    render(<ContainerStats loopRunId="run-1" workItemId="wi-1" active />);
 
     expect(await screen.findByText("Stats unavailable")).toBeTruthy();
   });
@@ -97,7 +97,7 @@ describe("ContainerStats", () => {
     vi.useFakeTimers();
     const spy = mockStats();
     spy.mockResolvedValue({ state: "running", cpuCores: 1, cpuLimitCores: 2 });
-    const { rerender } = render(<ContainerStats loopRunId="run-1" active />);
+    const { rerender } = render(<ContainerStats loopRunId="run-1" workItemId="wi-1" active />);
     await flush();
     expect(spy).toHaveBeenCalledTimes(1);
 
@@ -106,15 +106,84 @@ describe("ContainerStats", () => {
     });
     expect(spy).toHaveBeenCalledTimes(2);
 
-    rerender(<ContainerStats loopRunId="run-1" active={false} />);
+    rerender(<ContainerStats loopRunId="run-1" workItemId="wi-1" active={false} />);
     await act(async () => {
       await vi.advanceTimersByTimeAsync(STATS_POLL_MS * 5);
     });
     expect(spy).toHaveBeenCalledTimes(2);
 
-    rerender(<ContainerStats loopRunId="run-1" active />);
+    rerender(<ContainerStats loopRunId="run-1" workItemId="wi-1" active />);
     await flush();
     expect(spy).toHaveBeenCalledTimes(3);
+  });
+
+  test.each([
+    ["stopped", { state: "stopped" } as Stats],
+    ["unavailable", { state: "unavailable" } as Stats],
+    ["an error", new Error("boom")],
+    ["run-pod-lost", { status: 409, message: "gone", code: "run-pod-lost" } as unknown as Error],
+  ])("does not read again by itself after %s", async (_name, answer) => {
+    vi.useFakeTimers();
+    const spy = mockStats(answer);
+    spy.mockResolvedValue({ state: "running", cpuCores: 1, cpuLimitCores: 2 });
+    render(<ContainerStats loopRunId="run-1" workItemId="wi-1" active />);
+    await flush();
+    expect(spy).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(STATS_POLL_MS * 5);
+    });
+
+    expect(spy).toHaveBeenCalledTimes(1);
+  });
+
+  test("Refresh reads once more, shows the new answer and starts polling only for live figures", async () => {
+    vi.useFakeTimers();
+    const spy = mockStats({ state: "stopped" });
+    spy.mockResolvedValueOnce({ state: "unavailable" });
+    spy.mockResolvedValue({ state: "running", cpuCores: 1, cpuLimitCores: 2 });
+    render(<ContainerStats loopRunId="run-1" workItemId="wi-1" active />);
+    await flush();
+    expect(screen.getByText("Container not running")).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await flush();
+    expect(spy).toHaveBeenCalledTimes(2);
+    expect(screen.getByText("Stats unavailable")).toBeTruthy();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(STATS_POLL_MS * 3);
+    });
+    expect(spy).toHaveBeenCalledTimes(2);
+
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await flush();
+    expect(screen.getByText("1 / 2 CPU · 50%")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(STATS_POLL_MS);
+    });
+    expect(spy).toHaveBeenCalledTimes(4);
+  });
+
+  test("the Refresh button is busy while it reads", async () => {
+    let answer: (s: Stats) => void = () => {};
+    const spy = mockStats({ state: "stopped" });
+    spy.mockReturnValueOnce(
+      new Promise<Stats>((resolve) => {
+        answer = resolve;
+      }),
+    );
+    render(<ContainerStats loopRunId="run-1" workItemId="wi-1" active />);
+    await flush();
+
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await flush();
+    expect(
+      (screen.getByRole("button", { name: "Refreshing…" }) as HTMLButtonElement).disabled,
+    ).toBe(true);
+
+    await act(async () => answer({ state: "stopped" }));
+    expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
   });
 
   test("formats byte counts in binary units", () => {

@@ -9,6 +9,7 @@ import {
   WorktreeDiffRange,
 } from "../../types";
 import { workItemService } from "../../services/auth";
+import { RestorePod, isPodLost, useRestoreNote } from "./RestorePodButton";
 import { buildFileTree, FileTreeNode } from "../../utils/fileTree";
 import {
   ALL_CHANGES,
@@ -152,6 +153,8 @@ export default function FilesPanel({ workItem }: { workItem: WorkItem }) {
   const [files, setFiles] = useState<WorktreeFileEntry[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [podLost, setPodLost] = useState(false);
+  const restore = useRestoreNote();
   const [changesOnly, setChangesOnly] = useState(false);
   // Folder expansion defaults differ by scope: the "All files" view starts
   // collapsed (VS-style), while the "Changes" view starts expanded (PR-style).
@@ -219,21 +222,25 @@ export default function FilesPanel({ workItem }: { workItem: WorkItem }) {
       const { range } = activeRangeRef.current;
       if (showLoading) setLoading(true);
       setError(null);
+      setPodLost(false);
       try {
-        const result = await (range
-          ? workItemService.getFiles(workItem.id, range)
-          : workItemService.getFiles(workItem.id));
+        const result = await restore.read(() =>
+          range
+            ? workItemService.getFiles(workItem.id, range)
+            : workItemService.getFiles(workItem.id),
+        );
         if (listRequestRef.current !== request) return;
         setFiles(Array.isArray(result?.files) ? result.files : []);
       } catch (e) {
         if (listRequestRef.current !== request) return;
         setError((e as { message?: string })?.message ?? "Failed to load files.");
+        setPodLost(isPodLost(e));
         setFiles([]);
       } finally {
         if (listRequestRef.current === request) setLoading(false);
       }
     },
-    [workItem.id, workItem.worktreePath],
+    [workItem.id, workItem.worktreePath, restore.read],
   );
 
   const loadCommits = useCallback(async () => {
@@ -546,6 +553,15 @@ export default function FilesPanel({ workItem }: { workItem: WorkItem }) {
         <div className="wiv2-files-list">
           {loading && <div className="wiv2-empty">Loading files…</div>}
           {error && <div className="preview-message preview-error">{error}</div>}
+          <RestorePod
+            workItemId={workItem.id}
+            lost={error !== null && podLost}
+            restore={restore}
+            reload={() => {
+              void refresh(true);
+              void loadCommits();
+            }}
+          />
           {!loading && !error && visibleFiles.length === 0 && (
             <div className="wiv2-empty">
               {!changesOnly

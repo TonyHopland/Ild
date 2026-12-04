@@ -489,6 +489,7 @@ export default function WorkItemModalV2({
               (or closing the dialog) does. */}
           <ContainerStats
             loopRunId={workItem.currentLoopRunId}
+            workItemId={workItem.id}
             active={activeTab === "container"}
           />
           <div className="wiv2-container-body">

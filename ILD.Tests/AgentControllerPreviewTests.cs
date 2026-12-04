@@ -60,9 +60,9 @@ public class AgentControllerPreviewTests
         var request = new WorktreePreviewStartRequest { StartDependencies = true };
         var update = new WorktreePreviewServiceConfigUpdateRequest { Config = "{}" };
         preview.Setup(p => p.GetStatusAsync("w")).ReturnsAsync(Answer());
-        preview.Setup(p => p.StartAsync("w", request)).ReturnsAsync(Answer());
+        preview.Setup(p => p.StartAsync("w", request, It.IsAny<CancellationToken>())).ReturnsAsync(Answer());
         preview.Setup(p => p.StopAsync("w")).ReturnsAsync(Answer());
-        preview.Setup(p => p.StartServiceAsync("w", "web", request, false)).ReturnsAsync(Answer());
+        preview.Setup(p => p.StartServiceAsync("w", "web", request, false, It.IsAny<CancellationToken>())).ReturnsAsync(Answer());
         preview.Setup(p => p.StopServiceAsync("w", "web")).ReturnsAsync(Answer());
         preview.Setup(p => p.GetServiceConfigAsync("w", "web"))
             .ReturnsAsync(PreviewResult<WorktreePreviewServiceConfigResponse>.Ok(new() { Service = "web", Config = "{}" }));
@@ -99,9 +99,9 @@ public class AgentControllerPreviewTests
     {
         using var db = new TestDb();
         var preview = new Mock<IWorkItemPreview>();
-        preview.Setup(p => p.StartAsync("w", null)).ReturnsAsync(Answer());
+        preview.Setup(p => p.StartAsync("w", null, It.IsAny<CancellationToken>())).ReturnsAsync(Answer());
         preview.Setup(p => p.StopAsync("w")).ReturnsAsync(Answer());
-        preview.Setup(p => p.StartServiceAsync("w", "web", null, false)).ReturnsAsync(Answer());
+        preview.Setup(p => p.StartServiceAsync("w", "web", null, false, It.IsAny<CancellationToken>())).ReturnsAsync(Answer());
         preview.Setup(p => p.StopServiceAsync("w", "web")).ReturnsAsync(Answer());
         var controller = BuildController(preview, db);
 

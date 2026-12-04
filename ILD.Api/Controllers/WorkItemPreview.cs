@@ -1,3 +1,4 @@
+using ILD.Core.Services.Implementations;
 using ILD.Core.Services.Implementations.PackageFeeds;
 using ILD.Core.Services.Interfaces;
 using ILD.Core.Services.RunHosts;
@@ -56,7 +57,7 @@ public sealed class PreviewResult<T>
         null => new OkObjectResult(_value),
         PreviewRefusal.WorkItemNotFound => new NotFoundResult(),
         PreviewRefusal.ConfigNotFound => new NotFoundObjectResult(new { error = Message }),
-        PreviewRefusal.PodLost => new ConflictObjectResult(new { error = Message, code = "run-pod-lost" }),
+        PreviewRefusal.PodLost => new ConflictObjectResult(new RunPodLostResponse(Message ?? "")),
         _ => new BadRequestObjectResult(new { error = Message }),
     };
 }
@@ -71,7 +72,7 @@ public interface IWorkItemPreview
 {
     Task<PreviewResult<WorktreePreviewResponse>> GetStatusAsync(string workItemId);
 
-    Task<PreviewResult<WorktreePreviewResponse>> StartAsync(string workItemId, WorktreePreviewStartRequest? request);
+    Task<PreviewResult<WorktreePreviewResponse>> StartAsync(string workItemId, WorktreePreviewStartRequest? request, CancellationToken ct);
 
     Task<PreviewResult<WorktreePreviewResponse>> StopAsync(string workItemId);
 
@@ -80,7 +81,7 @@ public interface IWorkItemPreview
     /// <c>false</c> because the agent has no such option today (no MCP tool exposes it).
     /// </param>
     Task<PreviewResult<WorktreePreviewResponse>> StartServiceAsync(
-        string workItemId, string service, WorktreePreviewStartRequest? request, bool startDependencies);
+        string workItemId, string service, WorktreePreviewStartRequest? request, bool startDependencies, CancellationToken ct);
 
     Task<PreviewResult<WorktreePreviewResponse>> StopServiceAsync(string workItemId, string service);
 
@@ -97,16 +98,18 @@ public sealed class WorkItemPreview(
     IWorktreePreviewService preview,
     IProviderStore providers,
     IPackageFeedResolver feeds,
-    IWorkItemNotifier notifier) : IWorkItemPreview
+    IWorkItemNotifier notifier,
+    IRunPodRestorer pods) : IWorkItemPreview
 {
     private const string ServiceRequired = "service is required.";
 
     public Task<PreviewResult<WorktreePreviewResponse>> GetStatusAsync(string workItemId)
         => RunAsync<WorktreePreviewResponse>(workItemId, null, item => preview.GetStatusAsync(item.WorktreePath!));
 
-    public Task<PreviewResult<WorktreePreviewResponse>> StartAsync(string workItemId, WorktreePreviewStartRequest? request)
+    public Task<PreviewResult<WorktreePreviewResponse>> StartAsync(string workItemId, WorktreePreviewStartRequest? request, CancellationToken ct)
         => ChangeAsync(workItemId, null, async item =>
         {
+            await RefuseWhenPodLostAsync(item, ct);
             var options = await OptionsAsync(request, item);
             return request?.Wait == false
                 ? await preview.BeginStartAsync(item.WorktreePath!, options)
@@ -117,9 +120,10 @@ public sealed class WorkItemPreview(
         => ChangeAsync(workItemId, null, item => preview.StopAsync(item.WorktreePath!));
 
     public Task<PreviewResult<WorktreePreviewResponse>> StartServiceAsync(
-        string workItemId, string service, WorktreePreviewStartRequest? request, bool startDependencies)
+        string workItemId, string service, WorktreePreviewStartRequest? request, bool startDependencies, CancellationToken ct)
         => ChangeAsync(workItemId, service, async item =>
         {
+            await RefuseWhenPodLostAsync(item, ct);
             var options = (await OptionsAsync(request, item)) with { StartDependencies = startDependencies };
             return await preview.StartServiceAsync(item.WorktreePath!, service, options);
         });
@@ -154,6 +158,16 @@ public sealed class WorkItemPreview(
     public Task<PreviewResult<WorktreePreviewLogResponse>> GetLogAsync(string workItemId, string service)
         => RunAsync<WorktreePreviewLogResponse>(workItemId, service, async item =>
             new WorktreePreviewLogResponse { Service = service, Content = await preview.GetServiceLogAsync(item.WorktreePath!, service) });
+
+    /// <summary>
+    /// A start in a run whose pod is gone would answer, then sit in <c>starting</c> while its background launch failed; refusing here
+    /// gives the caller the pod-lost answer, which has the way on (the pod is restored by a person, ADR-0040).
+    /// </summary>
+    private async Task RefuseWhenPodLostAsync(WorkItemView item, CancellationToken ct)
+    {
+        if (await pods.LostRunAsync(item.WorktreePath!, ct) is { } run)
+            throw new RunPodLostException(run, RunTermination.LostText("pod"));
+    }
 
     /// <summary>A start or stop: once it has answered, the work item's open Preview tabs are told to re-read.</summary>
     private Task<PreviewResult<WorktreePreviewResponse>> ChangeAsync(

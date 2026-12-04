@@ -382,21 +382,40 @@ public class WorkItemsController : ControllerBase
         return Ok(new { error = verdict.ValidationError, warning = verdict.Conflict });
     }
 
+    /// <summary>
+    /// Makes the run's lost pod again for a person, without running a node or sending the AI anything, and without moving the run out
+    /// of the state it is parked in (ADR-0040).
+    /// </summary>
+    [HttpPost("{id}/restore-pod")]
+    public async Task<IActionResult> RestorePod(string id, [FromServices] IRunPodRestorer pods, CancellationToken ct)
+    {
+        var (workItem, error) = await GetPreviewableWorkItemAsync(id);
+        if (error != null) return error;
+
+        var result = await pods.RestoreAsync(workItem!.WorktreePath!, ct);
+        return result.Outcome switch
+        {
+            RunPodRestoreOutcome.NoRun => NotFound(new { error = result.Message }),
+            RunPodRestoreOutcome.CannotRestore => Conflict(new { error = result.Message }),
+            _ => Ok(new { restored = result.Outcome == RunPodRestoreOutcome.Restored, message = result.Message }),
+        };
+    }
+
     [HttpGet("{id}/preview")]
     public async Task<IActionResult> GetPreview(string id)
         => (await _preview.GetStatusAsync(id)).ToActionResult();
 
     [HttpPost("{id}/preview/start")]
-    public async Task<IActionResult> StartPreview(string id, [FromBody] WorktreePreviewStartRequest? request)
-        => (await _preview.StartAsync(id, request)).ToActionResult();
+    public async Task<IActionResult> StartPreview(string id, [FromBody] WorktreePreviewStartRequest? request, CancellationToken ct)
+        => (await _preview.StartAsync(id, request, ct)).ToActionResult();
 
     [HttpPost("{id}/preview/stop")]
     public async Task<IActionResult> StopPreview(string id)
         => (await _preview.StopAsync(id)).ToActionResult();
 
     [HttpPost("{id}/preview/services/{service}/start")]
-    public async Task<IActionResult> StartPreviewService(string id, string service, [FromBody] WorktreePreviewStartRequest? request)
-        => (await _preview.StartServiceAsync(id, service, request, startDependencies: request?.StartDependencies == true)).ToActionResult();
+    public async Task<IActionResult> StartPreviewService(string id, string service, [FromBody] WorktreePreviewStartRequest? request, CancellationToken ct)
+        => (await _preview.StartServiceAsync(id, service, request, startDependencies: request?.StartDependencies == true, ct)).ToActionResult();
 
     [HttpPost("{id}/preview/services/{service}/stop")]
     public async Task<IActionResult> StopPreviewService(string id, string service)

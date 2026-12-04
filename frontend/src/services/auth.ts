@@ -438,6 +438,11 @@ export const workItemService = {
     return api.delete<void>(`/workitems/${id}/dependencies/${dependencyId}`);
   },
 
+  /** Makes the run's lost pod again, without running a node or messaging the AI. `restored` is false when the pod was already there. */
+  restorePod: async (id: string): Promise<{ restored: boolean; message: string }> => {
+    return api.post<{ restored: boolean; message: string }>(`/workitems/${id}/restore-pod`, {});
+  },
+
   getPreview: async (id: string): Promise<WorktreePreview> => {
     return api.get<WorktreePreview>(`/workitems/${id}/preview`);
   },
