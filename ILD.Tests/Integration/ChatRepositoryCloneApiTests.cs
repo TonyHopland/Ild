@@ -253,6 +253,25 @@ public class ChatRepositoryCloneApiTests
     // -- Allowlist and refusals ---------------------------------------------------
 
     [Fact]
+    public async Task An_ordinary_chat_started_with_the_repositories_tool_clones_over_the_agent_api_and_one_without_is_refused()
+    {
+        await using var host = await Host.StartAsync();
+        var remote = host.CreateRemote("widgets");
+        var repoId = await host.SeedRepositoryAsync("widgets", remote, defaultBranch: null);
+        var (enabled, scratch) = await host.SeedChatAsync(scheduleId: null, tools: "ild,repositories");
+        var (plain, _) = await host.SeedChatAsync(scheduleId: null);
+
+        var cloned = await host.CloneAsync(enabled, repoId);
+        var refused = await host.CloneAsync(plain, repoId);
+
+        cloned.AssertOk();
+        Assert.Equal("Cloned", cloned.Outcome);
+        AssertCheckout(scratch, cloned.Path, "main", remote.Head("main"));
+        Assert.Equal(HttpStatusCode.Forbidden, refused.Status);
+        Assert.Equal("RepositoriesNotEnabled", refused.Outcome);
+    }
+
+    [Fact]
     public async Task The_allowlist_is_read_from_the_schedule_as_it_is_at_each_call()
     {
         await using var host = await Host.StartAsync();
@@ -306,8 +325,8 @@ public class ChatRepositoryCloneApiTests
             ("no chat header", () => host.CloneAsync(chatHeader: null, repoId.ToString()), HttpStatusCode.BadRequest, null, null),
             ("malformed chat header", () => host.CloneAsync(chatHeader: "not-a-chat", repoId.ToString()), HttpStatusCode.BadRequest, null, null),
             ("unknown chat", () => host.CloneAsync(Guid.NewGuid(), repoId), HttpStatusCode.Forbidden, "UnknownChat", null),
-            ("ordinary chat", () => host.CloneAsync(ordinary, repoId), HttpStatusCode.Forbidden, "NotScheduledChat", ordinaryScratch),
-            ("chat of a deleted schedule", () => host.CloneAsync(orphaned, repoId), HttpStatusCode.Forbidden, "NotScheduledChat", orphanedScratch),
+            ("ordinary chat", () => host.CloneAsync(ordinary, repoId), HttpStatusCode.Forbidden, "RepositoriesNotEnabled", ordinaryScratch),
+            ("chat of a deleted schedule", () => host.CloneAsync(orphaned, repoId), HttpStatusCode.Forbidden, "RepositoriesNotEnabled", orphanedScratch),
             ("scope None", () => host.CloneAsync(scopeNone, repoId), HttpStatusCode.Forbidden, "NotAllowed", scopeNoneScratch),
             ("not on the Selected list", () => host.CloneAsync(selected, repoId), HttpStatusCode.Forbidden, "NotAllowed", selectedScratch),
             ("repository id that is no GUID", () => host.CloneAsync(scheduled.ToString(), "widgets"), HttpStatusCode.NotFound, "UnknownRepository", scheduledScratch),
@@ -655,7 +674,7 @@ public class ChatRepositoryCloneApiTests
             await db.ChatSchedules.Where(s => s.Id == scheduleId).ExecuteDeleteAsync(Ct);
         }
 
-        public async Task<(Guid Id, string Scratch)> SeedChatAsync(Guid? scheduleId)
+        public async Task<(Guid Id, string Scratch)> SeedChatAsync(Guid? scheduleId, string tools = "ild")
         {
             using var services = Factory.Services.CreateScope();
             var db = services.ServiceProvider.GetRequiredService<AppDbContext>();
@@ -665,7 +684,7 @@ public class ChatRepositoryCloneApiTests
                 UserId = "scheduler",
                 AiProviderId = Guid.NewGuid(),
                 ProviderType = "claude-code",
-                ToolAllowlistCsv = "ild",
+                ToolAllowlistCsv = tools,
                 ScratchPath = Path.Combine(_root, "scratch", Guid.NewGuid().ToString("N")),
                 ScheduleId = scheduleId,
                 CreatedAt = DateTime.UtcNow,

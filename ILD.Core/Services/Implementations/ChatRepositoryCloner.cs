@@ -84,7 +84,7 @@ public sealed class ChatRepositoryCloner : IChatRepositoryCloner
     {
         var chat = await _db.ChatSessions.AsNoTracking()
             .Where(c => c.Id == chatSessionId)
-            .Select(c => new { c.ScratchPath, c.ScheduleId })
+            .Select(c => new { c.ScratchPath, c.ScheduleId, c.ToolAllowlistCsv })
             .SingleOrDefaultAsync(cancellationToken);
         if (chat is null)
             return Refused(ChatRepositoryCloneOutcome.UnknownChat, "Unknown or inactive chat session.");
@@ -92,15 +92,15 @@ public sealed class ChatRepositoryCloner : IChatRepositoryCloner
         var schedule = chat.ScheduleId is { } scheduleId
             ? await _db.ChatSchedules.AsNoTracking().SingleOrDefaultAsync(s => s.Id == scheduleId, cancellationToken)
             : null;
-        if (schedule is null)
-            return Refused(ChatRepositoryCloneOutcome.NotScheduledChat,
-                "Only a chat a chat schedule started can clone repositories: the schedule's repository allowlist decides which. This chat has none.");
+        if (schedule is null && !AiToolCatalog.ParseAllowlist(chat.ToolAllowlistCsv).Contains(AiToolCatalog.Repositories, StringComparer.OrdinalIgnoreCase))
+            return Refused(ChatRepositoryCloneOutcome.RepositoriesNotEnabled,
+                "This chat cannot clone repositories: it needs the Repositories option, ticked when the chat starts, or a chat schedule whose repository allowlist decides which.");
 
         if (!Guid.TryParse(repositoryId, out var id) || await _providers.GetRepositoryByIdAsync(id) is not { } repo)
             return Refused(ChatRepositoryCloneOutcome.UnknownRepository,
                 $"No repository has the id '{repositoryId}'. Call list_repositories for the ids.");
 
-        if (!Allows(schedule, repo.Id))
+        if (schedule is not null && !Allows(schedule, repo.Id))
             return Refused(ChatRepositoryCloneOutcome.NotAllowed, schedule.RepositoryScope == ChatScheduleRepositoryScope.None
                 ? $"The schedule '{schedule.Name}' allows no repositories."
                 : $"The schedule '{schedule.Name}' does not allow the repository '{repo.Name}'.");

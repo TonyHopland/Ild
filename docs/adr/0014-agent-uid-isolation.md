@@ -377,3 +377,7 @@ rules.
 - `WorkItemServer` keeps its original single-uid `gosu` drop — it spawns no agent
   and needs no split (the entrypoint's split path only activates when `AGENT_USER`
   is set).
+
+## Addendum: a chat can opt in to repository access
+
+A regular chat may clone repositories (`clone_repository`) when it was started with the `repositories` tool, kept in its tool allowlist only together with `ild` and fixed for the chat. It may then clone any repository; the clone is still made by ILD with its own credentials, which never reach the chat. A scheduled chat keeps its schedule's allowlist.

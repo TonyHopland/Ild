@@ -103,6 +103,38 @@ public sealed class ChatContainerCloneTests : IDisposable
         return (repo, $"{Scratch}/repos/widgets");
     }
 
+    private async Task MakeOrdinaryChatAsync(string tools)
+    {
+        var chat = _db.Context.ChatSessions.Single();
+        chat.ScheduleId = null;
+        chat.ToolAllowlistCsv = tools;
+        await _db.Context.SaveChangesAsync(Ct);
+    }
+
+    [Fact]
+    public async Task An_ordinary_chat_with_the_repositories_tool_clones_any_repository()
+    {
+        var (repo, _) = await SeedAsync();
+        await MakeOrdinaryChatAsync("ild,repositories");
+        AnswerGit();
+
+        var result = await Cloner().CloneAsync(_chat, repo.Id.ToString(), branch: null, Ct);
+
+        Assert.Equal(ChatRepositoryCloneOutcome.Cloned, result.Outcome);
+    }
+
+    [Fact]
+    public async Task An_ordinary_chat_without_the_repositories_tool_is_refused()
+    {
+        var (repo, _) = await SeedAsync();
+        await MakeOrdinaryChatAsync("ild");
+
+        var result = await Cloner().CloneAsync(_chat, repo.Id.ToString(), branch: null, Ct);
+
+        Assert.Equal(ChatRepositoryCloneOutcome.RepositoriesNotEnabled, result.Outcome);
+        Assert.Contains("Repositories", result.Message);
+    }
+
     [Fact]
     public async Task The_branch_goes_into_the_chat_container_as_a_bundle_and_every_git_command_runs_in_the_clone_there()
     {

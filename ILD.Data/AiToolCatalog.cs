@@ -9,6 +9,13 @@ public static class AiToolCatalog
     public const string Execute = "execute";
     public const string Ild = "ild";
 
+    /// <summary>
+    /// Chat-only: lets a regular chat clone any repository (ADR-0014). Not in any
+    /// adapter's supported tools, so loops never get it; <c>ChatService.StartAsync</c>
+    /// adds it to a chat's allowlist beside <see cref="Ild"/>.
+    /// </summary>
+    public const string Repositories = "repositories";
+
     private static readonly AiToolDefinition IldTool =
         new(Ild, "Ild", "Use ILD-specific tools such as work item and loop APIs.");
 
@@ -23,6 +30,10 @@ public static class AiToolCatalog
 
     /// <summary>Only ILD's own tools, for a CLI whose workspace tools ILD cannot turn on or off.</summary>
     public static readonly IReadOnlyList<AiToolDefinition> IldOnlyTools = [IldTool];
+
+    /// <summary>The keys of a session's persisted tool allowlist (<c>ChatSession.ToolAllowlistCsv</c>).</summary>
+    public static string[] ParseAllowlist(string toolAllowlistCsv)
+        => toolAllowlistCsv.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
 
     public static IReadOnlyList<string> GetDefaultToolKeys(AgentAdapterTraits traits)
         => traits.SupportedTools

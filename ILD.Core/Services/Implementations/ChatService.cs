@@ -194,7 +194,11 @@ public sealed class ChatService : IChatService
         // Fail fast if no adapter handles the provider type.
         _ = _registry.ResolveForProvider(provider);
 
-        var normalizedTools = AiToolCatalog.NormalizeSelectedToolKeys(_registry.GetTraits(provider.Type), tools);
+        var normalizedTools = AiToolCatalog.NormalizeSelectedToolKeys(_registry.GetTraits(provider.Type), tools).ToList();
+        // Repository access works through the ild tool's MCP server, so it is kept only with it.
+        if (tools?.Contains(AiToolCatalog.Repositories, StringComparer.OrdinalIgnoreCase) == true
+            && normalizedTools.Contains(AiToolCatalog.Ild, StringComparer.OrdinalIgnoreCase))
+            normalizedTools.Add(AiToolCatalog.Repositories);
 
         var id = Guid.NewGuid();
         var scratchPath = _runHost.ChatFolderPath(id, _options.ScratchRoot);
@@ -308,8 +312,7 @@ public sealed class ChatService : IChatService
             return;
         }
 
-        var tools = session.ToolAllowlistCsv
-            .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        var tools = AiToolCatalog.ParseAllowlist(session.ToolAllowlistCsv);
 
         // Resolve the ambient per-turn Chat Context (ADR-0011): a preamble naming
         // the open work item that is pushed into the model context, plus the
@@ -957,7 +960,7 @@ public sealed class ChatService : IChatService
             session.Name,
             session.AiProviderId,
             session.ProviderType,
-            session.ToolAllowlistCsv.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries),
+            AiToolCatalog.ParseAllowlist(session.ToolAllowlistCsv),
             session.CreatedAt,
             messages.Select(ToView).ToList());
 }

@@ -139,4 +139,27 @@ public class AiToolCatalogTests
         Assert.Contains("Copilot", line, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("\"ild\"", line);
     }
+
+    [Theory]
+    [InlineData("claude-code")]
+    [InlineData("opencode")]
+    [InlineData("pi")]
+    [InlineData("copilot")]
+    [InlineData("codex")]
+    [InlineData("agy")]
+    public void The_chat_only_repositories_key_is_never_handed_to_an_agent_CLI(string providerType)
+    {
+        var traits = DeclaredTraits.For(providerType);
+        var persisted = AiToolCatalog.ParseAllowlist("ild, repositories");
+
+        var normalized = AiToolCatalog.NormalizeSelectedToolKeys(traits, persisted);
+
+        Assert.DoesNotContain(AiToolCatalog.Repositories, normalized);
+        Assert.Contains(AiToolCatalog.Ild, normalized);
+        Assert.DoesNotContain(traits.SupportedTools, t => t.Key == AiToolCatalog.Repositories);
+    }
+
+    [Fact]
+    public void ParseAllowlist_splits_trims_and_skips_empty_entries()
+        => Assert.Equal(["ild", "repositories"], AiToolCatalog.ParseAllowlist(" ild,, repositories ,"));
 }

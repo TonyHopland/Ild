@@ -35,6 +35,8 @@ const TOOL_OPTIONS: { key: string; label: string; defaultOn: boolean }[] = [
   { key: "read", label: "Read", defaultOn: false },
   { key: "write", label: "Write", defaultOn: false },
   { key: "execute", label: "Execute", defaultOn: false },
+  // Chat-only; works through the ild tool, so it needs "ILD features".
+  { key: "repositories", label: "Repositories", defaultOn: false },
 ];
 
 /**
@@ -640,6 +642,8 @@ export default function ChatWorkspace({
       const next = new Set(prev);
       if (next.has(key)) next.delete(key);
       else next.add(key);
+      // Repositories works through ILD features, so it goes when they do.
+      if (key === "ild" && !next.has("ild")) next.delete("repositories");
       return next;
     });
   };
@@ -1000,6 +1004,7 @@ export default function ChatWorkspace({
                 <input
                   type="checkbox"
                   checked={tools.has(t.key)}
+                  disabled={t.key === "repositories" && !tools.has("ild")}
                   onChange={() => toggleTool(t.key)}
                 />
                 {t.label}

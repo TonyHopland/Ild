@@ -241,6 +241,21 @@ public sealed class ChatServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task StartAsync_keeps_repositories_only_together_with_ild()
+    {
+        var provider = await SeedProviderAsync();
+        var svc = NewService(new FakeAdapter(_ => Task.FromResult(NodeExecutionResult.Ok())));
+
+        var with = await svc.StartAsync("alice", provider.Id, new[] { "ild", "repositories" }, TestContext.Current.CancellationToken);
+        var without = await svc.StartAsync("alice", provider.Id, new[] { "read", "repositories" }, TestContext.Current.CancellationToken);
+        var absent = await svc.StartAsync("alice", provider.Id, new[] { "ild" }, TestContext.Current.CancellationToken);
+
+        Assert.Contains("repositories", with.Tools);
+        Assert.DoesNotContain("repositories", without.Tools);
+        Assert.DoesNotContain("repositories", absent.Tools);
+    }
+
+    [Fact]
     public async Task StartAsync_for_copilot_with_omitted_tools_turns_ild_on()
     {
         var provider = await SeedProviderAsync("copilot");
