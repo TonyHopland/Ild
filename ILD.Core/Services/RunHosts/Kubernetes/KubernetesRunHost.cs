@@ -413,6 +413,15 @@ public sealed class KubernetesRunHost : ExecRunHost, IDirectRouteEngine, IChatEn
         return address;
     }
 
+    // The pod's own cgroup figures, read by an exec: a cluster needs no metrics-server for them. A pod that is not running has nothing to read.
+    public override async Task<ContainerStats?> GetStatsAsync(Guid owner, CancellationToken ct = default)
+    {
+        if (!await IsRunningAsync(owner, ct)) return ContainerStats.NotRunning;
+        var output = await RunScriptAsync(owner, PodStatsParser.Script, [], ct);
+        if (!output.Success) throw new InvalidOperationException($"Reading the cgroup figures of the pod of run {owner:N} failed: {output.StdErr.Trim()}");
+        return PodStatsParser.Parse(output.StdOut);
+    }
+
     protected override async Task<bool> RunExistsAsync(ExecOwner owner, CancellationToken ct)
     {
         // A chat pod that is not there has nothing running to kill, and asking would make it.

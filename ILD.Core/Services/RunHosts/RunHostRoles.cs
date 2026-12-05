@@ -292,7 +292,7 @@ public interface IRunHostOperator : IRunHostIdentity
     /// <summary>The runs and chats that have a direct route to the network now (network mode Off).</summary>
     Task<IReadOnlyList<DirectRoute>> DirectRoutesAsync(CancellationToken ct = default);
 
-    /// <summary>What the engine says the run's container uses, or null when this host has no container to ask (only a Docker or Podman container host does).</summary>
+    /// <summary>What the host says the run uses: the engine's figures on Docker and Podman, the pod's cgroup figures on Kubernetes. <see cref="ContainerStats.NotRunning"/> when nothing runs; null when this host gives no figures. A failed read throws, so it is never taken for a stopped container.</summary>
     Task<ContainerStats?> GetStatsAsync(Guid owner, CancellationToken ct = default);
 
     /// <summary>The name a person attaches an editor to for the run whose directory is <paramref name="path"/>; null when this host has nothing to attach to.</summary>

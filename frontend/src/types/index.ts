@@ -700,8 +700,10 @@ export interface TurnVariableChange {
  * expose it, and a limit is null when the container has none.
  */
 export interface ContainerStats {
-  /** `unavailable` where the run has no Docker or Podman container to ask about. */
-  state: "running" | "stopped" | "unavailable";
+  /** `unsupported` where the host gives no figures; `unavailable` when the read failed. */
+  state: "running" | "stopped" | "unsupported" | "unavailable";
+  /** Why the host gives no figures, when `state` is `unsupported`. */
+  reason?: string;
   cpuCores?: number | null;
   cpuLimitCores?: number | null;
   memoryBytes?: number | null;

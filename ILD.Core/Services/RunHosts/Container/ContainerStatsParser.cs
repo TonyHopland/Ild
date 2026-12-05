@@ -5,13 +5,13 @@ namespace ILD.Core.Services.RunHosts.Container;
 /// <summary>Reads the answer of the engine's stats call, with the container's own settings for its limits, into <see cref="ContainerStats"/>.</summary>
 internal static class ContainerStatsParser
 {
-    public static ContainerStats Parse(JsonNode? stats, JsonNode? inspected)
+    public static ContainerStats Parse(JsonNode? stats, JsonNode? inspected, JsonNode? earlier = null)
     {
         var host = inspected?["HostConfig"];
         var memory = stats?["memory_stats"];
         return new ContainerStats(
             Running: true,
-            CpuCores: CpuCores(stats),
+            CpuCores: CpuCores(stats, earlier),
             CpuLimitCores: CpuLimit(host),
             MemoryBytes: MemoryUsage(memory),
             MemoryLimitBytes: MemoryLimit(memory, host),
@@ -21,10 +21,15 @@ internal static class ContainerStatsParser
             DiskWriteBytes: DiskTotal(stats, "write"));
     }
 
-    private static double? CpuCores(JsonNode? stats)
+    /// <summary>Whether the answer carries an earlier reading to take the CPU interval from. Podman's single sample has an empty one, with zero totals.</summary>
+    public static bool HasCpuInterval(JsonNode? stats)
+        => Long(stats?["precpu_stats"]?["cpu_usage"]?["total_usage"]) is > 0 && Long(stats?["precpu_stats"]?["system_cpu_usage"]) is > 0;
+
+    // The earlier sample's own cpu_stats stand in for precpu_stats when the engine gave none.
+    private static double? CpuCores(JsonNode? stats, JsonNode? earlier)
     {
         var current = stats?["cpu_stats"];
-        var previous = stats?["precpu_stats"];
+        var previous = earlier is not null ? earlier["cpu_stats"] : stats?["precpu_stats"];
         if (Long(current?["cpu_usage"]?["total_usage"]) is not { } usage || Long(previous?["cpu_usage"]?["total_usage"]) is not { } before)
             return null;
         // A reading without an earlier one (the first sample of a stream) has no interval to divide by.

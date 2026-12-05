@@ -20,6 +20,17 @@ public sealed class ContainerStatsParserTests
     private const string Limits = """{ "HostConfig": { "NanoCpus": 4000000000, "Memory": 8000 } }""";
 
     [Fact]
+    public void An_empty_earlier_reading_gives_no_cpu_interval_and_a_later_sample_supplies_one()
+    {
+        var first = Stats("""{ "cpu_stats": { "cpu_usage": { "total_usage": 1000 }, "system_cpu_usage": 40000, "online_cpus": 2 }, "precpu_stats": { "cpu_usage": { "total_usage": 0 } } }""");
+        var second = Stats("""{ "cpu_stats": { "cpu_usage": { "total_usage": 1500 }, "system_cpu_usage": 42000, "online_cpus": 2 }, "precpu_stats": { "cpu_usage": { "total_usage": 0 } } }""");
+
+        Assert.False(ContainerStatsParser.HasCpuInterval(first));
+        Assert.Null(ContainerStatsParser.Parse(first, null).CpuCores);
+        Assert.Equal(0.5, ContainerStatsParser.Parse(second, null, earlier: first).CpuCores!.Value, 6); // 500 / 2000 * 2
+    }
+
+    [Fact]
     public void Reads_cpu_memory_network_and_disk_against_the_containers_own_limits()
     {
         var stats = ContainerStatsParser.Parse(Stats(Cgroup2), Stats(Limits));

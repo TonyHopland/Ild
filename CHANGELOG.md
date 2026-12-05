@@ -18,6 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **The Container tab now shows live CPU, memory, network and disk on Podman and Kubernetes.** A host that gives no figures says so, and a failed read is no longer reported as a stopped container.
 - **Starting a preview in a run whose pod is gone now says so instead of staying on starting.**
 - **The Files tab and work item dialog make far fewer requests while a run advances.** Bursts of updates collapse into one reload, and simultaneous reads of one work item share a single request.
 - **The diff range list on a work item's Files tab now scrolls instead of squashing when there are many commits.**

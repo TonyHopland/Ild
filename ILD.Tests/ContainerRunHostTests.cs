@@ -348,6 +348,46 @@ public sealed class ContainerRunHostTests : IAsyncLifetime
         Assert.False(stats!.Running);
     }
 
+    // The shape Podman's compat API answers a single sample in: the earlier reading is empty, so the engine gives no interval.
+    private const string PodmanFirstSample = """
+        {
+          "read": "2026-12-04T10:00:01.5Z", "preread": "0001-01-01T00:00:00Z",
+          "pids_stats": { "current": 3 },
+          "blkio_stats": { "io_service_bytes_recursive": null, "io_serviced_recursive": null },
+          "cpu_stats": { "cpu_usage": { "total_usage": 1000000000, "usage_in_kernelmode": 400000000, "usage_in_usermode": 600000000 }, "system_cpu_usage": 40000000000, "online_cpus": 4 },
+          "precpu_stats": { "cpu_usage": { "total_usage": 0 }, "throttling_data": {} },
+          "memory_stats": { "usage": 52428800, "max_usage": 60000000, "limit": 8000000000, "stats": { "inactive_file": 2428800 } },
+          "networks": { "eth0": { "rx_bytes": 900, "tx_bytes": 300 } }
+        }
+        """;
+
+    [Fact]
+    public async Task Stats_from_podmans_single_sample_take_the_cpu_from_a_second_one()
+    {
+        await CreateRunAsync();
+        _api.StatsSamples.Enqueue(JsonNode.Parse(PodmanFirstSample)!);
+        _api.StatsSamples.Enqueue(JsonNode.Parse(PodmanFirstSample.Replace("\"total_usage\": 1000000000", "\"total_usage\": 1500000000").Replace("40000000000", "42000000000"))!);
+
+        var stats = await _host.GetStatsAsync(_run, TestContext.Current.CancellationToken);
+
+        Assert.NotNull(stats);
+        Assert.Equal(1.0, stats.CpuCores!.Value, 6); // 0.5e9 / 2e9 * 4
+        Assert.Equal(50_000_000, stats.MemoryBytes);
+        Assert.Equal(900, stats.NetworkRxBytes);
+        Assert.Equal(2, _api.Requests.Count(r => r.Contains("/stats")));
+    }
+
+    [Theory]
+    [InlineData(409)]
+    [InlineData(500)]
+    public async Task Stats_the_engine_refuses_for_a_running_container_are_a_failed_read_not_a_stopped_container(int status)
+    {
+        await CreateRunAsync();
+        _api.StatsFailure = status;
+
+        await Assert.ThrowsAnyAsync<Exception>(() => _host.GetStatsAsync(_run, TestContext.Current.CancellationToken));
+    }
+
     [Fact]
     public async Task Create_takes_a_container_that_is_already_running_as_it_is()
     {

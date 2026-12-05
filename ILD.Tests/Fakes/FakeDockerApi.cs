@@ -79,6 +79,12 @@ internal sealed class FakeDockerApi : IAsyncDisposable
     /// <summary>What a container's <c>stats</c> answers; an empty object when null.</summary>
     public JsonNode? Stats { get; set; }
 
+    /// <summary>Answers of successive <c>stats</c> calls, taken before <see cref="Stats"/> is.</summary>
+    public Queue<JsonNode> StatsSamples { get; } = new();
+
+    /// <summary>The status a container's <c>stats</c> answers instead of 200 when set.</summary>
+    public int? StatsFailure { get; set; }
+
     /// <summary>What <c>/info</c> answers; null answers 404.</summary>
     public JsonNode? Info { get; set; }
 
@@ -411,7 +417,7 @@ internal sealed class FakeDockerApi : IAsyncDisposable
                 ("POST", ["containers", "create"]) => CreateContainer(request),
                 ("GET", ["containers", "json"]) => (200, _containers.Values.Where(c => (request.Param("all") is "true" or "1" || c.Running || c.Started) && Matches(request, c.Labels)).Select(c => new { Names = new[] { "/" + c.Name }, c.Labels }).ToList()),
                 ("GET", ["containers", var name, "json"]) => InspectContainer(name),
-                ("GET", ["containers", var name, "stats"]) => !_containers.TryGetValue(name, out var measured) ? Failure(404, $"no such container: {name}") : (200, (Stats ?? new JsonObject()).ToJsonString()),
+                ("GET", ["containers", var name, "stats"]) => !_containers.TryGetValue(name, out var measured) ? Failure(404, $"no such container: {name}") : StatsFailure is { } failure ? Failure(failure, "stats failed") : (200, (StatsSamples.TryDequeue(out var sample) ? sample : Stats ?? new JsonObject()).ToJsonString()),
                 ("POST", ["containers", var name, "start"]) => StartContainer(name),
                 ("POST", ["containers", var name, "stop"]) => StopContainer(name),
                 ("GET", ["images", .. var image, "json"]) => ImageIds.TryGetValue(string.Join('/', image), out var imageId)

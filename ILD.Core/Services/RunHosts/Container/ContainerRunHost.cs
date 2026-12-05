@@ -506,10 +506,31 @@ public sealed class ContainerRunHost : ExecRunHost, IDirectRouteEngine, IChatEng
     {
         var name = Escaped(RunNames.Run(owner));
         var inspected = await _api.GetAsync($"/containers/{name}/json", ct, HttpStatusCode.NotFound);
-        if (inspected?["State"]?["Running"]?.GetValue<bool>() != true) return ContainerStats.NotRunning;
+        if (!IsRunning(inspected)) return ContainerStats.NotRunning;
         // Without one-shot the engine samples twice, which is what gives the CPU reading an interval to divide by.
+        var stats = await ReadStatsAsync(name, ct);
+        if (stats is null) return ContainerStats.NotRunning;
+        // Podman answers a single sample with an empty earlier one, so there is no interval; a second sample, a moment later, gives one.
+        if (!ContainerStatsParser.HasCpuInterval(stats))
+        {
+            await Task.Delay(CpuSampleInterval, ct);
+            if (await ReadStatsAsync(name, ct) is { } later) return ContainerStatsParser.Parse(later, inspected, earlier: stats);
+            return ContainerStats.NotRunning;
+        }
+        return ContainerStatsParser.Parse(stats, inspected);
+    }
+
+    private static readonly TimeSpan CpuSampleInterval = TimeSpan.FromSeconds(1);
+
+    private static bool IsRunning(JsonNode? inspected) => inspected?["State"]?["Running"]?.GetValue<bool>() == true;
+
+    // Null only for a container that stopped meanwhile. A running one the engine gives no figures for is a failed read, not a stopped container.
+    private async Task<JsonNode?> ReadStatsAsync(string name, CancellationToken ct)
+    {
         var stats = await _api.GetAsync($"/containers/{name}/stats?stream=false", ct, HttpStatusCode.NotFound, HttpStatusCode.Conflict);
-        return stats is null ? ContainerStats.NotRunning : ContainerStatsParser.Parse(stats, inspected);
+        if (stats is not null) return stats;
+        if (!IsRunning(await _api.GetAsync($"/containers/{name}/json", ct, HttpStatusCode.NotFound))) return null;
+        throw new InvalidOperationException($"The engine gave no stats for the running container {name}.");
     }
 
     protected override async Task<RunState> ReadRunStateAsync(Guid run, CancellationToken ct)
