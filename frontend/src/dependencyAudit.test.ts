@@ -64,11 +64,11 @@ const patchedFloors: {
     floors: { 8: "8.3.0" },
     advisory: "GHSA-8x6r-g9mw-2r78 / GHSA-84g9-w2xq-vcv6 / GHSA-qwww-vcr4-c8h2",
   },
-  // ws@7 GHSA-96hv-2xvq-fx4p (patched 7.5.11); ws@8 GHSA-58qx-3vcg-4xpx /
+  // ws@7 GHSA-37g9-w4hg-h9qr (pong-flood DoS; patched 7.5.14 and 8.23.0), on top of ws@7 GHSA-96hv-2xvq-fx4p (7.5.11) and ws@8 GHSA-58qx-3vcg-4xpx /
   // memory-exhaustion DoS (patched 8.21.0).
   {
     name: "ws",
-    floors: { 7: "7.5.11", 8: "8.21.0" },
+    floors: { 7: "7.5.14", 8: "8.23.0" },
     advisory: "GHSA-96hv-2xvq-fx4p / GHSA-58qx-3vcg-4xpx",
   },
   // vite GHSA-fx2h-pf6j-xcff and launch-editor NTLMv2 disclosure (patched 8.0.16).
@@ -147,14 +147,14 @@ describe("dependency security audit", () => {
 
   test("ws is patched on both the 7.x and 8.x majors it resolves", () => {
     // signalr pulls ws@7 while the vite-plus toolchain pulls ws@8 — each major
-    // has its own advisory, so each copy must clear its own floor (7.5.11 / 8.21.0),
+    // has its own advisory, so each copy must clear its own floor (7.5.14 / 8.23.0),
     // not a single shared minimum that a vulnerable 8.20.x would also pass.
     const versions = resolvedVersions("ws");
     const majors = new Set(versions.map(major));
     expect(majors.has(7)).toBe(true);
     expect(majors.has(8)).toBe(true);
     for (const version of versions) {
-      expect(isAtLeast(version, major(version) === 7 ? "7.5.11" : "8.21.0")).toBe(true);
+      expect(isAtLeast(version, major(version) === 7 ? "7.5.14" : "8.23.0")).toBe(true);
     }
   });
 });
