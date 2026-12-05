@@ -348,7 +348,7 @@ public sealed class ContainerRunHostTests : IAsyncLifetime
         Assert.False(stats!.Running);
     }
 
-    // The shape Podman's compat API answers a single sample in: the earlier reading is empty, so the engine gives no interval.
+    // An ASSUMED shape of Podman's compat answer to a single sample (earlier reading empty), written from its documentation: it was not captured from a Podman engine, so the cause on a real Podman is unconfirmed.
     private const string PodmanFirstSample = """
         {
           "read": "2026-12-04T10:00:01.5Z", "preread": "0001-01-01T00:00:00Z",

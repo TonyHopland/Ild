@@ -419,7 +419,9 @@ public sealed class KubernetesRunHost : ExecRunHost, IDirectRouteEngine, IChatEn
         if (!await IsRunningAsync(owner, ct)) return ContainerStats.NotRunning;
         var output = await RunScriptAsync(owner, PodStatsParser.Script, [], ct);
         if (!output.Success) throw new InvalidOperationException($"Reading the cgroup figures of the pod of run {owner:N} failed: {output.StdErr.Trim()}");
-        return PodStatsParser.Parse(output.StdOut);
+        // No readable cgroup file (no /sys/fs/cgroup in the pod, or a shell without cat) is a failed read whose cause is in what the script said.
+        return PodStatsParser.Parse(output.StdOut)
+            ?? throw new InvalidOperationException($"The pod of run {owner:N} has no readable cgroup figures: {output.StdErr.Trim()}");
     }
 
     protected override async Task<bool> RunExistsAsync(ExecOwner owner, CancellationToken ct)

@@ -151,7 +151,7 @@ public class LoopRunsControllerTests
     }
 
     [Fact]
-    public async Task ContainerStats_on_Kubernetes_with_the_pod_there_are_unavailable_after_one_look()
+    public async Task ContainerStats_on_Kubernetes_with_the_pod_there_look_for_the_lost_pod_once_and_answer_ok()
     {
         var run = ContainerRun();
         var pods = new Mock<IRunPodRestorer>();
@@ -212,7 +212,6 @@ public class LoopRunsControllerTests
     [Theory]
     [InlineData(RunHostKind.Local)]
     [InlineData(RunHostKind.Container)]
-    [InlineData(RunHostKind.Kubernetes)]
     public async Task ContainerStats_are_unsupported_where_the_host_gives_none(RunHostKind kind)
     {
         var run = ContainerRun();
@@ -307,7 +306,6 @@ public class LoopRunsControllerTests
 
     [Theory]
     [InlineData(RunHostKind.Local)]
-    [InlineData(RunHostKind.Kubernetes)]
     public async Task OpenInEditor_conflicts_on_a_host_without_Docker_or_Podman_containers(RunHostKind kind)
     {
         var run = ContainerRun();

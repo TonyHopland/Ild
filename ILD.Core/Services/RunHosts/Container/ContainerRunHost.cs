@@ -502,12 +502,15 @@ public sealed class ContainerRunHost : ExecRunHost, IDirectRouteEngine, IChatEng
     // Docker and Podman make the hosts file root's in each container, and root writes it without a capability.
     protected override bool HostsFileIsRoots => true;
 
+    private static readonly TimeSpan CpuSampleInterval = TimeSpan.FromSeconds(1);
+
+    private static bool IsRunning(JsonNode? inspected) => inspected?["State"]?["Running"]?.GetValue<bool>() == true;
+
     public override async Task<ContainerStats?> GetStatsAsync(Guid owner, CancellationToken ct = default)
     {
         var name = Escaped(RunNames.Run(owner));
         var inspected = await _api.GetAsync($"/containers/{name}/json", ct, HttpStatusCode.NotFound);
         if (!IsRunning(inspected)) return ContainerStats.NotRunning;
-        // Without one-shot the engine samples twice, which is what gives the CPU reading an interval to divide by.
         var stats = await ReadStatsAsync(name, ct);
         if (stats is null) return ContainerStats.NotRunning;
         // Podman answers a single sample with an empty earlier one, so there is no interval; a second sample, a moment later, gives one.
@@ -520,13 +523,10 @@ public sealed class ContainerRunHost : ExecRunHost, IDirectRouteEngine, IChatEng
         return ContainerStatsParser.Parse(stats, inspected);
     }
 
-    private static readonly TimeSpan CpuSampleInterval = TimeSpan.FromSeconds(1);
-
-    private static bool IsRunning(JsonNode? inspected) => inspected?["State"]?["Running"]?.GetValue<bool>() == true;
-
     // Null only for a container that stopped meanwhile. A running one the engine gives no figures for is a failed read, not a stopped container.
     private async Task<JsonNode?> ReadStatsAsync(string name, CancellationToken ct)
     {
+        // Without one-shot the engine samples twice, which is what gives the CPU reading an interval to divide by.
         var stats = await _api.GetAsync($"/containers/{name}/stats?stream=false", ct, HttpStatusCode.NotFound, HttpStatusCode.Conflict);
         if (stats is not null) return stats;
         if (!IsRunning(await _api.GetAsync($"/containers/{name}/json", ct, HttpStatusCode.NotFound))) return null;

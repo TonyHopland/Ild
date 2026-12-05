@@ -740,7 +740,11 @@ public class LoopRunsController : ControllerBase
         if (owner is { } askable)
         {
             try { stats = await op.GetStatsAsync(askable, HttpContext.RequestAborted); }
-            catch (Exception ex) when (ex is not OperationCanceledException) { failed = true; }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                failed = true;
+                HttpContext.RequestServices.GetService<ILogger<LoopRunsController>>()?.LogWarning(ex, "Could not read the stats of run {Run}", run.Id);
+            }
         }
         // Only when there are no figures is the pod looked for: the tab then offers to restore it rather than read "unavailable" (ADR-0040).
         if (stats is not { Running: true } && !string.IsNullOrEmpty(run.WorktreePath)
@@ -748,7 +752,7 @@ public class LoopRunsController : ControllerBase
             return Conflict(new RunPodLostResponse(RunTermination.LostText("pod")));
         if (failed) return Ok(new { state = "unavailable" });
         if (owner is null || stats is null)
-            return Ok(new { state = "unsupported", reason = op.Kind == RunHostKind.Kubernetes ? "The pod gives no cgroup figures to read." : "This host gives no stats for a run." });
+            return Ok(new { state = "unsupported", reason = "This host gives no stats for a run." });
         if (!stats.Running) return Ok(new { state = "stopped" });
         return Ok(new
         {

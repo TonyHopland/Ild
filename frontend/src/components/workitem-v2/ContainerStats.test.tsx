@@ -92,6 +92,18 @@ describe("ContainerStats", () => {
     expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
   });
 
+  test("offers no retry for an unsupported host, but does after a failed read", async () => {
+    const spy = mockStats({ state: "unsupported", reason: "none" });
+    const first = render(<ContainerStats loopRunId="run-1" workItemId="wi-1" active />);
+    await screen.findByText("none");
+    expect(screen.queryByRole("button")).toBeNull();
+    first.unmount();
+
+    spy.mockRejectedValue(new Error("boom"));
+    render(<ContainerStats loopRunId="run-1" workItemId="wi-1" active />);
+    expect(await screen.findByRole("button", { name: "Try again" })).toBeTruthy();
+  });
+
   test.each([
     ["the engine fails to answer", { state: "unavailable" } as Stats],
     ["the request fails", new Error("boom")],
