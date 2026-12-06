@@ -1796,7 +1796,7 @@ public class WorkItemManagerTests
         using var _ = db;
         var (id, runId, runNodeId) = SeedPrAwaitingMerge(mgr, db, repoId, "https://example/repo/pulls/51", "ild/wi-x-run-51", wiredEdges: LoopOutputs.OnMerged);
 
-        var result = await mgr.MergePullRequestAsync(GrantActor, id, deleteBranch: false);
+        var result = await mgr.MergeGreenPullRequestAsync(GrantActor, id, deleteBranch: false);
 
         Assert.True(result!.Merged);
         remote.Verify(r => r.MergePullRequestAsync(MergeRepoCloneUrl, "51", "abc123"), Times.Once);
@@ -1808,6 +1808,32 @@ public class WorkItemManagerTests
         Assert.Equal(RemoteWorkItemActorKind.ExternalAgent, merged.ActorKind);
         Assert.Equal(GrantActor.Detail, merged.ActorDetail);
         Assert.Equal("https://example/repo/pulls/51", merged.NewValue);
+    }
+
+    [Fact]
+    public async Task GrantMerge_history_names_the_grant_even_when_the_webhook_reports_the_merge_straight_after()
+    {
+        var remote = new Mock<IRemoteProvider>();
+        remote.Setup(r => r.MergePullRequestAsync(MergeRepoCloneUrl, "55", "abc123")).ReturnsAsync(true);
+        using var server = new FakeWorkItemServerHarness();
+        var (mgr, db, repoId, _, _) = SetupCore(out var engine, remote, server);
+        using var _ = db;
+        var (id, runId, _) = SeedPrAwaitingMerge(mgr, db, repoId, "https://example/repo/pulls/55", "ild/wi-x-run-55", wiredEdges: LoopOutputs.OnMerged);
+        // The forge's merge webhook lands while the merge call is still working: the first thing after the merge is the snapshot read.
+        var reads = 0;
+        remote.Setup(r => r.GetPullRequestSnapshotAsync(MergeRepoCloneUrl, "55")).ReturnsAsync(() =>
+        {
+            if (reads++ > 0)
+                mgr.RecordPullRequestAsync(WorkItemActor.System("instance-user", "pr webhook"), id, "https://example/repo/pulls/55", runId, merged: true).GetAwaiter().GetResult();
+            return MergeSnapshot() with { HeadSha = "abc123" };
+        });
+
+        var result = await mgr.MergeGreenPullRequestAsync(GrantActor, id, deleteBranch: false);
+
+        Assert.True(result!.Merged);
+        var merged = Assert.Single(await mgr.GetHistoryAsync(id, TestContext.Current.CancellationToken) ?? [], h => h.Field == "pullRequest.merged");
+        Assert.Equal(RemoteWorkItemActorKind.ExternalAgent, merged.ActorKind);
+        Assert.Equal(GrantActor.Detail, merged.ActorDetail);
     }
 
     public static TheoryData<string> GrantRefusals => new() { "pending", "failed", "none", "changes", "conflict", "draft", "closed", "blocked", "unknown", "nohead" };
@@ -1836,7 +1862,7 @@ public class WorkItemManagerTests
         using var _ = db;
         var (id, runId, _) = SeedPrAwaitingMerge(mgr, db, repoId, "https://example/repo/pulls/52", "ild/wi-x-run-52", wiredEdges: LoopOutputs.OnMerged);
 
-        var result = await mgr.MergePullRequestAsync(GrantActor, id, deleteBranch: true);
+        var result = await mgr.MergeGreenPullRequestAsync(GrantActor, id, deleteBranch: true);
 
         Assert.False(result!.Merged);
         Assert.False(string.IsNullOrWhiteSpace(result.Error));
@@ -1857,7 +1883,7 @@ public class WorkItemManagerTests
         using var _ = db;
         var (id, _, _) = SeedPrAwaitingMerge(mgr, db, repoId, "https://example/repo/pulls/53", "ild/wi-x-run-53", LoopRunStatus.Running, LoopOutputs.OnMerged);
 
-        var result = await mgr.MergePullRequestAsync(GrantActor, id, deleteBranch: true);
+        var result = await mgr.MergeGreenPullRequestAsync(GrantActor, id, deleteBranch: true);
 
         Assert.False(result!.Merged);
         Assert.Contains("not parked", result.Error);
@@ -1874,7 +1900,7 @@ public class WorkItemManagerTests
         using var _ = db;
         var (id, _, _) = SeedPrAwaitingMerge(mgr, db, repoId, "https://example/repo/pulls/54", "ild/wi-x-run-54", wiredEdges: LoopOutputs.OnMerged);
 
-        var result = await mgr.MergePullRequestAsync(GrantActor, id, deleteBranch: true);
+        var result = await mgr.MergeGreenPullRequestAsync(GrantActor, id, deleteBranch: true);
 
         Assert.False(result!.Merged);
         Assert.Contains("CI must pass again", result.Error);

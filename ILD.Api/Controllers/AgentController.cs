@@ -1326,7 +1326,7 @@ public class AgentController : ControllerBase, IActionFilter
 
         try
         {
-            var result = await _workItems.MergePullRequestAsync(actor, id, request?.DeleteBranch ?? true);
+            var result = await _workItems.MergeGreenPullRequestAsync(actor, id, request?.DeleteBranch ?? true);
             if (result is null) return NotFound();
             if (!result.Merged)
                 return Conflict(new
@@ -1341,7 +1341,8 @@ public class AgentController : ControllerBase, IActionFilter
             try { workItem = await _workItems.GetWorkItemAsync(id); }
             catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
             {
-                warning = string.Join(" ", new[] { warning, "The pull request was merged, but the work item could not be read back; fetch it with GET workitems/{id}." }.Where(w => w is not null));
+                const string unread = "The pull request was merged, but the work item could not be read back; fetch it with GET workitems/{id}.";
+                warning = warning is null ? unread : $"{warning} {unread}";
             }
             return Ok(new { workItem, branchDeleted = result.BranchDeleted, warning });
         }

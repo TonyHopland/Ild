@@ -247,7 +247,7 @@ public interface IWorkItemManager
     /// node, CI has not passed, or the pull request has changes requested or a conflict. The merge is
     /// recorded under <paramref name="mergedBy"/>.
     /// </summary>
-    Task<MergePullRequestResult?> MergePullRequestAsync(WorkItemActor mergedBy, string workItemId, bool deleteBranch);
+    Task<MergePullRequestResult?> MergeGreenPullRequestAsync(WorkItemActor mergedBy, string workItemId, bool deleteBranch);
     Task<bool> DeleteAsync(WorkItemActor actor, string workItemId);
 
     /// <summary>

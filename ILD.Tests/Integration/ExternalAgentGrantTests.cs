@@ -550,13 +550,15 @@ public class ExternalAgentGrantTests(ExternalAgentGrantTests.Host host) : IClass
     }
 
     [Fact]
-    public async Task A_Control_grant_reaches_the_merge_route_and_an_item_without_a_run_is_not_found()
+    public async Task A_Control_grant_merge_is_404_for_an_unknown_item_and_409_with_the_reason_for_an_item_with_no_run()
     {
         var grant = await CreateGrantAsync(scope: "Control");
         var id = await CreateOperatorItemAsync();
 
         Assert.Equal(HttpStatusCode.NotFound, (await SendAsync(grant, HttpMethod.Post, $"/api/v1/agent/workitems/{Guid.NewGuid()}/pr/merge", new { })).StatusCode);
-        Assert.Equal(HttpStatusCode.NotFound, (await SendAsync(grant, HttpMethod.Post, $"/api/v1/agent/workitems/{id}/pr/merge", new { })).StatusCode);
+        var noRun = await SendAsync(grant, HttpMethod.Post, $"/api/v1/agent/workitems/{id}/pr/merge", new { });
+        Assert.Equal(HttpStatusCode.Conflict, noRun.StatusCode);
+        Assert.Contains("not parked", (await ReadAsync(noRun)).GetProperty("error").GetString());
     }
 
     [Fact]

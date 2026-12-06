@@ -23,7 +23,7 @@ export const GRANT_SCOPES: { value: ExternalAgentGrantScope; label: string; allo
     value: "Control",
     label: "Control of work (start, reorder, answer and merge)",
     allows:
-      "Can also start, queue and reorder any work item (within its status) and answer its human-feedback questions, so it can drive work to done without you. Starting work spends AI provider money. It can also merge the pull request of an item parked on its PR node once CI has passed. Settings stay with you.",
+      "Can also start, queue and reorder any work item (within its status), answer its human-feedback questions and merge the pull request of an item parked on its PR node once CI has passed, so it can drive work to done without you. Starting work spends AI provider money. Settings stay with you.",
   },
 ];
 

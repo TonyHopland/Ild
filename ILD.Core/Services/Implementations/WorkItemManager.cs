@@ -1552,13 +1552,16 @@ public class WorkItemManager : IWorkItemManager
     public Task<MergePullRequestResult?> MergePullRequestAsync(string workItemId, bool deleteBranch)
         => MergeAsync(null, workItemId, deleteBranch);
 
-    public Task<MergePullRequestResult?> MergePullRequestAsync(WorkItemActor mergedBy, string workItemId, bool deleteBranch)
+    public Task<MergePullRequestResult?> MergeGreenPullRequestAsync(WorkItemActor mergedBy, string workItemId, bool deleteBranch)
         => MergeAsync(mergedBy, workItemId, deleteBranch);
 
     private async Task<MergePullRequestResult?> MergeAsync(WorkItemActor? mergedBy, string workItemId, bool deleteBranch)
     {
         var wi = await GetWorkItemAsync(workItemId);
-        if (wi == null || wi.CurrentLoopRunId == null) return null;
+        if (wi == null) return null;
+        // The operator's merge has nothing to say about an item with no run; a grant is told why nothing was merged.
+        if (wi.CurrentLoopRunId == null)
+            return mergedBy is null ? null : new MergePullRequestResult(false, "The run is not parked on its pull request node (the work item has no run), so there is nothing to merge.", false, null);
 
         if (string.IsNullOrEmpty(wi.PrUrl))
             return new MergePullRequestResult(false, "Work item has no linked pull request.", false, null);
@@ -1602,6 +1605,20 @@ public class WorkItemManager : IWorkItemManager
         {
             return new MergePullRequestResult(false, "The pull request's head moved on before the merge, so CI must pass again on the new head.", false, null);
         }
+
+        // The history entry goes in first, ahead of the snapshot read, the branch and the edge: the WorkItem Server keeps
+        // whoever reports a merge first, and the forge's merge webhook (recorded as "pr webhook") races this call. What is
+        // left is the instant between the forge's answer and this write, which is accepted: it is a single call, where the
+        // work after it takes seconds. Best effort, as a merge already made is never reported as a failure.
+        if (merged && mergedBy is not null)
+        {
+            try { await RecordPullRequestAsync(mergedBy, wi.Id, wi.PrUrl, runId, merged: true); }
+            catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
+            {
+                _logger.LogWarning(ex, "Could not record the merge of {PrUrl} under {Actor} on work item {WorkItemId}", wi.PrUrl, mergedBy.Username, wi.Id);
+            }
+        }
+
         // Never the run's stored snapshot: it is as old as the last poll, and the
         // answer to "what happened to the pull request" is whatever it is now.
         var fresh = await _remoteProvider.GetPullRequestSnapshotAsync(repo.CloneUrl, prNumber);
@@ -1630,16 +1647,6 @@ public class WorkItemManager : IWorkItemManager
         }
 
         await FireMergeEdgeAsync(wi.Id, runId, LoopOutputs.OnMerged, fresh, wired, mergedBy);
-
-        // The merge is done and the run has moved on: the history entry is best effort, like the branch.
-        if (mergedBy is not null)
-        {
-            try { await RecordPullRequestAsync(mergedBy, wi.Id, wi.PrUrl, runId, merged: true); }
-            catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
-            {
-                _logger.LogWarning(ex, "Could not record the merge of {PrUrl} under {Actor} on work item {WorkItemId}", wi.PrUrl, mergedBy.Username, wi.Id);
-            }
-        }
 
         return new MergePullRequestResult(true, null, branchDeleted, branchWarning);
     }
