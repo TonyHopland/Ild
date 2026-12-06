@@ -190,6 +190,9 @@ public sealed class ChatService : IChatService
         var changes = new List<ChatSettingChange>();
         var at = DateTime.UtcNow;
 
+        // One transaction, so a change is never applied without its transcript line.
+        await using var transaction = await _db.Database.BeginTransactionAsync(ct);
+
         // Written straight to the row, never through a tracked copy, so a turn running
         // now cannot save an older value back over it, and the next check reads the new one.
         if (newLevel is { } level)
@@ -225,18 +228,6 @@ public sealed class ChatService : IChatService
                     WorkItemId = wi,
                     AddedAt = at,
                 }));
-                try
-                {
-                    await _db.SaveChangesAsync(ct);
-                }
-                catch (DbUpdateException)
-                {
-                    // Another request listed the same item first: it is on the list, which is what was asked.
-                    _db.ChangeTracker.Clear();
-                    foreach (var wi in toAdd)
-                        if (!await _db.ChatControlledWorkItems.AnyAsync(i => i.ChatSessionId == sessionId && i.WorkItemId == wi, ct))
-                            throw;
-                }
             }
             if (toAdd.Count > 0 || toRemove.Count > 0)
                 changes.Add(Change("Controlled list", ListName(before), ListName(before.Except(toRemove).Concat(toAdd))));
@@ -245,6 +236,7 @@ public sealed class ChatService : IChatService
         if (changes.Count == 0) return true;
         _db.ChatSettingChanges.AddRange(changes);
         await _db.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
         await _notifier.SettingsChangedAsync(userId, sessionId);
         return true;
 

@@ -50,14 +50,14 @@ export interface ChatInbox {
   setFavorite: (chatSessionId: string, favorite: boolean) => Promise<void>;
   favoritesInFlight: ReadonlySet<string>;
   /**
-   * The chat open in whichever frame shows chat — the bubble or the Chat tab — so
-   * the other opens the same one. Null when none is.
-   */
-  /**
    * The newest hint that a chat's settings changed, in this window or another; `n` rises with each, so the
    * same chat changing twice is two hints. Null before the first.
    */
   settingsChanged: { chatSessionId: string; n: number } | null;
+  /**
+   * The chat open in whichever frame shows chat — the bubble or the Chat tab — so
+   * the other opens the same one. Null when none is.
+   */
   activeChatId: string | null;
   setActiveChatId: (chatSessionId: string | null) => void;
 }

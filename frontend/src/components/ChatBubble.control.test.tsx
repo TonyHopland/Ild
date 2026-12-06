@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test, vi } from "vite-plus/test";
 import { screen, fireEvent, waitFor, within } from "@testing-library/react";
 import { workItemService } from "../services/auth";
 import { WorkItemStatus, type ChatSession, type WorkItem } from "../types";
-import { emitHubEvent, openChatList, signalRHub } from "../test-support";
+import { deferred, emitHubEvent, openChatList, signalRHub } from "../test-support";
 import {
   chatServer,
   chatSession,
@@ -30,6 +30,7 @@ afterEach(() => {
 });
 
 const panel = () => screen.getByRole("dialog");
+const header = () => panel().querySelector<HTMLElement>(".chat-panel-heading")!;
 
 const workItem = (id: string, title: string): WorkItem =>
   ({ id, title, status: WorkItemStatus.Ready }) as WorkItem;
@@ -61,7 +62,7 @@ describe("chat control level", () => {
     expect(list).toBeTruthy();
 
     await resumeChat("Alpha");
-    expect(within(panel()).getAllByText("Control: own + listed").length).toBeGreaterThan(0);
+    expect(within(header()).getByText("Control: own + listed")).toBeTruthy();
   });
 
   test("the badge follows a change made in another tab, announced by the settings hint", async () => {
@@ -69,19 +70,19 @@ describe("chat control level", () => {
     await renderChatBubble();
     await openChatPanel();
     await resumeChat("Alpha");
-    expect(within(panel()).queryByText("Control: all")).toBeNull();
+    expect(within(header()).queryByText("Control: all")).toBeNull();
+    const reads = chatService.getById.mock.calls.length;
 
     server.update("a", { controlLevel: "All" });
     server.sessions.a = { ...server.sessions.a, controlLevel: "All" };
     emitHubEvent("ChatSettingsChanged", { chatSessionId: "a" });
-    await waitFor(() =>
-      expect(within(panel()).getAllByText("Control: all").length).toBeGreaterThan(0),
-    );
+    await waitFor(() => expect(within(header()).getByText("Control: all")).toBeTruthy());
+    expect(chatService.getById.mock.calls.length).toBeGreaterThan(reads);
 
     server.update("a", { controlLevel: "CreateAndPropose" });
     server.sessions.a = { ...server.sessions.a, controlLevel: "CreateAndPropose" };
     emitHubEvent("ChatSettingsChanged", { chatSessionId: "a" });
-    await waitFor(() => expect(within(panel()).queryByText("Control: all")).toBeNull());
+    await waitFor(() => expect(within(header()).queryByText("Control: all")).toBeNull());
   });
 
   test("a chat is started at the chosen level with the picked work items", async () => {
@@ -119,16 +120,30 @@ describe("chat control level", () => {
     await openChatPanel();
     await resumeChat("Alpha");
 
-    fireEvent.change(screen.getByLabelText("Search work items to add"), {
-      target: { value: "WI-7" },
+    chatService.updateSettings.mockImplementation(() => {
+      server.sessions.a = {
+        ...server.sessions.a,
+        controlledItems: [{ workItemId: "WI-7", title: "Fix login", status: "Ready", gone: false }],
+      };
+      return Promise.resolve();
     });
-    fireEvent.click(await screen.findByRole("button", { name: /Fix login/ }));
+    const box = screen.getByLabelText("Search work items to add");
 
-    expect(getPage).toHaveBeenCalledWith({ statuses: [], search: "WI-7", skip: 0, take: 20 });
+    fireEvent.change(box, { target: { value: "login" } });
+    expect(screen.queryByText("No matching work items.")).toBeNull();
+    await screen.findByRole("button", { name: /Fix login/ });
+    expect(getPage).toHaveBeenLastCalledWith({ statuses: [], search: "login", skip: 0, take: 20 });
+    fireEvent.change(box, { target: { value: "WI-7" } });
+    fireEvent.click(await screen.findByRole("button", { name: /Fix login/ }));
+    expect(getPage).toHaveBeenLastCalledWith({ statuses: [], search: "WI-7", skip: 0, take: 20 });
+
     expect(everyItem).not.toHaveBeenCalled();
     await waitFor(() =>
       expect(chatService.updateSettings).toHaveBeenCalledWith("a", { addWorkItemIds: ["WI-7"] }),
     );
+    // The listed item shows with its id, title and status once the chat is read again.
+    await waitFor(() => expect(within(panel()).getByText("Fix login")).toBeTruthy());
+    expect(within(panel()).getByRole("button", { name: "Remove WI-7 from the list" })).toBeTruthy();
   });
 
   test("listed items show id, title and status, and an item that is gone is shown as gone and can be removed", async () => {
@@ -153,28 +168,62 @@ describe("chat control level", () => {
   });
 
   test("a change of level or tools is sent from the open chat, and each change shows as a line in the transcript", async () => {
-    openChatAt("CreateAndPropose", {
-      settingChanges: [
-        {
-          id: "c1",
-          setting: "Control level",
-          oldValue: "Create and propose",
-          newValue: "All",
-          at: "2026-01-01T00:00:00Z",
-        },
-      ],
+    openChatAt("CreateAndPropose");
+    // The server records each change as it takes it, as the real one does.
+    chatService.updateSettings.mockImplementation((_id, change) => {
+      const session = server.sessions.a;
+      const line = (setting: string, oldValue: string, newValue: string) => ({
+        id: `c${(session.settingChanges?.length ?? 0) + 1}`,
+        setting,
+        oldValue,
+        newValue,
+        at: "2026-01-01T00:00:00Z",
+      });
+      server.sessions.a = {
+        ...session,
+        controlLevel: change.controlLevel ?? session.controlLevel,
+        tools: change.tools ?? session.tools,
+        settingChanges: [
+          ...(session.settingChanges ?? []),
+          ...(change.controlLevel
+            ? [line("Control level", "Create and propose", "All")]
+            : [line("Tools", "ild", "ild, read")]),
+        ],
+      };
+      return Promise.resolve();
     });
     await renderChatBubble();
     await openChatPanel();
     await resumeChat("Alpha");
 
-    expect(within(panel()).getByText(/Control level: Create and propose → All/)).toBeTruthy();
+    expect(within(panel()).queryByText(/Control level:/)).toBeNull();
     fireEvent.click(within(panel()).getByLabelText(/Full control: all/));
-    fireEvent.click(within(panel()).getByLabelText("Read"));
+    await within(panel()).findByText(/Control level: Create and propose → All/);
+    expect(chatService.updateSettings).toHaveBeenCalledWith("a", { controlLevel: "All" });
 
-    await waitFor(() => {
-      expect(chatService.updateSettings).toHaveBeenCalledWith("a", { controlLevel: "All" });
-      expect(chatService.updateSettings).toHaveBeenCalledWith("a", { tools: ["ild", "read"] });
-    });
+    await waitFor(() =>
+      expect((within(panel()).getByLabelText("Read") as HTMLInputElement).disabled).toBe(false),
+    );
+    fireEvent.click(within(panel()).getByLabelText("Read"));
+    await within(panel()).findByText(/Tools: ild → ild, read/);
+    expect(chatService.updateSettings).toHaveBeenCalledWith("a", { tools: ["ild", "read"] });
+  });
+
+  test("the settings are off while a change is on its way, so two quick tool changes cannot overwrite each other", async () => {
+    openChatAt("CreateAndPropose");
+    const release = deferred<void>();
+    chatService.updateSettings.mockReturnValue(release.promise);
+    await renderChatBubble();
+    await openChatPanel();
+    await resumeChat("Alpha");
+
+    fireEvent.click(within(panel()).getByLabelText("Read"));
+    await waitFor(() =>
+      expect((within(panel()).getByLabelText("Write") as HTMLInputElement).disabled).toBe(true),
+    );
+    release.resolve();
+    await waitFor(() =>
+      expect((within(panel()).getByLabelText("Write") as HTMLInputElement).disabled).toBe(false),
+    );
   });
 });

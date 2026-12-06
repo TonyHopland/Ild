@@ -349,6 +349,7 @@ export default function ChatWorkspace({
   const [startLevel, setStartLevel] = useState<ChatControlLevel>("CreateAndPropose");
   const [startItems, setStartItems] = useState<ChatControlledItem[]>([]);
   const [settingsError, setSettingsError] = useState<string | null>(null);
+  const [settingsBusy, setSettingsBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const { connectionState, on, off, invoke } = useSignalR("/hubs/chat");
@@ -551,15 +552,24 @@ export default function ChatWorkspace({
     if (!session) return;
     const id = session.id;
     setSettingsError(null);
+    // The controls are off until the change has been read back, so two quick changes cannot
+    // each be built from the same stale settings.
+    setSettingsBusy(true);
     try {
-      await chatService.updateSettings(id, change);
-    } catch (e) {
-      setSettingsError(
-        (e as { message?: string })?.message ?? "Could not change the chat's settings.",
-      );
+      try {
+        await chatService.updateSettings(id, change);
+      } catch (e) {
+        if (sessionIdRef.current === id) {
+          setSettingsError(
+            (e as { message?: string })?.message ?? "Could not change the chat's settings.",
+          );
+        }
+      }
+      await reloadSettings(id).catch((err) => console.error(err));
+      void refreshHistory().catch((err) => console.error(err));
+    } finally {
+      setSettingsBusy(false);
     }
-    await reloadSettings(id).catch((err) => console.error(err));
-    void refreshHistory().catch((err) => console.error(err));
   };
 
   // Join the active chat's group whenever we are connected, and leave it on
@@ -1043,6 +1053,7 @@ export default function ChatWorkspace({
       settings={
         <ChatSettings
           midChat
+          disabled={settingsBusy}
           tools={new Set(session.tools)}
           level={session.controlLevel ?? "CreateAndPropose"}
           items={session.controlledItems ?? []}

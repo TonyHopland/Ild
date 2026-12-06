@@ -54,7 +54,7 @@ public class ChatSession : IHasUpdatedAt
 
     /// <summary>
     /// Which work items the chat may fully control (ADR-0042). Read from this row at each check,
-    /// never carried in the agent's token. Changed only by a conditional update, so a turn's
+    /// never carried in the agent's token. Written directly to the row (ExecuteUpdate), not through a tracked entity, so a turn's
     /// tracked copy can never write an older level back over the operator's change.
     /// </summary>
     public ChatControlLevel ControlLevel { get; set; } = ChatControlLevel.CreateAndPropose;

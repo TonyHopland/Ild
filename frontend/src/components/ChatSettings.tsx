@@ -29,7 +29,7 @@ const LEVELS: { level: ChatControlLevel; label: string; hint: string }[] = [
   {
     level: "CreateAndPropose",
     label: "Create and propose",
-    hint: "What a chat does today.",
+    hint: "Create work items and propose edits.",
   },
   {
     level: "OwnAndSelected",
@@ -77,23 +77,24 @@ function WorkItemPicker({
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<WorkItem[]>([]);
   const [failed, setFailed] = useState(false);
+  // Whether the shown results answer the query as typed, rather than an earlier one.
+  const [answered, setAnswered] = useState(false);
   const latest = useRef(0);
 
   useEffect(() => {
     const search = query.trim();
     const request = ++latest.current;
-    if (!search) {
-      setResults([]);
-      setFailed(false);
-      return;
-    }
+    setResults([]);
+    setFailed(false);
+    setAnswered(false);
+    if (!search) return;
     const timer = setTimeout(() => {
       workItemService
         .getPage({ statuses: [], search, skip: 0, take: SEARCH_TAKE })
         .then((page) => {
           if (latest.current !== request) return;
           setResults(page.items);
-          setFailed(false);
+          setAnswered(true);
         })
         .catch(() => {
           if (latest.current === request) setFailed(true);
@@ -116,8 +117,11 @@ function WorkItemPicker({
         onChange={(e) => setQuery(e.target.value)}
       />
       {failed && <span className="chat-error">Could not search work items.</span>}
-      {query.trim() !== "" && !failed && offered.length === 0 && results.length === 0 && (
+      {answered && results.length === 0 && (
         <span className="chat-muted">No matching work items.</span>
+      )}
+      {answered && results.length > 0 && offered.length === 0 && (
+        <span className="chat-muted">Every match is already on the list.</span>
       )}
       {offered.length > 0 && (
         <ul className="chat-picker-results" aria-label="Matching work items">
