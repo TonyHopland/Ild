@@ -64,8 +64,7 @@ public interface IChatService
     /// when the provider is unknown or no adapter handles the provider type.
     /// Null <paramref name="tools"/> means the provider's default tools.
     /// </summary>
-    Task<ChatSessionView> StartAsync(string userId, Guid aiProviderId, IReadOnlyList<string>? tools, CancellationToken ct = default)
-        => StartAsync(userId, aiProviderId, tools, ChatControlLevel.CreateAndPropose, null, ct);
+    Task<ChatSessionView> StartAsync(string userId, Guid aiProviderId, IReadOnlyList<string>? tools, CancellationToken ct = default);
 
     /// <summary>
     /// As above, at <paramref name="controlLevel"/> and with <paramref name="controlledWorkItemIds"/> on the
