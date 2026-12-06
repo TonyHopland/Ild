@@ -16,3 +16,7 @@ The per-user chat ([ADR-0010](./0010-standalone-chat-session.md)) is made aware 
 - **Loop edits are fire-and-forget.** The agent gets no structured ack; a rejected (invalid) document leaves the canvas untouched and the agent discovers this by re-reading the loop on its next turn.
 - **Chat loses the file-inlining side channel.** A ⟦WorkTree.File:rel⟧ token in a chat message used to be replaced with that file's contents (the adapter rendered with the session scratch path as the worktree). It now reaches the agent as text; the agent already has scratch as its cwd and reads files with its own tools. The chat still builds a `LoopRunContext` — adapters read it for the agent's cwd and session key, not for templating.
 - **New ILD-control tools fold under the existing `ild` grant** (work items, preview controls, loop read/edit), rather than adding separate toggles. Run-lifecycle mutation (start/halt/steer) is deliberately excluded from this surface.
+
+## Pending amendment (ADR-0042)
+
+A chat can now hold a control level (ADR-0042). The level gives it no powers yet; when "Chat control tools" adds them, run-lifecycle mutation stops being excluded from chat at levels 2 and 3, and this record is amended there.

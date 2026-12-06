@@ -1,11 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useMatch } from "react-router";
 import { useSignalR } from "../hooks/useSignalR";
-import { aiProviderService, chatService } from "../services/auth";
+import { aiProviderService, chatService, type ChatSettingsChange } from "../services/auth";
 import type {
   AiProvider,
   ChatMessage,
   ChatSession,
+  ChatSettingChange,
+  ChatControlLevel,
+  ChatControlledItem,
+  WorkItem,
   ChatMessageAppendedPayload,
   ChatTurnProgressPayload,
   ChatTurnStartedPayload,
@@ -15,6 +19,7 @@ import type {
 } from "../types";
 import type { RenameChat } from "./ChatRename";
 import { useChatInbox } from "./ChatInbox";
+import ChatSettings, { DEFAULT_TOOLS, toggledTools } from "./ChatSettings";
 import ChatSidebar from "./ChatSidebar";
 import type { SidebarPlace } from "./chatPlacement";
 import ChatTranscript from "./ChatTranscript";
@@ -28,16 +33,11 @@ import "./ChatBubble.css";
 // turn id we were holding is already stale — and the chat is busy either way.
 const PENDING_TURN = "pending";
 
-// The v1 tool catalog (read/write/execute/ild). `ild` is the only default-on
-// entry; the backend re-normalizes the selection against the provider type.
-const TOOL_OPTIONS: { key: string; label: string; defaultOn: boolean }[] = [
-  { key: "ild", label: "ILD features", defaultOn: true },
-  { key: "read", label: "Read", defaultOn: false },
-  { key: "write", label: "Write", defaultOn: false },
-  { key: "execute", label: "Execute", defaultOn: false },
-  // Chat-only; works through the ild tool, so it needs "ILD features".
-  { key: "repositories", label: "Repositories", defaultOn: false },
-];
+/** The controlled list with the picked work item on it, once. */
+const addedItem = (items: ChatControlledItem[], item: WorkItem): ChatControlledItem[] =>
+  items.some((i) => i.workItemId === item.id)
+    ? items
+    : [...items, { workItemId: item.id, title: item.title, status: item.status, gone: false }];
 
 /**
  * The open chat: its transcript and the message being typed. Keyed by the chat, so
@@ -55,6 +55,8 @@ function ChatConversation({
   stopping,
   preparing,
   preparationError,
+  settingChanges,
+  settings,
   scrollRef,
   onSend,
   onStop,
@@ -68,6 +70,9 @@ function ChatConversation({
   stopping: boolean;
   preparing: boolean;
   preparationError: string | null;
+  settingChanges: ChatSettingChange[];
+  /** The chat's settings, folded away above the transcript. */
+  settings: React.ReactNode;
   scrollRef: React.RefObject<HTMLDivElement | null>;
   onSend: (content: string) => void;
   onStop: () => void;
@@ -87,11 +92,16 @@ function ChatConversation({
 
   return (
     <div className="chat-panel-content">
+      <details className="chat-settings">
+        <summary>Chat settings</summary>
+        {settings}
+      </details>
       <div className="chat-panel-body" ref={scrollRef}>
         <ChatTranscript
           chatSessionId={chatSessionId}
           messages={messages}
           streaming={streaming}
+          settingChanges={settingChanges}
           revealGlobalProposalId={revealGlobalProposalId}
         />
         {/* Visible for the whole turn — including while text streams — so it
@@ -176,6 +186,8 @@ function ChatConversation({
 export interface ChatWorkspaceView {
   /** The server's current title for the open chat, or null when none is open. */
   title: string | null;
+  /** The open chat's control level, for the badge in the frame's header; null when none is open. */
+  controlLevel: ChatControlLevel | null;
   error: string | null;
   /** The chat list, or nothing while the frame has it closed. */
   sidebar: React.ReactNode;
@@ -333,9 +345,11 @@ export default function ChatWorkspace({
   // Start form
   const [providers, setProviders] = useState<AiProvider[]>([]);
   const [providerId, setProviderId] = useState("");
-  const [tools, setTools] = useState<Set<string>>(
-    () => new Set(TOOL_OPTIONS.filter((t) => t.defaultOn).map((t) => t.key)),
-  );
+  const [tools, setTools] = useState<Set<string>>(DEFAULT_TOOLS);
+  const [startLevel, setStartLevel] = useState<ChatControlLevel>("CreateAndPropose");
+  const [startItems, setStartItems] = useState<ChatControlledItem[]>([]);
+  const [settingsError, setSettingsError] = useState<string | null>(null);
+  const [settingsBusy, setSettingsBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const { connectionState, on, off, invoke } = useSignalR("/hubs/chat");
@@ -430,6 +444,34 @@ export default function ChatWorkspace({
     [clearStream],
   );
 
+  // The chat's settings as the server holds them now. Only these parts of the open chat are taken from a read,
+  // so a transcript it carries never disturbs the one on screen. Reads are ordered like the history's: an answer
+  // lands only if no newer one already has.
+  const settingsReadRef = useRef(0);
+  const appliedSettingsReadRef = useRef(0);
+  const applySettings = useCallback((view: ChatSession, read: number) => {
+    if (read <= appliedSettingsReadRef.current) return;
+    appliedSettingsReadRef.current = read;
+    setSession((prev) =>
+      prev && prev.id === view.id
+        ? {
+            ...prev,
+            tools: view.tools,
+            controlLevel: view.controlLevel,
+            controlledItems: view.controlledItems,
+            settingChanges: view.settingChanges,
+          }
+        : prev,
+    );
+  }, []);
+  const reloadSettings = useCallback(
+    async (id: string) => {
+      const read = ++settingsReadRef.current;
+      applySettings(await chatService.getById(id), read);
+    },
+    [applySettings],
+  );
+
   const setPreparation = useCallback((id: string, preparing: boolean, error: string | null) => {
     setSession((prev) =>
       prev?.id === id &&
@@ -451,6 +493,7 @@ export default function ChatWorkspace({
     async (id: string, forSend = 0) => {
       const epoch = epochRef.current;
       const read = ++readRef.current;
+      const settingsRead = ++settingsReadRef.current;
       const view = await chatService.getById(id);
       // A newer read has already answered, so ours is stale by construction: a
       // join and a stop's own reconciliation can be in flight together, and
@@ -469,6 +512,7 @@ export default function ChatWorkspace({
       const pendingSend = pendingSendRef.current;
       if (pendingSend?.chatSessionId === id && pendingSend.send !== forSend) return;
       appliedReadRef.current = read;
+      applySettings(view, settingsRead);
 
       // Merged in one pass, never replaced. The snapshot predates whatever
       // arrived over the hub while it was in flight, so it may add what we
@@ -491,8 +535,42 @@ export default function ChatWorkspace({
       clearStreamUnlessFrom(active);
       setTurnValue(active);
     },
-    [setTurnValue, setPreparation],
+    [setTurnValue, setPreparation, applySettings],
   );
+
+  useEffect(() => setSettingsError(null), [session?.id]);
+
+  // Another window, or this one, changed the open chat's settings: read them again.
+  const { settingsChanged } = inbox;
+  useEffect(() => {
+    if (!settingsChanged || settingsChanged.chatSessionId !== sessionIdRef.current) return;
+    void reloadSettings(settingsChanged.chatSessionId).catch((err) => console.error(err));
+  }, [settingsChanged, reloadSettings]);
+
+  // Edit the open chat's settings: written to the server one change at a time, then read back.
+  const changeSettings = async (change: ChatSettingsChange) => {
+    if (!session) return;
+    const id = session.id;
+    setSettingsError(null);
+    // The controls are off until the change has been read back, so two quick changes cannot
+    // each be built from the same stale settings.
+    setSettingsBusy(true);
+    try {
+      try {
+        await chatService.updateSettings(id, change);
+      } catch (e) {
+        if (sessionIdRef.current === id) {
+          setSettingsError(
+            (e as { message?: string })?.message ?? "Could not change the chat's settings.",
+          );
+        }
+      }
+      await reloadSettings(id).catch((err) => console.error(err));
+      void refreshHistory().catch((err) => console.error(err));
+    } finally {
+      setSettingsBusy(false);
+    }
+  };
 
   // Join the active chat's group whenever we are connected, and leave it on
   // resume/back so streamed turns only ever reach the chat currently open.
@@ -637,16 +715,7 @@ export default function ChatWorkspace({
     };
   }, [shown, session, openingInitial, providers.length]);
 
-  const toggleTool = (key: string) => {
-    setTools((prev) => {
-      const next = new Set(prev);
-      if (next.has(key)) next.delete(key);
-      else next.add(key);
-      // Repositories works through ILD features, so it goes when they do.
-      if (key === "ild" && !next.has("ild")) next.delete("repositories");
-      return next;
-    });
-  };
+  const toggleTool = (key: string) => setTools((prev) => toggledTools(prev, key));
 
   const startChat = async () => {
     if (!providerId) {
@@ -656,7 +725,12 @@ export default function ChatWorkspace({
     const visit = beginVisit();
     setError(null);
     try {
-      const created = await chatService.start(providerId, Array.from(tools));
+      const created = await chatService.start(
+        providerId,
+        Array.from(tools),
+        startLevel,
+        startLevel === "OwnAndSelected" ? startItems.map((i) => i.workItemId) : [],
+      );
       // The chat exists now whatever became of this view, and the list outlives the
       // view. Starting a chat sends no inbox hint, and a chat with nothing in it yet
       // has nothing to mark read, so nothing else would put it in the list.
@@ -932,6 +1006,10 @@ export default function ChatWorkspace({
   // The server's current title for the open chat: the history row, which every
   // title hint re-reads, before what the chat was opened with.
   const title = session ? (history.find((c) => c.id === session.id)?.name ?? session.name) : null;
+  // The open chat's own read when it has one, so a change shows before the list has been read again.
+  const controlLevel = session
+    ? (session.controlLevel ?? history.find((c) => c.id === session.id)?.controlLevel ?? null)
+    : null;
 
   const sidebar = sidebarShown && (
     <ChatSidebar
@@ -971,6 +1049,23 @@ export default function ChatWorkspace({
       stopping={stopping}
       preparing={session.preparing ?? false}
       preparationError={session.preparationError ?? null}
+      settingChanges={session.settingChanges ?? []}
+      settings={
+        <ChatSettings
+          midChat
+          disabled={settingsBusy}
+          tools={new Set(session.tools)}
+          level={session.controlLevel ?? "CreateAndPropose"}
+          items={session.controlledItems ?? []}
+          error={settingsError}
+          onToggleTool={(key) =>
+            void changeSettings({ tools: Array.from(toggledTools(new Set(session.tools), key)) })
+          }
+          onLevel={(level) => void changeSettings({ controlLevel: level })}
+          onAdd={(item) => void changeSettings({ addWorkItemIds: [item.id] })}
+          onRemove={(id) => void changeSettings({ removeWorkItemIds: [id] })}
+        />
+      }
       scrollRef={scrollRef}
       onSend={(content) => void send(content)}
       onStop={() => void stop()}
@@ -997,20 +1092,16 @@ export default function ChatWorkspace({
             ))}
           </select>
 
-          <span className="chat-field-label">Tools</span>
-          <div className="chat-tools">
-            {TOOL_OPTIONS.map((t) => (
-              <label key={t.key} className="chat-tool">
-                <input
-                  type="checkbox"
-                  checked={tools.has(t.key)}
-                  disabled={t.key === "repositories" && !tools.has("ild")}
-                  onChange={() => toggleTool(t.key)}
-                />
-                {t.label}
-              </label>
-            ))}
-          </div>
+          <ChatSettings
+            midChat={false}
+            tools={tools}
+            level={startLevel}
+            items={startItems}
+            onToggleTool={toggleTool}
+            onLevel={setStartLevel}
+            onAdd={(item) => setStartItems((prev) => addedItem(prev, item))}
+            onRemove={(id) => setStartItems((prev) => prev.filter((i) => i.workItemId !== id))}
+          />
 
           <button type="button" className="btn btn-primary" onClick={() => void startChat()}>
             Start chat
@@ -1020,5 +1111,5 @@ export default function ChatWorkspace({
     )
   );
 
-  return children({ title, error, sidebar, content });
+  return children({ title, controlLevel, error, sidebar, content });
 }

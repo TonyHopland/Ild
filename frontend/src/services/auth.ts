@@ -29,6 +29,7 @@ import {
   ChatSession,
   ChatSendAccepted,
   ChatSessionSummary,
+  ChatControlLevel,
   ChatSchedule,
   ChatScheduleFiring,
   ChatScheduleInput,
@@ -1021,6 +1022,14 @@ export const aiProviderService = {
   },
 };
 
+/** A change to a chat's settings; an omitted part is left alone. */
+export interface ChatSettingsChange {
+  controlLevel?: ChatControlLevel;
+  tools?: string[];
+  addWorkItemIds?: string[];
+  removeWorkItemIds?: string[];
+}
+
 export const chatService = {
   /** The user's retained chats as lightweight history rows, newest first. */
   listHistory: async (): Promise<ChatSessionSummary[]> => {
@@ -1032,8 +1041,27 @@ export const chatService = {
     return api.get<ChatSession>(`/chat/${id}`);
   },
 
-  start: async (aiProviderId: string, tools: string[]): Promise<ChatSession> => {
-    return api.post<ChatSession>("/chat", { aiProviderId, tools });
+  start: async (
+    aiProviderId: string,
+    tools: string[],
+    controlLevel?: ChatControlLevel,
+    controlledWorkItemIds?: string[],
+  ): Promise<ChatSession> => {
+    return api.post<ChatSession>("/chat", {
+      aiProviderId,
+      tools,
+      controlLevel,
+      controlledWorkItemIds,
+    });
+  },
+
+  /**
+   * Change the chat's tool groups, control level or controlled list; an omitted part is left alone.
+   * Only the operator can: the route is not open to an agent. A level or list change holds at once,
+   * a tool change from the next turn.
+   */
+  updateSettings: async (id: string, change: ChatSettingsChange): Promise<void> => {
+    await api.put<void>(`/chat/${id}/settings`, change);
   },
 
   /**

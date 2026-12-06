@@ -40,6 +40,8 @@ public class AppDbContext : DbContext
     public DbSet<AppSetting> AppSettings => Set<AppSetting>();
     public DbSet<ChatSession> ChatSessions => Set<ChatSession>();
     public DbSet<ChatMessage> ChatMessages => Set<ChatMessage>();
+    public DbSet<ChatControlledWorkItem> ChatControlledWorkItems => Set<ChatControlledWorkItem>();
+    public DbSet<ChatSettingChange> ChatSettingChanges => Set<ChatSettingChange>();
     public DbSet<ChatSchedule> ChatSchedules => Set<ChatSchedule>();
     public DbSet<ChatScheduleFiring> ChatScheduleFirings => Set<ChatScheduleFiring>();
     public DbSet<ChatUsage> ChatUsages => Set<ChatUsage>();
@@ -300,11 +302,24 @@ public class AppDbContext : DbContext
             // UserId is a non-unique lookup for the history list, not a one-per-user
             // constraint.
             e.HasIndex(c => c.UserId);
+            e.Property(c => c.ControlLevel).HasDefaultValue(ChatControlLevel.CreateAndPropose);
         });
 
         modelBuilder.Entity<ChatMessage>(e =>
         {
             e.HasIndex(m => new { m.ChatSessionId, m.Sequence });
+        });
+
+        modelBuilder.Entity<ChatControlledWorkItem>(e =>
+        {
+            e.HasIndex(i => new { i.ChatSessionId, i.WorkItemId }).IsUnique();
+            e.HasOne<ChatSession>().WithMany().HasForeignKey(i => i.ChatSessionId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<ChatSettingChange>(e =>
+        {
+            e.HasIndex(c => new { c.ChatSessionId, c.At });
+            e.HasOne<ChatSession>().WithMany().HasForeignKey(c => c.ChatSessionId).OnDelete(DeleteBehavior.Cascade);
         });
 
         modelBuilder.Entity<ChatSchedule>(e =>

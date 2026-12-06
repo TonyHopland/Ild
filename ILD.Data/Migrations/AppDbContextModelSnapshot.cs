@@ -307,6 +307,31 @@ namespace ILD.Data.Migrations
                     b.ToTable("ChatAnalyticsBuckets");
                 });
 
+            modelBuilder.Entity("ILD.Data.Entities.ChatControlledWorkItem", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("AddedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("ChatSessionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("WorkItemId")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ChatSessionId", "WorkItemId")
+                        .IsUnique();
+
+                    b.ToTable("ChatControlledWorkItems");
+                });
+
             modelBuilder.Entity("ILD.Data.Entities.ChatMessage", b =>
                 {
                     b.Property<Guid>("Id")
@@ -476,6 +501,11 @@ namespace ILD.Data.Migrations
                     b.Property<Guid>("AiProviderId")
                         .HasColumnType("uuid");
 
+                    b.Property<int>("ControlLevel")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(1);
+
                     b.Property<DateTime>("CreatedAt")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("timestamp with time zone")
@@ -535,6 +565,38 @@ namespace ILD.Data.Migrations
                     b.HasIndex("UserId");
 
                     b.ToTable("ChatSessions");
+                });
+
+            modelBuilder.Entity("ILD.Data.Entities.ChatSettingChange", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("At")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("ChatSessionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("NewValue")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("OldValue")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("Setting")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ChatSessionId", "At");
+
+                    b.ToTable("ChatSettingChanges");
                 });
 
             modelBuilder.Entity("ILD.Data.Entities.ChatUsage", b =>
@@ -1993,6 +2055,15 @@ namespace ILD.Data.Migrations
                     b.Navigation("AiProvider");
                 });
 
+            modelBuilder.Entity("ILD.Data.Entities.ChatControlledWorkItem", b =>
+                {
+                    b.HasOne("ILD.Data.Entities.ChatSession", null)
+                        .WithMany()
+                        .HasForeignKey("ChatSessionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("ILD.Data.Entities.ChatMessage", b =>
                 {
                     b.HasOne("ILD.Data.Entities.ChatSession", "ChatSession")
@@ -2028,6 +2099,15 @@ namespace ILD.Data.Migrations
                         .OnDelete(DeleteBehavior.SetNull);
 
                     b.Navigation("Schedule");
+                });
+
+            modelBuilder.Entity("ILD.Data.Entities.ChatSettingChange", b =>
+                {
+                    b.HasOne("ILD.Data.Entities.ChatSession", null)
+                        .WithMany()
+                        .HasForeignKey("ChatSessionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("ILD.Data.Entities.EventLog", b =>

@@ -48,6 +48,7 @@ import type {
   ChatUnreadChangedPayload,
   ChatTitleChangedPayload,
   ChatActivityChangedPayload,
+  ChatSettingsChangedPayload,
   ChatSchedulesChangedPayload,
 } from "./index";
 
@@ -92,6 +93,7 @@ export interface SignalREventPayloads {
   ChatUnreadChanged: ChatUnreadChangedPayload;
   ChatTitleChanged: ChatTitleChangedPayload;
   ChatActivityChanged: ChatActivityChangedPayload;
+  ChatSettingsChanged: ChatSettingsChangedPayload;
   ChatSchedulesChanged: ChatSchedulesChangedPayload;
 }
 

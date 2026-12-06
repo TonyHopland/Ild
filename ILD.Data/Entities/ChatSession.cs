@@ -45,11 +45,19 @@ public class ChatSession : IHasUpdatedAt
 
     /// <summary>
     /// Comma-separated tool allowlist (subset of <c>read</c>/<c>write</c>/
-    /// <c>execute</c>/<c>ild</c>) chosen at start; fixed for the session's life.
+    /// <c>execute</c>/<c>ild</c>/<c>repositories</c>) chosen at start and editable mid-chat.
+    /// A change applies from the next turn, because the agent process is started with them.
     /// </summary>
     [Required]
     [MaxLength(256)]
     public string ToolAllowlistCsv { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Which work items the chat may fully control (ADR-0042). Read from this row at each check,
+    /// never carried in the agent's token. Written directly to the row (ExecuteUpdate), not through a tracked entity, so a turn's
+    /// tracked copy can never write an older level back over the operator's change.
+    /// </summary>
+    public ChatControlLevel ControlLevel { get; set; } = ChatControlLevel.CreateAndPropose;
 
     /// <summary>The durable scratch directory the agent runs in (acts as the synthesized worktree).</summary>
     [Required]

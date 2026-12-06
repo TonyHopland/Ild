@@ -432,7 +432,8 @@ public sealed class ChatScheduleService
         ChatSessionView chat;
         try
         {
-            chat = await _chat.StartAsync(schedule.UserId, provider.Id, ToolGroups, ct);
+            // A schedule carries no control level: its chats are always at level 1 (ADR-0042).
+            chat = await _chat.StartAsync(schedule.UserId, provider.Id, ToolGroups, ChatControlLevel.CreateAndPropose, null, ct);
         }
         catch (InvalidOperationException ex)
         {

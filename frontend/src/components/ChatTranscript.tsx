@@ -7,7 +7,17 @@ import { placeChatProposals } from "./editProposalPlacement";
 import { useEditProposals } from "../hooks/useEditProposals";
 import { useGlobalVariableProposals } from "../hooks/useGlobalVariableProposals";
 import { useLoopTemplateProposals } from "../hooks/useLoopTemplateProposals";
-import type { ChatMessage } from "../types";
+import type { ChatMessage, ChatSettingChange } from "../types";
+
+/** One change to the chat's settings as a line in the transcript: what it was, what it became, and when. */
+const settingChangeLine = (c: ChatSettingChange) => (
+  <div key={`setting:${c.id}`} className="chat-setting-change">
+    {c.setting}: {c.oldValue} → {c.newValue} ·{" "}
+    <time dateTime={c.at} title={new Date(c.at).toLocaleString()}>
+      {new Date(c.at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
+    </time>
+  </div>
+);
 
 const revealCard = (card: HTMLElement) => card.scrollIntoView?.({ block: "center" });
 
@@ -23,11 +33,14 @@ export default function ChatTranscript({
   chatSessionId,
   messages,
   streaming,
+  settingChanges = [],
   revealGlobalProposalId,
 }: {
   chatSessionId: string;
   messages: ChatMessage[];
   streaming: string;
+  /** What the operator changed in the chat's settings, shown among the messages by time. */
+  settingChanges?: ChatSettingChange[];
   /** The global variable suggestion a link points at, scrolled to once its card shows. */
   revealGlobalProposalId?: string | null;
 }) {
@@ -66,8 +79,17 @@ export default function ChatTranscript({
   const cards = (list: { card: ReactNode }[] = []) => list.map((placed) => placed.card);
 
   const entries: ReactNode[] = [...cards(head)];
+  const pendingChanges = [...settingChanges].sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
+  const changesBefore = (at: string) => {
+    const due: ReactNode[] = [];
+    while (pendingChanges.length > 0 && Date.parse(pendingChanges[0].at) <= Date.parse(at)) {
+      due.push(settingChangeLine(pendingChanges.shift()!));
+    }
+    return due;
+  };
   for (const m of messages) {
     entries.push(
+      ...changesBefore(m.createdAt),
       <div key={`message:${m.id}`} className={`chat-msg chat-msg-${m.role}`}>
         <div className="chat-msg-meta">
           {m.role === "user" ? "You" : "AI"} ·{" "}
@@ -81,6 +103,7 @@ export default function ChatTranscript({
       ...cards(afterMessage.get(m.id)),
     );
   }
+  entries.push(...pendingChanges.splice(0).map(settingChangeLine));
   if (streaming) {
     entries.push(
       <div key="streaming" className="chat-msg chat-msg-assistant chat-msg-streaming">

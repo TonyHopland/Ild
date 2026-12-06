@@ -9,7 +9,7 @@ import {
 } from "react";
 import { useSignalR } from "../hooks/useSignalR";
 import { chatService } from "../services/auth";
-import type { ChatSessionSummary } from "../types";
+import type { ChatSessionSummary, ChatSettingsChangedPayload } from "../types";
 import type { RenameChat } from "./ChatRename";
 
 /**
@@ -50,6 +50,11 @@ export interface ChatInbox {
   setFavorite: (chatSessionId: string, favorite: boolean) => Promise<void>;
   favoritesInFlight: ReadonlySet<string>;
   /**
+   * The newest hint that a chat's settings changed, in this window or another; `n` rises with each, so the
+   * same chat changing twice is two hints. Null before the first.
+   */
+  settingsChanged: { chatSessionId: string; n: number } | null;
+  /**
    * The chat open in whichever frame shows chat — the bubble or the Chat tab — so
    * the other opens the same one. Null when none is.
    */
@@ -73,6 +78,7 @@ const ChatInboxContext = createContext<ChatInbox>({
   favoritesInFlight: noClaims,
   activeChatId: null,
   setActiveChatId: () => {},
+  settingsChanged: null,
 });
 
 export function useChatInbox(): ChatInbox {
@@ -88,6 +94,7 @@ export function ChatInboxProvider({ children }: { children: React.ReactNode }) {
   const [history, setHistory] = useState<ChatSessionSummary[]>([]);
   const [loaded, setLoaded] = useState(false);
   const [activeChatId, setActiveChatId] = useState<string | null>(null);
+  const [settingsChanged, setSettingsChanged] = useState<ChatInbox["settingsChanged"]>(null);
   // Per chat, not per draft: a draft cancelled mid-save leaves its request running.
   const { claimed: renamesInFlight, claim: claimRename, release: releaseRename } = useChatClaims();
   const {
@@ -163,11 +170,21 @@ export function ChatInboxProvider({ children }: { children: React.ReactNode }) {
     on("ChatTitleChanged", onHistoryChanged);
     on("ChatActivityChanged", onHistoryChanged);
     on("ChatSchedulesChanged", onHistoryChanged);
+    // The badge in the list follows the history; the open chat re-reads its own settings from this.
+    const onSettingsChanged = (msg: { payload: ChatSettingsChangedPayload }) => {
+      setSettingsChanged((prev) => ({
+        chatSessionId: msg.payload.chatSessionId,
+        n: (prev?.n ?? 0) + 1,
+      }));
+      onHistoryChanged();
+    };
+    on("ChatSettingsChanged", onSettingsChanged);
     return () => {
       off("ChatUnreadChanged", onHistoryChanged);
       off("ChatTitleChanged", onHistoryChanged);
       off("ChatActivityChanged", onHistoryChanged);
       off("ChatSchedulesChanged", onHistoryChanged);
+      off("ChatSettingsChanged", onSettingsChanged);
     };
   }, [on, off, refreshHistory]);
 
@@ -285,6 +302,7 @@ export function ChatInboxProvider({ children }: { children: React.ReactNode }) {
       favoritesInFlight,
       activeChatId,
       setActiveChatId,
+      settingsChanged,
     }),
     [
       history,
@@ -299,6 +317,7 @@ export function ChatInboxProvider({ children }: { children: React.ReactNode }) {
       setFavorite,
       favoritesInFlight,
       activeChatId,
+      settingsChanged,
     ],
   );
 

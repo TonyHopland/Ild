@@ -50,6 +50,7 @@ public static class ServiceCollectionExtensions
         services.AddScoped<ILoopTemplateManager, LoopTemplateManager>();
         services.AddScoped<IHumanInputProposalService, HumanInputProposalService>();
         services.AddScoped<IAgentSessionResolver, AgentSessionResolver>();
+        services.AddScoped<IChatControlPolicy, ChatControlPolicy>();
         services.AddScoped<IGlobalVariableProposalService, GlobalVariableProposalService>();
         services.AddScoped<ILoopTemplateLookup, LoopTemplateLookup>();
         services.AddScoped<ILoopTemplateProposalService, LoopTemplateProposalService>();

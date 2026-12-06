@@ -1,4 +1,5 @@
 using ILD.Data.DTOs;
+using ILD.Data.Enums;
 
 namespace ILD.Core.Services.Interfaces;
 
@@ -57,13 +58,28 @@ public interface IChatService
     Task<bool> SetFavoriteAsync(string userId, Guid sessionId, bool favorite, CancellationToken ct = default);
 
     /// <summary>
-    /// Start a new chat session for the user. Provider + tools are fixed for its
-    /// life. A user may hold many retained chats (ADR-0013), so this no longer
+    /// Start a new chat session for the user. The provider is fixed for its life; the tools, the
+    /// control level and the controlled list can be changed with <see cref="UpdateSettingsAsync"/>. A user may hold many retained chats (ADR-0013), so this no longer
     /// rejects a second session. Throws <see cref="InvalidOperationException"/>
     /// when the provider is unknown or no adapter handles the provider type.
     /// Null <paramref name="tools"/> means the provider's default tools.
     /// </summary>
     Task<ChatSessionView> StartAsync(string userId, Guid aiProviderId, IReadOnlyList<string>? tools, CancellationToken ct = default);
+
+    /// <summary>
+    /// As above, at <paramref name="controlLevel"/> and with <paramref name="controlledWorkItemIds"/> on the
+    /// controlled list. Throws <see cref="InvalidOperationException"/> for an unknown level or a work item that does not exist.
+    /// </summary>
+    Task<ChatSessionView> StartAsync(string userId, Guid aiProviderId, IReadOnlyList<string>? tools, ChatControlLevel controlLevel, IReadOnlyList<string>? controlledWorkItemIds, CancellationToken ct = default);
+
+    /// <summary>
+    /// Change one of the user's chat's settings mid-chat; a null part is left alone. The level and the list are
+    /// written straight to the chat's rows and hold from the next check, also for a turn already running; a change of
+    /// tools holds from the next turn. Each change is recorded as a line in the transcript, and the owner's inbox is
+    /// hinted. Returns false when the chat is not the user's or does not exist; throws
+    /// <see cref="InvalidOperationException"/> for an unknown level or a work item to add that does not exist.
+    /// </summary>
+    Task<bool> UpdateSettingsAsync(string userId, Guid sessionId, ChatSettingsUpdate update, CancellationToken ct = default);
 
     /// <summary>
     /// Run one turn: append the user message, invoke the bound adapter session
@@ -118,3 +134,12 @@ public interface IChatService
     /// </summary>
     Task<bool> DeleteIfInactiveAsync(Guid sessionId, DateTime cutoff, CancellationToken ct = default);
 }
+
+/// <summary>
+/// A change to a chat's settings. A null part is left alone; the work items to add and remove edit the controlled list.
+/// </summary>
+public sealed record ChatSettingsUpdate(
+    ChatControlLevel? Level = null,
+    IReadOnlyList<string>? Tools = null,
+    IReadOnlyList<string>? AddWorkItemIds = null,
+    IReadOnlyList<string>? RemoveWorkItemIds = null);

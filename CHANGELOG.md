@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Set how much a chat controls.** Pick a control level and a list of work items when you start a chat or later from its settings, where its tool groups can now be changed too.
 - **Browse repositories from a regular chat.** Tick **Repositories** when starting a chat to let it clone and read your repos.
 - **An outside AI session can merge a green pull request.** A grant with control of work merges the pull request of an item waiting on its PR step once CI has passed.
 - **Bring back a lost run pod without messaging the AI.** Files, Preview and Container offer a **Restore pod** button when the pod is gone.
