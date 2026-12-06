@@ -244,7 +244,7 @@ public sealed class PrStatusPollService : IPrStatusPollService
     /// </summary>
     private async Task<AutoMergeOutcome> TryAutoMergeAsync(LoopRun run, RemotePrSnapshot snapshot, string repoUrl, string prNumber)
     {
-        if (run.PrAutoMerge != PrAutoMerge.IldPending || !MayMerge(snapshot) || _workItems is null)
+        if (run.PrAutoMerge != PrAutoMerge.IldPending || !PrMergeGate.MayMerge(snapshot) || _workItems is null)
             return AutoMergeOutcome.NotMerged;
 
         // The merge names the commit whose CI this snapshot read, so a forge that did not say which
@@ -308,15 +308,6 @@ public sealed class PrStatusPollService : IPrStatusPollService
         await MergedBranch.TryDeleteAsync(_remote, _eventLog, _log, run.Id, repoUrl, branch);
         return AutoMergeOutcome.Merged;
     }
-
-    /// <summary>
-    /// Open, green and free to merge: every check finished and none failed (and
-    /// at least one exists), no conflict, not a draft, and nothing the provider
-    /// reports as still standing in the way, such as a required review.
-    /// </summary>
-    private static bool MayMerge(RemotePrSnapshot snapshot)
-        => snapshot is { State: "open", Merged: false, Draft: false, Ci: RemotePrCiStatus.Passed, Mergeable: true, MergeBlocked: false }
-            && !string.Equals(snapshot.MergeableState, "dirty", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
     /// Settle the attempt this pass holds the claim on. Nothing else moves the

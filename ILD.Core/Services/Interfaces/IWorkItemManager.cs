@@ -240,6 +240,16 @@ public interface IWorkItemManager
     /// current run cannot be found.
     /// </summary>
     Task<MergePullRequestResult?> MergePullRequestAsync(string workItemId, bool deleteBranch);
+
+    /// <summary>
+    /// Merge on behalf of a grant with control of work. Unlike the operator's merge, the run and pull request
+    /// are checked first: when the run is not parked on its PR node, CI has not passed, or the pull request has
+    /// changes requested or a conflict, nothing is merged and the reason is returned with no edge fired. If the
+    /// checks pass and the forge still refuses, the operator's refusal handling applies: the run may move along
+    /// <c>on_merge_conflict</c>, <c>on_ci_failed</c> or <c>on_merged</c> (<see cref="MergePullRequestResult.FiredEdge"/>).
+    /// A merge is recorded under <paramref name="mergedBy"/>. Null when the work item does not exist.
+    /// </summary>
+    Task<MergePullRequestResult?> MergeGreenPullRequestAsync(WorkItemActor mergedBy, string workItemId, bool deleteBranch);
     Task<bool> DeleteAsync(WorkItemActor actor, string workItemId);
 
     /// <summary>

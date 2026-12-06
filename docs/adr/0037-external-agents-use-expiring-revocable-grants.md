@@ -30,3 +30,5 @@ The only way to do this before was a process-wide agent token handed out by hand
 - Handing out a grant exposes the agent surface to whoever holds the token until it ends, so the lifetime is short by design and the operator can revoke one grant or all at once.
 - A grant's pending proposals are never swept: a human who never decides them leaves them pending, as for a run or a chat that ended.
 - Every request through `/mcp` counts twice against the grant's budget: once for the MCP call and once for each loopback call it makes.
+
+**Amendment (work item 751):** the Control level may also merge a pull request ([ADR-0039](./0039-a-grant-can-be-given-control-of-work.md)), so the bullet "Agent-level rights" now reads "Starting, queueing, answering human feedback and merging need the Control level; it never transitions to other statuses".

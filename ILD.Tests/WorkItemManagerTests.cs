@@ -1783,6 +1783,131 @@ public class WorkItemManagerTests
         => new("t", "b", state, merged, mergeable, mergeable == false ? "dirty" : "clean", ci, Array.Empty<RemotePrCheck>(),
             approved, changesRequested, Array.Empty<RemotePrConversationEntry>(), DateTime.UtcNow);
 
+    private static readonly WorkItemActor GrantActor = WorkItemActor.External("instance-user", "Claude", Guid.NewGuid());
+
+    [Fact]
+    public async Task GrantMerge_merges_a_green_pull_request_parked_on_its_node_naming_the_head_and_the_grant()
+    {
+        var remote = new Mock<IRemoteProvider>();
+        remote.Setup(r => r.MergePullRequestAsync(MergeRepoCloneUrl, "51", "abc123")).ReturnsAsync(true);
+        remote.Setup(r => r.GetPullRequestSnapshotAsync(MergeRepoCloneUrl, "51")).ReturnsAsync(MergeSnapshot() with { HeadSha = "abc123" });
+        using var server = new FakeWorkItemServerHarness();
+        var (mgr, db, repoId, _, eventLog) = SetupCore(out var engine, remote, server);
+        using var _ = db;
+        var (id, runId, runNodeId) = SeedPrAwaitingMerge(mgr, db, repoId, "https://example/repo/pulls/51", "ild/wi-x-run-51", wiredEdges: LoopOutputs.OnMerged);
+
+        var result = await mgr.MergeGreenPullRequestAsync(GrantActor, id, deleteBranch: false);
+
+        Assert.True(result!.Merged);
+        remote.Verify(r => r.MergePullRequestAsync(MergeRepoCloneUrl, "51", "abc123"), Times.Once);
+        engine.Verify(eng => eng.DeliverHumanFeedbackAsync(runId, runNodeId, It.Is<NodeSignal>(s => s.EdgeName == LoopOutputs.OnMerged),
+            It.IsAny<string>(), LoopOutputs.OnMerged, GrantActor), Times.Once);
+
+        eventLog.Verify(e => e.AppendAsync(runId, EventType.PrMerged, It.Is<string>(m => m.Contains("merged by Claude")), It.IsAny<Guid?>(), It.IsAny<Guid?>(), It.IsAny<string?>()), Times.Once);
+        var merged = Assert.Single(await mgr.GetHistoryAsync(id, TestContext.Current.CancellationToken) ?? [], h => h.Field == "pullRequest.merged");
+        Assert.Equal(RemoteWorkItemActorKind.ExternalAgent, merged.ActorKind);
+        Assert.Equal(GrantActor.Detail, merged.ActorDetail);
+        Assert.Equal("https://example/repo/pulls/51", merged.NewValue);
+    }
+
+    [Fact]
+    public async Task GrantMerge_history_names_the_grant_even_when_the_webhook_reports_the_merge_straight_after()
+    {
+        var remote = new Mock<IRemoteProvider>();
+        remote.Setup(r => r.MergePullRequestAsync(MergeRepoCloneUrl, "55", "abc123")).ReturnsAsync(true);
+        using var server = new FakeWorkItemServerHarness();
+        var (mgr, db, repoId, _, _) = SetupCore(out var engine, remote, server);
+        using var _ = db;
+        var (id, runId, _) = SeedPrAwaitingMerge(mgr, db, repoId, "https://example/repo/pulls/55", "ild/wi-x-run-55", wiredEdges: LoopOutputs.OnMerged);
+        // The forge's merge webhook lands while the merge call is still working: the first thing after the merge is the snapshot read.
+        var reads = 0;
+        remote.Setup(r => r.GetPullRequestSnapshotAsync(MergeRepoCloneUrl, "55")).ReturnsAsync(() =>
+        {
+            if (reads++ > 0)
+                mgr.RecordPullRequestAsync(WorkItemActor.System("instance-user", "pr webhook"), id, "https://example/repo/pulls/55", runId, merged: true).GetAwaiter().GetResult();
+            return MergeSnapshot() with { HeadSha = "abc123" };
+        });
+
+        var result = await mgr.MergeGreenPullRequestAsync(GrantActor, id, deleteBranch: false);
+
+        Assert.True(result!.Merged);
+        var merged = Assert.Single(await mgr.GetHistoryAsync(id, TestContext.Current.CancellationToken) ?? [], h => h.Field == "pullRequest.merged");
+        Assert.Equal(RemoteWorkItemActorKind.ExternalAgent, merged.ActorKind);
+        Assert.Equal(GrantActor.Detail, merged.ActorDetail);
+    }
+
+    public static TheoryData<string> GrantRefusals => new() { "pending", "failed", "none", "changes", "conflict", "draft", "closed", "blocked", "unknown", "nohead" };
+
+    [Theory]
+    [MemberData(nameof(GrantRefusals))]
+    public async Task GrantMerge_refuses_a_pull_request_that_is_not_green_and_changes_nothing(string problem)
+    {
+        var snapshot = problem switch
+        {
+            "pending" => MergeSnapshot(ci: RemotePrCiStatus.Pending),
+            "failed" => MergeSnapshot(ci: RemotePrCiStatus.Failed),
+            "none" => MergeSnapshot(ci: RemotePrCiStatus.None),
+            "changes" => MergeSnapshot(changesRequested: true),
+            "conflict" => MergeSnapshot(mergeable: false),
+            "draft" => MergeSnapshot() with { Draft = true },
+            "closed" => MergeSnapshot(state: "closed"),
+            "blocked" => MergeSnapshot() with { MergeBlocked = true },
+            "unknown" => MergeSnapshot(mergeable: null),
+            _ => MergeSnapshot(),
+        };
+        if (problem != "nohead") snapshot = snapshot with { HeadSha = "abc123" };
+        var remote = new Mock<IRemoteProvider>();
+        remote.Setup(r => r.GetPullRequestSnapshotAsync(MergeRepoCloneUrl, "52")).ReturnsAsync(snapshot);
+        var (mgr, db, repoId, _, _) = SetupCore(out var engine, remote);
+        using var _ = db;
+        var (id, runId, _) = SeedPrAwaitingMerge(mgr, db, repoId, "https://example/repo/pulls/52", "ild/wi-x-run-52", wiredEdges: LoopOutputs.OnMerged);
+
+        var result = await mgr.MergeGreenPullRequestAsync(GrantActor, id, deleteBranch: true);
+
+        Assert.False(result!.Merged);
+        Assert.False(string.IsNullOrWhiteSpace(result.Error));
+        Assert.Null(result.FiredEdge);
+        remote.Verify(r => r.MergePullRequestAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string?>()), Times.Never);
+        engine.Verify(eng => eng.DeliverHumanFeedbackAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<NodeSignal>(),
+            It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<WorkItemActor?>()), Times.Never);
+        var run = await db.Context.LoopRuns.AsNoTracking().SingleAsync(r => r.Id == runId, TestContext.Current.CancellationToken);
+        Assert.Equal(LoopRunStatus.WaitingHuman, run.Status);
+    }
+
+    [Fact]
+    public async Task GrantMerge_refuses_a_run_that_is_not_parked_on_its_pr_node()
+    {
+        var remote = new Mock<IRemoteProvider>();
+        remote.Setup(r => r.GetPullRequestSnapshotAsync(MergeRepoCloneUrl, "53")).ReturnsAsync(MergeSnapshot() with { HeadSha = "abc123" });
+        var (mgr, db, repoId, _, _) = SetupCore(out var engine, remote);
+        using var _ = db;
+        var (id, _, _) = SeedPrAwaitingMerge(mgr, db, repoId, "https://example/repo/pulls/53", "ild/wi-x-run-53", LoopRunStatus.Running, LoopOutputs.OnMerged);
+
+        var result = await mgr.MergeGreenPullRequestAsync(GrantActor, id, deleteBranch: true);
+
+        Assert.False(result!.Merged);
+        Assert.Contains("not parked", result.Error);
+        remote.Verify(r => r.MergePullRequestAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string?>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task GrantMerge_reports_a_head_that_moved_as_a_refusal()
+    {
+        var remote = new Mock<IRemoteProvider>();
+        remote.Setup(r => r.GetPullRequestSnapshotAsync(MergeRepoCloneUrl, "54")).ReturnsAsync(MergeSnapshot() with { HeadSha = "abc123" });
+        remote.Setup(r => r.MergePullRequestAsync(MergeRepoCloneUrl, "54", "abc123")).ThrowsAsync(new RemoteHeadMovedException("abc123", "def456"));
+        var (mgr, db, repoId, _, _) = SetupCore(out var engine, remote);
+        using var _ = db;
+        var (id, _, _) = SeedPrAwaitingMerge(mgr, db, repoId, "https://example/repo/pulls/54", "ild/wi-x-run-54", wiredEdges: LoopOutputs.OnMerged);
+
+        var result = await mgr.MergeGreenPullRequestAsync(GrantActor, id, deleteBranch: true);
+
+        Assert.False(result!.Merged);
+        Assert.Contains("CI must pass again", result.Error);
+        engine.Verify(eng => eng.DeliverHumanFeedbackAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<NodeSignal>(),
+            It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<WorkItemActor?>()), Times.Never);
+    }
+
     [Theory]
     [InlineData(LoopOutputs.OnMergeConflict)]
     [InlineData(LoopOutputs.OnCiFailed)]

@@ -14,14 +14,20 @@ namespace ILD.Tests;
 /// so the whole surface — MCP tool names and agent routes — is pinned exactly
 /// rather than the additions being checked on their own.
 ///
+/// "Merge" is allowed exactly once, as the Control-grant call `merge_pull_request` (ADR-0039), which
+/// checks the pull request is green first; every other occurrence fails here.
+///
 /// "Close" is the one verb that now means two things, which is why it is not
 /// simply banned: an agent may close a review ITEM, and must not be able to
 /// close the pull request. Every occurrence of it is therefore named.
 /// </summary>
 public class PrReviewAgentSurfaceTests
 {
-    /// <summary>Actions this surface must not offer under any name.</summary>
+    /// <summary>Actions this surface must not offer under any name, except the one Control-grant merge named below.</summary>
     private static readonly string[] ForbiddenVerbs = { "approve", "merge", "dismiss" };
+
+    private const string GrantMergeTool = "merge_pull_request";
+    private static readonly (string Method, string Template) GrantMergeRoute = ("POST", "workitems/{id}/pr/merge");
 
     /// <summary>The whole PR-review tool surface. Exactly these, no more.</summary>
     private static readonly string[] ExpectedTools =
@@ -62,12 +68,12 @@ public class PrReviewAgentSurfaceTests
     }
 
     [Fact]
-    public void No_mcp_tool_can_approve_merge_or_dismiss()
+    public void No_mcp_tool_can_approve_merge_or_dismiss_except_the_control_grant_merge()
     {
         var names = McpToolInvoker.Names();
 
         foreach (var verb in ForbiddenVerbs)
-            Assert.DoesNotContain(names, n => n.Contains(verb, StringComparison.OrdinalIgnoreCase));
+            Assert.DoesNotContain(names.Where(n => n != GrantMergeTool), n => n.Contains(verb, StringComparison.OrdinalIgnoreCase));
     }
 
     [Fact]
@@ -98,10 +104,10 @@ public class PrReviewAgentSurfaceTests
     }
 
     [Fact]
-    public void No_agent_route_at_all_approves_merges_or_dismisses()
+    public void No_agent_route_approves_merges_or_dismisses_except_the_control_grant_merge()
     {
         foreach (var verb in ForbiddenVerbs)
-            Assert.DoesNotContain(AgentRoutes(), r => r.Template.Contains(verb, StringComparison.OrdinalIgnoreCase));
+            Assert.DoesNotContain(AgentRoutes().Where(r => r != GrantMergeRoute), r => r.Template.Contains(verb, StringComparison.OrdinalIgnoreCase));
     }
 
     [Fact]
