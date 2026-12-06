@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json.Nodes;
 
 namespace ILD.Core.Services.RunHosts.Container;
@@ -5,13 +6,13 @@ namespace ILD.Core.Services.RunHosts.Container;
 /// <summary>Reads the answer of the engine's stats call, with the container's own settings for its limits, into <see cref="ContainerStats"/>.</summary>
 internal static class ContainerStatsParser
 {
-    public static ContainerStats Parse(JsonNode? stats, JsonNode? inspected)
+    public static ContainerStats Parse(JsonNode? stats, JsonNode? inspected, JsonNode? earlier = null)
     {
         var host = inspected?["HostConfig"];
         var memory = stats?["memory_stats"];
         return new ContainerStats(
             Running: true,
-            CpuCores: CpuCores(stats),
+            CpuCores: CpuCores(stats, earlier),
             CpuLimitCores: CpuLimit(host),
             MemoryBytes: MemoryUsage(memory),
             MemoryLimitBytes: MemoryLimit(memory, host),
@@ -21,8 +22,26 @@ internal static class ContainerStatsParser
             DiskWriteBytes: DiskTotal(stats, "write"));
     }
 
-    private static double? CpuCores(JsonNode? stats)
+    /// <summary>Whether the answer carries an earlier reading to measure the CPU against; Podman's single sample has an empty one, with zero totals.</summary>
+    public static bool HasCpuInterval(JsonNode? stats)
+        => Long(stats?["precpu_stats"]?["cpu_usage"]?["total_usage"]) is > 0 && Long(stats?["precpu_stats"]?["system_cpu_usage"]) is > 0;
+
+    // The interval is the time between the samples' `read` stamps: on Podman system_cpu_usage is the CPU all cgroups of the machine used,
+    // not elapsed time times CPUs as on Docker.
+    private static double? CpuBetween(JsonNode? stats, JsonNode earlier)
     {
+        if (Long(stats?["cpu_stats"]?["cpu_usage"]?["total_usage"]) is not { } usage || Long(earlier["cpu_stats"]?["cpu_usage"]?["total_usage"]) is not { } before)
+            return null;
+        if (!DateTimeOffset.TryParse(stats?["read"]?.GetValue<string>(), CultureInfo.InvariantCulture, out var now)
+            || !DateTimeOffset.TryParse(earlier["read"]?.GetValue<string>(), CultureInfo.InvariantCulture, out var then))
+            return null;
+        var seconds = (now - then).TotalSeconds;
+        return seconds > 0 && usage >= before ? (usage - before) / 1e9 / seconds : null;
+    }
+
+    private static double? CpuCores(JsonNode? stats, JsonNode? earlier)
+    {
+        if (earlier is not null) return CpuBetween(stats, earlier);
         var current = stats?["cpu_stats"];
         var previous = stats?["precpu_stats"];
         if (Long(current?["cpu_usage"]?["total_usage"]) is not { } usage || Long(previous?["cpu_usage"]?["total_usage"]) is not { } before)
@@ -52,7 +71,7 @@ internal static class ContainerStatsParser
         if (Long(memory?["usage"]) is not { } usage) return null;
         var detail = memory?["stats"];
         var cache = Long(detail?["inactive_file"]) ?? Long(detail?["total_inactive_file"]) ?? Long(detail?["cache"]) ?? 0;
-        return cache > 0 && cache <= usage ? usage - cache : usage;
+        return ContainerStats.LessPageCache(usage, cache);
     }
 
     // A container with no memory limit reports the host's RAM as its limit, which a bar against it would show as nearly empty and meaningless; the container's own setting says whether there is one.

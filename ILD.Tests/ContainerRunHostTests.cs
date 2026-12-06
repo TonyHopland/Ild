@@ -74,6 +74,7 @@ public sealed class ContainerRunHostTests : IAsyncLifetime
             PreviewData = services?.PreviewData,
             Credentials = EgressProxyTests.Creds,
             ReadyPollInterval = TimeSpan.FromMilliseconds(10),
+            CpuSampleInterval = TimeSpan.FromMilliseconds(10),
             ExitStatusTimeout = TimeSpan.FromMilliseconds(400),
             Agents = () => agents ?? [],
             ChatToolsRoot = () => Path.Combine(_scratch, "chat-tools"),
@@ -346,6 +347,32 @@ public sealed class ContainerRunHostTests : IAsyncLifetime
         var stats = await _host.GetStatsAsync(Guid.NewGuid(), TestContext.Current.CancellationToken);
 
         Assert.False(stats!.Running);
+    }
+
+    [Fact]
+    public async Task Stats_from_a_real_podman_are_read_without_a_content_type_and_take_the_cpu_from_a_second_sample()
+    {
+        await CreateRunAsync();
+        _api.StatsWithoutContentType = true;
+        _api.StatsSamples.Enqueue(JsonNode.Parse(PodmanStatsFixtures.First)!);
+        _api.StatsSamples.Enqueue(JsonNode.Parse(PodmanStatsFixtures.Second)!);
+
+        var stats = await _host.GetStatsAsync(_run, TestContext.Current.CancellationToken);
+
+        Assert.NotNull(stats);
+        Assert.Equal(1.0, stats.CpuCores!.Value, 2);
+        Assert.Equal(2, _api.Requests.Count(r => r.Contains("/stats")));
+    }
+
+    [Theory]
+    [InlineData(409)]
+    [InlineData(500)]
+    public async Task Stats_the_engine_refuses_for_a_running_container_are_a_failed_read_not_a_stopped_container(int status)
+    {
+        await CreateRunAsync();
+        _api.StatsFailure = status;
+
+        await Assert.ThrowsAnyAsync<Exception>(() => _host.GetStatsAsync(_run, TestContext.Current.CancellationToken));
     }
 
     [Fact]

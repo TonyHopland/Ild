@@ -129,34 +129,34 @@ public class LoopRunsControllerTests
         var pods = new Mock<IRunPodRestorer>();
         pods.Setup(p => p.LostRunAsync(run.WorktreePath!, It.IsAny<CancellationToken>())).ReturnsAsync(run.Id);
 
-        var result = await EditorController(run, EditorHost(RunHostKind.Container)).GetContainerStats(run.Id.ToString(), pods.Object);
+        var result = await EditorController(run, EditorHost(RunHostKind.Container)).GetContainerStats(run.Id.ToString(), pods.Object, NullLogger<LoopRunsController>.Instance);
 
         var conflict = Assert.IsType<ConflictObjectResult>(result);
         Assert.Equal(new RunPodLostResponse(RunTermination.LostText("pod"), RunPodLostException.Code), conflict.Value);
     }
 
     [Fact]
-    public async Task ContainerStats_on_Kubernetes_look_for_the_lost_pod_once_per_request_and_read_no_figures()
+    public async Task ContainerStats_on_Kubernetes_look_for_the_lost_pod_once_per_request()
     {
         var run = ContainerRun();
         var host = EditorHost(RunHostKind.Kubernetes);
         var pods = new Mock<IRunPodRestorer>();
         pods.Setup(p => p.LostRunAsync(run.WorktreePath!, It.IsAny<CancellationToken>())).ReturnsAsync(run.Id);
 
-        var result = await EditorController(run, host).GetContainerStats(run.Id.ToString(), pods.Object);
+        var result = await EditorController(run, host).GetContainerStats(run.Id.ToString(), pods.Object, NullLogger<LoopRunsController>.Instance);
 
         Assert.Equal(new RunPodLostResponse(RunTermination.LostText("pod"), RunPodLostException.Code), Assert.IsType<ConflictObjectResult>(result).Value);
         pods.Verify(p => p.LostRunAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Once);
-        host.As<IRunHostOperator>().Verify(h => h.GetStatsAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
+        host.As<IRunHostOperator>().Verify(h => h.GetStatsAsync(run.Id, It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]
-    public async Task ContainerStats_on_Kubernetes_with_the_pod_there_are_unavailable_after_one_look()
+    public async Task ContainerStats_on_Kubernetes_with_the_pod_there_look_for_the_lost_pod_once_and_answer_ok()
     {
         var run = ContainerRun();
         var pods = new Mock<IRunPodRestorer>();
 
-        var result = await EditorController(run, EditorHost(RunHostKind.Kubernetes)).GetContainerStats(run.Id.ToString(), pods.Object);
+        var result = await EditorController(run, EditorHost(RunHostKind.Kubernetes)).GetContainerStats(run.Id.ToString(), pods.Object, NullLogger<LoopRunsController>.Instance);
 
         Assert.IsType<OkObjectResult>(result);
         pods.Verify(p => p.LostRunAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Once);
@@ -170,7 +170,7 @@ public class LoopRunsControllerTests
         host.As<IRunHostOperator>().Setup(h => h.GetStatsAsync(run.Id, It.IsAny<CancellationToken>())).ReturnsAsync(new ContainerStats(true, CpuCores: 1));
         var pods = new Mock<IRunPodRestorer>();
 
-        var result = await EditorController(run, host).GetContainerStats(run.Id.ToString(), pods.Object);
+        var result = await EditorController(run, host).GetContainerStats(run.Id.ToString(), pods.Object, NullLogger<LoopRunsController>.Instance);
 
         Assert.IsType<OkObjectResult>(result);
         pods.VerifyNoOtherCalls();
@@ -184,7 +184,7 @@ public class LoopRunsControllerTests
         host.As<IRunHostOperator>().Setup(h => h.GetStatsAsync(run.Id, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new ContainerStats(true, CpuCores: 1.2, CpuLimitCores: 4, MemoryBytes: 100, MemoryLimitBytes: 200, NetworkRxBytes: 5));
 
-        var result = await EditorController(run, host).GetContainerStats(run.Id.ToString(), NotLost);
+        var result = await EditorController(run, host).GetContainerStats(run.Id.ToString(), NotLost, NullLogger<LoopRunsController>.Instance);
 
         var payload = Assert.IsType<OkObjectResult>(result).Value!;
         object? Field(string name) => payload.GetType().GetProperty(name)!.GetValue(payload);
@@ -203,7 +203,7 @@ public class LoopRunsControllerTests
         var host = EditorHost(RunHostKind.Container);
         host.As<IRunHostOperator>().Setup(h => h.GetStatsAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync(ContainerStats.NotRunning);
 
-        var result = await EditorController(run, host).GetContainerStats(run.Id.ToString(), NotLost);
+        var result = await EditorController(run, host).GetContainerStats(run.Id.ToString(), NotLost, NullLogger<LoopRunsController>.Instance);
 
         var payload = Assert.IsType<OkObjectResult>(result).Value!;
         Assert.Equal("stopped", payload.GetType().GetProperty("state")!.GetValue(payload));
@@ -212,16 +212,30 @@ public class LoopRunsControllerTests
     [Theory]
     [InlineData(RunHostKind.Local)]
     [InlineData(RunHostKind.Container)]
-    public async Task ContainerStats_are_unavailable_where_the_host_has_none_to_ask(RunHostKind kind)
+    public async Task ContainerStats_are_unsupported_where_the_host_gives_none(RunHostKind kind)
     {
         var run = ContainerRun();
         var host = EditorHost(kind);
         host.As<IRunHostOperator>().Setup(h => h.GetStatsAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync((ContainerStats?)null);
 
-        var result = await EditorController(run, host).GetContainerStats(run.Id.ToString(), NotLost);
+        var result = await EditorController(run, host).GetContainerStats(run.Id.ToString(), NotLost, NullLogger<LoopRunsController>.Instance);
 
         var payload = Assert.IsType<OkObjectResult>(result).Value!;
-        Assert.Equal("unavailable", payload.GetType().GetProperty("state")!.GetValue(payload));
+        Assert.Equal("unsupported", payload.GetType().GetProperty("state")!.GetValue(payload));
+    }
+
+    [Fact]
+    public async Task ContainerStats_on_Kubernetes_report_the_pods_figures()
+    {
+        var run = ContainerRun();
+        var host = EditorHost(RunHostKind.Kubernetes);
+        host.As<IRunHostOperator>().Setup(h => h.GetStatsAsync(run.Id, It.IsAny<CancellationToken>())).ReturnsAsync(new ContainerStats(true, CpuCores: 0.5, MemoryBytes: 100));
+
+        var result = await EditorController(run, host).GetContainerStats(run.Id.ToString(), NotLost, NullLogger<LoopRunsController>.Instance);
+
+        var payload = Assert.IsType<OkObjectResult>(result).Value!;
+        Assert.Equal("running", payload.GetType().GetProperty("state")!.GetValue(payload));
+        Assert.Equal(0.5, payload.GetType().GetProperty("cpuCores")!.GetValue(payload));
     }
 
     [Fact]
@@ -231,7 +245,7 @@ public class LoopRunsControllerTests
         var host = EditorHost(RunHostKind.Container);
         host.As<IRunHostOperator>().Setup(h => h.GetStatsAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ThrowsAsync(new IOException("socket gone"));
 
-        var result = await EditorController(run, host).GetContainerStats(run.Id.ToString(), NotLost);
+        var result = await EditorController(run, host).GetContainerStats(run.Id.ToString(), NotLost, NullLogger<LoopRunsController>.Instance);
 
         var payload = Assert.IsType<OkObjectResult>(result).Value!;
         Assert.Equal("unavailable", payload.GetType().GetProperty("state")!.GetValue(payload));
@@ -240,7 +254,7 @@ public class LoopRunsControllerTests
     [Fact]
     public async Task ContainerStats_is_not_found_for_an_unknown_run()
     {
-        var result = await EditorController(null, EditorHost(RunHostKind.Container)).GetContainerStats(Guid.NewGuid().ToString(), NotLost);
+        var result = await EditorController(null, EditorHost(RunHostKind.Container)).GetContainerStats(Guid.NewGuid().ToString(), NotLost, NullLogger<LoopRunsController>.Instance);
 
         Assert.IsType<NotFoundResult>(result);
     }

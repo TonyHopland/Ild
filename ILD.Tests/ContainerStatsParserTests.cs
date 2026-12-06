@@ -20,6 +20,26 @@ public sealed class ContainerStatsParserTests
     private const string Limits = """{ "HostConfig": { "NanoCpus": 4000000000, "Memory": 8000 } }""";
 
     [Fact]
+    public void A_real_podman_sample_has_no_cpu_interval_and_two_samples_give_cores_from_their_read_stamps()
+    {
+        var first = Stats(PodmanStatsFixtures.First);
+        var second = Stats(PodmanStatsFixtures.Second);
+        var inspected = Stats(PodmanStatsFixtures.Inspected);
+
+        Assert.False(ContainerStatsParser.HasCpuInterval(first));
+        Assert.Null(ContainerStatsParser.Parse(first, inspected).CpuCores);
+        var stats = ContainerStatsParser.Parse(second, inspected, earlier: first);
+        Assert.Equal(1.0, stats.CpuCores!.Value, 2); // system_cpu_usage is the whole machine's on Podman and would give 26.9
+        Assert.Equal(4.0, stats.CpuLimitCores);
+        Assert.Equal(1_658_880, stats.MemoryBytes); // Podman sends no memory_stats.stats, so no page cache is taken off
+        Assert.Equal(8_589_934_592, stats.MemoryLimitBytes);
+        Assert.Equal(1220, stats.NetworkRxBytes);
+        Assert.Equal(558, stats.NetworkTxBytes);
+        Assert.Equal(3_588_096, stats.DiskReadBytes);
+        Assert.Equal(0, stats.DiskWriteBytes);
+    }
+
+    [Fact]
     public void Reads_cpu_memory_network_and_disk_against_the_containers_own_limits()
     {
         var stats = ContainerStatsParser.Parse(Stats(Cgroup2), Stats(Limits));

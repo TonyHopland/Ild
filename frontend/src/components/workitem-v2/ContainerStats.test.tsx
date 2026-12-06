@@ -83,14 +83,23 @@ describe("ContainerStats", () => {
     expect(await screen.findByText("Container not running")).toBeTruthy();
   });
 
+  test("says the host gives no stats, with no retry button", async () => {
+    mockStats({ state: "unsupported" });
+    render(<ContainerStats loopRunId="run-1" workItemId="wi-1" active />);
+
+    expect(await screen.findByText("This host gives no stats for a run.")).toBeTruthy();
+    expect(screen.queryByText("Couldn't read stats")).toBeNull();
+    expect(screen.queryByRole("button")).toBeNull();
+  });
+
   test.each([
-    ["the host has no container to ask", { state: "unavailable" } as Stats],
+    ["the engine fails to answer", { state: "unavailable" } as Stats],
     ["the request fails", new Error("boom")],
-  ])("says the stats are unavailable when %s", async (_name, answer) => {
+  ])("says the stats could not be read when %s", async (_name, answer) => {
     mockStats(answer);
     render(<ContainerStats loopRunId="run-1" workItemId="wi-1" active />);
 
-    expect(await screen.findByText("Stats unavailable")).toBeTruthy();
+    expect(await screen.findByText("Couldn't read stats")).toBeTruthy();
   });
 
   test("polls while active and stops once the tab is hidden", async () => {
@@ -120,6 +129,7 @@ describe("ContainerStats", () => {
   test.each([
     ["stopped", { state: "stopped" } as Stats],
     ["unavailable", { state: "unavailable" } as Stats],
+    ["unsupported", { state: "unsupported" } as Stats],
     ["an error", new Error("boom")],
     ["run-pod-lost", { status: 409, message: "gone", code: "run-pod-lost" } as unknown as Error],
   ])("does not read again by itself after %s", async (_name, answer) => {
@@ -149,7 +159,7 @@ describe("ContainerStats", () => {
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     await flush();
     expect(spy).toHaveBeenCalledTimes(2);
-    expect(screen.getByText("Stats unavailable")).toBeTruthy();
+    expect(screen.getByText("Couldn't read stats")).toBeTruthy();
     await act(async () => {
       await vi.advanceTimersByTimeAsync(STATS_POLL_MS * 3);
     });

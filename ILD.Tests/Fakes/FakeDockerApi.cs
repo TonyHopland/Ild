@@ -79,6 +79,21 @@ internal sealed class FakeDockerApi : IAsyncDisposable
     /// <summary>What a container's <c>stats</c> answers; an empty object when null.</summary>
     public JsonNode? Stats { get; set; }
 
+    /// <summary>Answers of successive <c>stats</c> calls, taken before <see cref="Stats"/> is.</summary>
+    public Queue<JsonNode> StatsSamples { get; } = new();
+
+    /// <summary>The status a container's <c>stats</c> answers instead of 200 when set.</summary>
+    public int? StatsFailure { get; set; }
+
+    /// <summary>Whether <c>stats</c> answers with no Content-Type header at all, as Podman does.</summary>
+    public bool StatsWithoutContentType { get; set; }
+
+    private (int, object?) StatsAnswer()
+    {
+        var text = (StatsSamples.TryDequeue(out var sample) ? sample : Stats ?? new JsonObject()).ToJsonString();
+        return (200, StatsWithoutContentType ? new Untyped(text) : text);
+    }
+
     /// <summary>What <c>/info</c> answers; null answers 404.</summary>
     public JsonNode? Info { get; set; }
 
@@ -350,11 +365,13 @@ internal sealed class FakeDockerApi : IAsyncDisposable
         {
             null => [],
             PlainText p => Encoding.UTF8.GetBytes(p.Text),
+            Untyped u => Encoding.UTF8.GetBytes(u.Text),
             string s => Encoding.UTF8.GetBytes(s),
             _ => Encoding.UTF8.GetBytes(JsonSerializer.Serialize(body)),
         };
         var contentType = body is PlainText ? "text/plain; charset=us-ascii" : "application/json";
-        var head = $"HTTP/1.1 {status} X\r\nContent-Type: {contentType}\r\nContent-Length: {payload.Length}\r\n\r\n";
+        var typeLine = body is Untyped ? "" : $"Content-Type: {contentType}\r\n";
+        var head = $"HTTP/1.1 {status} X\r\n{typeLine}Content-Length: {payload.Length}\r\n\r\n";
         await stream.WriteAsync(Encoding.ASCII.GetBytes(head));
         await stream.WriteAsync(payload);
         await stream.FlushAsync();
@@ -364,6 +381,8 @@ internal sealed class FakeDockerApi : IAsyncDisposable
 
     /// <summary>A body sent as <c>text/plain</c>, not JSON.</summary>
     private sealed record PlainText(string Text);
+
+    private sealed record Untyped(string Text);
 
     // -- Routes ------------------------------------------------------------------
 
@@ -411,7 +430,7 @@ internal sealed class FakeDockerApi : IAsyncDisposable
                 ("POST", ["containers", "create"]) => CreateContainer(request),
                 ("GET", ["containers", "json"]) => (200, _containers.Values.Where(c => (request.Param("all") is "true" or "1" || c.Running || c.Started) && Matches(request, c.Labels)).Select(c => new { Names = new[] { "/" + c.Name }, c.Labels }).ToList()),
                 ("GET", ["containers", var name, "json"]) => InspectContainer(name),
-                ("GET", ["containers", var name, "stats"]) => !_containers.TryGetValue(name, out var measured) ? Failure(404, $"no such container: {name}") : (200, (Stats ?? new JsonObject()).ToJsonString()),
+                ("GET", ["containers", var name, "stats"]) => !_containers.TryGetValue(name, out var measured) ? Failure(404, $"no such container: {name}") : StatsFailure is { } failure ? Failure(failure, "stats failed") : StatsAnswer(),
                 ("POST", ["containers", var name, "start"]) => StartContainer(name),
                 ("POST", ["containers", var name, "stop"]) => StopContainer(name),
                 ("GET", ["images", .. var image, "json"]) => ImageIds.TryGetValue(string.Join('/', image), out var imageId)

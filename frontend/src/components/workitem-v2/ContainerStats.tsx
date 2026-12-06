@@ -179,10 +179,12 @@ export default function ContainerStats({
     );
   } else if (stats?.state === "stopped" && !failed) {
     body = <p className="wiv2-stats-note">Container not running</p>;
+  } else if (stats?.state === "unsupported" && !failed) {
+    body = <p className="wiv2-stats-note">This host gives no stats for a run.</p>;
   } else if (podLost) {
     body = <p className="wiv2-stats-note">The run's pod no longer exists.</p>;
   } else {
-    body = <p className="wiv2-stats-note">Stats unavailable</p>;
+    body = <p className="wiv2-stats-note">Couldn't read stats</p>;
   }
 
   return (
@@ -194,7 +196,7 @@ export default function ContainerStats({
         restore={restore}
         reload={() => setAgain((n) => n + 1)}
       />
-      {!polling && (
+      {!polling && (failed || stats?.state !== "unsupported") && (
         <button
           type="button"
           className="btn btn-sm btn-ghost"

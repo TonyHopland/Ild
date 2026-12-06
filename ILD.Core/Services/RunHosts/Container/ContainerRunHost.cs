@@ -41,6 +41,9 @@ public sealed class ContainerRunHost : ExecRunHost, IDirectRouteEngine, IChatEng
     /// <summary>How often a starting container is looked at.</summary>
     internal TimeSpan ReadyPollInterval { get; init; } = TimeSpan.FromMilliseconds(250);
 
+    /// <summary>How long apart the two stats samples are, when the engine gives no earlier one to measure the CPU against.</summary>
+    internal TimeSpan CpuSampleInterval { get; init; } = TimeSpan.FromSeconds(1);
+
     /// <summary>How long a command whose stream ended may take to report how it ended before it counts as cut off.</summary>
     internal TimeSpan ExitStatusTimeout { get; init; } = DockerExec.DefaultStatusTimeout;
 
@@ -502,14 +505,31 @@ public sealed class ContainerRunHost : ExecRunHost, IDirectRouteEngine, IChatEng
     // Docker and Podman make the hosts file root's in each container, and root writes it without a capability.
     protected override bool HostsFileIsRoots => true;
 
+    private static bool IsRunning(JsonNode? inspected) => inspected?["State"]?["Running"]?.GetValue<bool>() == true;
+
     public override async Task<ContainerStats?> GetStatsAsync(Guid owner, CancellationToken ct = default)
     {
         var name = Escaped(RunNames.Run(owner));
         var inspected = await _api.GetAsync($"/containers/{name}/json", ct, HttpStatusCode.NotFound);
-        if (inspected?["State"]?["Running"]?.GetValue<bool>() != true) return ContainerStats.NotRunning;
-        // Without one-shot the engine samples twice, which is what gives the CPU reading an interval to divide by.
+        if (!IsRunning(inspected)) return ContainerStats.NotRunning;
+        var stats = await ReadStatsUnlessStoppedAsync(name, ct);
+        if (stats is null) return ContainerStats.NotRunning;
+        if (!ContainerStatsParser.HasCpuInterval(stats))
+        {
+            await Task.Delay(CpuSampleInterval, ct);
+            if (await ReadStatsUnlessStoppedAsync(name, ct) is { } later) return ContainerStatsParser.Parse(later, inspected, earlier: stats);
+            return ContainerStats.NotRunning;
+        }
+        return ContainerStatsParser.Parse(stats, inspected);
+    }
+
+    private async Task<JsonNode?> ReadStatsUnlessStoppedAsync(string name, CancellationToken ct)
+    {
+        // Docker samples twice before answering, which gives the CPU an interval; Podman does not.
         var stats = await _api.GetAsync($"/containers/{name}/stats?stream=false", ct, HttpStatusCode.NotFound, HttpStatusCode.Conflict);
-        return stats is null ? ContainerStats.NotRunning : ContainerStatsParser.Parse(stats, inspected);
+        if (stats is not null) return stats;
+        if (!IsRunning(await _api.GetAsync($"/containers/{name}/json", ct, HttpStatusCode.NotFound))) return null;
+        throw new InvalidOperationException($"The engine gave no stats for the running container {name}.");
     }
 
     protected override async Task<RunState> ReadRunStateAsync(Guid run, CancellationToken ct)
