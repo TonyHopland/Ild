@@ -348,32 +348,24 @@ public sealed class ContainerRunHostTests : IAsyncLifetime
         Assert.False(stats!.Running);
     }
 
-    // An ASSUMED shape of Podman's compat answer to a single sample (earlier reading empty), written from its documentation: it was not captured from a Podman engine, so the cause on a real Podman is unconfirmed.
-    private const string PodmanFirstSample = """
-        {
-          "read": "2026-12-04T10:00:01.5Z", "preread": "0001-01-01T00:00:00Z",
-          "pids_stats": { "current": 3 },
-          "blkio_stats": { "io_service_bytes_recursive": null, "io_serviced_recursive": null },
-          "cpu_stats": { "cpu_usage": { "total_usage": 1000000000, "usage_in_kernelmode": 400000000, "usage_in_usermode": 600000000 }, "system_cpu_usage": 40000000000, "online_cpus": 4 },
-          "precpu_stats": { "cpu_usage": { "total_usage": 0 }, "throttling_data": {} },
-          "memory_stats": { "usage": 52428800, "max_usage": 60000000, "limit": 8000000000, "stats": { "inactive_file": 2428800 } },
-          "networks": { "eth0": { "rx_bytes": 900, "tx_bytes": 300 } }
-        }
-        """;
-
+    // Podman answers a single sample with an empty earlier one and, for stats, no Content-Type header: both are read from a real engine.
     [Fact]
-    public async Task Stats_from_podmans_single_sample_take_the_cpu_from_a_second_one()
+    public async Task Stats_from_a_real_podman_are_read_without_a_content_type_and_take_the_cpu_from_a_second_sample()
     {
         await CreateRunAsync();
-        _api.StatsSamples.Enqueue(JsonNode.Parse(PodmanFirstSample)!);
-        _api.StatsSamples.Enqueue(JsonNode.Parse(PodmanFirstSample.Replace("\"total_usage\": 1000000000", "\"total_usage\": 1500000000").Replace("40000000000", "42000000000"))!);
+        _api.StatsWithoutContentType = true;
+        _api.StatsSamples.Enqueue(JsonNode.Parse(PodmanStatsFixtures.First)!);
+        _api.StatsSamples.Enqueue(JsonNode.Parse(PodmanStatsFixtures.Second)!);
 
         var stats = await _host.GetStatsAsync(_run, TestContext.Current.CancellationToken);
 
         Assert.NotNull(stats);
-        Assert.Equal(1.0, stats.CpuCores!.Value, 6); // 0.5e9 / 2e9 * 4
-        Assert.Equal(50_000_000, stats.MemoryBytes);
-        Assert.Equal(900, stats.NetworkRxBytes);
+        Assert.Equal(1.0, stats.CpuCores!.Value, 2); // one core busy; system_cpu_usage would say 26.9
+        Assert.Equal(1_658_880, stats.MemoryBytes);
+        Assert.Equal(1220, stats.NetworkRxBytes);
+        Assert.Equal(558, stats.NetworkTxBytes);
+        Assert.Equal(3_588_096, stats.DiskReadBytes);
+        Assert.Equal(0, stats.DiskWriteBytes);
         Assert.Equal(2, _api.Requests.Count(r => r.Contains("/stats")));
     }
 

@@ -20,16 +20,24 @@ public sealed class ContainerStatsParserTests
     private const string Limits = """{ "HostConfig": { "NanoCpus": 4000000000, "Memory": 8000 } }""";
 
     [Fact]
-    public void An_empty_earlier_reading_gives_no_cpu_interval_and_a_later_sample_supplies_one()
+    public void A_real_podman_sample_has_no_cpu_interval_and_two_samples_give_cores_from_their_read_stamps()
     {
-        var first = Stats("""{ "cpu_stats": { "cpu_usage": { "total_usage": 1000 }, "system_cpu_usage": 40000, "online_cpus": 2 }, "precpu_stats": { "cpu_usage": { "total_usage": 0 } } }""");
-        var second = Stats("""{ "cpu_stats": { "cpu_usage": { "total_usage": 1500 }, "system_cpu_usage": 42000, "online_cpus": 2 }, "precpu_stats": { "cpu_usage": { "total_usage": 0 } } }""");
+        var first = Stats(PodmanStatsFixtures.First);
+        var second = Stats(PodmanStatsFixtures.Second);
+        var inspected = Stats(PodmanStatsFixtures.Inspected);
 
         Assert.False(ContainerStatsParser.HasCpuInterval(first));
-        Assert.Null(ContainerStatsParser.Parse(first, null).CpuCores);
-        Assert.Equal(0.5, ContainerStatsParser.Parse(second, null, earlier: first).CpuCores!.Value, 6); // 500 / 2000 * 2
+        Assert.Null(ContainerStatsParser.Parse(first, inspected).CpuCores);
+        var stats = ContainerStatsParser.Parse(second, inspected, earlier: first);
+        Assert.Equal(1.0, stats.CpuCores!.Value, 2); // system_cpu_usage is the whole machine's on Podman and would give 26.9
+        Assert.Equal(4.0, stats.CpuLimitCores);
+        Assert.Equal(1_658_880, stats.MemoryBytes); // Podman sends no memory_stats.stats, so no page cache is taken off
+        Assert.Equal(8_589_934_592, stats.MemoryLimitBytes);
+        Assert.Equal(1220, stats.NetworkRxBytes);
+        Assert.Equal(558, stats.NetworkTxBytes);
+        Assert.Equal(3_588_096, stats.DiskReadBytes);
+        Assert.Equal(0, stats.DiskWriteBytes);
     }
-
     [Fact]
     public void Reads_cpu_memory_network_and_disk_against_the_containers_own_limits()
     {

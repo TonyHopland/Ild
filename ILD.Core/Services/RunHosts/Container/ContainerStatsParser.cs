@@ -25,11 +25,25 @@ internal static class ContainerStatsParser
     public static bool HasCpuInterval(JsonNode? stats)
         => Long(stats?["precpu_stats"]?["cpu_usage"]?["total_usage"]) is > 0 && Long(stats?["precpu_stats"]?["system_cpu_usage"]) is > 0;
 
-    // The earlier sample's own cpu_stats stand in for precpu_stats when the engine gave none.
+    // Two samples of one container, taken apart: the time between their `read` stamps is the interval. system_cpu_usage is not used, because
+    // Podman reports there the CPU all cgroups of the machine consumed, not elapsed time times CPUs as Docker does.
+    private static double? CpuBetween(JsonNode? stats, JsonNode earlier)
+    {
+        if (Long(stats?["cpu_stats"]?["cpu_usage"]?["total_usage"]) is not { } usage || Long(earlier["cpu_stats"]?["cpu_usage"]?["total_usage"]) is not { } before)
+            return null;
+        if (!DateTimeOffset.TryParse(stats?["read"]?.GetValue<string>(), System.Globalization.CultureInfo.InvariantCulture, out var now)
+            || !DateTimeOffset.TryParse(earlier["read"]?.GetValue<string>(), System.Globalization.CultureInfo.InvariantCulture, out var then))
+            return null;
+        var seconds = (now - then).TotalSeconds;
+        return seconds > 0 && usage >= before ? (usage - before) / 1e9 / seconds : null;
+    }
+
+    // With an earlier sample of our own the interval is theirs; without one, the engine's own precpu_stats are the earlier reading.
     private static double? CpuCores(JsonNode? stats, JsonNode? earlier)
     {
+        if (earlier is not null) return CpuBetween(stats, earlier);
         var current = stats?["cpu_stats"];
-        var previous = earlier is not null ? earlier["cpu_stats"] : stats?["precpu_stats"];
+        var previous = stats?["precpu_stats"];
         if (Long(current?["cpu_usage"]?["total_usage"]) is not { } usage || Long(previous?["cpu_usage"]?["total_usage"]) is not { } before)
             return null;
         // A reading without an earlier one (the first sample of a stream) has no interval to divide by.
