@@ -180,9 +180,7 @@ export default function ContainerStats({
   } else if (stats?.state === "stopped" && !failed) {
     body = <p className="wiv2-stats-note">Container not running</p>;
   } else if (stats?.state === "unsupported" && !failed) {
-    body = (
-      <p className="wiv2-stats-note">{stats.reason ?? "This host gives no stats for a run."}</p>
-    );
+    body = <p className="wiv2-stats-note">This host gives no stats for a run.</p>;
   } else if (podLost) {
     body = <p className="wiv2-stats-note">The run's pod no longer exists.</p>;
   } else {

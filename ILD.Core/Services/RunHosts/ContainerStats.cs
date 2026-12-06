@@ -16,4 +16,7 @@ public sealed record ContainerStats(
     long? DiskWriteBytes = null)
 {
     public static ContainerStats NotRunning { get; } = new(false);
+
+    /// <summary>Memory in use less the page cache, which is reclaimable; the cache is ignored when it is absent or larger than the use.</summary>
+    internal static long LessPageCache(long usage, long cache) => cache > 0 && cache <= usage ? usage - cache : usage;
 }

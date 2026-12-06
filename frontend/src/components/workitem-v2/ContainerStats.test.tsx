@@ -83,25 +83,13 @@ describe("ContainerStats", () => {
     expect(await screen.findByText("Container not running")).toBeTruthy();
   });
 
-  test("gives the reason when the host gives no stats, and offers no retry", async () => {
-    mockStats({ state: "unsupported", reason: "The pod gives no cgroup figures to read." });
+  test("says the host gives no stats, with no retry button", async () => {
+    mockStats({ state: "unsupported" });
     render(<ContainerStats loopRunId="run-1" workItemId="wi-1" active />);
 
-    expect(await screen.findByText("The pod gives no cgroup figures to read.")).toBeTruthy();
+    expect(await screen.findByText("This host gives no stats for a run.")).toBeTruthy();
     expect(screen.queryByText("Couldn't read stats")).toBeNull();
-    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
-  });
-
-  test("offers no retry for an unsupported host, but does after a failed read", async () => {
-    const spy = mockStats({ state: "unsupported", reason: "none" });
-    const first = render(<ContainerStats loopRunId="run-1" workItemId="wi-1" active />);
-    await screen.findByText("none");
     expect(screen.queryByRole("button")).toBeNull();
-    first.unmount();
-
-    spy.mockRejectedValue(new Error("boom"));
-    render(<ContainerStats loopRunId="run-1" workItemId="wi-1" active />);
-    expect(await screen.findByRole("button", { name: "Try again" })).toBeTruthy();
   });
 
   test.each([
@@ -141,7 +129,7 @@ describe("ContainerStats", () => {
   test.each([
     ["stopped", { state: "stopped" } as Stats],
     ["unavailable", { state: "unavailable" } as Stats],
-    ["unsupported", { state: "unsupported", reason: "none" } as Stats],
+    ["unsupported", { state: "unsupported" } as Stats],
     ["an error", new Error("boom")],
     ["run-pod-lost", { status: 409, message: "gone", code: "run-pod-lost" } as unknown as Error],
   ])("does not read again by itself after %s", async (_name, answer) => {

@@ -107,8 +107,8 @@ internal sealed class DockerApiClient : IDisposable
         if (string.IsNullOrWhiteSpace(text)) return null;
         var mediaType = response.Content.Headers.ContentType?.MediaType;
         if (IsJson(mediaType)) return JsonNode.Parse(text);
-        // Podman sends the answer of a container's stats with no Content-Type at all. A body that says nothing of its type is read as JSON if it is;
-        // one that names another type is not a body: Podman answers some calls (network connect and disconnect) with a plain-text "OK".
+        // Podman sends the answer of a container's stats with no Content-Type at all, so a body of no type is read as JSON when it is;
+        // one of another type is not a body: Podman answers network connect and disconnect with a plain-text "OK".
         if (mediaType is not null) return null;
         try { return JsonNode.Parse(text); }
         catch (JsonException) { return null; }

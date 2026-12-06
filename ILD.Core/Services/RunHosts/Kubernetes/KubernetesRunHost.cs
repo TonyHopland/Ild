@@ -413,13 +413,11 @@ public sealed class KubernetesRunHost : ExecRunHost, IDirectRouteEngine, IChatEn
         return address;
     }
 
-    // The pod's own cgroup figures, read by an exec: a cluster needs no metrics-server for them. A pod that is not running has nothing to read.
     public override async Task<ContainerStats?> GetStatsAsync(Guid owner, CancellationToken ct = default)
     {
         if (!await IsRunningAsync(owner, ct)) return ContainerStats.NotRunning;
         var output = await RunScriptAsync(owner, PodStatsParser.Script, [], ct);
         if (!output.Success) throw new InvalidOperationException($"Reading the cgroup figures of the pod of run {owner:N} failed: {output.StdErr.Trim()}");
-        // No readable cgroup file (no /sys/fs/cgroup in the pod, or a shell without cat) is a failed read whose cause is in what the script said.
         return PodStatsParser.Parse(output.StdOut)
             ?? throw new InvalidOperationException($"The pod of run {owner:N} has no readable cgroup figures: {output.StdErr.Trim()}");
     }

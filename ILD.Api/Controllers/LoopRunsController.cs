@@ -719,12 +719,12 @@ public class LoopRunsController : ControllerBase
 
     /// <summary>
     /// What the run's container uses of its CPU, memory, network and disk, for the work item's Container tab. <c>state</c> is
-    /// <c>running</c> with the figures the engine exposes, <c>stopped</c> when the container is not running, <c>unsupported</c> with a <c>reason</c> on a host that gives no stats, and <c>unavailable</c>
+    /// <c>running</c> with the figures the engine exposes, <c>stopped</c> when the container is not running, <c>unsupported</c> on a host that gives no stats, and <c>unavailable</c>
     /// when the read failed.
     /// </summary>
     /// <remarks>409 (<see cref="RunPodLostResponse"/>) when the run's pod no longer exists.</remarks>
     [HttpGet("{id}/container-stats")]
-    public async Task<IActionResult> GetContainerStats(string id, [FromServices] IRunPodRestorer pods)
+    public async Task<IActionResult> GetContainerStats(string id, [FromServices] IRunPodRestorer pods, [FromServices] ILogger<LoopRunsController> logger)
     {
         if (!Guid.TryParse(id, out var guid))
             return BadRequest(new { error = "Invalid GUID" });
@@ -732,7 +732,6 @@ public class LoopRunsController : ControllerBase
         var run = await _loopRunStore.GetByIdAsync(guid);
         if (run is null) return NotFound();
         var op = HttpContext.RequestServices.GetRunHostOperator();
-        // The Local host runs commands on ILD's machine, in no container of its own, so it has no owner to ask about.
         var owner = op.Kind != RunHostKind.Local ? HttpContext.RequestServices.GetRunHolders().RunOf(run.WorktreePath) : null;
 
         ContainerStats? stats = null;
@@ -743,7 +742,7 @@ public class LoopRunsController : ControllerBase
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 failed = true;
-                HttpContext.RequestServices.GetService<ILogger<LoopRunsController>>()?.LogWarning(ex, "Could not read the stats of run {Run}", run.Id);
+                logger.LogWarning(ex, "Could not read the stats of run {Run}", run.Id);
             }
         }
         // Only when there are no figures is the pod looked for: the tab then offers to restore it rather than read "unavailable" (ADR-0040).
@@ -752,7 +751,7 @@ public class LoopRunsController : ControllerBase
             return Conflict(new RunPodLostResponse(RunTermination.LostText("pod")));
         if (failed) return Ok(new { state = "unavailable" });
         if (owner is null || stats is null)
-            return Ok(new { state = "unsupported", reason = "This host gives no stats for a run." });
+            return Ok(new { state = "unsupported" });
         if (!stats.Running) return Ok(new { state = "stopped" });
         return Ok(new
         {

@@ -1,17 +1,12 @@
 using System.Globalization;
+using System.Text;
 
 namespace ILD.Core.Services.RunHosts.Kubernetes;
 
-/// <summary>
-/// Reads a pod's own cgroup figures, as <see cref="Script"/> prints them from inside the pod, into <see cref="ContainerStats"/>. It needs no
-/// metrics-server: the pod's cgroup is mounted in the pod, on cgroup v2 as <c>cpu.stat</c> and <c>memory.current</c>, on v1 as <c>cpuacct</c> and <c>memory</c>.
-/// </summary>
+/// <summary>Reads a pod's own cgroup figures, as <see cref="Script"/> prints them from inside the pod, into <see cref="ContainerStats"/>.</summary>
 internal static class PodStatsParser
 {
-    /// <summary>
-    /// Prints each source after a <c>@@name</c> line. The CPU is read twice, a second apart, because a cgroup only has a total to
-    /// divide by an interval.
-    /// </summary>
+    /// <summary>Prints each source after a <c>@@name</c> line; the CPU twice, a second apart, since a cgroup only has a running total.</summary>
     public const string Script = """
         c=/sys/fs/cgroup
         if [ -f $c/cpu.stat ]; then v=2; else v=1; fi
@@ -51,7 +46,7 @@ internal static class PodStatsParser
             Running: true,
             CpuCores: Cores(sections, v2),
             CpuLimitCores: cpuLimit,
-            MemoryBytes: memory is { } used ? (cache > 0 && cache <= used ? used - cache : used) : null,
+            MemoryBytes: memory is { } used ? ContainerStats.LessPageCache(used, cache) : null,
             MemoryLimitBytes: MemoryLimit(sections.GetValueOrDefault("memorylimit")),
             NetworkRxBytes: rx,
             NetworkTxBytes: tx,
@@ -63,7 +58,7 @@ internal static class PodStatsParser
     {
         var sections = new Dictionary<string, string>();
         string? name = null;
-        var body = new System.Text.StringBuilder();
+        var body = new StringBuilder();
         foreach (var line in output.Split('\n'))
         {
             if (line.StartsWith("@@", StringComparison.Ordinal))
@@ -145,7 +140,6 @@ internal static class PodStatsParser
         return any ? (read, write) : (null, null);
     }
 
-    // Every interface but the loopback, as the pod's traffic.
     private static (long? Rx, long? Tx) Network(string? text)
     {
         long rx = 0, tx = 0;
