@@ -4,6 +4,7 @@ import { chatService } from "../services/auth";
 import type { ChatSessionSummary } from "../types";
 import { formatRelativeTime } from "../utils/relativeTime";
 import Icon from "./Icon";
+import { ControlBadge } from "./ChatSettings";
 import { RenameForm, UnreadDot, useTitleEdit, type RenameChat } from "./ChatRename";
 import {
   DEFAULT_SIDEBAR_WIDTH,
@@ -96,6 +97,7 @@ function ChatSessionRow({
           </span>
         )}
         <span className="chat-history-name">{name}</span>
+        <ControlBadge level={chat.controlLevel} />
         {scheduleMark && chat.scheduleName && (
           <span
             className="chat-scheduled"

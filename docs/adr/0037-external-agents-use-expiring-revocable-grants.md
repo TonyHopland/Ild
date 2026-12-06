@@ -32,3 +32,7 @@ The only way to do this before was a process-wide agent token handed out by hand
 - Every request through `/mcp` counts twice against the grant's budget: once for the MCP call and once for each loopback call it makes.
 
 **Amendment (work item 751):** the Control level may also merge a pull request ([ADR-0039](./0039-a-grant-can-be-given-control-of-work.md)), so the bullet "Agent-level rights" now reads "Starting, queueing, answering human feedback and merging need the Control level; it never transitions to other statuses".
+
+## Pending amendment (ADR-0042)
+
+A chat can now hold a control level (ADR-0042). It gives the chat no powers yet; when "Chat control tools" adds them, "run and chat agents never reach those routes" stops being true of a chat at level 2 or 3, and this record is amended there.

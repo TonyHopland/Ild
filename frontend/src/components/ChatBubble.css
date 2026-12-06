@@ -722,3 +722,162 @@ textarea.chat-input {
 .chat-sidebar-handle.is-dragging {
   background: rgba(99, 102, 241, 0.5);
 }
+
+/* A chat that holds control of work items says so beside its name, in the header and in the list. */
+.chat-control-badge {
+  flex-shrink: 0;
+  display: inline-block;
+  padding: 0.05rem 0.4rem;
+  border-radius: 999px;
+  background: rgba(251, 191, 36, 0.15);
+  border: 1px solid rgba(251, 191, 36, 0.45);
+  color: #fcd34d;
+  font-size: 0.68rem;
+  font-weight: 500;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+
+.chat-control-badge[data-level="All"] {
+  background: rgba(248, 113, 113, 0.15);
+  border-color: rgba(248, 113, 113, 0.5);
+  color: #fca5a5;
+}
+
+/* The settings of the open chat, folded away above its transcript. */
+.chat-settings {
+  border-bottom: 1px solid #2d2d44;
+  padding: 0.3rem 0.75rem;
+  font-size: 0.85rem;
+}
+
+.chat-settings > summary {
+  cursor: pointer;
+  color: #a0a0b0;
+}
+
+.chat-settings-body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  padding: 0.4rem 0 0.5rem;
+  max-height: 55vh;
+  overflow-y: auto;
+}
+
+.chat-levels {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+}
+
+.chat-level {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.4rem;
+  color: #c0c0d0;
+  font-size: 0.85rem;
+}
+
+.chat-level-hint {
+  font-size: 0.78rem;
+}
+
+.chat-controlled-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  cursor: default;
+  max-width: 100%;
+}
+
+.chat-controlled-id {
+  font-weight: 600;
+  color: #e0e0e0;
+}
+
+.chat-controlled-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chat-controlled-status {
+  font-size: 0.7rem;
+  opacity: 0.8;
+}
+
+.chat-controlled-gone .chat-controlled-title {
+  font-style: italic;
+  color: #f87171;
+}
+
+.chat-controlled-item .dependency-remove-btn {
+  background: none;
+  border: none;
+  color: inherit;
+  cursor: pointer;
+  padding: 0 0.15rem;
+}
+
+.chat-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.chat-picker-results {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-height: 11rem;
+  overflow-y: auto;
+  border: 1px solid #3a3a5c;
+  border-radius: 0.35rem;
+}
+
+.chat-picker-result {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+  width: 100%;
+  background: #2a2a40;
+  border: none;
+  color: #e0e0e0;
+  padding: 0.35rem 0.5rem;
+  text-align: left;
+  cursor: pointer;
+  font-size: 0.82rem;
+}
+
+.chat-picker-result:hover {
+  background: #3a3a5c;
+}
+
+.chat-picker-id {
+  font-weight: 600;
+  flex-shrink: 0;
+}
+
+.chat-picker-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chat-picker-status {
+  flex-shrink: 0;
+  font-size: 0.7rem;
+  color: #a0a0b0;
+}
+
+/* A line in the transcript saying what the operator changed, and when. */
+.chat-setting-change {
+  align-self: center;
+  color: #a0a0b0;
+  font-size: 0.78rem;
+  text-align: center;
+  padding: 0.15rem 0.5rem;
+}

@@ -1,4 +1,5 @@
 using ILD.Data.DTOs;
+using ILD.Data.Enums;
 using ILD.Core.Services.Implementations;
 using ILD.Core.Services.Interfaces;
 using Microsoft.AspNetCore.Mvc;
@@ -60,7 +61,8 @@ public class ChatController : ControllerBase
 
         try
         {
-            var session = await _chat.StartAsync(userId, providerId, request.Tools, ct);
+            var session = await _chat.StartAsync(
+                userId, providerId, request.Tools, request.ControlLevel ?? ChatControlLevel.CreateAndPropose, request.ControlledWorkItemIds, ct);
             return Ok(session with { Preparing = _preparations.IsPreparing(session.Id), PreparationError = _preparations.FailureOf(session.Id) });
         }
         catch (InvalidOperationException ex)
@@ -133,6 +135,26 @@ public class ChatController : ControllerBase
 
         // Scoped by owner, so another user's chat reads as missing, like an unknown one.
         return await _chat.RenameAsync(userId, id, name, ct) ? NoContent() : NotFound();
+    }
+
+    /// <summary>
+    /// Change a chat's tool groups, control level or controlled list. Operator-only like every route here: the
+    /// fallback policy turns an agent token away, so an agent cannot change what its own chat may do (ADR-0042).
+    /// </summary>
+    [HttpPut("{id:guid}/settings")]
+    public async Task<IActionResult> UpdateSettings(Guid id, [FromBody] UpdateChatSettingsRequest request, CancellationToken ct)
+    {
+        if (!TryResolveUser(out var userId, out var error)) return error;
+
+        try
+        {
+            var update = new ChatSettingsUpdate(request.ControlLevel, request.Tools, request.AddWorkItemIds, request.RemoveWorkItemIds);
+            return await _chat.UpdateSettingsAsync(userId, id, update, ct) ? NoContent() : NotFound();
+        }
+        catch (InvalidOperationException ex)
+        {
+            return BadRequest(new { error = ex.Message });
+        }
     }
 
     [HttpPut("{id:guid}/favorite")]
@@ -212,6 +234,25 @@ public sealed class StartChatRequest
 {
     public string AiProviderId { get; set; } = string.Empty;
     public string[]? Tools { get; set; }
+
+    /// <summary>The control level to start at; omitted means create and propose.</summary>
+    public ChatControlLevel? ControlLevel { get; set; }
+
+    /// <summary>The work items to put on the chat's controlled list.</summary>
+    public string[]? ControlledWorkItemIds { get; set; }
+}
+
+public sealed class UpdateChatSettingsRequest
+{
+    /// <summary>The new control level; omitted leaves it.</summary>
+    public ChatControlLevel? ControlLevel { get; set; }
+
+    /// <summary>The new tool groups; omitted leaves them.</summary>
+    public string[]? Tools { get; set; }
+
+    public string[]? AddWorkItemIds { get; set; }
+
+    public string[]? RemoveWorkItemIds { get; set; }
 }
 
 public sealed class DeleteChatsRequest
