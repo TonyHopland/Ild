@@ -1339,7 +1339,7 @@ public class AgentController : ControllerBase, IActionFilter
 
             // The merge is done: a failure reading the item back must not turn it into an error.
             WorkItemView? workItem = null;
-            string? warning = mergedAfterAll ? "The pull request is merged (not by this call); the run continued along on_merged." : result.BranchWarning;
+            string? warning = mergedAfterAll ? "The forge reported the merge as failed, but the pull request is merged; the run continued along on_merged." : result.BranchWarning;
             try { workItem = await _workItems.GetWorkItemAsync(id); }
             catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
             {
