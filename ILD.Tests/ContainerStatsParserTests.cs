@@ -38,6 +38,7 @@ public sealed class ContainerStatsParserTests
         Assert.Equal(3_588_096, stats.DiskReadBytes);
         Assert.Equal(0, stats.DiskWriteBytes);
     }
+
     [Fact]
     public void Reads_cpu_memory_network_and_disk_against_the_containers_own_limits()
     {

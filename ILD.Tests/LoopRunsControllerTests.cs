@@ -306,6 +306,7 @@ public class LoopRunsControllerTests
 
     [Theory]
     [InlineData(RunHostKind.Local)]
+    [InlineData(RunHostKind.Kubernetes)]
     public async Task OpenInEditor_conflicts_on_a_host_without_Docker_or_Podman_containers(RunHostKind kind)
     {
         var run = ContainerRun();
