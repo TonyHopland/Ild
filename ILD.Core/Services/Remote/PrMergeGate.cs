@@ -3,8 +3,9 @@ using ILD.Data.DTOs;
 namespace ILD.Core.Services.Remote;
 
 /// <summary>
-/// When a pull request may be merged by ILD itself (AutoMerge, or a grant with control of work):
-/// open, green and free to merge, naming the reason when it is not.
+/// The base gate for ILD merging a pull request itself: open, green and free to merge, naming the reason when it is not.
+/// AutoMerge uses it as it is. A grant with control of work adds two refusals of its own in the manager: changes
+/// requested, and a snapshot that names no head commit to pin the merge to.
 /// </summary>
 public static class PrMergeGate
 {

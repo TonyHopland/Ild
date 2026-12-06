@@ -1328,7 +1328,9 @@ public class AgentController : ControllerBase, IActionFilter
         {
             var result = await _workItems.MergeGreenPullRequestAsync(actor, id, request?.DeleteBranch ?? true);
             if (result is null) return NotFound();
-            if (!result.Merged)
+            // A merge the forge reported as failed can still have happened: the fresh read then shows the pull request merged and the run goes on along on_merged.
+            var mergedAfterAll = !result.Merged && result.FiredEdge == LoopOutputs.OnMerged;
+            if (!result.Merged && !mergedAfterAll)
                 return Conflict(new
                 {
                     error = result.Error ?? $"The pull request was not merged; the run continued along {result.FiredEdge}.",
@@ -1337,7 +1339,7 @@ public class AgentController : ControllerBase, IActionFilter
 
             // The merge is done: a failure reading the item back must not turn it into an error.
             WorkItemView? workItem = null;
-            string? warning = result.BranchWarning;
+            string? warning = mergedAfterAll ? "The pull request is merged (not by this call); the run continued along on_merged." : result.BranchWarning;
             try { workItem = await _workItems.GetWorkItemAsync(id); }
             catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
             {

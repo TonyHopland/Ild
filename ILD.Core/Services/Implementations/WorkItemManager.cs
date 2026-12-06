@@ -1612,7 +1612,11 @@ public class WorkItemManager : IWorkItemManager
         // work after it takes seconds. Best effort, as a merge already made is never reported as a failure.
         if (merged && mergedBy is not null)
         {
-            try { await RecordPullRequestAsync(mergedBy, wi.Id, wi.PrUrl, runId, merged: true); }
+            try
+            {
+                if (!await RecordPullRequestAsync(mergedBy, wi.Id, wi.PrUrl, runId, merged: true))
+                    _logger.LogWarning("The WorkItem Server did not take the merge of {PrUrl} under {Actor} on work item {WorkItemId}; the history may name the webhook instead", wi.PrUrl, mergedBy.Username, wi.Id);
+            }
             catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
             {
                 _logger.LogWarning(ex, "Could not record the merge of {PrUrl} under {Actor} on work item {WorkItemId}", wi.PrUrl, mergedBy.Username, wi.Id);
