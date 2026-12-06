@@ -4,7 +4,7 @@ using ModelContextProtocol.Server;
 namespace ILD.McpServer.Tools;
 
 /// <summary>
-/// The tools of an external-agent grant with control of work (ADR-0039): start a work item, queue it, reorder it and answer a
+/// The tools of an external-agent grant with control of work (ADR-0039): start a work item, queue it, reorder it, merge its pull request and answer a
 /// human-feedback stop. They are offered to such a grant only; the agent API refuses everyone else.
 /// </summary>
 [McpServerToolType]
@@ -68,4 +68,11 @@ public sealed class WorkItemControlTools
         [Description("The name of the output to take.")] string name,
         [Description("Optional text for the output's successor (up to 8192 chars).")] string? input = null)
         => _ild.PostJsonAsync(Route(workItemId, "human-feedback/edge"), new { runId, name, input });
+
+    [McpServerTool(Name = "merge_pull_request")]
+    [Description("Merge the pull request of a work item parked on its PR node, as the operator's Merge button does; the run then continues along on_merged. Works on any work item. Refused, with the reason, when the run is not parked on the PR node, CI has not passed (pending, failed or no checks all count), the pull request has changes requested or a merge conflict, is a draft or closed, or the provider blocks the merge; and when the head moved on while merging, as CI must then pass again. The merge is recorded under your grant's name. Returns the work item.")]
+    public Task<string> MergePullRequest(
+        [Description("The work item whose pull request to merge.")] string workItemId,
+        [Description("Delete the source branch after the merge (default true; best effort).")] bool deleteBranch = true)
+        => _ild.PostJsonAsync(Route(workItemId, "pr/merge"), new { deleteBranch });
 }

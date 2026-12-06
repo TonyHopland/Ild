@@ -1549,7 +1549,13 @@ public class WorkItemManager : IWorkItemManager
         return true;
     }
 
-    public async Task<MergePullRequestResult?> MergePullRequestAsync(string workItemId, bool deleteBranch)
+    public Task<MergePullRequestResult?> MergePullRequestAsync(string workItemId, bool deleteBranch)
+        => MergeAsync(null, workItemId, deleteBranch);
+
+    public Task<MergePullRequestResult?> MergePullRequestAsync(WorkItemActor mergedBy, string workItemId, bool deleteBranch)
+        => MergeAsync(mergedBy, workItemId, deleteBranch);
+
+    private async Task<MergePullRequestResult?> MergeAsync(WorkItemActor? mergedBy, string workItemId, bool deleteBranch)
     {
         var wi = await GetWorkItemAsync(workItemId);
         if (wi == null || wi.CurrentLoopRunId == null) return null;
@@ -1570,7 +1576,32 @@ public class WorkItemManager : IWorkItemManager
             return new MergePullRequestResult(false, $"Could not derive a PR number from '{wi.PrUrl}'.", false, null);
 
         var runId = wi.CurrentLoopRunId.Value;
-        var merged = await _remoteProvider.MergePullRequestAsync(repo.CloneUrl, prNumber);
+        // A grant merges only what is green: the run must be parked on its PR node and a fresh read of the
+        // pull request must pass the gate, and the merge names the commit that was read.
+        string? expectedHeadSha = null;
+        if (mergedBy is not null)
+        {
+            var run = await _loopRunStore.GetByIdAsync(runId);
+            if (run is not { Status: LoopRunStatus.WaitingHuman, IsHalted: false }
+                || !string.Equals(run.HumanFeedbackReason, HumanFeedbackReasons.PrAwaitingMerge, StringComparison.Ordinal))
+                return new MergePullRequestResult(false, "The run is not parked on its pull request node, so there is nothing to merge.", false, null);
+
+            var current = await _remoteProvider.GetPullRequestSnapshotAsync(repo.CloneUrl, prNumber);
+            var refusal = current is null ? "The pull request's state could not be read. Try again."
+                : current.ChangesRequested ? "A reviewer requested changes on the pull request."
+                : PrMergeGate.Refusal(current)
+                    ?? (string.IsNullOrEmpty(current.HeadSha) ? "The provider did not say which commit CI ran on, so the merge cannot be pinned to it." : null);
+            if (refusal is not null)
+                return new MergePullRequestResult(false, refusal, false, null);
+            expectedHeadSha = current!.HeadSha;
+        }
+
+        bool merged;
+        try { merged = await _remoteProvider.MergePullRequestAsync(repo.CloneUrl, prNumber, expectedHeadSha); }
+        catch (RemoteHeadMovedException) when (mergedBy is not null)
+        {
+            return new MergePullRequestResult(false, "The pull request's head moved on before the merge, so CI must pass again on the new head.", false, null);
+        }
         // Never the run's stored snapshot: it is as old as the last poll, and the
         // answer to "what happened to the pull request" is whatever it is now.
         var fresh = await _remoteProvider.GetPullRequestSnapshotAsync(repo.CloneUrl, prNumber);
@@ -1581,10 +1612,11 @@ public class WorkItemManager : IWorkItemManager
             // A pull request merged elsewhere is not a failed merge.
             if (fresh is null || !PrNodeEdges.ActiveStates(fresh).Contains(LoopOutputs.OnMerged))
                 await _eventLog.TryAppendAsync(runId, EventType.PrMergeFailed, $"Merge of {wi.PrUrl} failed", _logger);
-            return await HandleRefusedMergeAsync(wi.Id, runId, fresh, wired);
+            return await HandleRefusedMergeAsync(wi.Id, runId, fresh, wired, mergedBy);
         }
 
-        await _eventLog.TryAppendAsync(runId, EventType.PrMerged, $"PR {wi.PrUrl} merged by user", _logger);
+        await _eventLog.TryAppendAsync(runId, EventType.PrMerged,
+            $"PR {wi.PrUrl} merged by {(mergedBy is null ? "user" : mergedBy.Detail ?? mergedBy.Username)}", _logger);
 
         // Branch deletion is best effort: a failure after a successful merge is
         // reported but never blocks loop continuation.
@@ -1597,7 +1629,18 @@ public class WorkItemManager : IWorkItemManager
             branchDeleted = branchWarning is null;
         }
 
-        await FireMergeEdgeAsync(wi.Id, runId, LoopOutputs.OnMerged, fresh, wired);
+        await FireMergeEdgeAsync(wi.Id, runId, LoopOutputs.OnMerged, fresh, wired, mergedBy);
+
+        // The merge is done and the run has moved on: the history entry is best effort, like the branch.
+        if (mergedBy is not null)
+        {
+            try { await RecordPullRequestAsync(mergedBy, wi.Id, wi.PrUrl, runId, merged: true); }
+            catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
+            {
+                _logger.LogWarning(ex, "Could not record the merge of {PrUrl} under {Actor} on work item {WorkItemId}", wi.PrUrl, mergedBy.Username, wi.Id);
+            }
+        }
+
         return new MergePullRequestResult(true, null, branchDeleted, branchWarning);
     }
 
@@ -1609,7 +1652,7 @@ public class WorkItemManager : IWorkItemManager
     /// are only proposed, because they send the run somewhere the person did not ask to go.
     /// </summary>
     private async Task<MergePullRequestResult> HandleRefusedMergeAsync(
-        string workItemId, Guid runId, RemotePrSnapshot? fresh, PrNodeWiring wired)
+        string workItemId, Guid runId, RemotePrSnapshot? fresh, PrNodeWiring wired, WorkItemActor? mergedBy)
     {
         if (fresh is null)
             return new MergePullRequestResult(false,
@@ -1620,7 +1663,7 @@ public class WorkItemManager : IWorkItemManager
             : PrNodeEdges.HighestPriority(states.Where(x => x is LoopOutputs.OnMergeConflict or LoopOutputs.OnCiFailed));
         if (edge is not null)
         {
-            var output = await FireMergeEdgeAsync(workItemId, runId, edge, fresh, wired);
+            var output = await FireMergeEdgeAsync(workItemId, runId, edge, fresh, wired, mergedBy);
             return new MergePullRequestResult(false, null, false, null) { FiredEdge = edge, FiredOutput = output };
         }
 
@@ -1665,7 +1708,7 @@ public class WorkItemManager : IWorkItemManager
     /// ended, or is not waiting at its PR node, has nothing to continue.
     /// </summary>
     private async Task<string> FireMergeEdgeAsync(
-        string workItemId, Guid runId, string edge, RemotePrSnapshot? fresh, PrNodeWiring wired)
+        string workItemId, Guid runId, string edge, RemotePrSnapshot? fresh, PrNodeWiring wired, WorkItemActor? mergedBy)
     {
         if (wired.NodeId is { } prNodeId && fresh is not null)
         {
@@ -1690,7 +1733,7 @@ public class WorkItemManager : IWorkItemManager
                 with { EdgeName = $"{edge} (not wired) → {output}" };
         }
 
-        try { await DeliverHumanFeedbackAsync(workItemId, runId, answer); }
+        try { await DeliverHumanFeedbackAsync(workItemId, runId, answer, answeredBy: mergedBy); }
         catch (RunClosedException) { }
         catch (HumanFeedbackRefusedException) { }
         return output;

@@ -70,10 +70,10 @@ namespace ILD.Api.Controllers;
 ///    credentials that never reach the clone (ADR-0014).
 ///
 /// Crucially, this controller deliberately does NOT expose transitions
-/// (other than into the work queue), link-pr, or merge. Agents are not
+/// (other than into the work queue) or link-pr. Agents are not
 /// allowed to move work items out of Backlog; that gate is human-only,
 /// with one exception: an external-agent grant at the Control level (ADR-0039)
-/// may start work items, queue them, reorder them within their status and answer human feedback. Run and chat
+/// may start work items, queue them, reorder them within their status, answer human feedback and merge a pull request. Run and chat
 /// agents never reach those routes.
 /// </summary>
 [ApiController]
@@ -214,6 +214,7 @@ public class AgentController : ControllerBase, IActionFilter
                     "POST global-variables/proposals, POST loop-templates/proposals, POST workitems/{id}/human-input-proposals (a human decides)",
                     "Control level only: POST workitems/{id}/start (starts a Ready item, any item), POST workitems/{id}/queue (moves an item into the work queue), POST workitems/{id}/reorder (places an item above or below another; any item, same status)",
                     "Control level only: POST workitems/{id}/human-feedback/input, /respond, /reject, /edge (answer a human-feedback stop; body {runId, input}, /edge also {name}; any item)",
+                    "Control level only: POST workitems/{id}/pr/merge (merges the pull request of an item parked on its PR node; optional body {deleteBranch}, default true; any item; refused with 409 and the reason unless CI passed, with no changes requested or conflict; returns the work item)",
                 },
             },
             requestFields = new
@@ -232,10 +233,10 @@ public class AgentController : ControllerBase, IActionFilter
             rules = new[]
             {
                 "You are your own session: you edit and delete only the work items you created. Everything else is changed by proposing, and a human approves or rejects each proposal.",
-                "You have no loop run or chat: loop variables, the current loop and chat clones are not available. Transitions other than into the work queue, linking a pull request and merging stay with the operator.",
-                "There are three levels. Read only: reads, nothing else. Read, create and propose: also creates and edits work items of your own and proposes. Control of work: also starts any work item, queues it, reorders it and answers human-feedback stops, so you can drive an item from Backlog to done. A request above your level answers 403.",
+                "You have no loop run or chat: loop variables, the current loop and chat clones are not available. Transitions other than into the work queue and linking a pull request stay with the operator.",
+                "There are three levels. Read only: reads, nothing else. Read, create and propose: also creates and edits work items of your own and proposes. Control of work: also starts any work item, queues it, reorders it, answers human-feedback stops and merges a green pull request, so you can drive an item from Backlog to done. A request above your level answers 403.",
                 "Order: priority is the item's place in the board order and the lowest priority runs first; the scheduler starts the top-most Ready item. GET workitems?orderBy=priority returns items in that run order. Queueing keeps an item's place and a new item lands above every other one, so items queued in creation order run newest first; use reorder to set the order.",
-                "A grant that can start, queue, reorder and answer acts on any work item, not only its own, and its starts, queue moves and answers appear in the item's history under this grant's name. A reorder is not a history entry; it is only audited in the grant's activity.",
+                "A grant that can start, queue, reorder, answer and merge acts on any work item, not only its own, and its starts, queue moves, answers and merges appear in the item's history under this grant's name. A reorder is not a history entry; it is only audited in the grant's activity.",
                 "Every request is audited under the grant, and each grant has a request budget per minute (429 when it is spent).",
             },
         });
@@ -1262,13 +1263,13 @@ public class AgentController : ControllerBase, IActionFilter
     //
     // A grant at the Control level drives the work it is handed: it starts any
     // work item, moves one into the work queue, reorders one within its status, and answers a human-feedback
-    // stop. Run and chat agents and the other grant levels are refused. Nothing
-    // else moves: other transitions, link-pr and merge stay with the operator.
+    // stop, and merges the pull request of an item parked on its PR node. Run and chat agents and the other grant levels are refused. Nothing
+    // else moves: other transitions and link-pr stay with the operator.
 
     private async Task<(WorkItemActor? Actor, IActionResult? Error)> ControlActorAsync()
     {
         if (!Caller.HasControlGrant)
-            return (null, StatusCode(403, new { error = "Only an external-agent grant with control of work can start work items, queue them, reorder them or answer human feedback." }));
+            return (null, StatusCode(403, new { error = "Only an external-agent grant with control of work can start work items, queue them, reorder them, answer human feedback or merge a pull request." }));
         return await _sessions.ActorAsync(Caller) is { Kind: RemoteWorkItemActorKind.ExternalAgent } actor
             ? (actor, null)
             : (null, StatusCode(403, new { error = "This grant no longer exists." }));
@@ -1305,6 +1306,44 @@ public class AgentController : ControllerBase, IActionFilter
             }
             scheduler.Pulse();
             return await _workItems.GetWorkItemAsync(id) is { } started ? Ok(started) : NotFound();
+        }
+        catch (HttpRequestException ex)
+        {
+            return WorkItemServerUnreachable(ex);
+        }
+    }
+
+    /// <summary>
+    /// Merge the pull request of an item parked on its PR node, as the operator's merge does, once CI has passed and the pull request
+    /// has no changes requested or conflict. The merge is in the item's history under the grant's name.
+    /// </summary>
+    [HttpPost("workitems/{id}/pr/merge")]
+    public async Task<IActionResult> MergePullRequest(string id, [FromBody] AgentMergePullRequestRequest? request = null)
+    {
+        var (actor, error) = await ControlActorAsync();
+        if (actor is null)
+            return error!;
+
+        try
+        {
+            var result = await _workItems.MergePullRequestAsync(actor, id, request?.DeleteBranch ?? true);
+            if (result is null) return NotFound();
+            if (!result.Merged)
+                return Conflict(new
+                {
+                    error = result.Error ?? $"The pull request was not merged; the run continued along {result.FiredEdge}.",
+                    firedEdge = result.FiredEdge,
+                });
+
+            // The merge is done: a failure reading the item back must not turn it into an error.
+            WorkItemView? workItem = null;
+            string? warning = result.BranchWarning;
+            try { workItem = await _workItems.GetWorkItemAsync(id); }
+            catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
+            {
+                warning = string.Join(" ", new[] { warning, "The pull request was merged, but the work item could not be read back; fetch it with GET workitems/{id}." }.Where(w => w is not null));
+            }
+            return Ok(new { workItem, branchDeleted = result.BranchDeleted, warning });
         }
         catch (HttpRequestException ex)
         {

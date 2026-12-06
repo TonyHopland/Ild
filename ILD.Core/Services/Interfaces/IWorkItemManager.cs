@@ -240,6 +240,14 @@ public interface IWorkItemManager
     /// current run cannot be found.
     /// </summary>
     Task<MergePullRequestResult?> MergePullRequestAsync(string workItemId, bool deleteBranch);
+
+    /// <summary>
+    /// Merge on behalf of a grant with control of work. Unlike the operator's merge, the run and pull request
+    /// are checked first: nothing happens, and the reason is returned, when the run is not parked on its PR
+    /// node, CI has not passed, or the pull request has changes requested or a conflict. The merge is
+    /// recorded under <paramref name="mergedBy"/>.
+    /// </summary>
+    Task<MergePullRequestResult?> MergePullRequestAsync(WorkItemActor mergedBy, string workItemId, bool deleteBranch);
     Task<bool> DeleteAsync(WorkItemActor actor, string workItemId);
 
     /// <summary>

@@ -439,6 +439,7 @@ public class ExternalAgentGrantTests(ExternalAgentGrantTests.Host host) : IClass
         (HttpMethod.Post, "human-feedback/respond", new { runId = Guid.NewGuid(), input = "go" }),
         (HttpMethod.Post, "human-feedback/reject", new { runId = Guid.NewGuid() }),
         (HttpMethod.Post, "human-feedback/edge", new { runId = Guid.NewGuid(), name = "Rework" }),
+        (HttpMethod.Post, "pr/merge", new { }),
     ];
 
     [Theory]
@@ -549,7 +550,41 @@ public class ExternalAgentGrantTests(ExternalAgentGrantTests.Host host) : IClass
     }
 
     [Fact]
-    public async Task A_Control_grant_still_cannot_transition_merge_or_edit_an_item_it_did_not_create()
+    public async Task A_Control_grant_reaches_the_merge_route_and_an_item_without_a_run_is_not_found()
+    {
+        var grant = await CreateGrantAsync(scope: "Control");
+        var id = await CreateOperatorItemAsync();
+
+        Assert.Equal(HttpStatusCode.NotFound, (await SendAsync(grant, HttpMethod.Post, $"/api/v1/agent/workitems/{Guid.NewGuid()}/pr/merge", new { })).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await SendAsync(grant, HttpMethod.Post, $"/api/v1/agent/workitems/{id}/pr/merge", new { })).StatusCode);
+    }
+
+    [Fact]
+    public async Task A_Control_grant_merge_is_refused_with_409_and_the_reason_when_the_run_is_not_parked_on_its_pr_node()
+    {
+        var grant = await CreateGrantAsync(scope: "Control");
+        var id = await CreateOperatorItemAsync();
+        using (var scope = host.Factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var template = new LoopTemplate { Id = Guid.NewGuid(), Name = "merge-template" };
+            var version = new LoopTemplateVersion { Id = Guid.NewGuid(), LoopTemplateId = template.Id, VersionNumber = 1, CreatedAt = DateTime.UtcNow };
+            db.AddRange(template, version, new LoopRun
+            {
+                Id = Guid.NewGuid(), WorkItemId = id, LoopTemplateVersionId = version.Id, Status = LoopRunStatus.Running,
+                StartedAt = DateTime.UtcNow, RepositoryId = host.RepositoryId, PrUrl = "https://example.invalid/owner/repo/pulls/1",
+            });
+            await db.SaveChangesAsync(Ct);
+        }
+
+        var response = await SendAsync(grant, HttpMethod.Post, $"/api/v1/agent/workitems/{id}/pr/merge", new { });
+
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        Assert.Contains("not parked", (await ReadAsync(response)).GetProperty("error").GetString());
+    }
+
+    [Fact]
+    public async Task A_Control_grant_still_cannot_transition_use_the_operators_merge_or_edit_an_item_it_did_not_create()
     {
         var grant = await CreateGrantAsync(scope: "Control");
         var id = await CreateOperatorItemAsync();
@@ -566,6 +601,8 @@ public class ExternalAgentGrantTests(ExternalAgentGrantTests.Host host) : IClass
         var body = await host.Factory.CreateClient().GetStringAsync("/api/v1/agent/_about", Ct);
 
         Assert.Contains("POST workitems/{id}/start", body);
+        Assert.Contains("pr/merge", body);
+        Assert.DoesNotContain("merging stay", body);
         Assert.Contains("/edge", body);
         Assert.Contains("tags", body);
         Assert.Contains("repositoryId", body);
