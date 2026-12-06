@@ -214,7 +214,7 @@ public class AgentController : ControllerBase, IActionFilter
                     "POST global-variables/proposals, POST loop-templates/proposals, POST workitems/{id}/human-input-proposals (a human decides)",
                     "Control level only: POST workitems/{id}/start (starts a Ready item, any item), POST workitems/{id}/queue (moves an item into the work queue), POST workitems/{id}/reorder (places an item above or below another; any item, same status)",
                     "Control level only: POST workitems/{id}/human-feedback/input, /respond, /reject, /edge (answer a human-feedback stop; body {runId, input}, /edge also {name}; any item)",
-                    "Control level only: POST workitems/{id}/pr/merge (merges the pull request of an item parked on its PR node; optional body {deleteBranch}, default true; any item; refused with 409 and the reason unless CI passed, with no changes requested or conflict; returns the work item)",
+                    "Control level only: POST workitems/{id}/pr/merge (merges the pull request of an item parked on its PR node; optional body {deleteBranch}, default true; any item; refused with 409 and the reason unless CI passed, with no changes requested or conflict; returns {workItem, branchDeleted, warning})",
                 },
             },
             requestFields = new

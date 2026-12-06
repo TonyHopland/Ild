@@ -1783,7 +1783,6 @@ public class WorkItemManagerTests
         => new("t", "b", state, merged, mergeable, mergeable == false ? "dirty" : "clean", ci, Array.Empty<RemotePrCheck>(),
             approved, changesRequested, Array.Empty<RemotePrConversationEntry>(), DateTime.UtcNow);
 
-
     private static readonly WorkItemActor GrantActor = WorkItemActor.External("instance-user", "Claude", Guid.NewGuid());
 
     [Fact]

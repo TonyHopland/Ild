@@ -23,7 +23,7 @@ namespace ILD.Tests;
 /// </summary>
 public class PrReviewAgentSurfaceTests
 {
-    /// <summary>Actions this surface must not offer under any name.</summary>
+    /// <summary>Actions this surface must not offer under any name, except the one Control-grant merge named below.</summary>
     private static readonly string[] ForbiddenVerbs = { "approve", "merge", "dismiss" };
 
     private const string GrantMergeTool = "merge_pull_request";
@@ -68,7 +68,7 @@ public class PrReviewAgentSurfaceTests
     }
 
     [Fact]
-    public void No_mcp_tool_can_approve_merge_or_dismiss()
+    public void No_mcp_tool_can_approve_merge_or_dismiss_except_the_control_grant_merge()
     {
         var names = McpToolInvoker.Names();
 
@@ -104,7 +104,7 @@ public class PrReviewAgentSurfaceTests
     }
 
     [Fact]
-    public void No_agent_route_at_all_approves_merges_or_dismisses()
+    public void No_agent_route_approves_merges_or_dismisses_except_the_control_grant_merge()
     {
         foreach (var verb in ForbiddenVerbs)
             Assert.DoesNotContain(AgentRoutes().Where(r => r != GrantMergeRoute), r => r.Template.Contains(verb, StringComparison.OrdinalIgnoreCase));

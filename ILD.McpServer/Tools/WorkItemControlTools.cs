@@ -70,7 +70,7 @@ public sealed class WorkItemControlTools
         => _ild.PostJsonAsync(Route(workItemId, "human-feedback/edge"), new { runId, name, input });
 
     [McpServerTool(Name = "merge_pull_request")]
-    [Description("Merge the pull request of a work item parked on its PR node, as the operator's Merge button does; the run then continues along on_merged. Works on any work item. Refused, with the reason, when the run is not parked on the PR node, CI has not passed (pending, failed or no checks all count), the pull request has changes requested or a merge conflict, is a draft or closed, or the provider blocks the merge; and when the head moved on while merging, as CI must then pass again. The merge is recorded under your grant's name. Returns the work item.")]
+    [Description("Merge the pull request of a work item parked on its PR node, as the operator's Merge button does; the run then continues along on_merged. Works on any work item. Refused, with the reason, when the run is not parked on the PR node, CI has not passed (pending, failed or no checks all count), the pull request has changes requested or a merge conflict, is a draft or closed, or the provider blocks the merge; and when the head moved on while merging, as CI must then pass again. The merge is recorded under your grant's name. Returns { workItem, branchDeleted, warning }.")]
     public Task<string> MergePullRequest(
         [Description("The work item whose pull request to merge.")] string workItemId,
         [Description("Delete the source branch after the merge (default true; best effort).")] bool deleteBranch = true)
