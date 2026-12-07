@@ -1,3 +1,4 @@
+using Microsoft.EntityFrameworkCore;
 using ILD.Core.Services.Interfaces;
 using ILD.Core.Services.Remote;
 using ILD.Data.Enums;
@@ -98,11 +99,25 @@ public class LoopEngineStepLimitAnswerTests
     }
 
     [Fact]
+    public async Task A_chat_answer_leaves_the_automatic_resume_count_alone_and_a_persons_answer_clears_it()
+    {
+        using var h = await ConversationAsync();
+        await h.Db.Context.LoopRuns.Where(r => r.Id == h.RunId)
+            .ExecuteUpdateAsync(s => s.SetProperty(r => r.ThrottleAutoResumeCount, 2), TestContext.Current.CancellationToken);
+
+        await AnswerAsync(h, WorkItemActor.Chat("alice", Guid.NewGuid()));
+        Assert.Equal(2, h.ReloadRun().ThrottleAutoResumeCount);
+
+        await AnswerAsync(h, by: null);
+        Assert.Equal(0, h.ReloadRun().ThrottleAutoResumeCount);
+    }
+
+    [Fact]
     public async Task An_operator_answer_after_the_chat_answers_refills_what_the_chat_spent()
     {
         using var h = await ConversationAsync();
         await AnswerAsync(h, WorkItemActor.Chat("alice", Guid.NewGuid()));
-        Assert.Equal(Limit - 1 + 1, h.ReloadRun().AiTraversalCount);
+        Assert.Equal(Limit, h.ReloadRun().AiTraversalCount);
 
         await AnswerAsync(h, by: null);
 

@@ -245,6 +245,20 @@ public class ChatControlRoutesTests(ChatControlRoutesTests.Host host) : IClassFi
     }
 
     [Fact]
+    public async Task The_operator_answering_the_AI_step_limit_stop_is_told_to_resume_it_not_that_only_the_operator_can()
+    {
+        var id = await CreateOperatorItemAsync();
+        var runId = await SeedRunAsync(id, LoopRunStatus.WaitingHuman, HaltReason.MaxAiTraversals, aiTraversals: 25);
+
+        var answer = await host.Operator.PostAsJsonAsync($"/api/v1/workitems/{id}/human-feedback/respond", new { runId, input = "go on" }, Ct);
+
+        Assert.Equal(HttpStatusCode.Conflict, answer.StatusCode);
+        var error = (await ReadAsync(answer)).GetProperty("error").GetString();
+        Assert.Contains("resume it instead", error);
+        Assert.DoesNotContain("only the operator", error);
+    }
+
+    [Fact]
     public async Task A_chat_without_a_name_is_shown_in_history_as_an_untitled_chat()
     {
         var token = TokenFor(await SeedChatAsync(ChatControlLevel.All, name: null));

@@ -180,7 +180,20 @@ public sealed class ChatFollowTests : IDisposable
     }
 
     [Fact]
-    public async Task A_status_change_wakes_the_chat_unless_a_park_or_completion_already_tells_it()
+    public async Task A_move_to_Done_made_with_a_run_ends_the_follow_and_tells_the_chat()
+    {
+        var chat = await SeedChatAsync(ChatControlLevel.All);
+        Item("WI-1");
+        await Follows().FollowAsync(chat, "WI-1", Ct);
+
+        await Follows().RecordAsync(new WorkItemChange("WI-1", Guid.NewGuid(), WorkItemChangeKind.StatusChanged, Status: RemoteWorkItemStatus.Done), Ct);
+
+        Assert.Equal("StatusChanged", Assert.Single(WakeUps()).Kind);
+        Assert.Empty(Followed(chat));
+    }
+
+    [Fact]
+    public async Task A_status_change_wakes_the_chat_unless_the_run_already_tells_it()
     {
         var chat = await SeedChatAsync(ChatControlLevel.All);
         Item("WI-1");
@@ -188,7 +201,6 @@ public sealed class ChatFollowTests : IDisposable
 
         foreach (var status in new[] { RemoteWorkItemStatus.Running, RemoteWorkItemStatus.HumanFeedback })
             await Follows().RecordAsync(new WorkItemChange("WI-1", null, WorkItemChangeKind.StatusChanged, Status: status), Ct);
-        await Follows().RecordAsync(new WorkItemChange("WI-1", Guid.NewGuid(), WorkItemChangeKind.StatusChanged, Status: RemoteWorkItemStatus.Done), Ct);
         Assert.Empty(WakeUps());
         Assert.Equal(["WI-1"], Followed(chat));
 
@@ -291,17 +303,24 @@ public sealed class ChatFollowTests : IDisposable
     private sealed class FakeRunner : IChatTurnRunner
     {
         public bool Busy { get; set; }
+        /// <summary>When set, the turn ends at once, after running this (which may save the event message).</summary>
+        public Func<Guid, Task>? EndsAfter { get; set; }
         public List<(Guid Chat, string Text, Guid Turn)> Turns { get; } = new();
 
         public Task<Guid?> TrySubmitEventIfIdleAsync(Guid chatSessionId, string eventText, Func<Guid, Task> onStarting, Func<Guid, bool, Task> onEnded)
-            => StartAsync(chatSessionId, eventText, onStarting);
+            => StartAsync(chatSessionId, eventText, onStarting, onEnded);
 
-        private async Task<Guid?> StartAsync(Guid chat, string text, Func<Guid, Task> onStarting)
+        private async Task<Guid?> StartAsync(Guid chat, string text, Func<Guid, Task> onStarting, Func<Guid, bool, Task> onEnded)
         {
             if (Busy) return null;
             var turn = Guid.NewGuid();
             await onStarting(turn);
             Turns.Add((chat, text, turn));
+            if (EndsAfter is not null)
+            {
+                await EndsAfter(chat);
+                await onEnded(turn, false);
+            }
             return turn;
         }
 
@@ -382,12 +401,115 @@ public sealed class ChatFollowTests : IDisposable
         var chat = await SeedChatAsync(ChatControlLevel.All);
         await QueueAsync(chat, Parked("WI-1"));
         // The first process dies before it ever delivers; a fresh one reads the same database.
-        _ = Dispatcher(new FakeRunner { Busy = true });
+        Assert.Equal(0, await Dispatcher(new FakeRunner { Busy = true }).DeliverPendingAsync(Ct));
+        Assert.Single(WakeUps());
         var restarted = new FakeRunner();
 
         await Dispatcher(restarted).DeliverPendingAsync(Ct);
 
         Assert.Contains("WI-1", Assert.Single(restarted.Turns).Text);
+    }
+
+    [Fact]
+    public async Task A_turn_that_ended_without_saving_its_event_puts_its_wake_ups_back()
+    {
+        var chat = await SeedChatAsync(ChatControlLevel.All);
+        await QueueAsync(chat, Parked("WI-1"));
+
+        await Dispatcher(new FakeRunner { EndsAfter = _ => Task.CompletedTask }).DeliverPendingAsync(Ct);
+
+        Assert.All(WakeUps(), w => Assert.Null(w.DeliveredTurnId));
+    }
+
+    [Fact]
+    public async Task A_turn_that_saved_its_event_keeps_its_wake_ups_delivered()
+    {
+        var chat = await SeedChatAsync(ChatControlLevel.All);
+        await QueueAsync(chat, Parked("WI-1"));
+        var runner = new FakeRunner
+        {
+            EndsAfter = async id =>
+            {
+                await using var ctx = _db.Fresh();
+                ctx.ChatMessages.Add(new ChatMessage { Id = Guid.NewGuid(), ChatSessionId = id, Role = ChatMessageRole.Event, Content = "x", Sequence = 0, CreatedAt = DateTime.UtcNow });
+                await ctx.SaveChangesAsync(Ct);
+            },
+        };
+
+        await Dispatcher(runner).DeliverPendingAsync(Ct);
+
+        Assert.All(WakeUps(), w => Assert.NotNull(w.DeliveredTurnId));
+    }
+
+    [Fact]
+    public async Task A_wake_up_stamped_by_a_process_that_died_before_saving_is_pending_again_at_the_next_start()
+    {
+        var chat = await SeedChatAsync(ChatControlLevel.All);
+        await QueueAsync(chat, Parked("WI-1"));
+        await _db.Context.ChatWakeUps.ExecuteUpdateAsync(s => s.SetProperty(w => w.DeliveredTurnId, Guid.NewGuid()).SetProperty(w => w.DeliveredAt, DateTime.UtcNow), Ct);
+        var runner = new FakeRunner();
+        var dispatcher = Dispatcher(runner);
+
+        await dispatcher.StartAsync(Ct);
+        try { await WaitForAsync(() => runner.Turns.Count == 1); }
+        finally { await dispatcher.StopAsync(CancellationToken.None); }
+
+        Assert.Contains("WI-1", Assert.Single(runner.Turns).Text);
+    }
+
+    [Fact]
+    public async Task A_park_reaches_a_chat_that_follows_it_through_the_recorder_and_the_dispatcher_without_anyone_calling_in()
+    {
+        var chat = await SeedChatAsync(ChatControlLevel.All);
+        Item("WI-1");
+        await Follows().FollowAsync(chat, "WI-1", Ct);
+        var feed = new WorkItemChangeFeed();
+        var services = new ServiceCollection().AddScoped(_ => _db.Fresh())
+            .AddScoped<IChatFollowService>(sp => Follows(sp.GetRequiredService<AppDbContext>())).BuildServiceProvider();
+        var recorder = new ChatFollowRecorder(feed, services.GetRequiredService<IServiceScopeFactory>());
+        var runner = new FakeRunner();
+        var dispatcher = new ChatWakeUpDispatcher(services.GetRequiredService<IServiceScopeFactory>(), runner, feed, NullLogger<ChatWakeUpDispatcher>.Instance);
+        await recorder.StartAsync(Ct);
+        await dispatcher.StartAsync(Ct);
+        try
+        {
+            await feed.PublishAsync(Parked("WI-1", node: "Sign off", prompt: "Ship it?"));
+            await WaitForAsync(() => runner.Turns.Count == 1);
+        }
+        finally
+        {
+            await dispatcher.StopAsync(CancellationToken.None);
+            await recorder.StopAsync(CancellationToken.None);
+        }
+
+        var turn = Assert.Single(runner.Turns);
+        Assert.Equal(chat, turn.Chat);
+        Assert.Contains("Sign off", turn.Text);
+        Assert.Contains("Ship it?", turn.Text);
+    }
+
+    private static async Task WaitForAsync(Func<bool> done)
+    {
+        var until = DateTime.UtcNow.AddSeconds(15);
+        while (!done() && DateTime.UtcNow < until)
+            await Task.Delay(50, Ct);
+        Assert.True(done(), "timed out waiting");
+    }
+
+    [Fact]
+    public async Task A_work_item_that_cannot_be_read_still_gets_its_wake_up_queued()
+    {
+        var chat = await SeedChatAsync(ChatControlLevel.All);
+        Item("WI-1");
+        await Follows().FollowAsync(chat, "WI-1", Ct);
+        var workItems = new Mock<IWorkItemManager>();
+        workItems.Setup(w => w.GetWorkItemAsync(It.IsAny<string>())).ThrowsAsync(new HttpRequestException("server down"));
+        var service = new ChatFollowService(_db.Context, workItems.Object, new ChatControlPolicy(_db.Context), _notifier.Object, NullLogger<ChatFollowService>.Instance);
+
+        await service.RecordAsync(Parked("WI-1"), Ct);
+
+        Assert.Single(WakeUps());
+        Assert.Equal(["WI-1"], Followed(chat));
     }
 
     [Fact]

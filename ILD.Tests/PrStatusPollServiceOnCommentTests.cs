@@ -373,6 +373,24 @@ public class PrStatusPollServiceOnCommentTests
     }
 
     [Fact]
+    public async Task A_review_refills_the_budget_once_not_on_every_lap_of_a_fix_loop()
+    {
+        using var first = new Harness(ChangesRequestedBy("tony"), ledger: null, runLedger: null, LoopOutputs.OnRejected).CaptureSignal();
+        await first.Build().PollOnceAsync(TestContext.Current.CancellationToken);
+        Assert.True(first.FiredByPerson);
+        var at = new DateTime(2026, 9, 19, 12, 0, 0, DateTimeKind.Utc);
+        first.Runs.Verify(s => s.SetPrReviewCountedAtAsync(first.Run.Id, at), Times.Once);
+
+        // The run came back to the node after its fix and the forge still reports the same review.
+        using var again = new Harness(ChangesRequestedBy("tony"), ledger: null, runLedger: null, LoopOutputs.OnRejected).CaptureSignal();
+        again.Run.PrReviewCountedAt = at;
+        await again.Build().PollOnceAsync(TestContext.Current.CancellationToken);
+        Assert.Equal(LoopOutputs.OnRejected, again.Fired!.EdgeName);
+        Assert.False(again.FiredByPerson);
+        again.Runs.Verify(s => s.SetPrReviewCountedAtAsync(It.IsAny<Guid>(), It.IsAny<DateTime>()), Times.Never);
+    }
+
+    [Fact]
     public async Task A_failing_check_is_not_a_person_acting()
     {
         using var h = new Harness(

@@ -239,7 +239,7 @@ public class PrAutoMergeStateTests
         Assert.NotEqual(originalNode, reread.CurrentNodeId);
         Assert.Equal(LoopRunStatus.WaitingHuman, reread.Status);
         Assert.Equal("Question", reread.HumanFeedbackReason);
-        pass.Engine.Verify(e => e.SignalNodeResultAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<NodeSignal>()), Times.Never);
+        pass.Engine.Verify(e => e.SignalNodeResultAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<NodeSignal>(), It.IsAny<bool>()), Times.Never);
         pass.Remote.Verify(r => r.MergePullRequestAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string?>()), Times.Never);
         pass.Notifier.Verify(n => n.PrSnapshotChangedAsync(It.IsAny<Guid>()), Times.Never);
         pass.Board.Verify(n => n.PrStatusChangedAsync(It.IsAny<string>()), Times.Never);
@@ -285,7 +285,7 @@ public class PrAutoMergeStateTests
         Assert.NotEqual(seeded.Run.CurrentNodeId, reread.CurrentNodeId);
         Assert.Equal(LoopRunStatus.WaitingHuman, reread.Status);
         Assert.Equal("Question", reread.HumanFeedbackReason);
-        pass.Engine.Verify(e => e.SignalNodeResultAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<NodeSignal>()), Times.Never);
+        pass.Engine.Verify(e => e.SignalNodeResultAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<NodeSignal>(), It.IsAny<bool>()), Times.Never);
         // The first write landed while the run was still parked; the clear after the refusal did not.
         Assert.NotNull(reread.PrSnapshot);
         pass.Notifier.Verify(n => n.PrSnapshotChangedAsync(It.IsAny<Guid>()), Times.Once);
@@ -388,14 +388,14 @@ public class PrAutoMergeStateTests
 
         await Service().PollOnceAsync(TestContext.Current.CancellationToken);
         remote.Verify(r => r.MergePullRequestAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string?>()), Times.Once);
-        engine.Verify(e => e.SignalNodeResultAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<NodeSignal>()), Times.Never);
+        engine.Verify(e => e.SignalNodeResultAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<NodeSignal>(), It.IsAny<bool>()), Times.Never);
 
         remote.Setup(r => r.GetPullRequestSnapshotAsync(RepoUrl, "7")).ReturnsAsync(
             Green() with { State = "closed", Merged = true });
         await Service().PollOnceAsync(TestContext.Current.CancellationToken);
 
         engine.Verify(e => e.SignalNodeResultAsync(seeded.Run.Id, seeded.RunNode.Id,
-            It.Is<NodeSignal>(s => s.EdgeName == LoopOutputs.OnMerged)), Times.Once);
+            It.Is<NodeSignal>(s => s.EdgeName == LoopOutputs.OnMerged), It.IsAny<bool>()), Times.Once);
         remote.Verify(r => r.MergePullRequestAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string?>()), Times.Once);
     }
 }
