@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Give a chat control of your work.** Pick how much a chat may control when you start it or later from its settings, and the history shows what it did by name.
 - **A chat can follow a work item.** A followed item wakes the chat with a turn when something happens to it.
+- **Stop a chat from creating work items.** Untick **Allow creating work items** when starting a chat or in its settings, at any control level.
 - **An outside AI session can be given control of work.** A grant with control of work starts, answers, merges, pauses and stops work and reads what it steers, and can wait for a change instead of polling.
 - **Browse repositories from a regular chat.** Tick **Repositories** when starting a chat to let it clone and read your repos.
 - **Bring back a lost run pod without messaging the AI.** Files, Preview and Container offer a **Restore pod** button when the pod is gone.
