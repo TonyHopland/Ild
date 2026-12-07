@@ -262,7 +262,7 @@ public sealed partial class LoopEngine : ILoopEngine
         var workItems = scope.ServiceProvider.GetRequiredService<IWorkItemManager>();
         var run = await loopRunStore.GetByIdAsync(runId);
         if (run is null) return;
-        if (run.Status == LoopRunStatus.WaitingHuman) return; // requires signal
+        if (run.Status == LoopRunStatus.WaitingHuman && (!run.IsPaused || run.IsHalted)) return; // requires signal; only a pause laid on the wait is lifted here
         run.IsPaused = false;
         await loopRunStore.UpdateRunAsync(run);
         await _notifier.ResumedAsync(runId);

@@ -1269,6 +1269,14 @@ public class AgentController : ControllerBase, IActionFilter
         if (!Guid.TryParse(id, out var runId))
             return BadRequest(new { error = $"Invalid run id '{id}'; expected a GUID." });
 
+        // The whole text is for the one who controls the run's item (the operator, or a grant or chat the control policy allows); every other caller gets it cut.
+        if (fullText && (Caller.IsExternalAgent || Caller.ChatSessionId is not null))
+        {
+            var run = await _runs.GetByIdAsync(runId);
+            fullText = run is not null
+                && (await HttpContext.RequestServices.GetRequiredService<IWorkControlPolicy>().AuthorizeAsync(Caller, run.WorkItemId)).Actor is not null;
+        }
+
         var digest = await digests.GetAsync(runId, cancellationToken, fullText);
         return digest == null ? NotFound(new { error = $"Loop run not found: {runId}" }) : Ok(digest);
     }
@@ -1515,7 +1523,7 @@ public class AgentController : ControllerBase, IActionFilter
         [FromServices] IEventLogService events, [FromServices] ILogger<AgentController> logger)
         => ControlRunAsync(id, request,
             run => run is { Status: LoopRunStatus.WaitingHuman, IsHalted: true, HaltReason: HaltReason.MaxAiTraversals } ? Conflict(new { error = WorkItemManager.StepLimitReason(run) })
-                : run.Status == LoopRunStatus.WaitingHuman ? Conflict(new { error = "The run is waiting for a human answer; answer it instead." })
+                : run is { Status: LoopRunStatus.WaitingHuman, IsPaused: false } ? Conflict(new { error = "The run is waiting for a human answer; answer it instead." })
                 : !run.IsPaused ? Conflict(new { error = "The run is not paused." })
                 : PredatesContainersException.Applies(HttpContext.RequestServices.GetRunHolders(), run.WorktreePath)
                     ? BadRequest(new { error = PredatesContainersException.Text })
@@ -1533,7 +1541,9 @@ public class AgentController : ControllerBase, IActionFilter
     /// </summary>
     [HttpPost("workitems/{id}/runs/stop")]
     public Task<IActionResult> StopRun(string id, [FromBody] AgentRunRequest request)
-        => ControlRunAsync(id, request, _ => null, (_, actor) => _workItems.CleanupToBacklogAsync(actor, id));
+        => ControlRunAsync(id, request,
+            run => run is { Status: LoopRunStatus.WaitingHuman, IsHalted: true, HaltReason: HaltReason.MaxAiTraversals } ? Conflict(new { error = WorkItemManager.StepLimitReason(run) }) : null,
+            (_, actor) => _workItems.CleanupToBacklogAsync(actor, id));
 
     private static string GrantName(WorkItemActor actor) => actor.Detail ?? actor.Username;
 

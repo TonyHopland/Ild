@@ -224,16 +224,17 @@ public class ChatControlRoutesTests(ChatControlRoutesTests.Host host) : IClassFi
     }
 
     [Fact]
-    public async Task A_chat_cannot_answer_or_resume_the_AI_step_limit_stop_and_is_told_why()
+    public async Task A_chat_cannot_answer_resume_or_stop_the_AI_step_limit_stop_and_is_told_why()
     {
         var token = TokenFor(await SeedChatAsync(ChatControlLevel.All));
         var id = await CreateOperatorItemAsync();
         var runId = await SeedRunAsync(id, LoopRunStatus.WaitingHuman, HaltReason.MaxAiTraversals, aiTraversals: 25);
 
         var resume = await SendAsync(token, HttpMethod.Post, Route(id, "runs/resume"), new { runId });
+        var stop = await SendAsync(token, HttpMethod.Post, Route(id, "runs/stop"), new { runId });
         var answer = await SendAsync(token, HttpMethod.Post, Route(id, "human-feedback/respond"), new { runId, input = "go on" });
 
-        foreach (var response in new[] { resume, answer })
+        foreach (var response in new[] { resume, answer, stop })
         {
             Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
             Assert.Contains("AI step limit (25 steps", (await ReadAsync(response)).GetProperty("error").GetString());
