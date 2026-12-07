@@ -27,8 +27,16 @@ public static class ExternalAgentTools
 
     /// <summary>What ILD's own run and chat agents get over stdio: everything except what only a grant may use.</summary>
     public static IReadOnlyList<Type> RunAndChatToolTypes { get; } = ToolClasses
-        .Where(t => t.GetCustomAttribute<GrantControlAttribute>() is null)
+        .Where(t => t.GetCustomAttribute<GrantControlAttribute>() is null && t.GetCustomAttribute<GrantOnlyAttribute>() is null)
         .ToList();
+
+    /// <summary>The names of the tools in the grant-only classes, which ILD's own run and chat agents are not served.</summary>
+    public static IReadOnlySet<string> GrantOnlyToolNames { get; } = ToolClasses
+        .Where(t => t.GetCustomAttribute<GrantOnlyAttribute>() is not null)
+        .SelectMany(t => t.GetMethods())
+        .Select(m => m.GetCustomAttribute<McpServerToolAttribute>()?.Name)
+        .OfType<string>()
+        .ToHashSet(StringComparer.Ordinal);
 
     /// <summary>The names of the tools in <see cref="ControlToolTypes"/>.</summary>
     public static IReadOnlySet<string> ControlToolNames { get; } = ControlToolTypes

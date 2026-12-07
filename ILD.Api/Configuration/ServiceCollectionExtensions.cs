@@ -241,8 +241,14 @@ public static class ServiceCollectionExtensions
         services.AddHostedService(sp => sp.GetRequiredService<ChatScheduleScheduler>());
 
         services.AddSingleton<IRunProgressBuffer, RunProgressBuffer>();
-        services.AddSingleton<IRunNotifier, SignalRRunNotifier>();
-        services.AddSingleton<IWorkItemNotifier, SignalRWorkItemNotifier>();
+        // A waiting workitems/changes call (ADR-0037) is woken by the notifications the board gets, so each
+        // sink is wrapped to pulse the signal first.
+        services.AddSingleton<WorkItemChangeSignal>();
+        services.AddScoped<WorkItemChangeWatcher>();
+        services.AddSingleton<IRunNotifier>(sp => new ChangeSignalingRunNotifier(
+            ActivatorUtilities.CreateInstance<SignalRRunNotifier>(sp), sp.GetRequiredService<WorkItemChangeSignal>()));
+        services.AddSingleton<IWorkItemNotifier>(sp => new ChangeSignalingWorkItemNotifier(
+            ActivatorUtilities.CreateInstance<SignalRWorkItemNotifier>(sp), sp.GetRequiredService<WorkItemChangeSignal>()));
         services.AddSingleton<SignalRLogNotifier>();
 
         // Agent egress filter (ADR-0019): the proxy every agent launch is pointed

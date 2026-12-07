@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Browse repositories from a regular chat.** Tick **Repositories** when starting a chat to let it clone and read your repos.
 - **An outside AI session can merge a green pull request.** A grant with control of work merges the pull request of an item waiting on its PR step once CI has passed.
 - **An outside AI session can pause, resume and stop a run.** A grant with control of work pauses and resumes the run of any work item and stops it the way Abandon does, sending the item back to Backlog.
+- **An outside AI session can wait for a change instead of polling.** A grant waits on work items and is answered when one changes status, parks for a human or finishes.
 - **Bring back a lost run pod without messaging the AI.** Files, Preview and Container offer a **Restore pod** button when the pod is gone.
 
 ### Security

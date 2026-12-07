@@ -5,6 +5,7 @@ using System.Text.Json.Nodes;
 using ILD.Api.Authentication;
 using ILD.Api.Configuration;
 using ILD.Api.Contracts;
+using ILD.Api.Services;
 using ILD.Core.Services.Implementations;
 using ILD.Core.Services.Implementations.Network;
 using ILD.Core.Services.Implementations.PackageFeeds;
@@ -208,6 +209,7 @@ public class AgentController : ControllerBase, IActionFilter
                 routes = new[]
                 {
                     "GET workitems, GET workitems/{id}, GET workitems/summary",
+                    "GET workitems/changes?ids=745,746&since=<cursor>&waitSeconds=<n> (waits for a change instead of polling; grants only)",
                     "POST workitems (creates into the Backlog), PUT workitems/{id} and DELETE workitems/{id} (only items this grant created)",
                     "POST workitems/{id}/dependencies, DELETE workitems/{id}/dependencies/{dependsOnId} (only items this grant created)",
                     "POST workitems/{id}/edit-proposals, GET workitems/{id}/edit-proposals (propose an edit to any item; a human decides)",
@@ -224,6 +226,7 @@ public class AgentController : ControllerBase, IActionFilter
                 createWorkItem = "POST workitems: title (required, 1-512 chars), description, repositoryId (required; from GET repositories), tags (a list of strings; the tags pick the loop template that runs the item), dependencies (work item ids), branchNameOverride, baseBranchOverride, loopTemplateId, createdByLoopRunId (ignored for a grant).",
                 updateWorkItem = "PUT workitems/{id}: title, description, tags (replaces the list; picks the loop template), branchNameOverride, baseBranchOverride, useExistingBranch.",
                 reorderWorkItem = "POST workitems/{id}/reorder: aboveId and/or belowId (at least one: the id of the work item this one goes directly after / directly before). With aboveId the item lands directly after that card in the whole board order, otherwise directly before belowId. The item keeps its status; a request that would change it is refused.",
+                waitForChanges = "GET workitems/changes: ids (required: 1-50 work item ids, comma separated), since (the cursor of the last answer; leave out the first time, when every item is reported), waitSeconds (0-300, default 50: how long to wait for a change). It answers {cursor, changed: [{id, status, currentRunId, runStatus, isPaused, parkedNode: {id, label, type} | null, deleted}]} as soon as an item's status, current run, run status, pause or parked node differs from the cursor, or with changed: [] once waitSeconds pass. Always send the cursor of the last answer next, so a change made between two calls is reported at once. If a proxy cuts the connection before the wait ends, lower waitSeconds; the cursor is unaffected. A wait counts once against the request budget. A grant may have 5 waits open at once; a sixth answers 429, so put all the ids in one call. The item is re-read every 5 seconds, so a change made outside a notification is answered within about 5 seconds; an edit to an item (its title, say) also counts as a change.",
                 runControl = "POST workitems/{id}/runs/pause, /resume and /stop: runId (required: the item's current run).",
                 humanFeedback = "runId (required: the run the item is parked on), input (optional text, at most 8192 chars), name (the output name, /edge only).",
             },
@@ -366,6 +369,49 @@ public class AgentController : ControllerBase, IActionFilter
         return singleLine.Length <= DescriptionPreviewLength
             ? singleLine
             : singleLine[..DescriptionPreviewLength].TrimEnd() + "…";
+    }
+
+    /// <summary>
+    /// Long poll for an outside session: answers as soon as one of the named work items differs from the cursor
+    /// (status, current run, run status, pause, or the node a run is parked at), or empty after the wait. Grants only.
+    /// The wait costs one request against the grant's budget and is audited as one.
+    /// </summary>
+    [HttpGet("workitems/changes")]
+    public async Task<IActionResult> WaitForWorkItemChanges(
+        [FromQuery] string? ids,
+        [FromQuery] string? since,
+        [FromServices] WorkItemChangeWatcher watcher,
+        [FromServices] WorkItemChangeSignal changeSignal,
+        [FromQuery] int waitSeconds = WorkItemChangeWatcher.DefaultWaitSeconds)
+    {
+        if (!User.IsInRole(IldAuthentication.ExternalAgentRole))
+            return StatusCode(403, new { error = "Only an external-agent grant can wait for work item changes." });
+
+        var watched = (ids ?? string.Empty).Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Distinct(StringComparer.Ordinal).ToList();
+        if (watched.Count is 0 or > WorkItemChangeWatcher.MaxIds)
+            return BadRequest(new { error = $"ids must name 1 to {WorkItemChangeWatcher.MaxIds} work items, comma separated." });
+        if (waitSeconds is < 0 or > WorkItemChangeWatcher.MaxWaitSeconds)
+            return BadRequest(new { error = $"waitSeconds must be between 0 and {WorkItemChangeWatcher.MaxWaitSeconds}." });
+
+        // Each open wait re-reads its items every few seconds, so a grant may hold only a few.
+        using var openWait = changeSignal.TryOpenWait(User.FindFirstValue(IldAuthentication.SessionIdClaim) ?? string.Empty, WorkItemChangeWatcher.MaxOpenWaitsPerGrant);
+        if (openWait is null)
+            return StatusCode(429, new { error = $"This grant already has {WorkItemChangeWatcher.MaxOpenWaitsPerGrant} waits open; wait for one to answer, or put all the ids in one call." });
+
+        try
+        {
+            var result = await watcher.WaitAsync(watched, since, TimeSpan.FromSeconds(waitSeconds), HttpContext.RequestAborted);
+            return Ok(new { cursor = result.Cursor, changed = result.Changed });
+        }
+        catch (InvalidWatchCursorException ex)
+        {
+            return BadRequest(new { error = ex.Message });
+        }
+        catch (HttpRequestException ex)
+        {
+            return WorkItemServerUnreachable(ex);
+        }
     }
 
     [HttpGet("workitems/{id}")]
