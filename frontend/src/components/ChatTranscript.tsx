@@ -88,6 +88,23 @@ export default function ChatTranscript({
     return due;
   };
   for (const m of messages) {
+    if (m.role === "event") {
+      // A system event that started a turn (a followed work item changed): shown as one, not as something the operator wrote.
+      entries.push(
+        ...changesBefore(m.createdAt),
+        <div key={`message:${m.id}`} className="chat-msg chat-msg-event" role="note">
+          <div className="chat-msg-meta">
+            Work item update ·{" "}
+            <time dateTime={m.createdAt} title={new Date(m.createdAt).toLocaleString()}>
+              {new Date(m.createdAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
+            </time>
+          </div>
+          <MarkdownRenderer content={m.content} className="chat-msg-content" />
+        </div>,
+        ...cards(afterMessage.get(m.id)),
+      );
+      continue;
+    }
     entries.push(
       ...changesBefore(m.createdAt),
       <div key={`message:${m.id}`} className={`chat-msg chat-msg-${m.role}`}>
