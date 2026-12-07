@@ -22,10 +22,12 @@ runs away; an AI node spends money and can loop unattended. And a conversational
 graph — grill-me planning, an AI ↔ Human review loop — legitimately revisits its
 nodes forever, which is exactly the case a per-edge count was introduced to
 protect and exactly the case a naive global count would break. Resetting the
-counter whenever the run passes through a person (a park at a Human node, a PR
-waiting to be merged, and every resume a human triggers) means the cap measures
-only unattended stretches, so a long conversation never approaches it however
-many turns it runs.
+counter whenever a person answers the run (and when a person resumes it or retries
+a node, or reviews or comments on its pull request, see the amendment below)
+means the cap measures only stretches no person took part in, so a long
+conversation a person answers never approaches it however many turns it runs.
+Parking at a Human or PR node does not reset it: a chat or a grant can answer
+for the person, and a park they answer would otherwise refill the count for ever.
 
 ## Considered options
 
@@ -50,7 +52,7 @@ you have it the count no longer needs to be per-edge to be safe.
 
 ## Consequences
 
-- **Resume refills the budget.** Not a convenience: without it "just continue"
+- **Resume by a person refills the budget.** Not a convenience: without it "just continue"
   would re-trip the cap on the very next node and the park would be a dead end.
   Continuing therefore buys another full budget, and a person who keeps clicking
   Resume can run indefinitely — which is the correct answer, because they are in
@@ -76,7 +78,7 @@ A chat with control (ADR-0042) and a grant with control (ADR-0039) can now answe
 - **Parking no longer refills it.** A run that parks at a Human or PR node keeps its count. This replaces the bullet "A PR awaiting merge counts as human interaction": a PR node looping through a fix cycle (`on_ci_failed` → AI → PR → …) is now capped like any other unattended stretch.
 - **An answer from a person refills it.** The operator's answer to a Human node, and the operator's merge, in ILD. An answer from a chat or from an external-agent grant does not, and neither does a merge either of them makes. `answeredBy` is null for the operator, `Human` for a person acting through ILD, and `Chat` or `ExternalAgent` for the others.
 - **A resume of a halted run, and a retry or resume of a failed node, refill it only when a person triggers them.** `ResumeFromHaltAsync` takes a `ResumeTrigger`: `Person` refills, `ThrottleAuto` (the opt-in retry of a provider interruption) adds one to `ThrottleAutoResumeCount` and refills nothing, and `Recovery` (ILD's own resume of a run a shutdown halted) refills nothing. Retries and resumes of a failed node are reached only from the operator's routes.
-- **A person acting on the pull request refills it** as the run leaves the PR node by `on_rejected` or `on_comment`. The review ledger records an author only as the forge's login, so a person is told from a bot by that: the author is a person unless the login is empty, ends in `[bot]`, is `Copilot` or starts with `copilot-`, and an item ILD itself posted (its marker, or the id recorded when it posted) is never a person's, whatever account it was posted under. `on_rejected` looks at the author of the latest review that requested changes; `on_comment` at the items handed over, one person among them being enough. `on_ci_failed`, `on_merge_conflict`, `on_ci_passed` and `on_approved` refill nothing. A merge on the forge is not an answer in ILD and refills nothing, so the steps after `on_merged` count on top of what came before.
+- **A person acting on the pull request refills it** as the run leaves the PR node by `on_rejected` or `on_comment`. The review ledger records an author only as the forge's login, so a person is told from a bot by that: the author is a person unless the login is empty, ends in `[bot]`, is `Copilot` or starts with `copilot-`, and an item ILD itself posted (its marker, or the id recorded when it posted) is never a person's, whatever account it was posted under. `on_rejected` looks at the author of the latest review that requested changes; `on_comment` at the items handed over, one person among them being enough. A review refills the count once: the run records the time of the newest review that did (`PrReviewCountedAt`), and a review no newer than that, which the forge keeps reporting while it stands, refills nothing on the next lap of a fix loop. The webhook and the heartbeat decide it the same way, from the pull request's own reviews: a rejection whose review the stored result does not show yet is left to the heartbeat, which reads the pull request itself. `on_ci_failed`, `on_merge_conflict`, `on_ci_passed` and `on_approved` refill nothing. A merge on the forge is not an answer in ILD and refills nothing, so the steps after `on_merged` count on top of what came before.
 - **`ThrottleAutoResumeCount` is refilled with the AI count**, by the same events.
 - **The "Max AI Steps Reached" stop is the operator's.** A chat or a grant that tries to answer it, or to resume the halted run, is refused with the reason ("The run reached the AI step limit (N steps without a person answering); only the operator can continue it"). A chat that follows the item is still told that the run parked there.
 
