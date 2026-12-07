@@ -32,6 +32,13 @@ describe("buildAccessInstructions", () => {
     );
     expect(buildAccessInstructions(access)).toContain("cannot start work");
   });
+
+  test("says a Control grant can read the worktree, review and CI of any item", () => {
+    const control = buildAccessInstructions({ ...access, scope: "Control" });
+    expect(control).toContain("get_worktree_diff");
+    expect(control).toContain("pr.failedChecks");
+    expect(buildAccessInstructions(access)).not.toContain("get_worktree_diff");
+  });
 });
 
 describe("formatTimeLeft", () => {

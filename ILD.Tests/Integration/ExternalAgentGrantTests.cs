@@ -414,6 +414,58 @@ public class ExternalAgentGrantTests(ExternalAgentGrantTests.Host host) : IClass
             Assert.Equal(HttpStatusCode.Forbidden, (await SendAsync(grant, HttpMethod.Get, $"/api/v1/agent/workitems/{own}/worktree/{route}")).StatusCode);
     }
 
+    private static readonly string[] WorktreeReadRoutes = ["status", "diff", "file?path=a.txt", "search?pattern=a", "log", "commits/abcdef1"];
+
+    [Fact]
+    public async Task A_Control_grant_reads_what_it_steers_on_an_item_it_did_not_create_and_the_read_is_audited()
+    {
+        var grant = await CreateGrantAsync("reviewer", scope: "Control");
+        var item = await CreateOperatorItemAsync();
+
+        foreach (var route in WorktreeReadRoutes)
+        {
+            var status = (await SendAsync(grant, HttpMethod.Get, $"/api/v1/agent/workitems/{item}/worktree/{route}")).StatusCode;
+            Assert.NotEqual(HttpStatusCode.Forbidden, status);
+        }
+        Assert.Equal(HttpStatusCode.OK, (await SendAsync(grant, HttpMethod.Get, $"/api/v1/agent/workitems/{item}?includeConversation=true")).StatusCode);
+        Assert.NotEqual(HttpStatusCode.Forbidden, (await SendAsync(grant, HttpMethod.Get, $"/api/v1/agent/workitems/{item}/pr-review")).StatusCode);
+        Assert.NotEqual(HttpStatusCode.Forbidden, (await SendAsync(grant, HttpMethod.Get, $"/api/v1/agent/workitems/{item}/ci-log?checkId=1")).StatusCode);
+
+        var detail = await ReadAsync(await host.Operator.GetAsync($"/api/v1/external-grants/{grant.Id}", Ct));
+        var paths = detail.GetProperty("activity").EnumerateArray().Select(a => a.GetProperty("path").GetString()).ToList();
+        Assert.Contains(paths, p => p!.EndsWith($"/workitems/{item}/pr-review"));
+    }
+
+    [Theory]
+    [InlineData("Full")]
+    [InlineData("ReadOnly")]
+    public async Task A_grant_below_Control_cannot_read_what_a_Control_grant_reads_on_an_item_it_did_not_create(string scope)
+    {
+        var grant = await CreateGrantAsync(scope: scope);
+        var item = await CreateOperatorItemAsync();
+
+        foreach (var route in WorktreeReadRoutes)
+            Assert.Equal(HttpStatusCode.Forbidden, (await SendAsync(grant, HttpMethod.Get, $"/api/v1/agent/workitems/{item}/worktree/{route}")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await SendAsync(grant, HttpMethod.Get, $"/api/v1/agent/workitems/{item}?includeConversation=true")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await SendAsync(grant, HttpMethod.Get, $"/api/v1/agent/workitems/{item}/pr-review")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await SendAsync(grant, HttpMethod.Get, $"/api/v1/agent/workitems/{item}/ci-log?checkId=1")).StatusCode);
+    }
+
+    [Fact]
+    public async Task A_Control_grant_still_cannot_write_to_the_review_or_preview_of_an_item_it_did_not_create()
+    {
+        var grant = await CreateGrantAsync(scope: "Control");
+        var item = await CreateOperatorItemAsync();
+
+        foreach (var route in new[] { "reply", "resolve", "comment", "close" })
+            Assert.Equal(HttpStatusCode.Forbidden, (await SendAsync(grant, HttpMethod.Post, $"/api/v1/agent/workitems/{item}/pr-review/{route}",
+                new { commentId = "c1", threadId = "t1", body = "x" })).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await SendAsync(grant, HttpMethod.Post, $"/api/v1/agent/workitems/{item}/preview/start", new { })).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await SendAsync(grant, HttpMethod.Get, $"/api/v1/agent/workitems/{item}/pr-review/queue")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await SendAsync(grant, HttpMethod.Get, $"/api/v1/agent/workitems/{item}/preview")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await SendAsync(grant, HttpMethod.Post, $"/api/v1/agent/workitems/{item}/pull-branch")).StatusCode);
+    }
+
     [Fact]
     public async Task Every_request_a_grant_makes_is_audited_with_its_status()
     {

@@ -8,6 +8,6 @@ namespace ILD.Core.Services.Interfaces;
 /// </summary>
 public interface ILoopRunDigestService
 {
-    /// <summary>The run's digest, or null when no such run exists.</summary>
-    Task<LoopRunDigest?> GetAsync(Guid runId, CancellationToken cancellationToken = default);
+    /// <summary>The run's digest, or null when no such run exists. With <paramref name="fullText"/>, feedback texts and the human-feedback reason are not cut at the usual length.</summary>
+    Task<LoopRunDigest?> GetAsync(Guid runId, CancellationToken cancellationToken = default, bool fullText = false);
 }

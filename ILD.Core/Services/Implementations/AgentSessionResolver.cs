@@ -69,6 +69,9 @@ public sealed class AgentSessionResolver : IAgentSessionResolver
         return ownWorkItemId == workItem.Id ? null : "This work item belongs to another run.";
     }
 
+    public Task<string?> ReadReachRefusalAsync(AgentCaller caller, string workItemId)
+        => caller.HasControlGrant ? Task.FromResult<string?>(null) : ReachRefusalAsync(caller, workItemId);
+
     public async Task<ProposerResolution> ResolveProposerAsync(AgentCaller caller)
     {
         if (caller.RunId is { } runId)
