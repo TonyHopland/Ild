@@ -58,6 +58,7 @@ public sealed class ChatService : IChatService
     private readonly IRunChatFolders _runHost;
     private readonly IAgentTokenService? _agentTokens;
     private readonly ChatPreparations _preparations;
+    private readonly IChatFollowService? _follows;
 
     public ChatService(
         AppDbContext db,
@@ -76,8 +77,10 @@ public sealed class ChatService : IChatService
         ClaudeProjectFolders? claudeProjects = null,
         IEgressPolicy? egressPolicy = null,
         IAgentTokenService? agentTokens = null,
-        ChatPreparations? preparations = null)
+        ChatPreparations? preparations = null,
+        IChatFollowService? follows = null)
     {
+        _follows = follows;
         _preparations = preparations ?? new ChatPreparations(notifier);
         _runHost = runHost;
         _agentTokens = agentTokens;
@@ -237,6 +240,9 @@ public sealed class ChatService : IChatService
         _db.ChatSettingChanges.AddRange(changes);
         await _db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
+        // A lower level, or an item taken off the list, may leave follows the chat can no longer hold (ADR-0043).
+        if (_follows is not null && (newLevel is not null || remove.Count > 0))
+            await _follows.DropUncoveredAsync(sessionId, ct);
         await _notifier.SettingsChangedAsync(userId, sessionId);
         return true;
 
@@ -295,27 +301,8 @@ public sealed class ChatService : IChatService
         return clean;
     }
 
-    private async Task<IReadOnlyList<ChatControlledItemView>> ControlledItemViewsAsync(IReadOnlyList<ChatControlledWorkItem> controlled)
-    {
-        var views = new List<ChatControlledItemView>(controlled.Count);
-        foreach (var item in controlled)
-        {
-            try
-            {
-                var workItem = _workItems is null ? null : await _workItems.GetWorkItemAsync(item.WorkItemId);
-                views.Add(workItem is null && _workItems is not null
-                    ? new(item.WorkItemId, null, null, Gone: true)
-                    : new(item.WorkItemId, workItem?.Title, workItem?.Status.ToString(), Gone: false));
-            }
-            catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException)
-            {
-                // The work item server cannot be asked: the item is listed without what it is, not called gone.
-                _log.LogWarning(ex, "Could not read controlled work item {WorkItemId}", item.WorkItemId);
-                views.Add(new(item.WorkItemId, null, null, Gone: false));
-            }
-        }
-        return views;
-    }
+    private Task<IReadOnlyList<ChatControlledItemView>> ItemViewsAsync(IReadOnlyList<string> workItemIds)
+        => ChatItemViews.ForAsync(_workItems, workItemIds, _log);
 
     public async Task<ChatSessionView?> GetByIdAsync(string userId, Guid sessionId, CancellationToken ct = default)
     {
@@ -341,7 +328,8 @@ public sealed class ChatService : IChatService
 
         return ToView(session, messages) with
         {
-            ControlledItems = await ControlledItemViewsAsync(controlled),
+            ControlledItems = await ItemViewsAsync(controlled.Select(i => i.WorkItemId).ToList()),
+            FollowedItems = _follows is null ? [] : await _follows.ListAsync(session.Id, ct),
             SettingChanges = changes.Select(c => new ChatSettingChangeView(c.Id, c.Setting, c.OldValue, c.NewValue, c.At)).ToList(),
         };
     }
@@ -397,13 +385,19 @@ public sealed class ChatService : IChatService
 
         _preparations.Begin(id, token => _runHost.CreateChatFolderAsync(id, _options.ScratchRoot, token));
 
-        return ToView(session, Array.Empty<ChatMessage>()) with { ControlledItems = await ControlledItemViewsAsync(controlledIds.Select(wi => new ChatControlledWorkItem { WorkItemId = wi }).ToList()) };
+        return ToView(session, Array.Empty<ChatMessage>()) with { ControlledItems = await ItemViewsAsync(controlledIds.ToList()) };
     }
 
     public Task ExecuteTurnAsync(Guid chatSessionId, Guid turnId, string userMessage, CancellationToken ct)
         => ExecuteTurnAsync(chatSessionId, turnId, userMessage, openWorkItemId: null, openLoopDocument: null, ct);
 
-    public async Task ExecuteTurnAsync(Guid chatSessionId, Guid turnId, string userMessage, string? openWorkItemId, string? openLoopDocument, CancellationToken ct)
+    public Task ExecuteTurnAsync(Guid chatSessionId, Guid turnId, string userMessage, string? openWorkItemId, string? openLoopDocument, CancellationToken ct)
+        => ExecuteTurnAsync(chatSessionId, turnId, userMessage, openWorkItemId, openLoopDocument, ChatMessageRole.User, ct);
+
+    public Task ExecuteEventTurnAsync(Guid chatSessionId, Guid turnId, string eventText, CancellationToken ct)
+        => ExecuteTurnAsync(chatSessionId, turnId, eventText, openWorkItemId: null, openLoopDocument: null, ChatMessageRole.Event, ct);
+
+    private async Task ExecuteTurnAsync(Guid chatSessionId, Guid turnId, string userMessage, string? openWorkItemId, string? openLoopDocument, string role, CancellationToken ct)
     {
         var session = await _db.ChatSessions.FirstOrDefaultAsync(c => c.Id == chatSessionId, ct);
         if (session is null) return;
@@ -418,7 +412,8 @@ public sealed class ChatService : IChatService
 
         // The tracked copy is only told what is stored: were Name marked modified,
         // the turn's SaveChanges would write it back over a rename landing mid-turn.
-        if (nextSeq == 0)
+        // An event turn (ADR-0043) is not something the operator said, so it names no chat.
+        if (nextSeq == 0 && role != ChatMessageRole.Event)
         {
             var name = ChatTitles.Fallback(userMessage);
             var named = await _db.ChatSessions
@@ -432,12 +427,14 @@ public sealed class ChatService : IChatService
             }
         }
 
+        // An event turn (ADR-0043) is recorded under the role 'event', so the transcript shows it as a system
+        // event rather than as something the operator wrote.
         // Persist the human's verbatim message only — the Chat Context preamble is
         // never part of OUR transcript. It is not transient for the model, though:
         // a turn resumes the provider's session, so whatever the preamble carries
         // stays in the agent's history for the rest of that session. That is why the
         // static half is delivered once per session and not per turn (#27).
-        var userEntry = await AppendMessageAsync(chatSessionId, "user", userMessage, interrupted: false, nextSeq, ct);
+        var userEntry = await AppendMessageAsync(chatSessionId, role, userMessage, interrupted: false, nextSeq, ct);
 
         // Whoever sends has seen the chat up to their own message, so only a reply
         // landing after it can make the chat unread. That can clear a dot another of

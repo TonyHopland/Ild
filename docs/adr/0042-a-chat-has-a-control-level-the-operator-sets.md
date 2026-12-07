@@ -17,3 +17,7 @@ A chat could only create work items and propose edits. The operator wants a buil
 ## Amends
 
 [ADR-0011](0011-context-aware-chat.md) (run lifecycle excluded from chat), [ADR-0037](0037-external-agents-use-expiring-revocable-grants.md) and [ADR-0039](0039-a-grant-can-be-given-control-of-work.md) ("run and chat agents never reach those routes") are unchanged by this record, since the level gives a chat nothing yet; they point here because "Chat control tools" will amend them.
+
+## Amendment: following work items (ADR-0043)
+
+"Chat follows work items" is [ADR-0043](0043-chats-are-woken-by-the-items-they-follow.md). `ChatFollowedWorkItems` sits beside the controlled list, and lowering the level or taking an item off the list also ends the follows the chat can no longer hold. The chat's turn at a stop is still bound by the level, which is read at each call.

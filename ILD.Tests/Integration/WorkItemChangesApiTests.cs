@@ -4,6 +4,8 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
 using ILD.Api.Services;
+using ILD.Core.Services.Implementations;
+using ILD.Core.Services.Interfaces;
 using ILD.Data.Entities;
 using ILD.Data.Enums;
 using Microsoft.Extensions.DependencyInjection;
@@ -314,7 +316,7 @@ public class WorkItemChangesApiTests(WorkItemChangesApiTests.Host host) : IClass
         var client = As(grant);
         var id = await CreateItemAsync();
         var (cursor, _) = await WaitAsync(client, id, null, 0);
-        var signal = host.Factory.Services.GetRequiredService<WorkItemChangeSignal>();
+        var signal = host.Factory.Services.GetRequiredService<IWorkItemChangeFeed>();
 
         // One at a time, each seen to be open before the next starts, so the requests never compete for the database.
         var open = new List<Task<HttpResponseMessage>>();
@@ -339,7 +341,7 @@ public class WorkItemChangesApiTests(WorkItemChangesApiTests.Host host) : IClass
     [Fact]
     public void A_wait_is_given_back_once_and_the_limit_is_per_owner()
     {
-        var signal = new WorkItemChangeSignal();
+        var signal = new WorkItemChangeFeed();
         var held = Enumerable.Range(0, 2).Select(_ => signal.TryOpenWait("a", 2)).ToList();
 
         Assert.All(held, Assert.NotNull);

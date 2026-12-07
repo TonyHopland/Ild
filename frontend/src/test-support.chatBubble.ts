@@ -93,6 +93,8 @@ function spyOnChatServices() {
       rename: vi.spyOn(chatService, "rename"),
       setFavorite: vi.spyOn(chatService, "setFavorite"),
       updateSettings: vi.spyOn(chatService, "updateSettings"),
+      follow: vi.spyOn(chatService, "follow"),
+      unfollow: vi.spyOn(chatService, "unfollow"),
       searchChats: vi.spyOn(chatService, "searchChats"),
       deleteOne: vi.spyOn(chatService, "deleteOne"),
       deleteMany: vi.spyOn(chatService, "deleteMany"),

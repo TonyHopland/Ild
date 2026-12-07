@@ -1,0 +1,35 @@
+using System.ComponentModel;
+using ModelContextProtocol.Server;
+
+namespace ILD.McpServer.Tools;
+
+/// <summary>
+/// The tools with which a chat at control level 2 or 3 follows work items (ADR-0043): it is woken, as a turn of its own, when a followed
+/// item's run parks for a person, completes or fails.
+///
+/// Drift warning: these shapes must stay in lockstep with the agent-API endpoints (<c>AgentController</c>, <c>chat/follows</c>) they call.
+/// </summary>
+[McpServerToolType]
+[RunOrChatScoped]
+[ChatControlOnly]
+public sealed class ChatFollowTools
+{
+    private readonly IldClient _ild;
+
+    public ChatFollowTools(IldClient ild) { _ild = ild; }
+
+    [McpServerTool(Name = "follow_workitem")]
+    [Description("Follow a work item: when its run parks for a person (a Human or PR node, with the node's name, prompt and outputs), completes or fails, this chat gets a turn of its own telling it what happened, and you can review and answer with the human_feedback_* tools. The turn comes when the chat is idle and never interrupts one in flight; several changes while it was busy arrive together, oldest first, and a restart loses none. Only an item this chat's control level covers can be followed (level 2: the items it created and its list; level 3: any). The follow ends when the item is done, the chat is deleted, the operator stops it or the level no longer covers the item. Following does not let you answer the 'Max AI Steps Reached' stop: only the operator can, and a run you answer without a person stops there after the AI step limit. Refused for an item that is done.")]
+    public Task<string> FollowWorkItem([Description("The work item to follow.")] string workItemId)
+        => _ild.PostJsonAsync("api/v1/agent/chat/follows", new { workItemId });
+
+    [McpServerTool(Name = "unfollow_workitem")]
+    [Description("Stop following a work item. Changes not yet delivered for it are dropped.")]
+    public Task<string> UnfollowWorkItem([Description("The work item to stop following.")] string workItemId)
+        => _ild.DeleteAsync($"api/v1/agent/chat/follows/{Uri.EscapeDataString(workItemId)}");
+
+    [McpServerTool(Name = "list_followed_workitems")]
+    [Description("List the work items this chat follows, with their title and status.")]
+    public Task<string> ListFollowedWorkItems()
+        => _ild.GetRawAsync("api/v1/agent/chat/follows");
+}

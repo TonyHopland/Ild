@@ -119,10 +119,19 @@ public class PrStatusPollServiceOnCommentTests
 
         public NodeSignal? Fired { get; private set; }
 
+        /// <summary>Whether the signal that fired says a person caused it; null until one fires.</summary>
+        public bool? FiredByPerson { get; private set; }
+
+        /// <summary>How many times the run was signalled, by either overload.</summary>
+        public int SignalCount => Engine.Invocations.Count(i => i.Method.Name == nameof(ILoopEngine.SignalNodeResultAsync));
+
         public Harness CaptureSignal()
         {
             Engine.Setup(e => e.SignalNodeResultAsync(Run.Id, RunNode.Id, It.IsAny<NodeSignal>()))
-                .Callback<Guid, Guid, NodeSignal>((_, _, signal) => Fired = signal)
+                .Callback<Guid, Guid, NodeSignal>((_, _, signal) => (Fired, FiredByPerson) = (signal, false))
+                .Returns(Task.CompletedTask);
+            Engine.Setup(e => e.SignalNodeResultAsync(Run.Id, RunNode.Id, It.IsAny<NodeSignal>(), It.IsAny<bool>()))
+                .Callback<Guid, Guid, NodeSignal, bool>((_, _, signal, byPerson) => (Fired, FiredByPerson) = (signal, byPerson))
                 .Returns(Task.CompletedTask);
             return this;
         }
@@ -193,7 +202,7 @@ public class PrStatusPollServiceOnCommentTests
 
         await h.Build().PollOnceAsync(TestContext.Current.CancellationToken);
 
-        h.Engine.Verify(e => e.SignalNodeResultAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<NodeSignal>()), Times.Once);
+        Assert.Equal(1, h.SignalCount);
         Assert.NotNull(h.Fired);
         Assert.Contains("src/B.cs", h.Fired!.Output!, StringComparison.Ordinal);
         Assert.Contains("src/C.cs", h.Fired!.Output!, StringComparison.Ordinal);
@@ -215,7 +224,7 @@ public class PrStatusPollServiceOnCommentTests
 
         await service.PollOnceAsync(TestContext.Current.CancellationToken);
 
-        h.Engine.Verify(e => e.SignalNodeResultAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<NodeSignal>()), Times.Never);
+        Assert.Equal(0, h.SignalCount);
     }
 
     [Fact]
@@ -225,7 +234,7 @@ public class PrStatusPollServiceOnCommentTests
 
         await h.Build().PollOnceAsync(TestContext.Current.CancellationToken);
 
-        h.Engine.Verify(e => e.SignalNodeResultAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<NodeSignal>()), Times.Never);
+        Assert.Equal(0, h.SignalCount);
         var seeded = Assert.Single(h.LedgerWrites);
         Assert.NotNull(seeded);
         Assert.Empty(PrCommentDelivery.Decide(
@@ -246,7 +255,7 @@ public class PrStatusPollServiceOnCommentTests
         h.Runs.Verify(s => s.TrySetPrCommentLedgerAsync(It.IsAny<Guid>(), It.IsAny<string?>(), It.IsAny<string?>()), Times.Never);
         h.Runs.Verify(s => s.TryRecordPrPollAsync(h.Run.Id, It.IsAny<Guid>(), It.Is<string?>(x => x != null), It.IsAny<string?>()), Times.Once);
         h.Notifier.Verify(n => n.PrSnapshotChangedAsync(h.Run.Id), Times.Once);
-        h.Engine.Verify(e => e.SignalNodeResultAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<NodeSignal>()), Times.Never);
+        Assert.Equal(0, h.SignalCount);
     }
 
     [Fact]
@@ -275,7 +284,7 @@ public class PrStatusPollServiceOnCommentTests
 
         await h.Build().PollOnceAsync(TestContext.Current.CancellationToken);
 
-        h.Engine.Verify(e => e.SignalNodeResultAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<NodeSignal>()), Times.Never);
+        Assert.Equal(0, h.SignalCount);
     }
 
     [Fact]
@@ -289,7 +298,7 @@ public class PrStatusPollServiceOnCommentTests
 
         await h.Build().PollOnceAsync(TestContext.Current.CancellationToken);
 
-        h.Engine.Verify(e => e.SignalNodeResultAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<NodeSignal>()), Times.Never);
+        Assert.Equal(0, h.SignalCount);
     }
 
     [Fact]
@@ -301,5 +310,117 @@ public class PrStatusPollServiceOnCommentTests
 
         h.Runs.Verify(s => s.TryRecordPrPollAsync(h.Run.Id, It.IsAny<Guid>(), It.Is<string?>(x => x != null), It.IsAny<string?>()), Times.Once);
         h.Notifier.Verify(n => n.PrSnapshotChangedAsync(h.Run.Id), Times.Once);
+    }
+
+    // ADR-0018: a person acting on the pull request refills the AI step budget as the run leaves the node; a bot, CI and conflicts do not.
+
+    private static RemotePrSnapshot ChangesRequestedBy(string author)
+        => Snapshot(changesRequested: true) with
+        {
+            Conversation = new[]
+            {
+                new RemotePrConversationEntry("review", author, "please change this", new DateTime(2026, 9, 19, 12, 0, 0, DateTimeKind.Utc), "CHANGES_REQUESTED"),
+            },
+        };
+
+    [Fact]
+    public async Task A_comment_a_person_wrote_is_a_person_acting_on_the_pull_request()
+    {
+        using var h = new Harness(Snapshot(), Ledger(Issue("11", "please rename this", author: "tony")), WatchedSince(), LoopOutputs.OnComment).CaptureSignal();
+
+        await h.Build().PollOnceAsync(TestContext.Current.CancellationToken);
+
+        Assert.Equal(LoopOutputs.OnComment, h.Fired!.EdgeName);
+        Assert.True(h.FiredByPerson);
+    }
+
+    [Theory]
+    [InlineData("Copilot")]
+    [InlineData("copilot-pull-request-reviewer[bot]")]
+    [InlineData("github-actions[bot]")]
+    public async Task A_comment_from_a_bot_or_an_AI_reviewer_is_not(string author)
+    {
+        using var h = new Harness(Snapshot(), Ledger(Inline("11", author: author)), WatchedSince(), LoopOutputs.OnComment).CaptureSignal();
+
+        await h.Build().PollOnceAsync(TestContext.Current.CancellationToken);
+
+        Assert.Equal(LoopOutputs.OnComment, h.Fired!.EdgeName);
+        Assert.False(h.FiredByPerson);
+    }
+
+    [Fact]
+    public async Task One_person_among_the_comments_handed_over_is_enough()
+    {
+        using var h = new Harness(Snapshot(), Ledger(Inline("11"), Issue("12", "one more thing", author: "tony")), WatchedSince(), LoopOutputs.OnComment).CaptureSignal();
+
+        await h.Build().PollOnceAsync(TestContext.Current.CancellationToken);
+
+        Assert.True(h.FiredByPerson);
+    }
+
+    [Fact]
+    public async Task Changes_requested_by_a_person_is_a_person_acting_and_by_a_bot_is_not()
+    {
+        using var person = new Harness(ChangesRequestedBy("tony"), ledger: null, runLedger: null, LoopOutputs.OnRejected).CaptureSignal();
+        await person.Build().PollOnceAsync(TestContext.Current.CancellationToken);
+        Assert.Equal(LoopOutputs.OnRejected, person.Fired!.EdgeName);
+        Assert.True(person.FiredByPerson);
+
+        using var bot = new Harness(ChangesRequestedBy("copilot-pull-request-reviewer[bot]"), ledger: null, runLedger: null, LoopOutputs.OnRejected).CaptureSignal();
+        await bot.Build().PollOnceAsync(TestContext.Current.CancellationToken);
+        Assert.Equal(LoopOutputs.OnRejected, bot.Fired!.EdgeName);
+        Assert.False(bot.FiredByPerson);
+    }
+
+    [Fact]
+    public async Task A_review_refills_the_budget_once_not_on_every_lap_of_a_fix_loop()
+    {
+        using var first = new Harness(ChangesRequestedBy("tony"), ledger: null, runLedger: null, LoopOutputs.OnRejected).CaptureSignal();
+        await first.Build().PollOnceAsync(TestContext.Current.CancellationToken);
+        Assert.True(first.FiredByPerson);
+        var at = new DateTime(2026, 9, 19, 12, 0, 0, DateTimeKind.Utc);
+        first.Runs.Verify(s => s.SetPrReviewCountedAtAsync(first.Run.Id, at), Times.Once);
+
+        // The run came back to the node after its fix and the forge still reports the same review.
+        using var again = new Harness(ChangesRequestedBy("tony"), ledger: null, runLedger: null, LoopOutputs.OnRejected).CaptureSignal();
+        again.Run.PrReviewCountedAt = at;
+        await again.Build().PollOnceAsync(TestContext.Current.CancellationToken);
+        Assert.Equal(LoopOutputs.OnRejected, again.Fired!.EdgeName);
+        Assert.False(again.FiredByPerson);
+        again.Runs.Verify(s => s.SetPrReviewCountedAtAsync(It.IsAny<Guid>(), It.IsAny<DateTime>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task A_failing_check_is_not_a_person_acting()
+    {
+        using var h = new Harness(
+            Snapshot(ci: RemotePrCiStatus.Failed, failedChecks: new[] { new RemotePrCheck("build", "failure", null, null, "991") }),
+            ledger: null, runLedger: null, LoopOutputs.OnCiFailed).CaptureSignal();
+
+        await h.Build().PollOnceAsync(TestContext.Current.CancellationToken);
+
+        Assert.Equal(LoopOutputs.OnCiFailed, h.Fired!.EdgeName);
+        Assert.False(h.FiredByPerson);
+    }
+
+    [Theory]
+    [InlineData("tony", true)]
+    [InlineData("Tony-H", true)]
+    [InlineData("", false)]
+    [InlineData(null, false)]
+    [InlineData("Copilot", false)]
+    [InlineData("dependabot[bot]", false)]
+    [InlineData("copilot-swe-agent", false)]
+    public void A_login_is_a_person_unless_it_is_empty_or_a_bot(string? login, bool person)
+        => Assert.Equal(person, PrAuthor.IsPerson(login));
+
+    [Fact]
+    public void A_comment_ild_posted_is_not_a_persons_even_under_the_operators_account()
+    {
+        var stamped = Issue("1", PrCommentMarker.Stamp("Answered.", Guid.NewGuid()), author: "tony");
+
+        Assert.False(PrAuthor.IsPerson(stamped));
+        Assert.False(PrAuthor.IsPerson(Issue("2", "hello", author: "tony") with { PostedByIld = true }));
+        Assert.True(PrAuthor.IsPerson(Issue("3", "hello", author: "tony")));
     }
 }

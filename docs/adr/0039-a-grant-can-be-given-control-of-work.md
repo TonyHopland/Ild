@@ -42,3 +42,7 @@ A grant that may start work could not undo a start, so an operator had to abando
 ## Amendment: Control also reads what it steers
 
 A grant at `Control` reads, for any work item, the worktree routes (status, diff, file, search, log, commit), the latest run's conversation (`includeConversation`), the pull request review and a failing check's log. The lower levels keep their rules: no worktree reads, and conversation, review and CI log only for items the grant created. The reads are part of `Control`, not a new level or tick box, and are read-only; review writes, previews, pull-branch and attachments stay with the item's creator. `get_loop_run` gains `fullText` to return feedback texts uncut, and its pull request carries `headSha` and `failedChecks` (with the `checkId` that `get_ci_log` takes) next to `ci`. Passing and pending check names are not listed, because providers report only failing ones.
+
+## Amendment: a grant's answer no longer refills the AI step budget (ADR-0018)
+
+A `Control` grant that answers a human-feedback stop no longer refills the run's AI step count, because a grant answering stops unattended is the same situation as a chat doing it. A run only a grant answers parks on "Max AI Steps Reached" at the limit, and the grant's attempt to answer or resume that stop is refused with the reason: only the operator can continue it.

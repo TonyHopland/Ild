@@ -15,3 +15,7 @@ Schedules, their firings and the link from a chat to the schedule that started i
 
 - The global scheduler pause stops schedules too; Run now, a human action, still works while paused.
 - Firings never queue: one that comes due while the schedule's previous turn still runs, or while its chat is busy, is skipped and says why, and missed firings merge into one.
+
+## Amendment: a followed work item can start a turn too (ADR-0043)
+
+A turn is no longer started only by a user or a schedule: a work item a chat follows can start one when its run parks, completes or fails. Like a firing it starts only on an idle chat and never interrupts a turn in flight, but it is not skipped when the chat is busy: the wake-up stays queued in the database and is delivered, with any others for that chat, when the chat is idle. It is stored in the transcript as a system event. It is not a schedule firing and records none.

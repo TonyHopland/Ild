@@ -187,6 +187,7 @@ public sealed class PrStatusPollService : IPrStatusPollService
         // Only the round that is actually being handed the items consumes them:
         // a higher-priority state winning this tick leaves them outstanding.
         string? detail = null;
+        IReadOnlyList<RemotePrReviewItem> handedItems = Array.Empty<RemotePrReviewItem>();
         if (PrNodeEdges.HighestPriority(candidates) == LoopOutputs.OnComment)
         {
             // Describe what the WRITE handed over, not what this pass decided
@@ -213,6 +214,7 @@ public sealed class PrStatusPollService : IPrStatusPollService
             }
             else
             {
+                handedItems = handed;
                 detail = PrCommentDelivery.Describe(handed);
             }
         }
@@ -224,8 +226,20 @@ public sealed class PrStatusPollService : IPrStatusPollService
         // Carry why: the signal's output becomes the resumed node's output, so a
         // node wired to on_ci_failed reads the failing checks out of
         // {{Node.Input}} instead of guessing at red CI.
-        await _engine.SignalNodeResultAsync(run.Id, runNode.Id,
-            NodeSignal.Custom(edge, PrNodeEdges.Describe(edge, snapshot, detail, run.WorkItemId)));
+        var signal = NodeSignal.Custom(edge, PrNodeEdges.Describe(edge, snapshot, detail, run.WorkItemId));
+        // A person acting on the pull request is an answer in the sense of ADR-0018 and refills the AI traversal
+        // budget as the run leaves the node; a bot's review, a failing check or a conflict is not.
+        var countedReview = edge == LoopOutputs.OnRejected ? PrAuthor.NewChangesRequestedByPerson(snapshot, run.PrReviewCountedAt) : null;
+        var byPerson = edge switch
+        {
+            LoopOutputs.OnRejected => countedReview is not null,
+            LoopOutputs.OnComment => handedItems.Any(PrAuthor.IsPerson),
+            _ => false,
+        };
+        // The review is counted before the run leaves the node, so it can refill the budget only once.
+        if (countedReview is { } counted)
+            await _runs.SetPrReviewCountedAtAsync(run.Id, counted);
+        await _engine.SignalNodeResultAsync(run.Id, runNode.Id, signal, byPerson);
     }
 
     /// <summary>What <see cref="TryAutoMergeAsync"/> did: merged, found the head moved on, or did not merge.</summary>

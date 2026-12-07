@@ -1064,6 +1064,16 @@ export const chatService = {
     await api.put<void>(`/chat/${id}/settings`, change);
   },
 
+  /** Make the chat follow a work item its control level covers; it is woken when the item's run parks, completes or fails. */
+  follow: async (id: string, workItemId: string): Promise<void> => {
+    await api.post<void>(`/chat/${id}/follows`, { workItemId });
+  },
+
+  /** Stop the chat following a work item. */
+  unfollow: async (id: string, workItemId: string): Promise<void> => {
+    await api.delete<void>(`/chat/${id}/follows/${encodeURIComponent(workItemId)}`);
+  },
+
   /**
    * Send a message, which interrupts whatever turn is running rather than queueing.
    * Resolves with the id of the turn the server started, so the caller knows which

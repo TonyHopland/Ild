@@ -116,8 +116,16 @@ public sealed class ChatTurnRunner : IChatTurnRunner
         }
     }
 
-    public async Task<Guid?> TrySubmitIfIdleAsync(
+    public Task<Guid?> TrySubmitIfIdleAsync(
         Guid chatSessionId, string userMessage, Func<Guid, Task> onStarting, Func<Guid, bool, Task> onEnded)
+        => TrySubmitIfIdleAsync(chatSessionId, userMessage, isEvent: false, onStarting, onEnded);
+
+    public Task<Guid?> TrySubmitEventIfIdleAsync(
+        Guid chatSessionId, string eventText, Func<Guid, Task> onStarting, Func<Guid, bool, Task> onEnded)
+        => TrySubmitIfIdleAsync(chatSessionId, eventText, isEvent: true, onStarting, onEnded);
+
+    private async Task<Guid?> TrySubmitIfIdleAsync(
+        Guid chatSessionId, string userMessage, bool isEvent, Func<Guid, Task> onStarting, Func<Guid, bool, Task> onEnded)
     {
         // A send, stop or delete under way holds the gate, and a busy chat is
         // answered at once rather than waited on.
@@ -127,7 +135,7 @@ public sealed class ChatTurnRunner : IChatTurnRunner
         {
             if (_turns.ContainsKey(chatSessionId)) return null;
             return await StartTurnAsync(chatSessionId, userMessage, openWorkItemId: null, openLoopDocument: null,
-                onStarting, onEnded).ConfigureAwait(false);
+                onStarting, onEnded, isEvent).ConfigureAwait(false);
         }
         finally
         {
@@ -138,7 +146,7 @@ public sealed class ChatTurnRunner : IChatTurnRunner
     // Runs under the chat's gate, which the caller holds throughout.
     private async Task<Guid> StartTurnAsync(
         Guid chatSessionId, string userMessage, string? openWorkItemId, string? openLoopDocument,
-        Func<Guid, Task>? onStarting, Func<Guid, bool, Task>? onEnded)
+        Func<Guid, Task>? onStarting, Func<Guid, bool, Task>? onEnded, bool isEvent = false)
     {
         var turn = new ActiveTurn(new CancellationTokenSource());
 
@@ -212,7 +220,7 @@ public sealed class ChatTurnRunner : IChatTurnRunner
             string? owner = null;
             try
             {
-                (interrupted, owner) = await RunTurnAsync(chatSessionId, turn.Id, userMessage, openWorkItemId, openLoopDocument, turn.Cts.Token).ConfigureAwait(false);
+                (interrupted, owner) = await RunTurnAsync(chatSessionId, turn.Id, userMessage, openWorkItemId, openLoopDocument, isEvent, turn.Cts.Token).ConfigureAwait(false);
             }
             finally
             {
@@ -500,7 +508,7 @@ public sealed class ChatTurnRunner : IChatTurnRunner
     // this same token by the service that persists it, so reading it any later can
     // contradict what the transcript already says. Also returns the chat's owner,
     // whose inbox is hinted now that the turn is installed and again once it retires.
-    private async Task<(bool Interrupted, string? Owner)> RunTurnAsync(Guid chatSessionId, Guid turnId, string userMessage, string? openWorkItemId, string? openLoopDocument, CancellationToken ct)
+    private async Task<(bool Interrupted, string? Owner)> RunTurnAsync(Guid chatSessionId, Guid turnId, string userMessage, string? openWorkItemId, string? openLoopDocument, bool isEvent, CancellationToken ct)
     {
         // The caller retires this turn when it ends, whether it finished or threw,
         // so nothing is left behind for a chat that is never used again.
@@ -511,7 +519,10 @@ public sealed class ChatTurnRunner : IChatTurnRunner
             var chat = scope.ServiceProvider.GetRequiredService<IChatService>();
             owner = await OwnerOfAsync(chat, chatSessionId).ConfigureAwait(false);
             await HintActivityAsync(owner, chatSessionId).ConfigureAwait(false);
-            await chat.ExecuteTurnAsync(chatSessionId, turnId, userMessage, openWorkItemId, openLoopDocument, ct).ConfigureAwait(false);
+            if (isEvent)
+                await chat.ExecuteEventTurnAsync(chatSessionId, turnId, userMessage, ct).ConfigureAwait(false);
+            else
+                await chat.ExecuteTurnAsync(chatSessionId, turnId, userMessage, openWorkItemId, openLoopDocument, ct).ConfigureAwait(false);
             return (ct.IsCancellationRequested, owner);
         }
         catch (Exception ex)

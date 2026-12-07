@@ -596,6 +596,11 @@ public class LoopRunStore : ILoopRunStore
             .Where(r => r.Id == runId)
             .ExecuteUpdateAsync(s => s.SetProperty(r => r.PrCommentLedger, json));
 
+    public async Task SetPrReviewCountedAtAsync(Guid runId, DateTime at)
+        => await _db.LoopRuns
+            .Where(r => r.Id == runId)
+            .ExecuteUpdateAsync(s => s.SetProperty(r => r.PrReviewCountedAt, at));
+
     public async Task<string?> GetPrCommentLedgerAsync(Guid runId)
         => await _db.LoopRuns
             .AsNoTracking()

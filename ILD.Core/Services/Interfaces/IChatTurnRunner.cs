@@ -41,6 +41,13 @@ public interface IChatTurnRunner
     /// </summary>
     Task<Guid?> TrySubmitIfIdleAsync(Guid chatSessionId, string userMessage, Func<Guid, Task> onStarting, Func<Guid, bool, Task> onEnded);
 
+    /// <summary>
+    /// As <see cref="TrySubmitIfIdleAsync"/>, for a turn a followed work item starts (ADR-0043): <paramref name="eventText"/> is
+    /// stored in the transcript as a system event and is what the chat is told. Never interrupts a turn in flight; null at once
+    /// when the chat is busy, and the caller keeps what it has to say and tries again.
+    /// </summary>
+    Task<Guid?> TrySubmitEventIfIdleAsync(Guid chatSessionId, string eventText, Func<Guid, Task> onStarting, Func<Guid, bool, Task> onEnded);
+
     /// <summary>Cancel any in-flight turn for the session and await its finalization.</summary>
     Task InterruptAsync(Guid chatSessionId);
 

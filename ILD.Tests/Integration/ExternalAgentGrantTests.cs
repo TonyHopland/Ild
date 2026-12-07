@@ -652,7 +652,7 @@ public class ExternalAgentGrantTests(ExternalAgentGrantTests.Host host) : IClass
         Assert.Equal(HttpStatusCode.Forbidden, (await SendAsync(grant, HttpMethod.Put, $"/api/v1/agent/workitems/{id}", new { title = "x", description = "" })).StatusCode);
     }
 
-    private async Task<Guid> SeedRunAsync(string workItemId, LoopRunStatus status = LoopRunStatus.Running, bool paused = false)
+    private async Task<Guid> SeedRunAsync(string workItemId, LoopRunStatus status = LoopRunStatus.Running, bool paused = false, HaltReason? halt = null, int aiTraversals = 0)
     {
         using var scope = host.Factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
@@ -661,6 +661,7 @@ public class ExternalAgentGrantTests(ExternalAgentGrantTests.Host host) : IClass
         var run = new LoopRun
         {
             Id = Guid.NewGuid(), WorkItemId = workItemId, LoopTemplateVersionId = version.Id, Status = status, IsPaused = paused,
+            IsHalted = halt is not null, HaltReason = halt, AiTraversalCount = aiTraversals,
             StartedAt = DateTime.UtcNow, RepositoryId = host.RepositoryId,
         };
         db.AddRange(template, version, run);
@@ -744,6 +745,28 @@ public class ExternalAgentGrantTests(ExternalAgentGrantTests.Host host) : IClass
 
         Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
         Assert.True((await RunAsync(runId)).IsPaused);
+    }
+
+    [Fact]
+    public async Task A_Control_grant_cannot_answer_or_resume_the_AI_step_limit_stop_and_is_told_why()
+    {
+        var grant = await CreateGrantAsync(scope: "Control");
+        var id = await CreateOperatorItemAsync();
+        var runId = await SeedRunAsync(id, LoopRunStatus.WaitingHuman, halt: HaltReason.MaxAiTraversals, aiTraversals: 25);
+
+        var resume = await SendAsync(grant, HttpMethod.Post, $"/api/v1/agent/workitems/{id}/runs/resume", new { runId });
+        var answer = await SendAsync(grant, HttpMethod.Post, $"/api/v1/agent/workitems/{id}/human-feedback/input", new { runId, input = "go on" });
+
+        foreach (var response in new[] { resume, answer })
+        {
+            Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+            var error = (await ReadAsync(response)).GetProperty("error").GetString();
+            Assert.Contains("AI step limit (25 steps", error);
+            Assert.Contains("only the operator can continue it", error);
+        }
+        var run = await RunAsync(runId);
+        Assert.Equal(25, run.AiTraversalCount);
+        Assert.Equal(HaltReason.MaxAiTraversals, run.HaltReason);
     }
 
     [Fact]

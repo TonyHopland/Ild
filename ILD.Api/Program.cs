@@ -304,6 +304,11 @@ try
             var schedulerOpts = scope.ServiceProvider
                 .GetRequiredService<Microsoft.Extensions.Options.IOptionsMonitor<ILD.Core.Services.Remote.WorkItemSchedulerOptions>>()
                 .CurrentValue;
+            // Subscribe the chat-follow recorder before any run is resumed, so a recovered run that parks or ends wakes its followers.
+            foreach (var recorder in scope.ServiceProvider.GetServices<Microsoft.Extensions.Hosting.IHostedService>()
+                         .OfType<ILD.Core.Services.Implementations.ChatFollowRecorder>())
+                recorder.Attach();
+
             if (!schedulerOpts.Enabled || string.IsNullOrWhiteSpace(schedulerOpts.BaseUrl))
             {
                 var recovery = scope.ServiceProvider.GetRequiredService<ILD.Core.Services.Interfaces.IRecoveryManager>();

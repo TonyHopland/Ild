@@ -4,6 +4,7 @@ import { workItemService } from "../services/auth";
 import { WorkItemStatus, type ChatSession, type WorkItem } from "../types";
 import { deferred, emitHubEvent, openChatList, signalRHub } from "../test-support";
 import {
+  chatMessage,
   chatServer,
   chatSession,
   chatSummary,
@@ -225,5 +226,73 @@ describe("chat control level", () => {
     await waitFor(() =>
       expect((within(panel()).getByLabelText("Write") as HTMLInputElement).disabled).toBe(false),
     );
+  });
+
+  test("a turn a followed work item started is shown as a system event, not as a message from either side", async () => {
+    openChatAt("All", {
+      messages: [
+        chatMessage({
+          id: "m1",
+          role: "event",
+          content: 'Work item WI-5, run r1: the run parked at the Human node "Review".',
+          sequence: 0,
+        }),
+        chatMessage({ id: "m2", role: "assistant", content: "Looking at it.", sequence: 1 }),
+      ],
+    });
+    await renderChatBubble();
+    await openChatPanel();
+    await resumeChat("Alpha");
+
+    const event = within(panel()).getByRole("note");
+    expect(within(event).getByText(/Work item update/)).toBeTruthy();
+    expect(within(event).getByText(/parked at the Human node/)).toBeTruthy();
+    expect(within(panel()).queryByText(/^You/)).toBeNull();
+  });
+
+  test("the following list shows what the chat follows and Stop ends a follow", async () => {
+    openChatAt("All", {
+      followedItems: [{ workItemId: "WI-5", title: "Fix login", status: "Running", gone: false }],
+    });
+    chatService.unfollow.mockImplementation(() => {
+      server.sessions.a = { ...server.sessions.a, followedItems: [] };
+      return Promise.resolve();
+    });
+    await renderChatBubble();
+    await openChatPanel();
+    await resumeChat("Alpha");
+
+    expect(within(panel()).getByText("Fix login")).toBeTruthy();
+    fireEvent.click(within(panel()).getByRole("button", { name: "Stop following WI-5" }));
+
+    await waitFor(() => expect(chatService.unfollow).toHaveBeenCalledWith("a", "WI-5"));
+    await waitFor(() => expect(within(panel()).getByText("Nothing followed.")).toBeTruthy());
+  });
+
+  test("the operator can make the chat follow a work item from the settings", async () => {
+    openChatAt("All", { followedItems: [] });
+    vi.spyOn(workItemService, "getPage").mockResolvedValue({
+      items: [workItem("WI-7", "Fix login")],
+      total: 1,
+    });
+    chatService.follow.mockResolvedValue(undefined);
+    await renderChatBubble();
+    await openChatPanel();
+    await resumeChat("Alpha");
+
+    const box = within(panel()).getByLabelText("Search work items to follow");
+    fireEvent.change(box, { target: { value: "login" } });
+    fireEvent.click(await within(panel()).findByRole("button", { name: /WI-7/ }));
+
+    await waitFor(() => expect(chatService.follow).toHaveBeenCalledWith("a", "WI-7"));
+  });
+
+  test("a chat at level 1 has no following list", async () => {
+    openChatAt("CreateAndPropose");
+    await renderChatBubble();
+    await openChatPanel();
+    await resumeChat("Alpha");
+
+    expect(within(panel()).queryByText("Following")).toBeNull();
   });
 });

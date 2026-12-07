@@ -134,7 +134,7 @@ public class LoopEngineRunEventsTests
         h.AddNode("ai", NodeType.AI);
         h.SeedRun("ai", LoopRunStatus.WaitingHuman, isHalted: true, haltReason: HaltReason.Throttled);
 
-        await h.Engine.ResumeFromHaltAsync(h.RunId, ThrottledRunResumeSweeper.AutomaticResumeNote, automatic: true);
+        await h.Engine.ResumeFromHaltAsync(h.RunId, ThrottledRunResumeSweeper.AutomaticResumeNote, ResumeTrigger.ThrottleAuto);
         await h.WaitUntilIdleAsync();
 
         Assert.Empty(Events(h, EventType.HumanFeedbackReceived));

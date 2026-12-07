@@ -59,7 +59,7 @@ public class LoopEngineAiTraversalCapTests
     }
 
     [Fact]
-    public async Task Parking_for_a_human_refills_the_budget()
+    public async Task Parking_for_a_human_does_not_refill_the_budget()
     {
         using var h = new LoopEngineHarness();
         await SetCapAsync(h, 5);
@@ -78,7 +78,8 @@ public class LoopEngineAiTraversalCapTests
         var run = h.ReloadRun();
         Assert.Equal(LoopRunStatus.WaitingHuman, run.Status);
         Assert.False(run.IsHalted);
-        Assert.Equal(0, run.AiTraversalCount);
+        // Only a person's answer refills it (ADR-0018): a chat or a grant may be the one to answer.
+        Assert.Equal(1, run.AiTraversalCount);
     }
 
     /// <summary>
@@ -113,7 +114,7 @@ public class LoopEngineAiTraversalCapTests
         for (var i = 1; i < turns; i++)
         {
             var waiting = h.ReloadRunNodes().Single(rn => rn.Status == LoopRunNodeStatus.WaitingHuman);
-            await h.Engine.SignalNodeResultAsync(h.RunId, waiting.Id, NodeSignal.Custom("Respond", "go on"));
+            await h.Engine.SignalNodeResultAsync(h.RunId, waiting.Id, NodeSignal.Custom("Respond", "go on"), byPerson: true);
             await h.WaitUntilIdleAsync();
         }
 

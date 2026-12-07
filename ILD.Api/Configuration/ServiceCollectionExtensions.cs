@@ -51,6 +51,9 @@ public static class ServiceCollectionExtensions
         services.AddScoped<IHumanInputProposalService, HumanInputProposalService>();
         services.AddScoped<IAgentSessionResolver, AgentSessionResolver>();
         services.AddScoped<IChatControlPolicy, ChatControlPolicy>();
+        services.AddScoped<IChatFollowService, ChatFollowService>();
+        services.AddHostedService<ChatFollowRecorder>();
+        services.AddHostedService<ChatWakeUpDispatcher>();
         services.AddScoped<IWorkControlPolicy, WorkControlPolicy>();
         services.AddScoped<IGlobalVariableProposalService, GlobalVariableProposalService>();
         services.AddScoped<ILoopTemplateLookup, LoopTemplateLookup>();
@@ -244,12 +247,12 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<IRunProgressBuffer, RunProgressBuffer>();
         // A waiting workitems/changes call (ADR-0037) is woken by the notifications the board gets, so each
         // sink is wrapped to pulse the signal first.
-        services.AddSingleton<WorkItemChangeSignal>();
+        services.AddSingleton<IWorkItemChangeFeed, WorkItemChangeFeed>();
         services.AddScoped<WorkItemChangeWatcher>();
         services.AddSingleton<IRunNotifier>(sp => new ChangeSignalingRunNotifier(
-            ActivatorUtilities.CreateInstance<SignalRRunNotifier>(sp), sp.GetRequiredService<WorkItemChangeSignal>()));
+            ActivatorUtilities.CreateInstance<SignalRRunNotifier>(sp), sp.GetRequiredService<IWorkItemChangeFeed>()));
         services.AddSingleton<IWorkItemNotifier>(sp => new ChangeSignalingWorkItemNotifier(
-            ActivatorUtilities.CreateInstance<SignalRWorkItemNotifier>(sp), sp.GetRequiredService<WorkItemChangeSignal>()));
+            ActivatorUtilities.CreateInstance<SignalRWorkItemNotifier>(sp), sp.GetRequiredService<IWorkItemChangeFeed>()));
         services.AddSingleton<SignalRLogNotifier>();
 
         // Agent egress filter (ADR-0019): the proxy every agent launch is pointed

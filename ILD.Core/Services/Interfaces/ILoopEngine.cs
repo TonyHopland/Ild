@@ -93,13 +93,12 @@ public interface ILoopEngine
     /// node. Requires the run to be <c>WaitingHuman</c> and <c>IsHalted</c> —
     /// distinct from <see cref="ResumeRunAsync"/>, which refuses WaitingHuman runs.
     ///
-    /// <paramref name="automatic"/> says nobody asked for this resume — the
-    /// opt-in retry of a Provider Interruption park. It is what stops a resume
-    /// ILD gave itself from counting as the human touch that refills the AI
-    /// traversal budget, and it is counted on the run so those retries stay
-    /// bounded. Every other caller is a person and leaves it false.
+    /// <paramref name="trigger"/> says who asked for this resume. Only a person
+    /// (<see cref="ResumeTrigger.Person"/>, the default) refills the AI traversal
+    /// budget (ADR-0018); a resume ILD gave itself is counted on the run so its
+    /// retries stay bounded, and a recovery after a restart leaves the count alone.
     /// </summary>
-    Task ResumeFromHaltAsync(Guid runId, string? note, bool automatic = false);
+    Task ResumeFromHaltAsync(Guid runId, string? note, ResumeTrigger trigger = ResumeTrigger.Person);
 
     /// <summary>
     /// Once at startup: a run an earlier version parked to wait for the processes its agent left running is parked as an ordinary halt for a
@@ -136,6 +135,12 @@ public interface ILoopEngine
     /// human-feedback API, scheduled timer, etc.) and re-enter the run loop.
     /// </summary>
     Task SignalNodeResultAsync(Guid runId, Guid runNodeId, NodeSignal signal);
+
+    /// <summary>
+    /// As <see cref="SignalNodeResultAsync(Guid, Guid, NodeSignal)"/>, saying whether a person caused the signal (a
+    /// review or comment a person wrote on the pull request). Only then is the AI traversal budget refilled (ADR-0018).
+    /// </summary>
+    Task SignalNodeResultAsync(Guid runId, Guid runNodeId, NodeSignal signal, bool byPerson);
 
     /// <summary>
     /// Deliver a person's answer to the parked node <paramref name="runNodeId"/>:
@@ -196,3 +201,16 @@ public interface ILoopEngine
     Task CleanupRunAsync(Guid runId);
 }
 
+
+/// <summary>Who resumed a halted run: what decides whether the AI traversal budget is refilled (ADR-0018).</summary>
+public enum ResumeTrigger
+{
+    /// <summary>The operator, in ILD. Refills the budget.</summary>
+    Person,
+
+    /// <summary>ILD itself, after a provider limit reset. Refills nothing and is counted on the run.</summary>
+    ThrottleAuto,
+
+    /// <summary>ILD's own recovery after a restart. Refills nothing.</summary>
+    Recovery,
+}

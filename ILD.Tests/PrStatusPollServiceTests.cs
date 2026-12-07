@@ -99,7 +99,7 @@ public class PrStatusPollServiceTests
 
         h.Runs.Verify(s => s.TryRecordPrPollAsync(h.Run.Id, It.IsAny<Guid>(), It.Is<string?>(x => x != null), It.IsAny<string?>()), Times.Once);
         h.Notifier.Verify(n => n.PrSnapshotChangedAsync(h.Run.Id), Times.Once);
-        h.Engine.Verify(e => e.SignalNodeResultAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<NodeSignal>()), Times.Never);
+        h.Engine.Verify(e => e.SignalNodeResultAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<NodeSignal>(), It.IsAny<bool>()), Times.Never);
     }
 
     [Theory]
@@ -132,7 +132,7 @@ public class PrStatusPollServiceTests
         h.Runs.Verify(s => s.ClearPrPushedCommitAsync(It.IsAny<Guid>(), It.IsAny<string>()), Times.Never);
         h.Notifier.Verify(n => n.PrSnapshotChangedAsync(It.IsAny<Guid>()), Times.Never);
         h.Board.Verify(n => n.PrStatusChangedAsync(It.IsAny<string>()), Times.Never);
-        h.Engine.Verify(e => e.SignalNodeResultAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<NodeSignal>()), Times.Never);
+        h.Engine.Verify(e => e.SignalNodeResultAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<NodeSignal>(), It.IsAny<bool>()), Times.Never);
     }
 
     [Fact]
@@ -203,7 +203,7 @@ public class PrStatusPollServiceTests
         await h.Build().PollOnceAsync(TestContext.Current.CancellationToken);
 
         h.Engine.Verify(e => e.SignalNodeResultAsync(h.Run.Id, h.RunNode.Id,
-            It.Is<NodeSignal>(sig => sig.EdgeName == LoopOutputs.OnCiFailed)), Times.Once);
+            It.Is<NodeSignal>(sig => sig.EdgeName == LoopOutputs.OnCiFailed), It.IsAny<bool>()), Times.Once);
     }
 
     [Fact]
@@ -247,7 +247,7 @@ public class PrStatusPollServiceTests
                 // …and the way to the log behind the summary, addressed to this run's work item.
                 && sig.Output.Contains("check id: 991")
                 && sig.Output.Contains("get_ci_log")
-                && sig.Output.Contains("wi-1"))), Times.Once);
+                && sig.Output.Contains("wi-1")), It.IsAny<bool>()), Times.Once);
     }
 
     [Fact]
@@ -260,7 +260,7 @@ public class PrStatusPollServiceTests
         await h.Build().PollOnceAsync(TestContext.Current.CancellationToken);
 
         h.Engine.Verify(e => e.SignalNodeResultAsync(h.Run.Id, h.RunNode.Id,
-            It.Is<NodeSignal>(sig => !string.IsNullOrWhiteSpace(sig.Output))), Times.Once);
+            It.Is<NodeSignal>(sig => !string.IsNullOrWhiteSpace(sig.Output)), It.IsAny<bool>()), Times.Once);
     }
 
     [Fact]
@@ -274,7 +274,7 @@ public class PrStatusPollServiceTests
 
         await h.Build().PollOnceAsync(TestContext.Current.CancellationToken);
 
-        h.Engine.Verify(e => e.SignalNodeResultAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<NodeSignal>()), Times.Never);
+        h.Engine.Verify(e => e.SignalNodeResultAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<NodeSignal>(), It.IsAny<bool>()), Times.Never);
     }
 
     [Fact]
@@ -284,7 +284,7 @@ public class PrStatusPollServiceTests
         await h.Build().PollOnceAsync(TestContext.Current.CancellationToken);
 
         h.Runs.Verify(s => s.TryRecordPrPollAsync(h.Run.Id, It.IsAny<Guid>(), It.IsAny<string?>(), It.Is<string?>(x => x!.Contains(LoopOutputs.OnCiFailed))), Times.Once);
-        h.Engine.Verify(e => e.SignalNodeResultAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<NodeSignal>()), Times.Never);
+        h.Engine.Verify(e => e.SignalNodeResultAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<NodeSignal>(), It.IsAny<bool>()), Times.Never);
     }
 
     [Fact]
@@ -303,7 +303,7 @@ public class PrStatusPollServiceTests
         await h.Build().PollOnceAsync(TestContext.Current.CancellationToken);
 
         h.Engine.Verify(e => e.SignalNodeResultAsync(h.Run.Id, h.RunNode.Id,
-            It.Is<NodeSignal>(sig => sig.EdgeName == LoopOutputs.OnRejected)), Times.Once);
+            It.Is<NodeSignal>(sig => sig.EdgeName == LoopOutputs.OnRejected), It.IsAny<bool>()), Times.Once);
     }
 
     [Fact]
@@ -317,7 +317,7 @@ public class PrStatusPollServiceTests
 
         await h.Build().PollOnceAsync(TestContext.Current.CancellationToken);
 
-        h.Engine.Verify(e => e.SignalNodeResultAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<NodeSignal>()), Times.Never);
+        h.Engine.Verify(e => e.SignalNodeResultAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<NodeSignal>(), It.IsAny<bool>()), Times.Never);
     }
 
     // ── AutoMerge fallback ────────────────────────────────────────────────
@@ -382,7 +382,7 @@ public class PrStatusPollServiceTests
         await h.Build().PollOnceAsync(TestContext.Current.CancellationToken);
 
         h.Remote.Verify(r => r.MergePullRequestAsync(It.IsAny<string>(), "7", It.IsAny<string?>()), Times.Once);
-        h.Engine.Verify(e => e.SignalNodeResultAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<NodeSignal>()), Times.Never);
+        h.Engine.Verify(e => e.SignalNodeResultAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<NodeSignal>(), It.IsAny<bool>()), Times.Never);
         Assert.Equal(PrAutoMerge.IldMerged, h.Run.PrAutoMerge);
         // The tick still records what it saw.
         h.Runs.Verify(s => s.TryRecordPrPollAsync(h.Run.Id, It.IsAny<Guid>(), It.Is<string?>(x => x != null), It.IsAny<string?>()), Times.AtLeastOnce);
@@ -395,7 +395,7 @@ public class PrStatusPollServiceTests
         await h.Build().PollOnceAsync(TestContext.Current.CancellationToken);
 
         h.Engine.Verify(e => e.SignalNodeResultAsync(h.Run.Id, h.RunNode.Id,
-            It.Is<NodeSignal>(sig => sig.EdgeName == LoopOutputs.OnMerged)), Times.Once);
+            It.Is<NodeSignal>(sig => sig.EdgeName == LoopOutputs.OnMerged), It.IsAny<bool>()), Times.Once);
         VerifyMergeCalls(h, Times.Once());
         Assert.Equal(LoopRunStatus.WaitingHuman, h.Run.Status);
     }
@@ -544,7 +544,7 @@ public class PrStatusPollServiceTests
         Assert.Equal(LoopRunStatus.WaitingHuman, h.Run.Status);
         Assert.Equal(HumanFeedbackReasons.PrAwaitingMerge, h.Run.HumanFeedbackReason);
         Assert.Equal(nodeId, h.Run.CurrentNodeId);
-        h.Engine.Verify(e => e.SignalNodeResultAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<NodeSignal>()), Times.Never);
+        h.Engine.Verify(e => e.SignalNodeResultAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<NodeSignal>(), It.IsAny<bool>()), Times.Never);
         // No escalation of any kind: nothing else reached the engine.
         h.Engine.VerifyNoOtherCalls();
         // A human is asked, in the log and in the UI.
@@ -560,13 +560,13 @@ public class PrStatusPollServiceTests
         h.Returns(Green() with { Ci = RemotePrCiStatus.Failed });
         await h.Build().PollOnceAsync(TestContext.Current.CancellationToken);
         h.Engine.Verify(e => e.SignalNodeResultAsync(h.Run.Id, h.RunNode.Id,
-            It.Is<NodeSignal>(sig => sig.EdgeName == LoopOutputs.OnCiFailed)), Times.Once);
+            It.Is<NodeSignal>(sig => sig.EdgeName == LoopOutputs.OnCiFailed), It.IsAny<bool>()), Times.Once);
 
         // …and when the human merges by hand, the loop continues.
         h.Returns(MergedByHand());
         await h.Build().PollOnceAsync(TestContext.Current.CancellationToken);
         h.Engine.Verify(e => e.SignalNodeResultAsync(h.Run.Id, h.RunNode.Id,
-            It.Is<NodeSignal>(sig => sig.EdgeName == LoopOutputs.OnMerged)), Times.Once);
+            It.Is<NodeSignal>(sig => sig.EdgeName == LoopOutputs.OnMerged), It.IsAny<bool>()), Times.Once);
         VerifyMergeCalls(h, Times.Once());
     }
 
@@ -618,7 +618,7 @@ public class PrStatusPollServiceTests
 
         await h.Build().PollOnceAsync(TestContext.Current.CancellationToken);
 
-        h.Engine.Verify(e => e.SignalNodeResultAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<NodeSignal>()), Times.Never);
+        h.Engine.Verify(e => e.SignalNodeResultAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<NodeSignal>(), It.IsAny<bool>()), Times.Never);
         Assert.Equal(PrAutoMerge.IldPending, h.Run.PrAutoMerge);
         // The old commit's green CI is not left on the card, and its states are not the baseline.
         Assert.Null(h.Run.PrSnapshot);
@@ -631,7 +631,7 @@ public class PrStatusPollServiceTests
         await h.Build().PollOnceAsync(TestContext.Current.CancellationToken);
 
         Assert.Equal(PrAutoMerge.IldMerged, h.Run.PrAutoMerge);
-        h.Engine.Verify(e => e.SignalNodeResultAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<NodeSignal>()), Times.Never);
+        h.Engine.Verify(e => e.SignalNodeResultAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<NodeSignal>(), It.IsAny<bool>()), Times.Never);
         Assert.NotNull(h.Run.PrSnapshot);
     }
 
@@ -649,7 +649,7 @@ public class PrStatusPollServiceTests
         await h.Build().PollOnceAsync(TestContext.Current.CancellationToken);
 
         h.Engine.Verify(e => e.SignalNodeResultAsync(h.Run.Id, h.RunNode.Id,
-            It.Is<NodeSignal>(s => s.EdgeName == LoopOutputs.OnCiPassed)), Times.Once);
+            It.Is<NodeSignal>(s => s.EdgeName == LoopOutputs.OnCiPassed), It.IsAny<bool>()), Times.Once);
     }
 
     [Fact]
@@ -676,7 +676,7 @@ public class PrStatusPollServiceTests
 
         Assert.Equal(PrAutoMerge.IldFailed, h.Run.PrAutoMerge);
         h.Engine.Verify(e => e.SignalNodeResultAsync(h.Run.Id, h.RunNode.Id,
-            It.Is<NodeSignal>(sig => sig.EdgeName == LoopOutputs.OnCiPassed)), Times.Once);
+            It.Is<NodeSignal>(sig => sig.EdgeName == LoopOutputs.OnCiPassed), It.IsAny<bool>()), Times.Once);
     }
 
     [Theory]
@@ -695,7 +695,7 @@ public class PrStatusPollServiceTests
         await h.Build().PollOnceAsync(TestContext.Current.CancellationToken);
 
         Assert.Equal(PrAutoMerge.IldMerged, h.Run.PrAutoMerge);
-        h.Engine.Verify(e => e.SignalNodeResultAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<NodeSignal>()), Times.Never);
+        h.Engine.Verify(e => e.SignalNodeResultAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<NodeSignal>(), It.IsAny<bool>()), Times.Never);
         if (!throws)
             h.EventLog.Verify(e => e.AppendAsync(h.Run.Id, EventType.BranchDeleteFailed, It.IsAny<string>(),
                 It.IsAny<Guid?>(), It.IsAny<Guid?>(), It.IsAny<string?>()), Times.Once);
@@ -703,7 +703,7 @@ public class PrStatusPollServiceTests
         h.Returns(MergedByHand());
         await h.Build().PollOnceAsync(TestContext.Current.CancellationToken);
         h.Engine.Verify(e => e.SignalNodeResultAsync(h.Run.Id, h.RunNode.Id,
-            It.Is<NodeSignal>(sig => sig.EdgeName == LoopOutputs.OnMerged)), Times.Once);
+            It.Is<NodeSignal>(sig => sig.EdgeName == LoopOutputs.OnMerged), It.IsAny<bool>()), Times.Once);
     }
 
     [Fact]

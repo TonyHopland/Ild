@@ -41,6 +41,8 @@ public class AppDbContext : DbContext
     public DbSet<ChatSession> ChatSessions => Set<ChatSession>();
     public DbSet<ChatMessage> ChatMessages => Set<ChatMessage>();
     public DbSet<ChatControlledWorkItem> ChatControlledWorkItems => Set<ChatControlledWorkItem>();
+    public DbSet<ChatFollowedWorkItem> ChatFollowedWorkItems => Set<ChatFollowedWorkItem>();
+    public DbSet<ChatWakeUp> ChatWakeUps => Set<ChatWakeUp>();
     public DbSet<ChatSettingChange> ChatSettingChanges => Set<ChatSettingChange>();
     public DbSet<ChatSchedule> ChatSchedules => Set<ChatSchedule>();
     public DbSet<ChatScheduleFiring> ChatScheduleFirings => Set<ChatScheduleFiring>();
@@ -314,6 +316,19 @@ public class AppDbContext : DbContext
         {
             e.HasIndex(i => new { i.ChatSessionId, i.WorkItemId }).IsUnique();
             e.HasOne<ChatSession>().WithMany().HasForeignKey(i => i.ChatSessionId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<ChatFollowedWorkItem>(e =>
+        {
+            e.HasIndex(i => new { i.ChatSessionId, i.WorkItemId }).IsUnique();
+            e.HasIndex(i => i.WorkItemId);
+            e.HasOne<ChatSession>().WithMany().HasForeignKey(i => i.ChatSessionId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<ChatWakeUp>(e =>
+        {
+            e.HasIndex(w => new { w.ChatSessionId, w.DeliveredTurnId, w.CreatedAt });
+            e.HasOne<ChatSession>().WithMany().HasForeignKey(w => w.ChatSessionId).OnDelete(DeleteBehavior.Cascade);
         });
 
         modelBuilder.Entity<ChatSettingChange>(e =>

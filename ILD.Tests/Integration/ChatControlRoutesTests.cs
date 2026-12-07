@@ -115,7 +115,7 @@ public class ChatControlRoutesTests(ChatControlRoutesTests.Host host) : IClassFi
         return (await ReadAsync(response)).GetProperty("id").GetString()!;
     }
 
-    private async Task<Guid> SeedRunAsync(string workItemId, LoopRunStatus status = LoopRunStatus.Running)
+    private async Task<Guid> SeedRunAsync(string workItemId, LoopRunStatus status = LoopRunStatus.Running, HaltReason? halt = null, int aiTraversals = 0)
     {
         using var scope = host.Factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
@@ -124,6 +124,7 @@ public class ChatControlRoutesTests(ChatControlRoutesTests.Host host) : IClassFi
         var run = new LoopRun
         {
             Id = Guid.NewGuid(), WorkItemId = workItemId, LoopTemplateVersionId = version.Id, Status = status,
+            IsHalted = halt is not null, HaltReason = halt, AiTraversalCount = aiTraversals,
             StartedAt = DateTime.UtcNow, RepositoryId = host.RepositoryId, PrUrl = "https://example.invalid/owner/repo/pulls/1",
         };
         db.AddRange(template, version, run);
@@ -220,6 +221,41 @@ public class ChatControlRoutesTests(ChatControlRoutesTests.Host host) : IClassFi
         var stopped = await SendAsync(token, HttpMethod.Post, Route(id, "runs/stop"), new { runId });
         Assert.Equal(HttpStatusCode.OK, stopped.StatusCode);
         Assert.Equal("Backlog", (await ReadAsync(stopped)).GetProperty("status").GetString());
+    }
+
+    [Fact]
+    public async Task A_chat_cannot_answer_or_resume_the_AI_step_limit_stop_and_is_told_why()
+    {
+        var token = TokenFor(await SeedChatAsync(ChatControlLevel.All));
+        var id = await CreateOperatorItemAsync();
+        var runId = await SeedRunAsync(id, LoopRunStatus.WaitingHuman, HaltReason.MaxAiTraversals, aiTraversals: 25);
+
+        var resume = await SendAsync(token, HttpMethod.Post, Route(id, "runs/resume"), new { runId });
+        var answer = await SendAsync(token, HttpMethod.Post, Route(id, "human-feedback/respond"), new { runId, input = "go on" });
+
+        foreach (var response in new[] { resume, answer })
+        {
+            Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+            Assert.Contains("AI step limit (25 steps", (await ReadAsync(response)).GetProperty("error").GetString());
+        }
+        using var scope = host.Factory.Services.CreateScope();
+        var run = await scope.ServiceProvider.GetRequiredService<AppDbContext>().LoopRuns.AsNoTracking().SingleAsync(r => r.Id == runId, Ct);
+        Assert.Equal(25, run.AiTraversalCount);
+        Assert.True(run.IsHalted);
+    }
+
+    [Fact]
+    public async Task The_operator_answering_the_AI_step_limit_stop_is_told_to_resume_it_not_that_only_the_operator_can()
+    {
+        var id = await CreateOperatorItemAsync();
+        var runId = await SeedRunAsync(id, LoopRunStatus.WaitingHuman, HaltReason.MaxAiTraversals, aiTraversals: 25);
+
+        var answer = await host.Operator.PostAsJsonAsync($"/api/v1/workitems/{id}/human-feedback/respond", new { runId, input = "go on" }, Ct);
+
+        Assert.Equal(HttpStatusCode.Conflict, answer.StatusCode);
+        var error = (await ReadAsync(answer)).GetProperty("error").GetString();
+        Assert.Contains("resume it instead", error);
+        Assert.DoesNotContain("only the operator", error);
     }
 
     [Fact]

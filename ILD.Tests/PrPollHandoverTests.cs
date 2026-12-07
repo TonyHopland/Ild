@@ -133,8 +133,8 @@ public class PrPollHandoverTests
 
             Remote.Setup(r => r.GetPullRequestSnapshotAsync(RepoUrl, "7")).ReturnsAsync(Snapshot(approved));
             Remote.Setup(r => r.GetPullRequestReviewLedgerAsync(RepoUrl, "7")).ReturnsAsync(fetched);
-            Engine.Setup(e => e.SignalNodeResultAsync(Run.Id, RunNode.Id, It.IsAny<NodeSignal>()))
-                .Callback<Guid, Guid, NodeSignal>((_, _, signal) => Fired = signal)
+            Engine.Setup(e => e.SignalNodeResultAsync(Run.Id, RunNode.Id, It.IsAny<NodeSignal>(), It.IsAny<bool>()))
+                .Callback<Guid, Guid, NodeSignal, bool>((_, _, signal, _) => Fired = signal)
                 .Returns(Task.CompletedTask);
         }
 

@@ -459,6 +459,7 @@ export default function ChatWorkspace({
             tools: view.tools,
             controlLevel: view.controlLevel,
             controlledItems: view.controlledItems,
+            followedItems: view.followedItems,
             settingChanges: view.settingChanges,
           }
         : prev,
@@ -548,7 +549,11 @@ export default function ChatWorkspace({
   }, [settingsChanged, reloadSettings]);
 
   // Edit the open chat's settings: written to the server one change at a time, then read back.
-  const changeSettings = async (change: ChatSettingsChange) => {
+  const changeSettings = (change: ChatSettingsChange) =>
+    changeFollow(() => chatService.updateSettings(session!.id, change));
+
+  // Any write to the open chat's settings or follows, then the settings read back.
+  const changeFollow = async (write: () => Promise<void>) => {
     if (!session) return;
     const id = session.id;
     setSettingsError(null);
@@ -557,7 +562,7 @@ export default function ChatWorkspace({
     setSettingsBusy(true);
     try {
       try {
-        await chatService.updateSettings(id, change);
+        await write();
       } catch (e) {
         if (sessionIdRef.current === id) {
           setSettingsError(
@@ -1064,6 +1069,9 @@ export default function ChatWorkspace({
           onLevel={(level) => void changeSettings({ controlLevel: level })}
           onAdd={(item) => void changeSettings({ addWorkItemIds: [item.id] })}
           onRemove={(id) => void changeSettings({ removeWorkItemIds: [id] })}
+          followed={session.followedItems ?? []}
+          onFollow={(item) => void changeFollow(() => chatService.follow(session.id, item.id))}
+          onStopFollowing={(id) => void changeFollow(() => chatService.unfollow(session.id, id))}
         />
       }
       scrollRef={scrollRef}

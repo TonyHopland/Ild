@@ -157,7 +157,7 @@ public sealed class ThrottledRunResumeSweeper : BackgroundService
                 run.ThrottleResetAt?.ToString("o") ?? "unstated");
             try
             {
-                await _engine.ResumeFromHaltAsync(run.Id, AutomaticResumeNote, automatic: true);
+                await _engine.ResumeFromHaltAsync(run.Id, AutomaticResumeNote, ResumeTrigger.ThrottleAuto);
             }
             catch (Exception ex)
             {

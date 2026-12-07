@@ -20,3 +20,7 @@ The per-user chat ([ADR-0010](./0010-standalone-chat-session.md)) is made aware 
 ## Amendment: a chat reaches run lifecycle at a level the operator set (ADR-0042)
 
 Run-lifecycle mutation is no longer excluded from chat at control levels 2 and 3. A chat then queues, starts, answers the stops of, pauses, resumes and stops the run of a work item, and merges its pull request, through the same agent routes and the same MCP tools a grant with control of work uses (served to the chat only when its level was 2 or 3 at the start of the turn). It does so because the operator chose that level for the chat, can change it at any time, and every call reads the level from the chat row at that moment. Level 2 covers the items the chat created and its list, level 3 every item; at level 1 the exclusion stands. Starting, answering and merging are not added to the `ild` group's definition of "what a chat may do": they stay behind the level.
+
+## Amendment: a chat at level 2 or 3 follows work items (ADR-0043)
+
+A chat at control level 2 or 3 can follow a work item and is woken, as a turn of its own, when the item's run parks, completes or fails (`follow_workitem`, `unfollow_workitem`, `list_followed_workitems`). It is served these tools only when its turn was started with the control tools, and the follow ends when the level stops covering the item.

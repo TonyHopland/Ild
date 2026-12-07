@@ -5,30 +5,30 @@ using ILD.Data.Enums;
 
 namespace ILD.Api.Services;
 
-/// <summary>Pulses <see cref="WorkItemChangeSignal"/> on the work item notifications a waiting grant call cares about, then passes every call on.</summary>
-public sealed class ChangeSignalingWorkItemNotifier(IWorkItemNotifier inner, WorkItemChangeSignal signal) : IWorkItemNotifier
+/// <summary>Pulses <see cref="IWorkItemChangeFeed"/> on the work item notifications a waiting grant call cares about, then passes every call on.</summary>
+public sealed class ChangeSignalingWorkItemNotifier(IWorkItemNotifier inner, IWorkItemChangeFeed feed) : IWorkItemNotifier
 {
     public Task WorkItemStateChangedAsync(string workItemId, RemoteWorkItemStatus oldStatus, RemoteWorkItemStatus newStatus)
     {
-        signal.Pulse();
+        feed.Pulse();
         return inner.WorkItemStateChangedAsync(workItemId, oldStatus, newStatus);
     }
 
     public Task HumanFeedbackRequiredAsync(string workItemId, string reason)
     {
-        signal.Pulse();
+        feed.Pulse();
         return inner.HumanFeedbackRequiredAsync(workItemId, reason);
     }
 
     public Task RunProgressedAsync(string workItemId)
     {
-        signal.Pulse();
+        feed.Pulse();
         return inner.RunProgressedAsync(workItemId);
     }
 
     public Task WorkItemDeletedAsync(string workItemId, IReadOnlyList<string> affectedIds)
     {
-        signal.Pulse();
+        feed.Pulse();
         return inner.WorkItemDeletedAsync(workItemId, affectedIds);
     }
 
@@ -43,30 +43,30 @@ public sealed class ChangeSignalingWorkItemNotifier(IWorkItemNotifier inner, Wor
     public Task HumanInputProposalsChangedAsync(string workItemId) => inner.HumanInputProposalsChangedAsync(workItemId);
 }
 
-/// <summary>Pulses <see cref="WorkItemChangeSignal"/> when a run changes state, pauses, resumes or halts, then passes every call on.</summary>
-public sealed class ChangeSignalingRunNotifier(IRunNotifier inner, WorkItemChangeSignal signal) : IRunNotifier
+/// <summary>Pulses <see cref="IWorkItemChangeFeed"/> when a run changes state, pauses, resumes or halts, then passes every call on.</summary>
+public sealed class ChangeSignalingRunNotifier(IRunNotifier inner, IWorkItemChangeFeed feed) : IRunNotifier
 {
     public Task RunStateChangedAsync(Guid runId, LoopRunStatus oldStatus, LoopRunStatus newStatus)
     {
-        signal.Pulse();
+        feed.Pulse();
         return inner.RunStateChangedAsync(runId, oldStatus, newStatus);
     }
 
     public Task PausedAsync(Guid runId)
     {
-        signal.Pulse();
+        feed.Pulse();
         return inner.PausedAsync(runId);
     }
 
     public Task ResumedAsync(Guid runId)
     {
-        signal.Pulse();
+        feed.Pulse();
         return inner.ResumedAsync(runId);
     }
 
     public Task HaltedAsync(Guid runId)
     {
-        signal.Pulse();
+        feed.Pulse();
         return inner.HaltedAsync(runId);
     }
 

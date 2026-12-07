@@ -69,8 +69,10 @@ function WorkItemPicker({
   exclude,
   onPick,
   disabled,
+  label = "Search work items to add",
 }: {
   exclude: ReadonlySet<string>;
+  label?: string;
   onPick: (item: WorkItem) => void;
   disabled: boolean;
 }) {
@@ -111,7 +113,7 @@ function WorkItemPicker({
         type="search"
         className="chat-input"
         placeholder="Search work items by id or title…"
-        aria-label="Search work items to add"
+        aria-label={label}
         value={query}
         disabled={disabled}
         onChange={(e) => setQuery(e.target.value)}
@@ -163,6 +165,9 @@ export default function ChatSettings({
   onLevel,
   onAdd,
   onRemove,
+  followed = [],
+  onFollow,
+  onStopFollowing,
 }: {
   tools: ReadonlySet<string>;
   level: ChatControlLevel;
@@ -175,6 +180,10 @@ export default function ChatSettings({
   onLevel: (level: ChatControlLevel) => void;
   onAdd: (item: WorkItem) => void;
   onRemove: (workItemId: string) => void;
+  /** The work items this chat follows (an open chat only). */
+  followed?: ChatControlledItem[];
+  onFollow?: (item: WorkItem) => void;
+  onStopFollowing?: (workItemId: string) => void;
 }) {
   const listed = new Set(items.map((i) => i.workItemId));
   return (
@@ -249,6 +258,45 @@ export default function ChatSettings({
             ))}
           </div>
           <WorkItemPicker exclude={listed} onPick={onAdd} disabled={disabled} />
+        </>
+      )}
+      {midChat && level !== "CreateAndPropose" && onFollow && onStopFollowing && (
+        <>
+          <span className="chat-field-label">Following</span>
+          <span className="chat-muted">
+            The chat is woken when a followed work item's run parks, completes or fails.
+          </span>
+          <div className="dependency-list chat-followed-list">
+            {followed.length === 0 && <span className="chat-muted">Nothing followed.</span>}
+            {followed.map((item) => (
+              <span key={item.workItemId} className={`dependency-tag chat-controlled-item`}>
+                <span className="chat-controlled-id">{item.workItemId}</span>
+                {item.gone ? (
+                  <span className="chat-controlled-title">gone</span>
+                ) : (
+                  <>
+                    {item.title && <span className="chat-controlled-title">{item.title}</span>}
+                    {item.status && <span className="chat-controlled-status">{item.status}</span>}
+                  </>
+                )}
+                <button
+                  type="button"
+                  className="dependency-remove-btn"
+                  disabled={disabled}
+                  onClick={() => onStopFollowing(item.workItemId)}
+                  aria-label={`Stop following ${item.workItemId}`}
+                >
+                  ×
+                </button>
+              </span>
+            ))}
+          </div>
+          <WorkItemPicker
+            exclude={new Set(followed.map((i) => i.workItemId))}
+            onPick={onFollow}
+            disabled={disabled}
+            label="Search work items to follow"
+          />
         </>
       )}
       {error && (
