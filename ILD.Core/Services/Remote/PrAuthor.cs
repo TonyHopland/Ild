@@ -26,10 +26,22 @@ public static class PrAuthor
     /// <summary>A comment is a person's when a person wrote it: not ILD, whatever the account, and not a bot.</summary>
     public static bool IsPerson(RemotePrReviewItem item) => !PrCommentMarker.WasPostedByIld(item) && IsPerson(item.Author);
 
-    /// <summary>Whether the latest review that requested changes was written by a person.</summary>
-    public static bool RequestedChangesByPerson(RemotePrSnapshot snapshot)
+    /// <summary>Whether the snapshot holds a review requesting changes written after <paramref name="alreadyCounted"/>, by anyone.</summary>
+    public static bool HasChangesRequestedAfter(RemotePrSnapshot snapshot, DateTime? alreadyCounted)
+        => snapshot.Conversation.Any(e => e.Kind == "review" && string.Equals(e.State, "CHANGES_REQUESTED", StringComparison.Ordinal)
+            && (alreadyCounted is null || e.CreatedAt > alreadyCounted));
+
+    /// <summary>
+    /// When the latest review that requested changes was written, if a person wrote it and it has not already
+    /// refilled the budget (<paramref name="alreadyCounted"/> is the time of the newest review that did). The forge
+    /// keeps reporting a review until it is dismissed, so without this an unchanged old review would refill the
+    /// budget on every lap of a fix loop.
+    /// </summary>
+    public static DateTime? NewChangesRequestedByPerson(RemotePrSnapshot snapshot, DateTime? alreadyCounted)
         => snapshot.Conversation
             .Where(e => e.Kind == "review" && string.Equals(e.State, "CHANGES_REQUESTED", StringComparison.Ordinal))
             .OrderByDescending(e => e.CreatedAt)
-            .FirstOrDefault() is { } review && IsPerson(review.Author);
+            .FirstOrDefault() is { } review && IsPerson(review.Author) && (alreadyCounted is null || review.CreatedAt > alreadyCounted)
+                ? review.CreatedAt
+                : null;
 }

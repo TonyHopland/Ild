@@ -23,13 +23,17 @@ public sealed class ChatFollowRecorder : IHostedService
 
     public Task StartAsync(CancellationToken cancellationToken)
     {
-        _subscription = _feed.Subscribe(RecordAsync);
+        Attach();
         return Task.CompletedTask;
     }
+
+    /// <summary>Subscribes to the feed; harmless when already subscribed. Startup recovery calls it before it resumes any run, so what recovery publishes is recorded.</summary>
+    public void Attach() => _subscription ??= _feed.Subscribe(RecordAsync);
 
     public Task StopAsync(CancellationToken cancellationToken)
     {
         _subscription?.Dispose();
+        _subscription = null;
         return Task.CompletedTask;
     }
 

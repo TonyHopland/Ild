@@ -229,16 +229,17 @@ public sealed class PrStatusPollService : IPrStatusPollService
         var signal = NodeSignal.Custom(edge, PrNodeEdges.Describe(edge, snapshot, detail, run.WorkItemId));
         // A person acting on the pull request is an answer in the sense of ADR-0018 and refills the AI traversal
         // budget as the run leaves the node; a bot's review, a failing check or a conflict is not.
+        var countedReview = edge == LoopOutputs.OnRejected ? PrAuthor.NewChangesRequestedByPerson(snapshot, run.PrReviewCountedAt) : null;
         var byPerson = edge switch
         {
-            LoopOutputs.OnRejected => PrAuthor.RequestedChangesByPerson(snapshot),
+            LoopOutputs.OnRejected => countedReview is not null,
             LoopOutputs.OnComment => handedItems.Any(PrAuthor.IsPerson),
             _ => false,
         };
-        if (byPerson)
-            await _engine.SignalNodeResultAsync(run.Id, runNode.Id, signal, byPerson: true);
-        else
-            await _engine.SignalNodeResultAsync(run.Id, runNode.Id, signal);
+        // The review is counted before the run leaves the node, so it can refill the budget only once.
+        if (countedReview is { } counted)
+            await _runs.SetPrReviewCountedAtAsync(run.Id, counted);
+        await _engine.SignalNodeResultAsync(run.Id, runNode.Id, signal, byPerson);
     }
 
     /// <summary>What <see cref="TryAutoMergeAsync"/> did: merged, found the head moved on, or did not merge.</summary>

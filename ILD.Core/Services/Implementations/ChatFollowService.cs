@@ -127,13 +127,22 @@ public sealed class ChatFollowService : IChatFollowService
             .Where(f => f.WorkItemId == change.WorkItemId).Select(f => f.ChatSessionId).ToListAsync(ct);
         if (followers.Count == 0) return;
 
-        var item = await _workItems.GetWorkItemAsync(change.WorkItemId);
+        // Reading the item can fail; the wake-up is then queued anyway, so a failed read loses nothing. The chat's level is
+        // read again at every call it makes.
+        WorkItemView? item = null;
+        var itemKnown = true;
+        try { item = await _workItems.GetWorkItemAsync(change.WorkItemId); }
+        catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException or TaskCanceledException)
+        {
+            itemKnown = false;
+            _log.LogWarning(ex, "Could not read work item {WorkItemId} to check who may follow it; queueing its wake-up anyway", change.WorkItemId);
+        }
         var payload = JsonSerializer.Serialize(change);
         var now = DateTime.UtcNow;
         var ended = new List<Guid>();
         foreach (var chat in followers)
         {
-            if (item is null || !await MayControlAsync(chat, item))
+            if (itemKnown && (item is null || !await MayControlAsync(chat, item)))
             {
                 // The level no longer covers the item (or the item is gone): the follow ends instead of waking the chat.
                 await _db.ChatFollowedWorkItems.Where(f => f.ChatSessionId == chat && f.WorkItemId == change.WorkItemId).ExecuteDeleteAsync(ct);
@@ -166,12 +175,11 @@ public sealed class ChatFollowService : IChatFollowService
 
     /// <summary>
     /// The changes a chat is told about. A move to Running or HumanFeedback is already told by the run's own park or
-    /// by the chat's own answer, and a move to Done that a run's completion made is told as the completion.
+    /// by the chat's own answer, and a move to Done ends the follow whichever way it was made.
     /// </summary>
     private static bool WakesAChat(WorkItemChange change) => change switch
     {
         { Kind: WorkItemChangeKind.StatusChanged, Status: RemoteWorkItemStatus.Running or RemoteWorkItemStatus.HumanFeedback } => false,
-        { Kind: WorkItemChangeKind.StatusChanged, Status: RemoteWorkItemStatus.Done, RunId: not null } => false,
         _ => true,
     };
 

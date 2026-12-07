@@ -1614,8 +1614,8 @@ public sealed partial class LoopEngine : ILoopEngine
     /// <see cref="NodeType.AI"/> nodes between human interactions. Only AI nodes
     /// are counted, because an AI node is the only step that spends a person's
     /// money and can loop without a person noticing, and the count is refilled by
-    /// human interaction — a park at a Human or PR node, and every resume a person
-    /// triggers — so a conversational graph never approaches the cap however long
+    /// human interaction — an answer a person gives, and a resume or retry a person
+    /// triggers (a park at a Human or PR node refills nothing) — so a conversational graph never approaches the cap however long
     /// the conversation runs. The spend itself happens at
     /// <see cref="NodeOutcome.NodeStarting"/>, so a node the provider capacity gate
     /// defers is not charged for work it never did.

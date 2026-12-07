@@ -37,6 +37,9 @@ public sealed class ChatWakeUpDispatcher : BackgroundService
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
+        // Nothing is in flight at a start, so a wake-up stamped by a turn that died before saving its event is pending again.
+        try { await RestoreUnsavedAsync(null, null); }
+        catch (Exception ex) when (ex is not OperationCanceledException) { _log.LogError(ex, "Restoring unsaved wake-ups failed"); }
         while (!stoppingToken.IsCancellationRequested)
         {
             var version = _feed.Version;
@@ -89,6 +92,29 @@ public sealed class ChatWakeUpDispatcher : BackgroundService
         return started;
     }
 
+    /// <summary>
+    /// Puts delivered wake-ups back to pending when no event message was saved in their chat since their turn started.
+    /// <paramref name="ids"/> limits it to the rows of one turn; null checks every delivered row of every chat.
+    /// </summary>
+    private async Task RestoreUnsavedAsync(Guid? chatSessionId, IReadOnlyCollection<Guid>? ids)
+    {
+        using var scope = _scopes.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var delivered = await db.ChatWakeUps.AsNoTracking()
+            .Where(w => w.DeliveredTurnId != null && w.DeliveredAt != null
+                && (ids == null || ids.Contains(w.Id)) && (chatSessionId == null || w.ChatSessionId == chatSessionId))
+            .Select(w => new { w.Id, w.ChatSessionId, At = w.DeliveredAt!.Value })
+            .ToListAsync(CancellationToken.None);
+        foreach (var row in delivered)
+        {
+            var saved = await db.ChatMessages.AsNoTracking().AnyAsync(
+                m => m.ChatSessionId == row.ChatSessionId && m.Role == ChatMessageRole.Event && m.CreatedAt >= row.At, CancellationToken.None);
+            if (saved) continue;
+            await db.ChatWakeUps.Where(w => w.Id == row.Id)
+                .ExecuteUpdateAsync(s => s.SetProperty(w => w.DeliveredTurnId, (Guid?)null).SetProperty(w => w.DeliveredAt, (DateTime?)null), CancellationToken.None);
+        }
+    }
+
     /// <summary>Delivered wake-ups are history, kept a while for whoever wonders why a turn started.</summary>
     private async Task PruneDeliveredAsync(CancellationToken ct)
     {
@@ -114,8 +140,10 @@ public sealed class ChatWakeUpDispatcher : BackgroundService
             // Stamped as the turn starts, under the chat's gate, so a wake-up is in exactly one turn.
             async turnId => await db.ChatWakeUps
                 .Where(w => ids.Contains(w.Id) && w.DeliveredTurnId == null)
-                .ExecuteUpdateAsync(s => s.SetProperty(w => w.DeliveredTurnId, turnId), CancellationToken.None),
-            (_, _) => Task.CompletedTask);
+                .ExecuteUpdateAsync(s => s.SetProperty(w => w.DeliveredTurnId, turnId).SetProperty(w => w.DeliveredAt, DateTime.UtcNow), CancellationToken.None),
+            // A turn cut short before it saved its event (the operator spoke, the process stopped) did not tell the chat:
+            // what it took goes back to pending.
+            async (_, _) => await RestoreUnsavedAsync(chatSessionId, ids));
         return turn is not null;
     }
 }

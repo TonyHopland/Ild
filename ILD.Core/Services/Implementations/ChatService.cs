@@ -412,7 +412,8 @@ public sealed class ChatService : IChatService
 
         // The tracked copy is only told what is stored: were Name marked modified,
         // the turn's SaveChanges would write it back over a rename landing mid-turn.
-        if (nextSeq == 0)
+        // An event turn (ADR-0043) is not something the operator said, so it names no chat.
+        if (nextSeq == 0 && role != ChatMessageRole.Event)
         {
             var name = ChatTitles.Fallback(userMessage);
             var named = await _db.ChatSessions

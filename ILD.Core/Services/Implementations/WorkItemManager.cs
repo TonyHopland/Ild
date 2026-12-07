@@ -1549,7 +1549,7 @@ public class WorkItemManager : IWorkItemManager
         if (active.Status != LoopRunStatus.WaitingHuman)
             throw new HumanFeedbackRefusedException("The run is busy, not waiting for an answer.");
         if (active.IsHalted)
-            throw new HumanFeedbackRefusedException(active.HaltReason == HaltReason.MaxAiTraversals
+            throw new HumanFeedbackRefusedException(active.HaltReason == HaltReason.MaxAiTraversals && answeredBy is { Kind: RemoteWorkItemActorKind.Chat or RemoteWorkItemActorKind.ExternalAgent }
                 ? StepLimitReason(active)
                 : "The run is halted, not waiting for an answer; resume it instead.");
         var waiting = ParkedNode.WaitingVisit(await _loopRunStore.GetRunNodesAsync(runId), active.CurrentNodeId)
