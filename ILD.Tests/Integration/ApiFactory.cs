@@ -137,6 +137,8 @@ public class ApiFactory : WebApplicationFactory<Program>
             services.RemoveForwardedHostedService<ILD.Core.Services.Implementations.ChatScheduleScheduler>();
             // Its one-second pass reads the database on the one shared connection beside every request; tests that need it run a pass themselves.
             services.RemoveHostedService<ILD.Core.Services.Implementations.ChatWakeUpDispatcher>();
+            // Subscribed to the change feed, it opens its own database scope in the middle of whatever request changed an item, on the one shared connection.
+            services.RemoveHostedService<ILD.Core.Services.Implementations.ChatFollowRecorder>();
             services.RemoveHostedService<ILD.Core.Services.Implementations.SessionSnapshotMigrationService>();
             services.RemoveHostedService<ILD.Core.Services.Implementations.ClaudeProjectFolderSweeper>();
             // Its startup read of the AI providers runs detached, on the one shared connection, beside the first request.
