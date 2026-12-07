@@ -74,9 +74,11 @@ namespace ILD.Api.Controllers;
 /// Crucially, this controller deliberately does NOT expose transitions
 /// (other than into the work queue) or link-pr. Agents are not
 /// allowed to move work items out of Backlog; that gate is human-only,
-/// with one exception: an external-agent grant at the Control level (ADR-0039)
-/// may start work items, queue them, reorder them within their status, answer human feedback and merge a pull request. Run and chat
-/// agents never reach those routes.
+/// with two exceptions that drive work: an external-agent grant at the Control level (ADR-0039) and a chat at control
+/// level 2 or 3 (ADR-0042) may start work items, queue them, reorder them within their status, answer human feedback,
+/// merge a pull request, and pause, resume or stop a run (stop is the operator's Abandon, which moves the item to
+/// Backlog). A chat at level 2 reaches only the items it created and the ones on its list; run agents never do. Neither a
+/// chat nor a grant may answer or resume a run halted on the AI step limit (ADR-0018).
 /// </summary>
 [ApiController]
 [Route("api/v1/agent")]

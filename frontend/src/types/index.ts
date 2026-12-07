@@ -1550,7 +1550,7 @@ export interface ChatSession {
   controlLevel?: ChatControlLevel;
   /** The chat's controlled list, with what each item is now. */
   controlledItems?: ChatControlledItem[];
-  /** The work items the chat follows: it is woken when their run parks, completes or fails. */
+  /** The work items the chat follows: it is woken when their run parks, completes or fails, or their status changes. */
   followedItems?: ChatControlledItem[];
   settingChanges?: ChatSettingChange[];
 }

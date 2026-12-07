@@ -33,6 +33,17 @@ describe("buildAccessInstructions", () => {
     expect(buildAccessInstructions(access)).toContain("cannot start work");
   });
 
+  test("says a Control grant's answers never refill the AI step budget", () => {
+    const control = buildAccessInstructions({ ...access, scope: "Control" });
+    expect(control).toContain("AI step limit");
+    expect(buildAccessInstructions(access)).not.toContain("AI step limit");
+  });
+
+  test("tells every grant how to wait for a change", () => {
+    for (const scope of ["ReadOnly", "Full", "Control"] as const)
+      expect(buildAccessInstructions({ ...access, scope })).toContain("wait_for_workitem_changes");
+  });
+
   test("says a Control grant can read the worktree, review and CI of any item", () => {
     const control = buildAccessInstructions({ ...access, scope: "Control" });
     expect(control).toContain("get_worktree_diff");
