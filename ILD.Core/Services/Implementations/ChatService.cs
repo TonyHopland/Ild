@@ -562,7 +562,8 @@ public sealed class ChatService : IChatService
             ForkFromSessionId: null,
             ChatSessionId: session.Id,
             AdditionalAllowedDirectories: additionalAllowedDirectories,
-            NetworkMode: await _egressPolicy.LaunchModeAsync(ct));
+            NetworkMode: await _egressPolicy.LaunchModeAsync(ct),
+            ChatControlTools: session.ControlLevel >= ChatControlLevel.OwnAndSelected);
 
         NodeExecutionResult result;
         IssuedAgentToken? agentToken = null;

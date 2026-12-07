@@ -1315,16 +1315,16 @@ public class AgentController : ControllerBase, IActionFilter
     //
     // A grant at the Control level drives the work it is handed: it starts any
     // work item, moves one into the work queue, reorders one within its status, and answers a human-feedback
-    // stop, and merges the pull request of an item parked on its PR node. Run and chat agents and the other grant levels are refused. Nothing
+    // stop, and merges the pull request of an item parked on its PR node. A chat does the same at the control level the operator set for it
+    // (ADR-0042), read at every call. Run agents and the other grant levels are refused. Nothing
     // else moves: other transitions and link-pr stay with the operator.
 
-    private async Task<(WorkItemActor? Actor, IActionResult? Error)> ControlActorAsync()
+    private async Task<(WorkItemActor? Actor, IActionResult? Error)> ControlActorAsync(string workItemId)
     {
-        if (!Caller.HasControlGrant)
-            return (null, StatusCode(403, new { error = "Only an external-agent grant with control of work can start work items, queue them, reorder them, answer human feedback, merge a pull request, or pause, resume and stop a run." }));
-        return await _sessions.ActorAsync(Caller) is { Kind: RemoteWorkItemActorKind.ExternalAgent } actor
+        var decision = await HttpContext.RequestServices.GetRequiredService<IWorkControlPolicy>().AuthorizeAsync(Caller, workItemId);
+        return decision.Actor is { } actor
             ? (actor, null)
-            : (null, StatusCode(403, new { error = "This grant no longer exists." }));
+            : (null, StatusCode(decision.StatusCode, new { error = decision.Error }));
     }
 
     /// <summary>Start a Ready item now, as <c>POST /api/v1/workitems/{id}/start</c> does for the operator.</summary>
@@ -1337,7 +1337,7 @@ public class AgentController : ControllerBase, IActionFilter
         [FromServices] IWorkItemScheduler scheduler,
         CancellationToken cancellationToken)
     {
-        var (actor, error) = await ControlActorAsync();
+        var (actor, error) = await ControlActorAsync(id);
         if (actor is null)
             return error!;
 
@@ -1372,7 +1372,7 @@ public class AgentController : ControllerBase, IActionFilter
     [HttpPost("workitems/{id}/pr/merge")]
     public async Task<IActionResult> MergePullRequest(string id, [FromBody] AgentMergePullRequestRequest? request = null)
     {
-        var (actor, error) = await ControlActorAsync();
+        var (actor, error) = await ControlActorAsync(id);
         if (actor is null)
             return error!;
 
@@ -1410,7 +1410,7 @@ public class AgentController : ControllerBase, IActionFilter
     [HttpPost("workitems/{id}/queue")]
     public async Task<IActionResult> QueueWorkItem(string id)
     {
-        var (actor, error) = await ControlActorAsync();
+        var (actor, error) = await ControlActorAsync(id);
         if (actor is null)
             return error!;
 
@@ -1433,7 +1433,7 @@ public class AgentController : ControllerBase, IActionFilter
     [HttpPost("workitems/{id}/reorder")]
     public async Task<IActionResult> ReorderWorkItem(string id, [FromBody] AgentWorkItemReorderRequest request)
     {
-        var (actor, error) = await ControlActorAsync();
+        var (actor, error) = await ControlActorAsync(id);
         if (actor is null)
             return error!;
 
@@ -1498,7 +1498,7 @@ public class AgentController : ControllerBase, IActionFilter
     private async Task<IActionResult> ControlRunAsync(
         string id, AgentRunRequest? request, Func<LoopRun, IActionResult?> refuse, Func<LoopRun, WorkItemActor, Task> act)
     {
-        var (actor, error) = await ControlActorAsync();
+        var (actor, error) = await ControlActorAsync(id);
         if (actor is null)
             return error!;
         if (request?.RunId is not { } runId || runId == Guid.Empty)
@@ -1528,7 +1528,7 @@ public class AgentController : ControllerBase, IActionFilter
     [HttpPost("workitems/{id}/human-feedback/input")]
     public async Task<IActionResult> HumanFeedbackInput(string id, [FromBody] HumanFeedbackInputRequest request)
     {
-        var (actor, error) = await ControlActorAsync();
+        var (actor, error) = await ControlActorAsync(id);
         if (actor is null)
             return error!;
         if (!ModelState.IsValid)
@@ -1541,7 +1541,7 @@ public class AgentController : ControllerBase, IActionFilter
     [HttpPost("workitems/{id}/human-feedback/respond")]
     public async Task<IActionResult> HumanFeedbackRespond(string id, [FromBody] HumanFeedbackInputRequest request)
     {
-        var (actor, error) = await ControlActorAsync();
+        var (actor, error) = await ControlActorAsync(id);
         if (actor is null)
             return error!;
         if (!ModelState.IsValid)
@@ -1554,7 +1554,7 @@ public class AgentController : ControllerBase, IActionFilter
     [HttpPost("workitems/{id}/human-feedback/reject")]
     public async Task<IActionResult> HumanFeedbackReject(string id, [FromBody] HumanFeedbackRejectRequest request)
     {
-        var (actor, error) = await ControlActorAsync();
+        var (actor, error) = await ControlActorAsync(id);
         if (actor is null)
             return error!;
         if (request.Input is { Length: > 8192 })
@@ -1567,7 +1567,7 @@ public class AgentController : ControllerBase, IActionFilter
     [HttpPost("workitems/{id}/human-feedback/edge")]
     public async Task<IActionResult> HumanFeedbackEdge(string id, [FromBody] HumanFeedbackEdgeRequest request)
     {
-        var (actor, error) = await ControlActorAsync();
+        var (actor, error) = await ControlActorAsync(id);
         if (actor is null)
             return error!;
         if (!ModelState.IsValid)

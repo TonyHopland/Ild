@@ -19,7 +19,8 @@ static async Task RunServerAsync(string[] args)
     builder.Logging.ClearProviders();
     builder.Logging.AddConsole(o => o.LogToStandardErrorThreshold = LogLevel.Trace);
 
-    builder.Services.AddSingleton(IldClientOptions.Resolve(Environment.GetEnvironmentVariable, Console.Error));
+    var options = IldClientOptions.Resolve(Environment.GetEnvironmentVariable, Console.Error);
+    builder.Services.AddSingleton(options);
     builder.Services.AddHttpClient<IldClient>((sp, c) =>
     {
         var opts = sp.GetRequiredService<IldClientOptions>();
@@ -31,8 +32,9 @@ static async Task RunServerAsync(string[] args)
     builder.Services
         .AddMcpServer()
         .WithStdioServerTransport()
-        // Not WithToolsFromAssembly: the tools only a grant with control of work may use are left out (ADR-0039).
-        .WithTools(toolTypes: ILD.McpServer.ExternalAgentTools.RunAndChatToolTypes);
+        // Not WithToolsFromAssembly: the tools only control of work may use are left out unless this is a chat turn started with them
+        // (ADR-0039, ADR-0042). The listing only; every call is checked against the chat's level when it is made.
+        .WithTools(toolTypes: ILD.McpServer.ExternalAgentTools.ChatToolTypes(options.ChatControlTools));
 
     await builder.Build().RunAsync();
 }

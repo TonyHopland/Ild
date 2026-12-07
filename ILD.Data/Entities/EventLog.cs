@@ -35,6 +35,10 @@ public class EventLog
 
     public string? Data { get; set; }
 
+    /// <summary>Who answered, on a <see cref="EventType.HumanFeedbackReceived"/> event a person or a chat gave: <c>Human</c> or <c>Chat</c>. Null for other events.</summary>
+    [MaxLength(32)]
+    public string? AnsweredByKind { get; set; }
+
     [ForeignKey(nameof(LoopRunId))]
     public LoopRun? LoopRun { get; set; }
 }

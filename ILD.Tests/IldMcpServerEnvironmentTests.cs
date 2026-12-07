@@ -50,6 +50,22 @@ public sealed class IldMcpServerEnvironmentTests : IDisposable
         Assert.False(env.ContainsKey("ILD_WORK_ITEM_ID"));
     }
 
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    public void Only_a_chat_turn_started_with_control_tools_tells_the_server_to_list_them(bool controlTools, bool told)
+    {
+        var inner = new TestProcessEnvironment { { "ILD_CHAT_CONTROL_TOOLS", "1" } };
+        var host = new Moq.Mock<ILD.Core.Services.RunHosts.IRunHost>().Object;
+        var environment = new RunFacingEnvironment(inner, host, "/tmp", "launch-token", controlTools);
+
+        var chat = IldMcpServer.BuildEnvironment(Run(Guid.NewGuid()), Guid.NewGuid(), environment);
+        var run = IldMcpServer.BuildEnvironment(Run(Guid.NewGuid()), environment: environment);
+
+        Assert.Equal(told, chat.ContainsKey("ILD_CHAT_CONTROL_TOOLS"));
+        Assert.False(run.ContainsKey("ILD_CHAT_CONTROL_TOOLS"));
+    }
+
     [Fact]
     public void A_launch_gets_its_own_token_and_never_the_one_in_the_process_environment()
     {

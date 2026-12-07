@@ -631,7 +631,8 @@ public sealed partial class LoopEngine : ILoopEngine
                 EnsureStillWaiting(run, await loopRunStore.GetWaitingHumanLoopNodeIdAsync(runId, runNodeId));
                 ApplySignal(run, signal);
                 await loopRunStore.UpdateRunAsync(run);
-            });
+            },
+            answeredBy?.Kind.ToString() ?? nameof(RemoteWorkItemActorKind.Human));
 
         await _notifier.RunStateChangedAsync(runId, LoopRunStatus.WaitingHuman, LoopRunStatus.Running);
         await StaleHumanInputProposalsAsync(sp, run, runNodeId);
@@ -639,7 +640,7 @@ public sealed partial class LoopEngine : ILoopEngine
         {
             await sp.GetRequiredService<IWorkItemManager>().TransitionAsync(
                 answeredBy ?? RunActor(run.Id, run.WorkItemId), run.WorkItemId, RemoteWorkItemStatus.Running,
-                reason: "A person answered the run", currentLoopRunId: run.Id);
+                reason: answeredBy?.Kind == RemoteWorkItemActorKind.Chat ? "A chat answered the run" : "A person answered the run", currentLoopRunId: run.Id);
         }
         catch (Exception ex)
         {
