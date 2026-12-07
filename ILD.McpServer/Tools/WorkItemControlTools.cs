@@ -19,7 +19,7 @@ public sealed class WorkItemControlTools
         => $"api/v1/agent/workitems/{Uri.EscapeDataString(workItemId)}/{action}";
 
     [McpServerTool(Name = "start_workitem")]
-    [Description("Start a Ready work item now instead of waiting for the scheduler, as the operator's Start button does. Works on any work item for a grant with control of work or a chat at control level 3; a chat at level 2 only on the items it created and the ones on its list, not only ones you created. Starting spends AI provider budget. Refused when the item is not Ready or ILD is already running as many items as it is allowed to. Returns the work item.")]
+    [Description("Start a Ready work item now instead of waiting for the scheduler, as the operator's Start button does. Works on any work item for a grant with control of work or a chat at control level 3; a chat at level 2 only on the items it created and the ones on its list. Starting spends AI provider budget. Refused when the item is not Ready or ILD is already running as many items as it is allowed to. Returns the work item.")]
     public Task<string> StartWorkItem([Description("The work item to start.")] string workItemId)
         => _ild.PostJsonAsync(Route(workItemId, "start"), new { });
 
@@ -29,7 +29,7 @@ public sealed class WorkItemControlTools
         => _ild.PostJsonAsync(Route(workItemId, "queue"), new { });
 
     [McpServerTool(Name = "reorder_workitem")]
-    [Description("Place a work item directly after aboveId or, without it, directly before belowId in the board order, as the operator's drag on the board does. The lowest priority runs first, so a higher place runs sooner. Works on any work item for a grant with control of work or a chat at control level 3; a chat at level 2 only on the items it created and the ones on its list, within the item's current status: it never changes the status. Give at least one of aboveId and belowId; each must be another work item. Returns the work item.")]
+    [Description("Place a work item directly after aboveId or, without it, directly before belowId in the board order, as the operator's drag on the board does. The lowest priority runs first, so a higher place runs sooner. Works on any work item for a grant with control of work or a chat at control level 3; a chat at level 2 only on the items it created and the ones on its list. It works within the item's current status and never changes it. Give at least one of aboveId and belowId; each must be another work item. Returns the work item.")]
     public Task<string> ReorderWorkItem(
         [Description("The work item to move.")] string workItemId,
         [Description("The work item it goes directly after (it then runs after that one).")] string? aboveId = null,
@@ -37,7 +37,7 @@ public sealed class WorkItemControlTools
         => _ild.PostJsonAsync(Route(workItemId, "reorder"), new { aboveId, belowId });
 
     [McpServerTool(Name = "human_feedback_input")]
-    [Description("Answer a work item parked in Human Feedback by approving: the run continues along its success edge with your optional text as the node's input. The run is named by runId (get_workitem shows the current run). Refused when that run is not the item's current run or is not waiting for an answer.")]
+    [Description("Answer a work item parked in Human Feedback by approving: the run continues along its success edge with your optional text as the node's input. Works on any work item for a grant with control of work or a chat at control level 3; a chat at level 2 only on the items it created and the ones on its list. The run is named by runId (get_workitem shows the current run). Refused when that run is not the item's current run or is not waiting for an answer.")]
     public Task<string> HumanFeedbackInput(
         [Description("The work item waiting for an answer.")] string workItemId,
         [Description("The run the item is parked on.")] string runId,
@@ -45,7 +45,7 @@ public sealed class WorkItemControlTools
         => _ild.PostJsonAsync(Route(workItemId, "human-feedback/input"), new { runId, input });
 
     [McpServerTool(Name = "human_feedback_respond")]
-    [Description("Answer a work item parked in Human Feedback with the Respond output: your text goes back to the agent that asked. The run is named by runId. Refused like human_feedback_input.")]
+    [Description("Answer a work item parked in Human Feedback with the Respond output: your text goes back to the agent that asked. Works on any work item for a grant with control of work or a chat at control level 3; a chat at level 2 only on the items it created and the ones on its list. The run is named by runId. Refused like human_feedback_input.")]
     public Task<string> HumanFeedbackRespond(
         [Description("The work item waiting for an answer.")] string workItemId,
         [Description("The run the item is parked on.")] string runId,
@@ -53,7 +53,7 @@ public sealed class WorkItemControlTools
         => _ild.PostJsonAsync(Route(workItemId, "human-feedback/respond"), new { runId, input });
 
     [McpServerTool(Name = "human_feedback_reject")]
-    [Description("Answer a work item parked in Human Feedback by rejecting: the run continues along its failure edge with your optional reason. The run is named by runId. Refused like human_feedback_input.")]
+    [Description("Answer a work item parked in Human Feedback by rejecting: the run continues along its failure edge with your optional reason. Works on any work item for a grant with control of work or a chat at control level 3; a chat at level 2 only on the items it created and the ones on its list. The run is named by runId. Refused like human_feedback_input.")]
     public Task<string> HumanFeedbackReject(
         [Description("The work item waiting for an answer.")] string workItemId,
         [Description("The run the item is parked on.")] string runId,
@@ -61,7 +61,7 @@ public sealed class WorkItemControlTools
         => _ild.PostJsonAsync(Route(workItemId, "human-feedback/reject"), new { runId, input });
 
     [McpServerTool(Name = "human_feedback_edge")]
-    [Description("Answer a work item parked in Human Feedback by taking one of the parked node's named outputs (its buttons). The run is named by runId. Refused like human_feedback_input, and when the node has no such output.")]
+    [Description("Answer a work item parked in Human Feedback by taking one of the parked node's named outputs (its buttons). Works on any work item for a grant with control of work or a chat at control level 3; a chat at level 2 only on the items it created and the ones on its list. The run is named by runId. Refused like human_feedback_input, and when the node has no such output.")]
     public Task<string> HumanFeedbackEdge(
         [Description("The work item waiting for an answer.")] string workItemId,
         [Description("The run the item is parked on.")] string runId,
@@ -84,7 +84,7 @@ public sealed class WorkItemControlTools
         => _ild.PostJsonAsync(Route(workItemId, "runs/pause"), new { runId });
 
     [McpServerTool(Name = "resume_run")]
-    [Description("Resume a paused run, as the operator's Resume does. The run is named by runId. Refused when that run is not the item's current run, has ended, is not paused, or is waiting for a human answer (answer it with the human_feedback tools instead). The resume shows up in the run's events under your grant's name (a chat's title), not in the item's history. Returns the work item.")]
+    [Description("Resume a paused run, as the operator's Resume does. Works on any work item for a grant with control of work or a chat at control level 3; a chat at level 2 only on the items it created and the ones on its list. The run is named by runId. Refused when that run is not the item's current run, has ended, is not paused, or is waiting for a human answer (answer it with the human_feedback tools instead). The resume shows up in the run's events under your grant's name (a chat's title), not in the item's history. Returns the work item.")]
     public Task<string> ResumeRun(
         [Description("The work item whose run to resume.")] string workItemId,
         [Description("The item's current run.")] string runId)

@@ -35,7 +35,7 @@ public class EventLog
 
     public string? Data { get; set; }
 
-    /// <summary>Who answered, on a <see cref="EventType.HumanFeedbackReceived"/> event a person or a chat gave: <c>Human</c> or <c>Chat</c>. Null for other events.</summary>
+    /// <summary>The kind of actor who gave the answer on a <see cref="EventType.HumanFeedbackReceived"/> event (<c>Human</c> for the operator, <c>Chat</c> for a chat, <c>ExternalAgent</c> for a grant). Null for other events.</summary>
     [MaxLength(32)]
     public string? AnsweredByKind { get; set; }
 

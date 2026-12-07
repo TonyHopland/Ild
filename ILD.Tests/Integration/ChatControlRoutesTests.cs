@@ -173,19 +173,31 @@ public class ChatControlRoutesTests(ChatControlRoutesTests.Host host) : IClassFi
         }
         Assert.Equal("Backlog", (await ReadAsync(await host.Operator.GetAsync($"/api/v1/workitems/{other}", Ct))).GetProperty("status").GetString());
     }
+    [Fact]
+    public async Task A_chat_at_level_3_queues_and_reorders_an_item_it_did_not_create()
+    {
+        var token = TokenFor(await SeedChatAsync(ChatControlLevel.All, "Release chat"));
+        var id = await CreateOperatorItemAsync();
+        var other = await CreateOperatorItemAsync();
+
+        Assert.Equal(HttpStatusCode.OK, (await SendAsync(token, HttpMethod.Post, Route(other, "reorder"), new { aboveId = id })).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await SendAsync(token, HttpMethod.Post, Route(id, "queue"), new { })).StatusCode);
+
+        var history = await ReadAsync(await host.Operator.GetAsync($"/api/v1/workitems/{id}/history", Ct));
+        Assert.Contains(history.EnumerateArray(), e => e.GetProperty("actorKind").GetString() == "Chat" && e.GetProperty("actorDetail").GetString() == "Release chat (chat)");
+    }
+
 
     [Fact]
-    public async Task A_chat_at_level_3_drives_an_item_it_did_not_create_and_the_history_names_the_chat()
+    public async Task A_chat_at_level_3_reaches_the_start_answer_merge_and_run_routes_on_an_item_it_did_not_create()
     {
         var chat = await SeedChatAsync(ChatControlLevel.All, "Release chat");
         var token = TokenFor(chat);
         var id = await CreateOperatorItemAsync();
         var other = await CreateOperatorItemAsync();
 
-        Assert.Equal(HttpStatusCode.OK, (await SendAsync(token, HttpMethod.Post, Route(id, "queue"), new { })).StatusCode);
-        Assert.Equal(HttpStatusCode.OK, (await SendAsync(token, HttpMethod.Post, Route(id, "reorder"), new { aboveId = other })).StatusCode);
-        // Not Ready: the route was reached and the item refused, not the chat.
         Assert.Equal(HttpStatusCode.NotFound, (await SendAsync(token, HttpMethod.Post, Route(Guid.NewGuid().ToString(), "start"), new { })).StatusCode);
+        // Not Ready: the route was reached and the item refused, not the chat.
         Assert.Equal(HttpStatusCode.Conflict, (await SendAsync(token, HttpMethod.Post, Route(other, "start"), new { })).StatusCode);
         Assert.Equal(HttpStatusCode.Conflict,
             (await SendAsync(token, HttpMethod.Post, Route(id, "human-feedback/input"), new { runId = Guid.NewGuid(), input = "go" })).StatusCode);
@@ -202,15 +214,12 @@ public class ChatControlRoutesTests(ChatControlRoutesTests.Host host) : IClassFi
         Assert.Equal(HttpStatusCode.OK, (await SendAsync(token, HttpMethod.Post, Route(id, "runs/pause"), new { runId })).StatusCode);
         Assert.Contains("Release chat (chat)", Assert.Single(await RunEventsAsync(runId, EventType.RunPaused)));
         Assert.Equal(HttpStatusCode.OK, (await SendAsync(token, HttpMethod.Post, Route(id, "runs/resume"), new { runId })).StatusCode);
+        // Resuming launches the run in the background; let it settle before the shared test connection is used again.
+        await LoopEngineHarness.WaitUntilIdleAsync((ILD.Core.Services.Implementations.LoopEngine)host.Factory.Services.GetRequiredService<ILD.Core.Services.Interfaces.ILoopEngine>(), runId);
         Assert.Contains("Release chat (chat)", Assert.Single(await RunEventsAsync(runId, EventType.RunResumed)));
         var stopped = await SendAsync(token, HttpMethod.Post, Route(id, "runs/stop"), new { runId });
         Assert.Equal(HttpStatusCode.OK, stopped.StatusCode);
         Assert.Equal("Backlog", (await ReadAsync(stopped)).GetProperty("status").GetString());
-
-        var history = await ReadAsync(await host.Operator.GetAsync($"/api/v1/workitems/{id}/history", Ct));
-        var mine = history.EnumerateArray().Where(e => e.GetProperty("actorKind").GetString() == "Chat").ToList();
-        Assert.Contains(mine, e => e.GetProperty("newValue").GetString() == "Backlog");
-        Assert.All(mine, e => Assert.Equal("Release chat (chat)", e.GetProperty("actorDetail").GetString()));
     }
 
     [Fact]

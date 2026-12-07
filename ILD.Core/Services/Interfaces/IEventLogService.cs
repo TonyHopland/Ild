@@ -21,7 +21,7 @@ public interface IEventLogService
     /// same transaction, under the run's lock and after the closed check: the
     /// event and whatever <paramref name="alongside"/> writes commit together or
     /// not at all, and an exception from it propagates with nothing written.
-    /// <paramref name="answeredByKind"/> records who gave a human-feedback answer (<c>Human</c> or <c>Chat</c>).
+    /// <paramref name="answeredByKind"/> records the kind of actor who gave a human-feedback answer (<c>Human</c>, <c>Chat</c> or <c>ExternalAgent</c>).
     /// </summary>
     Task<long> AppendAlongsideAsync(Guid runId, EventType eventType, string message,
         Guid? nodeId, Guid? runNodeId, string? edgeName, Func<Task> alongside, string? answeredByKind = null);
