@@ -186,9 +186,16 @@ public sealed class ChatFollowTests : IDisposable
         Item("WI-1");
         await Follows().FollowAsync(chat, "WI-1", Ct);
 
-
         await Follows().RecordAsync(new WorkItemChange("WI-1", Guid.NewGuid(), WorkItemChangeKind.StatusChanged, Status: RemoteWorkItemStatus.Done), Ct);
 
+        Assert.Equal("StatusChanged", Assert.Single(WakeUps()).Kind);
+
+        var other = await SeedChatAsync(ChatControlLevel.All);
+        await Follows().FollowAsync(other, "WI-1", Ct);
+        await Follows().RecordAsync(new WorkItemChange("WI-1", null, WorkItemChangeKind.StatusChanged, Status: RemoteWorkItemStatus.Done), Ct);
+
+        Assert.Equal(2, WakeUps().Count);
+        Assert.Empty(Followed(other));
         Assert.Empty(Followed(chat));
     }
 

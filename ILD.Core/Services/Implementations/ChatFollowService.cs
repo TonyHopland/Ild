@@ -211,7 +211,7 @@ public sealed class ChatFollowService : IChatFollowService
 
     /// <summary>
     /// The changes a chat is told about. A move to Running or HumanFeedback is already told by the run's own park or
-    /// by the chat's own answer, and a move to Done follows the run's completion, which already ended the follow.
+    /// by the chat's own answer. A move to Done wakes the chat unless the run's completion already ended the follow.
     /// </summary>
     private static bool WakesAChat(WorkItemChange change) => change switch
     {
