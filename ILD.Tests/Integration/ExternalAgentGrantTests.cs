@@ -787,6 +787,20 @@ public class ExternalAgentGrantTests(ExternalAgentGrantTests.Host host) : IClass
     }
 
     [Fact]
+    public async Task A_Control_grant_resume_is_refused_for_a_paused_run_halted_while_it_waits_for_a_person()
+    {
+        var grant = await CreateGrantAsync(scope: "Control");
+        var id = await CreateOperatorItemAsync();
+        var runId = await SeedRunAsync(id, LoopRunStatus.WaitingHuman, paused: true, halt: HaltReason.Human);
+
+        var response = await SendAsync(grant, HttpMethod.Post, $"/api/v1/agent/workitems/{id}/runs/resume", new { runId });
+
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        Assert.True((await RunAsync(runId)).IsPaused);
+        Assert.Empty(await RunEventsAsync(runId, EventType.RunResumed));
+    }
+
+    [Fact]
     public async Task A_Control_grant_cannot_answer_or_resume_the_AI_step_limit_stop_and_is_told_why()
     {
         var grant = await CreateGrantAsync(scope: "Control");

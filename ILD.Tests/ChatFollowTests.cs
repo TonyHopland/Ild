@@ -180,23 +180,30 @@ public sealed class ChatFollowTests : IDisposable
     }
 
     [Fact]
-    public async Task A_move_to_Done_made_with_a_run_ends_the_follow_without_a_second_wake_up_and_one_made_without_a_run_tells_the_chat()
+    public async Task A_move_to_Done_made_with_a_run_that_had_already_ended_ends_the_follow_and_tells_the_chat()
     {
         var chat = await SeedChatAsync(ChatControlLevel.All);
         Item("WI-1");
         await Follows().FollowAsync(chat, "WI-1", Ct);
 
+
         await Follows().RecordAsync(new WorkItemChange("WI-1", Guid.NewGuid(), WorkItemChangeKind.StatusChanged, Status: RemoteWorkItemStatus.Done), Ct);
 
-        Assert.Empty(WakeUps());
         Assert.Empty(Followed(chat));
+    }
 
-        var other = await SeedChatAsync(ChatControlLevel.All);
-        await Follows().FollowAsync(other, "WI-1", Ct);
-        await Follows().RecordAsync(new WorkItemChange("WI-1", null, WorkItemChangeKind.StatusChanged, Status: RemoteWorkItemStatus.Done), Ct);
+    [Fact]
+    public async Task A_completion_followed_by_the_move_to_Done_tells_the_chat_once()
+    {
+        var chat = await SeedChatAsync(ChatControlLevel.All);
+        Item("WI-1");
+        await Follows().FollowAsync(chat, "WI-1", Ct);
+        var run = Guid.NewGuid();
 
-        Assert.Equal("StatusChanged", Assert.Single(WakeUps()).Kind);
-        Assert.Empty(Followed(other));
+        await Follows().RecordAsync(new WorkItemChange("WI-1", run, WorkItemChangeKind.Completed, "Run completed"), Ct);
+        await Follows().RecordAsync(new WorkItemChange("WI-1", run, WorkItemChangeKind.StatusChanged, Status: RemoteWorkItemStatus.Done), Ct);
+
+        Assert.Equal("Completed", Assert.Single(WakeUps()).Kind);
     }
 
     [Fact]

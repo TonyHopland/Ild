@@ -64,7 +64,6 @@ public sealed class WorkItemChangeWatcher(
             // Before the state is read, so a pulse that follows is never missed.
             var version = feed.Version;
             var current = new List<(WatchedWorkItem Item, string Fingerprint)>();
-            // One request for the whole pass when several items are watched, instead of one per item.
             var remotes = await ReadRemotesAsync(ids, ct);
             foreach (var id in ids)
                 current.Add(await ReadAsync(id, remotes[id], ct));
@@ -81,16 +80,13 @@ public sealed class WorkItemChangeWatcher(
         }
     }
 
+    /// <summary>The watched items' own records, read together: the wait is as slow as the slowest read, not the sum of them.</summary>
     private async Task<Dictionary<string, RemoteWorkItem?>> ReadRemotesAsync(IReadOnlyList<string> ids, CancellationToken ct)
     {
         var options = await serverOptions.ResolveForWorkItemAsync(ids[0], ct);
-        if (ids.Count == 1)
-            return new Dictionary<string, RemoteWorkItem?> { [ids[0]] = await server.GetAsync(options, ids[0], ct) };
-
-        var listed = new Dictionary<string, RemoteWorkItem>();
-        foreach (var item in await server.ListAsync(options, null, null, ct))
-            listed[item.Id] = item;
-        return ids.Distinct().ToDictionary(id => id, id => listed.GetValueOrDefault(id));
+        var distinct = ids.Distinct().ToList();
+        var reads = await Task.WhenAll(distinct.Select(id => server.GetAsync(options, id, ct)));
+        return distinct.Zip(reads).ToDictionary(p => p.First, p => p.Second);
     }
 
     private async Task<(WatchedWorkItem Item, string Fingerprint)> ReadAsync(string id, RemoteWorkItem? remote, CancellationToken ct)
