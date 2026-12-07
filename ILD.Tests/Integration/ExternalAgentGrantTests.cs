@@ -741,7 +741,9 @@ public class ExternalAgentGrantTests(ExternalAgentGrantTests.Host host) : IClass
             var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
             await db.LoopRuns.Where(r => r.Id == current).ExecuteUpdateAsync(s => s.SetProperty(r => r.Status, LoopRunStatus.Completed), Ct);
         }
-        Assert.Equal(HttpStatusCode.Conflict, (await SendAsync(grant, HttpMethod.Post, route, new { runId = current })).StatusCode);
+        var ended = await SendAsync(grant, HttpMethod.Post, route, new { runId = current });
+        Assert.Equal(HttpStatusCode.Conflict, ended.StatusCode);
+        Assert.Equal("The run has already ended.", (await ReadAsync(ended)).GetProperty("error").GetString());
     }
 
     [Fact]

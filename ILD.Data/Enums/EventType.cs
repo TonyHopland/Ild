@@ -101,9 +101,9 @@ public enum EventType
     /// <summary>The run's worktree could not be checkpointed outside its pod, so a lost pod would take what the run did since the last checkpoint.</summary>
     CheckpointFailed = 31,
 
-    /// <summary>The run was paused by a person or an external-agent grant; says who.</summary>
+    /// <summary>The run was paused by an external-agent grant; says which.</summary>
     RunPaused = 32,
 
-    /// <summary>A paused run was resumed by a person or an external-agent grant; says who.</summary>
+    /// <summary>A paused run was resumed by an external-agent grant; says which.</summary>
     RunResumed = 33,
 }
