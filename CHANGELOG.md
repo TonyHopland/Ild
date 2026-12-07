@@ -9,9 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- **Give a chat control of your work.** Pick a control level and a list of work items when you start a chat, or later from its settings, where its tool groups can now be changed too; a chat at a control level above the first starts, queues, reorders, answers, pauses, resumes, stops and merges the work items its level covers, and the history shows it by name.
-- **A chat can follow a work item.** A followed item wakes the chat with a turn when its run parks, completes or fails or its status changes.
-- **An outside AI session can drive work.** A grant with control of work starts, queues, reorders, answers, merges a green pull request, pauses, resumes and stops runs, reads the worktree, conversation, review and CI of any item, and waits for a change instead of polling.
+- **Give a chat control of your work.** Pick how much a chat may control when you start it or later from its settings, and the history shows what it did by name.
+- **A chat can follow a work item.** A followed item wakes the chat with a turn when something happens to it.
+- **An outside AI session can be given control of work.** A grant with control of work starts, answers, merges, pauses and stops work and reads what it steers, and can wait for a change instead of polling.
 - **Browse repositories from a regular chat.** Tick **Repositories** when starting a chat to let it clone and read your repos.
 - **Bring back a lost run pod without messaging the AI.** Files, Preview and Container offer a **Restore pod** button when the pod is gone.
 
@@ -28,7 +28,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- **A run reaches the AI step limit unless a person answers.** Only a person's answer, resume or review refills the count of AI steps; a chat or an outside AI answering does not, and the stop is the operator's to continue.
+- **A run reaches the AI step limit unless a person answers.** A chat or an outside AI answering no longer refills the count of AI steps, and the stop is the operator's to continue.
 - **ILD no longer ships any allow list.** The network policy starts empty in `monitor`, and **Add allowed hosts from the log** in Settings → Network turns what you saw into allow entries; entries an earlier version seeded remain and can be deleted there.
 - **Upgraded the loop editor's graph library (@xyflow/react) to v13.**
 

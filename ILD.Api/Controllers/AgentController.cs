@@ -61,7 +61,8 @@ namespace ILD.Api.Controllers;
 ///    Only a human saves or rejects one, on the human-only
 ///    <c>LoopTemplateProposalsController</c>,
 ///  - serve an external-agent grant (ADR-0037) as a session of its own: it creates, edits and proposes like a run or chat, and reaches the
-///    worktree, preview, pull request and attachment routes only for the items it created. It has no run or chat, so the loop-variable,
+///    preview, pull request (write) and attachment routes only for the items it created, and the worktree, conversation, review and CI
+///    reads only for those too unless it holds Control, which reads them for any item (ADR-0039). It has no run or chat, so the loop-variable,
 ///    current-loop and chat-clone routes refuse it,
 ///  - read and write per-run loop variables (scoped by the run's token) so one node can hand off state to a later node — the values
 ///    are also exposed to templates as <c>{{Var.&lt;name&gt;}}</c>,
@@ -548,8 +549,8 @@ public class AgentController : ControllerBase, IActionFilter
     }
 
     // Read-only views of a work item's worktree, uncommitted changes included. A fixed set of git commands and one
-    // bounded file read, run through IWorktreeInspector (ADR-0038). Reads of a worktree are not for external-agent
-    // grants: a grant's read access covers the items it created, not their code.
+    // bounded file read, run through IWorktreeInspector (ADR-0038). A grant reads a worktree only for the items it
+    // created, unless it holds Control, which reads any item's worktree (ADR-0039).
 
     [HttpGet("workitems/{id}/worktree/status")]
     public Task<IActionResult> GetWorktreeStatus(string id, [FromServices] IWorktreeInspector inspector, CancellationToken ct)
@@ -1356,9 +1357,9 @@ public class AgentController : ControllerBase, IActionFilter
     //
     // A grant at the Control level drives the work it is handed: it starts any
     // work item, moves one into the work queue, reorders one within its status, and answers a human-feedback
-    // stop, and merges the pull request of an item parked on its PR node. A chat does the same at the control level the operator set for it
-    // (ADR-0042), read at every call. Run agents and the other grant levels are refused. Nothing
-    // else moves: other transitions and link-pr stay with the operator.
+    // stop, merges the pull request of an item parked on its PR node, and pauses, resumes or stops its run. A chat does the same at the control level the operator set for it
+    // (ADR-0042), read at every call. Run agents and the other grant levels are refused. A stop is the operator's Abandon and so
+    // moves the item to Backlog; no other transition and not link-pr is reachable: they stay with the operator.
 
     private async Task<(WorkItemActor? Actor, IActionResult? Error)> ControlActorAsync(string workItemId)
     {

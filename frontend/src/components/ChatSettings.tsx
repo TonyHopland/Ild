@@ -265,7 +265,8 @@ export default function ChatSettings({
           <span className="chat-field-label">Following</span>
           <span className="chat-muted">
             The chat is woken when a followed work item's run parks, completes or fails, or its
-            status changes. A stop at the AI step limit is the operator's to continue.
+            status changes to anything but Running or Human Feedback. A stop at the AI step limit is
+            the operator's to continue.
           </span>
           <div className="dependency-list chat-followed-list">
             {followed.length === 0 && <span className="chat-muted">Nothing followed.</span>}

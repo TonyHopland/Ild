@@ -105,7 +105,7 @@ export default function IldSettings() {
         </div>
         <NumericSettingField
           settingKey={SchedulerSettingKeys.MaxAiTraversals}
-          label="Max AI steps between human interactions"
+          label="Max AI steps without a person answering"
           min={1}
           max={1000}
           fallback={25}
@@ -162,7 +162,7 @@ export default function IldSettings() {
           fallback={6}
         >
           How many automatic attempts a run may spend. Like the AI step cap, the count resets
-          whenever you interact with the run.
+          whenever a person answers or resumes the run.
         </NumericSettingField>
       </section>
 

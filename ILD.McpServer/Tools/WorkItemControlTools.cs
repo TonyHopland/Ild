@@ -45,7 +45,7 @@ public sealed class WorkItemControlTools
         => _ild.PostJsonAsync(Route(workItemId, "human-feedback/input"), new { runId, input });
 
     [McpServerTool(Name = "human_feedback_respond")]
-    [Description("Answer a work item parked in Human Feedback with the Respond output: your text goes back to the agent that asked. Works on any work item for a grant with control of work or a chat at control level 3; a chat at level 2 only on the items it created and the ones on its list. The run is named by runId. Refused like human_feedback_input.")]
+    [Description("Answer a work item parked in Human Feedback with the Respond output: your text goes back to the agent that asked. Works on any work item for a grant with control of work or a chat at control level 3; a chat at level 2 only on the items it created and the ones on its list. The run is named by runId. Refused like human_feedback_input (including at the AI step limit).")]
     public Task<string> HumanFeedbackRespond(
         [Description("The work item waiting for an answer.")] string workItemId,
         [Description("The run the item is parked on.")] string runId,
@@ -53,7 +53,7 @@ public sealed class WorkItemControlTools
         => _ild.PostJsonAsync(Route(workItemId, "human-feedback/respond"), new { runId, input });
 
     [McpServerTool(Name = "human_feedback_reject")]
-    [Description("Answer a work item parked in Human Feedback by rejecting: the run continues along its failure edge with your optional reason. Works on any work item for a grant with control of work or a chat at control level 3; a chat at level 2 only on the items it created and the ones on its list. The run is named by runId. Refused like human_feedback_input.")]
+    [Description("Answer a work item parked in Human Feedback by rejecting: the run continues along its failure edge with your optional reason. Works on any work item for a grant with control of work or a chat at control level 3; a chat at level 2 only on the items it created and the ones on its list. The run is named by runId. Refused like human_feedback_input (including at the AI step limit).")]
     public Task<string> HumanFeedbackReject(
         [Description("The work item waiting for an answer.")] string workItemId,
         [Description("The run the item is parked on.")] string runId,
@@ -61,7 +61,7 @@ public sealed class WorkItemControlTools
         => _ild.PostJsonAsync(Route(workItemId, "human-feedback/reject"), new { runId, input });
 
     [McpServerTool(Name = "human_feedback_edge")]
-    [Description("Answer a work item parked in Human Feedback by taking one of the parked node's named outputs (its buttons). Works on any work item for a grant with control of work or a chat at control level 3; a chat at level 2 only on the items it created and the ones on its list. The run is named by runId. Refused like human_feedback_input, and when the node has no such output.")]
+    [Description("Answer a work item parked in Human Feedback by taking one of the parked node's named outputs (its buttons). Works on any work item for a grant with control of work or a chat at control level 3; a chat at level 2 only on the items it created and the ones on its list. The run is named by runId. Refused like human_feedback_input (including at the AI step limit), and when the node has no such output.")]
     public Task<string> HumanFeedbackEdge(
         [Description("The work item waiting for an answer.")] string workItemId,
         [Description("The run the item is parked on.")] string runId,
