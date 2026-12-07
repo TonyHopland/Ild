@@ -4,7 +4,7 @@ using ModelContextProtocol.Server;
 namespace ILD.McpServer.Tools;
 
 /// <summary>
-/// The tools of an external-agent grant with control of work (ADR-0039): start a work item, queue it, reorder it, merge its pull request and answer a
+/// The tools of an external-agent grant with control of work (ADR-0039): start a work item, queue it, reorder it, merge its pull request, pause, resume or stop its run and answer a
 /// human-feedback stop. They are offered to such a grant only; the agent API refuses everyone else.
 /// </summary>
 [McpServerToolType]
@@ -75,4 +75,25 @@ public sealed class WorkItemControlTools
         [Description("The work item whose pull request to merge.")] string workItemId,
         [Description("Delete the source branch after the merge (default true; best effort).")] bool deleteBranch = true)
         => _ild.PostJsonAsync(Route(workItemId, "pr/merge"), new { deleteBranch });
+
+    [McpServerTool(Name = "pause_run")]
+    [Description("Pause a work item's current run, as the operator's Pause does. The run is named by runId (get_workitem shows the current run). Works on any work item. Refused when that run is not the item's current run, has ended, or is already paused. The pause shows up in the run's events under your grant's name, not in the item's history. Returns the work item.")]
+    public Task<string> PauseRun(
+        [Description("The work item whose run to pause.")] string workItemId,
+        [Description("The item's current run.")] string runId)
+        => _ild.PostJsonAsync(Route(workItemId, "runs/pause"), new { runId });
+
+    [McpServerTool(Name = "resume_run")]
+    [Description("Resume a paused run, as the operator's Resume does. The run is named by runId. Refused when that run is not the item's current run, has ended, is not paused, or is waiting for a human answer (answer it with the human_feedback tools instead). The resume shows up in the run's events under your grant's name, not in the item's history. Returns the work item.")]
+    public Task<string> ResumeRun(
+        [Description("The work item whose run to resume.")] string workItemId,
+        [Description("The item's current run.")] string runId)
+        => _ild.PostJsonAsync(Route(workItemId, "runs/resume"), new { runId });
+
+    [McpServerTool(Name = "stop_run")]
+    [Description("Stop a work item's current run the way the operator's Abandon does. The item goes back to Backlog (in its history under your grant's name) and the run ends but is kept. The run's worktree, local branch and AI session data are removed unless the run is pinned; the remote branch and any pull request stay. Works on any work item. The run is named by runId; refused when it is not the item's current run or has already ended. Returns the work item.")]
+    public Task<string> StopRun(
+        [Description("The work item whose run to stop.")] string workItemId,
+        [Description("The item's current run.")] string runId)
+        => _ild.PostJsonAsync(Route(workItemId, "runs/stop"), new { runId });
 }

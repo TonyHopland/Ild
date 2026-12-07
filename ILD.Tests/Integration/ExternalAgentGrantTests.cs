@@ -440,6 +440,9 @@ public class ExternalAgentGrantTests(ExternalAgentGrantTests.Host host) : IClass
         (HttpMethod.Post, "human-feedback/reject", new { runId = Guid.NewGuid() }),
         (HttpMethod.Post, "human-feedback/edge", new { runId = Guid.NewGuid(), name = "Rework" }),
         (HttpMethod.Post, "pr/merge", new { }),
+        (HttpMethod.Post, "runs/pause", new { runId = Guid.NewGuid() }),
+        (HttpMethod.Post, "runs/resume", new { runId = Guid.NewGuid() }),
+        (HttpMethod.Post, "runs/stop", new { runId = Guid.NewGuid() }),
     ];
 
     [Theory]
@@ -597,6 +600,152 @@ public class ExternalAgentGrantTests(ExternalAgentGrantTests.Host host) : IClass
         Assert.Equal(HttpStatusCode.Forbidden, (await SendAsync(grant, HttpMethod.Put, $"/api/v1/agent/workitems/{id}", new { title = "x", description = "" })).StatusCode);
     }
 
+    private async Task<Guid> SeedRunAsync(string workItemId, LoopRunStatus status = LoopRunStatus.Running, bool paused = false)
+    {
+        using var scope = host.Factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var template = new LoopTemplate { Id = Guid.NewGuid(), Name = $"run-template-{Guid.NewGuid():N}" };
+        var version = new LoopTemplateVersion { Id = Guid.NewGuid(), LoopTemplateId = template.Id, VersionNumber = 1, CreatedAt = DateTime.UtcNow };
+        var run = new LoopRun
+        {
+            Id = Guid.NewGuid(), WorkItemId = workItemId, LoopTemplateVersionId = version.Id, Status = status, IsPaused = paused,
+            StartedAt = DateTime.UtcNow, RepositoryId = host.RepositoryId,
+        };
+        db.AddRange(template, version, run);
+        await db.SaveChangesAsync(Ct);
+        return run.Id;
+    }
+
+    private async Task<LoopRun> RunAsync(Guid runId)
+    {
+        using var scope = host.Factory.Services.CreateScope();
+        return await scope.ServiceProvider.GetRequiredService<AppDbContext>().LoopRuns.AsNoTracking().SingleAsync(r => r.Id == runId, Ct);
+    }
+
+    private async Task<List<string>> RunEventsAsync(Guid runId, EventType type)
+    {
+        using var scope = host.Factory.Services.CreateScope();
+        return await scope.ServiceProvider.GetRequiredService<AppDbContext>().EventLogs
+            .Where(e => e.LoopRunId == runId && e.EventType == type).Select(e => e.Data!).ToListAsync(Ct);
+    }
+
+    [Theory]
+    [InlineData("ReadOnly")]
+    [InlineData("Full")]
+    public async Task A_grant_below_Control_cannot_pause_resume_or_stop_a_run(string scope)
+    {
+        var grant = await CreateGrantAsync(scope: scope);
+        var id = await CreateOperatorItemAsync();
+        var runId = await SeedRunAsync(id);
+
+        foreach (var action in new[] { "pause", "resume", "stop" })
+            Assert.Equal(HttpStatusCode.Forbidden, (await SendAsync(grant, HttpMethod.Post, $"/api/v1/agent/workitems/{id}/runs/{action}", new { runId })).StatusCode);
+        Assert.False((await RunAsync(runId)).IsPaused);
+    }
+
+    [Fact]
+    public async Task A_run_token_cannot_pause_resume_or_stop_a_run()
+    {
+        using var client = host.Factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", host.Factory.Services.IssueAgentToken());
+        var id = await CreateOperatorItemAsync();
+        var runId = await SeedRunAsync(id);
+
+        foreach (var action in new[] { "pause", "resume", "stop" })
+            Assert.Equal(HttpStatusCode.Forbidden,
+                (await client.SendAsync(new HttpRequestMessage(HttpMethod.Post, $"/api/v1/agent/workitems/{id}/runs/{action}") { Content = JsonContent.Create(new { runId }) }, Ct)).StatusCode);
+    }
+
+    [Fact]
+    public async Task A_Control_grant_pauses_and_resumes_a_run_and_the_run_events_name_the_grant()
+    {
+        var grant = await CreateGrantAsync("pauser", scope: "Control");
+        var id = await CreateOperatorItemAsync();
+        var runId = await SeedRunAsync(id);
+
+        var paused = await SendAsync(grant, HttpMethod.Post, $"/api/v1/agent/workitems/{id}/runs/pause", new { runId });
+
+        Assert.Equal(HttpStatusCode.OK, paused.StatusCode);
+        Assert.Equal(id, (await ReadAsync(paused)).GetProperty("id").GetString());
+        Assert.True((await RunAsync(runId)).IsPaused);
+        Assert.Contains("pauser", Assert.Single(await RunEventsAsync(runId, EventType.RunPaused)));
+        // Already paused.
+        Assert.Equal(HttpStatusCode.Conflict, (await SendAsync(grant, HttpMethod.Post, $"/api/v1/agent/workitems/{id}/runs/pause", new { runId })).StatusCode);
+
+        var resumed = await SendAsync(grant, HttpMethod.Post, $"/api/v1/agent/workitems/{id}/runs/resume", new { runId });
+
+        Assert.Equal(HttpStatusCode.OK, resumed.StatusCode);
+        Assert.False((await RunAsync(runId)).IsPaused);
+        Assert.Contains("pauser", Assert.Single(await RunEventsAsync(runId, EventType.RunResumed)));
+        // Not paused any more.
+        Assert.Equal(HttpStatusCode.Conflict, (await SendAsync(grant, HttpMethod.Post, $"/api/v1/agent/workitems/{id}/runs/resume", new { runId })).StatusCode);
+    }
+
+    [Fact]
+    public async Task A_Control_grant_resume_is_refused_while_the_run_waits_for_a_human()
+    {
+        var grant = await CreateGrantAsync(scope: "Control");
+        var id = await CreateOperatorItemAsync();
+        var runId = await SeedRunAsync(id, LoopRunStatus.WaitingHuman, paused: true);
+
+        var response = await SendAsync(grant, HttpMethod.Post, $"/api/v1/agent/workitems/{id}/runs/resume", new { runId });
+
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        Assert.True((await RunAsync(runId)).IsPaused);
+    }
+
+    [Fact]
+    public async Task A_Control_grant_stops_a_run_and_the_item_goes_to_Backlog_with_the_grant_in_its_history()
+    {
+        var grant = await CreateGrantAsync("stopper", scope: "Control");
+        var id = await CreateOperatorItemAsync();
+        Assert.Equal(HttpStatusCode.OK, (await SendAsync(grant, HttpMethod.Post, $"/api/v1/agent/workitems/{id}/queue", new { })).StatusCode);
+        var runId = await SeedRunAsync(id);
+
+        var response = await SendAsync(grant, HttpMethod.Post, $"/api/v1/agent/workitems/{id}/runs/stop", new { runId });
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal("Backlog", (await ReadAsync(response)).GetProperty("status").GetString());
+        var run = await RunAsync(runId);
+        Assert.NotNull(run.CompletedAt);
+        var history = await ReadAsync(await host.Operator.GetAsync($"/api/v1/workitems/{id}/history", Ct));
+        Assert.Contains(history.EnumerateArray(), e =>
+            e.GetProperty("actorKind").GetString() == "ExternalAgent"
+            && e.GetProperty("actorDetail").GetString()!.Contains("stopper")
+            && e.GetProperty("field").GetString() == "status" && e.GetProperty("newValue").GetString() == "Backlog");
+        // The run has ended: a second stop is refused.
+        Assert.Equal(HttpStatusCode.Conflict, (await SendAsync(grant, HttpMethod.Post, $"/api/v1/agent/workitems/{id}/runs/stop", new { runId })).StatusCode);
+    }
+
+    [Theory]
+    [InlineData("pause")]
+    [InlineData("resume")]
+    [InlineData("stop")]
+    public async Task A_Control_grant_run_calls_refuse_a_missing_run_id_an_unknown_item_a_stale_run_and_an_ended_run(string action)
+    {
+        var grant = await CreateGrantAsync(scope: "Control");
+        var id = await CreateOperatorItemAsync();
+        var older = await SeedRunAsync(id, LoopRunStatus.Failed, paused: true);
+        await Task.Delay(20, Ct);
+        var current = await SeedRunAsync(id, paused: true);
+        var route = $"/api/v1/agent/workitems/{id}/runs/{action}";
+
+        Assert.Equal(HttpStatusCode.BadRequest, (await SendAsync(grant, HttpMethod.Post, route, new { })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await SendAsync(grant, HttpMethod.Post, route, new { runId = Guid.Empty })).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await SendAsync(grant, HttpMethod.Post, $"/api/v1/agent/workitems/{Guid.NewGuid()}/runs/{action}", new { runId = current })).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await SendAsync(grant, HttpMethod.Post, route, new { runId = older })).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await SendAsync(grant, HttpMethod.Post, route, new { runId = Guid.NewGuid() })).StatusCode);
+
+        using (var scope = host.Factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            await db.LoopRuns.Where(r => r.Id == current).ExecuteUpdateAsync(s => s.SetProperty(r => r.Status, LoopRunStatus.Completed), Ct);
+        }
+        var ended = await SendAsync(grant, HttpMethod.Post, route, new { runId = current });
+        Assert.Equal(HttpStatusCode.Conflict, ended.StatusCode);
+        Assert.Equal("The run has already ended.", (await ReadAsync(ended)).GetProperty("error").GetString());
+    }
+
     [Fact]
     public async Task The_discovery_document_lists_the_control_routes_and_the_request_fields()
     {
@@ -604,6 +753,9 @@ public class ExternalAgentGrantTests(ExternalAgentGrantTests.Host host) : IClass
 
         Assert.Contains("POST workitems/{id}/start", body);
         Assert.Contains("pr/merge", body);
+        Assert.Contains("runs/pause", body);
+        Assert.Contains("runs/resume", body);
+        Assert.Contains("runs/stop", body);
         Assert.DoesNotContain("merging stay", body);
         Assert.Contains("/edge", body);
         Assert.Contains("tags", body);
