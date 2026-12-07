@@ -1,6 +1,7 @@
 using System.Net;
 using ILD.Api.Authentication;
 using ILD.Api.Middleware;
+using ILD.Api.Services;
 using ILD.Data.Entities;
 using ILD.McpServer;
 using Microsoft.AspNetCore.Hosting.Server;
@@ -24,7 +25,8 @@ public static class ExternalAgentMcp
     public static IServiceCollection AddIldMcpEndpoint(this IServiceCollection services)
     {
         services.AddHttpContextAccessor();
-        services.AddHttpClient(LoopbackClient);
+        // Longer than the longest workitems/changes wait, so the loopback call never gives up before the API answers.
+        services.AddHttpClient(LoopbackClient, client => client.Timeout = TimeSpan.FromSeconds(WorkItemChangeWatcher.MaxWaitSeconds + 60));
         services.AddScoped(sp =>
         {
             var context = sp.GetRequiredService<IHttpContextAccessor>().HttpContext

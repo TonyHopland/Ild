@@ -147,7 +147,7 @@ public class ApiFactory : WebApplicationFactory<Program>
 
             services.RemoveAll<IWorkItemServerClient>();
             services.RemoveAll<IWorkItemServerOptionsResolver>();
-            services.AddSingleton<IWorkItemServerClient>(_serverHarness.Client);
+            services.AddSingleton(SerializedCalls<IWorkItemServerClient>.Wrap(_serverHarness.Client));
             services.AddSingleton<IWorkItemServerOptionsResolver>(_serverHarness.Options);
 
             _configureServices?.Invoke(services);
