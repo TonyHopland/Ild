@@ -1028,6 +1028,7 @@ export interface ChatSettingsChange {
   tools?: string[];
   addWorkItemIds?: string[];
   removeWorkItemIds?: string[];
+  allowCreateWorkItems?: boolean;
 }
 
 export const chatService = {
@@ -1046,17 +1047,20 @@ export const chatService = {
     tools: string[],
     controlLevel?: ChatControlLevel,
     controlledWorkItemIds?: string[],
+    allowCreateWorkItems?: boolean,
   ): Promise<ChatSession> => {
     return api.post<ChatSession>("/chat", {
       aiProviderId,
       tools,
       controlLevel,
       controlledWorkItemIds,
+      allowCreateWorkItems,
     });
   },
 
   /**
-   * Change the chat's tool groups, control level or controlled list; an omitted part is left alone.
+   * Change the chat's tool groups, control level, controlled list or whether it may create work items;
+   * an omitted part is left alone.
    * Only the operator can: the route is not open to an agent. A level or list change holds at once,
    * a tool change from the next turn.
    */

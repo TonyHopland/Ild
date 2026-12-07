@@ -29,7 +29,7 @@ const LEVELS: { level: ChatControlLevel; label: string; hint: string }[] = [
   {
     level: "CreateAndPropose",
     label: "Create and propose",
-    hint: "Create work items and propose edits.",
+    hint: "Propose edits to work items.",
   },
   {
     level: "OwnAndSelected",
@@ -151,18 +151,20 @@ function WorkItemPicker({
 }
 
 /**
- * The chat's settings: tool groups, control level and, at level 2, the controlled list. Shown
- * on the start form and, with the changes applied one by one, in the open chat.
+ * The chat's settings: tool groups, control level, whether it may create work items and, at level 2,
+ * the controlled list. Shown on the start form and, with the changes applied one by one, in the open chat.
  */
 export default function ChatSettings({
   tools,
   level,
+  allowCreate,
   items,
   disabled = false,
   midChat,
   error,
   onToggleTool,
   onLevel,
+  onAllowCreate,
   onAdd,
   onRemove,
   followed = [],
@@ -171,6 +173,8 @@ export default function ChatSettings({
 }: {
   tools: ReadonlySet<string>;
   level: ChatControlLevel;
+  /** Whether the chat may create work items, at any level. */
+  allowCreate: boolean;
   items: ChatControlledItem[];
   disabled?: boolean;
   /** An open chat: a level or list change holds at once, a tool change from the next message. */
@@ -178,6 +182,7 @@ export default function ChatSettings({
   error?: string | null;
   onToggleTool: (key: string) => void;
   onLevel: (level: ChatControlLevel) => void;
+  onAllowCreate: (allow: boolean) => void;
   onAdd: (item: WorkItem) => void;
   onRemove: (workItemId: string) => void;
   /** The work items this chat follows (an open chat only). */
@@ -224,7 +229,24 @@ export default function ChatSettings({
           </label>
         ))}
       </div>
-      {midChat && <span className="chat-muted">Level and list changes apply at once.</span>}
+      <label className="chat-level">
+        <input
+          type="checkbox"
+          checked={allowCreate}
+          disabled={disabled}
+          onChange={(e) => onAllowCreate(e.target.checked)}
+        />
+        <span>
+          Allow creating work items
+          <span className="chat-muted chat-level-hint">
+            {" "}
+            At any level. Off, the chat can still propose edits and control what its level allows.
+          </span>
+        </span>
+      </label>
+      {midChat && (
+        <span className="chat-muted">Level, list and creation changes apply at once.</span>
+      )}
 
       {level === "OwnAndSelected" && (
         <>

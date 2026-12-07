@@ -528,6 +528,11 @@ namespace ILD.Data.Migrations
                     b.Property<Guid>("AiProviderId")
                         .HasColumnType("uuid");
 
+                    b.Property<bool>("AllowCreateWorkItems")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(true);
+
                     b.Property<int>("ControlLevel")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("integer")

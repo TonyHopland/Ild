@@ -62,7 +62,8 @@ public class ChatController : ControllerBase
         try
         {
             var session = await _chat.StartAsync(
-                userId, providerId, request.Tools, request.ControlLevel ?? ChatControlLevel.CreateAndPropose, request.ControlledWorkItemIds, ct);
+                userId, providerId, request.Tools, request.ControlLevel ?? ChatControlLevel.CreateAndPropose, request.ControlledWorkItemIds,
+                request.AllowCreateWorkItems ?? true, ct);
             return Ok(session with { Preparing = _preparations.IsPreparing(session.Id), PreparationError = _preparations.FailureOf(session.Id) });
         }
         catch (InvalidOperationException ex)
@@ -138,7 +139,7 @@ public class ChatController : ControllerBase
     }
 
     /// <summary>
-    /// Change a chat's tool groups, control level or controlled list. Operator-only like every route here: the
+    /// Change a chat's tool groups, control level, controlled list or whether it may create work items. Operator-only like every route here: the
     /// fallback policy turns an agent token away, so an agent cannot change what its own chat may do (ADR-0042).
     /// </summary>
     [HttpPut("{id:guid}/settings")]
@@ -148,7 +149,8 @@ public class ChatController : ControllerBase
 
         try
         {
-            var update = new ChatSettingsUpdate(request.ControlLevel, request.Tools, request.AddWorkItemIds, request.RemoveWorkItemIds);
+            var update = new ChatSettingsUpdate(
+                request.ControlLevel, request.Tools, request.AddWorkItemIds, request.RemoveWorkItemIds, request.AllowCreateWorkItems);
             return await _chat.UpdateSettingsAsync(userId, id, update, ct) ? NoContent() : NotFound();
         }
         catch (InvalidOperationException ex)
@@ -267,6 +269,9 @@ public sealed class StartChatRequest
 
     /// <summary>The work items to put on the chat's controlled list.</summary>
     public string[]? ControlledWorkItemIds { get; set; }
+
+    /// <summary>Whether the chat may create work items; omitted means it may.</summary>
+    public bool? AllowCreateWorkItems { get; set; }
 }
 
 public sealed class UpdateChatSettingsRequest
@@ -280,6 +285,9 @@ public sealed class UpdateChatSettingsRequest
     public string[]? AddWorkItemIds { get; set; }
 
     public string[]? RemoveWorkItemIds { get; set; }
+
+    /// <summary>Whether the chat may create work items; omitted leaves it.</summary>
+    public bool? AllowCreateWorkItems { get; set; }
 }
 
 public sealed class FollowWorkItemRequest

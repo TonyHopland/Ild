@@ -107,7 +107,13 @@ describe("chat control level", () => {
     fireEvent.click(screen.getByRole("button", { name: "Start chat" }));
 
     await waitFor(() =>
-      expect(chatService.start).toHaveBeenCalledWith("p1", ["ild"], "OwnAndSelected", ["WI-7"]),
+      expect(chatService.start).toHaveBeenCalledWith(
+        "p1",
+        ["ild"],
+        "OwnAndSelected",
+        ["WI-7"],
+        true,
+      ),
     );
   });
 
@@ -208,6 +214,53 @@ describe("chat control level", () => {
     fireEvent.click(within(panel()).getByLabelText("Read"));
     await within(panel()).findByText(/Tools: ild → ild, read/);
     expect(chatService.updateSettings).toHaveBeenCalledWith("a", { tools: ["ild", "read"] });
+  });
+
+  test("creating work items is on by default on the start form and can be turned off before starting", async () => {
+    services.aiProviderService.getAll.mockResolvedValue([
+      { id: "p1", name: "Claude", type: "claude-code", isDefault: true },
+    ] as never);
+    chatService.start.mockResolvedValue(chatSession({ id: "n", name: null }));
+    await renderChatBubble();
+    await openChatPanel();
+    await startNewChat();
+
+    const allow = (await screen.findByLabelText(/Allow creating work items/)) as HTMLInputElement;
+    expect(allow.checked).toBe(true);
+    fireEvent.click(screen.getByLabelText(/Full control: all/));
+    fireEvent.click(allow);
+    expect(allow.checked).toBe(false);
+    fireEvent.click(screen.getByRole("button", { name: "Start chat" }));
+
+    await waitFor(() =>
+      expect(chatService.start).toHaveBeenCalledWith("p1", ["ild"], "All", [], false),
+    );
+  });
+
+  test("turning creating work items off and on in the open chat is sent and shown", async () => {
+    openChatAt("All", { allowCreateWorkItems: true });
+    chatService.updateSettings.mockImplementation((_id, change) => {
+      server.sessions.a = {
+        ...server.sessions.a,
+        allowCreateWorkItems: change.allowCreateWorkItems ?? server.sessions.a.allowCreateWorkItems,
+      };
+      return Promise.resolve();
+    });
+    await renderChatBubble();
+    await openChatPanel();
+    await resumeChat("Alpha");
+    const allow = () =>
+      within(panel()).getByLabelText(/Allow creating work items/) as HTMLInputElement;
+    expect(allow().checked).toBe(true);
+
+    fireEvent.click(allow());
+    expect(chatService.updateSettings).toHaveBeenCalledWith("a", { allowCreateWorkItems: false });
+    await waitFor(() => expect(allow().checked).toBe(false));
+    await waitFor(() => expect(allow().disabled).toBe(false));
+
+    fireEvent.click(allow());
+    expect(chatService.updateSettings).toHaveBeenCalledWith("a", { allowCreateWorkItems: true });
+    await waitFor(() => expect(allow().checked).toBe(true));
   });
 
   test("the settings are off while a change is on its way, so two quick tool changes cannot overwrite each other", async () => {

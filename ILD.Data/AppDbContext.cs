@@ -305,6 +305,8 @@ public class AppDbContext : DbContext
             // constraint.
             e.HasIndex(c => c.UserId);
             e.Property(c => c.ControlLevel).HasDefaultValue(ChatControlLevel.CreateAndPropose);
+            // The sentinel is true, so EF writes an explicit false rather than leaving it to the database default.
+            e.Property(c => c.AllowCreateWorkItems).HasDefaultValue(true).HasSentinel(true);
         });
 
         modelBuilder.Entity<ChatMessage>(e =>

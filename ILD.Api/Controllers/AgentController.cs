@@ -1837,10 +1837,15 @@ public class AgentController : ControllerBase, IActionFilter
     }
 
     [HttpPost("workitems")]
-    public async Task<IActionResult> CreateWorkItem([FromBody] AgentWorkItemCreateRequest request)
+    public async Task<IActionResult> CreateWorkItem([FromBody] AgentWorkItemCreateRequest request, [FromServices] IChatControlPolicy chatControl)
     {
         if (!ModelState.IsValid)
             return BadRequest(ModelState);
+
+        // The operator may turn creating off for a chat at any level (ADR-0042). Read from the chat's row on
+        // every call, so a change holds at once, also for a turn already running.
+        if (!await chatControl.MayCreateWorkItemsAsync(Caller))
+            return StatusCode(403, new { error = "This chat may not create work items. The operator can allow it in the chat's settings." });
 
         // We require a real repository here. The WorkItem entity has a
         // [Required] FK to Repository, so passing null/empty would surface

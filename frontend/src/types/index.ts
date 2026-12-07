@@ -1548,6 +1548,8 @@ export interface ChatSession {
   /** Why preparing the container failed, or null/absent when it has not. */
   preparationError?: string | null;
   controlLevel?: ChatControlLevel;
+  /** Whether the chat may create work items; absent means it may. */
+  allowCreateWorkItems?: boolean;
   /** The chat's controlled list, with what each item is now. */
   controlledItems?: ChatControlledItem[];
   /** The work items the chat follows: it is woken when their run parks, completes or fails, or their status changes to anything but Running or Human Feedback. */

@@ -31,4 +31,15 @@ public sealed class ChatControlPolicy : IChatControlPolicy
             _ => false,
         };
     }
+
+    public async Task<bool> MayCreateWorkItemsAsync(AgentCaller caller)
+    {
+        if (caller.ChatSessionId is not { } chat) return true;
+
+        // Read afresh each time like the level, so turning it off holds for a turn already running.
+        return await _db.ChatSessions.AsNoTracking()
+            .Where(c => c.Id == chat)
+            .Select(c => c.AllowCreateWorkItems)
+            .FirstOrDefaultAsync();
+    }
 }

@@ -178,7 +178,7 @@ public sealed class ChatService : IChatService
 
         var session = await _db.ChatSessions.AsNoTracking()
             .Where(c => c.Id == sessionId && c.UserId == userId)
-            .Select(c => new { c.ControlLevel, c.ToolAllowlistCsv, c.ProviderType })
+            .Select(c => new { c.ControlLevel, c.AllowCreateWorkItems, c.ToolAllowlistCsv, c.ProviderType })
             .FirstOrDefaultAsync(ct);
         if (session is null) return false;
 
@@ -190,6 +190,7 @@ public sealed class ChatService : IChatService
         }
 
         var newLevel = update.Level is { } l && l != session.ControlLevel ? l : (ChatControlLevel?)null;
+        var newAllowCreate = update.AllowCreateWorkItems is { } a && a != session.AllowCreateWorkItems ? a : (bool?)null;
         var changes = new List<ChatSettingChange>();
         var at = DateTime.UtcNow;
 
@@ -203,6 +204,12 @@ public sealed class ChatService : IChatService
             await _db.ChatSessions.Where(c => c.Id == sessionId)
                 .ExecuteUpdateAsync(s => s.SetProperty(c => c.ControlLevel, level), ct);
             changes.Add(Change("Control level", LevelName(session.ControlLevel), LevelName(level)));
+        }
+        if (newAllowCreate is { } allowCreate)
+        {
+            await _db.ChatSessions.Where(c => c.Id == sessionId)
+                .ExecuteUpdateAsync(s => s.SetProperty(c => c.AllowCreateWorkItems, allowCreate), ct);
+            changes.Add(Change("Create work items", AllowedName(session.AllowCreateWorkItems), AllowedName(allowCreate)));
         }
         if (newTools is not null)
         {
@@ -264,6 +271,8 @@ public sealed class ChatService : IChatService
         ChatControlLevel.All => "All",
         _ => level.ToString(),
     };
+
+    private static string AllowedName(bool allowed) => allowed ? "Allowed" : "Not allowed";
 
     private static string ListName(IEnumerable<string> items)
         => items.ToList() is { Count: > 0 } list ? string.Join(", ", list) : "none";
@@ -341,11 +350,11 @@ public sealed class ChatService : IChatService
         => _db.ChatSessions.AsNoTracking().Where(c => c.Id == sessionId).Select(c => (string?)c.UserId).FirstOrDefaultAsync(ct);
 
     public Task<ChatSessionView> StartAsync(string userId, Guid aiProviderId, IReadOnlyList<string>? tools, CancellationToken ct = default)
-        => StartAsync(userId, aiProviderId, tools, ChatControlLevel.CreateAndPropose, null, ct);
+        => StartAsync(userId, aiProviderId, tools, ChatControlLevel.CreateAndPropose, null, allowCreateWorkItems: true, ct);
 
     public async Task<ChatSessionView> StartAsync(
         string userId, Guid aiProviderId, IReadOnlyList<string>? tools,
-        ChatControlLevel controlLevel, IReadOnlyList<string>? controlledWorkItemIds, CancellationToken ct = default)
+        ChatControlLevel controlLevel, IReadOnlyList<string>? controlledWorkItemIds, bool allowCreateWorkItems, CancellationToken ct = default)
     {
         if (!Enum.IsDefined(controlLevel))
             throw new InvalidOperationException($"Unknown control level {(int)controlLevel}.");
@@ -370,6 +379,7 @@ public sealed class ChatService : IChatService
             ProviderType = provider.Type,
             ToolAllowlistCsv = string.Join(',', normalizedTools),
             ControlLevel = controlLevel,
+            AllowCreateWorkItems = allowCreateWorkItems,
             ScratchPath = scratchPath,
         };
         _db.ChatSessions.Add(session);
@@ -523,6 +533,7 @@ public sealed class ChatService : IChatService
             FormatProposalDecisions(decidedProposals),
             decidedSuggestions.Format(),
             decidedLoopProposals.Format(),
+            session.AllowCreateWorkItems ? null : NoCreateWorkItemsNote,
             contextPreamble,
             userMessage,
         }.Where(part => part is not null));
@@ -745,6 +756,14 @@ public sealed class ChatService : IChatService
         /// <summary>Open, and this agent session does not hold the guide yet: full brief.</summary>
         NeedsBriefing,
     }
+
+    /// <summary>
+    /// Told on every turn while the operator has turned off creating work items (ADR-0042),
+    /// so the agent proposes instead of trying a create that the server refuses with 403.
+    /// </summary>
+    private const string NoCreateWorkItemsNote =
+        "The operator has not allowed this chat to create work items, so create_workitem will be refused. "
+        + "Propose edits to existing work items instead, or ask the operator to allow creating work items in the chat's settings.";
 
     /// <summary>
     /// The full loop-editor brief, delivered on the turn that first opens the Loop
@@ -1141,5 +1160,6 @@ public sealed class ChatService : IChatService
             AiToolCatalog.ParseAllowlist(session.ToolAllowlistCsv),
             session.CreatedAt,
             messages.Select(ToView).ToList(),
-            ControlLevel: session.ControlLevel);
+            ControlLevel: session.ControlLevel,
+            AllowCreateWorkItems: session.AllowCreateWorkItems);
 }
