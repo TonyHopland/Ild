@@ -10,6 +10,7 @@ using ILD.Core.Services.Implementations.Network;
 using ILD.Core.Services.Implementations.PackageFeeds;
 using ILD.Core.Services.Interfaces;
 using ILD.Core.Services.Remote;
+using ILD.Core.Services.RunHosts;
 using ILD.Data;
 using ILD.Data.DTOs;
 using ILD.Data.Entities;
@@ -215,6 +216,7 @@ public class AgentController : ControllerBase, IActionFilter
                     "Control level only: POST workitems/{id}/start (starts a Ready item, any item), POST workitems/{id}/queue (moves an item into the work queue), POST workitems/{id}/reorder (places an item above or below another; any item, same status)",
                     "Control level only: POST workitems/{id}/human-feedback/input, /respond, /reject, /edge (answer a human-feedback stop; body {runId, input}, /edge also {name}; any item)",
                     "Control level only: POST workitems/{id}/pr/merge (merges the pull request of an item parked on its PR node; optional body {deleteBranch}, default true; any item; refused with 409 and the reason unless CI passed, with no changes requested or conflict; returns {workItem, branchDeleted, warning})",
+                    "Control level only: POST workitems/{id}/runs/pause, /runs/resume, /runs/stop (body {runId}, the item's current run; any item; returns the work item; 409 when runId is not the current run, the run has ended, it is already paused, or (resume) is not paused or waits for a human answer). Stop is the operator's Abandon: the item goes back to Backlog, the run ends but is kept, its worktree, local branch and AI session data are removed unless the run is pinned, and the remote branch and pull request stay",
                 },
             },
             requestFields = new
@@ -222,6 +224,7 @@ public class AgentController : ControllerBase, IActionFilter
                 createWorkItem = "POST workitems: title (required, 1-512 chars), description, repositoryId (required; from GET repositories), tags (a list of strings; the tags pick the loop template that runs the item), dependencies (work item ids), branchNameOverride, baseBranchOverride, loopTemplateId, createdByLoopRunId (ignored for a grant).",
                 updateWorkItem = "PUT workitems/{id}: title, description, tags (replaces the list; picks the loop template), branchNameOverride, baseBranchOverride, useExistingBranch.",
                 reorderWorkItem = "POST workitems/{id}/reorder: aboveId and/or belowId (at least one: the id of the work item this one goes directly after / directly before). With aboveId the item lands directly after that card in the whole board order, otherwise directly before belowId. The item keeps its status; a request that would change it is refused.",
+                runControl = "POST workitems/{id}/runs/pause, /resume and /stop: runId (required: the item's current run).",
                 humanFeedback = "runId (required: the run the item is parked on), input (optional text, at most 8192 chars), name (the output name, /edge only).",
             },
             mcp = new
@@ -234,9 +237,9 @@ public class AgentController : ControllerBase, IActionFilter
             {
                 "You are your own session: you edit and delete only the work items you created. Everything else is changed by proposing, and a human approves or rejects each proposal.",
                 "You have no loop run or chat: loop variables, the current loop and chat clones are not available. Transitions other than into the work queue and linking a pull request stay with the operator.",
-                "There are three levels. Read only: reads, nothing else. Read, create and propose: also creates and edits work items of your own and proposes. Control of work: also starts any work item, queues it, reorders it, answers human-feedback stops and merges a green pull request, so you can drive an item from Backlog to done. A request above your level answers 403.",
+                "There are three levels. Read only: reads, nothing else. Read, create and propose: also creates and edits work items of your own and proposes. Control of work: also starts any work item, queues it, reorders it, answers human-feedback stops and merges a green pull request, and pauses, resumes and stops a run, so you can drive an item from Backlog to done. A request above your level answers 403.",
                 "Order: priority is the item's place in the board order and the lowest priority runs first; the scheduler starts the top-most Ready item. GET workitems?orderBy=priority returns items in that run order. Queueing keeps an item's place and a new item lands above every other one, so items queued in creation order run newest first; use reorder to set the order.",
-                "A grant that can start, queue, reorder, answer and merge acts on any work item, not only its own, and its starts, queue moves, answers and merges appear in the item's history under this grant's name. A reorder is not a history entry; it is only audited in the grant's activity.",
+                "A grant that can start, queue, reorder, answer, merge and stop acts on any work item, not only its own, and its starts, queue moves, answers, merges and stops appear in the item's history under this grant's name. A reorder is not a history entry; it is only audited in the grant's activity. A pause or resume is not in the item's history either: it is an event of the run, under the grant's name, and in the grant's activity.",
                 "Every request is audited under the grant, and each grant has a request budget per minute (429 when it is spent).",
             },
         });
@@ -1269,7 +1272,7 @@ public class AgentController : ControllerBase, IActionFilter
     private async Task<(WorkItemActor? Actor, IActionResult? Error)> ControlActorAsync()
     {
         if (!Caller.HasControlGrant)
-            return (null, StatusCode(403, new { error = "Only an external-agent grant with control of work can start work items, queue them, reorder them, answer human feedback or merge a pull request." }));
+            return (null, StatusCode(403, new { error = "Only an external-agent grant with control of work can start work items, queue them, reorder them, answer human feedback, merge a pull request, or pause, resume and stop a run." }));
         return await _sessions.ActorAsync(Caller) is { Kind: RemoteWorkItemActorKind.ExternalAgent } actor
             ? (actor, null)
             : (null, StatusCode(403, new { error = "This grant no longer exists." }));
@@ -1394,6 +1397,78 @@ public class AgentController : ControllerBase, IActionFilter
                 ReorderOutcome.TransitionRefused => BadRequest(new { error = "Transition not allowed" }),
                 _ => await _workItems.GetWorkItemAsync(id) is { } moved ? Ok(moved) : NotFound(),
             };
+        }
+        catch (HttpRequestException ex)
+        {
+            return WorkItemServerUnreachable(ex);
+        }
+    }
+
+    /// <summary>Pause the item's current run, as the operator's Pause does. The run's events say who.</summary>
+    [HttpPost("workitems/{id}/runs/pause")]
+    public Task<IActionResult> PauseRun(
+        string id, [FromBody] AgentRunRequest request, [FromServices] ILoopEngine engine,
+        [FromServices] IEventLogService events, [FromServices] ILogger<AgentController> logger)
+        => ControlRunAsync(id, request,
+            run => run.IsPaused ? Conflict(new { error = "The run is already paused." }) : null,
+            async (run, actor) =>
+            {
+                await engine.PauseRunAsync(run.Id);
+                await events.TryAppendAsync(run.Id, EventType.RunPaused, $"Run paused by {GrantName(actor)}", logger);
+            });
+
+    /// <summary>Resume the item's paused run, as the operator's Resume does. The run's events say who.</summary>
+    [HttpPost("workitems/{id}/runs/resume")]
+    public Task<IActionResult> ResumeRun(
+        string id, [FromBody] AgentRunRequest request, [FromServices] ILoopEngine engine,
+        [FromServices] IEventLogService events, [FromServices] ILogger<AgentController> logger)
+        => ControlRunAsync(id, request,
+            run => run.Status == LoopRunStatus.WaitingHuman ? Conflict(new { error = "The run is waiting for a human answer; answer it instead." })
+                : !run.IsPaused ? Conflict(new { error = "The run is not paused." })
+                : PredatesContainersException.Applies(HttpContext.RequestServices.GetRunHolders(), run.WorktreePath)
+                    ? BadRequest(new { error = PredatesContainersException.Text })
+                : null,
+            async (run, actor) =>
+            {
+                await engine.ResumeRunAsync(run.Id);
+                await events.TryAppendAsync(run.Id, EventType.RunResumed, $"Run resumed by {GrantName(actor)}", logger);
+            });
+
+    /// <summary>
+    /// Stop the item's current run the way the operator's Abandon does: the item goes back to Backlog (in its history under the
+    /// grant's name) and the run ends but is kept. The worktree, local branch and AI session data are removed unless the run is
+    /// pinned; the remote branch and any pull request stay.
+    /// </summary>
+    [HttpPost("workitems/{id}/runs/stop")]
+    public Task<IActionResult> StopRun(string id, [FromBody] AgentRunRequest request)
+        => ControlRunAsync(id, request, _ => null, (_, actor) => _workItems.CleanupToBacklogAsync(actor, id));
+
+    private static string GrantName(WorkItemActor actor) => actor.Detail ?? actor.Username;
+
+    /// <summary>Check the named run is the item's live current run, apply <paramref name="act"/>, and return the item read back.</summary>
+    private async Task<IActionResult> ControlRunAsync(
+        string id, AgentRunRequest? request, Func<LoopRun, IActionResult?> refuse, Func<LoopRun, WorkItemActor, Task> act)
+    {
+        var (actor, error) = await ControlActorAsync();
+        if (actor is null)
+            return error!;
+        if (request?.RunId is not { } runId || runId == Guid.Empty)
+            return BadRequest(new { error = "The request must name the run (runId)." });
+
+        try
+        {
+            if (await _workItems.GetWorkItemAsync(id) is null)
+                return NotFound();
+            var run = await _runs.GetLatestByWorkItemAsync(id);
+            if (run is null || run.Id != runId)
+                return Conflict(new { error = "That is not the item's current run." });
+            if (run.Status is LoopRunStatus.Completed or LoopRunStatus.Failed or LoopRunStatus.Cancelled)
+                return Conflict(new { error = "The run has already ended." });
+            if (refuse(run) is { } refusal)
+                return refusal;
+
+            await act(run, actor);
+            return await _workItems.GetWorkItemAsync(id) is { } item ? Ok(item) : NotFound();
         }
         catch (HttpRequestException ex)
         {
