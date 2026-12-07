@@ -215,6 +215,8 @@ public class AgentController : ControllerBase, IActionFilter
                     "POST workitems/{id}/edit-proposals, GET workitems/{id}/edit-proposals (propose an edit to any item; a human decides)",
                     "GET repositories, GET loop-templates, GET loop-runs, GET global-variables",
                     "POST global-variables/proposals, POST loop-templates/proposals, POST workitems/{id}/human-input-proposals (a human decides)",
+                    "GET loop-runs/{id}[?fullText=true] (a run's path, feedback and pull request; fullText=true returns feedback texts uncut; the pull request carries ci, headSha and failedChecks with their checkId)",
+                    "Control level reads any item; other levels only items this grant created (the worktree reads are refused below Control): GET workitems/{id}?includeConversation=true, GET workitems/{id}/pr-review, GET workitems/{id}/ci-log?checkId=, GET workitems/{id}/worktree/status, /diff, /file, /search, /log, /commits/{sha}",
                     "Control level only: POST workitems/{id}/start (starts a Ready item, any item), POST workitems/{id}/queue (moves an item into the work queue), POST workitems/{id}/reorder (places an item above or below another; any item, same status)",
                     "Control level only: POST workitems/{id}/human-feedback/input, /respond, /reject, /edge (answer a human-feedback stop; body {runId, input}, /edge also {name}; any item)",
                     "Control level only: POST workitems/{id}/pr/merge (merges the pull request of an item parked on its PR node; optional body {deleteBranch}, default true; any item; refused with 409 and the reason unless CI passed, with no changes requested or conflict; returns {workItem, branchDeleted, warning})",
@@ -240,7 +242,7 @@ public class AgentController : ControllerBase, IActionFilter
             {
                 "You are your own session: you edit and delete only the work items you created. Everything else is changed by proposing, and a human approves or rejects each proposal.",
                 "You have no loop run or chat: loop variables, the current loop and chat clones are not available. Transitions other than into the work queue, the move to Backlog that stopping a run makes, and linking a pull request stay with the operator.",
-                "There are three levels. Read only: reads, nothing else. Read, create and propose: also creates and edits work items of your own and proposes. Control of work: also starts any work item, queues it, reorders it, answers human-feedback stops and merges a green pull request, and pauses, resumes and stops a run, so you can drive an item from Backlog to done. A request above your level answers 403.",
+                "There are three levels. Read only: reads, nothing else. Read, create and propose: also creates and edits work items of your own and proposes. Control of work: also starts any work item, queues it, reorders it, answers human-feedback stops and merges a green pull request, and pauses, resumes and stops a run, so you can drive an item from Backlog to done. It also reads, for any item, what it steers: the worktree, the latest run's conversation, the pull request review and the CI log. A request above your level answers 403.",
                 "Order: priority is the item's place in the board order and the lowest priority runs first; the scheduler starts the top-most Ready item. GET workitems?orderBy=priority returns items in that run order. Queueing keeps an item's place and a new item lands above every other one, so items queued in creation order run newest first; use reorder to set the order.",
                 "A grant that can start, queue, reorder, answer, merge and stop acts on any work item, not only its own, and its starts, queue moves, answers, merges and stops appear in the item's history under this grant's name. A reorder is not a history entry; it is only audited in the grant's activity. A pause or resume is not in the item's history either: it is an event of the run, under the grant's name, and in the grant's activity.",
                 "Every request is audited under the grant, and each grant has a request budget per minute (429 when it is spent).",
@@ -421,7 +423,7 @@ public class AgentController : ControllerBase, IActionFilter
         [FromQuery] bool includeConversation = false,
         [FromQuery] bool includeHistory = false)
     {
-        if (includeConversation && await CallerMayTouchAsync(id) is { } forbidden)
+        if (includeConversation && await CallerMayReadAsync(id) is { } forbidden)
             return forbidden;
 
         var wi = await _workItems.GetWorkItemAsync(id);
@@ -579,9 +581,9 @@ public class AgentController : ControllerBase, IActionFilter
 
     private async Task<IActionResult> ReadWorktreeAsync(string id, Func<Task<WorktreeReadResult>> read)
     {
-        if (User.IsInRole(IldAuthentication.ExternalAgentRole))
+        if (User.IsInRole(IldAuthentication.ExternalAgentRole) && !Caller.HasControlGrant)
             return StatusCode(403, new { error = "An external-agent grant cannot read a worktree." });
-        if (await CallerMayTouchAsync(id) is { } forbidden)
+        if (await CallerMayReadAsync(id) is { } forbidden)
             return forbidden;
 
         var result = await read();
@@ -745,7 +747,7 @@ public class AgentController : ControllerBase, IActionFilter
         [FromQuery] int tailLines = PrCiLogService.DefaultTailLines,
         [FromQuery] int offset = 0)
     {
-        if (await CallerMayTouchAsync(id) is { } forbidden)
+        if (await CallerMayReadAsync(id) is { } forbidden)
             return forbidden;
 
         if (string.IsNullOrWhiteSpace(checkId))
@@ -783,7 +785,7 @@ public class AgentController : ControllerBase, IActionFilter
         [FromServices] IPrReviewService reviews,
         [FromQuery] string? sinceCommit = null)
     {
-        if (await CallerMayTouchAsync(id) is { } forbidden)
+        if (await CallerMayReadAsync(id) is { } forbidden)
             return forbidden;
 
         var workItem = await _workItems.GetWorkItemAsync(id);
@@ -1219,12 +1221,13 @@ public class AgentController : ControllerBase, IActionFilter
     /// </summary>
     [HttpGet("loop-runs/{id}")]
     public async Task<IActionResult> GetLoopRun(
-        string id, [FromServices] ILoopRunDigestService digests, CancellationToken cancellationToken)
+        string id, [FromServices] ILoopRunDigestService digests, CancellationToken cancellationToken,
+        [FromQuery] bool fullText = false)
     {
         if (!Guid.TryParse(id, out var runId))
             return BadRequest(new { error = $"Invalid run id '{id}'; expected a GUID." });
 
-        var digest = await digests.GetAsync(runId, cancellationToken);
+        var digest = await digests.GetAsync(runId, cancellationToken, fullText);
         return digest == null ? NotFound(new { error = $"Loop run not found: {runId}" }) : Ok(digest);
     }
 
@@ -2298,6 +2301,11 @@ public class AgentController : ControllerBase, IActionFilter
 
     private async Task<IActionResult?> CallerMayTouchAsync(string workItemId)
         => await _sessions.ReachRefusalAsync(Caller, workItemId) is { } refusal
+            ? StatusCode(403, new { error = refusal })
+            : null;
+
+    private async Task<IActionResult?> CallerMayReadAsync(string workItemId)
+        => await _sessions.ReadReachRefusalAsync(Caller, workItemId) is { } refusal
             ? StatusCode(403, new { error = refusal })
             : null;
 

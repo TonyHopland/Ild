@@ -21,9 +21,10 @@ export const GRANT_SCOPES: { value: ExternalAgentGrantScope; label: string; allo
   },
   {
     value: "Control",
-    label: "Control of work (start, reorder, answer, merge, pause and stop)",
+    label:
+      "Control of work (start, reorder, answer, merge, pause and stop; reads their code, conversation, review and CI)",
     allows:
-      "Can also start, queue and reorder any work item (within its status), answer its human-feedback questions and merge the pull request of an item parked on its PR node once CI has passed, and pause, resume or stop a run (a stop sends the item back to Backlog and removes the run's worktree), so it can drive work to done without you. Starting work spends AI provider money. Settings stay with you.",
+      "Can also start, queue and reorder any work item (within its status), answer its human-feedback questions and merge the pull request of an item parked on its PR node once CI has passed, and pause, resume or stop a run (a stop sends the item back to Backlog and removes the run's worktree), so it can drive work to done without you. It can also read what it steers on any work item: the worktree, the latest run's conversation, the pull request review and its CI checks (read-only). Starting work spends AI provider money. Settings stay with you.",
   },
 ];
 
@@ -46,7 +47,7 @@ export function buildAccessInstructions(access: {
     scope === "ReadOnly"
       ? "This access is read-only: you can read but not create work items or make proposals."
       : scope === "Control"
-        ? "You can read, create work items, and make proposals. You can also start, queue or reorder any work item (reordering keeps its status; the lowest priority runs first) and answer its human-feedback stops (give input, respond, reject, pick an edge). You can also merge the pull request of a work item parked on its PR node (merge_pull_request) once CI has passed, with no changes requested or conflict. You can also pause (pause_run), resume (resume_run) or stop (stop_run) the current run of any work item by its run id; use stop to undo a start: the item goes back to Backlog and the run's worktree, local branch and AI session data are removed (the remote branch and pull request stay). Other status changes stay with the operator."
+        ? "You can read, create work items, and make proposals. You can also start, queue or reorder any work item (reordering keeps its status; the lowest priority runs first) and answer its human-feedback stops (give input, respond, reject, pick an edge). You can also merge the pull request of a work item parked on its PR node (merge_pull_request) once CI has passed, with no changes requested or conflict. You can also pause (pause_run), resume (resume_run) or stop (stop_run) the current run of any work item by its run id; use stop to undo a start: the item goes back to Backlog and the run's worktree, local branch and AI session data are removed (the remote branch and pull request stay). You can also read, for any work item, its worktree (get_worktree_status, get_worktree_diff, read_worktree_file, search_worktree, get_worktree_log, get_worktree_commit), the latest run's conversation (get_workitem with includeConversation), the pull request review (get_pr_review) and a failing check's log (get_ci_log, with the checkId from get_loop_run's pr.failedChecks); get_loop_run with fullText returns feedback texts whole. Other status changes stay with the operator."
         : "You can read, create work items in the Backlog, and make proposals. You cannot start work.",
     "Never put the token in a URL.",
   ].join("\n");

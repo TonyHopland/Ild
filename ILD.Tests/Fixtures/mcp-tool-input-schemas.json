@@ -287,6 +287,11 @@
       "runId": {
         "description": "Loop run GUID (from list_loop_runs).",
         "type": "string"
+      },
+      "fullText": {
+        "description": "Return human-feedback texts and the feedback reason whole instead of cut at 2,000 characters (default false).",
+        "type": "boolean",
+        "default": false
       }
     },
     "required": [

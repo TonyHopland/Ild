@@ -96,7 +96,12 @@ public sealed record LoopRunPrDigest(
     bool? ChangesRequested,
     RemotePrCiStatus? Ci,
     DateTime? FetchedAt,
-    IReadOnlyList<LoopRunPrComment> Comments);
+    IReadOnlyList<LoopRunPrComment> Comments,
+    string? HeadSha,
+    IReadOnlyList<LoopRunPrFailedCheck> FailedChecks);
+
+/// <summary>A failing check of the run's pull request; <see cref="CheckId"/> goes to the CI-log read.</summary>
+public sealed record LoopRunPrFailedCheck(string Name, string Conclusion, string? Url, string? Summary, string? CheckId);
 
 public sealed record LoopRunPrComment(
     string Kind,

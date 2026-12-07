@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **An outside AI with control of work can read what it steers.** It reads the worktree, conversation, pull request review and CI checks of any work item, and can read a feedback text in full.
 - **Set how much a chat controls.** Pick a control level and a list of work items when you start a chat or later from its settings, where its tool groups can now be changed too.
 - **Browse repositories from a regular chat.** Tick **Repositories** when starting a chat to let it clone and read your repos.
 - **An outside AI session can merge a green pull request.** A grant with control of work merges the pull request of an item waiting on its PR step once CI has passed.

@@ -166,6 +166,26 @@ public sealed class AgentSessionResolverTests : IDisposable
     }
 
     [Fact]
+    public async Task A_Control_grant_reads_any_item_and_the_other_levels_read_only_their_own()
+    {
+        var grant = Guid.NewGuid();
+        _world.WorkItem("WI-made", grant: grant);
+        _world.WorkItem("WI-other", grant: Guid.NewGuid());
+        _world.WorkItem("WI-pre-existing");
+
+        foreach (var id in new[] { "WI-made", "WI-other", "WI-pre-existing" })
+            Assert.Null(await _world.Resolver.ReadReachRefusalAsync(AgentSessionWorld.Grant(grant, ExternalAgentGrantScope.Control), id));
+
+        foreach (var scope in new[] { ExternalAgentGrantScope.Full, ExternalAgentGrantScope.ReadOnly })
+        {
+            var caller = AgentSessionWorld.Grant(grant, scope);
+            Assert.Null(await _world.Resolver.ReadReachRefusalAsync(caller, "WI-made"));
+            Assert.NotNull(await _world.Resolver.ReadReachRefusalAsync(caller, "WI-other"));
+            Assert.NotNull(await _world.Resolver.ReadReachRefusalAsync(caller, "WI-pre-existing"));
+        }
+    }
+
+    [Fact]
     public async Task A_chat_and_a_user_reach_any_item_and_an_unknown_item_passes_for_the_route_to_answer_404()
     {
         _world.WorkItem("WI-1");

@@ -432,12 +432,15 @@ public class AgentRetroReadApiTests(SharedApiFactory factory) : IClassFixture<Sh
             run.ExternalActionResult = "SECRET-EXTERNAL-RESULT";
             run.PrUrl = "https://forge.example.com/acme/app/pulls/7";
             run.PrSnapshot = PrSnapshotJson.Serialize(new RemotePrSnapshot(
-                "Title", "Body", "open", false, true, "clean", RemotePrCiStatus.Failed, [], false, true,
+                "Title", "Body", "open", false, true, "clean", RemotePrCiStatus.Failed, [new RemotePrCheck("build", "failure", "https://ci.example.com/1", "It broke.", "chk-9")], false, true,
                 [
                     new RemotePrConversationEntry("review", "rev", "Rename the helper.", t0.AddHours(1), "CHANGES_REQUESTED"),
                     new RemotePrConversationEntry("comment", "bot", longComment, t0.AddHours(2), null),
                 ],
-                t0.AddHours(3)));
+                t0.AddHours(3))
+            {
+                HeadSha = "abc1234",
+            });
             db.LoopRunVariables.Add(new LoopRunVariable { LoopRunId = run.Id, Name = "secret", Value = "SECRET-VARIABLE-VALUE" });
 
             // Added out of order: the response must follow execution order.
@@ -571,6 +574,12 @@ public class AgentRetroReadApiTests(SharedApiFactory factory) : IClassFixture<Sh
         AssertCut(comments[1], "body", longComment);
 
         Assert.DoesNotContain("SECRET-", raw);
+
+        var full = await GetOkAsync(client, $"/api/v1/agent/loop-runs/{runId}?fullText=true");
+        var fullFeedback = full.GetProperty("feedback").EnumerateArray().ToArray();
+        Assert.Equal(overText, fullFeedback[2].GetProperty("text").GetString());
+        Assert.False(IsTruncated(fullFeedback[2], "text"));
+        AssertCut(full.GetProperty("pr").GetProperty("comments").EnumerateArray().ToArray()[1], "body", longComment);
     }
 
     [Fact]
@@ -578,7 +587,7 @@ public class AgentRetroReadApiTests(SharedApiFactory factory) : IClassFixture<Sh
     {
         var client = await factory.CreateAuthenticatedClientAsync();
 
-        Guid merged, noPr;
+        Guid merged, noPr, oldSnapshot;
         using (var scope = factory.Services.CreateScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
@@ -588,8 +597,12 @@ public class AgentRetroReadApiTests(SharedApiFactory factory) : IClassFixture<Sh
             withPr.PrUrl = "https://forge.example.com/acme/app/pulls/8";
             withPr.IsPrMerged = true;
             var without = AddRun(db, v.Id, LoopRunStatus.Completed, At(6, 1, 11), At(6, 1, 11));
+            var old = AddRun(db, v.Id, LoopRunStatus.Completed, At(6, 1, 12), At(6, 1, 12));
+            old.PrUrl = "https://forge.example.com/acme/app/pulls/9";
+            // Stored before failed checks were recorded: no failedChecks field at all.
+            old.PrSnapshot = "{\"State\":\"open\",\"Merged\":false,\"Ci\":\"Pending\",\"Approved\":false,\"ChangesRequested\":false,\"Conversation\":[],\"FetchedAt\":\"2026-06-01T12:00:00Z\"}";
             await db.SaveChangesAsync(Ct);
-            (merged, noPr) = (withPr.Id, without.Id);
+            (merged, noPr, oldSnapshot) = (withPr.Id, without.Id, old.Id);
         }
 
         var pr = (await GetOkAsync(client, $"/api/v1/agent/loop-runs/{merged}")).GetProperty("pr");
@@ -598,6 +611,10 @@ public class AgentRetroReadApiTests(SharedApiFactory factory) : IClassFixture<Sh
         foreach (var field in new[] { "state", "approved", "changesRequested", "ci", "fetchedAt" })
             Assert.True(IsNullOrMissing(pr, field), $"pr.{field} should be null without a snapshot");
         Assert.Empty(pr.GetProperty("comments").EnumerateArray());
+
+        var legacy = (await GetOkAsync(client, $"/api/v1/agent/loop-runs/{oldSnapshot}")).GetProperty("pr");
+        Assert.Equal("Pending", legacy.GetProperty("ci").GetString(), ignoreCase: true);
+        Assert.Empty(legacy.GetProperty("failedChecks").EnumerateArray());
 
         var none = await GetOkAsync(client, $"/api/v1/agent/loop-runs/{noPr}");
         Assert.True(IsNullOrMissing(none, "pr"));
