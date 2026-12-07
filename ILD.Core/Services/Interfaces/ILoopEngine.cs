@@ -66,6 +66,9 @@ public interface ILoopEngine
     /// </summary>
     Task<string?> StopRunAsync(Guid runId, string reason);
 
+    /// <summary><see cref="StopRunAsync(Guid, string)"/> on behalf of a chat, which is not woken by the stop it made itself (ADR-0043).</summary>
+    Task<string?> StopRunAsync(Guid runId, string reason, Guid actorChatSessionId);
+
     /// <summary>
     /// <see cref="StopRunAsync"/>, then park the work item in HumanFeedback for
     /// a human to pick up — what the UI's cancel button means.

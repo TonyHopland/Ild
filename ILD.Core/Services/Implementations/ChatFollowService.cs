@@ -76,6 +76,16 @@ public sealed class ChatFollowService : IChatFollowService
                 return new(ChatFollowOutcome.Followed);
             throw;
         }
+        // The item may have reached Done, or been deleted, between the read above and the insert; a change published in
+        // between found no follow to end, so the follow is ended here.
+        var current = await _workItems.GetWorkItemAsync(workItemId);
+        if (current is null || current.Status == RemoteWorkItemStatus.Done)
+        {
+            await _db.ChatFollowedWorkItems.Where(f => f.ChatSessionId == chatSessionId && f.WorkItemId == workItemId).ExecuteDeleteAsync(CancellationToken.None);
+            return current is null
+                ? new(ChatFollowOutcome.ItemNotFound, $"Work item not found: {workItemId}")
+                : new(ChatFollowOutcome.ItemDone, "The work item is done: nothing more will happen to it.");
+        }
         await _notifier.SettingsChangedAsync(owner, chatSessionId);
         return new(ChatFollowOutcome.Followed);
     }
@@ -122,49 +132,57 @@ public sealed class ChatFollowService : IChatFollowService
 
     public async Task RecordAsync(WorkItemChange change, CancellationToken ct = default)
     {
-        if (!WakesAChat(change)) return;
+        // The item is done: the follows end with the final wake-up, whoever made the change.
+        var endsFollows = change.Kind == WorkItemChangeKind.Completed || change is { Kind: WorkItemChangeKind.StatusChanged, Status: RemoteWorkItemStatus.Done };
+        var wakes = WakesAChat(change);
+        if (!wakes && !endsFollows) return;
         var followers = await _db.ChatFollowedWorkItems.AsNoTracking()
             .Where(f => f.WorkItemId == change.WorkItemId).Select(f => f.ChatSessionId).ToListAsync(ct);
         if (followers.Count == 0) return;
 
-        // Reading the item can fail; the wake-up is then queued anyway, so a failed read loses nothing. The chat's level is
-        // read again at every call it makes.
-        WorkItemView? item = null;
-        var itemKnown = true;
-        try { item = await _workItems.GetWorkItemAsync(change.WorkItemId); }
-        catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException or TaskCanceledException)
-        {
-            itemKnown = false;
-            _log.LogWarning(ex, "Could not read work item {WorkItemId} to check who may follow it; queueing its wake-up anyway", change.WorkItemId);
-        }
-        var payload = JsonSerializer.Serialize(change);
-        var now = DateTime.UtcNow;
         var ended = new List<Guid>();
-        foreach (var chat in followers)
+        var wakeUps = new List<ChatWakeUp>();
+        if (wakes)
         {
-            if (itemKnown && (item is null || !await MayControlAsync(chat, item)))
+            // Reading the item can fail; the wake-up is then queued anyway, so a failed read loses nothing. The chat's level is
+            // read again at every call it makes.
+            WorkItemView? item = null;
+            var itemKnown = true;
+            try { item = await _workItems.GetWorkItemAsync(change.WorkItemId); }
+            catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException or TaskCanceledException)
             {
-                // The level no longer covers the item (or the item is gone): the follow ends instead of waking the chat.
-                await _db.ChatFollowedWorkItems.Where(f => f.ChatSessionId == chat && f.WorkItemId == change.WorkItemId).ExecuteDeleteAsync(ct);
-                await DropPendingAsync(chat, [change.WorkItemId], ct);
-                ended.Add(chat);
-                continue;
+                itemKnown = false;
+                _log.LogWarning(ex, "Could not read work item {WorkItemId} to check who may follow it; queueing its wake-up anyway", change.WorkItemId);
             }
-            _db.ChatWakeUps.Add(new ChatWakeUp
+            var payload = JsonSerializer.Serialize(change);
+            var now = DateTime.UtcNow;
+            foreach (var chat in followers)
             {
-                Id = Guid.NewGuid(),
-                ChatSessionId = chat,
-                WorkItemId = change.WorkItemId,
-                RunId = change.RunId,
-                Kind = change.Kind.ToString(),
-                Payload = payload,
-                CreatedAt = now,
-            });
+                if (itemKnown && (item is null || !await MayControlAsync(chat, item)))
+                {
+                    // The level no longer covers the item (or the item is gone): the follow ends instead of waking the chat.
+                    await _db.ChatFollowedWorkItems.Where(f => f.ChatSessionId == chat && f.WorkItemId == change.WorkItemId).ExecuteDeleteAsync(ct);
+                    await DropPendingAsync(chat, [change.WorkItemId], ct);
+                    ended.Add(chat);
+                    continue;
+                }
+                // A chat is not told of what it did itself: that would cost it a turn to hear it.
+                if (chat == change.ActorChatSessionId) continue;
+                wakeUps.Add(new ChatWakeUp
+                {
+                    Id = Guid.NewGuid(),
+                    ChatSessionId = chat,
+                    WorkItemId = change.WorkItemId,
+                    RunId = change.RunId,
+                    Kind = change.Kind.ToString(),
+                    Payload = payload,
+                    CreatedAt = now,
+                });
+            }
+            await SaveWakeUpsAsync(wakeUps, ct);
         }
-        await _db.SaveChangesAsync(ct);
 
-        // The item is done: the final wake-up is queued above, and the follow ends with it.
-        if (change.Kind == WorkItemChangeKind.Completed || change is { Kind: WorkItemChangeKind.StatusChanged, Status: RemoteWorkItemStatus.Done })
+        if (endsFollows)
         {
             await _db.ChatFollowedWorkItems.Where(f => f.WorkItemId == change.WorkItemId).ExecuteDeleteAsync(ct);
             ended.AddRange(followers);
@@ -173,13 +191,32 @@ public sealed class ChatFollowService : IChatFollowService
             await NotifyAsync(chat);
     }
 
+    /// <summary>All the wake-ups of one change in a single save, so a failure loses none of them or all of them; tried once more before it is let through.</summary>
+    private async Task SaveWakeUpsAsync(IReadOnlyList<ChatWakeUp> wakeUps, CancellationToken ct)
+    {
+        if (wakeUps.Count == 0) return;
+        _db.ChatWakeUps.AddRange(wakeUps);
+        try
+        {
+            await _db.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateException ex) when (!ct.IsCancellationRequested)
+        {
+            _log.LogWarning(ex, "Could not save {Count} wake-up(s) for work item {WorkItemId}; trying once more", wakeUps.Count, wakeUps[0].WorkItemId);
+            _db.ChangeTracker.Clear();
+            _db.ChatWakeUps.AddRange(wakeUps);
+            await _db.SaveChangesAsync(ct);
+        }
+    }
+
     /// <summary>
     /// The changes a chat is told about. A move to Running or HumanFeedback is already told by the run's own park or
-    /// by the chat's own answer, and a move to Done ends the follow whichever way it was made.
+    /// by the chat's own answer, and a move to Done by a run is told by the run's completion.
     /// </summary>
     private static bool WakesAChat(WorkItemChange change) => change switch
     {
         { Kind: WorkItemChangeKind.StatusChanged, Status: RemoteWorkItemStatus.Running or RemoteWorkItemStatus.HumanFeedback } => false,
+        { Kind: WorkItemChangeKind.StatusChanged, Status: RemoteWorkItemStatus.Done, RunId: not null } => false,
         _ => true,
     };
 

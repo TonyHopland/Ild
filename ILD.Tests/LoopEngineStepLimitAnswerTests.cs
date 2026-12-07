@@ -180,6 +180,7 @@ public class LoopEngineStepLimitAnswerTests
 
         await h.RunAsync();
 
+        await ((ILD.Core.Services.Implementations.LoopEngine)h.Engine).FlushPublishedChangesAsync();
         var stop = Assert.Single(seen);
         Assert.Equal(WorkItemChangeKind.Parked, stop.Kind);
         Assert.Equal(h.WorkItemId, stop.WorkItemId);
@@ -194,6 +195,7 @@ public class LoopEngineStepLimitAnswerTests
         await h.Engine.DeliverHumanFeedbackAsync(h.RunId, waiting.Id, NodeSignal.Custom("Rework", "again"), "again", "Rework", WorkItemActor.Chat("alice", Guid.NewGuid()));
         await h.WaitUntilIdleAsync();
 
+        await ((ILD.Core.Services.Implementations.LoopEngine)h.Engine).FlushPublishedChangesAsync();
         Assert.Equal(2, seen.Count);
         Assert.Equal(WorkItemChangeKind.Parked, seen[1].Kind);
         Assert.Equal(nameof(HaltReason.MaxAiTraversals), seen[1].HaltReason);
@@ -212,6 +214,7 @@ public class LoopEngineStepLimitAnswerTests
             done.Registry.Register(new ScriptedExecutor(NodeType.Cleanup, new NodeOutcome.NodeStarting("cleanup"), new NodeOutcome.Terminal("done")));
             done.SeedRun("c");
             await done.RunAsync();
+            await ((ILD.Core.Services.Implementations.LoopEngine)done.Engine).FlushPublishedChangesAsync();
             Assert.Equal(WorkItemChangeKind.Completed, Assert.Single(seen).Kind);
         }
 
@@ -222,6 +225,7 @@ public class LoopEngineStepLimitAnswerTests
         failed.SeedRun("a");
         await failed.RunAsync();
 
+        await ((ILD.Core.Services.Implementations.LoopEngine)failed.Engine).FlushPublishedChangesAsync();
         var change = Assert.Single(seen);
         Assert.Equal(WorkItemChangeKind.Failed, change.Kind);
         Assert.Equal("Build it", change.NodeLabel);

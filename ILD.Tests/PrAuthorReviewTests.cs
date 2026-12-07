@@ -15,7 +15,7 @@ public class PrAuthorReviewTests
     [Fact]
     public void A_review_time_with_an_offset_comes_back_as_the_same_instant_in_utc()
     {
-        var at = new DateTimeOffset(2026, 1, 2, 10, 0, 0, TimeSpan.FromHours(1)).DateTime;
+        var at = new DateTimeOffset(2026, 1, 2, 10, 0, 0, TimeSpan.FromHours(1)).LocalDateTime; // what a JSON time with an offset is read as
         var counted = PrAuthor.NewChangesRequestedByPerson(Snapshot(Review("tony", at)), null);
 
         Assert.Equal(DateTimeKind.Utc, counted!.Value.Kind);

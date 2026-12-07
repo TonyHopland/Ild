@@ -64,8 +64,10 @@ public sealed class WorkItemChangeWatcher(
             // Before the state is read, so a pulse that follows is never missed.
             var version = feed.Version;
             var current = new List<(WatchedWorkItem Item, string Fingerprint)>();
+            // One request for the whole pass when several items are watched, instead of one per item.
+            var remotes = await ReadRemotesAsync(ids, ct);
             foreach (var id in ids)
-                current.Add(await ReadAsync(id, ct));
+                current.Add(await ReadAsync(id, remotes[id], ct));
 
             var changed = current
                 .Where(c => seen is null || !seen.TryGetValue(c.Item.Id, out var known) || known != c.Fingerprint)
@@ -79,11 +81,22 @@ public sealed class WorkItemChangeWatcher(
         }
     }
 
-    private async Task<(WatchedWorkItem Item, string Fingerprint)> ReadAsync(string id, CancellationToken ct)
+    private async Task<Dictionary<string, RemoteWorkItem?>> ReadRemotesAsync(IReadOnlyList<string> ids, CancellationToken ct)
+    {
+        var options = await serverOptions.ResolveForWorkItemAsync(ids[0], ct);
+        if (ids.Count == 1)
+            return new Dictionary<string, RemoteWorkItem?> { [ids[0]] = await server.GetAsync(options, ids[0], ct) };
+
+        var listed = new Dictionary<string, RemoteWorkItem>();
+        foreach (var item in await server.ListAsync(options, null, null, ct))
+            listed[item.Id] = item;
+        return ids.Distinct().ToDictionary(id => id, id => listed.GetValueOrDefault(id));
+    }
+
+    private async Task<(WatchedWorkItem Item, string Fingerprint)> ReadAsync(string id, RemoteWorkItem? remote, CancellationToken ct)
     {
         // The item's own record only: not the merged view, which reads every run, the preview and the pull requests,
         // and not the history. Any save moves UpdatedAt, which is also what a status that went away and came back changes.
-        var remote = await server.GetAsync(await serverOptions.ResolveForWorkItemAsync(id, ct), id, ct);
         if (remote is null)
             return (new WatchedWorkItem(id, true, null, null, null, false, null), "deleted");
 

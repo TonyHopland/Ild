@@ -127,12 +127,12 @@ public class WorkItemManager : IWorkItemManager
     /// park would pop a needs-attention toast on the card the human just
     /// finished, outliving the status written over it a moment later.
     /// </summary>
-    private async Task StopRunIfActiveAsync(LoopRun run, string reason)
+    private async Task StopRunIfActiveAsync(LoopRun run, string reason, Guid? actorChatSessionId = null)
     {
         if (run.Status is not (LoopRunStatus.Running or LoopRunStatus.WaitingHuman) || _engine is null)
             return;
 
-        try { await _engine.StopRunAsync(run.Id, reason); } catch { /* best effort */ }
+        try { await (actorChatSessionId is { } chat ? _engine.StopRunAsync(run.Id, reason, chat) : _engine.StopRunAsync(run.Id, reason)); } catch { /* best effort */ }
         // StopRunAsync persisted through its own scope; refresh our tracked
         // instance so we don't write stale state back over it.
         try { await _loopRunStore.ReloadAsync(run); } catch { /* row may be gone */ }
@@ -1035,7 +1035,7 @@ public class WorkItemManager : IWorkItemManager
 
         if (prev != actual && _changeFeed is not null)
             await _changeFeed.PublishAsync(new WorkItemChange(workItemId, explicitRun ? currentLoopRunId : null,
-                WorkItemChangeKind.StatusChanged, reason, Status: actual));
+                WorkItemChangeKind.StatusChanged, reason, Status: actual, ActorChatSessionId: actor.ChatSessionId));
 
         if (actual == RemoteWorkItemStatus.HumanFeedback && reason != null)
             await _notifier.HumanFeedbackRequiredAsync(workItemId, reason);
@@ -1280,7 +1280,7 @@ public class WorkItemManager : IWorkItemManager
         var currentRun = await _loopRunStore.GetLatestByWorkItemAsync(workItemId);
 
         if (currentRun != null)
-            await StopRunIfActiveAsync(currentRun, reason);
+            await StopRunIfActiveAsync(currentRun, reason, actor.ChatSessionId);
 
         try
         {
@@ -1779,6 +1779,8 @@ public class WorkItemManager : IWorkItemManager
         }
         catch (InvalidOperationException) { /* No remote — local only. */ }
         await _notifier.WorkItemDeletedAsync(workItemId, affectedIds);
+        if (_changeFeed is not null)
+            await _changeFeed.PublishAsync(new WorkItemChange(workItemId, null, WorkItemChangeKind.StatusChanged, "Work item deleted", ActorChatSessionId: actor.ChatSessionId));
         await _loopRunStore.ClearWorkItemStatusReasonAsync(workItemId);
 
         // Delete all LoopRuns for this work item. Reclaim each run's local

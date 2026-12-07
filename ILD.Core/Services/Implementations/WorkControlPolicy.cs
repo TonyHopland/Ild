@@ -52,6 +52,6 @@ public sealed class WorkControlPolicy : IWorkControlPolicy
         if (!await _chatControl.MayControlAsync(caller, workItem))
             return WorkControlDecision.Refuse(403, "This chat is at level 2: it controls only the work items it created and the ones on its list.");
 
-        return WorkControlDecision.Allow(WorkItemActor.ChatControl(chat.UserId, chat.Name));
+        return WorkControlDecision.Allow(WorkItemActor.ChatControl(chat.UserId, chat.Name, chatId));
     }
 }

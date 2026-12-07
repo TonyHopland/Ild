@@ -180,7 +180,7 @@ public sealed class ChatFollowTests : IDisposable
     }
 
     [Fact]
-    public async Task A_move_to_Done_made_with_a_run_ends_the_follow_and_tells_the_chat()
+    public async Task A_move_to_Done_made_with_a_run_ends_the_follow_without_a_second_wake_up_and_one_made_without_a_run_tells_the_chat()
     {
         var chat = await SeedChatAsync(ChatControlLevel.All);
         Item("WI-1");
@@ -188,7 +188,60 @@ public sealed class ChatFollowTests : IDisposable
 
         await Follows().RecordAsync(new WorkItemChange("WI-1", Guid.NewGuid(), WorkItemChangeKind.StatusChanged, Status: RemoteWorkItemStatus.Done), Ct);
 
+        Assert.Empty(WakeUps());
+        Assert.Empty(Followed(chat));
+
+        var other = await SeedChatAsync(ChatControlLevel.All);
+        await Follows().FollowAsync(other, "WI-1", Ct);
+        await Follows().RecordAsync(new WorkItemChange("WI-1", null, WorkItemChangeKind.StatusChanged, Status: RemoteWorkItemStatus.Done), Ct);
+
         Assert.Equal("StatusChanged", Assert.Single(WakeUps()).Kind);
+        Assert.Empty(Followed(other));
+    }
+
+    [Fact]
+    public async Task A_chat_is_not_woken_by_a_change_it_made_itself_but_another_follower_is()
+    {
+        var actor = await SeedChatAsync(ChatControlLevel.All);
+        var bystander = await SeedChatAsync(ChatControlLevel.All);
+        Item("WI-1");
+        await Follows().FollowAsync(actor, "WI-1", Ct);
+        await Follows().FollowAsync(bystander, "WI-1", Ct);
+
+        await Follows().RecordAsync(new WorkItemChange("WI-1", null, WorkItemChangeKind.StatusChanged, Status: RemoteWorkItemStatus.Backlog, ActorChatSessionId: actor), Ct);
+
+        Assert.Equal(bystander, Assert.Single(WakeUps()).ChatSessionId);
+        Assert.Equal(["WI-1"], Followed(actor));
+    }
+
+    [Fact]
+    public async Task A_follow_made_as_the_item_reaches_Done_or_is_deleted_is_ended()
+    {
+        var chat = await SeedChatAsync(ChatControlLevel.All);
+        Item("WI-1");
+        var workItems = WorkItems();
+        workItems.SetupSequence(w => w.GetWorkItemAsync("WI-1"))
+            .ReturnsAsync(_items["WI-1"])
+            .ReturnsAsync(new WorkItemView { Id = "WI-1", Title = "Title WI-1", Status = RemoteWorkItemStatus.Done });
+        var service = new ChatFollowService(_db.Context, workItems.Object, new ChatControlPolicy(_db.Context), _notifier.Object, NullLogger<ChatFollowService>.Instance);
+
+        var result = await service.FollowAsync(chat, "WI-1", Ct);
+
+        Assert.Equal(ChatFollowOutcome.ItemDone, result.Outcome);
+        Assert.Empty(Followed(chat));
+    }
+
+    [Fact]
+    public async Task An_item_deleted_ends_the_follow_without_a_wake_up()
+    {
+        var chat = await SeedChatAsync(ChatControlLevel.All);
+        Item("WI-1");
+        await Follows().FollowAsync(chat, "WI-1", Ct);
+        _items.Remove("WI-1");
+
+        await Follows().RecordAsync(new WorkItemChange("WI-1", null, WorkItemChangeKind.StatusChanged, "Work item deleted"), Ct);
+
+        Assert.Empty(WakeUps());
         Assert.Empty(Followed(chat));
     }
 
