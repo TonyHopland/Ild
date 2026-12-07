@@ -1,0 +1,23 @@
+using System.ComponentModel.DataAnnotations;
+
+namespace ILD.Data.Entities;
+
+/// <summary>
+/// One work item a <see cref="ChatSession"/> follows (ADR-0043): while it does, a change in the item's run
+/// (it parks, completes or fails) is queued as a <see cref="ChatWakeUp"/> for the chat. A row per chat and work
+/// item, unique on the pair, removed with its chat. The work item lives on another server, so its id is not a
+/// foreign key.
+/// </summary>
+public class ChatFollowedWorkItem
+{
+    [Key]
+    public Guid Id { get; set; }
+
+    public Guid ChatSessionId { get; set; }
+
+    [Required]
+    [MaxLength(ChatControlledWorkItem.MaxWorkItemIdLength)]
+    public string WorkItemId { get; set; } = string.Empty;
+
+    public DateTime FollowedAt { get; set; }
+}

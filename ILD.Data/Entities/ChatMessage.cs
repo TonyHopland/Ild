@@ -19,7 +19,7 @@ public class ChatMessage
     [ForeignKey(nameof(ChatSession))]
     public Guid ChatSessionId { get; set; }
 
-    /// <summary><c>user</c> or <c>assistant</c>.</summary>
+    /// <summary>One of <see cref="ChatMessageRole"/>: <c>user</c>, <c>assistant</c> or <c>event</c>.</summary>
     [Required]
     [MaxLength(16)]
     public string Role { get; set; } = string.Empty;

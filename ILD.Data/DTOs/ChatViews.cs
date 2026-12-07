@@ -39,7 +39,8 @@ public sealed record ChatSessionView(
     string? PreparationError = null,
     ChatControlLevel ControlLevel = ChatControlLevel.CreateAndPropose,
     IReadOnlyList<ChatControlledItemView>? ControlledItems = null,
-    IReadOnlyList<ChatSettingChangeView>? SettingChanges = null);
+    IReadOnlyList<ChatSettingChangeView>? SettingChanges = null,
+    IReadOnlyList<ChatControlledItemView>? FollowedItems = null);
 
 /// <summary>
 /// A lightweight history-list row (ADR-0013): no transcript, just what the chat
