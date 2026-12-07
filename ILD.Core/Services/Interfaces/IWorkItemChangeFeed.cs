@@ -1,0 +1,59 @@
+using ILD.Core.Services.Remote;
+
+namespace ILD.Core.Services.Interfaces;
+
+public enum WorkItemChangeKind
+{
+    /// <summary>The run waits on a person: a Human or PR node's question, or a halt such as the AI step limit.</summary>
+    Parked,
+    Completed,
+    /// <summary>The run, or a node of it, failed and the run waits for a retry.</summary>
+    Failed,
+    /// <summary>The item moved to another status.</summary>
+    StatusChanged,
+}
+
+/// <summary>
+/// What changed about a work item (ADR-0043). A stop carries the node's label and type, its prompt and the
+/// outputs it offers; every change carries the run and a reason when there is one.
+/// </summary>
+public sealed record WorkItemChange(
+    string WorkItemId,
+    Guid? RunId,
+    WorkItemChangeKind Kind,
+    string? Reason = null,
+    string? NodeLabel = null,
+    string? NodeType = null,
+    string? Prompt = null,
+    IReadOnlyList<string>? Outputs = null,
+    string? HaltReason = null,
+    RemoteWorkItemStatus? Status = null);
+
+/// <summary>
+/// The one server-side source of "this work item changed" (ADR-0043). Run parks, completions and failures and
+/// every status change are published to it. Two things listen: a waiting <c>workitems/changes</c> call (ADR-0037),
+/// which only needs to know that something may have changed, and the chats that follow an item, which are
+/// handed the change itself.
+/// </summary>
+public interface IWorkItemChangeFeed
+{
+    /// <summary>Moves with every pulse and publication. A waiter reads it before it looks at the state, so a change that lands in between is seen on the next wait.</summary>
+    long Version { get; }
+
+    /// <summary>Something a waiting call watches may have changed; no detail. Only this process pulses; a waiter also re-checks on a timer.</summary>
+    void Pulse();
+
+    /// <summary>Pulses, then hands <paramref name="change"/> to every subscriber and waits for them. A subscriber that throws is logged and never fails the caller.</summary>
+    Task PublishAsync(WorkItemChange change);
+
+    IDisposable Subscribe(Func<WorkItemChange, Task> handler);
+
+    /// <summary>Completes when the version is no longer <paramref name="seen"/>, after <paramref name="timeout"/>, or when <paramref name="ct"/> is cancelled.</summary>
+    Task WaitAsync(long seen, TimeSpan timeout, CancellationToken ct);
+
+    /// <summary>Takes one of the <paramref name="limit"/> waits <paramref name="owner"/> may have open; null when none is left. Dispose the result to give it back.</summary>
+    IDisposable? TryOpenWait(string owner, int limit);
+
+    /// <summary>How many waits <paramref name="owner"/> has open now.</summary>
+    int OpenWaits(string owner);
+}

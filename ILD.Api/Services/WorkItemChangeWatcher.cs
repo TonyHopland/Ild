@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using ILD.Core.Services.Interfaces;
 using ILD.Core.Services.Remote;
 using ILD.Data;
 using ILD.Data.Entities;
@@ -35,7 +36,7 @@ public sealed class InvalidWatchCursorException() : Exception("The cursor is not
 /// below and the time the item was last saved.
 /// </summary>
 public sealed class WorkItemChangeWatcher(
-    IWorkItemServerClient server, IWorkItemServerOptionsResolver serverOptions, AppDbContext db, WorkItemChangeSignal signal)
+    IWorkItemServerClient server, IWorkItemServerOptionsResolver serverOptions, AppDbContext db, IWorkItemChangeFeed feed)
 {
     /// <summary>The longest a call may wait for a change.</summary>
     public const int MaxWaitSeconds = 300;
@@ -61,7 +62,7 @@ public sealed class WorkItemChangeWatcher(
         while (true)
         {
             // Before the state is read, so a pulse that follows is never missed.
-            var version = signal.Version;
+            var version = feed.Version;
             var current = new List<(WatchedWorkItem Item, string Fingerprint)>();
             foreach (var id in ids)
                 current.Add(await ReadAsync(id, ct));
@@ -74,7 +75,7 @@ public sealed class WorkItemChangeWatcher(
             if (changed.Count > 0 || remaining <= TimeSpan.Zero)
                 return new WatchResult(EncodeCursor(current), changed);
 
-            await signal.WaitAsync(version, remaining < RecheckInterval ? remaining : RecheckInterval, ct);
+            await feed.WaitAsync(version, remaining < RecheckInterval ? remaining : RecheckInterval, ct);
         }
     }
 

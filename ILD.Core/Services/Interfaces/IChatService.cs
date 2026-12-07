@@ -106,6 +106,12 @@ public interface IChatService
     Task ExecuteTurnAsync(Guid chatSessionId, Guid turnId, string userMessage, string? openWorkItemId, string? openLoopDocument, CancellationToken ct);
 
     /// <summary>
+    /// Run one turn that a followed work item started (ADR-0043): <paramref name="eventText"/> is what the chat is told, and it is
+    /// stored in the transcript as a system event, not as a user message. It carries no Chat Context.
+    /// </summary>
+    Task ExecuteEventTurnAsync(Guid chatSessionId, Guid turnId, string eventText, CancellationToken ct);
+
+    /// <summary>
     /// Hard-delete one of the user's chats — the session row, its adapter snapshots
     /// (cascade), its messages (cascade), and its scratch directory. Scoped by
     /// <paramref name="userId"/>; returns false when the chat does not exist or

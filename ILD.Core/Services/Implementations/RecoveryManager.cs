@@ -93,7 +93,7 @@ public class RecoveryManager : IRecoveryManager
         // to avoid. A null note is what makes the executor continue that session
         // with "Continue where you left off."
         if (shutdownHalted)
-            await _engine.ResumeFromHaltAsync(runId, null);
+            await _engine.ResumeFromHaltAsync(runId, null, ResumeTrigger.Recovery);
         else
             await _engine.ResumeRecoveredRunAsync(runId);
         return true;

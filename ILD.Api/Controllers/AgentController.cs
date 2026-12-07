@@ -218,9 +218,9 @@ public class AgentController : ControllerBase, IActionFilter
                     "GET loop-runs/{id}[?fullText=true] (a run's path, feedback and pull request; fullText=true returns feedback texts uncut; the pull request carries ci, headSha and failedChecks with their checkId)",
                     "Control level reads any item; other levels only items this grant created (the worktree reads are refused below Control): GET workitems/{id}?includeConversation=true, GET workitems/{id}/pr-review, GET workitems/{id}/ci-log?checkId=, GET workitems/{id}/worktree/status, /diff, /file, /search, /log, /commits/{sha}",
                     "Control level only: POST workitems/{id}/start (starts a Ready item, any item), POST workitems/{id}/queue (moves an item into the work queue), POST workitems/{id}/reorder (places an item above or below another; any item, same status)",
-                    "Control level only: POST workitems/{id}/human-feedback/input, /respond, /reject, /edge (answer a human-feedback stop; body {runId, input}, /edge also {name}; any item)",
+                    "Control level only: POST workitems/{id}/human-feedback/input, /respond, /reject, /edge (answer a human-feedback stop; body {runId, input}, /edge also {name}; any item; your answers never refill the run's AI step budget, so a run only you answer parks on \"Max AI Steps Reached\" at the limit, a stop only the operator can continue)",
                     "Control level only: POST workitems/{id}/pr/merge (merges the pull request of an item parked on its PR node; optional body {deleteBranch}, default true; any item; refused with 409 and the reason unless CI passed, with no changes requested or conflict; returns {workItem, branchDeleted, warning})",
-                    "Control level only: POST workitems/{id}/runs/pause, /runs/resume, /runs/stop (body {runId}, the item's current run; any item; returns the work item; 409 when runId is not the current run, the run has ended, it is already paused, or (resume) is not paused or waits for a human answer). Stop is the operator's Abandon: the item goes back to Backlog, the run ends but is kept, its worktree, local branch and AI session data are removed unless the run is pinned, and the remote branch and pull request stay",
+                    "Control level only: POST workitems/{id}/runs/pause, /runs/resume, /runs/stop (body {runId}, the item's current run; any item; returns the work item; 409 when runId is not the current run, the run has ended, it is already paused, or (resume) is not paused or waits for a human answer, or the run reached the AI step limit). Stop is the operator's Abandon: the item goes back to Backlog, the run ends but is kept, its worktree, local branch and AI session data are removed unless the run is pinned, and the remote branch and pull request stay",
                 },
             },
             requestFields = new
@@ -383,7 +383,7 @@ public class AgentController : ControllerBase, IActionFilter
         [FromQuery] string? ids,
         [FromQuery] string? since,
         [FromServices] WorkItemChangeWatcher watcher,
-        [FromServices] WorkItemChangeSignal changeSignal,
+        [FromServices] IWorkItemChangeFeed changeSignal,
         [FromQuery] int waitSeconds = WorkItemChangeWatcher.DefaultWaitSeconds)
     {
         if (!User.IsInRole(IldAuthentication.ExternalAgentRole))
@@ -595,6 +595,45 @@ public class AgentController : ControllerBase, IActionFilter
             WorktreeReadOutcome.Invalid => BadRequest(new { error = result.Message }),
             _ => StatusCode(500, new { error = result.Message }),
         };
+    }
+
+    /// <summary>The work items the calling chat follows (ADR-0043).</summary>
+    [HttpGet("chat/follows")]
+    public async Task<IActionResult> ListChatFollows([FromServices] IChatFollowService follows, CancellationToken cancellationToken)
+    {
+        var (chatSessionId, error) = await ResolveChatSessionAsync();
+        if (error is not null) return error;
+        return Ok(new { items = await follows.ListAsync(chatSessionId, cancellationToken) });
+    }
+
+    /// <summary>
+    /// Follow a work item: the chat is woken, as a turn of its own, when the item's run parks, completes or fails. Only an item
+    /// the chat's control level covers can be followed; the follow ends when the item is done or the level stops covering it.
+    /// </summary>
+    [HttpPost("chat/follows")]
+    public async Task<IActionResult> FollowWorkItem([FromBody] FollowWorkItemRequest request, [FromServices] IChatFollowService follows, CancellationToken cancellationToken)
+    {
+        var (chatSessionId, error) = await ResolveChatSessionAsync();
+        if (error is not null) return error;
+        var result = await follows.FollowAsync(chatSessionId, request.WorkItemId ?? string.Empty, cancellationToken);
+        return result.Outcome switch
+        {
+            ChatFollowOutcome.Followed => Ok(new { followed = true }),
+            ChatFollowOutcome.ChatNotFound or ChatFollowOutcome.ItemNotFound => NotFound(new { error = result.Error }),
+            ChatFollowOutcome.NotCovered => StatusCode(403, new { error = result.Error }),
+            _ => Conflict(new { error = result.Error }),
+        };
+    }
+
+    /// <summary>Stop following a work item.</summary>
+    [HttpDelete("chat/follows/{workItemId}")]
+    public async Task<IActionResult> UnfollowWorkItem(string workItemId, [FromServices] IChatFollowService follows, CancellationToken cancellationToken)
+    {
+        var (chatSessionId, error) = await ResolveChatSessionAsync();
+        if (error is not null) return error;
+        return await follows.UnfollowAsync(chatSessionId, workItemId, cancellationToken)
+            ? Ok(new { followed = false })
+            : NotFound(new { error = "This chat does not follow that work item." });
     }
 
     /// <summary>
@@ -1472,7 +1511,8 @@ public class AgentController : ControllerBase, IActionFilter
         string id, [FromBody] AgentRunRequest request, [FromServices] ILoopEngine engine,
         [FromServices] IEventLogService events, [FromServices] ILogger<AgentController> logger)
         => ControlRunAsync(id, request,
-            run => run.Status == LoopRunStatus.WaitingHuman ? Conflict(new { error = "The run is waiting for a human answer; answer it instead." })
+            run => run is { Status: LoopRunStatus.WaitingHuman, IsHalted: true, HaltReason: HaltReason.MaxAiTraversals } ? Conflict(new { error = WorkItemManager.StepLimitReason(run) })
+                : run.Status == LoopRunStatus.WaitingHuman ? Conflict(new { error = "The run is waiting for a human answer; answer it instead." })
                 : !run.IsPaused ? Conflict(new { error = "The run is not paused." })
                 : PredatesContainersException.Applies(HttpContext.RequestServices.GetRunHolders(), run.WorktreePath)
                     ? BadRequest(new { error = PredatesContainersException.Text })

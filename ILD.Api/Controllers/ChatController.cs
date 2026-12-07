@@ -157,6 +157,33 @@ public class ChatController : ControllerBase
         }
     }
 
+    /// <summary>
+    /// Make the chat follow a work item (ADR-0043): it is woken when the item's run parks, completes or fails. Only an
+    /// item the chat's control level covers can be followed.
+    /// </summary>
+    [HttpPost("{id:guid}/follows")]
+    public async Task<IActionResult> Follow(Guid id, [FromBody] FollowWorkItemRequest request, [FromServices] IChatFollowService follows, CancellationToken ct)
+    {
+        if (!TryResolveUser(out var userId, out var error)) return error;
+        if (!await _chat.ExistsForUserAsync(userId, id, ct)) return NotFound();
+        var result = await follows.FollowAsync(id, request.WorkItemId ?? string.Empty, ct);
+        return result.Outcome switch
+        {
+            ChatFollowOutcome.Followed => NoContent(),
+            ChatFollowOutcome.ChatNotFound or ChatFollowOutcome.ItemNotFound => NotFound(new { error = result.Error }),
+            _ => Conflict(new { error = result.Error }),
+        };
+    }
+
+    /// <summary>Stop the chat following a work item, and drop the wake-ups it was not yet told.</summary>
+    [HttpDelete("{id:guid}/follows/{workItemId}")]
+    public async Task<IActionResult> Unfollow(Guid id, string workItemId, [FromServices] IChatFollowService follows, CancellationToken ct)
+    {
+        if (!TryResolveUser(out var userId, out var error)) return error;
+        if (!await _chat.ExistsForUserAsync(userId, id, ct)) return NotFound();
+        return await follows.UnfollowAsync(id, workItemId, ct) ? NoContent() : NotFound();
+    }
+
     [HttpPut("{id:guid}/favorite")]
     public async Task<IActionResult> SetFavorite(Guid id, [FromBody] SetChatFavoriteRequest request, CancellationToken ct)
     {
@@ -253,6 +280,11 @@ public sealed class UpdateChatSettingsRequest
     public string[]? AddWorkItemIds { get; set; }
 
     public string[]? RemoveWorkItemIds { get; set; }
+}
+
+public sealed class FollowWorkItemRequest
+{
+    public string? WorkItemId { get; set; }
 }
 
 public sealed class DeleteChatsRequest

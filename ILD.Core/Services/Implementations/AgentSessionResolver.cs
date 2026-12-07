@@ -110,7 +110,7 @@ public sealed class AgentSessionResolver : IAgentSessionResolver
 
     /// <summary>
     /// The sequence of the reply a chat proposal follows. A chat persists the user's message before its turn starts,
-    /// so a newest user message means the proposal comes from that turn, whose reply takes the next sequence.
+    /// so a newest user (or event) message means the proposal comes from that turn, whose reply takes the next sequence.
     /// </summary>
     private async Task<int?> ChatReplySequenceAsync(Guid chatSessionId)
     {
@@ -121,7 +121,7 @@ public sealed class AgentSessionResolver : IAgentSessionResolver
             .Select(m => new { m.Role, m.Sequence })
             .FirstOrDefaultAsync();
         if (newest is null) return null;
-        return newest.Role == "user" ? newest.Sequence + 1 : newest.Sequence;
+        return newest.Role is ChatMessageRole.User or ChatMessageRole.Event ? newest.Sequence + 1 : newest.Sequence;
     }
 
     private static ProposerResolution Resolved(AgentProposer proposer) => new(ProposerOutcome.Resolved, proposer, null);
