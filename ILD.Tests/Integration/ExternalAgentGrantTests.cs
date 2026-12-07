@@ -457,6 +457,10 @@ public class ExternalAgentGrantTests(ExternalAgentGrantTests.Host host) : IClass
         var grant = await CreateGrantAsync(scope: "Control");
         var item = await CreateOperatorItemAsync();
 
+        foreach (var route in new[] { "reply", "resolve", "comment", "close" })
+            Assert.Equal(HttpStatusCode.Forbidden, (await SendAsync(grant, HttpMethod.Post, $"/api/v1/agent/workitems/{item}/pr-review/{route}",
+                new { commentId = "c1", threadId = "t1", body = "x" })).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await SendAsync(grant, HttpMethod.Post, $"/api/v1/agent/workitems/{item}/preview/start", new { })).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await SendAsync(grant, HttpMethod.Get, $"/api/v1/agent/workitems/{item}/pr-review/queue")).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await SendAsync(grant, HttpMethod.Get, $"/api/v1/agent/workitems/{item}/preview")).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await SendAsync(grant, HttpMethod.Post, $"/api/v1/agent/workitems/{item}/pull-branch")).StatusCode);
