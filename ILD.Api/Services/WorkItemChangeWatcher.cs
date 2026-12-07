@@ -1,8 +1,6 @@
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
-using ILD.Core.Services.Implementations;
-using ILD.Core.Services.Interfaces;
 using ILD.Core.Services.Remote;
 using ILD.Data;
 using ILD.Data.Entities;
@@ -34,18 +32,21 @@ public sealed class InvalidWatchCursorException() : Exception("The cursor is not
 /// if none does yet. The cursor is the fingerprint of each item as the caller last saw it, so the server keeps no
 /// state per caller, a restart loses nothing, and a change made between two calls is found by the first check of
 /// the next one. A fingerprint also holds what a revert would hide: the newest run event of the kinds listed
-/// below and the number of status changes in the item's history.
+/// below and the time the item was last saved.
 /// </summary>
 public sealed class WorkItemChangeWatcher(
-    IWorkItemManager workItems, AppDbContext db, WorkItemChangeSignal signal)
+    IWorkItemServerClient server, IWorkItemServerOptionsResolver serverOptions, AppDbContext db, WorkItemChangeSignal signal)
 {
     /// <summary>The longest a call may wait for a change.</summary>
     public const int MaxWaitSeconds = 300;
     public const int DefaultWaitSeconds = 50;
     public const int MaxIds = 50;
 
+    /// <summary>How many waits one grant may have open at once; a further one is refused with 429.</summary>
+    public const int MaxOpenWaitsPerGrant = 5;
+
     /// <summary>How often a wait looks again without a pulse, for changes made outside this process.</summary>
-    internal static readonly TimeSpan RecheckInterval = TimeSpan.FromSeconds(2);
+    internal static readonly TimeSpan RecheckInterval = TimeSpan.FromSeconds(5);
 
     private static readonly EventType[] WatchedEvents =
     [
@@ -79,12 +80,15 @@ public sealed class WorkItemChangeWatcher(
 
     private async Task<(WatchedWorkItem Item, string Fingerprint)> ReadAsync(string id, CancellationToken ct)
     {
-        var wi = await workItems.GetWorkItemAsync(id);
-        if (wi is null)
+        // The item's own record only: not the merged view, which reads every run, the preview and the pull requests,
+        // and not the history. Any save moves UpdatedAt, which is also what a status that went away and came back changes.
+        var remote = await server.GetAsync(await serverOptions.ResolveForWorkItemAsync(id, ct), id, ct);
+        if (remote is null)
             return (new WatchedWorkItem(id, true, null, null, null, false, null), "deleted");
 
         // Untracked: a wait reads the same run again and again, and a tracked copy would never show its new state.
-        var run = wi.LatestLoopRunId is { } runId ? await db.LoopRuns.AsNoTracking().FirstOrDefaultAsync(r => r.Id == runId, ct) : null;
+        var run = await db.LoopRuns.AsNoTracking().Where(r => r.WorkItemId == id)
+            .OrderByDescending(r => r.StartedAt ?? r.CreatedAt).ThenByDescending(r => r.Id).FirstOrDefaultAsync(ct);
         WatchedParkedNode? parked = null;
         long lastEvent = 0;
         if (run is not null)
@@ -97,16 +101,14 @@ public sealed class WorkItemChangeWatcher(
                 .MaxAsync(e => (long?)e.Id, ct) ?? 0;
         }
 
-        var statusChanges = (await workItems.GetHistoryAsync(id, ct))?
-            .Count(e => e.Kind == RemoteWorkItemHistoryKind.Changed && e.Field == "status") ?? 0;
         var item = new WatchedWorkItem(
-            id, false, wi.Status.ToString(), wi.LatestLoopRunId, run?.Status.ToString(), run?.IsPaused ?? false, parked);
-        return (item, Fingerprint(item, lastEvent, statusChanges));
+            id, false, remote.Status.ToString(), run?.Id, run?.Status.ToString(), run?.IsPaused ?? false, parked);
+        return (item, Fingerprint(item, lastEvent, remote.UpdatedAt.Ticks));
     }
 
-    private static string Fingerprint(WatchedWorkItem item, long lastEvent, int statusChanges)
+    private static string Fingerprint(WatchedWorkItem item, long lastEvent, long updatedAt)
     {
-        var text = string.Join('|', item.Status, item.CurrentRunId, item.RunStatus, item.IsPaused, item.ParkedNode?.Id, lastEvent, statusChanges);
+        var text = string.Join('|', item.Status, item.CurrentRunId, item.RunStatus, item.IsPaused, item.ParkedNode?.Id, lastEvent, updatedAt);
         return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text)), 0, 8);
     }
 

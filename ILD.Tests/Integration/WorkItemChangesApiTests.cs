@@ -111,6 +111,8 @@ public class WorkItemChangesApiTests(WorkItemChangesApiTests.Host host) : IClass
         foreach (var type in events)
             db.EventLogs.Add(new ILD.Data.Entities.EventLog { LoopRunId = runId, EventType = type, Timestamp = DateTime.UtcNow });
         await db.SaveChangesAsync(Ct);
+        // As the engine does after it changes a run: the notification is what wakes a waiting call.
+        await scope.ServiceProvider.GetRequiredService<ILD.Core.Services.Interfaces.IRunNotifier>().RunStateChangedAsync(runId, LoopRunStatus.Running, run!.Status);
     }
 
     /// <summary>Starts a wait on <paramref name="ids"/>, makes <paramref name="change"/> while it runs, and returns what it answered and how long it took after the change.</summary>
@@ -251,7 +253,7 @@ public class WorkItemChangesApiTests(WorkItemChangesApiTests.Host host) : IClass
         Assert.Equal(nodeId, parked.GetProperty("id").GetGuid());
         Assert.Equal("Review", parked.GetProperty("label").GetString());
         Assert.Equal(type.ToString(), parked.GetProperty("type").GetString());
-        Assert.True(took < TimeSpan.FromSeconds(5), $"answered after {took}");
+        Assert.True(took < TimeSpan.FromSeconds(3), $"answered after {took}");
     }
 
     [Theory]
@@ -267,7 +269,7 @@ public class WorkItemChangesApiTests(WorkItemChangesApiTests.Host host) : IClass
         var (body, took) = await ChangeDuringWaitAsync(client, id, cursor, () => UpdateRunAsync(runId, r => r.Status = end, eventType));
 
         Assert.Equal(end.ToString(), Assert.Single(body.GetProperty("changed").EnumerateArray()).GetProperty("runStatus").GetString());
-        Assert.True(took < TimeSpan.FromSeconds(5), $"answered after {took}");
+        Assert.True(took < TimeSpan.FromSeconds(3), $"answered after {took}");
     }
 
     [Fact]
@@ -303,6 +305,23 @@ public class WorkItemChangesApiTests(WorkItemChangesApiTests.Host host) : IClass
 
         var (_, changed) = await WaitAsync(client, id, cursor, 30);
         Assert.Equal(id, Assert.Single(changed).GetProperty("id").GetString());
+    }
+
+    [Fact]
+    public async Task A_sixth_open_wait_of_one_grant_is_refused_and_one_that_ended_frees_its_place()
+    {
+        var client = As(await CreateGrantAsync());
+        var id = await CreateItemAsync();
+        var (cursor, _) = await WaitAsync(client, id, null, 0);
+        var open = Enumerable.Range(0, ILD.Api.Services.WorkItemChangeWatcher.MaxOpenWaitsPerGrant)
+            .Select(_ => client.GetAsync(Url(id, cursor, 4), Ct)).ToList();
+        await Task.Delay(1000, Ct);
+
+        Assert.Equal(HttpStatusCode.TooManyRequests, (await client.GetAsync(Url(id, cursor, 1), Ct)).StatusCode);
+
+        foreach (var wait in open)
+            Assert.Equal(HttpStatusCode.OK, (await wait).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync(Url(id, cursor, 0), Ct)).StatusCode);
     }
 
     [Fact]
