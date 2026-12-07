@@ -348,6 +348,7 @@ export default function ChatWorkspace({
   const [tools, setTools] = useState<Set<string>>(DEFAULT_TOOLS);
   const [startLevel, setStartLevel] = useState<ChatControlLevel>("CreateAndPropose");
   const [startItems, setStartItems] = useState<ChatControlledItem[]>([]);
+  const [startAllowCreate, setStartAllowCreate] = useState(true);
   const [settingsError, setSettingsError] = useState<string | null>(null);
   const [settingsBusy, setSettingsBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -458,6 +459,7 @@ export default function ChatWorkspace({
             ...prev,
             tools: view.tools,
             controlLevel: view.controlLevel,
+            allowCreateWorkItems: view.allowCreateWorkItems,
             controlledItems: view.controlledItems,
             followedItems: view.followedItems,
             settingChanges: view.settingChanges,
@@ -735,6 +737,7 @@ export default function ChatWorkspace({
         Array.from(tools),
         startLevel,
         startLevel === "OwnAndSelected" ? startItems.map((i) => i.workItemId) : [],
+        startAllowCreate,
       );
       // The chat exists now whatever became of this view, and the list outlives the
       // view. Starting a chat sends no inbox hint, and a chat with nothing in it yet
@@ -1061,12 +1064,14 @@ export default function ChatWorkspace({
           disabled={settingsBusy}
           tools={new Set(session.tools)}
           level={session.controlLevel ?? "CreateAndPropose"}
+          allowCreate={session.allowCreateWorkItems ?? true}
           items={session.controlledItems ?? []}
           error={settingsError}
           onToggleTool={(key) =>
             void changeSettings({ tools: Array.from(toggledTools(new Set(session.tools), key)) })
           }
           onLevel={(level) => void changeSettings({ controlLevel: level })}
+          onAllowCreate={(allow) => void changeSettings({ allowCreateWorkItems: allow })}
           onAdd={(item) => void changeSettings({ addWorkItemIds: [item.id] })}
           onRemove={(id) => void changeSettings({ removeWorkItemIds: [id] })}
           followed={session.followedItems ?? []}
@@ -1104,9 +1109,11 @@ export default function ChatWorkspace({
             midChat={false}
             tools={tools}
             level={startLevel}
+            allowCreate={startAllowCreate}
             items={startItems}
             onToggleTool={toggleTool}
             onLevel={setStartLevel}
+            onAllowCreate={setStartAllowCreate}
             onAdd={(item) => setStartItems((prev) => addedItem(prev, item))}
             onRemove={(id) => setStartItems((prev) => prev.filter((i) => i.workItemId !== id))}
           />
