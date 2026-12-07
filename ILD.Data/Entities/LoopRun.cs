@@ -230,6 +230,9 @@ public class LoopRun : IHasUpdatedAt
     [MaxLength(256)]
     public string? ExternalActionEdgeName { get; set; }
 
+    /// <summary>When the newest pull request review by a person that refilled the AI step budget was written; an older or equal review never refills it again (ADR-0018).</summary>
+    public DateTime? PrReviewCountedAt { get; set; }
+
     // Last full PR snapshot (JSON-serialised RemotePrSnapshot) fetched by the
     // PR heartbeat poller while parked at a PR node. Drives the feedback UI's
     // full PR view. Null until the first poll.

@@ -689,6 +689,9 @@ namespace ILD.Data.Migrations
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<DateTime?>("DeliveredAt")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<Guid?>("DeliveredTurnId")
                         .HasColumnType("uuid");
 
@@ -1209,6 +1212,9 @@ namespace ILD.Data.Migrations
                     b.Property<string>("PrPushedCommit")
                         .HasMaxLength(64)
                         .HasColumnType("character varying(64)");
+
+                    b.Property<DateTime?>("PrReviewCountedAt")
+                        .HasColumnType("timestamp with time zone");
 
                     b.Property<string>("PrSnapshot")
                         .HasColumnType("text");

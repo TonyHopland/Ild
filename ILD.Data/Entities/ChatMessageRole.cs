@@ -4,7 +4,6 @@ namespace ILD.Data.Entities;
 public static class ChatMessageRole
 {
     public const string User = "user";
-    public const string Assistant = "assistant";
 
     /// <summary>A system event that started a turn (ADR-0043): a followed work item parked, completed or failed.</summary>
     public const string Event = "event";

@@ -262,6 +262,9 @@ public interface ILoopRunStore
     /// </summary>
     Task SetPrCommentLedgerAsync(Guid runId, string? json);
 
+    /// <summary>Records the time of the newest pull request review by a person that refilled the AI step budget (ADR-0018).</summary>
+    Task SetPrReviewCountedAtAsync(Guid runId, DateTime at);
+
     /// <summary>
     /// The ledger as the row holds it now, bypassing the change tracker — what a
     /// compare-and-set has to start from.
