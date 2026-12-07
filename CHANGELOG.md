@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **A chat can follow a work item.** A chat at control level 2 or 3 is woken with a turn when the run of an item it follows parks, completes or fails, and an AI step limit that only a person's answer refills keeps it from running unattended for ever.
 - **A chat can drive work.** A chat at control level 2 or 3 queues, starts, answers, pauses, stops and merges the work items its level covers, and the history shows it by name.
 - **An outside AI with control of work can read what it steers.** It reads the worktree, conversation, pull request review and CI checks of any work item, and can read a feedback text in full.
 - **Set how much a chat controls.** Pick a control level and a list of work items when you start a chat or later from its settings, where its tool groups can now be changed too.

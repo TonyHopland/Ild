@@ -55,10 +55,6 @@ you have it the count no longer needs to be per-edge to be safe.
   Continuing therefore buys another full budget, and a person who keeps clicking
   Resume can run indefinitely — which is the correct answer, because they are in
   the loop by definition.
-- **A PR awaiting merge counts as human interaction.** A parked PR is in a
-  person's hands, so the budget refills there. The cost is that a PR node
-  looping through a fix cycle (`on_ci_failed` → AI → PR → …) refills every lap
-  and so is bounded only by the person watching the PR, not by this cap.
 - **This is the one halt that parks before its node starts**, which the resume
   path has to be told about. Every other halt interrupts a node mid-flight and
   resumes against the session it captured; here the captured session belongs to
@@ -72,3 +68,16 @@ you have it the count no longer needs to be per-edge to be safe.
 - **Existing per-edge values are dropped** with the `LoopNodeEdge.MaxTraversals`
   column. Nothing read them once the global cap landed, and no template's
   behaviour depended on a value the editor offered but few loops set.
+
+## Amendment: only a human answer refills the budget (ADR-0043)
+
+A chat with control (ADR-0042) and a grant with control (ADR-0039) can now answer a stop without a person, and a chat can be woken by the run it follows (ADR-0043). Counting parks and answers from them as "a person was here" would let them run a graph for ever, so the budget, still `ai.maxTraversals` applied to each run's own `AiTraversalCount`, is now refilled by a person only:
+
+- **Parking no longer refills it.** A run that parks at a Human or PR node keeps its count. This replaces the bullet "A PR awaiting merge counts as human interaction": a PR node looping through a fix cycle (`on_ci_failed` → AI → PR → …) is now capped like any other unattended stretch.
+- **An answer from a person refills it.** The operator's answer to a Human node, and the operator's merge, in ILD. An answer from a chat or from an external-agent grant does not, and neither does a merge either of them makes. `answeredBy` is null for the operator, `Human` for a person acting through ILD, and `Chat` or `ExternalAgent` for the others.
+- **A resume of a halted run, and a retry or resume of a failed node, refill it only when a person triggers them.** `ResumeFromHaltAsync` takes a `ResumeTrigger`: `Person` refills, `ThrottleAuto` (the opt-in retry of a provider interruption) adds one to `ThrottleAutoResumeCount` and refills nothing, and `Recovery` (ILD's own resume of a run a shutdown halted) refills nothing. Retries and resumes of a failed node are reached only from the operator's routes.
+- **A person acting on the pull request refills it** as the run leaves the PR node by `on_rejected` or `on_comment`. The review ledger records an author only as the forge's login, so a person is told from a bot by that: the author is a person unless the login is empty, ends in `[bot]`, is `Copilot` or starts with `copilot-`, and an item ILD itself posted (its marker, or the id recorded when it posted) is never a person's, whatever account it was posted under. `on_rejected` looks at the author of the latest review that requested changes; `on_comment` at the items handed over, one person among them being enough. `on_ci_failed`, `on_merge_conflict`, `on_ci_passed` and `on_approved` refill nothing. A merge on the forge is not an answer in ILD and refills nothing, so the steps after `on_merged` count on top of what came before.
+- **`ThrottleAutoResumeCount` is refilled with the AI count**, by the same events.
+- **The "Max AI Steps Reached" stop is the operator's.** A chat or a grant that tries to answer it, or to resume the halted run, is refused with the reason ("The run reached the AI step limit (N steps without a person answering); only the operator can continue it"). A chat that follows the item is still told that the run parked there.
+
+The limit stays one instance setting, applied to each run's own count; there is no allowance per work item and the count is not carried to another run. Counting the operator's message in the controlling chat as an answer is not done here. A loop that alternates AI and Human nodes behaves as before when a person answers, since each answer refills the count.

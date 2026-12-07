@@ -189,6 +189,14 @@ _Avoid_: chat thread, conversation, chat run
 Which work items a Chat Session may fully control, set by the operator when starting the chat and changeable at any time: **Create and propose** (1, the default: what a chat has always done), **Own and selected** (2: the work items this chat created, plus those on its Controlled list) or **All** (3: every work item). "Own" means created by this chat, not by another chat, a run or a grant. Reading is unchanged at every level. It is a column on the chat and is read from it at each check, never carried in the agent's token, so a change applies at once, also to a turn already running. A chat at level 2 or 3 shows a badge in its header and in the chat list. Each change to it, to the Controlled list or to the tool groups is written into the chat as a visible line (old value, new value, time). Only the operator changes it: an agent cannot change, or propose a change to, its own level. A chat a Chat Schedule starts is always at level 1. At level 2 or 3 the chat has the control tools a grant with control of work has (start, queue, reorder, answer a human-feedback stop, pause, resume, stop, merge a green pull request) for the items its level covers, and its actions appear in history as actor kind `Chat` named "<chat title> (chat)" (ADR-0042).
 _Avoid_: permission level, chat mode
 
+**Follow**:
+A Chat Session at control level 2 or 3 following a work item, so that it is woken with a turn when the item's run parks, completes or fails or the item's status changes. A row per chat and work item, set by the chat itself (`follow_workitem`) or by the operator in the chat's settings; it ends when the item is Done, when the level no longer covers the item, or when the chat is deleted.
+_Avoid_: subscription, watch
+
+**Wake-up**:
+A queued notice that a followed work item changed, stored in the database and delivered to the chat as one turn, shown in the transcript as a system event rather than a user message. Delivered only when the chat is idle: a turn in flight is never interrupted and nothing is dropped because the chat was busy; pending wake-ups arrive together, oldest first, and survive a restart.
+_Avoid_: notification, trigger
+
 **Controlled list**:
 The work items the operator has put on a Chat Session's behalf for its level 2: a row per chat and work item, edited with a search by id or title, each shown with its id, title and status. An empty list at level 2 means the chat's own items only. An item that no longer exists is shown as gone and can be removed.
 _Avoid_: allowlist, selected items
