@@ -19,7 +19,7 @@ public class ChatControlRoutesTests(ChatControlRoutesTests.Host host) : IClassFi
 
     public sealed class Host : IAsyncLifetime
     {
-        public ApiFactory Factory { get; } = new();
+        public ApiFactory Factory { get; } = new(configureServices: SettlingFinishedRunCleaner.Register);
         public HttpClient Operator { get; private set; } = null!;
         public Guid RepositoryId { get; private set; }
 
@@ -216,7 +216,7 @@ public class ChatControlRoutesTests(ChatControlRoutesTests.Host host) : IClassFi
         Assert.Contains("Release chat (chat)", Assert.Single(await RunEventsAsync(runId, EventType.RunPaused)));
         Assert.Equal(HttpStatusCode.OK, (await SendAsync(token, HttpMethod.Post, Route(id, "runs/resume"), new { runId })).StatusCode);
         // Resuming launches the run in the background; let it settle before the shared test connection is used again.
-        await LoopEngineHarness.WaitUntilIdleAsync((ILD.Core.Services.Implementations.LoopEngine)host.Factory.Services.GetRequiredService<ILD.Core.Services.Interfaces.ILoopEngine>(), runId);
+        await SettlingFinishedRunCleaner.WaitUntilSettledAsync(host.Factory.Services, runId);
         Assert.Contains("Release chat (chat)", Assert.Single(await RunEventsAsync(runId, EventType.RunResumed)));
         var stopped = await SendAsync(token, HttpMethod.Post, Route(id, "runs/stop"), new { runId });
         Assert.Equal(HttpStatusCode.OK, stopped.StatusCode);
