@@ -217,7 +217,7 @@ public class RecoveryManagerTests
 
         Assert.True(await mgr.RecoverRunAsync(runId));
 
-        engine.Verify(e => e.ResumeFromHaltAsync(runId, null), Times.Once);
+        engine.Verify(e => e.ResumeFromHaltAsync(runId, null, ResumeTrigger.Recovery), Times.Once);
         engine.Verify(e => e.ResumeRecoveredRunAsync(It.IsAny<Guid>()), Times.Never);
     }
 

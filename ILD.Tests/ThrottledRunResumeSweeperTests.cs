@@ -32,7 +32,7 @@ public class ThrottledRunResumeSweeperTests
         // and it must leave the park exactly as manual as it has always been.
         await SweepAsync(db, engine.Object);
 
-        engine.Verify(e => e.ResumeFromHaltAsync(It.IsAny<Guid>(), It.IsAny<string?>(), It.IsAny<bool>()), Times.Never);
+        engine.Verify(e => e.ResumeFromHaltAsync(It.IsAny<Guid>(), It.IsAny<string?>(), It.IsAny<ResumeTrigger>()), Times.Never);
         Assert.Equal(0, Reload(db, run.Id).ThrottleAutoResumeCount);
     }
 
@@ -46,7 +46,7 @@ public class ThrottledRunResumeSweeperTests
 
         await SweepAsync(db, engine.Object);
 
-        engine.Verify(e => e.ResumeFromHaltAsync(It.IsAny<Guid>(), It.IsAny<string?>(), It.IsAny<bool>()), Times.Never);
+        engine.Verify(e => e.ResumeFromHaltAsync(It.IsAny<Guid>(), It.IsAny<string?>(), It.IsAny<ResumeTrigger>()), Times.Never);
     }
 
     [Fact]
@@ -60,10 +60,10 @@ public class ThrottledRunResumeSweeperTests
         await SweepAsync(db, engine.Object);
 
         // The note is what tells the agent — and the event log — that ILD picked
-        // the run back up rather than a person, and `automatic` is what stops the
+        // the run back up rather than a person, and the throttle trigger is what stops the
         // resume refilling the AI traversal budget it did not earn.
         engine.Verify(e => e.ResumeFromHaltAsync(
-            run.Id, ThrottledRunResumeSweeper.AutomaticResumeNote, true), Times.Once);
+            run.Id, ThrottledRunResumeSweeper.AutomaticResumeNote, ResumeTrigger.ThrottleAuto), Times.Once);
     }
 
     [Fact]
@@ -78,7 +78,7 @@ public class ThrottledRunResumeSweeperTests
         // "not now" half an hour ago will mostly still say it.
         await SweepAsync(db, engine.Object);
 
-        engine.Verify(e => e.ResumeFromHaltAsync(It.IsAny<Guid>(), It.IsAny<string?>(), It.IsAny<bool>()), Times.Never);
+        engine.Verify(e => e.ResumeFromHaltAsync(It.IsAny<Guid>(), It.IsAny<string?>(), It.IsAny<ResumeTrigger>()), Times.Never);
     }
 
     [Theory]
@@ -95,7 +95,7 @@ public class ThrottledRunResumeSweeperTests
 
         await SweepAsync(db, engine.Object);
 
-        engine.Verify(e => e.ResumeFromHaltAsync(It.IsAny<Guid>(), It.IsAny<string?>(), It.IsAny<bool>()), Times.Never);
+        engine.Verify(e => e.ResumeFromHaltAsync(It.IsAny<Guid>(), It.IsAny<string?>(), It.IsAny<ResumeTrigger>()), Times.Never);
     }
 
     [Fact]
@@ -112,7 +112,7 @@ public class ThrottledRunResumeSweeperTests
         // Startup owns this park (ADR-0017); resuming it here would race the
         // recovery paths that resume it against the same agent session.
         Assert.True(Reload(db, run.Id).IsShutdownHalted);
-        engine.Verify(e => e.ResumeFromHaltAsync(It.IsAny<Guid>(), It.IsAny<string?>(), It.IsAny<bool>()), Times.Never);
+        engine.Verify(e => e.ResumeFromHaltAsync(It.IsAny<Guid>(), It.IsAny<string?>(), It.IsAny<ResumeTrigger>()), Times.Never);
     }
 
     [Fact]
@@ -125,7 +125,7 @@ public class ThrottledRunResumeSweeperTests
 
         await SweepAsync(db, engine.Object);
 
-        engine.Verify(e => e.ResumeFromHaltAsync(It.IsAny<Guid>(), It.IsAny<string?>(), It.IsAny<bool>()), Times.Never);
+        engine.Verify(e => e.ResumeFromHaltAsync(It.IsAny<Guid>(), It.IsAny<string?>(), It.IsAny<ResumeTrigger>()), Times.Never);
     }
 
     [Fact]
@@ -141,7 +141,7 @@ public class ThrottledRunResumeSweeperTests
 
         await SweepAsync(db, engine.Object);
 
-        engine.Verify(e => e.ResumeFromHaltAsync(It.IsAny<Guid>(), It.IsAny<string?>(), It.IsAny<bool>()), Times.Never);
+        engine.Verify(e => e.ResumeFromHaltAsync(It.IsAny<Guid>(), It.IsAny<string?>(), It.IsAny<ResumeTrigger>()), Times.Never);
     }
 
     [Fact]
@@ -158,8 +158,8 @@ public class ThrottledRunResumeSweeperTests
 
         await SweepAsync(db, engine.Object);
 
-        engine.Verify(e => e.ResumeFromHaltAsync(due.Id, It.IsAny<string?>(), true), Times.Once);
-        engine.Verify(e => e.ResumeFromHaltAsync(notDue.Id, It.IsAny<string?>(), It.IsAny<bool>()), Times.Never);
+        engine.Verify(e => e.ResumeFromHaltAsync(due.Id, It.IsAny<string?>(), ResumeTrigger.ThrottleAuto), Times.Once);
+        engine.Verify(e => e.ResumeFromHaltAsync(notDue.Id, It.IsAny<string?>(), It.IsAny<ResumeTrigger>()), Times.Never);
     }
 
     [Fact]
@@ -174,8 +174,8 @@ public class ThrottledRunResumeSweeperTests
 
         await SweepAsync(db, engine.Object);
 
-        engine.Verify(e => e.ResumeFromHaltAsync(stillAllowed.Id, It.IsAny<string?>(), true), Times.Once);
-        engine.Verify(e => e.ResumeFromHaltAsync(spent.Id, It.IsAny<string?>(), It.IsAny<bool>()), Times.Never);
+        engine.Verify(e => e.ResumeFromHaltAsync(stillAllowed.Id, It.IsAny<string?>(), ResumeTrigger.ThrottleAuto), Times.Once);
+        engine.Verify(e => e.ResumeFromHaltAsync(spent.Id, It.IsAny<string?>(), It.IsAny<ResumeTrigger>()), Times.Never);
     }
 
     [Fact]
@@ -190,7 +190,7 @@ public class ThrottledRunResumeSweeperTests
 
         await SweepAsync(db, engine.Object);
 
-        engine.Verify(e => e.ResumeFromHaltAsync(run.Id, It.IsAny<string?>(), true), Times.Once);
+        engine.Verify(e => e.ResumeFromHaltAsync(run.Id, It.IsAny<string?>(), ResumeTrigger.ThrottleAuto), Times.Once);
     }
 
     [Fact]
@@ -206,7 +206,7 @@ public class ThrottledRunResumeSweeperTests
 
         await SweepAsync(db, engine.Object);
 
-        engine.Verify(e => e.ResumeFromHaltAsync(It.IsAny<Guid>(), It.IsAny<string?>(), It.IsAny<bool>()), Times.Never);
+        engine.Verify(e => e.ResumeFromHaltAsync(It.IsAny<Guid>(), It.IsAny<string?>(), It.IsAny<ResumeTrigger>()), Times.Never);
     }
 
     [Fact]
@@ -220,7 +220,7 @@ public class ThrottledRunResumeSweeperTests
 
         await SweepAsync(db, engine.Object);
 
-        engine.Verify(e => e.ResumeFromHaltAsync(run.Id, ThrottledRunResumeSweeper.AutomaticResumeNote, true), Times.Once);
+        engine.Verify(e => e.ResumeFromHaltAsync(run.Id, ThrottledRunResumeSweeper.AutomaticResumeNote, ResumeTrigger.ThrottleAuto), Times.Once);
     }
 
     [Fact]
@@ -236,7 +236,7 @@ public class ThrottledRunResumeSweeperTests
 
         await SweepAsync(db, engine.Object);
 
-        engine.Verify(e => e.ResumeFromHaltAsync(It.IsAny<Guid>(), It.IsAny<string?>(), It.IsAny<bool>()), Times.Never);
+        engine.Verify(e => e.ResumeFromHaltAsync(It.IsAny<Guid>(), It.IsAny<string?>(), It.IsAny<ResumeTrigger>()), Times.Never);
     }
 
     [Fact]
@@ -247,12 +247,12 @@ public class ThrottledRunResumeSweeperTests
         var second = SeedThrottleParkedRun(db, parkedAt: DateTime.UtcNow - PastTheDelay);
         await EnableAsync(db);
         var engine = new Mock<ILoopEngine>();
-        engine.Setup(e => e.ResumeFromHaltAsync(first.Id, It.IsAny<string?>(), It.IsAny<bool>()))
+        engine.Setup(e => e.ResumeFromHaltAsync(first.Id, It.IsAny<string?>(), It.IsAny<ResumeTrigger>()))
             .ThrowsAsync(new InvalidOperationException("provider unreachable"));
 
         await SweepAsync(db, engine.Object);
 
-        engine.Verify(e => e.ResumeFromHaltAsync(second.Id, It.IsAny<string?>(), true), Times.Once);
+        engine.Verify(e => e.ResumeFromHaltAsync(second.Id, It.IsAny<string?>(), ResumeTrigger.ThrottleAuto), Times.Once);
     }
 
     private static async Task EnableAsync(TestDb db, int? retryDelayMinutes = null, int? maxRetries = null)

@@ -176,8 +176,9 @@ public class PRNodeExecutorPrCommentTests
 
         var engine = await f.PollAfterAsync("4053396999", "Answered every point in the review.");
 
+        // A person's comment, so it also refills the AI step budget (ADR-0018).
         engine.Verify(e => e.SignalNodeResultAsync(It.IsAny<Guid>(), It.IsAny<Guid>(),
-            It.Is<NodeSignal>(s => s.EdgeName == LoopOutputs.OnComment)), Times.Once);
+            It.Is<NodeSignal>(s => s.EdgeName == LoopOutputs.OnComment), true), Times.Once);
     }
 
     [Fact]

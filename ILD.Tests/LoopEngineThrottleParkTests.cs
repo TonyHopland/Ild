@@ -195,7 +195,7 @@ public class LoopEngineThrottleParkTests
         Assert.Equal(1, parked.AiTraversalCount);
         Assert.Equal(0, parked.ThrottleAutoResumeCount);
 
-        await h.Engine.ResumeFromHaltAsync(h.RunId, "auto", automatic: true);
+        await h.Engine.ResumeFromHaltAsync(h.RunId, "auto", ResumeTrigger.ThrottleAuto);
         await h.WaitUntilIdleAsync();
 
         var run = h.ReloadRun();
@@ -225,7 +225,7 @@ public class LoopEngineThrottleParkTests
         h.Db.Context.LoopRuns.Where(r => r.Id == h.RunId).ExecuteUpdate(s => s.SetProperty(r => r.CurrentAiSessionId, "sess-throttled"));
         foreach (var entry in h.Db.Context.ChangeTracker.Entries<LoopRun>().ToList()) entry.Reload();
 
-        await h.Engine.ResumeFromHaltAsync(h.RunId, "auto", automatic: true);
+        await h.Engine.ResumeFromHaltAsync(h.RunId, "auto", ResumeTrigger.ThrottleAuto);
         await h.WaitUntilIdleAsync();
 
         Assert.Equal("sess-throttled", agent.Seen[1].SessionId);
@@ -253,7 +253,7 @@ public class LoopEngineThrottleParkTests
         using var harness = h;
 
         await harness.RunAsync();
-        await harness.Engine.ResumeFromHaltAsync(harness.RunId, "auto", automatic: true);
+        await harness.Engine.ResumeFromHaltAsync(harness.RunId, "auto", ResumeTrigger.ThrottleAuto);
         await harness.WaitUntilIdleAsync();
 
         // The AI node completed this time and the run moved on.
@@ -265,7 +265,7 @@ public class LoopEngineThrottleParkTests
     {
         using var h = ThrottlesEveryTime();
         await h.RunAsync();
-        await h.Engine.ResumeFromHaltAsync(h.RunId, "auto", automatic: true);
+        await h.Engine.ResumeFromHaltAsync(h.RunId, "auto", ResumeTrigger.ThrottleAuto);
         await h.WaitUntilIdleAsync();
         Assert.Equal(1, h.ReloadRun().ThrottleAutoResumeCount);
 

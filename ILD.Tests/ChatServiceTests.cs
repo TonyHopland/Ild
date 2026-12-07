@@ -340,6 +340,22 @@ public sealed class ChatServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task An_event_turn_is_stored_as_a_system_event_and_its_text_is_what_the_agent_is_told()
+    {
+        var provider = await SeedProviderAsync();
+        var adapter = new FakeAdapter(_ => Task.FromResult(NodeExecutionResult.Ok("Looking at it.", sessionId: "sess-1")));
+        var svc = NewService(adapter);
+        var started = await svc.StartAsync("alice", provider.Id, new[] { "ild" }, TestContext.Current.CancellationToken);
+
+        await svc.ExecuteEventTurnAsync(started.Id, Guid.NewGuid(), "Work item WI-5: the run completed.", CancellationToken.None);
+
+        var messages = _db.Context.ChatMessages.Where(m => m.ChatSessionId == started.Id).OrderBy(m => m.Sequence).ToList();
+        Assert.Equal(["event", "assistant"], messages.Select(m => m.Role));
+        Assert.Equal("Work item WI-5: the run completed.", messages[0].Content);
+        Assert.Contains("Work item WI-5: the run completed.", adapter.LastContext!.Prompt);
+    }
+
+    [Fact]
     public async Task ExecuteTurnAsync_appends_turn_binds_session_and_streams_progress()
     {
         var provider = await SeedProviderAsync();
