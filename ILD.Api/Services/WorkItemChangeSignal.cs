@@ -42,6 +42,9 @@ public sealed class WorkItemChangeSignal
         return null;
     }
 
+    /// <summary>How many waits <paramref name="owner"/> has open now.</summary>
+    public int OpenWaits(string owner) => _open.GetValueOrDefault(owner);
+
     private void CloseWait(string owner)
         => _open.AddOrUpdate(owner, 0, (_, n) => Math.Max(0, n - 1));
 

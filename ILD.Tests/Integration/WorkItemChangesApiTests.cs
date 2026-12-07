@@ -310,18 +310,47 @@ public class WorkItemChangesApiTests(WorkItemChangesApiTests.Host host) : IClass
     [Fact]
     public async Task A_sixth_open_wait_of_one_grant_is_refused_and_one_that_ended_frees_its_place()
     {
-        var client = As(await CreateGrantAsync());
+        var grant = await CreateGrantAsync();
+        var client = As(grant);
         var id = await CreateItemAsync();
         var (cursor, _) = await WaitAsync(client, id, null, 0);
-        var open = Enumerable.Range(0, ILD.Api.Services.WorkItemChangeWatcher.MaxOpenWaitsPerGrant)
-            .Select(_ => client.GetAsync(Url(id, cursor, 4), Ct)).ToList();
-        await Task.Delay(1000, Ct);
+        var signal = host.Factory.Services.GetRequiredService<WorkItemChangeSignal>();
+
+        // One at a time, each seen to be open before the next starts, so the requests never compete for the database.
+        var open = new List<Task<HttpResponseMessage>>();
+        for (var n = 1; n <= WorkItemChangeWatcher.MaxOpenWaitsPerGrant; n++)
+        {
+            open.Add(client.GetAsync(Url(id, cursor, 3), Ct));
+            while (signal.OpenWaits(grant.Id.ToString()) < n)
+            {
+                Assert.False(open[^1].IsCompleted, "a wait ended before it was open");
+                await Task.Delay(20, Ct);
+            }
+        }
 
         Assert.Equal(HttpStatusCode.TooManyRequests, (await client.GetAsync(Url(id, cursor, 1), Ct)).StatusCode);
 
         foreach (var wait in open)
             Assert.Equal(HttpStatusCode.OK, (await wait).StatusCode);
+        Assert.Equal(0, signal.OpenWaits(grant.Id.ToString()));
         Assert.Equal(HttpStatusCode.OK, (await client.GetAsync(Url(id, cursor, 0), Ct)).StatusCode);
+    }
+
+    [Fact]
+    public void A_wait_is_given_back_once_and_the_limit_is_per_owner()
+    {
+        var signal = new WorkItemChangeSignal();
+        var held = Enumerable.Range(0, 2).Select(_ => signal.TryOpenWait("a", 2)).ToList();
+
+        Assert.All(held, Assert.NotNull);
+        Assert.Null(signal.TryOpenWait("a", 2));
+        Assert.NotNull(signal.TryOpenWait("b", 2));
+        Assert.Equal(2, signal.OpenWaits("a"));
+
+        held[0]!.Dispose();
+        held[0]!.Dispose();
+        Assert.Equal(1, signal.OpenWaits("a"));
+        Assert.NotNull(signal.TryOpenWait("a", 2));
     }
 
     [Fact]
