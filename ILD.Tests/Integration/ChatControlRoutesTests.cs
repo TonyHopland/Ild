@@ -324,4 +324,78 @@ public class ChatControlRoutesTests(ChatControlRoutesTests.Host host) : IClassFi
 
         Assert.Equal(HttpStatusCode.Forbidden, (await SendAsync(token, HttpMethod.Post, Route(id, "queue"), new { })).StatusCode);
     }
+
+    // ── allow creating work items ────────────────────────────────────────────
+
+    private async Task<Guid> SeedChatNotAllowedToCreateAsync(ChatControlLevel level)
+    {
+        var chat = await SeedChatAsync(level);
+        using var scope = host.Factory.Services.CreateScope();
+        await scope.ServiceProvider.GetRequiredService<AppDbContext>().ChatSessions.Where(c => c.Id == chat)
+            .ExecuteUpdateAsync(s => s.SetProperty(c => c.AllowCreateWorkItems, false)
+                .SetProperty(c => c.UserId, host.Factory.AdminUsername), Ct);
+        return chat;
+    }
+
+    private Task<HttpResponseMessage> CreateAsAgentAsync(string token, string title)
+        => SendAsync(token, HttpMethod.Post, "/api/v1/agent/workitems",
+            new { title, description = "", repositoryId = host.RepositoryId.ToString() });
+
+    private async Task<bool> ItemTitledExistsAsync(string title)
+    {
+        using var scope = host.Factory.Services.CreateScope();
+        var items = await scope.ServiceProvider.GetRequiredService<ILD.Core.Services.Interfaces.IWorkItemManager>()
+            .ListAsync(null, null, host.RepositoryId, 0, 1000);
+        return items.Any(w => w.Title == title);
+    }
+
+    [Theory]
+    [InlineData(ChatControlLevel.CreateAndPropose)]
+    [InlineData(ChatControlLevel.OwnAndSelected)]
+    [InlineData(ChatControlLevel.All)]
+    public async Task A_chat_not_allowed_to_create_is_refused_at_any_level_and_nothing_is_created(ChatControlLevel level)
+    {
+        var chat = await SeedChatNotAllowedToCreateAsync(level);
+        var title = $"refused {Guid.NewGuid():N}";
+
+        var response = await CreateAsAgentAsync(TokenFor(chat), title);
+
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        Assert.Equal("This chat may not create work items. The operator can allow it in the chat's settings.",
+            (await ReadAsync(response)).GetProperty("error").GetString());
+        Assert.False(await ItemTitledExistsAsync(title));
+    }
+
+    [Fact]
+    public async Task Allowing_creation_again_mid_turn_lets_the_same_token_create()
+    {
+        var chat = await SeedChatNotAllowedToCreateAsync(ChatControlLevel.All);
+        var token = TokenFor(chat);
+        var after = $"after {Guid.NewGuid():N}";
+        Assert.Equal(HttpStatusCode.Forbidden, (await CreateAsAgentAsync(token, "before")).StatusCode);
+
+        var put = await host.Operator.PutAsJsonAsync($"/api/v1/chat/{chat}/settings", new { allowCreateWorkItems = true }, Ct);
+        Assert.Equal(HttpStatusCode.NoContent, put.StatusCode);
+
+        Assert.Equal(HttpStatusCode.Created, (await CreateAsAgentAsync(token, after)).StatusCode);
+        Assert.True(await ItemTitledExistsAsync(after));
+
+        put = await host.Operator.PutAsJsonAsync($"/api/v1/chat/{chat}/settings", new { allowCreateWorkItems = false }, Ct);
+        Assert.Equal(HttpStatusCode.NoContent, put.StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await CreateAsAgentAsync(token, "off again")).StatusCode);
+    }
+
+    [Fact]
+    public async Task A_run_or_a_grant_still_creates_work_items()
+    {
+        await SeedChatNotAllowedToCreateAsync(ChatControlLevel.All);
+        var runId = await SeedRunAsync(await CreateOperatorItemAsync());
+        var runToken = host.Factory.Services.IssueAgentToken(AgentTokenSource.Run, runId);
+        var grant = await host.Operator.PostAsJsonAsync("/api/v1/external-grants", new { name = "create-check", lifetimeMinutes = 60, scope = "Full" }, Ct);
+        Assert.Equal(HttpStatusCode.Created, grant.StatusCode);
+        var grantToken = (await ReadAsync(grant)).GetProperty("token").GetString()!;
+
+        Assert.Equal(HttpStatusCode.Created, (await CreateAsAgentAsync(runToken, "by a run")).StatusCode);
+        Assert.Equal(HttpStatusCode.Created, (await CreateAsAgentAsync(grantToken, "by a grant")).StatusCode);
+    }
 }

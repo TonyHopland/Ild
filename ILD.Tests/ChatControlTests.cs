@@ -4,6 +4,7 @@ using ILD.Core.Services.Interfaces;
 using ILD.Core.Services.RunHosts.Local;
 using ILD.Data.Entities;
 using ILD.Data.Enums;
+using ILD.Tests.Fakes;
 using Microsoft.EntityFrameworkCore;
 using Moq;
 
@@ -28,13 +29,15 @@ public sealed class ChatControlTests : IDisposable
 
     private static readonly HashSet<string> ExistingItems = ["WI-1", "WI-2", "WI-3"];
 
-    private ChatService NewService(AppDbContext? context = null)
+    private ChatService NewService(AppDbContext? context = null, IAgentAdapter? adapter = null)
     {
         var workItems = new Mock<IWorkItemManager>();
+        workItems.Setup(w => w.QueryEditProposalsAsync(It.IsAny<ILD.Core.Services.Remote.RemoteEditProposalQuery>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
         workItems.Setup(w => w.GetWorkItemAsync(It.IsAny<string>()))
             .ReturnsAsync((string id) => ExistingItems.Contains(id) ? new WorkItemView { Id = id, Title = $"Title {id}" } : null);
         var registry = Mock.Of<IAgentAdapterRegistry>(r =>
-            r.ResolveForProvider(It.IsAny<AiProvider>()) == (Func<IAgentAdapter>)(() => null!)).WithDeclaredTraits();
+            r.ResolveForProvider(It.IsAny<AiProvider>()) == (Func<IAgentAdapter>)(() => adapter!)).WithDeclaredTraits();
         return new ChatService(context ?? _db.Context, _db.Providers, registry, _notifier.Object,
             new ChatOptions { ScratchRoot = _scratchRoot }, _db.LoopRuns, new ChatLoopScratchpad(), new ChatCloneCoordinator(),
             claudeProjects: TestClaudeProjectFolders.Instance, runHost: LocalRunHost.Shared, workItems: workItems.Object);
@@ -54,10 +57,11 @@ public sealed class ChatControlTests : IDisposable
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    private async Task<Guid> StartAsync(ChatControlLevel level = ChatControlLevel.CreateAndPropose, string[]? list = null, string[]? tools = null)
+    private async Task<Guid> StartAsync(
+        ChatControlLevel level = ChatControlLevel.CreateAndPropose, string[]? list = null, string[]? tools = null, bool allowCreate = true)
     {
         var provider = await SeedProviderAsync();
-        return (await NewService().StartAsync("alice", provider.Id, tools ?? ["read", "ild"], level, list, Ct)).Id;
+        return (await NewService().StartAsync("alice", provider.Id, tools ?? ["read", "ild"], level, list, allowCreate, Ct)).Id;
     }
 
     private ChatSession Stored(Guid id)
@@ -110,9 +114,9 @@ public sealed class ChatControlTests : IDisposable
         var svc = NewService();
 
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            svc.StartAsync("alice", provider.Id, null, ChatControlLevel.OwnAndSelected, ["WI-404"], Ct));
+            svc.StartAsync("alice", provider.Id, null, ChatControlLevel.OwnAndSelected, ["WI-404"], allowCreateWorkItems: true, Ct));
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            svc.StartAsync("alice", provider.Id, null, (ChatControlLevel)9, null, Ct));
+            svc.StartAsync("alice", provider.Id, null, (ChatControlLevel)9, null, allowCreateWorkItems: true, Ct));
         Assert.Empty(_db.Context.ChatSessions);
     }
 
@@ -271,6 +275,107 @@ public sealed class ChatControlTests : IDisposable
         Assert.DoesNotContain(up, o => o is Microsoft.EntityFrameworkCore.Migrations.Operations.AlterColumnOperation
             or Microsoft.EntityFrameworkCore.Migrations.Operations.DropColumnOperation
             or Microsoft.EntityFrameworkCore.Migrations.Operations.UpdateDataOperation);
+    }
+
+    // ── allow creating work items ────────────────────────────────────────────
+
+    [Fact]
+    public async Task A_chat_may_create_work_items_unless_started_without()
+    {
+        var provider = await SeedProviderAsync();
+        var plain = await NewService().StartAsync("alice", provider.Id, ["ild"], Ct);
+        var on = await StartAsync(ChatControlLevel.All);
+        var off = await StartAsync(ChatControlLevel.All, allowCreate: false);
+
+        Assert.True(Stored(plain.Id).AllowCreateWorkItems);
+        Assert.True(Stored(on).AllowCreateWorkItems);
+        Assert.False(Stored(off).AllowCreateWorkItems);
+        Assert.True(plain.AllowCreateWorkItems);
+        Assert.False((await NewService().GetByIdAsync("alice", off, Ct))!.AllowCreateWorkItems);
+    }
+
+    [Fact]
+    public async Task Turning_creating_off_and_on_is_stored_recorded_and_announced()
+    {
+        var id = await StartAsync(ChatControlLevel.OwnAndSelected);
+        var svc = NewService();
+
+        Assert.True(await svc.UpdateSettingsAsync("alice", id, new ChatSettingsUpdate(AllowCreateWorkItems: false), Ct));
+        Assert.False(Stored(id).AllowCreateWorkItems);
+        Assert.Equal(ChatControlLevel.OwnAndSelected, Stored(id).ControlLevel);
+        // Saying what it already is records nothing more.
+        await svc.UpdateSettingsAsync("alice", id, new ChatSettingsUpdate(AllowCreateWorkItems: false), Ct);
+        Assert.True(await svc.UpdateSettingsAsync("alice", id, new ChatSettingsUpdate(AllowCreateWorkItems: true), Ct));
+
+        Assert.True(Stored(id).AllowCreateWorkItems);
+        using var ctx = _db.Fresh();
+        var changes = ctx.ChatSettingChanges.Where(c => c.ChatSessionId == id).AsEnumerable().OrderBy(c => c.At).ToList();
+        Assert.Equal(2, changes.Count);
+        Assert.Equal(("Create work items", "Allowed", "Not allowed"), (changes[0].Setting, changes[0].OldValue, changes[0].NewValue));
+        Assert.Equal(("Create work items", "Not allowed", "Allowed"), (changes[1].Setting, changes[1].OldValue, changes[1].NewValue));
+        _notifier.Verify(n => n.SettingsChangedAsync("alice", id), Times.Exactly(2));
+    }
+
+    [Fact]
+    public async Task Only_the_owner_can_turn_creating_off()
+    {
+        var id = await StartAsync();
+
+        Assert.False(await NewService().UpdateSettingsAsync("bob", id, new ChatSettingsUpdate(AllowCreateWorkItems: false), Ct));
+
+        Assert.True(Stored(id).AllowCreateWorkItems);
+        using var ctx = _db.Fresh();
+        Assert.Empty(ctx.ChatSettingChanges);
+    }
+
+    [Fact]
+    public async Task The_agent_is_told_on_each_turn_that_creating_is_off_and_not_once_it_is_on()
+    {
+        var id = await StartAsync(ChatControlLevel.All, allowCreate: false);
+        var adapter = new RecordingChatAdapter();
+
+        await NewService(_db.Fresh(), adapter).ExecuteTurnAsync(id, Guid.NewGuid(), "first", CancellationToken.None);
+        await NewService(_db.Fresh()).UpdateSettingsAsync("alice", id, new ChatSettingsUpdate(AllowCreateWorkItems: true), Ct);
+        await NewService(_db.Fresh(), adapter).ExecuteTurnAsync(id, Guid.NewGuid(), "second", CancellationToken.None);
+
+        Assert.Contains("not allowed this chat to create work items", adapter.Prompts[0]);
+        Assert.DoesNotContain("create work items", adapter.Prompts[1]);
+    }
+
+    [Fact]
+    public void Existing_chats_migrate_allowed_to_create_work_items()
+    {
+        var up = new ILD.Data.Migrations.AddChatAllowCreateWorkItems().UpOperations;
+
+        var column = Assert.Single(up.OfType<Microsoft.EntityFrameworkCore.Migrations.Operations.AddColumnOperation>());
+        Assert.Equal(("ChatSessions", "AllowCreateWorkItems", false), (column.Table, column.Name, column.IsNullable));
+        Assert.Equal(true, column.DefaultValue);
+        Assert.Single(up);
+    }
+
+    [Fact]
+    public async Task The_policy_lets_a_chat_create_only_while_its_setting_allows_it()
+    {
+        var id = await StartAsync(ChatControlLevel.All);
+        var policy = new ChatControlPolicy(_db.Context);
+        var svc = NewService(_db.Fresh());
+
+        Assert.True(await policy.MayCreateWorkItemsAsync(ChatCaller(id)));
+        await svc.UpdateSettingsAsync("alice", id, new ChatSettingsUpdate(AllowCreateWorkItems: false), Ct);
+        Assert.False(await policy.MayCreateWorkItemsAsync(ChatCaller(id)));
+        await svc.UpdateSettingsAsync("alice", id, new ChatSettingsUpdate(AllowCreateWorkItems: true), Ct);
+        Assert.True(await policy.MayCreateWorkItemsAsync(ChatCaller(id)));
+    }
+
+    [Fact]
+    public async Task The_create_setting_limits_only_chats()
+    {
+        var policy = new ChatControlPolicy(_db.Context);
+
+        Assert.False(await policy.MayCreateWorkItemsAsync(ChatCaller(Guid.NewGuid())));
+        Assert.True(await policy.MayCreateWorkItemsAsync(new AgentCaller(true, false, "run", Guid.NewGuid(), null, null)));
+        Assert.True(await policy.MayCreateWorkItemsAsync(new AgentCaller(true, true, "grant", Guid.NewGuid(), "workitems", null)));
+        Assert.True(await policy.MayCreateWorkItemsAsync(new AgentCaller(false, false, null, null, null, "alice")));
     }
 
     // ── the policy ───────────────────────────────────────────────────────────

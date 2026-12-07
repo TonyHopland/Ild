@@ -59,6 +59,12 @@ public class ChatSession : IHasUpdatedAt
     /// </summary>
     public ChatControlLevel ControlLevel { get; set; } = ChatControlLevel.CreateAndPropose;
 
+    /// <summary>
+    /// Whether the chat may create work items, at any level (ADR-0042). Read from this row at each create,
+    /// never carried in the agent's token, and written straight to the row like <see cref="ControlLevel"/>.
+    /// </summary>
+    public bool AllowCreateWorkItems { get; set; } = true;
+
     /// <summary>The durable scratch directory the agent runs in (acts as the synthesized worktree).</summary>
     [Required]
     [MaxLength(1024)]

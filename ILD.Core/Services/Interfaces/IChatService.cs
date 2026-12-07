@@ -67,14 +67,15 @@ public interface IChatService
     Task<ChatSessionView> StartAsync(string userId, Guid aiProviderId, IReadOnlyList<string>? tools, CancellationToken ct = default);
 
     /// <summary>
-    /// As above, at <paramref name="controlLevel"/> and with <paramref name="controlledWorkItemIds"/> on the
-    /// controlled list. Throws <see cref="InvalidOperationException"/> for an unknown level or a work item that does not exist.
+    /// As above, at <paramref name="controlLevel"/>, with <paramref name="controlledWorkItemIds"/> on the
+    /// controlled list, and allowed to create work items when <paramref name="allowCreateWorkItems"/>.
+    /// Throws <see cref="InvalidOperationException"/> for an unknown level or a work item that does not exist.
     /// </summary>
-    Task<ChatSessionView> StartAsync(string userId, Guid aiProviderId, IReadOnlyList<string>? tools, ChatControlLevel controlLevel, IReadOnlyList<string>? controlledWorkItemIds, CancellationToken ct = default);
+    Task<ChatSessionView> StartAsync(string userId, Guid aiProviderId, IReadOnlyList<string>? tools, ChatControlLevel controlLevel, IReadOnlyList<string>? controlledWorkItemIds, bool allowCreateWorkItems, CancellationToken ct = default);
 
     /// <summary>
-    /// Change one of the user's chat's settings mid-chat; a null part is left alone. The level and the list are
-    /// written straight to the chat's rows and hold from the next check, also for a turn already running; a change of
+    /// Change one of the user's chat's settings mid-chat; a null part is left alone. The level, the list and whether the chat
+    /// may create work items are written straight to the chat's rows and hold from the next check, also for a turn already running; a change of
     /// tools holds from the next turn. Each change is recorded as a line in the transcript, and the owner's inbox is
     /// hinted. Returns false when the chat is not the user's or does not exist; throws
     /// <see cref="InvalidOperationException"/> for an unknown level or a work item to add that does not exist.
@@ -148,4 +149,5 @@ public sealed record ChatSettingsUpdate(
     ChatControlLevel? Level = null,
     IReadOnlyList<string>? Tools = null,
     IReadOnlyList<string>? AddWorkItemIds = null,
-    IReadOnlyList<string>? RemoveWorkItemIds = null);
+    IReadOnlyList<string>? RemoveWorkItemIds = null,
+    bool? AllowCreateWorkItems = null);

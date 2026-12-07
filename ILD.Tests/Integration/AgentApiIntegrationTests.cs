@@ -63,7 +63,7 @@ public class AgentApiIntegrationTests(SharedApiFactory factory) : IClassFixture<
     {
         var client = await factory.CreateAuthenticatedClientAsync();
         var repoId = await SeedRepositoryAsync(factory, intake: WorkItemStatus.WorkQueue);
-        var chatSessionId = Guid.NewGuid();
+        var chatSessionId = await SeedChatSessionAsync(factory);
 
         var req = new HttpRequestMessage(HttpMethod.Post, "/api/v1/agent/workitems")
         {
@@ -476,7 +476,7 @@ public class AgentApiIntegrationTests(SharedApiFactory factory) : IClassFixture<
     {
         var client = await factory.CreateAuthenticatedClientAsync();
         var repoId = await SeedRepositoryAsync(factory, intake: WorkItemStatus.Backlog);
-        var chatSessionId = Guid.NewGuid();
+        var chatSessionId = await SeedChatSessionAsync(factory);
 
         // Create via a chat session (chat header, no run header).
         var create = new HttpRequestMessage(HttpMethod.Post, "/api/v1/agent/workitems")
@@ -505,7 +505,7 @@ public class AgentApiIntegrationTests(SharedApiFactory factory) : IClassFixture<
     {
         var client = await factory.CreateAuthenticatedClientAsync();
         var repoId = await SeedRepositoryAsync(factory, intake: WorkItemStatus.Backlog);
-        var chatSessionId = Guid.NewGuid();
+        var chatSessionId = await SeedChatSessionAsync(factory);
 
         // Create via a chat session (chat header, no run header).
         var create = new HttpRequestMessage(HttpMethod.Post, "/api/v1/agent/workitems")
