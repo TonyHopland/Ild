@@ -21,3 +21,7 @@ A chat could only create work items and propose edits. The operator wants a buil
 ## Amendment: following work items (ADR-0043)
 
 "Chat follows work items" is [ADR-0043](0043-chats-are-woken-by-the-items-they-follow.md). `ChatFollowedWorkItems` sits beside the controlled list, and lowering the level or taking an item off the list also ends the follows the chat can no longer hold. The chat's turn at a stop is still bound by the level, which is read at each call.
+
+## Amendment: what a level allows (ADR-0039, ADR-0018)
+
+The "Amends" paragraph above is out of date: the level now gives a chat the control tools, so "run and chat agents never reach those routes" no longer holds for a chat at level 2 or 3. What each level may do is in the chat amendments of [ADR-0011](0011-context-aware-chat.md), [ADR-0037](0037-external-agents-use-expiring-revocable-grants.md) and [ADR-0039](0039-a-grant-can-be-given-control-of-work.md); what a chat reads and when a change holds are in CONTEXT.md under **Control level**. A chat a schedule starts begins at level 1, and the operator can raise it like any chat's. Whatever the level, a chat may not answer or resume a run parked on the AI step limit ([ADR-0018](0018-global-ai-traversal-cap.md)).

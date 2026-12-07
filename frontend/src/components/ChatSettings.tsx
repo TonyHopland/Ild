@@ -34,9 +34,9 @@ const LEVELS: { level: ChatControlLevel; label: string; hint: string }[] = [
   {
     level: "OwnAndSelected",
     label: "Full control: own and selected",
-    hint: "The work items this chat created and the ones on its list below. An empty list means its own only.",
+    hint: "Start, queue, reorder, answer, pause, resume, stop and merge, for the work items this chat created and the ones on its list below. An empty list means its own only.",
   },
-  { level: "All", label: "Full control: all", hint: "Every work item." },
+  { level: "All", label: "Full control: all", hint: "The same, for every work item." },
 ];
 
 const BADGES: Partial<Record<ChatControlLevel, { text: string; title: string }>> = {
@@ -264,7 +264,9 @@ export default function ChatSettings({
         <>
           <span className="chat-field-label">Following</span>
           <span className="chat-muted">
-            The chat is woken when a followed work item's run parks, completes or fails.
+            The chat is woken when a followed work item's run parks, completes or fails, or its
+            status changes to anything but Running or Human Feedback. A stop at the AI step limit is
+            the operator's to continue.
           </span>
           <div className="dependency-list chat-followed-list">
             {followed.length === 0 && <span className="chat-muted">Nothing followed.</span>}

@@ -23,3 +23,7 @@ A chat could not see a work item's uncommitted changes. `clone_repository` only 
 
 - Chat can review a running work item before anything is pushed. Untracked files appear in the status and per-path diff, not in the whole diff.
 - A new read-only git verb needs a change to the inspector, not a setting.
+
+## Amendment: a `Control` grant reads worktrees too ([ADR-0039](0039-a-grant-can-be-given-control-of-work.md))
+
+"An external-agent grant is refused outright" holds for the `ReadOnly` and `Full` levels. A grant at `Control` reads the worktree of any work item through the same fixed commands, read-only. A chat is unchanged: it reads any work item's worktree at every control level.

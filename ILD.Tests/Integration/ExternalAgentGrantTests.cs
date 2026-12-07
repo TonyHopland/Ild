@@ -21,7 +21,7 @@ public class ExternalAgentGrantTests(ExternalAgentGrantTests.Host host) : IClass
 
     public sealed class Host : IAsyncLifetime
     {
-        public ApiFactory Factory { get; } = new();
+        public ApiFactory Factory { get; } = new(configureServices: SettlingFinishedRunCleaner.Register);
         public HttpClient Operator { get; private set; } = null!;
         public Guid RepositoryId { get; private set; }
 
@@ -726,6 +726,8 @@ public class ExternalAgentGrantTests(ExternalAgentGrantTests.Host host) : IClass
         Assert.Equal(HttpStatusCode.Conflict, (await SendAsync(grant, HttpMethod.Post, $"/api/v1/agent/workitems/{id}/runs/pause", new { runId })).StatusCode);
 
         var resumed = await SendAsync(grant, HttpMethod.Post, $"/api/v1/agent/workitems/{id}/runs/resume", new { runId });
+        // Resuming launches the run in the background; let it settle before the shared test connection is used again.
+        await SettlingFinishedRunCleaner.WaitUntilSettledAsync(host.Factory.Services, runId);
 
         Assert.Equal(HttpStatusCode.OK, resumed.StatusCode);
         Assert.False((await RunAsync(runId)).IsPaused);
