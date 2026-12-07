@@ -30,6 +30,10 @@ public static class ExternalAgentTools
         .Where(t => t.GetCustomAttribute<GrantControlAttribute>() is null && t.GetCustomAttribute<GrantOnlyAttribute>() is null)
         .ToList();
 
+    /// <summary>What a chat is served over stdio: <see cref="RunAndChatToolTypes"/>, and the control tools when its turn was started with them (ILD_CHAT_CONTROL_TOOLS).</summary>
+    public static IReadOnlyList<Type> ChatToolTypes(bool controlTools)
+        => controlTools ? [.. RunAndChatToolTypes, .. ControlToolTypes] : RunAndChatToolTypes;
+
     /// <summary>The names of the tools in the grant-only classes, which ILD's own run and chat agents are not served.</summary>
     public static IReadOnlySet<string> GrantOnlyToolNames { get; } = ToolClasses
         .Where(t => t.GetCustomAttribute<GrantOnlyAttribute>() is not null)

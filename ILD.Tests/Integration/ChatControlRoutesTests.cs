@@ -1,0 +1,291 @@
+using System.Net;
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using System.Text.Json;
+using ILD.Data.Entities;
+using ILD.Data.Enums;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace ILD.Tests.Integration;
+
+/// <summary>
+/// A chat at control level 2 or 3 reaches the control routes of the agent API (ADR-0042): level 3 on any work item,
+/// level 2 on the ones it created and the ones on its list, level 1 on none. The level and the list are read at every call.
+/// </summary>
+public class ChatControlRoutesTests(ChatControlRoutesTests.Host host) : IClassFixture<ChatControlRoutesTests.Host>
+{
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    public sealed class Host : IAsyncLifetime
+    {
+        public ApiFactory Factory { get; } = new();
+        public HttpClient Operator { get; private set; } = null!;
+        public Guid RepositoryId { get; private set; }
+
+        public async ValueTask InitializeAsync()
+        {
+            Operator = await Factory.CreateAuthenticatedClientAsync();
+            using var scope = Factory.Services.CreateScope();
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var provider = new RemoteProvider { Id = Guid.NewGuid(), Name = "chat-control-provider", Type = "forgejo", Url = "https://example.invalid", CreatedAt = DateTime.UtcNow };
+            var repository = new Repository
+            {
+                Id = Guid.NewGuid(), Name = "repo", CloneUrl = "https://example.invalid/repo.git", RemoteProviderId = provider.Id,
+                DefaultIntakeStatus = WorkItemStatus.Backlog, CreatedAt = DateTime.UtcNow,
+            };
+            db.AddRange(provider, repository);
+            await db.SaveChangesAsync();
+            RepositoryId = repository.Id;
+        }
+
+        public async ValueTask DisposeAsync() => await Factory.DisposeAsync();
+    }
+
+    private static readonly (string Suffix, object Body)[] ControlRoutes =
+    [
+        ("start", new { }),
+        ("queue", new { }),
+        ("reorder", new { aboveId = Guid.NewGuid().ToString() }),
+        ("human-feedback/input", new { runId = Guid.NewGuid(), input = "go" }),
+        ("human-feedback/respond", new { runId = Guid.NewGuid(), input = "go" }),
+        ("human-feedback/reject", new { runId = Guid.NewGuid() }),
+        ("human-feedback/edge", new { runId = Guid.NewGuid(), name = "Rework" }),
+        ("pr/merge", new { }),
+        ("runs/pause", new { runId = Guid.NewGuid() }),
+        ("runs/resume", new { runId = Guid.NewGuid() }),
+        ("runs/stop", new { runId = Guid.NewGuid() }),
+    ];
+
+    private async Task<Guid> SeedChatAsync(ChatControlLevel level, string? name = "Release chat", params string[] controlled)
+    {
+        using var scope = host.Factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var chat = new ChatSession
+        {
+            Id = Guid.NewGuid(), UserId = "alice", Name = name, AiProviderId = Guid.NewGuid(), ProviderType = "claude-code",
+            ToolAllowlistCsv = "ild", ScratchPath = "/tmp/ild-test-chat-control", CreatedAt = DateTime.UtcNow, ControlLevel = level,
+        };
+        db.ChatSessions.Add(chat);
+        foreach (var item in controlled)
+            db.ChatControlledWorkItems.Add(new ChatControlledWorkItem { Id = Guid.NewGuid(), ChatSessionId = chat.Id, WorkItemId = item, AddedAt = DateTime.UtcNow });
+        await db.SaveChangesAsync(Ct);
+        return chat.Id;
+    }
+
+    private async Task SetLevelAsync(Guid chat, ChatControlLevel level)
+    {
+        using var scope = host.Factory.Services.CreateScope();
+        await scope.ServiceProvider.GetRequiredService<AppDbContext>().ChatSessions
+            .Where(c => c.Id == chat).ExecuteUpdateAsync(s => s.SetProperty(c => c.ControlLevel, level), Ct);
+    }
+
+    private async Task UnlistAsync(Guid chat)
+    {
+        using var scope = host.Factory.Services.CreateScope();
+        await scope.ServiceProvider.GetRequiredService<AppDbContext>().ChatControlledWorkItems
+            .Where(i => i.ChatSessionId == chat).ExecuteDeleteAsync(Ct);
+    }
+
+    private async Task<HttpResponseMessage> SendAsync(string token, HttpMethod method, string url, object? body = null)
+    {
+        var request = new HttpRequestMessage(method, url) { Content = body is null ? null : JsonContent.Create(body) };
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        return await host.Factory.CreateClient().SendAsync(request, Ct);
+    }
+
+    private string TokenFor(Guid chat) => host.Factory.Services.IssueAgentToken(AgentTokenSource.Chat, chat);
+
+    private static async Task<JsonElement> ReadAsync(HttpResponseMessage response)
+        => JsonDocument.Parse(await response.Content.ReadAsStringAsync(Ct)).RootElement.Clone();
+
+    private async Task<string> CreateOperatorItemAsync()
+    {
+        var response = await host.Operator.PostAsJsonAsync("/api/v1/workitems",
+            new { title = "operator item", description = "", repositoryId = host.RepositoryId.ToString() }, Ct);
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        return (await ReadAsync(response)).GetProperty("id").GetString()!;
+    }
+
+    private async Task<string> CreateChatItemAsync(string token)
+    {
+        var response = await SendAsync(token, HttpMethod.Post, "/api/v1/agent/workitems",
+            new { title = "chat item", description = "", repositoryId = host.RepositoryId.ToString() });
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        return (await ReadAsync(response)).GetProperty("id").GetString()!;
+    }
+
+    private async Task<Guid> SeedRunAsync(string workItemId, LoopRunStatus status = LoopRunStatus.Running)
+    {
+        using var scope = host.Factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var template = new LoopTemplate { Id = Guid.NewGuid(), Name = $"chat-control-template-{Guid.NewGuid():N}" };
+        var version = new LoopTemplateVersion { Id = Guid.NewGuid(), LoopTemplateId = template.Id, VersionNumber = 1, CreatedAt = DateTime.UtcNow };
+        var run = new LoopRun
+        {
+            Id = Guid.NewGuid(), WorkItemId = workItemId, LoopTemplateVersionId = version.Id, Status = status,
+            StartedAt = DateTime.UtcNow, RepositoryId = host.RepositoryId, PrUrl = "https://example.invalid/owner/repo/pulls/1",
+        };
+        db.AddRange(template, version, run);
+        await db.SaveChangesAsync(Ct);
+        return run.Id;
+    }
+
+    private async Task<List<string>> RunEventsAsync(Guid runId, EventType type)
+    {
+        using var scope = host.Factory.Services.CreateScope();
+        return await scope.ServiceProvider.GetRequiredService<AppDbContext>().EventLogs
+            .Where(e => e.LoopRunId == runId && e.EventType == type).Select(e => e.Data!).ToListAsync(Ct);
+    }
+
+    private static string Route(string id, string suffix) => $"/api/v1/agent/workitems/{id}/{suffix}";
+
+    [Fact]
+    public async Task A_chat_at_level_1_is_refused_on_every_control_route_and_told_its_level()
+    {
+        var token = TokenFor(await SeedChatAsync(ChatControlLevel.CreateAndPropose));
+        var id = await CreateOperatorItemAsync();
+
+        foreach (var (suffix, body) in ControlRoutes)
+        {
+            var response = await SendAsync(token, HttpMethod.Post, Route(id, suffix), body);
+            Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+            Assert.Contains("level 1", (await ReadAsync(response)).GetProperty("error").GetString());
+        }
+    }
+
+    [Fact]
+    public async Task A_chat_at_level_2_controls_an_item_it_created_and_one_on_its_list_and_is_refused_on_any_other()
+    {
+        var listed = await CreateOperatorItemAsync();
+        var other = await CreateOperatorItemAsync();
+        var chat = await SeedChatAsync(ChatControlLevel.OwnAndSelected, "Release chat", listed);
+        var token = TokenFor(chat);
+        var own = await CreateChatItemAsync(token);
+
+        Assert.Equal(HttpStatusCode.OK, (await SendAsync(token, HttpMethod.Post, Route(own, "queue"), new { })).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await SendAsync(token, HttpMethod.Post, Route(listed, "queue"), new { })).StatusCode);
+        foreach (var (suffix, body) in ControlRoutes)
+        {
+            var refused = await SendAsync(token, HttpMethod.Post, Route(other, suffix), body);
+            Assert.Equal(HttpStatusCode.Forbidden, refused.StatusCode);
+            Assert.Contains("level 2", (await ReadAsync(refused)).GetProperty("error").GetString());
+        }
+        Assert.Equal("Backlog", (await ReadAsync(await host.Operator.GetAsync($"/api/v1/workitems/{other}", Ct))).GetProperty("status").GetString());
+    }
+    [Fact]
+    public async Task A_chat_at_level_3_queues_and_reorders_an_item_it_did_not_create()
+    {
+        var token = TokenFor(await SeedChatAsync(ChatControlLevel.All, "Release chat"));
+        var id = await CreateOperatorItemAsync();
+        var other = await CreateOperatorItemAsync();
+
+        Assert.Equal(HttpStatusCode.OK, (await SendAsync(token, HttpMethod.Post, Route(other, "reorder"), new { aboveId = id })).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await SendAsync(token, HttpMethod.Post, Route(id, "queue"), new { })).StatusCode);
+
+        var history = await ReadAsync(await host.Operator.GetAsync($"/api/v1/workitems/{id}/history", Ct));
+        Assert.Contains(history.EnumerateArray(), e => e.GetProperty("actorKind").GetString() == "Chat" && e.GetProperty("actorDetail").GetString() == "Release chat (chat)");
+    }
+
+
+    [Fact]
+    public async Task A_chat_at_level_3_reaches_the_start_answer_merge_and_run_routes_on_an_item_it_did_not_create()
+    {
+        var chat = await SeedChatAsync(ChatControlLevel.All, "Release chat");
+        var token = TokenFor(chat);
+        var id = await CreateOperatorItemAsync();
+        var other = await CreateOperatorItemAsync();
+
+        Assert.Equal(HttpStatusCode.NotFound, (await SendAsync(token, HttpMethod.Post, Route(Guid.NewGuid().ToString(), "start"), new { })).StatusCode);
+        // Not Ready: the route was reached and the item refused, not the chat.
+        Assert.Equal(HttpStatusCode.Conflict, (await SendAsync(token, HttpMethod.Post, Route(other, "start"), new { })).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict,
+            (await SendAsync(token, HttpMethod.Post, Route(id, "human-feedback/input"), new { runId = Guid.NewGuid(), input = "go" })).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict,
+            (await SendAsync(token, HttpMethod.Post, Route(id, "human-feedback/respond"), new { runId = Guid.NewGuid(), input = "go" })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await SendAsync(token, HttpMethod.Post, Route(id, "human-feedback/reject"), new { })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await SendAsync(token, HttpMethod.Post, Route(id, "human-feedback/edge"), new { runId = Guid.NewGuid() })).StatusCode);
+
+        var runId = await SeedRunAsync(id);
+        // The merge keeps its refusals: the run is not parked on its PR node.
+        var merge = await SendAsync(token, HttpMethod.Post, Route(id, "pr/merge"), new { });
+        Assert.Equal(HttpStatusCode.Conflict, merge.StatusCode);
+        Assert.Contains("not parked", (await ReadAsync(merge)).GetProperty("error").GetString());
+        Assert.Equal(HttpStatusCode.OK, (await SendAsync(token, HttpMethod.Post, Route(id, "runs/pause"), new { runId })).StatusCode);
+        Assert.Contains("Release chat (chat)", Assert.Single(await RunEventsAsync(runId, EventType.RunPaused)));
+        Assert.Equal(HttpStatusCode.OK, (await SendAsync(token, HttpMethod.Post, Route(id, "runs/resume"), new { runId })).StatusCode);
+        // Resuming launches the run in the background; let it settle before the shared test connection is used again.
+        await LoopEngineHarness.WaitUntilIdleAsync((ILD.Core.Services.Implementations.LoopEngine)host.Factory.Services.GetRequiredService<ILD.Core.Services.Interfaces.ILoopEngine>(), runId);
+        Assert.Contains("Release chat (chat)", Assert.Single(await RunEventsAsync(runId, EventType.RunResumed)));
+        var stopped = await SendAsync(token, HttpMethod.Post, Route(id, "runs/stop"), new { runId });
+        Assert.Equal(HttpStatusCode.OK, stopped.StatusCode);
+        Assert.Equal("Backlog", (await ReadAsync(stopped)).GetProperty("status").GetString());
+    }
+
+    [Fact]
+    public async Task A_chat_without_a_name_is_shown_in_history_as_an_untitled_chat()
+    {
+        var token = TokenFor(await SeedChatAsync(ChatControlLevel.All, name: null));
+        var id = await CreateOperatorItemAsync();
+
+        Assert.Equal(HttpStatusCode.OK, (await SendAsync(token, HttpMethod.Post, Route(id, "queue"), new { })).StatusCode);
+
+        var history = await ReadAsync(await host.Operator.GetAsync($"/api/v1/workitems/{id}/history", Ct));
+        Assert.Contains(history.EnumerateArray(), e => e.GetProperty("actorDetail").GetString() == "Untitled chat (chat)");
+    }
+
+    [Fact]
+    public async Task A_chat_reaches_an_unknown_item_as_a_404_and_the_operators_routes_stay_closed_to_it()
+    {
+        var token = TokenFor(await SeedChatAsync(ChatControlLevel.All));
+        var id = await CreateOperatorItemAsync();
+
+        Assert.Equal(HttpStatusCode.NotFound, (await SendAsync(token, HttpMethod.Post, Route(Guid.NewGuid().ToString(), "queue"), new { })).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await SendAsync(token, HttpMethod.Post, $"/api/v1/workitems/{id}/transition", new { targetStatus = "Done" })).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await SendAsync(token, HttpMethod.Post, $"/api/v1/workitems/{id}/pr/merge", new { })).StatusCode);
+    }
+
+    [Fact]
+    public async Task A_control_call_after_the_level_was_lowered_mid_turn_is_refused_with_the_same_token()
+    {
+        var chat = await SeedChatAsync(ChatControlLevel.All);
+        var token = TokenFor(chat);
+        var id = await CreateOperatorItemAsync();
+        Assert.Equal(HttpStatusCode.OK, (await SendAsync(token, HttpMethod.Post, Route(id, "reorder"), new { aboveId = await CreateOperatorItemAsync() })).StatusCode);
+
+        await SetLevelAsync(chat, ChatControlLevel.CreateAndPropose);
+
+        var refused = await SendAsync(token, HttpMethod.Post, Route(id, "queue"), new { });
+        Assert.Equal(HttpStatusCode.Forbidden, refused.StatusCode);
+        Assert.Contains("level 1", (await ReadAsync(refused)).GetProperty("error").GetString());
+        Assert.Equal("Backlog", (await ReadAsync(await host.Operator.GetAsync($"/api/v1/workitems/{id}", Ct))).GetProperty("status").GetString());
+
+        await SetLevelAsync(chat, ChatControlLevel.OwnAndSelected);
+        Assert.Equal(HttpStatusCode.Forbidden, (await SendAsync(token, HttpMethod.Post, Route(id, "queue"), new { })).StatusCode);
+    }
+
+    [Fact]
+    public async Task A_control_call_after_the_item_was_removed_from_the_list_mid_turn_is_refused_with_the_same_token()
+    {
+        var id = await CreateOperatorItemAsync();
+        var chat = await SeedChatAsync(ChatControlLevel.OwnAndSelected, "Release chat", id);
+        var token = TokenFor(chat);
+        Assert.Equal(HttpStatusCode.OK, (await SendAsync(token, HttpMethod.Post, Route(id, "reorder"), new { aboveId = await CreateOperatorItemAsync() })).StatusCode);
+
+        await UnlistAsync(chat);
+
+        Assert.Equal(HttpStatusCode.Forbidden, (await SendAsync(token, HttpMethod.Post, Route(id, "queue"), new { })).StatusCode);
+    }
+
+    [Fact]
+    public async Task A_chat_that_no_longer_exists_is_refused()
+    {
+        var chat = await SeedChatAsync(ChatControlLevel.All);
+        var token = TokenFor(chat);
+        var id = await CreateOperatorItemAsync();
+        using (var scope = host.Factory.Services.CreateScope())
+            await scope.ServiceProvider.GetRequiredService<AppDbContext>().ChatSessions.Where(c => c.Id == chat).ExecuteDeleteAsync(Ct);
+
+        Assert.Equal(HttpStatusCode.Forbidden, (await SendAsync(token, HttpMethod.Post, Route(id, "queue"), new { })).StatusCode);
+    }
+}

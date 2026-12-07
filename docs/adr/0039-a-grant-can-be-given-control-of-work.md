@@ -35,9 +35,9 @@ A grant that may start work could not undo a start, so an operator had to abando
 - **Stop is Abandon.** It calls the operator's Abandon (`CleanupToBacklogAsync`): the item goes to Backlog under the grant, the run ends but is kept, and the worktree, local branch and AI session data are removed unless the run is pinned. The remote branch and any pull request are not touched.
 - **Attribution.** A stop is in the item's history as the move to Backlog under the grant. Pause and resume change only the run, so they are recorded as `RunPaused` and `RunResumed` events in the run's own log ("paused by {grant}") and in the grant's audit, not in the item's history.
 
-## Pending amendment (ADR-0042)
+## Amendment: a chat reaches the control routes at a level the operator set (ADR-0042)
 
-A chat can now hold a control level (ADR-0042). It gives the chat no powers yet; when "Chat control tools" adds them, "run and chat agents never reach those routes" stops being true of a chat at level 2 or 3, and this record is amended there.
+"Run and chat agents never reach those routes" no longer holds for a chat at control level 2 or 3. The operator chose the level for that chat, can change it at any time, and every call reads it from the chat row at that moment, so lowering it or removing an item from the list stops a turn already running at its next call. Level 3 reaches any work item; level 2 only the items the chat created and the ones on its list, and is answered 403 with the level named for any other; level 1 changes nothing. The checks for the control routes are one policy keyed on the caller kind (`IWorkControlPolicy`). A chat's actions appear in history as actor kind `Chat` named `<chat title> (chat)`, and an answer it gives is recorded on the run's event as given by a chat, not a person. Run agents, and grants below `Control`, are still refused.
 
 ## Amendment: Control also reads what it steers
 
