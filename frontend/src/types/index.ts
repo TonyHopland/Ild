@@ -1419,7 +1419,7 @@ export interface ChatActivityChangedPayload {
   chatSessionId: string;
 }
 
-/** A hint that a chat's control level, controlled list or tool groups changed. */
+/** A hint that a chat's settings (level, list, tools, creating work items) or its follows changed. */
 export interface ChatSettingsChangedPayload {
   chatSessionId: string;
 }

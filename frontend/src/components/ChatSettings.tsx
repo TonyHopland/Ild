@@ -4,7 +4,7 @@ import type { ChatControlLevel, ChatControlledItem, WorkItem } from "../types";
 
 // The tool catalog (read/write/execute/ild/repositories). `ild` is the only default-on
 // entry; the backend re-normalizes the selection against the provider type.
-export const TOOL_OPTIONS: { key: string; label: string; defaultOn: boolean }[] = [
+const TOOL_OPTIONS: { key: string; label: string; defaultOn: boolean }[] = [
   { key: "ild", label: "ILD features", defaultOn: true },
   { key: "read", label: "Read", defaultOn: false },
   { key: "write", label: "Write", defaultOn: false },
@@ -60,6 +60,43 @@ export function ControlBadge({ level }: { level: ChatControlLevel | undefined | 
 
 const SEARCH_DEBOUNCE_MS = 250;
 const SEARCH_TAKE = 20;
+
+function ItemTag({
+  item,
+  disabled,
+  onRemove,
+  removeLabel,
+}: {
+  item: ChatControlledItem;
+  disabled: boolean;
+  onRemove: (workItemId: string) => void;
+  removeLabel: string;
+}) {
+  return (
+    <span
+      className={`dependency-tag chat-controlled-item${item.gone ? " chat-controlled-gone" : ""}`}
+    >
+      <span className="chat-controlled-id">{item.workItemId}</span>
+      {item.gone ? (
+        <span className="chat-controlled-title">gone</span>
+      ) : (
+        <>
+          {item.title && <span className="chat-controlled-title">{item.title}</span>}
+          {item.status && <span className="chat-controlled-status">{item.status}</span>}
+        </>
+      )}
+      <button
+        type="button"
+        className="dependency-remove-btn"
+        disabled={disabled}
+        onClick={() => onRemove(item.workItemId)}
+        aria-label={removeLabel}
+      >
+        ×
+      </button>
+    </span>
+  );
+}
 
 /**
  * Finds work items by id or title one page at a time, so an instance with many of them is never
@@ -252,29 +289,13 @@ export default function ChatSettings({
           <div className="dependency-list chat-controlled-list">
             {items.length === 0 && <span className="chat-muted">None: this chat's own only.</span>}
             {items.map((item) => (
-              <span
+              <ItemTag
                 key={item.workItemId}
-                className={`dependency-tag chat-controlled-item${item.gone ? " chat-controlled-gone" : ""}`}
-              >
-                <span className="chat-controlled-id">{item.workItemId}</span>
-                {item.gone ? (
-                  <span className="chat-controlled-title">gone</span>
-                ) : (
-                  <>
-                    {item.title && <span className="chat-controlled-title">{item.title}</span>}
-                    {item.status && <span className="chat-controlled-status">{item.status}</span>}
-                  </>
-                )}
-                <button
-                  type="button"
-                  className="dependency-remove-btn"
-                  disabled={disabled}
-                  onClick={() => onRemove(item.workItemId)}
-                  aria-label={`Remove ${item.workItemId} from the list`}
-                >
-                  ×
-                </button>
-              </span>
+                item={item}
+                disabled={disabled}
+                onRemove={onRemove}
+                removeLabel={`Remove ${item.workItemId} from the list`}
+              />
             ))}
           </div>
           <WorkItemPicker exclude={listed} onPick={onAdd} disabled={disabled} />
@@ -291,26 +312,13 @@ export default function ChatSettings({
           <div className="dependency-list chat-followed-list">
             {followed.length === 0 && <span className="chat-muted">Nothing followed.</span>}
             {followed.map((item) => (
-              <span key={item.workItemId} className={`dependency-tag chat-controlled-item`}>
-                <span className="chat-controlled-id">{item.workItemId}</span>
-                {item.gone ? (
-                  <span className="chat-controlled-title">gone</span>
-                ) : (
-                  <>
-                    {item.title && <span className="chat-controlled-title">{item.title}</span>}
-                    {item.status && <span className="chat-controlled-status">{item.status}</span>}
-                  </>
-                )}
-                <button
-                  type="button"
-                  className="dependency-remove-btn"
-                  disabled={disabled}
-                  onClick={() => onStopFollowing(item.workItemId)}
-                  aria-label={`Stop following ${item.workItemId}`}
-                >
-                  ×
-                </button>
-              </span>
+              <ItemTag
+                key={item.workItemId}
+                item={item}
+                disabled={disabled}
+                onRemove={onStopFollowing}
+                removeLabel={`Stop following ${item.workItemId}`}
+              />
             ))}
           </div>
           <WorkItemPicker

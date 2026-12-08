@@ -9,13 +9,22 @@ import { useGlobalVariableProposals } from "../hooks/useGlobalVariableProposals"
 import { useLoopTemplateProposals } from "../hooks/useLoopTemplateProposals";
 import type { ChatMessage, ChatSettingChange } from "../types";
 
+const ShortTime = ({ at }: { at: string }) => (
+  <time dateTime={at} title={new Date(at).toLocaleString()}>
+    {new Date(at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
+  </time>
+);
+
+const SENDER: Record<ChatMessage["role"], string> = {
+  user: "You",
+  assistant: "AI",
+  event: "Work item update",
+};
+
 /** One change to the chat's settings as a line in the transcript: what it was, what it became, and when. */
 const settingChangeLine = (c: ChatSettingChange) => (
   <div key={`setting:${c.id}`} className="chat-setting-change">
-    {c.setting}: {c.oldValue} → {c.newValue} ·{" "}
-    <time dateTime={c.at} title={new Date(c.at).toLocaleString()}>
-      {new Date(c.at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
-    </time>
+    {c.setting}: {c.oldValue} → {c.newValue} · <ShortTime at={c.at} />
   </div>
 );
 
@@ -88,36 +97,17 @@ export default function ChatTranscript({
     return due;
   };
   for (const m of messages) {
-    if (m.role === "event") {
-      // A system event that started a turn (a followed work item changed): shown as one, not as something the operator wrote.
-      entries.push(
-        ...changesBefore(m.createdAt),
-        <div
-          key={`message:${m.id}`}
-          className="chat-msg chat-msg-event"
-          role="note"
-          aria-label="System event"
-        >
-          <div className="chat-msg-meta">
-            Work item update ·{" "}
-            <time dateTime={m.createdAt} title={new Date(m.createdAt).toLocaleString()}>
-              {new Date(m.createdAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
-            </time>
-          </div>
-          <MarkdownRenderer content={m.content} className="chat-msg-content" />
-        </div>,
-        ...cards(afterMessage.get(m.id)),
-      );
-      continue;
-    }
+    const isEvent = m.role === "event";
     entries.push(
       ...changesBefore(m.createdAt),
-      <div key={`message:${m.id}`} className={`chat-msg chat-msg-${m.role}`}>
+      <div
+        key={`message:${m.id}`}
+        className={`chat-msg chat-msg-${m.role}`}
+        role={isEvent ? "note" : undefined}
+        aria-label={isEvent ? "System event" : undefined}
+      >
         <div className="chat-msg-meta">
-          {m.role === "user" ? "You" : "AI"} ·{" "}
-          <time dateTime={m.createdAt} title={new Date(m.createdAt).toLocaleString()}>
-            {new Date(m.createdAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
-          </time>
+          {SENDER[m.role]} · <ShortTime at={m.createdAt} />
         </div>
         <MarkdownRenderer content={m.content} className="chat-msg-content" />
         {m.interrupted && <span className="chat-interrupted">interrupted</span>}
