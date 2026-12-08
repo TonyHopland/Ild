@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **A running card no longer gets stuck on a step its run has already left.**
+
 ## [0.28.0] - 2026-12-08
 
 ### Added

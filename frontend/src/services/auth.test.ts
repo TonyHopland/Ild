@@ -385,22 +385,89 @@ describe("networkService.updateForward", () => {
     expect(result).toEqual(forward);
   });
 
-  test("getById shares one request between concurrent calls and fetches again once it settles", async () => {
+  test("getById shares one queued request between calls made behind one in flight, and fetches again once settled", async () => {
     fetchSpy.mockImplementation(async () => okJsonResponse({ id: "wi-1" }));
 
-    const [a, b] = await Promise.all([
+    const [a, b, c] = await Promise.all([
+      workItemService.getById("wi-1"),
       workItemService.getById("wi-1"),
       workItemService.getById("wi-1"),
     ]);
+    expect(b).toEqual(c);
+    expect(b).not.toBe(c);
     expect(a).toEqual(b);
-    expect(a).not.toBe(b);
-    expect(fetchSpy).toHaveBeenCalledTimes(1);
-
-    await workItemService.getById("wi-1");
     expect(fetchSpy).toHaveBeenCalledTimes(2);
 
-    await workItemService.getById("wi-2");
+    await workItemService.getById("wi-1");
     expect(fetchSpy).toHaveBeenCalledTimes(3);
+
+    await workItemService.getById("wi-2");
+    expect(fetchSpy).toHaveBeenCalledTimes(4);
+  });
+
+  test("getById never returns a read sent before the call was made", async () => {
+    let releaseFirst!: () => void;
+    fetchSpy.mockImplementationOnce(
+      () =>
+        new Promise<Response>((resolve) => {
+          releaseFirst = () => resolve(okJsonResponse({ id: "wi-1", v: "v1" }));
+        }),
+    );
+    fetchSpy.mockImplementation(async () => okJsonResponse({ id: "wi-1", v: "v2" }));
+
+    const a = workItemService.getById("wi-1");
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    const b = workItemService.getById("wi-1");
+    const c = workItemService.getById("wi-1");
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+
+    releaseFirst();
+    const [ra, rb, rc] = await Promise.all([a, b, c]);
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
+    expect(ra).toMatchObject({ v: "v1" });
+    expect(rb).toMatchObject({ v: "v2" });
+    expect(rc).toMatchObject({ v: "v2" });
+    expect(rb).not.toBe(rc);
+  });
+
+  test("getById still sends the queued request when the one in flight fails", async () => {
+    let failFirst!: () => void;
+    fetchSpy.mockImplementationOnce(
+      () =>
+        new Promise<Response>((_, reject) => {
+          failFirst = () => reject(new Error("down"));
+        }),
+    );
+    fetchSpy.mockImplementation(async () => okJsonResponse({ id: "wi-3" }));
+
+    const a = workItemService.getById("wi-3");
+    const b = workItemService.getById("wi-3");
+    failFirst();
+    await expect(a).rejects.toThrow();
+    await expect(b).resolves.toEqual({ id: "wi-3" });
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
+  });
+
+  test("moveTo reads back after the transition, not from a getById already in flight", async () => {
+    let releaseOld!: () => void;
+    fetchSpy.mockImplementationOnce(
+      () =>
+        new Promise<Response>((resolve) => {
+          releaseOld = () => resolve(okJsonResponse({ id: "wi-5", status: "Backlog" }));
+        }),
+    );
+    fetchSpy.mockImplementation(async (url: unknown) =>
+      (url as string).endsWith("/transition")
+        ? okJsonResponse({})
+        : okJsonResponse({ id: "wi-5", status: "Done" }),
+    );
+
+    const stale = workItemService.getById("wi-5");
+    const moved = workItemService.moveTo("wi-5", "Done");
+    releaseOld();
+
+    await expect(stale).resolves.toMatchObject({ status: "Backlog" });
+    await expect(moved).resolves.toMatchObject({ status: "Done" });
   });
 
   test("getById lets the next call retry after a failed request", async () => {

@@ -13,6 +13,7 @@ import {
 import { WorkItemHubProvider } from "../../hooks/useWorkItemHub";
 import { WorkItemStatus, WorkItem, Repository } from "../../types";
 import * as authServices from "../../services/auth";
+import { api } from "../../services/api";
 import * as signalRHook from "../../hooks/useSignalR";
 
 vi.mock("../../hooks/useSignalR", async () =>
@@ -334,6 +335,40 @@ describe("Taskboard live updates", () => {
 
     await waitFor(() => expect(backlogTitles()).toEqual(["a, next step"]));
     expect(asked.filter((url) => url !== null)).toEqual(["/hubs/work-item"]);
+  });
+
+  test("run events in quick succession leave the card on the last step, not on a read sent before them", async () => {
+    const running = {
+      ...makeItem("a", []),
+      status: WorkItemStatus.Running,
+      currentNodeLabel: "Start",
+    };
+    const { emit } = mockBoard([running]);
+    vi.mocked(authServices.workItemService.getById).mockRestore();
+
+    renderTaskboard();
+    await waitFor(() => expect(screen.getByText("Start")).toBeTruthy());
+
+    // The server answers with the step the run is on when the request arrives.
+    let step = "Save Plan";
+    const first = deferred<void>();
+    let sent = 0;
+    vi.spyOn(api, "get").mockImplementation((async (endpoint: string) => {
+      if (endpoint !== "/workitems/a") throw new Error(`unexpected ${endpoint}`);
+      const read = { ...running, currentNodeLabel: step };
+      if (sent++ === 0) await first.promise;
+      return read;
+    }) as typeof api.get);
+
+    await emit("WorkItemRunProgressed", { workItemId: "a" });
+    step = "Develop Brief";
+    await emit("WorkItemRunProgressed", { workItemId: "a" });
+    step = "Develop";
+    await emit("WorkItemRunProgressed", { workItemId: "a" });
+    await act(async () => first.resolve());
+
+    await waitFor(() => expect(screen.getByText("Develop")).toBeTruthy());
+    expect(screen.queryByText("Save Plan")).toBeNull();
   });
 });
 
