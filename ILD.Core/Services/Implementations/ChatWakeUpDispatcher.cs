@@ -136,11 +136,13 @@ public sealed class ChatWakeUpDispatcher : BackgroundService
         if (pending.Count == 0) return false;
 
         var ids = pending.Select(w => w.Id).ToList();
+        // Read here: inside the update EF would turn DateTime.UtcNow into the database clock, which is compared with app-clock message times.
+        var now = DateTime.UtcNow;
         var turn = await _runner.TrySubmitEventIfIdleAsync(chatSessionId, ChatWakeUpText.Render(pending),
             // Stamped as the turn starts, under the chat's gate, so a wake-up is in exactly one turn.
             async turnId => await db.ChatWakeUps
                 .Where(w => ids.Contains(w.Id) && w.DeliveredTurnId == null)
-                .ExecuteUpdateAsync(s => s.SetProperty(w => w.DeliveredTurnId, turnId).SetProperty(w => w.DeliveredAt, DateTime.UtcNow), CancellationToken.None),
+                .ExecuteUpdateAsync(s => s.SetProperty(w => w.DeliveredTurnId, turnId).SetProperty(w => w.DeliveredAt, now), CancellationToken.None),
             // A turn cut short before it saved its event (the operator spoke, the process stopped) did not tell the chat:
             // what it took goes back to pending.
             async (_, _) => await RestoreUnsavedAsync(chatSessionId, ids));

@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Runtime.CompilerServices;
+using System.Threading.Channels;
 using ILD.Core.Services.Implementations.Executors;
 using ILD.Core.Services.Interfaces;
 using ILD.Core.Services.RunHosts;
@@ -35,6 +36,8 @@ public sealed partial class LoopEngine : ILoopEngine
 
     private readonly ConcurrentDictionary<Guid, CancellationTokenSource> _runCts = new();
     private readonly ConcurrentDictionary<Guid, Task> _runTasks = new();
+    private readonly Channel<QueuedChange> _changes = Channel.CreateUnbounded<QueuedChange>(new UnboundedChannelOptions { SingleReader = true });
+    private int _changePublisherStarted;
 
     /// <summary>Upper bound for a crash/fail reason persisted to
     /// <c>LoopRun.HumanFeedbackReason</c>, whose column is <c>varchar(512)</c>
@@ -221,9 +224,44 @@ public sealed partial class LoopEngine : ILoopEngine
         _ = LaunchAsync(run.Id);
     }
 
-    /// <summary>Tell the change feed (ADR-0043) what happened to the run's work item. Best effort: the run is already committed.</summary>
+    /// <summary>
+    /// Tell the change feed (ADR-0043) what happened to the run's work item. Best effort: the run is already committed,
+    /// so the change is queued and published in order by one background reader. A subscriber that is slow (the chats
+    /// recorder reads the work item server) must not hold up the run.
+    /// </summary>
     private Task PublishChangeAsync(WorkItemChange change)
-        => TrySafe(change.RunId ?? Guid.Empty, () => _sp.GetService<IWorkItemChangeFeed>()?.PublishAsync(change) ?? Task.CompletedTask);
+    {
+        _changes.Writer.TryWrite(new QueuedChange(change, null));
+        EnsureChangePublisher();
+        return Task.CompletedTask;
+    }
+
+    /// <summary>Completes once every change queued before the call has been handed to the feed.</summary>
+    internal Task FlushPublishedChangesAsync()
+    {
+        var flushed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _changes.Writer.TryWrite(new QueuedChange(null, flushed));
+        EnsureChangePublisher();
+        return flushed.Task;
+    }
+
+    private void EnsureChangePublisher()
+    {
+        if (Interlocked.Exchange(ref _changePublisherStarted, 1) == 0)
+            _ = Task.Run(PublishQueuedChangesAsync);
+    }
+
+    private async Task PublishQueuedChangesAsync()
+    {
+        await foreach (var (change, flushed) in _changes.Reader.ReadAllAsync())
+        {
+            if (change is not null)
+                await TrySafe(change.RunId ?? Guid.Empty, () => _sp.GetService<IWorkItemChangeFeed>()?.PublishAsync(change) ?? Task.CompletedTask);
+            flushed?.TrySetResult();
+        }
+    }
+
+    private readonly record struct QueuedChange(WorkItemChange? Change, TaskCompletionSource? Flushed);
 
     private async Task FailStartedRunAsync(LoopRun run, ILoopRunStore store, IEventLogService eventLog, string reason)
     {
@@ -262,7 +300,7 @@ public sealed partial class LoopEngine : ILoopEngine
         var workItems = scope.ServiceProvider.GetRequiredService<IWorkItemManager>();
         var run = await loopRunStore.GetByIdAsync(runId);
         if (run is null) return;
-        if (run.Status == LoopRunStatus.WaitingHuman) return; // requires signal
+        if (run.Status == LoopRunStatus.WaitingHuman && (!run.IsPaused || run.IsHalted)) return; // requires signal; only a pause laid on the wait is lifted here
         run.IsPaused = false;
         await loopRunStore.UpdateRunAsync(run);
         await _notifier.ResumedAsync(runId);
@@ -285,7 +323,11 @@ public sealed partial class LoopEngine : ILoopEngine
         await _notifier.PausedAsync(runId);
     }
 
-    public async Task<string?> StopRunAsync(Guid runId, string reason)
+    public Task<string?> StopRunAsync(Guid runId, string reason) => StopRunCoreAsync(runId, reason, null);
+
+    public Task<string?> StopRunAsync(Guid runId, string reason, Guid actorChatSessionId) => StopRunCoreAsync(runId, reason, actorChatSessionId);
+
+    private async Task<string?> StopRunCoreAsync(Guid runId, string reason, Guid? actorChatSessionId)
     {
         using var scope = _sp.CreateScope();
         var loopRunStore = scope.ServiceProvider.GetRequiredService<ILoopRunStore>();
@@ -319,7 +361,7 @@ public sealed partial class LoopEngine : ILoopEngine
             try { cts.Cancel(); } catch { }
         }
         await _notifier.RunStateChangedAsync(runId, old, LoopRunStatus.Cancelled);
-        await PublishChangeAsync(new WorkItemChange(run.WorkItemId, run.Id, WorkItemChangeKind.StatusChanged, $"Run cancelled: {reason}"));
+        await PublishChangeAsync(new WorkItemChange(run.WorkItemId, run.Id, WorkItemChangeKind.StatusChanged, $"Run cancelled: {reason}", ActorChatSessionId: actorChatSessionId));
         // A parked run is cleaned here; one a loop still drives is cleaned as the loop exits.
         await TrySafe(runId, () => RemoveLocalStateIfEndedAsync(runId));
         return run.WorkItemId;
@@ -1746,10 +1788,14 @@ public sealed partial class LoopEngine : ILoopEngine
         // only the run's own end is its completion.
         if (IsAlive(old) && eventLog is not null)
             await TrySafe(run.Id, () => eventLog.AppendAsync(run.Id, EventType.LoopRunCompleted, "Run completed"));
+        // Before the move to Done, and delivered before it: that move ends every follow of the item, and the chats following it are told the run completed first.
+        if (IsAlive(old))
+        {
+            await PublishChangeAsync(new WorkItemChange(run.WorkItemId, run.Id, WorkItemChangeKind.Completed, "Run completed"));
+            await FlushPublishedChangesAsync();
+        }
         await workItems.TransitionAsync(RunActor(run.Id, run.WorkItemId), run.WorkItemId, RemoteWorkItemStatus.Done,
             reason: "Run completed", currentLoopRunId: run.Id);
-        if (IsAlive(old))
-            await PublishChangeAsync(new WorkItemChange(run.WorkItemId, run.Id, WorkItemChangeKind.Completed, "Run completed"));
         return ParkResult.Stop;
     }
 

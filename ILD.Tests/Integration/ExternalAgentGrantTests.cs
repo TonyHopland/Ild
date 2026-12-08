@@ -737,7 +737,7 @@ public class ExternalAgentGrantTests(ExternalAgentGrantTests.Host host) : IClass
     }
 
     [Fact]
-    public async Task A_Control_grant_resume_is_refused_while_the_run_waits_for_a_human()
+    public async Task A_Control_grant_resume_lifts_a_pause_laid_on_a_run_that_waits_for_a_human()
     {
         var grant = await CreateGrantAsync(scope: "Control");
         var id = await CreateOperatorItemAsync();
@@ -745,8 +745,59 @@ public class ExternalAgentGrantTests(ExternalAgentGrantTests.Host host) : IClass
 
         var response = await SendAsync(grant, HttpMethod.Post, $"/api/v1/agent/workitems/{id}/runs/resume", new { runId });
 
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var run = await RunAsync(runId);
+        Assert.False(run.IsPaused);
+        Assert.Equal(LoopRunStatus.WaitingHuman, run.Status);
+        // Not paused any more: the wait is answered, not resumed.
+        Assert.Equal(HttpStatusCode.Conflict, (await SendAsync(grant, HttpMethod.Post, $"/api/v1/agent/workitems/{id}/runs/resume", new { runId })).StatusCode);
+    }
+
+    [Fact]
+    public async Task A_Control_grant_cannot_stop_a_run_halted_at_the_AI_step_limit()
+    {
+        var grant = await CreateGrantAsync(scope: "Control");
+        var id = await CreateOperatorItemAsync();
+        var runId = await SeedRunAsync(id, LoopRunStatus.WaitingHuman, halt: HaltReason.MaxAiTraversals, aiTraversals: 25);
+
+        var stop = await SendAsync(grant, HttpMethod.Post, $"/api/v1/agent/workitems/{id}/runs/stop", new { runId });
+
+        Assert.Equal(HttpStatusCode.Conflict, stop.StatusCode);
+        Assert.Contains("only the operator can continue it", (await ReadAsync(stop)).GetProperty("error").GetString());
+        Assert.Null((await RunAsync(runId)).CompletedAt);
+    }
+
+    [Theory]
+    [InlineData("ReadOnly", false)]
+    [InlineData("Full", false)]
+    [InlineData("Control", true)]
+    public async Task A_run_digest_gives_the_full_text_only_to_a_grant_that_controls_the_item(string scope, bool whole)
+    {
+        var grant = await CreateGrantAsync(scope: scope);
+        var id = await CreateOperatorItemAsync();
+        var runId = await SeedRunAsync(id, LoopRunStatus.WaitingHuman);
+        var reason = new string('r', 2500);
+        using (var db = host.Factory.Services.CreateScope())
+            await db.ServiceProvider.GetRequiredService<AppDbContext>().LoopRuns.Where(r => r.Id == runId)
+                .ExecuteUpdateAsync(s => s.SetProperty(r => r.HumanFeedbackReason, reason), Ct);
+
+        var digest = await ReadAsync(await SendAsync(grant, HttpMethod.Get, $"/api/v1/agent/loop-runs/{runId}?fullText=true"));
+
+        Assert.Equal(whole, digest.GetProperty("humanFeedbackReason").GetString() == reason);
+    }
+
+    [Fact]
+    public async Task A_Control_grant_resume_is_refused_for_a_paused_run_halted_while_it_waits_for_a_person()
+    {
+        var grant = await CreateGrantAsync(scope: "Control");
+        var id = await CreateOperatorItemAsync();
+        var runId = await SeedRunAsync(id, LoopRunStatus.WaitingHuman, paused: true, halt: HaltReason.Human);
+
+        var response = await SendAsync(grant, HttpMethod.Post, $"/api/v1/agent/workitems/{id}/runs/resume", new { runId });
+
         Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
         Assert.True((await RunAsync(runId)).IsPaused);
+        Assert.Empty(await RunEventsAsync(runId, EventType.RunResumed));
     }
 
     [Fact]

@@ -1,3 +1,4 @@
+using Moq;
 using Microsoft.EntityFrameworkCore;
 using ILD.Core.Services.Interfaces;
 using ILD.Core.Services.Remote;
@@ -180,6 +181,7 @@ public class LoopEngineStepLimitAnswerTests
 
         await h.RunAsync();
 
+        await ((ILD.Core.Services.Implementations.LoopEngine)h.Engine).FlushPublishedChangesAsync();
         var stop = Assert.Single(seen);
         Assert.Equal(WorkItemChangeKind.Parked, stop.Kind);
         Assert.Equal(h.WorkItemId, stop.WorkItemId);
@@ -194,9 +196,35 @@ public class LoopEngineStepLimitAnswerTests
         await h.Engine.DeliverHumanFeedbackAsync(h.RunId, waiting.Id, NodeSignal.Custom("Rework", "again"), "again", "Rework", WorkItemActor.Chat("alice", Guid.NewGuid()));
         await h.WaitUntilIdleAsync();
 
+        await ((ILD.Core.Services.Implementations.LoopEngine)h.Engine).FlushPublishedChangesAsync();
         Assert.Equal(2, seen.Count);
         Assert.Equal(WorkItemChangeKind.Parked, seen[1].Kind);
         Assert.Equal(nameof(HaltReason.MaxAiTraversals), seen[1].HaltReason);
+    }
+
+    [Fact]
+    public async Task A_completion_reaches_the_change_feed_before_the_item_moves_to_Done()
+    {
+        var feed = new ILD.Core.Services.Implementations.WorkItemChangeFeed();
+        var order = new List<string>();
+        feed.Subscribe(async change =>
+        {
+            await Task.Delay(50, TestContext.Current.CancellationToken);
+            order.Add(change.Kind.ToString());
+        });
+        using var h = new LoopEngineHarness(configure: s => s.AddSingleton<IWorkItemChangeFeed>(feed));
+        h.WorkItemsMock.Setup(m => m.TransitionAsync(
+                It.IsAny<WorkItemActor>(), It.IsAny<string>(), RemoteWorkItemStatus.Done,
+                It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<Guid?>(), It.IsAny<string?>()))
+            .Callback(() => order.Add("Done"))
+            .ReturnsAsync(true);
+        h.AddNode("c", NodeType.Cleanup);
+        h.Registry.Register(new ScriptedExecutor(NodeType.Cleanup, new NodeOutcome.NodeStarting("cleanup"), new NodeOutcome.Terminal("done")));
+        h.SeedRun("c");
+
+        await h.RunAsync();
+
+        Assert.Equal(["Completed", "Done"], order);
     }
 
     [Fact]
@@ -212,6 +240,7 @@ public class LoopEngineStepLimitAnswerTests
             done.Registry.Register(new ScriptedExecutor(NodeType.Cleanup, new NodeOutcome.NodeStarting("cleanup"), new NodeOutcome.Terminal("done")));
             done.SeedRun("c");
             await done.RunAsync();
+            await ((ILD.Core.Services.Implementations.LoopEngine)done.Engine).FlushPublishedChangesAsync();
             Assert.Equal(WorkItemChangeKind.Completed, Assert.Single(seen).Kind);
         }
 
@@ -222,6 +251,7 @@ public class LoopEngineStepLimitAnswerTests
         failed.SeedRun("a");
         await failed.RunAsync();
 
+        await ((ILD.Core.Services.Implementations.LoopEngine)failed.Engine).FlushPublishedChangesAsync();
         var change = Assert.Single(seen);
         Assert.Equal(WorkItemChangeKind.Failed, change.Kind);
         Assert.Equal("Build it", change.NodeLabel);

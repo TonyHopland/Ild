@@ -15,7 +15,7 @@ public enum WorkItemChangeKind
 
 /// <summary>
 /// What changed about a work item (ADR-0043). A stop carries the node's label and type, its prompt and the
-/// outputs it offers; every change carries the run and a reason when there is one.
+/// outputs it offers; every change carries the run and a reason when there is one, and the chat that made it when a chat did.
 /// </summary>
 public sealed record WorkItemChange(
     string WorkItemId,
@@ -27,7 +27,8 @@ public sealed record WorkItemChange(
     string? Prompt = null,
     IReadOnlyList<string>? Outputs = null,
     string? HaltReason = null,
-    RemoteWorkItemStatus? Status = null);
+    RemoteWorkItemStatus? Status = null,
+    Guid? ActorChatSessionId = null);
 
 /// <summary>
 /// The one server-side source of "this work item changed" (ADR-0043). Run parks, completions and failures and

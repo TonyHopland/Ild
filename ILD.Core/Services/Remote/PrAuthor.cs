@@ -29,19 +29,20 @@ public static class PrAuthor
     /// <summary>Whether the snapshot holds a review requesting changes written after <paramref name="alreadyCounted"/>, by anyone.</summary>
     public static bool HasChangesRequestedAfter(RemotePrSnapshot snapshot, DateTime? alreadyCounted)
         => snapshot.Conversation.Any(e => e.Kind == "review" && string.Equals(e.State, "CHANGES_REQUESTED", StringComparison.Ordinal)
-            && (alreadyCounted is null || e.CreatedAt > alreadyCounted));
+            && (alreadyCounted is null || e.CreatedAt.ToUniversalTime() > alreadyCounted.Value.ToUniversalTime()));
 
     /// <summary>
-    /// When the latest review that requested changes was written, if a person wrote it and it has not already
-    /// refilled the budget (<paramref name="alreadyCounted"/> is the time of the newest review that did). The forge
-    /// keeps reporting a review until it is dismissed, so without this an unchanged old review would refill the
-    /// budget on every lap of a fix loop.
+    /// When the newest review that requested changes was written, in UTC, if a person wrote it (bot reviews are
+    /// ignored) and it is newer than <paramref name="alreadyCounted"/>, the time of the newest review that already
+    /// refilled the budget. The forge keeps reporting a review until it is dismissed, so without this an unchanged
+    /// old review would refill the budget on every lap of a fix loop. Times are compared in UTC because a forge may
+    /// send a numeric offset, and the database refuses a non-UTC time.
     /// </summary>
     public static DateTime? NewChangesRequestedByPerson(RemotePrSnapshot snapshot, DateTime? alreadyCounted)
         => snapshot.Conversation
-            .Where(e => e.Kind == "review" && string.Equals(e.State, "CHANGES_REQUESTED", StringComparison.Ordinal))
-            .OrderByDescending(e => e.CreatedAt)
-            .FirstOrDefault() is { } review && IsPerson(review.Author) && (alreadyCounted is null || review.CreatedAt > alreadyCounted)
-                ? review.CreatedAt
-                : null;
+            .Where(e => e.Kind == "review" && string.Equals(e.State, "CHANGES_REQUESTED", StringComparison.Ordinal) && IsPerson(e.Author))
+            .Select(e => e.CreatedAt.ToUniversalTime())
+            .Where(at => alreadyCounted is null || at > alreadyCounted.Value.ToUniversalTime())
+            .Cast<DateTime?>()
+            .Max();
 }
