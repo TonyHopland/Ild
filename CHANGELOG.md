@@ -7,31 +7,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.28.0] - 2026-12-08
+
 ### Added
 
 - **Give a chat control of your work.** Pick how much a chat may control when you start it or later from its settings, and the history shows what it did by name.
 - **A chat can follow a work item.** A followed item wakes the chat with a turn when something happens to it.
 - **Stop a chat from creating work items.** Untick **Allow creating work items** when starting a chat or in its settings, at any control level.
-- **An outside AI session can be given control of work.** A grant with control of work starts, answers, merges, pauses and stops work and reads what it steers, and can wait for a change instead of polling.
+- **An outside AI session can be given control of work.**
 - **Browse repositories from a regular chat.** Tick **Repositories** when starting a chat to let it clone and read your repos.
 - **Bring back a lost run pod without messaging the AI.** Files, Preview and Container offer a **Restore pod** button when the pod is gone.
 
 ### Security
 
-- **Updated `ws` to 7.5.14 and 8.23.0**, which fixes a denial of service from unbounded pong responses.
+- **Updated a WebSocket dependency to fix a denial of service.**
 
 ### Fixed
 
-- **The Container tab now shows live CPU, memory, network and disk on Podman and Kubernetes.** A host that gives no figures says so, and a failed read is no longer reported as a stopped container.
+- **The Container tab now shows live CPU, memory, network and disk on Podman and Kubernetes.**
 - **Starting a preview in a run whose pod is gone now says so instead of staying on starting.**
-- **The Files tab and work item dialog make far fewer requests while a run advances.** Bursts of updates collapse into one reload, and simultaneous reads of one work item share a single request.
+- **The Files tab and work item dialog make far fewer requests while a run advances.**
 - **The diff range list on a work item's Files tab now scrolls instead of squashing when there are many commits.**
 
 ### Changed
 
 - **A run reaches the AI step limit unless a person answers.** A chat or an outside AI answering no longer refills the count of AI steps, and the stop is the operator's to continue.
-- **ILD no longer ships any allow list.** The network policy starts empty in `monitor`, and **Add allowed hosts from the log** in Settings → Network turns what you saw into allow entries; entries an earlier version seeded remain and can be deleted there.
-- **Upgraded the loop editor's graph library (@xyflow/react) to v13.**
+- **ILD no longer ships any allow list.** Use **Add allowed hosts from the log** to build one; entries seeded by earlier versions stay.
 
 ## [0.27.0] - 2026-11-25
 
