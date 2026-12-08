@@ -408,7 +408,7 @@ public sealed class ChatFollowTests : IDisposable
     }
 
     [Fact]
-    public async Task A_timeout_reading_an_item_keeps_its_follow_when_the_level_drops_and_other_follows_still_go()
+    public async Task A_timeout_reading_an_item_keeps_its_follow_and_an_item_taken_off_the_list_loses_its_follow()
     {
         var chat = await SeedChatAsync(ChatControlLevel.OwnAndSelected, "WI-1", "WI-2");
         await Follows().FollowAsync(chat, "WI-1", Ct);

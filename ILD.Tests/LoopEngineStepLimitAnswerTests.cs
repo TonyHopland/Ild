@@ -161,7 +161,7 @@ public class LoopEngineStepLimitAnswerTests
     }
 
     [Fact]
-    public async Task The_work_item_change_feed_is_told_of_a_stop_a_failure_a_halt_and_a_completion()
+    public async Task A_human_stop_and_the_step_limit_halt_after_the_chat_answers_it_are_each_told_to_the_change_feed_as_a_park()
     {
         var feed = new ILD.Core.Services.Implementations.WorkItemChangeFeed();
         var seen = new List<WorkItemChange>();
