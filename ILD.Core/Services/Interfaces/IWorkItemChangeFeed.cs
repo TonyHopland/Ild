@@ -11,6 +11,8 @@ public enum WorkItemChangeKind
     Failed,
     /// <summary>The item moved to another status.</summary>
     StatusChanged,
+    /// <summary>The item was deleted.</summary>
+    Deleted,
 }
 
 /// <summary>

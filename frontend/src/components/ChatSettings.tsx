@@ -161,7 +161,6 @@ export default function ChatSettings({
   items,
   disabled = false,
   midChat,
-  error,
   onToggleTool,
   onLevel,
   onAllowCreate,
@@ -179,7 +178,6 @@ export default function ChatSettings({
   disabled?: boolean;
   /** An open chat: a level or list change holds at once, a tool change from the next message. */
   midChat: boolean;
-  error?: string | null;
   onToggleTool: (key: string) => void;
   onLevel: (level: ChatControlLevel) => void;
   onAllowCreate: (allow: boolean) => void;
@@ -322,11 +320,6 @@ export default function ChatSettings({
             label="Search work items to follow"
           />
         </>
-      )}
-      {error && (
-        <span className="chat-error" role="alert">
-          {error}
-        </span>
       )}
     </div>
   );

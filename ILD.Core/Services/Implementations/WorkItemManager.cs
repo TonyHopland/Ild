@@ -1780,7 +1780,7 @@ public class WorkItemManager : IWorkItemManager
         catch (InvalidOperationException) { /* No remote — local only. */ }
         await _notifier.WorkItemDeletedAsync(workItemId, affectedIds);
         if (_changeFeed is not null)
-            await _changeFeed.PublishAsync(new WorkItemChange(workItemId, null, WorkItemChangeKind.StatusChanged, "Work item deleted", ActorChatSessionId: actor.ChatSessionId));
+            await _changeFeed.PublishAsync(new WorkItemChange(workItemId, null, WorkItemChangeKind.Deleted, "Work item deleted", ActorChatSessionId: actor.ChatSessionId));
         await _loopRunStore.ClearWorkItemStatusReasonAsync(workItemId);
 
         // Delete all LoopRuns for this work item. Reclaim each run's local

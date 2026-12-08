@@ -1486,6 +1486,14 @@ public class AgentController : ControllerBase, IActionFilter
         if (actor is null)
             return error!;
 
+        // The neighbours fix where the item lands, so a chat must control them too.
+        foreach (var neighbour in new[] { request.AboveId, request.BelowId })
+        {
+            if (string.IsNullOrEmpty(neighbour)) continue;
+            if ((await ControlActorAsync(neighbour)).Error is { } neighbourError)
+                return neighbourError;
+        }
+
         try
         {
             return await _workItems.ReorderAsync(actor, id, request.AboveId, request.BelowId) switch

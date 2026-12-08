@@ -48,12 +48,15 @@ public static class ChatWakeUpText
             case WorkItemChangeKind.Failed:
                 text.Append(change.NodeLabel is null ? "the run failed." : $"the run failed at the node \"{change.NodeLabel}\".");
                 break;
+            case WorkItemChangeKind.Deleted:
+                text.Append("the work item was deleted.");
+                break;
             default:
                 text.Append(change.Status is { } status ? $"the work item moved to {status}." : "the work item changed.");
                 break;
         }
 
-        if (!string.IsNullOrWhiteSpace(change.Reason) && change.Kind != WorkItemChangeKind.Completed)
+        if (!string.IsNullOrWhiteSpace(change.Reason) && change.Kind is not (WorkItemChangeKind.Completed or WorkItemChangeKind.Deleted))
             text.Append($"\nReason: {change.Reason.Trim()}");
         if (!string.IsNullOrWhiteSpace(change.Prompt))
         {

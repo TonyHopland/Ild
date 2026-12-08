@@ -92,7 +92,12 @@ export default function ChatTranscript({
       // A system event that started a turn (a followed work item changed): shown as one, not as something the operator wrote.
       entries.push(
         ...changesBefore(m.createdAt),
-        <div key={`message:${m.id}`} className="chat-msg chat-msg-event" role="note">
+        <div
+          key={`message:${m.id}`}
+          className="chat-msg chat-msg-event"
+          role="note"
+          aria-label="System event"
+        >
           <div className="chat-msg-meta">
             Work item update ·{" "}
             <time dateTime={m.createdAt} title={new Date(m.createdAt).toLocaleString()}>
