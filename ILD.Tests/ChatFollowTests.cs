@@ -387,20 +387,16 @@ public sealed class ChatFollowTests : IDisposable
         Assert.Empty(WakeUps());
     }
 
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task A_deleted_item_wakes_its_followers_but_the_actor_and_ends_the_follows_whether_or_not_it_can_be_read(bool readFails)
+    [Fact]
+    public async Task A_deleted_item_wakes_its_followers_but_the_actor_and_ends_the_follows_without_reading_it()
     {
         var actor = await SeedChatAsync(ChatControlLevel.All);
         var chat = await SeedChatAsync(ChatControlLevel.All);
         Item("WI-1");
         await Follows().FollowAsync(actor, "WI-1", Ct);
         await Follows().FollowAsync(chat, "WI-1", Ct);
-        var workItems = new Mock<IWorkItemManager>();
-        if (readFails) workItems.Setup(w => w.GetWorkItemAsync("WI-1")).ThrowsAsync(new HttpRequestException("down"));
-        else _items.Remove("WI-1");
-        var service = new ChatFollowService(_db.Context, readFails ? workItems.Object : WorkItems().Object, new ChatControlPolicy(_db.Context), _notifier.Object, NullLogger<ChatFollowService>.Instance);
+        var unread = new Mock<IWorkItemManager>(MockBehavior.Strict);
+        var service = new ChatFollowService(_db.Context, unread.Object, new ChatControlPolicy(_db.Context), _notifier.Object, NullLogger<ChatFollowService>.Instance);
 
         await service.RecordAsync(new WorkItemChange("WI-1", null, WorkItemChangeKind.Deleted, "Work item deleted", ActorChatSessionId: actor), Ct);
 

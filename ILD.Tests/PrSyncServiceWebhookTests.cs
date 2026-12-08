@@ -115,10 +115,10 @@ public class PrSyncServiceWebhookTests
     }
 
     [Fact]
-    public async Task A_new_review_by_a_person_refills_the_budget_once_whichever_path_sees_it_first()
+    public async Task A_new_review_by_a_person_on_the_webhook_refills_the_budget_and_is_recorded_as_counted()
     {
         var at = new DateTime(2026, 9, 19, 12, 0, 0, DateTimeKind.Utc);
-        var h = new Harness(LoopOutputs.OnRejected).WithReview("tony", at);
+        var h = new Harness(LoopOutputs.OnRejected).WithReview("a-reviewer", at);
 
         await h.HandleAsync("pull_request.rejected", "please rename the flag", "changes_requested");
 
@@ -130,7 +130,7 @@ public class PrSyncServiceWebhookTests
     public async Task A_review_that_already_refilled_the_budget_does_not_refill_it_again()
     {
         var at = new DateTime(2026, 9, 19, 12, 0, 0, DateTimeKind.Utc);
-        var h = new Harness(LoopOutputs.OnRejected).WithReview("tony", at, alreadyCounted: at);
+        var h = new Harness(LoopOutputs.OnRejected).WithReview("a-reviewer", at, alreadyCounted: at);
 
         await h.HandleAsync("pull_request.rejected", "please rename the flag", "changes_requested");
 

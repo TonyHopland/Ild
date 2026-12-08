@@ -326,7 +326,7 @@ public class PrStatusPollServiceOnCommentTests
     [Fact]
     public async Task A_comment_a_person_wrote_is_a_person_acting_on_the_pull_request()
     {
-        using var h = new Harness(Snapshot(), Ledger(Issue("11", "please rename this", author: "tony")), WatchedSince(), LoopOutputs.OnComment).CaptureSignal();
+        using var h = new Harness(Snapshot(), Ledger(Issue("11", "please rename this", author: "a-reviewer")), WatchedSince(), LoopOutputs.OnComment).CaptureSignal();
 
         await h.Build().PollOnceAsync(TestContext.Current.CancellationToken);
 
@@ -351,7 +351,7 @@ public class PrStatusPollServiceOnCommentTests
     [Fact]
     public async Task One_person_among_the_comments_handed_over_is_enough()
     {
-        using var h = new Harness(Snapshot(), Ledger(Inline("11"), Issue("12", "one more thing", author: "tony")), WatchedSince(), LoopOutputs.OnComment).CaptureSignal();
+        using var h = new Harness(Snapshot(), Ledger(Inline("11"), Issue("12", "one more thing", author: "a-reviewer")), WatchedSince(), LoopOutputs.OnComment).CaptureSignal();
 
         await h.Build().PollOnceAsync(TestContext.Current.CancellationToken);
 
@@ -361,7 +361,7 @@ public class PrStatusPollServiceOnCommentTests
     [Fact]
     public async Task Changes_requested_by_a_person_is_a_person_acting_and_by_a_bot_is_not()
     {
-        using var person = new Harness(ChangesRequestedBy("tony"), ledger: null, runLedger: null, LoopOutputs.OnRejected).CaptureSignal();
+        using var person = new Harness(ChangesRequestedBy("a-reviewer"), ledger: null, runLedger: null, LoopOutputs.OnRejected).CaptureSignal();
         await person.Build().PollOnceAsync(TestContext.Current.CancellationToken);
         Assert.Equal(LoopOutputs.OnRejected, person.Fired!.EdgeName);
         Assert.True(person.FiredByPerson);
@@ -375,14 +375,14 @@ public class PrStatusPollServiceOnCommentTests
     [Fact]
     public async Task A_review_refills_the_budget_once_not_on_every_lap_of_a_fix_loop()
     {
-        using var first = new Harness(ChangesRequestedBy("tony"), ledger: null, runLedger: null, LoopOutputs.OnRejected).CaptureSignal();
+        using var first = new Harness(ChangesRequestedBy("a-reviewer"), ledger: null, runLedger: null, LoopOutputs.OnRejected).CaptureSignal();
         await first.Build().PollOnceAsync(TestContext.Current.CancellationToken);
         Assert.True(first.FiredByPerson);
         var at = new DateTime(2026, 9, 19, 12, 0, 0, DateTimeKind.Utc);
         first.Runs.Verify(s => s.SetPrReviewCountedAtAsync(first.Run.Id, at), Times.Once);
 
         // The run came back to the node after its fix and the forge still reports the same review.
-        using var again = new Harness(ChangesRequestedBy("tony"), ledger: null, runLedger: null, LoopOutputs.OnRejected).CaptureSignal();
+        using var again = new Harness(ChangesRequestedBy("a-reviewer"), ledger: null, runLedger: null, LoopOutputs.OnRejected).CaptureSignal();
         again.Run.PrReviewCountedAt = at;
         await again.Build().PollOnceAsync(TestContext.Current.CancellationToken);
         Assert.Equal(LoopOutputs.OnRejected, again.Fired!.EdgeName);
@@ -404,7 +404,7 @@ public class PrStatusPollServiceOnCommentTests
     }
 
     [Theory]
-    [InlineData("tony", true)]
+    [InlineData("a-reviewer", true)]
     [InlineData("Tony-H", true)]
     [InlineData("", false)]
     [InlineData(null, false)]
@@ -417,10 +417,10 @@ public class PrStatusPollServiceOnCommentTests
     [Fact]
     public void A_comment_ild_posted_is_not_a_persons_even_under_the_operators_account()
     {
-        var stamped = Issue("1", PrCommentMarker.Stamp("Answered.", Guid.NewGuid()), author: "tony");
+        var stamped = Issue("1", PrCommentMarker.Stamp("Answered.", Guid.NewGuid()), author: "a-reviewer");
 
         Assert.False(PrAuthor.IsPerson(stamped));
-        Assert.False(PrAuthor.IsPerson(Issue("2", "hello", author: "tony") with { PostedByIld = true }));
-        Assert.True(PrAuthor.IsPerson(Issue("3", "hello", author: "tony")));
+        Assert.False(PrAuthor.IsPerson(Issue("2", "hello", author: "a-reviewer") with { PostedByIld = true }));
+        Assert.True(PrAuthor.IsPerson(Issue("3", "hello", author: "a-reviewer")));
     }
 }

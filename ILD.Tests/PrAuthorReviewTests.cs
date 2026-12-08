@@ -16,7 +16,7 @@ public class PrAuthorReviewTests
     public void A_review_time_with_an_offset_comes_back_as_the_same_instant_in_utc()
     {
         var at = new DateTimeOffset(2026, 1, 2, 10, 0, 0, TimeSpan.FromHours(1)).LocalDateTime; // what a JSON time with an offset is read as
-        var counted = PrAuthor.NewChangesRequestedByPerson(Snapshot(Review("tony", at)), null);
+        var counted = PrAuthor.NewChangesRequestedByPerson(Snapshot(Review("a-reviewer", at)), null);
 
         Assert.Equal(DateTimeKind.Utc, counted!.Value.Kind);
         Assert.Equal(new DateTime(2026, 1, 2, 9, 0, 0, DateTimeKind.Utc), counted);
@@ -32,7 +32,7 @@ public class PrAuthorReviewTests
         var person = botIsNewer ? early : late;
         var bot = botIsNewer ? late : early;
 
-        var counted = PrAuthor.NewChangesRequestedByPerson(Snapshot(Review("tony", person), Review("copilot-swe-agent", bot)), null);
+        var counted = PrAuthor.NewChangesRequestedByPerson(Snapshot(Review("a-reviewer", person), Review("copilot-swe-agent", bot)), null);
 
         Assert.Equal(person, counted);
     }
@@ -42,6 +42,6 @@ public class PrAuthorReviewTests
     {
         var at = new DateTime(2026, 1, 2, 9, 0, 0, DateTimeKind.Utc);
 
-        Assert.Null(PrAuthor.NewChangesRequestedByPerson(Snapshot(Review("tony", at)), at));
+        Assert.Null(PrAuthor.NewChangesRequestedByPerson(Snapshot(Review("a-reviewer", at)), at));
     }
 }
