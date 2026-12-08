@@ -278,7 +278,7 @@ describe("chat control level", () => {
     );
   });
 
-  test("a change still on its way for one chat leaves another chat's settings usable", async () => {
+  test("a change still on its way locks only its own chat's settings, until it has been read back", async () => {
     openChatAt("CreateAndPropose");
     server.chats = [...server.chats, chatSummary("b", "Bravo")];
     server.sessions.b = chatSession({ id: "b", name: "Bravo" });
@@ -293,9 +293,22 @@ describe("chat control level", () => {
       expect((within(panel()).getByLabelText("Write") as HTMLInputElement).disabled).toBe(true),
     );
     await resumeChat("Bravo");
-
     expect((within(panel()).getByLabelText("Write") as HTMLInputElement).disabled).toBe(false);
+
+    const bravoRelease = deferred<void>();
+    chatService.updateSettings.mockReturnValue(bravoRelease.promise);
+    fireEvent.click(within(panel()).getByLabelText("Read"));
+    await waitFor(() =>
+      expect((within(panel()).getByLabelText("Write") as HTMLInputElement).disabled).toBe(true),
+    );
+    await resumeChat("Alpha");
+    expect((within(panel()).getByLabelText("Write") as HTMLInputElement).disabled).toBe(true);
+
     release.resolve();
+    await waitFor(() =>
+      expect((within(panel()).getByLabelText("Write") as HTMLInputElement).disabled).toBe(false),
+    );
+    bravoRelease.resolve();
   });
 
   test("a turn a followed work item started is shown as a system event, not as a message from either side", async () => {

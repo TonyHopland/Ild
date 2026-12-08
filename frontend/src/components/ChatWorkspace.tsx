@@ -358,7 +358,7 @@ export default function ChatWorkspace({
   const [startItems, setStartItems] = useState<ChatControlledItem[]>([]);
   const [startAllowCreate, setStartAllowCreate] = useState(true);
   const [settingsError, setSettingsError] = useState<string | null>(null);
-  const [settingsBusyFor, setSettingsBusyFor] = useState<string | null>(null);
+  const [settingsBusy, setSettingsBusy] = useState<ReadonlySet<string>>(() => new Set());
   const [error, setError] = useState<string | null>(null);
 
   const { connectionState, on, off, invoke } = useSignalR("/hubs/chat");
@@ -567,7 +567,7 @@ export default function ChatWorkspace({
     setSettingsError(null);
     // The controls are off until the change has been read back, so two quick changes cannot
     // each be built from the same stale settings.
-    setSettingsBusyFor(id);
+    setSettingsBusy((busy) => new Set(busy).add(id));
     try {
       try {
         await write();
@@ -581,7 +581,11 @@ export default function ChatWorkspace({
       await reloadSettings(id).catch((err) => console.error(err));
       void refreshHistory().catch((err) => console.error(err));
     } finally {
-      setSettingsBusyFor((busy) => (busy === id ? null : busy));
+      setSettingsBusy((busy) => {
+        const next = new Set(busy);
+        next.delete(id);
+        return next;
+      });
     }
   };
 
@@ -1071,7 +1075,7 @@ export default function ChatWorkspace({
       settings={
         <ChatSettings
           midChat
-          disabled={settingsBusyFor === session.id}
+          disabled={settingsBusy.has(session.id)}
           tools={new Set(session.tools)}
           level={session.controlLevel ?? "CreateAndPropose"}
           allowCreate={session.allowCreateWorkItems ?? true}
