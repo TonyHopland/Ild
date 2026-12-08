@@ -215,8 +215,9 @@ public class ChatControlRoutesTests(ChatControlRoutesTests.Host host) : IClassFi
             (await SendAsync(token, HttpMethod.Post, Route(id, "human-feedback/input"), new { runId = Guid.NewGuid(), input = "go" })).StatusCode);
         Assert.Equal(HttpStatusCode.Conflict,
             (await SendAsync(token, HttpMethod.Post, Route(id, "human-feedback/respond"), new { runId = Guid.NewGuid(), input = "go" })).StatusCode);
-        Assert.Equal(HttpStatusCode.BadRequest, (await SendAsync(token, HttpMethod.Post, Route(id, "human-feedback/reject"), new { })).StatusCode);
-        Assert.Equal(HttpStatusCode.BadRequest, (await SendAsync(token, HttpMethod.Post, Route(id, "human-feedback/edge"), new { runId = Guid.NewGuid() })).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await SendAsync(token, HttpMethod.Post, Route(id, "human-feedback/reject"), new { runId = Guid.NewGuid() })).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict,
+            (await SendAsync(token, HttpMethod.Post, Route(id, "human-feedback/edge"), new { runId = Guid.NewGuid(), name = "Rework" })).StatusCode);
 
         var runId = await SeedRunAsync(id);
         // The merge keeps its refusals: the run is not parked on its PR node.
