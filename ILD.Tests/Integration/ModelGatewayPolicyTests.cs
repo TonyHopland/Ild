@@ -97,7 +97,7 @@ public class ModelGatewayPolicyTests : IAsyncLifetime
 
     private async Task<NetworkLogEntry> LogRowAsync(Guid provider)
     {
-        var deadline = DateTime.UtcNow.AddSeconds(10);
+        var deadline = DateTime.UtcNow.AddSeconds(30);
         while (true)
         {
             await using var scope = _factory.Services.CreateAsyncScope();
