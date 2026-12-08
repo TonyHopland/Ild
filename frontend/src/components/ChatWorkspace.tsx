@@ -57,6 +57,7 @@ function ChatConversation({
   preparationError,
   settingChanges,
   settings,
+  settingsError,
   scrollRef,
   onSend,
   onStop,
@@ -73,6 +74,8 @@ function ChatConversation({
   settingChanges: ChatSettingChange[];
   /** The chat's settings, folded away above the transcript. */
   settings: React.ReactNode;
+  /** Why the last settings change failed; shown outside the folded settings so it is seen and announced. */
+  settingsError: string | null;
   scrollRef: React.RefObject<HTMLDivElement | null>;
   onSend: (content: string) => void;
   onStop: () => void;
@@ -96,6 +99,11 @@ function ChatConversation({
         <summary>Chat settings</summary>
         {settings}
       </details>
+      {settingsError && (
+        <span className="chat-error" role="alert">
+          {settingsError}
+        </span>
+      )}
       <div className="chat-panel-body" ref={scrollRef}>
         <ChatTranscript
           chatSessionId={chatSessionId}
@@ -744,6 +752,9 @@ export default function ChatWorkspace({
       // has nothing to mark read, so nothing else would put it in the list.
       void refreshHistory().catch((err) => console.error(err));
       if (visitRef.current !== visit) return;
+      setStartLevel("CreateAndPropose");
+      setStartAllowCreate(true);
+      setStartItems([]);
       if (routesStartedChat) {
         onActiveChatChangeRef.current?.(created.id);
         return;
@@ -1058,6 +1069,7 @@ export default function ChatWorkspace({
       preparing={session.preparing ?? false}
       preparationError={session.preparationError ?? null}
       settingChanges={session.settingChanges ?? []}
+      settingsError={settingsError}
       settings={
         <ChatSettings
           midChat
@@ -1066,7 +1078,6 @@ export default function ChatWorkspace({
           level={session.controlLevel ?? "CreateAndPropose"}
           allowCreate={session.allowCreateWorkItems ?? true}
           items={session.controlledItems ?? []}
-          error={settingsError}
           onToggleTool={(key) =>
             void changeSettings({ tools: Array.from(toggledTools(new Set(session.tools), key)) })
           }

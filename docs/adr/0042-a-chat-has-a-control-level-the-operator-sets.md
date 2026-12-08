@@ -1,6 +1,6 @@
 # ADR-0042: A chat has a control level the operator sets
 
-A chat could only create work items and propose edits. The operator wants a built-in chat to be able to follow a work item through its run without a human, with permissions set per chat and changed mid-chat. This record covers the first of three parts: the level, its storage and its editing. It gives the level no new powers; what a level allows is "Chat control tools", and wake-ups and the step limit are "Chat follows work items".
+A chat could only create work items and propose edits. The operator wants a built-in chat to be able to follow a work item through its run without a human, with permissions set per chat and changed mid-chat. This record covers the level, its storage and its editing. What a level allows is set out in the amendments below, and wake-ups are [ADR-0043](0043-chats-are-woken-by-the-items-they-follow.md).
 
 ## Decision
 
@@ -10,13 +10,13 @@ A chat could only create work items and propose edits. The operator wants a buil
 - **Writes go straight to the row.** A change to the level, the tool groups or the list is written in one transaction with its transcript line: the level and tools by `ExecuteUpdate` on the chat row, removals by `ExecuteDelete` and additions by a plain insert of list rows. None of it goes through a tracked copy of the chat, as a rename does not, so a running turn's tracked copy of the chat cannot save an older value back over it.
 - **Tool groups become editable mid-chat.** `ToolAllowlistCsv` is no longer fixed for the chat's life. It is read when each turn starts and the agent process is started with it, so a change applies from the next turn; the settings panel says so.
 - **Every change is visible in the transcript.** `ChatSettingChanges` holds one row per changed setting (what, old value, new value, time) and is merged into the transcript by time. It is a table of its own, not a `ChatMessage`: a running turn has already reserved the next message sequence for its reply, so a message written mid-turn would collide with it, and a settings line is neither an unread reply nor something the agent was told.
-- **Only the operator changes them.** `PUT /api/v1/chat/{id}/settings` and the level and list on `POST /api/v1/chat` sit on the user-only surface like every chat route, so an agent token is turned away and an agent cannot change, or propose a change to, its own level, list or tool groups. Nothing is added to the agent API or MCP.
+- **Only the operator changes them.** `PUT /api/v1/chat/{id}/settings` and the level and list on `POST /api/v1/chat` sit on the user-only surface like every chat route, so an agent token is turned away and an agent cannot change, or propose a change to, its own level, list or tool groups. Nothing here lets an agent read or change its own level: the level and list are never in the agent API or MCP (the control tools a level opens are in the amendments).
 - **The operator is told at once, in every window.** `SettingsChanged` goes to the owner's inbox like `TitleChanged`. A chat at level 2 or 3 shows a badge in the chat header and in the chat list; a chat at level 1 shows none.
-- **A schedule carries no level.** A chat a Chat Schedule starts is always at level 1. A schedule that could carry a level would let a timer act on work without the operator in the room each time; that can be decided with the tools that use the level, if it is ever wanted.
+- **A schedule carries no level.** A chat a Chat Schedule starts begins at level 1, and the operator can raise it like any chat's. The schedule itself carries no level, so a timer never raises it.
 
 ## Amends
 
-[ADR-0011](0011-context-aware-chat.md) (run lifecycle excluded from chat), [ADR-0037](0037-external-agents-use-expiring-revocable-grants.md) and [ADR-0039](0039-a-grant-can-be-given-control-of-work.md) ("run and chat agents never reach those routes") are unchanged by this record, since the level gives a chat nothing yet; they point here because "Chat control tools" will amend them.
+[ADR-0011](0011-context-aware-chat.md) (run lifecycle excluded from chat), [ADR-0037](0037-external-agents-use-expiring-revocable-grants.md) and [ADR-0039](0039-a-grant-can-be-given-control-of-work.md) ("run and chat agents never reach those routes"): a chat at level 2 or 3 now reaches them, as the amendments below say.
 
 ## Amendment: following work items (ADR-0043)
 
@@ -24,7 +24,7 @@ A chat could only create work items and propose edits. The operator wants a buil
 
 ## Amendment: what a level allows (ADR-0039, ADR-0018)
 
-The "Amends" paragraph above is out of date: the level now gives a chat the control tools, so "run and chat agents never reach those routes" no longer holds for a chat at level 2 or 3. What each level may do is in the chat amendments of [ADR-0011](0011-context-aware-chat.md), [ADR-0037](0037-external-agents-use-expiring-revocable-grants.md) and [ADR-0039](0039-a-grant-can-be-given-control-of-work.md); what a chat reads and when a change holds are in CONTEXT.md under **Control level**. A chat a schedule starts begins at level 1, and the operator can raise it like any chat's. Whatever the level, a chat may not answer or resume a run parked on the AI step limit ([ADR-0018](0018-global-ai-traversal-cap.md)).
+The level gives a chat the control tools, so "run and chat agents never reach those routes" no longer holds for a chat at level 2 or 3. What each level may do is in the chat amendments of [ADR-0011](0011-context-aware-chat.md), [ADR-0037](0037-external-agents-use-expiring-revocable-grants.md) and [ADR-0039](0039-a-grant-can-be-given-control-of-work.md); what a chat reads and when a change holds are in CONTEXT.md under **Control level**. A chat a schedule starts begins at level 1, and the operator can raise it like any chat's. Whatever the level, a chat may not answer or resume a run parked on the AI step limit ([ADR-0018](0018-global-ai-traversal-cap.md)).
 
 ## Amendment: the operator can stop a chat creating work items
 

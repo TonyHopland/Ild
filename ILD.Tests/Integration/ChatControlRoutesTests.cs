@@ -175,6 +175,17 @@ public class ChatControlRoutesTests(ChatControlRoutesTests.Host host) : IClassFi
         Assert.Equal("Backlog", (await ReadAsync(await host.Operator.GetAsync($"/api/v1/workitems/{other}", Ct))).GetProperty("status").GetString());
     }
     [Fact]
+    public async Task A_chat_at_level_2_cannot_reorder_its_item_against_one_outside_its_scope()
+    {
+        var id = await CreateOperatorItemAsync();
+        var outside = await CreateOperatorItemAsync();
+        var token = TokenFor(await SeedChatAsync(ChatControlLevel.OwnAndSelected, "Release chat", id));
+
+        Assert.Equal(HttpStatusCode.Forbidden, (await SendAsync(token, HttpMethod.Post, Route(id, "reorder"), new { aboveId = outside })).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await SendAsync(token, HttpMethod.Post, Route(id, "reorder"), new { belowId = outside })).StatusCode);
+    }
+
+    [Fact]
     public async Task A_chat_at_level_3_queues_and_reorders_an_item_it_did_not_create()
     {
         var token = TokenFor(await SeedChatAsync(ChatControlLevel.All, "Release chat"));
@@ -305,9 +316,10 @@ public class ChatControlRoutesTests(ChatControlRoutesTests.Host host) : IClassFi
     public async Task A_control_call_after_the_item_was_removed_from_the_list_mid_turn_is_refused_with_the_same_token()
     {
         var id = await CreateOperatorItemAsync();
-        var chat = await SeedChatAsync(ChatControlLevel.OwnAndSelected, "Release chat", id);
+        var neighbour = await CreateOperatorItemAsync();
+        var chat = await SeedChatAsync(ChatControlLevel.OwnAndSelected, "Release chat", id, neighbour);
         var token = TokenFor(chat);
-        Assert.Equal(HttpStatusCode.OK, (await SendAsync(token, HttpMethod.Post, Route(id, "reorder"), new { aboveId = await CreateOperatorItemAsync() })).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await SendAsync(token, HttpMethod.Post, Route(id, "reorder"), new { aboveId = neighbour })).StatusCode);
 
         await UnlistAsync(chat);
 

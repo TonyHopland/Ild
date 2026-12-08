@@ -340,6 +340,25 @@ describe("chat control level", () => {
     await waitFor(() => expect(chatService.follow).toHaveBeenCalledWith("a", "WI-7"));
   });
 
+  test("a failed settings change is announced outside the folded settings", async () => {
+    openChatAt("All", {
+      followedItems: [{ workItemId: "WI-5", title: "Fix login", status: "Running", gone: false }],
+    });
+    chatService.unfollow.mockRejectedValue(new Error("The work item server is unreachable."));
+    await renderChatBubble();
+    await openChatPanel();
+    await resumeChat("Alpha");
+
+    const details = panel().querySelector<HTMLDetailsElement>("details.chat-settings")!;
+    details.open = true;
+    fireEvent.click(within(panel()).getByRole("button", { name: "Stop following WI-5" }));
+    details.open = false;
+
+    const alert = await within(panel()).findByRole("alert");
+    expect(alert.textContent).toBe("The work item server is unreachable.");
+    expect(details.contains(alert)).toBe(false);
+  });
+
   test("a chat at level 1 has no following list", async () => {
     openChatAt("CreateAndPropose");
     await renderChatBubble();

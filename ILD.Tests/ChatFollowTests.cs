@@ -246,20 +246,6 @@ public sealed class ChatFollowTests : IDisposable
     }
 
     [Fact]
-    public async Task An_item_deleted_ends_the_follow_without_a_wake_up()
-    {
-        var chat = await SeedChatAsync(ChatControlLevel.All);
-        Item("WI-1");
-        await Follows().FollowAsync(chat, "WI-1", Ct);
-        _items.Remove("WI-1");
-
-        await Follows().RecordAsync(new WorkItemChange("WI-1", null, WorkItemChangeKind.StatusChanged, "Work item deleted"), Ct);
-
-        Assert.Empty(WakeUps());
-        Assert.Empty(Followed(chat));
-    }
-
-    [Fact]
     public async Task A_status_change_wakes_the_chat_unless_the_run_already_tells_it()
     {
         var chat = await SeedChatAsync(ChatControlLevel.All);
@@ -365,11 +351,71 @@ public sealed class ChatFollowTests : IDisposable
         Assert.Empty(WakeUps());
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_deleted_item_wakes_its_followers_but_the_actor_and_ends_the_follows_whether_or_not_it_can_be_read(bool readFails)
+    {
+        var actor = await SeedChatAsync(ChatControlLevel.All);
+        var chat = await SeedChatAsync(ChatControlLevel.All);
+        Item("WI-1");
+        await Follows().FollowAsync(actor, "WI-1", Ct);
+        await Follows().FollowAsync(chat, "WI-1", Ct);
+        var workItems = new Mock<IWorkItemManager>();
+        if (readFails) workItems.Setup(w => w.GetWorkItemAsync("WI-1")).ThrowsAsync(new HttpRequestException("down"));
+        else _items.Remove("WI-1");
+        var service = new ChatFollowService(_db.Context, readFails ? workItems.Object : WorkItems().Object, new ChatControlPolicy(_db.Context), _notifier.Object, NullLogger<ChatFollowService>.Instance);
+
+        await service.RecordAsync(new WorkItemChange("WI-1", null, WorkItemChangeKind.Deleted, "Work item deleted", ActorChatSessionId: actor), Ct);
+
+        var wakeUp = Assert.Single(WakeUps());
+        Assert.Equal((chat, "Deleted"), (wakeUp.ChatSessionId, wakeUp.Kind));
+        Assert.Contains("was deleted", ChatWakeUpText.Render([wakeUp]));
+        Assert.Empty(Followed(chat));
+        Assert.Empty(Followed(actor));
+    }
+
+    [Fact]
+    public async Task A_timeout_reading_an_item_keeps_its_follow_when_the_level_drops_and_other_follows_still_go()
+    {
+        var chat = await SeedChatAsync(ChatControlLevel.OwnAndSelected, "WI-1", "WI-2");
+        await Follows().FollowAsync(chat, "WI-1", Ct);
+        await Follows().FollowAsync(chat, "WI-2", Ct);
+        var workItems = WorkItems();
+        workItems.Setup(w => w.GetWorkItemAsync("WI-1")).ThrowsAsync(new TaskCanceledException("timeout"));
+        await _db.Context.ChatControlledWorkItems.Where(i => i.WorkItemId == "WI-2").ExecuteDeleteAsync(Ct);
+        var service = new ChatFollowService(_db.Context, workItems.Object, new ChatControlPolicy(_db.Context), _notifier.Object, NullLogger<ChatFollowService>.Instance);
+        _notifier.Invocations.Clear();
+
+        Assert.Equal(1, await service.DropUncoveredAsync(chat, Ct));
+
+        Assert.Equal(["WI-1"], Followed(chat));
+        _notifier.Verify(n => n.SettingsChangedAsync("alice", chat), Times.Once);
+    }
+
+    [Fact]
+    public async Task A_drop_to_level_1_removes_every_follow_without_reading_the_items()
+    {
+        var chat = await SeedChatAsync(ChatControlLevel.All);
+        Item("WI-1");
+        Item("WI-2");
+        await Follows().FollowAsync(chat, "WI-1", Ct);
+        await Follows().FollowAsync(chat, "WI-2", Ct);
+        await _db.Context.ChatSessions.Where(c => c.Id == chat).ExecuteUpdateAsync(s => s.SetProperty(c => c.ControlLevel, ChatControlLevel.CreateAndPropose), Ct);
+        var workItems = new Mock<IWorkItemManager>(MockBehavior.Strict);
+        var service = new ChatFollowService(_db.Context, workItems.Object, new ChatControlPolicy(_db.Context), _notifier.Object, NullLogger<ChatFollowService>.Instance);
+
+        Assert.Equal(2, await service.DropUncoveredAsync(chat, Ct));
+
+        Assert.Empty(Followed(chat));
+    }
+
     // ---- Delivery -----------------------------------------------------------------------------------------------------------
 
     private sealed class FakeRunner : IChatTurnRunner
     {
         public bool Busy { get; set; }
+        public bool FailsAfterStarting { get; set; }
         /// <summary>When set, the turn ends at once, after running this (which may save the event message).</summary>
         public Func<Guid, Task>? EndsAfter { get; set; }
         public List<(Guid Chat, string Text, Guid Turn)> Turns { get; } = new();
@@ -382,6 +428,7 @@ public sealed class ChatFollowTests : IDisposable
             if (Busy) return null;
             var turn = Guid.NewGuid();
             await onStarting(turn);
+            if (FailsAfterStarting) throw new InvalidOperationException("announce failed");
             Turns.Add((chat, text, turn));
             if (EndsAfter is not null)
             {
@@ -418,6 +465,18 @@ public sealed class ChatFollowTests : IDisposable
             });
         }
         await _db.Context.SaveChangesAsync(Ct);
+    }
+
+    [Fact]
+    public async Task Wake_ups_go_back_to_pending_when_the_turn_fails_to_start()
+    {
+        var chat = await SeedChatAsync(ChatControlLevel.All);
+        await QueueAsync(chat, Parked("WI-1"));
+        var runner = new FakeRunner { FailsAfterStarting = true };
+
+        Assert.Equal(0, await Dispatcher(runner).DeliverPendingAsync(Ct));
+
+        Assert.All(WakeUps(), w => { Assert.Null(w.DeliveredTurnId); Assert.Null(w.DeliveredAt); });
     }
 
     [Fact]

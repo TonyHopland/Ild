@@ -4,6 +4,7 @@ using ILD.Core.Services.Remote;
 using ILD.Data;
 using ILD.Data.DTOs;
 using ILD.Data.Entities;
+using ILD.Data.Enums;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -57,13 +58,14 @@ public sealed class ChatFollowService : IChatFollowService
         if (await _db.ChatFollowedWorkItems.AnyAsync(f => f.ChatSessionId == chatSessionId && f.WorkItemId == workItemId, ct))
             return new(ChatFollowOutcome.Followed);
 
-        _db.ChatFollowedWorkItems.Add(new ChatFollowedWorkItem
+        var follow = new ChatFollowedWorkItem
         {
             Id = Guid.NewGuid(),
             ChatSessionId = chatSessionId,
             WorkItemId = workItemId,
             FollowedAt = DateTime.UtcNow,
-        });
+        };
+        _db.ChatFollowedWorkItems.Add(follow);
         try
         {
             await _db.SaveChangesAsync(ct);
@@ -71,7 +73,7 @@ public sealed class ChatFollowService : IChatFollowService
         catch (DbUpdateException)
         {
             // A second request made the same follow first: the chat follows the item either way.
-            _db.ChangeTracker.Clear();
+            _db.Entry(follow).State = EntityState.Detached;
             if (await _db.ChatFollowedWorkItems.AsNoTracking().AnyAsync(f => f.ChatSessionId == chatSessionId && f.WorkItemId == workItemId, CancellationToken.None))
                 return new(ChatFollowOutcome.Followed);
             throw;
@@ -104,22 +106,27 @@ public sealed class ChatFollowService : IChatFollowService
 
     public async Task<int> DropUncoveredAsync(Guid chatSessionId, CancellationToken ct = default)
     {
+        var level = await _db.ChatSessions.AsNoTracking()
+            .Where(c => c.Id == chatSessionId).Select(c => (ChatControlLevel?)c.ControlLevel).FirstOrDefaultAsync(ct);
         var followed = await _db.ChatFollowedWorkItems.AsNoTracking()
             .Where(f => f.ChatSessionId == chatSessionId).Select(f => f.WorkItemId).ToListAsync(ct);
+        // Level 1 covers no item, so nothing is read: a failed read cannot keep a follow the level no longer allows.
+        var coversNothing = level is not (ChatControlLevel.OwnAndSelected or ChatControlLevel.All);
         var uncovered = new List<string>();
-        foreach (var id in followed)
+        foreach (var id in coversNothing ? [] : followed)
         {
             try
             {
                 if (await _workItems.GetWorkItemAsync(id) is not { } item || !await MayControlAsync(chatSessionId, item))
                     uncovered.Add(id);
             }
-            catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException)
+            catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException || (ex is TaskCanceledException && !ct.IsCancellationRequested))
             {
                 // The item cannot be read, so whether the level covers it is unknown: the follow is kept.
                 _log.LogWarning(ex, "Could not check whether chat {ChatSessionId} may still follow work item {WorkItemId}", chatSessionId, id);
             }
         }
+        if (coversNothing) uncovered.AddRange(followed);
         if (uncovered.Count == 0) return 0;
 
         await _db.ChatFollowedWorkItems
@@ -133,7 +140,7 @@ public sealed class ChatFollowService : IChatFollowService
     public async Task RecordAsync(WorkItemChange change, CancellationToken ct = default)
     {
         // The item is done: the follows end with the final wake-up, whoever made the change.
-        var endsFollows = change.Kind == WorkItemChangeKind.Completed || change is { Kind: WorkItemChangeKind.StatusChanged, Status: RemoteWorkItemStatus.Done };
+        var endsFollows = change.Kind is WorkItemChangeKind.Completed or WorkItemChangeKind.Deleted || change is { Kind: WorkItemChangeKind.StatusChanged, Status: RemoteWorkItemStatus.Done };
         var wakes = WakesAChat(change);
         if (!wakes && !endsFollows) return;
         var followers = await _db.ChatFollowedWorkItems.AsNoTracking()
@@ -148,7 +155,9 @@ public sealed class ChatFollowService : IChatFollowService
             // read again at every call it makes.
             WorkItemView? item = null;
             var itemKnown = true;
-            try { item = await _workItems.GetWorkItemAsync(change.WorkItemId); }
+            // A deleted item is not read: every follower is told and the follow ends below.
+            if (change.Kind == WorkItemChangeKind.Deleted) itemKnown = false;
+            else try { item = await _workItems.GetWorkItemAsync(change.WorkItemId); }
             catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException or TaskCanceledException)
             {
                 itemKnown = false;
@@ -184,7 +193,7 @@ public sealed class ChatFollowService : IChatFollowService
 
         if (endsFollows)
         {
-            await _db.ChatFollowedWorkItems.Where(f => f.WorkItemId == change.WorkItemId).ExecuteDeleteAsync(ct);
+            await _db.ChatFollowedWorkItems.Where(f => f.WorkItemId == change.WorkItemId && followers.Contains(f.ChatSessionId)).ExecuteDeleteAsync(ct);
             ended.AddRange(followers);
         }
         foreach (var chat in ended.Distinct())
