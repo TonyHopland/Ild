@@ -1,6 +1,6 @@
 namespace ILD.Data.DTOs;
 
-/// <summary>Names the run a grant's pause, resume or stop is for.</summary>
+/// <summary>Names the run a pause, resume or stop from a grant or a chat is for.</summary>
 public class AgentRunRequest
 {
     /// <summary>The work item's current run.</summary>

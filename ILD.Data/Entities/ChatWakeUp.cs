@@ -20,7 +20,7 @@ public class ChatWakeUp
 
     public Guid? RunId { get; set; }
 
-    /// <summary>What happened: <c>Parked</c>, <c>Completed</c>, <c>Failed</c> or <c>StatusChanged</c>.</summary>
+    /// <summary>What happened: a <c>WorkItemChangeKind</c> name (<c>Parked</c>, <c>Completed</c>, <c>Failed</c>, <c>StatusChanged</c> or <c>Deleted</c>).</summary>
     [Required]
     [MaxLength(16)]
     public string Kind { get; set; } = string.Empty;

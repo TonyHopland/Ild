@@ -18,7 +18,7 @@ public class ChatSettingChange
 
     public DateTime At { get; set; }
 
-    /// <summary>What changed: <c>Control level</c>, <c>Controlled list</c> or <c>Tools</c>.</summary>
+    /// <summary>What changed: <c>Control level</c>, <c>Create work items</c>, <c>Controlled list</c> or <c>Tools</c>.</summary>
     [Required]
     [MaxLength(32)]
     public string Setting { get; set; } = string.Empty;
