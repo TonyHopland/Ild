@@ -34,6 +34,6 @@ public class ChatWakeUp
     /// <summary>The turn that told the chat; null while pending.</summary>
     public Guid? DeliveredTurnId { get; set; }
 
-    /// <summary>When the turn started that was to tell the chat; a row stamped without the turn saving its event is put back to pending.</summary>
+    /// <summary>When the wake-up was delivered, kept as a record only: whether a delivery stands is decided by <see cref="DeliveredTurnId"/>.</summary>
     public DateTime? DeliveredAt { get; set; }
 }
