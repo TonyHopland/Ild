@@ -21,9 +21,31 @@ public class WorkItemChangesApiTests(WorkItemChangesApiTests.Host host) : IClass
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
     private const string Route = "/api/v1/agent/workitems/changes";
 
+    /// <summary>The real feed, counting the waits a watcher has begun after it read the state, so a test can make its change while one is under way.</summary>
+    public sealed class WaitCountingFeed : IWorkItemChangeFeed
+    {
+        private readonly WorkItemChangeFeed _inner = new();
+        private int _waits;
+
+        public int Waits => Volatile.Read(ref _waits);
+        public long Version => _inner.Version;
+        public void Pulse() => _inner.Pulse();
+        public Task PublishAsync(WorkItemChange change) => _inner.PublishAsync(change);
+        public IDisposable Subscribe(Func<WorkItemChange, Task> handler) => _inner.Subscribe(handler);
+        public IDisposable? TryOpenWait(string owner, int limit) => _inner.TryOpenWait(owner, limit);
+        public int OpenWaits(string owner) => _inner.OpenWaits(owner);
+
+        public Task WaitAsync(long seen, TimeSpan timeout, CancellationToken ct)
+        {
+            var wait = _inner.WaitAsync(seen, timeout, ct);
+            Interlocked.Increment(ref _waits);
+            return wait;
+        }
+    }
+
     public sealed class Host : IAsyncLifetime
     {
-        public ApiFactory Factory { get; } = new();
+        public ApiFactory Factory { get; } = new(configureServices: services => services.AddSingleton<IWorkItemChangeFeed, WaitCountingFeed>());
         public HttpClient Operator { get; private set; } = null!;
         public Guid RepositoryId { get; private set; }
 
@@ -120,8 +142,14 @@ public class WorkItemChangesApiTests(WorkItemChangesApiTests.Host host) : IClass
     /// <summary>Starts a wait on <paramref name="ids"/>, makes <paramref name="change"/> while it runs, and returns what it answered and how long it took after the change.</summary>
     private async Task<(JsonElement Body, TimeSpan Took)> ChangeDuringWaitAsync(HttpClient client, string ids, string cursor, Func<Task> change)
     {
+        var feed = (WaitCountingFeed)host.Factory.Services.GetRequiredService<IWorkItemChangeFeed>();
+        var before = feed.Waits;
         var wait = client.GetAsync(Url(ids, cursor, 30), Ct);
-        await Task.Delay(300, Ct);
+        while (feed.Waits == before)
+        {
+            Assert.False(wait.IsCompleted, "the call answered before it began to wait");
+            await Task.Delay(10, Ct);
+        }
         var changedAt = Stopwatch.StartNew();
         await change();
         var response = await wait;
