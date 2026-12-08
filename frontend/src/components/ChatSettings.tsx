@@ -41,13 +41,13 @@ const LEVELS: { level: ChatControlLevel; label: string; hint: string }[] = [
 
 const BADGES: Partial<Record<ChatControlLevel, { text: string; title: string }>> = {
   OwnAndSelected: {
-    text: "Control: own + listed",
+    text: "Control: Limited",
     title: "Full control of the work items this chat created and the ones on its list",
   },
-  All: { text: "Control: all", title: "Full control of every work item" },
+  All: { text: "Control: All", title: "Full control of every work item" },
 };
 
-/** The level of a chat that holds control, for its header and its row in the list; nothing at level 1. */
+/** The level of a chat that holds control, for its header and the date line of its row in the list; nothing at level 1. */
 export function ControlBadge({ level }: { level: ChatControlLevel | undefined | null }) {
   const badge = level ? BADGES[level] : undefined;
   if (!badge) return null;

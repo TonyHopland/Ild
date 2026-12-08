@@ -56,13 +56,20 @@ describe("chat control level", () => {
 
     const badges = (name: string) =>
       within(screen.getByText(name).closest("li")!).queryAllByText(/^Control:/);
-    expect(badges("Alpha").map((b) => b.textContent)).toEqual(["Control: own + listed"]);
-    expect(badges("Beta").map((b) => b.textContent)).toEqual(["Control: all"]);
+    expect(badges("Alpha").map((b) => b.textContent)).toEqual(["Control: Limited"]);
+    expect(badges("Beta").map((b) => b.textContent)).toEqual(["Control: All"]);
     expect(badges("Gamma")).toHaveLength(0);
     expect(badges("Delta")).toHaveLength(0);
+    // On the date line, not beside the name, so a long title is not squeezed by it.
+    const [badge] = badges("Alpha");
+    expect(badge.closest(".chat-history-title")).toBeNull();
+    expect(badge.parentElement!.querySelector(".chat-history-date")).not.toBeNull();
+    expect(badge.getAttribute("title")).toBe(
+      "Full control of the work items this chat created and the ones on its list",
+    );
 
     await resumeChat("Alpha");
-    expect(within(header()).getByText("Control: own + listed")).toBeTruthy();
+    expect(within(header()).getByText("Control: Limited")).toBeTruthy();
   });
 
   test("the badge follows a change made in another tab, announced by the settings hint", async () => {
@@ -70,17 +77,17 @@ describe("chat control level", () => {
     await renderChatBubble();
     await openChatPanel();
     await resumeChat("Alpha");
-    expect(within(header()).queryByText("Control: all")).toBeNull();
+    expect(within(header()).queryByText("Control: All")).toBeNull();
 
     server.update("a", { controlLevel: "All" });
     server.sessions.a = { ...server.sessions.a, controlLevel: "All" };
     emitHubEvent("ChatSettingsChanged", { chatSessionId: "a" });
-    await waitFor(() => expect(within(header()).getByText("Control: all")).toBeTruthy());
+    await waitFor(() => expect(within(header()).getByText("Control: All")).toBeTruthy());
 
     server.update("a", { controlLevel: "CreateAndPropose" });
     server.sessions.a = { ...server.sessions.a, controlLevel: "CreateAndPropose" };
     emitHubEvent("ChatSettingsChanged", { chatSessionId: "a" });
-    await waitFor(() => expect(within(header()).queryByText("Control: all")).toBeNull());
+    await waitFor(() => expect(within(header()).queryByText("Control: All")).toBeNull());
   });
 
   test("a chat is started at the chosen level with the picked work items", async () => {

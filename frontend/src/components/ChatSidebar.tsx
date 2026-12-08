@@ -97,7 +97,6 @@ function ChatSessionRow({
           </span>
         )}
         <span className="chat-history-name">{name}</span>
-        <ControlBadge level={chat.controlLevel} />
         {scheduleMark && chat.scheduleName && (
           <span
             className="chat-scheduled"
@@ -117,8 +116,11 @@ function ChatSessionRow({
         )}
         {chat.needsYou && <span className="chat-needs-you" role="img" aria-label="Needs you" />}
       </span>
-      <span className="chat-history-date" title={new Date(lastActivity).toLocaleString()}>
-        {formatRelativeTime(lastActivity, now)}
+      <span className="chat-history-meta">
+        <span className="chat-history-date" title={new Date(lastActivity).toLocaleString()}>
+          {formatRelativeTime(lastActivity, now)}
+        </span>
+        <ControlBadge level={chat.controlLevel} />
       </span>
     </>
   );

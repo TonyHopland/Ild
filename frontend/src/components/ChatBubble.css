@@ -603,6 +603,24 @@
   font-size: 0.75rem;
 }
 
+/* The date and, for a chat that holds control, its badge, under the name; a badge that does not fit beside the date goes whole onto the next line. */
+.chat-history-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.15rem 0.25rem;
+  min-width: 0;
+}
+
+.chat-history-meta .chat-history-date {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.chat-history-meta .chat-control-badge {
+  padding: 0.05rem 0.3rem;
+}
+
 .chat-rename {
   flex: 1;
   display: flex;
@@ -723,7 +741,7 @@ textarea.chat-input {
   background: rgba(99, 102, 241, 0.5);
 }
 
-/* A chat that holds control of work items says so beside its name, in the header and in the list. */
+/* A chat that holds control of work items says so in the header beside its name and in the list beside its date. */
 .chat-control-badge {
   flex-shrink: 0;
   display: inline-block;
