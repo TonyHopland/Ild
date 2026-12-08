@@ -35,6 +35,14 @@ public interface IRemoteGitProviderAdapter
     Task<RemoteCiLog> GetCheckLogAsync(HttpClient http, ResolvedRemoteRepository repo, string checkId, int tailLines, int offset);
 
     /// <summary>
+    /// Search the whole log of one check for lines matching <paramref name="pattern"/>,
+    /// with <paramref name="context"/> lines either side. Streams the log; an
+    /// unavailable log comes back as <see cref="RemoteCiLogSearch.Unavailable"/>.
+    /// </summary>
+    Task<RemoteCiLogSearch> SearchCheckLogAsync(
+        HttpClient http, ResolvedRemoteRepository repo, string checkId, System.Text.RegularExpressions.Regex pattern, int context);
+
+    /// <summary>
     /// The whole review ledger for a pull request: every inline comment with the
     /// commit it was written against and its thread's state, every finding a
     /// review body carries without surfacing it as a thread, and every review's

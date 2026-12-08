@@ -95,28 +95,39 @@ public sealed class GitHubRemoteGitProviderAdapter : RemoteGitProviderAdapterBas
     /// under Actions (a third-party check run) is reported as unavailable rather
     /// than as a failure, since there is nothing the caller can do differently.
     /// </summary>
-    public override async Task<RemoteCiLog> GetCheckLogAsync(
+    public override Task<RemoteCiLog> GetCheckLogAsync(
         HttpClient http, ResolvedRemoteRepository repo, string checkId, int tailLines, int offset)
+        => OpenLogAsync(http, repo, checkId, RemoteCiLog.Unavailable, async stream =>
+        {
+            var window = await WindowAsync(stream, tailLines, offset);
+            return window.TotalLines == 0
+                ? RemoteCiLog.Unavailable("The log for this check is empty.")
+                : window;
+        });
+
+    public override Task<RemoteCiLogSearch> SearchCheckLogAsync(
+        HttpClient http, ResolvedRemoteRepository repo, string checkId, System.Text.RegularExpressions.Regex pattern, int context)
+        => OpenLogAsync(http, repo, checkId, RemoteCiLogSearch.Unavailable, stream => SearchAsync(stream, pattern, context));
+
+    private async Task<T> OpenLogAsync<T>(
+        HttpClient http, ResolvedRemoteRepository repo, string checkId, Func<string, T> unavailable, Func<Stream, Task<T>> read)
     {
         ApplyHeaders(http, repo.Provider);
 
         var jobId = Uri.EscapeDataString(checkId);
-        // Headers-first: the body is a job log, read as a stream and reduced to
-        // the requested window line by line rather than buffered whole.
+        // Headers-first: the body is a job log, read as a stream line by line
+        // rather than buffered whole.
         using var resp = await http.GetAsync(
             $"{repo.ApiBase}/repos/{repo.Owner}/{repo.Repo}/actions/jobs/{jobId}/logs",
             HttpCompletionOption.ResponseHeadersRead);
 
         if (!resp.IsSuccessStatusCode)
-            return RemoteCiLog.Unavailable(resp.StatusCode == System.Net.HttpStatusCode.NotFound
+            return unavailable(resp.StatusCode == System.Net.HttpStatusCode.NotFound
                 ? "No log for this check — GitHub keeps job logs for a limited time, and checks published by apps other than Actions have none to fetch."
                 : $"Could not read the log for this check (HTTP {(int)resp.StatusCode}).");
 
         await using var stream = await resp.Content.ReadAsStreamAsync();
-        var window = await WindowAsync(stream, tailLines, offset);
-        return window.TotalLines == 0
-            ? RemoteCiLog.Unavailable("The log for this check is empty.")
-            : window;
+        return await read(stream);
     }
 
     public override bool SupportsThreadResolution => true;

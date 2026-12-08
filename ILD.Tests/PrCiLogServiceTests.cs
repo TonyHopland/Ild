@@ -126,4 +126,88 @@ public class PrCiLogServiceTests
 
         remote.Verify(r => r.GetCheckLogAsync(It.IsAny<string>(), "67890", expected, 0), Times.Once);
     }
+
+    private static void NoSearchFetch(Mock<IRemoteProvider> remote)
+        => remote.Verify(r => r.SearchCheckLogAsync(
+            It.IsAny<string>(), It.IsAny<string>(), It.IsAny<System.Text.RegularExpressions.Regex>(), It.IsAny<int>()), Times.Never);
+
+    [Fact]
+    public async Task Search_runs_the_pattern_against_the_provider_for_the_runs_own_check()
+    {
+        var (service, remote) = Build(RunWithFailingCheck());
+        remote.Setup(r => r.SearchCheckLogAsync("https://github.com/team/repo", "67890",
+                It.Is<System.Text.RegularExpressions.Regex>(x => x.IsMatch("FAILED test")), 20))
+            .ReturnsAsync(new RemoteCiLogSearch(true, [new RemoteCiLogMatch(5, 10, "5: failed")], 1, 0, 15, false, null));
+
+        var result = await service.SearchAsync("wi-1", "67890", "failed", regex: false, context: 500);
+
+        Assert.Single(result.Matches);
+    }
+
+    [Fact]
+    public async Task Search_treats_a_plain_pattern_literally()
+    {
+        var (service, remote) = Build(RunWithFailingCheck());
+        System.Text.RegularExpressions.Regex? seen = null;
+        remote.Setup(r => r.SearchCheckLogAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<System.Text.RegularExpressions.Regex>(), It.IsAny<int>()))
+            .Callback<string, string, System.Text.RegularExpressions.Regex, int>((_, _, rx, _) => seen = rx)
+            .ReturnsAsync(new RemoteCiLogSearch(true, [], 0, 0, 1, false, null));
+
+        await service.SearchAsync("wi-1", "67890", "a.b(", regex: false, context: 3);
+
+        Assert.Matches(seen!, "xx A.B( yy");
+        Assert.DoesNotMatch(seen!, "axb(");
+    }
+
+    [Fact]
+    public async Task Search_refuses_a_check_id_that_is_not_a_failing_check_before_any_fetch()
+    {
+        var (service, remote) = Build(RunWithFailingCheck());
+
+        var result = await service.SearchAsync("wi-1", "999999", "failed", regex: false, context: 3);
+
+        Assert.False(result.Available);
+        Assert.Contains("999999", result.Message);
+        NoSearchFetch(remote);
+    }
+
+    [Theory]
+    [InlineData("", false)]
+    [InlineData("   ", false)]
+    [InlineData("(unclosed", true)]
+    public async Task Search_refuses_an_empty_or_invalid_pattern_with_the_reason(string pattern, bool regex)
+    {
+        var (service, remote) = Build(RunWithFailingCheck());
+
+        var result = await service.SearchAsync("wi-1", "67890", pattern, regex, context: 3);
+
+        Assert.True(result.Refused);
+        Assert.False(string.IsNullOrWhiteSpace(result.Message));
+        NoSearchFetch(remote);
+    }
+
+    [Fact]
+    public async Task Search_refuses_a_pattern_over_the_length_limit()
+    {
+        var (service, remote) = Build(RunWithFailingCheck());
+
+        var result = await service.SearchAsync("wi-1", "67890", new string('a', PrCiLogService.MaxPatternChars + 1), regex: false, context: 3);
+
+        Assert.True(result.Refused);
+        Assert.Contains("500", result.Message);
+        NoSearchFetch(remote);
+    }
+
+    [Fact]
+    public async Task Search_points_at_the_check_url_when_the_log_is_unavailable()
+    {
+        var (service, remote) = Build(RunWithFailingCheck());
+        remote.Setup(r => r.SearchCheckLogAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<System.Text.RegularExpressions.Regex>(), It.IsAny<int>()))
+            .ReturnsAsync(RemoteCiLogSearch.Unavailable("No log."));
+
+        var result = await service.SearchAsync("wi-1", "67890", "failed", regex: false, context: 3);
+
+        Assert.False(result.Available);
+        Assert.Contains("https://ci/build", result.Message);
+    }
 }

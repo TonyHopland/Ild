@@ -80,6 +80,37 @@ public record RemoteCiLog(
 }
 
 /// <summary>
+/// One block of a log search: the lines around one or more matches, each line
+/// prefixed with its 1-based line number. <see cref="Line"/> is the first match
+/// in the block and <see cref="Offset"/> is how far it is from the end of the
+/// log, so <c>tailLines</c>/<c>offset</c> reads the log around it.
+/// </summary>
+public record RemoteCiLogMatch(int Line, int Offset, string Text);
+
+/// <summary>
+/// The answer to a pattern search over a check's whole log. Bounded however many
+/// lines match: <see cref="Omitted"/> counts the matches the blocks leave out.
+/// <see cref="Refused"/> marks a pattern that was not run (invalid, too slow);
+/// <see cref="Available"/> false means there is no log to search.
+/// </summary>
+public record RemoteCiLogSearch(
+    bool Available,
+    IReadOnlyList<RemoteCiLogMatch> Matches,
+    int TotalMatches,
+    int Omitted,
+    int TotalLines,
+    bool Refused,
+    string? Message
+)
+{
+    public static RemoteCiLogSearch Unavailable(string message)
+        => new(false, [], 0, 0, 0, false, message);
+
+    public static RemoteCiLogSearch Refuse(string message)
+        => new(true, [], 0, 0, 0, true, message);
+}
+
+/// <summary>
 /// One entry in a PR's conversation. <see cref="Kind"/> is
 /// <c>comment</c> (issue comment), <c>review_comment</c> (inline diff comment),
 /// or <c>review</c> (a submitted review, whose verdict is in <see cref="State"/>).

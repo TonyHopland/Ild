@@ -124,6 +124,19 @@ public class RemoteProviderService : IRemoteProvider
         }
     }
 
+    public async Task<RemoteCiLogSearch> SearchCheckLogAsync(string repoUrl, string checkId, System.Text.RegularExpressions.Regex pattern, int context)
+    {
+        var resolved = await ResolveAsync(repoUrl);
+        if (resolved == null)
+            return RemoteCiLogSearch.Unavailable("No remote provider is configured for this repository.");
+        try { return await resolved.Adapter.SearchCheckLogAsync(_http, resolved, checkId, pattern, context); }
+        catch (Exception ex)
+        {
+            _log?.LogWarning(ex, "CI log search failed for check {CheckId} on {RepoUrl}", checkId, RepositoryManager.WithoutUserInfo(repoUrl));
+            return RemoteCiLogSearch.Unavailable("Could not read the log for this check — the provider request failed.");
+        }
+    }
+
     public async Task<bool> DeleteBranchAsync(string repoUrl, string branchName)
     {
         var resolved = await ResolveAsync(repoUrl);

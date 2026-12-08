@@ -160,6 +160,9 @@ internal static class TestHostServiceCollectionExtensions
         public Task<RemoteCiLog> GetCheckLogAsync(string repoUrl, string checkId, int tailLines, int offset)
             => throw Unexpected(nameof(IRemoteProvider));
 
+        public Task<RemoteCiLogSearch> SearchCheckLogAsync(string repoUrl, string checkId, System.Text.RegularExpressions.Regex pattern, int context)
+            => throw Unexpected(nameof(IRemoteProvider));
+
         public Task<bool> DeleteBranchAsync(string repoUrl, string branchName)
             => throw Unexpected(nameof(IRemoteProvider));
 

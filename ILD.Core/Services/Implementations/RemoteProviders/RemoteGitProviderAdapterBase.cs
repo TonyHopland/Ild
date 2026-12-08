@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using ILD.Core.Services.Interfaces;
 using ILD.Data.DTOs;
 using ILD.Data.Entities;
@@ -431,6 +432,132 @@ public abstract class RemoteGitProviderAdapterBase : IRemoteGitProviderAdapter
         HttpClient http, ResolvedRemoteRepository repo, string checkId, int tailLines, int offset)
         => Task.FromResult(RemoteCiLog.Unavailable(
             $"No logs available for {ProviderType} — its checks are published by an external CI system this server has no credentials for."));
+
+    /// <summary>No searchable log by default, for the same reason as <see cref="GetCheckLogAsync"/>.</summary>
+    public virtual Task<RemoteCiLogSearch> SearchCheckLogAsync(
+        HttpClient http, ResolvedRemoteRepository repo, string checkId, Regex pattern, int context)
+        => Task.FromResult(RemoteCiLogSearch.Unavailable(
+            $"No logs available for {ProviderType} — its checks are published by an external CI system this server has no credentials for."));
+
+    /// <summary>Most matches one search answer reports; the rest are only counted.</summary>
+    protected const int MaxSearchMatches = 50;
+
+    /// <summary>
+    /// Search a log being streamed, line by line, for <paramref name="pattern"/>.
+    /// Holds only the <paramref name="context"/> lines before the current line and
+    /// the answer being built, so memory stays bounded however large the log is.
+    /// Matches whose context touches or overlaps share one block. The answer stops
+    /// growing at <see cref="MaxSearchMatches"/> matches or <see cref="MaxLogChars"/>
+    /// characters; matching goes on to the end of the log so the total is exact.
+    /// A line that outruns the pattern's match timeout refuses the search.
+    /// </summary>
+    protected static async Task<RemoteCiLogSearch> SearchAsync(Stream log, Regex pattern, int context)
+    {
+        context = Math.Max(0, context);
+
+        var blocks = new List<(int Line, StringBuilder Text)>();
+        var before = new Queue<(int N, string Text)>();
+        StringBuilder? current = null;
+        var lastEmitted = 0;
+        var pendingAfter = 0;
+        var chars = 0;
+        var included = 0;
+        var totalMatches = 0;
+        var full = false;
+        var total = 0;
+
+        bool Append(int n, string text)
+        {
+            var piece = $"{n}: {text}";
+            if (chars + piece.Length + 1 > MaxLogChars)
+            {
+                // Always show something for the first block rather than nothing.
+                var room = MaxLogChars - chars - 1;
+                if (chars > 0 || room < 16) return false;
+                piece = piece[..room];
+            }
+            if (current!.Length > 0) current.Append('\n');
+            current.Append(piece);
+            chars += piece.Length + 1;
+            lastEmitted = n;
+            return true;
+        }
+
+        using var reader = new StreamReader(log);
+        while (await reader.ReadLineAsync() is { } line)
+        {
+            total++;
+            if (line.Length > MaxLineChars)
+                line = line[..MaxLineChars] + "…";
+
+            bool isMatch;
+            try { isMatch = pattern.IsMatch(line); }
+            catch (RegexMatchTimeoutException)
+            {
+                return RemoteCiLogSearch.Refuse("pattern too slow — simplify it or use regex=false");
+            }
+
+            if (isMatch) totalMatches++;
+
+            if (!full)
+            {
+                if (isMatch && included >= MaxSearchMatches)
+                {
+                    full = true;
+                    pendingAfter = 0;
+                }
+                else if (isMatch)
+                {
+                    // Context lines this match shares with the open block are
+                    // already in it; a gap starts a new block.
+                    var firstBefore = before.Count > 0 ? before.Peek().N : total;
+                    if (current is null || firstBefore > lastEmitted + 1)
+                    {
+                        current = new StringBuilder();
+                        blocks.Add((total, current));
+                    }
+                    var ok = true;
+                    foreach (var (n, text) in before)
+                        if (n > lastEmitted && !(ok = Append(n, text))) break;
+                    if (ok && Append(total, line))
+                    {
+                        included++;
+                        pendingAfter = context;
+                    }
+                    else
+                    {
+                        full = true;
+                        pendingAfter = 0;
+                    }
+                }
+                else if (pendingAfter > 0)
+                {
+                    pendingAfter--;
+                    if (!Append(total, line)) { full = true; pendingAfter = 0; }
+                }
+            }
+
+            if (!full && context > 0)
+            {
+                before.Enqueue((total, line));
+                if (before.Count > context) before.Dequeue();
+            }
+        }
+
+        if (total == 0)
+            return RemoteCiLogSearch.Unavailable("The log for this check is empty.");
+
+        var matches = blocks
+            .Select(b => new RemoteCiLogMatch(b.Line, total - b.Line, b.Text.ToString()))
+            .ToList();
+        var omitted = totalMatches - included;
+        return new RemoteCiLogSearch(true, matches, totalMatches, omitted, total, false,
+            totalMatches == 0
+                ? "No line matches."
+                : omitted > 0
+                    ? $"{omitted} more match(es) left out — narrow the pattern, or read around a match with tailLines/offset."
+                    : null);
+    }
 
     /// <summary>
     /// The requested window of a log being streamed: <paramref name="tailLines"/>

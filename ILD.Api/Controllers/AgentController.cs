@@ -222,7 +222,7 @@ public class AgentController : ControllerBase, IActionFilter
                     "GET repositories, GET loop-templates, GET loop-runs, GET global-variables",
                     "POST global-variables/proposals, POST loop-templates/proposals, POST workitems/{id}/human-input-proposals (a human decides)",
                     "GET loop-runs/{id}[?fullText=true] (a run's path, feedback and pull request; fullText=true returns feedback texts uncut; the pull request carries ci, headSha and failedChecks with their checkId)",
-                    "Control level reads any item; other levels only items this grant created (the worktree reads are refused below Control): GET workitems/{id}?includeConversation=true, GET workitems/{id}/pr-review, GET workitems/{id}/ci-log?checkId=, GET workitems/{id}/worktree/status, /diff, /file, /search, /log, /commits/{sha}",
+                    "Control level reads any item; other levels only items this grant created (the worktree reads are refused below Control): GET workitems/{id}?includeConversation=true, GET workitems/{id}/pr-review, GET workitems/{id}/ci-log?checkId=[&pattern=&regex=&context=], GET workitems/{id}/worktree/status, /diff, /file, /search, /log, /commits/{sha}",
                     "Control level only: POST workitems/{id}/start (starts a Ready item, any item), POST workitems/{id}/queue (moves an item into the work queue), POST workitems/{id}/reorder (places an item above or below another; any item, same status)",
                     "Control level only: POST workitems/{id}/human-feedback/input, /respond, /reject, /edge (answer a human-feedback stop; body {runId, input}, /edge also {name}; any item; your answers never refill the run's AI step budget, so a run only you answer parks on \"Max AI Steps Reached\" at the limit, a stop only the operator can continue)",
                     "Control level only: POST workitems/{id}/pr/merge (merges the pull request of an item parked on its PR node; optional body {deleteBranch}, default true; any item; refused with 409 and the reason unless CI passed, with no changes requested or conflict; returns {workItem, branchDeleted, warning})",
@@ -790,7 +790,9 @@ public class AgentController : ControllerBase, IActionFilter
     /// The check id comes from the failure reason the PR node handed the agent;
     /// the fetch itself runs here, with the provider credentials the agent does
     /// not hold. A provider with no fetchable log answers 200 with
-    /// <c>available:false</c> and a message — it is an answer, not an error.
+    /// <c>available:false</c> and a message — it is an answer, not an error. With
+    /// <c>pattern</c> it searches the whole log instead (<c>regex</c>, <c>context</c>);
+    /// a pattern that is refused answers 400.
     /// </summary>
     [HttpGet("workitems/{id}/ci-log")]
     public async Task<IActionResult> GetCiLog(
@@ -798,7 +800,10 @@ public class AgentController : ControllerBase, IActionFilter
         [FromServices] IPrCiLogService ciLogs,
         [FromQuery] string checkId,
         [FromQuery] int tailLines = PrCiLogService.DefaultTailLines,
-        [FromQuery] int offset = 0)
+        [FromQuery] int offset = 0,
+        [FromQuery] string? pattern = null,
+        [FromQuery] bool regex = false,
+        [FromQuery] int context = PrCiLogService.DefaultContext)
     {
         if (await CallerMayReadAsync(id) is { } forbidden)
             return forbidden;
@@ -809,6 +814,23 @@ public class AgentController : ControllerBase, IActionFilter
         var workItem = await _workItems.GetWorkItemAsync(id);
         if (workItem == null)
             return NotFound();
+
+        if (pattern is not null)
+        {
+            var search = await ciLogs.SearchAsync(id, checkId, pattern, regex, context);
+            if (search.Refused)
+                return BadRequest(new { error = search.Message });
+            return Ok(new
+            {
+                checkId,
+                available = search.Available,
+                matches = search.Matches,
+                totalMatches = search.TotalMatches,
+                omitted = search.Omitted,
+                totalLines = search.TotalLines,
+                message = search.Message,
+            });
+        }
 
         var log = await ciLogs.ReadAsync(id, checkId, tailLines, offset);
         return Ok(new

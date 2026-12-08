@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using ILD.Core.Services.Implementations.Executors;
 using ILD.Core.Services.Interfaces;
 using ILD.Data.DTOs;
@@ -9,6 +10,7 @@ namespace ILD.Core.Services.Remote;
 public interface IPrCiLogService
 {
     Task<RemoteCiLog> ReadAsync(string workItemId, string checkId, int tailLines, int offset);
+    Task<RemoteCiLogSearch> SearchAsync(string workItemId, string checkId, string pattern, bool regex, int context);
 }
 
 /// <summary>
@@ -28,6 +30,12 @@ public sealed class PrCiLogService : IPrCiLogService
     /// <summary>Defaults and bounds for one window. The error is at the end of a log, so the tail is the default view.</summary>
     public const int DefaultTailLines = 200;
     public const int MaxTailLines = 2000;
+
+    /// <summary>Bounds of a search: pattern size, context lines either side, and the time one line may take to match.</summary>
+    public const int MaxPatternChars = 500;
+    public const int DefaultContext = 3;
+    public const int MaxContext = 20;
+    private static readonly TimeSpan SearchLineTimeout = TimeSpan.FromMilliseconds(100);
 
     private readonly ILoopRunStore _runs;
     private readonly IRemoteProvider _remote;
@@ -64,5 +72,64 @@ public sealed class PrCiLogService : IPrCiLogService
         return log.Available || check.Url is null
             ? log
             : log with { Message = $"{log.Message} See {check.Url}" };
+    }
+
+    /// <summary>
+    /// Search a failing check's whole log. Same check-id rule as
+    /// <see cref="ReadAsync"/>; the pattern is built before anything is fetched,
+    /// so an invalid or oversized one is refused without a provider call.
+    /// </summary>
+    public async Task<RemoteCiLogSearch> SearchAsync(
+        string workItemId, string checkId, string pattern, bool regex, int context)
+    {
+        context = Math.Clamp(context < 0 ? DefaultContext : context, 0, MaxContext);
+        if (!TryBuildPattern(pattern, regex, out var compiled, out var refusal))
+            return RemoteCiLogSearch.Refuse(refusal!);
+
+        var run = await _runs.GetLatestByWorkItemAsync(workItemId);
+        if (run?.PrUrl is null)
+            return RemoteCiLogSearch.Unavailable("This work item's current run has no pull request, so it has no CI checks.");
+
+        var check = PrSnapshotJson.TryParse(run.PrSnapshot)?.FailedChecks?
+            .FirstOrDefault(c => string.Equals(c.CheckId, checkId, StringComparison.Ordinal));
+        if (check is null)
+            return RemoteCiLogSearch.Unavailable(
+                $"No failing check with id '{checkId}' on this work item's pull request. The reason text that named the check lists the ids that can be read.");
+
+        var repoUrl = RemotePrUrl.ExtractRepoUrl(run.PrUrl);
+        if (repoUrl is null)
+            return RemoteCiLogSearch.Unavailable("This work item's pull request URL is not one a provider can be resolved from.");
+
+        var result = await _remote.SearchCheckLogAsync(repoUrl, checkId, compiled!, context);
+        return result.Available || check.Url is null
+            ? result
+            : result with { Message = $"{result.Message} See {check.Url}" };
+    }
+
+    private static bool TryBuildPattern(string? pattern, bool regex, out Regex? compiled, out string? refusal)
+    {
+        compiled = null;
+        refusal = null;
+        if (string.IsNullOrWhiteSpace(pattern))
+        {
+            refusal = "pattern is empty.";
+            return false;
+        }
+        if (pattern.Length > MaxPatternChars)
+        {
+            refusal = $"pattern is {pattern.Length} characters; the limit is {MaxPatternChars}.";
+            return false;
+        }
+        try
+        {
+            compiled = new Regex(regex ? pattern : Regex.Escape(pattern),
+                RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, SearchLineTimeout);
+            return true;
+        }
+        catch (ArgumentException ex)
+        {
+            refusal = $"pattern is not a valid regular expression: {ex.Message}";
+            return false;
+        }
     }
 }
