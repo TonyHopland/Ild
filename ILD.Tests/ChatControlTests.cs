@@ -29,13 +29,13 @@ public sealed class ChatControlTests : IDisposable
 
     private static readonly HashSet<string> ExistingItems = ["WI-1", "WI-2", "WI-3"];
 
-    private ChatService NewService(AppDbContext? context = null, IAgentAdapter? adapter = null)
+    private ChatService NewService(AppDbContext? context = null, IAgentAdapter? adapter = null, Exception? readFails = null)
     {
         var workItems = new Mock<IWorkItemManager>();
         workItems.Setup(w => w.QueryEditProposalsAsync(It.IsAny<ILD.Core.Services.Remote.RemoteEditProposalQuery>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync([]);
         workItems.Setup(w => w.GetWorkItemAsync(It.IsAny<string>()))
-            .ReturnsAsync((string id) => ExistingItems.Contains(id) ? new WorkItemView { Id = id, Title = $"Title {id}" } : null);
+            .ReturnsAsync((string id) => readFails is null ? (ExistingItems.Contains(id) ? new WorkItemView { Id = id, Title = $"Title {id}" } : null) : throw readFails);
         var registry = Mock.Of<IAgentAdapterRegistry>(r =>
             r.ResolveForProvider(It.IsAny<AiProvider>()) == (Func<IAgentAdapter>)(() => adapter!)).WithDeclaredTraits();
         return new ChatService(context ?? _db.Context, _db.Providers, registry, _notifier.Object,
@@ -185,6 +185,19 @@ public sealed class ChatControlTests : IDisposable
 
         await svc.UpdateSettingsAsync("alice", id, new ChatSettingsUpdate(RemoveWorkItemIds: ["WI-404"]), Ct);
         Assert.Equal(["WI-1"], StoredList(id));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_chat_opens_with_its_list_when_the_work_item_server_is_down_or_too_slow(bool timesOut)
+    {
+        var id = await StartAsync(ChatControlLevel.OwnAndSelected, ["WI-1"]);
+        Exception failure = timesOut ? new TaskCanceledException("timed out") : new HttpRequestException("down");
+
+        var item = Assert.Single((await NewService(readFails: failure).GetByIdAsync("alice", id, Ct))!.ControlledItems!);
+
+        Assert.Equal(("WI-1", null, false), (item.WorkItemId, item.Title, item.Gone));
     }
 
     [Fact]
