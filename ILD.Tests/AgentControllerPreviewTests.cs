@@ -26,7 +26,8 @@ public class AgentControllerPreviewTests
             preview.Object,
             new Mock<IChatLoopScratchpad>().Object,
             new Mock<IChatNotifier>().Object,
-            AgentSessions.Resolver(db, workItems.Object));
+            AgentSessions.Resolver(db, workItems.Object),
+            new Mock<IWorkControlPolicy>().Object);
         controller.ControllerContext = new ControllerContext
         {
             HttpContext = new Microsoft.AspNetCore.Http.DefaultHttpContext { User = user ?? new System.Security.Claims.ClaimsPrincipal() },

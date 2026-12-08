@@ -143,6 +143,7 @@ public class AgentController : ControllerBase, IActionFilter
     private readonly IChatLoopScratchpad _loopScratchpad;
     private readonly IChatNotifier _chatNotifier;
     private readonly IAgentSessionResolver _sessions;
+    private readonly IWorkControlPolicy _workControl;
 
     public AgentController(
         IWorkItemManager workItems,
@@ -152,7 +153,8 @@ public class AgentController : ControllerBase, IActionFilter
         IWorkItemPreview preview,
         IChatLoopScratchpad loopScratchpad,
         IChatNotifier chatNotifier,
-        IAgentSessionResolver sessions)
+        IAgentSessionResolver sessions,
+        IWorkControlPolicy workControl)
     {
         _workItems = workItems;
         _templates = templates;
@@ -162,6 +164,7 @@ public class AgentController : ControllerBase, IActionFilter
         _loopScratchpad = loopScratchpad;
         _chatNotifier = chatNotifier;
         _sessions = sessions;
+        _workControl = workControl;
     }
 
     /// <summary>
@@ -1273,10 +1276,10 @@ public class AgentController : ControllerBase, IActionFilter
         {
             var run = await _runs.GetByIdAsync(runId);
             fullText = run is not null
-                && (await HttpContext.RequestServices.GetRequiredService<IWorkControlPolicy>().AuthorizeAsync(Caller, run.WorkItemId)).Actor is not null;
+                && (await _workControl.AuthorizeAsync(Caller, run.WorkItemId)).Actor is not null;
         }
 
-        var digest = await digests.GetAsync(runId, cancellationToken, fullText);
+        var digest = await digests.GetAsync(runId, fullText, cancellationToken);
         return digest == null ? NotFound(new { error = $"Loop run not found: {runId}" }) : Ok(digest);
     }
 
@@ -1370,7 +1373,7 @@ public class AgentController : ControllerBase, IActionFilter
 
     private async Task<(WorkItemActor? Actor, IActionResult? Error)> ControlActorAsync(string workItemId)
     {
-        var decision = await HttpContext.RequestServices.GetRequiredService<IWorkControlPolicy>().AuthorizeAsync(Caller, workItemId);
+        var decision = await _workControl.AuthorizeAsync(Caller, workItemId);
         return decision.Actor is { } actor
             ? (actor, null)
             : (null, StatusCode(decision.StatusCode, new { error = decision.Error }));
@@ -1520,7 +1523,7 @@ public class AgentController : ControllerBase, IActionFilter
             async (run, actor) =>
             {
                 await engine.PauseRunAsync(run.Id);
-                await events.TryAppendAsync(run.Id, EventType.RunPaused, $"Run paused by {GrantName(actor)}", logger);
+                await events.TryAppendAsync(run.Id, EventType.RunPaused, $"Run paused by {ActorName(actor)}", logger);
             });
 
     /// <summary>Resume the item's paused run, as the operator's Resume does. The run's events say who.</summary>
@@ -1539,7 +1542,7 @@ public class AgentController : ControllerBase, IActionFilter
             async (run, actor) =>
             {
                 await engine.ResumeRunAsync(run.Id);
-                await events.TryAppendAsync(run.Id, EventType.RunResumed, $"Run resumed by {GrantName(actor)}", logger);
+                await events.TryAppendAsync(run.Id, EventType.RunResumed, $"Run resumed by {ActorName(actor)}", logger);
             });
 
     /// <summary>
@@ -1553,7 +1556,7 @@ public class AgentController : ControllerBase, IActionFilter
             run => run is { Status: LoopRunStatus.WaitingHuman, IsHalted: true, HaltReason: HaltReason.MaxAiTraversals } ? Conflict(new { error = WorkItemManager.StepLimitReason(run) }) : null,
             (_, actor) => _workItems.CleanupToBacklogAsync(actor, id));
 
-    private static string GrantName(WorkItemActor actor) => actor.Detail ?? actor.Username;
+    private static string ActorName(WorkItemActor actor) => actor.Detail ?? actor.Username;
 
     /// <summary>Check the named run is the item's live current run, apply <paramref name="act"/>, and return the item read back.</summary>
     private async Task<IActionResult> ControlRunAsync(
