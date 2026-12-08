@@ -21,7 +21,7 @@ public sealed class LoopRunDigestService : ILoopRunDigestService
         _db = db;
     }
 
-    public async Task<LoopRunDigest?> GetAsync(Guid runId, CancellationToken cancellationToken = default, bool fullText = false)
+    public async Task<LoopRunDigest?> GetAsync(Guid runId, bool fullText = false, CancellationToken cancellationToken = default)
     {
         // One snapshot: deleting a run removes its visits and events with it, so separate reads could pair its header with an empty path.
         await using var snapshot = await _db.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, cancellationToken);
