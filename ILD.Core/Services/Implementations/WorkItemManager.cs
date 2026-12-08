@@ -132,7 +132,7 @@ public class WorkItemManager : IWorkItemManager
         if (run.Status is not (LoopRunStatus.Running or LoopRunStatus.WaitingHuman) || _engine is null)
             return;
 
-        try { await (actorChatSessionId is { } chat ? _engine.StopRunAsync(run.Id, reason, chat) : _engine.StopRunAsync(run.Id, reason)); } catch { /* best effort */ }
+        try { await _engine.StopRunAsync(run.Id, reason, actorChatSessionId); } catch { /* best effort */ }
         // StopRunAsync persisted through its own scope; refresh our tracked
         // instance so we don't write stale state back over it.
         try { await _loopRunStore.ReloadAsync(run); } catch { /* row may be gone */ }

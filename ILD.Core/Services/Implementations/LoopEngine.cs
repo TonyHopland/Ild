@@ -323,11 +323,7 @@ public sealed partial class LoopEngine : ILoopEngine
         await _notifier.PausedAsync(runId);
     }
 
-    public Task<string?> StopRunAsync(Guid runId, string reason) => StopRunCoreAsync(runId, reason, null);
-
-    public Task<string?> StopRunAsync(Guid runId, string reason, Guid actorChatSessionId) => StopRunCoreAsync(runId, reason, actorChatSessionId);
-
-    private async Task<string?> StopRunCoreAsync(Guid runId, string reason, Guid? actorChatSessionId)
+    public async Task<string?> StopRunAsync(Guid runId, string reason, Guid? actorChatSessionId = null)
     {
         using var scope = _sp.CreateScope();
         var loopRunStore = scope.ServiceProvider.GetRequiredService<ILoopRunStore>();

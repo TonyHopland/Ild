@@ -63,11 +63,10 @@ public interface ILoopEngine
     /// through it puts the run back the way it was.
     ///
     /// Idempotent: a run that has already ended stays exactly as it ended.
+    ///
+    /// <paramref name="actorChatSessionId"/> names the chat that asked for the stop, which is not woken by it (ADR-0043).
     /// </summary>
-    Task<string?> StopRunAsync(Guid runId, string reason);
-
-    /// <summary><see cref="StopRunAsync(Guid, string)"/> on behalf of a chat, which is not woken by the stop it made itself (ADR-0043).</summary>
-    Task<string?> StopRunAsync(Guid runId, string reason, Guid actorChatSessionId);
+    Task<string?> StopRunAsync(Guid runId, string reason, Guid? actorChatSessionId = null);
 
     /// <summary>
     /// <see cref="StopRunAsync"/>, then park the work item in HumanFeedback for
@@ -203,7 +202,6 @@ public interface ILoopEngine
     /// </summary>
     Task CleanupRunAsync(Guid runId);
 }
-
 
 /// <summary>Who resumed a halted run: what decides whether the AI traversal budget is refilled (ADR-0018).</summary>
 public enum ResumeTrigger

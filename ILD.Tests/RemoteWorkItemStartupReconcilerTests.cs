@@ -64,7 +64,7 @@ public class RemoteWorkItemStartupReconcilerTests
             ServerReturns(run.WorkItemId, RemoteWorkItemStatus.Ready), engine);
 
         recovery.Verify(r => r.RecoverRunAsync(It.IsAny<Guid>()), Times.Never);
-        engine.Verify(e => e.StopRunAsync(run.Id, It.IsAny<string>()), Times.Once);
+        engine.Verify(e => e.StopRunAsync(run.Id, It.IsAny<string>(), It.IsAny<Guid?>()), Times.Once);
     }
 
     [Fact]
@@ -175,8 +175,8 @@ public class RemoteWorkItemStartupReconcilerTests
     private static Mock<ILoopEngine> EngineEndingRuns(TestDb db)
     {
         var engine = new Mock<ILoopEngine>();
-        engine.Setup(e => e.StopRunAsync(It.IsAny<Guid>(), It.IsAny<string>()))
-              .Returns(async (Guid runId, string reason) =>
+        engine.Setup(e => e.StopRunAsync(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<Guid?>()))
+              .Returns(async (Guid runId, string reason, Guid? _) =>
               {
                   using var fresh = db.Fresh();
                   var r = fresh.LoopRuns.First(x => x.Id == runId);

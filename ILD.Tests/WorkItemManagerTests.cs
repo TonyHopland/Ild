@@ -908,7 +908,7 @@ public class WorkItemManagerTests
         var runId = await SeedRunWithLocalStateAsync(db, id, LoopRunStatus.Running);
         owned.Add(runId);
         // As the engine does: the row is ended at once, the loop unwinds later.
-        engine.Setup(e => e.StopRunAsync(runId, It.IsAny<string>())).Returns(async () =>
+        engine.Setup(e => e.StopRunAsync(runId, It.IsAny<string>(), It.IsAny<Guid?>())).Returns(async () =>
         {
             await using var ctx = db.Fresh();
             var row = await ctx.LoopRuns.SingleAsync(r => r.Id == runId);
@@ -2299,7 +2299,7 @@ public class WorkItemManagerTests
         // HumanFeedback on the way past, which would leave a "Run cancelled"
         // message in the conversation of an item the human just finished and
         // pop a needs-attention toast on its card.
-        engine.Verify(e => e.StopRunAsync(runId, It.IsAny<string>()), Times.Once);
+        engine.Verify(e => e.StopRunAsync(runId, It.IsAny<string>(), It.IsAny<Guid?>()), Times.Once);
         engine.Verify(e => e.CancelRunAsync(It.IsAny<Guid>()), Times.Never);
         notifier.Verify(n => n.WorkItemStateChangedAsync(
             id, It.IsAny<RemoteWorkItemStatus>(), RemoteWorkItemStatus.HumanFeedback), Times.Never);
