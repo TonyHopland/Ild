@@ -166,6 +166,42 @@ public sealed class ChatFollowTests : IDisposable
         Assert.Equal(["WI-1"], Followed(chat));
     }
 
+    /// <summary>The real policy, which deletes the chat it was first asked about when it is asked about a second one.</summary>
+    private sealed class DeletingFirstAskedPolicy(TestDb db) : IChatControlPolicy
+    {
+        private Guid? _first;
+
+        public async Task<bool> MayControlAsync(AgentCaller caller, WorkItemView workItem)
+        {
+            if (_first is null) _first = caller.ChatSessionId;
+            else
+            {
+                await using var ctx = db.Fresh();
+                await ctx.ChatSessions.Where(c => c.Id == _first).ExecuteDeleteAsync();
+            }
+            return await new ChatControlPolicy(db.Context).MayControlAsync(caller, workItem);
+        }
+
+        public Task<bool> MayCreateWorkItemsAsync(AgentCaller caller) => Task.FromResult(true);
+    }
+
+    [Fact]
+    public async Task A_follower_deleted_while_its_wake_up_is_being_queued_costs_the_other_followers_nothing()
+    {
+        var first = await SeedChatAsync(ChatControlLevel.All);
+        var second = await SeedChatAsync(ChatControlLevel.All);
+        Item("WI-1");
+        await Follows().FollowAsync(first, "WI-1", Ct);
+        await Follows().FollowAsync(second, "WI-1", Ct);
+        var service = new ChatFollowService(_db.Context, WorkItems().Object, new DeletingFirstAskedPolicy(_db), _notifier.Object, NullLogger<ChatFollowService>.Instance);
+
+        await service.RecordAsync(Parked("WI-1"), Ct);
+
+        await using var ctx = _db.Fresh();
+        var survivor = Assert.Single(await ctx.ChatSessions.Select(c => c.Id).Where(c => c == first || c == second).ToListAsync(Ct));
+        Assert.Equal(survivor, Assert.Single(WakeUps()).ChatSessionId);
+    }
+
     [Fact]
     public async Task A_completion_queues_the_final_wake_up_and_ends_the_follow()
     {
@@ -417,7 +453,7 @@ public sealed class ChatFollowTests : IDisposable
         public bool Busy { get; set; }
         public bool FailsAfterStarting { get; set; }
         /// <summary>When set, the turn ends at once, after running this (which may save the event message).</summary>
-        public Func<Guid, Task>? EndsAfter { get; set; }
+        public Func<Guid, Guid, Task>? EndsAfter { get; set; }
         public List<(Guid Chat, string Text, Guid Turn)> Turns { get; } = new();
 
         public Task<Guid?> TrySubmitEventIfIdleAsync(Guid chatSessionId, string eventText, Func<Guid, Task> onStarting, Func<Guid, bool, Task> onEnded)
@@ -432,7 +468,7 @@ public sealed class ChatFollowTests : IDisposable
             Turns.Add((chat, text, turn));
             if (EndsAfter is not null)
             {
-                await EndsAfter(chat);
+                await EndsAfter(chat, turn);
                 await onEnded(turn, false);
             }
             return turn;
@@ -542,7 +578,7 @@ public sealed class ChatFollowTests : IDisposable
         var chat = await SeedChatAsync(ChatControlLevel.All);
         await QueueAsync(chat, Parked("WI-1"));
 
-        await Dispatcher(new FakeRunner { EndsAfter = _ => Task.CompletedTask }).DeliverPendingAsync(Ct);
+        await Dispatcher(new FakeRunner { EndsAfter = (_, _) => Task.CompletedTask }).DeliverPendingAsync(Ct);
 
         Assert.All(WakeUps(), w => Assert.Null(w.DeliveredTurnId));
     }
@@ -554,10 +590,10 @@ public sealed class ChatFollowTests : IDisposable
         await QueueAsync(chat, Parked("WI-1"));
         var runner = new FakeRunner
         {
-            EndsAfter = async id =>
+            EndsAfter = async (id, turn) =>
             {
                 await using var ctx = _db.Fresh();
-                ctx.ChatMessages.Add(new ChatMessage { Id = Guid.NewGuid(), ChatSessionId = id, Role = ChatMessageRole.Event, Content = "x", Sequence = 0, CreatedAt = DateTime.UtcNow });
+                ctx.ChatMessages.Add(new ChatMessage { Id = turn, ChatSessionId = id, Role = ChatMessageRole.Event, Content = "x", Sequence = 0, CreatedAt = DateTime.UtcNow });
                 await ctx.SaveChangesAsync(Ct);
             },
         };
@@ -565,6 +601,26 @@ public sealed class ChatFollowTests : IDisposable
         await Dispatcher(runner).DeliverPendingAsync(Ct);
 
         Assert.All(WakeUps(), w => Assert.NotNull(w.DeliveredTurnId));
+    }
+
+    [Fact]
+    public async Task An_event_another_turn_saved_after_this_one_started_does_not_count_as_this_turns()
+    {
+        var chat = await SeedChatAsync(ChatControlLevel.All);
+        await QueueAsync(chat, Parked("WI-1"));
+        var runner = new FakeRunner
+        {
+            EndsAfter = async (id, _) =>
+            {
+                await using var ctx = _db.Fresh();
+                ctx.ChatMessages.Add(new ChatMessage { Id = Guid.NewGuid(), ChatSessionId = id, Role = ChatMessageRole.Event, Content = "a later turn", Sequence = 0, CreatedAt = DateTime.UtcNow.AddMinutes(1) });
+                await ctx.SaveChangesAsync(Ct);
+            },
+        };
+
+        await Dispatcher(runner).DeliverPendingAsync(Ct);
+
+        Assert.All(WakeUps(), w => { Assert.Null(w.DeliveredTurnId); Assert.Null(w.DeliveredAt); });
     }
 
     [Fact]

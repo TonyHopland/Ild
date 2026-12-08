@@ -205,7 +205,10 @@ public sealed class ChatFollowService : IChatFollowService
             await NotifyAsync(chat);
     }
 
-    /// <summary>All the wake-ups of one change in a single save, so a failure loses none of them or all of them; tried once more before it is let through.</summary>
+    /// <summary>
+    /// All the wake-ups of one change in a single save, so a failure loses none of them or all of them; tried once more before it
+    /// is let through, without the chats deleted in the meantime, whose wake-ups would fail the whole save again.
+    /// </summary>
     private async Task SaveWakeUpsAsync(IReadOnlyList<ChatWakeUp> wakeUps, CancellationToken ct)
     {
         if (wakeUps.Count == 0) return;
@@ -218,7 +221,11 @@ public sealed class ChatFollowService : IChatFollowService
         {
             _log.LogWarning(ex, "Could not save {Count} wake-up(s) for work item {WorkItemId}; trying once more", wakeUps.Count, wakeUps[0].WorkItemId);
             _db.ChangeTracker.Clear();
-            _db.ChatWakeUps.AddRange(wakeUps);
+            var chats = wakeUps.Select(w => w.ChatSessionId).Distinct().ToList();
+            var existing = await _db.ChatSessions.AsNoTracking().Where(c => chats.Contains(c.Id)).Select(c => c.Id).ToListAsync(ct);
+            var remaining = wakeUps.Where(w => existing.Contains(w.ChatSessionId)).ToList();
+            if (remaining.Count == 0) return;
+            _db.ChatWakeUps.AddRange(remaining);
             await _db.SaveChangesAsync(ct);
         }
     }
