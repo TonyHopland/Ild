@@ -347,11 +347,13 @@ public sealed class ChatServiceTests : IDisposable
         var svc = NewService(adapter);
         var started = await svc.StartAsync("alice", provider.Id, new[] { "ild" }, TestContext.Current.CancellationToken);
 
-        await svc.ExecuteEventTurnAsync(started.Id, Guid.NewGuid(), "Work item WI-5: the run completed.", CancellationToken.None);
+        var turnId = Guid.NewGuid();
+        await svc.ExecuteEventTurnAsync(started.Id, turnId, "Work item WI-5: the run completed.", CancellationToken.None);
 
         var messages = _db.Context.ChatMessages.Where(m => m.ChatSessionId == started.Id).OrderBy(m => m.Sequence).ToList();
         Assert.Equal(["event", "assistant"], messages.Select(m => m.Role));
         Assert.Equal("Work item WI-5: the run completed.", messages[0].Content);
+        Assert.Equal(turnId, messages[0].Id);
         Assert.Contains("Work item WI-5: the run completed.", adapter.LastContext!.Prompt);
         // The event is not something the operator said, so it does not name the chat.
         Assert.Null(_db.Context.ChatSessions.AsNoTracking().Single(c => c.Id == started.Id).Name);

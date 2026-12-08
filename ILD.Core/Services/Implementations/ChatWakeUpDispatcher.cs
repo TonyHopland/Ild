@@ -93,26 +93,19 @@ public sealed class ChatWakeUpDispatcher : BackgroundService
     }
 
     /// <summary>
-    /// Puts delivered wake-ups back to pending when no event message was saved in their chat since their turn started.
+    /// Puts delivered wake-ups back to pending when the turn that took them saved no event message: the event message of a
+    /// turn carries the turn's id, so a message another turn saved never counts for this one.
     /// <paramref name="ids"/> limits it to the rows of one turn; null checks every delivered row of every chat.
     /// </summary>
     private async Task RestoreUnsavedAsync(Guid? chatSessionId, IReadOnlyCollection<Guid>? ids)
     {
         using var scope = _scopes.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        var delivered = await db.ChatWakeUps.AsNoTracking()
-            .Where(w => w.DeliveredTurnId != null && w.DeliveredAt != null
-                && (ids == null || ids.Contains(w.Id)) && (chatSessionId == null || w.ChatSessionId == chatSessionId))
-            .Select(w => new { w.Id, w.ChatSessionId, At = w.DeliveredAt!.Value })
-            .ToListAsync(CancellationToken.None);
-        foreach (var row in delivered)
-        {
-            var saved = await db.ChatMessages.AsNoTracking().AnyAsync(
-                m => m.ChatSessionId == row.ChatSessionId && m.Role == ChatMessageRole.Event && m.CreatedAt >= row.At, CancellationToken.None);
-            if (saved) continue;
-            await db.ChatWakeUps.Where(w => w.Id == row.Id)
-                .ExecuteUpdateAsync(s => s.SetProperty(w => w.DeliveredTurnId, (Guid?)null).SetProperty(w => w.DeliveredAt, (DateTime?)null), CancellationToken.None);
-        }
+        await db.ChatWakeUps
+            .Where(w => w.DeliveredTurnId != null
+                && (ids == null || ids.Contains(w.Id)) && (chatSessionId == null || w.ChatSessionId == chatSessionId)
+                && !db.ChatMessages.Any(m => m.Id == w.DeliveredTurnId))
+            .ExecuteUpdateAsync(s => s.SetProperty(w => w.DeliveredTurnId, (Guid?)null).SetProperty(w => w.DeliveredAt, (DateTime?)null), CancellationToken.None);
     }
 
     /// <summary>Delivered wake-ups are history, kept a while for whoever wonders why a turn started.</summary>
@@ -136,7 +129,6 @@ public sealed class ChatWakeUpDispatcher : BackgroundService
         if (pending.Count == 0) return false;
 
         var ids = pending.Select(w => w.Id).ToList();
-        // Read here: inside the update EF would turn DateTime.UtcNow into the database clock, which is compared with app-clock message times.
         var now = DateTime.UtcNow;
         Guid? turn;
         try

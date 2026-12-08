@@ -438,13 +438,15 @@ public sealed class ChatService : IChatService
         }
 
         // An event turn (ADR-0043) is recorded under the role 'event', so the transcript shows it as a system
-        // event rather than as something the operator wrote.
+        // event rather than as something the operator wrote, and under its turn's id, which is how the wake-up
+        // dispatcher tells that this turn saved it.
         // Persist the human's verbatim message only — the Chat Context preamble is
         // never part of OUR transcript. It is not transient for the model, though:
         // a turn resumes the provider's session, so whatever the preamble carries
         // stays in the agent's history for the rest of that session. That is why the
         // static half is delivered once per session and not per turn (#27).
-        var userEntry = await AppendMessageAsync(chatSessionId, role, userMessage, interrupted: false, nextSeq, ct);
+        var userEntry = await AppendMessageAsync(chatSessionId, role, userMessage, interrupted: false, nextSeq,
+            role == ChatMessageRole.Event ? turnId : null, ct);
 
         // Whoever sends has seen the chat up to their own message, so only a reply
         // landing after it can make the chat unread. That can clear a dot another of
@@ -1121,11 +1123,11 @@ public sealed class ChatService : IChatService
     }
 
     private async Task<ChatMessage> AppendMessageAsync(
-        Guid chatSessionId, string role, string content, bool interrupted, int sequence, CancellationToken ct)
+        Guid chatSessionId, string role, string content, bool interrupted, int sequence, Guid? id, CancellationToken ct)
     {
         var message = new ChatMessage
         {
-            Id = Guid.NewGuid(),
+            Id = id ?? Guid.NewGuid(),
             ChatSessionId = chatSessionId,
             Role = role,
             Content = content,
