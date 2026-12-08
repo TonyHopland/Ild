@@ -43,5 +43,7 @@ Short records of architectural decisions that are **hard to reverse, surprising 
 | [0038](./0038-chat-reads-a-worktree-through-fixed-read-only-git-commands.md) | Chat reads a work item's worktree, uncommitted changes included, through fixed read-only git commands     |
 | [0040](./0040-a-runs-work-does-not-live-only-in-its-pod.md)                  | A run is made again when its pod is lost, and its work is kept as a hidden checkpoint ref outside the pod |
 | [0041](./0041-the-wait-for-background-work-belongs-to-the-agent-cli.md)      | The wait for background work belongs to the agent CLI; ILD keeps no wait and no task list                 |
+| [0042](./0042-a-chat-has-a-control-level-the-operator-sets.md)               | A chat has a control level and a controlled list the operator sets and can change mid-chat                |
+| [0043](./0043-chats-are-woken-by-the-items-they-follow.md)                   | A chat follows work items and is woken, as a turn of its own, when they change                            |
 
 New ADRs use the next sequential number; see the format in `.agents/skills/grill-with-docs/ADR-FORMAT.md`.

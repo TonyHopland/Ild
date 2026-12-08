@@ -42,6 +42,8 @@ public class WorkItemManager : IWorkItemManager
     private readonly IFinishedRunCleaner? _finishedRunCleaner;
     private readonly IHumanInputProposalStore? _humanInputProposals;
 
+    private readonly IWorkItemChangeFeed? _changeFeed;
+
     public WorkItemManager(
         IRepositoryManager repoManager,
         IProviderStore providerStore,
@@ -61,8 +63,10 @@ public class WorkItemManager : IWorkItemManager
         RepositoryParallelismHolds? repositoryHolds = null,
         IFinishedRunCleaner? finishedRunCleaner = null,
         IHumanInputProposalStore? humanInputProposals = null,
-        RunPreparations? runPreparations = null)
+        RunPreparations? runPreparations = null,
+        IWorkItemChangeFeed? changeFeed = null)
     {
+        _changeFeed = changeFeed;
         _runPreparations = runPreparations;
         _runHost = runHost;
         _humanInputProposals = humanInputProposals;
@@ -123,12 +127,12 @@ public class WorkItemManager : IWorkItemManager
     /// park would pop a needs-attention toast on the card the human just
     /// finished, outliving the status written over it a moment later.
     /// </summary>
-    private async Task StopRunIfActiveAsync(LoopRun run, string reason)
+    private async Task StopRunIfActiveAsync(LoopRun run, string reason, Guid? actorChatSessionId = null)
     {
         if (run.Status is not (LoopRunStatus.Running or LoopRunStatus.WaitingHuman) || _engine is null)
             return;
 
-        try { await _engine.StopRunAsync(run.Id, reason); } catch { /* best effort */ }
+        try { await _engine.StopRunAsync(run.Id, reason, actorChatSessionId); } catch { /* best effort */ }
         // StopRunAsync persisted through its own scope; refresh our tracked
         // instance so we don't write stale state back over it.
         try { await _loopRunStore.ReloadAsync(run); } catch { /* row may be gone */ }
@@ -1029,6 +1033,10 @@ public class WorkItemManager : IWorkItemManager
         if (prev != actual || spot is not null)
             await _notifier.WorkItemStateChangedAsync(workItemId, prev, actual);
 
+        if (prev != actual && _changeFeed is not null)
+            await _changeFeed.PublishAsync(new WorkItemChange(workItemId, explicitRun ? currentLoopRunId : null,
+                WorkItemChangeKind.StatusChanged, reason, Status: actual, ActorChatSessionId: actor.ChatSessionId));
+
         if (actual == RemoteWorkItemStatus.HumanFeedback && reason != null)
             await _notifier.HumanFeedbackRequiredAsync(workItemId, reason);
 
@@ -1272,16 +1280,20 @@ public class WorkItemManager : IWorkItemManager
         var currentRun = await _loopRunStore.GetLatestByWorkItemAsync(workItemId);
 
         if (currentRun != null)
-            await StopRunIfActiveAsync(currentRun, reason);
+            await StopRunIfActiveAsync(currentRun, reason, actor.ChatSessionId);
 
         try
         {
+            var prev = (await GetWorkItemAsync(workItemId))?.Status;
             var opts = await _options.ResolveForWorkItemAsync(workItemId);
-            await _server.TransitionAsync(opts, workItemId, new RemoteTransitionRequest
+            var resp = await _server.TransitionAsync(opts, workItemId, new RemoteTransitionRequest
             {
                 TargetStatus = RemoteWorkItemStatus.Backlog,
                 Reason = reason,
             }, actor);
+            if (resp.Success && prev != resp.ActualStatus && _changeFeed is not null)
+                await _changeFeed.PublishAsync(new WorkItemChange(workItemId, currentRun?.Id, WorkItemChangeKind.StatusChanged, reason,
+                    Status: resp.ActualStatus, ActorChatSessionId: actor.ChatSessionId));
         }
         catch (InvalidOperationException) { /* No remote — local only. */ }
 
@@ -1504,6 +1516,10 @@ public class WorkItemManager : IWorkItemManager
             _ => HumanAnswer.Edge(output, input),
         }, runNodeId);
 
+    /// <summary>Why a chat or a grant is told no at the AI step limit: the stop is the operator's to answer (ADR-0018).</summary>
+    public static string StepLimitReason(LoopRun run)
+        => $"The run reached the AI step limit ({run.AiTraversalCount} steps without a person answering); only the operator can continue it.";
+
     /// <summary>What each answer button hands the engine: the node's signal, the feedback logged and the edge named.</summary>
     private readonly record struct HumanAnswer(NodeSignal Signal, string Feedback, string? EdgeName)
     {
@@ -1537,7 +1553,9 @@ public class WorkItemManager : IWorkItemManager
         if (active.Status != LoopRunStatus.WaitingHuman)
             throw new HumanFeedbackRefusedException("The run is busy, not waiting for an answer.");
         if (active.IsHalted)
-            throw new HumanFeedbackRefusedException("The run is halted, not waiting for an answer; resume it instead.");
+            throw new HumanFeedbackRefusedException(active.HaltReason == HaltReason.MaxAiTraversals && answeredBy is { Kind: RemoteWorkItemActorKind.Chat or RemoteWorkItemActorKind.ExternalAgent }
+                ? StepLimitReason(active)
+                : "The run is halted, not waiting for an answer; resume it instead.");
         var waiting = ParkedNode.WaitingVisit(await _loopRunStore.GetRunNodesAsync(runId), active.CurrentNodeId)
             ?? throw new HumanFeedbackRefusedException("The run has no question waiting for an answer.");
         if (expectedRunNodeId is { } expected && waiting.Id != expected)
@@ -1765,6 +1783,8 @@ public class WorkItemManager : IWorkItemManager
         }
         catch (InvalidOperationException) { /* No remote — local only. */ }
         await _notifier.WorkItemDeletedAsync(workItemId, affectedIds);
+        if (_changeFeed is not null)
+            await _changeFeed.PublishAsync(new WorkItemChange(workItemId, null, WorkItemChangeKind.Deleted, "Work item deleted", ActorChatSessionId: actor.ChatSessionId));
         await _loopRunStore.ClearWorkItemStatusReasonAsync(workItemId);
 
         // Delete all LoopRuns for this work item. Reclaim each run's local

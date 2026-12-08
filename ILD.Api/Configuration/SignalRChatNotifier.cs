@@ -58,6 +58,9 @@ public class SignalRChatNotifier : IChatNotifier, IChatScheduleNotifier
     public Task TitleChangedAsync(string userId, Guid chatSessionId)
         => SendAsync(ChatHub.InboxGroup(userId), chatSessionId, "ChatTitleChanged", new ChatTitleChangedPayload(chatSessionId));
 
+    public Task SettingsChangedAsync(string userId, Guid chatSessionId)
+        => SendAsync(ChatHub.InboxGroup(userId), chatSessionId, "ChatSettingsChanged", new ChatSettingsChangedPayload(chatSessionId));
+
     public Task ActivityChangedAsync(string userId, Guid chatSessionId)
         => SendAsync(ChatHub.InboxGroup(userId), chatSessionId, "ChatActivityChanged", new ChatActivityChangedPayload(chatSessionId));
 

@@ -65,7 +65,7 @@ public sealed class McpServerStdioCompatibilityTests : IDisposable
 
         var tools = await ListToolsAsync(ct);
         Assert.Equal(
-            McpToolInvoker.Names().Except(ILD.McpServer.ExternalAgentTools.ControlToolNames).OrderBy(n => n, StringComparer.Ordinal),
+            McpToolInvoker.Names().Except(ILD.McpServer.ExternalAgentTools.ControlToolNames).Except(ILD.McpServer.ExternalAgentTools.ChatControlOnlyToolNames).Except(ILD.McpServer.ExternalAgentTools.GrantOnlyToolNames).OrderBy(n => n, StringComparer.Ordinal),
             tools.Keys.OrderBy(n => n, StringComparer.Ordinal));
 
         var expected = JsonNode.Parse(RepositoryFiles.ReadAllText(
@@ -100,6 +100,33 @@ public sealed class McpServerStdioCompatibilityTests : IDisposable
         Assert.Contains("401", refusalText);
         Assert.Contains("Invalid or expired session", refusalText);
         Assert.Contains($"{ApiUrl}/api/v1/agent/current-loop", refusalText);
+    }
+
+    [Theory]
+    [InlineData(true, "1", true)]
+    [InlineData(true, null, false)]
+    [InlineData(false, "1", false)]
+    public async Task The_control_tools_are_listed_only_to_a_chat_turn_started_with_them(bool inChat, string? flag, bool listed)
+    {
+        var ct = _cts.Token;
+        StartServer(psi =>
+        {
+            if (inChat) psi.Environment["ILD_CHAT_SESSION_ID"] = Guid.NewGuid().ToString();
+            if (flag is not null) psi.Environment["ILD_CHAT_CONTROL_TOOLS"] = flag;
+        });
+        await RequestAsync("initialize", new JsonObject
+        {
+            ["protocolVersion"] = "2025-06-18",
+            ["capabilities"] = new JsonObject(),
+            ["clientInfo"] = new JsonObject { ["name"] = "ild-tests", ["version"] = "1.0.0" },
+        }, ct);
+        await SendAsync(new JsonObject { ["jsonrpc"] = "2.0", ["method"] = "notifications/initialized" }, ct);
+
+        var names = (await ListToolsAsync(ct)).Keys.ToHashSet(StringComparer.Ordinal);
+
+        Assert.Equal(listed, ILD.McpServer.ExternalAgentTools.ControlToolNames.All(names.Contains));
+        Assert.Equal(!listed, ILD.McpServer.ExternalAgentTools.ControlToolNames.All(n => !names.Contains(n)));
+        Assert.DoesNotContain(names, ILD.McpServer.ExternalAgentTools.GrantOnlyToolNames.Contains);
     }
 
     [Fact]

@@ -1,3 +1,5 @@
+using ILD.Data.Enums;
+
 namespace ILD.Data.DTOs;
 
 /// <summary>Renderable transcript turn returned to the chat bubble.</summary>
@@ -8,6 +10,15 @@ public sealed record ChatMessageView(
     bool Interrupted,
     int Sequence,
     DateTime CreatedAt);
+
+/// <summary>
+/// One work item on a chat's controlled list, with what the picker shows of it; <paramref name="Gone"/>
+/// when the work item no longer exists, in which case the title and status are null.
+/// </summary>
+public sealed record ChatControlledItemView(string WorkItemId, string? Title, string? Status, bool Gone);
+
+/// <summary>A change to a chat's settings, shown as a line in its transcript.</summary>
+public sealed record ChatSettingChangeView(Guid Id, string Setting, string OldValue, string NewValue, DateTime At);
 
 /// <summary>
 /// A resumed chat session plus its rehydrated transcript.
@@ -25,7 +36,12 @@ public sealed record ChatSessionView(
     IReadOnlyList<ChatMessageView> Messages,
     Guid? ActiveTurnId = null,
     bool Preparing = false,
-    string? PreparationError = null);
+    string? PreparationError = null,
+    ChatControlLevel ControlLevel = ChatControlLevel.CreateAndPropose,
+    IReadOnlyList<ChatControlledItemView>? ControlledItems = null,
+    IReadOnlyList<ChatSettingChangeView>? SettingChanges = null,
+    IReadOnlyList<ChatControlledItemView>? FollowedItems = null,
+    bool AllowCreateWorkItems = true);
 
 /// <summary>
 /// A lightweight history-list row (ADR-0013): no transcript, just what the chat
@@ -45,7 +61,8 @@ public sealed record ChatSessionSummaryView(
     bool IsFavorite,
     Guid? ScheduleId = null,
     string? ScheduleName = null,
-    bool IsBusy = false);
+    bool IsBusy = false,
+    ChatControlLevel ControlLevel = ChatControlLevel.CreateAndPropose);
 
 /// <summary>
 /// The answer to a message that has been accepted: the turn it started. A client

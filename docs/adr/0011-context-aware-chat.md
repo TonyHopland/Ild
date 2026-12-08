@@ -16,3 +16,11 @@ The per-user chat ([ADR-0010](./0010-standalone-chat-session.md)) is made aware 
 - **Loop edits are fire-and-forget.** The agent gets no structured ack; a rejected (invalid) document leaves the canvas untouched and the agent discovers this by re-reading the loop on its next turn.
 - **Chat loses the file-inlining side channel.** A ⟦WorkTree.File:rel⟧ token in a chat message used to be replaced with that file's contents (the adapter rendered with the session scratch path as the worktree). It now reaches the agent as text; the agent already has scratch as its cwd and reads files with its own tools. The chat still builds a `LoopRunContext` — adapters read it for the agent's cwd and session key, not for templating.
 - **New ILD-control tools fold under the existing `ild` grant** (work items, preview controls, loop read/edit), rather than adding separate toggles. Run-lifecycle mutation (start/halt/steer) is deliberately excluded from this surface.
+
+## Amendment: a chat reaches run lifecycle at a level the operator set (ADR-0042)
+
+Run-lifecycle mutation is no longer excluded from chat at control levels 2 and 3. A chat then queues, starts, answers the stops of, pauses, resumes and stops the run of a work item, and merges its pull request, through the same agent routes and the same MCP tools a grant with control of work uses (served to the chat only when its level was 2 or 3 at the start of the turn). It does so because the operator chose that level for the chat, can change it at any time, and every call reads the level from the chat row at that moment. Level 2 covers the items the chat created and its list, level 3 every item; at level 1 the exclusion stands. Starting, answering and merging are not added to the `ild` group's definition of "what a chat may do": they stay behind the level.
+
+## Amendment: a chat at level 2 or 3 follows work items (ADR-0043)
+
+A chat at control level 2 or 3 can follow a work item and is woken, as a turn of its own, when its run parks, completes or fails, its status changes to anything but Running or Human Feedback, or it is deleted (`follow_workitem`, `unfollow_workitem`, `list_followed_workitems`). It is served these tools only when its turn was started with the control tools, and the follow ends when the level stops covering the item.

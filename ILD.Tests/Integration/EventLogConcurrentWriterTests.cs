@@ -3,6 +3,7 @@ using System.Text.Json;
 using ILD.Api.Controllers;
 using ILD.Core.Services.Implementations;
 using ILD.Core.Services.Interfaces;
+using ILD.Core.Services.Remote;
 using ILD.Data;
 using ILD.Data.DTOs;
 using ILD.Data.Entities;
@@ -286,6 +287,28 @@ public sealed class EventLogConcurrentWriterTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task An_answer_is_recorded_as_a_persons_when_the_operator_gives_it_and_as_a_chats_when_a_chat_gives_it()
+    {
+        var (personItem, personRun) = await SeedRunWaitingOnAHumanAsync();
+        var (chatItem, chatRun) = await SeedRunWaitingOnAHumanAsync();
+        var engine = (LoopEngine)_factory.Services.GetRequiredService<ILoopEngine>();
+
+        Assert.IsType<OkResult>(await AnswerInOwnScopeAsync(personItem, personRun, "Ship it"));
+        using (var scope = _factory.Services.CreateScope())
+            Assert.True(await scope.ServiceProvider.GetRequiredService<IWorkItemManager>().SubmitHumanFeedbackInputAsync(
+                chatItem, chatRun, "Go ahead", WorkItemActor.ChatControl("alice", "Release chat", Guid.NewGuid())));
+        await LoopEngineHarness.WaitUntilIdleAsync(engine, personRun);
+        await LoopEngineHarness.WaitUntilIdleAsync(engine, chatRun);
+
+        using var read = _factory.Services.CreateScope();
+        var events = read.ServiceProvider.GetRequiredService<AppDbContext>().EventLogs.AsNoTracking()
+            .Where(e => e.EventType == EventType.HumanFeedbackReceived);
+        var ct = TestContext.Current.CancellationToken;
+        Assert.Equal("Human", (await events.SingleAsync(e => e.LoopRunId == personRun, ct)).AnsweredByKind);
+        Assert.Equal("Chat", (await events.SingleAsync(e => e.LoopRunId == chatRun, ct)).AnsweredByKind);
+    }
+
+    [Fact]
     public async Task An_answer_overtaken_by_one_that_moved_the_run_on_to_a_later_question_is_refused_there()
     {
         var (workItemId, runId) = await SeedRunWaitingOnAHumanAsync(thenAnotherQuestion: true);
@@ -355,10 +378,10 @@ public sealed class EventLogConcurrentWriterTests : IAsyncDisposable
     private sealed class EventLogWithInterleaving(IEventLogService inner, Func<Func<Task>?> takeHook) : IEventLogService
     {
         public async Task<long> AppendAlongsideAsync(Guid runId, EventType eventType, string message,
-            Guid? nodeId, Guid? runNodeId, string? edgeName, Func<Task> alongside)
+            Guid? nodeId, Guid? runNodeId, string? edgeName, Func<Task> alongside, string? answeredByKind = null)
         {
             if (takeHook() is { } hook) await hook();
-            return await inner.AppendAlongsideAsync(runId, eventType, message, nodeId, runNodeId, edgeName, alongside);
+            return await inner.AppendAlongsideAsync(runId, eventType, message, nodeId, runNodeId, edgeName, alongside, answeredByKind);
         }
 
         public Task<long> AppendAsync(Guid runId, EventType eventType, string message,

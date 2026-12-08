@@ -1,4 +1,5 @@
 using ILD.Data.DTOs;
+using ILD.Data.Enums;
 using ILD.Core.Services.Implementations;
 using ILD.Core.Services.Interfaces;
 using Microsoft.AspNetCore.Mvc;
@@ -60,12 +61,18 @@ public class ChatController : ControllerBase
 
         try
         {
-            var session = await _chat.StartAsync(userId, providerId, request.Tools, ct);
+            var session = await _chat.StartAsync(
+                userId, providerId, request.Tools, request.ControlLevel ?? ChatControlLevel.CreateAndPropose, request.ControlledWorkItemIds,
+                request.AllowCreateWorkItems ?? true, ct);
             return Ok(session with { Preparing = _preparations.IsPreparing(session.Id), PreparationError = _preparations.FailureOf(session.Id) });
         }
         catch (InvalidOperationException ex)
         {
             return Conflict(new { error = ex.Message });
+        }
+        catch (HttpRequestException ex)
+        {
+            return WorkItemServerUnreachable(ex);
         }
     }
 
@@ -135,6 +142,66 @@ public class ChatController : ControllerBase
         return await _chat.RenameAsync(userId, id, name, ct) ? NoContent() : NotFound();
     }
 
+    /// <summary>
+    /// Change a chat's tool groups, control level, controlled list or whether it may create work items. Operator-only like every route here: the
+    /// fallback policy turns an agent token away, so an agent cannot change what its own chat may do (ADR-0042).
+    /// </summary>
+    [HttpPut("{id:guid}/settings")]
+    public async Task<IActionResult> UpdateSettings(Guid id, [FromBody] UpdateChatSettingsRequest request, CancellationToken ct)
+    {
+        if (!TryResolveUser(out var userId, out var error)) return error;
+
+        try
+        {
+            var update = new ChatSettingsUpdate(
+                request.ControlLevel, request.Tools, request.AddWorkItemIds, request.RemoveWorkItemIds, request.AllowCreateWorkItems);
+            return await _chat.UpdateSettingsAsync(userId, id, update, ct) ? NoContent() : NotFound();
+        }
+        catch (InvalidOperationException ex)
+        {
+            return BadRequest(new { error = ex.Message });
+        }
+        catch (HttpRequestException ex)
+        {
+            return WorkItemServerUnreachable(ex);
+        }
+    }
+
+    /// <summary>
+    /// Make the chat follow a work item (ADR-0043): it is woken when the item changes (ADR-0043 says which changes). Only an
+    /// item the chat's control level covers can be followed.
+    /// </summary>
+    [HttpPost("{id:guid}/follows")]
+    public async Task<IActionResult> Follow(Guid id, [FromBody] FollowWorkItemRequest request, [FromServices] IChatFollowService follows, CancellationToken ct)
+    {
+        if (!TryResolveUser(out var userId, out var error)) return error;
+        if (!await _chat.ExistsForUserAsync(userId, id, ct)) return NotFound();
+        ChatFollowResult result;
+        try
+        {
+            result = await follows.FollowAsync(id, request.WorkItemId ?? string.Empty, ct);
+        }
+        catch (HttpRequestException ex)
+        {
+            return WorkItemServerUnreachable(ex);
+        }
+        return result.Outcome switch
+        {
+            ChatFollowOutcome.Followed => NoContent(),
+            ChatFollowOutcome.ChatNotFound or ChatFollowOutcome.ItemNotFound => NotFound(new { error = result.Error }),
+            _ => Conflict(new { error = result.Error }),
+        };
+    }
+
+    /// <summary>Stop the chat following a work item, and drop the wake-ups it was not yet told.</summary>
+    [HttpDelete("{id:guid}/follows/{workItemId}")]
+    public async Task<IActionResult> Unfollow(Guid id, string workItemId, [FromServices] IChatFollowService follows, CancellationToken ct)
+    {
+        if (!TryResolveUser(out var userId, out var error)) return error;
+        if (!await _chat.ExistsForUserAsync(userId, id, ct)) return NotFound();
+        return await follows.UnfollowAsync(id, workItemId, ct) ? NoContent() : NotFound();
+    }
+
     [HttpPut("{id:guid}/favorite")]
     public async Task<IActionResult> SetFavorite(Guid id, [FromBody] SetChatFavoriteRequest request, CancellationToken ct)
     {
@@ -192,6 +259,9 @@ public class ChatController : ControllerBase
         return NoContent();
     }
 
+    private ObjectResult WorkItemServerUnreachable(HttpRequestException ex)
+        => StatusCode(503, new { error = "WorkItemServer unreachable", detail = ex.Message });
+
     private bool TryResolveUser(out string userId, out IActionResult error)
     {
         userId = string.Empty;
@@ -212,6 +282,36 @@ public sealed class StartChatRequest
 {
     public string AiProviderId { get; set; } = string.Empty;
     public string[]? Tools { get; set; }
+
+    /// <summary>The control level to start at; omitted means create and propose.</summary>
+    public ChatControlLevel? ControlLevel { get; set; }
+
+    /// <summary>The work items to put on the chat's controlled list.</summary>
+    public string[]? ControlledWorkItemIds { get; set; }
+
+    /// <summary>Whether the chat may create work items; omitted means it may.</summary>
+    public bool? AllowCreateWorkItems { get; set; }
+}
+
+public sealed class UpdateChatSettingsRequest
+{
+    /// <summary>The new control level; omitted leaves it.</summary>
+    public ChatControlLevel? ControlLevel { get; set; }
+
+    /// <summary>The new tool groups; omitted leaves them.</summary>
+    public string[]? Tools { get; set; }
+
+    public string[]? AddWorkItemIds { get; set; }
+
+    public string[]? RemoveWorkItemIds { get; set; }
+
+    /// <summary>Whether the chat may create work items; omitted leaves it.</summary>
+    public bool? AllowCreateWorkItems { get; set; }
+}
+
+public sealed class FollowWorkItemRequest
+{
+    public string? WorkItemId { get; set; }
 }
 
 public sealed class DeleteChatsRequest

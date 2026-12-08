@@ -19,7 +19,7 @@ public enum RemoteWorkItemActorKind
 /// </summary>
 /// <param name="Detail">What acted on the user's behalf: a loop run's step, a chat, a system process, an edit proposal.</param>
 /// <param name="WorkItemId">The work item the acting loop run belongs to.</param>
-public sealed record WorkItemActor(string Username, RemoteWorkItemActorKind Kind, string? Detail = null, string? WorkItemId = null)
+public sealed record WorkItemActor(string Username, RemoteWorkItemActorKind Kind, string? Detail = null, string? WorkItemId = null, Guid? ChatSessionId = null)
 {
     public const string HeaderName = "X-ILD-Actor";
 
@@ -39,7 +39,11 @@ public sealed record WorkItemActor(string Username, RemoteWorkItemActorKind Kind
 
     /// <summary>A chat session, acting as the user it belongs to.</summary>
     public static WorkItemActor Chat(string username, Guid chatSessionId)
-        => new(username, RemoteWorkItemActorKind.Chat, $"chat {chatSessionId}");
+        => new(username, RemoteWorkItemActorKind.Chat, $"chat {chatSessionId}", ChatSessionId: chatSessionId);
+
+    /// <summary>A chat session with control of work, acting as the user it belongs to and named by the chat's title.</summary>
+    public static WorkItemActor ChatControl(string username, string? chatName, Guid chatSessionId)
+        => new(username, RemoteWorkItemActorKind.Chat, $"{(string.IsNullOrWhiteSpace(chatName) ? "Untitled chat" : chatName.Trim())} (chat)", ChatSessionId: chatSessionId);
 
     /// <summary>An external agent holding an access grant, acting as the instance's user and named by the grant.</summary>
     public static WorkItemActor External(string instanceUsername, string grantName, Guid grantId)

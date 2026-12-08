@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Runtime.CompilerServices;
+using System.Threading.Channels;
 using ILD.Core.Services.Implementations.Executors;
 using ILD.Core.Services.Interfaces;
 using ILD.Core.Services.RunHosts;
@@ -35,6 +36,8 @@ public sealed partial class LoopEngine : ILoopEngine
 
     private readonly ConcurrentDictionary<Guid, CancellationTokenSource> _runCts = new();
     private readonly ConcurrentDictionary<Guid, Task> _runTasks = new();
+    private readonly Channel<QueuedChange> _changes = Channel.CreateUnbounded<QueuedChange>(new UnboundedChannelOptions { SingleReader = true });
+    private int _changePublisherStarted;
 
     /// <summary>Upper bound for a crash/fail reason persisted to
     /// <c>LoopRun.HumanFeedbackReason</c>, whose column is <c>varchar(512)</c>
@@ -221,6 +224,44 @@ public sealed partial class LoopEngine : ILoopEngine
         _ = LaunchAsync(run.Id);
     }
 
+    /// <summary>
+    /// Tell the change feed (ADR-0043) what happened to the run's work item. Best effort: the run is already committed,
+    /// so the change is queued and published in order by one background reader, and a slow subscriber (the chats recorder
+    /// reads the work item server) holds up only a completing run, which waits for what it queued before it moves to Done.
+    /// </summary>
+    private void QueueChange(WorkItemChange change)
+    {
+        _changes.Writer.TryWrite(new QueuedChange(change, null));
+        EnsureChangePublisher();
+    }
+
+    /// <summary>Completes once every change queued before the call has been handed to the feed.</summary>
+    internal Task FlushPublishedChangesAsync()
+    {
+        var flushed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _changes.Writer.TryWrite(new QueuedChange(null, flushed));
+        EnsureChangePublisher();
+        return flushed.Task;
+    }
+
+    private void EnsureChangePublisher()
+    {
+        if (Interlocked.Exchange(ref _changePublisherStarted, 1) == 0)
+            _ = Task.Run(PublishQueuedChangesAsync);
+    }
+
+    private async Task PublishQueuedChangesAsync()
+    {
+        await foreach (var (change, flushed) in _changes.Reader.ReadAllAsync())
+        {
+            if (change is not null)
+                await TrySafe(change.RunId ?? Guid.Empty, () => _sp.GetService<IWorkItemChangeFeed>()?.PublishAsync(change) ?? Task.CompletedTask);
+            flushed?.TrySetResult();
+        }
+    }
+
+    private readonly record struct QueuedChange(WorkItemChange? Change, TaskCompletionSource? Flushed);
+
     private async Task FailStartedRunAsync(LoopRun run, ILoopRunStore store, IEventLogService eventLog, string reason)
     {
         run.Status = LoopRunStatus.Failed;
@@ -229,6 +270,7 @@ public sealed partial class LoopEngine : ILoopEngine
         await store.UpdateRunAsync(run);
         await TrySafe(run.Id, () => eventLog.AppendAsync(run.Id, EventType.LoopRunFailed, reason));
         await _notifier.RunStateChangedAsync(run.Id, LoopRunStatus.Running, LoopRunStatus.Failed);
+        QueueChange(new WorkItemChange(run.WorkItemId, run.Id, WorkItemChangeKind.Failed, reason));
     }
 
     public Task ResumeRecoveredRunAsync(Guid runId)
@@ -257,7 +299,7 @@ public sealed partial class LoopEngine : ILoopEngine
         var workItems = scope.ServiceProvider.GetRequiredService<IWorkItemManager>();
         var run = await loopRunStore.GetByIdAsync(runId);
         if (run is null) return;
-        if (run.Status == LoopRunStatus.WaitingHuman) return; // requires signal
+        if (run.Status == LoopRunStatus.WaitingHuman && (!run.IsPaused || run.IsHalted)) return; // requires signal; only a pause laid on the wait is lifted here
         run.IsPaused = false;
         await loopRunStore.UpdateRunAsync(run);
         await _notifier.ResumedAsync(runId);
@@ -280,7 +322,7 @@ public sealed partial class LoopEngine : ILoopEngine
         await _notifier.PausedAsync(runId);
     }
 
-    public async Task<string?> StopRunAsync(Guid runId, string reason)
+    public async Task<string?> StopRunAsync(Guid runId, string reason, Guid? actorChatSessionId = null)
     {
         using var scope = _sp.CreateScope();
         var loopRunStore = scope.ServiceProvider.GetRequiredService<ILoopRunStore>();
@@ -314,6 +356,7 @@ public sealed partial class LoopEngine : ILoopEngine
             try { cts.Cancel(); } catch { }
         }
         await _notifier.RunStateChangedAsync(runId, old, LoopRunStatus.Cancelled);
+        QueueChange(new WorkItemChange(run.WorkItemId, run.Id, WorkItemChangeKind.StatusChanged, $"Run cancelled: {reason}", ActorChatSessionId: actorChatSessionId));
         // A parked run is cleaned here; one a loop still drives is cleaned as the loop exits.
         await TrySafe(runId, () => RemoveLocalStateIfEndedAsync(runId));
         return run.WorkItemId;
@@ -473,7 +516,7 @@ public sealed partial class LoopEngine : ILoopEngine
         await _notifier.HaltedAsync(runId);
     }
 
-    public async Task ResumeFromHaltAsync(Guid runId, string? note, bool automatic = false)
+    public async Task ResumeFromHaltAsync(Guid runId, string? note, ResumeTrigger trigger = ResumeTrigger.Person)
     {
         using var scope = _sp.CreateScope();
         var sp = scope.ServiceProvider;
@@ -492,7 +535,7 @@ public sealed partial class LoopEngine : ILoopEngine
         // there the note reaches the conversation alone.
         run.SteeringNote = await ParkedBeforeANodeOtherThanAiAsync(run, sp) ? null : note ?? string.Empty;
         run.IsHalted = false;
-        if (automatic)
+        if (trigger == ResumeTrigger.ThrottleAuto)
         {
             // Nobody acted, so neither budget is refilled: the traversal cap
             // (ADR-0018) keeps counting the unattended stretch this resume
@@ -500,11 +543,12 @@ public sealed partial class LoopEngine : ILoopEngine
             // grow until the sweeper's bound leaves the run parked for a person.
             run.ThrottleAutoResumeCount++;
         }
-        else
+        else if (trigger == ResumeTrigger.Person)
         {
             // A person just acted, which is what the AI traversal budget counts
             // the absence of. Not optional for a MaxAiTraversals park: without
             // it "just continue" would re-trip the cap on the very next node.
+            // A recovery after a restart is ILD's own and leaves the count alone.
             ResetUnattendedCounters(run);
         }
         // Clear the stamp with the halt: left set, the next halt a human presses
@@ -517,10 +561,10 @@ public sealed partial class LoopEngine : ILoopEngine
         // The steering note is the human's words to the run, so it is part of
         // the conversation the prompt and the UI read. An automatic resume's
         // note is ILD's, not a person's.
-        if (!automatic && !string.IsNullOrWhiteSpace(note) && sp.GetService<IEventLogService>() is { } eventLog)
+        if (trigger == ResumeTrigger.Person && !string.IsNullOrWhiteSpace(note) && sp.GetService<IEventLogService>() is { } eventLog)
             await TrySafe(runId, () => eventLog.AppendAsync(runId, EventType.HumanFeedbackReceived, note));
         await workItems.TransitionAsync(RunActor(run.Id, run.WorkItemId), run.WorkItemId, RemoteWorkItemStatus.Running,
-            reason: automatic ? "Run resumed automatically" : "Run resumed", currentLoopRunId: run.Id);
+            reason: trigger == ResumeTrigger.ThrottleAuto ? "Run resumed automatically" : "Run resumed", currentLoopRunId: run.Id);
         await _notifier.RunStateChangedAsync(runId, old, LoopRunStatus.Running);
         _ = LaunchAfterAwaitAsync(runId);
     }
@@ -568,7 +612,10 @@ public sealed partial class LoopEngine : ILoopEngine
     public Task<IEnumerable<Guid>> GetActiveRunIdsAsync() =>
         Task.FromResult<IEnumerable<Guid>>(_runCts.Keys.ToArray());
 
-    public async Task SignalNodeResultAsync(Guid runId, Guid runNodeId, NodeSignal signal)
+    public Task SignalNodeResultAsync(Guid runId, Guid runNodeId, NodeSignal signal)
+        => SignalNodeResultAsync(runId, runNodeId, signal, byPerson: false);
+
+    public async Task SignalNodeResultAsync(Guid runId, Guid runNodeId, NodeSignal signal, bool byPerson)
     {
         using var scope = _sp.CreateScope();
         var loopRunStore = scope.ServiceProvider.GetRequiredService<ILoopRunStore>();
@@ -593,7 +640,7 @@ public sealed partial class LoopEngine : ILoopEngine
                 _logger.LogWarning("SignalNodeResult rejected: runNode {RunNodeId} not a WaitingHuman node for run {RunId}", runNodeId, runId);
                 return;
             }
-            ApplySignal(run, signal);
+            ApplySignal(run, signal, byPerson);
             await loopRunStore.UpdateRunAsync(run);
             applied = true;
         });
@@ -629,9 +676,11 @@ public sealed partial class LoopEngine : ILoopEngine
                 // Running, or already parked again at a later question, here.
                 await loopRunStore.ReloadAsync(run);
                 EnsureStillWaiting(run, await loopRunStore.GetWaitingHumanLoopNodeIdAsync(runId, runNodeId));
-                ApplySignal(run, signal);
+                // An answer from a chat or a grant does not refill the AI traversal budget; only a person's does (ADR-0018).
+                ApplySignal(run, signal, byPerson: answeredBy is null || answeredBy.Kind == RemoteWorkItemActorKind.Human);
                 await loopRunStore.UpdateRunAsync(run);
-            });
+            },
+            answeredBy?.Kind.ToString() ?? nameof(RemoteWorkItemActorKind.Human));
 
         await _notifier.RunStateChangedAsync(runId, LoopRunStatus.WaitingHuman, LoopRunStatus.Running);
         await StaleHumanInputProposalsAsync(sp, run, runNodeId);
@@ -639,7 +688,7 @@ public sealed partial class LoopEngine : ILoopEngine
         {
             await sp.GetRequiredService<IWorkItemManager>().TransitionAsync(
                 answeredBy ?? RunActor(run.Id, run.WorkItemId), run.WorkItemId, RemoteWorkItemStatus.Running,
-                reason: "A person answered the run", currentLoopRunId: run.Id);
+                reason: answeredBy?.Kind == RemoteWorkItemActorKind.Chat ? "A chat answered the run" : "A person answered the run", currentLoopRunId: run.Id);
         }
         catch (Exception ex)
         {
@@ -689,8 +738,12 @@ public sealed partial class LoopEngine : ILoopEngine
         return loopNodeId;
     }
 
-    /// <summary>Record a parked node's outcome on its run and move the run back to Running.</summary>
-    private static void ApplySignal(LoopRun run, NodeSignal signal)
+    /// <summary>
+    /// Record a parked node's outcome on its run and move the run back to Running. The AI traversal budget is
+    /// refilled only when <paramref name="byPerson"/>: an answer a chat or a grant gave, or a pull request event
+    /// no person caused, leaves the count where it was (ADR-0018).
+    /// </summary>
+    private static void ApplySignal(LoopRun run, NodeSignal signal, bool byPerson)
     {
         run.ExternalActionResult = signal.Output ?? signal.Error ?? string.Empty;
         run.ExternalActionResultType = signal.Type;
@@ -704,7 +757,7 @@ public sealed partial class LoopEngine : ILoopEngine
         // interaction history lives in the EventLog, and the next park writes a
         // fresh reason — so nulling it here loses nothing.
         run.HumanFeedbackReason = null;
-        ResetUnattendedCounters(run);
+        if (byPerson) ResetUnattendedCounters(run);
         run.Status = LoopRunStatus.Running;
     }
 
@@ -1331,6 +1384,8 @@ public sealed partial class LoopEngine : ILoopEngine
                             return ParkResult.Stop;
                         await _notifier.NodeStateChangedAsync(run.Id, node.Id, LoopRunNodeStatus.Running, LoopRunNodeStatus.WaitingHuman);
                         await _notifier.RunStateChangedAsync(run.Id, oldStatus, LoopRunStatus.WaitingHuman);
+                        QueueChange(new WorkItemChange(run.WorkItemId, run.Id, WorkItemChangeKind.Parked, wa.Reason,
+                            node.Label, node.NodeType.ToString(), wa.Output, ParkedNode.Outputs(node.Id, outEdges)));
                         return ParkResult.Stop;
                     }
                     case NodeOutcome.WaitingIld wi:
@@ -1465,11 +1520,8 @@ public sealed partial class LoopEngine : ILoopEngine
             if (run.Status != entryStatus) return false;
             run.Status = LoopRunStatus.WaitingHuman;
             run.HumanFeedbackReason = wa.Reason;
-            // The run is now in a person's hands — a Human node's prompt or a PR
-            // waiting to be merged — which is exactly what the AI traversal
-            // budget measures the absence of. Refill it here rather than only on
-            // the way back out, so the invariant holds for a parked run too.
-            ResetUnattendedCounters(run);
+            // Parking does not refill the AI traversal budget: only a person's answer does (ADR-0018),
+            // so a chat or a grant answering stops unattended still reaches the limit.
             // Reset the PR heartbeat baseline so the poller treats a state already
             // true at park time (e.g. CI already red, or a still-red state on a
             // re-park after a fix loop) as a transition and fires on the first poll.
@@ -1599,8 +1651,8 @@ public sealed partial class LoopEngine : ILoopEngine
     /// <see cref="NodeType.AI"/> nodes between human interactions. Only AI nodes
     /// are counted, because an AI node is the only step that spends a person's
     /// money and can loop without a person noticing, and the count is refilled by
-    /// human interaction — a park at a Human or PR node, and every resume a person
-    /// triggers — so a conversational graph never approaches the cap however long
+    /// human interaction — an answer a person gives, and a resume or retry a person
+    /// triggers (a park at a Human or PR node refills nothing) — so a conversational graph never approaches the cap however long
     /// the conversation runs. The spend itself happens at
     /// <see cref="NodeOutcome.NodeStarting"/>, so a node the provider capacity gate
     /// defers is not charged for work it never did.
@@ -1713,6 +1765,10 @@ public sealed partial class LoopEngine : ILoopEngine
             await _notifier.HaltedAsync(run.Id);
         await workItems.TransitionAsync(RunActor(run.Id, run.WorkItemId, nodeLabel), run.WorkItemId, RemoteWorkItemStatus.HumanFeedback,
             reason: reason, humanFeedbackReason: feedbackReason, currentLoopRunId: run.Id);
+        var node = nodeId is { } id ? (await store.GetNodesForVersionAsync(run.LoopTemplateVersionId)).FirstOrDefault(n => n.Id == id) : null;
+        QueueChange(new WorkItemChange(run.WorkItemId, run.Id,
+            haltReason is null ? WorkItemChangeKind.Failed : WorkItemChangeKind.Parked, reason,
+            nodeLabel, node?.NodeType.ToString(), HaltReason: haltReason?.ToString()));
     }
 
     private async Task<ParkResult> CompleteRunAsync(
@@ -1727,6 +1783,12 @@ public sealed partial class LoopEngine : ILoopEngine
         // only the run's own end is its completion.
         if (IsAlive(old) && eventLog is not null)
             await TrySafe(run.Id, () => eventLog.AppendAsync(run.Id, EventType.LoopRunCompleted, "Run completed"));
+        // Before the move to Done, and delivered before it: that move ends every follow of the item, and the chats following it are told the run completed first.
+        if (IsAlive(old))
+        {
+            QueueChange(new WorkItemChange(run.WorkItemId, run.Id, WorkItemChangeKind.Completed, "Run completed"));
+            await FlushPublishedChangesAsync();
+        }
         await workItems.TransitionAsync(RunActor(run.Id, run.WorkItemId), run.WorkItemId, RemoteWorkItemStatus.Done,
             reason: "Run completed", currentLoopRunId: run.Id);
         return ParkResult.Stop;

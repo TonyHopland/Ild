@@ -5,11 +5,13 @@ using System.Text.Json.Nodes;
 using ILD.Api.Authentication;
 using ILD.Api.Configuration;
 using ILD.Api.Contracts;
+using ILD.Api.Services;
 using ILD.Core.Services.Implementations;
 using ILD.Core.Services.Implementations.Network;
 using ILD.Core.Services.Implementations.PackageFeeds;
 using ILD.Core.Services.Interfaces;
 using ILD.Core.Services.Remote;
+using ILD.Core.Services.RunHosts;
 using ILD.Data;
 using ILD.Data.DTOs;
 using ILD.Data.Entities;
@@ -59,7 +61,8 @@ namespace ILD.Api.Controllers;
 ///    Only a human saves or rejects one, on the human-only
 ///    <c>LoopTemplateProposalsController</c>,
 ///  - serve an external-agent grant (ADR-0037) as a session of its own: it creates, edits and proposes like a run or chat, and reaches the
-///    worktree, preview, pull request and attachment routes only for the items it created. It has no run or chat, so the loop-variable,
+///    preview, pull request (write) and attachment routes only for the items it created, and the worktree, conversation, review and CI
+///    reads only for those too unless it holds Control, which reads them for any item (ADR-0039). It has no run or chat, so the loop-variable,
 ///    current-loop and chat-clone routes refuse it,
 ///  - read and write per-run loop variables (scoped by the run's token) so one node can hand off state to a later node — the values
 ///    are also exposed to templates as <c>{{Var.&lt;name&gt;}}</c>,
@@ -72,9 +75,11 @@ namespace ILD.Api.Controllers;
 /// Crucially, this controller deliberately does NOT expose transitions
 /// (other than into the work queue) or link-pr. Agents are not
 /// allowed to move work items out of Backlog; that gate is human-only,
-/// with one exception: an external-agent grant at the Control level (ADR-0039)
-/// may start work items, queue them, reorder them within their status, answer human feedback and merge a pull request. Run and chat
-/// agents never reach those routes.
+/// with two exceptions that drive work: an external-agent grant at the Control level (ADR-0039) and a chat at control
+/// level 2 or 3 (ADR-0042) may start work items, queue them, reorder them within their status, answer human feedback,
+/// merge a pull request, and pause, resume or stop a run (stop is the operator's Abandon, which moves the item to
+/// Backlog). A chat at level 2 reaches only the items it created and the ones on its list; run agents never do. Neither a
+/// chat nor a grant may answer or resume a run halted on the AI step limit (ADR-0018).
 /// </summary>
 [ApiController]
 [Route("api/v1/agent")]
@@ -138,6 +143,7 @@ public class AgentController : ControllerBase, IActionFilter
     private readonly IChatLoopScratchpad _loopScratchpad;
     private readonly IChatNotifier _chatNotifier;
     private readonly IAgentSessionResolver _sessions;
+    private readonly IWorkControlPolicy _workControl;
 
     public AgentController(
         IWorkItemManager workItems,
@@ -147,7 +153,8 @@ public class AgentController : ControllerBase, IActionFilter
         IWorkItemPreview preview,
         IChatLoopScratchpad loopScratchpad,
         IChatNotifier chatNotifier,
-        IAgentSessionResolver sessions)
+        IAgentSessionResolver sessions,
+        IWorkControlPolicy workControl)
     {
         _workItems = workItems;
         _templates = templates;
@@ -157,6 +164,7 @@ public class AgentController : ControllerBase, IActionFilter
         _loopScratchpad = loopScratchpad;
         _chatNotifier = chatNotifier;
         _sessions = sessions;
+        _workControl = workControl;
     }
 
     /// <summary>
@@ -207,14 +215,18 @@ public class AgentController : ControllerBase, IActionFilter
                 routes = new[]
                 {
                     "GET workitems, GET workitems/{id}, GET workitems/summary",
+                    "GET workitems/changes?ids=745,746&since=<cursor>&waitSeconds=<n> (waits for a change instead of polling; grants only)",
                     "POST workitems (creates into the Backlog), PUT workitems/{id} and DELETE workitems/{id} (only items this grant created)",
                     "POST workitems/{id}/dependencies, DELETE workitems/{id}/dependencies/{dependsOnId} (only items this grant created)",
                     "POST workitems/{id}/edit-proposals, GET workitems/{id}/edit-proposals (propose an edit to any item; a human decides)",
                     "GET repositories, GET loop-templates, GET loop-runs, GET global-variables",
                     "POST global-variables/proposals, POST loop-templates/proposals, POST workitems/{id}/human-input-proposals (a human decides)",
+                    "GET loop-runs/{id}[?fullText=true] (a run's path, feedback and pull request; fullText=true returns feedback texts uncut; the pull request carries ci, headSha and failedChecks with their checkId)",
+                    "Control level reads any item; other levels only items this grant created (the worktree reads are refused below Control): GET workitems/{id}?includeConversation=true, GET workitems/{id}/pr-review, GET workitems/{id}/ci-log?checkId=, GET workitems/{id}/worktree/status, /diff, /file, /search, /log, /commits/{sha}",
                     "Control level only: POST workitems/{id}/start (starts a Ready item, any item), POST workitems/{id}/queue (moves an item into the work queue), POST workitems/{id}/reorder (places an item above or below another; any item, same status)",
-                    "Control level only: POST workitems/{id}/human-feedback/input, /respond, /reject, /edge (answer a human-feedback stop; body {runId, input}, /edge also {name}; any item)",
+                    "Control level only: POST workitems/{id}/human-feedback/input, /respond, /reject, /edge (answer a human-feedback stop; body {runId, input}, /edge also {name}; any item; your answers never refill the run's AI step budget, so a run only you answer parks on \"Max AI Steps Reached\" at the limit, a stop only the operator can continue)",
                     "Control level only: POST workitems/{id}/pr/merge (merges the pull request of an item parked on its PR node; optional body {deleteBranch}, default true; any item; refused with 409 and the reason unless CI passed, with no changes requested or conflict; returns {workItem, branchDeleted, warning})",
+                    "Control level only: POST workitems/{id}/runs/pause, /runs/resume, /runs/stop (body {runId}, the item's current run; any item; returns the work item; 409 when runId is not the current run, the run has ended, it is already paused, or (resume) is not paused or waits for a human answer, or the run reached the AI step limit). Stop is the operator's Abandon: the item goes back to Backlog, the run ends but is kept, its worktree, local branch and AI session data are removed unless the run is pinned, and the remote branch and pull request stay",
                 },
             },
             requestFields = new
@@ -222,6 +234,8 @@ public class AgentController : ControllerBase, IActionFilter
                 createWorkItem = "POST workitems: title (required, 1-512 chars), description, repositoryId (required; from GET repositories), tags (a list of strings; the tags pick the loop template that runs the item), dependencies (work item ids), branchNameOverride, baseBranchOverride, loopTemplateId, createdByLoopRunId (ignored for a grant).",
                 updateWorkItem = "PUT workitems/{id}: title, description, tags (replaces the list; picks the loop template), branchNameOverride, baseBranchOverride, useExistingBranch.",
                 reorderWorkItem = "POST workitems/{id}/reorder: aboveId and/or belowId (at least one: the id of the work item this one goes directly after / directly before). With aboveId the item lands directly after that card in the whole board order, otherwise directly before belowId. The item keeps its status; a request that would change it is refused.",
+                waitForChanges = "GET workitems/changes: ids (required: 1-50 work item ids, comma separated), since (the cursor of the last answer; leave out the first time, when every item is reported), waitSeconds (0-300, default 50: how long to wait for a change). It answers {cursor, changed: [{id, status, currentRunId, runStatus, isPaused, parkedNode: {id, label, type} | null, deleted}]} as soon as an item's status, current run, run status, pause or parked node differs from the cursor, or with changed: [] once waitSeconds pass. Always send the cursor of the last answer next, so a change made between two calls is reported at once. If a proxy cuts the connection before the wait ends, lower waitSeconds; the cursor is unaffected. A wait counts once against the request budget. A grant may have 5 waits open at once; a sixth answers 429, so put all the ids in one call. The item is re-read every 5 seconds, so a change made outside a notification is answered within about 5 seconds; an edit to an item (its title, say) also counts as a change.",
+                runControl = "POST workitems/{id}/runs/pause, /resume and /stop: runId (required: the item's current run).",
                 humanFeedback = "runId (required: the run the item is parked on), input (optional text, at most 8192 chars), name (the output name, /edge only).",
             },
             mcp = new
@@ -233,10 +247,10 @@ public class AgentController : ControllerBase, IActionFilter
             rules = new[]
             {
                 "You are your own session: you edit and delete only the work items you created. Everything else is changed by proposing, and a human approves or rejects each proposal.",
-                "You have no loop run or chat: loop variables, the current loop and chat clones are not available. Transitions other than into the work queue and linking a pull request stay with the operator.",
-                "There are three levels. Read only: reads, nothing else. Read, create and propose: also creates and edits work items of your own and proposes. Control of work: also starts any work item, queues it, reorders it, answers human-feedback stops and merges a green pull request, so you can drive an item from Backlog to done. A request above your level answers 403.",
+                "You have no loop run or chat: loop variables, the current loop and chat clones are not available. Transitions other than into the work queue, the move to Backlog that stopping a run makes, and linking a pull request stay with the operator.",
+                "There are three levels. Read only: reads, nothing else. Read, create and propose: also creates and edits work items of your own and proposes. Control of work: also starts any work item, queues it, reorders it, answers human-feedback stops and merges a green pull request, and pauses, resumes and stops a run, so you can drive an item from Backlog to done. It also reads, for any item, what it steers: the worktree, the latest run's conversation, the pull request review and the CI log. A request above your level answers 403.",
                 "Order: priority is the item's place in the board order and the lowest priority runs first; the scheduler starts the top-most Ready item. GET workitems?orderBy=priority returns items in that run order. Queueing keeps an item's place and a new item lands above every other one, so items queued in creation order run newest first; use reorder to set the order.",
-                "A grant that can start, queue, reorder, answer and merge acts on any work item, not only its own, and its starts, queue moves, answers and merges appear in the item's history under this grant's name. A reorder is not a history entry; it is only audited in the grant's activity.",
+                "A grant that can start, queue, reorder, answer, merge and stop acts on any work item, not only its own, and its starts, queue moves, answers, merges and stops appear in the item's history under this grant's name. A reorder is not a history entry; it is only audited in the grant's activity. A pause or resume is not in the item's history either: it is an event of the run, under the grant's name, and in the grant's activity.",
                 "Every request is audited under the grant, and each grant has a request budget per minute (429 when it is spent).",
             },
         });
@@ -365,6 +379,49 @@ public class AgentController : ControllerBase, IActionFilter
             : singleLine[..DescriptionPreviewLength].TrimEnd() + "…";
     }
 
+    /// <summary>
+    /// Long poll for an outside session: answers as soon as one of the named work items differs from the cursor
+    /// (status, current run, run status, pause, or the node a run is parked at), or empty after the wait. Grants only.
+    /// The wait costs one request against the grant's budget and is audited as one.
+    /// </summary>
+    [HttpGet("workitems/changes")]
+    public async Task<IActionResult> WaitForWorkItemChanges(
+        [FromQuery] string? ids,
+        [FromQuery] string? since,
+        [FromServices] WorkItemChangeWatcher watcher,
+        [FromServices] IWorkItemChangeFeed changeSignal,
+        [FromQuery] int waitSeconds = WorkItemChangeWatcher.DefaultWaitSeconds)
+    {
+        if (!User.IsInRole(IldAuthentication.ExternalAgentRole))
+            return StatusCode(403, new { error = "Only an external-agent grant can wait for work item changes." });
+
+        var watched = (ids ?? string.Empty).Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Distinct(StringComparer.Ordinal).ToList();
+        if (watched.Count is 0 or > WorkItemChangeWatcher.MaxIds)
+            return BadRequest(new { error = $"ids must name 1 to {WorkItemChangeWatcher.MaxIds} work items, comma separated." });
+        if (waitSeconds is < 0 or > WorkItemChangeWatcher.MaxWaitSeconds)
+            return BadRequest(new { error = $"waitSeconds must be between 0 and {WorkItemChangeWatcher.MaxWaitSeconds}." });
+
+        // Each open wait re-reads its items every few seconds, so a grant may hold only a few.
+        using var openWait = changeSignal.TryOpenWait(User.FindFirstValue(IldAuthentication.SessionIdClaim) ?? string.Empty, WorkItemChangeWatcher.MaxOpenWaitsPerGrant);
+        if (openWait is null)
+            return StatusCode(429, new { error = $"This grant already has {WorkItemChangeWatcher.MaxOpenWaitsPerGrant} waits open; wait for one to answer, or put all the ids in one call." });
+
+        try
+        {
+            var result = await watcher.WaitAsync(watched, since, TimeSpan.FromSeconds(waitSeconds), HttpContext.RequestAborted);
+            return Ok(new { cursor = result.Cursor, changed = result.Changed });
+        }
+        catch (InvalidWatchCursorException ex)
+        {
+            return BadRequest(new { error = ex.Message });
+        }
+        catch (HttpRequestException ex)
+        {
+            return WorkItemServerUnreachable(ex);
+        }
+    }
+
     [HttpGet("workitems/{id}")]
     public async Task<IActionResult> GetWorkItem(
         string id,
@@ -372,7 +429,7 @@ public class AgentController : ControllerBase, IActionFilter
         [FromQuery] bool includeConversation = false,
         [FromQuery] bool includeHistory = false)
     {
-        if (includeConversation && await CallerMayTouchAsync(id) is { } forbidden)
+        if (includeConversation && await CallerMayReadAsync(id) is { } forbidden)
             return forbidden;
 
         var wi = await _workItems.GetWorkItemAsync(id);
@@ -495,8 +552,8 @@ public class AgentController : ControllerBase, IActionFilter
     }
 
     // Read-only views of a work item's worktree, uncommitted changes included. A fixed set of git commands and one
-    // bounded file read, run through IWorktreeInspector (ADR-0038). Reads of a worktree are not for external-agent
-    // grants: a grant's read access covers the items it created, not their code.
+    // bounded file read, run through IWorktreeInspector (ADR-0038). A grant reads a worktree only for the items it
+    // created, unless it holds Control, which reads any item's worktree (ADR-0039).
 
     [HttpGet("workitems/{id}/worktree/status")]
     public Task<IActionResult> GetWorktreeStatus(string id, [FromServices] IWorktreeInspector inspector, CancellationToken ct)
@@ -530,9 +587,9 @@ public class AgentController : ControllerBase, IActionFilter
 
     private async Task<IActionResult> ReadWorktreeAsync(string id, Func<Task<WorktreeReadResult>> read)
     {
-        if (User.IsInRole(IldAuthentication.ExternalAgentRole))
+        if (User.IsInRole(IldAuthentication.ExternalAgentRole) && !Caller.HasControlGrant)
             return StatusCode(403, new { error = "An external-agent grant cannot read a worktree." });
-        if (await CallerMayTouchAsync(id) is { } forbidden)
+        if (await CallerMayReadAsync(id) is { } forbidden)
             return forbidden;
 
         var result = await read();
@@ -544,6 +601,53 @@ public class AgentController : ControllerBase, IActionFilter
             WorktreeReadOutcome.Invalid => BadRequest(new { error = result.Message }),
             _ => StatusCode(500, new { error = result.Message }),
         };
+    }
+
+    /// <summary>The work items the calling chat follows (ADR-0043).</summary>
+    [HttpGet("chat/follows")]
+    public async Task<IActionResult> ListChatFollows([FromServices] IChatFollowService follows, CancellationToken cancellationToken)
+    {
+        var (chatSessionId, error) = await ResolveChatSessionAsync();
+        if (error is not null) return error;
+        return Ok(new { items = await follows.ListAsync(chatSessionId, cancellationToken) });
+    }
+
+    /// <summary>
+    /// Follow a work item: the chat is woken, as a turn of its own, when the item changes (ADR-0043 says which changes). Only an item
+    /// the chat's control level covers can be followed; the follow ends when the item is done or the level stops covering it.
+    /// </summary>
+    [HttpPost("chat/follows")]
+    public async Task<IActionResult> FollowWorkItem([FromBody] FollowWorkItemRequest request, [FromServices] IChatFollowService follows, CancellationToken cancellationToken)
+    {
+        var (chatSessionId, error) = await ResolveChatSessionAsync();
+        if (error is not null) return error;
+        ChatFollowResult result;
+        try
+        {
+            result = await follows.FollowAsync(chatSessionId, request.WorkItemId ?? string.Empty, cancellationToken);
+        }
+        catch (HttpRequestException ex)
+        {
+            return WorkItemServerUnreachable(ex);
+        }
+        return result.Outcome switch
+        {
+            ChatFollowOutcome.Followed => Ok(new { followed = true }),
+            ChatFollowOutcome.ChatNotFound or ChatFollowOutcome.ItemNotFound => NotFound(new { error = result.Error }),
+            ChatFollowOutcome.NotCovered => StatusCode(403, new { error = result.Error }),
+            _ => Conflict(new { error = result.Error }),
+        };
+    }
+
+    /// <summary>Stop following a work item.</summary>
+    [HttpDelete("chat/follows/{workItemId}")]
+    public async Task<IActionResult> UnfollowWorkItem(string workItemId, [FromServices] IChatFollowService follows, CancellationToken cancellationToken)
+    {
+        var (chatSessionId, error) = await ResolveChatSessionAsync();
+        if (error is not null) return error;
+        return await follows.UnfollowAsync(chatSessionId, workItemId, cancellationToken)
+            ? Ok(new { followed = false })
+            : NotFound(new { error = "This chat does not follow that work item." });
     }
 
     /// <summary>
@@ -696,7 +800,7 @@ public class AgentController : ControllerBase, IActionFilter
         [FromQuery] int tailLines = PrCiLogService.DefaultTailLines,
         [FromQuery] int offset = 0)
     {
-        if (await CallerMayTouchAsync(id) is { } forbidden)
+        if (await CallerMayReadAsync(id) is { } forbidden)
             return forbidden;
 
         if (string.IsNullOrWhiteSpace(checkId))
@@ -734,7 +838,7 @@ public class AgentController : ControllerBase, IActionFilter
         [FromServices] IPrReviewService reviews,
         [FromQuery] string? sinceCommit = null)
     {
-        if (await CallerMayTouchAsync(id) is { } forbidden)
+        if (await CallerMayReadAsync(id) is { } forbidden)
             return forbidden;
 
         var workItem = await _workItems.GetWorkItemAsync(id);
@@ -1170,12 +1274,22 @@ public class AgentController : ControllerBase, IActionFilter
     /// </summary>
     [HttpGet("loop-runs/{id}")]
     public async Task<IActionResult> GetLoopRun(
-        string id, [FromServices] ILoopRunDigestService digests, CancellationToken cancellationToken)
+        string id, [FromServices] ILoopRunDigestService digests, CancellationToken cancellationToken,
+        [FromQuery] bool fullText = false)
     {
         if (!Guid.TryParse(id, out var runId))
             return BadRequest(new { error = $"Invalid run id '{id}'; expected a GUID." });
 
-        var digest = await digests.GetAsync(runId, cancellationToken);
+        if (fullText && (Caller.IsExternalAgent || Caller.ChatSessionId is not null))
+        {
+            var run = await _runs.GetByIdAsync(runId);
+            var (actor, refusal) = run is null ? (null, null) : await ControlActorAsync(run.WorkItemId);
+            if (refusal is ObjectResult { StatusCode: StatusCodes.Status503ServiceUnavailable })
+                return refusal;
+            fullText = actor is not null;
+        }
+
+        var digest = await digests.GetAsync(runId, fullText, cancellationToken);
         return digest == null ? NotFound(new { error = $"Loop run not found: {runId}" }) : Ok(digest);
     }
 
@@ -1263,16 +1377,24 @@ public class AgentController : ControllerBase, IActionFilter
     //
     // A grant at the Control level drives the work it is handed: it starts any
     // work item, moves one into the work queue, reorders one within its status, and answers a human-feedback
-    // stop, and merges the pull request of an item parked on its PR node. Run and chat agents and the other grant levels are refused. Nothing
-    // else moves: other transitions and link-pr stay with the operator.
+    // stop, merges the pull request of an item parked on its PR node, and pauses, resumes or stops its run. A chat does the same at the control level the operator set for it
+    // (ADR-0042), read at every call. Run agents and the other grant levels are refused. A stop is the operator's Abandon and so
+    // moves the item to Backlog; no other transition and not link-pr is reachable: they stay with the operator.
 
-    private async Task<(WorkItemActor? Actor, IActionResult? Error)> ControlActorAsync()
+    private async Task<(WorkItemActor? Actor, IActionResult? Error)> ControlActorAsync(string workItemId)
     {
-        if (!Caller.HasControlGrant)
-            return (null, StatusCode(403, new { error = "Only an external-agent grant with control of work can start work items, queue them, reorder them, answer human feedback or merge a pull request." }));
-        return await _sessions.ActorAsync(Caller) is { Kind: RemoteWorkItemActorKind.ExternalAgent } actor
+        WorkControlDecision decision;
+        try
+        {
+            decision = await _workControl.AuthorizeAsync(Caller, workItemId);
+        }
+        catch (HttpRequestException ex)
+        {
+            return (null, WorkItemServerUnreachable(ex));
+        }
+        return decision.Actor is { } actor
             ? (actor, null)
-            : (null, StatusCode(403, new { error = "This grant no longer exists." }));
+            : (null, StatusCode(decision.StatusCode, new { error = decision.Error }));
     }
 
     /// <summary>Start a Ready item now, as <c>POST /api/v1/workitems/{id}/start</c> does for the operator.</summary>
@@ -1285,7 +1407,7 @@ public class AgentController : ControllerBase, IActionFilter
         [FromServices] IWorkItemScheduler scheduler,
         CancellationToken cancellationToken)
     {
-        var (actor, error) = await ControlActorAsync();
+        var (actor, error) = await ControlActorAsync(id);
         if (actor is null)
             return error!;
 
@@ -1320,7 +1442,7 @@ public class AgentController : ControllerBase, IActionFilter
     [HttpPost("workitems/{id}/pr/merge")]
     public async Task<IActionResult> MergePullRequest(string id, [FromBody] AgentMergePullRequestRequest? request = null)
     {
-        var (actor, error) = await ControlActorAsync();
+        var (actor, error) = await ControlActorAsync(id);
         if (actor is null)
             return error!;
 
@@ -1358,7 +1480,7 @@ public class AgentController : ControllerBase, IActionFilter
     [HttpPost("workitems/{id}/queue")]
     public async Task<IActionResult> QueueWorkItem(string id)
     {
-        var (actor, error) = await ControlActorAsync();
+        var (actor, error) = await ControlActorAsync(id);
         if (actor is null)
             return error!;
 
@@ -1381,9 +1503,17 @@ public class AgentController : ControllerBase, IActionFilter
     [HttpPost("workitems/{id}/reorder")]
     public async Task<IActionResult> ReorderWorkItem(string id, [FromBody] AgentWorkItemReorderRequest request)
     {
-        var (actor, error) = await ControlActorAsync();
+        var (actor, error) = await ControlActorAsync(id);
         if (actor is null)
             return error!;
+
+        // The neighbours fix where the item lands, so a chat must control them too.
+        foreach (var neighbour in new[] { request.AboveId, request.BelowId })
+        {
+            if (string.IsNullOrEmpty(neighbour)) continue;
+            if ((await ControlActorAsync(neighbour)).Error is { } neighbourError)
+                return neighbourError;
+        }
 
         try
         {
@@ -1401,10 +1531,86 @@ public class AgentController : ControllerBase, IActionFilter
         }
     }
 
+    /// <summary>Pause the item's current run, as the operator's Pause does. The run's events say who.</summary>
+    [HttpPost("workitems/{id}/runs/pause")]
+    public Task<IActionResult> PauseRun(
+        string id, [FromBody] AgentRunRequest request, [FromServices] ILoopEngine engine,
+        [FromServices] IEventLogService events, [FromServices] ILogger<AgentController> logger)
+        => ControlRunAsync(id, request,
+            run => run.IsPaused ? Conflict(new { error = "The run is already paused." }) : null,
+            async (run, actor) =>
+            {
+                await engine.PauseRunAsync(run.Id);
+                await events.TryAppendAsync(run.Id, EventType.RunPaused, $"Run paused by {ActorName(actor)}", logger);
+            });
+
+    /// <summary>Resume the item's paused run, as the operator's Resume does. The run's events say who.</summary>
+    [HttpPost("workitems/{id}/runs/resume")]
+    public Task<IActionResult> ResumeRun(
+        string id, [FromBody] AgentRunRequest request, [FromServices] ILoopEngine engine,
+        [FromServices] IEventLogService events, [FromServices] ILogger<AgentController> logger)
+        => ControlRunAsync(id, request,
+            run => run is { Status: LoopRunStatus.WaitingHuman, IsHalted: true, HaltReason: HaltReason.MaxAiTraversals } ? Conflict(new { error = WorkItemManager.StepLimitReason(run) })
+                : run is { Status: LoopRunStatus.WaitingHuman, IsHalted: true } ? Conflict(new { error = "The run is halted while it waits for a person; only the operator can resume it." })
+                : run is { Status: LoopRunStatus.WaitingHuman, IsPaused: false } ? Conflict(new { error = "The run is waiting for a human answer; answer it instead." })
+                : !run.IsPaused ? Conflict(new { error = "The run is not paused." })
+                : PredatesContainersException.Applies(HttpContext.RequestServices.GetRunHolders(), run.WorktreePath)
+                    ? BadRequest(new { error = PredatesContainersException.Text })
+                : null,
+            async (run, actor) =>
+            {
+                await engine.ResumeRunAsync(run.Id);
+                await events.TryAppendAsync(run.Id, EventType.RunResumed, $"Run resumed by {ActorName(actor)}", logger);
+            });
+
+    /// <summary>
+    /// Stop the item's current run the way the operator's Abandon does: the item goes back to Backlog (in its history under the
+    /// grant's name) and the run ends but is kept. The worktree, local branch and AI session data are removed unless the run is
+    /// pinned; the remote branch and any pull request stay.
+    /// </summary>
+    [HttpPost("workitems/{id}/runs/stop")]
+    public Task<IActionResult> StopRun(string id, [FromBody] AgentRunRequest request)
+        => ControlRunAsync(id, request,
+            run => run is { Status: LoopRunStatus.WaitingHuman, IsHalted: true, HaltReason: HaltReason.MaxAiTraversals } ? Conflict(new { error = WorkItemManager.StepLimitReason(run) }) : null,
+            (_, actor) => _workItems.CleanupToBacklogAsync(actor, id));
+
+    private static string ActorName(WorkItemActor actor) => actor.Detail ?? actor.Username;
+
+    /// <summary>Check the named run is the item's live current run, apply <paramref name="act"/>, and return the item read back.</summary>
+    private async Task<IActionResult> ControlRunAsync(
+        string id, AgentRunRequest? request, Func<LoopRun, IActionResult?> refuse, Func<LoopRun, WorkItemActor, Task> act)
+    {
+        var (actor, error) = await ControlActorAsync(id);
+        if (actor is null)
+            return error!;
+        if (request?.RunId is not { } runId || runId == Guid.Empty)
+            return BadRequest(new { error = "The request must name the run (runId)." });
+
+        try
+        {
+            if (await _workItems.GetWorkItemAsync(id) is null)
+                return NotFound();
+            var run = await _runs.GetLatestByWorkItemAsync(id);
+            if (run is null || run.Id != runId)
+                return Conflict(new { error = "That is not the item's current run." });
+            if (run.Status is LoopRunStatus.Completed or LoopRunStatus.Failed or LoopRunStatus.Cancelled)
+                return Conflict(new { error = "The run has already ended." });
+            if (refuse(run) is { } refusal)
+                return refusal;
+
+            await act(run, actor);
+            return await _workItems.GetWorkItemAsync(id) is { } item ? Ok(item) : NotFound();
+        }
+        catch (HttpRequestException ex)
+        {
+            return WorkItemServerUnreachable(ex);
+        }
+    }
+
     [HttpPost("workitems/{id}/human-feedback/input")]
     public async Task<IActionResult> HumanFeedbackInput(string id, [FromBody] HumanFeedbackInputRequest request)
     {
-        var (actor, error) = await ControlActorAsync();
+        var (actor, error) = await ControlActorAsync(id);
         if (actor is null)
             return error!;
         if (!ModelState.IsValid)
@@ -1417,7 +1623,7 @@ public class AgentController : ControllerBase, IActionFilter
     [HttpPost("workitems/{id}/human-feedback/respond")]
     public async Task<IActionResult> HumanFeedbackRespond(string id, [FromBody] HumanFeedbackInputRequest request)
     {
-        var (actor, error) = await ControlActorAsync();
+        var (actor, error) = await ControlActorAsync(id);
         if (actor is null)
             return error!;
         if (!ModelState.IsValid)
@@ -1430,7 +1636,7 @@ public class AgentController : ControllerBase, IActionFilter
     [HttpPost("workitems/{id}/human-feedback/reject")]
     public async Task<IActionResult> HumanFeedbackReject(string id, [FromBody] HumanFeedbackRejectRequest request)
     {
-        var (actor, error) = await ControlActorAsync();
+        var (actor, error) = await ControlActorAsync(id);
         if (actor is null)
             return error!;
         if (request.Input is { Length: > 8192 })
@@ -1443,7 +1649,7 @@ public class AgentController : ControllerBase, IActionFilter
     [HttpPost("workitems/{id}/human-feedback/edge")]
     public async Task<IActionResult> HumanFeedbackEdge(string id, [FromBody] HumanFeedbackEdgeRequest request)
     {
-        var (actor, error) = await ControlActorAsync();
+        var (actor, error) = await ControlActorAsync(id);
         if (actor is null)
             return error!;
         if (!ModelState.IsValid)
@@ -1670,10 +1876,15 @@ public class AgentController : ControllerBase, IActionFilter
     }
 
     [HttpPost("workitems")]
-    public async Task<IActionResult> CreateWorkItem([FromBody] AgentWorkItemCreateRequest request)
+    public async Task<IActionResult> CreateWorkItem([FromBody] AgentWorkItemCreateRequest request, [FromServices] IChatControlPolicy chatControl)
     {
         if (!ModelState.IsValid)
             return BadRequest(ModelState);
+
+        // The operator may turn creating off for a chat at any level (ADR-0042). Read from the chat's row on
+        // every call, so a change holds at once, also for a turn already running.
+        if (!await chatControl.MayCreateWorkItemsAsync(Caller))
+            return StatusCode(403, new { error = "This chat may not create work items. The operator can allow it in the chat's settings." });
 
         // We require a real repository here. The WorkItem entity has a
         // [Required] FK to Repository, so passing null/empty would surface
@@ -2177,6 +2388,11 @@ public class AgentController : ControllerBase, IActionFilter
 
     private async Task<IActionResult?> CallerMayTouchAsync(string workItemId)
         => await _sessions.ReachRefusalAsync(Caller, workItemId) is { } refusal
+            ? StatusCode(403, new { error = refusal })
+            : null;
+
+    private async Task<IActionResult?> CallerMayReadAsync(string workItemId)
+        => await _sessions.ReadReachRefusalAsync(Caller, workItemId) is { } refusal
             ? StatusCode(403, new { error = refusal })
             : null;
 

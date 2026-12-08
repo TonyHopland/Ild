@@ -37,7 +37,7 @@ public class PrSyncServiceTests
             PrSnapshot = PrSnapshotJson.Serialize(
                 new RemotePrSnapshot("t", "b", "open", false, null, null, RemotePrCiStatus.Failed,
                     new[] { new RemotePrCheck("build", "failure", "https://ci/build", "tsc: 3 errors", "991") },
-                    false, true, Array.Empty<RemotePrConversationEntry>(), DateTime.UtcNow)),
+                    false, true, new[] { new RemotePrConversationEntry("review", "ci-helper[bot]", "no", DateTime.UtcNow, "CHANGES_REQUESTED") }, DateTime.UtcNow)),
         };
         var runNode = new LoopRunNode
         {
@@ -63,7 +63,7 @@ public class PrSyncServiceTests
         engine.Verify(s => s.SignalNodeResultAsync(run.Id, runNode.Id,
             It.Is<NodeSignal>(signal => signal.Output != null
                 && signal.Output.Contains("requested changes")
-                && signal.Output.Contains("rename the flag"))), Times.Once);
+                && signal.Output.Contains("rename the flag")), It.IsAny<bool>()), Times.Once);
     }
 
     [Fact]
@@ -99,7 +99,7 @@ public class PrSyncServiceTests
             "pull_request.closed", "repo-1", "7", run.PrUrl, null, "closed"));
 
         engine.Verify(s => s.SignalNodeResultAsync(run.Id, runNode.Id,
-            It.Is<NodeSignal>(signal => !string.IsNullOrWhiteSpace(signal.Output))), Times.Once);
+            It.Is<NodeSignal>(signal => !string.IsNullOrWhiteSpace(signal.Output)), It.IsAny<bool>()), Times.Once);
     }
 
     private const string PrUrl = "https://github.com/team/repo/pull/7";

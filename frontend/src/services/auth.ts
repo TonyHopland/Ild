@@ -29,6 +29,7 @@ import {
   ChatSession,
   ChatSendAccepted,
   ChatSessionSummary,
+  ChatControlLevel,
   ChatSchedule,
   ChatScheduleFiring,
   ChatScheduleInput,
@@ -1021,6 +1022,15 @@ export const aiProviderService = {
   },
 };
 
+/** A change to a chat's settings; an omitted part is left alone. */
+export interface ChatSettingsChange {
+  controlLevel?: ChatControlLevel;
+  tools?: string[];
+  addWorkItemIds?: string[];
+  removeWorkItemIds?: string[];
+  allowCreateWorkItems?: boolean;
+}
+
 export const chatService = {
   /** The user's retained chats as lightweight history rows, newest first. */
   listHistory: async (): Promise<ChatSessionSummary[]> => {
@@ -1032,8 +1042,40 @@ export const chatService = {
     return api.get<ChatSession>(`/chat/${id}`);
   },
 
-  start: async (aiProviderId: string, tools: string[]): Promise<ChatSession> => {
-    return api.post<ChatSession>("/chat", { aiProviderId, tools });
+  start: async (
+    aiProviderId: string,
+    tools: string[],
+    controlLevel?: ChatControlLevel,
+    controlledWorkItemIds?: string[],
+    allowCreateWorkItems?: boolean,
+  ): Promise<ChatSession> => {
+    return api.post<ChatSession>("/chat", {
+      aiProviderId,
+      tools,
+      controlLevel,
+      controlledWorkItemIds,
+      allowCreateWorkItems,
+    });
+  },
+
+  /**
+   * Change the chat's tool groups, control level, controlled list or whether it may create work items;
+   * an omitted part is left alone.
+   * Only the operator can: the route is not open to an agent. A level or list change holds at once,
+   * a tool change from the next turn.
+   */
+  updateSettings: async (id: string, change: ChatSettingsChange): Promise<void> => {
+    await api.put<void>(`/chat/${id}/settings`, change);
+  },
+
+  /** Make the chat follow a work item its control level covers; it is woken when its run parks, completes or fails, its status changes to anything but Running or Human Feedback, or it is deleted. */
+  follow: async (id: string, workItemId: string): Promise<void> => {
+    await api.post<void>(`/chat/${id}/follows`, { workItemId });
+  },
+
+  /** Stop the chat following a work item. */
+  unfollow: async (id: string, workItemId: string): Promise<void> => {
+    await api.delete<void>(`/chat/${id}/follows/${encodeURIComponent(workItemId)}`);
   },
 
   /**

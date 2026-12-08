@@ -18,8 +18,15 @@ public sealed class ExecRunHostWriteFileScriptTests : IDisposable
         var psi = new ProcessStartInfo("bash") { RedirectStandardInput = true, RedirectStandardError = true };
         foreach (var a in new[] { "-c", ExecRunHost.WriteFileScript, "sh", path, mode }) psi.ArgumentList.Add(a);
         using var process = Process.Start(psi)!;
-        process.StandardInput.Write(content);
-        process.StandardInput.Close();
+        try
+        {
+            process.StandardInput.Write(content);
+            process.StandardInput.Close();
+        }
+        catch (IOException)
+        {
+            // The script can exit without reading stdin (a refused symbolic link), as ExecAsync allows; its status says how.
+        }
         var error = process.StandardError.ReadToEnd();
         process.WaitForExit();
         return (process.ExitCode, error);
@@ -60,7 +67,8 @@ public sealed class ExecRunHostWriteFileScriptTests : IDisposable
         File.WriteAllText(target, "old");
         File.CreateSymbolicLink(link, target);
 
-        var (exit, error) = Run(link, "rw", "new");
+        // More than a pipe buffer holds, so the script always exits before the content is all written.
+        var (exit, error) = Run(link, "rw", new string('x', 1 << 20));
 
         Assert.Equal(4, exit);
         Assert.Contains("symbolic link", error);

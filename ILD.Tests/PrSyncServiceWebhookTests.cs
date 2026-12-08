@@ -77,6 +77,16 @@ public class PrSyncServiceWebhookTests
                 .ReturnsAsync(1);
         }
 
+        /// <summary>The result of the last heartbeat, holding one review that requested changes.</summary>
+        public Harness WithReview(string author, DateTime at, DateTime? alreadyCounted = null)
+        {
+            Run.PrSnapshot = PrSnapshotJson.Serialize(new RemotePrSnapshot("t", "b", "open", false, null, null, RemotePrCiStatus.Passed,
+                Array.Empty<RemotePrCheck>(), false, true,
+                new[] { new RemotePrConversationEntry("review", author, "no", at, "CHANGES_REQUESTED") }, DateTime.UtcNow));
+            Run.PrReviewCountedAt = alreadyCounted;
+            return this;
+        }
+
         public PrSyncService Build() => new(
             Runs.Object, Events.Object, WorkItems.Object, Engine.Object, Poller.Object, TestActors.Instance);
 
@@ -85,10 +95,10 @@ public class PrSyncServiceWebhookTests
 
         public void VerifySignalled(string edgeName)
             => Engine.Verify(e => e.SignalNodeResultAsync(Run.Id, RunNode.Id,
-                It.Is<NodeSignal>(s => s.EdgeName == edgeName)), Times.Once);
+                It.Is<NodeSignal>(s => s.EdgeName == edgeName), It.IsAny<bool>()), Times.Once);
 
         public void VerifyNothingSignalled()
-            => Engine.Verify(e => e.SignalNodeResultAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<NodeSignal>()), Times.Never);
+            => Engine.Verify(e => e.SignalNodeResultAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<NodeSignal>(), It.IsAny<bool>()), Times.Never);
     }
 
     [Theory]
@@ -96,12 +106,48 @@ public class PrSyncServiceWebhookTests
     [InlineData("pull_request_review.submitted")]
     public async Task A_rejection_that_resumes_the_run_here_does_not_also_wake_the_heartbeat(string eventName)
     {
-        var h = new Harness(LoopOutputs.OnRejected);
+        var h = new Harness(LoopOutputs.OnRejected).WithReview("ci-helper[bot]", DateTime.UtcNow);
 
         await h.HandleAsync(eventName, "please rename the flag", "changes_requested");
 
         h.VerifySignalled(LoopOutputs.OnRejected);
         h.Poller.Verify(p => p.Pulse(), Times.Never);
+    }
+
+    [Fact]
+    public async Task A_new_review_by_a_person_on_the_webhook_refills_the_budget_and_is_recorded_as_counted()
+    {
+        var at = new DateTime(2026, 9, 19, 12, 0, 0, DateTimeKind.Utc);
+        var h = new Harness(LoopOutputs.OnRejected).WithReview("a-reviewer", at);
+
+        await h.HandleAsync("pull_request.rejected", "please rename the flag", "changes_requested");
+
+        h.Engine.Verify(e => e.SignalNodeResultAsync(h.Run.Id, h.RunNode.Id, It.Is<NodeSignal>(s => s.EdgeName == LoopOutputs.OnRejected), true), Times.Once);
+        h.Runs.Verify(s => s.SetPrReviewCountedAtAsync(h.Run.Id, at), Times.Once);
+    }
+
+    [Fact]
+    public async Task A_review_that_already_refilled_the_budget_does_not_refill_it_again()
+    {
+        var at = new DateTime(2026, 9, 19, 12, 0, 0, DateTimeKind.Utc);
+        var h = new Harness(LoopOutputs.OnRejected).WithReview("a-reviewer", at, alreadyCounted: at);
+
+        await h.HandleAsync("pull_request.rejected", "please rename the flag", "changes_requested");
+
+        // Nothing newer is in the stored result, so the heartbeat, which reads the pull request itself, decides.
+        h.VerifyNothingSignalled();
+        h.Poller.Verify(p => p.Pulse(), Times.Once);
+    }
+
+    [Fact]
+    public async Task A_rejection_the_stored_result_does_not_show_yet_is_left_to_the_heartbeat()
+    {
+        var h = new Harness(LoopOutputs.OnRejected);
+
+        await h.HandleAsync("pull_request.rejected", "please rename the flag", "changes_requested");
+
+        h.VerifyNothingSignalled();
+        h.Poller.Verify(p => p.Pulse(), Times.Once);
     }
 
     [Fact]
@@ -147,7 +193,7 @@ public class PrSyncServiceWebhookTests
     {
         // The feedback log is not part of the resume decision: a rejection that
         // signalled its own edge still has to leave the prose behind it.
-        var h = new Harness(LoopOutputs.OnRejected);
+        var h = new Harness(LoopOutputs.OnRejected).WithReview("ci-helper[bot]", DateTime.UtcNow);
 
         await h.HandleAsync("pull_request.rejected", "please rename the flag", "changes_requested");
 

@@ -192,7 +192,7 @@ public class PrCommentLedgerDurabilityTests
         await service.PollOnceAsync(TestContext.Current.CancellationToken);
 
         engine.Verify(e => e.SignalNodeResultAsync(seeded.Run.Id, seeded.RunNode.Id,
-            It.Is<NodeSignal>(s => s.EdgeName == LoopOutputs.OnComment)), Times.Once);
+            It.Is<NodeSignal>(s => s.EdgeName == LoopOutputs.OnComment), It.IsAny<bool>()), Times.Once);
 
         var reread = await RereadAsync(db, seeded.Run.Id);
         Assert.NotNull(reread.PrSnapshot);
@@ -217,7 +217,7 @@ public class PrCommentLedgerDurabilityTests
             new LoopRunStore(db.Fresh()), remote.Object, engine.Object, Mock.Of<IRunNotifier>(),
             NullLogger<PrStatusPollService>.Instance).PollOnceAsync(TestContext.Current.CancellationToken);
 
-        engine.Verify(e => e.SignalNodeResultAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<NodeSignal>()), Times.Never);
+        engine.Verify(e => e.SignalNodeResultAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<NodeSignal>(), It.IsAny<bool>()), Times.Never);
         var reread = await RereadAsync(db, seeded.Run.Id);
         Assert.NotNull(reread.PrCommentLedger);
         Assert.Empty(PrCommentDelivery.Decide(alreadySeen, Head, PrCommentLedgerJson.TryParse(reread.PrCommentLedger)).Items);

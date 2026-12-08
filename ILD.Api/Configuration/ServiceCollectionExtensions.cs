@@ -50,6 +50,11 @@ public static class ServiceCollectionExtensions
         services.AddScoped<ILoopTemplateManager, LoopTemplateManager>();
         services.AddScoped<IHumanInputProposalService, HumanInputProposalService>();
         services.AddScoped<IAgentSessionResolver, AgentSessionResolver>();
+        services.AddScoped<IChatControlPolicy, ChatControlPolicy>();
+        services.AddScoped<IChatFollowService, ChatFollowService>();
+        services.AddHostedService<ChatFollowRecorder>();
+        services.AddHostedService<ChatWakeUpDispatcher>();
+        services.AddScoped<IWorkControlPolicy, WorkControlPolicy>();
         services.AddScoped<IGlobalVariableProposalService, GlobalVariableProposalService>();
         services.AddScoped<ILoopTemplateLookup, LoopTemplateLookup>();
         services.AddScoped<ILoopTemplateProposalService, LoopTemplateProposalService>();
@@ -240,8 +245,14 @@ public static class ServiceCollectionExtensions
         services.AddHostedService(sp => sp.GetRequiredService<ChatScheduleScheduler>());
 
         services.AddSingleton<IRunProgressBuffer, RunProgressBuffer>();
-        services.AddSingleton<IRunNotifier, SignalRRunNotifier>();
-        services.AddSingleton<IWorkItemNotifier, SignalRWorkItemNotifier>();
+        // A waiting workitems/changes call (ADR-0037) is woken by the notifications the board gets, so each
+        // sink is wrapped to pulse the signal first.
+        services.AddSingleton<IWorkItemChangeFeed, WorkItemChangeFeed>();
+        services.AddScoped<WorkItemChangeWatcher>();
+        services.AddSingleton<IRunNotifier>(sp => new ChangeSignalingRunNotifier(
+            ActivatorUtilities.CreateInstance<SignalRRunNotifier>(sp), sp.GetRequiredService<IWorkItemChangeFeed>()));
+        services.AddSingleton<IWorkItemNotifier>(sp => new ChangeSignalingWorkItemNotifier(
+            ActivatorUtilities.CreateInstance<SignalRWorkItemNotifier>(sp), sp.GetRequiredService<IWorkItemChangeFeed>()));
         services.AddSingleton<SignalRLogNotifier>();
 
         // Agent egress filter (ADR-0019): the proxy every agent launch is pointed

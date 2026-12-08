@@ -1419,6 +1419,11 @@ export interface ChatActivityChangedPayload {
   chatSessionId: string;
 }
 
+/** A hint that a chat's settings (level, list, tools, creating work items) or its follows changed. */
+export interface ChatSettingsChangedPayload {
+  chatSessionId: string;
+}
+
 /** A hint that one of the user's chat schedules, or one of its firings, changed. */
 export interface ChatSchedulesChangedPayload {
   scheduleId: string;
@@ -1496,11 +1501,35 @@ export interface SchedulerStateChangedPayload {
 /** A renderable transcript turn. Mirrors ILD.Data.DTOs.ChatMessageView. */
 export interface ChatMessage {
   id: string;
-  role: "user" | "assistant";
+  /** `event` is a system event that started a turn: a followed work item changed. */
+  role: "user" | "assistant" | "event";
   content: string;
   interrupted: boolean;
   sequence: number;
   createdAt: string;
+}
+
+/**
+ * Which work items a chat may fully control: level 1, level 2 (its own and the ones on its list) or
+ * level 3 (all). Mirrors ILD.Data.Enums.ChatControlLevel.
+ */
+export type ChatControlLevel = "CreateAndPropose" | "OwnAndSelected" | "All";
+
+/** One work item on a chat's controlled list; `gone` when it no longer exists. */
+export interface ChatControlledItem {
+  workItemId: string;
+  title: string | null;
+  status: string | null;
+  gone: boolean;
+}
+
+/** A change to a chat's settings, shown as a line in its transcript. */
+export interface ChatSettingChange {
+  id: string;
+  setting: string;
+  oldValue: string;
+  newValue: string;
+  at: string;
 }
 
 /** A resumed chat session with its transcript. Mirrors ILD.Data.DTOs.ChatSessionView. */
@@ -1518,6 +1547,14 @@ export interface ChatSession {
   preparing?: boolean;
   /** Why preparing the container failed, or null/absent when it has not. */
   preparationError?: string | null;
+  controlLevel?: ChatControlLevel;
+  /** Whether the chat may create work items; absent means it may. */
+  allowCreateWorkItems?: boolean;
+  /** The chat's controlled list, with what each item is now. */
+  controlledItems?: ChatControlledItem[];
+  /** The work items the chat follows: it is woken when their run parks, completes or fails, their status changes to anything but Running or Human Feedback, or they are deleted. */
+  followedItems?: ChatControlledItem[];
+  settingChanges?: ChatSettingChange[];
 }
 
 /**
@@ -1535,6 +1572,8 @@ export interface ChatSendAccepted {
 export interface ChatSessionSummary {
   id: string;
   name: string | null;
+  /** Shown as a badge at level 2 and 3; absent means level 1. */
+  controlLevel?: ChatControlLevel;
   createdAt: string;
   updatedAt: string | null;
   /** Whether it holds a reply the user has not read. */

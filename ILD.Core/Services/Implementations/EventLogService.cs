@@ -26,8 +26,8 @@ public class EventLogService : IEventLogService
         => AnnounceAsync(runId, Entry(runId, eventType, message, nodeId, runNodeId, edgeName), _eventLogStore.AppendAsync);
 
     public Task<long> AppendAlongsideAsync(Guid runId, EventType eventType, string message,
-        Guid? nodeId, Guid? runNodeId, string? edgeName, Func<Task> alongside)
-        => AnnounceAsync(runId, Entry(runId, eventType, message, nodeId, runNodeId, edgeName),
+        Guid? nodeId, Guid? runNodeId, string? edgeName, Func<Task> alongside, string? answeredByKind = null)
+        => AnnounceAsync(runId, Entry(runId, eventType, message, nodeId, runNodeId, edgeName, answeredByKind),
             entry => _eventLogStore.AppendAlongsideAsync(entry, alongside));
 
     private async Task<long> AnnounceAsync(Guid runId, EventLog entry, Func<EventLog, Task<long>> append)
@@ -49,7 +49,7 @@ public class EventLogService : IEventLogService
     // column (text) out-of-line and LZ-compressed via TOAST once a value
     // exceeds a few KB, so large prompts/diffs cost nothing on the main row.
     private static EventLog Entry(Guid runId, EventType eventType, string message,
-        Guid? nodeId, Guid? runNodeId, string? edgeName)
+        Guid? nodeId, Guid? runNodeId, string? edgeName, string? answeredByKind = null)
         => new()
         {
             LoopRunId = runId,
@@ -59,6 +59,7 @@ public class EventLogService : IEventLogService
             EdgeName = edgeName,
             Timestamp = ToStoredPrecision(DateTime.UtcNow),
             Data = message,
+            AnsweredByKind = answeredByKind,
         };
 
     // PostgreSQL keeps microseconds; the announced timestamp must be the one a later read returns.

@@ -104,6 +104,13 @@ public interface IAgentSessionResolver
     Task<string?> ReachRefusalAsync(AgentCaller caller, string workItemId);
 
     /// <summary>
+    /// As <see cref="ReachRefusalAsync"/>, for the read-only routes a grant with control of work may use on any item it
+    /// may answer: the worktree, the conversation, the pull request review and the CI log. Every other caller and grant
+    /// level keeps the rules of <see cref="ReachRefusalAsync"/>.
+    /// </summary>
+    Task<string?> ReadReachRefusalAsync(AgentCaller caller, string workItemId);
+
+    /// <summary>
     /// The session a proposal is stamped with, required to exist: the decision is fed back to that session, so a
     /// proposal from nowhere would have nowhere to go. The run wins over a chat, and a chat over a grant.
     /// </summary>

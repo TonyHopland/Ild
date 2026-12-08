@@ -21,7 +21,7 @@ public sealed class LoopRunDigestService : ILoopRunDigestService
         _db = db;
     }
 
-    public async Task<LoopRunDigest?> GetAsync(Guid runId, CancellationToken cancellationToken = default)
+    public async Task<LoopRunDigest?> GetAsync(Guid runId, bool fullText = false, CancellationToken cancellationToken = default)
     {
         // One snapshot: deleting a run removes its visits and events with it, so separate reads could pair its header with an empty path.
         await using var snapshot = await _db.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, cancellationToken);
@@ -128,12 +128,12 @@ public sealed class LoopRunDigestService : ILoopRunDigestService
 
         var feedbackDigest = feedback.Select(e =>
         {
-            var (text, textTruncated) = Bound(e.Data);
+            var (text, textTruncated) = fullText ? (e.Data, false) : Bound(e.Data);
             return new LoopRunFeedbackDigest(
                 e.Id, FeedbackKind(e.EventType), text, textTruncated, e.RunNodeId, e.NodeId, e.EdgeName, e.Timestamp);
         }).ToList();
 
-        var (reason, reasonTruncated) = Bound(run.HumanFeedbackReason);
+        var (reason, reasonTruncated) = fullText ? (run.HumanFeedbackReason, false) : Bound(run.HumanFeedbackReason);
         return new LoopRunDigest(
             run.Id, run.WorkItemId, run.Status, run.IsPaused, run.IsHalted, run.HaltReason,
             reason, reasonTruncated,
@@ -147,15 +147,18 @@ public sealed class LoopRunDigestService : ILoopRunDigestService
     private static LoopRunPrDigest BuildPr(string url, bool merged, RemotePrSnapshot? snapshot)
     {
         if (snapshot is null)
-            return new LoopRunPrDigest(url, merged, null, null, null, null, null, []);
+            return new LoopRunPrDigest(url, merged, null, null, null, null, null, [], null, []);
 
         var comments = (snapshot.Conversation ?? []).Select(c =>
         {
             var (body, bodyTruncated) = Bound(c.Body);
             return new LoopRunPrComment(c.Kind, c.Author, c.State, c.CreatedAt, body ?? string.Empty, bodyTruncated);
         }).ToList();
+        // Null on a snapshot stored before the field existed.
+        var failedChecks = (snapshot.FailedChecks ?? [])
+            .Select(c => new LoopRunPrFailedCheck(c.Name, c.Conclusion, c.Url, c.Summary, c.CheckId)).ToList();
         return new LoopRunPrDigest(
-            url, merged, snapshot.State, snapshot.Approved, snapshot.ChangesRequested, snapshot.Ci, snapshot.FetchedAt, comments);
+            url, merged, snapshot.State, snapshot.Approved, snapshot.ChangesRequested, snapshot.Ci, snapshot.FetchedAt, comments, snapshot.HeadSha, failedChecks);
     }
 
     private static string FeedbackKind(EventType type) => type switch

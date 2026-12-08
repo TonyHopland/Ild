@@ -1,0 +1,86 @@
+using System.Text;
+using System.Text.Json;
+using ILD.Core.Services.Interfaces;
+using ILD.Data.Entities;
+
+namespace ILD.Core.Services.Implementations;
+
+/// <summary>
+/// What a chat is told when followed work items change (ADR-0043): the pending wake-ups, oldest first, as one
+/// message. It names the item, the run and what happened, and for a stop the node, its prompt and its outputs.
+/// </summary>
+public static class ChatWakeUpText
+{
+    /// <summary>The most of a stop's prompt the message carries; the work item holds the rest.</summary>
+    public const int MaxPromptLength = 12_000;
+
+    public static string Render(IReadOnlyList<ChatWakeUp> wakeUps)
+    {
+        var text = new StringBuilder();
+        text.Append(wakeUps.Count == 1
+            ? "A work item you follow changed."
+            : $"{wakeUps.Count} changes to work items you follow, oldest first.");
+        text.Append(" You may review and answer it with your tools, as your control level allows.");
+        foreach (var wakeUp in wakeUps.OrderBy(w => w.CreatedAt))
+        {
+            text.Append("\n\n");
+            Append(text, wakeUp);
+        }
+        return text.ToString();
+    }
+
+    private static void Append(StringBuilder text, ChatWakeUp wakeUp)
+    {
+        var change = Read(wakeUp);
+        var run = change.RunId is { } runId ? $", run {runId}" : string.Empty;
+        text.Append($"Work item {wakeUp.WorkItemId}{run} ({wakeUp.CreatedAt:yyyy-MM-dd HH:mm:ss} UTC): ");
+        switch (change.Kind)
+        {
+            case WorkItemChangeKind.Parked when change.NodeLabel is not null:
+                text.Append($"the run parked at the {change.NodeType} node \"{change.NodeLabel}\".");
+                break;
+            case WorkItemChangeKind.Parked:
+                text.Append("the run parked and waits for a person.");
+                break;
+            case WorkItemChangeKind.Completed:
+                text.Append("the run completed.");
+                break;
+            case WorkItemChangeKind.Failed:
+                text.Append(change.NodeLabel is null ? "the run failed." : $"the run failed at the node \"{change.NodeLabel}\".");
+                break;
+            case WorkItemChangeKind.Deleted:
+                text.Append("the work item was deleted.");
+                break;
+            default:
+                text.Append(change.Status is { } status ? $"the work item moved to {status}." : "the work item changed.");
+                break;
+        }
+
+        if (!string.IsNullOrWhiteSpace(change.Reason) && change.Kind is not (WorkItemChangeKind.Completed or WorkItemChangeKind.Deleted))
+            text.Append($"\nReason: {change.Reason.Trim()}");
+        if (!string.IsNullOrWhiteSpace(change.Prompt))
+        {
+            var prompt = change.Prompt.Trim();
+            text.Append("\nPrompt:\n").Append(prompt.Length > MaxPromptLength
+                ? prompt[..MaxPromptLength] + "\n… (cut; read the work item for the rest)"
+                : prompt);
+        }
+        if (change.Outputs is { Count: > 0 } outputs)
+            text.Append("\nOutputs you can answer with: ").Append(string.Join(", ", outputs));
+        if (change.HaltReason == nameof(Data.Enums.HaltReason.MaxAiTraversals))
+            text.Append("\nThis stop is the AI step limit: only the operator can continue it, so report it and wait.");
+    }
+
+    private static WorkItemChange Read(ChatWakeUp wakeUp)
+    {
+        try
+        {
+            if (JsonSerializer.Deserialize<WorkItemChange>(wakeUp.Payload) is { } change) return change;
+        }
+        catch (JsonException)
+        {
+            // Falls through to what the row itself records.
+        }
+        return new WorkItemChange(wakeUp.WorkItemId, wakeUp.RunId, Enum.TryParse<WorkItemChangeKind>(wakeUp.Kind, out var kind) ? kind : WorkItemChangeKind.StatusChanged);
+    }
+}

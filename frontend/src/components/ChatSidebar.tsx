@@ -4,6 +4,7 @@ import { chatService } from "../services/auth";
 import type { ChatSessionSummary } from "../types";
 import { formatRelativeTime } from "../utils/relativeTime";
 import Icon from "./Icon";
+import { ControlBadge } from "./ChatSettings";
 import { RenameForm, UnreadDot, useTitleEdit, type RenameChat } from "./ChatRename";
 import {
   DEFAULT_SIDEBAR_WIDTH,
@@ -115,8 +116,11 @@ function ChatSessionRow({
         )}
         {chat.needsYou && <span className="chat-needs-you" role="img" aria-label="Needs you" />}
       </span>
-      <span className="chat-history-date" title={new Date(lastActivity).toLocaleString()}>
-        {formatRelativeTime(lastActivity, now)}
+      <span className="chat-history-meta">
+        <span className="chat-history-date" title={new Date(lastActivity).toLocaleString()}>
+          {formatRelativeTime(lastActivity, now)}
+        </span>
+        <ControlBadge level={chat.controlLevel} />
       </span>
     </>
   );

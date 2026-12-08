@@ -40,6 +40,10 @@ public class AppDbContext : DbContext
     public DbSet<AppSetting> AppSettings => Set<AppSetting>();
     public DbSet<ChatSession> ChatSessions => Set<ChatSession>();
     public DbSet<ChatMessage> ChatMessages => Set<ChatMessage>();
+    public DbSet<ChatControlledWorkItem> ChatControlledWorkItems => Set<ChatControlledWorkItem>();
+    public DbSet<ChatFollowedWorkItem> ChatFollowedWorkItems => Set<ChatFollowedWorkItem>();
+    public DbSet<ChatWakeUp> ChatWakeUps => Set<ChatWakeUp>();
+    public DbSet<ChatSettingChange> ChatSettingChanges => Set<ChatSettingChange>();
     public DbSet<ChatSchedule> ChatSchedules => Set<ChatSchedule>();
     public DbSet<ChatScheduleFiring> ChatScheduleFirings => Set<ChatScheduleFiring>();
     public DbSet<ChatUsage> ChatUsages => Set<ChatUsage>();
@@ -300,11 +304,39 @@ public class AppDbContext : DbContext
             // UserId is a non-unique lookup for the history list, not a one-per-user
             // constraint.
             e.HasIndex(c => c.UserId);
+            e.Property(c => c.ControlLevel).HasDefaultValue(ChatControlLevel.CreateAndPropose);
+            // The sentinel is true, so EF writes an explicit false rather than leaving it to the database default.
+            e.Property(c => c.AllowCreateWorkItems).HasDefaultValue(true).HasSentinel(true);
         });
 
         modelBuilder.Entity<ChatMessage>(e =>
         {
             e.HasIndex(m => new { m.ChatSessionId, m.Sequence });
+        });
+
+        modelBuilder.Entity<ChatControlledWorkItem>(e =>
+        {
+            e.HasIndex(i => new { i.ChatSessionId, i.WorkItemId }).IsUnique();
+            e.HasOne<ChatSession>().WithMany().HasForeignKey(i => i.ChatSessionId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<ChatFollowedWorkItem>(e =>
+        {
+            e.HasIndex(i => new { i.ChatSessionId, i.WorkItemId }).IsUnique();
+            e.HasIndex(i => i.WorkItemId);
+            e.HasOne<ChatSession>().WithMany().HasForeignKey(i => i.ChatSessionId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<ChatWakeUp>(e =>
+        {
+            e.HasIndex(w => new { w.ChatSessionId, w.DeliveredTurnId, w.CreatedAt });
+            e.HasOne<ChatSession>().WithMany().HasForeignKey(w => w.ChatSessionId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<ChatSettingChange>(e =>
+        {
+            e.HasIndex(c => new { c.ChatSessionId, c.At });
+            e.HasOne<ChatSession>().WithMany().HasForeignKey(c => c.ChatSessionId).OnDelete(DeleteBehavior.Cascade);
         });
 
         modelBuilder.Entity<ChatSchedule>(e =>

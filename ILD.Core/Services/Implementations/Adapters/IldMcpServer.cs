@@ -15,6 +15,9 @@ namespace ILD.Core.Services.Implementations.Adapters;
 /// </summary>
 public static class IldMcpServer
 {
+    /// <summary>Set to <c>1</c> for a chat turn whose chat is at control level 2 or 3: the MCP server then lists the control tools (ADR-0042).</summary>
+    public const string ChatControlToolsVariable = "ILD_CHAT_CONTROL_TOOLS";
+
     private const string DllName = "ild-mcp-server.dll";
     private const string ConfigDirectorySegment = "ild-mcp-config";
 
@@ -113,7 +116,11 @@ public static class IldMcpServer
             env["ILD_API_TOKEN"] = apiToken;
 
         if (chatSessionId is { } chatId)
+        {
             env["ILD_CHAT_SESSION_ID"] = chatId.ToString();
+            if (environment.Get(ChatControlToolsVariable) == "1")
+                env[ChatControlToolsVariable] = "1";
+        }
         else if (runContext != null)
         {
             env["ILD_LOOP_RUN_ID"] = runContext.LoopRunId.ToString();

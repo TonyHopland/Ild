@@ -105,15 +105,15 @@ export default function IldSettings() {
         </div>
         <NumericSettingField
           settingKey={SchedulerSettingKeys.MaxAiTraversals}
-          label="Max AI steps between human interactions"
+          label="Max AI steps without a person answering"
           min={1}
           max={1000}
           fallback={25}
         >
           How many AI nodes a run may execute before it stops and asks you whether to carry on. The
-          count resets every time you interact with the run, so a back-and-forth between you and the
-          AI never reaches it — only a loop running on its own does. At the cap the run waits in
-          Needs you.
+          count resets every time a person answers the run, so a back-and-forth between you and the
+          AI never reaches it; an answer from a chat or an outside AI does not reset it. At the cap
+          the run waits in Needs you, and only you can continue it.
         </NumericSettingField>
         <NumericSettingField
           settingKey={SchedulerSettingKeys.PrHeartbeatSeconds}
@@ -162,7 +162,7 @@ export default function IldSettings() {
           fallback={6}
         >
           How many automatic attempts a run may spend. Like the AI step cap, the count resets
-          whenever you interact with the run.
+          whenever a person answers or resumes the run.
         </NumericSettingField>
       </section>
 

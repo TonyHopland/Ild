@@ -223,7 +223,7 @@ describe("ChatBubble", () => {
 
     const input = await screen.findByLabelText("Chat message");
     expect(input).toBeTruthy();
-    expect(chatService.start).toHaveBeenCalledWith("p1", ["ild"]);
+    expect(chatService.start).toHaveBeenCalledWith("p1", ["ild"], "CreateAndPropose", [], true);
 
     // A chat that has never run a turn is idle: nothing to stop, nothing working.
     expect(screen.queryByLabelText("Stop")).toBeNull();

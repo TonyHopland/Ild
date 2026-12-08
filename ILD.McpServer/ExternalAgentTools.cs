@@ -25,13 +25,30 @@ public static class ExternalAgentTools
         .Where(t => t.GetCustomAttribute<GrantControlAttribute>() is not null)
         .ToList();
 
-    /// <summary>What ILD's own run and chat agents get over stdio: everything except what only a grant may use.</summary>
+    /// <summary>What ILD's own run and chat agents get over stdio: everything except the control, grant-only and chat-control-only tools.</summary>
     public static IReadOnlyList<Type> RunAndChatToolTypes { get; } = ToolClasses
-        .Where(t => t.GetCustomAttribute<GrantControlAttribute>() is null)
+        .Where(t => t.GetCustomAttribute<GrantControlAttribute>() is null && t.GetCustomAttribute<GrantOnlyAttribute>() is null && t.GetCustomAttribute<ChatControlOnlyAttribute>() is null)
         .ToList();
 
+    /// <summary>What a chat is served over stdio: <see cref="RunAndChatToolTypes"/>, and the control tools when its turn was started with them (ILD_CHAT_CONTROL_TOOLS).</summary>
+    public static IReadOnlyList<Type> ChatToolTypes(bool controlTools)
+        => controlTools ? [.. RunAndChatToolTypes, .. ControlToolTypes, .. ChatControlOnlyToolTypes] : RunAndChatToolTypes;
+
+    /// <summary>The classes only a chat started with the control tools is served: those that act on the chat itself (ADR-0043).</summary>
+    public static IReadOnlyList<Type> ChatControlOnlyToolTypes { get; } = ToolClasses
+        .Where(t => t.GetCustomAttribute<ChatControlOnlyAttribute>() is not null)
+        .ToList();
+
+    /// <summary>The names of the tools in the grant-only classes, which ILD's own run and chat agents are not served.</summary>
+    public static IReadOnlySet<string> GrantOnlyToolNames { get; } = NamesOf(ToolClasses.Where(t => t.GetCustomAttribute<GrantOnlyAttribute>() is not null));
+
+    /// <summary>The names of the tools in <see cref="ChatControlOnlyToolTypes"/>.</summary>
+    public static IReadOnlySet<string> ChatControlOnlyToolNames { get; } = NamesOf(ChatControlOnlyToolTypes);
+
     /// <summary>The names of the tools in <see cref="ControlToolTypes"/>.</summary>
-    public static IReadOnlySet<string> ControlToolNames { get; } = ControlToolTypes
+    public static IReadOnlySet<string> ControlToolNames { get; } = NamesOf(ControlToolTypes);
+
+    private static HashSet<string> NamesOf(IEnumerable<Type> toolClasses) => toolClasses
         .SelectMany(t => t.GetMethods())
         .Select(m => m.GetCustomAttribute<McpServerToolAttribute>()?.Name)
         .OfType<string>()

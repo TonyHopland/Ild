@@ -162,7 +162,7 @@ public class ExternalAgentMcpTests(ExternalAgentMcpTests.Host host) : IClassFixt
     }
 
     private static readonly string[] ControlTools =
-        ["start_workitem", "queue_workitem", "reorder_workitem", "human_feedback_input", "human_feedback_respond", "human_feedback_reject", "human_feedback_edge", "merge_pull_request"];
+        ["start_workitem", "queue_workitem", "reorder_workitem", "human_feedback_input", "human_feedback_respond", "human_feedback_reject", "human_feedback_edge", "merge_pull_request", "pause_run", "resume_run", "stop_run"];
 
     [Theory]
     [InlineData("Full", false)]
@@ -180,6 +180,41 @@ public class ExternalAgentMcpTests(ExternalAgentMcpTests.Host host) : IClassFixt
         Assert.Contains("create_workitem", names);
     }
 
+
+    [Theory]
+    [InlineData("ReadOnly")]
+    [InlineData("Full")]
+    [InlineData("Control")]
+    public async Task The_wait_tool_is_listed_to_every_grant_and_not_given_to_ILDs_own_agents(string scope)
+    {
+        var (_, token) = await CreateGrantAsync(scope);
+        await using var client = await ConnectAsync(token);
+
+        var tool = Assert.Single(await client.ListToolsAsync(cancellationToken: Ct), t => t.Name == "wait_for_workitem_changes");
+
+        Assert.Contains("cursor", tool.Description);
+        Assert.DoesNotContain(typeof(ILD.McpServer.Tools.WorkItemWaitTools), ILD.McpServer.ExternalAgentTools.RunAndChatToolTypes);
+        Assert.Contains(typeof(ILD.McpServer.Tools.WorkItemWaitTools), ILD.McpServer.ExternalAgentTools.ToolTypes);
+    }
+
+    [Fact]
+    public async Task The_wait_tool_answers_with_the_cursor_and_the_watched_items()
+    {
+        var (_, token) = await CreateGrantAsync("ReadOnly");
+        var created = await host.Operator.PostAsJsonAsync("/api/v1/workitems",
+            new { title = "waited on", description = "", repositoryId = host.RepositoryId.ToString() }, Ct);
+        var id = JsonDocument.Parse(await created.Content.ReadAsStringAsync(Ct)).RootElement.GetProperty("id").GetString()!;
+        await using var client = await ConnectAsync(token);
+
+        var first = await client.CallToolAsync("wait_for_workitem_changes",
+            new Dictionary<string, object?> { ["ids"] = new[] { id }, ["waitSeconds"] = 0 }, cancellationToken: Ct);
+        var body = JsonDocument.Parse(TextOf(first)).RootElement;
+        Assert.Equal(id, Assert.Single(body.GetProperty("changed").EnumerateArray()).GetProperty("id").GetString());
+
+        var second = await client.CallToolAsync("wait_for_workitem_changes",
+            new Dictionary<string, object?> { ["ids"] = new[] { id }, ["cursor"] = body.GetProperty("cursor").GetString(), ["waitSeconds"] = 1 }, cancellationToken: Ct);
+        Assert.Empty(JsonDocument.Parse(TextOf(second)).RootElement.GetProperty("changed").EnumerateArray());
+    }
     [Fact]
     public void ILDs_own_agents_are_not_given_the_control_tools()
     {

@@ -86,6 +86,7 @@ public record ChatLoopTemplateProposalsChangedPayload(Guid ChatSessionId);
 public record ChatUnreadChangedPayload(Guid ChatSessionId);
 
 public record ChatTitleChangedPayload(Guid ChatSessionId);
+public record ChatSettingsChangedPayload(Guid ChatSessionId);
 
 public record ChatActivityChangedPayload(Guid ChatSessionId);
 

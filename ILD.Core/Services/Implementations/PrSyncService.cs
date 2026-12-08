@@ -157,9 +157,27 @@ public class PrSyncService : IPrSyncService
         // whichever resume path reached it first. The webhook's own comment is
         // the better rejection detail when it has one; the persisted snapshot
         // (last heartbeat tick) supplies the rest.
-        var reason = PrNodeEdges.Describe(
-            edgeName, PrSnapshotJson.TryParse(run.PrSnapshot), payload.Comment, run.WorkItemId);
-        await _loopEngine.SignalNodeResultAsync(run.Id, runNode.Id, NodeSignal.Custom(edgeName, reason));
+        var snapshot = PrSnapshotJson.TryParse(run.PrSnapshot);
+        var reason = PrNodeEdges.Describe(edgeName, snapshot, payload.Comment, run.WorkItemId);
+        // Whether a person wrote the review is decided as the heartbeat decides it, from the pull request's own
+        // reviews (ADR-0018): the webhook payload names no author. A review the stored result does not show yet is left
+        // to the heartbeat, which reads the pull request itself, so the answer does not depend on which path is first.
+        var byPerson = false;
+        if (edgeName == LoopOutputs.OnRejected)
+        {
+            var counted = snapshot is null ? null : PrAuthor.NewChangesRequestedByPerson(snapshot, run.PrReviewCountedAt);
+            if (snapshot is null || (counted is null && !PrAuthor.HasChangesRequestedAfter(snapshot, run.PrReviewCountedAt)))
+            {
+                _poller.Pulse();
+                return true;
+            }
+            if (counted is { } at)
+            {
+                await _loopRunStore.SetPrReviewCountedAtAsync(run.Id, at);
+                byPerson = true;
+            }
+        }
+        await _loopEngine.SignalNodeResultAsync(run.Id, runNode.Id, NodeSignal.Custom(edgeName, reason), byPerson);
         return true;
     }
 

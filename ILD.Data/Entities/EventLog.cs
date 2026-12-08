@@ -35,6 +35,10 @@ public class EventLog
 
     public string? Data { get; set; }
 
+    /// <summary>The kind of actor who gave the answer on a <see cref="EventType.HumanFeedbackReceived"/> event (<c>Human</c> for the operator, <c>Chat</c> for a chat, <c>ExternalAgent</c> for a grant). Null for other events.</summary>
+    [MaxLength(32)]
+    public string? AnsweredByKind { get; set; }
+
     [ForeignKey(nameof(LoopRunId))]
     public LoopRun? LoopRun { get; set; }
 }

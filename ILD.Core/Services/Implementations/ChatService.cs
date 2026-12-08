@@ -58,6 +58,7 @@ public sealed class ChatService : IChatService
     private readonly IRunChatFolders _runHost;
     private readonly IAgentTokenService? _agentTokens;
     private readonly ChatPreparations _preparations;
+    private readonly IChatFollowService? _follows;
 
     public ChatService(
         AppDbContext db,
@@ -76,8 +77,10 @@ public sealed class ChatService : IChatService
         ClaudeProjectFolders? claudeProjects = null,
         IEgressPolicy? egressPolicy = null,
         IAgentTokenService? agentTokens = null,
-        ChatPreparations? preparations = null)
+        ChatPreparations? preparations = null,
+        IChatFollowService? follows = null)
     {
+        _follows = follows;
         _preparations = preparations ?? new ChatPreparations(notifier);
         _runHost = runHost;
         _agentTokens = agentTokens;
@@ -113,7 +116,9 @@ public sealed class ChatService : IChatService
                     m.ChatSessionId == c.Id && m.Role == "assistant" && m.Sequence > c.LastReadSequence),
                 c.IsFavorite,
                 c.ScheduleId,
-                c.Schedule != null ? c.Schedule.Name : null))
+                c.Schedule != null ? c.Schedule.Name : null,
+                IsBusy: false,
+                ControlLevel: c.ControlLevel))
             .ToListAsync(ct);
     }
 
@@ -164,6 +169,150 @@ public sealed class ChatService : IChatService
         return renamed;
     }
 
+    public async Task<bool> UpdateSettingsAsync(string userId, Guid sessionId, ChatSettingsUpdate update, CancellationToken ct = default)
+    {
+        if (update.Level is { } requested && !Enum.IsDefined(requested))
+            throw new InvalidOperationException($"Unknown control level {(int)requested}.");
+        var add = await ValidControlledIdsAsync(update.AddWorkItemIds);
+        var remove = CleanIds(update.RemoveWorkItemIds);
+
+        var session = await _db.ChatSessions.AsNoTracking()
+            .Where(c => c.Id == sessionId && c.UserId == userId)
+            .Select(c => new { c.ControlLevel, c.AllowCreateWorkItems, c.ToolAllowlistCsv, c.ProviderType })
+            .FirstOrDefaultAsync(ct);
+        if (session is null) return false;
+
+        string? newTools = null;
+        if (update.Tools is not null)
+        {
+            var normalized = string.Join(',', NormalizeTools(session.ProviderType, update.Tools));
+            if (!SameKeys(normalized, session.ToolAllowlistCsv)) newTools = normalized;
+        }
+
+        var newLevel = update.Level is { } l && l != session.ControlLevel ? l : (ChatControlLevel?)null;
+        var newAllowCreate = update.AllowCreateWorkItems is { } a && a != session.AllowCreateWorkItems ? a : (bool?)null;
+        var changes = new List<ChatSettingChange>();
+        var at = DateTime.UtcNow;
+
+        // One transaction, so a change is never applied without its transcript line.
+        await using var transaction = await _db.Database.BeginTransactionAsync(ct);
+
+        // Written straight to the row, never through a tracked copy, so a turn running
+        // now cannot save an older value back over it, and the next check reads the new one.
+        if (newLevel is { } level)
+        {
+            await _db.ChatSessions.Where(c => c.Id == sessionId)
+                .ExecuteUpdateAsync(s => s.SetProperty(c => c.ControlLevel, level), ct);
+            changes.Add(Change("Control level", LevelName(session.ControlLevel), LevelName(level)));
+        }
+        if (newAllowCreate is { } allowCreate)
+        {
+            await _db.ChatSessions.Where(c => c.Id == sessionId)
+                .ExecuteUpdateAsync(s => s.SetProperty(c => c.AllowCreateWorkItems, allowCreate), ct);
+            changes.Add(Change("Create work items", AllowedName(session.AllowCreateWorkItems), AllowedName(allowCreate)));
+        }
+        if (newTools is not null)
+        {
+            await _db.ChatSessions.Where(c => c.Id == sessionId)
+                .ExecuteUpdateAsync(s => s.SetProperty(c => c.ToolAllowlistCsv, newTools), ct);
+            changes.Add(Change("Tools", ListName(AiToolCatalog.ParseAllowlist(session.ToolAllowlistCsv)), ListName(AiToolCatalog.ParseAllowlist(newTools))));
+        }
+
+        if (add.Count > 0 || remove.Count > 0)
+        {
+            var before = await _db.ChatControlledWorkItems.AsNoTracking()
+                .Where(i => i.ChatSessionId == sessionId).OrderBy(i => i.AddedAt).ThenBy(i => i.WorkItemId)
+                .Select(i => i.WorkItemId).ToListAsync(ct);
+            var toAdd = add.Except(before).Except(remove).ToList();
+            var toRemove = remove.Intersect(before).ToList();
+            if (toRemove.Count > 0)
+                await _db.ChatControlledWorkItems
+                    .Where(i => i.ChatSessionId == sessionId && toRemove.Contains(i.WorkItemId))
+                    .ExecuteDeleteAsync(ct);
+            if (toAdd.Count > 0)
+            {
+                _db.ChatControlledWorkItems.AddRange(toAdd.Select(wi => new ChatControlledWorkItem
+                {
+                    Id = Guid.NewGuid(),
+                    ChatSessionId = sessionId,
+                    WorkItemId = wi,
+                    AddedAt = at,
+                }));
+            }
+            if (toAdd.Count > 0 || toRemove.Count > 0)
+                changes.Add(Change("Controlled list", ListName(before), ListName(before.Except(toRemove).Concat(toAdd))));
+        }
+
+        if (changes.Count == 0) return true;
+        _db.ChatSettingChanges.AddRange(changes);
+        await _db.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
+        // A lower level, or an item taken off the list, may leave follows the chat can no longer hold (ADR-0043).
+        if (_follows is not null && (newLevel is not null || remove.Count > 0))
+            await _follows.DropUncoveredAsync(sessionId, ct);
+        await _notifier.SettingsChangedAsync(userId, sessionId);
+        return true;
+
+        ChatSettingChange Change(string setting, string oldValue, string newValue) => new()
+        {
+            Id = Guid.NewGuid(),
+            ChatSessionId = sessionId,
+            At = at,
+            Setting = setting,
+            OldValue = oldValue,
+            NewValue = newValue,
+        };
+    }
+
+    private static string LevelName(ChatControlLevel level) => level switch
+    {
+        ChatControlLevel.CreateAndPropose => "Create and propose",
+        ChatControlLevel.OwnAndSelected => "Own and selected",
+        ChatControlLevel.All => "All",
+        _ => level.ToString(),
+    };
+
+    private static string AllowedName(bool allowed) => allowed ? "Allowed" : "Not allowed";
+
+    private static string ListName(IEnumerable<string> items)
+        => items.ToList() is { Count: > 0 } list ? string.Join(", ", list) : "none";
+
+    private static bool SameKeys(string a, string b)
+        => AiToolCatalog.ParseAllowlist(a).ToHashSet(StringComparer.OrdinalIgnoreCase)
+            .SetEquals(AiToolCatalog.ParseAllowlist(b));
+
+    /// <summary>The tool keys the provider type supports out of <paramref name="tools"/>; null means its defaults.</summary>
+    private List<string> NormalizeTools(string providerType, IReadOnlyList<string>? tools)
+    {
+        var normalized = AiToolCatalog.NormalizeSelectedToolKeys(_registry.GetTraits(providerType), tools).ToList();
+        // Repository access works through the ild tool's MCP server, so it is kept only with it.
+        if (tools?.Contains(AiToolCatalog.Repositories, StringComparer.OrdinalIgnoreCase) == true
+            && normalized.Contains(AiToolCatalog.Ild, StringComparer.OrdinalIgnoreCase))
+            normalized.Add(AiToolCatalog.Repositories);
+        return normalized;
+    }
+
+    private static List<string> CleanIds(IReadOnlyList<string>? ids)
+        => (ids ?? []).Select(i => i?.Trim() ?? string.Empty).Where(i => i.Length > 0).Distinct(StringComparer.Ordinal).ToList();
+
+    /// <summary>
+    /// The ids to put on a controlled list: trimmed, without repeats, each naming a work item that exists
+    /// (where the work item server can be asked). Throws <see cref="InvalidOperationException"/> for one that does not.
+    /// </summary>
+    private async Task<List<string>> ValidControlledIdsAsync(IReadOnlyList<string>? ids)
+    {
+        var clean = CleanIds(ids);
+        foreach (var id in clean)
+        {
+            if (id.Length > ChatControlledWorkItem.MaxWorkItemIdLength || (_workItems is not null && await _workItems.GetWorkItemAsync(id) is null))
+                throw new InvalidOperationException($"Work item {id} not found.");
+        }
+        return clean;
+    }
+
+    private Task<IReadOnlyList<ChatControlledItemView>> ItemViewsAsync(IReadOnlyList<string> workItemIds)
+        => ChatItemViews.ForAsync(_workItems, workItemIds, _log);
+
     public async Task<ChatSessionView?> GetByIdAsync(string userId, Guid sessionId, CancellationToken ct = default)
     {
         // Scope by userId as well as id so one user can never resume another's chat.
@@ -177,7 +326,21 @@ public sealed class ChatService : IChatService
             .ThenBy(m => m.CreatedAt)
             .ToListAsync(ct);
 
-        return ToView(session, messages);
+        var controlled = await _db.ChatControlledWorkItems.AsNoTracking()
+            .Where(i => i.ChatSessionId == session.Id)
+            .OrderBy(i => i.AddedAt).ThenBy(i => i.WorkItemId)
+            .ToListAsync(ct);
+        var changes = await _db.ChatSettingChanges.AsNoTracking()
+            .Where(c => c.ChatSessionId == session.Id)
+            .OrderBy(c => c.At)
+            .ToListAsync(ct);
+
+        return ToView(session, messages) with
+        {
+            ControlledItems = await ItemViewsAsync(controlled.Select(i => i.WorkItemId).ToList()),
+            FollowedItems = _follows is null ? [] : await _follows.ListAsync(session.Id, ct),
+            SettingChanges = changes.Select(c => new ChatSettingChangeView(c.Id, c.Setting, c.OldValue, c.NewValue, c.At)).ToList(),
+        };
     }
 
     public Task<bool> ExistsForUserAsync(string userId, Guid sessionId, CancellationToken ct = default)
@@ -186,19 +349,24 @@ public sealed class ChatService : IChatService
     public Task<string?> GetOwnerAsync(Guid sessionId, CancellationToken ct = default)
         => _db.ChatSessions.AsNoTracking().Where(c => c.Id == sessionId).Select(c => (string?)c.UserId).FirstOrDefaultAsync(ct);
 
-    public async Task<ChatSessionView> StartAsync(string userId, Guid aiProviderId, IReadOnlyList<string>? tools, CancellationToken ct = default)
+    public Task<ChatSessionView> StartAsync(string userId, Guid aiProviderId, IReadOnlyList<string>? tools, CancellationToken ct = default)
+        => StartAsync(userId, aiProviderId, tools, ChatControlLevel.CreateAndPropose, null, allowCreateWorkItems: true, ct);
+
+    public async Task<ChatSessionView> StartAsync(
+        string userId, Guid aiProviderId, IReadOnlyList<string>? tools,
+        ChatControlLevel controlLevel, IReadOnlyList<string>? controlledWorkItemIds, bool allowCreateWorkItems, CancellationToken ct = default)
     {
+        if (!Enum.IsDefined(controlLevel))
+            throw new InvalidOperationException($"Unknown control level {(int)controlLevel}.");
+        var controlledIds = await ValidControlledIdsAsync(controlledWorkItemIds);
+
         var provider = await _providers.GetAiProviderByIdAsync(aiProviderId)
             ?? throw new InvalidOperationException($"AiProvider {aiProviderId} not found");
 
         // Fail fast if no adapter handles the provider type.
         _ = _registry.ResolveForProvider(provider);
 
-        var normalizedTools = AiToolCatalog.NormalizeSelectedToolKeys(_registry.GetTraits(provider.Type), tools).ToList();
-        // Repository access works through the ild tool's MCP server, so it is kept only with it.
-        if (tools?.Contains(AiToolCatalog.Repositories, StringComparer.OrdinalIgnoreCase) == true
-            && normalizedTools.Contains(AiToolCatalog.Ild, StringComparer.OrdinalIgnoreCase))
-            normalizedTools.Add(AiToolCatalog.Repositories);
+        var normalizedTools = NormalizeTools(provider.Type, tools);
 
         var id = Guid.NewGuid();
         var scratchPath = _runHost.ChatFolderPath(id, _options.ScratchRoot);
@@ -210,20 +378,36 @@ public sealed class ChatService : IChatService
             AiProviderId = provider.Id,
             ProviderType = provider.Type,
             ToolAllowlistCsv = string.Join(',', normalizedTools),
+            ControlLevel = controlLevel,
+            AllowCreateWorkItems = allowCreateWorkItems,
             ScratchPath = scratchPath,
         };
         _db.ChatSessions.Add(session);
+        var addedAt = DateTime.UtcNow;
+        _db.ChatControlledWorkItems.AddRange(controlledIds.Select(wi => new ChatControlledWorkItem
+        {
+            Id = Guid.NewGuid(),
+            ChatSessionId = id,
+            WorkItemId = wi,
+            AddedAt = addedAt,
+        }));
         await _db.SaveChangesAsync(ct);
 
         _preparations.Begin(id, token => _runHost.CreateChatFolderAsync(id, _options.ScratchRoot, token));
 
-        return ToView(session, Array.Empty<ChatMessage>());
+        return ToView(session, Array.Empty<ChatMessage>()) with { ControlledItems = await ItemViewsAsync(controlledIds.ToList()) };
     }
 
     public Task ExecuteTurnAsync(Guid chatSessionId, Guid turnId, string userMessage, CancellationToken ct)
         => ExecuteTurnAsync(chatSessionId, turnId, userMessage, openWorkItemId: null, openLoopDocument: null, ct);
 
-    public async Task ExecuteTurnAsync(Guid chatSessionId, Guid turnId, string userMessage, string? openWorkItemId, string? openLoopDocument, CancellationToken ct)
+    public Task ExecuteTurnAsync(Guid chatSessionId, Guid turnId, string userMessage, string? openWorkItemId, string? openLoopDocument, CancellationToken ct)
+        => ExecuteTurnAsync(chatSessionId, turnId, userMessage, openWorkItemId, openLoopDocument, ChatMessageRole.User, ct);
+
+    public Task ExecuteEventTurnAsync(Guid chatSessionId, Guid turnId, string eventText, CancellationToken ct)
+        => ExecuteTurnAsync(chatSessionId, turnId, eventText, openWorkItemId: null, openLoopDocument: null, ChatMessageRole.Event, ct);
+
+    private async Task ExecuteTurnAsync(Guid chatSessionId, Guid turnId, string userMessage, string? openWorkItemId, string? openLoopDocument, string role, CancellationToken ct)
     {
         var session = await _db.ChatSessions.FirstOrDefaultAsync(c => c.Id == chatSessionId, ct);
         if (session is null) return;
@@ -238,7 +422,8 @@ public sealed class ChatService : IChatService
 
         // The tracked copy is only told what is stored: were Name marked modified,
         // the turn's SaveChanges would write it back over a rename landing mid-turn.
-        if (nextSeq == 0)
+        // An event turn (ADR-0043) is not something the operator said, so it names no chat.
+        if (nextSeq == 0 && role != ChatMessageRole.Event)
         {
             var name = ChatTitles.Fallback(userMessage);
             var named = await _db.ChatSessions
@@ -252,12 +437,16 @@ public sealed class ChatService : IChatService
             }
         }
 
+        // An event turn (ADR-0043) is recorded under the role 'event', so the transcript shows it as a system
+        // event rather than as something the operator wrote, and under its turn's id, which is how the wake-up
+        // dispatcher tells that this turn saved it.
         // Persist the human's verbatim message only — the Chat Context preamble is
         // never part of OUR transcript. It is not transient for the model, though:
         // a turn resumes the provider's session, so whatever the preamble carries
         // stays in the agent's history for the rest of that session. That is why the
         // static half is delivered once per session and not per turn (#27).
-        var userEntry = await AppendMessageAsync(chatSessionId, "user", userMessage, interrupted: false, nextSeq, ct);
+        var userEntry = await AppendMessageAsync(chatSessionId, role, userMessage, interrupted: false, nextSeq,
+            role == ChatMessageRole.Event ? turnId : null, ct);
 
         // Whoever sends has seen the chat up to their own message, so only a reply
         // landing after it can make the chat unread. That can clear a dot another of
@@ -346,6 +535,7 @@ public sealed class ChatService : IChatService
             FormatProposalDecisions(decidedProposals),
             decidedSuggestions.Format(),
             decidedLoopProposals.Format(),
+            session.AllowCreateWorkItems ? null : NoCreateWorkItemsNote,
             contextPreamble,
             userMessage,
         }.Where(part => part is not null));
@@ -382,7 +572,8 @@ public sealed class ChatService : IChatService
             ForkFromSessionId: null,
             ChatSessionId: session.Id,
             AdditionalAllowedDirectories: additionalAllowedDirectories,
-            NetworkMode: await _egressPolicy.LaunchModeAsync(ct));
+            NetworkMode: await _egressPolicy.LaunchModeAsync(ct),
+            ChatControlTools: session.ControlLevel >= ChatControlLevel.OwnAndSelected);
 
         NodeExecutionResult result;
         IssuedAgentToken? agentToken = null;
@@ -567,6 +758,14 @@ public sealed class ChatService : IChatService
         /// <summary>Open, and this agent session does not hold the guide yet: full brief.</summary>
         NeedsBriefing,
     }
+
+    /// <summary>
+    /// Told on every turn while the operator has turned off creating work items (ADR-0042),
+    /// so the agent proposes instead of trying a create that the server refuses with 403.
+    /// </summary>
+    private const string NoCreateWorkItemsNote =
+        "The operator has not allowed this chat to create work items, so create_workitem will be refused. "
+        + "Propose edits to existing work items instead, or ask the operator to allow creating work items in the chat's settings.";
 
     /// <summary>
     /// The full loop-editor brief, delivered on the turn that first opens the Loop
@@ -924,11 +1123,11 @@ public sealed class ChatService : IChatService
     }
 
     private async Task<ChatMessage> AppendMessageAsync(
-        Guid chatSessionId, string role, string content, bool interrupted, int sequence, CancellationToken ct)
+        Guid chatSessionId, string role, string content, bool interrupted, int sequence, Guid? id, CancellationToken ct)
     {
         var message = new ChatMessage
         {
-            Id = Guid.NewGuid(),
+            Id = id ?? Guid.NewGuid(),
             ChatSessionId = chatSessionId,
             Role = role,
             Content = content,
@@ -962,5 +1161,7 @@ public sealed class ChatService : IChatService
             session.ProviderType,
             AiToolCatalog.ParseAllowlist(session.ToolAllowlistCsv),
             session.CreatedAt,
-            messages.Select(ToView).ToList());
+            messages.Select(ToView).ToList(),
+            ControlLevel: session.ControlLevel,
+            AllowCreateWorkItems: session.AllowCreateWorkItems);
 }
