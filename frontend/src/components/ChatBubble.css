@@ -882,7 +882,7 @@ textarea.chat-input {
   padding: 0.15rem 0.5rem;
 }
 
-/* A system event that started a turn (a followed work item parked, completed or failed): not the operator's, not the AI's. */
+/* A system event that started a turn (a followed work item changed): not the operator's, not the AI's. */
 .chat-msg-event {
   align-self: stretch;
   background: transparent;

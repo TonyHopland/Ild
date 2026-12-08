@@ -5,7 +5,7 @@ namespace ILD.McpServer.Tools;
 
 /// <summary>
 /// The tools with which a chat at control level 2 or 3 follows work items (ADR-0043): it is woken, as a turn of its own, when a followed
-/// item's run parks for a person, completes or fails, or the item's status changes.
+/// item's run parks, completes or fails, its status changes to anything but Running or Human Feedback, or it is deleted.
 ///
 /// Drift warning: these shapes must stay in lockstep with the agent-API endpoints (<c>AgentController</c>, <c>chat/follows</c>) they call.
 /// </summary>
@@ -19,7 +19,7 @@ public sealed class ChatFollowTools
     public ChatFollowTools(IldClient ild) { _ild = ild; }
 
     [McpServerTool(Name = "follow_workitem")]
-    [Description("Follow a work item: when its run parks for a person (a Human or PR node, with the node's name, prompt and outputs), completes or fails, or its status changes to anything but Running or Human Feedback, this chat gets a turn of its own telling it what happened, and you can review and answer with the human_feedback_* tools. The turn comes when the chat is idle and never interrupts one in flight; several changes while it was busy arrive together, oldest first, and a restart loses none. Only an item this chat's control level covers can be followed (level 2: the items it created and its list; level 3: any). The follow ends when the item is done, the chat is deleted, the operator stops it or the level no longer covers the item. Following does not let you answer the 'Max AI Steps Reached' stop: only the operator can, and a run you answer without a person stops there after the AI step limit. Refused for an item that is done.")]
+    [Description("Follow a work item: when its run parks for a person (a Human or PR node, with the node's name, prompt and outputs), completes or fails, its status changes to anything but Running or Human Feedback, or it is deleted, this chat gets a turn of its own telling it what happened (not for a change this chat made itself), and you can review and answer with the human_feedback_* tools. The turn comes when the chat is idle and never interrupts one in flight; several changes while it was busy arrive together, oldest first, and a restart loses none. Only an item this chat's control level covers can be followed (level 2: the items it created and its list; level 3: any). The follow ends when the item is done, the chat is deleted, the operator stops it or the level no longer covers the item. Following does not let you answer the 'Max AI Steps Reached' stop: only the operator can, and a run you answer without a person stops there after the AI step limit. Refused for an item that is done.")]
     public Task<string> FollowWorkItem([Description("The work item to follow.")] string workItemId)
         => _ild.PostJsonAsync("api/v1/agent/chat/follows", new { workItemId });
 

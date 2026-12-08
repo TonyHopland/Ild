@@ -190,7 +190,7 @@ Which work items a Chat Session may fully control, set by the operator when star
 _Avoid_: permission level, chat mode
 
 **Follow**:
-A Chat Session at control level 2 or 3 following a work item, so that it is woken with a turn when the item's run parks, completes or fails or the item's status changes to anything but Running or Human Feedback (the run's own park or the chat's own answer tells those). A row per chat and work item, set by the chat itself (`follow_workitem`) or by the operator in the chat's settings; it ends when the item is Done or deleted, when the level no longer covers the item, or when the chat is deleted.
+A Chat Session at control level 2 or 3 following a work item, so that it is woken with a turn when the item's run parks, completes or fails, the item's status changes to anything but Running or Human Feedback (the run's own park or the chat's own answer tells those), or the item is deleted; never by a change the chat made itself. A row per chat and work item, set by the chat itself (`follow_workitem`) or by the operator in the chat's settings; it ends when the item is Done or deleted, when the level no longer covers the item, or when the chat is deleted.
 _Avoid_: subscription, watch
 
 **Wake-up**:

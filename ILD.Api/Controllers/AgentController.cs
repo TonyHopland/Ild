@@ -613,7 +613,7 @@ public class AgentController : ControllerBase, IActionFilter
     }
 
     /// <summary>
-    /// Follow a work item: the chat is woken, as a turn of its own, when the item's run parks, completes or fails. Only an item
+    /// Follow a work item: the chat is woken, as a turn of its own, when the item changes (ADR-0043 says which changes). Only an item
     /// the chat's control level covers can be followed; the follow ends when the item is done or the level stops covering it.
     /// </summary>
     [HttpPost("chat/follows")]

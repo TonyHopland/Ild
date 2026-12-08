@@ -73,8 +73,8 @@ public interface IChatNotifier
     Task TitleChangedAsync(string userId, Guid chatSessionId);
 
     /// <summary>
-    /// The chat's control level, controlled list or tool groups changed, so every open window re-reads them; a hint to
-    /// the owner's inbox, like <see cref="TitleChangedAsync"/>.
+    /// The chat's settings (control level, controlled list, tool groups, creating work items) or its follows changed, so every
+    /// open window re-reads them; a hint to the owner's inbox, like <see cref="TitleChangedAsync"/>.
     /// </summary>
     Task SettingsChangedAsync(string userId, Guid chatSessionId) => Task.CompletedTask;
 

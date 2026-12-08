@@ -226,8 +226,8 @@ public sealed partial class LoopEngine : ILoopEngine
 
     /// <summary>
     /// Tell the change feed (ADR-0043) what happened to the run's work item. Best effort: the run is already committed,
-    /// so the change is queued and published in order by one background reader. A subscriber that is slow (the chats
-    /// recorder reads the work item server) must not hold up the run.
+    /// so the change is queued and published in order by one background reader, and a slow subscriber (the chats recorder
+    /// reads the work item server) holds up only a completing run, which waits for what it queued before it moves to Done.
     /// </summary>
     private void QueueChange(WorkItemChange change)
     {

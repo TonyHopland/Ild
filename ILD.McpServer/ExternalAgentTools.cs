@@ -25,7 +25,7 @@ public static class ExternalAgentTools
         .Where(t => t.GetCustomAttribute<GrantControlAttribute>() is not null)
         .ToList();
 
-    /// <summary>What ILD's own run and chat agents get over stdio: everything except what only a grant may use.</summary>
+    /// <summary>What ILD's own run and chat agents get over stdio: everything except the control, grant-only and chat-control-only tools.</summary>
     public static IReadOnlyList<Type> RunAndChatToolTypes { get; } = ToolClasses
         .Where(t => t.GetCustomAttribute<GrantControlAttribute>() is null && t.GetCustomAttribute<GrantOnlyAttribute>() is null && t.GetCustomAttribute<ChatControlOnlyAttribute>() is null)
         .ToList();

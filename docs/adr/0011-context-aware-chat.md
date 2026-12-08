@@ -23,4 +23,4 @@ Run-lifecycle mutation is no longer excluded from chat at control levels 2 and 3
 
 ## Amendment: a chat at level 2 or 3 follows work items (ADR-0043)
 
-A chat at control level 2 or 3 can follow a work item and is woken, as a turn of its own, when the item's run parks, completes or fails (`follow_workitem`, `unfollow_workitem`, `list_followed_workitems`). It is served these tools only when its turn was started with the control tools, and the follow ends when the level stops covering the item.
+A chat at control level 2 or 3 can follow a work item and is woken, as a turn of its own, when its run parks, completes or fails, its status changes to anything but Running or Human Feedback, or it is deleted (`follow_workitem`, `unfollow_workitem`, `list_followed_workitems`). It is served these tools only when its turn was started with the control tools, and the follow ends when the level stops covering the item.

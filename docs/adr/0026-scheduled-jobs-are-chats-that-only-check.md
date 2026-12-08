@@ -18,4 +18,4 @@ Schedules, their firings and the link from a chat to the schedule that started i
 
 ## Amendment: a followed work item can start a turn too (ADR-0043)
 
-A turn is no longer started only by a user or a schedule: a work item a chat follows can start one when its run parks, completes or fails. Like a firing it starts only on an idle chat and never interrupts a turn in flight, but it is not skipped when the chat is busy: the wake-up stays queued in the database and is delivered, with any others for that chat, when the chat is idle. It is stored in the transcript as a system event. It is not a schedule firing and records none.
+A turn is no longer started only by a user or a schedule: a work item a chat follows can start one when it changes ([ADR-0043](0043-chats-are-woken-by-the-items-they-follow.md) says which changes). Like a firing it starts only on an idle chat and never interrupts a turn in flight, but it is not skipped when the chat is busy: the wake-up stays queued in the database and is delivered, with any others for that chat, when the chat is idle. It is stored in the transcript as a system event. It is not a schedule firing and records none.

@@ -1501,7 +1501,7 @@ export interface SchedulerStateChangedPayload {
 /** A renderable transcript turn. Mirrors ILD.Data.DTOs.ChatMessageView. */
 export interface ChatMessage {
   id: string;
-  /** `event` is a system event that started a turn: a followed work item parked, completed or failed. */
+  /** `event` is a system event that started a turn: a followed work item changed. */
   role: "user" | "assistant" | "event";
   content: string;
   interrupted: boolean;
@@ -1552,7 +1552,7 @@ export interface ChatSession {
   allowCreateWorkItems?: boolean;
   /** The chat's controlled list, with what each item is now. */
   controlledItems?: ChatControlledItem[];
-  /** The work items the chat follows: it is woken when their run parks, completes or fails, or their status changes to anything but Running or Human Feedback. */
+  /** The work items the chat follows: it is woken when their run parks, completes or fails, their status changes to anything but Running or Human Feedback, or they are deleted. */
   followedItems?: ChatControlledItem[];
   settingChanges?: ChatSettingChange[];
 }

@@ -1068,7 +1068,7 @@ export const chatService = {
     await api.put<void>(`/chat/${id}/settings`, change);
   },
 
-  /** Make the chat follow a work item its control level covers; it is woken when the item's run parks, completes or fails, or its status changes to anything but Running or Human Feedback. */
+  /** Make the chat follow a work item its control level covers; it is woken when its run parks, completes or fails, its status changes to anything but Running or Human Feedback, or it is deleted. */
   follow: async (id: string, workItemId: string): Promise<void> => {
     await api.post<void>(`/chat/${id}/follows`, { workItemId });
   },

@@ -168,7 +168,7 @@ public class ChatController : ControllerBase
     }
 
     /// <summary>
-    /// Make the chat follow a work item (ADR-0043): it is woken when the item's run parks, completes or fails. Only an
+    /// Make the chat follow a work item (ADR-0043): it is woken when the item changes (ADR-0043 says which changes). Only an
     /// item the chat's control level covers can be followed.
     /// </summary>
     [HttpPost("{id:guid}/follows")]

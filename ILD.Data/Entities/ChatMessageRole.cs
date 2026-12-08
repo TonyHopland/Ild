@@ -5,6 +5,6 @@ public static class ChatMessageRole
 {
     public const string User = "user";
 
-    /// <summary>A system event that started a turn (ADR-0043): a followed work item parked, completed or failed.</summary>
+    /// <summary>A system event that started a turn (ADR-0043): a followed work item changed.</summary>
     public const string Event = "event";
 }

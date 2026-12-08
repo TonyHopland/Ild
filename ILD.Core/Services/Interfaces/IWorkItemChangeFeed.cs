@@ -7,7 +7,7 @@ public enum WorkItemChangeKind
     /// <summary>The run waits on a person: a Human or PR node's question, or a halt such as the AI step limit.</summary>
     Parked,
     Completed,
-    /// <summary>The run, or a node of it, failed and the run waits for a retry.</summary>
+    /// <summary>The run failed, or a node of it failed and the run waits for a retry.</summary>
     Failed,
     /// <summary>The item moved to another status.</summary>
     StatusChanged,
@@ -33,10 +33,11 @@ public sealed record WorkItemChange(
     Guid? ActorChatSessionId = null);
 
 /// <summary>
-/// The one server-side source of "this work item changed" (ADR-0043). Run parks, completions and failures and
-/// every status change are published to it. Two things listen: a waiting <c>workitems/changes</c> call (ADR-0037),
-/// which only needs to know that something may have changed, and the chats that follow an item, which are
-/// handed the change itself.
+/// The one server-side source of "this work item changed" (ADR-0043). A run's parks, completions, failures and cancels, the
+/// status changes ILD makes and a delete are published to it; a status change made on the work item server outside ILD
+/// is not, beyond the stop of the run it may cause.
+/// Two things listen: a waiting <c>workitems/changes</c> call (ADR-0037), which only needs to know that something may
+/// have changed, and the chats that follow an item, which are handed the change itself.
 /// </summary>
 public interface IWorkItemChangeFeed
 {
