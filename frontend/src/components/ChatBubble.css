@@ -603,10 +603,11 @@
   font-size: 0.75rem;
 }
 
-/* The date and, for a chat that holds control, its badge, under the name; a badge that does not fit beside the date goes whole onto the next line. */
+/* The date and, for a chat that holds control, its badge, under the name, with the badge at the row's right end; a badge that does not fit beside the date goes whole onto the next line. */
 .chat-history-meta {
   display: flex;
   align-items: center;
+  justify-content: space-between;
   flex-wrap: wrap;
   gap: 0.15rem 0.25rem;
   min-width: 0;
