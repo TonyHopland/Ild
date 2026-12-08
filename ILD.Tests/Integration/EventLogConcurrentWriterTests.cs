@@ -296,7 +296,7 @@ public sealed class EventLogConcurrentWriterTests : IAsyncDisposable
         Assert.IsType<OkResult>(await AnswerInOwnScopeAsync(personItem, personRun, "Ship it"));
         using (var scope = _factory.Services.CreateScope())
             Assert.True(await scope.ServiceProvider.GetRequiredService<IWorkItemManager>().SubmitHumanFeedbackInputAsync(
-                chatItem, chatRun, "Go ahead", WorkItemActor.ChatControl("alice", "Release chat")));
+                chatItem, chatRun, "Go ahead", WorkItemActor.ChatControl("alice", "Release chat", Guid.NewGuid())));
         await LoopEngineHarness.WaitUntilIdleAsync(engine, personRun);
         await LoopEngineHarness.WaitUntilIdleAsync(engine, chatRun);
 

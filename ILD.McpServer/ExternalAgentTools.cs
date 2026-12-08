@@ -40,22 +40,15 @@ public static class ExternalAgentTools
         .ToList();
 
     /// <summary>The names of the tools in the grant-only classes, which ILD's own run and chat agents are not served.</summary>
-    public static IReadOnlySet<string> GrantOnlyToolNames { get; } = ToolClasses
-        .Where(t => t.GetCustomAttribute<GrantOnlyAttribute>() is not null)
-        .SelectMany(t => t.GetMethods())
-        .Select(m => m.GetCustomAttribute<McpServerToolAttribute>()?.Name)
-        .OfType<string>()
-        .ToHashSet(StringComparer.Ordinal);
+    public static IReadOnlySet<string> GrantOnlyToolNames { get; } = NamesOf(ToolClasses.Where(t => t.GetCustomAttribute<GrantOnlyAttribute>() is not null));
 
     /// <summary>The names of the tools in <see cref="ChatControlOnlyToolTypes"/>.</summary>
-    public static IReadOnlySet<string> ChatControlOnlyToolNames { get; } = ChatControlOnlyToolTypes
-        .SelectMany(t => t.GetMethods())
-        .Select(m => m.GetCustomAttribute<McpServerToolAttribute>()?.Name)
-        .OfType<string>()
-        .ToHashSet(StringComparer.Ordinal);
+    public static IReadOnlySet<string> ChatControlOnlyToolNames { get; } = NamesOf(ChatControlOnlyToolTypes);
 
     /// <summary>The names of the tools in <see cref="ControlToolTypes"/>.</summary>
-    public static IReadOnlySet<string> ControlToolNames { get; } = ControlToolTypes
+    public static IReadOnlySet<string> ControlToolNames { get; } = NamesOf(ControlToolTypes);
+
+    private static HashSet<string> NamesOf(IEnumerable<Type> toolClasses) => toolClasses
         .SelectMany(t => t.GetMethods())
         .Select(m => m.GetCustomAttribute<McpServerToolAttribute>()?.Name)
         .OfType<string>()

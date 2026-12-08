@@ -229,11 +229,10 @@ public sealed partial class LoopEngine : ILoopEngine
     /// so the change is queued and published in order by one background reader. A subscriber that is slow (the chats
     /// recorder reads the work item server) must not hold up the run.
     /// </summary>
-    private Task PublishChangeAsync(WorkItemChange change)
+    private void QueueChange(WorkItemChange change)
     {
         _changes.Writer.TryWrite(new QueuedChange(change, null));
         EnsureChangePublisher();
-        return Task.CompletedTask;
     }
 
     /// <summary>Completes once every change queued before the call has been handed to the feed.</summary>
@@ -271,7 +270,7 @@ public sealed partial class LoopEngine : ILoopEngine
         await store.UpdateRunAsync(run);
         await TrySafe(run.Id, () => eventLog.AppendAsync(run.Id, EventType.LoopRunFailed, reason));
         await _notifier.RunStateChangedAsync(run.Id, LoopRunStatus.Running, LoopRunStatus.Failed);
-        await PublishChangeAsync(new WorkItemChange(run.WorkItemId, run.Id, WorkItemChangeKind.Failed, reason));
+        QueueChange(new WorkItemChange(run.WorkItemId, run.Id, WorkItemChangeKind.Failed, reason));
     }
 
     public Task ResumeRecoveredRunAsync(Guid runId)
@@ -357,7 +356,7 @@ public sealed partial class LoopEngine : ILoopEngine
             try { cts.Cancel(); } catch { }
         }
         await _notifier.RunStateChangedAsync(runId, old, LoopRunStatus.Cancelled);
-        await PublishChangeAsync(new WorkItemChange(run.WorkItemId, run.Id, WorkItemChangeKind.StatusChanged, $"Run cancelled: {reason}", ActorChatSessionId: actorChatSessionId));
+        QueueChange(new WorkItemChange(run.WorkItemId, run.Id, WorkItemChangeKind.StatusChanged, $"Run cancelled: {reason}", ActorChatSessionId: actorChatSessionId));
         // A parked run is cleaned here; one a loop still drives is cleaned as the loop exits.
         await TrySafe(runId, () => RemoveLocalStateIfEndedAsync(runId));
         return run.WorkItemId;
@@ -1385,7 +1384,7 @@ public sealed partial class LoopEngine : ILoopEngine
                             return ParkResult.Stop;
                         await _notifier.NodeStateChangedAsync(run.Id, node.Id, LoopRunNodeStatus.Running, LoopRunNodeStatus.WaitingHuman);
                         await _notifier.RunStateChangedAsync(run.Id, oldStatus, LoopRunStatus.WaitingHuman);
-                        await PublishChangeAsync(new WorkItemChange(run.WorkItemId, run.Id, WorkItemChangeKind.Parked, wa.Reason,
+                        QueueChange(new WorkItemChange(run.WorkItemId, run.Id, WorkItemChangeKind.Parked, wa.Reason,
                             node.Label, node.NodeType.ToString(), wa.Output, ParkedNode.Outputs(node.Id, outEdges)));
                         return ParkResult.Stop;
                     }
@@ -1767,7 +1766,7 @@ public sealed partial class LoopEngine : ILoopEngine
         await workItems.TransitionAsync(RunActor(run.Id, run.WorkItemId, nodeLabel), run.WorkItemId, RemoteWorkItemStatus.HumanFeedback,
             reason: reason, humanFeedbackReason: feedbackReason, currentLoopRunId: run.Id);
         var node = nodeId is { } id ? (await store.GetNodesForVersionAsync(run.LoopTemplateVersionId)).FirstOrDefault(n => n.Id == id) : null;
-        await PublishChangeAsync(new WorkItemChange(run.WorkItemId, run.Id,
+        QueueChange(new WorkItemChange(run.WorkItemId, run.Id,
             haltReason is null ? WorkItemChangeKind.Failed : WorkItemChangeKind.Parked, reason,
             nodeLabel, node?.NodeType.ToString(), HaltReason: haltReason?.ToString()));
     }
@@ -1787,7 +1786,7 @@ public sealed partial class LoopEngine : ILoopEngine
         // Before the move to Done, and delivered before it: that move ends every follow of the item, and the chats following it are told the run completed first.
         if (IsAlive(old))
         {
-            await PublishChangeAsync(new WorkItemChange(run.WorkItemId, run.Id, WorkItemChangeKind.Completed, "Run completed"));
+            QueueChange(new WorkItemChange(run.WorkItemId, run.Id, WorkItemChangeKind.Completed, "Run completed"));
             await FlushPublishedChangesAsync();
         }
         await workItems.TransitionAsync(RunActor(run.Id, run.WorkItemId), run.WorkItemId, RemoteWorkItemStatus.Done,

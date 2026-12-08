@@ -42,7 +42,7 @@ public sealed record WorkItemActor(string Username, RemoteWorkItemActorKind Kind
         => new(username, RemoteWorkItemActorKind.Chat, $"chat {chatSessionId}", ChatSessionId: chatSessionId);
 
     /// <summary>A chat session with control of work, acting as the user it belongs to and named by the chat's title.</summary>
-    public static WorkItemActor ChatControl(string username, string? chatName, Guid? chatSessionId = null)
+    public static WorkItemActor ChatControl(string username, string? chatName, Guid chatSessionId)
         => new(username, RemoteWorkItemActorKind.Chat, $"{(string.IsNullOrWhiteSpace(chatName) ? "Untitled chat" : chatName.Trim())} (chat)", ChatSessionId: chatSessionId);
 
     /// <summary>An external agent holding an access grant, acting as the instance's user and named by the grant.</summary>

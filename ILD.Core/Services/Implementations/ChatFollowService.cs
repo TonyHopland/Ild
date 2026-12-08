@@ -43,7 +43,7 @@ public sealed class ChatFollowService : IChatFollowService
 
     public async Task<ChatFollowResult> FollowAsync(Guid chatSessionId, string workItemId, CancellationToken ct = default)
     {
-        workItemId = workItemId?.Trim() ?? string.Empty;
+        workItemId = workItemId.Trim();
         var owner = await _db.ChatSessions.AsNoTracking()
             .Where(c => c.Id == chatSessionId).Select(c => c.UserId).FirstOrDefaultAsync(ct);
         if (owner is null)
@@ -94,7 +94,7 @@ public sealed class ChatFollowService : IChatFollowService
 
     public async Task<bool> UnfollowAsync(Guid chatSessionId, string workItemId, CancellationToken ct = default)
     {
-        workItemId = workItemId?.Trim() ?? string.Empty;
+        workItemId = workItemId.Trim();
         var removed = await _db.ChatFollowedWorkItems
             .Where(f => f.ChatSessionId == chatSessionId && f.WorkItemId == workItemId)
             .ExecuteDeleteAsync(ct) > 0;
@@ -154,14 +154,19 @@ public sealed class ChatFollowService : IChatFollowService
             // Reading the item can fail; the wake-up is then queued anyway, so a failed read loses nothing. The chat's level is
             // read again at every call it makes.
             WorkItemView? item = null;
-            var itemKnown = true;
             // A deleted item is not read: every follower is told and the follow ends below.
-            if (change.Kind == WorkItemChangeKind.Deleted) itemKnown = false;
-            else try { item = await _workItems.GetWorkItemAsync(change.WorkItemId); }
-            catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException or TaskCanceledException)
+            var itemKnown = change.Kind != WorkItemChangeKind.Deleted;
+            if (itemKnown)
             {
-                itemKnown = false;
-                _log.LogWarning(ex, "Could not read work item {WorkItemId} to check who may follow it; queueing its wake-up anyway", change.WorkItemId);
+                try
+                {
+                    item = await _workItems.GetWorkItemAsync(change.WorkItemId);
+                }
+                catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException or TaskCanceledException)
+                {
+                    itemKnown = false;
+                    _log.LogWarning(ex, "Could not read work item {WorkItemId} to check who may follow it; queueing its wake-up anyway", change.WorkItemId);
+                }
             }
             var payload = JsonSerializer.Serialize(change);
             var now = DateTime.UtcNow;
