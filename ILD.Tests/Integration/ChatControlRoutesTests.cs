@@ -174,6 +174,7 @@ public class ChatControlRoutesTests(ChatControlRoutesTests.Host host) : IClassFi
         }
         Assert.Equal("Backlog", (await ReadAsync(await host.Operator.GetAsync($"/api/v1/workitems/{other}", Ct))).GetProperty("status").GetString());
     }
+
     [Fact]
     public async Task A_chat_at_level_2_cannot_reorder_its_item_against_one_outside_its_scope()
     {
@@ -198,7 +199,6 @@ public class ChatControlRoutesTests(ChatControlRoutesTests.Host host) : IClassFi
         var history = await ReadAsync(await host.Operator.GetAsync($"/api/v1/workitems/{id}/history", Ct));
         Assert.Contains(history.EnumerateArray(), e => e.GetProperty("actorKind").GetString() == "Chat" && e.GetProperty("actorDetail").GetString() == "Release chat (chat)");
     }
-
 
     [Fact]
     public async Task A_chat_at_level_3_reaches_the_start_answer_merge_and_run_routes_on_an_item_it_did_not_create()
@@ -410,5 +410,57 @@ public class ChatControlRoutesTests(ChatControlRoutesTests.Host host) : IClassFi
 
         Assert.Equal(HttpStatusCode.Created, (await CreateAsAgentAsync(runToken, "by a run")).StatusCode);
         Assert.Equal(HttpStatusCode.Created, (await CreateAsAgentAsync(grantToken, "by a grant")).StatusCode);
+    }
+
+    [Fact]
+    public async Task A_chat_follows_only_what_its_level_covers_and_lists_and_unfollows_it_over_the_agent_routes()
+    {
+        var listed = await CreateOperatorItemAsync();
+        var other = await CreateOperatorItemAsync();
+        var token = TokenFor(await SeedChatAsync(ChatControlLevel.OwnAndSelected, "Release chat", listed));
+
+        Assert.Equal(HttpStatusCode.OK, (await SendAsync(token, HttpMethod.Post, "/api/v1/agent/chat/follows", new { workItemId = listed })).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await SendAsync(token, HttpMethod.Post, "/api/v1/agent/chat/follows", new { workItemId = other })).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await SendAsync(token, HttpMethod.Post, "/api/v1/agent/chat/follows", new { workItemId = "no-such-item" })).StatusCode);
+
+        var followed = (await ReadAsync(await SendAsync(token, HttpMethod.Get, "/api/v1/agent/chat/follows"))).GetProperty("items");
+        Assert.Equal(listed, Assert.Single(followed.EnumerateArray()).GetProperty("workItemId").GetString());
+
+        Assert.Equal(HttpStatusCode.OK, (await SendAsync(token, HttpMethod.Delete, $"/api/v1/agent/chat/follows/{listed}")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await SendAsync(token, HttpMethod.Delete, $"/api/v1/agent/chat/follows/{listed}")).StatusCode);
+        Assert.Empty((await ReadAsync(await SendAsync(token, HttpMethod.Get, "/api/v1/agent/chat/follows"))).GetProperty("items").EnumerateArray());
+    }
+
+    [Fact]
+    public async Task A_chat_at_level_1_cannot_follow_and_a_run_has_no_chat_to_follow_with()
+    {
+        var id = await CreateOperatorItemAsync();
+        var runToken = host.Factory.Services.IssueAgentToken(AgentTokenSource.Run, await SeedRunAsync(id));
+
+        Assert.Equal(HttpStatusCode.Forbidden,
+            (await SendAsync(TokenFor(await SeedChatAsync(ChatControlLevel.CreateAndPropose)), HttpMethod.Post, "/api/v1/agent/chat/follows", new { workItemId = id })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await SendAsync(runToken, HttpMethod.Post, "/api/v1/agent/chat/follows", new { workItemId = id })).StatusCode);
+    }
+
+    [Fact]
+    public async Task The_operator_makes_their_own_chat_follow_and_unfollow_a_covered_item_only()
+    {
+        var listed = await CreateOperatorItemAsync();
+        var other = await CreateOperatorItemAsync();
+        var chat = await SeedChatAsync(ChatControlLevel.OwnAndSelected, "Release chat", listed);
+        var someoneElses = await SeedChatAsync(ChatControlLevel.All);
+        using (var scope = host.Factory.Services.CreateScope())
+            await scope.ServiceProvider.GetRequiredService<AppDbContext>().ChatSessions.Where(c => c.Id == chat)
+                .ExecuteUpdateAsync(s => s.SetProperty(c => c.UserId, host.Factory.AdminUsername), Ct);
+
+        Assert.Equal(HttpStatusCode.NoContent, (await host.Operator.PostAsJsonAsync($"/api/v1/chat/{chat}/follows", new { workItemId = listed }, Ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await host.Operator.PostAsJsonAsync($"/api/v1/chat/{chat}/follows", new { workItemId = other }, Ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await host.Operator.PostAsJsonAsync($"/api/v1/chat/{someoneElses}/follows", new { workItemId = listed }, Ct)).StatusCode);
+
+        var view = await ReadAsync(await host.Operator.GetAsync($"/api/v1/chat/{chat}", Ct));
+        Assert.Equal(listed, Assert.Single(view.GetProperty("followedItems").EnumerateArray()).GetProperty("workItemId").GetString());
+
+        Assert.Equal(HttpStatusCode.NoContent, (await host.Operator.DeleteAsync($"/api/v1/chat/{chat}/follows/{listed}", Ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await host.Operator.DeleteAsync($"/api/v1/chat/{chat}/follows/{listed}", Ct)).StatusCode);
     }
 }
