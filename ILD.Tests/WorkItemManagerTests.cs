@@ -823,6 +823,32 @@ public class WorkItemManagerTests
         Assert.NotNull(freshRun.CompletedAt);
     }
 
+    [Fact]
+    public async Task CleanupToBacklog_tells_the_change_feed_of_the_move_once()
+    {
+        var db = new TestDb();
+        using var _ = db;
+        var remote = new RemoteProvider { Id = Guid.NewGuid(), Name = "r", Type = "Forgejo", Url = "https://example" };
+        var repo = new Repository { Id = Guid.NewGuid(), Name = "repo", RemoteProviderId = remote.Id, CloneUrl = "https://example/repo.git", DefaultIntakeStatus = WorkItemStatus.WorkQueue };
+        db.Context.RemoteProviders.Add(remote);
+        db.Context.Repositories.Add(repo);
+        db.Context.SaveChanges();
+        var feed = new WorkItemChangeFeed();
+        var seen = new List<WorkItemChange>();
+        feed.Subscribe(change => { seen.Add(change); return Task.CompletedTask; });
+        var mgr = new WorkItemManager(new Mock<IRepositoryManager>().Object, db.Providers, new Mock<IEventLogService>().Object, db.LoopRuns, db.ServerClient, db.ServerOptions,
+            TestActors.Instance, LocalRunHost.Shared, changeFeed: feed);
+        var id = await mgr.CreateWorkItemAsync(TestActors.Human, "a", "", repo.Id);
+        var chat = Guid.NewGuid();
+
+        await mgr.CleanupToBacklogAsync(WorkItemActor.Chat("alice", chat), id);
+        await mgr.CleanupToBacklogAsync(TestActors.Human, id);
+
+        var change = Assert.Single(seen);
+        Assert.Equal((id, WorkItemChangeKind.StatusChanged, RemoteWorkItemStatus.Backlog, chat),
+            (change.WorkItemId, change.Kind, change.Status, change.ActorChatSessionId));
+    }
+
     public enum HandEnd { DragToDone, CleanupToDone, CleanupToBacklog }
 
     private static Task<bool> EndByHandAsync(WorkItemManager mgr, HandEnd route, string workItemId) => route switch

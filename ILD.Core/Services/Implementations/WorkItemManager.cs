@@ -1284,12 +1284,16 @@ public class WorkItemManager : IWorkItemManager
 
         try
         {
+            var prev = (await GetWorkItemAsync(workItemId))?.Status;
             var opts = await _options.ResolveForWorkItemAsync(workItemId);
-            await _server.TransitionAsync(opts, workItemId, new RemoteTransitionRequest
+            var resp = await _server.TransitionAsync(opts, workItemId, new RemoteTransitionRequest
             {
                 TargetStatus = RemoteWorkItemStatus.Backlog,
                 Reason = reason,
             }, actor);
+            if (resp.Success && prev != resp.ActualStatus && _changeFeed is not null)
+                await _changeFeed.PublishAsync(new WorkItemChange(workItemId, currentRun?.Id, WorkItemChangeKind.StatusChanged, reason,
+                    Status: resp.ActualStatus, ActorChatSessionId: actor.ChatSessionId));
         }
         catch (InvalidOperationException) { /* No remote — local only. */ }
 
