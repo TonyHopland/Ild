@@ -221,9 +221,15 @@ export const authService = {
   },
 };
 
-// Several hooks refetch the same item on one run event; they share a request
-// rather than each making their own. Callers get their own shallow copy.
-const workItemInFlight = new Map<string, Promise<WorkItem>>();
+// Several hooks refetch the same item on one run event. The first call sends at
+// once; calls made while it is in flight share the one request queued behind it,
+// which is sent after it settles. A call only joins a request that has not been
+// sent yet, so its read is never older than the call. Callers get their own
+// shallow copy.
+const workItemRequests = new Map<
+  string,
+  { inFlight?: Promise<WorkItem>; queued?: Promise<WorkItem> }
+>();
 
 export const workItemService = {
   getAll: async (opts?: { skip?: number; take?: number }): Promise<WorkItem[]> => {
@@ -252,15 +258,38 @@ export const workItemService = {
     return api.get<string[]>("/workitems/tags");
   },
 
-  /** Concurrent calls for one id share a single request; a later call fetches afresh. */
+  /**
+   * The first call sends at once. Calls made while it is in flight share the one
+   * request queued behind it, which is sent after it settles, so the result is
+   * never read before the call.
+   */
   getById: async (id: string): Promise<WorkItem> => {
-    let request = workItemInFlight.get(id);
-    if (!request) {
+    const state = workItemRequests.get(id) ?? {};
+    workItemRequests.set(id, state);
+    const send = (): Promise<WorkItem> => {
       const started: Promise<WorkItem> = api.get<WorkItem>(`/workitems/${id}`).finally(() => {
-        if (workItemInFlight.get(id) === started) workItemInFlight.delete(id);
+        if (state.inFlight === started) state.inFlight = undefined;
+        if (!state.inFlight && !state.queued && workItemRequests.get(id) === state) {
+          workItemRequests.delete(id);
+        }
       });
-      workItemInFlight.set(id, started);
-      request = started;
+      state.inFlight = started;
+      return started;
+    };
+    let request: Promise<WorkItem>;
+    if (!state.inFlight) {
+      request = send();
+    } else if (state.queued) {
+      request = state.queued;
+    } else {
+      const queued: Promise<WorkItem> = state.inFlight
+        .catch(() => {})
+        .then(() => {
+          state.queued = undefined;
+          return send();
+        });
+      state.queued = queued;
+      request = queued;
     }
     return { ...(await request) };
   },
