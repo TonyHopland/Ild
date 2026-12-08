@@ -405,7 +405,7 @@ public class PrStatusPollServiceOnCommentTests
 
     [Theory]
     [InlineData("a-reviewer", true)]
-    [InlineData("Tony-H", true)]
+    [InlineData("A-Reviewer", true)]
     [InlineData("", false)]
     [InlineData(null, false)]
     [InlineData("Copilot", false)]
