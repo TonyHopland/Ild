@@ -358,7 +358,7 @@ export default function ChatWorkspace({
   const [startItems, setStartItems] = useState<ChatControlledItem[]>([]);
   const [startAllowCreate, setStartAllowCreate] = useState(true);
   const [settingsError, setSettingsError] = useState<string | null>(null);
-  const [settingsBusy, setSettingsBusy] = useState(false);
+  const [settingsBusyFor, setSettingsBusyFor] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const { connectionState, on, off, invoke } = useSignalR("/hubs/chat");
@@ -558,18 +558,16 @@ export default function ChatWorkspace({
     void reloadSettings(settingsChanged.chatSessionId).catch((err) => console.error(err));
   }, [settingsChanged, reloadSettings]);
 
-  // Edit the open chat's settings: written to the server one change at a time, then read back.
   const changeSettings = (change: ChatSettingsChange) =>
-    changeFollow(() => chatService.updateSettings(session!.id, change));
+    writeSettings(() => chatService.updateSettings(session!.id, change));
 
-  // Any write to the open chat's settings or follows, then the settings read back.
-  const changeFollow = async (write: () => Promise<void>) => {
+  const writeSettings = async (write: () => Promise<void>) => {
     if (!session) return;
     const id = session.id;
     setSettingsError(null);
     // The controls are off until the change has been read back, so two quick changes cannot
     // each be built from the same stale settings.
-    setSettingsBusy(true);
+    setSettingsBusyFor(id);
     try {
       try {
         await write();
@@ -583,7 +581,7 @@ export default function ChatWorkspace({
       await reloadSettings(id).catch((err) => console.error(err));
       void refreshHistory().catch((err) => console.error(err));
     } finally {
-      setSettingsBusy(false);
+      setSettingsBusyFor((busy) => (busy === id ? null : busy));
     }
   };
 
@@ -1073,7 +1071,7 @@ export default function ChatWorkspace({
       settings={
         <ChatSettings
           midChat
-          disabled={settingsBusy}
+          disabled={settingsBusyFor === session.id}
           tools={new Set(session.tools)}
           level={session.controlLevel ?? "CreateAndPropose"}
           allowCreate={session.allowCreateWorkItems ?? true}
@@ -1086,8 +1084,8 @@ export default function ChatWorkspace({
           onAdd={(item) => void changeSettings({ addWorkItemIds: [item.id] })}
           onRemove={(id) => void changeSettings({ removeWorkItemIds: [id] })}
           followed={session.followedItems ?? []}
-          onFollow={(item) => void changeFollow(() => chatService.follow(session.id, item.id))}
-          onStopFollowing={(id) => void changeFollow(() => chatService.unfollow(session.id, id))}
+          onFollow={(item) => void writeSettings(() => chatService.follow(session.id, item.id))}
+          onStopFollowing={(id) => void writeSettings(() => chatService.unfollow(session.id, id))}
         />
       }
       scrollRef={scrollRef}

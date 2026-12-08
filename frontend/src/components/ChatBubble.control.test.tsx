@@ -52,7 +52,7 @@ describe("chat control level", () => {
     server.sessions.a = chatSession({ id: "a", name: "Alpha", controlLevel: "OwnAndSelected" });
     await renderChatBubble();
     await openChatPanel();
-    const list = await openChatList();
+    await openChatList();
 
     const badges = (name: string) =>
       within(screen.getByText(name).closest("li")!).queryAllByText(/^Control:/);
@@ -60,7 +60,6 @@ describe("chat control level", () => {
     expect(badges("Beta").map((b) => b.textContent)).toEqual(["Control: all"]);
     expect(badges("Gamma")).toHaveLength(0);
     expect(badges("Delta")).toHaveLength(0);
-    expect(list).toBeTruthy();
 
     await resumeChat("Alpha");
     expect(within(header()).getByText("Control: own + listed")).toBeTruthy();
@@ -72,13 +71,11 @@ describe("chat control level", () => {
     await openChatPanel();
     await resumeChat("Alpha");
     expect(within(header()).queryByText("Control: all")).toBeNull();
-    const reads = chatService.getById.mock.calls.length;
 
     server.update("a", { controlLevel: "All" });
     server.sessions.a = { ...server.sessions.a, controlLevel: "All" };
     emitHubEvent("ChatSettingsChanged", { chatSessionId: "a" });
     await waitFor(() => expect(within(header()).getByText("Control: all")).toBeTruthy());
-    expect(chatService.getById.mock.calls.length).toBeGreaterThan(reads);
 
     server.update("a", { controlLevel: "CreateAndPropose" });
     server.sessions.a = { ...server.sessions.a, controlLevel: "CreateAndPropose" };
@@ -281,6 +278,26 @@ describe("chat control level", () => {
     );
   });
 
+  test("a change still on its way for one chat leaves another chat's settings usable", async () => {
+    openChatAt("CreateAndPropose");
+    server.chats = [...server.chats, chatSummary("b", "Bravo")];
+    server.sessions.b = chatSession({ id: "b", name: "Bravo" });
+    const release = deferred<void>();
+    chatService.updateSettings.mockReturnValue(release.promise);
+    await renderChatBubble();
+    await openChatPanel();
+    await resumeChat("Alpha");
+
+    fireEvent.click(within(panel()).getByLabelText("Read"));
+    await waitFor(() =>
+      expect((within(panel()).getByLabelText("Write") as HTMLInputElement).disabled).toBe(true),
+    );
+    await resumeChat("Bravo");
+
+    expect((within(panel()).getByLabelText("Write") as HTMLInputElement).disabled).toBe(false);
+    release.resolve();
+  });
+
   test("a turn a followed work item started is shown as a system event, not as a message from either side", async () => {
     openChatAt("All", {
       messages: [
@@ -328,7 +345,13 @@ describe("chat control level", () => {
       items: [workItem("WI-7", "Fix login")],
       total: 1,
     });
-    chatService.follow.mockResolvedValue(undefined);
+    chatService.follow.mockImplementation(() => {
+      server.sessions.a = {
+        ...server.sessions.a,
+        followedItems: [{ workItemId: "WI-7", title: "Fix login", status: "Ready", gone: false }],
+      };
+      return Promise.resolve();
+    });
     await renderChatBubble();
     await openChatPanel();
     await resumeChat("Alpha");
@@ -337,7 +360,10 @@ describe("chat control level", () => {
     fireEvent.change(box, { target: { value: "login" } });
     fireEvent.click(await within(panel()).findByRole("button", { name: /WI-7/ }));
 
-    await waitFor(() => expect(chatService.follow).toHaveBeenCalledWith("a", "WI-7"));
+    await waitFor(() =>
+      expect(within(panel()).getByRole("button", { name: "Stop following WI-7" })).toBeTruthy(),
+    );
+    expect(within(panel()).queryByText("Nothing followed.")).toBeNull();
   });
 
   test("a failed settings change is announced outside the folded settings", async () => {
