@@ -275,7 +275,8 @@ export default function ChatSettings({
           Allow creating work items
           <span className="chat-muted chat-level-hint">
             {" "}
-            At any level. Off, the chat can still propose edits and control what its level allows.
+            Works at every control level. When it's off, the chat can still suggest edits and do
+            what its control level allows.
           </span>
         </span>
       </label>
@@ -287,7 +288,11 @@ export default function ChatSettings({
         <>
           <span className="chat-field-label">Controlled work items</span>
           <div className="dependency-list chat-controlled-list">
-            {items.length === 0 && <span className="chat-muted">None: this chat's own only.</span>}
+            {items.length === 0 && (
+              <span className="chat-muted">
+                No items listed, so the chat controls only the work items it created.
+              </span>
+            )}
             {items.map((item) => (
               <ItemTag
                 key={item.workItemId}
@@ -305,9 +310,9 @@ export default function ChatSettings({
         <>
           <span className="chat-field-label">Following</span>
           <span className="chat-muted">
-            The chat is woken when a followed work item's run parks, completes or fails, its status
-            changes to anything but Running or Human Feedback, or it is deleted. A stop at the AI
-            step limit is the operator's to continue.
+            The chat gets a message when a work item it follows needs attention, finishes, fails,
+            changes status or is deleted. If a run stops because it reached the AI step limit, only
+            you can continue it.
           </span>
           <div className="dependency-list chat-followed-list">
             {followed.length === 0 && <span className="chat-muted">Nothing followed.</span>}
