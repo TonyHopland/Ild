@@ -464,6 +464,13 @@ describe("networkService.updateForward", () => {
 
     const stale = workItemService.getById("wi-5");
     const moved = workItemService.moveTo("wi-5", "Done");
+    // Hold the old read until the transition has resolved and the read-back was made.
+    await vi.waitFor(() =>
+      expect(fetchSpy.mock.calls.map((call: unknown[]) => call[0] as string)).toContain(
+        "/api/v1/workitems/wi-5/transition",
+      ),
+    );
+    for (let i = 0; i < 10; i++) await Promise.resolve();
     releaseOld();
 
     await expect(stale).resolves.toMatchObject({ status: "Backlog" });

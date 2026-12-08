@@ -221,11 +221,11 @@ export const authService = {
   },
 };
 
-// Several hooks refetch the same item on one run event; they share a request
-// rather than each making their own. A call may only join a request that has not
-// been sent yet, so its read is never older than the call: at most one request is
-// in flight per id, plus one queued behind it that every later caller joins.
-// Callers get their own shallow copy.
+// Several hooks refetch the same item on one run event. The first call sends at
+// once; calls made while it is in flight share the one request queued behind it,
+// which is sent after it settles. A call only joins a request that has not been
+// sent yet, so its read is never older than the call. Callers get their own
+// shallow copy.
 const workItemRequests = new Map<
   string,
   { inFlight?: Promise<WorkItem>; queued?: Promise<WorkItem> }
@@ -259,9 +259,9 @@ export const workItemService = {
   },
 
   /**
-   * Calls made while nothing is in flight share one request. A call made while one
-   * is in flight joins the single request queued behind it, which is sent after
-   * the current one settles, so the result is never read before the call.
+   * The first call sends at once. Calls made while it is in flight share the one
+   * request queued behind it, which is sent after it settles, so the result is
+   * never read before the call.
    */
   getById: async (id: string): Promise<WorkItem> => {
     const state = workItemRequests.get(id) ?? {};
