@@ -70,6 +70,10 @@ public class ChatController : ControllerBase
         {
             return Conflict(new { error = ex.Message });
         }
+        catch (HttpRequestException ex)
+        {
+            return WorkItemServerUnreachable(ex);
+        }
     }
 
     [HttpPost("{id:guid}/messages")]
@@ -157,6 +161,10 @@ public class ChatController : ControllerBase
         {
             return BadRequest(new { error = ex.Message });
         }
+        catch (HttpRequestException ex)
+        {
+            return WorkItemServerUnreachable(ex);
+        }
     }
 
     /// <summary>
@@ -168,7 +176,15 @@ public class ChatController : ControllerBase
     {
         if (!TryResolveUser(out var userId, out var error)) return error;
         if (!await _chat.ExistsForUserAsync(userId, id, ct)) return NotFound();
-        var result = await follows.FollowAsync(id, request.WorkItemId ?? string.Empty, ct);
+        ChatFollowResult result;
+        try
+        {
+            result = await follows.FollowAsync(id, request.WorkItemId ?? string.Empty, ct);
+        }
+        catch (HttpRequestException ex)
+        {
+            return WorkItemServerUnreachable(ex);
+        }
         return result.Outcome switch
         {
             ChatFollowOutcome.Followed => NoContent(),
@@ -242,6 +258,9 @@ public class ChatController : ControllerBase
             await _runner.DeleteAsync(chat.Id, () => _chat.DeleteAsync(userId, chat.Id, ct));
         return NoContent();
     }
+
+    private ObjectResult WorkItemServerUnreachable(HttpRequestException ex)
+        => StatusCode(503, new { error = "WorkItemServer unreachable", detail = ex.Message });
 
     private bool TryResolveUser(out string userId, out IActionResult error)
     {

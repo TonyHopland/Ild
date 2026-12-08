@@ -621,7 +621,15 @@ public class AgentController : ControllerBase, IActionFilter
     {
         var (chatSessionId, error) = await ResolveChatSessionAsync();
         if (error is not null) return error;
-        var result = await follows.FollowAsync(chatSessionId, request.WorkItemId ?? string.Empty, cancellationToken);
+        ChatFollowResult result;
+        try
+        {
+            result = await follows.FollowAsync(chatSessionId, request.WorkItemId ?? string.Empty, cancellationToken);
+        }
+        catch (HttpRequestException ex)
+        {
+            return WorkItemServerUnreachable(ex);
+        }
         return result.Outcome switch
         {
             ChatFollowOutcome.Followed => Ok(new { followed = true }),
@@ -1275,8 +1283,10 @@ public class AgentController : ControllerBase, IActionFilter
         if (fullText && (Caller.IsExternalAgent || Caller.ChatSessionId is not null))
         {
             var run = await _runs.GetByIdAsync(runId);
-            fullText = run is not null
-                && (await _workControl.AuthorizeAsync(Caller, run.WorkItemId)).Actor is not null;
+            var (actor, refusal) = run is null ? (null, null) : await ControlActorAsync(run.WorkItemId);
+            if (refusal is ObjectResult { StatusCode: StatusCodes.Status503ServiceUnavailable })
+                return refusal;
+            fullText = actor is not null;
         }
 
         var digest = await digests.GetAsync(runId, fullText, cancellationToken);
@@ -1373,7 +1383,15 @@ public class AgentController : ControllerBase, IActionFilter
 
     private async Task<(WorkItemActor? Actor, IActionResult? Error)> ControlActorAsync(string workItemId)
     {
-        var decision = await _workControl.AuthorizeAsync(Caller, workItemId);
+        WorkControlDecision decision;
+        try
+        {
+            decision = await _workControl.AuthorizeAsync(Caller, workItemId);
+        }
+        catch (HttpRequestException ex)
+        {
+            return (null, WorkItemServerUnreachable(ex));
+        }
         return decision.Actor is { } actor
             ? (actor, null)
             : (null, StatusCode(decision.StatusCode, new { error = decision.Error }));
