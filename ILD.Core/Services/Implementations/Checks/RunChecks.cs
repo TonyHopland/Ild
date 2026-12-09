@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Data.Common;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -8,6 +9,7 @@ using ILD.Core.Services.RunHosts;
 using ILD.Data.Entities;
 using ILD.Data.Enums;
 using ILD.Data.Stores.Interfaces;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
@@ -115,8 +117,30 @@ public sealed class RunChecks : IRunChecks
             try { await execution; }
             catch (Exception ex) when (ex is OperationCanceledException or InvalidOperationException) { }
         }
+        ReleaseRun(runId);
         using var scope = _scopes.CreateScope();
         await scope.ServiceProvider.GetRequiredService<ICheckExecutionStore>().CancelUnfinishedAsync(runId);
+    }
+
+    /// <summary>Lets go of what the service holds for a run that has ended or is gone: its lock per check and its cancellation source. A run with a check still in flight keeps them.</summary>
+    public void ReleaseRun(Guid runId)
+    {
+        CancellationTokenSource? token;
+        lock (_gate)
+        {
+            // A check still in flight holds both.
+            if (_inFlight.Keys.Any(k => k.RunId == runId)) return;
+            _runTokens.Remove(runId, out token);
+        }
+        token?.Dispose();
+        foreach (var key in _gates.Keys.Where(k => k.Run == runId).ToList())
+            if (_gates.TryRemove(key, out var gate))
+                gate.Dispose();
+    }
+
+    internal int HeldStateCount
+    {
+        get { lock (_gate) return _runTokens.Count + _gates.Count; }
     }
 
     private CancellationToken TokenOf(Guid runId)
@@ -249,6 +273,7 @@ public sealed class RunChecks : IRunChecks
         if (!await sp.GetRunFiles().DirectoryExistsAsync(workingDirectory, ct))
             throw new InvalidOperationException($"Check '{setup.Check}' has cwd '{setup.Config.Cwd}', which is not a directory in the worktree.");
 
+        CheckLogFiles.DirectoryOf(setup.RunId);
         using var log = new CheckLog(CheckLogFiles.PathOf(setup.RunId, row.Id), _headChars, _tailChars);
         _live[row.Id] = log;
         try
@@ -292,7 +317,7 @@ public sealed class RunChecks : IRunChecks
             using var scope = _scopes.CreateScope();
             await DiscardAsync(scope.ServiceProvider.GetRequiredService<ICheckExecutionStore>(), row);
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is DbException or DbUpdateException or IOException)
         {
             _log.LogWarning(ex, "Could not remove check execution {Id} that never produced a result", row.Id);
         }
@@ -305,7 +330,7 @@ public sealed class RunChecks : IRunChecks
             using var scope = _scopes.CreateScope();
             await scope.ServiceProvider.GetRequiredService<ICheckExecutionStore>().FinishAsync(id, state, null, CancellationToken.None);
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is DbException or DbUpdateException or IOException)
         {
             _log.LogWarning(ex, "Could not mark check execution {Id} {State}", id, state);
         }

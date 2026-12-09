@@ -283,7 +283,10 @@ public class RunChecksTests : IDisposable
         var first = checks.RunAsync(run, "gated", ct: Ct);
         await WaitForAsync(() => Count("gated") == 1);
         var second = checks.RunAsync(run, "gated", ct: Ct);
-        await Task.Delay(300, Ct);
+        await Task.Delay(500, Ct);
+        // A request that did not join would have queued a row of its own behind the lock.
+        Assert.Single(await checks.ListAsync(run, "gated", Ct));
+        Assert.False(second.IsCompleted);
         File.WriteAllText(Path.Combine(_outside, "go"), "");
 
         var executions = await Task.WhenAll(first, second);
@@ -386,9 +389,10 @@ public class RunChecksTests : IDisposable
         Edit("untracked.txt", "new\n");
         Git("add", "src/code.txt");
         Edit("docs/readme.txt", "unstaged\n");
-        var index = await File.ReadAllBytesAsync(Path.Combine(_worktree, ".git", "index"), Ct);
         var head = GitOutput("rev-parse", "HEAD");
         var status = GitOutput("status", "--porcelain");
+        // After `git status`, which may refresh the index itself.
+        var index = await File.ReadAllBytesAsync(Path.Combine(_worktree, ".git", "index"), Ct);
 
         await checks.RunAsync(run, "all", ct: Ct);
 
@@ -408,6 +412,22 @@ public class RunChecksTests : IDisposable
         CheckLogFiles.DeleteForRun(run);
 
         Assert.Null(await checks.ReadLogAsync(run, execution.Id, Ct));
+    }
+
+    [Fact]
+    public async Task A_run_that_ends_lets_go_of_its_locks_and_reading_a_log_makes_no_directory()
+    {
+        var run = NewRun();
+        var checks = Service();
+        var execution = await checks.RunAsync(run, "all", ct: Ct);
+        Assert.True(checks.HeldStateCount > 0);
+
+        checks.ReleaseRun(run);
+        CheckLogFiles.DeleteForRun(run);
+
+        Assert.Equal(0, checks.HeldStateCount);
+        Assert.Null(await checks.ReadLogAsync(run, execution.Id, Ct));
+        Assert.False(Directory.Exists(Path.GetDirectoryName(CheckLogFiles.PathOf(run, execution.Id))));
     }
 
     [Fact]
@@ -492,11 +512,23 @@ public class CheckConfigTests : IDisposable
     [InlineData("""{ "checks": { "t": { "command": "x", "report": { "format": "junit", "path": "/tmp/r.xml" } } } }""", "Check 't' has report path '/tmp/r.xml'")]
     [InlineData("""{ "checks": { "t": { "command": "x", "report": { "format": "junit", "path": "" } } } }""", "Check 't' has an empty report path")]
     [InlineData("""{ "checks": { "t": { "command": 5 } } }""", "ild.config.json is not valid")]
+    [InlineData("""{ "checks": { "t": null } }""", "Check 't' is not an object")]
+    [InlineData("""{ "checks": { "Unit": { "command": "x" }, "unit": { "command": "y" } } }""", "Check name 'unit' is defined twice")]
     public async Task An_invalid_check_is_refused_with_an_error_naming_it(string json, string expected)
     {
         var error = await Assert.ThrowsAsync<InvalidOperationException>(() => LoadAsync(json));
 
         Assert.Contains(expected, error.Message);
+    }
+
+    [Fact]
+    public async Task A_name_longer_than_the_column_that_stores_it_is_refused()
+    {
+        var name = new string('a', PreviewConfigLoader.MaxCheckNameLength + 1);
+
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => LoadAsync($"{{ \"checks\": {{ \"{name}\": {{ \"command\": \"x\" }} }} }}"));
+
+        Assert.Contains($"Check name '{name}' is longer than 128", error.Message);
     }
 
     [Fact]

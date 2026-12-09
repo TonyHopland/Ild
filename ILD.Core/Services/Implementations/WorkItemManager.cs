@@ -1983,6 +1983,7 @@ public class WorkItemManager : IWorkItemManager
             await _runChecks.CancelRunAsync(runId);
         if (workItemId is null || !await _loopRunStore.DeleteAsync(runId)) return false;
         CheckLogFiles.DeleteForRun(runId);
+        _runChecks?.ReleaseRun(runId);
         if (_humanInputProposals is not null && await _humanInputProposals.StalePendingForRunAsync(runId, CancellationToken.None) > 0)
             await _notifier.HumanInputProposalsChangedAsync(workItemId);
         return true;

@@ -64,9 +64,16 @@ internal sealed class PreviewConfigLoader(IRunFiles files)
             throw new InvalidOperationException($"{ConfigFileName} is not valid: {ex.Message}");
         }
 
-        var checks = new Dictionary<string, CheckConfig>(config?.Checks ?? [], StringComparer.OrdinalIgnoreCase);
-        foreach (var (name, check) in checks)
+        // Copied into a case-insensitive dictionary by hand: the deserializer hands back a case-sensitive one.
+        var checks = new Dictionary<string, CheckConfig>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (name, check) in config?.Checks ?? [])
+        {
+            if (check is null)
+                throw new InvalidOperationException($"Check '{name}' is not an object.");
+            if (!checks.TryAdd(name, check))
+                throw new InvalidOperationException($"Check name '{name}' is defined twice (names are not case-sensitive).");
             ValidateCheck(name, check);
+        }
         return checks;
     }
 
@@ -270,11 +277,16 @@ internal sealed class PreviewConfigLoader(IRunFiles files)
             throw new InvalidOperationException($"Preview service '{service.Name}' has invalid healthTimeoutSeconds '{healthTimeout}': it must be between 1 and {MaxHealthTimeoutSeconds}.");
     }
 
+    /// <summary>The most a check name may hold: the length of the column its executions are stored under.</summary>
+    internal const int MaxCheckNameLength = 128;
+
     internal static readonly string[] ReportFormats = ["junit", "trx"];
 
     /// <summary>Every rule a check must satisfy to be run; each error names the check.</summary>
     internal static void ValidateCheck(string name, CheckConfig check)
     {
+        if (name.Length > MaxCheckNameLength)
+            throw new InvalidOperationException($"Check name '{name}' is longer than {MaxCheckNameLength} characters.");
         if (!IsSafeServiceName(name))
             throw new InvalidOperationException($"Check name '{name}' must start with a letter or digit and contain only letters, digits, '.', '_' and '-'.");
         if (string.IsNullOrWhiteSpace(check.Command))

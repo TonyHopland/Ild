@@ -86,6 +86,8 @@ public sealed class FinishedRunCleaner : IFinishedRunCleaner
                 run, sp.GetRequiredService<IRunReclaimer>(), runs, sp.GetRequiredService<IAdapterSessionSnapshotStore>(), _claudeProjects);
             if (outcome == RunCleanupOutcome.ReclaimFailed)
                 _log.LogWarning("Run {RunId} ended but its worktree or branch could not be removed; the retention sweeper retries", runId);
+            if (outcome == RunCleanupOutcome.Cleaned)
+                sp.GetService<IRunChecks>()?.ReleaseRun(runId);
             return outcome == RunCleanupOutcome.Cleaned;
         }
         catch (Exception ex)

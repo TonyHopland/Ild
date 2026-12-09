@@ -1,4 +1,6 @@
 using ILD.Data.Stores.Interfaces;
+using Microsoft.EntityFrameworkCore;
+using System.Data.Common;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -20,7 +22,7 @@ public sealed class CheckExecutionRecovery(IServiceScopeFactory scopes, ILogger<
             if (cancelled > 0)
                 log.LogInformation("Marked {Count} check execution(s) cancelled that an earlier process left unfinished", cancelled);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex) when (ex is DbException or DbUpdateException)
         {
             log.LogWarning(ex, "Could not cancel the check executions an earlier process left unfinished");
         }

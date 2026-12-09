@@ -8,13 +8,13 @@ internal static class CheckLogFiles
 {
     public static string DirectoryOf(Guid runId) => AgentIsolation.CreatePrivateDirectory("checks", runId.ToString("N"));
 
-    public static string PathOf(Guid runId, Guid executionId) => Path.Combine(DirectoryOf(runId), $"{executionId:N}.log");
+    /// <summary>Where the log is, without making its directory: reading a log never creates one.</summary>
+    public static string PathOf(Guid runId, Guid executionId) => Path.Combine(AgentIsolation.PrivateRoot, "checks", runId.ToString("N"), $"{executionId:N}.log");
 
     /// <summary>Removes every log of the run; the logs go with the run.</summary>
     public static void DeleteForRun(Guid runId)
     {
-        var directory = Path.Combine(AgentIsolation.PrivateRoot, "checks", runId.ToString("N"));
-        try { Directory.Delete(directory, recursive: true); }
+        try { Directory.Delete(Path.GetDirectoryName(PathOf(runId, Guid.Empty))!, recursive: true); }
         catch (DirectoryNotFoundException) { }
     }
 

@@ -28,4 +28,7 @@ public interface IRunChecks
 
     /// <summary>Kills the run's checks, waits for them to end and marks them Cancelled.</summary>
     Task CancelRunAsync(Guid runId);
+
+    /// <summary>Lets go of what is held for a run that has ended or been deleted. Nothing is killed: a run with a check still running keeps its state.</summary>
+    void ReleaseRun(Guid runId);
 }
