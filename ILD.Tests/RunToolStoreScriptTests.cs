@@ -1306,6 +1306,77 @@ public sealed class RunToolStoreScriptTests : IDisposable
     }
 
     [Fact]
+    public void A_seen_marker_that_is_a_link_into_another_zone_creates_nothing_there()
+    {
+        var other = Path.Combine(_dir, "seen-other");
+        Directory.CreateDirectory(other);
+        var created = Path.Combine(other, "24.9.9");
+        var zone = Path.Combine(_dir, "seen-zone");
+        Directory.CreateDirectory(Path.Combine(zone, "abcd"));
+        File.CreateSymbolicLink(Path.Combine(zone, ".seen"), created);
+        With(("ILD_TOOLS_ROOT", zone));
+
+        var result = Run("prune", "orphan", "unused-days=30");
+
+        Assert.True(result.ExitCode == 0, result.StdErr);
+        Assert.False(File.Exists(created) || Directory.Exists(created), "a link a repository planted is not written through");
+        Assert.False(new FileInfo(Path.Combine(zone, ".seen")).LinkTarget is not null);
+    }
+
+    [Fact]
+    [System.Runtime.Versioning.UnsupportedOSPlatform("windows")]
+    public void A_trash_link_into_another_zone_is_removed_without_changing_what_it_leads_to()
+    {
+        Assert.SkipUnless(OperatingSystem.IsLinux(), "needs Linux");
+        var victim = Path.Combine(_dir, "trash-victim", "bin");
+        Directory.CreateDirectory(victim);
+        var tool = Path.Combine(victim, "node");
+        File.WriteAllText(tool, "x");
+        File.SetUnixFileMode(tool, UnixFileMode.UserRead | UnixFileMode.UserExecute);
+        File.SetUnixFileMode(victim, UnixFileMode.UserRead | UnixFileMode.UserExecute);
+        var zone = Path.Combine(_dir, "trash-zone");
+        Directory.CreateDirectory(Path.Combine(zone, "abcd", "used"));
+        File.CreateSymbolicLink(Path.Combine(zone, "abcd", ".trash-1-x"), victim);
+        With(("ILD_TOOLS_ROOT", zone));
+        try
+        {
+            var result = Run("prune", "orphan", "unused-days=30");
+
+            Assert.True(result.ExitCode == 0, result.StdErr);
+            Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserExecute, File.GetUnixFileMode(tool));
+            Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserExecute, File.GetUnixFileMode(victim));
+            Assert.False(File.Exists(Path.Combine(zone, "abcd", ".trash-1-x")) || new FileInfo(Path.Combine(zone, "abcd", ".trash-1-x")).LinkTarget is not null);
+        }
+        finally { File.SetUnixFileMode(victim, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute); }
+    }
+
+    [Fact]
+    public void A_folder_with_a_newline_in_its_name_and_a_lock_that_is_a_directory_do_not_stop_a_zone_being_emptied()
+    {
+        Assert.SkipUnless(OperatingSystem.IsLinux(), "needs Linux");
+        var zone = Path.Combine(_dir, "odd-zone");
+        var odd = Path.Combine(zone, "ab\ncd");
+        Directory.CreateDirectory(Path.Combine(odd, "used"));
+        var stamp = Path.Combine(odd, "used", "tool-node@20");
+        File.WriteAllText(stamp, "");
+        Age(stamp, TimeSpan.FromDays(40));
+        var blocked = Path.Combine(zone, "eeee");
+        Directory.CreateDirectory(Path.Combine(blocked, ".store.lock"));
+        Directory.CreateDirectory(Path.Combine(blocked, "used"));
+        var stamp2 = Path.Combine(blocked, "used", "tool-node@20");
+        File.WriteAllText(stamp2, "");
+        Age(stamp2, TimeSpan.FromDays(40));
+        With(("ILD_TOOLS_ROOT", zone));
+
+        var result = Run("prune", "orphan", "unused-days=30");
+
+        Assert.True(result.ExitCode == 0, result.StdErr);
+        Assert.Contains("\"kind\":\"zone\"", result.StdOut);
+        Assert.Empty(Directory.GetFileSystemEntries(zone));
+        Assert.False(Directory.Exists("cd"), "the second half of a split name is not a folder of its own");
+    }
+
+    [Fact]
     public void A_removal_that_fails_leaves_nothing_that_looks_installed_and_the_next_pass_goes_on()
     {
         Run("tool=node@20");

@@ -604,7 +604,8 @@ public static class RunToolStore
 
         # A lock is a file a repository's own scripts can replace with a link into another zone, which a pruner mounting several would
         # follow. Locks are opened for append, which never truncates, and a link is removed first: it is never what is locked.
-        unlink_link() { if [ -L "$1" ]; then rm -f -- "$1"; fi; }
+        # Anything that is not a plain file (a directory or a pipe would hang or fail the open) goes the same way.
+        unlink_link() { if [ -L "$1" ] || { [ -e "$1" ] && [ ! -f "$1" ]; }; then rm -rf -- "$1"; fi; }
 
         # Moved aside, then deleted, as remove_whole does: a delete that fails partway leaves a hidden .trash-* name the next prune
         # clears, never a folder that still looks installed (an agent's .ild-complete, a version mise counts as installed).
@@ -613,7 +614,7 @@ public static class RunToolStore
           bytes="$(size_of "$d")"
           trash="$(dirname "$d")/.trash-$$-$(basename "$d")"
           mv -- "$d" "$trash"
-          chmod -R u+w -- "$trash" 2>/dev/null || true
+          if [ ! -L "$trash" ]; then chmod -R u+w -- "$trash" 2>/dev/null || true; fi
           rm -rf -- "$trash" || echo "ild: $trash could not be deleted; it is cleared at the next pass" >&2
           emit_removed "$d" "${bytes:-0}"
         }
@@ -631,7 +632,7 @@ public static class RunToolStore
         # Starts a zone's count when nothing in it was ever stamped (made before stamps, or by another ILD): true when it did, and
         # the zone is left alone on this pass. What no stamp says cannot be told from a repository in use.
         seed_zone() {
-          if [ -z "$(find "$1" -maxdepth 4 -type f \( -path '*/used/*' -o -path "$1/.seen" \) -print -quit 2>/dev/null)" ]; then touch "$1/.seen"; return 0; fi
+          if [ -z "$(find "$1" -maxdepth 4 -type f \( -path '*/used/*' -o -path "$1/.seen" \) -print -quit 2>/dev/null)" ]; then unlink_link "$1/.seen"; ( set -C; : > "$1/.seen" ) 2>/dev/null || touch -h -- "$1/.seen"; return 0; fi
           return 1
         }
 
@@ -673,17 +674,17 @@ public static class RunToolStore
           while IFS= read -r d; do [ -e "$d" ] && readlink -f -- "$d" >> "$refs"; done < <(sort -u "$refs") || true
 
           if [ -d "$root/mise/installs" ]; then
-            while IFS= read -r d; do
+            while IFS= read -r -d '' d; do
               if ! referenced "$d" && [ "$(age_of "$d")" -gt "$supersede_grace" ]; then remove_path "$d"; fi
-            done < <(find "$root/mise/installs" -mindepth 2 -maxdepth 2 -type d ! -name ".trash-*")
+            done < <(find "$root/mise/installs" -mindepth 2 -maxdepth 2 -type d ! -name ".trash-*" -print0)
             find "$root/mise/installs" -mindepth 2 -maxdepth 2 -xtype l -delete
             find "$root/mise/installs" -mindepth 1 -maxdepth 1 -type d -empty -delete
           fi
 
           if [ -d "$root/nuget-credprovider" ]; then
-            while IFS= read -r d; do
+            while IFS= read -r -d '' d; do
               if ! referenced "$d" && [ "$(age_of "$d")" -gt "$supersede_grace" ]; then remove_path "$d"; rm -f -- "$d.lock"; fi
-            done < <(find "$root/nuget-credprovider" -mindepth 2 -maxdepth 2 -type d ! -name ".trash-*")
+            done < <(find "$root/nuget-credprovider" -mindepth 2 -maxdepth 2 -type d ! -name ".trash-*" -print0)
             for l in "$root"/nuget-credprovider/*/*.lock; do
               [ -e "$l" ] && [ ! -e "${l%.lock}" ] && rm -f -- "$l"
             done
@@ -691,13 +692,13 @@ public static class RunToolStore
           fi
 
           if [ -d "$root/agents" ]; then
-            while IFS= read -r d; do
+            while IFS= read -r -d '' d; do
               referenced "$d" && continue
               key="$(basename "$(dirname "$d")")"; base="agent-$key-$(basename "$d")"; stamp="$(stamp_for "$base")"
               if [ ! -e "$stamp" ]; then touch_used "$base"
               elif [ "$(age_of "$stamp")" -gt "$agent_grace" ]; then remove_path "$d"; rm -f -- "$d.lock" "$stamp"
               fi
-            done < <(find "$root/agents" -mindepth 2 -maxdepth 2 -type d ! -name ".trash-*")
+            done < <(find "$root/agents" -mindepth 2 -maxdepth 2 -type d ! -name ".trash-*" -print0)
             find "$root/agents" -mindepth 1 -maxdepth 1 -type d -empty -delete
           fi
 
@@ -722,14 +723,14 @@ public static class RunToolStore
           trash="$(dirname "$d")/.trash-$$-$(basename "$d")"
           bytes="$(size_of "$d")"
           mv -- "$d" "$trash"
-          chmod -R u+w -- "$trash" 2>/dev/null || true
+          if [ ! -L "$trash" ]; then chmod -R u+w -- "$trash" 2>/dev/null || true; fi
           rm -rf -- "$trash"
           emit_removed "$d" "${bytes:-0}"
         }
 
         # What a killed or failed prune left moved aside, wherever in a store it was.
         clear_trash() {
-          find "$1" -mindepth 1 -maxdepth 4 -name '.trash-*' -prune -exec chmod -R u+w -- {} + 2>/dev/null || true
+          find "$1" -mindepth 1 -maxdepth 4 -name '.trash-*' -type d -prune -exec chmod -R u+w -- {} + 2>/dev/null || true
           find "$1" -mindepth 1 -maxdepth 4 -name '.trash-*' -prune -exec rm -rf -- {} + 2>/dev/null || true
         }
 
@@ -761,11 +762,11 @@ public static class RunToolStore
         # Empties a zone of a repository ILD no longer has: each folder of a set of specs under its own lock, as any removal of one.
         empty_zone() {
           local zone="$1" f
-          while IFS= read -r f; do
+          while IFS= read -r -d '' f; do
             unlink_link "$f/.store.lock"; exec 7>>"$f/.store.lock"
             if flock -x -w "${ILD_PRUNE_LOCK_SECONDS:-5}" 7; then remove_whole "$f"; else echo "ild: $f is being installed into; it is pruned at the next pass" >&2; fi
             exec 7>&-
-          done < <(find "$zone" -mindepth 1 -maxdepth 1 -type d)
+          done < <(find "$zone" -mindepth 1 -maxdepth 1 -type d -print0)
           find "$zone" -mindepth 1 -maxdepth 1 ! -type d -delete
         }
 
@@ -775,7 +776,7 @@ public static class RunToolStore
           local zone="$1" unused_days="$2"
           clear_trash "$zone"
           if [ "$unused_days" -le 0 ] || seed_zone "$zone" || [ "$(idle_for "$zone")" -le $(( unused_days * 86400 )) ]; then return 0; fi
-          empty_zone "$zone"
+          empty_zone "$zone" || echo "ild: $zone could not be emptied; it is tried again at the next pass" >&2
           if [ -z "$(find "$zone" -mindepth 1 -maxdepth 1 -print -quit)" ]; then jq -cn --arg path "$zone" '{kind: "zone", path: $path, bytes: 0}'; fi
         }
 
@@ -791,7 +792,7 @@ public static class RunToolStore
             case " $* " in
               *" $name "*) jq -cn --arg id "$name" '{kind: "present", id: $id}' ;;
               *) if [ "$unused_days" -gt 0 ] && ! seed_zone "$d" && [ "$(idle_for "$d")" -gt $(( unused_days * 86400 )) ]; then
-                   empty_zone "$d"
+                   empty_zone "$d" || echo "ild: $d could not be emptied; it is tried again at the next pass" >&2
                    rmdir "$d" 2>/dev/null && emit_removed "$d" 0 || true
                  fi ;;
             esac
