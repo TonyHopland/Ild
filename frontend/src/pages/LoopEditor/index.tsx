@@ -1,5 +1,5 @@
 import "./LoopEditor.css";
-import { useState, useEffect, useCallback, useRef, useMemo } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import { useNavigate, useParams } from "react-router";
 import {
   ReactFlow,
@@ -43,23 +43,13 @@ import {
   checkEdgeConstraints,
   buildEdge,
   appendEdge,
-  nodeHasNamedOutputs,
   updateOutputEdges,
   LOOP_EDGE_TYPE,
 } from "../../utils/edgeUtils";
 import {
-  applyOutputChoices,
   fixedNamedOutputs,
-  hasSettingsProblems,
   initialOutputs,
-  mergeOutputs,
   namedOutputNames,
-  nodeSettingsProblems,
-  outputRenames,
-  outputRowsOf,
-  outputsAreDerived,
-  routedOutputNames,
-  unroutedRows,
   outputColorOf,
   outputConfirmationOf,
   outputDefaultOf,
@@ -69,20 +59,15 @@ import {
   wiredOutputsOf,
   wiredSuccessFailureOf,
   type FixedOutputs,
-  type OutputChoice,
-  type OutputRow,
 } from "../../utils/nodeOutputs";
 import {
-  type AiMatchRule,
   type AiToolDefinition,
   type AiProvider,
-  type ConditionCase,
   type LoopNode,
   type LoopNodeEdge,
   type LoopTemplate,
   type LoopTemplateExport,
   type ChatLoopUpdatePayload,
-  type VariableAssignment,
   EdgeType,
   NodeType,
   RecoveryPolicy,
@@ -97,14 +82,18 @@ import ExportGlobalVariablesModal from "./components/ExportGlobalVariablesModal"
 import GlobalVariableConflictModal from "./components/GlobalVariableConflictModal";
 import ImportConflictModal from "./components/ImportConflictModal";
 import ImportFeedbackPanel from "./components/ImportFeedbackPanel";
+import {
+  useNodeSettingsDraft,
+  CONDITION_DEFAULT_CASE,
+  CONDITION_DEFAULT_EDGE,
+  CONDITION_DEFAULT_TEMPLATE,
+} from "./useNodeSettingsDraft";
 import { useLoopImportExport } from "./useLoopImportExport";
 import { useProposalReview, type SavedFrom } from "./useProposalReview";
-import type { LoopTemplateVersion, NodeSettingsSnapshot, SessionPlaceholderUsage } from "./types";
+import type { LoopTemplateVersion, SessionPlaceholderUsage } from "./types";
 import { loadErrorMessage } from "./utils/loadErrorMessage";
 import { validateLoopGraphLocally } from "./utils/loopGraphValidation";
-import { isTemplatedSessionName, sessionPlaceholderError } from "./utils/sessionPlaceholder";
-import { resolveProviderForTag } from "../../utils/providerTags";
-import { resolveToolSelection } from "./utils/toolSelection";
+import { isTemplatedSessionName } from "./utils/sessionPlaceholder";
 
 /**
  * The export of `template` as the canvas holds it right after opening it, so it
@@ -142,19 +131,6 @@ const paletteItems = [
   { type: NodeType.Cleanup, label: "Cleanup" },
 ];
 
-/** Pass-through default for a Condition node's Subject and Output templates. */
-const CONDITION_DEFAULT_TEMPLATE = "{{Node.Input}}";
-/** A new Condition switch starts with one TextMatches case routing to "true". */
-const CONDITION_DEFAULT_CASE: ConditionCase = {
-  variant: "TextMatches",
-  subject: "",
-  pattern: "",
-  tag: "",
-  edgeName: "true",
-};
-/** A new Condition switch's default edge, taken when no case matches. */
-const CONDITION_DEFAULT_EDGE = "false";
-
 function collectSessionPlaceholderUsages(nodes: Node[]): SessionPlaceholderUsage[] {
   const counts = new Map<string, number>();
 
@@ -179,61 +155,6 @@ function collectSessionPlaceholderUsages(nodes: Node[]): SessionPlaceholderUsage
   return Array.from(counts.entries())
     .map(([name, count]) => ({ name, count, templated: isTemplatedSessionName(name) }))
     .sort((left, right) => left.name.localeCompare(right.name));
-}
-
-/** Reads an AI node's ordered output-match rules from its config. */
-function readMatchRules(config: Record<string, unknown>): AiMatchRule[] {
-  const rules = config.matchRules;
-  if (!Array.isArray(rules)) return [];
-  return rules
-    .map((rule) => ({
-      pattern: String((rule as AiMatchRule)?.pattern ?? ""),
-      edgeName: String((rule as AiMatchRule)?.edgeName ?? ""),
-    }))
-    .filter((rule) => rule.pattern !== "" || rule.edgeName !== "");
-}
-
-/**
- * Reads a Condition switch's ordered cases from its config. A node with no
- * `cases` yet (a freshly dropped node whose defaults have not been written)
- * opens on a single starter case. (Pre-switch true/false configs are upgraded
- * by the backend's one-time migration, so no legacy shape reaches the editor.)
- */
-function readConditionCases(config: Record<string, unknown>): ConditionCase[] {
-  const raw = config.cases;
-  if (Array.isArray(raw)) {
-    return raw.map((c) => ({
-      variant: String((c as ConditionCase)?.variant ?? CONDITION_DEFAULT_CASE.variant),
-      subject: String((c as ConditionCase)?.subject ?? ""),
-      pattern: String((c as ConditionCase)?.pattern ?? ""),
-      tag: String((c as ConditionCase)?.tag ?? ""),
-      edgeName: String((c as ConditionCase)?.edgeName ?? ""),
-    }));
-  }
-  return [{ ...CONDITION_DEFAULT_CASE }];
-}
-
-/**
- * Reads a Set Variable node's assignments. A node with none yet opens with one
- * empty row to fill in.
- */
-function readAssignments(config: Record<string, unknown>): VariableAssignment[] {
-  const raw = config.assignments;
-  if (Array.isArray(raw) && raw.length > 0) {
-    return raw.map((a) => ({
-      name: String((a as VariableAssignment)?.name ?? ""),
-      value: String((a as VariableAssignment)?.value ?? ""),
-    }));
-  }
-  return [{ name: "", value: "" }];
-}
-
-/**
- * Reads a Condition switch's default output. A missing one reads as blank,
- * which the settings show as an error to fix rather than filling in a guess.
- */
-function readConditionDefaultEdge(config: Record<string, unknown>): string {
-  return typeof config.defaultEdge === "string" ? config.defaultEdge : "";
 }
 
 export default function LoopEditor() {
@@ -280,29 +201,52 @@ export default function LoopEditor() {
   const [edgeError, setEdgeError] = useState<string | null>(null);
   const [showEdgeDeletePanel, setShowEdgeDeletePanel] = useState(false);
   const [showNodeSettingsModal, setShowNodeSettingsModal] = useState(false);
-  const [nodeLabel, setNodeLabel] = useState("");
-  const [cmdCommand, setCmdCommand] = useState("");
-  const [aiPrompt, setAiPrompt] = useState("");
-  const [aiProviderTag, setAiProviderTag] = useState("");
-  const [aiTools, setAiTools] = useState<string[]>([]);
-  const [aiMatchRules, setAiMatchRules] = useState<AiMatchRule[]>([]);
-  const [outputRows, setOutputRows] = useState<OutputRow[]>([]);
-  // The choices made in this edit for outputs that have no row: success,
-  // failure and the fixed outputs the node does not declare yet.
-  const [outputChoices, setOutputChoices] = useState<ReadonlyMap<string, OutputChoice>>(new Map());
-  const [aiUseSession, setAiUseSession] = useState(false);
-  const [aiSessionPlaceholder, setAiSessionPlaceholder] = useState("");
-  const [aiForkFromPlaceholder, setAiForkFromPlaceholder] = useState("");
-  const [startCreateWorktree, setStartCreateWorktree] = useState(true);
-  const [startRunInstall, setStartRunInstall] = useState(false);
-  const [humanInputLabel, setHumanInputLabel] = useState("");
-  const [humanPrompt, setHumanPrompt] = useState("");
-  const [promptNodePrompt, setPromptNodePrompt] = useState("");
-  const [prDescriptionTemplate, setPrDescriptionTemplate] = useState("");
-  const [conditionCases, setConditionCases] = useState<ConditionCase[]>([]);
-  const [conditionDefaultEdge, setConditionDefaultEdge] = useState("");
-  const [conditionOutput, setConditionOutput] = useState(CONDITION_DEFAULT_TEMPLATE);
-  const [assignments, setAssignments] = useState<VariableAssignment[]>([]);
+  const [aiProviders, setAiProviders] = useState<AiProvider[]>([]);
+  const [fixedOutputs, setFixedOutputs] = useState<FixedOutputs>(new Map());
+  const draft = useNodeSettingsDraft(aiProviders, fixedOutputs);
+  const {
+    nodeLabel,
+    setNodeLabel,
+    cmdCommand,
+    setCmdCommand,
+    aiPrompt,
+    setAiPrompt,
+    aiProviderTag,
+    aiTools,
+    setAiTools,
+    aiMatchRules,
+    setAiMatchRules,
+    outputRows,
+    setOutputRows,
+    outputChoices,
+    aiUseSession,
+    setAiUseSession,
+    aiSessionPlaceholder,
+    setAiSessionPlaceholder,
+    aiForkFromPlaceholder,
+    setAiForkFromPlaceholder,
+    startCreateWorktree,
+    setStartCreateWorktree,
+    startRunInstall,
+    setStartRunInstall,
+    humanInputLabel,
+    setHumanInputLabel,
+    humanPrompt,
+    setHumanPrompt,
+    promptNodePrompt,
+    setPromptNodePrompt,
+    prDescriptionTemplate,
+    setPrDescriptionTemplate,
+    conditionCases,
+    setConditionCases,
+    conditionDefaultEdge,
+    setConditionDefaultEdge,
+    conditionOutput,
+    setConditionOutput,
+    assignments,
+    setAssignments,
+    resolvedAiProvider,
+  } = draft;
   const [labelError, setLabelError] = useState<string | null>(null);
   const [saveSuccess, setSaveSuccess] = useState(false);
   const [validationErrors, setValidationErrors] = useState<string[]>([]);
@@ -313,7 +257,6 @@ export default function LoopEditor() {
   const [showVersionHistory, setShowVersionHistory] = useState(false);
   const [versionHistory, setVersionHistory] = useState<LoopTemplateVersion[]>([]);
   const [readOnlyVersion, setReadOnlyVersion] = useState<number | null>(null);
-  const [aiProviders, setAiProviders] = useState<AiProvider[]>([]);
   const [globalNames, setGlobalNames] = useState<string[]>([]);
   const [errorText, setErrorText] = useState("");
   const [isSaving, setIsSaving] = useState(false);
@@ -337,8 +280,6 @@ export default function LoopEditor() {
   const pendingProposalCounts = usePendingLoopTemplateProposalCounts();
   const [sidebarVisible, setSidebarVisible] = useState(true);
   const [showArchived, setShowArchived] = useState(false);
-  const [originalNodeConfig, setOriginalNodeConfig] = useState<NodeSettingsSnapshot | null>(null);
-  const [fixedOutputs, setFixedOutputs] = useState<FixedOutputs>(new Map());
 
   const templatesRef = useRef<LoopTemplate[]>([]);
 
@@ -352,10 +293,6 @@ export default function LoopEditor() {
   const sessionPlaceholderUsages = collectSessionPlaceholderUsages(nodes);
   const selectedPlaceholderUsage = sessionPlaceholderUsages.find(
     (entry) => entry.name === aiSessionPlaceholder.trim(),
-  );
-  const resolvedAiProvider = useMemo(
-    () => resolveProviderForTag(aiProviders, aiProviderTag).provider,
-    [aiProviders, aiProviderTag],
   );
   const availableAiTools: AiToolDefinition[] = resolvedAiProvider?.supportedTools ?? [];
 
@@ -1013,280 +950,36 @@ export default function LoopEditor() {
       setSelectedNode(node);
       setSelectedEdge(null);
       setShowEdgeDeletePanel(false);
-
-      const data = node.data as {
-        label: string;
-        type: string;
-        config?: Record<string, unknown>;
-      };
-      const config = data.config || {};
-      const nodeAiProviderTag = (config.aiProviderTag as string) || "";
-      const activeProvider = resolveProviderForTag(aiProviders, nodeAiProviderTag).provider;
-      const resolvedAiTools = resolveToolSelection(activeProvider, config.toolAllowlist);
-      const nodeOutputRows = outputRowsOf(data.type as NodeType, config);
-
-      setNodeLabel(data.label || "");
-      setCmdCommand((config.command as string) || "");
-      setAiPrompt((config.prompt as string) || "");
-      setAiProviderTag(nodeAiProviderTag);
-      setAiTools(resolvedAiTools);
-      setAiMatchRules(readMatchRules(config));
-      setOutputRows(nodeOutputRows);
-      setOutputChoices(new Map());
-      setAiUseSession((config.useSession as boolean | undefined) ?? false);
-      setAiSessionPlaceholder((config.sessionPlaceholder as string) || "");
-      setAiForkFromPlaceholder((config.forkFromPlaceholder as string) || "");
-      setStartCreateWorktree((config.createWorktree as boolean) ?? true);
-      setStartRunInstall((config.runInstall as boolean) ?? false);
-      setHumanInputLabel((config.inputLabel as string) || "");
-      setHumanPrompt((config.prompt as string) || "");
-      setPromptNodePrompt((config.prompt as string) || "");
-      setPrDescriptionTemplate((config.prDescriptionTemplate as string) || "");
-      setConditionCases(readConditionCases(config));
-      setConditionDefaultEdge(readConditionDefaultEdge(config));
-      setConditionOutput((config.output as string) ?? CONDITION_DEFAULT_TEMPLATE);
-      setAssignments(readAssignments(config));
-
-      setOriginalNodeConfig({
-        label: data.label || "",
-        cmdCommand: (config.command as string) || "",
-        aiPrompt: (config.prompt as string) || "",
-        aiProviderTag: nodeAiProviderTag,
-        aiTools: resolvedAiTools,
-        aiMatchRules: readMatchRules(config),
-        outputRows: nodeOutputRows,
-        aiUseSession: (config.useSession as boolean | undefined) ?? false,
-        aiSessionPlaceholder: (config.sessionPlaceholder as string) || "",
-        aiForkFromPlaceholder: (config.forkFromPlaceholder as string) || "",
-        startCreateWorktree: (config.createWorktree as boolean) ?? true,
-        startRunInstall: (config.runInstall as boolean) ?? false,
-        humanInputLabel: (config.inputLabel as string) || "",
-        humanPrompt: (config.prompt as string) || "",
-        promptNodePrompt: (config.prompt as string) || "",
-        prDescriptionTemplate: (config.prDescriptionTemplate as string) || "",
-        conditionCases: readConditionCases(config),
-        conditionDefaultEdge: readConditionDefaultEdge(config),
-        conditionOutput: (config.output as string) ?? CONDITION_DEFAULT_TEMPLATE,
-        assignments: readAssignments(config),
-      });
+      draft.open(node);
       setShowNodeSettingsModal(true);
     },
-    [aiProviders],
+    [draft.open],
   );
 
-  // A keystroke that still resolves to the same provider keeps the node's
-  // allowlist; only a change of provider resets it.
-  const handleAiProviderTagChange = useCallback(
-    (nextTag: string) => {
-      setAiProviderTag(nextTag);
-      const next = resolveProviderForTag(aiProviders, nextTag).provider;
-      if (next?.id === resolvedAiProvider?.id) return;
-      setAiTools(resolveToolSelection(next, undefined));
-    },
-    [aiProviders, resolvedAiProvider],
-  );
-
-  const handleSaveNodeSettings = useCallback(() => {
+  const handleSaveNodeSettings = () => {
     if (!selectedNode) return;
-    const selectedNodeType = (selectedNode.data as { type: string }).type;
-
-    // The modal shows these problems where they are; saving is refused here as
-    // well, so nothing the server would reject reaches the canvas.
-    const problems = nodeSettingsProblems(selectedNodeType as NodeType, {
-      rows: outputRows,
-      fixed: fixedNamedOutputs(selectedNodeType as NodeType, fixedOutputs),
-      matchRules: aiMatchRules,
-      cases: conditionCases,
-      defaultEdge: conditionDefaultEdge,
-    });
-    if (hasSettingsProblems(problems)) return;
-
-    if (selectedNodeType === NodeType.AI && aiUseSession && !aiSessionPlaceholder.trim()) {
-      setErrorText("AI nodes with Use Session enabled must set a session placeholder.");
+    const result = draft.save(selectedNode);
+    if (result.status === "problems") return;
+    if (result.status === "refused") {
+      setErrorText(result.error);
       return;
     }
-
-    // Session names are templated on a narrower grammar than prompts. The
-    // server rejects the same shapes; catching them here saves a save round
-    // trip, and — unlike a silent rewrite — leaves the author's text intact.
-    if (selectedNodeType === NodeType.AI && aiUseSession) {
-      const placeholderError =
-        sessionPlaceholderError("Session name", aiSessionPlaceholder) ??
-        sessionPlaceholderError("Fork from", aiForkFromPlaceholder);
-      if (placeholderError) {
-        setErrorText(placeholderError);
-        return;
-      }
-    }
-
-    // A renamed output takes the references to it along: this node's rules,
-    // cases and default, and the Custom edges wired from it. A deleted one
-    // takes its Custom edges with it; the dialog that confirmed the delete has
-    // already removed its rules and cases.
-    const derived = outputsAreDerived(selectedNodeType as NodeType);
-    const dropped = derived
-      ? unroutedRows(
-          outputRows,
-          routedOutputNames(selectedNodeType as NodeType, {
-            matchRules: aiMatchRules,
-            cases: conditionCases,
-            defaultEdge: conditionDefaultEdge,
-          }),
-        )
-      : [];
-    const savedRows = outputRows.filter((row) => !dropped.includes(row));
-    const renames = outputRenames(savedRows);
-    const kept = new Set(savedRows.map((row) => row.originalName));
-    const deleted = new Set(
-      (originalNodeConfig?.outputRows ?? [])
-        .map((row) => row.originalName)
-        .filter((name): name is string => name !== null && !kept.has(name)),
-    );
-    let referenced: string[] = [];
-
-    const config: Record<string, unknown> = {};
-    if (selectedNodeType === NodeType.Cmd) {
-      config.command = cmdCommand;
-    } else if (selectedNodeType === NodeType.AI) {
-      config.prompt = aiPrompt;
-      config.useSession = aiUseSession;
-      config.aiProviderTag = aiProviderTag.trim() || undefined;
-      config.aiProviderId = undefined;
-      config.toolAllowlist = aiTools;
-      config.adapterConfig = undefined;
-      const cleanRules = aiMatchRules
-        .map((rule) => ({ pattern: rule.pattern.trim(), edgeName: rule.edgeName.trim() }))
-        .filter((rule) => rule.pattern !== "" && rule.edgeName !== "");
-      config.matchRules = cleanRules;
-      referenced = cleanRules.map((rule) => rule.edgeName);
-      config.sessionPlaceholder = aiUseSession ? aiSessionPlaceholder.trim() : undefined;
-      // A fork-from source is only meaningful with a managed session; an empty
-      // value clears it so the node grows its session in place.
-      const trimmedForkFrom = aiForkFromPlaceholder.trim();
-      config.forkFromPlaceholder = aiUseSession && trimmedForkFrom ? trimmedForkFrom : undefined;
-    } else if (selectedNodeType === NodeType.Start) {
-      config.createWorktree = startCreateWorktree;
-      config.runInstall = startRunInstall;
-    } else if (selectedNodeType === NodeType.Human) {
-      config.inputLabel = humanInputLabel;
-      if (humanPrompt) config.prompt = humanPrompt;
-    } else if (selectedNodeType === NodeType.Prompt) {
-      if (promptNodePrompt) config.prompt = promptNodePrompt;
-    } else if (selectedNodeType === NodeType.PR) {
-      if (prDescriptionTemplate) config.prDescriptionTemplate = prDescriptionTemplate;
-      config.prCommentTemplate = undefined;
-    } else if (selectedNodeType === NodeType.Condition) {
-      // Persist the switch: each case keeps only the params its variant uses,
-      // plus the default edge and pass-through output. Clear the legacy
-      // top-level predicate keys so a migrated node never keeps stale
-      // variant/subject/pattern/tag behind.
-      config.cases = conditionCases.map((c) => {
-        const variant = c.variant.trim() || CONDITION_DEFAULT_CASE.variant;
-        const persisted: Record<string, unknown> = { variant, edgeName: c.edgeName.trim() };
-        // Include only the params the chosen variant uses (PrExists uses none),
-        // matching the shape the backend migrator writes and the executor reads.
-        if (variant === "TextMatches") {
-          persisted.subject = c.subject.trim() || CONDITION_DEFAULT_TEMPLATE;
-          persisted.pattern = c.pattern;
-        } else if (variant === "HasTag") {
-          persisted.tag = c.tag.trim();
-        }
-        return persisted;
-      });
-      const defaultEdge = conditionDefaultEdge.trim();
-      config.defaultEdge = defaultEdge;
-      referenced = [...conditionCases.map((c) => c.edgeName.trim()), defaultEdge];
-      config.output = conditionOutput.trim() || CONDITION_DEFAULT_TEMPLATE;
-      config.variant = undefined;
-      config.subject = undefined;
-      config.pattern = undefined;
-      config.tag = undefined;
-    } else if (selectedNodeType === NodeType.SetVariable) {
-      config.assignments = assignments.map(({ name, value }) => ({ name, value }));
-    }
-
     setNodes((currentNodes) =>
-      currentNodes.map((node) => {
-        if (node.id !== selectedNode.id) return node;
-        const current = (node.data as { config?: Record<string, unknown> }).config;
-        const type = selectedNodeType as NodeType;
-        const named = nodeHasNamedOutputs(type);
-        const chosen = applyOutputChoices(
-          named ? mergeOutputs(current?.outputs, savedRows, referenced) : current?.outputs,
-          type,
-          fixedOutputs.get(type) ?? [],
-          outputChoices,
-        );
-        const outputs =
-          named || Array.isArray(current?.outputs) || chosen.length > 0 ? { outputs: chosen } : {};
-        return {
-          ...node,
-          data: { ...node.data, label: nodeLabel, config: { ...current, ...config, ...outputs } },
-        };
-      }),
+      currentNodes.map((node) => (node.id === selectedNode.id ? result.apply(node) : node)),
     );
-    setEdges((currentEdges) => updateOutputEdges(currentEdges, selectedNode.id, renames, deleted));
+    setEdges((currentEdges) =>
+      updateOutputEdges(currentEdges, selectedNode.id, result.renames, result.deleted),
+    );
 
     setSelectedNode(null);
     setShowNodeSettingsModal(false);
-    setOriginalNodeConfig(null);
-  }, [
-    selectedNode,
-    aiProviderTag,
-    aiPrompt,
-    aiMatchRules,
-    outputRows,
-    outputChoices,
-    originalNodeConfig,
-    fixedOutputs,
-    aiSessionPlaceholder,
-    aiForkFromPlaceholder,
-    aiTools,
-    aiUseSession,
-    cmdCommand,
-    humanInputLabel,
-    humanPrompt,
-    nodeLabel,
-    prDescriptionTemplate,
-    promptNodePrompt,
-    conditionCases,
-    conditionDefaultEdge,
-    conditionOutput,
-    assignments,
-    setNodes,
-    setEdges,
-    startCreateWorktree,
-    startRunInstall,
-  ]);
+  };
 
-  const handleCancelNodeSettings = useCallback(() => {
-    if (originalNodeConfig) {
-      setNodeLabel(originalNodeConfig.label);
-      setCmdCommand(originalNodeConfig.cmdCommand);
-      setAiPrompt(originalNodeConfig.aiPrompt);
-      setAiProviderTag(originalNodeConfig.aiProviderTag);
-      setAiTools(originalNodeConfig.aiTools);
-      setAiMatchRules(originalNodeConfig.aiMatchRules);
-      setOutputRows(originalNodeConfig.outputRows);
-      setAiUseSession(originalNodeConfig.aiUseSession);
-      setAiSessionPlaceholder(originalNodeConfig.aiSessionPlaceholder);
-      setAiForkFromPlaceholder(originalNodeConfig.aiForkFromPlaceholder);
-      setStartCreateWorktree(originalNodeConfig.startCreateWorktree);
-      setStartRunInstall(originalNodeConfig.startRunInstall);
-      setHumanInputLabel(originalNodeConfig.humanInputLabel);
-      setHumanPrompt(originalNodeConfig.humanPrompt);
-      setPromptNodePrompt(originalNodeConfig.promptNodePrompt);
-      setPrDescriptionTemplate(originalNodeConfig.prDescriptionTemplate);
-      setConditionCases(originalNodeConfig.conditionCases);
-      setConditionDefaultEdge(originalNodeConfig.conditionDefaultEdge);
-      setConditionOutput(originalNodeConfig.conditionOutput);
-      setAssignments(originalNodeConfig.assignments);
-    }
-
+  const handleCancelNodeSettings = () => {
+    draft.discard();
     setSelectedNode(null);
     setShowNodeSettingsModal(false);
-    setOriginalNodeConfig(null);
-  }, [originalNodeConfig]);
+  };
 
   const validateLabel = useCallback(
     (label: string) => {
@@ -1733,15 +1426,11 @@ export default function LoopEditor() {
                       onNodeLabelChange={setNodeLabel}
                       onCmdCommandChange={setCmdCommand}
                       onAiPromptChange={setAiPrompt}
-                      onAiProviderTagChange={handleAiProviderTagChange}
+                      onAiProviderTagChange={draft.changeAiProviderTag}
                       onAiToolsChange={setAiTools}
                       onAiMatchRulesChange={setAiMatchRules}
                       onOutputRowsChange={setOutputRows}
-                      onOutputChoiceChange={(name, choice) =>
-                        setOutputChoices((choices) =>
-                          new Map(choices).set(name, { ...choices.get(name), ...choice }),
-                        )
-                      }
+                      onOutputChoiceChange={draft.changeOutputChoice}
                       onAiUseSessionChange={setAiUseSession}
                       onAiSessionPlaceholderChange={setAiSessionPlaceholder}
                       onAiForkFromPlaceholderChange={setAiForkFromPlaceholder}
