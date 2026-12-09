@@ -55,6 +55,12 @@ public sealed class IsolatedRunHostCommandTests : IDisposable
         await process.WaitForExitAsync(Ct);
     }
 
+    private static async Task WaitForAsync(Func<bool> condition)
+    {
+        var until = DateTime.UtcNow.AddSeconds(10);
+        while (!condition() && DateTime.UtcNow < until) await Task.Delay(10, Ct);
+    }
+
     // -- Environment -------------------------------------------------------------
 
     [Fact]
@@ -211,6 +217,112 @@ public sealed class IsolatedRunHostCommandTests : IDisposable
         Assert.Contains(staged, exec.Command);
         Assert.Contains("CFG=--c=" + staged, exec.Env);
         Assert.DoesNotContain(exec.Env.Concat(exec.Command), c => c.Contains(readRoot, StringComparison.Ordinal));
+    }
+
+    private (string ReadRoot, string Session, string Config) WriteSessionAndConfig()
+    {
+        var readRoot = Path.Combine(_scratch, "agent-read");
+        Directory.CreateDirectory(Path.Combine(readRoot, "ild-mcp-config"));
+        var session = Path.Combine(readRoot, "ild-mcp-config", $"ild-opencode-session-{_run:N}-1.json");
+        var config = Path.Combine(readRoot, "ild-mcp-config", $"opencode-{_run:N}-1.json");
+        File.WriteAllText(session, "{\"session\":true}");
+        File.WriteAllText(config, "{\"mcp\":true}");
+        return (readRoot, session, config);
+    }
+
+    private static bool Removes(InMemoryExec exec, string path) => exec.Command.Contains("rm -f -- \"$@\"") && exec.Command.Contains(path);
+
+    [Fact]
+    public async Task A_file_a_launch_reads_once_is_removed_from_the_run_when_the_launch_ends()
+    {
+        var (readRoot, session, config) = WriteSessionAndConfig();
+        var written = new Dictionary<string, string>();
+        var host = AgentReadHost(readRoot, written);
+        var psi = Command(WorkingDirectory, "opencode", "import", session);
+
+        await RunAsync(host, RunCommand.Agent(psi, _run, null, NetworkMode.Off, null, [config, session]) with { FilesReadOnce = [session] });
+
+        var staged = $"{RunPaths.AgentReadDirectory}/ild-mcp-config/ild-opencode-session-{_run:N}-1.json";
+        Assert.Equal("{\"session\":true}", written[staged]);
+        // The files are removed after the exit is reported.
+        await WaitForAsync(() => host.Execs.Any(exec => Removes(exec, staged)));
+        Assert.Single(host.Execs, exec => Removes(exec, staged));
+        Assert.DoesNotContain(host.Execs, exec => Removes(exec, $"{RunPaths.AgentReadDirectory}/ild-mcp-config/opencode-{_run:N}-1.json"));
+    }
+
+    [Fact]
+    public async Task A_file_that_does_not_fit_in_the_run_fails_the_launch_and_is_not_left_there()
+    {
+        var (readRoot, session, _) = WriteSessionAndConfig();
+        var staged = $"{RunPaths.AgentReadDirectory}/ild-mcp-config/ild-opencode-session-{_run:N}-1.json";
+        var host = NewHost(readRoot);
+        host.OnExec = async exec =>
+        {
+            if (exec.WantsStdin) await exec.ReadStdinToEndAsync();
+            var failing = exec.WantsStdin && exec.Command.Contains(staged);
+            if (failing) await exec.WriteStderrAsync("sh: write error: No space left on device\n");
+            await exec.ExitAsync(failing ? 1 : 0);
+        };
+        var psi = Command(WorkingDirectory, "opencode", "import", session);
+
+        await Assert.ThrowsAsync<RunFileDoesNotFitException>(() => host.StartCommandAsync(
+            RunCommand.Agent(psi, _run, null, NetworkMode.Off, null, [session]) with { FilesReadOnce = [session] }, Ct));
+
+        Assert.Contains(host.Execs, exec => Removes(exec, staged));
+        Assert.DoesNotContain(host.Execs, exec => exec.Command.Contains("opencode"));
+    }
+
+    [Fact]
+    public async Task A_write_over_the_disk_quota_is_reported_as_not_fitting()
+    {
+        var (readRoot, session, _) = WriteSessionAndConfig();
+        var host = NewHost(readRoot);
+        host.OnExec = async exec =>
+        {
+            if (exec.WantsStdin) await exec.ReadStdinToEndAsync();
+            if (exec.WantsStdin) await exec.WriteStderrAsync("sh: write error: Disk quota exceeded\n");
+            await exec.ExitAsync(exec.WantsStdin ? 1 : 0);
+        };
+        var psi = Command(WorkingDirectory, "opencode", "import", session);
+
+        await Assert.ThrowsAsync<RunFileDoesNotFitException>(() => host.StartCommandAsync(
+            RunCommand.Agent(psi, _run, null, NetworkMode.Off, null, [session]) with { FilesReadOnce = [session] }, Ct));
+    }
+
+    [Fact]
+    public async Task A_file_that_cannot_be_written_for_another_reason_is_a_plain_io_failure()
+    {
+        var (readRoot, session, _) = WriteSessionAndConfig();
+        var host = NewHost(readRoot);
+        host.OnExec = async exec =>
+        {
+            if (exec.WantsStdin) await exec.ReadStdinToEndAsync();
+            if (exec.WantsStdin) await exec.WriteStderrAsync("sh: Permission denied\n");
+            await exec.ExitAsync(exec.WantsStdin ? 1 : 0);
+        };
+        var psi = Command(WorkingDirectory, "opencode", "import", session);
+
+        var failure = await Assert.ThrowsAsync<IOException>(() => host.StartCommandAsync(
+            RunCommand.Agent(psi, _run, null, NetworkMode.Off, null, [session]) with { FilesReadOnce = [session] }, Ct));
+        Assert.IsNotType<RunFileDoesNotFitException>(failure);
+    }
+
+    [Fact]
+    public async Task A_cleanup_that_never_answers_does_not_hold_up_a_failed_staging()
+    {
+        var (readRoot, session, _) = WriteSessionAndConfig();
+        var host = new InMemoryRunHost { Credentials = EgressProxyTests.Creds, AgentReadRoot = () => readRoot, CleanupLimit = TimeSpan.FromMilliseconds(200) };
+        host.OnExec = async exec =>
+        {
+            if (exec.Command.Contains("rm -f --")) { await Task.Delay(Timeout.Infinite, Ct); return; }
+            if (exec.WantsStdin) await exec.ReadStdinToEndAsync();
+            await exec.ExitAsync(exec.WantsStdin ? 1 : 0);
+        };
+        var psi = Command(WorkingDirectory, "opencode", "import", session);
+
+        await Assert.ThrowsAsync<IOException>(() => host.StartCommandAsync(
+            RunCommand.Agent(psi, _run, null, NetworkMode.Off, null, [session]) with { FilesReadOnce = [session] }, Ct)
+            .WaitAsync(TimeSpan.FromSeconds(10), Ct));
     }
 
     [Fact]

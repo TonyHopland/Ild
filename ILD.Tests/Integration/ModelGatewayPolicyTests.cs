@@ -23,6 +23,7 @@ public class ModelGatewayPolicyTests : IAsyncLifetime
 {
     private readonly StubSource _source = new();
     private readonly List<string> _hits = [];
+    private readonly LoggedRows _logged = new();
     private WebApplication _upstream = null!;
     private ApiFactory _factory = null!;
     private HttpClient _client = null!;
@@ -49,6 +50,7 @@ public class ModelGatewayPolicyTests : IAsyncLifetime
         {
             services.AddSingleton<IModelCredentialSource>(_source);
             services.AddSingleton<IProtectedDestinationSource>(new PrivateLoopback());
+            services.AddSingleton<INetworkNotifier>(_logged);
         });
         _factory.UseKestrel(0);
         _factory.StartServer();
@@ -95,17 +97,22 @@ public class ModelGatewayPolicyTests : IAsyncLifetime
         return (response, await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
     }
 
+    // The recorder writes the row after the response, on the host's one SQLite connection. A statement of the test's own
+    // beside that write makes it fail, and the recorder drops a row it could not write. So a test stays off the database
+    // from a call until the recorder has announced that call's row, and only then reads it.
     private async Task<NetworkLogEntry> LogRowAsync(Guid provider)
     {
-        var deadline = DateTime.UtcNow.AddSeconds(10);
-        while (true)
+        try
         {
-            await using var scope = _factory.Services.CreateAsyncScope();
-            var rows = await scope.ServiceProvider.GetRequiredService<INetworkPolicyStore>().GetLogAsync(100, TestContext.Current.CancellationToken);
-            if (rows.SingleOrDefault(r => r.AiProviderId == provider) is { } row) return row;
-            Assert.True(DateTime.UtcNow < deadline, "the call was not logged");
-            await Task.Delay(50, TestContext.Current.CancellationToken);
+            await _logged.Of(provider).WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
         }
+        catch (TimeoutException)
+        {
+            Assert.Fail("the call was not logged");
+        }
+        await using var scope = _factory.Services.CreateAsyncScope();
+        var rows = await scope.ServiceProvider.GetRequiredService<INetworkPolicyStore>().GetLogAsync(100, TestContext.Current.CancellationToken);
+        return rows.Single(r => r.AiProviderId == provider);
     }
 
     private async Task AssertRowAsync(Guid provider, NetworkDecision decision)
@@ -147,6 +154,7 @@ public class ModelGatewayPolicyTests : IAsyncLifetime
         var (provider, token) = await OpenAsync();
 
         var (response, body) = await CallAsync(token);
+        await AssertRowAsync(provider, NetworkDecision.Blocked);
 
         Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
         Assert.Contains($"ILD's network policy refused {_host}", body);
@@ -159,7 +167,6 @@ public class ModelGatewayPolicyTests : IAsyncLifetime
         Assert.DoesNotContain("real", body);
         Assert.DoesNotContain("upstream\"", body);
         Assert.Empty(_hits);
-        await AssertRowAsync(provider, NetworkDecision.Blocked);
     }
 
     [Fact]
@@ -171,12 +178,12 @@ public class ModelGatewayPolicyTests : IAsyncLifetime
         await AddEntryAsync(NetworkListKind.Whitelist, provider);
 
         var (allowed, _) = await CallAsync(token);
+        await AssertRowAsync(provider, NetworkDecision.Allowed);
         var (refused, _) = await CallAsync(otherToken);
+        await AssertRowAsync(otherProvider, NetworkDecision.Blocked);
 
         Assert.Equal(HttpStatusCode.OK, allowed.StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, refused.StatusCode);
-        await AssertRowAsync(provider, NetworkDecision.Allowed);
-        await AssertRowAsync(otherProvider, NetworkDecision.Blocked);
         Assert.Single(_hits);
     }
 
@@ -197,6 +204,27 @@ public class ModelGatewayPolicyTests : IAsyncLifetime
         Assert.Contains(_host, body);
         await AssertRowAsync(second, NetworkDecision.Blocked);
         Assert.Single(_hits);
+    }
+
+    /// <summary>The rows the recorder has written, by the provider each call was for.</summary>
+    private sealed class LoggedRows : INetworkNotifier
+    {
+        private readonly System.Collections.Concurrent.ConcurrentDictionary<Guid, TaskCompletionSource> _written = new();
+
+        public Task Of(Guid provider) => Written(provider).Task;
+
+        public Task LogEntryAppendedAsync(NetworkLogEntry entry)
+        {
+            if (entry.AiProviderId is { } provider) Written(provider).TrySetResult();
+            return Task.CompletedTask;
+        }
+
+        public Task PolicyChangedAsync() => Task.CompletedTask;
+
+        public Task LogClearedAsync() => Task.CompletedTask;
+
+        private TaskCompletionSource Written(Guid provider)
+            => _written.GetOrAdd(provider, _ => new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously));
     }
 
     private sealed class PrivateLoopback : IProtectedDestinationSource

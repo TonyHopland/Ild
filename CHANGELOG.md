@@ -15,6 +15,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - **A running card no longer gets stuck on a step its run has already left.**
+- **A run that needs a new .NET SDK starts again.** Rebuild or pull the runner image along with ILD.
+- **A new credential provider in the runner image now reaches .NET toolchains already installed.**
 
 ## [0.28.0] - 2026-12-08
 

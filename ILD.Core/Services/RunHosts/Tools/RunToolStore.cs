@@ -193,19 +193,42 @@ public static class RunToolStore
           )
         }
 
-        # The Azure Artifacts credential provider, pinned. It turns the VSS_NUGET_EXTERNAL_FEED_ENDPOINTS ILD hands a
-        # run into credentials for its private NuGet feeds; without it a restore from one fails with a 401.
-        credprovider_version=2.0.6
+        # The Azure Artifacts credential provider. It turns the VSS_NUGET_EXTERNAL_FEED_ENDPOINTS ILD hands a run into
+        # credentials for its private NuGet feeds; without it a restore from one fails with a 401. The runner image
+        # carries its package, at the one version the image's build pins; the folder is another only in tests.
+        credprovider_feed="${ILD_CREDPROVIDER_FEED:-/usr/local/share/ild/nuget-credprovider}"
+        credprovider_package=microsoft.artifacts.credentialprovider.nuget.tool
+
+        # The version of the credential provider this image carries, printed; nothing when it has no package. An image
+        # with more than one is not guessed at: which one it means is for whoever built it to say.
+        image_credprovider_version() {
+          local packages=("$credprovider_feed/$credprovider_package".*.nupkg) version
+          [ -e "${packages[0]}" ] || return 0
+          if [ "${#packages[@]}" -gt 1 ]; then
+            echo "the Azure Artifacts credential provider is ambiguous: $credprovider_feed has more than one $credprovider_package package (${packages[*]##*/}); leave one" >&2
+            return 1
+          fi
+          version="${packages[0]##*/"$credprovider_package".}"
+          printf '%s\n' "${version%.nupkg}"
+        }
 
         # Gives a .NET toolchain the credential provider, on its PATH, where NuGet looks for nuget-plugin-* commands
-        # from SDK 9.0.200 on. An older SDK does not look there, so it gets none. Installed once per SDK version.
+        # from SDK 9.0.200 on. An older SDK does not look there, so it gets none. Installed once per SDK version, from
+        # the image's package alone, and again when the image carries another version than the one the manifest records.
+        # An image without the package gives none, and the toolchain is asked again by the next installer, which may run
+        # an image that has it.
         add_nuget_provider() {
-          local m="$1" sdk dir
+          local m="$1" sdk dir credprovider_version
+          credprovider_version="$(image_credprovider_version)"
           sdk="$(in_tool_env "$m" dotnet --version)"
           if ! printf '%s\n' "$sdk" | awk -F. '{ exit !($1 > 9 || ($1 == 9 && ($2 > 0 || $3 + 0 >= 200))) }'; then
             echo "dotnet SDK $sdk: no Azure Artifacts credential provider, which NuGet finds on PATH only from SDK 9.0.200 on" >&2
-            jq -c '.nuget = true' "$m" > "$m.nuget"
+            jq -c --arg v "$credprovider_version" '.nuget = true | .credprovider = $v' "$m" > "$m.nuget"
             mv -f "$m.nuget" "$m"
+            return 0
+          fi
+          if [ -z "$credprovider_version" ]; then
+            echo "no Azure Artifacts credential provider: this image has no $credprovider_package package in $credprovider_feed" >&2
             return 0
           fi
           dir="$root/nuget-credprovider/$credprovider_version/$sdk"
@@ -216,17 +239,26 @@ public static class RunToolStore
             in_tool_env "$m" env DOTNET_CLI_HOME=/tmp/ild-credprovider NUGET_PACKAGES=/tmp/ild-credprovider/packages \
               DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1 \
               dotnet tool install Microsoft.Artifacts.CredentialProvider.NuGet.Tool \
-              --version "$credprovider_version" --tool-path "$dir" >&2
+              --version "$credprovider_version" --source "$credprovider_feed" --tool-path "$dir" >&2
             [ -x "$dir/nuget-plugin-microsoft-artifacts-credential-provider" ]
             touch "$dir/.ild-complete"
           fi
           exec 8>&-
-          jq -c --arg dir "$dir" '.path += [$dir] | .nuget = true' "$m" > "$m.nuget"
+          jq -c --arg dir "$dir" --arg v "$credprovider_version" --arg zone "$root/nuget-credprovider/" \
+            '.path = ((.path // []) | map(select(startswith($zone) | not))) + [$dir] | .nuget = true | .credprovider = $v' "$m" > "$m.nuget"
           mv -f "$m.nuget" "$m"
         }
 
-        # A .NET manifest from before the credential provider (no "nuget" field) gets it once.
-        needs_nuget() { [ "${1%%@*}" = dotnet ] && [ "$(jq -r '.nuget // false' "$2")" != true ]; }
+        # A .NET manifest from before the credential provider (no "nuget" field), or one whose provider is not the image's
+        # (no recorded version counts as another), gets it once. An image without the package, or whose package is
+        # ambiguous, leaves the manifest as it is for add_nuget_provider to settle or to say so.
+        needs_nuget() {
+          [ "${1%%@*}" = dotnet ] || return 1
+          [ "$(jq -r '.nuget // false' "$2")" != true ] && return 0
+          local image
+          image="$(image_credprovider_version 2>/dev/null)" || return 0
+          [ -n "$image" ] && [ "$image" != "$(jq -r '.credprovider // ""' "$2")" ]
+        }
 
         # Installs a toolchain once and leaves its manifest at manifest_for. Called as a command, never inside $(…):
         # a failure there would not stop the script, and the run would start without the toolchain it asked for.

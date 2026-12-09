@@ -99,7 +99,7 @@ public sealed record ContainerRunHostOptions
             NanoCpus = Value(RunHostOptions.CpuLimitSetting) is { } cpu ? NanoCpusOf(cpu) : defaults.NanoCpus,
             MemoryBytes = Value(RunHostOptions.MemoryLimitSetting) is { } memory ? BytesOf(memory) : defaults.MemoryBytes,
             PidsLimit = Value(RunHostOptions.PidsLimitSetting) is { } pids ? PidsLimitOf(pids) : defaults.PidsLimit,
-            EgressProxyPort = int.TryParse(Value(EgressProxyPortSetting), out var proxyPort) ? proxyPort : 0,
+            EgressProxyPort = ILD.Core.Services.Implementations.Network.EgressProxyOptions.Parse(Value(EgressProxyPortSetting)).Port,
             SweepInterval = TimeSpan.FromMinutes(PositiveInt(Value(SweepIntervalSetting), SweepIntervalSetting) ?? 10),
             ReadyTimeout = TimeSpan.FromSeconds(PositiveInt(Value(ReadyTimeoutSetting), ReadyTimeoutSetting) ?? 120),
             GitIdentity = GitIdentitySettings.Select(name => (name, value: Value(name))).Where(e => e.value is not null).ToDictionary(e => e.name, e => e.value!),
