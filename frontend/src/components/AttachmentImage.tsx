@@ -15,7 +15,6 @@ export function attachmentOfSrc(
 type Loaded =
   | { state: "loading" }
   | { state: "unavailable" }
-  | { state: "failed" }
   | { state: "unavailable" }
   | { state: "ready"; url: string };
 
