@@ -67,6 +67,7 @@ describe("Share access with an AI", () => {
     renderPage();
 
     expect(screen.queryByText(/answer its human-feedback questions/)).toBeNull();
+    expect(screen.getByRole("option", { name: "Control of work" })).toBeTruthy();
     fireEvent.change(screen.getByLabelText("Rights"), { target: { value: "Control" } });
     expect(screen.getByText(/answer its human-feedback questions/)).toBeTruthy();
     expect(screen.getByText(/spends AI provider money/)).toBeTruthy();
