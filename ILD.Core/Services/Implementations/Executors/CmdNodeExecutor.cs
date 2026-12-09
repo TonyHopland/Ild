@@ -1,7 +1,4 @@
-using ILD.Core.Services.RunHosts.Local;
 using ILD.Data.Enums;
-using ILD.Core.Services.Implementations.Network;
-using ILD.Core.Services.Implementations.PackageFeeds;
 using ILD.Core.Services.Interfaces;
 using ILD.Core.Services.RunHosts;
 using Microsoft.Extensions.DependencyInjection;
@@ -45,9 +42,8 @@ public sealed class CmdNodeExecutor : INodeExecutor
 
         yield return new NodeOutcome.NodeStarting(command);
 
-        var feeds = await ctx.Services.GetRequiredService<IPackageFeedResolver>()
-            .ResolveAsync(await RunRepository.IdOfAsync(ctx.Run, workItems), ctx.CancellationToken);
-        var (ok, output, error, termination) = await RunProcessAsync(ctx.Services.GetRunCommands(), command, worktree, feeds.Feeds, ctx);
+        var (ok, output, error, termination) = await RunProcessAsync(
+            ctx.Services.GetRunCommands(), command, worktree, await RunRepository.IdOfAsync(ctx.Run, workItems), ctx);
         if (!ok)
         {
             yield return new NodeOutcome.Fail(EdgeType.OnFailure, error ?? "command failed", output, termination);
@@ -59,13 +55,10 @@ public sealed class CmdNodeExecutor : INodeExecutor
     private sealed record ProcessResult(bool Ok, string Output, string? Error, RunTermination? Termination = null);
 
     private async Task<ProcessResult> RunProcessAsync(
-        IRunCommands host, string command, string workingDirectory, IReadOnlyList<PackageFeedCredential> packageFeeds, NodeExecutionContext ctx)
+        IRunCommands host, string command, string workingDirectory, Guid? repositoryId, NodeExecutionContext ctx)
     {
         var sb = new StringBuilder();
         var err = new StringBuilder();
-        using var feeds = PackageFeedCredentialFiles.Materialize(
-            packageFeeds, ctx.Run.Id.ToString("N"), ctx.Services.GetService<ILogger<CmdNodeExecutor>>());
-        var mode = await ctx.Services.GetService<IEgressPolicy>().LaunchModeAsync(ctx.CancellationToken);
         var psi = ShellStartInfo(command, workingDirectory);
         // The pumps append to each buffer under its own lock, so a read takes both.
         string Combined()
@@ -75,13 +68,14 @@ public sealed class CmdNodeExecutor : INodeExecutor
                 return sb.ToString() + (err.Length > 0 ? "\n" + err.ToString() : "");
         }
 
+        // Held until the command ends: it removes the package feed credential file the command reads.
+        using var prepared = await PreparedRunCommand.CreateAsync(
+            ctx.Services, ctx.Run.Id, repositoryId, psi, ctx.Services.GetService<ILogger<CmdNodeExecutor>>(), ctx.CancellationToken);
+
         IRunProcess p;
         try
         {
-            p = await host.StartCommandAsync(
-                RunCommand.Prepared(psi, ctx.Run.Id, CommandEnvironment.Of(feeds.Environment), feeds.FilePath is null ? null : [feeds.FilePath], mode)
-                    with { RunIn = ctx.Run.Id, EgressProxy = ctx.Services.GetService<EgressCredentials>() is { } credentials ? AgentIsolation.LaunchProxy(credentials, mode, new LaunchScope(LaunchKind.Run, ctx.Run.Id)) : null },
-                ctx.CancellationToken);
+            p = await host.StartCommandAsync(prepared.Command, ctx.CancellationToken);
         }
         catch (Exception ex)
         {
@@ -148,7 +142,7 @@ public sealed class CmdNodeExecutor : INodeExecutor
     private static readonly TimeSpan ReapGrace = TimeSpan.FromSeconds(5);
 
     /// <returns>Empty once the tree is gone; otherwise a clause naming why it is not.</returns>
-    private static async Task<string> ReapAsync(IRunProcess p)
+    internal static async Task<string> ReapAsync(IRunProcess p)
     {
         if (!p.TryKill(out var failure))
             return $"; failed to kill the command's process tree: {failure}";

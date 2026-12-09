@@ -1,0 +1,47 @@
+using System.ComponentModel.DataAnnotations;
+using System.ComponentModel.DataAnnotations.Schema;
+using ILD.Data.Enums;
+
+namespace ILD.Data.Entities;
+
+/// <summary>
+/// One attempt at running a check of a run's repository at one state of its worktree. The key is
+/// (<see cref="LoopRunId"/>, <see cref="Check"/>, <see cref="TreeHash"/>, <see cref="DefinitionHash"/>);
+/// every attempt at a key is kept, so an earlier tree's result stays available and several attempts at one tree
+/// show a flaky test. Results are never shared between runs; the rows go with the run.
+/// </summary>
+public class CheckExecution
+{
+    [Key]
+    public Guid Id { get; set; }
+
+    [ForeignKey(nameof(LoopRun))]
+    public Guid LoopRunId { get; set; }
+
+    [Required]
+    [MaxLength(128)]
+    public string Check { get; set; } = string.Empty;
+
+    /// <summary>What the worktree held when the check ran, uncommitted changes included.</summary>
+    [Required]
+    [MaxLength(64)]
+    public string TreeHash { get; set; } = string.Empty;
+
+    /// <summary>SHA-256 of the check's definition, so a changed definition never reuses an old result.</summary>
+    [Required]
+    [MaxLength(64)]
+    public string DefinitionHash { get; set; } = string.Empty;
+
+    public CheckExecutionState State { get; set; }
+
+    public DateTime StartedAt { get; set; }
+
+    public DateTime? EndedAt { get; set; }
+
+    public int? ExitCode { get; set; }
+
+    /// <summary>1 for the first execution at the key, counting up.</summary>
+    public int Attempt { get; set; }
+
+    public LoopRun? LoopRun { get; set; }
+}

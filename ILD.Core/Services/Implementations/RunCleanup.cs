@@ -64,6 +64,9 @@ public static class RunCleanup
         // git state can be removed this time.
         await snapshots.DeleteForRunAsync(run.Id);
 
+        // Nor are the logs of its checks read again; the executions stay with the run row.
+        Checks.CheckLogFiles.DeleteForRun(run.Id);
+
         if (!await reclaimer.ReclaimLocalStateAsync(run))
             return RunCleanupOutcome.ReclaimFailed;
 

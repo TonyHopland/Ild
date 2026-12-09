@@ -355,6 +355,9 @@ public sealed partial class LoopEngine : ILoopEngine
         {
             try { cts.Cancel(); } catch { }
         }
+        // A check the run started is its process too: it ends with the run, before the worktree goes.
+        if (scope.ServiceProvider.GetService<IRunChecks>() is { } checks)
+            await TrySafe(runId, () => checks.CancelRunAsync(runId));
         await _notifier.RunStateChangedAsync(runId, old, LoopRunStatus.Cancelled);
         QueueChange(new WorkItemChange(run.WorkItemId, run.Id, WorkItemChangeKind.StatusChanged, $"Run cancelled: {reason}", ActorChatSessionId: actorChatSessionId));
         // A parked run is cleaned here; one a loop still drives is cleaned as the loop exits.

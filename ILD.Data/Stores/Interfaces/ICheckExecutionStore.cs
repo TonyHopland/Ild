@@ -1,0 +1,34 @@
+using ILD.Data.Entities;
+using ILD.Data.Enums;
+
+namespace ILD.Data.Stores.Interfaces;
+
+/// <summary>The executions of a run's checks: every attempt at every (check, tree hash, definition hash) of the run.</summary>
+public interface ICheckExecutionStore
+{
+    /// <summary>Adds an execution in the Queued state and returns it.</summary>
+    Task<CheckExecution> QueueAsync(Guid loopRunId, string check, string treeHash, string definitionHash, CancellationToken ct = default);
+
+    /// <summary>
+    /// Moves a queued execution to Running at <paramref name="treeHash"/> (the tree it waited to run at may have
+    /// changed), numbering it after the attempts already at that key. Returns the execution.
+    /// </summary>
+    Task<CheckExecution> StartAsync(Guid id, string treeHash, CancellationToken ct = default);
+
+    /// <summary>Ends an execution in <paramref name="state"/>; one already in a final state stays as it is.</summary>
+    Task<CheckExecution?> FinishAsync(Guid id, CheckExecutionState state, int? exitCode, CancellationToken ct = default);
+
+    /// <summary>The latest Passed or Failed execution at the key, or null.</summary>
+    Task<CheckExecution?> FindFinishedAsync(Guid loopRunId, string check, string treeHash, string definitionHash, CancellationToken ct = default);
+
+    Task<CheckExecution?> GetAsync(Guid id, CancellationToken ct = default);
+
+    /// <summary>Every execution of the run, oldest first, of one check when <paramref name="check"/> is set.</summary>
+    Task<IReadOnlyList<CheckExecution>> ListAsync(Guid loopRunId, string? check = null, CancellationToken ct = default);
+
+    /// <summary>Removes an execution that belongs to no tree.</summary>
+    Task DeleteAsync(Guid id, CancellationToken ct = default);
+
+    /// <summary>Marks every Queued or Running execution Cancelled, of one run or (without a run) of all: what a process that ended left behind.</summary>
+    Task<int> CancelUnfinishedAsync(Guid? loopRunId = null, CancellationToken ct = default);
+}

@@ -44,6 +44,32 @@ internal sealed class PreviewConfigLoader(IRunFiles files)
         return new LoadedPreviewConfig(true, worktreePath, configPath, config, null);
     }
 
+    /// <summary>
+    /// The worktree's checks, validated; empty when it has no config file or no <c>checks</c> section. Unlike <see cref="LoadAsync"/>
+    /// this does not need a preview profile, and an invalid check is an error naming it rather than a missing config.
+    /// </summary>
+    public async Task<IReadOnlyDictionary<string, CheckConfig>> LoadChecksAsync(string worktreePath, CancellationToken cancellationToken)
+    {
+        await using var stream = await files.OpenFileForReadAsync(Path.Combine(worktreePath, ConfigFileName), cancellationToken);
+        if (stream is null)
+            return new Dictionary<string, CheckConfig>();
+
+        IldWorkspaceConfig? config;
+        try
+        {
+            config = await JsonSerializer.DeserializeAsync<IldWorkspaceConfig>(stream, JsonOptions, cancellationToken);
+        }
+        catch (JsonException ex)
+        {
+            throw new InvalidOperationException($"{ConfigFileName} is not valid: {ex.Message}");
+        }
+
+        var checks = new Dictionary<string, CheckConfig>(config?.Checks ?? [], StringComparer.OrdinalIgnoreCase);
+        foreach (var (name, check) in checks)
+            ValidateCheck(name, check);
+        return checks;
+    }
+
     public static LoadedPreviewConfig RequireConfigured(LoadedPreviewConfig loaded)
         => loaded.Configured && loaded.Config != null
             ? loaded
@@ -242,5 +268,37 @@ internal sealed class PreviewConfigLoader(IRunFiles files)
             throw new InvalidOperationException($"Preview service '{service.Name}' has invalid suggestedPort '{service.SuggestedPort}'.");
         if (service.HealthTimeoutSeconds is { } healthTimeout and (< 1 or > MaxHealthTimeoutSeconds))
             throw new InvalidOperationException($"Preview service '{service.Name}' has invalid healthTimeoutSeconds '{healthTimeout}': it must be between 1 and {MaxHealthTimeoutSeconds}.");
+    }
+
+    internal static readonly string[] ReportFormats = ["junit", "trx"];
+
+    /// <summary>Every rule a check must satisfy to be run; each error names the check.</summary>
+    internal static void ValidateCheck(string name, CheckConfig check)
+    {
+        if (!IsSafeServiceName(name))
+            throw new InvalidOperationException($"Check name '{name}' must start with a letter or digit and contain only letters, digits, '.', '_' and '-'.");
+        if (string.IsNullOrWhiteSpace(check.Command))
+            throw new InvalidOperationException($"Check '{name}' has no command.");
+        if (check.Cwd is not null)
+            RequireRelative(name, "cwd", check.Cwd);
+        foreach (var path in check.Paths ?? [])
+            RequireRelative(name, "paths entry", path);
+        foreach (var alias in check.Aliases ?? [])
+            if (string.IsNullOrWhiteSpace(alias))
+                throw new InvalidOperationException($"Check '{name}' has an empty alias.");
+        if (check.Report is { } report)
+        {
+            if (!ReportFormats.Contains(report.Format, StringComparer.OrdinalIgnoreCase))
+                throw new InvalidOperationException($"Check '{name}' has report format '{report.Format}': it must be one of {string.Join(", ", ReportFormats)}.");
+            RequireRelative(name, "report path", report.Path);
+        }
+    }
+
+    private static void RequireRelative(string check, string what, string value)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+            throw new InvalidOperationException($"Check '{check}' has an empty {what}.");
+        if (value.StartsWith('/') || value.StartsWith('\\') || Path.IsPathRooted(value) || value.Split('/', '\\').Contains(".."))
+            throw new InvalidOperationException($"Check '{check}' has {what} '{value}': it must be a relative path inside the worktree, without '..'.");
     }
 }
