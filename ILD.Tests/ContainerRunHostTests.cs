@@ -3058,6 +3058,24 @@ public sealed class ContainerRunHostTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task With_refresh_and_pruning_both_off_the_zone_is_still_asked_for_again_after_a_day_for_another_ILD_that_prunes()
+    {
+        var clock = new ManualTimeProvider();
+        using var host = NewHost(Options() with { ToolchainsRefresh = null, ToolchainsUnused = null }, [Claude], clock);
+        var installs = AnswerInstaller(AgentNodeLine, ClaudeLine);
+        var repo = MakeBaseRepository("base", ("README.md", "x"));
+
+        await CreateRunAsync(host, _run, repo);
+        clock.Advance(TimeSpan.FromHours(23));
+        await CreateRunAsync(host, Guid.NewGuid(), repo);
+        Assert.Single(installs);
+
+        clock.Advance(TimeSpan.FromHours(2));
+        await CreateRunAsync(host, Guid.NewGuid(), repo);
+        Assert.Equal(2, installs.Count);
+    }
+
+    [Fact]
     public async Task The_refresh_interval_reaches_the_installer_and_an_interval_of_hours_expires_the_cache_sooner()
     {
         var clock = new ManualTimeProvider();

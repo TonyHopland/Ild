@@ -180,7 +180,7 @@ A run mounts the zones it has something in, and only its own repository's. A **c
 | `ILD_RUN_TOOLCHAINS_MIN_RELEASE_AGE` | `7` | Days a version must have been published before a refresh moves a loose tool to it (`14`; `0` for no wait). The newest version that old wins; with none newer than the one installed, the tool stays. A first install is not held back, and a version with no release date in mise's list is not adopted, with a warning (mise itself lets such a version through, so ILD reads the date). Like `ILD_AGENT_UPDATE_COOLDOWN_DAYS` for agents, but a setting of its own |
 | `ILD_RUN_TOOLCHAINS_UNUSED_DAYS` | `30` | Days a toolchain, repository folder or repository zone may go unasked for before it is removed (agent versions go after 3 days regardless). `off`: the store is never pruned, and grows with every version used; remove the volumes (`docker volume rm ild-tools-agents ild-tools-toolchains` and the `ild-tools-repo-…` ones) or empty the claim to start over |
 
-All three are read by the Docker/Podman and the Kubernetes hosts. Out-of-range values (a refresh over 10 years, unused days over 3650, an age over 365) stop ILD at startup, naming the setting.
+All three are read by the Docker/Podman and the Kubernetes hosts. Every ILD that shares a store (the same engine or namespace) must run a version with pruning before any of them has it on: an older ILD never stamps what it uses, so another one would prune it. An ILD asks the store again at least once a day whatever these settings are. Out-of-range values (a refresh over 10 years, unused days over 3650, an age over 365) stop ILD at startup, naming the setting.
 
 ## Antigravity (agy)
 

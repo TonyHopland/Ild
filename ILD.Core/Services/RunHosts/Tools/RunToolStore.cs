@@ -318,7 +318,7 @@ public static class RunToolStore
           fi
           dir="$root/nuget-credprovider/$credprovider_version/$sdk"
           mkdir -p "$root/nuget-credprovider/$credprovider_version"
-          exec 8>"$dir.lock"; flock 8
+          exec 8>>"$dir.lock"; flock 8
           if [ ! -e "$dir/.ild-complete" ]; then
             rm -rf "$dir"
             in_tool_env "$m" env DOTNET_CLI_HOME=/tmp/ild-credprovider NUGET_PACKAGES=/tmp/ild-credprovider/packages \
@@ -462,7 +462,7 @@ public static class RunToolStore
           m="$(manifest_for "$spec")"
           touch_used "tool-$(basename "$m" .json)"
           if [ ! -s "$m" ] || needs_nuget "$spec" "$m" || refresh_due "$spec" "$m"; then
-            exec 9>"$m.lock"; flock 9
+            exec 9>>"$m.lock"; flock 9
             if [ ! -s "$m" ]; then
               mise install "$spec" >&2
               write_manifest "$spec" "$spec" "$m.tmp"
@@ -479,6 +479,7 @@ public static class RunToolStore
             fi
             exec 9>&-
           fi
+          touch_used "tool-$(basename "$m" .json)"
         }
 
         # Writes the wrapper that starts an installed npm agent: on the agents' Node when the agent is a node script. It names that Node by its
@@ -503,7 +504,7 @@ public static class RunToolStore
           touch_used "agent-$key-$version"
           if [ ! -e "$dir/.ild-complete" ]; then
             mkdir -p "$root/agents/$key"
-            exec 9>"$root/agents/$key/$version.lock"; flock 9
+            exec 9>>"$root/agents/$key/$version.lock"; flock 9
             if [ ! -e "$dir/.ild-complete" ]; then
               rm -rf "$dir"; mkdir -p "$dir/wrap"
               # npm runs only the install scripts its package.json approves: the agent's own, nothing it depends on.
@@ -517,6 +518,7 @@ public static class RunToolStore
           else
             wrap_agent "$dir" "$bin"
           fi
+          touch_used "agent-$key-$version"
           jq -cn --arg key "$key" --arg version "$version" --arg wrap "$dir/wrap" '{kind: "agent", key: $key, version: $version, path: [$wrap]}'
         }
 
@@ -566,7 +568,7 @@ public static class RunToolStore
             mkdir -p "$root/agents/$key"
             # The lock is held by the subshell alone, so it is let go however the install ends.
             (
-              exec 9>"$root/agents/$key/$version-$platform.lock"; flock 9
+              exec 9>>"$root/agents/$key/$version-$platform.lock"; flock 9
               [ -e "$dir/.ild-complete" ] && exit 0
               rm -rf "$dir"; mkdir -p "$dir/wrap" "$dir/release"
               curl -fsSL -o "$dir/release.tar.gz" "$url" >&2 || { echo "ild: could not download $key $version from $url" >&2; exit 1; }
@@ -600,11 +602,20 @@ public static class RunToolStore
 
         size_of() { du -sb -- "$1" 2>/dev/null | cut -f1 || true; }
 
+        # A lock is a file a repository's own scripts can replace with a link into another zone, which a pruner mounting several would
+        # follow. Locks are opened for append, which never truncates, and a link is removed first: it is never what is locked.
+        unlink_link() { if [ -L "$1" ]; then rm -f -- "$1"; fi; }
+
+        # Moved aside, then deleted, as remove_whole does: a delete that fails partway leaves a hidden .trash-* name the next prune
+        # clears, never a folder that still looks installed (an agent's .ild-complete, a version mise counts as installed).
         remove_path() {
-          local bytes; bytes="$(size_of "$1")"
-          chmod -R u+w -- "$1" 2>/dev/null || true
-          rm -rf -- "$1"
-          emit_removed "$1" "${bytes:-0}"
+          local d="$1" bytes trash
+          bytes="$(size_of "$d")"
+          trash="$(dirname "$d")/.trash-$$-$(basename "$d")"
+          mv -- "$d" "$trash"
+          chmod -R u+w -- "$trash" 2>/dev/null || true
+          rm -rf -- "$trash" || echo "ild: $trash could not be deleted; it is cleared at the next pass" >&2
+          emit_removed "$d" "${bytes:-0}"
         }
 
         # Whether a path, or something under it, is named by what $refs lists.
@@ -628,7 +639,8 @@ public static class RunToolStore
         prune_store() {
           local root="$1" unused_days="$2" refs m base stamp d key bytes l
           [ -d "$root" ] || return 0
-          exec 7>"$root/.store.lock"
+          clear_trash "$root"
+          unlink_link "$root/.store.lock"; exec 7>>"$root/.store.lock"
           if ! flock -x -w "${ILD_PRUNE_LOCK_SECONDS:-5}" 7; then
             echo "ild: $root is being installed into; it is pruned at the next pass" >&2
             exec 7>&-
@@ -663,7 +675,7 @@ public static class RunToolStore
           if [ -d "$root/mise/installs" ]; then
             while IFS= read -r d; do
               if ! referenced "$d" && [ "$(age_of "$d")" -gt "$supersede_grace" ]; then remove_path "$d"; fi
-            done < <(find "$root/mise/installs" -mindepth 2 -maxdepth 2 -type d)
+            done < <(find "$root/mise/installs" -mindepth 2 -maxdepth 2 -type d ! -name ".trash-*")
             find "$root/mise/installs" -mindepth 2 -maxdepth 2 -xtype l -delete
             find "$root/mise/installs" -mindepth 1 -maxdepth 1 -type d -empty -delete
           fi
@@ -671,7 +683,7 @@ public static class RunToolStore
           if [ -d "$root/nuget-credprovider" ]; then
             while IFS= read -r d; do
               if ! referenced "$d" && [ "$(age_of "$d")" -gt "$supersede_grace" ]; then remove_path "$d"; rm -f -- "$d.lock"; fi
-            done < <(find "$root/nuget-credprovider" -mindepth 2 -maxdepth 2 -type d)
+            done < <(find "$root/nuget-credprovider" -mindepth 2 -maxdepth 2 -type d ! -name ".trash-*")
             for l in "$root"/nuget-credprovider/*/*.lock; do
               [ -e "$l" ] && [ ! -e "${l%.lock}" ] && rm -f -- "$l"
             done
@@ -685,7 +697,7 @@ public static class RunToolStore
               if [ ! -e "$stamp" ]; then touch_used "$base"
               elif [ "$(age_of "$stamp")" -gt "$agent_grace" ]; then remove_path "$d"; rm -f -- "$d.lock" "$stamp"
               fi
-            done < <(find "$root/agents" -mindepth 2 -maxdepth 2 -type d)
+            done < <(find "$root/agents" -mindepth 2 -maxdepth 2 -type d ! -name ".trash-*")
             find "$root/agents" -mindepth 1 -maxdepth 1 -type d -empty -delete
           fi
 
@@ -715,8 +727,11 @@ public static class RunToolStore
           emit_removed "$d" "${bytes:-0}"
         }
 
-        # What a killed prune left moved aside.
-        clear_trash() { find "$1" -mindepth 1 -maxdepth 1 -type d -name '.trash-*' -exec rm -rf -- {} + 2>/dev/null || true; }
+        # What a killed or failed prune left moved aside, wherever in a store it was.
+        clear_trash() {
+          find "$1" -mindepth 1 -maxdepth 4 -name '.trash-*' -prune -exec chmod -R u+w -- {} + 2>/dev/null || true
+          find "$1" -mindepth 1 -maxdepth 4 -name '.trash-*' -prune -exec rm -rf -- {} + 2>/dev/null || true
+        }
 
         # A repository's zone: a folder per set of specs, each a store of its own. A folder nothing has asked for in the
         # unused period goes whole; the others are pruned like any store.
@@ -729,7 +744,7 @@ public static class RunToolStore
             [ -d "$d" ] && [ ! -L "$d" ] || continue
             if [ "$unused_days" -gt 0 ] && [ ! -e "$d/used" ]; then mkdir -p "$d/used"; touch "$d/used/.seen"; fi
             if [ "$unused_days" -gt 0 ] && ! referenced "$d" && [ "$(idle_for "$d")" -gt $(( unused_days * 86400 )) ]; then
-              exec 7>"$d/.store.lock"
+              unlink_link "$d/.store.lock"; exec 7>>"$d/.store.lock"
               if flock -x -w "${ILD_PRUNE_LOCK_SECONDS:-5}" 7; then
                 # What an install that held the folder just stamped counts: asked again now that nothing else can.
                 if ! referenced "$d" && [ "$(idle_for "$d")" -gt $(( unused_days * 86400 )) ]; then remove_whole "$d"; fi
@@ -747,7 +762,7 @@ public static class RunToolStore
         empty_zone() {
           local zone="$1" f
           while IFS= read -r f; do
-            exec 7>"$f/.store.lock"
+            unlink_link "$f/.store.lock"; exec 7>>"$f/.store.lock"
             if flock -x -w "${ILD_PRUNE_LOCK_SECONDS:-5}" 7; then remove_whole "$f"; else echo "ild: $f is being installed into; it is pruned at the next pass" >&2; fi
             exec 7>&-
           done < <(find "$zone" -mindepth 1 -maxdepth 1 -type d)
@@ -758,6 +773,7 @@ public static class RunToolStore
         # emptied, and said so, for ILD to delete its volume (which fails while an installer has it mounted).
         prune_orphan_zone() {
           local zone="$1" unused_days="$2"
+          clear_trash "$zone"
           if [ "$unused_days" -le 0 ] || seed_zone "$zone" || [ "$(idle_for "$zone")" -le $(( unused_days * 86400 )) ]; then return 0; fi
           empty_zone "$zone"
           if [ -z "$(find "$zone" -mindepth 1 -maxdepth 1 -print -quit)" ]; then jq -cn --arg path "$zone" '{kind: "zone", path: $path, bytes: 0}'; fi
@@ -768,6 +784,7 @@ public static class RunToolStore
         # ILD to prune each through a mount of its own, as a run has it.
         prune_zones() {
           local top="$1" unused_days="$2" d name; shift 2
+          clear_trash "$top"
           for d in "$top"/*/; do
             d="${d%/}"; name="$(basename "$d")"
             [ -d "$d" ] && [ ! -L "$d" ] || continue
@@ -810,8 +827,8 @@ public static class RunToolStore
         # that removed the folder while this waited left a lock nobody else sees; take the new one.
         while :; do
           mkdir -p "$root"
-          exec 7>"$root/.store.lock"; flock -s 7
-          [ "$(stat -c %i "$root/.store.lock" 2>/dev/null || true)" = "$(stat -L -c %i /proc/self/fd/7)" ] && break
+          unlink_link "$root/.store.lock"; exec 7>>"$root/.store.lock"; flock -s 7
+          [ "$(stat -L -c %i "$root/.store.lock" 2>/dev/null || true)" = "$(stat -L -c %i /proc/self/fd/7)" ] && break
         done
         mkdir -p "$root/manifests" "$root/agents" "$root/cache"
 

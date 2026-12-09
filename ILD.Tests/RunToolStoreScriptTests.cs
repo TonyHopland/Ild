@@ -1254,6 +1254,97 @@ public sealed class RunToolStoreScriptTests : IDisposable
         Assert.Contains(Path.Combine(claim, other), Removed(Run("prune", "zones", "unused-days=30").StdOut));
     }
 
+    [Fact]
+    public void A_lock_file_that_is_a_link_into_another_zone_is_never_followed_or_truncated()
+    {
+        var victim = Path.Combine(_dir, "other-zone", "bin-tool");
+        Directory.CreateDirectory(Path.GetDirectoryName(victim)!);
+        File.WriteAllText(victim, "binary");
+        var zone = Path.Combine(_dir, "linked-orphan");
+        Directory.CreateDirectory(Path.Combine(zone, "abcd", "used"));
+        var stamp = Path.Combine(zone, "abcd", "used", "tool-node@20");
+        File.WriteAllText(stamp, "");
+        Age(stamp, TimeSpan.FromDays(40));
+        File.CreateSymbolicLink(Path.Combine(zone, "abcd", ".store.lock"), victim);
+        With(("ILD_TOOLS_ROOT", zone));
+
+        var result = Run("prune", "orphan", "unused-days=30");
+
+        Assert.True(result.ExitCode == 0, result.StdErr);
+        Assert.Equal("binary", File.ReadAllText(victim));
+        Assert.Empty(Directory.GetFileSystemEntries(zone));
+    }
+
+    [Fact]
+    public void A_lock_file_that_is_a_link_in_a_zone_on_one_claim_leaves_its_target_alone_and_so_does_a_store_prune_and_an_install()
+    {
+        var victim = Path.Combine(_dir, "claim-victim", "bin-tool");
+        Directory.CreateDirectory(Path.GetDirectoryName(victim)!);
+        File.WriteAllText(victim, "binary");
+        var claim = Path.Combine(_dir, "linked-claim");
+        var gone = Guid.NewGuid().ToString("N");
+        Directory.CreateDirectory(Path.Combine(claim, gone, "aaaa", "used"));
+        var stamp = Path.Combine(claim, gone, "aaaa", "used", "tool-node@20");
+        File.WriteAllText(stamp, "");
+        Age(stamp, TimeSpan.FromDays(40));
+        File.CreateSymbolicLink(Path.Combine(claim, gone, "aaaa", ".store.lock"), victim);
+        With(("ILD_TOOLS_ROOT", claim));
+
+        Assert.True(Run("prune", "zones", "unused-days=30").ExitCode == 0);
+        Assert.Equal("binary", File.ReadAllText(victim));
+
+        // The same link in a store: pruning and installing both replace it with a lock of their own.
+        With(("ILD_TOOLS_ROOT", Root));
+        Directory.CreateDirectory(Root);
+        File.CreateSymbolicLink(Path.Combine(Root, ".store.lock"), victim);
+        Assert.True(Run("prune", "unused-days=30").ExitCode == 0);
+        Assert.Equal("binary", File.ReadAllText(victim));
+        File.Delete(Path.Combine(Root, ".store.lock"));
+        File.CreateSymbolicLink(Path.Combine(Root, ".store.lock"), victim);
+        Assert.True(Run("tool=node@20").ExitCode == 0);
+        Assert.Equal("binary", File.ReadAllText(victim));
+    }
+
+    [Fact]
+    public void A_removal_that_fails_leaves_nothing_that_looks_installed_and_the_next_pass_goes_on()
+    {
+        Run("tool=node@20");
+        Run("tool=python@3.12");
+        Age(Stamp("tool-node@20"), TimeSpan.FromDays(31));
+        Age(Installs("node", "20.0"), TimeSpan.FromDays(31));
+        WriteExecutable("rm", """
+            #!/bin/bash
+            if [ -n "${FAKE_RM_FAIL:-}" ] && [[ "$*" == *.trash-* ]]; then exit 1; fi
+            exec /bin/rm "$@"
+            """);
+        With(("FAKE_RM_FAIL", "1"));
+
+        var failed = Run("prune", "unused-days=30");
+
+        Assert.True(failed.ExitCode == 0, failed.StdErr);
+        Assert.False(Directory.Exists(Installs("node", "20.0")), "a half-deleted folder must not keep its name");
+        Assert.Contains(Directory.GetDirectories(Path.GetDirectoryName(Installs("node", "20.0"))!, ".trash-*"), _ => true);
+
+        With(("FAKE_RM_FAIL", ""));
+        var next = Run("prune", "unused-days=30");
+
+        Assert.True(next.ExitCode == 0, next.StdErr);
+        Assert.Empty(Directory.GetDirectories(Path.Combine(Root, "mise", "installs"), ".trash-*", SearchOption.AllDirectories));
+        Assert.True(Directory.Exists(Installs("python", "3.12.0")));
+    }
+
+    [Fact]
+    public void A_tool_asked_for_is_stamped_again_after_its_install()
+    {
+        Run("tool=node@20");
+        var stamp = Stamp("tool-node@20");
+        Age(stamp, TimeSpan.FromDays(31));
+
+        Run("tool=node@20");
+
+        Assert.True(File.GetLastWriteTimeUtc(stamp) > DateTime.UtcNow.AddMinutes(-5));
+    }
+
     // -- The minimum release age ------------------------------------------------------------------------------------------
 
     private void Refreshing(string releases, string days = "7")

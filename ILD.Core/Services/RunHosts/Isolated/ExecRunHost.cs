@@ -646,7 +646,7 @@ public abstract class ExecRunHost(IProcessRunner runner, ILogger? logger) : IRun
 
     // What a zone gave is asked for again after this long, so a refresh and a new credential provider reach runs started later, and the
     // stamps pruning reads stay fresh: a day at most, however long the refresh interval is.
-    private TimeSpan ToolZoneLife => ToolRefresh is null && ToolUnused is null ? TimeSpan.MaxValue : ToolRefresh is { } refresh && refresh < TimeSpan.FromDays(1) ? refresh : TimeSpan.FromDays(1);
+    private TimeSpan ToolZoneLife => ToolRefresh is { } refresh && refresh < TimeSpan.FromDays(1) ? refresh : TimeSpan.FromDays(1);
 
     private bool Known(string key, out RunToolEnvironment environment)
     {
