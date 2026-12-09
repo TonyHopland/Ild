@@ -1428,6 +1428,14 @@ public sealed class ContainerRunHostTests : IAsyncLifetime
     public void The_subnet_pool_defaults_to_a_private_range()
         => Assert.Equal("10.213.0.0/16", ContainerRunHostOptions.From(PoolSetting(null)).SubnetPool);
 
+    [Theory]
+    [InlineData("3128", 3128)]
+    [InlineData("70000", 0)]
+    [InlineData("-1", 0)]
+    [InlineData("soon", 0)]
+    public void An_egress_proxy_port_that_is_not_a_port_is_no_proxy(string configured, int port)
+        => Assert.Equal(port, ContainerRunHostOptions.From(name => name == ContainerRunHostOptions.EgressProxyPortSetting ? configured : PoolSetting(null)(name)).EgressProxyPort);
+
     private static Func<string, string?> PoolSetting(string? pool) => name => name switch
     {
         "ILD_API_URL" => "http://ild.example:8080",
