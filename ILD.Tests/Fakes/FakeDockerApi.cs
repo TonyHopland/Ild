@@ -478,8 +478,12 @@ internal sealed class FakeDockerApi : IAsyncDisposable
         return (201, new { Name = name });
     }
 
+    /// <summary>When set, deleting a volume fails with this status.</summary>
+    public int? VolumeDeleteStatus { get; set; }
+
     private (int, object?) DeleteVolume(string name)
     {
+        if (VolumeDeleteStatus is { } failing) return Failure(failing, "volume delete failed");
         if (!_volumes.ContainsKey(name)) return Failure(404, $"no such volume: {name}");
         if (_containers.Values.Any(c => c.Config["HostConfig"]?["Binds"]?.AsArray().Any(b => b!.GetValue<string>().StartsWith(name + ":", StringComparison.Ordinal)) == true))
             return Failure(409, $"volume {name} is in use");

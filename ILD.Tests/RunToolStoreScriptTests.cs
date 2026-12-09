@@ -993,7 +993,7 @@ public sealed class RunToolStoreScriptTests : IDisposable
 
         var result = Run("prune", "orphan", "unused-days=30");
 
-        Assert.Equal("zone", JsonNode.Parse(result.StdOut.Trim())!["kind"]!.GetValue<string>());
+        Assert.Contains("\"kind\":\"zone\"", result.StdOut);
         Assert.Empty(Directory.GetFileSystemEntries(zone));
     }
 
@@ -1015,7 +1015,7 @@ public sealed class RunToolStoreScriptTests : IDisposable
         var result = Run("prune", "zones", "unused-days=30", $"live={live}");
 
         Assert.True(result.ExitCode == 0, result.StdErr);
-        Assert.Equal([Path.Combine(claim, gone)], Removed(result.StdOut));
+        Assert.Equal([Path.Combine(claim, gone, "aaaa"), Path.Combine(claim, gone)], Removed(result.StdOut));
         Assert.True(Directory.Exists(Path.Combine(claim, live)));
         Assert.Contains($"\"id\":\"{live}\"", result.StdOut);
         Assert.True(Directory.Exists(Path.Combine(claim, live, "aaaa")), "a live zone is only listed here; it is pruned through a mount of its own");
@@ -1124,5 +1124,76 @@ public sealed class RunToolStoreScriptTests : IDisposable
 
         Assert.Equal(["npm:@scope/pkg@1"], Asked());
         Assert.Contains("\"kind\":\"refreshed\"", result.StdOut);
+    }
+
+    private static Process Hold(string lockFile, string mode, string then)
+    {
+        var holder = Process.Start(new ProcessStartInfo("bash", ["-c", $"exec 7>'{lockFile}'; flock {mode} 7; echo held; {then}"]) { RedirectStandardOutput = true })!;
+        Assert.Equal("held", holder.StandardOutput.ReadLine());
+        return holder;
+    }
+
+    [Fact]
+    public void An_install_waiting_on_a_folder_that_is_removed_under_it_makes_a_fresh_one()
+    {
+        Assert.SkipUnless(OperatingSystem.IsLinux() && Has("flock"), "needs Linux with flock");
+        var folder = Path.Combine(_dir, "zone", "aaaa");
+        Directory.CreateDirectory(folder);
+        With(("ILD_TOOLS_ROOT", folder), ("MISE_DATA_DIR", Path.Combine(folder, "mise")));
+        using var holder = Hold(Path.Combine(folder, ".store.lock"), "-x", $"sleep 1; mv '{folder}' '{folder}.gone'; rm -rf '{folder}.gone'");
+
+        var result = Run("tool=node@20");
+        holder.WaitForExit();
+
+        Assert.True(result.ExitCode == 0, result.StdErr);
+        Assert.True(File.Exists(Path.Combine(folder, "manifests", "node@20.json")));
+        Assert.True(File.Exists(Path.Combine(folder, ".store.lock")));
+    }
+
+    [Fact]
+    public void A_folder_an_install_stamps_while_the_prune_waits_for_it_is_not_removed()
+    {
+        Assert.SkipUnless(OperatingSystem.IsLinux() && Has("flock"), "needs Linux with flock");
+        var zone = Path.Combine(_dir, "stamped");
+        var folder = Path.Combine(zone, "aaaa");
+        Directory.CreateDirectory(Path.Combine(folder, "used"));
+        var stamp = Path.Combine(folder, "used", "tool-node@20");
+        File.WriteAllText(stamp, "");
+        Age(stamp, TimeSpan.FromDays(60));
+        With(("ILD_TOOLS_ROOT", zone), ("ILD_PRUNE_LOCK_SECONDS", "10"));
+        using var holder = Hold(Path.Combine(folder, ".store.lock"), "-s", $"sleep 1; touch '{stamp}'");
+
+        var result = Run("prune", "folders", "unused-days=30");
+        holder.WaitForExit();
+
+        Assert.True(result.ExitCode == 0, result.StdErr);
+        Assert.Empty(Removed(result.StdOut));
+        Assert.True(Directory.Exists(folder));
+    }
+
+    [Fact]
+    public void A_deleted_repositorys_zone_is_emptied_folder_by_folder_under_each_folders_lock()
+    {
+        Assert.SkipUnless(OperatingSystem.IsLinux() && Has("flock"), "needs Linux with flock");
+        var zone = Path.Combine(_dir, "orphan-locked");
+        foreach (var name in new[] { "aaaa", "bbbb" })
+        {
+            Directory.CreateDirectory(Path.Combine(zone, name, "used"));
+            var stamp = Path.Combine(zone, name, "used", "tool-node@20");
+            File.WriteAllText(stamp, "");
+            Age(stamp, TimeSpan.FromDays(60));
+        }
+        With(("ILD_TOOLS_ROOT", zone), ("ILD_PRUNE_LOCK_SECONDS", "1"));
+        using var holder = Hold(Path.Combine(zone, "bbbb", ".store.lock"), "-s", "sleep 5");
+        try
+        {
+            var result = Run("prune", "orphan", "unused-days=30");
+
+            Assert.Equal([Path.Combine(zone, "aaaa")], Removed(result.StdOut));
+            Assert.Contains("bbbb is being installed into", result.StdErr);
+            Assert.DoesNotContain("\"kind\":\"zone\"", result.StdOut);
+            Assert.True(Directory.Exists(Path.Combine(zone, "bbbb")), "an installer holds it; the volume is not deleted");
+        }
+        finally { holder.Kill(entireProcessTree: true); }
     }
 }

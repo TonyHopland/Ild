@@ -676,7 +676,7 @@ public abstract class ExecRunHost(IProcessRunner runner, ILogger? logger) : IRun
             if (repositoryId is not { } repository)
                 Logger?.LogInformation("{Owner} names {Tools}, which only a run's repository holds; it does not get them", label, string.Join(", ", others));
             else
-                repositoryZone = await ToolZoneAsync(label, new RunToolMount(RunToolZone.Repository, repository), RunToolStore.RepositoryFolder(others, plan.IgnoreScripts),
+                repositoryZone = await ToolZoneAsync(label, new RunToolMount(RunToolZone.Repository, repository), RunToolStore.RepositoryFolder(others, plan.IgnoreScripts, toolchainZone?.Installed),
                     RunToolStore.Arguments(others, []), plan.IgnoreScripts, toolchainZone, ct);
         }
 
@@ -833,7 +833,7 @@ public abstract class ExecRunHost(IProcessRunner runner, ILogger? logger) : IRun
         IReadOnlyList<string> keep;
         try
         {
-            keep = await ActiveToolPathsAsync(ct);
+            keep = [.. await ActiveToolPathsAsync(ct), .. ChatPathsInUse()];
         }
         catch (Exception ex) when (ex is not OperationCanceledException and not OutOfMemoryException)
         {
@@ -900,7 +900,16 @@ public abstract class ExecRunHost(IProcessRunner runner, ILogger? logger) : IRun
                 await PruneAsync(zone, RunToolStore.RepositoryToolsRoot, RunToolStore.PruneArguments("folders", days));
             else if (!RepositoryZonesAreOneMount && await PruneAsync(zone, RunToolStore.RepositoryToolsRoot, RunToolStore.PruneArguments("orphan", days)) is { } orphan
                 && orphan.Removed.Any(p => p.EmptiedZone))
-                await DeleteRepositoryZoneAsync(repository, ct);
+            {
+                try
+                {
+                    await DeleteRepositoryZoneAsync(repository, ct);
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException and not OutOfMemoryException)
+                {
+                    Logger?.LogWarning(ex, "Could not delete the emptied toolchain store zone of repository {Repository}; the next pass tries again", repository);
+                }
+            }
         }
 
         if (removed.Count > 0)
@@ -1929,7 +1938,21 @@ public abstract class ExecRunHost(IProcessRunner runner, ILogger? logger) : IRun
         var known = ChatToolsOf(chat);
         lock (known) tools = [.. known];
         var tooling = await ToolsForAsync($"Chat {chat}", new RunToolPlan(tools, tools.Select(t => t.ToString()).ToList()), null, ct);
-        return tooling?.For(RunPaths.ChatHome(chat)) ?? [];
+        var environment = tooling?.For(RunPaths.ChatHome(chat)) ?? [];
+        // The chat container's own environment names none of this (each command is given its PATH), so what has been handed to a chat is remembered here.
+        foreach (var path in RunToolStore.ActivePaths(environment))
+            _chatPaths[path] = Time.GetUtcNow();
+        return environment;
+    }
+
+    private readonly ConcurrentDictionary<string, DateTimeOffset> _chatPaths = new(StringComparer.Ordinal);
+
+    // The store paths this ILD has given a chat's commands, for as long as one could still be running: a command lives no longer than the chat
+    // container, which goes after its idle timeout, but a running command keeps it busy, so a week stands for "still running". With no idle timeout it is for good.
+    private IReadOnlyList<string> ChatPathsInUse()
+    {
+        var oldest = ChatIdleTimeout == TimeSpan.Zero ? DateTimeOffset.MinValue : Time.GetUtcNow() - TimeSpan.FromDays(7);
+        return [.. _chatPaths.Where(p => p.Value >= oldest).Select(p => p.Key)];
     }
 
     /// <summary>The chat's folder was deleted: forget what was kept about it.</summary>

@@ -401,7 +401,8 @@ public sealed class KubernetesRunHostTests : IAsyncLifetime
     private static string PrettierLine(string folder)
         => $$$"""{"kind":"tool","spec":"npm:prettier@3","version":"3.3.0","path":["{{{RepoZonePath(folder)}}}"],"env":{}}""";
 
-    private static readonly string PrettierFolder = RunToolStore.RepositoryFolder([new RunTool("npm:prettier", "3")], false);
+    // The folder names the toolchain the repository's tools are installed against.
+    private static readonly string PrettierFolder = RunToolStore.RepositoryFolder([new RunTool("npm:prettier", "3")], false, ["node@24.11.0"]);
 
     [Fact]
     public async Task An_installer_pod_reaches_only_ilds_proxy_through_a_policy_made_first_and_removed_with_it()
@@ -1435,7 +1436,7 @@ public sealed class KubernetesRunHostTests : IAsyncLifetime
     public async Task A_repository_that_opts_out_of_install_scripts_gets_them_off_in_its_zone_too()
     {
         var host = NewHost(Options(toolsClaim: "ild-tools"));
-        var folder = RunToolStore.RepositoryFolder([new RunTool("npm:prettier", "3")], true);
+        var folder = RunToolStore.RepositoryFolder([new RunTool("npm:prettier", "3")], true, ["node@24.11.0"]);
         var installs = AnswerInstallers(NodeLine, PrettierLine(folder));
         var repo = MakeBaseRepository(("package.json", "{}"), ("mise.toml", "[tools]\n\"npm:prettier\" = \"3\"\n"), ("ild.config.json", """{"run":{"ignoreScripts":true}}"""));
 
@@ -2382,5 +2383,30 @@ public sealed class KubernetesRunHostTests : IAsyncLifetime
         await host.PruneToolStoreAsync(new HashSet<Guid>(), TestContext.Current.CancellationToken);
 
         Assert.Equal(0, prunes);
+    }
+
+    [Fact]
+    public async Task A_zone_a_pod_still_mounts_is_listed_live_even_when_ILD_no_longer_has_its_repository()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var host = NewHost(Options(toolsClaim: "ild-tools"), []);
+        var gone = Guid.NewGuid();
+        _api.Seed("pods", "ild-run-" + Guid.NewGuid().ToString("N"), "another-ild", Guid.NewGuid());
+        var pod = _api.Get<V1Pod>("pods", _api.Names("pods").Single(n => n.StartsWith("ild-run-", StringComparison.Ordinal)))!;
+        pod.Spec = new V1PodSpec
+        {
+            Containers = [new V1Container { Name = "runner", VolumeMounts = [new V1VolumeMount { Name = "tools", MountPath = RunToolStore.RepositoryToolsRoot, SubPath = $"repo-tools/{gone:N}", ReadOnlyProperty = true }] }],
+        };
+        var prunes = new List<IReadOnlyList<string>>();
+        _api.OnExec = async e =>
+        {
+            if (e.WantsStdin) await e.ReadStdinToEndAsync();
+            if (e.Pod.StartsWith("ild-tools-", StringComparison.Ordinal)) lock (prunes) prunes.Add(e.Command);
+            await e.ExitAsync(0);
+        };
+
+        await host.PruneToolStoreAsync(new HashSet<Guid>(), ct);
+
+        Assert.Contains($"live={gone:N}", prunes.Single(p => p.Contains("zones")));
     }
 }

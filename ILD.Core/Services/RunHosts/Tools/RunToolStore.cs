@@ -130,11 +130,14 @@ public static class RunToolStore
 
     /// <summary>
     /// The folder in a repository's zone for these specs: a short hash of the sorted specs, so when a repository changes
-    /// what it names it gets a fresh folder, and what an earlier set installed is not what the new one runs.
+    /// what it names it gets a fresh folder, and what an earlier set installed is not what the new one runs. <paramref name="builtOn"/>
+    /// are the core toolchains (<c>python@3.12.1</c>) the repository's tools are installed against: a pipx venv or a gem names its
+    /// interpreter by its folder, so when a toolchain moves to a newer version the tools are installed again, in a folder of their own.
     /// </summary>
-    public static string RepositoryFolder(IReadOnlyList<RunTool> tools, bool ignoreScripts)
+    public static string RepositoryFolder(IReadOnlyList<RunTool> tools, bool ignoreScripts, IEnumerable<string>? builtOn = null)
     {
-        var specs = string.Join('\n', tools.Select(t => t.ToString()).Order(StringComparer.Ordinal)) + (ignoreScripts ? "\nignore-scripts" : "");
+        var specs = string.Join('\n', tools.Select(t => t.ToString()).Order(StringComparer.Ordinal)) + (ignoreScripts ? "\nignore-scripts" : "")
+            + string.Concat((builtOn ?? []).Order(StringComparer.Ordinal).Select(b => "\nbuilt-on " + b));
         return $"{RepositoryToolsRoot}/{Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(specs)))[..16]}";
     }
 
@@ -655,10 +658,26 @@ public static class RunToolStore
           exec 7>&-
         }
 
+        # Removes a folder whose lock the caller holds. It is moved aside first: an installer waiting for the lock then finds the
+        # folder gone (its lock is not the folder's any more) and makes a fresh one, rather than installing into a tree being deleted.
+        remove_whole() {
+          local d="$1" trash bytes
+          trash="$(dirname "$d")/.trash-$$-$(basename "$d")"
+          bytes="$(size_of "$d")"
+          mv -- "$d" "$trash"
+          chmod -R u+w -- "$trash" 2>/dev/null || true
+          rm -rf -- "$trash"
+          emit_removed "$d" "${bytes:-0}"
+        }
+
+        # What a killed prune left moved aside.
+        clear_trash() { find "$1" -mindepth 1 -maxdepth 1 -type d -name '.trash-*' -exec rm -rf -- {} + 2>/dev/null || true; }
+
         # A repository's zone: a folder per set of specs, each a store of its own. A folder nothing has asked for in the
         # unused period goes whole; the others are pruned like any store.
         prune_folders() {
           local top="$1" unused_days="$2" d refs="$keep_refs"
+          clear_trash "$top"
           for d in "$top"/*/; do
             d="${d%/}"
             # A folder is only ever a real directory: a link in a repository's zone could lead into another repository's.
@@ -668,7 +687,7 @@ public static class RunToolStore
               exec 7>"$d/.store.lock"
               if flock -x -w "${ILD_PRUNE_LOCK_SECONDS:-5}" 7; then
                 # What an install that held the folder just stamped counts: asked again now that nothing else can.
-                if ! referenced "$d" && [ "$(idle_for "$d")" -gt $(( unused_days * 86400 )) ]; then remove_path "$d"; fi
+                if ! referenced "$d" && [ "$(idle_for "$d")" -gt $(( unused_days * 86400 )) ]; then remove_whole "$d"; fi
               else
                 echo "ild: $d is being installed into; it is pruned at the next pass" >&2
               fi
@@ -679,20 +698,29 @@ public static class RunToolStore
           done
         }
 
+        # Empties a zone of a repository ILD no longer has: each folder of a set of specs under its own lock, as any removal of one.
+        empty_zone() {
+          local zone="$1" f
+          while IFS= read -r f; do
+            exec 7>"$f/.store.lock"
+            if flock -x -w "${ILD_PRUNE_LOCK_SECONDS:-5}" 7; then remove_whole "$f"; else echo "ild: $f is being installed into; it is pruned at the next pass" >&2; fi
+            exec 7>&-
+          done < <(find "$zone" -mindepth 1 -maxdepth 1 -type d)
+          find "$zone" -mindepth 1 -maxdepth 1 ! -type d -delete
+        }
+
         # The zone of a repository ILD no longer has and no container mounts, which nothing has asked for in the unused period:
-        # emptied, and said so, for ILD to delete its volume. The paths in use are of other repositories' zones, not named here.
+        # emptied, and said so, for ILD to delete its volume (which fails while an installer has it mounted).
         prune_orphan_zone() {
-          local zone="$1" unused_days="$2" bytes
+          local zone="$1" unused_days="$2"
           if [ "$unused_days" -le 0 ] || [ "$(idle_for "$zone")" -le $(( unused_days * 86400 )) ]; then return 0; fi
-          bytes="$(size_of "$zone")"
-          chmod -R u+w -- "$zone" 2>/dev/null || true
-          find "$zone" -mindepth 1 -delete
-          jq -cn --arg path "$zone" --argjson bytes "${bytes:-0}" '{kind: "zone", path: $path, bytes: $bytes}'
+          empty_zone "$zone"
+          if [ -z "$(find "$zone" -mindepth 1 -maxdepth 1 -print -quit)" ]; then jq -cn --arg path "$zone" '{kind: "zone", path: $path, bytes: 0}'; fi
         }
 
         # Every repository zone, when the claim is mounted at its repo-tools folder: one not named live (a repository ILD no longer
-        # has, that no pod mounts) and not asked for in the unused period is removed; the others are only listed, for ILD to
-        # prune each through a mount of its own, as a run has it.
+        # has, that no pod mounts) and not asked for in the unused period is emptied and removed; the others are only listed, for
+        # ILD to prune each through a mount of its own, as a run has it.
         prune_zones() {
           local top="$1" unused_days="$2" d name; shift 2
           for d in "$top"/*/; do
@@ -700,7 +728,10 @@ public static class RunToolStore
             [ -d "$d" ] && [ ! -L "$d" ] || continue
             case " $* " in
               *" $name "*) jq -cn --arg id "$name" '{kind: "present", id: $id}' ;;
-              *) if [ "$unused_days" -gt 0 ] && [ "$(idle_for "$d")" -gt $(( unused_days * 86400 )) ]; then remove_path "$d"; fi ;;
+              *) if [ "$unused_days" -gt 0 ] && [ "$(idle_for "$d")" -gt $(( unused_days * 86400 )) ]; then
+                   empty_zone "$d"
+                   rmdir "$d" 2>/dev/null && emit_removed "$d" 0 || true
+                 fi ;;
             esac
           done
         }

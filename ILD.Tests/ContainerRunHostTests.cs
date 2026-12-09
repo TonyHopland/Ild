@@ -1452,7 +1452,7 @@ public sealed class ContainerRunHostTests : IAsyncLifetime
 
     private const string AgentNodeLine = """{"kind":"agentnode","spec":"node@24","version":"24.22.2","path":["/opt/ild-tools/mise/installs/node/24/bin"],"env":{}}""";
     private const string NodeLine = """{"kind":"tool","spec":"node@20","version":"20.19.1","path":["/opt/ild-toolchains/mise/installs/node/20.19.1/bin"],"env":{}}""";
-    private static readonly string PrettierFolder = RunToolStore.RepositoryFolder([new RunTool("npm:prettier", "3")], false);
+    private static readonly string PrettierFolder = RunToolStore.RepositoryFolder([new RunTool("npm:prettier", "3")], false, ["node@20.19.1"]);
     private static string PrettierLine(string folder)
         => $$$"""{"kind":"tool","spec":"npm:prettier@3","version":"3.3.0","path":["{{{folder}}}/mise/installs/npm-prettier/3.3.0/bin"],"env":{}}""";
     private const string PrettierToml = "[tools]\n\"npm:prettier\" = \"3\"\n";
@@ -3118,5 +3118,58 @@ public sealed class ContainerRunHostTests : IAsyncLifetime
         await CreateRunAsync(host, _run, MakeBaseRepository("base", ("README.md", "x")));
 
         Assert.Contains(_log.At(LogLevel.Information), l => l.Contains("moved node@24 from 24.1.0 to 24.2.0; runs already started keep 24.1.0", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task A_repositorys_tools_get_a_folder_of_their_own_for_each_version_of_the_toolchains_they_are_installed_against()
+    {
+        using var host = NewHost(Options(), []);
+        var installs = AnswerInstaller(NodeLine, PrettierLine(PrettierFolder));
+        var repo = MakeBaseRepository("base", ("package.json", "{}"), ("mise.toml", PrettierToml));
+
+        await CreateRunAsync(host, _run, repo);
+
+        // The installer's zone is the folder named for node 20.19.1, which the toolchains installer reported.
+        Assert.Equal(2, installs.Count);
+        Assert.Contains(BindsOf(_api.Container(Name(_run))!), b => b.StartsWith($"ild-tools-repo-{Repo:N}:", StringComparison.Ordinal));
+        Assert.NotEqual(
+            RunToolStore.RepositoryFolder([new RunTool("npm:prettier", "3")], false, ["python@3.12.1"]),
+            RunToolStore.RepositoryFolder([new RunTool("npm:prettier", "3")], false, ["python@3.12.2"]));
+        Assert.Equal(
+            RunToolStore.RepositoryFolder([new RunTool("npm:prettier", "3")], false, ["node@20.1.0", "python@3.12.1"]),
+            RunToolStore.RepositoryFolder([new RunTool("npm:prettier", "3")], false, ["python@3.12.1", "node@20.1.0"]));
+    }
+
+    [Fact]
+    public async Task What_a_chats_commands_were_given_is_kept_by_a_prune_though_the_chat_container_does_not_name_it()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var host = NewHost(Options(), []);
+        AnswerInstaller(NodeLine);
+        var chat = Guid.NewGuid();
+        await host.CreateChatFolderAsync(chat, "/unused", ct);
+        await host.AddChatToolsAsync(ChatFolder(chat), MakeBaseRepository("base", ("package.json", "{}"), (".nvmrc", "v20\n")), ct);
+        var prunes = AnswerPrune();
+
+        await host.PruneToolStoreAsync(new HashSet<Guid>(), ct);
+
+        Assert.NotEmpty(prunes);
+        Assert.All(prunes, p => Assert.Contains("/opt/ild-toolchains/mise/installs/node/20.19.1/bin", p.Script));
+    }
+
+    [Fact]
+    public async Task A_failure_deleting_an_emptied_zone_is_logged_and_the_pass_goes_on()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var host = NewHost(Options(), []);
+        var volume = $"ild-tools-repo-{Guid.NewGuid():N}";
+        _api.SeedToolsVolume(volume);
+        AnswerPrune(p => p.Command.Contains("orphan") ? """{"kind":"zone","path":"/opt/ild-repo-tools","bytes":1}""" : "");
+        _api.VolumeDeleteStatus = 500;
+
+        await host.PruneToolStoreAsync(new HashSet<Guid>(), ct);
+
+        Assert.Contains(_log.Warnings, w => w.Contains("Could not delete the emptied toolchain store zone", StringComparison.Ordinal));
+        Assert.Contains(volume, _api.Volumes());
     }
 }
