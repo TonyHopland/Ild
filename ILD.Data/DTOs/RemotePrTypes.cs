@@ -82,8 +82,8 @@ public record RemoteCiLog(
 /// <summary>
 /// One block of a log search: the lines around one or more matches, each line
 /// prefixed with its 1-based line number. <see cref="Line"/> is the first match
-/// in the block and <see cref="Offset"/> is how far it is from the end of the
-/// log, so <c>tailLines</c>/<c>offset</c> reads the log around it.
+/// in the block; <see cref="Offset"/> is its distance from the end of the log (the tail
+/// window only reaches so far), and <c>aroundLine</c> = <see cref="Line"/> reads the log around it, however far from the end it is.
 /// </summary>
 public record RemoteCiLogMatch(int Line, int Offset, string Text);
 

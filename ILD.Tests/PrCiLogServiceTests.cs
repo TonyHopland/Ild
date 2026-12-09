@@ -199,6 +199,27 @@ public class PrCiLogServiceTests
     }
 
     [Fact]
+    public async Task ReadAround_refuses_a_foreign_check_id_before_any_fetch()
+    {
+        var (service, remote) = Build(RunWithFailingCheck());
+
+        var log = await service.ReadAroundAsync("wi-1", "999999", 10, 50);
+
+        Assert.False(log.Available);
+        remote.Verify(r => r.GetCheckLogAroundAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<int>(), It.IsAny<int>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task ReadAround_reads_the_line_for_the_runs_own_check()
+    {
+        var (service, remote) = Build(RunWithFailingCheck());
+        remote.Setup(r => r.GetCheckLogAroundAsync("https://github.com/team/repo", "67890", 1001, 200))
+            .ReturnsAsync(new RemoteCiLog(true, "x", 1, 5, 9000, false, null));
+
+        Assert.True((await service.ReadAroundAsync("wi-1", "67890", 1001, 0)).Available);
+    }
+
+    [Fact]
     public async Task Search_points_at_the_check_url_when_the_log_is_unavailable()
     {
         var (service, remote) = Build(RunWithFailingCheck());

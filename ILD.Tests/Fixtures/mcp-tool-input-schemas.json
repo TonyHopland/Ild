@@ -264,6 +264,11 @@
         "description": "With pattern: lines of context before and after each match (default 3, max 20).",
         "type": "integer",
         "default": 3
+      },
+      "aroundLine": {
+        "description": "Read tailLines lines around this 1-based line of the log, wherever it is, instead of the tail — pass a search match's line to read around it (default 0 = off).",
+        "type": "integer",
+        "default": 0
       }
     },
     "required": [

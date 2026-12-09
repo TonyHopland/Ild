@@ -43,6 +43,12 @@ public interface IRemoteGitProviderAdapter
         HttpClient http, ResolvedRemoteRepository repo, string checkId, System.Text.RegularExpressions.Regex pattern, int context);
 
     /// <summary>
+    /// <paramref name="lines"/> lines of one check's log around the 1-based <paramref name="line"/>,
+    /// wherever it is in the log. Streams the log; unavailable comes back as <see cref="RemoteCiLog.Unavailable"/>.
+    /// </summary>
+    Task<RemoteCiLog> GetCheckLogAroundAsync(HttpClient http, ResolvedRemoteRepository repo, string checkId, int line, int lines);
+
+    /// <summary>
     /// The whole review ledger for a pull request: every inline comment with the
     /// commit it was written against and its thread's state, every finding a
     /// review body carries without surfacing it as a thread, and every review's

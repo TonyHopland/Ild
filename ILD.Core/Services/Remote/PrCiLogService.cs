@@ -11,6 +11,7 @@ public interface IPrCiLogService
 {
     Task<RemoteCiLog> ReadAsync(string workItemId, string checkId, int tailLines, int offset);
     Task<RemoteCiLogSearch> SearchAsync(string workItemId, string checkId, string pattern, bool regex, int context);
+    Task<RemoteCiLog> ReadAroundAsync(string workItemId, string checkId, int line, int lines);
 }
 
 /// <summary>
@@ -51,32 +52,33 @@ public sealed class PrCiLogService : IPrCiLogService
         tailLines = Math.Clamp(tailLines <= 0 ? DefaultTailLines : tailLines, 1, MaxTailLines);
         offset = Math.Max(0, offset);
 
-        var run = await _runs.GetLatestByWorkItemAsync(workItemId);
-        if (run?.PrUrl is null)
-            return RemoteCiLog.Unavailable("This work item's current run has no pull request, so it has no CI checks.");
+        var (target, failure) = await ResolveCheckAsync(workItemId, checkId);
+        if (target is null)
+            return RemoteCiLog.Unavailable(failure!);
 
-        var check = PrSnapshotJson.TryParse(run.PrSnapshot)?.FailedChecks?
-            .FirstOrDefault(c => string.Equals(c.CheckId, checkId, StringComparison.Ordinal));
-        if (check is null)
-            return RemoteCiLog.Unavailable(
-                $"No failing check with id '{checkId}' on this work item's pull request. The reason text that named the check lists the ids that can be read.");
+        return WithCheckUrl(await _remote.GetCheckLogAsync(target.RepoUrl, checkId, tailLines, offset), target.CheckUrl);
+    }
 
-        var repoUrl = RemotePrUrl.ExtractRepoUrl(run.PrUrl);
-        if (repoUrl is null)
-            return RemoteCiLog.Unavailable("This work item's pull request URL is not one a provider can be resolved from.");
+    /// <summary>
+    /// The lines around one 1-based line of the log — where a search match is —
+    /// however far from the end it is, which <see cref="ReadAsync"/>'s offset
+    /// cannot reach beyond its retention limit.
+    /// </summary>
+    public async Task<RemoteCiLog> ReadAroundAsync(string workItemId, string checkId, int line, int lines)
+    {
+        lines = Math.Clamp(lines <= 0 ? DefaultTailLines : lines, 1, MaxTailLines);
+        line = Math.Max(1, line);
 
-        var log = await _remote.GetCheckLogAsync(repoUrl, checkId, tailLines, offset);
+        var (target, failure) = await ResolveCheckAsync(workItemId, checkId);
+        if (target is null)
+            return RemoteCiLog.Unavailable(failure!);
 
-        // An unavailable log is still an answer: point at where a human can read
-        // it, which the snapshot knows and the provider does not.
-        return log.Available || check.Url is null
-            ? log
-            : log with { Message = $"{log.Message} See {check.Url}" };
+        return WithCheckUrl(await _remote.GetCheckLogAroundAsync(target.RepoUrl, checkId, line, lines), target.CheckUrl);
     }
 
     /// <summary>
     /// Search a failing check's whole log. Same check-id rule as
-    /// <see cref="ReadAsync"/>; the pattern is built before anything is fetched,
+    /// <see cref="ReadAsync"/>; the pattern is built before anything else,
     /// so an invalid or oversized one is refused without a provider call.
     /// </summary>
     public async Task<RemoteCiLogSearch> SearchAsync(
@@ -86,25 +88,43 @@ public sealed class PrCiLogService : IPrCiLogService
         if (!TryBuildPattern(pattern, regex, out var compiled, out var refusal))
             return RemoteCiLogSearch.Refuse(refusal!);
 
+        var (target, failure) = await ResolveCheckAsync(workItemId, checkId);
+        if (target is null)
+            return RemoteCiLogSearch.Unavailable(failure!);
+
+        var result = await _remote.SearchCheckLogAsync(target.RepoUrl, checkId, compiled!, context);
+        return result.Available || target.CheckUrl is null
+            ? result
+            : result with { Message = $"{result.Message} See {target.CheckUrl}" };
+    }
+
+    private sealed record CheckTarget(string RepoUrl, string? CheckUrl);
+
+    /// <summary>The run's own failing check and the repository to fetch it from, or why neither can be had.</summary>
+    private async Task<(CheckTarget? Target, string? Failure)> ResolveCheckAsync(string workItemId, string checkId)
+    {
         var run = await _runs.GetLatestByWorkItemAsync(workItemId);
         if (run?.PrUrl is null)
-            return RemoteCiLogSearch.Unavailable("This work item's current run has no pull request, so it has no CI checks.");
+            return (null, "This work item's current run has no pull request, so it has no CI checks.");
 
         var check = PrSnapshotJson.TryParse(run.PrSnapshot)?.FailedChecks?
             .FirstOrDefault(c => string.Equals(c.CheckId, checkId, StringComparison.Ordinal));
         if (check is null)
-            return RemoteCiLogSearch.Unavailable(
-                $"No failing check with id '{checkId}' on this work item's pull request. The reason text that named the check lists the ids that can be read.");
+            return (null, $"No failing check with id '{checkId}' on this work item's pull request. The reason text that named the check lists the ids that can be read.");
 
         var repoUrl = RemotePrUrl.ExtractRepoUrl(run.PrUrl);
         if (repoUrl is null)
-            return RemoteCiLogSearch.Unavailable("This work item's pull request URL is not one a provider can be resolved from.");
+            return (null, "This work item's pull request URL is not one a provider can be resolved from.");
 
-        var result = await _remote.SearchCheckLogAsync(repoUrl, checkId, compiled!, context);
-        return result.Available || check.Url is null
-            ? result
-            : result with { Message = $"{result.Message} See {check.Url}" };
+        return (new CheckTarget(repoUrl, check.Url), null);
     }
+
+    // An unavailable log is still an answer: point at where a human can read
+    // it, which the snapshot knows and the provider does not.
+    private static RemoteCiLog WithCheckUrl(RemoteCiLog log, string? checkUrl)
+        => log.Available || checkUrl is null
+            ? log
+            : log with { Message = $"{log.Message} See {checkUrl}" };
 
     private static bool TryBuildPattern(string? pattern, bool regex, out Regex? compiled, out string? refusal)
     {

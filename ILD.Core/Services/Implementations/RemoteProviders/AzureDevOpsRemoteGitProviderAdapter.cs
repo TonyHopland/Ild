@@ -571,6 +571,16 @@ public sealed class AzureDevOpsRemoteGitProviderAdapter : RemoteGitProviderAdapt
         HttpClient http, ResolvedRemoteRepository repo, string checkId, System.Text.RegularExpressions.Regex pattern, int context)
         => OpenLogAsync(http, repo, checkId, RemoteCiLogSearch.Unavailable, stream => SearchAsync(stream, pattern, context));
 
+    public override Task<RemoteCiLog> GetCheckLogAroundAsync(
+        HttpClient http, ResolvedRemoteRepository repo, string checkId, int line, int lines)
+        => OpenLogAsync(http, repo, checkId, RemoteCiLog.Unavailable, async stream =>
+        {
+            var window = await WindowAroundAsync(stream, line, lines);
+            return window.TotalLines == 0
+                ? RemoteCiLog.Unavailable("The log for this check is empty.")
+                : window;
+        });
+
     private async Task<T> OpenLogAsync<T>(
         HttpClient http, ResolvedRemoteRepository repo, string checkId, Func<string, T> unavailable, Func<Stream, Task<T>> read)
     {

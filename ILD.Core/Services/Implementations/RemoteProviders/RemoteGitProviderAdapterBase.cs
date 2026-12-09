@@ -431,13 +431,21 @@ public abstract class RemoteGitProviderAdapterBase : IRemoteGitProviderAdapter
     public virtual Task<RemoteCiLog> GetCheckLogAsync(
         HttpClient http, ResolvedRemoteRepository repo, string checkId, int tailLines, int offset)
         => Task.FromResult(RemoteCiLog.Unavailable(
-            $"No logs available for {ProviderType} — its checks are published by an external CI system this server has no credentials for."));
+            NoExternalLogMessage()));
+
+    private string NoExternalLogMessage()
+        => $"No logs available for {ProviderType} — its checks are published by an external CI system this server has no credentials for.";
 
     /// <summary>No searchable log by default, for the same reason as <see cref="GetCheckLogAsync"/>.</summary>
     public virtual Task<RemoteCiLogSearch> SearchCheckLogAsync(
         HttpClient http, ResolvedRemoteRepository repo, string checkId, Regex pattern, int context)
         => Task.FromResult(RemoteCiLogSearch.Unavailable(
-            $"No logs available for {ProviderType} — its checks are published by an external CI system this server has no credentials for."));
+            NoExternalLogMessage()));
+
+    /// <summary>No log to read around a line by default, for the same reason as <see cref="GetCheckLogAsync"/>.</summary>
+    public virtual Task<RemoteCiLog> GetCheckLogAroundAsync(
+        HttpClient http, ResolvedRemoteRepository repo, string checkId, int line, int lines)
+        => Task.FromResult(RemoteCiLog.Unavailable(NoExternalLogMessage()));
 
     /// <summary>Most matches one search answer reports; the rest are only counted.</summary>
     protected const int MaxSearchMatches = 50;
@@ -509,17 +517,26 @@ public abstract class RemoteGitProviderAdapterBase : IRemoteGitProviderAdapter
                 else if (isMatch)
                 {
                     // Context lines this match shares with the open block are
-                    // already in it; a gap starts a new block.
-                    var firstBefore = before.Count > 0 ? before.Peek().N : total;
+                    // already in it; a gap starts a new block. Nothing is added
+                    // until the match and its context are known to fit, so a
+                    // block never holds context without its match.
+                    var fresh = before.Where(b => b.N > lastEmitted).ToList();
+                    var need = fresh.Sum(b => b.N.ToString().Length + b.Text.Length + 3) + total.ToString().Length + line.Length + 3;
+                    if (chars + need > MaxLogChars)
+                    {
+                        // The first block still shows its match, without context, rather than nothing.
+                        if (chars > 0) { full = true; pendingAfter = 0; continue; }
+                        fresh.Clear();
+                    }
+                    var firstBefore = fresh.Count > 0 ? fresh[0].N : total;
                     if (current is null || firstBefore > lastEmitted + 1)
                     {
                         current = new StringBuilder();
                         blocks.Add((total, current));
                     }
-                    var ok = true;
-                    foreach (var (n, text) in before)
-                        if (n > lastEmitted && !(ok = Append(n, text))) break;
-                    if (ok && Append(total, line))
+                    foreach (var (n, text) in fresh)
+                        Append(n, text);
+                    if (Append(total, line))
                     {
                         included++;
                         pendingAfter = context;
@@ -557,6 +574,52 @@ public abstract class RemoteGitProviderAdapterBase : IRemoteGitProviderAdapter
                 : omitted > 0
                     ? $"{omitted} more match(es) left out — narrow the pattern, or read around a match with tailLines/offset."
                     : null);
+    }
+
+    /// <summary>
+    /// <paramref name="lines"/> lines of a log being streamed, centred on the 1-based
+    /// <paramref name="line"/> and capped at <see cref="MaxLogChars"/> characters. Unlike
+    /// <see cref="WindowAsync"/> it is not bound to the end of the log: it keeps only the
+    /// lines it will return, so any line of any log is reachable in bounded memory.
+    /// <see cref="RemoteCiLog.Offset"/> is the distance of the window's last line from the end.
+    /// </summary>
+    protected static async Task<RemoteCiLog> WindowAroundAsync(Stream log, int line, int lines)
+    {
+        line = Math.Max(1, line);
+        lines = Math.Max(1, lines);
+        var first = Math.Max(1, line - lines / 2);
+        var last = first + lines - 1;
+
+        var window = new List<string>();
+        var total = 0;
+        using var reader = new StreamReader(log);
+        while (await reader.ReadLineAsync() is { } text)
+        {
+            total++;
+            if (total < first || total > last) continue;
+            window.Add(text.Length > MaxLineChars ? text[..MaxLineChars] + "…" : text);
+        }
+
+        if (window.Count == 0)
+            return new RemoteCiLog(true, string.Empty, 0, 0, total, false,
+                $"The log has {total} lines; line {line} is past its end.");
+
+        // Over the character cap, keep the lines nearest the requested one.
+        var from = 0;
+        var to = window.Count - 1;
+        var chars = window.Sum(w => w.Length + 1);
+        var centre = Math.Clamp(line - first, 0, to);
+        while (chars > MaxLogChars && from < to)
+        {
+            if (centre - from >= to - centre) chars -= window[from++].Length + 1;
+            else chars -= window[to--].Length + 1;
+        }
+
+        var kept = window.Skip(from).Take(to - from + 1).ToArray();
+        var endLine = first + to;
+        return new RemoteCiLog(true, string.Join("\n", kept), kept.Length, total - endLine, total,
+            Truncated: kept.Length < window.Count || first > 1 || endLine < total,
+            Message: $"Lines {first + from}-{endLine} of {total}.");
     }
 
     /// <summary>

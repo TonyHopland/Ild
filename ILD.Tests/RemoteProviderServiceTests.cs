@@ -1251,6 +1251,7 @@ public class RemoteProviderServiceTests
         Assert.Equal(
             "999: setup 999\n1000: setup 1000\n1001: Failed MyTests.Does_the_thing [12 ms]\n1002:   Error Message: expected 1 but was 2\n1003: server noise 1 " + new string('.', 60),
             match.Text);
+
     }
 
     [Fact]
@@ -1307,6 +1308,65 @@ public class RemoteProviderServiceTests
         Assert.Equal("8: ok 8\n9: ok 9\n10: boom 10\n11: ok 11\n12: boom 12\n13: ok 13\n14: ok 14", result.Matches[0].Text);
         Assert.Equal(25, result.Matches[1].Line);
         Assert.Equal(5, result.Matches[1].Offset);
+    }
+
+    [Fact]
+    public async Task GetCheckLogAroundAsync_reads_around_a_match_the_tail_window_cannot_reach()
+    {
+        using var db = new TestDb();
+        AddGitHub(db);
+        var log = LogWithFailureFar();
+        var handler = new RoutingHttpHandler().Map(u => u.Contains("/actions/jobs/67890/logs"), () => log);
+        var service = CreateService(db, handler);
+
+        var match = Assert.Single((await service.SearchCheckLogAsync(
+            "https://github.com/team/repo", "67890", Pattern("failed"), context: 0)).Matches);
+        var tail = await service.GetCheckLogAsync("https://github.com/team/repo", "67890", tailLines: 5, offset: match.Offset);
+        Assert.Equal(string.Empty, tail.Text);
+
+        var around = await service.GetCheckLogAroundAsync("https://github.com/team/repo", "67890", match.Line, lines: 4);
+
+        Assert.True(around.Available);
+        Assert.Equal(
+            "setup 999\nsetup 1000\nFailed MyTests.Does_the_thing [12 ms]\n  Error Message: expected 1 but was 2",
+            around.Text);
+        Assert.Equal(4, around.Lines);
+        Assert.Equal(match.Offset - 1, around.Offset);
+        Assert.Equal(31_002, around.TotalLines);
+    }
+
+    [Fact]
+    public async Task GetCheckLogAroundAsync_says_so_when_the_line_is_past_the_end()
+    {
+        using var db = new TestDb();
+        AddGitHub(db);
+        var handler = new RoutingHttpHandler().Map(u => u.Contains("/actions/jobs/67890/logs"), () => "a\nb\nc");
+
+        var around = await CreateService(db, handler)
+            .GetCheckLogAroundAsync("https://github.com/team/repo", "67890", 99, lines: 5);
+
+        Assert.True(around.Available);
+        Assert.Contains("past its end", around.Message);
+    }
+
+    [Fact]
+    public async Task SearchCheckLogAsync_never_returns_a_block_without_its_match_when_the_character_bound_is_hit()
+    {
+        using var db = new TestDb();
+        AddGitHub(db);
+        // ~1,000-character lines, matches far apart: the bound lands inside a block's context.
+        var log = string.Join("\n", Enumerable.Range(1, 400).Select(i =>
+            (i % 40 == 0 ? $"error {i} " : $"ok {i} ") + new string('x', 1000)));
+        var handler = new RoutingHttpHandler().Map(u => u.Contains("/actions/jobs/67890/logs"), () => log);
+
+        var result = await CreateService(db, handler)
+            .SearchCheckLogAsync("https://github.com/team/repo", "67890", Pattern("error"), context: 3);
+
+        Assert.Equal(10, result.TotalMatches);
+        Assert.True(result.Omitted > 0);
+        Assert.Equal(result.TotalMatches - result.Omitted, result.Matches.Count);
+        Assert.All(result.Matches, m => Assert.Contains($"{m.Line}: error", m.Text));
+        Assert.True(result.Matches.Sum(m => m.Text.Length) <= 16_000);
     }
 
     [Fact]
