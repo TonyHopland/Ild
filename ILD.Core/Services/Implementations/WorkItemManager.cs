@@ -1009,8 +1009,6 @@ public class WorkItemManager : IWorkItemManager
         // not, the reason is history.
         if (actual != RemoteWorkItemStatus.HumanFeedback)
             await _loopRunStore.ClearWorkItemStatusReasonAsync(workItemId);
-        if (_agentAttachments is not null)
-            await _agentAttachments.ForgetWorkItemAsync(workItemId);
 
         // Update engine-only fields on the current LoopRun. Only the run the
         // caller names is given a feedback label: one inferred from the work
@@ -1794,6 +1792,8 @@ public class WorkItemManager : IWorkItemManager
         if (_changeFeed is not null)
             await _changeFeed.PublishAsync(new WorkItemChange(workItemId, null, WorkItemChangeKind.Deleted, "Work item deleted", ActorChatSessionId: actor.ChatSessionId));
         await _loopRunStore.ClearWorkItemStatusReasonAsync(workItemId);
+        if (_agentAttachments is not null)
+            await _agentAttachments.ForgetWorkItemAsync(workItemId);
 
         // Delete all LoopRuns for this work item. Reclaim each run's local
         // git state first — once the rows are gone the retention sweeper can
