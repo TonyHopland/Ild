@@ -843,6 +843,28 @@ links the provider-login store, waits for PostgreSQL and drops to `ild` with
 `gosu`. On the first start after an upgrade from a version with a separate agent
 user, it gives `/data` and `/worktrees` back to `ild`.
 
+### The runner image
+
+The runner image carries the system time-zone database (`tzdata`), so
+time-zone lookups such as `TimeZoneInfo.FindSystemTimeZoneById("Europe/Oslo")`
+work in a run. The container's own zone stays UTC.
+
+A run does not have everything a developer machine has:
+
+- **Docker or another container engine.** Tests that need one cannot run in a
+  run. Rely on CI and read it with `get_ci_log`, which reads a failing check of
+  the work item's own pull request. Not supported yet; tracked in WI 722.
+- **Installed `node_modules`, and `vp`.** Nothing is pre-installed: the agent
+  installs dependencies in the run (`vp install` or `pnpm install`). `pnpm` is
+  the corepack shim at the version the project's `packageManager` pins, and a
+  repository can declare `vp` or `pnpm` in `run.tools`
+  ([Run toolchains](#run-toolchains)). If an install cannot run, say in the pull
+  request which frontend checks were not run and rely on CI.
+- **A `main` CI baseline.** A run cannot fetch the CI log of `main`. To tell a
+  failure from the change, re-run the failing tests on the merge base (for
+  example in a `git worktree` at `git merge-base HEAD origin/main`). If that is
+  not possible, list the failures as unresolved in the pull request.
+
 ### What an agent's environment holds
 
 ILD's own secrets — the DB connection strings, `ILD_SECRET_KEY`,

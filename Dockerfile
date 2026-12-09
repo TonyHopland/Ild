@@ -221,7 +221,7 @@ ARG MISE_SHA256_ARM64=f8933705cf323f13b9cf163b2f6fd4ca7d56f154696c7a1ee696d6cf93
 ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update && apt-get install -y --no-install-recommends \
       bash tini git ca-certificates curl wget gnupg xz-utils unzip zip jq ripgrep build-essential socat \
-      libicu74 libatomic1 zlib1g procps less openssh-client && \
+      libicu74 tzdata libatomic1 zlib1g procps less openssh-client && \
     arch="$(dpkg --print-architecture)" && \
     case "$arch" in amd64) mise_sha="$MISE_SHA256_AMD64" ;; arm64) mise_sha="$MISE_SHA256_ARM64" ;; *) echo "no mise package for $arch" >&2; exit 1 ;; esac && \
     wget -qO /tmp/mise.deb "https://mise.jdx.dev/deb/pool/main/mise_${MISE_VERSION}_${arch}.deb" && \
@@ -230,6 +230,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     rm -rf /var/lib/apt/lists/* && \
     # A forward's host name is answered from /etc/hosts, which a run with DNS off still has to read: fail the build if the resolver stops doing that.
     grep -Eq '^hosts:.*[[:space:]]files([[:space:]]|$)' /etc/nsswitch.conf && \
+    # .NET and ICU look time zones up under /usr/share/zoneinfo: fail the build if the zone files are missing.
+    test -f /usr/share/zoneinfo/Europe/Oslo && \
     (getent group ${RUNNER_UID} >/dev/null || groupadd --gid ${RUNNER_UID} runner) && \
     (getent passwd ${RUNNER_UID} >/dev/null || useradd --uid ${RUNNER_UID} --gid ${RUNNER_UID} --no-create-home --home-dir /tmp --shell /bin/bash runner) && \
     git config --system --add safe.directory '*' && \
