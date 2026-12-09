@@ -816,6 +816,9 @@ public abstract class ExecRunHost(IProcessRunner runner, ILogger? logger) : IRun
     /// <summary>The repositories that have a zone of their own, where each is a volume of its own.</summary>
     protected virtual Task<IReadOnlyList<Guid>> ListRepositoryZonesAsync(CancellationToken ct) => Task.FromResult<IReadOnlyList<Guid>>([]);
 
+    /// <summary>The repositories whose zone a container or pod mounts now, of any ILD: their zones are not removed, whatever this ILD's repositories are. Throws when the host cannot list them.</summary>
+    protected virtual Task<IReadOnlySet<Guid>> RepositoriesInUseAsync(CancellationToken ct) => Task.FromResult<IReadOnlySet<Guid>>(new HashSet<Guid>());
+
     /// <summary>Delete the emptied zone of a repository ILD no longer has; one a container still mounts is left.</summary>
     protected virtual Task DeleteRepositoryZoneAsync(Guid repository, CancellationToken ct) => Task.CompletedTask;
 
@@ -840,27 +843,45 @@ public abstract class ExecRunHost(IProcessRunner runner, ILogger? logger) : IRun
 
         var days = (int)Math.Ceiling(ToolUnused!.Value.TotalDays);
         var removed = new List<RunToolStore.Pruned>();
-        async Task PruneAsync(RunToolMount zone, string root, IReadOnlyList<string> arguments, Func<IReadOnlyList<RunToolStore.Pruned>, Task>? then = null)
+        async Task<RunToolStore.PruneOutput?> PruneAsync(RunToolMount zone, string root, IReadOnlyList<string> arguments)
         {
             try
             {
-                var pruned = await PruneZoneAsync(zone, root, arguments, keep, ct);
-                removed.AddRange(pruned);
-                if (then is not null) await then(pruned);
+                var output = await PruneZoneAsync(zone, root, arguments, keep, ct);
+                removed.AddRange(output.Removed);
+                return output;
             }
             catch (Exception ex) when (ex is not OperationCanceledException and not OutOfMemoryException)
             {
                 Logger?.LogWarning(ex, "Could not prune the {Zone} zone of the toolchain store, {Name}; the next pass tries again", zone.Zone, ToolZoneName(zone));
+                return null;
             }
         }
 
         await PruneAsync(new RunToolMount(RunToolZone.Agents), RunToolStore.Root, RunToolStore.PruneArguments("", days));
         await PruneAsync(new RunToolMount(RunToolZone.Toolchains), RunToolStore.ToolchainsRoot, RunToolStore.PruneArguments("", days));
+
+        // A repository ILD has, or whose zone a container or pod mounts, is never an orphan; where that cannot be told, no zone is removed.
+        IReadOnlySet<Guid> live;
+        try
+        {
+            live = new HashSet<Guid>(repositories.Concat(await RepositoriesInUseAsync(ct)));
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException and not OutOfMemoryException)
+        {
+            Logger?.LogWarning(ex, "Could not list the repositories' zones that runs mount; the repositories' zones of the toolchain store are not pruned now");
+            return;
+        }
+
+        IReadOnlyList<Guid> zones;
         if (RepositoryZonesAreOneMount)
-            await PruneAsync(new RunToolMount(RunToolZone.Repositories), RunToolStore.RepositoryToolsRoot, RunToolStore.PruneArguments("zones", days, repositories));
+        {
+            // One installer over every zone removes the orphans and says which remain; each of those is pruned through a mount of its own, as a run has it.
+            var all = await PruneAsync(new RunToolMount(RunToolZone.Repositories), RunToolStore.RepositoryToolsRoot, RunToolStore.PruneArguments("zones", days, live));
+            zones = all?.Present ?? [];
+        }
         else
         {
-            IReadOnlyList<Guid> zones;
             try
             {
                 zones = await ListRepositoryZonesAsync(ct);
@@ -870,24 +891,23 @@ public abstract class ExecRunHost(IProcessRunner runner, ILogger? logger) : IRun
                 Logger?.LogWarning(ex, "Could not list the repositories' zones of the toolchain store; they are not pruned now");
                 zones = [];
             }
-            foreach (var repository in zones)
-            {
-                var zone = new RunToolMount(RunToolZone.Repository, repository);
-                if (repositories.Contains(repository))
-                    await PruneAsync(zone, RunToolStore.RepositoryToolsRoot, RunToolStore.PruneArguments("folders", days));
-                else
-                    await PruneAsync(zone, RunToolStore.RepositoryToolsRoot, RunToolStore.PruneArguments("orphan", days), async pruned =>
-                    {
-                        if (pruned.Any(p => p.EmptiedZone)) await DeleteRepositoryZoneAsync(repository, ct);
-                    });
-            }
+        }
+
+        foreach (var repository in zones)
+        {
+            var zone = new RunToolMount(RunToolZone.Repository, repository);
+            if (live.Contains(repository))
+                await PruneAsync(zone, RunToolStore.RepositoryToolsRoot, RunToolStore.PruneArguments("folders", days));
+            else if (!RepositoryZonesAreOneMount && await PruneAsync(zone, RunToolStore.RepositoryToolsRoot, RunToolStore.PruneArguments("orphan", days)) is { } orphan
+                && orphan.Removed.Any(p => p.EmptiedZone))
+                await DeleteRepositoryZoneAsync(repository, ct);
         }
 
         if (removed.Count > 0)
             Logger?.LogInformation("Pruned the toolchain store: removed {Count} items, {Size}", removed.Count, RunTermination.FormatBytes(removed.Sum(r => r.Bytes)));
     }
 
-    private async Task<IReadOnlyList<RunToolStore.Pruned>> PruneZoneAsync(
+    private async Task<RunToolStore.PruneOutput> PruneZoneAsync(
         RunToolMount zone, string root, IReadOnlyList<string> arguments, IReadOnlyList<string> keep, CancellationToken ct)
     {
         await PrepareToolZoneAsync(zone, ct);
@@ -903,7 +923,7 @@ public abstract class ExecRunHost(IProcessRunner runner, ILogger? logger) : IRun
             var pruned = RunToolStore.ParsePruned(result.StdOut);
             foreach (var item in pruned)
                 Logger?.LogInformation("Removed {Path} from the toolchain store ({Size})", item.Path, RunTermination.FormatBytes(item.Bytes));
-            return pruned;
+            return new RunToolStore.PruneOutput(pruned, RunToolStore.ParsePresent(result.StdOut));
         }, ct);
     }
 

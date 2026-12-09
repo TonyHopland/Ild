@@ -2343,14 +2343,14 @@ public sealed class KubernetesRunHostTests : IAsyncLifetime
             {
                 lock (prunes) prunes.Add((e.Pod, e.Command, script));
                 _installerPods[e.Pod] = _api.Get<V1Pod>("pods", e.Pod)!;
-                await e.WriteStdoutAsync("""{"kind":"removed","path":"/opt/ild-repo-tools/abc","bytes":4096}""" + "\n");
+                await e.WriteStdoutAsync(e.Command.Contains("zones") ? $$"""{"kind":"present","id":"{{Repo:N}}"}""" + "\n" : """{"kind":"removed","path":"/opt/ild-repo-tools/abc","bytes":4096}""" + "\n");
             }
             await e.ExitAsync(0);
         };
 
         await host.PruneToolStoreAsync(new HashSet<Guid> { Repo }, ct);
 
-        Assert.Equal(3, prunes.Count);
+        Assert.Equal(4, prunes.Count);
         Assert.All(prunes, p =>
         {
             Assert.Contains("unused-days=30", p.Command);
@@ -2362,7 +2362,9 @@ public sealed class KubernetesRunHostTests : IAsyncLifetime
         Assert.Contains($"live={Repo:N}", zones.Command);
         var mount = Installer(zones.Pod).Spec.Containers.Single().VolumeMounts.Single();
         Assert.Equal((RunToolStore.RepositoryToolsRoot, "repo-tools", false), (mount.MountPath, mount.SubPath, mount.ReadOnlyProperty));
-        Assert.Equal(["ild", "toolchains"], prunes.Where(p => p.Pod != zones.Pod).Select(p => Installer(p.Pod).Spec.Containers.Single().VolumeMounts.Single().SubPath).Order(StringComparer.Ordinal));
+        // A live repository is pruned through its own folder, as a run mounts it: its paths are /opt/ild-repo-tools/<hash>/…, which a mount of the whole claim folder would not match.
+        Assert.Equal(["ild", $"repo-tools/{Repo:N}", "toolchains"], prunes.Where(p => p.Pod != zones.Pod).Select(p => Installer(p.Pod).Spec.Containers.Single().VolumeMounts.Single().SubPath).Order(StringComparer.Ordinal));
+        Assert.Contains("folders", prunes.Single(p => Installer(p.Pod).Spec.Containers.Single().VolumeMounts.Single().SubPath == $"repo-tools/{Repo:N}").Command);
     }
 
     [Fact]

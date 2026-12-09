@@ -391,6 +391,23 @@ public sealed class ContainerRunHost : ExecRunHost, IDirectRouteEngine, IChatEng
         return RunToolStore.ActivePaths(environment);
     }
 
+    protected override async Task<IReadOnlySet<Guid>> RepositoriesInUseAsync(CancellationToken ct)
+    {
+        var filter = DockerApiClient.LabelFilter($"{RunPaths.ManagedByLabel}={RunPaths.ManagedByValue}");
+        var prefix = $"{_options.ToolsVolume}-repo-";
+        var used = new HashSet<Guid>();
+        foreach (var listed in (await _api.GetAsync($"/containers/json?all=true&filters={filter}", ct))?.AsArray() ?? [])
+        {
+            if (listed?["Id"]?.GetValue<string>() is not { } id) continue;
+            var container = await _api.GetAsync($"/containers/{Escaped(id)}/json", ct, HttpStatusCode.NotFound);
+            foreach (var bind in container?["HostConfig"]?["Binds"]?.AsArray() ?? [])
+                if (bind?.GetValue<string>() is { } text && text.StartsWith(prefix, StringComparison.Ordinal)
+                    && Guid.TryParseExact(text[prefix.Length..].Split(':')[0], "N", out var repository))
+                    used.Add(repository);
+        }
+        return used;
+    }
+
     protected override async Task<IReadOnlyList<Guid>> ListRepositoryZonesAsync(CancellationToken ct)
     {
         var filter = DockerApiClient.LabelFilter($"{RunPaths.ManagedByLabel}={RunPaths.ManagedByValue}", $"{RunPaths.RoleLabel}={RunPaths.ToolsRole}");

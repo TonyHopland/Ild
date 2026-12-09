@@ -360,7 +360,21 @@ public sealed class KubernetesRunHost : ExecRunHost, IDirectRouteEngine, IChatEn
 
     protected override TimeSpan? ToolUnused => _options.ToolchainsUnused;
 
-    // The repositories' zones are folders of one claim: one installer mounts them all, to empty those of repositories ILD no longer has.
+    protected override async Task<IReadOnlySet<Guid>> RepositoriesInUseAsync(CancellationToken ct)
+    {
+        const string zones = "repo-tools/";
+        var pods = await _client.CoreV1.ListNamespacedPodAsync(_namespace, labelSelector: $"{RunPaths.ManagedByLabel}={RunPaths.ManagedByValue}", cancellationToken: ct);
+        return pods.Items
+            .SelectMany(p => p.Spec?.Containers ?? [])
+            .SelectMany(c => c.VolumeMounts ?? [])
+            .Select(m => m.SubPath)
+            .Where(sub => sub is not null && sub.StartsWith(zones, StringComparison.Ordinal))
+            .Select(sub => Guid.TryParseExact(sub![zones.Length..], "N", out var id) ? id : Guid.Empty)
+            .Where(id => id != Guid.Empty)
+            .ToHashSet();
+    }
+
+    // The repositories' zones are folders of one claim: one installer mounts them all, only to remove those of repositories ILD no longer has and list the rest.
     protected override bool RepositoryZonesAreOneMount => true;
 
     // Every pod ILD made in the namespace, whichever ILD's: the claim is shared, so another ILD's runs name paths in it as well.

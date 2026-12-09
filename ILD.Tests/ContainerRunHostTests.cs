@@ -2938,12 +2938,13 @@ public sealed class ContainerRunHostTests : IAsyncLifetime
         var ct = TestContext.Current.CancellationToken;
         using var host = NewHost(Options(), [Claude]);
         var prunes = AnswerPrune();
-        _api.Seed("containers", "ild-run-" + Guid.NewGuid().ToString("N"), "another-ild", Guid.NewGuid());
+        _api.Seed("containers", "ild-run-" + Guid.NewGuid().ToString("N"), "another-ild", Guid.NewGuid(), running: false);
         var other = _api.Container(_api.Containers().Single(c => c.StartsWith("ild-run-", StringComparison.Ordinal)))!;
         other["Env"] = new System.Text.Json.Nodes.JsonArray("PATH=/opt/ild-toolchains/mise/installs/go/1.22.1/bin:/usr/bin", "DOTNET_ROOT=/opt/ild-repo-tools/abc/mise/installs/dotnet/10.0.1");
 
         await host.PruneToolStoreAsync(new HashSet<Guid>(), ct);
 
+        Assert.NotEmpty(prunes);
         Assert.All(prunes, p =>
         {
             Assert.Contains("/opt/ild-toolchains/mise/installs/go/1.22.1/bin", p.Script);
@@ -2982,6 +2983,25 @@ public sealed class ContainerRunHostTests : IAsyncLifetime
         Assert.Contains($"volumes/{volume}", _api.Deleted);
         Assert.Contains($"ild-tools-repo-{Repo:N}", _api.Volumes());
         Assert.DoesNotContain(volume, _api.Volumes());
+    }
+
+    [Fact]
+    public async Task The_zone_a_container_still_mounts_is_not_removed_even_when_ILD_no_longer_has_its_repository()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var host = NewHost(Options(), [Claude]);
+        var gone = Guid.NewGuid();
+        var volume = $"ild-tools-repo-{gone:N}";
+        _api.SeedToolsVolume(volume);
+        _api.Seed("containers", "ild-run-" + Guid.NewGuid().ToString("N"), "another-ild", Guid.NewGuid(), running: false);
+        _api.Container(_api.Containers().Single(c => c.StartsWith("ild-run-", StringComparison.Ordinal)))!["HostConfig"] =
+            new System.Text.Json.Nodes.JsonObject { ["Binds"] = new System.Text.Json.Nodes.JsonArray($"{volume}:/opt/ild-repo-tools:ro") };
+        var prunes = AnswerPrune(p => p.Command.Contains("orphan") ? """{"kind":"zone","path":"/opt/ild-repo-tools","bytes":1}""" : "");
+
+        await host.PruneToolStoreAsync(new HashSet<Guid>(), ct);
+
+        Assert.DoesNotContain(prunes, p => p.Command.Contains("orphan"));
+        Assert.Contains(volume, _api.Volumes());
     }
 
     [Fact]

@@ -199,7 +199,7 @@ internal sealed class FakeDockerApi : IAsyncDisposable
     }
 
     /// <summary>Puts the objects of a run in the engine as if a run host had made them.</summary>
-    public void Seed(string kind, string name, string instance, Guid run, string managedBy = "ild")
+    public void Seed(string kind, string name, string instance, Guid run, string managedBy = "ild", bool running = true)
     {
         var labels = new Dictionary<string, string>
         {
@@ -213,7 +213,7 @@ internal sealed class FakeDockerApi : IAsyncDisposable
             {
                 case "volumes": _volumes[name] = new FakeVolume(name, labels); break;
                 case "networks": _networks[name] = new FakeNetwork(name, NextSubnet(), labels, new JsonObject()); break;
-                default: _containers[name] = new FakeContainer(name, new JsonObject(), labels) { Running = true }; break;
+                default: _containers[name] = new FakeContainer(name, new JsonObject(), labels) { Running = running }; break;
             }
         }
     }

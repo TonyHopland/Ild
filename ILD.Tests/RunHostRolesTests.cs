@@ -103,15 +103,26 @@ public class RunHostRolesTests
     }
 
     [Fact]
-    public async Task A_prune_that_throws_is_logged_and_does_not_stop_the_sweeper()
+    public async Task A_prune_that_throws_is_logged_and_the_next_pass_still_runs()
     {
+        var log = new RecordingLogger<RunHostSweeper>();
+        var twice = new TaskCompletionSource();
+        var calls = 0;
         var sweep = SweepWithStore(prunes: true);
-        sweep.Setup(s => s.PruneToolStoreAsync(It.IsAny<IReadOnlySet<Guid>>(), It.IsAny<CancellationToken>())).ThrowsAsync(new InvalidOperationException("boom"));
-        var sweeper = new RunHostSweeper(sweep.Object, _ => Task.FromResult<IReadOnlySet<Guid>>(new HashSet<Guid>()), null, _ => Task.FromResult<IReadOnlySet<Guid>>(new HashSet<Guid>()));
+        sweep.Setup(s => s.PruneToolStoreAsync(It.IsAny<IReadOnlySet<Guid>>(), It.IsAny<CancellationToken>()))
+            .Callback(() => { if (Interlocked.Increment(ref calls) == 2) twice.TrySetResult(); })
+            .ThrowsAsync(new InvalidOperationException("boom"));
+        var sweeper = new RunHostSweeper(sweep.Object, _ => Task.FromResult<IReadOnlySet<Guid>>(new HashSet<Guid>()), log, _ => Task.FromResult<IReadOnlySet<Guid>>(new HashSet<Guid>()))
+        {
+            PruneStart = TimeSpan.FromMilliseconds(10),
+            PruneInterval = TimeSpan.FromMilliseconds(50),
+        };
 
-        await sweeper.PruneAsync(sweep.Object, Ct);
+        await sweeper.StartAsync(Ct);
+        await twice.Task.WaitAsync(TimeSpan.FromSeconds(10), Ct);
+        await sweeper.StopAsync(Ct);
 
-        sweep.Verify(s => s.PruneToolStoreAsync(It.IsAny<IReadOnlySet<Guid>>(), It.IsAny<CancellationToken>()), Times.Once);
+        Assert.Contains(log.Warnings, w => w.Contains("Pruning the toolchain store failed", StringComparison.Ordinal));
     }
 
     private static Mock<IRunSweep> SweepWithStore(bool prunes)

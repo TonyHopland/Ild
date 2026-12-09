@@ -193,6 +193,13 @@ public static class RunToolStore
             .. (live ?? []).Select(id => $"live={id:N}"),
         ];
 
+    /// <summary>What a prune said: what it removed, and the repositories' zones it left (the <c>zones</c> mode).</summary>
+    public sealed record PruneOutput(IReadOnlyList<Pruned> Removed, IReadOnlyList<Guid> Present);
+
+    /// <summary>The repositories' zones a <c>zones</c> prune listed as remaining.</summary>
+    public static IReadOnlyList<Guid> ParsePresent(string output)
+        => [.. JsonLines(output).Where(i => i["kind"]?.GetValue<string>() == "present").Select(i => Guid.TryParseExact(i["id"]?.GetValue<string>(), "N", out var id) ? id : Guid.Empty).Where(id => id != Guid.Empty)];
+
     /// <summary>What a prune removed (<c>kind</c> <c>removed</c>): the path and its size, when the script could tell; and whether it emptied a zone ILD can now delete.</summary>
     public sealed record Pruned(string Path, long Bytes, bool EmptiedZone);
 
@@ -200,30 +207,31 @@ public static class RunToolStore
     public static IReadOnlyList<Pruned> ParsePruned(string output)
     {
         var removed = new List<Pruned>();
-        foreach (var line in output.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        foreach (var item in JsonLines(output))
         {
-            JsonNode? item;
-            try { item = JsonNode.Parse(line); }
-            catch (JsonException) { continue; }
-            if (item?["kind"]?.GetValue<string>() is not ("removed" or "zone") || item["path"]?.GetValue<string>() is not { } path) continue;
+            if (item["kind"]?.GetValue<string>() is not ("removed" or "zone") || item["path"]?.GetValue<string>() is not { } path) continue;
             removed.Add(new Pruned(path, item["bytes"]?.GetValue<long>() ?? 0, item["kind"]!.GetValue<string>() == "zone"));
         }
         return removed;
     }
 
-    /// <summary>The toolchains an installer moved to a newer version: <c>spec</c>, <c>from</c>, <c>to</c>.</summary>
-    public static IReadOnlyList<(string Spec, string From, string To)> ParseRefreshed(string output)
+    // The lines of an installer's output that are JSON objects.
+    private static IEnumerable<JsonNode> JsonLines(string output)
     {
-        var refreshed = new List<(string, string, string)>();
         foreach (var line in output.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
         {
             JsonNode? item;
             try { item = JsonNode.Parse(line); }
             catch (JsonException) { continue; }
-            if (item?["kind"]?.GetValue<string>() == "refreshed")
-                refreshed.Add((item["spec"]?.GetValue<string>() ?? "?", item["from"]?.GetValue<string>() ?? "?", item["to"]?.GetValue<string>() ?? "?"));
+            if (item is not null) yield return item;
         }
-        return refreshed;
+    }
+
+    /// <summary>The toolchains an installer moved to a newer version: <c>spec</c>, <c>from</c>, <c>to</c>.</summary>
+    public static IReadOnlyList<(string Spec, string From, string To)> ParseRefreshed(string output)
+    {
+        return [.. JsonLines(output).Where(i => i["kind"]?.GetValue<string>() == "refreshed")
+            .Select(i => (i["spec"]?.GetValue<string>() ?? "?", i["from"]?.GetValue<string>() ?? "?", i["to"]?.GetValue<string>() ?? "?"))];
     }
 
     /// <summary>The script's arguments: the agents' Node first, then each toolchain, then each agent.</summary>
@@ -244,7 +252,8 @@ public static class RunToolStore
     /// Installs log to stderr. A lock file per item lets runs, and ILDs, that share the store install at the same time. A loose
     /// spec is looked at again once per ILD_TOOLS_REFRESH_SECONDS and a newer version installed beside the old one (and then a
     /// <c>{"kind":"refreshed",…}</c> line is printed). With the first argument <c>prune</c> it removes what nothing needs instead
-    /// (see <see cref="PruneArguments"/>): <c>{"kind":"removed","path","bytes"}</c> per thing.
+    /// (see <see cref="PruneArguments"/>): <c>{"kind":"removed","path","bytes"}</c> per thing, <c>{"kind":"zone","path","bytes"}</c> for a repository's zone it
+    /// emptied, and <c>{"kind":"present","id"}</c> for each repository zone the <c>zones</c> mode left.
     /// </summary>
     public const string InstallScript = """
         set -euo pipefail
@@ -252,7 +261,6 @@ public static class RunToolStore
         shopt -s inherit_errexit
         # The store's root; another only in tests.
         root="${ILD_TOOLS_ROOT:-/opt/ild-tools}"
-        mkdir -p "$root/manifests" "$root/agents" "$root/cache"
         base_path="$PATH"
 
         manifest_for() { printf '%s/manifests/%s.json' "$root" "$(printf '%s' "$1" | tr -c 'A-Za-z0-9._@-' '_')"; }
@@ -338,7 +346,7 @@ public static class RunToolStore
         touch_used() { mkdir -p "$root/used"; touch "$(stamp_for "$1")"; }
 
         # A spec that names an exact version (10.0.100) is the repository's own choice and is never moved.
-        is_exact() { [[ "${1#*@}" =~ ^[0-9]+\.[0-9]+\.[0-9]+([.+-].*)?$ ]]; }
+        is_exact() { [[ "${1##*@}" =~ ^[0-9]+\.[0-9]+\.[0-9]+([.+-].*)?$ ]]; }
 
         # Whether a loose spec is due to be asked what it resolves to now: the interval has passed since its manifest was made
         # or last checked. Without ILD_TOOLS_REFRESH_SECONDS nothing is refreshed.
@@ -389,9 +397,9 @@ public static class RunToolStore
             # A subshell of its own: errexit is off inside anything an `if` tests, and a half-made install must not pass for one.
             set +e
             ( set -e
-              mise install "${spec%%@*}@$latest"
-              write_manifest "${spec%%@*}@$latest" "$spec" "$m.tmp"
-              if [ "${spec%%@*}" = dotnet ]; then add_nuget_provider "$m.tmp"; fi ) >&2
+              mise install "${spec%@*}@$latest"
+              write_manifest "${spec%@*}@$latest" "$spec" "$m.tmp"
+              if [ "${spec%@*}" = dotnet ]; then add_nuget_provider "$m.tmp"; fi ) >&2
             installed=$?
             set -e
             if [ "$installed" -eq 0 ]; then
@@ -418,7 +426,7 @@ public static class RunToolStore
             if [ ! -s "$m" ]; then
               mise install "$spec" >&2
               write_manifest "$spec" "$spec" "$m.tmp"
-              if [ "${spec%%@*}" = dotnet ]; then add_nuget_provider "$m.tmp"; fi
+              if [ "${spec%@*}" = dotnet ]; then add_nuget_provider "$m.tmp"; fi
               mv -f "$m.tmp" "$m"
             else
               if refresh_due "$spec" "$m"; then refresh_tool "$spec" "$m"; fi
@@ -536,15 +544,14 @@ public static class RunToolStore
 
         # -- Pruning ---------------------------------------------------------------------------------------------------------
         # `prune` mode: removes what nothing needs any more from the store at $root, and prints one JSON line per thing it
-        # removed: {"kind":"removed","path","bytes"}. Run as the runner's user in an installer that mounts only the zone it
+        # removed: {"kind":"removed","path","bytes"}; a repository zone it emptied is {"kind":"zone"}, one `zones` left is {"kind":"present","id"}. Run as the runner's user in an installer that mounts only the zone it
         # prunes. ILD_KEEP names the paths active runs, chats and installers have in their environment: nothing under them goes.
 
-        # Superseded folders are left this long after their manifest moved on, for a run that was handed their paths a moment ago.
-        supersede_grace=3600
+        # Superseded folders are left this long after their manifest moved on: ILD remembers what an install gave for up to a day, and
+        # a run started from that, by this ILD or another, names the old folder.
+        supersede_grace=172800
         # An agent version nothing has asked for in this long is no longer the one ILD installs (every ILD asks daily).
         agent_grace=259200
-        # A repository's zone nothing has asked for in this long, whose repository ILD no longer has, goes.
-        orphan_idle=86400
 
         age_of() { echo $(( $(date +%s) - $(stat -c %Y -- "$1") )); }
 
@@ -596,7 +603,11 @@ public static class RunToolStore
 
           for m in "$root"/manifests/*.json; do
             [ -e "$m" ] || continue
-            jq -r '(.path // [])[], ((.env // {}) | to_entries[] | .value) | select(type == "string")' "$m" >> "$refs"
+            if ! jq -r '(.path // [])[], ((.env // {}) | to_entries[] | .value) | select(type == "string")' "$m" >> "$refs"; then
+              echo "ild: $m cannot be read, so $root is not pruned" >&2
+              rm -f -- "$refs"; exec 7>&-
+              return 0
+            fi
           done
           # A path may go through a symlink (mise's installs/node/24), and the folder it leads to is as much in use.
           while IFS= read -r d; do [ -e "$d" ] && readlink -f -- "$d" >> "$refs"; done < <(sort -u "$refs") || true
@@ -632,7 +643,7 @@ public static class RunToolStore
 
           # The caches only serve an install, and one cannot be running: this holds the store.
           for d in "$root/cache/mise" "$root/cache/npm"; do
-            if [ -d "$d" ] && [ -n "$(ls -A "$d")" ]; then
+            if [ -d "$d" ] && [ ! -L "$d" ] && [ -n "$(ls -A "$d")" ]; then
               bytes="$(size_of "$d")"
               chmod -R u+w -- "$d" 2>/dev/null || true
               find "$d" -mindepth 1 -delete
@@ -649,12 +660,18 @@ public static class RunToolStore
         prune_folders() {
           local top="$1" unused_days="$2" d refs="$keep_refs"
           for d in "$top"/*/; do
-            [ -d "$d" ] || continue
             d="${d%/}"
+            # A folder is only ever a real directory: a link in a repository's zone could lead into another repository's.
+            [ -d "$d" ] && [ ! -L "$d" ] || continue
             if [ "$unused_days" -gt 0 ] && [ ! -e "$d/used" ]; then mkdir -p "$d/used"; touch "$d/used/.seen"; fi
             if [ "$unused_days" -gt 0 ] && ! referenced "$d" && [ "$(idle_for "$d")" -gt $(( unused_days * 86400 )) ]; then
               exec 7>"$d/.store.lock"
-              if flock -x -w "${ILD_PRUNE_LOCK_SECONDS:-5}" 7; then remove_path "$d"; else echo "ild: $d is being installed into; it is pruned at the next pass" >&2; fi
+              if flock -x -w "${ILD_PRUNE_LOCK_SECONDS:-5}" 7; then
+                # What an install that held the folder just stamped counts: asked again now that nothing else can.
+                if ! referenced "$d" && [ "$(idle_for "$d")" -gt $(( unused_days * 86400 )) ]; then remove_path "$d"; fi
+              else
+                echo "ild: $d is being installed into; it is pruned at the next pass" >&2
+              fi
               exec 7>&-
             else
               prune_store "$d" "$unused_days"
@@ -662,26 +679,29 @@ public static class RunToolStore
           done
         }
 
-        # The zone of a repository ILD no longer has, which nothing has asked for in a day: emptied, and said so, for ILD to
-        # delete its volume.
+        # The zone of a repository ILD no longer has and no container mounts, which nothing has asked for in the unused period:
+        # emptied, and said so, for ILD to delete its volume. The paths in use are of other repositories' zones, not named here.
         prune_orphan_zone() {
-          local zone="$1" refs="$keep_refs" bytes
-          if referenced "$zone" || [ "$(idle_for "$zone")" -le "$orphan_idle" ]; then return 0; fi
+          local zone="$1" unused_days="$2" bytes
+          if [ "$unused_days" -le 0 ] || [ "$(idle_for "$zone")" -le $(( unused_days * 86400 )) ]; then return 0; fi
           bytes="$(size_of "$zone")"
           chmod -R u+w -- "$zone" 2>/dev/null || true
           find "$zone" -mindepth 1 -delete
           jq -cn --arg path "$zone" --argjson bytes "${bytes:-0}" '{kind: "zone", path: $path, bytes: $bytes}'
         }
 
-        # Every repository zone, when the claim is mounted at its repo-tools folder: a repository named live is pruned like any;
-        # one not named live, and not asked for in a day, is removed.
+        # Every repository zone, when the claim is mounted at its repo-tools folder: one not named live (a repository ILD no longer
+        # has, that no pod mounts) and not asked for in the unused period is removed; the others are only listed, for ILD to
+        # prune each through a mount of its own, as a run has it.
         prune_zones() {
-          local top="$1" unused_days="$2" d name refs="$keep_refs"; shift 2
+          local top="$1" unused_days="$2" d name; shift 2
           for d in "$top"/*/; do
-            [ -d "$d" ] || continue
             d="${d%/}"; name="$(basename "$d")"
-            case " $* " in *" $name "*) prune_folders "$d" "$unused_days"; continue ;; esac
-            if ! referenced "$d" && [ "$(idle_for "$d")" -gt "$orphan_idle" ]; then remove_path "$d"; fi
+            [ -d "$d" ] && [ ! -L "$d" ] || continue
+            case " $* " in
+              *" $name "*) jq -cn --arg id "$name" '{kind: "present", id: $id}' ;;
+              *) if [ "$unused_days" -gt 0 ] && [ "$(idle_for "$d")" -gt $(( unused_days * 86400 )) ]; then remove_path "$d"; fi ;;
+            esac
           done
         }
 
@@ -703,16 +723,21 @@ public static class RunToolStore
           case "$mode" in
             store) prune_store "$root" "$unused_days" ;;
             folders) prune_folders "$root" "$unused_days" ;;
-            orphan) prune_orphan_zone "$root" ;;
+            orphan) prune_orphan_zone "$root" "$unused_days" ;;
             zones) prune_zones "$root" "$unused_days" "${live[@]}" ;;
           esac
           rm -f -- "$keep_refs"
           exit 0
         fi
 
+        # Held shared while installing: a prune takes it exclusively, so it never removes what an install is about to name. A prune
+        # that removed the folder while this waited left a lock nobody else sees; take the new one.
+        while :; do
+          mkdir -p "$root"
+          exec 7>"$root/.store.lock"; flock -s 7
+          [ "$(stat -c %i "$root/.store.lock" 2>/dev/null || true)" = "$(stat -L -c %i /proc/self/fd/7)" ] && break
+        done
         mkdir -p "$root/manifests" "$root/agents" "$root/cache"
-        # Held shared while installing: a prune takes it exclusively, so it never removes what an install is about to name.
-        exec 7>"$root/.store.lock"; flock -s 7
 
         agent_node=""
         for arg in "$@"; do
@@ -735,16 +760,13 @@ public static class RunToolStore
         var tools = new List<(string Spec, List<string> Path, Dictionary<string, string> Env, string Version)>();
         var agents = new List<(string Key, List<string> Path, string Version)>();
         var fallback = new List<string>();
-        foreach (var line in output.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        foreach (var item in JsonLines(output))
         {
-            JsonNode? item;
-            try { item = JsonNode.Parse(line); }
-            catch (JsonException) { continue; }
-            var path = item?["path"] is JsonArray entries
+            var path = item["path"] is JsonArray entries
                 ? entries.Select(e => e?.GetValue<string>()).OfType<string>().Where(p => prefixes.Any(prefix => p.StartsWith(prefix, StringComparison.Ordinal))).ToList()
                 : [];
-            var version = item?["version"]?.GetValue<string>() ?? "?";
-            switch (item?["kind"]?.GetValue<string>())
+            var version = item["version"]?.GetValue<string>() ?? "?";
+            switch (item["kind"]?.GetValue<string>())
             {
                 case "tool":
                     var env = item["env"] is JsonObject vars
