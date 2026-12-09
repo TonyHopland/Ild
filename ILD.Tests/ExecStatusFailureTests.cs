@@ -50,6 +50,19 @@ public sealed class ExecStatusFailureTests
         Assert.Equal(0, process.ExitCode);
     }
 
+    [Fact]
+    public async Task What_a_command_held_is_given_back_before_its_exit_is_reported_though_the_cleanup_never_returns()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var released = false;
+        using var process = new ExecRunProcess(new StubExec(Task.FromResult<int?>(0)), "pod", "owner/id", redirectInput: false, (_, _) => Task.FromResult(true),
+            onExit: () => new TaskCompletionSource().Task, release: () => released = true);
+
+        await process.WaitForExitAsync(ct).WaitAsync(TimeSpan.FromSeconds(10), ct);
+
+        Assert.True(released);
+    }
+
     [Theory]
     [MemberData(nameof(Failures))]
     public async Task A_terminal_whose_status_is_missing_or_unreadable_reports_its_exit(bool unreadable)

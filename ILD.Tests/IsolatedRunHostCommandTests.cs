@@ -55,6 +55,12 @@ public sealed class IsolatedRunHostCommandTests : IDisposable
         await process.WaitForExitAsync(Ct);
     }
 
+    private static async Task WaitForAsync(Func<bool> condition)
+    {
+        var until = DateTime.UtcNow.AddSeconds(10);
+        while (!condition() && DateTime.UtcNow < until) await Task.Delay(10, Ct);
+    }
+
     // -- Environment -------------------------------------------------------------
 
     [Fact]
@@ -238,6 +244,8 @@ public sealed class IsolatedRunHostCommandTests : IDisposable
 
         var staged = $"{RunPaths.AgentReadDirectory}/ild-mcp-config/ild-opencode-session-{_run:N}-1.json";
         Assert.Equal("{\"session\":true}", written[staged]);
+        // The files are removed after the exit is reported.
+        await WaitForAsync(() => host.Execs.Any(exec => Removes(exec, staged)));
         Assert.Single(host.Execs, exec => Removes(exec, staged));
         Assert.DoesNotContain(host.Execs, exec => Removes(exec, $"{RunPaths.AgentReadDirectory}/ild-mcp-config/opencode-{_run:N}-1.json"));
     }

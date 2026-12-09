@@ -19,13 +19,16 @@ internal sealed class ExecRunProcess : IRunProcess
     private int _exitCode;
 
     private readonly Func<Task>? _onExit;
+    private readonly Action? _release;
     private readonly Func<DateTimeOffset, CancellationToken, Task<RunTermination?>>? _readTermination;
     private readonly DateTimeOffset _startedAt = DateTimeOffset.UtcNow;
     private volatile bool _killRequested;
 
     /// <param name="onExit">Called once the command has ended, whatever way it did.</param>
-    public ExecRunProcess(IExecStream exec, string where, string commandId, bool redirectInput, Func<string, CancellationToken, Task<bool>> kill, Func<Task>? onExit = null, Func<DateTimeOffset, CancellationToken, Task<RunTermination?>>? readTermination = null)
+    /// <param name="release">Called, before the exit is reported, to give back what the command held for others to find free once it has ended.</param>
+    public ExecRunProcess(IExecStream exec, string where, string commandId, bool redirectInput, Func<string, CancellationToken, Task<bool>> kill, Func<Task>? onExit = null, Func<DateTimeOffset, CancellationToken, Task<RunTermination?>>? readTermination = null, Action? release = null)
     {
+        _release = release;
         _onExit = onExit;
         _readTermination = readTermination;
         _exec = exec;
@@ -99,7 +102,9 @@ internal sealed class ExecRunProcess : IRunProcess
             Termination = await ReadTerminationAsync(status);
             _stdout.Complete();
             _stderr.Complete();
-            // The exit is reported first: what the process leaves behind is cleaned up after it, and a cleanup that stalls holds nobody.
+            // What the command held is given back before the exit is reported, so a launch that follows it finds that free; the files it left
+            // are cleaned up after, and a cleanup that stalls holds nobody.
+            _release?.Invoke();
             _exited.TrySetResult();
             if (_onExit is not null) await _onExit();
         }
