@@ -7,19 +7,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.29.0] - 2026-12-09
+
+### Upgrade notes
+
+- **Rebuild or pull the runner image along with ILD.** This version needs the new image for time zones, the .NET SDK and credential provider, and the toolchain store.
+- **If several ILDs share one toolchain store, upgrade them all to this version before pruning is on.** Until they are, set `ILD_RUN_TOOLCHAINS_UNUSED_DAYS=off` on each.
+
 ### Added
 
-- **A run agent can show you an image.** It attaches a screenshot to its work item and the image appears inline in the Action conversation; the attachment list marks the agent's files.
+- **A run agent can show you an image.**
 - **Agents can search a failing CI log for the error.**
+
+### Changed
+
 - **Run toolchains follow newer versions within their range, and the store clears out what is unused.**
 
 ### Fixed
 
 - **A running card no longer gets stuck on a step its run has already left.**
 - **The Rights description in New access no longer squeezes into a one-word column.**
-- **A run that needs a new .NET SDK starts again.** Rebuild or pull the runner image along with ILD.
+- **A run that needs a new .NET SDK starts again.**
 - **A new credential provider in the runner image now reaches .NET toolchains already installed.**
-- **Time-zone lookups work in runs.** Rebuild or pull the runner image along with ILD.
+- **Time-zone lookups work in runs.**
 
 ## [0.28.0] - 2026-12-08
 
