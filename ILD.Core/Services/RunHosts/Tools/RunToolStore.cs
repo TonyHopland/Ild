@@ -388,6 +388,15 @@ public static class RunToolStore
           [ -s "$out" ]
         }
 
+        # Whether a version was published, by the date mise lists for it, at least $3 days ago. One with no date is not.
+        old_enough() {
+          local listed
+          listed="$(timeout 60 mise ls-remote --json "$1")" || return 1
+          printf '%s' "$listed" | jq -e --arg v "$2" --argjson days "$3" --argjson now "$(date +%s)" '
+            [.[] | select(.version == $v and (.created_at | type) == "string") | (.created_at | sub("\\.[0-9]+"; "") | fromdateiso8601)]
+            | length > 0 and (.[0] <= $now - $days * 86400)' > /dev/null 2>&1
+        }
+
         # Asks what a loose spec resolves to now. When that is newer than the manifest's version it is installed beside the
         # old one and the manifest moves to it; runs that hold the old version keep its folder. A check that cannot be made, or
         # an install that fails, leaves the manifest at the version it has, with a warning: it is never a reason to fail a run.
@@ -396,7 +405,8 @@ public static class RunToolStore
           local spec="$1" m="$2" current latest installed
           current="$(jq -r '.version' "$m")"
           # Only a version published at least ILD_TOOLS_MIN_RELEASE_AGE_DAYS ago is adopted: mise leaves out the younger ones, and one whose
-          # release date it cannot tell is not adopted (the check fails). With none old enough (nothing printed) the version stays, quietly.
+          # release date it cannot tell is not adopted: mise lets such a version through, so the date of the one it answers is read from its list.
+          # With none old enough (nothing printed) the version stays, quietly.
           local age=(); local days="${ILD_TOOLS_MIN_RELEASE_AGE_DAYS:-0}"
           [[ "$days" =~ ^[0-9]+$ ]] || days=0
           if [ "$days" -gt 0 ]; then age=(--minimum-release-age "${days}d"); fi
@@ -407,6 +417,11 @@ public static class RunToolStore
           elif [[ ! "$latest" =~ ^[0-9A-Za-z][0-9A-Za-z._+-]*$ ]]; then
             echo "ild: could not check what $spec resolves to now; keeping $current" >&2
           elif [ "$latest" != "$current" ] && [ "$(printf '%s\n%s\n' "$current" "$latest" | sort -V | tail -n 1)" = "$latest" ]; then
+            if [ "$days" -gt 0 ] && ! old_enough "$spec" "$latest" "$days"; then
+              echo "ild: $latest of $spec has no release date ILD can read, or is younger than $days days; keeping $current" >&2
+              jq -c --argjson at "$(date +%s)" ".resolved_at = \$at" "$m" > "$m.tmp" && mv -f "$m.tmp" "$m"
+              return 0
+            fi
             # A subshell of its own: errexit is off inside anything an `if` tests, and a half-made install must not pass for one.
             set +e
             ( set -e
@@ -457,15 +472,16 @@ public static class RunToolStore
         # Writes the wrapper that starts an installed npm agent: on the agents' Node when the agent is a node script. It names that Node by its
         # folder, so it is written again whenever the agents' Node has moved on, and the Node it named before can then be pruned.
         wrap_agent() {
-          local dir="$1" bin="$2" target
+          local dir="$1" bin="$2" target tmp
+          tmp="$dir/wrap/$bin.new.$$"
           target="$(readlink -f "$dir/node_modules/.bin/$bin")"
           if head -n1 "$target" | grep -q '^#!.*node'; then
-            printf '#!/bin/sh\nexec "%s/node" "%s" "$@"\n' "$agent_node" "$target" > "$dir/wrap/$bin.new"
+            printf '#!/bin/sh\nexec "%s/node" "%s" "$@"\n' "$agent_node" "$target" > "$tmp"
           else
-            printf '#!/bin/sh\nexec "%s" "$@"\n' "$target" > "$dir/wrap/$bin.new"
+            printf '#!/bin/sh\nexec "%s" "$@"\n' "$target" > "$tmp"
           fi
-          chmod 0755 "$dir/wrap/$bin.new"
-          if cmp -s "$dir/wrap/$bin.new" "$dir/wrap/$bin"; then rm -f "$dir/wrap/$bin.new"; else mv -f "$dir/wrap/$bin.new" "$dir/wrap/$bin"; fi
+          chmod 0755 "$tmp"
+          if cmp -s "$tmp" "$dir/wrap/$bin"; then rm -f "$tmp"; else mv -f "$tmp" "$dir/wrap/$bin"; fi
         }
 
         # Installs an agent CLI once, at an exact version, with a wrapper that starts it on the agents' Node.
@@ -585,8 +601,15 @@ public static class RunToolStore
         # The age, in seconds, of the newest thing a zone's folder has been asked for; of the folder itself when nothing was.
         idle_for() {
           local newest
-          newest="$(find "$1" -type f -path '*/used/*' -printf '%T@\n' 2>/dev/null | sort -n | tail -n 1 || true)"
+          newest="$(find "$1" -maxdepth 4 -type f \( -path '*/used/*' -o -path "$1/.seen" \) -printf '%T@\n' 2>/dev/null | sort -n | tail -n 1 || true)"
           if [ -z "$newest" ]; then age_of "$1"; else echo $(( $(date +%s) - ${newest%.*} )); fi
+        }
+
+        # Starts a zone's count when nothing in it was ever stamped (made before stamps, or by another ILD): true when it did, and
+        # the zone is left alone on this pass. What no stamp says cannot be told from a repository in use.
+        seed_zone() {
+          if [ -z "$(find "$1" -maxdepth 4 -type f \( -path '*/used/*' -o -path "$1/.seen" \) -print -quit 2>/dev/null)" ]; then touch "$1/.seen"; return 0; fi
+          return 1
         }
 
         # One store: the root of the agents' or toolchains' zone, or one folder of a repository's.
@@ -723,7 +746,7 @@ public static class RunToolStore
         # emptied, and said so, for ILD to delete its volume (which fails while an installer has it mounted).
         prune_orphan_zone() {
           local zone="$1" unused_days="$2"
-          if [ "$unused_days" -le 0 ] || [ "$(idle_for "$zone")" -le $(( unused_days * 86400 )) ]; then return 0; fi
+          if [ "$unused_days" -le 0 ] || seed_zone "$zone" || [ "$(idle_for "$zone")" -le $(( unused_days * 86400 )) ]; then return 0; fi
           empty_zone "$zone"
           if [ -z "$(find "$zone" -mindepth 1 -maxdepth 1 -print -quit)" ]; then jq -cn --arg path "$zone" '{kind: "zone", path: $path, bytes: 0}'; fi
         }
@@ -738,7 +761,7 @@ public static class RunToolStore
             [ -d "$d" ] && [ ! -L "$d" ] || continue
             case " $* " in
               *" $name "*) jq -cn --arg id "$name" '{kind: "present", id: $id}' ;;
-              *) if [ "$unused_days" -gt 0 ] && [ "$(idle_for "$d")" -gt $(( unused_days * 86400 )) ]; then
+              *) if [ "$unused_days" -gt 0 ] && ! seed_zone "$d" && [ "$(idle_for "$d")" -gt $(( unused_days * 86400 )) ]; then
                    empty_zone "$d"
                    rmdir "$d" 2>/dev/null && emit_removed "$d" 0 || true
                  fi ;;

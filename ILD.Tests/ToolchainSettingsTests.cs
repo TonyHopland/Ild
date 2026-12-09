@@ -36,6 +36,45 @@ public class ToolchainSettingsTests
     public void The_unused_period_is_a_number_of_days_and_30_when_unset(string? value, int days)
         => Assert.Equal(TimeSpan.FromDays(days), RunHostOptions.ToolchainsUnusedOf(value));
 
+    [Theory]
+    [InlineData(null, 7)]
+    [InlineData("", 7)]
+    [InlineData("0", 0)]
+    [InlineData(" 14 ", 14)]
+    [InlineData("365", 365)]
+    public void The_minimum_release_age_is_a_number_of_days_and_7_when_unset(string? value, int days)
+        => Assert.Equal(days, RunHostOptions.ToolchainsMinReleaseAgeOf(value));
+
+    [Theory]
+    [InlineData("-1")]
+    [InlineData("366")]
+    [InlineData("7d")]
+    [InlineData("abc")]
+    [InlineData("99999999999")]
+    public void A_minimum_release_age_that_is_not_a_number_of_days_is_refused_naming_the_setting(string value)
+        => Assert.Contains("ILD_RUN_TOOLCHAINS_MIN_RELEASE_AGE", Assert.Throws<InvalidOperationException>(() => RunHostOptions.ToolchainsMinReleaseAgeOf(value)).Message);
+
+    [Theory]
+    [InlineData("99999999d")]
+    [InlineData("2147483647d")]
+    [InlineData("5256001m")]
+    [InlineData("100000h")]
+    public void A_refresh_interval_beyond_ten_years_is_refused_naming_the_setting_not_overflowed(string value)
+        => Assert.Contains("ILD_RUN_TOOLCHAINS_REFRESH", Assert.Throws<InvalidOperationException>(() => RunHostOptions.ToolchainsRefreshOf(value)).Message);
+
+    [Theory]
+    [InlineData("99999999")]
+    [InlineData("3651")]
+    public void An_unused_period_beyond_ten_years_is_refused_naming_the_setting_not_overflowed(string value)
+        => Assert.Contains("ILD_RUN_TOOLCHAINS_UNUSED_DAYS", Assert.Throws<InvalidOperationException>(() => RunHostOptions.ToolchainsUnusedOf(value)).Message);
+
+    [Fact]
+    public void The_installer_is_told_the_minimum_release_age_only_when_there_is_one()
+    {
+        Assert.Contains("ILD_TOOLS_MIN_RELEASE_AGE_DAYS=7", ILD.Core.Services.RunHosts.Tools.RunToolStore.InstallerEnvironment("/opt/ild-toolchains", false, null, 7));
+        Assert.DoesNotContain("ILD_TOOLS_MIN_RELEASE_AGE_DAYS", string.Join('\n', ILD.Core.Services.RunHosts.Tools.RunToolStore.InstallerEnvironment("/opt/ild-toolchains", false, null, 0)));
+    }
+
     [Fact]
     public void Pruning_can_be_switched_off() => Assert.Null(RunHostOptions.ToolchainsUnusedOf("off"));
 

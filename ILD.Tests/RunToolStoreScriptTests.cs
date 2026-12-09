@@ -32,15 +32,19 @@ public sealed class RunToolStoreScriptTests : IDisposable
             #!/bin/bash
             cmd=$1; shift
             [ "$cmd" = env ] && shift
-            age=; if [ "$1" = --minimum-release-age ]; then age=${2%d}; shift 2; fi
+            age=; [ "$1" = --json ] && shift
+            if [ "$1" = --minimum-release-age ]; then age=${2%d}; shift 2; fi
             spec=$1; name=${spec%@*}; ver=${spec##*@}; dir="$MISE_DATA_DIR/installs/$name/$ver.0"
             case "$cmd" in
               install) [ "$spec" = node@99 ] && { echo "mise ERROR 404 Not Found for $spec" >&2; exit 1; }
                        mkdir -p "$dir/bin"; echo "$spec" >> "$FAKE_LOG"
                        echo "mise $HTTPS_PROXY $https_proxy $ALL_PROXY $NODE_USE_ENV_PROXY" >> "$FAKE_ENV" ;;
               latest) echo "$spec" >> "$FAKE_LATEST_LOG"; [ -n "${FAKE_LATEST_FAIL:-}" ] && exit 1; if [ -n "$age" ] && [ -n "${FAKE_RELEASES:-}" ]; then
-                       for r in ${FAKE_RELEASES//,/ }; do [ "${r##*:}" -ge "$age" ] && echo "${r%%:*}"; done | sort -V | tail -1
+                       { for r in ${FAKE_RELEASES//,/ }; do [ "${r##*:}" -ge "$age" ] && echo "${r%%:*}"; done; for u in ${FAKE_UNDATED//,/ }; do echo "$u"; done; } | sort -V | tail -1
                      else echo "${FAKE_LATEST:-$ver}"; fi ;;
+              ls-remote) echo "$spec" >> "$FAKE_LATEST_LOG.ls"; [ -n "${FAKE_LS_FAIL:-}" ] && exit 1
+                     { for r in ${FAKE_RELEASES//,/ }; do printf '{"version":"%s","created_at":"%s"}\n' "${r%%:*}" "$(date -u -d "@$(( $(date +%s) - ${r##*:} * 86400 - 3600 ))" +%Y-%m-%dT%H:%M:%S.0Z)"; done
+                       for u in ${FAKE_UNDATED//,/ }; do printf '{"version":"%s"}\n' "$u"; done; } | jq -cs . ;;
 
               where) echo "$dir" ;;
               env) printf '{"PATH":"%s/bin:%s","FOO_HOME":"%s","MISE_SHELL":"bash"}' "$dir" "$PATH" "$dir" ;;
@@ -1201,6 +1205,54 @@ public sealed class RunToolStoreScriptTests : IDisposable
         finally { holder.Kill(entireProcessTree: true); }
     }
 
+    [Fact]
+    public void An_agent_wrapped_by_several_installers_at_once_never_fails_one_of_them()
+    {
+        Run("agentnode=node@24", "agent=pi|@earendil-works/pi-coding-agent|1.5.0|pi");
+        for (var round = 0; round < 3; round++)
+        {
+            var results = new (int ExitCode, string StdOut, string StdErr)[8];
+            Parallel.For(0, results.Length, new ParallelOptions { MaxDegreeOfParallelism = 8 }, i =>
+                results[i] = Run("agentnode=node@24", "agent=pi|@earendil-works/pi-coding-agent|1.5.0|pi"));
+            Assert.All(results, r => Assert.True(r.ExitCode == 0, r.StdErr));
+        }
+    }
+
+    [Fact]
+    public void A_zone_with_no_stamps_is_left_alone_at_its_first_pass_whatever_its_folders_age()
+    {
+        var zone = Path.Combine(_dir, "unstamped-orphan");
+        Directory.CreateDirectory(Path.Combine(zone, "abcd", "mise"));
+        Age(Path.Combine(zone, "abcd"), TimeSpan.FromDays(60));
+        Age(zone, TimeSpan.FromDays(60));
+        With(("ILD_TOOLS_ROOT", zone));
+
+        Assert.Equal("", Run("prune", "orphan", "unused-days=30").StdOut.Trim());
+        Assert.True(Directory.Exists(Path.Combine(zone, "abcd", "mise")), "its first pass only starts its count");
+        Assert.True(File.Exists(Path.Combine(zone, ".seen")));
+
+        Age(Path.Combine(zone, ".seen"), TimeSpan.FromDays(40));
+        Assert.Contains("\"kind\":\"zone\"", Run("prune", "orphan", "unused-days=30").StdOut);
+        Assert.Empty(Directory.GetFileSystemEntries(zone));
+    }
+
+    [Fact]
+    public void Zones_on_one_claim_with_no_stamps_are_left_alone_at_the_first_pass()
+    {
+        var claim = Path.Combine(_dir, "unstamped-claim");
+        var other = Guid.NewGuid().ToString("N");
+        Directory.CreateDirectory(Path.Combine(claim, other, "aaaa", "mise"));
+        Age(Path.Combine(claim, other, "aaaa"), TimeSpan.FromDays(60));
+        Age(Path.Combine(claim, other), TimeSpan.FromDays(60));
+        With(("ILD_TOOLS_ROOT", claim));
+
+        Assert.Empty(Removed(Run("prune", "zones", "unused-days=30").StdOut));
+        Assert.True(Directory.Exists(Path.Combine(claim, other, "aaaa", "mise")));
+
+        Age(Path.Combine(claim, other, ".seen"), TimeSpan.FromDays(40));
+        Assert.Contains(Path.Combine(claim, other), Removed(Run("prune", "zones", "unused-days=30").StdOut));
+    }
+
     // -- The minimum release age ------------------------------------------------------------------------------------------
 
     private void Refreshing(string releases, string days = "7")
@@ -1264,15 +1316,40 @@ public sealed class RunToolStoreScriptTests : IDisposable
     }
 
     [Fact]
-    public void A_version_whose_release_date_cannot_be_told_is_not_adopted_and_the_check_says_so()
+    public void A_version_mise_lets_through_without_a_release_date_is_not_adopted_and_the_check_says_so()
+    {
+        Run("tool=node@24");
+        Refreshing("24.4:9");
+        With(("FAKE_UNDATED", "24.5"));
+
+        var result = Run("tool=node@24");
+
+        Assert.Equal(0, result.ExitCode);
+        Assert.Equal("24.0", VersionOf(result.StdOut));
+        Assert.Equal(["node@24"], Installs());
+        Assert.Contains("ild: 24.5 of node@24 has no release date ILD can read", result.StdErr);
+    }
+
+    [Fact]
+    public void A_list_of_versions_that_cannot_be_read_adopts_nothing_and_the_check_says_so()
     {
         Run("tool=node@24");
         Refreshing("24.5:9");
-        With(("FAKE_LATEST_FAIL", "1"));
+        With(("FAKE_LS_FAIL", "1"));
 
         var result = Run("tool=node@24");
 
         Assert.Equal("24.0", VersionOf(result.StdOut));
-        Assert.Contains("ild: could not check what node@24 resolves to now; keeping 24.0", result.StdErr);
+        Assert.Contains("keeping 24.0", result.StdErr);
+    }
+
+    [Fact]
+    public void A_version_without_a_release_date_is_adopted_when_the_minimum_age_is_zero()
+    {
+        Run("tool=node@24");
+        Refreshing("24.4:9", "0");
+        With(("FAKE_LATEST", "24.5"), ("FAKE_UNDATED", "24.5"));
+
+        Assert.Equal("24.5.0", VersionOf(Run("tool=node@24").StdOut));
     }
 }
