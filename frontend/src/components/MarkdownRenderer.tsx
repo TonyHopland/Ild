@@ -2,6 +2,7 @@ import { memo } from "react";
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { opensInNewTab } from "../utils/linkTarget";
+import AttachmentImage, { attachmentOfSrc } from "./AttachmentImage";
 import "./MarkdownRenderer.css";
 
 const components: Components = {
@@ -11,6 +12,10 @@ const components: Components = {
     ) : (
       <a {...props} />
     ),
+  img: ({ node: _node, ...props }) => {
+    const attachment = typeof props.src === "string" ? attachmentOfSrc(props.src) : null;
+    return attachment ? <AttachmentImage {...attachment} alt={props.alt} /> : <img {...props} />;
+  },
 };
 
 interface MarkdownRendererProps {

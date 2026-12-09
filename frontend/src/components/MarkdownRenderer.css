@@ -147,3 +147,62 @@
 .markdown-body del {
   color: #6b7280;
 }
+
+/* Images attached to a work item, fetched with the API token and shown from an object URL */
+.markdown-body .markdown-attachment-placeholder,
+.markdown-body .markdown-attachment-missing {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 28rem;
+  padding: 1.5rem 0.75rem;
+  border: 1px dashed #4b5563;
+  border-radius: 6px;
+  color: #9ca3af;
+  font-size: 0.75rem;
+  text-align: center;
+}
+
+.markdown-body .markdown-attachment-open {
+  display: block;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: zoom-in;
+}
+
+.markdown-body .markdown-attachment-image {
+  display: block;
+  max-width: 100%;
+  max-height: 24rem;
+  border-radius: 6px;
+}
+
+.markdown-attachment-lightbox {
+  position: fixed;
+  inset: 0;
+  z-index: 10000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(0, 0, 0, 0.85);
+  cursor: zoom-out;
+}
+
+.markdown-attachment-lightbox img {
+  max-width: 95vw;
+  max-height: 95vh;
+  object-fit: contain;
+}
+
+.markdown-attachment-close {
+  position: absolute;
+  top: 0.75rem;
+  right: 1rem;
+  border: 0;
+  background: none;
+  color: #fff;
+  font-size: 2rem;
+  line-height: 1;
+  cursor: pointer;
+}
