@@ -58,6 +58,15 @@ public interface IRemoteProvider
     Task<RemoteCiLog> GetCheckLogAsync(string repoUrl, string checkId, int tailLines, int offset);
 
     /// <summary>
+    /// A pattern search over one failing check's whole log (see
+    /// <see cref="IRemoteGitProviderAdapter.SearchCheckLogAsync"/>). Never throws.
+    /// </summary>
+    Task<RemoteCiLogSearch> SearchCheckLogAsync(string repoUrl, string checkId, System.Text.RegularExpressions.Regex pattern, int context);
+
+    /// <summary>The lines around one 1-based line of a check's log (see <see cref="IRemoteGitProviderAdapter.GetCheckLogAroundAsync"/>). Never throws.</summary>
+    Task<RemoteCiLog> GetCheckLogAroundAsync(string repoUrl, string checkId, int line, int lines);
+
+    /// <summary>
     /// Everything said on a pull request's review — inline comments with their
     /// thread state, the findings a review body suppressed, and each review's
     /// verdict. Never throws: an unresolvable repository or a forge that will

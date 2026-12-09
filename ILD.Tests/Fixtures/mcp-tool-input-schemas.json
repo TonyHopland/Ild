@@ -246,6 +246,29 @@
         "description": "Lines to skip from the end before taking the window — raise it to walk backwards through the log (default 0).",
         "type": "integer",
         "default": 0
+      },
+      "pattern": {
+        "description": "Search the whole log instead of reading the tail: lines matching this text (at most 500 characters), case-insensitive, each with context and its line/offset. Use when the error is not at the end.",
+        "type": [
+          "string",
+          "null"
+        ],
+        "default": null
+      },
+      "regex": {
+        "description": "Treat pattern as a .NET regular expression (100 ms limit per line) instead of plain text (default false).",
+        "type": "boolean",
+        "default": false
+      },
+      "context": {
+        "description": "With pattern: lines of context before and after each match (default 3, max 20).",
+        "type": "integer",
+        "default": 3
+      },
+      "aroundLine": {
+        "description": "Read tailLines lines around this 1-based line of the log, wherever it is, instead of the tail — pass a search match's line to read around it (default 0 = off).",
+        "type": "integer",
+        "default": 0
       }
     },
     "required": [

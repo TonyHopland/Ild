@@ -436,6 +436,29 @@ public class ExternalAgentGrantTests(ExternalAgentGrantTests.Host host) : IClass
         Assert.Contains(paths, p => p!.EndsWith($"/workitems/{item}/pr-review"));
     }
 
+    [Fact]
+    public async Task The_ci_log_route_refuses_an_invalid_search_pattern_with_400_and_the_reason()
+    {
+        var grant = await CreateGrantAsync("reviewer", scope: "Control");
+        var item = await CreateOperatorItemAsync();
+
+        var response = await SendAsync(grant, HttpMethod.Get, $"/api/v1/agent/workitems/{item}/ci-log?checkId=1&pattern=(unclosed&regex=true");
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Contains("regular expression", (await ReadAsync(response)).GetProperty("error").GetString());
+    }
+
+    [Fact]
+    public async Task The_ci_log_route_refuses_an_empty_search_pattern_instead_of_reading_the_tail()
+    {
+        var grant = await CreateGrantAsync("reviewer", scope: "Control");
+        var item = await CreateOperatorItemAsync();
+
+        var response = await SendAsync(grant, HttpMethod.Get, $"/api/v1/agent/workitems/{item}/ci-log?checkId=1&pattern=");
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    }
+
     [Theory]
     [InlineData("Full")]
     [InlineData("ReadOnly")]

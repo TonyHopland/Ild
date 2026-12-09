@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Agents can search a failing CI log for the error.**
+
 ### Fixed
 
 - **A running card no longer gets stuck on a step its run has already left.**

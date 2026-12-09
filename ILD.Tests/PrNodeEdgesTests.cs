@@ -98,6 +98,7 @@ public class PrNodeEdgesTests
         Assert.Contains("WI-42", reason);
         // The summary must not read as the whole story.
         Assert.Contains("not the full log", reason);
+        Assert.Contains("pattern: \"failed\"", reason);
     }
 
     [Fact]

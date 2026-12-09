@@ -124,6 +124,32 @@ public class RemoteProviderService : IRemoteProvider
         }
     }
 
+    public async Task<RemoteCiLogSearch> SearchCheckLogAsync(string repoUrl, string checkId, System.Text.RegularExpressions.Regex pattern, int context)
+    {
+        var resolved = await ResolveAsync(repoUrl);
+        if (resolved == null)
+            return RemoteCiLogSearch.Unavailable("No remote provider is configured for this repository.");
+        try { return await resolved.Adapter.SearchCheckLogAsync(_http, resolved, checkId, pattern, context); }
+        catch (Exception ex) when (ex is HttpRequestException or IOException or TaskCanceledException)
+        {
+            _log?.LogWarning(ex, "CI log search failed for check {CheckId} on {RepoUrl}", checkId, RepositoryManager.WithoutUserInfo(repoUrl));
+            return RemoteCiLogSearch.Unavailable("Could not read the log for this check — the provider request failed.");
+        }
+    }
+
+    public async Task<RemoteCiLog> GetCheckLogAroundAsync(string repoUrl, string checkId, int line, int lines)
+    {
+        var resolved = await ResolveAsync(repoUrl);
+        if (resolved == null)
+            return RemoteCiLog.Unavailable("No remote provider is configured for this repository.");
+        try { return await resolved.Adapter.GetCheckLogAroundAsync(_http, resolved, checkId, line, lines); }
+        catch (Exception ex) when (ex is HttpRequestException or IOException or TaskCanceledException)
+        {
+            _log?.LogWarning(ex, "CI log read around line {Line} failed for check {CheckId} on {RepoUrl}", line, checkId, RepositoryManager.WithoutUserInfo(repoUrl));
+            return RemoteCiLog.Unavailable("Could not read the log for this check — the provider request failed.");
+        }
+    }
+
     public async Task<bool> DeleteBranchAsync(string repoUrl, string branchName)
     {
         var resolved = await ResolveAsync(repoUrl);

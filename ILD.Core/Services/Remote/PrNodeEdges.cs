@@ -168,7 +168,7 @@ public static class PrNodeEdges
         if (checks.Any(c => !string.IsNullOrWhiteSpace(c.CheckId)))
             sb.Append("\n\nThese summaries are not the full log. To read it, call get_ci_log(workItemId: \"")
                 .Append(workItemId ?? "<this work item>")
-                .Append("\", checkId: \"<check id above>\") — it returns the end of the log, and takes an offset to page further back.");
+                .Append("\", checkId: \"<check id above>\") — it returns the end of the log, and takes an offset to page further back, or pass pattern: \"failed\" to search the whole log for the failure.");
 
         return sb.ToString();
     }

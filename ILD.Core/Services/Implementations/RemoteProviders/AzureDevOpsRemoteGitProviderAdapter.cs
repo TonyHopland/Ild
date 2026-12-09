@@ -557,15 +557,27 @@ public sealed class AzureDevOpsRemoteGitProviderAdapter : RemoteGitProviderAdapt
     /// so this picks the log of the step that actually failed — the last one —
     /// and falls back to the build's final log when the timeline says nothing.
     /// </summary>
-    public override async Task<RemoteCiLog> GetCheckLogAsync(
+    public override Task<RemoteCiLog> GetCheckLogAsync(
         HttpClient http, ResolvedRemoteRepository repo, string checkId, int tailLines, int offset)
+        => OpenLogAsync(http, repo, checkId, RemoteCiLog.Unavailable, stream => WindowAsync(stream, tailLines, offset));
+
+    public override Task<RemoteCiLogSearch> SearchCheckLogAsync(
+        HttpClient http, ResolvedRemoteRepository repo, string checkId, System.Text.RegularExpressions.Regex pattern, int context)
+        => OpenLogAsync(http, repo, checkId, RemoteCiLogSearch.Unavailable, stream => SearchAsync(stream, pattern, context));
+
+    public override Task<RemoteCiLog> GetCheckLogAroundAsync(
+        HttpClient http, ResolvedRemoteRepository repo, string checkId, int line, int lines)
+        => OpenLogAsync(http, repo, checkId, RemoteCiLog.Unavailable, stream => WindowAroundAsync(stream, line, lines));
+
+    private async Task<T> OpenLogAsync<T>(
+        HttpClient http, ResolvedRemoteRepository repo, string checkId, Func<string, T> unavailable, Func<Stream, Task<T>> read)
     {
         ApplyHeaders(http, repo.Provider);
 
         var build = $"{repo.ApiBase}/_apis/build/builds/{Uri.EscapeDataString(checkId)}";
         var logId = await ResolveFailedLogIdAsync(http, build);
         if (logId is null)
-            return RemoteCiLog.Unavailable(
+            return unavailable(
                 "No log for this check — Azure DevOps keeps build logs for a limited time, and a check published by something other than Azure Pipelines has none to fetch.");
 
         using var resp = await http.GetAsync(
@@ -573,13 +585,10 @@ public sealed class AzureDevOpsRemoteGitProviderAdapter : RemoteGitProviderAdapt
             HttpCompletionOption.ResponseHeadersRead);
 
         if (!resp.IsSuccessStatusCode)
-            return RemoteCiLog.Unavailable($"Could not read the log for this check (HTTP {(int)resp.StatusCode}).");
+            return unavailable($"Could not read the log for this check (HTTP {(int)resp.StatusCode}).");
 
         await using var stream = await resp.Content.ReadAsStreamAsync();
-        var window = await WindowAsync(stream, tailLines, offset);
-        return window.TotalLines == 0
-            ? RemoteCiLog.Unavailable("The log for this check is empty.")
-            : window;
+        return await read(stream);
     }
 
     public override async Task RegisterWebhookAsync(HttpClient http, ResolvedRemoteRepository repo, string callbackUrl)
