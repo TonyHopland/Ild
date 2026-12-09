@@ -1112,6 +1112,7 @@ public class OpenCodeAdapterTests
             try { Directory.Delete(readRoot, true); } catch { /* best effort */ }
         }
     }
+
     [Fact]
     public async Task A_stored_session_whose_import_fails_for_another_reason_fails_the_turn()
     {
@@ -1146,7 +1147,6 @@ public class OpenCodeAdapterTests
             try { Directory.Delete(readRoot, true); } catch { /* best effort */ }
         }
     }
-
 
     [Fact]
     public async Task ExecuteAsync_starts_fresh_when_the_stored_session_fails_to_import()

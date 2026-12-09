@@ -101,11 +101,7 @@ internal sealed class ExecRunProcess : IRunProcess
             _stderr.Complete();
             // The exit is reported first: what the process leaves behind is cleaned up after it, and a cleanup that stalls holds nobody.
             _exited.TrySetResult();
-            if (_onExit is not null)
-            {
-                try { await _onExit(); }
-                catch (Exception ex) when (ex is not OutOfMemoryException) { }
-            }
+            if (_onExit is not null) await _onExit();
         }
     }
 

@@ -1035,7 +1035,12 @@ public abstract class ExecRunHost(IProcessRunner runner, ILogger? logger) : IRun
             throw;
         }
         return new ExecRunProcess(exec, Noun, id, psi.RedirectStandardInput, (commandId, token) => KillCommandAsync(owner, commandId, token),
-            hold is null && readOnce.Count == 0 ? null : async () => { hold?.Dispose(); await RemoveStagedAsync(owner, readOnce); },
+            hold is null && readOnce.Count == 0 ? null : async () =>
+            {
+                try { hold?.Dispose(); }
+                catch (Exception ex) when (ex is not OutOfMemoryException) { Logger?.LogWarning(ex, "A launch's direct route could not be released in the run's {Noun}", Noun); }
+                await RemoveStagedAsync(owner, readOnce);
+            },
             owner.Chat ? null : (since, ct) => GetTerminationAsync(owner.Id, since, ct));
     }
 

@@ -265,7 +265,7 @@ public sealed class IsolatedRunHostCommandTests : IDisposable
     }
 
     [Fact]
-    public async Task A_file_that_does_not_fit_is_reported_as_such_and_other_write_failures_are_not()
+    public async Task A_write_over_the_disk_quota_is_reported_as_not_fitting()
     {
         var (readRoot, session, _) = WriteSessionAndConfig();
         var host = NewHost(readRoot);
