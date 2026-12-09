@@ -127,7 +127,7 @@ public sealed record KubernetesRunHostOptions
             RunNodeSelector = Value(RunNodeSelectorSetting) is { } nodes ? ParseSelector(nodes, RunNodeSelectorSetting) : defaults.RunNodeSelector,
             RunTolerationSeconds = PositiveInt(Value(RunTolerationSecondsSetting), RunTolerationSecondsSetting),
             IldPort = uri.Port,
-            EgressProxyPort = int.TryParse(Value(EgressProxyPortSetting), out var proxyPort) ? proxyPort : 0,
+            EgressProxyPort = ILD.Core.Services.Implementations.Network.EgressProxyOptions.Parse(Value(EgressProxyPortSetting)).Port,
             GatewayTlsPort = ILD.Core.Services.Implementations.ModelGateway.GatewayTlsEndpoint.PortFrom(Value(GatewayTlsPortSetting)) ?? 0,
             SweepInterval = TimeSpan.FromMinutes(PositiveInt(Value(SweepIntervalSetting), SweepIntervalSetting) ?? 10),
             ReadyTimeout = TimeSpan.FromSeconds(PositiveInt(Value(ReadyTimeoutSetting), ReadyTimeoutSetting) ?? 300),

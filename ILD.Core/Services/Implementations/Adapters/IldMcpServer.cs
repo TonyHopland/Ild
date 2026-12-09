@@ -64,6 +64,32 @@ public static class IldMcpServer
         }
     }
 
+    /// <summary>
+    /// Write the session a CLI imports beside the MCP configs, under the same naming, deletion and sweep rules as
+    /// <see cref="TryWriteConfigFile"/>, so a run host that cannot share ILD's disk stages it. Null when it cannot be written.
+    /// </summary>
+    public static async Task<string?> TryWriteSessionFileAsync(
+        string namePrefix, Guid loopRunId, Stream content, ILogger logger, IProcessEnvironment? environment = null, CancellationToken ct = default)
+    {
+        var root = AgentReadRoot(environment ?? ProcessEnvironment.Current);
+        string? path = null;
+        try
+        {
+            path = Path.Combine(
+                AgentIsolation.CreateAgentReadDirectoryUnder(root, ConfigDirectorySegment),
+                $"{namePrefix}-{loopRunId:N}-{Guid.NewGuid():N}.json");
+            await AgentIsolation.WriteAgentReadableFileAsync(path, content, ct);
+            return path;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            logger.LogWarning(ex,
+                "Could not write the stored session {Path} for the agent to import, so it starts a new one: {Reason}",
+                path ?? Path.Combine(root, ConfigDirectorySegment), ex.Message);
+            return null;
+        }
+    }
+
     /// <summary>Delete every MCP config file written for a loop run or chat session.</summary>
     /// <param name="environment">Where the agent read root is configured; the process environment by default.</param>
     public static void DeleteConfigFiles(Guid loopRunId, IProcessEnvironment? environment = null)

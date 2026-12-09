@@ -101,6 +101,7 @@ public sealed class PiAdapter : CliAgentAdapterBase
 
             await _adapter.RunHost.CreateDirectoryAsync(_sessionDirectory, _ctx.Cancel);
             await _adapter.PrepareRuntimeFilesAsync(_settings, _ctx.Cancel);
+            Files.Keep(_settings.IldExtensionPath);
         }
 
         // Reuses the file pi already has for the session, else writes the stored one back; false when there is neither.
@@ -130,8 +131,7 @@ public sealed class PiAdapter : CliAgentAdapterBase
         public override Task<AgentLaunch> LaunchAsync()
             => Task.FromResult(new AgentLaunch(
                 BuildRunProcessStartInfo(_settings, _worktreePath, _sessionDirectory, ResumeSessionId, _sessionPath, ExtraCliArgs.ForLaunch(_ctx.Provider, _adapter._logger)),
-                BuildRunEnvironment(_settings, _sessionDirectory),
-                [_settings.IldExtensionPath]));
+                BuildRunEnvironment(_settings, _sessionDirectory)));
 
         public override async Task SendInputAsync(IRunProcess process)
         {

@@ -73,6 +73,46 @@ public class AgentLaunchFilesTests : IDisposable
     }
 
     [Fact]
+    public async Task A_turns_own_file_is_gone_when_the_turn_ends()
+    {
+        await new ClaudeCodeAdapter(_scopes, environment: _environment).ExecuteAsync(Context("claude-code"));
+
+        Assert.False(File.Exists(Assert.Single(Assert.Single(_host.Started).Files)));
+    }
+
+    [Fact]
+    public async Task Codex_declares_the_mcp_settings_it_wrote_and_removes_them()
+    {
+        await new CodexAdapter(_scopes, environment: _environment).ExecuteAsync(Context("codex"));
+
+        var command = Assert.Single(_host.Started);
+        var file = Assert.Single(command.Files);
+        Assert.StartsWith(_readRoot, file);
+        Assert.Contains(command.Start.ArgumentList, argument => argument.Contains(file));
+        Assert.False(File.Exists(file));
+    }
+
+    [Fact]
+    public void A_file_later_turns_read_is_declared_and_left_in_place()
+    {
+        var own = Path.Combine(_tempDir, "own.json");
+        var kept = Path.Combine(_tempDir, "kept.ts");
+        File.WriteAllText(own, "{}");
+        File.WriteAllText(kept, "");
+        var files = new LaunchFiles();
+
+        Assert.Equal(own, files.Add(own));
+        Assert.Equal(kept, files.Keep(kept));
+        Assert.Null(files.Add(null));
+        Assert.Equal([own, kept], files.Declared);
+
+        files.DeleteOwn();
+
+        Assert.False(File.Exists(own));
+        Assert.True(File.Exists(kept));
+    }
+
+    [Fact]
     public async Task Copilot_declares_the_mcp_config_it_wrote()
     {
         await new CopilotAdapter(_scopes, environment: _environment).ExecuteAsync(Context("copilot"));

@@ -1015,19 +1015,44 @@ public abstract class ExecRunHost(IProcessRunner runner, ILogger? logger) : IRun
         var (fileName, arguments) = (psi.FileName, psi.ArgumentList.ToList());
         var merged = await EnvironmentForAsync(command, owner, ct);
         if (command.AsAgent && Path.IsPathRooted(fileName)) fileName = Path.GetFileName(fileName);
-        (arguments, var environment) = await StageAgentFilesAsync(owner, command, arguments, merged.Variables, ct);
+        (arguments, var environment, var readOnce) = await StageAgentFilesAsync(owner, command, arguments, merged.Variables, ct);
 
         var directory = string.IsNullOrEmpty(psi.WorkingDirectory) ? RunPaths.WorkingDirectory(owner.Id) : psi.WorkingDirectory;
         // Only a command started for the run itself is one KillAllAsync ends; a preview service, which has no owner, outlives a retry.
         // A process launched in mode Off is told by its name.
         var id = $"{(command.OwnerId != Guid.Empty ? command.OwnerId.ToString("N") : UnownedGroup(command.RunIn))}/{(direct ? OffPrefix : "")}{Guid.NewGuid():N}";
-        var (execEnvironment, envFile) = await DeliverEnvironmentAsync(owner, id, environment, ct);
-        var wrapped = new List<string> { "/bin/sh", "-c", CommandWrapper, "sh", directory, id, envFile, merged.PathPrefix, fileName };
-        wrapped.AddRange(arguments);
-
-        var exec = await OpenExecOrRemoveFileAsync(owner, wrapped, execEnvironment, envFile, stdin: psi.RedirectStandardInput, tty: false, ct);
+        IExecStream exec;
+        try
+        {
+            var (execEnvironment, envFile) = await DeliverEnvironmentAsync(owner, id, environment, ct);
+            var wrapped = new List<string> { "/bin/sh", "-c", CommandWrapper, "sh", directory, id, envFile, merged.PathPrefix, fileName };
+            wrapped.AddRange(arguments);
+            exec = await OpenExecOrRemoveFileAsync(owner, wrapped, execEnvironment, envFile, stdin: psi.RedirectStandardInput, tty: false, ct);
+        }
+        catch
+        {
+            await RemoveStagedAsync(owner, readOnce);
+            throw;
+        }
         return new ExecRunProcess(exec, Noun, id, psi.RedirectStandardInput, (commandId, token) => KillCommandAsync(owner, commandId, token),
-            hold is null ? null : hold.Dispose, owner.Chat ? null : (since, ct) => GetTerminationAsync(owner.Id, since, ct));
+            readOnce.Count == 0 ? null : () => RemoveStagedAsync(owner, readOnce),
+            owner.Chat ? null : (since, ct) => GetTerminationAsync(owner.Id, since, ct),
+            hold is null ? null : () =>
+            {
+                try { hold.Dispose(); }
+                catch (Exception ex) when (ex is not OutOfMemoryException) { Logger?.LogWarning(ex, "A launch's direct route could not be released in the run's {Noun}", Noun); }
+            });
+    }
+
+    // A cleanup on a pod that does not answer must not hold up what ended.
+    internal TimeSpan CleanupLimit { get; init; } = TimeSpan.FromSeconds(10);
+
+    private async Task RemoveStagedAsync(ExecOwner owner, IReadOnlyList<string> staged)
+    {
+        if (staged.Count == 0) return;
+        using var limit = new CancellationTokenSource(CleanupLimit);
+        try { await RunScriptAsync(owner, "rm -f -- \"$@\"", staged, limit.Token); }
+        catch (Exception ex) when (ex is not OutOfMemoryException) { Logger?.LogWarning(ex, "A launch's files could not be removed from the run's {Noun}", Noun); }
     }
 
     // -- The direct route (network mode Off) ---------------------------------------
@@ -1067,7 +1092,7 @@ public abstract class ExecRunHost(IProcessRunner runner, ILogger? logger) : IRun
     private Dictionary<string, string?> HostOwnedEnvironment(ExecOwner owner, ILD.Data.Enums.NetworkMode mode, Guid? providerId)
     {
         var hostOwned = new Dictionary<string, string?>(StringComparer.Ordinal) { ["HOME"] = owner.Home, ["NPM_CONFIG_PREFIX"] = owner.Chat ? $"{owner.Home}/.local" : null };
-        if (mode != ILD.Data.Enums.NetworkMode.Off && AgentIsolation.EgressProxyUrl(Credentials, new ILD.Core.Services.Implementations.Network.LaunchScope(owner.Chat ? ILD.Core.Services.Implementations.Network.LaunchKind.Chat : ILD.Core.Services.Implementations.Network.LaunchKind.Run, owner.Id, providerId)) is { } proxy)
+        if (mode != ILD.Data.Enums.NetworkMode.Off && new ILD.Core.Services.Implementations.Network.EgressProxyOptions(EgressProxyPort > 0, EgressProxyPort).ClientUrl(Credentials, new ILD.Core.Services.Implementations.Network.LaunchScope(owner.Chat ? ILD.Core.Services.Implementations.Network.LaunchKind.Chat : ILD.Core.Services.Implementations.Network.LaunchKind.Run, owner.Id, providerId)) is { } proxy)
             foreach (var (name, value) in AgentIsolation.EgressProxyEnvironment(proxy))
                 hostOwned[name] = value;
         return hostOwned;
@@ -1114,7 +1139,8 @@ public abstract class ExecRunHost(IProcessRunner runner, ILogger? logger) : IRun
         {
             if (envFile.Length > 0)
             {
-                try { await RunScriptAsync(owner, "rm -f -- \"$1\"", [envFile], CancellationToken.None); }
+                using var limit = new CancellationTokenSource(CleanupLimit);
+                try { await RunScriptAsync(owner, "rm -f -- \"$1\"", [envFile], limit.Token); }
                 catch (Exception ex) when (ex is not OutOfMemoryException) { Logger?.LogWarning(ex, "A command's environment file could not be removed from the run's {Noun}", Noun); }
             }
             throw;
@@ -1151,13 +1177,13 @@ public abstract class ExecRunHost(IProcessRunner runner, ILogger? logger) : IRun
     // The files an adapter wrote for a launch to read (MCP configs, package feed settings, an agent extension) sit in a
     // directory of ILD's that a run cannot see; exactly the declared ones go to memory in it and the launch is pointed
     // at the copies. Text is never searched for paths: a prompt can say anything.
-    private async Task<(List<string> Arguments, Dictionary<string, string> Environment)> StageAgentFilesAsync(
+    private async Task<(List<string> Arguments, Dictionary<string, string> Environment, IReadOnlyList<string> ReadOnce)> StageAgentFilesAsync(
         ExecOwner owner, RunCommand command, List<string> arguments, IReadOnlyDictionary<string, string> environment, CancellationToken ct)
     {
-        if (command.Files.Count == 0) return (arguments, environment.ToDictionary(e => e.Key, e => e.Value, StringComparer.Ordinal));
+        if (command.Files.Count == 0) return (arguments, environment.ToDictionary(e => e.Key, e => e.Value, StringComparer.Ordinal), []);
         string root;
         try { root = Path.GetFullPath(AgentReadRoot()); }
-        catch (InvalidOperationException) { return (arguments, environment.ToDictionary(e => e.Key, e => e.Value, StringComparer.Ordinal)); }
+        catch (InvalidOperationException) { return (arguments, environment.ToDictionary(e => e.Key, e => e.Value, StringComparer.Ordinal), []); }
 
         var staged = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var declared in command.Files)
@@ -1182,12 +1208,22 @@ public abstract class ExecRunHost(IProcessRunner runner, ILogger? logger) : IRun
 
         var rewrittenArguments = arguments.Select(Rewrite).ToList();
         var rewrittenEnvironment = environment.ToDictionary(e => e.Key, e => Rewrite(e.Value), StringComparer.Ordinal);
+        var readOnce = command.FilesReadOnce.Where(staged.ContainsKey).Select(file => staged[file]).Distinct(StringComparer.Ordinal).ToList();
         foreach (var (local, remote) in staged.DistinctBy(e => e.Value))
         {
             await using var content = File.OpenRead(local);
-            await WriteFileInRunAsync(owner, remote, content, readOnly: true, ct);
+            try
+            {
+                await WriteFileInRunAsync(owner, remote, content, readOnly: true, ct);
+            }
+            catch
+            {
+                // What did not fit is not left to fill the run's state directory.
+                await RemoveStagedAsync(owner, [.. readOnce, remote]);
+                throw;
+            }
         }
-        return (rewrittenArguments, rewrittenEnvironment);
+        return (rewrittenArguments, rewrittenEnvironment, readOnce);
     }
 
     private async Task<bool> KillCommandAsync(ExecOwner owner, string commandId, CancellationToken ct)
@@ -1409,8 +1445,9 @@ public abstract class ExecRunHost(IProcessRunner runner, ILogger? logger) : IRun
             owner,
             IldScript("/bin/sh", WriteFileScript, path, readOnly ? "ro" : "rw"),
             content, null, ct);
-        if (!result.Success)
-            throw new IOException($"could not write {path} in the run's {Noun}: {result.StdErr.Trim()}");
+        if (result.Success) return;
+        var message = $"could not write {path} in the run's {Noun}: {result.StdErr.Trim()}";
+        throw RunFileDoesNotFitException.Matches(result.StdErr) ? new RunFileDoesNotFitException(message) : new IOException(message);
     }
 
     public async Task CreateDirectoryAsync(string path, CancellationToken ct = default)

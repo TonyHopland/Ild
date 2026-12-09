@@ -1,3 +1,4 @@
+using ILD.Core.Services.RunHosts;
 using ILD.Core.Services.RunHosts.Local;
 using System.Diagnostics;
 using System.Runtime.Versioning;
@@ -1039,6 +1040,115 @@ public class OpenCodeAdapterTests
     }
 
     [Fact]
+    public async Task The_session_file_opencode_imports_is_declared_so_a_run_elsewhere_is_given_it()
+    {
+        var readRoot = Path.Combine(Path.GetTempPath(), $"ild-opencode-read-{Guid.NewGuid():N}");
+        var worktree = Path.Combine(readRoot, "work");
+        var host = new ILD.Tests.Fakes.FakeRunHost().WithDirectory(worktree);
+        host.Script = command => ILD.Tests.Fakes.FakeCommandScript.Exits(command.Start.ArgumentList.Contains("export") ? 1 : 0);
+        try
+        {
+            await using var harness = await CreateSessionHarnessAsync(host: host);
+            var runId = Guid.NewGuid();
+            await harness.SeedRunAsync(runId);
+            await harness.SeedSnapshotAsync(runId, "OpenCode", "resume-session", "{\"id\":\"resume-session\",\"messages\":[1]}");
+
+            var adapter = new OpenCodeAdapter(
+                harness.Services.GetRequiredService<IServiceScopeFactory>(),
+                environment: new TestProcessEnvironment { { "ILD_AGENT_READ_ROOT", readRoot } });
+            await adapter.ExecuteAsync(BuildContext(
+                binaryPath: "/bin/opencode",
+                worktreePath: worktree,
+                sessionId: "resume-session",
+                runId: runId,
+                manageSession: true));
+
+            var import = Assert.Single(host.Started, command => command.Start.ArgumentList.Contains("import"));
+            var file = Assert.Single(import.Files);
+            Assert.Equal(file, import.Start.ArgumentList[^1]);
+            Assert.Equal([file], import.FilesReadOnce);
+            Assert.True(ILD.Core.Services.RunHosts.Isolated.RunHolders.IsStageable(readRoot, file, runId), file);
+            Assert.False(File.Exists(file), "the import file is deleted afterwards");
+        }
+        finally
+        {
+            try { Directory.Delete(readRoot, true); } catch { /* best effort */ }
+        }
+    }
+
+    [Fact]
+    public async Task A_stored_session_the_run_has_no_room_for_starts_a_fresh_one()
+    {
+        var readRoot = Path.Combine(Path.GetTempPath(), $"ild-opencode-read-{Guid.NewGuid():N}");
+        var worktree = Path.Combine(readRoot, "work");
+        var host = new ILD.Tests.Fakes.FakeRunHost().WithDirectory(worktree);
+        host.Script = command => command.Start.ArgumentList.Contains("import")
+            ? throw new RunFileDoesNotFitException("could not write the session in the run's container: No space left on device")
+            : ILD.Tests.Fakes.FakeCommandScript.Exits(command.Start.ArgumentList.Contains("export") ? 1 : 0);
+        try
+        {
+            await using var harness = await CreateSessionHarnessAsync(host: host);
+            var runId = Guid.NewGuid();
+            await harness.SeedRunAsync(runId);
+            await harness.SeedSnapshotAsync(runId, "OpenCode", "resume-session", "{\"id\":\"resume-session\",\"messages\":[1]}");
+
+            var adapter = new OpenCodeAdapter(
+                harness.Services.GetRequiredService<IServiceScopeFactory>(),
+                environment: new TestProcessEnvironment { { "ILD_AGENT_READ_ROOT", readRoot } });
+            var result = await adapter.ExecuteAsync(BuildContext(
+                binaryPath: "/bin/opencode",
+                worktreePath: worktree,
+                sessionId: "resume-session",
+                runId: runId,
+                manageSession: true));
+
+            Assert.DoesNotContain("could not write", result.Output + result.Error);
+            var run = Assert.Single(host.Started, command => command.Start.ArgumentList.Contains("run"));
+            Assert.DoesNotContain("resume-session", run.Start.ArgumentList);
+            Assert.Empty(Directory.Exists(Path.Combine(readRoot, "ild-mcp-config")) ? Directory.GetFiles(Path.Combine(readRoot, "ild-mcp-config"), "ild-opencode-session-*") : []);
+        }
+        finally
+        {
+            try { Directory.Delete(readRoot, true); } catch { /* best effort */ }
+        }
+    }
+
+    [Fact]
+    public async Task A_stored_session_whose_import_fails_for_another_reason_fails_the_turn()
+    {
+        var readRoot = Path.Combine(Path.GetTempPath(), $"ild-opencode-read-{Guid.NewGuid():N}");
+        var worktree = Path.Combine(readRoot, "work");
+        var host = new ILD.Tests.Fakes.FakeRunHost().WithDirectory(worktree);
+        host.Script = command => command.Start.ArgumentList.Contains("import")
+            ? throw new IOException("could not write the command's environment in the run's container")
+            : ILD.Tests.Fakes.FakeCommandScript.Exits(command.Start.ArgumentList.Contains("export") ? 1 : 0);
+        try
+        {
+            await using var harness = await CreateSessionHarnessAsync(host: host);
+            var runId = Guid.NewGuid();
+            await harness.SeedRunAsync(runId);
+            await harness.SeedSnapshotAsync(runId, "OpenCode", "resume-session", "{\"id\":\"resume-session\",\"messages\":[1]}");
+
+            var adapter = new OpenCodeAdapter(
+                harness.Services.GetRequiredService<IServiceScopeFactory>(),
+                environment: new TestProcessEnvironment { { "ILD_AGENT_READ_ROOT", readRoot } });
+            var result = await adapter.ExecuteAsync(BuildContext(
+                binaryPath: "/bin/opencode",
+                worktreePath: worktree,
+                sessionId: "resume-session",
+                runId: runId,
+                manageSession: true));
+
+            Assert.Contains("could not write the command's environment", result.Output + result.Error);
+            Assert.DoesNotContain(host.Started, command => command.Start.ArgumentList.Contains("run"));
+        }
+        finally
+        {
+            try { Directory.Delete(readRoot, true); } catch { /* best effort */ }
+        }
+    }
+
+    [Fact]
     public async Task ExecuteAsync_starts_fresh_when_the_stored_session_fails_to_import()
     {
         var worktreeDir = Path.Combine(Path.GetTempPath(), $"ild-opencode-managed-{Guid.NewGuid():N}");
@@ -1363,13 +1473,13 @@ public class OpenCodeAdapterTests
         public bool BlocksHost(Guid? providerId, string host) => false;
     }
 
-    private static async Task<SessionHarness> CreateSessionHarnessAsync(IModelGatewayRegistry? gateway = null)
+    private static async Task<SessionHarness> CreateSessionHarnessAsync(IModelGatewayRegistry? gateway = null, ILD.Core.Services.RunHosts.IRunWorkspace? host = null)
     {
         var connection = new SqliteConnection("Filename=:memory:");
         await connection.OpenAsync();
 
         var services = new ServiceCollection();
-        services.AddSingleton<ILD.Core.Services.RunHosts.IRunWorkspace>(LocalRunHost.Shared);
+        services.AddSingleton(host ?? LocalRunHost.Shared);
         services.AddDbContext<AppDbContext>(options => options.UseSqlite(connection));
         services.AddScoped<IAdapterSessionSnapshotStore, AdapterSessionSnapshotStore>();
         if (gateway is not null) services.AddSingleton(gateway);

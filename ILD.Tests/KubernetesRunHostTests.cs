@@ -17,12 +17,10 @@ using Porta.Pty;
 
 namespace ILD.Tests;
 
-[Collection(ProcessGlobalStateCollection.Name)]
 public sealed class KubernetesRunHostTests : IAsyncLifetime
 {
     private const string Instance = "main";
 
-    private readonly string? _previousProxyPort = Environment.GetEnvironmentVariable(AgentIsolation.EgressProxyPortEnvVar);
     private readonly Guid _run = Guid.NewGuid();
     private static readonly Guid Repo = Guid.Parse("11111111-1111-1111-1111-111111111111");
     private static readonly Guid OtherRepo = Guid.Parse("22222222-2222-2222-2222-222222222222");
@@ -33,7 +31,6 @@ public sealed class KubernetesRunHostTests : IAsyncLifetime
 
     public async ValueTask InitializeAsync()
     {
-        Environment.SetEnvironmentVariable(AgentIsolation.EgressProxyPortEnvVar, "3128");
         Directory.CreateDirectory(_scratch);
         _api = await FakeKubernetesApi.StartAsync();
         _host = NewHost(Options());
@@ -42,7 +39,6 @@ public sealed class KubernetesRunHostTests : IAsyncLifetime
     public async ValueTask DisposeAsync()
     {
         await _api.DisposeAsync();
-        Environment.SetEnvironmentVariable(AgentIsolation.EgressProxyPortEnvVar, _previousProxyPort);
         if (Directory.Exists(_scratch)) Directory.Delete(_scratch, recursive: true);
     }
 

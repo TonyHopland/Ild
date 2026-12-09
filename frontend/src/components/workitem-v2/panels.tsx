@@ -22,6 +22,10 @@ import FeedbackActions from "../FeedbackActions";
 import { useSubmitDefaultOnEnter } from "../../hooks/useSubmitDefaultOnEnter";
 import AttachmentList from "./AttachmentList";
 import type { WorkItemDetail } from "./useWorkItemDetail";
+import type { WorktreePreviewAct } from "./useWorktreePreview";
+import type { BranchSyncAct } from "./useBranchSync";
+import type { PullRequestMergeAct } from "./usePullRequestMerge";
+import type { RunAnswerAct } from "./useRunAnswer";
 import Icon from "../Icon";
 import { feedbackReasonLabel, pillClass, type Tone } from "../../utils/labels";
 import { failureMessage } from "./RunDetailSections";
@@ -52,7 +56,7 @@ export function QueuedPrWrites({
   detail,
 }: {
   workItem: WorkItem;
-  detail: WorkItemDetail;
+  detail: Pick<WorkItemDetail, "currentRun" | "refreshCurrentRun">;
 }) {
   const [dropping, setDropping] = useState<string | null>(null);
   const [dropError, setDropError] = useState<string | null>(null);
@@ -217,7 +221,7 @@ function FailedNodeCard({
   workItem: WorkItem;
   run: LoopRun;
   node: LoopRunNode;
-  detail: WorkItemDetail;
+  detail: Pick<WorkItemDetail, "handleCleanupBacklog" | "refreshRuns" | "runLock">;
   onShowRuns?: () => void;
 }) {
   const [error, setError] = useState<string | null>(null);
@@ -343,7 +347,9 @@ export function FeedbackBanner({
   workItem: WorkItem;
   runId: string | null;
   run: LoopRun | null;
-  detail: WorkItemDetail;
+  detail: RunAnswerAct &
+    PullRequestMergeAct &
+    Pick<WorkItemDetail, "feedbackOutputs" | "handleCleanupBacklog" | "refreshRuns" | "runLock">;
   prompt: string | null;
   /** Opens the Runs tab, offered from a failed node's card. */
   onShowRuns?: () => void;
@@ -526,7 +532,7 @@ function PreviewServiceTable({
   services: WorktreePreviewService[];
   portInputs: Record<string, string>;
   onPortChange: (alias: string, value: string) => void;
-  detail: WorkItemDetail;
+  detail: WorktreePreviewAct;
 }) {
   // The service whose log row is expanded, plus the fetched content keyed by
   // service name so re-opening a row shows the last load until refreshed.
@@ -978,7 +984,13 @@ function RepoEnvEditor({
 }
 
 /** Preview tab: worktree preview state, services and start/stop controls. */
-export function PreviewPanel({ workItem, detail }: { workItem: WorkItem; detail: WorkItemDetail }) {
+export function PreviewPanel({
+  workItem,
+  detail,
+}: {
+  workItem: WorkItem;
+  detail: WorktreePreviewAct & Pick<WorkItemDetail, "repositories" | "reloadRepositories">;
+}) {
   const { preview, previewLoading, previewStarting, previewError, previewPodLost } = detail;
 
   // User-edited port overrides keyed by port alias. Only touched aliases live
@@ -1112,7 +1124,27 @@ export function PreviewPanel({ workItem, detail }: { workItem: WorkItem; detail:
  * Used as the persistent sidebar in the split variant and as an overview
  * column in the tab/rail variants.
  */
-export function MetaPanel({ workItem, detail }: { workItem: WorkItem; detail: WorkItemDetail }) {
+export function MetaPanel({
+  workItem,
+  detail,
+}: {
+  workItem: WorkItem;
+  detail: BranchSyncAct &
+    Pick<
+      WorkItemDetail,
+      | "allWorkItems"
+      | "currentRun"
+      | "dependencies"
+      | "editAttachments"
+      | "handleAddDependency"
+      | "handleLinkPr"
+      | "handleRemoveDependency"
+      | "refetchWorkItem"
+      | "repositories"
+      | "repositoriesLoaded"
+      | "templates"
+    >;
+}) {
   const [showLinkPr, setShowLinkPr] = useState(false);
   const [prUrlInput, setPrUrlInput] = useState("");
   const [showAddDep, setShowAddDep] = useState(false);

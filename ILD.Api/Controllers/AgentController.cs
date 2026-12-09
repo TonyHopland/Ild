@@ -1504,12 +1504,7 @@ public class AgentController : ControllerBase, IActionFilter
     /// <summary>Start a Ready item now, as <c>POST /api/v1/workitems/{id}/start</c> does for the operator.</summary>
     [HttpPost("workitems/{id}/start")]
     public async Task<IActionResult> StartWorkItem(
-        string id,
-        [FromServices] IRemoteWorkItemCoordinator coordinator,
-        [FromServices] ISchedulerSettingsService schedulerSettings,
-        [FromServices] IWorkItemServerOptionsResolver serverOptions,
-        [FromServices] IWorkItemScheduler scheduler,
-        CancellationToken cancellationToken)
+        string id, [FromServices] IRunControl runControl, CancellationToken cancellationToken)
     {
         var (actor, error) = await ControlActorAsync(id);
         if (actor is null)
@@ -1517,20 +1512,8 @@ public class AgentController : ControllerBase, IActionFilter
 
         try
         {
-            var opts = await serverOptions.ResolveForWorkItemAsync(id, cancellationToken);
-            var maxConcurrent = await schedulerSettings.GetMaxConcurrentAsync(cancellationToken);
-            switch (await coordinator.StartIgnoringRepositoryLimitAsync(opts, id, maxConcurrent, actor, cancellationToken))
-            {
-                case HandStartResult.NotFound:
-                    return NotFound();
-                case HandStartResult.NotReady:
-                    return Conflict(new { error = "Only a Ready item can be started." });
-                case HandStartResult.AtConcurrencyLimit:
-                    return Conflict(new { error = "ILD is already running as many work items as it is allowed to." });
-                case HandStartResult.ShuttingDown:
-                    return Conflict(new { error = "ILD is shutting down." });
-            }
-            scheduler.Pulse();
+            if ((await runControl.StartAsync(actor, id, cancellationToken)).ToRefusal() is { } refusal)
+                return refusal;
             return await _workItems.GetWorkItemAsync(id) is { } started ? Ok(started) : NotFound();
         }
         catch (HttpRequestException ex)
@@ -1637,35 +1620,13 @@ public class AgentController : ControllerBase, IActionFilter
 
     /// <summary>Pause the item's current run, as the operator's Pause does. The run's events say who.</summary>
     [HttpPost("workitems/{id}/runs/pause")]
-    public Task<IActionResult> PauseRun(
-        string id, [FromBody] AgentRunRequest request, [FromServices] ILoopEngine engine,
-        [FromServices] IEventLogService events, [FromServices] ILogger<AgentController> logger)
-        => ControlRunAsync(id, request,
-            run => run.IsPaused ? Conflict(new { error = "The run is already paused." }) : null,
-            async (run, actor) =>
-            {
-                await engine.PauseRunAsync(run.Id);
-                await events.TryAppendAsync(run.Id, EventType.RunPaused, $"Run paused by {ActorName(actor)}", logger);
-            });
+    public Task<IActionResult> PauseRun(string id, [FromBody] AgentRunRequest request, [FromServices] IRunControl runControl)
+        => ControlRunAsync(id, request, (actor, runId) => runControl.PauseAsync(actor, id, runId));
 
     /// <summary>Resume the item's paused run, as the operator's Resume does. The run's events say who.</summary>
     [HttpPost("workitems/{id}/runs/resume")]
-    public Task<IActionResult> ResumeRun(
-        string id, [FromBody] AgentRunRequest request, [FromServices] ILoopEngine engine,
-        [FromServices] IEventLogService events, [FromServices] ILogger<AgentController> logger)
-        => ControlRunAsync(id, request,
-            run => run is { Status: LoopRunStatus.WaitingHuman, IsHalted: true, HaltReason: HaltReason.MaxAiTraversals } ? Conflict(new { error = WorkItemManager.StepLimitReason(run) })
-                : run is { Status: LoopRunStatus.WaitingHuman, IsHalted: true } ? Conflict(new { error = "The run is halted while it waits for a person; only the operator can resume it." })
-                : run is { Status: LoopRunStatus.WaitingHuman, IsPaused: false } ? Conflict(new { error = "The run is waiting for a human answer; answer it instead." })
-                : !run.IsPaused ? Conflict(new { error = "The run is not paused." })
-                : PredatesContainersException.Applies(HttpContext.RequestServices.GetRunHolders(), run.WorktreePath)
-                    ? BadRequest(new { error = PredatesContainersException.Text })
-                : null,
-            async (run, actor) =>
-            {
-                await engine.ResumeRunAsync(run.Id);
-                await events.TryAppendAsync(run.Id, EventType.RunResumed, $"Run resumed by {ActorName(actor)}", logger);
-            });
+    public Task<IActionResult> ResumeRun(string id, [FromBody] AgentRunRequest request, [FromServices] IRunControl runControl)
+        => ControlRunAsync(id, request, (actor, runId) => runControl.ResumeAsync(actor, id, runId));
 
     /// <summary>
     /// Stop the item's current run the way the operator's Abandon does: the item goes back to Backlog (in its history under the
@@ -1673,16 +1634,11 @@ public class AgentController : ControllerBase, IActionFilter
     /// pinned; the remote branch and any pull request stay.
     /// </summary>
     [HttpPost("workitems/{id}/runs/stop")]
-    public Task<IActionResult> StopRun(string id, [FromBody] AgentRunRequest request)
-        => ControlRunAsync(id, request,
-            run => run is { Status: LoopRunStatus.WaitingHuman, IsHalted: true, HaltReason: HaltReason.MaxAiTraversals } ? Conflict(new { error = WorkItemManager.StepLimitReason(run) }) : null,
-            (_, actor) => _workItems.CleanupToBacklogAsync(actor, id));
+    public Task<IActionResult> StopRun(string id, [FromBody] AgentRunRequest request, [FromServices] IRunControl runControl)
+        => ControlRunAsync(id, request, (actor, runId) => runControl.StopAsync(actor, id, runId));
 
-    private static string ActorName(WorkItemActor actor) => actor.Detail ?? actor.Username;
-
-    /// <summary>Check the named run is the item's live current run, apply <paramref name="act"/>, and return the item read back.</summary>
-    private async Task<IActionResult> ControlRunAsync(
-        string id, AgentRunRequest? request, Func<LoopRun, IActionResult?> refuse, Func<LoopRun, WorkItemActor, Task> act)
+    /// <summary>Apply <paramref name="act"/> to the run the request names, and return the item read back.</summary>
+    private async Task<IActionResult> ControlRunAsync(string id, AgentRunRequest? request, Func<WorkItemActor, Guid, Task<RunControlOutcome>> act)
     {
         var (actor, error) = await ControlActorAsync(id);
         if (actor is null)
@@ -1692,17 +1648,8 @@ public class AgentController : ControllerBase, IActionFilter
 
         try
         {
-            if (await _workItems.GetWorkItemAsync(id) is null)
-                return NotFound();
-            var run = await _runs.GetLatestByWorkItemAsync(id);
-            if (run is null || run.Id != runId)
-                return Conflict(new { error = "That is not the item's current run." });
-            if (run.Status is LoopRunStatus.Completed or LoopRunStatus.Failed or LoopRunStatus.Cancelled)
-                return Conflict(new { error = "The run has already ended." });
-            if (refuse(run) is { } refusal)
+            if ((await act(actor, runId)).ToRefusal() is { } refusal)
                 return refusal;
-
-            await act(run, actor);
             return await _workItems.GetWorkItemAsync(id) is { } item ? Ok(item) : NotFound();
         }
         catch (HttpRequestException ex)
@@ -1720,7 +1667,7 @@ public class AgentController : ControllerBase, IActionFilter
         if (!ModelState.IsValid)
             return BadRequest(ModelState);
 
-        return await AnswerAsync(request.RunId,
+        return await RunControlHttpResult.AnswerAsync(request.RunId,
             runId => _workItems.SubmitHumanFeedbackInputAsync(id, runId, request.Input ?? string.Empty, actor));
     }
 
@@ -1733,7 +1680,7 @@ public class AgentController : ControllerBase, IActionFilter
         if (!ModelState.IsValid)
             return BadRequest(ModelState);
 
-        return await AnswerAsync(request.RunId,
+        return await RunControlHttpResult.AnswerAsync(request.RunId,
             runId => _workItems.SubmitHumanFeedbackRespondAsync(id, runId, request.Input ?? string.Empty, actor));
     }
 
@@ -1746,7 +1693,7 @@ public class AgentController : ControllerBase, IActionFilter
         if (request.Input is { Length: > 8192 })
             return BadRequest(new { error = "Input exceeds 8192 characters" });
 
-        return await AnswerAsync(request.RunId,
+        return await RunControlHttpResult.AnswerAsync(request.RunId,
             runId => _workItems.RejectHumanFeedbackAsync(id, runId, request.Input, actor));
     }
 
@@ -1761,21 +1708,8 @@ public class AgentController : ControllerBase, IActionFilter
         if (string.IsNullOrWhiteSpace(request.Name))
             return BadRequest(new { error = "Edge name is required" });
 
-        return await AnswerAsync(request.RunId,
+        return await RunControlHttpResult.AnswerAsync(request.RunId,
             runId => _workItems.SubmitHumanFeedbackEdgeAsync(id, runId, request.Name, request.Input ?? string.Empty, actor));
-    }
-
-    /// <summary>Deliver an answer to the run it names, as the operator's route does; a stale or closed run is a 409.</summary>
-    private async Task<IActionResult> AnswerAsync(Guid? runId, Func<Guid, Task<bool>> deliver)
-    {
-        if (runId is not { } run || run == Guid.Empty)
-            return BadRequest(new { error = "The answer must name the run it answers (runId)." });
-
-        bool ok;
-        try { ok = await deliver(run); }
-        catch (RunClosedException ex) { return Conflict(new { error = ex.Message }); }
-        catch (HumanFeedbackRefusedException ex) { return Conflict(new { error = ex.Message }); }
-        return ok ? Ok() : NotFound();
     }
 
     // -- Loop Editor context (ADR-0011) ----------------------------------------

@@ -187,6 +187,22 @@ EXPOSE 8080
 ENTRYPOINT ["/bin/sh", "/entrypoint.sh"]
 CMD ["dotnet", "ILD.Api.dll"]
 
+# The Azure Artifacts credential provider the toolchain store gives each .NET SDK (docs/adr/0035-run-toolchains.md),
+# pinned like mise: its package is downloaded from nuget.org at the pinned version, checked against the SHA-256 below
+# (one package serves every architecture) and installed once from the folder alone, as the store installs it, so a
+# version that does not exist or does not install fails the build. To bump, change the version and the sum.
+FROM mcr.microsoft.com/dotnet/sdk:${DOTNET_VERSION} AS credprovider
+ARG ARTIFACTS_CREDPROVIDER_VERSION=2.0.5
+ARG ARTIFACTS_CREDPROVIDER_SHA256=bcaf73a243dd61d1bc7d07bc2e70f297e024cfec6ccd92fb8ae138d399d31e07
+RUN id=microsoft.artifacts.credentialprovider.nuget.tool && \
+    package="/nuget-credprovider/$id.$ARTIFACTS_CREDPROVIDER_VERSION.nupkg" && \
+    mkdir -p /nuget-credprovider && \
+    curl -fsSL -o "$package" "https://api.nuget.org/v3-flatcontainer/$id/$ARTIFACTS_CREDPROVIDER_VERSION/$id.$ARTIFACTS_CREDPROVIDER_VERSION.nupkg" && \
+    echo "$ARTIFACTS_CREDPROVIDER_SHA256  $package" | sha256sum -c - && \
+    DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1 dotnet tool install Microsoft.Artifacts.CredentialProvider.NuGet.Tool \
+      --version "$ARTIFACTS_CREDPROVIDER_VERSION" --source /nuget-credprovider --tool-path /tmp/credprovider-check && \
+    test -x /tmp/credprovider-check/nuget-plugin-microsoft-artifacts-credential-provider
+
 # The slim image a loop run's pod or container runs under (docs/adr/0035-run-toolchains.md): an OS, the tools every
 # project uses (git, a shell, a compiler, curl, jq, ripgrep), socat for the declared forwards, Chrome and mise. No language toolchain and no coding agent: ILD
 # installs the ones a repository needs, at the versions it picks, into a shared store the run mounts read-only, so a
@@ -235,6 +251,7 @@ RUN if [ "$RUNNER_WITH_CHROME" = "1" ]; then \
       esac; \
     fi
 COPY --from=build --chown=${RUNNER_UID}:${RUNNER_UID} /app/mcp-server-runner/ /app/
+COPY --from=credprovider /nuget-credprovider/ /usr/local/share/ild/nuget-credprovider/
 ENV HOME=/tmp
 USER ${RUNNER_UID}
 WORKDIR /app
