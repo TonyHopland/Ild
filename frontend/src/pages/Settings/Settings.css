@@ -122,7 +122,8 @@
 }
 
 .settings-row-copy {
-  min-width: 0;
+  flex: 1 1 0;
+  min-width: 12rem;
 }
 
 .settings-row-label {
@@ -139,9 +140,14 @@
 
 .settings-row-control {
   flex-shrink: 0;
+  max-width: 60%;
   display: flex;
   align-items: center;
   gap: 0.5rem;
+}
+
+.settings-row-control select {
+  max-width: 100%;
 }
 
 .settings-badge {
@@ -385,6 +391,11 @@
   .settings-row {
     flex-direction: column;
     gap: 0.6rem;
+  }
+
+  .settings-row-copy {
+    flex: none;
+    min-width: 0;
   }
 
   .settings-row-control {

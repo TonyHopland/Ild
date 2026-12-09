@@ -21,8 +21,7 @@ export const GRANT_SCOPES: { value: ExternalAgentGrantScope; label: string; allo
   },
   {
     value: "Control",
-    label:
-      "Control of work (start, reorder, answer, merge, pause and stop; reads their code, conversation, review and CI)",
+    label: "Control of work",
     allows:
       "Can also start, queue and reorder any work item (within its status), answer its human-feedback questions and merge the pull request of an item parked on its PR node once CI has passed, and pause, resume or stop a run (a stop sends the item back to Backlog and removes the run's worktree), so it can drive work to done without you. It can also read what it steers on any work item: the worktree, the latest run's conversation, the pull request review and its CI checks (read-only). Starting work spends AI provider money. Its answers never refill the AI step budget, so a run it keeps answering stops at the step limit, which only you can continue. Settings stay with you.",
   },
