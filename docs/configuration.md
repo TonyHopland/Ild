@@ -843,6 +843,22 @@ links the provider-login store, waits for PostgreSQL and drops to `ild` with
 `gosu`. On the first start after an upgrade from a version with a separate agent
 user, it gives `/data` and `/worktrees` back to `ild`.
 
+### The runner image
+
+The runner image carries the system time-zone database (`tzdata`), so
+time-zone lookups such as `TimeZoneInfo.FindSystemTimeZoneById("Europe/Oslo")`
+work in a run. The container's own zone stays UTC.
+
+A run does not have everything a developer machine has:
+
+- **Docker or another container engine.** Tests that need one cannot run in a
+  run. Rely on CI and read it with `get_ci_log`. Tracked in WI 722.
+- **pnpm, `vp` and installed `node_modules`.** They come from the toolchain
+  store only when the repository needs them. Otherwise say in the pull request
+  which frontend checks were not run and rely on CI.
+- **A `main` CI baseline.** Compare a failure with the CI log for `main` before
+  treating it as caused by the change.
+
 ### What an agent's environment holds
 
 ILD's own secrets — the DB connection strings, `ILD_SECRET_KEY`,
