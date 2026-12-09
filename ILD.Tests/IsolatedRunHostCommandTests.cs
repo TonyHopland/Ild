@@ -213,6 +213,55 @@ public sealed class IsolatedRunHostCommandTests : IDisposable
         Assert.DoesNotContain(exec.Env.Concat(exec.Command), c => c.Contains(readRoot, StringComparison.Ordinal));
     }
 
+    private (string ReadRoot, string Session, string Config) WriteSessionAndConfig()
+    {
+        var readRoot = Path.Combine(_scratch, "agent-read");
+        Directory.CreateDirectory(Path.Combine(readRoot, "ild-mcp-config"));
+        var session = Path.Combine(readRoot, "ild-mcp-config", $"ild-opencode-session-{_run:N}-1.json");
+        var config = Path.Combine(readRoot, "ild-mcp-config", $"opencode-{_run:N}-1.json");
+        File.WriteAllText(session, "{\"session\":true}");
+        File.WriteAllText(config, "{\"mcp\":true}");
+        return (readRoot, session, config);
+    }
+
+    private static bool Removes(InMemoryExec exec, string path) => exec.Command.Contains("rm -f -- \"$@\"") && exec.Command.Contains(path);
+
+    [Fact]
+    public async Task A_file_a_launch_reads_once_is_removed_from_the_run_when_the_launch_ends()
+    {
+        var (readRoot, session, config) = WriteSessionAndConfig();
+        var written = new Dictionary<string, string>();
+        var host = AgentReadHost(readRoot, written);
+        var psi = Command(WorkingDirectory, "opencode", "import", session);
+
+        await RunAsync(host, RunCommand.Agent(psi, _run, null, NetworkMode.Off, null, [config, session]) with { FilesReadOnce = [session] });
+
+        var staged = $"{RunPaths.AgentReadDirectory}/ild-mcp-config/ild-opencode-session-{_run:N}-1.json";
+        Assert.Equal("{\"session\":true}", written[staged]);
+        Assert.Single(host.Execs, exec => Removes(exec, staged));
+        Assert.DoesNotContain(host.Execs, exec => Removes(exec, $"{RunPaths.AgentReadDirectory}/ild-mcp-config/opencode-{_run:N}-1.json"));
+    }
+
+    [Fact]
+    public async Task A_file_that_does_not_fit_in_the_run_fails_the_launch_and_is_not_left_there()
+    {
+        var (readRoot, session, _) = WriteSessionAndConfig();
+        var staged = $"{RunPaths.AgentReadDirectory}/ild-mcp-config/ild-opencode-session-{_run:N}-1.json";
+        var host = NewHost(readRoot);
+        host.OnExec = async exec =>
+        {
+            if (exec.WantsStdin) await exec.ReadStdinToEndAsync();
+            await exec.ExitAsync(exec.WantsStdin && exec.Command.Contains(staged) ? 1 : 0);
+        };
+        var psi = Command(WorkingDirectory, "opencode", "import", session);
+
+        await Assert.ThrowsAsync<IOException>(() => host.StartCommandAsync(
+            RunCommand.Agent(psi, _run, null, NetworkMode.Off, null, [session]) with { FilesReadOnce = [session] }, Ct));
+
+        Assert.Contains(host.Execs, exec => Removes(exec, staged));
+        Assert.DoesNotContain(host.Execs, exec => exec.Command.Contains("opencode"));
+    }
+
     [Fact]
     public async Task Paths_in_a_prompt_or_declared_outside_the_launchs_own_files_are_not_copied_into_the_run()
     {

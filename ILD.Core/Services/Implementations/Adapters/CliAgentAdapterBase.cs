@@ -390,6 +390,7 @@ public abstract class CliAgentAdapterBase : IAgentAdapter
     /// <param name="psi">The launch.</param>
     /// <param name="environment">What the adapter sets for this launch (a null value unsets); the launch's whole environment with the execution's, as nothing of <paramref name="psi"/>'s own is read.</param>
     /// <param name="agentFiles">The files in the agent read root that the adapter wrote for this launch and that <paramref name="psi"/> points at; a host that cannot share them stages exactly these.</param>
+    /// <param name="readOnce">Whether the launch reads <paramref name="agentFiles"/> once, so a host that staged them removes its copies when the launch ends.</param>
     /// <param name="ctx">
     /// The execution the launch belongs to, so no launch of it can leave out what it
     /// carries: the provider (the egress proxy applies that provider's scoped
@@ -398,12 +399,16 @@ public abstract class CliAgentAdapterBase : IAgentAdapter
     /// decides whether the child is proxied (ADR-0019).
     /// </param>
     protected async Task<IRunProcess> StartAgentProcessAsync(
-        ProcessStartInfo psi, AgentExecutionContext ctx, IReadOnlyDictionary<string, string?>? environment = null, IEnumerable<string?>? agentFiles = null)
+        ProcessStartInfo psi, AgentExecutionContext ctx, IReadOnlyDictionary<string, string?>? environment = null, IEnumerable<string?>? agentFiles = null, bool readOnce = false)
         => new OutputCappedRunProcess(
             await RunHost.StartCommandAsync(
                 RunCommand.Agent(
                     psi, OwnerOf(ctx), ctx.Provider.Id, ctx.NetworkMode, WithExecutionEnvironment(environment, ctx),
-                    (ctx.AgentFiles ?? []).Concat(agentFiles ?? []).Where(file => !string.IsNullOrEmpty(file)).Select(file => file!).ToList()) with { RunIn = RunHost.HolderOf(psi.WorkingDirectory) ?? OwnerOf(ctx) },
+                    (ctx.AgentFiles ?? []).Concat(agentFiles ?? []).Where(file => !string.IsNullOrEmpty(file)).Select(file => file!).ToList()) with
+                {
+                    RunIn = RunHost.HolderOf(psi.WorkingDirectory) ?? OwnerOf(ctx),
+                    FilesReadOnce = readOnce ? (agentFiles ?? []).Where(file => !string.IsNullOrEmpty(file)).Select(file => file!).ToList() : [],
+                },
                 ctx.Cancel),
             AgentOutputLimit);
 

@@ -224,6 +224,11 @@ public class OpenCodeAdapter : CliAgentAdapterBase
             if (importResult.ExitCode != 0)
                 return ManagedSessionRestoreResult.StartFresh();
         }
+        catch (IOException ex)
+        {
+            _logger.LogWarning(ex, "Could not give opencode the stored session {SessionId} to import, so it starts a new one: {Reason}", sessionId, ex.Message);
+            return ManagedSessionRestoreResult.StartFresh();
+        }
         finally
         {
             try { File.Delete(importFile); } catch { }
@@ -272,7 +277,7 @@ public class OpenCodeAdapter : CliAgentAdapterBase
 
             // Session export/import must run as the same agent user as the run
             // itself, or it would look for the session under the wrong home.
-            proc = await StartAgentProcessAsync(psi, ctx, agentFiles: agentFiles);
+            proc = await StartAgentProcessAsync(psi, ctx, agentFiles: agentFiles, readOnce: true);
         }
         catch (Exception ex) when (ex is InvalidOperationException or IOException)
         {
@@ -281,7 +286,7 @@ public class OpenCodeAdapter : CliAgentAdapterBase
                 var retryPsi = BuildProcessStartInfo(binaryPath, worktreePath, useWorktreeAsWorkingDirectory: false);
                 foreach (var argument in arguments)
                     retryPsi.ArgumentList.Add(argument);
-                proc = await StartAgentProcessAsync(retryPsi, ctx, agentFiles: agentFiles);
+                proc = await StartAgentProcessAsync(retryPsi, ctx, agentFiles: agentFiles, readOnce: true);
             }
             else
             {
