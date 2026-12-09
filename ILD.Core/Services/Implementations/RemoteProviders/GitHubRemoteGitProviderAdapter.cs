@@ -97,13 +97,7 @@ public sealed class GitHubRemoteGitProviderAdapter : RemoteGitProviderAdapterBas
     /// </summary>
     public override Task<RemoteCiLog> GetCheckLogAsync(
         HttpClient http, ResolvedRemoteRepository repo, string checkId, int tailLines, int offset)
-        => OpenLogAsync(http, repo, checkId, RemoteCiLog.Unavailable, async stream =>
-        {
-            var window = await WindowAsync(stream, tailLines, offset);
-            return window.TotalLines == 0
-                ? RemoteCiLog.Unavailable("The log for this check is empty.")
-                : window;
-        });
+        => OpenLogAsync(http, repo, checkId, RemoteCiLog.Unavailable, stream => WindowAsync(stream, tailLines, offset));
 
     public override Task<RemoteCiLogSearch> SearchCheckLogAsync(
         HttpClient http, ResolvedRemoteRepository repo, string checkId, System.Text.RegularExpressions.Regex pattern, int context)
@@ -111,13 +105,7 @@ public sealed class GitHubRemoteGitProviderAdapter : RemoteGitProviderAdapterBas
 
     public override Task<RemoteCiLog> GetCheckLogAroundAsync(
         HttpClient http, ResolvedRemoteRepository repo, string checkId, int line, int lines)
-        => OpenLogAsync(http, repo, checkId, RemoteCiLog.Unavailable, async stream =>
-        {
-            var window = await WindowAroundAsync(stream, line, lines);
-            return window.TotalLines == 0
-                ? RemoteCiLog.Unavailable("The log for this check is empty.")
-                : window;
-        });
+        => OpenLogAsync(http, repo, checkId, RemoteCiLog.Unavailable, stream => WindowAroundAsync(stream, line, lines));
 
     private async Task<T> OpenLogAsync<T>(
         HttpClient http, ResolvedRemoteRepository repo, string checkId, Func<string, T> unavailable, Func<Stream, Task<T>> read)

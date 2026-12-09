@@ -1336,6 +1336,32 @@ public class RemoteProviderServiceTests
     }
 
     [Fact]
+    public async Task GetCheckLogAroundAsync_keeps_to_the_character_limit_around_the_requested_line()
+    {
+        using var db = new TestDb();
+        AddGitHub(db);
+        // 40 lines of ~3,000 characters: far more than 16,000 requested around line 20.
+        var log = string.Join("\n", Enumerable.Range(1, 40).Select(i => $"L{i} " + new string('x', 3_000)));
+        var handler = new RoutingHttpHandler().Map(u => u.Contains("/actions/jobs/67890/logs"), () => log);
+
+        var around = await CreateService(db, handler)
+            .GetCheckLogAroundAsync("https://github.com/team/repo", "67890", line: 20, lines: 40);
+
+        var text = around.Text!;
+        Assert.True(text.Length <= 16_000, $"answer was {text.Length} characters");
+        var returned = text.Split('\n');
+        Assert.Contains(returned, l => l.StartsWith("L20 "));
+        Assert.Equal(returned.Length, around.Lines);
+        var firstLine = int.Parse(returned[0].Split(' ')[0][1..]);
+        var lastLine = int.Parse(returned[^1].Split(' ')[0][1..]);
+        Assert.Equal(lastLine - firstLine + 1, returned.Length);
+        Assert.Equal(40 - lastLine, around.Offset);
+        Assert.Equal(40, around.TotalLines);
+        Assert.True(around.Truncated);
+        Assert.Equal($"Lines {firstLine}-{lastLine} of 40.", around.Message);
+    }
+
+    [Fact]
     public async Task GetCheckLogAroundAsync_says_so_when_the_line_is_past_the_end()
     {
         using var db = new TestDb();
