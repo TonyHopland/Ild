@@ -205,13 +205,6 @@ public static class RunToolStore
         # next installer, which may run an image that has it.
         add_nuget_provider() {
           local m="$1" sdk dir credprovider_version
-          local packages=("$credprovider_feed/$credprovider_package".*.nupkg)
-          if [ ! -e "${packages[0]}" ]; then
-            echo "no Azure Artifacts credential provider: this image has no $credprovider_package package in $credprovider_feed" >&2
-            return 0
-          fi
-          credprovider_version="${packages[0]##*/"$credprovider_package".}"
-          credprovider_version="${credprovider_version%.nupkg}"
           sdk="$(in_tool_env "$m" dotnet --version)"
           if ! printf '%s\n' "$sdk" | awk -F. '{ exit !($1 > 9 || ($1 == 9 && ($2 > 0 || $3 + 0 >= 200))) }'; then
             echo "dotnet SDK $sdk: no Azure Artifacts credential provider, which NuGet finds on PATH only from SDK 9.0.200 on" >&2
@@ -219,6 +212,13 @@ public static class RunToolStore
             mv -f "$m.nuget" "$m"
             return 0
           fi
+          local packages=("$credprovider_feed/$credprovider_package".*.nupkg)
+          if [ ! -e "${packages[0]}" ]; then
+            echo "no Azure Artifacts credential provider: this image has no $credprovider_package package in $credprovider_feed" >&2
+            return 0
+          fi
+          credprovider_version="${packages[0]##*/"$credprovider_package".}"
+          credprovider_version="${credprovider_version%.nupkg}"
           dir="$root/nuget-credprovider/$credprovider_version/$sdk"
           mkdir -p "$root/nuget-credprovider/$credprovider_version"
           exec 8>"$dir.lock"; flock 8

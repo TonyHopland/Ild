@@ -544,6 +544,19 @@ public sealed class RunToolStoreScriptTests : IDisposable
     }
 
     [Fact]
+    public void An_sdk_older_than_9_0_200_is_settled_on_an_image_without_the_provider_package()
+    {
+        _sdk = "8.0.404";
+        File.Delete(ProviderPackage);
+        var result = Run("tool=dotnet@8");
+
+        Assert.True(result.ExitCode == 0, result.StdErr);
+        Assert.Contains("only from SDK 9.0.200", result.StdErr);
+        Assert.DoesNotContain("this image has no", result.StdErr);
+        Assert.DoesNotContain("Azure Artifacts", Run("tool=dotnet@8").StdErr);
+    }
+
+    [Fact]
     public void A_dotnet_manifest_from_before_the_provider_gets_it_without_installing_dotnet_again()
     {
         Run("tool=dotnet@10");
