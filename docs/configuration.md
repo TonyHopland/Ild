@@ -852,12 +852,18 @@ work in a run. The container's own zone stays UTC.
 A run does not have everything a developer machine has:
 
 - **Docker or another container engine.** Tests that need one cannot run in a
-  run. Rely on CI and read it with `get_ci_log`. Tracked in WI 722.
-- **pnpm, `vp` and installed `node_modules`.** They come from the toolchain
-  store only when the repository needs them. Otherwise say in the pull request
-  which frontend checks were not run and rely on CI.
-- **A `main` CI baseline.** Compare a failure with the CI log for `main` before
-  treating it as caused by the change.
+  run. Rely on CI and read it with `get_ci_log`, which reads a failing check of
+  the work item's own pull request. Not supported yet; tracked in WI 722.
+- **Installed `node_modules`, and `vp`.** Nothing is pre-installed: the agent
+  installs dependencies in the run (`vp install` or `pnpm install`). `pnpm` is
+  the corepack shim at the version the project's `packageManager` pins, and a
+  repository can declare `vp` or `pnpm` in `run.tools`
+  ([Run toolchains](#run-toolchains)). If an install cannot run, say in the pull
+  request which frontend checks were not run and rely on CI.
+- **A `main` CI baseline.** A run cannot fetch the CI log of `main`. To tell a
+  failure from the change, re-run the failing tests on the merge base (for
+  example in a `git worktree` at `git merge-base HEAD origin/main`). If that is
+  not possible, list the failures as unresolved in the pull request.
 
 ### What an agent's environment holds
 
