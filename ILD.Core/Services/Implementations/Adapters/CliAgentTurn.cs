@@ -7,11 +7,9 @@ namespace ILD.Core.Services.Implementations.Adapters;
 
 /// <summary>What one launch of a CLI is started with.</summary>
 /// <param name="Environment">What the adapter sets for the launch; a null value unsets.</param>
-/// <param name="AgentFiles">The files in the agent read root that the adapter wrote for the launch and that <paramref name="StartInfo"/> points at.</param>
 public sealed record AgentLaunch(
     ProcessStartInfo StartInfo,
-    IReadOnlyDictionary<string, string?>? Environment = null,
-    IEnumerable<string?>? AgentFiles = null);
+    IReadOnlyDictionary<string, string?>? Environment = null);
 
 /// <summary>What a clean exit is when the output was not an event stream and was blank.</summary>
 public enum BlankOutput
@@ -51,6 +49,9 @@ public abstract class CliAgentTurn : IAsyncDisposable
 {
     /// <summary>The CLI being started, named when it cannot be.</summary>
     public abstract string BinaryPath { get; }
+
+    /// <summary>The files in the agent read root that the turn wrote for its CLI and that its launch points at.</summary>
+    public LaunchFiles Files { get; } = new();
 
     /// <summary>What has to be in place before the launch: config files. The session is the base's (see <see cref="RestoreSessionAsync"/>).</summary>
     public virtual Task PrepareAsync() => Task.CompletedTask;
@@ -117,7 +118,7 @@ public abstract class CliAgentTurn : IAsyncDisposable
     /// <summary>What a turn that succeeded used; null when the CLI does not say.</summary>
     public virtual Task<TokenUsage?> UsageAsync() => Task.FromResult<TokenUsage?>(null);
 
-    /// <summary>Removes what the turn wrote for the launch. Runs however the turn ended, and must not throw.</summary>
+    /// <summary>Releases what the turn holds besides its <see cref="Files"/>. Runs however the turn ended, and must not throw.</summary>
     public virtual ValueTask DisposeAsync() => ValueTask.CompletedTask;
 
     /// <summary>Ends the turn with <paramref name="error"/> from anywhere in it.</summary>

@@ -99,7 +99,7 @@ public sealed class ClaudeCodeAdapter : CliAgentAdapterBase
             // accepts a JSON config via `--mcp-config <file>`, which we merge
             // with whatever the user has installed in their config — there is
             // no replace-only mode required here.
-            _mcpConfigPath = TryWriteIldMcpConfig(ctx.Provider, ctx.RunContext, ctx.ToolAllowlist, ctx.ChatSessionId, adapter._logger, adapter.RunFacingEnvironmentFor(ctx), ctx.NoTools);
+            _mcpConfigPath = Files.Add(TryWriteIldMcpConfig(ctx.Provider, ctx.RunContext, ctx.ToolAllowlist, ctx.ChatSessionId, adapter._logger, adapter.RunFacingEnvironmentFor(ctx), ctx.NoTools));
             return Task.CompletedTask;
         }
 
@@ -136,7 +136,7 @@ public sealed class ClaudeCodeAdapter : CliAgentAdapterBase
             var psi = BuildRunProcessStartInfo(BinaryPath, worktreePath, ctx.Prompt, ResumeSessionId, _mcpConfigPath, ctx.AdditionalAllowedDirectories, ctx.Provider.Model, ctx.NoTools, ExtraCliArgs.ForLaunch(ctx.Provider, adapter._logger));
             var environment = new Dictionary<string, string?>(StringComparer.Ordinal);
             if (gateway.Value is { } lease) ApplyGateway(environment, lease, ctx.Provider);
-            return Task.FromResult(new AgentLaunch(psi, environment, [_mcpConfigPath]));
+            return Task.FromResult(new AgentLaunch(psi, environment));
         }
 
         public override async Task ReadStdoutAsync(StreamReader stdout)
@@ -148,15 +148,6 @@ public sealed class ClaudeCodeAdapter : CliAgentAdapterBase
         public override Task<TokenUsage?> UsageAsync()
             => Task.FromResult(AdapterUsageParser.ParseClaude(
                 _stdout!.RawStdout, _stdout.SessionId is null || _stdout.SessionId == ResumeSessionId ? _sessionCostBefore : 0m));
-
-        public override ValueTask DisposeAsync()
-        {
-            if (!string.IsNullOrEmpty(_mcpConfigPath))
-            {
-                try { File.Delete(_mcpConfigPath); } catch { /* best effort */ }
-            }
-            return ValueTask.CompletedTask;
-        }
     }
 
     /// <summary>The flags <see cref="BuildRunProcessStartInfo"/> sets, which a provider's extra CLI arguments may not repeat.</summary>

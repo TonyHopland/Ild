@@ -161,7 +161,11 @@ public abstract class CliAgentAdapterBase : IAgentAdapter
         finally
         {
             if (gateway.IsValueCreated) gateway.Value?.Dispose();
-            if (turn is not null) await turn.DisposeAsync();
+            if (turn is not null)
+            {
+                await turn.DisposeAsync();
+                turn.Files.DeleteOwn();
+            }
         }
     }
 
@@ -173,7 +177,7 @@ public abstract class CliAgentAdapterBase : IAgentAdapter
         IRunProcess? started;
         try
         {
-            started = await StartAsync(await turn.LaunchAsync(), ctx);
+            started = await StartAsync(turn, await turn.LaunchAsync(), ctx);
         }
         catch (Exception ex) when (ex is InvalidOperationException or IOException)
         {
@@ -181,7 +185,7 @@ public abstract class CliAgentAdapterBase : IAgentAdapter
                 return NodeExecutionResult.Fail(CannotStart(turn, ex));
             try
             {
-                started = await StartAsync(retry, ctx);
+                started = await StartAsync(turn, retry, ctx);
             }
             catch (Exception retryEx) when (retryEx is InvalidOperationException or IOException)
             {
@@ -223,8 +227,8 @@ public abstract class CliAgentAdapterBase : IAgentAdapter
         return result;
     }
 
-    private Task<IRunProcess> StartAsync(AgentLaunch launch, AgentExecutionContext ctx)
-        => StartAgentProcessAsync(launch.StartInfo, ctx, launch.Environment, launch.AgentFiles);
+    private Task<IRunProcess> StartAsync(CliAgentTurn turn, AgentLaunch launch, AgentExecutionContext ctx)
+        => StartAgentProcessAsync(launch.StartInfo, ctx, launch.Environment, turn.Files.Declared);
 
     private string CannotStart(CliAgentTurn turn, Exception ex)
         => $"[{CliName}-error] cannot start '{turn.BinaryPath}' — {StartHelp} Details: {ex.Message}";

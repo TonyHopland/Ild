@@ -130,7 +130,6 @@ public sealed class CopilotAdapter : CliAgentAdapterBase
     private sealed class Turn(CopilotAdapter adapter, AgentExecutionContext ctx, string worktreePath, Lazy<ModelGatewayLease?> gateway) : CliAgentTurn
     {
         private string? _mcpConfigPath;
-        private string? _caCopy;
         private string _stdout = string.Empty;
 
         public override string BinaryPath { get; } = AiProviderConfig.Parse(ctx.Provider.Config)
@@ -138,7 +137,7 @@ public sealed class CopilotAdapter : CliAgentAdapterBase
 
         public override Task PrepareAsync()
         {
-            _mcpConfigPath = TryWriteMcpConfig(ctx.Provider, ctx.RunContext, ctx.ToolAllowlist, ctx.ChatSessionId, adapter._logger, adapter.RunFacingEnvironmentFor(ctx), ctx.NoTools);
+            _mcpConfigPath = Files.Add(TryWriteMcpConfig(ctx.Provider, ctx.RunContext, ctx.ToolAllowlist, ctx.ChatSessionId, adapter._logger, adapter.RunFacingEnvironmentFor(ctx), ctx.NoTools));
             return Task.CompletedTask;
         }
 
@@ -149,12 +148,12 @@ public sealed class CopilotAdapter : CliAgentAdapterBase
             if (gateway.Value is { } lease)
             {
                 var tls = adapter.GatewayTls();
-                _caCopy = adapter.TryWriteCaCopy(ctx, tls);
-                if (_caCopy is null || !TryApplyGateway(psi, environment, lease, tls?.Port, _caCopy))
+                var caCopy = Files.Add(adapter.TryWriteCaCopy(ctx, tls));
+                if (caCopy is null || !TryApplyGateway(psi, environment, lease, tls?.Port, caCopy))
                     throw Failed(
                         $"[copilot-error] the model gateway's HTTPS listener, which the Copilot CLI needs, is switched off or its certificate could not be read: set {GatewayTlsEndpoint.PortVariable} to a free port other than 0.");
             }
-            return Task.FromResult(new AgentLaunch(psi, environment, [_mcpConfigPath, _caCopy]));
+            return Task.FromResult(new AgentLaunch(psi, environment));
         }
 
         public override async Task ReadStdoutAsync(StreamReader stdout)
@@ -164,16 +163,6 @@ public sealed class CopilotAdapter : CliAgentAdapterBase
         public override StreamResult ParseStream() => new(_stdout.Trim(), null, null, SawJsonEvents: false, RawStdout: _stdout);
 
         public override BlankOutput BlankOutput => BlankOutput.Diagnostic;
-
-        public override ValueTask DisposeAsync()
-        {
-            foreach (var file in new[] { _mcpConfigPath, _caCopy })
-            {
-                if (string.IsNullOrEmpty(file)) continue;
-                try { File.Delete(file); } catch { /* best effort */ }
-            }
-            return ValueTask.CompletedTask;
-        }
     }
 
     /// <summary>The flags <see cref="BuildRunProcessStartInfo"/> sets, which a provider's extra CLI arguments may not repeat.</summary>

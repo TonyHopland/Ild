@@ -293,6 +293,10 @@ public static class AgentIsolation
     /// reader (pi nodes of one run start in parallel) never sees it half-written.
     /// </summary>
     public static void WriteAgentReadableFile(string path, byte[] content)
+        => WriteAgentReadableFileAsync(path, new MemoryStream(content, writable: false)).GetAwaiter().GetResult();
+
+    /// <inheritdoc cref="WriteAgentReadableFile"/>
+    public static async Task WriteAgentReadableFileAsync(string path, Stream content, CancellationToken ct = default)
     {
         var temp = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(path))!, $".{Path.GetFileName(path)}.{Guid.NewGuid():N}.tmp");
         var options = new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write };
@@ -301,8 +305,8 @@ public static class AgentIsolation
 
         try
         {
-            using (var file = new FileStream(temp, options))
-                file.Write(content);
+            await using (var file = new FileStream(temp, options))
+                await content.CopyToAsync(file, ct);
             File.Move(temp, path, overwrite: true);
         }
         catch

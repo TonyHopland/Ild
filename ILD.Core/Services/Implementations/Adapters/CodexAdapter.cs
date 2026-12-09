@@ -163,6 +163,8 @@ public sealed class CodexAdapter : CliAgentAdapterBase
         public override Task PrepareAsync()
         {
             _mcpServers = WriteMcpServers(ctx.Provider, ctx.RunContext, ctx.ToolAllowlist, ctx.NetworkMode, ctx.ChatSessionId, adapter._logger, adapter.RunFacingEnvironmentFor(ctx), adapter._credentials, ctx.NoTools);
+            foreach (var server in _mcpServers)
+                Files.Add(server.ConfigFile);
 
             _codexHome = adapter.RunHost.RunHomeFor(worktreePath) is { } runHome
                 ? Path.Combine(runHome, ".codex")
@@ -218,7 +220,7 @@ public sealed class CodexAdapter : CliAgentAdapterBase
                     Path.Combine(_codexHome, "auth.json"), BuildPlaceholderLogin(DateTimeOffset.UtcNow, lease.Token), ctx.Cancel);
                 ApplyGateway(psi, environment, lease, _codexHome);
             }
-            return new AgentLaunch(psi, environment, _mcpServers.Select(server => server.ConfigFile));
+            return new AgentLaunch(psi, environment);
         }
 
         // codex exec reads stdin to the end before it starts, as more prompt.
@@ -244,12 +246,6 @@ public sealed class CodexAdapter : CliAgentAdapterBase
             return await adapter.TryReadTotalBeforeLastTurnAsync(await RolloutAsync(sessionId!), sessionId!, ctx.Cancel) is { } totalBefore
                 ? AdapterUsageParser.ParseCodex(stdout.RawStdout, totalBefore)
                 : null;
-        }
-
-        public override ValueTask DisposeAsync()
-        {
-            DeleteConfigFiles(_mcpServers);
-            return ValueTask.CompletedTask;
         }
     }
 

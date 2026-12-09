@@ -207,24 +207,26 @@ public class OpenCodeAdapter : CliAgentAdapterBase
 
         // The store is the session's source of truth: its content is streamed into the
         // file opencode imports, never held whole. A copy that does not import starts afresh.
-        var tempFile = Path.Combine(Path.GetTempPath(), $"ild-opencode-session-{Guid.NewGuid():N}.json");
+        // The file is declared with the import, as opencode may run where ILD's disk is not.
+        string? importFile;
+        await using (var content = await store.OpenReadAsync(key, 0, ctx.Cancel))
+        {
+            if (content is null)
+                return ManagedSessionRestoreResult.StartFresh();
+            importFile = await IldMcpServer.TryWriteSessionFileAsync("ild-opencode-session", OwnerOf(ctx), content, _logger, EnvironmentVariables, ctx.Cancel);
+        }
+        if (importFile is null)
+            return ManagedSessionRestoreResult.StartFresh();
+
         try
         {
-            await using (var content = await store.OpenReadAsync(key, 0, ctx.Cancel))
-            {
-                if (content is null)
-                    return ManagedSessionRestoreResult.StartFresh();
-                await using var file = new FileStream(tempFile, FileMode.CreateNew, FileAccess.Write);
-                await content.CopyToAsync(file, ctx.Cancel);
-            }
-
-            var importResult = await RunOpencodeCommandAsync(binaryPath, worktreePath, ctx, ["import", tempFile]);
+            var importResult = await RunOpencodeCommandAsync(binaryPath, worktreePath, ctx, ["import", importFile], [importFile]);
             if (importResult.ExitCode != 0)
                 return ManagedSessionRestoreResult.StartFresh();
         }
         finally
         {
-            try { File.Delete(tempFile); } catch { }
+            try { File.Delete(importFile); } catch { }
         }
 
         return ManagedSessionRestoreResult.Use(sessionId);
@@ -258,7 +260,8 @@ public class OpenCodeAdapter : CliAgentAdapterBase
         string binaryPath,
         string worktreePath,
         AgentExecutionContext ctx,
-        IReadOnlyList<string> arguments)
+        IReadOnlyList<string> arguments,
+        IReadOnlyList<string>? agentFiles = null)
     {
         IRunProcess? proc = null;
         try
@@ -269,7 +272,7 @@ public class OpenCodeAdapter : CliAgentAdapterBase
 
             // Session export/import must run as the same agent user as the run
             // itself, or it would look for the session under the wrong home.
-            proc = await StartAgentProcessAsync(psi, ctx);
+            proc = await StartAgentProcessAsync(psi, ctx, agentFiles: agentFiles);
         }
         catch (Exception ex) when (ex is InvalidOperationException or IOException)
         {
@@ -278,7 +281,7 @@ public class OpenCodeAdapter : CliAgentAdapterBase
                 var retryPsi = BuildProcessStartInfo(binaryPath, worktreePath, useWorktreeAsWorkingDirectory: false);
                 foreach (var argument in arguments)
                     retryPsi.ArgumentList.Add(argument);
-                proc = await StartAgentProcessAsync(retryPsi, ctx);
+                proc = await StartAgentProcessAsync(retryPsi, ctx, agentFiles: agentFiles);
             }
             else
             {
