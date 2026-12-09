@@ -391,7 +391,8 @@ public static class RunToolStore
         # Whether a version was published, by the date mise lists for it, at least $3 days ago. One with no date is not.
         old_enough() {
           local listed
-          listed="$(timeout 60 mise ls-remote --json "$1")" || return 1
+          # mise lists nothing for <tool>@latest, so that spec is listed by the tool's name.
+          listed="$(timeout 60 mise ls-remote --json "${1%@latest}")" || return 1
           # A date may carry Z, a numeric offset, or no zone at all (Java's): that one is UTC.
           printf '%s' "$listed" | jq -e --arg v "$2" --argjson days "$3" --argjson now "$(date +%s)" '
             def epoch:

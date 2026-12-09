@@ -34,7 +34,7 @@ public sealed class RunToolStoreScriptTests : IDisposable
             [ "$cmd" = env ] && shift
             age=; [ "$1" = --json ] && shift
             if [ "$1" = --minimum-release-age ]; then age=${2%d}; shift 2; fi
-            spec=$1; name=${spec%@*}; ver=${spec##*@}; dir="$MISE_DATA_DIR/installs/$name/$ver.0"
+            spec=$1; name=${spec%@*}; ver=${spec##*@}; real=$ver; [ "$ver" = latest ] && real=1; dir="$MISE_DATA_DIR/installs/$name/$real.0"
             case "$cmd" in
               install) [ "$spec" = node@99 ] && { echo "mise ERROR 404 Not Found for $spec" >&2; exit 1; }
                        mkdir -p "$dir/bin"; echo "$spec" >> "$FAKE_LOG"
@@ -43,6 +43,7 @@ public sealed class RunToolStoreScriptTests : IDisposable
                        { for r in ${FAKE_RELEASES//,/ }; do [ "${r##*:}" -ge "$age" ] && echo "${r%%:*}"; done; for u in ${FAKE_UNDATED//,/ }; do echo "$u"; done; } | sort -V | tail -1
                      else echo "${FAKE_LATEST:-$ver}"; fi ;;
               ls-remote) echo "$spec" >> "$FAKE_LATEST_LOG.ls"; [ -n "${FAKE_LS_FAIL:-}" ] && exit 1
+                     [ "$ver" = latest ] && { echo '[]'; exit 0; }
                      { for r in ${FAKE_RELEASES//,/ }; do printf '{"version":"%s","created_at":"%s"}\n' "${r%%:*}" "$(date -u -d "@$(( $(date +%s) - ${r##*:} * 86400 - 3600 ))" +"%Y-%m-%dT%H:%M:%S${FAKE_ZONE-.0Z}")"; done
                        for u in ${FAKE_UNDATED//,/ }; do printf '{"version":"%s"}\n' "$u"; done; } | jq -cs . ;;
 
@@ -1353,6 +1354,20 @@ public sealed class RunToolStoreScriptTests : IDisposable
         With(("FAKE_ZONE", zone));
 
         Assert.Equal("24.5.0", VersionOf(Run("tool=node@24").StdOut));
+    }
+
+    [Fact]
+    public void A_latest_spec_is_adopted_once_a_version_of_it_is_old_enough_and_not_before()
+    {
+        Run("tool=node@latest");
+        Refreshing("24.5:3");
+        Assert.Equal("1.0", VersionOf(Run("tool=node@latest").StdOut));
+
+        Refreshing("24.5:9");
+        var result = Run("tool=node@latest");
+
+        Assert.Equal("24.5.0", VersionOf(result.StdOut));
+        Assert.DoesNotContain("no release date", result.StdErr);
     }
 
     [Fact]
