@@ -37,14 +37,27 @@ describe("MarkdownRenderer attachment images", () => {
   });
 
   test("a failed fetch shows that the attachment is gone", async () => {
-    vi.spyOn(authServices.workItemService, "downloadAttachment").mockRejectedValue(
-      new Error("Not Found"),
-    );
+    vi.spyOn(authServices.workItemService, "downloadAttachment").mockRejectedValue({
+      status: 404,
+      message: "Not Found",
+    });
 
     render(<MarkdownRenderer content={REFERENCE} />);
 
     expect(await screen.findByText(/Attachment no longer available/)).toBeTruthy();
     expect(document.querySelector("img")).toBeNull();
+  });
+
+  test("a failure other than the attachment being gone is not reported as gone", async () => {
+    vi.spyOn(authServices.workItemService, "downloadAttachment").mockRejectedValue({
+      status: 500,
+      message: "boom",
+    });
+
+    render(<MarkdownRenderer content={REFERENCE} />);
+
+    expect(await screen.findByText(/Couldn't load image/)).toBeTruthy();
+    expect(screen.queryByText(/no longer available/)).toBeNull();
   });
 
   test("a file that is not an image is never opened", async () => {

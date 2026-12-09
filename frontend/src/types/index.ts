@@ -6,8 +6,6 @@ export interface User {
 
 export interface AuthState {
   user: User | null;
-  /** Ids among the attachments that a run agent uploaded, so the list can tell them from a person's. */
-  agentUploadedAttachmentIds?: string[] | null;
   token: string | null;
   isAuthenticated: boolean;
   isLoading: boolean;

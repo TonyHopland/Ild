@@ -12,7 +12,12 @@ export function attachmentOfSrc(
   return match ? { workItemId: decodeURIComponent(match[1]), attachmentId: match[2] } : null;
 }
 
-type Loaded = { state: "loading" } | { state: "unavailable" } | { state: "ready"; url: string };
+type Loaded =
+  | { state: "loading" }
+  | { state: "unavailable" }
+  | { state: "failed" }
+  | { state: "unavailable" }
+  | { state: "ready"; url: string };
 
 /**
  * An image attached to a work item, shown inline. The token travels in a header, so a bare
@@ -47,8 +52,8 @@ export default function AttachmentImage({
         url = URL.createObjectURL(blob);
         setLoaded({ state: "ready", url });
       })
-      .catch(() => {
-        if (!cancelled) setLoaded({ state: "unavailable" });
+      .catch((error: { status?: number }) => {
+        if (!cancelled) setLoaded({ state: error?.status === 404 ? "unavailable" : "failed" });
       });
     return () => {
       cancelled = true;
@@ -69,6 +74,13 @@ export default function AttachmentImage({
     return (
       <span className="markdown-attachment-placeholder" role="status">
         Loading image…
+      </span>
+    );
+  }
+  if (loaded.state === "failed") {
+    return (
+      <span className="markdown-attachment-missing">
+        Couldn't load image{alt ? `: ${alt}` : ""}
       </span>
     );
   }

@@ -137,7 +137,6 @@ public class AgentAttachmentApiTests(SharedApiFactory factory) : IClassFixture<S
         Assert.Equal(HttpStatusCode.NotFound, unknownAttachment.StatusCode);
     }
 
-
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     private async Task<Guid> SeedRunAsync(string? workItemId = null)
