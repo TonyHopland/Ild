@@ -1265,6 +1265,10 @@ public sealed class KubernetesRunHostTests : IAsyncLifetime
         };
 
         var pty = await _host.OpenTerminalAsync(Terminal(), NetworkMode.Monitor, TestContext.Current.CancellationToken);
+        // The fake lists an exec once its socket is accepted, a moment after the client sees the open; under load the test got there first.
+        var seen = DateTime.UtcNow.AddSeconds(10);
+        while (!_api.Execs.Any(e => e.Tty) && DateTime.UtcNow < seen)
+            await Task.Delay(20, TestContext.Current.CancellationToken);
         var shell = _api.Execs.Last(e => e.Tty);
         var session = shell.Command[^2];
         Assert.StartsWith("terminals/", session);
