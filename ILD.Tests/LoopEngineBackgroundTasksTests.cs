@@ -58,6 +58,10 @@ public class LoopEngineBackgroundTasksTests
         Assert.Equal(LoopRunStatus.Running, run.Status);
         Assert.False(run.IsHalted);
         Assert.Null(run.HaltReason);
+
+        // The node never ends on its own, and the harness waits for the drive before it lets go of the database.
+        await h.Engine.HaltRunAsync(h.RunId);
+        await h.WaitUntilIdleAsync();
     }
 
     [Fact]
