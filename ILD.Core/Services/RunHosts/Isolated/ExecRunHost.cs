@@ -1067,7 +1067,7 @@ public abstract class ExecRunHost(IProcessRunner runner, ILogger? logger) : IRun
     private Dictionary<string, string?> HostOwnedEnvironment(ExecOwner owner, ILD.Data.Enums.NetworkMode mode, Guid? providerId)
     {
         var hostOwned = new Dictionary<string, string?>(StringComparer.Ordinal) { ["HOME"] = owner.Home, ["NPM_CONFIG_PREFIX"] = owner.Chat ? $"{owner.Home}/.local" : null };
-        if (mode != ILD.Data.Enums.NetworkMode.Off && AgentIsolation.EgressProxyUrl(Credentials, new ILD.Core.Services.Implementations.Network.LaunchScope(owner.Chat ? ILD.Core.Services.Implementations.Network.LaunchKind.Chat : ILD.Core.Services.Implementations.Network.LaunchKind.Run, owner.Id, providerId)) is { } proxy)
+        if (mode != ILD.Data.Enums.NetworkMode.Off && new ILD.Core.Services.Implementations.Network.EgressProxyOptions(EgressProxyPort > 0, EgressProxyPort).ClientUrl(Credentials, new ILD.Core.Services.Implementations.Network.LaunchScope(owner.Chat ? ILD.Core.Services.Implementations.Network.LaunchKind.Chat : ILD.Core.Services.Implementations.Network.LaunchKind.Run, owner.Id, providerId)) is { } proxy)
             foreach (var (name, value) in AgentIsolation.EgressProxyEnvironment(proxy))
                 hostOwned[name] = value;
         return hostOwned;
