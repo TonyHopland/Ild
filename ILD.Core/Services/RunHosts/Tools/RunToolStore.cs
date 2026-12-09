@@ -411,6 +411,11 @@ public static class RunToolStore
         refresh_tool() {
           local spec="$1" m="$2" current latest installed
           current="$(jq -r '.version' "$m")"
+          # A Rust channel (stable, beta, nightly) answers its own name, not a version, so there is nothing to compare: it keeps its
+          # first install, and a rust-toolchain file naming a version is how one moves.
+          case "${spec##*@}" in
+            stable|beta|nightly) jq -c --argjson at "$(date +%s)" '.resolved_at = $at' "$m" > "$m.tmp" && mv -f "$m.tmp" "$m"; return 0 ;;
+          esac
           # Only a version published at least ILD_TOOLS_MIN_RELEASE_AGE_DAYS ago is adopted: mise leaves out the younger ones, and one whose
           # release date it cannot tell is not adopted: mise lets such a version through, so the date of the one it answers is read from its list.
           # With none old enough (nothing printed) the version stays, quietly.

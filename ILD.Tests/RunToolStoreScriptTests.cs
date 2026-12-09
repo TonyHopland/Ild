@@ -1371,6 +1371,20 @@ public sealed class RunToolStoreScriptTests : IDisposable
     }
 
     [Fact]
+    public void A_rust_channel_keeps_its_first_install_and_is_not_asked_about_or_warned_of()
+    {
+        Run("tool=rust@stable");
+        With(("ILD_TOOLS_REFRESH_SECONDS", "0"), ("FAKE_LATEST", "stable"));
+
+        var result = Run("tool=rust@stable");
+
+        Assert.Equal(0, result.ExitCode);
+        Assert.Equal(["rust@stable"], Installs());
+        Assert.Empty(Asked());
+        Assert.DoesNotContain("ild:", result.StdErr);
+    }
+
+    [Fact]
     public void A_young_version_with_a_zone_less_date_is_still_not_adopted()
     {
         Run("tool=node@24");
