@@ -43,7 +43,7 @@ public sealed class RunToolStoreScriptTests : IDisposable
                        { for r in ${FAKE_RELEASES//,/ }; do [ "${r##*:}" -ge "$age" ] && echo "${r%%:*}"; done; for u in ${FAKE_UNDATED//,/ }; do echo "$u"; done; } | sort -V | tail -1
                      else echo "${FAKE_LATEST:-$ver}"; fi ;;
               ls-remote) echo "$spec" >> "$FAKE_LATEST_LOG.ls"; [ -n "${FAKE_LS_FAIL:-}" ] && exit 1
-                     { for r in ${FAKE_RELEASES//,/ }; do printf '{"version":"%s","created_at":"%s"}\n' "${r%%:*}" "$(date -u -d "@$(( $(date +%s) - ${r##*:} * 86400 - 3600 ))" +%Y-%m-%dT%H:%M:%S.0Z)"; done
+                     { for r in ${FAKE_RELEASES//,/ }; do printf '{"version":"%s","created_at":"%s"}\n' "${r%%:*}" "$(date -u -d "@$(( $(date +%s) - ${r##*:} * 86400 - 3600 ))" +"%Y-%m-%dT%H:%M:%S${FAKE_ZONE-.0Z}")"; done
                        for u in ${FAKE_UNDATED//,/ }; do printf '{"version":"%s"}\n' "$u"; done; } | jq -cs . ;;
 
               where) echo "$dir" ;;
@@ -1341,6 +1341,28 @@ public sealed class RunToolStoreScriptTests : IDisposable
 
         Assert.Equal("24.0", VersionOf(result.StdOut));
         Assert.Contains("keeping 24.0", result.StdErr);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("+00:00")]
+    public void A_version_old_enough_by_a_date_with_no_zone_or_a_numeric_offset_is_adopted(string zone)
+    {
+        Run("tool=node@24");
+        Refreshing("24.5:9");
+        With(("FAKE_ZONE", zone));
+
+        Assert.Equal("24.5.0", VersionOf(Run("tool=node@24").StdOut));
+    }
+
+    [Fact]
+    public void A_young_version_with_a_zone_less_date_is_still_not_adopted()
+    {
+        Run("tool=node@24");
+        Refreshing("24.5:3");
+        With(("FAKE_ZONE", ""));
+
+        Assert.Equal("24.0", VersionOf(Run("tool=node@24").StdOut));
     }
 
     [Fact]

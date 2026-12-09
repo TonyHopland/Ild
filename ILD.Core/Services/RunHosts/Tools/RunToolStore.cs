@@ -392,8 +392,14 @@ public static class RunToolStore
         old_enough() {
           local listed
           listed="$(timeout 60 mise ls-remote --json "$1")" || return 1
+          # A date may carry Z, a numeric offset, or no zone at all (Java's): that one is UTC.
           printf '%s' "$listed" | jq -e --arg v "$2" --argjson days "$3" --argjson now "$(date +%s)" '
-            [.[] | select(.version == $v and (.created_at | type) == "string") | (.created_at | sub("\\.[0-9]+"; "") | fromdateiso8601)]
+            def epoch:
+              sub("\\.[0-9]+"; "") | if test("^[0-9]{4}-[0-9]{2}-[0-9]{2}$") then . + "T00:00:00Z" else . end
+              | (capture("^(?<t>.*?)(?<o>Z|[+-][0-9]{2}:?[0-9]{2})$") // {t: ., o: "Z"}) as $p
+              | ($p.t + "Z" | fromdateiso8601)
+                - (if $p.o == "Z" then 0 else (($p.o[0:1] | if . == "-" then -1 else 1 end) * (($p.o[1:3] | tonumber) * 3600 + ($p.o[-2:] | tonumber) * 60)) end);
+            [.[] | select(.version == $v and (.created_at | type) == "string") | (.created_at | epoch)]
             | length > 0 and (.[0] <= $now - $days * 86400)' > /dev/null 2>&1
         }
 
