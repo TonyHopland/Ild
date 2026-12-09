@@ -1271,6 +1271,7 @@ public class RemoteProviderServiceTests
         Assert.Equal(50, result.Matches.Count);
         Assert.Equal(10, result.Matches[0].Line);
         Assert.Contains("left out", result.Message);
+        Assert.Contains("aroundLine", result.Message);
         Assert.True(result.Matches.Sum(m => m.Text.Length) <= 16_000);
     }
 

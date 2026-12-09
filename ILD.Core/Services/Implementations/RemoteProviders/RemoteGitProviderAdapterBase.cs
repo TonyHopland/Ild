@@ -572,7 +572,7 @@ public abstract class RemoteGitProviderAdapterBase : IRemoteGitProviderAdapter
             totalMatches == 0
                 ? "No line matches."
                 : omitted > 0
-                    ? $"{omitted} more match(es) left out — narrow the pattern, or read around a match with tailLines/offset."
+                    ? $"{omitted} more match(es) left out — narrow the pattern, or read around a match by passing its line as aroundLine."
                     : null);
     }
 
