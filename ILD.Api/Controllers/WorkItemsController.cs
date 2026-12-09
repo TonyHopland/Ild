@@ -849,34 +849,15 @@ public class WorkItemsController : ControllerBase
     /// </summary>
     [HttpPost("{id}/start")]
     public async Task<IActionResult> StartAnyway(
-        string id,
-        [FromServices] IRemoteWorkItemCoordinator coordinator,
-        [FromServices] ISchedulerSettingsService schedulerSettings,
-        [FromServices] IWorkItemServerOptionsResolver serverOptions,
-        [FromServices] IWorkItemScheduler scheduler,
-        CancellationToken cancellationToken)
+        string id, [FromServices] IRunControl runControl, CancellationToken cancellationToken)
     {
         if (SignedInUser is not { } user)
             return Unauthorized();
 
         return await ForwardToWorkItemServerAsync(async () =>
         {
-            var opts = await serverOptions.ResolveForWorkItemAsync(id, cancellationToken);
-            var maxConcurrent = await schedulerSettings.GetMaxConcurrentAsync(cancellationToken);
-            switch (await coordinator.StartIgnoringRepositoryLimitAsync(opts, id, maxConcurrent, user, cancellationToken))
-            {
-                case HandStartResult.NotFound:
-                    return NotFound();
-                case HandStartResult.NotReady:
-                    return Conflict(new { error = "Only a Ready item can be started." });
-                case HandStartResult.AtConcurrencyLimit:
-                    return Conflict(new { error = "ILD is already running as many work items as it is allowed to." });
-                case HandStartResult.ShuttingDown:
-                    return Conflict(new { error = "ILD is shutting down." });
-            }
-            // A pass now recounts the repository, so the items it still holds
-            // show the slot this one took.
-            scheduler.Pulse();
+            if ((await runControl.StartAsync(user, id, cancellationToken)).ToRefusal() is { } refusal)
+                return refusal;
             return await _workItemManager.GetWorkItemAsync(id) is { } started ? Ok(started) : NotFound();
         });
     }
@@ -965,7 +946,7 @@ public class WorkItemsController : ControllerBase
         if (!ModelState.IsValid)
             return BadRequest(ModelState);
 
-        return await AnswerAsync(request.RunId,
+        return await RunControlHttpResult.AnswerAsync(request.RunId,
             runId => _workItemManager.SubmitHumanFeedbackInputAsync(id, runId, request.Input ?? string.Empty));
     }
 
@@ -976,7 +957,7 @@ public class WorkItemsController : ControllerBase
         if (request.Input is { Length: > 8192 })
             return BadRequest(new { error = "Input exceeds 8192 characters" });
 
-        return await AnswerAsync(request.RunId,
+        return await RunControlHttpResult.AnswerAsync(request.RunId,
             runId => _workItemManager.RejectHumanFeedbackAsync(id, runId, request.Input));
     }
 
@@ -986,7 +967,7 @@ public class WorkItemsController : ControllerBase
         if (!ModelState.IsValid)
             return BadRequest(ModelState);
 
-        return await AnswerAsync(request.RunId,
+        return await RunControlHttpResult.AnswerAsync(request.RunId,
             runId => _workItemManager.SubmitHumanFeedbackRespondAsync(id, runId, request.Input ?? string.Empty));
     }
 
@@ -998,25 +979,8 @@ public class WorkItemsController : ControllerBase
         if (string.IsNullOrWhiteSpace(request.Name))
             return BadRequest(new { error = "Edge name is required" });
 
-        return await AnswerAsync(request.RunId,
+        return await RunControlHttpResult.AnswerAsync(request.RunId,
             runId => _workItemManager.SubmitHumanFeedbackEdgeAsync(id, runId, request.Name, request.Input ?? string.Empty));
-    }
-
-    /// <summary>
-    /// Deliver an answer to the run it names. Delivery re-launches the run loop
-    /// itself; calling RunInBackground here would race a second runner and
-    /// produce duplicate LoopRunNode rows / Interrupted in-flight nodes.
-    /// </summary>
-    private async Task<IActionResult> AnswerAsync(Guid? runId, Func<Guid, Task<bool>> deliver)
-    {
-        if (runId is not { } run || run == Guid.Empty)
-            return BadRequest(new { error = "The answer must name the run it answers (runId)." });
-
-        bool ok;
-        try { ok = await deliver(run); }
-        catch (RunClosedException ex) { return Conflict(new { error = ex.Message }); }
-        catch (HumanFeedbackRefusedException ex) { return Conflict(new { error = ex.Message }); }
-        return ok ? Ok() : NotFound();
     }
 
     [HttpPost("{id}/pr/merge")]
