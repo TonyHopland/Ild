@@ -293,29 +293,54 @@ public static class AgentIsolation
     /// reader (pi nodes of one run start in parallel) never sees it half-written.
     /// </summary>
     public static void WriteAgentReadableFile(string path, byte[] content)
-        => WriteAgentReadableFileAsync(path, new MemoryStream(content, writable: false)).GetAwaiter().GetResult();
+    {
+        var temp = AgentReadableTempFor(path);
+        try
+        {
+            using (var file = new FileStream(temp, OwnerOnlyNewFile(FileOptions.None)))
+                file.Write(content);
+            File.Move(temp, path, overwrite: true);
+        }
+        catch
+        {
+            DeleteAgentReadableTemp(temp);
+            throw;
+        }
+    }
 
     /// <inheritdoc cref="WriteAgentReadableFile"/>
     public static async Task WriteAgentReadableFileAsync(string path, Stream content, CancellationToken ct = default)
     {
-        var temp = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(path))!, $".{Path.GetFileName(path)}.{Guid.NewGuid():N}.tmp");
-        var options = new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write };
-        if (!OperatingSystem.IsWindows())
-            options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
-
+        var temp = AgentReadableTempFor(path);
         try
         {
-            await using (var file = new FileStream(temp, options))
+            await using (var file = new FileStream(temp, OwnerOnlyNewFile(FileOptions.Asynchronous)))
                 await content.CopyToAsync(file, ct);
             File.Move(temp, path, overwrite: true);
         }
         catch
         {
-            try { File.Delete(temp); }
-            catch (IOException) { /* best effort */ }
-            catch (UnauthorizedAccessException) { /* best effort */ }
+            DeleteAgentReadableTemp(temp);
             throw;
         }
+    }
+
+    private static string AgentReadableTempFor(string path)
+        => Path.Combine(Path.GetDirectoryName(Path.GetFullPath(path))!, $".{Path.GetFileName(path)}.{Guid.NewGuid():N}.tmp");
+
+    private static FileStreamOptions OwnerOnlyNewFile(FileOptions fileOptions)
+    {
+        var options = new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write, Options = fileOptions };
+        if (!OperatingSystem.IsWindows())
+            options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+        return options;
+    }
+
+    private static void DeleteAgentReadableTemp(string temp)
+    {
+        try { File.Delete(temp); }
+        catch (IOException) { /* best effort */ }
+        catch (UnauthorizedAccessException) { /* best effort */ }
     }
 
     /// <summary>
