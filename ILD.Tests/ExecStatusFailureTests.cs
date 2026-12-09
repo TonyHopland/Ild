@@ -38,6 +38,18 @@ public sealed class ExecStatusFailureTests
         Assert.Contains("connection", await process.StandardError.ReadToEndAsync(ct));
     }
 
+    [Fact]
+    public async Task A_command_ending_is_reported_though_the_cleanup_after_it_never_returns()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var process = new ExecRunProcess(new StubExec(Task.FromResult<int?>(0)), "pod", "owner/id", redirectInput: false, (_, _) => Task.FromResult(true),
+            onExit: () => new TaskCompletionSource().Task);
+
+        await process.WaitForExitAsync(ct).WaitAsync(TimeSpan.FromSeconds(10), ct);
+
+        Assert.Equal(0, process.ExitCode);
+    }
+
     [Theory]
     [MemberData(nameof(Failures))]
     public async Task A_terminal_whose_status_is_missing_or_unreadable_reports_its_exit(bool unreadable)

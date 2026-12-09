@@ -224,7 +224,7 @@ public class OpenCodeAdapter : CliAgentAdapterBase
             if (importResult.ExitCode != 0)
                 return ManagedSessionRestoreResult.StartFresh();
         }
-        catch (IOException ex)
+        catch (RunFileDoesNotFitException ex)
         {
             _logger.LogWarning(ex, "Could not give opencode the stored session {SessionId} to import, so it starts a new one: {Reason}", sessionId, ex.Message);
             return ManagedSessionRestoreResult.StartFresh();

@@ -251,15 +251,70 @@ public sealed class IsolatedRunHostCommandTests : IDisposable
         host.OnExec = async exec =>
         {
             if (exec.WantsStdin) await exec.ReadStdinToEndAsync();
-            await exec.ExitAsync(exec.WantsStdin && exec.Command.Contains(staged) ? 1 : 0);
+            var failing = exec.WantsStdin && exec.Command.Contains(staged);
+            if (failing) await exec.WriteStderrAsync("sh: write error: No space left on device\n");
+            await exec.ExitAsync(failing ? 1 : 0);
         };
         var psi = Command(WorkingDirectory, "opencode", "import", session);
 
-        await Assert.ThrowsAsync<IOException>(() => host.StartCommandAsync(
+        await Assert.ThrowsAsync<RunFileDoesNotFitException>(() => host.StartCommandAsync(
             RunCommand.Agent(psi, _run, null, NetworkMode.Off, null, [session]) with { FilesReadOnce = [session] }, Ct));
 
         Assert.Contains(host.Execs, exec => Removes(exec, staged));
         Assert.DoesNotContain(host.Execs, exec => exec.Command.Contains("opencode"));
+    }
+
+    [Fact]
+    public async Task A_file_that_does_not_fit_is_reported_as_such_and_other_write_failures_are_not()
+    {
+        var (readRoot, session, _) = WriteSessionAndConfig();
+        var host = NewHost(readRoot);
+        host.OnExec = async exec =>
+        {
+            if (exec.WantsStdin) await exec.ReadStdinToEndAsync();
+            if (exec.WantsStdin) await exec.WriteStderrAsync("sh: write error: Disk quota exceeded\n");
+            await exec.ExitAsync(exec.WantsStdin ? 1 : 0);
+        };
+        var psi = Command(WorkingDirectory, "opencode", "import", session);
+
+        await Assert.ThrowsAsync<RunFileDoesNotFitException>(() => host.StartCommandAsync(
+            RunCommand.Agent(psi, _run, null, NetworkMode.Off, null, [session]) with { FilesReadOnce = [session] }, Ct));
+    }
+
+    [Fact]
+    public async Task A_file_that_cannot_be_written_for_another_reason_is_a_plain_io_failure()
+    {
+        var (readRoot, session, _) = WriteSessionAndConfig();
+        var host = NewHost(readRoot);
+        host.OnExec = async exec =>
+        {
+            if (exec.WantsStdin) await exec.ReadStdinToEndAsync();
+            if (exec.WantsStdin) await exec.WriteStderrAsync("sh: Permission denied\n");
+            await exec.ExitAsync(exec.WantsStdin ? 1 : 0);
+        };
+        var psi = Command(WorkingDirectory, "opencode", "import", session);
+
+        var failure = await Assert.ThrowsAsync<IOException>(() => host.StartCommandAsync(
+            RunCommand.Agent(psi, _run, null, NetworkMode.Off, null, [session]) with { FilesReadOnce = [session] }, Ct));
+        Assert.IsNotType<RunFileDoesNotFitException>(failure);
+    }
+
+    [Fact]
+    public async Task A_cleanup_that_never_answers_does_not_hold_up_a_failed_staging()
+    {
+        var (readRoot, session, _) = WriteSessionAndConfig();
+        var host = new InMemoryRunHost { Credentials = EgressProxyTests.Creds, AgentReadRoot = () => readRoot, CleanupLimit = TimeSpan.FromMilliseconds(200) };
+        host.OnExec = async exec =>
+        {
+            if (exec.Command.Contains("rm -f --")) { await Task.Delay(Timeout.Infinite, Ct); return; }
+            if (exec.WantsStdin) await exec.ReadStdinToEndAsync();
+            await exec.ExitAsync(exec.WantsStdin ? 1 : 0);
+        };
+        var psi = Command(WorkingDirectory, "opencode", "import", session);
+
+        await Assert.ThrowsAsync<IOException>(() => host.StartCommandAsync(
+            RunCommand.Agent(psi, _run, null, NetworkMode.Off, null, [session]) with { FilesReadOnce = [session] }, Ct)
+            .WaitAsync(TimeSpan.FromSeconds(10), Ct));
     }
 
     [Fact]

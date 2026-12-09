@@ -1,3 +1,4 @@
+using ILD.Core.Services.RunHosts;
 using ILD.Core.Services.RunHosts.Local;
 using System.Diagnostics;
 using System.Runtime.Versioning;
@@ -1082,7 +1083,7 @@ public class OpenCodeAdapterTests
         var worktree = Path.Combine(readRoot, "work");
         var host = new ILD.Tests.Fakes.FakeRunHost().WithDirectory(worktree);
         host.Script = command => command.Start.ArgumentList.Contains("import")
-            ? throw new IOException("could not write the session in the run's container: No space left on device")
+            ? throw new RunFileDoesNotFitException("could not write the session in the run's container: No space left on device")
             : ILD.Tests.Fakes.FakeCommandScript.Exits(command.Start.ArgumentList.Contains("export") ? 1 : 0);
         try
         {
@@ -1111,6 +1112,41 @@ public class OpenCodeAdapterTests
             try { Directory.Delete(readRoot, true); } catch { /* best effort */ }
         }
     }
+    [Fact]
+    public async Task A_stored_session_whose_import_fails_for_another_reason_fails_the_turn()
+    {
+        var readRoot = Path.Combine(Path.GetTempPath(), $"ild-opencode-read-{Guid.NewGuid():N}");
+        var worktree = Path.Combine(readRoot, "work");
+        var host = new ILD.Tests.Fakes.FakeRunHost().WithDirectory(worktree);
+        host.Script = command => command.Start.ArgumentList.Contains("import")
+            ? throw new IOException("could not write the command's environment in the run's container")
+            : ILD.Tests.Fakes.FakeCommandScript.Exits(command.Start.ArgumentList.Contains("export") ? 1 : 0);
+        try
+        {
+            await using var harness = await CreateSessionHarnessAsync(host: host);
+            var runId = Guid.NewGuid();
+            await harness.SeedRunAsync(runId);
+            await harness.SeedSnapshotAsync(runId, "OpenCode", "resume-session", "{\"id\":\"resume-session\",\"messages\":[1]}");
+
+            var adapter = new OpenCodeAdapter(
+                harness.Services.GetRequiredService<IServiceScopeFactory>(),
+                environment: new TestProcessEnvironment { { "ILD_AGENT_READ_ROOT", readRoot } });
+            var result = await adapter.ExecuteAsync(BuildContext(
+                binaryPath: "/bin/opencode",
+                worktreePath: worktree,
+                sessionId: "resume-session",
+                runId: runId,
+                manageSession: true));
+
+            Assert.Contains("could not write the command's environment", result.Output + result.Error);
+            Assert.DoesNotContain(host.Started, command => command.Start.ArgumentList.Contains("run"));
+        }
+        finally
+        {
+            try { Directory.Delete(readRoot, true); } catch { /* best effort */ }
+        }
+    }
+
 
     [Fact]
     public async Task ExecuteAsync_starts_fresh_when_the_stored_session_fails_to_import()

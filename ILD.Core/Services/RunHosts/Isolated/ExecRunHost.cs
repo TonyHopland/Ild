@@ -1039,10 +1039,14 @@ public abstract class ExecRunHost(IProcessRunner runner, ILogger? logger) : IRun
             owner.Chat ? null : (since, ct) => GetTerminationAsync(owner.Id, since, ct));
     }
 
+    // A cleanup on a pod that does not answer must not hold up what ended.
+    internal TimeSpan CleanupLimit { get; init; } = TimeSpan.FromSeconds(10);
+
     private async Task RemoveStagedAsync(ExecOwner owner, IReadOnlyList<string> staged)
     {
         if (staged.Count == 0) return;
-        try { await RunScriptAsync(owner, "rm -f -- \"$@\"", staged, CancellationToken.None); }
+        using var limit = new CancellationTokenSource(CleanupLimit);
+        try { await RunScriptAsync(owner, "rm -f -- \"$@\"", staged, limit.Token); }
         catch (Exception ex) when (ex is not OutOfMemoryException) { Logger?.LogWarning(ex, "A launch's files could not be removed from the run's {Noun}", Noun); }
     }
 
@@ -1130,7 +1134,8 @@ public abstract class ExecRunHost(IProcessRunner runner, ILogger? logger) : IRun
         {
             if (envFile.Length > 0)
             {
-                try { await RunScriptAsync(owner, "rm -f -- \"$1\"", [envFile], CancellationToken.None); }
+                using var limit = new CancellationTokenSource(CleanupLimit);
+                try { await RunScriptAsync(owner, "rm -f -- \"$1\"", [envFile], limit.Token); }
                 catch (Exception ex) when (ex is not OutOfMemoryException) { Logger?.LogWarning(ex, "A command's environment file could not be removed from the run's {Noun}", Noun); }
             }
             throw;
@@ -1435,8 +1440,9 @@ public abstract class ExecRunHost(IProcessRunner runner, ILogger? logger) : IRun
             owner,
             IldScript("/bin/sh", WriteFileScript, path, readOnly ? "ro" : "rw"),
             content, null, ct);
-        if (!result.Success)
-            throw new IOException($"could not write {path} in the run's {Noun}: {result.StdErr.Trim()}");
+        if (result.Success) return;
+        var message = $"could not write {path} in the run's {Noun}: {result.StdErr.Trim()}";
+        throw RunFileDoesNotFitException.Matches(result.StdErr) ? new RunFileDoesNotFitException(message) : new IOException(message);
     }
 
     public async Task CreateDirectoryAsync(string path, CancellationToken ct = default)

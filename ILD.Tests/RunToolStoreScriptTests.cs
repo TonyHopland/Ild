@@ -572,4 +572,53 @@ public sealed class RunToolStoreScriptTests : IDisposable
         Assert.Contains($"{Root}/nuget-credprovider/{ProviderVersion}/10.0.100", PathOf(result.StdOut));
         Assert.Equal(["dotnet@10", $"credprovider {ProviderVersion}"], Installs());
     }
+
+    private string FeedPackage(string version) => Path.Combine(Feed, $"microsoft.artifacts.credentialprovider.nuget.tool.{version}.nupkg");
+
+    [Fact]
+    public void An_image_with_two_provider_packages_fails_the_install_and_names_them()
+    {
+        File.WriteAllText(FeedPackage("2.0.10"), "");
+        var result = Run("tool=dotnet@10");
+
+        Assert.NotEqual(0, result.ExitCode);
+        Assert.Contains("ambiguous", result.StdErr);
+        Assert.Contains(Feed, result.StdErr);
+        Assert.Contains($"tool.{ProviderVersion}.nupkg", result.StdErr);
+        Assert.Contains("tool.2.0.10.nupkg", result.StdErr);
+    }
+
+    [Fact]
+    public void A_newer_provider_in_the_image_replaces_the_old_one_on_a_toolchain_already_installed()
+    {
+        Run("tool=dotnet@10");
+        File.Delete(ProviderPackage);
+        File.WriteAllText(FeedPackage("8.8.8"), "");
+
+        var result = Run("tool=dotnet@10");
+
+        Assert.True(result.ExitCode == 0, result.StdErr);
+        Assert.Equal([$"{Root}/mise/installs/dotnet/10.0/bin", $"{Root}/nuget-credprovider/8.8.8/10.0.100"], PathOf(result.StdOut));
+        Assert.Equal(["dotnet@10", $"credprovider {ProviderVersion}", "credprovider 8.8.8"], Installs());
+        Assert.Equal(result.StdOut, Run("tool=dotnet@10").StdOut);
+        Assert.Equal(3, Installs().Length);
+    }
+
+    [Fact]
+    public void A_manifest_that_records_no_provider_version_is_upgraded_and_one_that_matches_is_left_alone()
+    {
+        Run("tool=dotnet@10");
+        var manifest = Path.Combine(Root, "manifests", "dotnet@10.json");
+        var recorded = JsonNode.Parse(File.ReadAllText(manifest))!.AsObject();
+        Assert.Equal(ProviderVersion, recorded["credprovider"]!.GetValue<string>());
+        recorded.Remove("credprovider");
+        File.WriteAllText(manifest, recorded.ToJsonString());
+
+        var upgraded = Run("tool=dotnet@10");
+
+        Assert.True(upgraded.ExitCode == 0, upgraded.StdErr);
+        Assert.Equal(ProviderVersion, JsonNode.Parse(File.ReadAllText(manifest))!["credprovider"]!.GetValue<string>());
+        Assert.Equal([$"{Root}/mise/installs/dotnet/10.0/bin", $"{Root}/nuget-credprovider/{ProviderVersion}/10.0.100"], PathOf(upgraded.StdOut));
+        Assert.Equal(["dotnet@10", $"credprovider {ProviderVersion}"], Installs());
+    }
 }
