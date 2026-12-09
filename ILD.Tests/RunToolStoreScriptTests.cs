@@ -17,6 +17,7 @@ public sealed class RunToolStoreScriptTests : IDisposable
     private string Bin => Path.Combine(_dir, "bin");
     private string Log => Path.Combine(_dir, "installs.log");
     private string EnvLog => Path.Combine(_dir, "env.log");
+    private string LatestLog => Path.Combine(_dir, "latest.log");
     private string Feed => Path.Combine(_dir, "feed");
     private string ProviderPackage => Path.Combine(Feed, $"microsoft.artifacts.credentialprovider.nuget.tool.{ProviderVersion}.nupkg");
     private const string ProviderVersion = "7.8.9-test";
@@ -31,11 +32,21 @@ public sealed class RunToolStoreScriptTests : IDisposable
             #!/bin/bash
             cmd=$1; shift
             [ "$cmd" = env ] && shift
-            spec=$1; name=${spec%@*}; ver=${spec#*@}; dir="$MISE_DATA_DIR/installs/$name/$ver.0"
+            age=; [ "$1" = --json ] && shift
+            if [ "$1" = --minimum-release-age ]; then age=${2%d}; shift 2; fi
+            spec=$1; name=${spec%@*}; ver=${spec##*@}; real=$ver; [ "$ver" = latest ] && real=1; dir="$MISE_DATA_DIR/installs/$name/$real.0"
             case "$cmd" in
               install) [ "$spec" = node@99 ] && { echo "mise ERROR 404 Not Found for $spec" >&2; exit 1; }
                        mkdir -p "$dir/bin"; echo "$spec" >> "$FAKE_LOG"
                        echo "mise $HTTPS_PROXY $https_proxy $ALL_PROXY $NODE_USE_ENV_PROXY" >> "$FAKE_ENV" ;;
+              latest) echo "$spec" >> "$FAKE_LATEST_LOG"; [ -n "${FAKE_LATEST_FAIL:-}" ] && exit 1; if [ -n "$age" ] && [ -n "${FAKE_RELEASES:-}" ]; then
+                       { for r in ${FAKE_RELEASES//,/ }; do [ "${r##*:}" -ge "$age" ] && echo "${r%%:*}"; done; for u in ${FAKE_UNDATED//,/ }; do echo "$u"; done; } | sort -V | tail -1
+                     else echo "${FAKE_LATEST:-$ver}"; fi ;;
+              ls-remote) echo "$spec" >> "$FAKE_LATEST_LOG.ls"; [ -n "${FAKE_LS_FAIL:-}" ] && exit 1
+                     [ "$ver" = latest ] && { echo '[]'; exit 0; }
+                     { for r in ${FAKE_RELEASES//,/ }; do printf '{"version":"%s","created_at":"%s"}\n' "${r%%:*}" "$(date -u -d "@$(( $(date +%s) - ${r##*:} * 86400 - 3600 ))" +"%Y-%m-%dT%H:%M:%S${FAKE_ZONE-.0Z}")"; done
+                       for u in ${FAKE_UNDATED//,/ }; do printf '{"version":"%s"}\n' "$u"; done; } | jq -cs . ;;
+
               where) echo "$dir" ;;
               env) printf '{"PATH":"%s/bin:%s","FOO_HOME":"%s","MISE_SHELL":"bash"}' "$dir" "$PATH" "$dir" ;;
             esac
@@ -104,6 +115,7 @@ public sealed class RunToolStoreScriptTests : IDisposable
         psi.Environment["MISE_DATA_DIR"] = Path.Combine(Root, "mise");
         psi.Environment["FAKE_LOG"] = Log;
         psi.Environment["FAKE_ENV"] = EnvLog;
+        psi.Environment["FAKE_LATEST_LOG"] = LatestLog;
         psi.Environment["ILD_CREDPROVIDER_FEED"] = Feed;
         foreach (var (name, value) in _environment) psi.Environment[name] = value;
         if (_sdk is not null) psi.Environment["FAKE_SDK"] = _sdk;
@@ -493,7 +505,7 @@ public sealed class RunToolStoreScriptTests : IDisposable
         Assert.Contains("curl is needed to install agy", result.StdErr);
     }
 
-    private static string[] PathOf(string stdout) => JsonNode.Parse(stdout.Trim())!["path"]!.AsArray().Select(p => p!.GetValue<string>()).ToArray();
+    private static string[] PathOf(string stdout) => JsonNode.Parse(stdout.Trim().Split('\n')[^1])!["path"]!.AsArray().Select(p => p!.GetValue<string>()).ToArray();
 
     [Fact]
     public void A_dotnet_sdk_from_9_0_200_gets_the_azure_artifacts_credential_provider_on_its_path_once_per_sdk()
@@ -620,5 +632,937 @@ public sealed class RunToolStoreScriptTests : IDisposable
         Assert.Equal(ProviderVersion, JsonNode.Parse(File.ReadAllText(manifest))!["credprovider"]!.GetValue<string>());
         Assert.Equal([$"{Root}/mise/installs/dotnet/10.0/bin", $"{Root}/nuget-credprovider/{ProviderVersion}/10.0.100"], PathOf(upgraded.StdOut));
         Assert.Equal(["dotnet@10", $"credprovider {ProviderVersion}"], Installs());
+    }
+
+    // -- Refreshing loose specs ---------------------------------------------------------------------------------------------
+
+    private string[] Asked() => File.Exists(LatestLog) ? File.ReadAllLines(LatestLog) : [];
+
+    private void With(params (string Name, string Value)[] variables)
+        => _environment = variables.Aggregate(_environment.ToDictionary(e => e.Key, e => e.Value), (all, v) => { all[v.Name] = v.Value; return all; });
+
+    private static string VersionOf(string stdout) => JsonNode.Parse(stdout.Trim().Split('\n')[^1])!["version"]!.GetValue<string>();
+
+    [Fact]
+    public void A_loose_spec_past_its_interval_moves_to_the_newest_version_beside_the_old_one()
+    {
+        Run("tool=node@24");
+        With(("ILD_TOOLS_REFRESH_SECONDS", "0"), ("FAKE_LATEST", "24.5"));
+
+        var result = Run("tool=node@24");
+
+        Assert.True(result.ExitCode == 0, result.StdErr);
+        Assert.Equal("24.5.0", VersionOf(result.StdOut));
+        Assert.Equal(["node@24", "node@24.5"], Installs());
+        Assert.True(Directory.Exists(Path.Combine(Root, "mise", "installs", "node", "24.0")), "the old version stays for the runs that hold it");
+        var lines = result.StdOut.Trim().Split('\n').Select(l => JsonNode.Parse(l)!).ToList();
+        Assert.Equal("refreshed", lines[0]["kind"]!.GetValue<string>());
+        Assert.Equal("24.0", lines[0]["from"]!.GetValue<string>());
+        Assert.Equal("24.5.0", lines[0]["to"]!.GetValue<string>());
+        Assert.Equal([$"{Root}/mise/installs/node/24.5.0/bin"], lines[1]["path"]!.AsArray().Select(p => p!.GetValue<string>()));
+        Assert.Equal($"{Root}/mise/installs/node/24.5.0", lines[1]["env"]!["FOO_HOME"]!.GetValue<string>());
+    }
+
+    [Fact]
+    public void A_spec_is_asked_again_only_once_per_interval()
+    {
+        With(("ILD_TOOLS_REFRESH_SECONDS", "86400"));
+        Run("tool=node@24");
+        Run("tool=node@24");
+        Run("tool=node@24");
+
+        Assert.Empty(Asked());
+    }
+
+    [Fact]
+    public void Nothing_is_refreshed_without_an_interval()
+    {
+        Run("tool=node@24");
+        With(("FAKE_LATEST", "24.5"));
+
+        Assert.Equal("24.0", VersionOf(Run("tool=node@24").StdOut));
+        Assert.Empty(Asked());
+    }
+
+    [Theory]
+    [InlineData("node@20.1.0")]
+    [InlineData("dotnet@10.0.100")]
+    public void An_exact_spec_is_never_moved_or_asked_about(string spec)
+    {
+        Run($"tool={spec}");
+        With(("ILD_TOOLS_REFRESH_SECONDS", "0"), ("FAKE_LATEST", "99.9"));
+
+        var result = Run($"tool={spec}");
+
+        Assert.True(result.ExitCode == 0, result.StdErr);
+        Assert.Equal($"{spec.Split('@')[1]}.0", VersionOf(result.StdOut));
+        Assert.Empty(Asked());
+    }
+
+    [Fact]
+    public void A_check_that_cannot_be_made_keeps_the_version_with_a_warning_and_is_not_repeated_until_the_interval_is_up()
+    {
+        Run("tool=node@24");
+        With(("ILD_TOOLS_REFRESH_SECONDS", "0"), ("FAKE_LATEST_FAIL", "1"));
+
+        var failed = Run("tool=node@24");
+
+        Assert.Equal(0, failed.ExitCode);
+        Assert.Equal("24.0", VersionOf(failed.StdOut));
+        Assert.Contains("ild: could not check what node@24 resolves to now; keeping 24.0", failed.StdErr);
+        Assert.Equal(["node@24"], Installs());
+
+        With(("ILD_TOOLS_REFRESH_SECONDS", "86400"));
+        Run("tool=node@24");
+        Assert.Single(Asked());
+    }
+
+    [Fact]
+    public void A_newer_version_that_cannot_be_installed_keeps_the_old_one_with_a_warning()
+    {
+        Run("tool=node@24");
+        With(("ILD_TOOLS_REFRESH_SECONDS", "0"), ("FAKE_LATEST", "99"));
+
+        var result = Run("tool=node@24");
+
+        Assert.Equal(0, result.ExitCode);
+        Assert.Equal("24.0", VersionOf(result.StdOut));
+        Assert.Contains("ild: could not install 99 for node@24; keeping 24.0", result.StdErr);
+        Assert.False(File.Exists(Path.Combine(Root, "manifests", "node@24.json.tmp")));
+    }
+
+    [Fact]
+    public void A_newest_version_that_is_not_newer_leaves_the_manifest_alone()
+    {
+        Run("tool=node@24");
+        With(("ILD_TOOLS_REFRESH_SECONDS", "0"), ("FAKE_LATEST", "23.9"));
+
+        var result = Run("tool=node@24");
+
+        Assert.Equal("24.0", VersionOf(result.StdOut));
+        Assert.Equal(["node@24"], Installs());
+    }
+
+    [Fact]
+    public void A_refreshed_dotnet_sdk_has_the_credential_provider_on_its_path()
+    {
+        Run("tool=dotnet@10.0");
+        With(("ILD_TOOLS_REFRESH_SECONDS", "0"), ("FAKE_LATEST", "10.0.5"));
+
+        var result = Run("tool=dotnet@10.0");
+
+        Assert.True(result.ExitCode == 0, result.StdErr);
+        Assert.Equal([$"{Root}/mise/installs/dotnet/10.0.5.0/bin", $"{Root}/nuget-credprovider/{ProviderVersion}/10.0.100"], PathOf(result.StdOut.Trim().Split('\n')[^1]));
+    }
+
+    [Fact]
+    public void The_agents_node_is_refreshed_like_any_loose_spec()
+    {
+        Run("agentnode=node@24");
+        With(("ILD_TOOLS_REFRESH_SECONDS", "0"), ("FAKE_LATEST", "24.5"));
+
+        var result = Run("agentnode=node@24", "agent=pi|@earendil-works/pi-coding-agent|1.5.0|pi");
+
+        Assert.True(result.ExitCode == 0, result.StdErr);
+        var lines = result.StdOut.Trim().Split('\n').Select(l => JsonNode.Parse(l)!).ToList();
+        Assert.Equal(["refreshed", "agentnode", "agent"], lines.Select(l => l["kind"]!.GetValue<string>()));
+        Assert.Contains($"exec \"{Root}/mise/installs/node/24.5.0/bin/node\"", File.ReadAllText(Path.Combine(Root, "agents", "pi", "1.5.0", "wrap", "pi")));
+    }
+
+    // -- Pruning ----------------------------------------------------------------------------------------------------------
+
+    private string Installs(string tool, string version) => Path.Combine(Root, "mise", "installs", tool, version);
+
+    private static void Age(string path, TimeSpan by)
+    {
+        var then = DateTime.UtcNow - by;
+        if (Directory.Exists(path)) Directory.SetLastWriteTimeUtc(path, then); else File.SetLastWriteTimeUtc(path, then);
+    }
+
+    private string Stamp(string name) => Path.Combine(Root, "used", name);
+
+    // node@24 refreshed to 24.5.0: 24.0 is superseded, and as old as an install from long ago.
+    private void SupersedeNode()
+    {
+        Run("tool=node@24");
+        With(("ILD_TOOLS_REFRESH_SECONDS", "0"), ("FAKE_LATEST", "24.5"));
+        Run("tool=node@24");
+        _environment = new Dictionary<string, string>();
+        Age(Installs("node", "24.0"), TimeSpan.FromDays(3));
+    }
+
+    private static string[] Removed(string stdout)
+        => [.. stdout.Trim().Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(l => JsonNode.Parse(l)!).Where(l => l["kind"]!.GetValue<string>() == "removed").Select(l => l["path"]!.GetValue<string>())];
+
+    [Fact]
+    public void A_superseded_version_nothing_uses_is_removed_and_the_current_one_stays()
+    {
+        SupersedeNode();
+
+        var result = Run("prune", "unused-days=30");
+
+        Assert.True(result.ExitCode == 0, result.StdErr);
+        Assert.Equal([Installs("node", "24.0")], Removed(result.StdOut));
+        Assert.False(Directory.Exists(Installs("node", "24.0")));
+        Assert.True(Directory.Exists(Installs("node", "24.5.0")));
+        Assert.Equal("24.5.0", VersionOf(Run("tool=node@24").StdOut));
+    }
+
+    [Fact]
+    public void A_path_an_active_run_names_is_never_removed()
+    {
+        SupersedeNode();
+        With(("ILD_KEEP", $"/usr/bin\n{Installs("node", "24.0")}/bin"));
+
+        var result = Run("prune", "unused-days=30");
+
+        Assert.True(result.ExitCode == 0, result.StdErr);
+        Assert.Empty(Removed(result.StdOut));
+        Assert.True(Directory.Exists(Installs("node", "24.0")));
+
+        With(("ILD_KEEP", ""));
+        Assert.Equal([Installs("node", "24.0")], Removed(Run("prune", "unused-days=30").StdOut));
+    }
+
+    [Fact]
+    public void A_version_superseded_within_the_life_of_ilds_cache_is_left_for_the_runs_that_still_name_it()
+    {
+        SupersedeNode();
+        Age(Installs("node", "24.0"), TimeSpan.FromDays(1.5));
+
+        Assert.Empty(Removed(Run("prune", "unused-days=30").StdOut));
+        Assert.True(Directory.Exists(Installs("node", "24.0")));
+    }
+
+    [Fact]
+    public void A_toolchain_nothing_asked_for_in_the_unused_period_goes_with_its_manifest_and_installs_again_on_demand()
+    {
+        Run("tool=node@20");
+        Run("tool=python@3.12");
+        Age(Stamp("tool-node@20"), TimeSpan.FromDays(31));
+        Age(Installs("node", "20.0"), TimeSpan.FromDays(31));
+
+        var result = Run("prune", "unused-days=30");
+
+        Assert.True(result.ExitCode == 0, result.StdErr);
+        Assert.Equal([Path.Combine(Root, "manifests", "node@20.json"), Installs("node", "20.0")], Removed(result.StdOut));
+        Assert.True(File.Exists(Path.Combine(Root, "manifests", "python@3.12.json")));
+        Assert.True(Directory.Exists(Installs("python", "3.12.0")));
+
+        Assert.Equal("20.0", VersionOf(Run("tool=node@20").StdOut));
+        Assert.Equal(["node@20", "python@3.12", "node@20"], Installs());
+    }
+
+    [Fact]
+    public void A_store_from_before_the_stamps_starts_counting_when_it_is_first_pruned()
+    {
+        Run("tool=node@20");
+        Directory.Delete(Path.Combine(Root, "used"), true);
+
+        Assert.Empty(Removed(Run("prune", "unused-days=1").StdOut));
+        Assert.True(File.Exists(Stamp("tool-node@20")));
+    }
+
+    [Fact]
+    public void Without_an_unused_period_only_what_is_superseded_is_removed()
+    {
+        Run("tool=node@20");
+        Age(Stamp("tool-node@20"), TimeSpan.FromDays(400));
+
+        Assert.Empty(Removed(Run("prune", "unused-days=0").StdOut));
+        Assert.True(File.Exists(Path.Combine(Root, "manifests", "node@20.json")));
+    }
+
+    [Fact]
+    public void The_install_caches_are_emptied()
+    {
+        Run("tool=node@20");
+        var cache = Path.Combine(Root, "cache", "mise");
+        Directory.CreateDirectory(Path.Combine(cache, "downloads"));
+        File.WriteAllText(Path.Combine(cache, "downloads", "node.tar.gz"), new string('x', 1000));
+        Directory.CreateDirectory(Path.Combine(Root, "cache", "npm"));
+
+        var result = Run("prune", "unused-days=30");
+
+        Assert.Equal([cache], Removed(result.StdOut));
+        Assert.True(JsonNode.Parse(result.StdOut.Trim())!["bytes"]!.GetValue<long>() >= 1000);
+        Assert.Empty(Directory.GetFileSystemEntries(cache));
+        Assert.True(Directory.Exists(Path.Combine(Root, "cache", "npm")));
+    }
+
+    [Fact]
+    public void A_superseded_credential_provider_folder_is_removed_and_the_current_one_stays()
+    {
+        Run("tool=dotnet@10");
+        File.Delete(ProviderPackage);
+        File.WriteAllText(FeedPackage("8.8.8"), "");
+        Run("tool=dotnet@10");
+        var old = Path.Combine(Root, "nuget-credprovider", ProviderVersion, "10.0.100");
+        Age(old, TimeSpan.FromDays(3));
+
+        var result = Run("prune", "unused-days=30");
+
+        Assert.Equal([old], Removed(result.StdOut));
+        Assert.False(Directory.Exists(Path.Combine(Root, "nuget-credprovider", ProviderVersion)));
+        Assert.True(Directory.Exists(Path.Combine(Root, "nuget-credprovider", "8.8.8", "10.0.100")));
+    }
+
+    [Fact]
+    public void An_agent_version_no_one_has_asked_for_lately_is_removed_unless_a_run_has_it()
+    {
+        Run("agentnode=node@24", "agent=pi|@earendil-works/pi-coding-agent|1.4.0|pi");
+        Run("agentnode=node@24", "agent=pi|@earendil-works/pi-coding-agent|1.5.0|pi");
+        var old = Path.Combine(Root, "agents", "pi", "1.4.0");
+        Age(Stamp("agent-pi-1.4.0"), TimeSpan.FromDays(4));
+        With(("ILD_KEEP", $"{old}/wrap"));
+
+        Assert.Empty(Removed(Run("prune", "unused-days=30").StdOut));
+
+        With(("ILD_KEEP", ""));
+        Assert.Equal([old], Removed(Run("prune", "unused-days=30").StdOut));
+        Assert.True(Directory.Exists(Path.Combine(Root, "agents", "pi", "1.5.0")));
+    }
+
+    [Fact]
+    public void A_prune_gives_up_a_store_an_install_is_holding_and_removes_nothing()
+    {
+        SupersedeNode();
+        Assert.SkipUnless(OperatingSystem.IsLinux(), "needs Linux");
+        using var holder = Process.Start(new ProcessStartInfo("bash", ["-c", $"exec 7>'{Root}/.store.lock'; flock -s 7; echo held; sleep 30"]) { RedirectStandardOutput = true })!;
+        try
+        {
+            Assert.Equal("held", holder.StandardOutput.ReadLine());
+            With(("ILD_PRUNE_LOCK_SECONDS", "1"));
+
+            var result = Run("prune", "unused-days=30");
+
+            Assert.Equal(0, result.ExitCode);
+            Assert.Contains("is being installed into", result.StdErr);
+            Assert.Empty(Removed(result.StdOut));
+            Assert.True(Directory.Exists(Installs("node", "24.0")));
+        }
+        finally
+        {
+            holder.Kill(entireProcessTree: true);
+        }
+    }
+
+    [Fact]
+    public void An_install_waits_for_a_prune_that_holds_the_store()
+    {
+        Assert.SkipUnless(OperatingSystem.IsLinux() && Has("flock"), "needs Linux with flock");
+        Directory.CreateDirectory(Root);
+        using var holder = Process.Start(new ProcessStartInfo("bash", ["-c", $"exec 7>'{Root}/.store.lock'; flock -x 7; echo held; sleep 2"]) { RedirectStandardOutput = true })!;
+        Assert.Equal("held", holder.StandardOutput.ReadLine());
+        var started = Stopwatch.StartNew();
+
+        var result = Run("tool=node@20");
+
+        Assert.Equal(0, result.ExitCode);
+        Assert.True(started.Elapsed > TimeSpan.FromSeconds(1), "the install went ahead while a prune held the store");
+        holder.WaitForExit();
+    }
+
+    // A repository's zone is mounted at one path, with a folder per set of specs, each a store of its own.
+    [Fact]
+    public void A_spec_set_folder_of_a_repository_nothing_asked_for_in_the_unused_period_is_removed_whole()
+    {
+        var zone = Path.Combine(_dir, "repo-zone");
+        string Folder(string name) => Path.Combine(zone, name);
+        foreach (var name in new[] { "aaaa", "bbbb", "cccc" })
+        {
+            Directory.CreateDirectory(Path.Combine(Folder(name), "used"));
+            File.WriteAllText(Path.Combine(Folder(name), "used", "tool-node@20"), "");
+        }
+        Age(Path.Combine(Folder("aaaa"), "used", "tool-node@20"), TimeSpan.FromDays(40));
+        Age(Path.Combine(Folder("bbbb"), "used", "tool-node@20"), TimeSpan.FromDays(40));
+        With(("ILD_TOOLS_ROOT", zone), ("ILD_KEEP", $"{Folder("bbbb")}/mise/installs/node/20.0/bin"));
+
+        var result = Run("prune", "folders", "unused-days=30");
+
+        Assert.True(result.ExitCode == 0, result.StdErr);
+        Assert.Equal([Folder("aaaa")], Removed(result.StdOut));
+        Assert.True(Directory.Exists(Folder("bbbb")), "an active run names it");
+        Assert.True(Directory.Exists(Folder("cccc")));
+    }
+
+    [Fact]
+    public void The_zone_of_a_repository_ILD_no_longer_has_is_emptied_once_idle_and_reported()
+    {
+        var zone = Path.Combine(_dir, "orphan-zone");
+        Directory.CreateDirectory(Path.Combine(zone, "abcd", "used"));
+        var stamp = Path.Combine(zone, "abcd", "used", "tool-node@20");
+        File.WriteAllText(stamp, "");
+        With(("ILD_TOOLS_ROOT", zone));
+
+        Assert.Equal("", Run("prune", "orphan", "unused-days=30").StdOut.Trim());
+        Age(stamp, TimeSpan.FromDays(2));
+        Assert.Equal("", Run("prune", "orphan", "unused-days=30").StdOut.Trim());
+        Age(stamp, TimeSpan.FromDays(40));
+
+        var result = Run("prune", "orphan", "unused-days=30");
+
+        Assert.Contains("\"kind\":\"zone\"", result.StdOut);
+        Assert.Empty(Directory.GetFileSystemEntries(zone));
+    }
+
+    [Fact]
+    public void Repositories_zones_on_one_claim_lose_those_ILD_no_longer_has_and_keep_live_ones()
+    {
+        var claim = Path.Combine(_dir, "claim");
+        var live = Guid.NewGuid().ToString("N");
+        var gone = Guid.NewGuid().ToString("N");
+        foreach (var id in new[] { live, gone })
+        {
+            Directory.CreateDirectory(Path.Combine(claim, id, "aaaa", "used"));
+            var stamp = Path.Combine(claim, id, "aaaa", "used", "tool-node@20");
+            File.WriteAllText(stamp, "");
+            Age(stamp, TimeSpan.FromDays(40));
+        }
+        With(("ILD_TOOLS_ROOT", claim));
+
+        var result = Run("prune", "zones", "unused-days=30", $"live={live}");
+
+        Assert.True(result.ExitCode == 0, result.StdErr);
+        Assert.Equal([Path.Combine(claim, gone, "aaaa"), Path.Combine(claim, gone)], Removed(result.StdOut));
+        Assert.True(Directory.Exists(Path.Combine(claim, live)));
+        Assert.Contains($"\"id\":\"{live}\"", result.StdOut);
+        Assert.True(Directory.Exists(Path.Combine(claim, live, "aaaa")), "a live zone is only listed here; it is pruned through a mount of its own");
+    }
+
+    [Fact]
+    public void An_agent_already_installed_is_wrapped_again_when_the_agents_node_moves_so_the_old_node_can_be_pruned()
+    {
+        Run("agentnode=node@24", "agent=pi|@earendil-works/pi-coding-agent|1.5.0|pi");
+        With(("ILD_TOOLS_REFRESH_SECONDS", "0"), ("FAKE_LATEST", "24.5"));
+
+        Run("agentnode=node@24", "agent=pi|@earendil-works/pi-coding-agent|1.5.0|pi");
+        _environment = new Dictionary<string, string>();
+        Age(Installs("node", "24.0"), TimeSpan.FromDays(3));
+        var pruned = Run("prune", "unused-days=30");
+
+        Assert.Equal([Installs("node", "24.0")], Removed(pruned.StdOut));
+        Assert.Contains($"{Root}/mise/installs/node/24.5.0/bin/node", File.ReadAllText(Path.Combine(Root, "agents", "pi", "1.5.0", "wrap", "pi")));
+        Assert.Equal(["node@24", "npm @earendil-works/pi-coding-agent@1.5.0", "node@24.5"], Installs());
+    }
+
+    // A repository's zone as an installer for it mounts it: the folder of a set of specs is the store, named by its hash.
+    private string RepositoryZone(string folder)
+    {
+        var zone = Path.Combine(_dir, "repo-zone-live");
+        With(("ILD_TOOLS_ROOT", Path.Combine(zone, folder)), ("MISE_DATA_DIR", Path.Combine(zone, folder, "mise")));
+        return zone;
+    }
+
+    [Fact]
+    public void What_a_live_repositorys_manifest_names_survives_a_prune_of_its_zone_however_old()
+    {
+        var zone = RepositoryZone("aaaa");
+        Run("tool=node@20.1.0");
+        var install = Path.Combine(zone, "aaaa", "mise", "installs", "node", "20.1.0.0");
+        Age(install, TimeSpan.FromDays(60));
+        With(("ILD_TOOLS_ROOT", zone));
+
+        var result = Run("prune", "folders", "unused-days=30");
+
+        Assert.True(result.ExitCode == 0, result.StdErr);
+        Assert.Empty(Removed(result.StdOut));
+        Assert.True(Directory.Exists(install));
+        Assert.True(File.Exists(Path.Combine(zone, "aaaa", "manifests", "node@20.1.0.json")));
+    }
+
+    [Fact]
+    public void A_link_in_a_zone_is_never_followed_into_another_repositorys_folders()
+    {
+        var zone = Path.Combine(_dir, "linked");
+        var elsewhere = Path.Combine(_dir, "elsewhere");
+        Directory.CreateDirectory(Path.Combine(elsewhere, "used"));
+        var stamp = Path.Combine(elsewhere, "used", "tool-node@20");
+        File.WriteAllText(stamp, "");
+        Age(stamp, TimeSpan.FromDays(60));
+        Directory.CreateDirectory(zone);
+        Directory.CreateSymbolicLink(Path.Combine(zone, "linked"), elsewhere);
+        With(("ILD_TOOLS_ROOT", zone));
+
+        Assert.Empty(Removed(Run("prune", "folders", "unused-days=30").StdOut));
+        Assert.Empty(Removed(Run("prune", "zones", "unused-days=30").StdOut));
+        Assert.True(Directory.Exists(elsewhere));
+        Assert.True(File.Exists(stamp));
+    }
+
+    [Fact]
+    public void A_manifest_that_cannot_be_read_stops_the_prune_of_that_store_with_a_warning_and_removes_nothing()
+    {
+        SupersedeNode();
+        File.WriteAllText(Path.Combine(Root, "manifests", "broken.json"), "{ not json");
+
+        var result = Run("prune", "unused-days=30");
+
+        Assert.Equal(0, result.ExitCode);
+        Assert.Contains("ild: ", result.StdErr);
+        Assert.Contains("cannot be read", result.StdErr);
+        Assert.Empty(Removed(result.StdOut));
+        Assert.True(Directory.Exists(Installs("node", "24.0")));
+    }
+
+    [Theory]
+    [InlineData("store")]
+    [InlineData("folders")]
+    [InlineData("zones")]
+    [InlineData("orphan")]
+    public void A_prune_makes_no_folders_of_its_own_in_the_zone(string mode)
+    {
+        var zone = Path.Combine(_dir, "empty-zone");
+        Directory.CreateDirectory(zone);
+        With(("ILD_TOOLS_ROOT", zone));
+
+        var result = mode == "store" ? Run("prune", "unused-days=30") : Run("prune", mode, "unused-days=30");
+
+        Assert.True(result.ExitCode == 0, result.StdErr);
+        Assert.DoesNotContain(Directory.GetFileSystemEntries(zone), e => Path.GetFileName(e) is "manifests" or "agents" or "cache");
+    }
+
+    [Fact]
+    public void A_scoped_npm_spec_is_refreshed_like_any_loose_one_and_an_exact_one_is_not()
+    {
+        Run("tool=npm:@scope/pkg@1");
+        Run("tool=npm:@scope/exact@1.2.3");
+        With(("ILD_TOOLS_REFRESH_SECONDS", "0"), ("FAKE_LATEST", "1.5"));
+
+        var result = Run("tool=npm:@scope/pkg@1", "tool=npm:@scope/exact@1.2.3");
+
+        Assert.Equal(["npm:@scope/pkg@1"], Asked());
+        Assert.Contains("\"kind\":\"refreshed\"", result.StdOut);
+    }
+
+    private static Process Hold(string lockFile, string mode, string then)
+    {
+        var holder = Process.Start(new ProcessStartInfo("bash", ["-c", $"exec 7>'{lockFile}'; flock {mode} 7; echo held; {then}"]) { RedirectStandardOutput = true })!;
+        Assert.Equal("held", holder.StandardOutput.ReadLine());
+        return holder;
+    }
+
+    [Fact]
+    public void An_install_waiting_on_a_folder_that_is_removed_under_it_makes_a_fresh_one()
+    {
+        Assert.SkipUnless(OperatingSystem.IsLinux() && Has("flock"), "needs Linux with flock");
+        var folder = Path.Combine(_dir, "zone", "aaaa");
+        Directory.CreateDirectory(folder);
+        With(("ILD_TOOLS_ROOT", folder), ("MISE_DATA_DIR", Path.Combine(folder, "mise")));
+        using var holder = Hold(Path.Combine(folder, ".store.lock"), "-x", $"sleep 1; mv '{folder}' '{folder}.gone'; rm -rf '{folder}.gone'");
+
+        var result = Run("tool=node@20");
+        holder.WaitForExit();
+
+        Assert.True(result.ExitCode == 0, result.StdErr);
+        Assert.True(File.Exists(Path.Combine(folder, "manifests", "node@20.json")));
+        Assert.True(File.Exists(Path.Combine(folder, ".store.lock")));
+    }
+
+    [Fact]
+    public void A_folder_an_install_stamps_while_the_prune_waits_for_it_is_not_removed()
+    {
+        Assert.SkipUnless(OperatingSystem.IsLinux() && Has("flock"), "needs Linux with flock");
+        var zone = Path.Combine(_dir, "stamped");
+        var folder = Path.Combine(zone, "aaaa");
+        Directory.CreateDirectory(Path.Combine(folder, "used"));
+        var stamp = Path.Combine(folder, "used", "tool-node@20");
+        File.WriteAllText(stamp, "");
+        Age(stamp, TimeSpan.FromDays(60));
+        With(("ILD_TOOLS_ROOT", zone), ("ILD_PRUNE_LOCK_SECONDS", "10"));
+        using var holder = Hold(Path.Combine(folder, ".store.lock"), "-s", $"sleep 1; touch '{stamp}'");
+
+        var result = Run("prune", "folders", "unused-days=30");
+        holder.WaitForExit();
+
+        Assert.True(result.ExitCode == 0, result.StdErr);
+        Assert.Empty(Removed(result.StdOut));
+        Assert.True(Directory.Exists(folder));
+    }
+
+    [Fact]
+    public void A_deleted_repositorys_zone_is_emptied_folder_by_folder_under_each_folders_lock()
+    {
+        Assert.SkipUnless(OperatingSystem.IsLinux() && Has("flock"), "needs Linux with flock");
+        var zone = Path.Combine(_dir, "orphan-locked");
+        foreach (var name in new[] { "aaaa", "bbbb" })
+        {
+            Directory.CreateDirectory(Path.Combine(zone, name, "used"));
+            var stamp = Path.Combine(zone, name, "used", "tool-node@20");
+            File.WriteAllText(stamp, "");
+            Age(stamp, TimeSpan.FromDays(60));
+        }
+        With(("ILD_TOOLS_ROOT", zone), ("ILD_PRUNE_LOCK_SECONDS", "1"));
+        using var holder = Hold(Path.Combine(zone, "bbbb", ".store.lock"), "-s", "sleep 5");
+        try
+        {
+            var result = Run("prune", "orphan", "unused-days=30");
+
+            Assert.Equal([Path.Combine(zone, "aaaa")], Removed(result.StdOut));
+            Assert.Contains("bbbb is being installed into", result.StdErr);
+            Assert.DoesNotContain("\"kind\":\"zone\"", result.StdOut);
+            Assert.True(Directory.Exists(Path.Combine(zone, "bbbb")), "an installer holds it; the volume is not deleted");
+        }
+        finally { holder.Kill(entireProcessTree: true); }
+    }
+
+    [Fact]
+    public void An_agent_wrapped_by_several_installers_at_once_never_fails_one_of_them()
+    {
+        Run("agentnode=node@24", "agent=pi|@earendil-works/pi-coding-agent|1.5.0|pi");
+        for (var round = 0; round < 3; round++)
+        {
+            var results = new (int ExitCode, string StdOut, string StdErr)[8];
+            Parallel.For(0, results.Length, new ParallelOptions { MaxDegreeOfParallelism = 8 }, i =>
+                results[i] = Run("agentnode=node@24", "agent=pi|@earendil-works/pi-coding-agent|1.5.0|pi"));
+            Assert.All(results, r => Assert.True(r.ExitCode == 0, r.StdErr));
+        }
+    }
+
+    [Fact]
+    public void A_zone_with_no_stamps_is_left_alone_at_its_first_pass_whatever_its_folders_age()
+    {
+        var zone = Path.Combine(_dir, "unstamped-orphan");
+        Directory.CreateDirectory(Path.Combine(zone, "abcd", "mise"));
+        Age(Path.Combine(zone, "abcd"), TimeSpan.FromDays(60));
+        Age(zone, TimeSpan.FromDays(60));
+        With(("ILD_TOOLS_ROOT", zone));
+
+        Assert.Equal("", Run("prune", "orphan", "unused-days=30").StdOut.Trim());
+        Assert.True(Directory.Exists(Path.Combine(zone, "abcd", "mise")), "its first pass only starts its count");
+        Assert.True(File.Exists(Path.Combine(zone, ".seen")));
+
+        Age(Path.Combine(zone, ".seen"), TimeSpan.FromDays(40));
+        Assert.Contains("\"kind\":\"zone\"", Run("prune", "orphan", "unused-days=30").StdOut);
+        Assert.Empty(Directory.GetFileSystemEntries(zone));
+    }
+
+    [Fact]
+    public void Zones_on_one_claim_with_no_stamps_are_left_alone_at_the_first_pass()
+    {
+        var claim = Path.Combine(_dir, "unstamped-claim");
+        var other = Guid.NewGuid().ToString("N");
+        Directory.CreateDirectory(Path.Combine(claim, other, "aaaa", "mise"));
+        Age(Path.Combine(claim, other, "aaaa"), TimeSpan.FromDays(60));
+        Age(Path.Combine(claim, other), TimeSpan.FromDays(60));
+        With(("ILD_TOOLS_ROOT", claim));
+
+        Assert.Empty(Removed(Run("prune", "zones", "unused-days=30").StdOut));
+        Assert.True(Directory.Exists(Path.Combine(claim, other, "aaaa", "mise")));
+
+        Age(Path.Combine(claim, other, ".seen"), TimeSpan.FromDays(40));
+        Assert.Contains(Path.Combine(claim, other), Removed(Run("prune", "zones", "unused-days=30").StdOut));
+    }
+
+    [Fact]
+    public void A_lock_file_that_is_a_link_into_another_zone_is_never_followed_or_truncated()
+    {
+        var victim = Path.Combine(_dir, "other-zone", "bin-tool");
+        Directory.CreateDirectory(Path.GetDirectoryName(victim)!);
+        File.WriteAllText(victim, "binary");
+        var zone = Path.Combine(_dir, "linked-orphan");
+        Directory.CreateDirectory(Path.Combine(zone, "abcd", "used"));
+        var stamp = Path.Combine(zone, "abcd", "used", "tool-node@20");
+        File.WriteAllText(stamp, "");
+        Age(stamp, TimeSpan.FromDays(40));
+        File.CreateSymbolicLink(Path.Combine(zone, "abcd", ".store.lock"), victim);
+        With(("ILD_TOOLS_ROOT", zone));
+
+        var result = Run("prune", "orphan", "unused-days=30");
+
+        Assert.True(result.ExitCode == 0, result.StdErr);
+        Assert.Equal("binary", File.ReadAllText(victim));
+        Assert.Empty(Directory.GetFileSystemEntries(zone));
+    }
+
+    [Fact]
+    public void A_lock_file_that_is_a_link_in_a_zone_on_one_claim_leaves_its_target_alone_and_so_does_a_store_prune_and_an_install()
+    {
+        var victim = Path.Combine(_dir, "claim-victim", "bin-tool");
+        Directory.CreateDirectory(Path.GetDirectoryName(victim)!);
+        File.WriteAllText(victim, "binary");
+        var claim = Path.Combine(_dir, "linked-claim");
+        var gone = Guid.NewGuid().ToString("N");
+        Directory.CreateDirectory(Path.Combine(claim, gone, "aaaa", "used"));
+        var stamp = Path.Combine(claim, gone, "aaaa", "used", "tool-node@20");
+        File.WriteAllText(stamp, "");
+        Age(stamp, TimeSpan.FromDays(40));
+        File.CreateSymbolicLink(Path.Combine(claim, gone, "aaaa", ".store.lock"), victim);
+        With(("ILD_TOOLS_ROOT", claim));
+
+        Assert.True(Run("prune", "zones", "unused-days=30").ExitCode == 0);
+        Assert.Equal("binary", File.ReadAllText(victim));
+
+        // The same link in a store: pruning and installing both replace it with a lock of their own.
+        With(("ILD_TOOLS_ROOT", Root));
+        Directory.CreateDirectory(Root);
+        File.CreateSymbolicLink(Path.Combine(Root, ".store.lock"), victim);
+        Assert.True(Run("prune", "unused-days=30").ExitCode == 0);
+        Assert.Equal("binary", File.ReadAllText(victim));
+        File.Delete(Path.Combine(Root, ".store.lock"));
+        File.CreateSymbolicLink(Path.Combine(Root, ".store.lock"), victim);
+        Assert.True(Run("tool=node@20").ExitCode == 0);
+        Assert.Equal("binary", File.ReadAllText(victim));
+    }
+
+    [Fact]
+    public void A_seen_marker_that_is_a_link_into_another_zone_creates_nothing_there()
+    {
+        var other = Path.Combine(_dir, "seen-other");
+        Directory.CreateDirectory(other);
+        var created = Path.Combine(other, "24.9.9");
+        var zone = Path.Combine(_dir, "seen-zone");
+        Directory.CreateDirectory(Path.Combine(zone, "abcd"));
+        File.CreateSymbolicLink(Path.Combine(zone, ".seen"), created);
+        With(("ILD_TOOLS_ROOT", zone));
+
+        var result = Run("prune", "orphan", "unused-days=30");
+
+        Assert.True(result.ExitCode == 0, result.StdErr);
+        Assert.False(File.Exists(created) || Directory.Exists(created), "a link a repository planted is not written through");
+        Assert.False(new FileInfo(Path.Combine(zone, ".seen")).LinkTarget is not null);
+    }
+
+    [Fact]
+    [System.Runtime.Versioning.UnsupportedOSPlatform("windows")]
+    public void A_trash_link_into_another_zone_is_removed_without_changing_what_it_leads_to()
+    {
+        Assert.SkipUnless(OperatingSystem.IsLinux(), "needs Linux");
+        var victim = Path.Combine(_dir, "trash-victim", "bin");
+        Directory.CreateDirectory(victim);
+        var tool = Path.Combine(victim, "node");
+        File.WriteAllText(tool, "x");
+        File.SetUnixFileMode(tool, UnixFileMode.UserRead | UnixFileMode.UserExecute);
+        File.SetUnixFileMode(victim, UnixFileMode.UserRead | UnixFileMode.UserExecute);
+        var zone = Path.Combine(_dir, "trash-zone");
+        Directory.CreateDirectory(Path.Combine(zone, "abcd", "used"));
+        File.CreateSymbolicLink(Path.Combine(zone, "abcd", ".trash-1-x"), victim);
+        With(("ILD_TOOLS_ROOT", zone));
+        try
+        {
+            var result = Run("prune", "orphan", "unused-days=30");
+
+            Assert.True(result.ExitCode == 0, result.StdErr);
+            Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserExecute, File.GetUnixFileMode(tool));
+            Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserExecute, File.GetUnixFileMode(victim));
+            Assert.False(File.Exists(Path.Combine(zone, "abcd", ".trash-1-x")) || new FileInfo(Path.Combine(zone, "abcd", ".trash-1-x")).LinkTarget is not null);
+        }
+        finally { File.SetUnixFileMode(victim, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute); }
+    }
+
+    [Fact]
+    public void A_folder_with_a_newline_in_its_name_and_a_lock_that_is_a_directory_do_not_stop_a_zone_being_emptied()
+    {
+        Assert.SkipUnless(OperatingSystem.IsLinux(), "needs Linux");
+        var zone = Path.Combine(_dir, "odd-zone");
+        var odd = Path.Combine(zone, "ab\ncd");
+        Directory.CreateDirectory(Path.Combine(odd, "used"));
+        var stamp = Path.Combine(odd, "used", "tool-node@20");
+        File.WriteAllText(stamp, "");
+        Age(stamp, TimeSpan.FromDays(40));
+        var blocked = Path.Combine(zone, "eeee");
+        Directory.CreateDirectory(Path.Combine(blocked, ".store.lock"));
+        Directory.CreateDirectory(Path.Combine(blocked, "used"));
+        var stamp2 = Path.Combine(blocked, "used", "tool-node@20");
+        File.WriteAllText(stamp2, "");
+        Age(stamp2, TimeSpan.FromDays(40));
+        With(("ILD_TOOLS_ROOT", zone));
+
+        var result = Run("prune", "orphan", "unused-days=30");
+
+        Assert.True(result.ExitCode == 0, result.StdErr);
+        Assert.Contains("\"kind\":\"zone\"", result.StdOut);
+        Assert.Empty(Directory.GetFileSystemEntries(zone));
+        Assert.False(Directory.Exists("cd"), "the second half of a split name is not a folder of its own");
+    }
+
+    [Fact]
+    public void A_removal_that_fails_leaves_nothing_that_looks_installed_and_the_next_pass_goes_on()
+    {
+        Run("tool=node@20");
+        Run("tool=python@3.12");
+        Age(Stamp("tool-node@20"), TimeSpan.FromDays(31));
+        Age(Installs("node", "20.0"), TimeSpan.FromDays(31));
+        WriteExecutable("rm", """
+            #!/bin/bash
+            if [ -n "${FAKE_RM_FAIL:-}" ] && [[ "$*" == *.trash-* ]]; then exit 1; fi
+            exec /bin/rm "$@"
+            """);
+        With(("FAKE_RM_FAIL", "1"));
+
+        var failed = Run("prune", "unused-days=30");
+
+        Assert.True(failed.ExitCode == 0, failed.StdErr);
+        Assert.False(Directory.Exists(Installs("node", "20.0")), "a half-deleted folder must not keep its name");
+        Assert.Contains(Directory.GetDirectories(Path.GetDirectoryName(Installs("node", "20.0"))!, ".trash-*"), _ => true);
+
+        With(("FAKE_RM_FAIL", ""));
+        var next = Run("prune", "unused-days=30");
+
+        Assert.True(next.ExitCode == 0, next.StdErr);
+        Assert.Empty(Directory.GetDirectories(Path.Combine(Root, "mise", "installs"), ".trash-*", SearchOption.AllDirectories));
+        Assert.True(Directory.Exists(Installs("python", "3.12.0")));
+    }
+
+    [Fact]
+    public void A_tool_asked_for_is_stamped_again_after_its_install()
+    {
+        Run("tool=node@20");
+        var stamp = Stamp("tool-node@20");
+        Age(stamp, TimeSpan.FromDays(31));
+
+        Run("tool=node@20");
+
+        Assert.True(File.GetLastWriteTimeUtc(stamp) > DateTime.UtcNow.AddMinutes(-5));
+    }
+
+    // -- The minimum release age ------------------------------------------------------------------------------------------
+
+    private void Refreshing(string releases, string days = "7")
+        => With(("ILD_TOOLS_REFRESH_SECONDS", "0"), ("ILD_TOOLS_MIN_RELEASE_AGE_DAYS", days), ("FAKE_RELEASES", releases), ("FAKE_LATEST", "99.9"));
+
+    [Fact]
+    public void A_newer_version_younger_than_the_minimum_age_is_not_adopted_and_nothing_is_said_of_it()
+    {
+        Run("tool=node@24");
+        Refreshing("24.5:3");
+
+        var result = Run("tool=node@24");
+
+        Assert.Equal(0, result.ExitCode);
+        Assert.Equal("24.0", VersionOf(result.StdOut));
+        Assert.Equal(["node@24"], Installs());
+        Assert.DoesNotContain("ild:", result.StdErr);
+    }
+
+    [Fact]
+    public void A_version_old_enough_is_adopted()
+    {
+        Run("tool=node@24");
+        Refreshing("24.5:8");
+
+        Assert.Equal("24.5.0", VersionOf(Run("tool=node@24").StdOut));
+    }
+
+    [Fact]
+    public void Of_two_newer_versions_the_old_enough_one_wins_over_the_newest()
+    {
+        Run("tool=node@24");
+        Refreshing("24.4:10,24.5:3");
+
+        var result = Run("tool=node@24");
+
+        Assert.Equal("24.4.0", VersionOf(result.StdOut));
+        Assert.Equal(["node@24", "node@24.4"], Installs());
+    }
+
+    [Fact]
+    public void A_minimum_age_of_zero_adopts_the_newest_at_once()
+    {
+        Run("tool=node@24");
+        Refreshing("24.5:1", "0");
+        With(("FAKE_LATEST", "24.5"));
+
+        Assert.Equal("24.5.0", VersionOf(Run("tool=node@24").StdOut));
+    }
+
+    [Fact]
+    public void A_first_install_is_not_held_back_by_the_minimum_age()
+    {
+        Refreshing("24.5:1");
+
+        var result = Run("tool=node@24");
+
+        Assert.Equal("24.0", VersionOf(result.StdOut));
+        Assert.Equal(["node@24"], Installs());
+        Assert.Empty(Asked());
+    }
+
+    [Fact]
+    public void A_version_mise_lets_through_without_a_release_date_is_not_adopted_and_the_check_says_so()
+    {
+        Run("tool=node@24");
+        Refreshing("24.4:9");
+        With(("FAKE_UNDATED", "24.5"));
+
+        var result = Run("tool=node@24");
+
+        Assert.Equal(0, result.ExitCode);
+        Assert.Equal("24.0", VersionOf(result.StdOut));
+        Assert.Equal(["node@24"], Installs());
+        Assert.Contains("ild: 24.5 of node@24 has no release date ILD can read", result.StdErr);
+    }
+
+    [Fact]
+    public void A_list_of_versions_that_cannot_be_read_adopts_nothing_and_the_check_says_so()
+    {
+        Run("tool=node@24");
+        Refreshing("24.5:9");
+        With(("FAKE_LS_FAIL", "1"));
+
+        var result = Run("tool=node@24");
+
+        Assert.Equal("24.0", VersionOf(result.StdOut));
+        Assert.Contains("keeping 24.0", result.StdErr);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("+00:00")]
+    public void A_version_old_enough_by_a_date_with_no_zone_or_a_numeric_offset_is_adopted(string zone)
+    {
+        Run("tool=node@24");
+        Refreshing("24.5:9");
+        With(("FAKE_ZONE", zone));
+
+        Assert.Equal("24.5.0", VersionOf(Run("tool=node@24").StdOut));
+    }
+
+    [Fact]
+    public void A_latest_spec_is_adopted_once_a_version_of_it_is_old_enough_and_not_before()
+    {
+        Run("tool=node@latest");
+        Refreshing("24.5:3");
+        Assert.Equal("1.0", VersionOf(Run("tool=node@latest").StdOut));
+
+        Refreshing("24.5:9");
+        var result = Run("tool=node@latest");
+
+        Assert.Equal("24.5.0", VersionOf(result.StdOut));
+        Assert.DoesNotContain("no release date", result.StdErr);
+    }
+
+    [Fact]
+    public void A_rust_channel_keeps_its_first_install_and_is_not_asked_about_or_warned_of()
+    {
+        Run("tool=rust@stable");
+        With(("ILD_TOOLS_REFRESH_SECONDS", "0"), ("FAKE_LATEST", "stable"));
+
+        var result = Run("tool=rust@stable");
+
+        Assert.Equal(0, result.ExitCode);
+        Assert.Equal(["rust@stable"], Installs());
+        Assert.Empty(Asked());
+        Assert.DoesNotContain("ild:", result.StdErr);
+    }
+
+    [Fact]
+    public void A_young_version_with_a_zone_less_date_is_still_not_adopted()
+    {
+        Run("tool=node@24");
+        Refreshing("24.5:3");
+        With(("FAKE_ZONE", ""));
+
+        Assert.Equal("24.0", VersionOf(Run("tool=node@24").StdOut));
+    }
+
+    [Fact]
+    public void A_version_without_a_release_date_is_adopted_when_the_minimum_age_is_zero()
+    {
+        Run("tool=node@24");
+        Refreshing("24.4:9", "0");
+        With(("FAKE_LATEST", "24.5"), ("FAKE_UNDATED", "24.5"));
+
+        Assert.Equal("24.5.0", VersionOf(Run("tool=node@24").StdOut));
     }
 }

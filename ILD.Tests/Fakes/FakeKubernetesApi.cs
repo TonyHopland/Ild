@@ -286,8 +286,12 @@ internal sealed class FakeKubernetesApi : IAsyncDisposable
         }
     }
 
+    /// <summary>When set, listing pods fails with this status.</summary>
+    public int? ListPodsStatus { get; set; }
+
     private IResult List(HttpContext http, string ns, string kind)
     {
+        if (kind == "pods" && ListPodsStatus is { } failing) return Failure(failing, "InternalError", "listing failed");
         var selector = http.Request.Query["labelSelector"].ToString()
             .Split(',', StringSplitOptions.RemoveEmptyEntries)
             .Select(pair => pair.Split('=', 2))

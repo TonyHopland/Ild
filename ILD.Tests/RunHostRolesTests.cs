@@ -54,6 +54,86 @@ public class RunHostRolesTests
     }
 
     [Fact]
+    public async Task The_sweeper_prunes_the_toolchain_store_on_its_schedule_with_the_repositories_ILD_has()
+    {
+        var repository = Guid.NewGuid();
+        var pruned = new List<IReadOnlySet<Guid>>();
+        var twice = new TaskCompletionSource();
+        var sweep = SweepWithStore(prunes: true);
+        sweep.Setup(s => s.PruneToolStoreAsync(It.IsAny<IReadOnlySet<Guid>>(), It.IsAny<CancellationToken>()))
+            .Callback((IReadOnlySet<Guid> repositories, CancellationToken _) => { lock (pruned) { pruned.Add(repositories); if (pruned.Count == 2) twice.TrySetResult(); } })
+            .Returns(Task.CompletedTask);
+        var sweeper = new RunHostSweeper(sweep.Object, _ => Task.FromResult<IReadOnlySet<Guid>>(new HashSet<Guid>()), null, _ => Task.FromResult<IReadOnlySet<Guid>>(new HashSet<Guid> { repository }))
+        {
+            PruneStart = TimeSpan.FromMilliseconds(10),
+            PruneInterval = TimeSpan.FromMilliseconds(50),
+        };
+
+        await sweeper.StartAsync(Ct);
+        await twice.Task.WaitAsync(TimeSpan.FromSeconds(10), Ct);
+        await sweeper.StopAsync(Ct);
+
+        Assert.All(pruned, p => Assert.Equal([repository], p));
+    }
+
+    [Fact]
+    public async Task The_sweeper_does_not_prune_a_store_that_is_not_pruned_or_without_the_repositories_to_compare_against()
+    {
+        var off = SweepWithStore(prunes: false);
+        var offSweeper = new RunHostSweeper(off.Object, _ => Task.FromResult<IReadOnlySet<Guid>>(new HashSet<Guid>()), null, _ => Task.FromResult<IReadOnlySet<Guid>>(new HashSet<Guid>()))
+        {
+            PruneStart = TimeSpan.FromMilliseconds(10),
+            PruneInterval = TimeSpan.FromMilliseconds(20),
+        };
+        await offSweeper.StartAsync(Ct);
+        await Task.Delay(300, Ct);
+        await offSweeper.StopAsync(Ct);
+        off.Verify(s => s.PruneToolStoreAsync(It.IsAny<IReadOnlySet<Guid>>(), It.IsAny<CancellationToken>()), Times.Never);
+
+        var unknown = SweepWithStore(prunes: true);
+        var unknownSweeper = new RunHostSweeper(unknown.Object, _ => Task.FromResult<IReadOnlySet<Guid>>(new HashSet<Guid>()))
+        {
+            PruneStart = TimeSpan.FromMilliseconds(10),
+            PruneInterval = TimeSpan.FromMilliseconds(20),
+        };
+        await unknownSweeper.StartAsync(Ct);
+        await Task.Delay(300, Ct);
+        await unknownSweeper.StopAsync(Ct);
+        unknown.Verify(s => s.PruneToolStoreAsync(It.IsAny<IReadOnlySet<Guid>>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task A_prune_that_throws_is_logged_and_the_next_pass_still_runs()
+    {
+        var log = new RecordingLogger<RunHostSweeper>();
+        var twice = new TaskCompletionSource();
+        var calls = 0;
+        var sweep = SweepWithStore(prunes: true);
+        sweep.Setup(s => s.PruneToolStoreAsync(It.IsAny<IReadOnlySet<Guid>>(), It.IsAny<CancellationToken>()))
+            .Callback(() => { if (Interlocked.Increment(ref calls) == 2) twice.TrySetResult(); })
+            .ThrowsAsync(new InvalidOperationException("boom"));
+        var sweeper = new RunHostSweeper(sweep.Object, _ => Task.FromResult<IReadOnlySet<Guid>>(new HashSet<Guid>()), log, _ => Task.FromResult<IReadOnlySet<Guid>>(new HashSet<Guid>()))
+        {
+            PruneStart = TimeSpan.FromMilliseconds(10),
+            PruneInterval = TimeSpan.FromMilliseconds(50),
+        };
+
+        await sweeper.StartAsync(Ct);
+        await twice.Task.WaitAsync(TimeSpan.FromSeconds(10), Ct);
+        await sweeper.StopAsync(Ct);
+
+        Assert.Contains(log.Warnings, w => w.Contains("Pruning the toolchain store failed", StringComparison.Ordinal));
+    }
+
+    private static Mock<IRunSweep> SweepWithStore(bool prunes)
+    {
+        var sweep = new Mock<IRunSweep>();
+        sweep.SetupGet(s => s.SweepInterval).Returns(TimeSpan.FromMinutes(10));
+        sweep.SetupGet(s => s.PrunesToolStore).Returns(prunes);
+        return sweep;
+    }
+
+    [Fact]
     public async Task The_sweeper_of_a_backend_without_a_sweep_does_nothing()
     {
         var sweeper = new RunHostSweeper(null, _ => throw new InvalidOperationException("nothing to sweep"));

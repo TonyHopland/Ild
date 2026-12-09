@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Logging;
 using Moq;
 using ILD.Core.Services.Interfaces;
 using ILD.Data.Stores.Interfaces;
@@ -1451,7 +1452,7 @@ public sealed class ContainerRunHostTests : IAsyncLifetime
 
     private const string AgentNodeLine = """{"kind":"agentnode","spec":"node@24","version":"24.22.2","path":["/opt/ild-tools/mise/installs/node/24/bin"],"env":{}}""";
     private const string NodeLine = """{"kind":"tool","spec":"node@20","version":"20.19.1","path":["/opt/ild-toolchains/mise/installs/node/20.19.1/bin"],"env":{}}""";
-    private static readonly string PrettierFolder = RunToolStore.RepositoryFolder([new RunTool("npm:prettier", "3")], false);
+    private static readonly string PrettierFolder = RunToolStore.RepositoryFolder([new RunTool("npm:prettier", "3")], false, ["node@20.19.1"]);
     private static string PrettierLine(string folder)
         => $$$"""{"kind":"tool","spec":"npm:prettier@3","version":"3.3.0","path":["{{{folder}}}/mise/installs/npm-prettier/3.3.0/bin"],"env":{}}""";
     private const string PrettierToml = "[tools]\n\"npm:prettier\" = \"3\"\n";
@@ -2873,5 +2874,320 @@ public sealed class ContainerRunHostTests : IAsyncLifetime
 
         var leftovers = await host.ListLeftoversAsync(new HashSet<Guid>(), TestContext.Current.CancellationToken);
         Assert.Contains(leftovers, l => l.Location == name);
+    }
+
+    // -- Refreshing and pruning the store ---------------------------------------------------------------------------------
+
+    private sealed record PruneRun(string Container, IReadOnlyList<string> Command, string Script);
+
+    // Answers the prune installers with what the script would print and records what each was told; other installers as AnswerInstaller does.
+    private List<PruneRun> AnswerPrune(Func<PruneRun, string>? output = null, params string[] installLines)
+    {
+        var prunes = new List<PruneRun>();
+        _api.OnExec = async e =>
+        {
+            var script = e.WantsStdin ? System.Text.Encoding.UTF8.GetString(await e.ReadStdinToEndAsync()) : "";
+            if (e.Container.StartsWith("ild-tools-", StringComparison.Ordinal))
+            {
+                if (e.Command.Contains("prune"))
+                {
+                    var run = new PruneRun(e.Container, e.Command, script);
+                    lock (prunes) prunes.Add(run);
+                    await e.WriteStdoutAsync((output?.Invoke(run) ?? "") + "\n");
+                }
+                else
+                {
+                    var root = _api.Container(e.Container)!["Env"]!.AsArray().Select(v => v!.GetValue<string>()).Single(v => v.StartsWith("ILD_TOOLS_ROOT=", StringComparison.Ordinal))["ILD_TOOLS_ROOT=".Length..];
+                    await e.WriteStdoutAsync(string.Join('\n', installLines.Where(l => l.Contains($"\"{root}/", StringComparison.Ordinal))) + "\n");
+                }
+            }
+            await e.ExitAsync(0);
+        };
+        return prunes;
+    }
+
+    [Fact]
+    public async Task Pruning_tells_each_zones_installer_every_store_path_an_active_runs_environment_names()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var host = NewHost(Options(), [Claude]);
+        var prunes = AnswerPrune(null, AgentNodeLine, NodeLine, ClaudeLine);
+        await CreateRunAsync(host, _run, MakeBaseRepository("base", ("package.json", "{}"), (".nvmrc", "v20\n")));
+        prunes.Clear();
+        _api.SeedToolsVolume($"ild-tools-repo-{Repo:N}");
+
+        await host.PruneToolStoreAsync(new HashSet<Guid> { Repo }, ct);
+
+        Assert.Equal(3, prunes.Count);
+        foreach (var prune in prunes)
+        {
+            Assert.Contains("ILD_KEEP='", prune.Script);
+            Assert.Contains("/opt/ild-toolchains/mise/installs/node/20.19.1/bin", prune.Script);
+            Assert.Contains("/opt/ild-tools/agents/claude-code/2.1.0/wrap", prune.Script);
+            Assert.Contains("/opt/ild-tools/mise/installs/node/24/bin", prune.Script);
+            Assert.DoesNotContain("/.local/bin", prune.Script);
+            Assert.Contains("unused-days=30", prune.Command);
+        }
+        Assert.Contains(prunes, p => p.Command.Contains("folders"));
+        Assert.DoesNotContain(_api.Containers(), c => c.StartsWith("ild-tools-", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task Pruning_names_the_paths_of_stopped_runs_and_of_other_ilds_runs_too()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var host = NewHost(Options(), [Claude]);
+        var prunes = AnswerPrune();
+        _api.Seed("containers", "ild-run-" + Guid.NewGuid().ToString("N"), "another-ild", Guid.NewGuid(), running: false);
+        var other = _api.Container(_api.Containers().Single(c => c.StartsWith("ild-run-", StringComparison.Ordinal)))!;
+        other["Env"] = new System.Text.Json.Nodes.JsonArray("PATH=/opt/ild-toolchains/mise/installs/go/1.22.1/bin:/usr/bin", "DOTNET_ROOT=/opt/ild-repo-tools/abc/mise/installs/dotnet/10.0.1");
+
+        await host.PruneToolStoreAsync(new HashSet<Guid>(), ct);
+
+        Assert.NotEmpty(prunes);
+        Assert.All(prunes, p =>
+        {
+            Assert.Contains("/opt/ild-toolchains/mise/installs/go/1.22.1/bin", p.Script);
+            Assert.Contains("/opt/ild-repo-tools/abc/mise/installs/dotnet/10.0.1", p.Script);
+        });
+    }
+
+    [Fact]
+    public async Task Nothing_is_pruned_when_the_paths_in_use_cannot_be_listed()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var host = NewHost(Options(), [Claude]);
+        var prunes = AnswerPrune();
+        _api.ContainerListStatus = 500;
+
+        await host.PruneToolStoreAsync(new HashSet<Guid>(), ct);
+
+        Assert.Empty(prunes);
+        Assert.Contains(_log.Warnings, w => w.Contains("not pruned", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task The_zone_of_a_repository_ILD_no_longer_has_is_pruned_as_an_orphan_and_its_volume_deleted_once_emptied()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var host = NewHost(Options(), [Claude]);
+        var gone = Guid.NewGuid();
+        var volume = $"ild-tools-repo-{gone:N}";
+        _api.SeedToolsVolume(volume);
+        _api.SeedToolsVolume($"ild-tools-repo-{Repo:N}");
+        var prunes = AnswerPrune(p => p.Command.Contains("orphan") ? """{"kind":"zone","path":"/opt/ild-repo-tools","bytes":1024}""" : "");
+
+        await host.PruneToolStoreAsync(new HashSet<Guid> { Repo }, ct);
+
+        Assert.Single(prunes, p => p.Command.Contains("orphan"));
+        Assert.Contains($"volumes/{volume}", _api.Deleted);
+        Assert.Contains($"ild-tools-repo-{Repo:N}", _api.Volumes());
+        Assert.DoesNotContain(volume, _api.Volumes());
+    }
+
+    [Fact]
+    public async Task The_zone_a_container_still_mounts_is_not_removed_even_when_ILD_no_longer_has_its_repository()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var host = NewHost(Options(), [Claude]);
+        var gone = Guid.NewGuid();
+        var volume = $"ild-tools-repo-{gone:N}";
+        _api.SeedToolsVolume(volume);
+        _api.Seed("containers", "ild-run-" + Guid.NewGuid().ToString("N"), "another-ild", Guid.NewGuid(), running: false);
+        _api.Container(_api.Containers().Single(c => c.StartsWith("ild-run-", StringComparison.Ordinal)))!["HostConfig"] =
+            new System.Text.Json.Nodes.JsonObject { ["Binds"] = new System.Text.Json.Nodes.JsonArray($"{volume}:/opt/ild-repo-tools:ro") };
+        var prunes = AnswerPrune(p => p.Command.Contains("orphan") ? """{"kind":"zone","path":"/opt/ild-repo-tools","bytes":1}""" : "");
+
+        await host.PruneToolStoreAsync(new HashSet<Guid>(), ct);
+
+        Assert.DoesNotContain(prunes, p => p.Command.Contains("orphan"));
+        Assert.Contains(volume, _api.Volumes());
+    }
+
+    [Fact]
+    public async Task A_zone_that_is_not_yet_idle_is_left_with_its_volume()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var host = NewHost(Options(), [Claude]);
+        var volume = $"ild-tools-repo-{Guid.NewGuid():N}";
+        _api.SeedToolsVolume(volume);
+        AnswerPrune();
+
+        await host.PruneToolStoreAsync(new HashSet<Guid>(), ct);
+
+        Assert.Contains(volume, _api.Volumes());
+    }
+
+    [Fact]
+    public async Task Pruning_is_off_with_the_setting_and_logs_what_it_removed_otherwise()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var off = NewHost(Options() with { ToolchainsUnused = null }, [Claude]);
+        var prunes = AnswerPrune();
+        Assert.False(off.PrunesToolStore);
+        await off.PruneToolStoreAsync(new HashSet<Guid>(), ct);
+        Assert.Empty(prunes);
+
+        using var on = NewHost(Options(), [Claude]);
+        AnswerPrune(p => p.Command.Contains("folders") ? "" : """{"kind":"removed","path":"/opt/ild-toolchains/mise/installs/node/20.1.0","bytes":2097152}""");
+        Assert.True(on.PrunesToolStore);
+        await on.PruneToolStoreAsync(new HashSet<Guid>(), ct);
+
+        Assert.Contains(_log.At(LogLevel.Information), l => l.Contains("Removed /opt/ild-toolchains/mise/installs/node/20.1.0 from the toolchain store (2Mi)", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task A_zone_asked_for_again_after_a_day_is_installed_into_again_so_a_refresh_reaches_new_runs()
+    {
+        var clock = new ManualTimeProvider();
+        using var host = NewHost(Options(), [Claude], clock);
+        var installs = AnswerInstaller(AgentNodeLine, ClaudeLine);
+        var repo = MakeBaseRepository("base", ("README.md", "x"));
+
+        await host.WarmAgentToolsAsync(TestContext.Current.CancellationToken);
+        await CreateRunAsync(host, _run, repo);
+        Assert.Single(installs);
+
+        clock.Advance(TimeSpan.FromHours(23));
+        await CreateRunAsync(host, Guid.NewGuid(), repo);
+        Assert.Single(installs);
+
+        clock.Advance(TimeSpan.FromHours(2));
+        await CreateRunAsync(host, Guid.NewGuid(), repo);
+        Assert.Equal(2, installs.Count);
+    }
+
+    [Fact]
+    public async Task With_refresh_and_pruning_both_off_the_zone_is_still_asked_for_again_after_a_day_for_another_ILD_that_prunes()
+    {
+        var clock = new ManualTimeProvider();
+        using var host = NewHost(Options() with { ToolchainsRefresh = null, ToolchainsUnused = null }, [Claude], clock);
+        var installs = AnswerInstaller(AgentNodeLine, ClaudeLine);
+        var repo = MakeBaseRepository("base", ("README.md", "x"));
+
+        await CreateRunAsync(host, _run, repo);
+        clock.Advance(TimeSpan.FromHours(23));
+        await CreateRunAsync(host, Guid.NewGuid(), repo);
+        Assert.Single(installs);
+
+        clock.Advance(TimeSpan.FromHours(2));
+        await CreateRunAsync(host, Guid.NewGuid(), repo);
+        Assert.Equal(2, installs.Count);
+    }
+
+    [Fact]
+    public async Task The_refresh_interval_reaches_the_installer_and_an_interval_of_hours_expires_the_cache_sooner()
+    {
+        var clock = new ManualTimeProvider();
+        using var host = NewHost(Options() with { ToolchainsRefresh = TimeSpan.FromHours(6) }, [Claude], clock);
+        var seen = new List<string>();
+        _api.OnExec = async e =>
+        {
+            if (e.WantsStdin) await e.ReadStdinToEndAsync();
+            if (e.Container.StartsWith("ild-tools-", StringComparison.Ordinal))
+            {
+                lock (seen) seen.AddRange(_api.Container(e.Container)!["Env"]!.AsArray().Select(v => v!.GetValue<string>()).Where(v => v.StartsWith("ILD_TOOLS_REFRESH_SECONDS=", StringComparison.Ordinal)));
+                await e.WriteStdoutAsync(AgentNodeLine + "\n" + ClaudeLine + "\n");
+            }
+            await e.ExitAsync(0);
+        };
+        var repo = MakeBaseRepository("base", ("README.md", "x"));
+
+        await CreateRunAsync(host, _run, repo);
+        clock.Advance(TimeSpan.FromHours(7));
+        await CreateRunAsync(host, Guid.NewGuid(), repo);
+
+        Assert.Equal(["ILD_TOOLS_REFRESH_SECONDS=21600", "ILD_TOOLS_REFRESH_SECONDS=21600"], seen);
+    }
+
+    [Fact]
+    public async Task A_refresh_that_fails_in_the_installer_is_logged_and_the_run_still_starts()
+    {
+        using var host = NewHost(Options(), [Claude]);
+        _api.OnExec = async e =>
+        {
+            if (e.WantsStdin) await e.ReadStdinToEndAsync();
+            if (e.Container.StartsWith("ild-tools-", StringComparison.Ordinal))
+            {
+                await e.WriteStdoutAsync(AgentNodeLine + "\n" + ClaudeLine + "\n");
+                await e.WriteStderrAsync("ild: could not check what node@24 resolves to now; keeping 24.22.2\n");
+            }
+            await e.ExitAsync(0);
+        };
+
+        await CreateRunAsync(host, _run, MakeBaseRepository("base", ("README.md", "x")));
+
+        Assert.Contains(_log.Warnings, w => w.Contains("could not check what node@24 resolves to now; keeping 24.22.2", StringComparison.Ordinal));
+        Assert.NotNull(_api.Container(Name(_run)));
+    }
+
+    [Fact]
+    public async Task A_refreshed_toolchain_is_logged_with_both_versions()
+    {
+        using var host = NewHost(Options(), [Claude]);
+        _api.OnExec = async e =>
+        {
+            if (e.WantsStdin) await e.ReadStdinToEndAsync();
+            if (e.Container.StartsWith("ild-tools-", StringComparison.Ordinal))
+                await e.WriteStdoutAsync("""{"kind":"refreshed","spec":"node@24","from":"24.1.0","to":"24.2.0"}""" + "\n" + AgentNodeLine + "\n" + ClaudeLine + "\n");
+            await e.ExitAsync(0);
+        };
+
+        await CreateRunAsync(host, _run, MakeBaseRepository("base", ("README.md", "x")));
+
+        Assert.Contains(_log.At(LogLevel.Information), l => l.Contains("moved node@24 from 24.1.0 to 24.2.0; runs already started keep 24.1.0", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task A_repositorys_tools_get_a_folder_of_their_own_for_each_version_of_the_toolchains_they_are_installed_against()
+    {
+        using var host = NewHost(Options(), []);
+        var installs = AnswerInstaller(NodeLine, PrettierLine(PrettierFolder));
+        var repo = MakeBaseRepository("base", ("package.json", "{}"), ("mise.toml", PrettierToml));
+
+        await CreateRunAsync(host, _run, repo);
+
+        // The installer's zone is the folder named for node 20.19.1, which the toolchains installer reported.
+        Assert.Equal(2, installs.Count);
+        Assert.Contains(BindsOf(_api.Container(Name(_run))!), b => b.StartsWith($"ild-tools-repo-{Repo:N}:", StringComparison.Ordinal));
+        Assert.NotEqual(
+            RunToolStore.RepositoryFolder([new RunTool("npm:prettier", "3")], false, ["python@3.12.1"]),
+            RunToolStore.RepositoryFolder([new RunTool("npm:prettier", "3")], false, ["python@3.12.2"]));
+        Assert.Equal(
+            RunToolStore.RepositoryFolder([new RunTool("npm:prettier", "3")], false, ["node@20.1.0", "python@3.12.1"]),
+            RunToolStore.RepositoryFolder([new RunTool("npm:prettier", "3")], false, ["python@3.12.1", "node@20.1.0"]));
+    }
+
+    [Fact]
+    public async Task What_a_chats_commands_were_given_is_kept_by_a_prune_though_the_chat_container_does_not_name_it()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var host = NewHost(Options(), []);
+        AnswerInstaller(NodeLine);
+        var chat = Guid.NewGuid();
+        await host.CreateChatFolderAsync(chat, "/unused", ct);
+        await host.AddChatToolsAsync(ChatFolder(chat), MakeBaseRepository("base", ("package.json", "{}"), (".nvmrc", "v20\n")), ct);
+        var prunes = AnswerPrune();
+
+        await host.PruneToolStoreAsync(new HashSet<Guid>(), ct);
+
+        Assert.NotEmpty(prunes);
+        Assert.All(prunes, p => Assert.Contains("/opt/ild-toolchains/mise/installs/node/20.19.1/bin", p.Script));
+    }
+
+    [Fact]
+    public async Task A_failure_deleting_an_emptied_zone_is_logged_and_the_pass_goes_on()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var host = NewHost(Options(), []);
+        var volume = $"ild-tools-repo-{Guid.NewGuid():N}";
+        _api.SeedToolsVolume(volume);
+        AnswerPrune(p => p.Command.Contains("orphan") ? """{"kind":"zone","path":"/opt/ild-repo-tools","bytes":1}""" : "");
+        _api.VolumeDeleteStatus = 500;
+
+        await host.PruneToolStoreAsync(new HashSet<Guid>(), ct);
+
+        Assert.Contains(_log.Warnings, w => w.Contains("Could not delete the emptied toolchain store zone", StringComparison.Ordinal));
+        Assert.Contains(volume, _api.Volumes());
     }
 }

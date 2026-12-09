@@ -633,7 +633,28 @@ public abstract class ExecRunHost(IProcessRunner runner, ILogger? logger) : IRun
     /// <summary>Where the zone is kept, for the log.</summary>
     protected abstract string ToolZoneName(RunToolMount zone);
 
-    private readonly ConcurrentDictionary<string, RunToolEnvironment> _toolZones = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, (RunToolEnvironment Environment, DateTimeOffset At)> _toolZones = new(StringComparer.Ordinal);
+
+    /// <summary>How often the loose specs of the store are looked at again; null for never (<see cref="RunHostOptions.ToolchainsRefreshSetting"/>).</summary>
+    protected virtual TimeSpan? ToolRefresh => null;
+
+    /// <summary>Days a version must have been published before a refresh adopts it; 0 for no wait (<see cref="RunHostOptions.ToolchainsMinReleaseAgeSetting"/>).</summary>
+    protected virtual int ToolMinReleaseAgeDays => 0;
+
+    /// <summary>How long anything in the store may go unasked for before it is pruned; null when the store is never pruned (<see cref="RunHostOptions.ToolchainsUnusedSetting"/>).</summary>
+    protected virtual TimeSpan? ToolUnused => null;
+
+    // What a zone gave is asked for again after this long, so a refresh and a new credential provider reach runs started later, and the
+    // stamps pruning reads stay fresh: a day at most, however long the refresh interval is.
+    private TimeSpan ToolZoneLife => ToolRefresh is { } refresh && refresh < TimeSpan.FromDays(1) ? refresh : TimeSpan.FromDays(1);
+
+    private bool Known(string key, out RunToolEnvironment environment)
+    {
+        environment = null!;
+        if (!_toolZones.TryGetValue(key, out var entry) || Time.GetUtcNow() - entry.At >= ToolZoneLife) return false;
+        environment = entry.Environment;
+        return true;
+    }
     private readonly SemaphoreSlim _toolsGate = new(1, 1);
 
     /// <summary>
@@ -658,7 +679,7 @@ public abstract class ExecRunHost(IProcessRunner runner, ILogger? logger) : IRun
             if (repositoryId is not { } repository)
                 Logger?.LogInformation("{Owner} names {Tools}, which only a run's repository holds; it does not get them", label, string.Join(", ", others));
             else
-                repositoryZone = await ToolZoneAsync(label, new RunToolMount(RunToolZone.Repository, repository), RunToolStore.RepositoryFolder(others, plan.IgnoreScripts),
+                repositoryZone = await ToolZoneAsync(label, new RunToolMount(RunToolZone.Repository, repository), RunToolStore.RepositoryFolder(others, plan.IgnoreScripts, toolchainZone?.Installed),
                     RunToolStore.Arguments(others, []), plan.IgnoreScripts, toolchainZone, ct);
         }
 
@@ -719,12 +740,12 @@ public abstract class ExecRunHost(IProcessRunner runner, ILogger? logger) : IRun
         string label, RunToolMount zone, string root, IReadOnlyList<string> arguments, bool ignoreScripts, RunToolEnvironment? toolchains, CancellationToken ct)
     {
         var key = string.Join('\n', [zone.Zone.ToString(), zone.RepositoryId.ToString("N"), root, .. arguments]);
-        if (_toolZones.TryGetValue(key, out var known)) return known;
+        if (Known(key, out var known)) return known;
 
         await _toolsGate.WaitAsync(ct);
         try
         {
-            if (_toolZones.TryGetValue(key, out known)) return known;
+            if (Known(key, out known)) return known;
             await PrepareToolZoneAsync(zone, ct);
             if (toolchains is not null) await PrepareToolZoneAsync(new RunToolMount(RunToolZone.Toolchains), ct);
 
@@ -734,7 +755,7 @@ public abstract class ExecRunHost(IProcessRunner runner, ILogger? logger) : IRun
             var installer = new ToolInstaller(
                 zone,
                 toolchains is null ? null : new RunToolMount(RunToolZone.Toolchains),
-                [.. RunToolStore.InstallerEnvironment(root, ignoreScripts), .. toolchains?.ForInstaller() ?? [], .. InstallerNetwork(scope)]);
+                [.. RunToolStore.InstallerEnvironment(root, ignoreScripts, ToolRefresh, ToolMinReleaseAgeDays), .. toolchains?.ForInstaller() ?? [], .. InstallerNetwork(scope)]);
             Refusals?.Begin(scope);
             RunToolEnvironment environment;
             try
@@ -747,7 +768,8 @@ public abstract class ExecRunHost(IProcessRunner runner, ILogger? logger) : IRun
             }
             environment = environment with { Mounts = [zone] };
             Logger?.LogInformation("{Owner} has {Installed}", label, string.Join(", ", environment.Installed));
-            return _toolZones[key] = environment;
+            _toolZones[key] = (environment, Time.GetUtcNow());
+            return environment;
         }
         finally
         {
@@ -769,7 +791,152 @@ public abstract class ExecRunHost(IProcessRunner runner, ILogger? logger) : IRun
             throw new InvalidOperationException($"could not install the run's toolchains ({string.Join(", ", arguments)}) in the toolchain store: {tail}"
                 + (refused.Count == 0 ? "" : $"\nthe egress proxy refused {string.Join(", ", refused)}; allow these hosts in the Installers scope of Settings → Network"));
         }
+        LogInstallerNotes(result.StdErr);
+        foreach (var (spec, from, to) in RunToolStore.ParseRefreshed(result.StdOut))
+            Logger?.LogInformation("The toolchain store moved {Spec} from {From} to {To}; runs already started keep {From}", spec, from, to, from);
         return RunToolStore.Parse(result.StdOut, root);
+    }
+
+    // What the script says on stderr about itself ("ild: …": a check that could not be made, a prune that waits) is for the log.
+    private void LogInstallerNotes(string stderr)
+    {
+        foreach (var line in stderr.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+            if (line.StartsWith("ild: ", StringComparison.Ordinal))
+                Logger?.LogWarning("Toolchain store: {Note}", line[5..]);
+    }
+
+    // -- Pruning the store -------------------------------------------------------
+
+    /// <summary>Whether the sweep prunes the store: runs use it and pruning is not switched off.</summary>
+    public bool PrunesToolStore => UsesToolStore && ToolUnused is not null;
+
+    /// <summary>The store paths in the environment of every run, chat, sign-in and installer of any ILD on this engine or namespace: what pruning must leave. Throws when the host cannot list them.</summary>
+    protected abstract Task<IReadOnlyList<string>> ActiveToolPathsAsync(CancellationToken ct);
+
+    /// <summary>Whether every repository's zone is a folder of one claim, which one installer can mount whole (Kubernetes), rather than a volume each.</summary>
+    protected virtual bool RepositoryZonesAreOneMount => false;
+
+    /// <summary>The repositories that have a zone of their own, where each is a volume of its own.</summary>
+    protected virtual Task<IReadOnlyList<Guid>> ListRepositoryZonesAsync(CancellationToken ct) => Task.FromResult<IReadOnlyList<Guid>>([]);
+
+    /// <summary>The repositories whose zone a container or pod mounts now, of any ILD: their zones are not removed, whatever this ILD's repositories are. Throws when the host cannot list them.</summary>
+    protected virtual Task<IReadOnlySet<Guid>> RepositoriesInUseAsync(CancellationToken ct) => Task.FromResult<IReadOnlySet<Guid>>(new HashSet<Guid>());
+
+    /// <summary>Delete the emptied zone of a repository ILD no longer has; one a container still mounts is left.</summary>
+    protected virtual Task DeleteRepositoryZoneAsync(Guid repository, CancellationToken ct) => Task.CompletedTask;
+
+    /// <summary>
+    /// Removes from the store what no manifest and no active run names any more, what nothing has asked for in the unused period,
+    /// the install caches, and the zones of repositories not in <paramref name="repositories"/>. Each zone is pruned by an installer
+    /// that mounts only it. Nothing is pruned when the paths in use cannot be listed. Never throws.
+    /// </summary>
+    public async Task PruneToolStoreAsync(IReadOnlySet<Guid> repositories, CancellationToken ct = default)
+    {
+        if (!PrunesToolStore) return;
+        IReadOnlyList<string> keep;
+        try
+        {
+            keep = [.. await ActiveToolPathsAsync(ct), .. ChatPathsInUse()];
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException and not OutOfMemoryException)
+        {
+            Logger?.LogWarning(ex, "Could not list what runs use of the toolchain store, so it is not pruned now");
+            return;
+        }
+
+        var days = (int)Math.Ceiling(ToolUnused!.Value.TotalDays);
+        var removed = new List<RunToolStore.Pruned>();
+        async Task<RunToolStore.PruneOutput?> PruneAsync(RunToolMount zone, string root, IReadOnlyList<string> arguments)
+        {
+            try
+            {
+                var output = await PruneZoneAsync(zone, root, arguments, keep, ct);
+                removed.AddRange(output.Removed);
+                return output;
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException and not OutOfMemoryException)
+            {
+                Logger?.LogWarning(ex, "Could not prune the {Zone} zone of the toolchain store, {Name}; the next pass tries again", zone.Zone, ToolZoneName(zone));
+                return null;
+            }
+        }
+
+        await PruneAsync(new RunToolMount(RunToolZone.Agents), RunToolStore.Root, RunToolStore.PruneArguments("", days));
+        await PruneAsync(new RunToolMount(RunToolZone.Toolchains), RunToolStore.ToolchainsRoot, RunToolStore.PruneArguments("", days));
+
+        // A repository ILD has, or whose zone a container or pod mounts, is never an orphan; where that cannot be told, no zone is removed.
+        IReadOnlySet<Guid> live;
+        try
+        {
+            live = new HashSet<Guid>(repositories.Concat(await RepositoriesInUseAsync(ct)));
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException and not OutOfMemoryException)
+        {
+            Logger?.LogWarning(ex, "Could not list the repositories' zones that runs mount; the repositories' zones of the toolchain store are not pruned now");
+            return;
+        }
+
+        IReadOnlyList<Guid> zones;
+        if (RepositoryZonesAreOneMount)
+        {
+            // One installer over every zone removes the orphans and says which remain; each of those is pruned through a mount of its own, as a run has it.
+            var all = await PruneAsync(new RunToolMount(RunToolZone.Repositories), RunToolStore.RepositoryToolsRoot, RunToolStore.PruneArguments("zones", days, live));
+            zones = all?.Present ?? [];
+        }
+        else
+        {
+            try
+            {
+                zones = await ListRepositoryZonesAsync(ct);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException and not OutOfMemoryException)
+            {
+                Logger?.LogWarning(ex, "Could not list the repositories' zones of the toolchain store; they are not pruned now");
+                zones = [];
+            }
+        }
+
+        foreach (var repository in zones)
+        {
+            var zone = new RunToolMount(RunToolZone.Repository, repository);
+            if (live.Contains(repository))
+                await PruneAsync(zone, RunToolStore.RepositoryToolsRoot, RunToolStore.PruneArguments("folders", days));
+            else if (!RepositoryZonesAreOneMount && await PruneAsync(zone, RunToolStore.RepositoryToolsRoot, RunToolStore.PruneArguments("orphan", days)) is { } orphan
+                && orphan.Removed.Any(p => p.EmptiedZone))
+            {
+                try
+                {
+                    await DeleteRepositoryZoneAsync(repository, ct);
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException and not OutOfMemoryException)
+                {
+                    Logger?.LogWarning(ex, "Could not delete the emptied toolchain store zone of repository {Repository}; the next pass tries again", repository);
+                }
+            }
+        }
+
+        if (removed.Count > 0)
+            Logger?.LogInformation("Pruned the toolchain store: removed {Count} items, {Size}", removed.Count, RunTermination.FormatBytes(removed.Sum(r => r.Bytes)));
+    }
+
+    private async Task<RunToolStore.PruneOutput> PruneZoneAsync(
+        RunToolMount zone, string root, IReadOnlyList<string> arguments, IReadOnlyList<string> keep, CancellationToken ct)
+    {
+        await PrepareToolZoneAsync(zone, ct);
+        // Nothing to download, so no egress proxy: the installer's network reaches only ILD.
+        var installer = new ToolInstaller(zone, null, RunToolStore.InstallerEnvironment(root, true));
+        return await WithToolInstallerAsync(installer, async id =>
+        {
+            using var script = new MemoryStream(Encoding.UTF8.GetBytes(RunToolStore.PruneScript(keep)));
+            var result = await ExecAsync(id, [.. ScriptFromStdin, .. arguments], script, null, ct);
+            if (!result.Success)
+                throw new InvalidOperationException($"the prune of the toolchain store failed: {string.Join('\n', result.StdErr.Trim().Split('\n').TakeLast(15))}");
+            LogInstallerNotes(result.StdErr);
+            var pruned = RunToolStore.ParsePruned(result.StdOut);
+            foreach (var item in pruned)
+                Logger?.LogInformation("Removed {Path} from the toolchain store ({Size})", item.Path, RunTermination.FormatBytes(item.Bytes));
+            return new RunToolStore.PruneOutput(pruned, RunToolStore.ParsePresent(result.StdOut));
+        }, ct);
     }
 
     /// <summary>Tries, from inside the environment and without the proxy, to connect out; true when it connected.</summary>
@@ -1774,7 +1941,21 @@ public abstract class ExecRunHost(IProcessRunner runner, ILogger? logger) : IRun
         var known = ChatToolsOf(chat);
         lock (known) tools = [.. known];
         var tooling = await ToolsForAsync($"Chat {chat}", new RunToolPlan(tools, tools.Select(t => t.ToString()).ToList()), null, ct);
-        return tooling?.For(RunPaths.ChatHome(chat)) ?? [];
+        var environment = tooling?.For(RunPaths.ChatHome(chat)) ?? [];
+        // The chat container's own environment names none of this (each command is given its PATH), so what has been handed to a chat is remembered here.
+        foreach (var path in RunToolStore.ActivePaths(environment))
+            _chatPaths[path] = Time.GetUtcNow();
+        return environment;
+    }
+
+    private readonly ConcurrentDictionary<string, DateTimeOffset> _chatPaths = new(StringComparer.Ordinal);
+
+    // The store paths this ILD has given a chat's commands, for as long as one could still be running: a command lives no longer than the chat
+    // container, which goes after its idle timeout, but a running command keeps it busy, so a week stands for "still running". With no idle timeout it is for good.
+    private IReadOnlyList<string> ChatPathsInUse()
+    {
+        var oldest = ChatIdleTimeout == TimeSpan.Zero ? DateTimeOffset.MinValue : Time.GetUtcNow() - TimeSpan.FromDays(7);
+        return [.. _chatPaths.Where(p => p.Value >= oldest).Select(p => p.Key)];
     }
 
     /// <summary>The chat's folder was deleted: forget what was kept about it.</summary>

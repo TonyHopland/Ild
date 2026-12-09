@@ -27,6 +27,56 @@ public static class RunHostOptions
     /// </summary>
     public const string ToolchainsSetting = "ILD_RUN_TOOLCHAINS";
 
+    /// <summary>How often a loose toolchain spec in the store is asked what it resolves to now: <c>1d</c>, <c>12h</c>, <c>30m</c>, or <c>off</c>.</summary>
+    public const string ToolchainsRefreshSetting = "ILD_RUN_TOOLCHAINS_REFRESH";
+
+    /// <summary>The days a toolchain, repository folder or repository zone may go unasked for before the store removes it (agent versions not asked for in 3 days go regardless): a whole number, or <c>off</c> for no pruning at all.</summary>
+    public const string ToolchainsUnusedSetting = "ILD_RUN_TOOLCHAINS_UNUSED_DAYS";
+
+    /// <summary>Days a version must have been published before a refresh moves a loose spec to it: a whole number, <c>0</c> for no wait. A first install is not held back.</summary>
+    public const string ToolchainsMinReleaseAgeSetting = "ILD_RUN_TOOLCHAINS_MIN_RELEASE_AGE";
+
+    public const int DefaultToolchainsMinReleaseAgeDays = 7;
+
+    /// <summary><see cref="ToolchainsMinReleaseAgeSetting"/>: 7 days when unset.</summary>
+    /// <exception cref="InvalidOperationException">The value is not a whole number of days from 0 to 365.</exception>
+    public static int ToolchainsMinReleaseAgeOf(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value)) return DefaultToolchainsMinReleaseAgeDays;
+        return int.TryParse(value.Trim(), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var days) && days <= 365
+            ? days
+            : throw new InvalidOperationException($"{ToolchainsMinReleaseAgeSetting} is '{value}'; it must be a whole number of days from 0 to 365 (0 for no wait).");
+    }
+
+    private static readonly TimeSpan MaxToolchainsSpan = TimeSpan.FromDays(3650);
+
+    /// <summary><see cref="ToolchainsRefreshSetting"/>: a day when unset, null when off.</summary>
+    /// <exception cref="InvalidOperationException">The value is not a number of days, hours or minutes, or off.</exception>
+    public static TimeSpan? ToolchainsRefreshOf(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value)) return TimeSpan.FromDays(1);
+        var text = value.Trim().ToLowerInvariant();
+        if (text == "off") return null;
+        if (text.Length > 1 && int.TryParse(text[..^1], System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var count) && count is > 0 and <= 5_256_000)
+        {
+            var span = text[^1] switch { 'd' => TimeSpan.FromDays(count), 'h' => TimeSpan.FromHours(count), 'm' => TimeSpan.FromMinutes(count), _ => TimeSpan.Zero };
+            if (span > TimeSpan.Zero && span <= MaxToolchainsSpan) return span;
+        }
+        throw new InvalidOperationException($"{ToolchainsRefreshSetting} is '{value}'; it must be a number of days, hours or minutes such as 1d, 12h or 30m, no more than 10 years, or off.");
+    }
+
+    /// <summary><see cref="ToolchainsUnusedSetting"/>: 30 days when unset, null when off.</summary>
+    /// <exception cref="InvalidOperationException">The value is not a whole number of days, 1 or more, or off.</exception>
+    public static TimeSpan? ToolchainsUnusedOf(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value)) return TimeSpan.FromDays(30);
+        var text = value.Trim().ToLowerInvariant();
+        if (text == "off") return null;
+        return int.TryParse(text, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var days) && days is > 0 and <= 3650
+            ? TimeSpan.FromDays(days)
+            : throw new InvalidOperationException($"{ToolchainsUnusedSetting} is '{value}'; it must be a whole number of days, from 1 to 3650, or off.");
+    }
+
     /// <summary>Minutes the shared chat container or pod may sit idle before it is removed; <c>0</c> turns the removal off.</summary>
     public const string ChatIdleTimeoutSetting = "ILD_CHAT_IDLE_TIMEOUT_MINUTES";
 

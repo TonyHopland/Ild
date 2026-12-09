@@ -26,6 +26,12 @@ namespace ILD.Api.Configuration;
 
 public static class ServiceCollectionExtensions
 {
+    private static Func<CancellationToken, Task<IReadOnlySet<Guid>>> Repositories(IServiceProvider sp) => async ct =>
+    {
+        using var scope = sp.CreateScope();
+        return await LiveRunIds.RepositoriesAsync(scope.ServiceProvider.GetRequiredService<ILD.Data.Entities.AppDbContext>(), ct);
+    };
+
     private static Func<CancellationToken, Task<IReadOnlySet<Guid>>> RetainedRuns(IServiceProvider sp) => async ct =>
     {
         using var scope = sp.CreateScope();
@@ -143,7 +149,8 @@ public static class ServiceCollectionExtensions
         services.AddHostedService(sp => new RunHostSweeper(
             sp.GetRequiredService<RunHostSelection>().Sweep,
             RetainedRuns(sp),
-            sp.GetService<ILogger<RunHostSweeper>>()));
+            sp.GetService<ILogger<RunHostSweeper>>(),
+            Repositories(sp)));
         services.AddSingleton<IRemoteGitProviderAdapter, ForgejoRemoteGitProviderAdapter>();
         services.AddSingleton<IRemoteGitProviderAdapter, GitHubRemoteGitProviderAdapter>();
         services.AddSingleton<IRemoteGitProviderAdapter, AzureDevOpsRemoteGitProviderAdapter>();

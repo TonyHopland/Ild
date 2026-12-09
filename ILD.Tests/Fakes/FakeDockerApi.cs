@@ -199,7 +199,7 @@ internal sealed class FakeDockerApi : IAsyncDisposable
     }
 
     /// <summary>Puts the objects of a run in the engine as if a run host had made them.</summary>
-    public void Seed(string kind, string name, string instance, Guid run, string managedBy = "ild")
+    public void Seed(string kind, string name, string instance, Guid run, string managedBy = "ild", bool running = true)
     {
         var labels = new Dictionary<string, string>
         {
@@ -213,7 +213,7 @@ internal sealed class FakeDockerApi : IAsyncDisposable
             {
                 case "volumes": _volumes[name] = new FakeVolume(name, labels); break;
                 case "networks": _networks[name] = new FakeNetwork(name, NextSubnet(), labels, new JsonObject()); break;
-                default: _containers[name] = new FakeContainer(name, new JsonObject(), labels) { Running = true }; break;
+                default: _containers[name] = new FakeContainer(name, new JsonObject(), labels) { Running = running }; break;
             }
         }
     }
@@ -228,6 +228,13 @@ internal sealed class FakeDockerApi : IAsyncDisposable
             ["ild/role"] = role,
         };
         lock (_gate) _containers[name] = new FakeContainer(name, new JsonObject(), labels) { Running = true };
+    }
+
+    /// <summary>Puts a volume of the toolchain store in the engine as if a run host had made it: the tools role, no instance.</summary>
+    public void SeedToolsVolume(string name)
+    {
+        var labels = new Dictionary<string, string> { ["app.kubernetes.io/managed-by"] = "ild", ["ild/role"] = "tools" };
+        lock (_gate) _volumes[name] = new FakeVolume(name, labels);
     }
 
     /// <summary>Puts an installer's network in the engine as if a run host had made it: no run label, the tools role.</summary>
@@ -428,7 +435,7 @@ internal sealed class FakeDockerApi : IAsyncDisposable
                 ("POST", ["networks", var name, "disconnect"]) => Connect(name, request, connect: false),
 
                 ("POST", ["containers", "create"]) => CreateContainer(request),
-                ("GET", ["containers", "json"]) => (200, _containers.Values.Where(c => (request.Param("all") is "true" or "1" || c.Running || c.Started) && Matches(request, c.Labels)).Select(c => new { Names = new[] { "/" + c.Name }, c.Labels }).ToList()),
+                ("GET", ["containers", "json"]) => (200, _containers.Values.Where(c => (request.Param("all") is "true" or "1" || c.Running || c.Started) && Matches(request, c.Labels)).Select(c => new { Id = c.Name, Names = new[] { "/" + c.Name }, c.Labels }).ToList()),
                 ("GET", ["containers", var name, "json"]) => InspectContainer(name),
                 ("GET", ["containers", var name, "stats"]) => !_containers.TryGetValue(name, out var measured) ? Failure(404, $"no such container: {name}") : StatsFailure is { } failure ? Failure(failure, "stats failed") : StatsAnswer(),
                 ("POST", ["containers", var name, "start"]) => StartContainer(name),
@@ -471,8 +478,12 @@ internal sealed class FakeDockerApi : IAsyncDisposable
         return (201, new { Name = name });
     }
 
+    /// <summary>When set, deleting a volume fails with this status.</summary>
+    public int? VolumeDeleteStatus { get; set; }
+
     private (int, object?) DeleteVolume(string name)
     {
+        if (VolumeDeleteStatus is { } failing) return Failure(failing, "volume delete failed");
         if (!_volumes.ContainsKey(name)) return Failure(404, $"no such volume: {name}");
         if (_containers.Values.Any(c => c.Config["HostConfig"]?["Binds"]?.AsArray().Any(b => b!.GetValue<string>().StartsWith(name + ":", StringComparison.Ordinal)) == true))
             return Failure(409, $"volume {name} is in use");
@@ -598,7 +609,7 @@ internal sealed class FakeDockerApi : IAsyncDisposable
             Name = "/" + name,
             State = new { Running = container.Running, Status = container.Running ? "running" : container.Stopped ? "exited" : "created", ExitCode = 0, Error = "" },
             NetworkSettings = new { Networks = networks },
-            Config = new { Labels = container.Labels },
+            Config = new { Labels = container.Labels, Env = container.Config["Env"]?.DeepClone() },
             HostConfig = container.Config["HostConfig"]?.DeepClone(),
         });
     }
