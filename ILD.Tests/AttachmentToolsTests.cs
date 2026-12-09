@@ -105,13 +105,15 @@ public class AttachmentToolsTests
     }
 
     [Fact]
-    public void The_server_offers_exactly_one_attachment_tool_and_it_only_reads()
+    public void The_server_offers_one_reading_tool_and_two_that_write_which_only_a_run_is_served()
     {
         var names = McpToolInvoker.Names();
 
-        Assert.Contains("get_workitem_attachment", names);
         Assert.Equal(
-            new[] { "get_workitem_attachment" },
+            new[] { "delete_workitem_attachment", "get_workitem_attachment", "upload_workitem_attachment" },
             names.Where(n => n.Contains("attachment", StringComparison.OrdinalIgnoreCase)).OrderBy(n => n, StringComparer.Ordinal).ToArray());
+        Assert.Equal(
+            new[] { "delete_workitem_attachment", "upload_workitem_attachment" },
+            ILD.McpServer.ExternalAgentTools.RunOnlyToolNames.OrderBy(n => n, StringComparer.Ordinal).ToArray());
     }
 }

@@ -150,6 +150,9 @@ public sealed class WorkItemView
     /// </summary>
     public IReadOnlyList<RemoteWorkItemAttachment> Attachments { get; set; } = Array.Empty<RemoteWorkItemAttachment>();
 
+    /// <summary>The ids among <see cref="Attachments"/> a run agent uploaded (ADR-0044). Filled when one item is read, empty on lists.</summary>
+    public IReadOnlyList<Guid> AgentUploadedAttachmentIds { get; set; } = Array.Empty<Guid>();
+
     /// <summary>How many agent-proposed edits to this item wait for a human to approve or reject them.</summary>
     public int PendingEditProposalCount { get; set; }
 

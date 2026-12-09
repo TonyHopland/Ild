@@ -114,6 +114,15 @@ public sealed class IldClient
     public Task<string> PostJsonAsync(string path, object body, CancellationToken ct = default)
         => SendAsync("POST", path, () => _http.PostAsJsonAsync(path, body, JsonOptions, ct), ReadTextAsync, ct);
 
+    /// <summary>One file as a multipart upload under the field <c>files</c>, streamed from <paramref name="content"/>.</summary>
+    public Task<string> PostFileAsync(string path, string fileName, string contentType, Stream content, CancellationToken ct = default)
+        => SendAsync("POST", path, () =>
+        {
+            var file = new StreamContent(content);
+            file.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue(contentType);
+            return _http.PostAsync(path, new MultipartFormDataContent { { file, "files", fileName } }, ct);
+        }, ReadTextAsync, ct);
+
     public Task<string> PutJsonAsync(string path, object body, CancellationToken ct = default)
         => SendAsync("PUT", path, () => _http.PutAsJsonAsync(path, body, JsonOptions, ct), ReadTextAsync, ct);
 

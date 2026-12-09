@@ -128,6 +128,8 @@ public class AgentTokenIsolationTests(SharedApiFactory factory) : IClassFixture<
             Request(HttpMethod.Get, $"/api/v1/agent/workitems/{itemOfB}/preview/logs?service=web", tokenA),
             Request(HttpMethod.Get, $"/api/v1/agent/workitems/{itemOfB}?includeConversation=true", tokenA),
             Request(HttpMethod.Get, $"/api/v1/agent/workitems/{itemOfB}/attachments/{attachment}", tokenA),
+            Request(HttpMethod.Post, $"/api/v1/agent/workitems/{itemOfB}/attachments", tokenA),
+            Request(HttpMethod.Delete, $"/api/v1/agent/workitems/{itemOfB}/attachments/{attachment}", tokenA),
             Request(HttpMethod.Get, $"/api/v1/agent/workitems/{itemOfB}/pr-review", tokenA),
             Request(HttpMethod.Post, $"/api/v1/agent/workitems/{itemOfB}/pull-branch", tokenA),
             Request(HttpMethod.Get, $"/api/v1/agent/workitems/{itemOfB}/ci-log?checkId=1", tokenA),

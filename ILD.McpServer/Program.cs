@@ -32,9 +32,11 @@ static async Task RunServerAsync(string[] args)
     builder.Services
         .AddMcpServer()
         .WithStdioServerTransport()
-        // Not WithToolsFromAssembly: the tools only control of work may use are left out unless this is a chat turn started with them
+        // Not WithToolsFromAssembly: the run-only tools (they read the agent's disk) go to a run alone, the tools only control of work may use are left out unless this is a chat turn started with them
         // (ADR-0039, ADR-0042). The listing only; every call is checked against the chat's level when it is made.
-        .WithTools(toolTypes: ILD.McpServer.ExternalAgentTools.ChatToolTypes(options.ChatControlTools));
+        .WithTools(toolTypes: options.LoopRunId is { Length: > 0 } && string.IsNullOrEmpty(options.ChatSessionId)
+            ? ILD.McpServer.ExternalAgentTools.RunToolTypes
+            : ILD.McpServer.ExternalAgentTools.ChatToolTypes(options.ChatControlTools));
 
     await builder.Build().RunAsync();
 }

@@ -5,7 +5,9 @@ using System.Text.Json.Nodes;
 using ILD.Api.Authentication;
 using ILD.Api.Configuration;
 using ILD.Api.Contracts;
+using ILD.Api.Filters;
 using ILD.Api.Services;
+using ILD.Core.Services.Attachments;
 using ILD.Core.Services.Implementations;
 using ILD.Core.Services.Implementations.Network;
 using ILD.Core.Services.Implementations.PackageFeeds;
@@ -66,6 +68,8 @@ namespace ILD.Api.Controllers;
 ///    current-loop and chat-clone routes refuse it,
 ///  - read and write per-run loop variables (scoped by the run's token) so one node can hand off state to a later node — the values
 ///    are also exposed to templates as <c>{{Var.&lt;name&gt;}}</c>,
+///  - attach files to their work item as a run (a screenshot for the human) and remove the ones an agent attached, never a
+///    human's (ADR-0044); a chat, a grant and a user cannot,
 ///  - pull commits pushed to their own run branch, which needs the
 ///    orchestrator's repository token the agent uid cannot reach (ADR-0014).
 ///  - in a chat a schedule started, have the orchestrator clone or update a
@@ -472,12 +476,14 @@ public class AgentController : ControllerBase, IActionFilter
             blocks = blocks.Select(b => new { id = b.Id, title = b.Title, status = b.Status.ToString() }),
             // Metadata only. The bytes come from get_workitem_attachment, one
             // file at a time, so an item with a screenshot on it stays readable.
+            // uploadedByAgent says whether delete_workitem_attachment may remove it.
             attachments = wi.Attachments.Select(a => new
             {
                 id = a.Id,
                 fileName = a.FileName,
                 contentType = a.ContentType,
                 sizeBytes = a.SizeBytes,
+                uploadedByAgent = wi.AgentUploadedAttachmentIds.Contains(a.Id),
             }),
         };
         if (!includeConversation && !includeHistory) return Ok(item);
@@ -500,9 +506,8 @@ public class AgentController : ControllerBase, IActionFilter
     }
 
     /// <summary>
-    /// The bytes of one attachment an agent saw on <c>get_workitem</c>. Read-only
-    /// by design: attachments are a human's, and nothing on this surface adds or
-    /// removes one.
+    /// The bytes of one attachment an agent saw on <c>get_workitem</c>. Any caller that may reach the item reads it;
+    /// only a run may add or remove one (<see cref="UploadWorkItemAttachments"/>, <see cref="DeleteWorkItemAttachment"/>).
     /// </summary>
     [HttpGet("workitems/{id}/attachments/{attachmentId:guid}")]
     public async Task<IActionResult> GetWorkItemAttachment(string id, Guid attachmentId, CancellationToken cancellationToken)
@@ -527,6 +532,78 @@ public class AgentController : ControllerBase, IActionFilter
             return WorkItemServerUnreachable(ex);
         }
     }
+
+    /// <summary>
+    /// A run agent attaches files to its work item, or to one its run created, so a screenshot reaches the human. The
+    /// item's history names the run's agent as the actor. A chat, a grant and a user are refused: attachments an agent
+    /// writes are a run's alone (ADR-0044).
+    /// </summary>
+    [HttpPost("workitems/{id}/attachments")]
+    [RaiseAttachmentBodyLimit]
+    public async Task<IActionResult> UploadWorkItemAttachments(
+        string id,
+        [FromServices] AttachmentLimits attachmentLimits,
+        [FromServices] IAgentAttachmentStore agentAttachments,
+        CancellationToken cancellationToken)
+    {
+        if (RefuseNonRun() is { } notRun)
+            return notRun;
+        if (await CallerMayTouchAsync(id) is { } forbidden)
+            return forbidden;
+
+        var (uploads, refusal) = await AttachmentUploadForm.ReadAsync(Request, attachmentLimits, cancellationToken);
+        if (refusal is not null)
+            return refusal;
+        if (await _sessions.ActorAsync(Caller) is not { } actor)
+            return Unauthorized();
+
+        try
+        {
+            var result = await _workItems.AddAttachmentsAsync(actor, id, uploads!, cancellationToken);
+            if (result.Outcome == AttachmentUploadOutcome.Created)
+                await agentAttachments.RecordAsync(id, result.Created.Select(a => a.Id), Caller.RunId!.Value, cancellationToken);
+            return AttachmentHttpResult.ToActionResult(result);
+        }
+        catch (HttpRequestException ex)
+        {
+            return WorkItemServerUnreachable(ex);
+        }
+    }
+
+    /// <summary>
+    /// A run agent removes an attachment an agent uploaded, whichever run it was: a re-run replaces a stale screenshot
+    /// instead of filling the item's size limit. One a human uploaded is refused.
+    /// </summary>
+    [HttpDelete("workitems/{id}/attachments/{attachmentId:guid}")]
+    public async Task<IActionResult> DeleteWorkItemAttachment(
+        string id,
+        Guid attachmentId,
+        [FromServices] IAgentAttachmentStore agentAttachments,
+        CancellationToken cancellationToken)
+    {
+        if (RefuseNonRun() is { } notRun)
+            return notRun;
+        if (await CallerMayTouchAsync(id) is { } forbidden)
+            return forbidden;
+        if (!await agentAttachments.IsAgentUploadedAsync(id, attachmentId, cancellationToken))
+            return StatusCode(403, new { error = "This attachment was uploaded by a human, or does not exist; agents may only delete attachments an agent uploaded." });
+        if (await _sessions.ActorAsync(Caller) is not { } actor)
+            return Unauthorized();
+
+        try
+        {
+            return await _workItems.DeleteAttachmentAsync(actor, id, attachmentId, cancellationToken) ? NoContent() : NotFound();
+        }
+        catch (HttpRequestException ex)
+        {
+            return WorkItemServerUnreachable(ex);
+        }
+    }
+
+    private IActionResult? RefuseNonRun()
+        => Caller.RunId is null
+            ? StatusCode(403, new { error = "Only a run agent may add or remove attachments; a chat, a grant and a user cannot." })
+            : null;
 
     // -- Branch sync (ADR-0014) ------------------------------------------------
     //

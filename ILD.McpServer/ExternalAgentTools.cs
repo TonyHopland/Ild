@@ -17,7 +17,7 @@ public static class ExternalAgentTools
 
     /// <summary>What every grant is offered.</summary>
     public static IReadOnlyList<Type> ToolTypes { get; } = ToolClasses
-        .Where(t => t.GetCustomAttribute<RunOrChatScopedAttribute>() is null && t.GetCustomAttribute<GrantControlAttribute>() is null)
+        .Where(t => t.GetCustomAttribute<RunOrChatScopedAttribute>() is null && t.GetCustomAttribute<GrantControlAttribute>() is null && t.GetCustomAttribute<RunOnlyAttribute>() is null)
         .ToList();
 
     /// <summary>What a grant with control of work is offered on top of <see cref="ToolTypes"/>.</summary>
@@ -25,10 +25,13 @@ public static class ExternalAgentTools
         .Where(t => t.GetCustomAttribute<GrantControlAttribute>() is not null)
         .ToList();
 
-    /// <summary>What ILD's own run and chat agents get over stdio: everything except the control, grant-only and chat-control-only tools.</summary>
+    /// <summary>What ILD's own run and chat agents get over stdio: everything except the control, grant-only, chat-control-only and run-only tools.</summary>
     public static IReadOnlyList<Type> RunAndChatToolTypes { get; } = ToolClasses
-        .Where(t => t.GetCustomAttribute<GrantControlAttribute>() is null && t.GetCustomAttribute<GrantOnlyAttribute>() is null && t.GetCustomAttribute<ChatControlOnlyAttribute>() is null)
+        .Where(t => t.GetCustomAttribute<GrantControlAttribute>() is null && t.GetCustomAttribute<GrantOnlyAttribute>() is null && t.GetCustomAttribute<ChatControlOnlyAttribute>() is null && t.GetCustomAttribute<RunOnlyAttribute>() is null)
         .ToList();
+
+    /// <summary>What a run is served over stdio: <see cref="RunAndChatToolTypes"/> and the tools that read the run's own disk.</summary>
+    public static IReadOnlyList<Type> RunToolTypes { get; } = [.. RunAndChatToolTypes, .. ToolClasses.Where(t => t.GetCustomAttribute<RunOnlyAttribute>() is not null)];
 
     /// <summary>What a chat is served over stdio: <see cref="RunAndChatToolTypes"/>, and the control tools when its turn was started with them (ILD_CHAT_CONTROL_TOOLS).</summary>
     public static IReadOnlyList<Type> ChatToolTypes(bool controlTools)
@@ -44,6 +47,9 @@ public static class ExternalAgentTools
 
     /// <summary>The names of the tools in <see cref="ChatControlOnlyToolTypes"/>.</summary>
     public static IReadOnlySet<string> ChatControlOnlyToolNames { get; } = NamesOf(ChatControlOnlyToolTypes);
+
+    /// <summary>The names of the tools only a run is served.</summary>
+    public static IReadOnlySet<string> RunOnlyToolNames { get; } = NamesOf(ToolClasses.Where(t => t.GetCustomAttribute<RunOnlyAttribute>() is not null));
 
     /// <summary>The names of the tools in <see cref="ControlToolTypes"/>.</summary>
     public static IReadOnlySet<string> ControlToolNames { get; } = NamesOf(ControlToolTypes);

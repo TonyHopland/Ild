@@ -197,6 +197,23 @@ public class ExternalAgentMcpTests(ExternalAgentMcpTests.Host host) : IClassFixt
         Assert.Contains(typeof(ILD.McpServer.Tools.WorkItemWaitTools), ILD.McpServer.ExternalAgentTools.ToolTypes);
     }
 
+    [Theory]
+    [InlineData("ReadOnly")]
+    [InlineData("Full")]
+    [InlineData("Control")]
+    public async Task The_attachment_write_tools_read_the_agents_disk_so_no_grant_is_listed_them_but_it_still_reads_attachments(string scope)
+    {
+        var (_, token) = await CreateGrantAsync(scope);
+        await using var client = await ConnectAsync(token);
+
+        var names = (await client.ListToolsAsync(cancellationToken: Ct)).Select(t => t.Name).ToHashSet();
+
+        Assert.Contains("get_workitem_attachment", names);
+        Assert.DoesNotContain("upload_workitem_attachment", names);
+        Assert.DoesNotContain("delete_workitem_attachment", names);
+        Assert.Empty(names.Intersect(ILD.McpServer.ExternalAgentTools.RunOnlyToolNames));
+    }
+
     [Fact]
     public async Task The_wait_tool_answers_with_the_cursor_and_the_watched_items()
     {

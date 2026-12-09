@@ -135,7 +135,7 @@ public class WorkItemAttachmentRefusalTests(SharedApiFactory factory) : IClassFi
             .Select(e => $"{string.Join('|', e.Metadata.GetMetadata<HttpMethodMetadata>()?.HttpMethods ?? [])} {e.RoutePattern.RawText}")
             .ToList();
 
-        Assert.Equal(new[] { "POST api/v1/WorkItems/{id}/attachments" }, raising);
+        Assert.Equal(new[] { "POST api/v1/WorkItems/{id}/attachments", "POST api/v1/agent/workitems/{id}/attachments" }, raising.Order(StringComparer.Ordinal).ToArray());
     }
 
     [Fact]
