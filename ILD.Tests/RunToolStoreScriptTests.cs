@@ -17,10 +17,15 @@ public sealed class RunToolStoreScriptTests : IDisposable
     private string Bin => Path.Combine(_dir, "bin");
     private string Log => Path.Combine(_dir, "installs.log");
     private string EnvLog => Path.Combine(_dir, "env.log");
+    private string Feed => Path.Combine(_dir, "feed");
+    private string ProviderPackage => Path.Combine(Feed, $"microsoft.artifacts.credentialprovider.nuget.tool.{ProviderVersion}.nupkg");
+    private const string ProviderVersion = "7.8.9-test";
 
     public RunToolStoreScriptTests()
     {
         Directory.CreateDirectory(Bin);
+        Directory.CreateDirectory(Feed);
+        File.WriteAllText(ProviderPackage, "");
         // mise: node@99 does not exist; any other version installs as <version>.0.
         WriteExecutable("mise", """
             #!/bin/bash
@@ -45,13 +50,16 @@ public sealed class RunToolStoreScriptTests : IDisposable
             echo "npm $2" >> "$FAKE_LOG"
             echo "npm $HTTPS_PROXY $https_proxy $ALL_PROXY $NODE_USE_ENV_PROXY" >> "$FAKE_ENV"
             """);
-        // dotnet: the SDK version FAKE_SDK names; `tool install … --tool-path <dir>` leaves the provider's command there.
+        // dotnet: the SDK version FAKE_SDK names; `tool install … --tool-path <dir>` leaves the provider's command there,
+        // when the folder --source names holds the package at the version asked for.
         WriteExecutable("dotnet", """
             #!/bin/bash
             case "$1" in
               --version) echo "${FAKE_SDK:-10.0.100}" ;;
               tool) dir=$(printf '%s\n' "$@" | grep -A1 -x -- --tool-path | tail -1)
                     ver=$(printf '%s\n' "$@" | grep -A1 -x -- --version | tail -1)
+                    src=$(printf '%s\n' "$@" | grep -A1 -x -- --source | tail -1)
+                    [ -e "$src/microsoft.artifacts.credentialprovider.nuget.tool.$ver.nupkg" ] || { echo "no $ver in $src" >&2; exit 1; }
                     mkdir -p "$dir"; printf '#!/bin/sh\n' > "$dir/nuget-plugin-microsoft-artifacts-credential-provider"
                     chmod +x "$dir/nuget-plugin-microsoft-artifacts-credential-provider"; echo "credprovider $ver" >> "$FAKE_LOG" ;;
             esac
@@ -96,6 +104,7 @@ public sealed class RunToolStoreScriptTests : IDisposable
         psi.Environment["MISE_DATA_DIR"] = Path.Combine(Root, "mise");
         psi.Environment["FAKE_LOG"] = Log;
         psi.Environment["FAKE_ENV"] = EnvLog;
+        psi.Environment["ILD_CREDPROVIDER_FEED"] = Feed;
         foreach (var (name, value) in _environment) psi.Environment[name] = value;
         if (_sdk is not null) psi.Environment["FAKE_SDK"] = _sdk;
         using var process = Process.Start(psi)!;
@@ -494,12 +503,30 @@ public sealed class RunToolStoreScriptTests : IDisposable
         var sameSdk = Run("tool=dotnet@10.0");
 
         Assert.True(first.ExitCode == 0, first.StdErr);
-        var provider = $"{Root}/nuget-credprovider/2.0.6/10.0.100";
+        var provider = $"{Root}/nuget-credprovider/{ProviderVersion}/10.0.100";
         Assert.Equal([$"{Root}/mise/installs/dotnet/10.0/bin", provider], PathOf(first.StdOut));
         Assert.True(File.Exists(Path.Combine(provider, NuGetCredentialProvider.ToolCommand)));
         Assert.Equal(first.StdOut, again.StdOut);
         Assert.Contains(provider, PathOf(sameSdk.StdOut));
-        Assert.Equal(["dotnet@10", "credprovider 2.0.6", "dotnet@10.0"], Installs());
+        Assert.Equal(["dotnet@10", $"credprovider {ProviderVersion}", "dotnet@10.0"], Installs());
+    }
+
+    [Fact]
+    public void An_image_without_the_provider_package_gives_none_and_the_sdk_gets_it_from_the_next_image_that_has_one()
+    {
+        File.Delete(ProviderPackage);
+        var without = Run("tool=dotnet@10");
+        var stillWithout = Run("tool=dotnet@10");
+        File.WriteAllText(ProviderPackage, "");
+        var with = Run("tool=dotnet@10");
+
+        Assert.True(without.ExitCode == 0, without.StdErr);
+        Assert.Equal([$"{Root}/mise/installs/dotnet/10.0/bin"], PathOf(without.StdOut));
+        Assert.Contains("no Azure Artifacts credential provider", without.StdErr);
+        Assert.Equal(without.StdOut, stillWithout.StdOut);
+        Assert.True(with.ExitCode == 0, with.StdErr);
+        Assert.Contains($"{Root}/nuget-credprovider/{ProviderVersion}/10.0.100", PathOf(with.StdOut));
+        Assert.Equal(["dotnet@10", $"credprovider {ProviderVersion}"], Installs());
     }
 
     [Fact]
@@ -529,7 +556,7 @@ public sealed class RunToolStoreScriptTests : IDisposable
         var result = Run("tool=dotnet@10");
 
         Assert.True(result.ExitCode == 0, result.StdErr);
-        Assert.Contains($"{Root}/nuget-credprovider/2.0.6/10.0.100", PathOf(result.StdOut));
-        Assert.Equal(["dotnet@10", "credprovider 2.0.6"], Installs());
+        Assert.Contains($"{Root}/nuget-credprovider/{ProviderVersion}/10.0.100", PathOf(result.StdOut));
+        Assert.Equal(["dotnet@10", $"credprovider {ProviderVersion}"], Installs());
     }
 }

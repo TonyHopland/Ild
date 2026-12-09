@@ -193,14 +193,25 @@ public static class RunToolStore
           )
         }
 
-        # The Azure Artifacts credential provider, pinned. It turns the VSS_NUGET_EXTERNAL_FEED_ENDPOINTS ILD hands a
-        # run into credentials for its private NuGet feeds; without it a restore from one fails with a 401.
-        credprovider_version=2.0.6
+        # The Azure Artifacts credential provider. It turns the VSS_NUGET_EXTERNAL_FEED_ENDPOINTS ILD hands a run into
+        # credentials for its private NuGet feeds; without it a restore from one fails with a 401. The runner image
+        # carries its package, at the one version the image's build pins; the folder is another only in tests.
+        credprovider_feed="${ILD_CREDPROVIDER_FEED:-/usr/local/share/ild/nuget-credprovider}"
+        credprovider_package=microsoft.artifacts.credentialprovider.nuget.tool
 
         # Gives a .NET toolchain the credential provider, on its PATH, where NuGet looks for nuget-plugin-* commands
-        # from SDK 9.0.200 on. An older SDK does not look there, so it gets none. Installed once per SDK version.
+        # from SDK 9.0.200 on. An older SDK does not look there, so it gets none. Installed once per SDK version, from
+        # the image's package alone. An image without the package gives none, and the toolchain is asked again by the
+        # next installer, which may run an image that has it.
         add_nuget_provider() {
-          local m="$1" sdk dir
+          local m="$1" sdk dir credprovider_version
+          local packages=("$credprovider_feed/$credprovider_package".*.nupkg)
+          if [ ! -e "${packages[0]}" ]; then
+            echo "no Azure Artifacts credential provider: this image has no $credprovider_package package in $credprovider_feed" >&2
+            return 0
+          fi
+          credprovider_version="${packages[0]##*/"$credprovider_package".}"
+          credprovider_version="${credprovider_version%.nupkg}"
           sdk="$(in_tool_env "$m" dotnet --version)"
           if ! printf '%s\n' "$sdk" | awk -F. '{ exit !($1 > 9 || ($1 == 9 && ($2 > 0 || $3 + 0 >= 200))) }'; then
             echo "dotnet SDK $sdk: no Azure Artifacts credential provider, which NuGet finds on PATH only from SDK 9.0.200 on" >&2
@@ -216,7 +227,7 @@ public static class RunToolStore
             in_tool_env "$m" env DOTNET_CLI_HOME=/tmp/ild-credprovider NUGET_PACKAGES=/tmp/ild-credprovider/packages \
               DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1 \
               dotnet tool install Microsoft.Artifacts.CredentialProvider.NuGet.Tool \
-              --version "$credprovider_version" --tool-path "$dir" >&2
+              --version "$credprovider_version" --source "$credprovider_feed" --tool-path "$dir" >&2
             [ -x "$dir/nuget-plugin-microsoft-artifacts-credential-provider" ]
             touch "$dir/.ild-complete"
           fi

@@ -18,6 +18,11 @@
 #   5. Neither Dockerfile declares ARG APP_UID or APP_GID. The .NET base images
 #      set those as ENV (1654), and an ENV wins over an ARG of the same name, so
 #      the ild user silently got uid 1654 instead of the one the ARG names.
+#   6. The Azure Artifacts credential provider is pinned in the Dockerfile, by
+#      version and SHA-256, and nowhere else: the toolchain store's install
+#      script takes the version from the package the runner image carries. A
+#      version written into the script is checked by no build, and one that
+#      does not exist fails every run that needs a new .NET SDK.
 set -uo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -90,6 +95,24 @@ for file in "$dockerfile" "$repo_root/Dockerfile.WorkItemServer"; do
     pass "$(basename "$file") names the ild user's ids with no ARG the base image overrides"
   fi
 done
+
+# --- 6. The credential provider is pinned in the Dockerfile, and only there. --
+credprovider_pin="$(sed -n "s/^[[:space:]]*ARG[[:space:]]\{1,\}ARTIFACTS_CREDPROVIDER_VERSION=\([^[:space:]]*\).*/\1/p" "$dockerfile" | head -n1)"
+credprovider_sum="$(sed -n "s/^[[:space:]]*ARG[[:space:]]\{1,\}ARTIFACTS_CREDPROVIDER_SHA256=\([^[:space:]]*\).*/\1/p" "$dockerfile" | head -n1)"
+if [ -z "$credprovider_pin" ]; then
+  fail "Dockerfile does not pin ARTIFACTS_CREDPROVIDER_VERSION"
+elif ! printf '%s' "$credprovider_sum" | grep -Eq '^[0-9a-f]{64}$'; then
+  fail "Dockerfile pins ARTIFACTS_CREDPROVIDER_VERSION=$credprovider_pin without a SHA-256 in ARTIFACTS_CREDPROVIDER_SHA256"
+else
+  pass "ARTIFACTS_CREDPROVIDER_VERSION is pinned with its checksum ($credprovider_pin)"
+fi
+
+install_script="$repo_root/ILD.Core/Services/RunHosts/Tools/RunToolStore.cs"
+if grep -Eq "credprovider_version=[\"']?[0-9]" "$install_script"; then
+  fail "RunToolStore.cs names a credential provider version; the pin belongs in the Dockerfile"
+else
+  pass "the toolchain store's install script names no credential provider version"
+fi
 
 if [ "$failures" -gt 0 ]; then
   echo "$failures check(s) failed"

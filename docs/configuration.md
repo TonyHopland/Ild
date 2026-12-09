@@ -15,7 +15,7 @@ Remote providers, the WorkItem Server connection, repositories, AI providers, an
 | `WORKITEM_DB_PASSWORD`                       | Compose only: password for the `ild_workitems` role. Required, no default                                                                                                                                                                                                                                                                                 |
 | `ILD_CONTAINER_SOCKET_HOST`                  | Compose only: the container engine's socket on the machine the engine runs on, mounted into ILD. Required, no default ([which socket](deployment.md#which-socket))                                                                                                                                                                                        |
 | `ILD_DATA_PATH`                              | Base data directory for ILD runtime files                                                                                                                                                                                                                                                                                                                 |
-| `ILD_AGY_RELEASE_MANIFEST_URL`               | Where the Antigravity CLI release manifests are read from, with `{platform}` for the platform name; the vendor's own endpoint when unset (see [Antigravity](#antigravity-agy)) |
+| `ILD_AGY_RELEASE_MANIFEST_URL`               | Where the Antigravity CLI release manifests are read from, with `{platform}` for the platform name; the vendor's own endpoint when unset (see [Antigravity](#antigravity-agy))                                                                                                                                                                            |
 | `ILD_WORKTREES_PATH`                         | Base directory for per-item worktrees (overrides the `DataRoot`/`worktrees` default)                                                                                                                                                                                                                                                                      |
 | `ILD_LOG_LEVEL`                              | Initial Serilog level (`Verbose`, `Debug`, `Information`, `Warning`, `Error`, `Fatal`)                                                                                                                                                                                                                                                                    |
 | `ILD_SECRET_KEY`                             | Optional encryption-at-rest key for provider API keys and webhook secrets (see below)                                                                                                                                                                                                                                                                     |
@@ -1135,9 +1135,14 @@ however good the PAT is.
 
 **In a run's container or pod, the [toolchain store](#run-toolchains) installs
 it** with each .NET SDK from 9.0.200 on: the `Microsoft.Artifacts.CredentialProvider.NuGet.Tool`
-tool, version 2.0.6, once per SDK version, on that toolchain's `PATH`, where
-NuGet looks for it. A store filled before this gets it the next time a run needs
-that SDK. An older SDK does not look on `PATH`, so it gets none and the
+tool, once per SDK version, on that toolchain's `PATH`, where NuGet looks for
+it. The runner image carries the tool's package in
+`/usr/local/share/ild/nuget-credprovider`, at the version the Dockerfile's
+`ARTIFACTS_CREDPROVIDER_VERSION` pins (with `ARTIFACTS_CREDPROVIDER_SHA256`, its
+checksum), and the store installs it from there without the network. A runner
+image without the package gives no provider, the installer's log says so, and
+the SDK gets it the first time a run needs it under an image that has the
+package. An older SDK does not look on `PATH`, so it gets none and the
 installer's log says so; pin 9.0.200 or later (in `global.json`, or `run.tools`)
 for a repository that restores from a private feed. A runner image of your own
 with `ILD_RUN_TOOLCHAINS=off` has to bring the provider itself (below).
@@ -1153,7 +1158,7 @@ output). ILD's image has no SDK, so it shows nothing. Install the provider for
 the user the agent runs as:
 
 - with a .NET SDK 9.0.200 or later,
-  `dotnet tool install --global Microsoft.Artifacts.CredentialProvider.NuGet.Tool --version 2.0.6`,
+  `dotnet tool install --global Microsoft.Artifacts.CredentialProvider.NuGet.Tool`,
   with `~/.dotnet/tools` on that user's `PATH`;
 - with an older SDK, Microsoft's `installcredprovider.sh`, which puts the plugin
   in `~/.nuget/plugins`.
