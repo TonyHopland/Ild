@@ -149,7 +149,7 @@ public static class RunToolStore
     /// Install scripts (npm's postinstall) are off unless <paramref name="ignoreScripts"/> is false, which only the
     /// agents' zone's own npm call and a repository that did not opt out in its own zone allow.
     /// </summary>
-    public static IReadOnlyList<string> InstallerEnvironment(string root, bool ignoreScripts, TimeSpan? refresh = null)
+    public static IReadOnlyList<string> InstallerEnvironment(string root, bool ignoreScripts, TimeSpan? refresh = null, int minReleaseAgeDays = 0)
         =>
         [
             "HOME=/tmp",
@@ -163,6 +163,7 @@ public static class RunToolStore
             $"npm_config_cache={root}/cache/npm",
             .. ignoreScripts ? new[] { "npm_config_ignore_scripts=true" } : [],
             .. refresh is { } interval ? new[] { $"ILD_TOOLS_REFRESH_SECONDS={(long)interval.TotalSeconds}" } : [],
+            .. minReleaseAgeDays > 0 ? new[] { $"ILD_TOOLS_MIN_RELEASE_AGE_DAYS={minReleaseAgeDays}" } : [],
         ];
 
     /// <summary>
@@ -394,7 +395,16 @@ public static class RunToolStore
         refresh_tool() {
           local spec="$1" m="$2" current latest installed
           current="$(jq -r '.version' "$m")"
-          if ! latest="$(timeout 60 mise latest "$spec")" || [[ ! "$latest" =~ ^[0-9A-Za-z][0-9A-Za-z._+-]*$ ]]; then
+          # Only a version published at least ILD_TOOLS_MIN_RELEASE_AGE_DAYS ago is adopted: mise leaves out the younger ones, and one whose
+          # release date it cannot tell is not adopted (the check fails). With none old enough (nothing printed) the version stays, quietly.
+          local age=(); local days="${ILD_TOOLS_MIN_RELEASE_AGE_DAYS:-0}"
+          [[ "$days" =~ ^[0-9]+$ ]] || days=0
+          if [ "$days" -gt 0 ]; then age=(--minimum-release-age "${days}d"); fi
+          if ! latest="$(timeout 60 mise latest "${age[@]}" "$spec")"; then
+            echo "ild: could not check what $spec resolves to now; keeping $current" >&2
+          elif [ -z "$latest" ] && [ "$days" -gt 0 ]; then
+            :
+          elif [[ ! "$latest" =~ ^[0-9A-Za-z][0-9A-Za-z._+-]*$ ]]; then
             echo "ild: could not check what $spec resolves to now; keeping $current" >&2
           elif [ "$latest" != "$current" ] && [ "$(printf '%s\n%s\n' "$current" "$latest" | sort -V | tail -n 1)" = "$latest" ]; then
             # A subshell of its own: errexit is off inside anything an `if` tests, and a half-made install must not pass for one.

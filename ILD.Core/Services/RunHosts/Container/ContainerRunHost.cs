@@ -372,6 +372,8 @@ public sealed class ContainerRunHost : ExecRunHost, IDirectRouteEngine, IChatEng
 
     protected override TimeSpan? ToolRefresh => _options.ToolchainsRefresh;
 
+    protected override int ToolMinReleaseAgeDays => _options.ToolchainsMinReleaseAgeDays;
+
     protected override TimeSpan? ToolUnused => _options.ToolchainsUnused;
 
     // Every container ILD made on this engine, whichever ILD's, stopped ones too (a run that is parked starts again in the same environment):

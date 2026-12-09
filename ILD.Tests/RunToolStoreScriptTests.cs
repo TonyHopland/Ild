@@ -32,12 +32,16 @@ public sealed class RunToolStoreScriptTests : IDisposable
             #!/bin/bash
             cmd=$1; shift
             [ "$cmd" = env ] && shift
+            age=; if [ "$1" = --minimum-release-age ]; then age=${2%d}; shift 2; fi
             spec=$1; name=${spec%@*}; ver=${spec##*@}; dir="$MISE_DATA_DIR/installs/$name/$ver.0"
             case "$cmd" in
               install) [ "$spec" = node@99 ] && { echo "mise ERROR 404 Not Found for $spec" >&2; exit 1; }
                        mkdir -p "$dir/bin"; echo "$spec" >> "$FAKE_LOG"
                        echo "mise $HTTPS_PROXY $https_proxy $ALL_PROXY $NODE_USE_ENV_PROXY" >> "$FAKE_ENV" ;;
-              latest) echo "$spec" >> "$FAKE_LATEST_LOG"; [ -n "${FAKE_LATEST_FAIL:-}" ] && exit 1; echo "${FAKE_LATEST:-$ver}" ;;
+              latest) echo "$spec" >> "$FAKE_LATEST_LOG"; [ -n "${FAKE_LATEST_FAIL:-}" ] && exit 1; if [ -n "$age" ] && [ -n "${FAKE_RELEASES:-}" ]; then
+                       for r in ${FAKE_RELEASES//,/ }; do [ "${r##*:}" -ge "$age" ] && echo "${r%%:*}"; done | sort -V | tail -1
+                     else echo "${FAKE_LATEST:-$ver}"; fi ;;
+
               where) echo "$dir" ;;
               env) printf '{"PATH":"%s/bin:%s","FOO_HOME":"%s","MISE_SHELL":"bash"}' "$dir" "$PATH" "$dir" ;;
             esac
@@ -1195,5 +1199,80 @@ public sealed class RunToolStoreScriptTests : IDisposable
             Assert.True(Directory.Exists(Path.Combine(zone, "bbbb")), "an installer holds it; the volume is not deleted");
         }
         finally { holder.Kill(entireProcessTree: true); }
+    }
+
+    // -- The minimum release age ------------------------------------------------------------------------------------------
+
+    private void Refreshing(string releases, string days = "7")
+        => With(("ILD_TOOLS_REFRESH_SECONDS", "0"), ("ILD_TOOLS_MIN_RELEASE_AGE_DAYS", days), ("FAKE_RELEASES", releases), ("FAKE_LATEST", "99.9"));
+
+    [Fact]
+    public void A_newer_version_younger_than_the_minimum_age_is_not_adopted_and_nothing_is_said_of_it()
+    {
+        Run("tool=node@24");
+        Refreshing("24.5:3");
+
+        var result = Run("tool=node@24");
+
+        Assert.Equal(0, result.ExitCode);
+        Assert.Equal("24.0", VersionOf(result.StdOut));
+        Assert.Equal(["node@24"], Installs());
+        Assert.DoesNotContain("ild:", result.StdErr);
+    }
+
+    [Fact]
+    public void A_version_old_enough_is_adopted()
+    {
+        Run("tool=node@24");
+        Refreshing("24.5:8");
+
+        Assert.Equal("24.5.0", VersionOf(Run("tool=node@24").StdOut));
+    }
+
+    [Fact]
+    public void Of_two_newer_versions_the_old_enough_one_wins_over_the_newest()
+    {
+        Run("tool=node@24");
+        Refreshing("24.4:10,24.5:3");
+
+        var result = Run("tool=node@24");
+
+        Assert.Equal("24.4.0", VersionOf(result.StdOut));
+        Assert.Equal(["node@24", "node@24.4"], Installs());
+    }
+
+    [Fact]
+    public void A_minimum_age_of_zero_adopts_the_newest_at_once()
+    {
+        Run("tool=node@24");
+        Refreshing("24.5:1", "0");
+        With(("FAKE_LATEST", "24.5"));
+
+        Assert.Equal("24.5.0", VersionOf(Run("tool=node@24").StdOut));
+    }
+
+    [Fact]
+    public void A_first_install_is_not_held_back_by_the_minimum_age()
+    {
+        Refreshing("24.5:1");
+
+        var result = Run("tool=node@24");
+
+        Assert.Equal("24.0", VersionOf(result.StdOut));
+        Assert.Equal(["node@24"], Installs());
+        Assert.Empty(Asked());
+    }
+
+    [Fact]
+    public void A_version_whose_release_date_cannot_be_told_is_not_adopted_and_the_check_says_so()
+    {
+        Run("tool=node@24");
+        Refreshing("24.5:9");
+        With(("FAKE_LATEST_FAIL", "1"));
+
+        var result = Run("tool=node@24");
+
+        Assert.Equal("24.0", VersionOf(result.StdOut));
+        Assert.Contains("ild: could not check what node@24 resolves to now; keeping 24.0", result.StdErr);
     }
 }

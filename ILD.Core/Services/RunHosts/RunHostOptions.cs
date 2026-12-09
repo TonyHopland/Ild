@@ -33,6 +33,21 @@ public static class RunHostOptions
     /// <summary>The days a toolchain, repository folder or repository zone may go unasked for before the store removes it (agent versions not asked for in 3 days go regardless): a whole number, or <c>off</c> for no pruning at all.</summary>
     public const string ToolchainsUnusedSetting = "ILD_RUN_TOOLCHAINS_UNUSED_DAYS";
 
+    /// <summary>Days a version must have been published before a refresh moves a loose spec to it: a whole number, <c>0</c> for no wait. A first install is not held back.</summary>
+    public const string ToolchainsMinReleaseAgeSetting = "ILD_RUN_TOOLCHAINS_MIN_RELEASE_AGE";
+
+    public const int DefaultToolchainsMinReleaseAgeDays = 7;
+
+    /// <summary><see cref="ToolchainsMinReleaseAgeSetting"/>: 7 days when unset.</summary>
+    /// <exception cref="InvalidOperationException">The value is not a whole number of days from 0 to 365.</exception>
+    public static int ToolchainsMinReleaseAgeOf(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value)) return DefaultToolchainsMinReleaseAgeDays;
+        return int.TryParse(value.Trim(), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var days) && days <= 365
+            ? days
+            : throw new InvalidOperationException($"{ToolchainsMinReleaseAgeSetting} is '{value}'; it must be a whole number of days from 0 to 365 (0 for no wait).");
+    }
+
     /// <summary><see cref="ToolchainsRefreshSetting"/>: a day when unset, null when off.</summary>
     /// <exception cref="InvalidOperationException">The value is not a number of days, hours or minutes, or off.</exception>
     public static TimeSpan? ToolchainsRefreshOf(string? value)

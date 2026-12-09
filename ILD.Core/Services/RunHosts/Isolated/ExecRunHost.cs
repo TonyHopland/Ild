@@ -638,6 +638,9 @@ public abstract class ExecRunHost(IProcessRunner runner, ILogger? logger) : IRun
     /// <summary>How often the loose specs of the store are looked at again; null for never (<see cref="RunHostOptions.ToolchainsRefreshSetting"/>).</summary>
     protected virtual TimeSpan? ToolRefresh => null;
 
+    /// <summary>Days a version must have been published before a refresh adopts it; 0 for no wait (<see cref="RunHostOptions.ToolchainsMinReleaseAgeSetting"/>).</summary>
+    protected virtual int ToolMinReleaseAgeDays => 0;
+
     /// <summary>How long anything in the store may go unasked for before it is pruned; null when the store is never pruned (<see cref="RunHostOptions.ToolchainsUnusedSetting"/>).</summary>
     protected virtual TimeSpan? ToolUnused => null;
 
@@ -752,7 +755,7 @@ public abstract class ExecRunHost(IProcessRunner runner, ILogger? logger) : IRun
             var installer = new ToolInstaller(
                 zone,
                 toolchains is null ? null : new RunToolMount(RunToolZone.Toolchains),
-                [.. RunToolStore.InstallerEnvironment(root, ignoreScripts, ToolRefresh), .. toolchains?.ForInstaller() ?? [], .. InstallerNetwork(scope)]);
+                [.. RunToolStore.InstallerEnvironment(root, ignoreScripts, ToolRefresh, ToolMinReleaseAgeDays), .. toolchains?.ForInstaller() ?? [], .. InstallerNetwork(scope)]);
             Refusals?.Begin(scope);
             RunToolEnvironment environment;
             try

@@ -358,6 +358,8 @@ public sealed class KubernetesRunHost : ExecRunHost, IDirectRouteEngine, IChatEn
 
     protected override TimeSpan? ToolRefresh => _options.ToolchainsRefresh;
 
+    protected override int ToolMinReleaseAgeDays => _options.ToolchainsMinReleaseAgeDays;
+
     protected override TimeSpan? ToolUnused => _options.ToolchainsUnused;
 
     protected override async Task<IReadOnlySet<Guid>> RepositoriesInUseAsync(CancellationToken ct)
