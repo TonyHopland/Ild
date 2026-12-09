@@ -7,10 +7,12 @@ namespace ILD.Core.Services.RunHosts;
 /// Removes the objects of runs that are finished or gone, on a timer. A run host deletes a run's objects when the run ends;
 /// this is for what an ILD that was killed mid-run, or a cluster or socket that was unreachable, left behind.
 /// It only ever touches objects labelled with its own instance. The same sweep runs once at startup, with the other leftovers.
-/// Beside the sweep, it keeps the agents ILD has installed in the toolchain store, so a run or chat does not wait for them.
+/// Beside the sweep, it keeps the agents ILD has installed in the toolchain store, so a run or chat does not wait for them,
+/// and prunes the store once a day, when it is told the repositories ILD has (the zone of any other is removed).
 /// </summary>
 public sealed class RunHostSweeper(
-    IRunSweep? sweep, Func<CancellationToken, Task<IReadOnlySet<Guid>>> liveIds, ILogger<RunHostSweeper>? logger = null)
+    IRunSweep? sweep, Func<CancellationToken, Task<IReadOnlySet<Guid>>> liveIds, ILogger<RunHostSweeper>? logger = null,
+    Func<CancellationToken, Task<IReadOnlySet<Guid>>>? repositoryIds = null)
     : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -19,7 +21,7 @@ public sealed class RunHostSweeper(
         if (sweep is null) return;
 
         await sweep.CheckAsync(stoppingToken);
-        await Task.WhenAll(SweepLoopAsync(sweep, stoppingToken), WarmLoopAsync(sweep, stoppingToken));
+        await Task.WhenAll(SweepLoopAsync(sweep, stoppingToken), WarmLoopAsync(sweep, stoppingToken), PruneLoopAsync(sweep, stoppingToken));
     }
 
     private async Task SweepLoopAsync(IRunSweep isolated, CancellationToken stoppingToken)
@@ -50,6 +52,37 @@ public sealed class RunHostSweeper(
     }
 
     private static readonly TimeSpan WarmInterval = TimeSpan.FromMinutes(1);
+
+    /// <summary>How long after ILD starts the store is first pruned: after the agents are warmed and the first runs have asked for their tools.</summary>
+    internal TimeSpan PruneStart { get; init; } = TimeSpan.FromMinutes(15);
+
+    internal TimeSpan PruneInterval { get; init; } = TimeSpan.FromDays(1);
+
+    private async Task PruneLoopAsync(IRunSweep isolated, CancellationToken stoppingToken)
+    {
+        if (repositoryIds is null || !isolated.PrunesToolStore) return;
+        try { await Task.Delay(PruneStart, stoppingToken); }
+        catch (OperationCanceledException) { return; }
+        using var timer = new PeriodicTimer(PruneInterval);
+        do
+        {
+            await PruneAsync(isolated, stoppingToken);
+        }
+        while (await WaitForNextAsync(timer, stoppingToken));
+    }
+
+    internal async Task PruneAsync(IRunSweep isolated, CancellationToken ct)
+    {
+        if (repositoryIds is null || !isolated.PrunesToolStore) return;
+        try
+        {
+            await isolated.PruneToolStoreAsync(await repositoryIds(ct), ct);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logger?.LogWarning(ex, "Pruning the toolchain store failed; the next pass tries again");
+        }
+    }
 
     internal async Task SweepAsync(IRunSweep isolated, CancellationToken ct)
     {

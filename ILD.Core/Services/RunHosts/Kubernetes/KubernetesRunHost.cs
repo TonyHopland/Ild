@@ -356,6 +356,24 @@ public sealed class KubernetesRunHost : ExecRunHost, IDirectRouteEngine, IChatEn
 
     protected override string ToolZoneName(RunToolMount zone) => $"{_options.ToolsClaim}/{zone.SubPath}";
 
+    protected override TimeSpan? ToolRefresh => _options.ToolchainsRefresh;
+
+    protected override TimeSpan? ToolUnused => _options.ToolchainsUnused;
+
+    // The repositories' zones are folders of one claim: one installer mounts them all, to empty those of repositories ILD no longer has.
+    protected override bool RepositoryZonesAreOneMount => true;
+
+    // Every pod ILD made in the namespace, whichever ILD's: the claim is shared, so another ILD's runs name paths in it as well.
+    protected override async Task<IReadOnlyList<string>> ActiveToolPathsAsync(CancellationToken ct)
+    {
+        var pods = await _client.CoreV1.ListNamespacedPodAsync(_namespace, labelSelector: $"{RunPaths.ManagedByLabel}={RunPaths.ManagedByValue}", cancellationToken: ct);
+        return RunToolStore.ActivePaths(pods.Items
+            .SelectMany(p => p.Spec?.Containers ?? [])
+            .SelectMany(c => c.Env ?? [])
+            .Where(e => e.Value is not null)
+            .Select(e => $"{e.Name}={e.Value}"));
+    }
+
     protected override async Task StartToolInstallerAsync(string name, Guid installer, ToolInstaller toolInstaller, CancellationToken ct)
     {
         // The policy first, so the pod never runs a moment without it.

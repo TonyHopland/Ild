@@ -76,6 +76,9 @@ public enum RunToolZone
 
     /// <summary>Everything else a repository names: one folder of the repository's own for each set of specs.</summary>
     Repository,
+
+    /// <summary>Every repository's zone at once, mounted only by the installer that removes the zones of repositories ILD no longer has.</summary>
+    Repositories,
 }
 
 /// <summary>A zone as a run or installer mounts it: <see cref="RepositoryId"/> says which repository's folder for <see cref="RunToolZone.Repository"/>.</summary>
@@ -94,6 +97,7 @@ public sealed record RunToolMount(RunToolZone Zone, Guid RepositoryId = default)
     {
         RunToolZone.Agents => $"{agentsVolume}-agents",
         RunToolZone.Toolchains => $"{agentsVolume}-toolchains",
+        RunToolZone.Repositories => throw new InvalidOperationException("the repositories' zones are folders of one claim; there is no volume for them"),
         _ => $"{agentsVolume}-repo-{RepositoryId:N}",
     };
 
@@ -102,6 +106,7 @@ public sealed record RunToolMount(RunToolZone Zone, Guid RepositoryId = default)
     {
         RunToolZone.Agents => "ild",
         RunToolZone.Toolchains => "toolchains",
+        RunToolZone.Repositories => "repo-tools",
         _ => $"repo-tools/{RepositoryId:N}",
     };
 }
@@ -141,7 +146,7 @@ public static class RunToolStore
     /// Install scripts (npm's postinstall) are off unless <paramref name="ignoreScripts"/> is false, which only the
     /// agents' zone's own npm call and a repository that did not opt out in its own zone allow.
     /// </summary>
-    public static IReadOnlyList<string> InstallerEnvironment(string root, bool ignoreScripts)
+    public static IReadOnlyList<string> InstallerEnvironment(string root, bool ignoreScripts, TimeSpan? refresh = null)
         =>
         [
             "HOME=/tmp",
@@ -154,7 +159,72 @@ public static class RunToolStore
             "MISE_DOTNET_ISOLATED=1",
             $"npm_config_cache={root}/cache/npm",
             .. ignoreScripts ? new[] { "npm_config_ignore_scripts=true" } : [],
+            .. refresh is { } interval ? new[] { $"ILD_TOOLS_REFRESH_SECONDS={(long)interval.TotalSeconds}" } : [],
         ];
+
+    /// <summary>
+    /// The store paths in the environment of a run, chat, sign-in or installer, given as <c>NAME=value</c> entries: each
+    /// <c>PATH</c> entry and variable value that lies in a zone. What pruning must never remove.
+    /// </summary>
+    public static IReadOnlyList<string> ActivePaths(IEnumerable<string> environment)
+    {
+        string[] zones = [Root + "/", ToolchainsRoot + "/", RepositoryToolsRoot + "/"];
+        return
+        [
+            .. environment
+                .Select(e => e.IndexOf('=') is var eq and > 0 ? e[(eq + 1)..] : "")
+                .SelectMany(value => value.Split(':'))
+                .Where(path => zones.Any(zone => path.StartsWith(zone, StringComparison.Ordinal)))
+                .Distinct(StringComparer.Ordinal),
+        ];
+    }
+
+    /// <summary>The prune script: the install script, run with <c>prune</c>, told which paths are in use. Zone-only paths, one per line, in a single-quoted assignment.</summary>
+    public static string PruneScript(IReadOnlyList<string> keep)
+        => $"ILD_KEEP='{string.Join('\n', keep).Replace("'", "'\\''", StringComparison.Ordinal)}'\n{InstallScript}";
+
+    /// <summary>What a prune of a zone is told: <paramref name="mode"/> is empty for a store (the agents' or the toolchains' zone), <c>folders</c> for a repository's zone, <c>orphan</c> for the zone of a repository ILD no longer has, <c>zones</c> for every repository's at once.</summary>
+    public static IReadOnlyList<string> PruneArguments(string mode, int unusedDays, IEnumerable<Guid>? live = null)
+        =>
+        [
+            "prune",
+            $"unused-days={unusedDays}",
+            .. mode.Length == 0 ? [] : new[] { mode },
+            .. (live ?? []).Select(id => $"live={id:N}"),
+        ];
+
+    /// <summary>What a prune removed (<c>kind</c> <c>removed</c>): the path and its size, when the script could tell; and whether it emptied a zone ILD can now delete.</summary>
+    public sealed record Pruned(string Path, long Bytes, bool EmptiedZone);
+
+    /// <summary>What an installer's output says it removed.</summary>
+    public static IReadOnlyList<Pruned> ParsePruned(string output)
+    {
+        var removed = new List<Pruned>();
+        foreach (var line in output.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            JsonNode? item;
+            try { item = JsonNode.Parse(line); }
+            catch (JsonException) { continue; }
+            if (item?["kind"]?.GetValue<string>() is not ("removed" or "zone") || item["path"]?.GetValue<string>() is not { } path) continue;
+            removed.Add(new Pruned(path, item["bytes"]?.GetValue<long>() ?? 0, item["kind"]!.GetValue<string>() == "zone"));
+        }
+        return removed;
+    }
+
+    /// <summary>The toolchains an installer moved to a newer version: <c>spec</c>, <c>from</c>, <c>to</c>.</summary>
+    public static IReadOnlyList<(string Spec, string From, string To)> ParseRefreshed(string output)
+    {
+        var refreshed = new List<(string, string, string)>();
+        foreach (var line in output.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            JsonNode? item;
+            try { item = JsonNode.Parse(line); }
+            catch (JsonException) { continue; }
+            if (item?["kind"]?.GetValue<string>() == "refreshed")
+                refreshed.Add((item["spec"]?.GetValue<string>() ?? "?", item["from"]?.GetValue<string>() ?? "?", item["to"]?.GetValue<string>() ?? "?"));
+        }
+        return refreshed;
+    }
 
     /// <summary>The script's arguments: the agents' Node first, then each toolchain, then each agent.</summary>
     public static IReadOnlyList<string> Arguments(IReadOnlyList<RunTool> tools, IReadOnlyList<RunAgent> agents)
@@ -171,7 +241,10 @@ public static class RunToolStore
     /// <summary>
     /// Installs what its arguments name, each only when the store lacks it, and prints one JSON line per toolchain and
     /// agent: <c>{"kind":"tool","spec","version","path":[…],"env":{…}}</c>, <c>{"kind":"agent","key","version","path":[…]}</c>.
-    /// Installs log to stderr. A lock file per item lets runs, and ILDs, that share the store install at the same time.
+    /// Installs log to stderr. A lock file per item lets runs, and ILDs, that share the store install at the same time. A loose
+    /// spec is looked at again once per ILD_TOOLS_REFRESH_SECONDS and a newer version installed beside the old one (and then a
+    /// <c>{"kind":"refreshed",…}</c> line is printed). With the first argument <c>prune</c> it removes what nothing needs instead
+    /// (see <see cref="PruneArguments"/>): <c>{"kind":"removed","path","bytes"}</c> per thing.
     /// </summary>
     public const string InstallScript = """
         set -euo pipefail
@@ -260,38 +333,125 @@ public static class RunToolStore
           [ -n "$image" ] && [ "$image" != "$(jq -r '.credprovider // ""' "$2")" ]
         }
 
-        # Installs a toolchain once and leaves its manifest at manifest_for. Called as a command, never inside $(…):
-        # a failure there would not stop the script, and the run would start without the toolchain it asked for.
-        ensure_tool() {
-          local spec="$1" m where envjson
-          m="$(manifest_for "$spec")"
-          if [ ! -s "$m" ] || needs_nuget "$spec" "$m"; then
-            exec 9>"$m.lock"; flock 9
-            if [ -s "$m" ] && needs_nuget "$spec" "$m"; then
-              cp "$m" "$m.tmp"
-              add_nuget_provider "$m.tmp"
+        # Records that something asked for an item now; pruning removes what has not been asked for in a long while.
+        stamp_for() { printf '%s/used/%s' "$root" "$(printf '%s' "$1" | tr -c 'A-Za-z0-9._@-' '_')"; }
+        touch_used() { mkdir -p "$root/used"; touch "$(stamp_for "$1")"; }
+
+        # A spec that names an exact version (10.0.100) is the repository's own choice and is never moved.
+        is_exact() { [[ "${1#*@}" =~ ^[0-9]+\.[0-9]+\.[0-9]+([.+-].*)?$ ]]; }
+
+        # Whether a loose spec is due to be asked what it resolves to now: the interval has passed since its manifest was made
+        # or last checked. Without ILD_TOOLS_REFRESH_SECONDS nothing is refreshed.
+        refresh_due() {
+          [ -n "${ILD_TOOLS_REFRESH_SECONDS:-}" ] || return 1
+          is_exact "$1" && return 1
+          [ $(( $(date +%s) - $(jq -r '.resolved_at // 0' "$2") )) -ge "$ILD_TOOLS_REFRESH_SECONDS" ]
+        }
+
+        # Touches the version folders a manifest names, so pruning leaves them for a while after the manifest moves on: a run
+        # that was handed their paths a moment ago has not started yet.
+        mark_superseded() {
+          local dir
+          while IFS= read -r dir; do [ -d "$dir" ] && touch "$dir"; done < <(jq -r --arg mise "$root/mise/installs/" --arg cred "$root/nuget-credprovider/" '
+            [(.path // [])[], ((.env // {}) | to_entries[] | .value)] | map(select(type == "string")) | .[]
+            | if startswith($mise) then $mise + (.[($mise | length):] | split("/") | .[0:2] | join("/"))
+              elif startswith($cred) then $cred + (.[($cred | length):] | split("/") | .[0:2] | join("/"))
+              else empty end' "$1" | sort -u)
+          return 0
+        }
+
+        # Writes the manifest of an installed toolchain: where mise put it, and what its environment adds. The folder is the
+        # real one, so a symlink for a loose version (installs/node/24) never moves a manifest to a newer install.
+        write_manifest() {
+          local install="$1" spec="$2" out="$3" where real envjson
+          where="$(mise where "$install")" || return 1
+          real="$(readlink -f "$where")" || return 1
+          envjson="$(cd / && PATH="$base_path" mise env --json "$install")" || return 1
+          jq -cn --arg spec "$spec" --arg where "$where" --arg real "$real" --arg base "$base_path" --argjson env "$envjson" --argjson at "$(date +%s)" '
+            def real: if type == "string" and (startswith($where + "/") or . == $where) then $real + .[($where | length):] else . end;
+            ((($env.PATH // "") | split(":")) - ($base | split(":")) | map(select(length > 0))) as $added
+            | {spec: $spec, version: ($real | split("/") | last), resolved_at: $at,
+               path: (if ($added | length) > 0 then ($added | map(real)) else [$real + "/bin"] end),
+               env: ($env | del(.PATH) | with_entries(select(.key | test("^_?_?MISE") | not)) | map_values(real))}' > "$out" || return 1
+          [ -s "$out" ]
+        }
+
+        # Asks what a loose spec resolves to now. When that is newer than the manifest's version it is installed beside the
+        # old one and the manifest moves to it; runs that hold the old version keep its folder. A check that cannot be made, or
+        # an install that fails, leaves the manifest at the version it has, with a warning: it is never a reason to fail a run.
+        # The check is stamped either way, so a registry that is down is asked once per interval, not by every run.
+        refresh_tool() {
+          local spec="$1" m="$2" current latest installed
+          current="$(jq -r '.version' "$m")"
+          if ! latest="$(timeout 60 mise latest "$spec")" || [[ ! "$latest" =~ ^[0-9A-Za-z][0-9A-Za-z._+-]*$ ]]; then
+            echo "ild: could not check what $spec resolves to now; keeping $current" >&2
+          elif [ "$latest" != "$current" ] && [ "$(printf '%s\n%s\n' "$current" "$latest" | sort -V | tail -n 1)" = "$latest" ]; then
+            # A subshell of its own: errexit is off inside anything an `if` tests, and a half-made install must not pass for one.
+            set +e
+            ( set -e
+              mise install "${spec%%@*}@$latest"
+              write_manifest "${spec%%@*}@$latest" "$spec" "$m.tmp"
+              if [ "${spec%%@*}" = dotnet ]; then add_nuget_provider "$m.tmp"; fi ) >&2
+            installed=$?
+            set -e
+            if [ "$installed" -eq 0 ]; then
+              mark_superseded "$m"
+              jq -cn --arg spec "$spec" --arg from "$current" --arg to "$(jq -r '.version' "$m.tmp")" '{kind: "refreshed", spec: $spec, from: $from, to: $to}'
               mv -f "$m.tmp" "$m"
-            elif [ ! -s "$m" ]; then
+              return 0
+            fi
+            rm -f "$m.tmp"
+            echo "ild: could not install $latest for $spec; keeping $current" >&2
+          fi
+          jq -c --argjson at "$(date +%s)" '.resolved_at = $at' "$m" > "$m.tmp" && mv -f "$m.tmp" "$m"
+        }
+
+        # Installs a toolchain once and leaves its manifest at manifest_for; a loose spec is looked at again once per interval.
+        # Called as a command, never inside $(…): a failure there would not stop the script, and the run would start without
+        # the toolchain it asked for.
+        ensure_tool() {
+          local spec="$1" m
+          m="$(manifest_for "$spec")"
+          touch_used "tool-$(basename "$m" .json)"
+          if [ ! -s "$m" ] || needs_nuget "$spec" "$m" || refresh_due "$spec" "$m"; then
+            exec 9>"$m.lock"; flock 9
+            if [ ! -s "$m" ]; then
               mise install "$spec" >&2
-              where="$(mise where "$spec")"
-              envjson="$(cd / && PATH="$base_path" mise env --json "$spec")"
-              jq -cn --arg spec "$spec" --arg where "$where" --arg base "$base_path" --argjson env "$envjson" '
-                ((($env.PATH // "") | split(":")) - ($base | split(":")) | map(select(length > 0))) as $added
-                | {spec: $spec, version: ($where | split("/") | last),
-                   path: (if ($added | length) > 0 then $added else [$where + "/bin"] end),
-                   env: ($env | del(.PATH) | with_entries(select(.key | test("^_?_?MISE") | not)))}' > "$m.tmp"
-              [ -s "$m.tmp" ]
+              write_manifest "$spec" "$spec" "$m.tmp"
               if [ "${spec%%@*}" = dotnet ]; then add_nuget_provider "$m.tmp"; fi
               mv -f "$m.tmp" "$m"
+            else
+              if refresh_due "$spec" "$m"; then refresh_tool "$spec" "$m"; fi
+              if needs_nuget "$spec" "$m"; then
+                cp "$m" "$m.tmp"
+                add_nuget_provider "$m.tmp"
+                mark_superseded "$m"
+                mv -f "$m.tmp" "$m"
+              fi
             fi
             exec 9>&-
           fi
         }
 
+        # Writes the wrapper that starts an installed npm agent: on the agents' Node when the agent is a node script. It names that Node by its
+        # folder, so it is written again whenever the agents' Node has moved on, and the Node it named before can then be pruned.
+        wrap_agent() {
+          local dir="$1" bin="$2" target
+          target="$(readlink -f "$dir/node_modules/.bin/$bin")"
+          if head -n1 "$target" | grep -q '^#!.*node'; then
+            printf '#!/bin/sh\nexec "%s/node" "%s" "$@"\n' "$agent_node" "$target" > "$dir/wrap/$bin.new"
+          else
+            printf '#!/bin/sh\nexec "%s" "$@"\n' "$target" > "$dir/wrap/$bin.new"
+          fi
+          chmod 0755 "$dir/wrap/$bin.new"
+          if cmp -s "$dir/wrap/$bin.new" "$dir/wrap/$bin"; then rm -f "$dir/wrap/$bin.new"; else mv -f "$dir/wrap/$bin.new" "$dir/wrap/$bin"; fi
+        }
+
         # Installs an agent CLI once, at an exact version, with a wrapper that starts it on the agents' Node.
         ensure_agent() {
-          local key="$1" package="$2" version="$3" bin="$4" dir target
+          local key="$1" package="$2" version="$3" bin="$4" dir
           dir="$root/agents/$key/$version"
+          touch_used "agent-$key-$version"
           if [ ! -e "$dir/.ild-complete" ]; then
             mkdir -p "$root/agents/$key"
             exec 9>"$root/agents/$key/$version.lock"; flock 9
@@ -301,16 +461,12 @@ public static class RunToolStore
               printf '{"allowScripts":{"%s":true}}' "$package" > "$dir/package.json"
               (cd "$dir" && PATH="$agent_node:$base_path" npm install "$package@$version" --prefix "$dir" \
                 --ignore-scripts=false --no-audit --no-fund --no-package-lock) >&2
-              target="$(readlink -f "$dir/node_modules/.bin/$bin")"
-              if head -n1 "$target" | grep -q '^#!.*node'; then
-                printf '#!/bin/sh\nexec "%s/node" "%s" "$@"\n' "$agent_node" "$target" > "$dir/wrap/$bin"
-              else
-                printf '#!/bin/sh\nexec "%s" "$@"\n' "$target" > "$dir/wrap/$bin"
-              fi
-              chmod 0755 "$dir/wrap/$bin"
+              wrap_agent "$dir" "$bin"
               touch "$dir/.ild-complete"
             fi
             exec 9>&-
+          else
+            wrap_agent "$dir" "$bin"
           fi
           jq -cn --arg key "$key" --arg version "$version" --arg wrap "$dir/wrap" '{kind: "agent", key: $key, version: $version, path: [$wrap]}'
         }
@@ -356,6 +512,7 @@ public static class RunToolStore
           fi
 
           dir="$root/agents/$key/$version-$platform"
+          touch_used "agent-$key-$version-$platform"
           if [ ! -e "$dir/.ild-complete" ]; then
             mkdir -p "$root/agents/$key"
             # The lock is held by the subshell alone, so it is let go however the install ends.
@@ -376,6 +533,186 @@ public static class RunToolStore
           fi
           jq -cn --arg key "$key" --arg version "$version" --arg wrap "$dir/wrap" '{kind: "agent", key: $key, version: $version, path: [$wrap]}'
         }
+
+        # -- Pruning ---------------------------------------------------------------------------------------------------------
+        # `prune` mode: removes what nothing needs any more from the store at $root, and prints one JSON line per thing it
+        # removed: {"kind":"removed","path","bytes"}. Run as the runner's user in an installer that mounts only the zone it
+        # prunes. ILD_KEEP names the paths active runs, chats and installers have in their environment: nothing under them goes.
+
+        # Superseded folders are left this long after their manifest moved on, for a run that was handed their paths a moment ago.
+        supersede_grace=3600
+        # An agent version nothing has asked for in this long is no longer the one ILD installs (every ILD asks daily).
+        agent_grace=259200
+        # A repository's zone nothing has asked for in this long, whose repository ILD no longer has, goes.
+        orphan_idle=86400
+
+        age_of() { echo $(( $(date +%s) - $(stat -c %Y -- "$1") )); }
+
+        emit_removed() { jq -cn --arg path "$1" --argjson bytes "${2:-0}" '{kind: "removed", path: $path, bytes: $bytes}'; }
+
+        size_of() { du -sb -- "$1" 2>/dev/null | cut -f1 || true; }
+
+        remove_path() {
+          local bytes; bytes="$(size_of "$1")"
+          chmod -R u+w -- "$1" 2>/dev/null || true
+          rm -rf -- "$1"
+          emit_removed "$1" "${bytes:-0}"
+        }
+
+        # Whether a path, or something under it, is named by what $refs lists.
+        referenced() { awk -v d="$1" '$0 == d || index($0, d "/") == 1 { found = 1; exit } END { exit !found }' "$refs"; }
+
+        # The age, in seconds, of the newest thing a zone's folder has been asked for; of the folder itself when nothing was.
+        idle_for() {
+          local newest
+          newest="$(find "$1" -type f -path '*/used/*' -printf '%T@\n' 2>/dev/null | sort -n | tail -n 1 || true)"
+          if [ -z "$newest" ]; then age_of "$1"; else echo $(( $(date +%s) - ${newest%.*} )); fi
+        }
+
+        # One store: the root of the agents' or toolchains' zone, or one folder of a repository's.
+        prune_store() {
+          local root="$1" unused_days="$2" refs m base stamp d key bytes l
+          [ -d "$root" ] || return 0
+          exec 7>"$root/.store.lock"
+          if ! flock -x -w "${ILD_PRUNE_LOCK_SECONDS:-5}" 7; then
+            echo "ild: $root is being installed into; it is pruned at the next pass" >&2
+            exec 7>&-
+            return 0
+          fi
+          refs="$(mktemp)"
+          cat "$keep_refs" > "$refs"
+
+          # What was not asked for in the unused period goes with its manifest; a store from before the stamps starts counting now.
+          if [ "$unused_days" -gt 0 ]; then
+            for m in "$root"/manifests/*.json; do
+              [ -e "$m" ] || continue
+              base="$(basename "$m" .json)"; stamp="$(stamp_for "tool-$base")"
+              if [ ! -e "$stamp" ]; then touch_used "tool-$base"
+              elif [ "$(age_of "$stamp")" -gt $(( unused_days * 86400 )) ]; then
+                remove_path "$m"; rm -f -- "$m.lock" "$stamp"
+              fi
+            done
+          fi
+
+          for m in "$root"/manifests/*.json; do
+            [ -e "$m" ] || continue
+            jq -r '(.path // [])[], ((.env // {}) | to_entries[] | .value) | select(type == "string")' "$m" >> "$refs"
+          done
+          # A path may go through a symlink (mise's installs/node/24), and the folder it leads to is as much in use.
+          while IFS= read -r d; do [ -e "$d" ] && readlink -f -- "$d" >> "$refs"; done < <(sort -u "$refs") || true
+
+          if [ -d "$root/mise/installs" ]; then
+            while IFS= read -r d; do
+              if ! referenced "$d" && [ "$(age_of "$d")" -gt "$supersede_grace" ]; then remove_path "$d"; fi
+            done < <(find "$root/mise/installs" -mindepth 2 -maxdepth 2 -type d)
+            find "$root/mise/installs" -mindepth 2 -maxdepth 2 -xtype l -delete
+            find "$root/mise/installs" -mindepth 1 -maxdepth 1 -type d -empty -delete
+          fi
+
+          if [ -d "$root/nuget-credprovider" ]; then
+            while IFS= read -r d; do
+              if ! referenced "$d" && [ "$(age_of "$d")" -gt "$supersede_grace" ]; then remove_path "$d"; rm -f -- "$d.lock"; fi
+            done < <(find "$root/nuget-credprovider" -mindepth 2 -maxdepth 2 -type d)
+            for l in "$root"/nuget-credprovider/*/*.lock; do
+              [ -e "$l" ] && [ ! -e "${l%.lock}" ] && rm -f -- "$l"
+            done
+            find "$root/nuget-credprovider" -mindepth 1 -maxdepth 1 -type d -empty -delete
+          fi
+
+          if [ -d "$root/agents" ]; then
+            while IFS= read -r d; do
+              referenced "$d" && continue
+              key="$(basename "$(dirname "$d")")"; base="agent-$key-$(basename "$d")"; stamp="$(stamp_for "$base")"
+              if [ ! -e "$stamp" ]; then touch_used "$base"
+              elif [ "$(age_of "$stamp")" -gt "$agent_grace" ]; then remove_path "$d"; rm -f -- "$d.lock" "$stamp"
+              fi
+            done < <(find "$root/agents" -mindepth 2 -maxdepth 2 -type d)
+            find "$root/agents" -mindepth 1 -maxdepth 1 -type d -empty -delete
+          fi
+
+          # The caches only serve an install, and one cannot be running: this holds the store.
+          for d in "$root/cache/mise" "$root/cache/npm"; do
+            if [ -d "$d" ] && [ -n "$(ls -A "$d")" ]; then
+              bytes="$(size_of "$d")"
+              chmod -R u+w -- "$d" 2>/dev/null || true
+              find "$d" -mindepth 1 -delete
+              emit_removed "$d" "${bytes:-0}"
+            fi
+          done
+
+          rm -f -- "$refs"
+          exec 7>&-
+        }
+
+        # A repository's zone: a folder per set of specs, each a store of its own. A folder nothing has asked for in the
+        # unused period goes whole; the others are pruned like any store.
+        prune_folders() {
+          local top="$1" unused_days="$2" d refs="$keep_refs"
+          for d in "$top"/*/; do
+            [ -d "$d" ] || continue
+            d="${d%/}"
+            if [ "$unused_days" -gt 0 ] && [ ! -e "$d/used" ]; then mkdir -p "$d/used"; touch "$d/used/.seen"; fi
+            if [ "$unused_days" -gt 0 ] && ! referenced "$d" && [ "$(idle_for "$d")" -gt $(( unused_days * 86400 )) ]; then
+              exec 7>"$d/.store.lock"
+              if flock -x -w "${ILD_PRUNE_LOCK_SECONDS:-5}" 7; then remove_path "$d"; else echo "ild: $d is being installed into; it is pruned at the next pass" >&2; fi
+              exec 7>&-
+            else
+              prune_store "$d" "$unused_days"
+            fi
+          done
+        }
+
+        # The zone of a repository ILD no longer has, which nothing has asked for in a day: emptied, and said so, for ILD to
+        # delete its volume.
+        prune_orphan_zone() {
+          local zone="$1" refs="$keep_refs" bytes
+          if referenced "$zone" || [ "$(idle_for "$zone")" -le "$orphan_idle" ]; then return 0; fi
+          bytes="$(size_of "$zone")"
+          chmod -R u+w -- "$zone" 2>/dev/null || true
+          find "$zone" -mindepth 1 -delete
+          jq -cn --arg path "$zone" --argjson bytes "${bytes:-0}" '{kind: "zone", path: $path, bytes: $bytes}'
+        }
+
+        # Every repository zone, when the claim is mounted at its repo-tools folder: a repository named live is pruned like any;
+        # one not named live, and not asked for in a day, is removed.
+        prune_zones() {
+          local top="$1" unused_days="$2" d name refs="$keep_refs"; shift 2
+          for d in "$top"/*/; do
+            [ -d "$d" ] || continue
+            d="${d%/}"; name="$(basename "$d")"
+            case " $* " in *" $name "*) prune_folders "$d" "$unused_days"; continue ;; esac
+            if ! referenced "$d" && [ "$(idle_for "$d")" -gt "$orphan_idle" ]; then remove_path "$d"; fi
+          done
+        }
+
+        if [ "${1:-}" = prune ]; then
+          shift
+          unused_days=0; mode=store; live=()
+          for arg in "$@"; do
+            case "$arg" in
+              unused-days=*) unused_days="${arg#unused-days=}" ;;
+              folders) mode=folders ;;
+              orphan) mode=orphan ;;
+              zones) mode=zones ;;
+              live=*) live+=("${arg#live=}") ;;
+            esac
+          done
+          [[ "$unused_days" =~ ^[0-9]+$ ]] || { echo "ild: unused-days is '$unused_days', not a number of days" >&2; exit 2; }
+          keep_refs="$(mktemp)"
+          printf '%s\n' "${ILD_KEEP:-}" > "$keep_refs"
+          case "$mode" in
+            store) prune_store "$root" "$unused_days" ;;
+            folders) prune_folders "$root" "$unused_days" ;;
+            orphan) prune_orphan_zone "$root" ;;
+            zones) prune_zones "$root" "$unused_days" "${live[@]}" ;;
+          esac
+          rm -f -- "$keep_refs"
+          exit 0
+        fi
+
+        mkdir -p "$root/manifests" "$root/agents" "$root/cache"
+        # Held shared while installing: a prune takes it exclusively, so it never removes what an install is about to name.
+        exec 7>"$root/.store.lock"; flock -s 7
 
         agent_node=""
         for arg in "$@"; do

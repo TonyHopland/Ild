@@ -2327,4 +2327,58 @@ public sealed class KubernetesRunHostTests : IAsyncLifetime
 
         Assert.Contains("v5.channel.k8s.io", ex.Message);
     }
+
+    [Fact]
+    public async Task Pruning_the_claim_runs_an_installer_for_each_shared_zone_and_one_for_every_repositorys_zone_told_what_active_runs_use()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var host = NewHost(Options(toolsClaim: "ild-tools"), [new RunAgent(ManagedAgentCatalog.Pi, "1.5.0")]);
+        AnswerInstallers(AgentNodeLine, PiLine, NodeLine);
+        await host.CreateAsync(new RunEnvironmentRequest(_run, MakeBaseRepository(("package.json", "{}")), "ild/wi-1-run", Repo), ct);
+        var prunes = new List<(string Pod, IReadOnlyList<string> Command, string Script)>();
+        _api.OnExec = async e =>
+        {
+            var script = e.WantsStdin ? System.Text.Encoding.UTF8.GetString(await e.ReadStdinToEndAsync()) : "";
+            if (e.Pod.StartsWith("ild-tools-", StringComparison.Ordinal))
+            {
+                lock (prunes) prunes.Add((e.Pod, e.Command, script));
+                _installerPods[e.Pod] = _api.Get<V1Pod>("pods", e.Pod)!;
+                await e.WriteStdoutAsync("""{"kind":"removed","path":"/opt/ild-repo-tools/abc","bytes":4096}""" + "\n");
+            }
+            await e.ExitAsync(0);
+        };
+
+        await host.PruneToolStoreAsync(new HashSet<Guid> { Repo }, ct);
+
+        Assert.Equal(3, prunes.Count);
+        Assert.All(prunes, p =>
+        {
+            Assert.Contains("unused-days=30", p.Command);
+            Assert.Contains("/opt/ild-toolchains/mise/installs/node/24.11.0/bin", p.Script);
+            Assert.Contains("/opt/ild-tools/agents/pi/1.5.0/wrap", p.Script);
+            Assert.Contains($"pods/{p.Pod}", _api.Deleted);
+        });
+        var zones = prunes.Single(p => p.Command.Contains("zones"));
+        Assert.Contains($"live={Repo:N}", zones.Command);
+        var mount = Installer(zones.Pod).Spec.Containers.Single().VolumeMounts.Single();
+        Assert.Equal((RunToolStore.RepositoryToolsRoot, "repo-tools", false), (mount.MountPath, mount.SubPath, mount.ReadOnlyProperty));
+        Assert.Equal(["ild", "toolchains"], prunes.Where(p => p.Pod != zones.Pod).Select(p => Installer(p.Pod).Spec.Containers.Single().VolumeMounts.Single().SubPath).Order(StringComparer.Ordinal));
+    }
+
+    [Fact]
+    public async Task Nothing_is_pruned_when_the_pods_that_use_the_store_cannot_be_listed()
+    {
+        var host = NewHost(Options(toolsClaim: "ild-tools"), []);
+        var prunes = 0;
+        _api.OnExec = async e =>
+        {
+            if (e.Pod.StartsWith("ild-tools-", StringComparison.Ordinal)) Interlocked.Increment(ref prunes);
+            await e.ExitAsync(0);
+        };
+        _api.ListPodsStatus = 500;
+
+        await host.PruneToolStoreAsync(new HashSet<Guid>(), TestContext.Current.CancellationToken);
+
+        Assert.Equal(0, prunes);
+    }
 }

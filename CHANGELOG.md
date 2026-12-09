@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **A run agent can show you an image.** It attaches a screenshot to its work item and the image appears inline in the Action conversation; the attachment list marks the agent's files.
 - **Agents can search a failing CI log for the error.**
+- **Run toolchains stay on current patch versions and the store clears out what is unused.** Loose versions such as `node@24` follow the newest patch daily, and versions nothing has used for 30 days are removed.
 
 ### Fixed
 

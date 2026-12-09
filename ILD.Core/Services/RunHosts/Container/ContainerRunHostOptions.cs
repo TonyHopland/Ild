@@ -58,6 +58,12 @@ public sealed record ContainerRunHostOptions
     /// <summary>Whether runs get toolchains and agents from the store (<see cref="RunHostOptions.ToolchainsSetting"/>).</summary>
     public bool Toolchains { get; init; } = true;
 
+    /// <summary>How often the store asks what a loose toolchain spec resolves to now; null for never (<see cref="RunHostOptions.ToolchainsRefreshSetting"/>).</summary>
+    public TimeSpan? ToolchainsRefresh { get; init; } = TimeSpan.FromDays(1);
+
+    /// <summary>How long anything in the store may go unasked for before it is removed; null for never pruning (<see cref="RunHostOptions.ToolchainsUnusedSetting"/>).</summary>
+    public TimeSpan? ToolchainsUnused { get; init; } = TimeSpan.FromDays(30);
+
     /// <summary>The named volume that holds the toolchain store, shared by every run and ILD on the engine.</summary>
     public string ToolsVolume { get; init; } = "ild-tools";
 
@@ -106,6 +112,8 @@ public sealed record ContainerRunHostOptions
             IldUrl = ildUrl,
             ChatIdleTimeout = RunHostOptions.ChatIdleTimeoutOf(Value(RunHostOptions.ChatIdleTimeoutSetting)),
             Toolchains = RunHostOptions.ToolchainsOn(Value(RunHostOptions.ToolchainsSetting)),
+            ToolchainsRefresh = RunHostOptions.ToolchainsRefreshOf(Value(RunHostOptions.ToolchainsRefreshSetting)),
+            ToolchainsUnused = RunHostOptions.ToolchainsUnusedOf(Value(RunHostOptions.ToolchainsUnusedSetting)),
             ToolsVolume = DockerName(Value(ToolsVolumeSetting), ToolsVolumeSetting) ?? defaults.ToolsVolume,
             SubnetPool = SubnetPoolOf(Value(SubnetPoolSetting)) ?? defaults.SubnetPool,
         };

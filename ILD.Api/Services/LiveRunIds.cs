@@ -15,6 +15,10 @@ internal static class LiveRunIds
             .Concat(await dbContext.ChatSessions.Select(c => c.Id).ToListAsync(ct))
             .ToHashSet();
 
+    /// <summary>The repositories ILD has: the toolchain store removes the zone of any other.</summary>
+    public static async Task<IReadOnlySet<Guid>> RepositoriesAsync(AppDbContext dbContext, CancellationToken ct)
+        => (await dbContext.Repositories.Select(r => r.Id).ToListAsync(ct)).ToHashSet();
+
     /// <summary>The runs that have not ended: running, waiting, or failed on a node and open to a retry. A run host that keeps a run's environment keeps these.</summary>
     public static async Task<IReadOnlySet<Guid>> NotEndedAsync(AppDbContext dbContext, CancellationToken ct)
         => (await dbContext.LoopRuns

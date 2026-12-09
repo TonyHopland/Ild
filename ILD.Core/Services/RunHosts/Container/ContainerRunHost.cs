@@ -370,6 +370,56 @@ public sealed class ContainerRunHost : ExecRunHost, IDirectRouteEngine, IChatEng
 
     protected override string ToolZoneName(RunToolMount zone) => zone.VolumeName(_options.ToolsVolume);
 
+    protected override TimeSpan? ToolRefresh => _options.ToolchainsRefresh;
+
+    protected override TimeSpan? ToolUnused => _options.ToolchainsUnused;
+
+    // Every container ILD made on this engine, whichever ILD's, stopped ones too (a run that is parked starts again in the same environment):
+    // the store is shared, so another ILD's runs name paths in it as well.
+    protected override async Task<IReadOnlyList<string>> ActiveToolPathsAsync(CancellationToken ct)
+    {
+        var filter = DockerApiClient.LabelFilter($"{RunPaths.ManagedByLabel}={RunPaths.ManagedByValue}");
+        var environment = new List<string>();
+        foreach (var listed in (await _api.GetAsync($"/containers/json?all=true&filters={filter}", ct))?.AsArray() ?? [])
+        {
+            if (listed?["Id"]?.GetValue<string>() is not { } id) continue;
+            // Gone since it was listed: it names nothing.
+            var container = await _api.GetAsync($"/containers/{Escaped(id)}/json", ct, HttpStatusCode.NotFound);
+            foreach (var entry in container?["Config"]?["Env"]?.AsArray() ?? [])
+                if (entry?.GetValue<string>() is { } variable) environment.Add(variable);
+        }
+        return RunToolStore.ActivePaths(environment);
+    }
+
+    protected override async Task<IReadOnlyList<Guid>> ListRepositoryZonesAsync(CancellationToken ct)
+    {
+        var filter = DockerApiClient.LabelFilter($"{RunPaths.ManagedByLabel}={RunPaths.ManagedByValue}", $"{RunPaths.RoleLabel}={RunPaths.ToolsRole}");
+        var prefix = $"{_options.ToolsVolume}-repo-";
+        return
+        [
+            .. ((await _api.GetAsync($"/volumes?filters={filter}", ct))?["Volumes"]?.AsArray() ?? [])
+                .Select(v => v?["Name"]?.GetValue<string>())
+                .Where(name => name is not null && name.StartsWith(prefix, StringComparison.Ordinal))
+                .Select(name => Guid.TryParseExact(name![prefix.Length..], "N", out var id) ? id : Guid.Empty)
+                .Where(id => id != Guid.Empty),
+        ];
+    }
+
+    // A volume a container still mounts is not deleted (the engine says so); the zone is emptied, and the next pass tries again.
+    protected override async Task DeleteRepositoryZoneAsync(Guid repository, CancellationToken ct)
+    {
+        var name = new RunToolMount(RunToolZone.Repository, repository).VolumeName(_options.ToolsVolume);
+        try
+        {
+            await IgnoreNotFoundAsync(() => _api.SendAsync(HttpMethod.Delete, $"/volumes/{Escaped(name)}", null, ct));
+            Logger?.LogInformation("Removed the toolchain store volume {Volume} of a repository ILD no longer has", name);
+        }
+        catch (DockerApiException ex) when (ex.Status == HttpStatusCode.Conflict)
+        {
+            Logger?.LogInformation(ex, "The toolchain store volume {Volume} of a repository ILD no longer has is still in use; it stays for now", name);
+        }
+    }
+
     /// <summary>
     /// A short-lived container of the runner image with only the zone being installed mounted writable (and the shared
     /// toolchains read-only for a repository's) and a network of its own that is internal and reaches only ILD, so mise and npm download through

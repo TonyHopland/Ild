@@ -27,6 +27,43 @@ public static class RunHostOptions
     /// </summary>
     public const string ToolchainsSetting = "ILD_RUN_TOOLCHAINS";
 
+    /// <summary>How often a loose toolchain spec in the store is asked what it resolves to now: <c>1d</c>, <c>12h</c>, <c>30m</c>, or <c>off</c>.</summary>
+    public const string ToolchainsRefreshSetting = "ILD_RUN_TOOLCHAINS_REFRESH";
+
+    /// <summary>The days a toolchain, agent or repository folder may go unasked for before the store removes it: a whole number, or <c>off</c> for no pruning at all.</summary>
+    public const string ToolchainsUnusedSetting = "ILD_RUN_TOOLCHAINS_UNUSED_DAYS";
+
+    /// <summary><see cref="ToolchainsRefreshSetting"/>: a day when unset, null when off.</summary>
+    /// <exception cref="InvalidOperationException">The value is not a number of days, hours or minutes, or off.</exception>
+    public static TimeSpan? ToolchainsRefreshOf(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value)) return TimeSpan.FromDays(1);
+        var text = value.Trim().ToLowerInvariant();
+        if (text == "off") return null;
+        if (text.Length > 1 && int.TryParse(text[..^1], System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var count) && count > 0)
+        {
+            switch (text[^1])
+            {
+                case 'd': return TimeSpan.FromDays(count);
+                case 'h': return TimeSpan.FromHours(count);
+                case 'm': return TimeSpan.FromMinutes(count);
+            }
+        }
+        throw new InvalidOperationException($"{ToolchainsRefreshSetting} is '{value}'; it must be a number of days, hours or minutes such as 1d, 12h or 30m, or off.");
+    }
+
+    /// <summary><see cref="ToolchainsUnusedSetting"/>: 30 days when unset, null when off.</summary>
+    /// <exception cref="InvalidOperationException">The value is not a whole number of days, 1 or more, or off.</exception>
+    public static TimeSpan? ToolchainsUnusedOf(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value)) return TimeSpan.FromDays(30);
+        var text = value.Trim().ToLowerInvariant();
+        if (text == "off") return null;
+        return int.TryParse(text, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var days) && days > 0
+            ? TimeSpan.FromDays(days)
+            : throw new InvalidOperationException($"{ToolchainsUnusedSetting} is '{value}'; it must be a whole number of days, 1 or more, or off.");
+    }
+
     /// <summary>Minutes the shared chat container or pod may sit idle before it is removed; <c>0</c> turns the removal off.</summary>
     public const string ChatIdleTimeoutSetting = "ILD_CHAT_IDLE_TIMEOUT_MINUTES";
 

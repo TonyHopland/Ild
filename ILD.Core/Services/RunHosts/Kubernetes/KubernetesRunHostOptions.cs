@@ -89,6 +89,12 @@ public sealed record KubernetesRunHostOptions
     /// <summary>Whether runs get toolchains and agents from the store (<see cref="RunHostOptions.ToolchainsSetting"/>).</summary>
     public bool Toolchains { get; init; } = true;
 
+    /// <summary>How often the store asks what a loose toolchain spec resolves to now; null for never (<see cref="RunHostOptions.ToolchainsRefreshSetting"/>).</summary>
+    public TimeSpan? ToolchainsRefresh { get; init; } = TimeSpan.FromDays(1);
+
+    /// <summary>How long anything in the store may go unasked for before it is removed; null for never pruning (<see cref="RunHostOptions.ToolchainsUnusedSetting"/>).</summary>
+    public TimeSpan? ToolchainsUnused { get; init; } = TimeSpan.FromDays(30);
+
     /// <summary>
     /// The ReadWriteMany claim, in the run namespace, that holds the toolchain store; null when there is none, and runs
     /// then have only what the runner image has.
@@ -136,6 +142,8 @@ public sealed record KubernetesRunHostOptions
             IldUrl = ildUrl,
             ChatIdleTimeout = RunHostOptions.ChatIdleTimeoutOf(Value(RunHostOptions.ChatIdleTimeoutSetting)),
             Toolchains = RunHostOptions.ToolchainsOn(Value(RunHostOptions.ToolchainsSetting)),
+            ToolchainsRefresh = RunHostOptions.ToolchainsRefreshOf(Value(RunHostOptions.ToolchainsRefreshSetting)),
+            ToolchainsUnused = RunHostOptions.ToolchainsUnusedOf(Value(RunHostOptions.ToolchainsUnusedSetting)),
             ToolsClaim = Value(ToolsClaimSetting),
             IldNamespace = Value(IldNamespaceSetting) ?? string.Empty,
         };

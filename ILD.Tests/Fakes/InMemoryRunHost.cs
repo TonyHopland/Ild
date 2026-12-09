@@ -170,6 +170,7 @@ internal sealed class InMemoryRunHost() : ExecRunHost(new ProcessRunner(), null)
     protected override int EgressProxyPort => 3128;
     protected override bool UsesToolStore => false;
     protected override string ToolZoneName(RunToolMount zone) => zone.Zone.ToString();
+    protected override Task<IReadOnlyList<string>> ActiveToolPathsAsync(CancellationToken ct) => Task.FromResult<IReadOnlyList<string>>([]);
     protected override Task StartToolInstallerAsync(string name, Guid id, ToolInstaller installer, CancellationToken ct) => Task.CompletedTask;
     protected override Task RemoveToolInstallerAsync(string name) => Task.CompletedTask;
     protected override IDirectRouteEngine DirectRouteEngine => this;
