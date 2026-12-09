@@ -12,6 +12,9 @@ namespace ILD.Data.Entities;
 /// </summary>
 public class CheckExecution
 {
+    /// <summary>The longest check name a row can hold.</summary>
+    public const int MaxCheckLength = 128;
+
     [Key]
     public Guid Id { get; set; }
 
@@ -19,7 +22,7 @@ public class CheckExecution
     public Guid LoopRunId { get; set; }
 
     [Required]
-    [MaxLength(128)]
+    [MaxLength(MaxCheckLength)]
     public string Check { get; set; } = string.Empty;
 
     /// <summary>What the worktree held when the check ran, uncommitted changes included.</summary>

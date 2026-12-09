@@ -6,7 +6,7 @@ namespace ILD.Core.Services.Implementations.Checks;
 /// <summary>Where a run's check logs live: outside the worktree, in ILD's private directory, so the agent cannot edit them.</summary>
 internal static class CheckLogFiles
 {
-    public static string DirectoryOf(Guid runId) => AgentIsolation.CreatePrivateDirectory("checks", runId.ToString("N"));
+    public static string CreateDirectory(Guid runId) => AgentIsolation.CreatePrivateDirectory("checks", runId.ToString("N"));
 
     /// <summary>Where the log is, without making its directory: reading a log never creates one.</summary>
     public static string PathOf(Guid runId, Guid executionId) => Path.Combine(AgentIsolation.PrivateRoot, "checks", runId.ToString("N"), $"{executionId:N}.log");

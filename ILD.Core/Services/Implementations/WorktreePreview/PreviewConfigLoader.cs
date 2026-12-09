@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using ILD.Core.Services.RunHosts;
+using ILD.Data.Entities;
 
 namespace ILD.Core.Services.Implementations;
 
@@ -277,16 +278,13 @@ internal sealed class PreviewConfigLoader(IRunFiles files)
             throw new InvalidOperationException($"Preview service '{service.Name}' has invalid healthTimeoutSeconds '{healthTimeout}': it must be between 1 and {MaxHealthTimeoutSeconds}.");
     }
 
-    /// <summary>The most a check name may hold: the length of the column its executions are stored under.</summary>
-    internal const int MaxCheckNameLength = 128;
-
     internal static readonly string[] ReportFormats = ["junit", "trx"];
 
     /// <summary>Every rule a check must satisfy to be run; each error names the check.</summary>
     internal static void ValidateCheck(string name, CheckConfig check)
     {
-        if (name.Length > MaxCheckNameLength)
-            throw new InvalidOperationException($"Check name '{name}' is longer than {MaxCheckNameLength} characters.");
+        if (name.Length > CheckExecution.MaxCheckLength)
+            throw new InvalidOperationException($"Check name '{name}' is longer than {CheckExecution.MaxCheckLength} characters.");
         if (!IsSafeServiceName(name))
             throw new InvalidOperationException($"Check name '{name}' must start with a letter or digit and contain only letters, digits, '.', '_' and '-'.");
         if (string.IsNullOrWhiteSpace(check.Command))

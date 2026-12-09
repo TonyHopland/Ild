@@ -273,7 +273,7 @@ public sealed class RunChecks : IRunChecks
         if (!await sp.GetRunFiles().DirectoryExistsAsync(workingDirectory, ct))
             throw new InvalidOperationException($"Check '{setup.Check}' has cwd '{setup.Config.Cwd}', which is not a directory in the worktree.");
 
-        CheckLogFiles.DirectoryOf(setup.RunId);
+        CheckLogFiles.CreateDirectory(setup.RunId);
         using var log = new CheckLog(CheckLogFiles.PathOf(setup.RunId, row.Id), _headChars, _tailChars);
         _live[row.Id] = log;
         try
@@ -317,7 +317,7 @@ public sealed class RunChecks : IRunChecks
             using var scope = _scopes.CreateScope();
             await DiscardAsync(scope.ServiceProvider.GetRequiredService<ICheckExecutionStore>(), row);
         }
-        catch (Exception ex) when (ex is DbException or DbUpdateException or IOException)
+        catch (Exception ex) when (ex is DbException or DbUpdateException)
         {
             _log.LogWarning(ex, "Could not remove check execution {Id} that never produced a result", row.Id);
         }
@@ -330,7 +330,7 @@ public sealed class RunChecks : IRunChecks
             using var scope = _scopes.CreateScope();
             await scope.ServiceProvider.GetRequiredService<ICheckExecutionStore>().FinishAsync(id, state, null, CancellationToken.None);
         }
-        catch (Exception ex) when (ex is DbException or DbUpdateException or IOException)
+        catch (Exception ex) when (ex is DbException or DbUpdateException)
         {
             _log.LogWarning(ex, "Could not mark check execution {Id} {State}", id, state);
         }

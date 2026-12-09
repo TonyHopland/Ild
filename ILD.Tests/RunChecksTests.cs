@@ -10,6 +10,7 @@ using ILD.Data.Entities;
 using ILD.Data.Enums;
 using ILD.Data.Stores;
 using ILD.Data.Stores.Interfaces;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
@@ -377,7 +378,7 @@ public class RunChecksTests : IDisposable
         Assert.Contains("omitted", log);
         Assert.EndsWith("END\n", log);
         Assert.InRange(log.Length, 100, 200);
-        Assert.Equal(log, await File.ReadAllTextAsync(Path.Combine(CheckLogFiles.DirectoryOf(run), $"{execution.Id:N}.log"), Ct));
+        Assert.Equal(log, await File.ReadAllTextAsync(Path.Combine(CheckLogFiles.CreateDirectory(run), $"{execution.Id:N}.log"), Ct));
     }
 
     [Fact]
@@ -415,7 +416,7 @@ public class RunChecksTests : IDisposable
     }
 
     [Fact]
-    public async Task A_run_that_ends_lets_go_of_its_locks_and_reading_a_log_makes_no_directory()
+    public async Task Releasing_a_run_drops_its_locks_and_reading_a_log_makes_no_directory()
     {
         var run = NewRun();
         var checks = Service();
@@ -428,6 +429,29 @@ public class RunChecksTests : IDisposable
         Assert.Equal(0, checks.HeldStateCount);
         Assert.Null(await checks.ReadLogAsync(run, execution.Id, Ct));
         Assert.False(Directory.Exists(Path.GetDirectoryName(CheckLogFiles.PathOf(run, execution.Id))));
+    }
+
+    [Fact]
+    public async Task A_run_the_cleaner_removes_lets_go_of_its_locks()
+    {
+        var run = NewRun();
+        var checks = Service();
+        await checks.RunAsync(run, "all", ct: Ct);
+        Assert.True(checks.HeldStateCount > 0);
+        await using (var db = _db.OnOwnConnection())
+            await db.LoopRuns.Where(r => r.Id == run).ExecuteUpdateAsync(s => s.SetProperty(r => r.Status, LoopRunStatus.Completed), Ct);
+        var services = new ServiceCollection();
+        services.AddScoped(_ => _db.OnOwnConnection());
+        services.AddScoped<ILoopRunStore, LoopRunStore>();
+        services.AddScoped<IAdapterSessionSnapshotStore, AdapterSessionSnapshotStore>();
+        services.AddSingleton(Mock.Of<IRunReclaimer>(r => r.ReclaimLocalStateAsync(It.IsAny<LoopRun>()) == Task.FromResult(true)));
+        services.AddSingleton<IRunChecks>(checks);
+        services.AddRealFinishedRunCleaner();
+
+        var removed = await services.BuildServiceProvider().GetRequiredService<IFinishedRunCleaner>().RemoveLocalStateAsync(run);
+
+        Assert.True(removed);
+        Assert.Equal(0, checks.HeldStateCount);
     }
 
     [Fact]
@@ -524,7 +548,7 @@ public class CheckConfigTests : IDisposable
     [Fact]
     public async Task A_name_longer_than_the_column_that_stores_it_is_refused()
     {
-        var name = new string('a', PreviewConfigLoader.MaxCheckNameLength + 1);
+        var name = new string('a', CheckExecution.MaxCheckLength + 1);
 
         var error = await Assert.ThrowsAsync<InvalidOperationException>(() => LoadAsync($"{{ \"checks\": {{ \"{name}\": {{ \"command\": \"x\" }} }} }}"));
 
