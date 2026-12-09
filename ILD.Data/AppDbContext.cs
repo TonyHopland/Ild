@@ -42,6 +42,7 @@ public class AppDbContext : DbContext
     public DbSet<ChatMessage> ChatMessages => Set<ChatMessage>();
     public DbSet<ChatControlledWorkItem> ChatControlledWorkItems => Set<ChatControlledWorkItem>();
     public DbSet<ChatFollowedWorkItem> ChatFollowedWorkItems => Set<ChatFollowedWorkItem>();
+    public DbSet<AgentAttachment> AgentAttachments => Set<AgentAttachment>();
     public DbSet<ChatWakeUp> ChatWakeUps => Set<ChatWakeUp>();
     public DbSet<ChatSettingChange> ChatSettingChanges => Set<ChatSettingChange>();
     public DbSet<ChatSchedule> ChatSchedules => Set<ChatSchedule>();
@@ -319,6 +320,8 @@ public class AppDbContext : DbContext
             e.HasIndex(i => new { i.ChatSessionId, i.WorkItemId }).IsUnique();
             e.HasOne<ChatSession>().WithMany().HasForeignKey(i => i.ChatSessionId).OnDelete(DeleteBehavior.Cascade);
         });
+
+        modelBuilder.Entity<AgentAttachment>(e => e.HasIndex(a => a.WorkItemId));
 
         modelBuilder.Entity<ChatFollowedWorkItem>(e =>
         {

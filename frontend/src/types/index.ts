@@ -142,6 +142,8 @@ export interface WorkItem {
    * the bytes are only ever fetched one attachment at a time.
    */
   attachments?: WorkItemAttachment[] | null;
+  /** Ids among the attachments that a run agent uploaded, so the list can tell them from a person's. */
+  agentUploadedAttachmentIds?: string[] | null;
   /** Agent-proposed edits to this item still waiting for a human decision. */
   pendingEditProposalCount?: number;
   /**

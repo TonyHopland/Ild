@@ -112,6 +112,30 @@ namespace ILD.Data.Migrations
                     b.ToTable("AdapterSessionSnapshotChunks");
                 });
 
+            modelBuilder.Entity("ILD.Data.Entities.AgentAttachment", b =>
+                {
+                    b.Property<Guid>("AttachmentId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("LoopRunId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("WorkItemId")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.HasKey("AttachmentId");
+
+                    b.HasIndex("WorkItemId");
+
+                    b.ToTable("AgentAttachments");
+                });
+
             modelBuilder.Entity("ILD.Data.Entities.AgentToken", b =>
                 {
                     b.Property<Guid>("Id")

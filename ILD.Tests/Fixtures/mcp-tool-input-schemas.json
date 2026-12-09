@@ -169,6 +169,23 @@
       "id"
     ]
   },
+  "delete_workitem_attachment": {
+    "type": "object",
+    "properties": {
+      "workItemId": {
+        "description": "Work item id, as it appears on get_workitem.",
+        "type": "string"
+      },
+      "attachmentId": {
+        "description": "Attachment id, from the attachments array on get_workitem.",
+        "type": "string"
+      }
+    },
+    "required": [
+      "workItemId",
+      "attachmentId"
+    ]
+  },
   "edit_loop_file": {
     "type": "object",
     "properties": {
@@ -1356,6 +1373,23 @@
     "required": [
       "workItemId",
       "writeId"
+    ]
+  },
+  "upload_workitem_attachment": {
+    "type": "object",
+    "properties": {
+      "workItemId": {
+        "description": "Work item id, as it appears on get_workitem.",
+        "type": "string"
+      },
+      "path": {
+        "description": "Path of the file to upload, on the machine you run on. Absolute, or relative to your working directory.",
+        "type": "string"
+      }
+    },
+    "required": [
+      "workItemId",
+      "path"
     ]
   }
 }

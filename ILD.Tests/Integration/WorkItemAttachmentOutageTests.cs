@@ -3,6 +3,9 @@ using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
 using ILD.Core.Services.Remote;
+using ILD.Core.Services.Interfaces;
+using ILD.Data.Entities;
+using ILD.Data.Security;
 using Microsoft.Extensions.DependencyInjection;
 using Moq;
 
@@ -106,5 +109,26 @@ public sealed class WorkItemAttachmentOutageTests : IClassFixture<WorkItemAttach
 
         await AssertReportsTheOutageAsync(
             await client.GetAsync($"/api/v1/agent/workitems/{WorkItemId}/attachments/{Guid.NewGuid()}", TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
+    public async Task A_run_uploading_or_deleting_while_the_server_is_unreachable_is_told_so_too()
+    {
+        var runId = Guid.NewGuid();
+        var token = _factory.Services.IssueAgentToken(AgentTokenSource.Run, runId);
+        var http = _factory.CreateClient();
+        http.DefaultRequestHeaders.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", token);
+
+        using var body = AttachmentUpload.Of("shot.png", "image/png", Encoding.UTF8.GetBytes("a screenshot"));
+        await AssertReportsTheOutageAsync(await http.PostAsync($"/api/v1/agent/workitems/{WorkItemId}/attachments", body, TestContext.Current.CancellationToken));
+
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var attachmentId = Guid.NewGuid();
+            db.AgentAttachments.Add(new AgentAttachment { AttachmentId = attachmentId, WorkItemId = WorkItemId, LoopRunId = runId, CreatedAt = DateTime.UtcNow });
+            await db.SaveChangesAsync(TestContext.Current.CancellationToken);
+            await AssertReportsTheOutageAsync(await http.DeleteAsync($"/api/v1/agent/workitems/{WorkItemId}/attachments/{attachmentId}", TestContext.Current.CancellationToken));
+        }
     }
 }

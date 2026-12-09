@@ -30,6 +30,8 @@ export default function AttachmentList({ workItem, onRemoved }: AttachmentListPr
   // whether or not the reread arrives, and must not still be offered here.
   const [deleted, setDeleted] = useState<ReadonlySet<string>>(() => new Set());
 
+  const agentUploaded = new Set(workItem.agentUploadedAttachmentIds ?? []);
+
   const attachments = (workItem.attachments ?? []).filter(
     (attachment) => !deleted.has(attachment.id),
   );
@@ -81,6 +83,11 @@ export default function AttachmentList({ workItem, onRemoved }: AttachmentListPr
       {attachments.map((attachment) => (
         <li key={attachment.id} className="wiv2-attach-list-entry">
           <span className="wiv2-attach-name">{attachment.fileName}</span>
+          {agentUploaded.has(attachment.id) && (
+            <span className="wiv2-attach-agent" title="Uploaded by an agent">
+              agent
+            </span>
+          )}
           <span className="wiv2-attach-size">{formatBytes(attachment.sizeBytes)}</span>
           <button
             type="button"

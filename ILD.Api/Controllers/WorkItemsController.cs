@@ -18,8 +18,6 @@ namespace ILD.Api.Controllers;
 [Route("api/v1/[controller]")]
 public class WorkItemsController : ControllerBase
 {
-    /// <summary>The form field every attachment upload arrives under.</summary>
-    private const string AttachmentFieldName = "files";
     private const string FileUnreadableMessage = "File can't be read: permission denied.";
 
     private readonly IWorkItemManager _workItemManager;
@@ -686,39 +684,15 @@ public class WorkItemsController : ControllerBase
     [RaiseAttachmentBodyLimit]
     public async Task<IActionResult> UploadAttachments(string id, CancellationToken cancellationToken)
     {
-        if (!Request.HasFormContentType)
-            return BadRequest(new { error = "Attachments are uploaded as multipart/form-data under the field 'files'." });
-
-        var form = await Request.ReadFormAsync(cancellationToken);
-        var files = form.Files.GetFiles(AttachmentFieldName);
-
-        if (files.Count == 0)
-            return BadRequest(new { error = "The request carried no files." });
-        if (files.Count > _attachmentLimits.MaxFilesPerRequest)
-            return BadRequest(new
-            {
-                error = $"One upload may carry at most {_attachmentLimits.MaxFilesPerRequest} files; "
-                    + $"this one carried {files.Count}.",
-            });
-        foreach (var file in files)
-        {
-            if (file.Length > _attachmentLimits.MaxBytesPerFile)
-                return BadRequest(new
-                {
-                    error = $"'{file.FileName}' is larger than the "
-                        + $"{_attachmentLimits.MaxBytesPerFile / AttachmentLimits.Megabyte} MB allowed per file.",
-                });
-        }
+        var (uploads, refusal) = await AttachmentUploadForm.ReadAsync(Request, _attachmentLimits, cancellationToken);
+        if (refusal is not null)
+            return refusal;
 
         if (SignedInUser is not { } user)
             return Unauthorized();
-        var uploads = new List<RemoteAttachmentUpload>(files.Count);
-        foreach (var file in files)
-            uploads.Add(new RemoteAttachmentUpload(
-                file.FileName, file.ContentType, await ReadExactlyAsync(file, cancellationToken)));
 
         return await ForwardToWorkItemServerAsync(async () => AttachmentHttpResult.ToActionResult(
-            await _workItemManager.AddAttachmentsAsync(user, id, uploads, cancellationToken)));
+            await _workItemManager.AddAttachmentsAsync(user, id, uploads!, cancellationToken)));
     }
 
     [HttpGet("{id}/attachments/{attachmentId:guid}")]
@@ -743,20 +717,6 @@ public class WorkItemsController : ControllerBase
                 ? NoContent()
                 : NotFound();
         });
-
-    /// <summary>
-    /// The file as one array of exactly its length. A <see cref="MemoryStream"/>
-    /// would hold the bytes twice over — its own doubling buffer and the copy
-    /// <c>ToArray</c> takes — which at ten files of the maximum size is the
-    /// difference between one payload in memory and two.
-    /// </summary>
-    private static async Task<byte[]> ReadExactlyAsync(IFormFile file, CancellationToken cancellationToken)
-    {
-        var content = new byte[file.Length];
-        await using var stream = file.OpenReadStream();
-        await stream.ReadExactlyAsync(content, cancellationToken);
-        return content;
-    }
 
     // -- Work Item Edit Proposals (ADR-0022) -----------------------------------
     //

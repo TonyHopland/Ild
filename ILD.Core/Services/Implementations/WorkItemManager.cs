@@ -41,6 +41,7 @@ public class WorkItemManager : IWorkItemManager
     private readonly RunPreparations? _runPreparations;
     private readonly IFinishedRunCleaner? _finishedRunCleaner;
     private readonly IHumanInputProposalStore? _humanInputProposals;
+    private readonly IAgentAttachmentStore? _agentAttachments;
 
     private readonly IWorkItemChangeFeed? _changeFeed;
 
@@ -64,9 +65,11 @@ public class WorkItemManager : IWorkItemManager
         IFinishedRunCleaner? finishedRunCleaner = null,
         IHumanInputProposalStore? humanInputProposals = null,
         RunPreparations? runPreparations = null,
-        IWorkItemChangeFeed? changeFeed = null)
+        IWorkItemChangeFeed? changeFeed = null,
+        IAgentAttachmentStore? agentAttachments = null)
     {
         _changeFeed = changeFeed;
+        _agentAttachments = agentAttachments;
         _runPreparations = runPreparations;
         _runHost = runHost;
         _humanInputProposals = humanInputProposals;
@@ -257,7 +260,10 @@ public class WorkItemManager : IWorkItemManager
     {
         await RecordUnreportedPullRequestsAsync(opts, remote, runs);
         var currentRun = CurrentRun(runs);
-        return BuildView(remote, currentRun, runs, _previewService.IsPreviewRunning(currentRun?.WorktreePath ?? string.Empty), _previewService.PreviewState(currentRun?.WorktreePath ?? string.Empty), statusReason);
+        var view = BuildView(remote, currentRun, runs, _previewService.IsPreviewRunning(currentRun?.WorktreePath ?? string.Empty), _previewService.PreviewState(currentRun?.WorktreePath ?? string.Empty), statusReason);
+        if (_agentAttachments is not null && view.Attachments.Count > 0)
+            view.AgentUploadedAttachmentIds = (await _agentAttachments.AgentUploadedAmongAsync(remote.Id, view.Attachments.Select(a => a.Id).ToList())).ToList();
+        return view;
     }
 
     public async Task<IReadOnlyList<WorkItemView>> ListAsync(
@@ -1786,6 +1792,8 @@ public class WorkItemManager : IWorkItemManager
         if (_changeFeed is not null)
             await _changeFeed.PublishAsync(new WorkItemChange(workItemId, null, WorkItemChangeKind.Deleted, "Work item deleted", ActorChatSessionId: actor.ChatSessionId));
         await _loopRunStore.ClearWorkItemStatusReasonAsync(workItemId);
+        if (_agentAttachments is not null)
+            await _agentAttachments.ForgetWorkItemAsync(workItemId);
 
         // Delete all LoopRuns for this work item. Reclaim each run's local
         // git state first — once the rows are gone the retention sweeper can
@@ -1823,7 +1831,12 @@ public class WorkItemManager : IWorkItemManager
         => await _server.GetAttachmentAsync(await _options.ResolveForWorkItemAsync(workItemId, ct), workItemId, attachmentId, ct);
 
     public async Task<bool> DeleteAttachmentAsync(WorkItemActor actor, string workItemId, Guid attachmentId, CancellationToken ct = default)
-        => await _server.DeleteAttachmentAsync(await _options.ResolveForWorkItemAsync(workItemId, ct), workItemId, attachmentId, actor, ct);
+    {
+        var deleted = await _server.DeleteAttachmentAsync(await _options.ResolveForWorkItemAsync(workItemId, ct), workItemId, attachmentId, actor, ct);
+        if (deleted && _agentAttachments is not null)
+            await _agentAttachments.ForgetAsync(workItemId, attachmentId, ct);
+        return deleted;
+    }
 
     // ──────────────────────────────────────────────────────────────────
     // Edit proposals

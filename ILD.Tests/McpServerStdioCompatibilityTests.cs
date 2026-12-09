@@ -51,7 +51,7 @@ public sealed class McpServerStdioCompatibilityTests : IDisposable
     {
         const string protocolVersion = "2025-11-25";
         var ct = _cts.Token;
-        StartServer();
+        StartServer(psi => psi.Environment["ILD_LOOP_RUN_ID"] = Guid.NewGuid().ToString());
 
         var init = await RequestAsync("initialize", new JsonObject
         {
@@ -127,6 +127,7 @@ public sealed class McpServerStdioCompatibilityTests : IDisposable
         Assert.Equal(listed, ILD.McpServer.ExternalAgentTools.ControlToolNames.All(names.Contains));
         Assert.Equal(!listed, ILD.McpServer.ExternalAgentTools.ControlToolNames.All(n => !names.Contains(n)));
         Assert.DoesNotContain(names, ILD.McpServer.ExternalAgentTools.GrantOnlyToolNames.Contains);
+        Assert.DoesNotContain(names, ILD.McpServer.ExternalAgentTools.RunOnlyToolNames.Contains);
     }
 
     [Fact]
