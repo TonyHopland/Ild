@@ -73,7 +73,7 @@
       "cwd": "frontend",
       "command": "pnpm install --frozen-lockfile --prefer-offline --ignore-scripts && ../node_modules/.bin/vp test --run --reporter=default --reporter=junit --outputFile.junit=test-results.xml",
       "paths": ["frontend/**", "package.json", "pnpm-lock.yaml", "pnpm-workspace.yaml", "vite.config.ts"],
-      "aliases": ["vp test --run", "vp test"],
+      "aliases": ["vp test --run"],
       "report": { "format": "junit", "path": "frontend/test-results.xml" }
     },
     "dotnet": {

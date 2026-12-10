@@ -126,7 +126,6 @@ describe("StorageSettings overview", () => {
     expect(await screen.findAllByText(/alpha/)).toBeTruthy();
     expect(screen.queryAllByText(/measuring|loading/i)).toEqual([]);
     expect(screen.getAllByText(/Other ILD data/).length).toBeGreaterThan(0);
-    expect(screen.getAllByText(/alpha/).length).toBeGreaterThan(0);
     expect(pageText()).toMatch(/\b5(\.0)? GB\b/);
     expect(pageText()).toMatch(/\b3(\.0)? GB\b/);
     expect(pageText()).toMatch(/\b12 KB\b/);

@@ -35,11 +35,8 @@ release. Add a tool name to select part of the graph. For example, run
 `vp` is a **global** CLI — invoke it directly. Do NOT reach into `node_modules`
 (`node_modules/.bin/vite-plus`, `node_modules/vite-plus/dist/cli.js`) and do NOT
 use `pnpm vite-plus`/`npm test`/`npx vitest` — those paths do not exist or are
-not wired up here and will only waste time. The one exception is a fresh
-checkout without a global `vp` (an ILD run): run `pnpm install` at the repository
-root, then use the repository's own `../node_modules/.bin/vp` from `frontend`.
-In an ILD run, prefer the `frontend` and `dotnet` checks of `ild.config.json`
-(`run_checks`): the `frontend` check installs the dependencies itself.
+not wired up here and will only waste time. In an ILD run, use the `frontend` and
+`dotnet` checks (`run_checks`), which install what they need.
 
 ```bash
 cd frontend && vp test                 # watch mode
