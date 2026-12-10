@@ -190,7 +190,7 @@ describe("loop template proposals in a chat", () => {
       "Second turn's proposal",
     ];
     expect(documentOrder(expected)).toEqual(expected);
-    expect(screen.getAllByRole("button", { name: "Save" })).toHaveLength(2);
+    expect(screen.getAllByRole("button", { name: "Approve and save" })).toHaveLength(2);
 
     served = [...served, proposal("Made just now", 3, "2026-09-26T10:40:00Z")];
     await signalRHub.emit("ChatLoopTemplateProposalsChanged", { chatSessionId: "s1" });

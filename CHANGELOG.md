@@ -12,6 +12,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Agents run your test suites through ILD and wait for the results without sleeping.** An unchanged tree is answered from the stored result instead of running again.
 - **A Check node runs a repository's checks inside a loop and warns about flaky tests and changed check definitions before merge.**
 
+### Changed
+
+- **A proposed loop template change is saved with Approve and save, no longer a second Save beside the Loop Editor's own.**
+
 ## [0.29.1] - 2026-12-10
 
 ### Fixed

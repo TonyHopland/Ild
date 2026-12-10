@@ -257,7 +257,7 @@ async function openReview(path = "/loop-editor/tpl-1?proposal=lp-1") {
 }
 
 async function saveThroughTheReviewGate() {
-  fireEvent.click(screen.getByText("Save"));
+  fireEvent.click(screen.getByRole("button", { name: "Save" }));
   fireEvent.click(await screen.findByText("Save changes"));
   await waitFor(() => expect(calls.some((c) => c.method === "PUT")).toBe(true));
   return calls.find((c) => c.method === "PUT")!;
@@ -482,7 +482,7 @@ describe("saving a listed proposal", () => {
     await waitFor(() => expect(onCanvas("Initialize")).toBe(true));
     const listed = proposalCardAround(await screen.findByText(RATIONALE));
 
-    fireEvent.click(within(listed).getByRole("button", { name: "Save" }));
+    fireEvent.click(within(listed).getByRole("button", { name: "Approve and save" }));
 
     await waitFor(() => expect(onCanvas("Run Linter")).toBe(true));
     expect(screen.queryByRole("button", { name: "Discard" })).toBeNull();
@@ -537,10 +537,7 @@ describe("a review opened while a save is in flight", () => {
       }
       return answerAsServer(call);
     };
-    // Another Save button can be on the page by now; click the editor's own.
-    fireEvent.click(
-      within(document.querySelector(".sidebar-primary-actions") as HTMLElement).getByText("Save"),
-    );
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
     fireEvent.click(await screen.findByText("Save changes"));
     await waitFor(() => expect(held).toBe(true));
 

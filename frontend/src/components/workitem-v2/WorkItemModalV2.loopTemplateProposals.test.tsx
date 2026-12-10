@@ -174,7 +174,7 @@ describe("loop template proposals in the Action tab", () => {
     expect(action().textContent).toContain("Release Loop");
     // A finished item opens on Overview; its proposals are decided on the Action tab.
     fireEvent.click(screen.getByRole("tab", { name: /^Action/ }));
-    expect(within(action()).getAllByRole("button", { name: "Save" })).toHaveLength(2);
+    expect(within(action()).getAllByRole("button", { name: "Approve and save" })).toHaveLength(2);
   });
 
   test("a hint that loop template proposals changed brings in a new card without a reload", async () => {
