@@ -51,7 +51,7 @@ public sealed class CheckRequestException(string message, bool notFound = false)
 /// Answers the agent's check tools over <see cref="IRunChecks"/>: starting and waiting (a long-poll that returns progress
 /// and a cursor rather than making the agent sleep), reading and searching a log by line, comparing trees.
 /// </summary>
-public sealed class CheckReports(IRunChecks checks, IEventLogService events, ILogger<CheckReports> logger)
+public sealed class CheckReports(IRunChecks checks, IEventLogService events, ILogger<CheckReports> logger, TimeProvider time)
 {
     public const int MaxWaitSeconds = 300;
     public const int DefaultWaitSeconds = 50;
@@ -63,9 +63,6 @@ public sealed class CheckReports(IRunChecks checks, IEventLogService events, ILo
     public const int MaxLineChars = 2000;
     public const int MaxContext = 20;
     public const int MaxMatchesLimit = 200;
-
-    /// <summary>How often a wait reads the state again without a signal, for an execution that ended without one.</summary>
-    internal static readonly TimeSpan Recheck = TimeSpan.FromSeconds(5);
 
     private static readonly TimeSpan RegexTimeout = TimeSpan.FromSeconds(2);
 
@@ -112,35 +109,36 @@ public sealed class CheckReports(IRunChecks checks, IEventLogService events, ILo
     private async Task<CheckWaitResult> WaitCoreAsync(
         Guid runId, IReadOnlyList<Guid> ids, HashSet<Guid>? seen, int waitSeconds, bool untilAll, Dictionary<Guid, bool>? cached, CancellationToken ct)
     {
-        var started = DateTime.UtcNow;
-        var deadline = started + TimeSpan.FromSeconds(waitSeconds);
-        while (true)
+        var started = time.GetUtcNow();
+        Standing Read(IReadOnlyDictionary<Guid, CheckExecution> rows)
         {
-            // Before the state is read, so an ending that follows is never missed.
-            var signal = checks.NextFinishAsync(runId);
-            var rows = (await checks.ListAsync(runId, ct: ct)).ToDictionary(e => e.Id);
-            var current = ids.Select(id => (Id: id, Row: rows.GetValueOrDefault(id))).ToList();
-
+            var current = ids.Select(id => new Tracked(id, rows.GetValueOrDefault(id))).ToList();
             var pending = current.Where(c => c.Row is { State: CheckExecutionState.Queued or CheckExecutionState.Running }).ToList();
             var ended = current.Where(c => !pending.Contains(c) && seen?.Contains(c.Id) != true).ToList();
-            var remaining = deadline - DateTime.UtcNow;
-            var done = untilAll ? pending.Count == 0 : ended.Count > 0 || pending.Count == 0;
-            if (done || remaining <= TimeSpan.Zero)
-            {
-                var reports = new List<CheckReport>();
-                foreach (var (id, row) in ended.Concat(pending))
-                    reports.Add(row is null ? Unknown(id) : await ReportAsync(runId, Superseding(row, rows), cached?.GetValueOrDefault(id), ct));
-                var cursor = EncodeCursor(current.Where(c => pending.All(p => p.Id != c.Id)).Select(c => c.Id).Concat(seen ?? []));
-                return new CheckWaitResult(
-                    cursor, pending.Count == 0, (int)(DateTime.UtcNow - started).TotalSeconds, reports,
-                    pending.Count == 0 ? null
-                        : "Not finished: call wait_for_checks again with this cursor and the same executionIds. Do not sleep or poll the log.");
-            }
-
-            try { await signal.WaitAsync(remaining < Recheck ? remaining : Recheck, ct); }
-            catch (TimeoutException) { }
+            return new Standing(current, pending, ended);
         }
+
+        var rows = await checks.WaitUntilAsync(runId, r =>
+        {
+            var (_, pending, ended) = Read(r);
+            return untilAll ? pending.Count == 0 : ended.Count > 0 || pending.Count == 0;
+        }, TimeSpan.FromSeconds(waitSeconds), time, ct);
+
+        var (current, pending, ended) = Read(rows);
+        var reports = new List<CheckReport>();
+        foreach (var (id, row) in ended.Concat(pending))
+            reports.Add(row is null ? Unknown(id) : await ReportAsync(runId, Superseding(row, rows), cached?.GetValueOrDefault(id), ct));
+        var cursor = EncodeCursor(current.Where(c => pending.All(p => p.Id != c.Id)).Select(c => c.Id).Concat(seen ?? []));
+        return new CheckWaitResult(
+            cursor, pending.Count == 0, (int)(time.GetUtcNow() - started).TotalSeconds, reports,
+            pending.Count == 0 ? null
+                : "Not finished: call wait_for_checks again with this cursor and the same executionIds. Do not sleep or poll the log.");
     }
+
+    private readonly record struct Tracked(Guid Id, CheckExecution? Row);
+
+    /// <summary>The executions waited for, those of them still queued or running, and those that ended and were not reported before.</summary>
+    private sealed record Standing(List<Tracked> Current, List<Tracked> Pending, List<Tracked> Ended);
 
     private static void RequireWait(int waitSeconds)
     {
@@ -169,7 +167,7 @@ public sealed class CheckReports(IRunChecks checks, IEventLogService events, ILo
         var lines = Lines(await checks.ReadLogAsync(runId, row.Id, ct));
         var finished = row.State is CheckExecutionState.Passed or CheckExecutionState.Failed;
         CheckSummary? summary = finished ? await checks.GetSummaryAsync(runId, row.Check, row.TreeHash, ct) : null;
-        var end = row.EndedAt ?? DateTime.UtcNow;
+        var end = row.EndedAt ?? time.GetUtcNow().UtcDateTime;
         // A check that could not be run (a bad cwd, a worktree that never held still) ends Cancelled with the reason.
         var status = CheckNodeResults.StatusOf(row);
         var errored = status == "error";
@@ -206,7 +204,7 @@ public sealed class CheckReports(IRunChecks checks, IEventLogService events, ILo
             count = Math.Clamp(limit ?? DefaultLogLines, 1, MaxLogLines);
         }
         var last = Math.Min(lines.Count, first + count - 1);
-        return new CheckLogPage(row.Id, row.Check, row.State.ToString().ToLowerInvariant(), lines.Count, first, last, last < lines.Count, raw ? string.Join('\n', lines.Skip(first - 1).Take(Math.Max(0, last - first + 1))) : Numbered(lines, first, last));
+        return new CheckLogPage(row.Id, row.Check, CheckNodeResults.StatusOf(row), lines.Count, first, last, last < lines.Count, raw ? string.Join('\n', lines.Skip(first - 1).Take(Math.Max(0, last - first + 1))) : Numbered(lines, first, last));
     }
 
     public async Task<CheckLogSearch> SearchAsync(Guid runId, Guid executionId, string? pattern, int context, int maxMatches, CancellationToken ct)
@@ -238,7 +236,7 @@ public sealed class CheckReports(IRunChecks checks, IEventLogService events, ILo
         {
             throw new CheckRequestException("pattern took too long to match; use a simpler expression.");
         }
-        return new CheckLogSearch(row.Id, row.Check, row.State.ToString().ToLowerInvariant(), lines.Count, matches, matches > found.Count, found);
+        return new CheckLogSearch(row.Id, row.Check, CheckNodeResults.StatusOf(row), lines.Count, matches, matches > found.Count, found);
     }
 
     public async Task<CheckComparisonReport> CompareAsync(Guid runId, string check, string from, string to, CancellationToken ct)

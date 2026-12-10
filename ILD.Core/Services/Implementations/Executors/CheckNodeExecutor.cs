@@ -45,18 +45,24 @@ public sealed class CheckNodeExecutor : INodeExecutor
             ctx.Services.GetRequiredService<ILogger<CheckNodeExecutor>>());
         var ids = starts.Select(s => s.Executions[^1].Id).ToList();
         // What was started is waited for even when a later check could not start: it runs on, and its result is part of the answer.
-        await WaitAsync(checks, ctx.Run.Id, ids, ct);
+        await checks.WaitUntilAsync(ctx.Run.Id, rows => !ids.Any(id => IsPending(rows, id)), null, ctx.Services.GetRequiredService<TimeProvider>(), ct);
 
         if (startError is not null)
         {
-            var started = await CheckNodeResults.ReadAsync(checks, ctx.Run.Id, names.Take(ids.Count).ToList(), ct);
+            var (started, _) = await ReadAsync(checks, ctx.Run.Id, names.Take(ids.Count).ToList(), ct);
             yield return new NodeOutcome.Fail(
                 EdgeType.OnFailure, startError,
-                started.Count == 0 ? startError : $"{startError}\n\n{CheckNodeResults.Summary(started)}");
+                started is not { Count: > 0 } ? startError : $"{startError}\n\n{CheckNodeResults.Summary(started)}");
             yield break;
         }
 
-        var results = await CheckNodeResults.ReadAsync(checks, ctx.Run.Id, names, ct);
+        var (results, readError) = await ReadAsync(checks, ctx.Run.Id, names, ct);
+        if (results is null)
+        {
+            yield return new NodeOutcome.Fail(EdgeType.OnFailure, $"The results of the checks could not be read: {readError}");
+            yield break;
+        }
+
         var summary = CheckNodeResults.Summary(results);
         if (results.All(r => r.IsPassed))
             yield return new NodeOutcome.Success(EdgeType.OnSuccess, summary);
@@ -103,21 +109,16 @@ public sealed class CheckNodeExecutor : INodeExecutor
         }
     }
 
-    /// <summary>Returns when none of the executions is queued or running. An execution passed over for one that holds its tree's result is waited for through that one.</summary>
-    private static async Task WaitAsync(IRunChecks checks, Guid runId, List<Guid> ids, CancellationToken ct)
+    /// <summary>The results at the current tree, or null and why when they cannot be read.</summary>
+    private static async Task<(IReadOnlyList<CheckNodeResult>? Results, string? Error)> ReadAsync(
+        IRunChecks checks, Guid runId, List<string> names, CancellationToken ct)
     {
-        while (true)
-        {
-            // Taken before the state is read, so an ending in between is not missed.
-            var signal = checks.NextFinishAsync(runId);
-            var rows = (await checks.ListAsync(runId, ct: ct)).ToDictionary(e => e.Id);
-            if (!ids.Any(id => IsPending(rows, id)))
-                return;
-            await signal.WaitAsync(ct);
-        }
+        try { return (await CheckNodeResults.ReadAsync(checks, runId, names, ct), null); }
+        catch (CheckUnavailableException ex) { return (null, ex.Message); }
     }
 
-    private static bool IsPending(Dictionary<Guid, CheckExecution> rows, Guid id)
+    /// <summary>Still queued or running. An execution passed over for one that holds its tree's result is pending through that one.</summary>
+    private static bool IsPending(IReadOnlyDictionary<Guid, CheckExecution> rows, Guid id)
         => rows.TryGetValue(id, out var row)
            && (row.State is CheckExecutionState.Queued or CheckExecutionState.Running
                || (row.SupersededById is { } holder && IsPending(rows, holder)));

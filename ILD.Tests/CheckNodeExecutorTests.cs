@@ -8,6 +8,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Time.Testing;
 using Moq;
 
 namespace ILD.Tests;
@@ -67,6 +68,7 @@ public class CheckNodeExecutorTests
             .AddSingleton(fixture.Checks.Object)
             .AddSingleton(events ?? Mock.Of<IEventLogService>())
             .AddSingleton<ILogger<CheckNodeExecutor>>(NullLogger<CheckNodeExecutor>.Instance)
+            .AddSingleton<TimeProvider>(new FakeTimeProvider())
             .BuildServiceProvider();
         var outcomes = new List<NodeOutcome>();
         await foreach (var o in new CheckNodeExecutor().ExecuteAsync(new NodeExecutionContext(run, node, services, CancellationToken.None)))
@@ -247,6 +249,18 @@ public class CheckNodeExecutorTests
         var fail = Failed(await RunAsync(fixture));
 
         Assert.Equal("Check 'unit' has no command.", fail.Reason);
+    }
+
+    [Fact]
+    public async Task Results_that_cannot_be_read_once_the_checks_end_fail_the_node_with_the_reason()
+    {
+        var fixture = new Fixture("unit").Ended("unit", CheckExecutionState.Passed);
+        fixture.Checks.Setup(c => c.CurrentTreeHashAsync(It.IsAny<Guid>(), "unit", It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new CheckUnavailableException("The run's container cannot be reached."));
+
+        var fail = Failed(await RunAsync(fixture));
+
+        Assert.Equal("The results of the checks could not be read: The run's container cannot be reached.", fail.Reason);
     }
 
     [Fact]

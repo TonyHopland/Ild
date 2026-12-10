@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using ILD.Api.Controllers;
 using ILD.Api.Services;
 using ILD.Core.Services.Implementations.Checks;
@@ -7,6 +6,7 @@ using ILD.Data.Entities;
 using ILD.Data.Enums;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Time.Testing;
 using Moq;
 
 namespace ILD.Tests;
@@ -26,11 +26,12 @@ public class CheckReportsTests : IDisposable
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     private static CheckReports Reports(Fake fake, IEventLogService? events = null)
-        => new(fake.Checks.Object, events ?? Mock.Of<IEventLogService>(), NullLogger<CheckReports>.Instance);
+        => new(fake.Checks.Object, events ?? Mock.Of<IEventLogService>(), NullLogger<CheckReports>.Instance, fake.Clock);
 
     private sealed class Fake
     {
         public readonly Mock<IRunChecks> Checks = new();
+        public readonly FakeTimeProvider Clock = new();
         public readonly List<CheckExecution> Rows = [];
         public readonly Dictionary<Guid, string> Logs = [];
         public readonly Dictionary<Guid, string> Heads = [];
@@ -54,8 +55,8 @@ public class CheckReportsTests : IDisposable
             var row = new CheckExecution
             {
                 Id = Guid.NewGuid(), LoopRunId = RunId, Check = check, TreeHash = tree, DefinitionHash = "d", State = state,
-                StartedAt = DateTime.UtcNow.AddSeconds(-5), Attempt = 1,
-                EndedAt = state is CheckExecutionState.Passed or CheckExecutionState.Failed ? DateTime.UtcNow : null,
+                StartedAt = Clock.GetUtcNow().UtcDateTime.AddSeconds(-5), Attempt = 1,
+                EndedAt = state is CheckExecutionState.Passed or CheckExecutionState.Failed ? Clock.GetUtcNow().UtcDateTime : null,
                 ExitCode = state == CheckExecutionState.Failed ? 1 : state == CheckExecutionState.Passed ? 0 : null,
             };
             Rows.Add(row);
@@ -66,7 +67,7 @@ public class CheckReportsTests : IDisposable
         public void Finish(CheckExecution row, CheckExecutionState state)
         {
             row.State = state;
-            row.EndedAt = DateTime.UtcNow;
+            row.EndedAt = Clock.GetUtcNow().UtcDateTime;
             row.ExitCode = state == CheckExecutionState.Passed ? 0 : 1;
             var done = Signal;
             Signal = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -133,10 +134,9 @@ public class CheckReportsTests : IDisposable
         var row = fake.Add("unit", CheckExecutionState.Running, Log(3));
         fake.Checks.Setup(c => c.StartAsync(RunId, "unit", 0, It.IsAny<CancellationToken>())).ReturnsAsync(new CheckStart([row], "tree1", false, false));
 
-        var clock = Stopwatch.StartNew();
-        var result = await Reports(fake).RunAsync(RunId, null, wait: false, 30, 0, Ct);
+        // The clock stands still, so a wait would never end.
+        var result = await Reports(fake).RunAsync(RunId, null, wait: false, 30, 0, Ct).WaitAsync(TimeSpan.FromSeconds(10), Ct);
 
-        Assert.True(clock.Elapsed.TotalSeconds < 5, "wait=false still waited.");
         Assert.False(result.AllDone);
         Assert.Equal("running", Assert.Single(result.Checks).State);
         Assert.Contains("wait_for_checks", result.Hint);
@@ -148,17 +148,20 @@ public class CheckReportsTests : IDisposable
         var fake = new Fake("unit");
         var row = fake.Add("unit", CheckExecutionState.Running, Log(45));
         var reports = Reports(fake);
-        var clock = Stopwatch.StartNew();
 
-        var result = await reports.WaitAsync(RunId, [row.Id], null, 1, Ct);
+        var waiting = reports.WaitAsync(RunId, [row.Id], null, 1, Ct);
+        fake.Clock.Advance(TimeSpan.FromMilliseconds(999));
+        Assert.False(waiting.IsCompleted);
+        fake.Clock.Advance(TimeSpan.FromMilliseconds(1));
+        var result = await waiting.WaitAsync(TimeSpan.FromSeconds(10), Ct);
 
-        Assert.InRange(clock.Elapsed.TotalSeconds, 0.9, 5);
+        Assert.Equal(1, result.WaitedSeconds);
         Assert.False(result.AllDone);
         Assert.NotEmpty(result.Cursor);
         var progress = Assert.Single(result.Checks);
         Assert.Equal("running", progress.State);
         Assert.Equal(45, progress.LineCount);
-        Assert.InRange(progress.ElapsedSeconds, 4, 10);
+        Assert.Equal(6, progress.ElapsedSeconds);
         Assert.Equal(20, progress.Tail.Split('\n').Length);
         Assert.EndsWith("45: line 45", progress.Tail);
         Assert.Contains("again", result.Hint);
@@ -202,11 +205,9 @@ public class CheckReportsTests : IDisposable
     {
         var fake = new Fake("unit");
         var row = fake.Add("unit", CheckExecutionState.Queued);
-        var clock = Stopwatch.StartNew();
+        var result = await Reports(fake).WaitAsync(RunId, [row.Id], null, 0, Ct).WaitAsync(TimeSpan.FromSeconds(10), Ct);
 
-        var result = await Reports(fake).WaitAsync(RunId, [row.Id], null, 0, Ct);
-
-        Assert.True(clock.Elapsed.TotalSeconds < 1);
+        Assert.Equal(0, result.WaitedSeconds);
         Assert.Equal("queued", Assert.Single(result.Checks).State);
     }
 
@@ -217,26 +218,20 @@ public class CheckReportsTests : IDisposable
         var unit = fake.Add("unit", CheckExecutionState.Running);
         var lint = fake.Add("lint", CheckExecutionState.Running);
         var reports = Reports(fake);
-        var clock = Stopwatch.StartNew();
 
+        // The clock stands still, so no recheck runs: only the finish signal can wake the wait.
         var waiting = reports.WaitAsync(RunId, [unit.Id, lint.Id], null, 120, Ct);
-        await Task.Delay(200, Ct);
         Assert.False(waiting.IsCompleted);
         fake.Finish(unit, CheckExecutionState.Passed);
         var first = await waiting.WaitAsync(TimeSpan.FromSeconds(20), Ct);
 
-        // Well under the 5 s recheck: it was the finish signal that woke the wait.
-        Assert.True(clock.Elapsed.TotalSeconds < 2.5, $"Took {clock.Elapsed}.");
         Assert.False(first.AllDone);
         Assert.Equal(["passed", "running"], first.Checks.Select(c => c.State));
 
         var second = reports.WaitAsync(RunId, [unit.Id, lint.Id], first.Cursor, 120, Ct);
-        await Task.Delay(200, Ct);
         Assert.False(second.IsCompleted);
         fake.Finish(lint, CheckExecutionState.Failed);
-        var secondClock = Stopwatch.StartNew();
         var last = await second.WaitAsync(TimeSpan.FromSeconds(20), Ct);
-        Assert.True(secondClock.Elapsed.TotalSeconds < 2.5, $"Took {secondClock.Elapsed}.");
         Assert.True(last.AllDone);
         Assert.Equal(lint.Id, Assert.Single(last.Checks).ExecutionId);
 
@@ -332,6 +327,19 @@ public class CheckReportsTests : IDisposable
         await Assert.ThrowsAsync<CheckRequestException>(() => reports.SearchAsync(RunId, row.Id, "", 1, 50, Ct));
         await Assert.ThrowsAsync<CheckRequestException>(() => reports.SearchAsync(RunId, row.Id, "a", 21, 50, Ct));
         await Assert.ThrowsAsync<CheckRequestException>(() => reports.SearchAsync(RunId, row.Id, "a", 1, 0, Ct));
+    }
+
+    [Fact]
+    public async Task The_log_and_a_search_name_a_check_that_could_not_be_run_an_error_as_the_wait_does()
+    {
+        var fake = new Fake("unit");
+        var row = fake.Add("unit", CheckExecutionState.Cancelled, "error: no such directory\n");
+        row.Error = "Check 'unit' has cwd 'x', which is not a directory in the worktree.";
+        var reports = Reports(fake);
+
+        Assert.Equal("error", Assert.Single((await reports.WaitAsync(RunId, [row.Id], null, 0, Ct)).Checks).State);
+        Assert.Equal("error", (await reports.LogAsync(RunId, row.Id, null, null, null, Ct)).State);
+        Assert.Equal("error", (await reports.SearchAsync(RunId, row.Id, "error", 0, 5, Ct)).State);
     }
 
     [Fact]

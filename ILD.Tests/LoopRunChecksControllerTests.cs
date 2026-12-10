@@ -35,7 +35,7 @@ public class LoopRunChecksControllerTests
 
     private LoopRunChecksController Controller() => new(_checks.Object, _runs.Object, _store.Object, _events.Object, NullLogger<LoopRunChecksController>.Instance);
 
-    private CheckReports Reports() => new(_checks.Object, Mock.Of<IEventLogService>(), NullLogger<CheckReports>.Instance);
+    private CheckReports Reports() => new(_checks.Object, Mock.Of<IEventLogService>(), NullLogger<CheckReports>.Instance, TimeProvider.System);
 
     private static JsonElement Json(IActionResult result)
         => JsonSerializer.SerializeToElement(Assert.IsType<OkObjectResult>(result).Value, new JsonSerializerOptions(JsonSerializerDefaults.Web));
