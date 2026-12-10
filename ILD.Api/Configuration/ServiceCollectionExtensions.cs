@@ -3,6 +3,7 @@ using ILD.Core.Services.Interfaces;
 using ILD.Core.Services.Implementations;
 using ILD.Core.Services.Implementations.Executors;
 using ILD.Core.Services.Implementations.Adapters;
+using ILD.Core.Services.Implementations.Checks;
 using ILD.Core.Services.Implementations.ModelGateway;
 using ILD.Core.Services.Implementations.Network;
 using ILD.Core.Services.Implementations.PackageFeeds;
@@ -195,6 +196,8 @@ public static class ServiceCollectionExtensions
         services.AddHostedService<ThrottledRunResumeSweeper>();
         services.AddScoped<IRunReclaimer, RunReclaimer>();
         services.AddSingleton<IFinishedRunCleaner, FinishedRunCleaner>();
+        services.AddSingleton<IRunChecks, RunChecks>();
+        services.AddHostedService<CheckExecutionRecovery>();
         services.AddSingleton(sp => ClaudeProjectFolders.ForProcess(sp.GetRequiredService<ILogger<ClaudeProjectFolders>>()));
         services.AddHostedService<ClaudeProjectFolderSweeper>();
         services.AddScoped<IStorageService, StorageService>();

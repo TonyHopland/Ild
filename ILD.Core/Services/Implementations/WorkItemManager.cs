@@ -2,6 +2,7 @@ using ILD.Core.Services.Interfaces;
 using ILD.Core.Services.RunHosts;
 using ILD.Core.Services.RunHosts.Local;
 using ILD.Core.Services.Implementations.Executors;
+using ILD.Core.Services.Implementations.Checks;
 using ILD.Core.Services.Implementations.RemoteProviders;
 using ILD.Core.Services.Remote;
 using ILD.Data;
@@ -44,6 +45,7 @@ public class WorkItemManager : IWorkItemManager
     private readonly IAgentAttachmentStore? _agentAttachments;
 
     private readonly IWorkItemChangeFeed? _changeFeed;
+    private readonly IRunChecks? _runChecks;
 
     public WorkItemManager(
         IRepositoryManager repoManager,
@@ -66,8 +68,10 @@ public class WorkItemManager : IWorkItemManager
         IHumanInputProposalStore? humanInputProposals = null,
         RunPreparations? runPreparations = null,
         IWorkItemChangeFeed? changeFeed = null,
-        IAgentAttachmentStore? agentAttachments = null)
+        IAgentAttachmentStore? agentAttachments = null,
+        IRunChecks? runChecks = null)
     {
+        _runChecks = runChecks;
         _changeFeed = changeFeed;
         _agentAttachments = agentAttachments;
         _runPreparations = runPreparations;
@@ -1972,8 +1976,14 @@ public class WorkItemManager : IWorkItemManager
 
     public async Task<bool> DeleteRunAsync(Guid runId)
     {
-        var workItemId = (await _loopRunStore.GetByIdAsync(runId))?.WorkItemId;
+        var run = await _loopRunStore.GetByIdAsync(runId);
+        var workItemId = run?.WorkItemId;
+        // A check still running belongs to the run being deleted; it ends before its rows and logs go. A run that is still running is not deleted, so its checks stay.
+        if (run is { Status: not LoopRunStatus.Running } && _runChecks is not null)
+            await _runChecks.CancelRunAsync(runId);
         if (workItemId is null || !await _loopRunStore.DeleteAsync(runId)) return false;
+        CheckLogFiles.DeleteForRun(runId);
+        _runChecks?.ReleaseRun(runId);
         if (_humanInputProposals is not null && await _humanInputProposals.StalePendingForRunAsync(runId, CancellationToken.None) > 0)
             await _notifier.HumanInputProposalsChangedAsync(workItemId);
         return true;

@@ -748,6 +748,54 @@ namespace ILD.Data.Migrations
                     b.ToTable("ChatWakeUps");
                 });
 
+            modelBuilder.Entity("ILD.Data.Entities.CheckExecution", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("Attempt")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Check")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)");
+
+                    b.Property<string>("DefinitionHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<DateTime?>("EndedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int?>("ExitCode")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid>("LoopRunId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("StartedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("State")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<string>("TreeHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("LoopRunId", "Check", "TreeHash", "DefinitionHash");
+
+                    b.ToTable("CheckExecutions");
+                });
+
             modelBuilder.Entity("ILD.Data.Entities.EventLog", b =>
                 {
                     b.Property<long>("Id")
@@ -2231,6 +2279,17 @@ namespace ILD.Data.Migrations
                         .HasForeignKey("ChatSessionId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("ILD.Data.Entities.CheckExecution", b =>
+                {
+                    b.HasOne("ILD.Data.Entities.LoopRun", "LoopRun")
+                        .WithMany()
+                        .HasForeignKey("LoopRunId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("LoopRun");
                 });
 
             modelBuilder.Entity("ILD.Data.Entities.EventLog", b =>

@@ -1,0 +1,569 @@
+using System.Diagnostics;
+using System.Text.Json;
+using ILD.Core.Services.Implementations;
+using ILD.Core.Services.Implementations.Checks;
+using ILD.Core.Services.Interfaces;
+using ILD.Core.Services.RunHosts;
+using ILD.Core.Services.RunHosts.Local;
+using ILD.Data;
+using ILD.Data.Entities;
+using ILD.Data.Enums;
+using ILD.Data.Stores;
+using ILD.Data.Stores.Interfaces;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
+using Moq;
+
+namespace ILD.Tests;
+
+/// <summary>The checks service over a real git repository and real shell commands, with the results in SQLite.</summary>
+public class RunChecksTests : IDisposable
+{
+    private readonly string _root = Path.Combine(Path.GetTempPath(), "ild-checks-tests-" + Guid.NewGuid().ToString("N"));
+    private readonly string _worktree;
+    private readonly string _outside;
+    private readonly TestDb _db = new();
+    private readonly List<Guid> _runs = [];
+    private readonly IServiceProvider _services;
+
+    public RunChecksTests()
+    {
+        _worktree = Path.Combine(_root, "worktree");
+        _outside = Path.Combine(_root, "outside");
+        Directory.CreateDirectory(_worktree);
+        Directory.CreateDirectory(_outside);
+
+        // Commands count their processes in files outside the worktree, which is the tree under test.
+        var checks = new Dictionary<string, object>
+        {
+            ["all"] = new { command = $"echo out; echo x >> {Quote("all.count")}" },
+            ["scoped"] = new { command = $"echo x >> {Quote("scoped.count")}", paths = new[] { "src/**" } },
+            ["failing"] = new { command = $"echo x >> {Quote("failing.count")}; echo broken >&2; exit 3" },
+            ["gated"] = new { command = $"echo x >> {Quote("gated.count")}; while [ ! -f {Quote("go")} ]; do sleep 0.05; done; echo done" },
+            ["hanging"] = new { command = $"echo $$ > {Quote("hanging.pid")}; echo x >> {Quote("hanging.count")}; exec sleep 600" },
+            ["changes-once"] = new { command = $"echo x >> {Quote("changes-once.count")}; [ -f changed.txt ] || echo new > changed.txt" },
+            ["changes-always"] = new { command = $"echo x >> {Quote("changes-always.count")}; echo $RANDOM >> churn.txt" },
+            ["noisy"] = new { command = $"head -c 200 /dev/zero | tr '\\0' A; echo; while [ ! -f {Quote("go")} ]; do sleep 0.05; done; echo END" },
+        };
+        Directory.CreateDirectory(Path.Combine(_worktree, "src"));
+        Directory.CreateDirectory(Path.Combine(_worktree, "docs"));
+        File.WriteAllText(Path.Combine(_worktree, "src", "code.txt"), "code\n");
+        File.WriteAllText(Path.Combine(_worktree, "docs", "readme.txt"), "docs\n");
+        File.WriteAllText(Path.Combine(_worktree, ".gitignore"), "ignored/\n");
+        File.WriteAllText(Path.Combine(_worktree, PreviewConfigLoader.ConfigFileName), JsonSerializer.Serialize(new { checks }));
+        Git("init", "--quiet", "-b", "main");
+        Git("add", "-A");
+        Git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "--quiet", "-m", "initial");
+
+        var services = new ServiceCollection();
+        services.AddScoped(_ => _db.OnOwnConnection());
+        services.AddScoped<ILoopRunStore, LoopRunStore>();
+        services.AddScoped<ICheckExecutionStore, CheckExecutionStore>();
+        services.AddSingleton(new Mock<IWorkItemManager>().Object);
+        services.AddSingleton(NoPackageFeeds.Resolver);
+        services.AddSingleton<IProcessRunner, ProcessRunner>();
+        _services = services.BuildServiceProvider();
+    }
+
+    public void Dispose()
+    {
+        foreach (var run in _runs) CheckLogFiles.DeleteForRun(run);
+        _db.Dispose();
+        try { Directory.Delete(_root, recursive: true); } catch { /* best effort */ }
+        GC.SuppressFinalize(this);
+    }
+
+    private string Quote(string name) => $"'{Path.Combine(_outside, name)}'";
+
+    private void Git(params string[] args)
+    {
+        var psi = new ProcessStartInfo("git") { WorkingDirectory = _worktree, RedirectStandardOutput = true, RedirectStandardError = true };
+        foreach (var arg in args) psi.ArgumentList.Add(arg);
+        using var process = Process.Start(psi)!;
+        process.WaitForExit();
+        Assert.True(process.ExitCode == 0, process.StandardError.ReadToEnd());
+    }
+
+    private string GitOutput(params string[] args)
+    {
+        var psi = new ProcessStartInfo("git") { WorkingDirectory = _worktree, RedirectStandardOutput = true };
+        foreach (var arg in args) psi.ArgumentList.Add(arg);
+        using var process = Process.Start(psi)!;
+        var output = process.StandardOutput.ReadToEnd();
+        process.WaitForExit();
+        return output;
+    }
+
+    private Guid NewRun()
+    {
+        var template = new LoopTemplate { Id = Guid.NewGuid(), Name = "t" };
+        var version = new LoopTemplateVersion { Id = Guid.NewGuid(), LoopTemplateId = template.Id, VersionNumber = 1 };
+        var run = new LoopRun
+        {
+            Id = Guid.NewGuid(),
+            WorkItemId = "WI-" + Guid.NewGuid().ToString("N"),
+            LoopTemplateVersionId = version.Id,
+            Status = LoopRunStatus.Running,
+            RecoveryPolicy = RecoveryPolicy.AutoResume,
+            WorktreePath = _worktree,
+        };
+        _db.Context.LoopTemplates.Add(template);
+        _db.Context.LoopTemplateVersions.Add(version);
+        _db.Context.LoopRuns.Add(run);
+        _db.Context.SaveChanges();
+        _runs.Add(run.Id);
+        return run.Id;
+    }
+
+    private RunChecks Service(int headChars = CheckLog.DefaultHeadChars, int tailChars = CheckLog.DefaultTailChars)
+        => new(_services.GetRequiredService<IServiceScopeFactory>(), NullLogger<RunChecks>.Instance, headChars, tailChars);
+
+    private int Count(string name)
+    {
+        var path = Path.Combine(_outside, name + ".count");
+        return File.Exists(path) ? File.ReadAllLines(path).Length : 0;
+    }
+
+    private void Edit(string relativePath, string text)
+    {
+        var path = Path.Combine(_worktree, relativePath);
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        File.WriteAllText(path, text);
+    }
+
+    private static async Task WaitForAsync(Func<bool> condition)
+    {
+        var deadline = DateTime.UtcNow.AddSeconds(30);
+        while (!condition())
+        {
+            Assert.True(DateTime.UtcNow < deadline, "Timed out waiting for the condition.");
+            await Task.Delay(25, TestContext.Current.CancellationToken);
+        }
+    }
+
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    [Fact]
+    public async Task A_second_request_at_the_same_tree_returns_the_stored_result_without_running()
+    {
+        var run = NewRun();
+        var checks = Service();
+
+        var first = await checks.RunAsync(run, "all", ct: Ct);
+        var second = await checks.RunAsync(run, "all", ct: Ct);
+
+        Assert.Equal(CheckExecutionState.Passed, first.State);
+        Assert.Equal(0, first.ExitCode);
+        Assert.Equal(1, first.Attempt);
+        Assert.Equal(first.Id, second.Id);
+        Assert.Equal(1, Count("all"));
+        Assert.Contains("out", await checks.ReadLogAsync(run, first.Id, Ct));
+    }
+
+    [Fact]
+    public async Task A_failing_check_is_stored_with_its_exit_code_and_served_as_a_hit()
+    {
+        var run = NewRun();
+        var checks = Service();
+
+        var first = await checks.RunAsync(run, "failing", ct: Ct);
+        var second = await checks.RunAsync(run, "failing", ct: Ct);
+
+        Assert.Equal(CheckExecutionState.Failed, first.State);
+        Assert.Equal(3, first.ExitCode);
+        Assert.NotNull(first.EndedAt);
+        Assert.Equal(first.Id, second.Id);
+        Assert.Equal(1, Count("failing"));
+        Assert.Contains("broken", await checks.ReadLogAsync(run, first.Id, Ct));
+    }
+
+    [Fact]
+    public async Task An_edit_misses_and_the_earlier_tree_is_a_hit_again_after_reverting()
+    {
+        var run = NewRun();
+        var checks = Service();
+        var original = await checks.RunAsync(run, "all", ct: Ct);
+
+        Edit("src/code.txt", "edited\n");
+        var edited = await checks.RunAsync(run, "all", ct: Ct);
+        Edit("src/code.txt", "code\n");
+        var reverted = await checks.RunAsync(run, "all", ct: Ct);
+
+        Assert.NotEqual(original.Id, edited.Id);
+        Assert.NotEqual(original.TreeHash, edited.TreeHash);
+        Assert.Equal(original.Id, reverted.Id);
+        Assert.Equal(2, Count("all"));
+        Assert.Equal(2, (await checks.ListAsync(run, "all", Ct)).Count);
+    }
+
+    [Fact]
+    public async Task An_untracked_file_changes_the_tree_and_an_ignored_one_does_not()
+    {
+        var run = NewRun();
+        var checks = Service();
+        var original = await checks.RunAsync(run, "all", ct: Ct);
+
+        Edit("ignored/cache.bin", "warm");
+        var afterIgnored = await checks.RunAsync(run, "all", ct: Ct);
+        Edit("new.txt", "new");
+        var afterUntracked = await checks.RunAsync(run, "all", ct: Ct);
+
+        Assert.Equal(original.Id, afterIgnored.Id);
+        Assert.NotEqual(original.Id, afterUntracked.Id);
+    }
+
+    [Fact]
+    public async Task A_check_with_paths_is_still_a_hit_after_an_edit_outside_them()
+    {
+        var run = NewRun();
+        var checks = Service();
+        var first = await checks.RunAsync(run, "scoped", ct: Ct);
+
+        Edit("docs/readme.txt", "unrelated\n");
+        var afterUnrelated = await checks.RunAsync(run, "scoped", ct: Ct);
+        Edit("src/code.txt", "related\n");
+        var afterRelated = await checks.RunAsync(run, "scoped", ct: Ct);
+
+        Assert.Equal(first.Id, afterUnrelated.Id);
+        Assert.NotEqual(first.Id, afterRelated.Id);
+        Assert.Equal(2, Count("scoped"));
+    }
+
+    [Fact]
+    public async Task A_changed_definition_never_reuses_a_result()
+    {
+        var run = NewRun();
+        var checks = Service();
+        var first = await checks.RunAsync(run, "all", ct: Ct);
+
+        var config = Path.Combine(_worktree, PreviewConfigLoader.ConfigFileName);
+        File.WriteAllText(config, File.ReadAllText(config).Replace("echo out;", "echo changed;"));
+        var second = await checks.RunAsync(run, "all", ct: Ct);
+
+        Assert.NotEqual(first.DefinitionHash, second.DefinitionHash);
+        Assert.NotEqual(first.Id, second.Id);
+    }
+
+    [Fact]
+    public async Task Rerun_adds_an_attempt_at_the_same_tree_and_keeps_both()
+    {
+        var run = NewRun();
+        var checks = Service();
+        var first = await checks.RunAsync(run, "all", ct: Ct);
+
+        var again = await checks.RunAsync(run, "all", rerun: true, ct: Ct);
+        var afterwards = await checks.RunAsync(run, "all", ct: Ct);
+
+        Assert.Equal(2, again.Attempt);
+        Assert.Equal(first.TreeHash, again.TreeHash);
+        Assert.NotEqual(first.Id, again.Id);
+        Assert.Equal(again.Id, afterwards.Id);
+        Assert.Equal([1, 2], (await checks.ListAsync(run, "all", Ct)).Select(e => e.Attempt).Order());
+        Assert.NotNull(await checks.ReadLogAsync(run, first.Id, Ct));
+    }
+
+    [Fact]
+    public async Task Results_are_never_shared_between_runs()
+    {
+        var checks = Service();
+        var first = await checks.RunAsync(NewRun(), "all", ct: Ct);
+        var second = await checks.RunAsync(NewRun(), "all", ct: Ct);
+
+        Assert.NotEqual(first.Id, second.Id);
+        Assert.Equal(first.TreeHash, second.TreeHash);
+        Assert.Equal(2, Count("all"));
+    }
+
+    [Fact]
+    public async Task Requests_for_a_check_already_running_at_the_same_tree_join_it()
+    {
+        var run = NewRun();
+        var checks = Service();
+
+        var first = checks.RunAsync(run, "gated", ct: Ct);
+        await WaitForAsync(() => Count("gated") == 1);
+        var second = checks.RunAsync(run, "gated", ct: Ct);
+        await Task.Delay(500, Ct);
+        // A request that did not join would have queued a row of its own behind the lock.
+        Assert.Single(await checks.ListAsync(run, "gated", Ct));
+        Assert.False(second.IsCompleted);
+        File.WriteAllText(Path.Combine(_outside, "go"), "");
+
+        var executions = await Task.WhenAll(first, second);
+
+        Assert.Equal(executions[0].Id, executions[1].Id);
+        Assert.Equal(CheckExecutionState.Passed, executions[0].State);
+        Assert.Equal(1, Count("gated"));
+    }
+
+    [Fact]
+    public async Task A_tree_that_changes_while_the_check_runs_discards_the_execution_and_runs_again()
+    {
+        var run = NewRun();
+        var checks = Service();
+
+        var execution = await checks.RunAsync(run, "changes-once", ct: Ct);
+
+        Assert.Equal(CheckExecutionState.Passed, execution.State);
+        Assert.Equal(2, Count("changes-once"));
+        Assert.Equal(1, execution.Attempt);
+        var kept = Assert.Single(await checks.ListAsync(run, "changes-once", Ct));
+        Assert.Equal(execution.Id, kept.Id);
+        // It belongs to the tree that holds the file the first process wrote, and the same request now hits it.
+        Assert.Equal(execution.Id, (await checks.RunAsync(run, "changes-once", ct: Ct)).Id);
+        Assert.Equal(2, Count("changes-once"));
+        Assert.True(File.Exists(Path.Combine(_worktree, "changed.txt")));
+    }
+
+    [Fact]
+    public async Task A_tree_that_never_holds_still_is_given_up_on_and_leaves_nothing_behind()
+    {
+        var run = NewRun();
+        var checks = Service();
+
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => checks.RunAsync(run, "changes-always", ct: Ct));
+
+        Assert.Contains("kept changing", error.Message);
+        Assert.Equal(RunChecks.MaxTreeTries, Count("changes-always"));
+        Assert.Empty(await checks.ListAsync(run, ct: Ct));
+    }
+
+    [Fact]
+    public async Task Cancelling_the_run_kills_the_check_and_a_cancelled_execution_is_not_a_hit()
+    {
+        var run = NewRun();
+        var checks = Service();
+
+        var running = checks.RunAsync(run, "hanging", ct: Ct);
+        await WaitForAsync(() => File.Exists(Path.Combine(_outside, "hanging.pid")) && Count("hanging") == 1);
+        var pid = int.Parse((await File.ReadAllTextAsync(Path.Combine(_outside, "hanging.pid"), Ct)).Trim());
+        await checks.CancelRunAsync(run);
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => running);
+        var execution = Assert.Single(await checks.ListAsync(run, "hanging", Ct));
+        Assert.Equal(CheckExecutionState.Cancelled, execution.State);
+        Assert.NotNull(execution.EndedAt);
+        Assert.False(Directory.Exists($"/proc/{pid}") && !File.ReadAllText($"/proc/{pid}/stat").Contains(") Z "), "The check's process is still alive.");
+
+        File.Delete(Path.Combine(_outside, "hanging.pid"));
+        var again = checks.RunAsync(run, "hanging", ct: Ct);
+        await WaitForAsync(() => Count("hanging") == 2);
+        await checks.CancelRunAsync(run);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => again);
+    }
+
+    [Fact]
+    public async Task The_log_keeps_head_and_tail_within_a_cap_and_is_readable_while_the_check_runs()
+    {
+        var run = NewRun();
+        var checks = Service(headChars: 50, tailChars: 50);
+
+        var running = checks.RunAsync(run, "noisy", ct: Ct);
+        var live = "";
+        string? during = null;
+        await WaitForAsync(() =>
+        {
+            var executions = checks.ListAsync(run, "noisy", Ct).GetAwaiter().GetResult();
+            if (executions.Count == 0 || executions[0].State != CheckExecutionState.Running) return false;
+            during = live = checks.ReadLogAsync(run, executions[0].Id, Ct).GetAwaiter().GetResult() ?? "";
+            return live.Contains("omitted");
+        });
+        File.WriteAllText(Path.Combine(_outside, "go"), "");
+        var execution = await running;
+
+        Assert.StartsWith(new string('A', 50), during);
+        var log = (await checks.ReadLogAsync(run, execution.Id, Ct))!;
+        Assert.StartsWith(new string('A', 50), log);
+        Assert.Contains("omitted", log);
+        Assert.EndsWith("END\n", log);
+        Assert.InRange(log.Length, 100, 200);
+        Assert.Equal(log, await File.ReadAllTextAsync(Path.Combine(CheckLogFiles.CreateDirectory(run), $"{execution.Id:N}.log"), Ct));
+    }
+
+    [Fact]
+    public async Task Hashing_leaves_the_agents_index_and_branch_alone()
+    {
+        var run = NewRun();
+        var checks = Service();
+        Edit("src/code.txt", "edited\n");
+        Edit("untracked.txt", "new\n");
+        Git("add", "src/code.txt");
+        Edit("docs/readme.txt", "unstaged\n");
+        var head = GitOutput("rev-parse", "HEAD");
+        var status = GitOutput("status", "--porcelain");
+        // After `git status`, which may refresh the index itself.
+        var index = await File.ReadAllBytesAsync(Path.Combine(_worktree, ".git", "index"), Ct);
+
+        await checks.RunAsync(run, "all", ct: Ct);
+
+        Assert.Equal(index, await File.ReadAllBytesAsync(Path.Combine(_worktree, ".git", "index"), Ct));
+        Assert.Equal(head, GitOutput("rev-parse", "HEAD"));
+        Assert.Equal(status, GitOutput("status", "--porcelain"));
+    }
+
+    [Fact]
+    public async Task The_logs_of_a_run_are_removed_with_it()
+    {
+        var run = NewRun();
+        var checks = Service();
+        var execution = await checks.RunAsync(run, "all", ct: Ct);
+        Assert.NotNull(await checks.ReadLogAsync(run, execution.Id, Ct));
+
+        CheckLogFiles.DeleteForRun(run);
+
+        Assert.Null(await checks.ReadLogAsync(run, execution.Id, Ct));
+    }
+
+    [Fact]
+    public async Task Releasing_a_run_drops_its_locks_and_reading_a_log_makes_no_directory()
+    {
+        var run = NewRun();
+        var checks = Service();
+        var execution = await checks.RunAsync(run, "all", ct: Ct);
+        Assert.True(checks.HeldStateCount > 0);
+
+        checks.ReleaseRun(run);
+        CheckLogFiles.DeleteForRun(run);
+
+        Assert.Equal(0, checks.HeldStateCount);
+        Assert.Null(await checks.ReadLogAsync(run, execution.Id, Ct));
+        Assert.False(Directory.Exists(Path.GetDirectoryName(CheckLogFiles.PathOf(run, execution.Id))));
+    }
+
+    [Fact]
+    public async Task A_run_the_cleaner_removes_lets_go_of_its_locks()
+    {
+        var run = NewRun();
+        var checks = Service();
+        await checks.RunAsync(run, "all", ct: Ct);
+        Assert.True(checks.HeldStateCount > 0);
+        await using (var db = _db.OnOwnConnection())
+            await db.LoopRuns.Where(r => r.Id == run).ExecuteUpdateAsync(s => s.SetProperty(r => r.Status, LoopRunStatus.Completed), Ct);
+        var services = new ServiceCollection();
+        services.AddScoped(_ => _db.OnOwnConnection());
+        services.AddScoped<ILoopRunStore, LoopRunStore>();
+        services.AddScoped<IAdapterSessionSnapshotStore, AdapterSessionSnapshotStore>();
+        services.AddSingleton(Mock.Of<IRunReclaimer>(r => r.ReclaimLocalStateAsync(It.IsAny<LoopRun>()) == Task.FromResult(true)));
+        services.AddSingleton<IRunChecks>(checks);
+        services.AddRealFinishedRunCleaner();
+
+        var removed = await services.BuildServiceProvider().GetRequiredService<IFinishedRunCleaner>().RemoveLocalStateAsync(run);
+
+        Assert.True(removed);
+        Assert.Equal(0, checks.HeldStateCount);
+    }
+
+    [Fact]
+    public async Task A_check_that_is_not_defined_names_the_checks_that_are()
+    {
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => Service().RunAsync(NewRun(), "nope", ct: Ct));
+
+        Assert.Contains("'nope'", error.Message);
+        Assert.Contains("all", error.Message);
+    }
+
+    [Fact]
+    public async Task Executions_a_dead_process_left_unfinished_are_marked_cancelled()
+    {
+        var run = NewRun();
+        using var db = _db.OnOwnConnection();
+        var store = new CheckExecutionStore(db);
+        var queued = await store.QueueAsync(run, "all", "t1", "d", Ct);
+        var running = await store.QueueAsync(run, "all", "t2", "d", Ct);
+        await store.StartAsync(running.Id, "t2", Ct);
+        var passed = await store.QueueAsync(run, "all", "t3", "d", Ct);
+        await store.StartAsync(passed.Id, "t3", Ct);
+        await store.FinishAsync(passed.Id, CheckExecutionState.Passed, 0, Ct);
+
+        Assert.Equal(2, await store.CancelUnfinishedAsync(ct: Ct));
+
+        Assert.Equal(CheckExecutionState.Cancelled, (await store.GetAsync(queued.Id, Ct))!.State);
+        Assert.Equal(CheckExecutionState.Cancelled, (await store.GetAsync(running.Id, Ct))!.State);
+        Assert.Equal(CheckExecutionState.Passed, (await store.GetAsync(passed.Id, Ct))!.State);
+    }
+}
+
+public class CheckConfigTests : IDisposable
+{
+    private readonly string _dir = Path.Combine(Path.GetTempPath(), "ild-check-config-" + Guid.NewGuid().ToString("N"));
+
+    public CheckConfigTests() => Directory.CreateDirectory(_dir);
+
+    public void Dispose()
+    {
+        try { Directory.Delete(_dir, recursive: true); } catch { /* best effort */ }
+        GC.SuppressFinalize(this);
+    }
+
+    private async Task<IReadOnlyDictionary<string, CheckConfig>> LoadAsync(string json)
+    {
+        await File.WriteAllTextAsync(Path.Combine(_dir, PreviewConfigLoader.ConfigFileName), json, TestContext.Current.CancellationToken);
+        return await new PreviewConfigLoader(new ServiceCollection().BuildServiceProvider().GetRunFiles())
+            .LoadChecksAsync(_dir, TestContext.Current.CancellationToken);
+    }
+
+    [Fact]
+    public async Task Checks_load_without_a_preview_section()
+    {
+        var checks = await LoadAsync("""
+            { "checks": { "Unit": { "cwd": "src", "command": "dotnet test", "paths": ["src/**"], "aliases": ["dotnet test"], "report": { "format": "TRX", "path": "r/*.trx" } } } }
+            """);
+
+        var unit = checks["unit"];
+        Assert.Equal("dotnet test", unit.Command);
+        Assert.Equal(["src/**"], unit.Paths);
+        Assert.Equal("TRX", unit.Report!.Format);
+    }
+
+    [Fact]
+    public async Task A_worktree_without_checks_or_config_has_none()
+    {
+        Assert.Empty(await LoadAsync("""{ "preview": {} }"""));
+        File.Delete(Path.Combine(_dir, PreviewConfigLoader.ConfigFileName));
+        Assert.Empty(await new PreviewConfigLoader(new ServiceCollection().BuildServiceProvider().GetRunFiles()).LoadChecksAsync(_dir, TestContext.Current.CancellationToken));
+    }
+
+    [Theory]
+    [InlineData("""{ "checks": { "a/b": { "command": "x" } } }""", "Check name 'a/b'")]
+    [InlineData("""{ "checks": { "t": { "command": " " } } }""", "Check 't' has no command")]
+    [InlineData("""{ "checks": { "t": { "command": "x", "cwd": "/abs" } } }""", "Check 't' has cwd '/abs'")]
+    [InlineData("""{ "checks": { "t": { "command": "x", "cwd": "../up" } } }""", "Check 't' has cwd '../up'")]
+    [InlineData("""{ "checks": { "t": { "command": "x", "paths": ["a/../../b"] } } }""", "Check 't' has paths entry")]
+    [InlineData("""{ "checks": { "t": { "command": "x", "paths": [""] } } }""", "Check 't' has an empty paths entry")]
+    [InlineData("""{ "checks": { "t": { "command": "x", "aliases": ["ok", " "] } } }""", "Check 't' has an empty alias")]
+    [InlineData("""{ "checks": { "t": { "command": "x", "report": { "format": "tap", "path": "r.xml" } } } }""", "Check 't' has report format 'tap': it must be one of junit, trx")]
+    [InlineData("""{ "checks": { "t": { "command": "x", "report": { "format": "junit", "path": "/tmp/r.xml" } } } }""", "Check 't' has report path '/tmp/r.xml'")]
+    [InlineData("""{ "checks": { "t": { "command": "x", "report": { "format": "junit", "path": "" } } } }""", "Check 't' has an empty report path")]
+    [InlineData("""{ "checks": { "t": { "command": 5 } } }""", "ild.config.json is not valid")]
+    [InlineData("""{ "checks": { "t": null } }""", "Check 't' is not an object")]
+    [InlineData("""{ "checks": { "Unit": { "command": "x" }, "unit": { "command": "y" } } }""", "Check name 'unit' is defined twice")]
+    public async Task An_invalid_check_is_refused_with_an_error_naming_it(string json, string expected)
+    {
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => LoadAsync(json));
+
+        Assert.Contains(expected, error.Message);
+    }
+
+    [Fact]
+    public async Task A_name_longer_than_the_column_that_stores_it_is_refused()
+    {
+        var name = new string('a', CheckExecution.MaxCheckLength + 1);
+
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => LoadAsync($"{{ \"checks\": {{ \"{name}\": {{ \"command\": \"x\" }} }} }}"));
+
+        Assert.Contains($"Check name '{name}' is longer than 128", error.Message);
+    }
+
+    [Fact]
+    public async Task This_repositorys_own_checks_are_valid()
+    {
+        var root = AppContext.BaseDirectory;
+        while (!File.Exists(Path.Combine(root, "ILD.sln"))) root = Path.GetDirectoryName(root)!;
+
+        var checks = await new PreviewConfigLoader(new ServiceCollection().BuildServiceProvider().GetRunFiles())
+            .LoadChecksAsync(root, TestContext.Current.CancellationToken);
+
+        Assert.Equal(["dotnet", "frontend"], checks.Keys.Order());
+    }
+}

@@ -32,6 +32,7 @@ public static class ServiceCollectionExtensions
         services.AddScoped<ILoopTemplateProposalStore, Stores.LoopTemplateProposalStore>();
         services.AddScoped<IHumanInputProposalStore, Stores.HumanInputProposalStore>();
         services.AddScoped<IAgentAttachmentStore, Stores.AgentAttachmentStore>();
+        services.AddScoped<ICheckExecutionStore, Stores.CheckExecutionStore>();
         return services;
     }
 }
