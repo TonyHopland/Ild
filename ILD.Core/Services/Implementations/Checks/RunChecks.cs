@@ -175,12 +175,12 @@ public sealed class RunChecks : IRunChecks
             setup.Worktree, "/bin/sh",
             ["-c", BaseConfigScript, "sh", Path.GetFullPath(setup.Worktree), await BaseRefAsync(setup), PreviewConfigLoader.ConfigFileName], null, ct);
         if (result.ExitCode == 3)
-            throw new InvalidOperationException($"The base branch is not known to the worktree, so check '{setup.Check}' cannot be compared with it.");
+            throw new CheckUnavailableException($"The base branch is not known to the worktree, so check '{setup.Check}' cannot be compared with it.");
         // A base without the config file defines no checks, so every check is new.
         if (result.ExitCode == 4)
             return true;
         if (!result.Success)
-            throw new InvalidOperationException($"Could not read {PreviewConfigLoader.ConfigFileName} on the base branch: {result.StdErr.Trim()}");
+            throw new CheckUnavailableException($"Could not read {PreviewConfigLoader.ConfigFileName} on the base branch: {result.StdErr.Trim()}");
         var onBase = PreviewConfigLoader.ReadDefinitions(result.StdOut);
         return !onBase.TryGetValue(setup.Check, out var baseConfig) || DefinitionHashOf(baseConfig) != setup.DefinitionHash;
     }
@@ -228,7 +228,7 @@ public sealed class RunChecks : IRunChecks
     private async Task<string?> TryHashAsync(Func<Task<string>> hash)
     {
         try { return await hash(); }
-        catch (InvalidOperationException ex)
+        catch (CheckUnavailableException ex)
         {
             _log.LogDebug(ex, "No tree hash for a label");
             return null;
@@ -360,9 +360,9 @@ public sealed class RunChecks : IRunChecks
         using var scope = _scopes.CreateScope();
         var sp = scope.ServiceProvider;
         var run = await sp.GetRequiredService<ILoopRunStore>().GetByIdAsync(runId)
-            ?? throw new InvalidOperationException($"Run {runId} not found.");
+            ?? throw new CheckUnavailableException($"Run {runId} not found.");
         if (string.IsNullOrEmpty(run.WorktreePath))
-            throw new InvalidOperationException("The run has no worktree to run a check in.");
+            throw new CheckUnavailableException("The run has no worktree to run a check in.");
         return (run, await new PreviewConfigLoader(sp.GetRunFiles()).LoadChecksAsync(run.WorktreePath, ct));
     }
 
@@ -372,7 +372,7 @@ public sealed class RunChecks : IRunChecks
         using var scope = _scopes.CreateScope();
         var sp = scope.ServiceProvider;
         var name = checks.Keys.FirstOrDefault(k => string.Equals(k, check, StringComparison.OrdinalIgnoreCase))
-            ?? throw new InvalidOperationException(
+            ?? throw new CheckUnavailableException(
                 $"Check '{check}' is not defined in {PreviewConfigLoader.ConfigFileName}." +
                 (checks.Count == 0 ? " It defines no checks." : $" It defines: {string.Join(", ", checks.Keys)}."));
         var config = checks[name];
@@ -399,7 +399,7 @@ public sealed class RunChecks : IRunChecks
 
         var result = await commands.RunToolAsync(setup.Worktree, "/bin/sh", arguments, null, ct);
         if (!result.Success)
-            throw new InvalidOperationException($"Could not hash the worktree for check '{setup.Check}': {result.StdErr.Trim()}");
+            throw new CheckUnavailableException($"Could not hash the worktree for check '{setup.Check}': {result.StdErr.Trim()}");
         return paths is null ? result.StdOut.Trim() : Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(result.StdOut)));
     }
 
@@ -481,7 +481,7 @@ public sealed class RunChecks : IRunChecks
                     _log.LogInformation("The tree of run {RunId} changed while check {Check} ran; running it again", setup.RunId, setup.Check);
                     next = after;
                 }
-                throw new InvalidOperationException(
+                throw new CheckUnavailableException(
                     $"Check '{setup.Check}' was not reported: the worktree kept changing while it ran ({MaxTreeTries} tries).");
             }
             finally
@@ -580,9 +580,9 @@ public sealed class RunChecks : IRunChecks
         var worktree = Path.GetFullPath(setup.Worktree);
         var workingDirectory = Path.GetFullPath(Path.Combine(worktree, setup.Config.Cwd ?? "."));
         if (workingDirectory != worktree && !workingDirectory.StartsWith(worktree.TrimEnd('/') + "/", StringComparison.Ordinal))
-            throw new InvalidOperationException($"Check '{setup.Check}' has cwd '{setup.Config.Cwd}' outside the worktree.");
+            throw new CheckUnavailableException($"Check '{setup.Check}' has cwd '{setup.Config.Cwd}' outside the worktree.");
         if (!await sp.GetRunFiles().DirectoryExistsAsync(workingDirectory, ct))
-            throw new InvalidOperationException($"Check '{setup.Check}' has cwd '{setup.Config.Cwd}', which is not a directory in the worktree.");
+            throw new CheckUnavailableException($"Check '{setup.Check}' has cwd '{setup.Config.Cwd}', which is not a directory in the worktree.");
 
         CheckLogFiles.CreateDirectory(setup.RunId);
         using var log = new CheckLog(CheckLogFiles.PathOf(setup.RunId, row.Id), _headChars, _tailChars);

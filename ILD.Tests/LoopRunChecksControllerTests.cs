@@ -89,13 +89,23 @@ public class LoopRunChecksControllerTests
     {
         Executions(Row(CheckExecutionState.Passed));
         _checks.Setup(c => c.ListChecksAsync(RunId, It.IsAny<CancellationToken>()))
-            .ThrowsAsync(new InvalidOperationException("The run has no worktree to run a check in."));
+            .ThrowsAsync(new CheckUnavailableException("The run has no worktree to run a check in."));
 
         var body = Json(await Controller().Get(RunId.ToString(), CancellationToken.None));
 
         Assert.Equal("The run has no worktree to run a check in.", body.GetProperty("currentError").GetString());
         Assert.Single(body.GetProperty("executions").EnumerateArray());
         Assert.Empty(body.GetProperty("warnings").EnumerateArray());
+    }
+
+    [Fact]
+    public async Task A_fault_reading_the_current_tree_is_not_reported_as_the_tree_being_unreadable()
+    {
+        Executions(Row(CheckExecutionState.Passed));
+        _checks.Setup(c => c.ListChecksAsync(RunId, It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new InvalidOperationException("Collection was modified; enumeration operation may not execute."));
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Controller().Get(RunId.ToString(), CancellationToken.None));
     }
 
     [Fact]

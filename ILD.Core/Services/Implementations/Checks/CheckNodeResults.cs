@@ -100,7 +100,7 @@ public static class CheckNodeResults
     private static async Task<(bool Changed, string? Error)> DefinitionChangedAsync(IRunChecks checks, Guid runId, string name, CancellationToken ct)
     {
         try { return (await checks.DefinitionChangedAsync(runId, name, ct), null); }
-        catch (InvalidOperationException ex) { return (false, ex.Message); }
+        catch (CheckUnavailableException ex) { return (false, ex.Message); }
     }
 
     /// <summary>The tests that failed in every attempt.</summary>

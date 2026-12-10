@@ -564,7 +564,7 @@ public class RunChecksTests : IDisposable
         var run = NewRun();
         var checks = Service();
 
-        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => checks.StartAsync(run, "nope", ct: Ct));
+        var error = await Assert.ThrowsAsync<CheckUnavailableException>(() => checks.StartAsync(run, "nope", ct: Ct));
 
         Assert.Contains("all", error.Message);
         Assert.Contains("gated", await checks.ListChecksAsync(run, Ct));
@@ -617,7 +617,7 @@ public class RunChecksTests : IDisposable
         var run = NewRun();
         var checks = Service();
 
-        await Assert.ThrowsAsync<InvalidOperationException>(() => checks.BaseTreeHashAsync(run, "all", Ct));
+        await Assert.ThrowsAsync<CheckUnavailableException>(() => checks.BaseTreeHashAsync(run, "all", Ct));
         Assert.Empty(await checks.ListTestedAsync(run, ct: Ct));
     }
 
@@ -677,7 +677,7 @@ public class RunChecksTests : IDisposable
     {
         var run = NewRun();
 
-        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => Service().DefinitionChangedAsync(run, "all", Ct));
+        var ex = await Assert.ThrowsAsync<CheckUnavailableException>(() => Service().DefinitionChangedAsync(run, "all", Ct));
 
         Assert.Contains("not known", ex.Message);
     }
@@ -688,7 +688,7 @@ public class RunChecksTests : IDisposable
         var run = NewRun();
         Directory.Delete(Path.Combine(_worktree, ".git"), recursive: true);
 
-        await Assert.ThrowsAsync<InvalidOperationException>(() => Service().DefinitionChangedAsync(run, "all", Ct));
+        await Assert.ThrowsAsync<CheckUnavailableException>(() => Service().DefinitionChangedAsync(run, "all", Ct));
     }
 
     [Fact]
@@ -810,7 +810,7 @@ public class RunChecksTests : IDisposable
         var run = NewRun();
         var checks = Service();
 
-        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => checks.RunAsync(run, "changes-always", ct: Ct));
+        var error = await Assert.ThrowsAsync<CheckUnavailableException>(() => checks.RunAsync(run, "changes-always", ct: Ct));
 
         Assert.Contains("kept changing", error.Message);
         Assert.Equal(RunChecks.MaxTreeTries, Count("changes-always"));
@@ -982,7 +982,7 @@ public class RunChecksTests : IDisposable
     [Fact]
     public async Task A_check_that_is_not_defined_names_the_checks_that_are()
     {
-        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => Service().RunAsync(NewRun(), "nope", ct: Ct));
+        var error = await Assert.ThrowsAsync<CheckUnavailableException>(() => Service().RunAsync(NewRun(), "nope", ct: Ct));
 
         Assert.Contains("'nope'", error.Message);
         Assert.Contains("all", error.Message);
@@ -1066,7 +1066,7 @@ public class CheckConfigTests : IDisposable
     [InlineData("""{ "checks": { "Unit": { "command": "x" }, "unit": { "command": "y" } } }""", "Check name 'unit' is defined twice")]
     public async Task An_invalid_check_is_refused_with_an_error_naming_it(string json, string expected)
     {
-        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => LoadAsync(json));
+        var error = await Assert.ThrowsAsync<CheckUnavailableException>(() => LoadAsync(json));
 
         Assert.Contains(expected, error.Message);
     }
@@ -1076,7 +1076,7 @@ public class CheckConfigTests : IDisposable
     {
         var name = new string('a', CheckExecution.MaxCheckLength + 1);
 
-        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => LoadAsync($"{{ \"checks\": {{ \"{name}\": {{ \"command\": \"x\" }} }} }}"));
+        var error = await Assert.ThrowsAsync<CheckUnavailableException>(() => LoadAsync($"{{ \"checks\": {{ \"{name}\": {{ \"command\": \"x\" }} }} }}"));
 
         Assert.Contains($"Check name '{name}' is longer than 128", error.Message);
     }

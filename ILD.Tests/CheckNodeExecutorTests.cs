@@ -206,7 +206,7 @@ public class CheckNodeExecutorTests
             .Ended("lint", CheckExecutionState.Running)
             .Ended("unit", CheckExecutionState.Passed);
         fixture.Checks.Setup(c => c.StartAsync(It.IsAny<Guid>(), "unit", It.IsAny<int>(), It.IsAny<CancellationToken>()))
-            .ThrowsAsync(new InvalidOperationException("Check 'unit' has no command."));
+            .ThrowsAsync(new CheckUnavailableException("Check 'unit' has no command."));
 
         var running = RunAsync(fixture);
         await Task.Delay(150, TestContext.Current.CancellationToken);
@@ -228,7 +228,7 @@ public class CheckNodeExecutorTests
             .Ended("unit", CheckExecutionState.Passed)
             .Ended("lint", CheckExecutionState.Passed);
         fixture.Checks.Setup(c => c.DefinitionChangedAsync(It.IsAny<Guid>(), "unit", It.IsAny<CancellationToken>()))
-            .ThrowsAsync(new InvalidOperationException("The base branch is not known to the worktree."));
+            .ThrowsAsync(new CheckUnavailableException("The base branch is not known to the worktree."));
 
         var output = Succeeded(await RunAsync(fixture)).Output!;
 
@@ -242,11 +242,23 @@ public class CheckNodeExecutorTests
     {
         var fixture = new Fixture("unit").Ended("unit", CheckExecutionState.Passed);
         fixture.Checks.Setup(c => c.StartAsync(It.IsAny<Guid>(), "unit", It.IsAny<int>(), It.IsAny<CancellationToken>()))
-            .ThrowsAsync(new InvalidOperationException("Check 'unit' has no command."));
+            .ThrowsAsync(new CheckUnavailableException("Check 'unit' has no command."));
 
         var fail = Failed(await RunAsync(fixture));
 
         Assert.Equal("Check 'unit' has no command.", fail.Reason);
+    }
+
+    [Fact]
+    public async Task A_fault_in_starting_a_check_is_not_reported_as_the_check_failing()
+    {
+        var fixture = new Fixture("unit").Ended("unit", CheckExecutionState.Passed);
+        fixture.Checks.Setup(c => c.StartAsync(It.IsAny<Guid>(), "unit", It.IsAny<int>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new InvalidOperationException("Sequence contains no elements"));
+
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => RunAsync(fixture));
+
+        Assert.Equal("Sequence contains no elements", error.Message);
     }
 
     [Fact]
@@ -313,7 +325,7 @@ public class CheckNodeExecutorTests
             .Ended("lint", CheckExecutionState.Passed)
             .Ended("unit", CheckExecutionState.Passed);
         fixture.Checks.Setup(c => c.StartAsync(It.IsAny<Guid>(), "unit", It.IsAny<int>(), It.IsAny<CancellationToken>()))
-            .ThrowsAsync(new InvalidOperationException("Check 'unit' has no command."));
+            .ThrowsAsync(new CheckUnavailableException("Check 'unit' has no command."));
         var events = new Mock<IEventLogService>();
 
         Failed(await RunAsync(fixture, events: events.Object));

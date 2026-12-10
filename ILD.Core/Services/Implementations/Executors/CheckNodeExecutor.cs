@@ -84,7 +84,7 @@ public sealed class CheckNodeExecutor : INodeExecutor
     private static async Task<(IReadOnlyList<string> Names, string? Error)> ListDefinedAsync(IRunChecks checks, Guid runId, CancellationToken ct)
     {
         try { return (await checks.ListChecksAsync(runId, ct), null); }
-        catch (InvalidOperationException ex) { return ([], ex.Message); }
+        catch (CheckUnavailableException ex) { return ([], ex.Message); }
     }
 
     /// <summary>Starts every check without waiting, up to the first that cannot start.</summary>
@@ -97,7 +97,7 @@ public sealed class CheckNodeExecutor : INodeExecutor
                 starts.Add(await checks.StartAsync(runId, name, 0, ct));
             return (starts, null);
         }
-        catch (InvalidOperationException ex)
+        catch (CheckUnavailableException ex)
         {
             return (starts, ex.Message);
         }

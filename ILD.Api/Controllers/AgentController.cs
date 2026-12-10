@@ -623,7 +623,7 @@ public class AgentController : ControllerBase, IActionFilter
         {
             return ex.NotFound ? NotFound(new { error = ex.Message }) : BadRequest(new { error = ex.Message });
         }
-        catch (InvalidOperationException ex)
+        catch (CheckUnavailableException ex)
         {
             return BadRequest(new { error = ex.Message });
         }

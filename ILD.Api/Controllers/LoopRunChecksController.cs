@@ -39,7 +39,7 @@ public class LoopRunChecksController(
         IReadOnlyList<CheckNodeResult> current = [];
         string? currentError = null;
         try { current = await CheckNodeResults.ReadAsync(checks, runId, ct: ct); }
-        catch (InvalidOperationException ex) { currentError = ex.Message; }
+        catch (CheckUnavailableException ex) { currentError = ex.Message; }
 
         return Ok(new
         {

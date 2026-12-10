@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
+using ILD.Core.Services.Interfaces;
 using ILD.Core.Services.RunHosts;
 using ILD.Data.Entities;
 
@@ -62,7 +63,7 @@ internal sealed class PreviewConfigLoader(IRunFiles files)
         }
         catch (JsonException ex)
         {
-            throw new InvalidOperationException($"{ConfigFileName} is not valid: {ex.Message}");
+            throw new CheckUnavailableException($"{ConfigFileName} is not valid: {ex.Message}");
         }
 
         // Copied into a case-insensitive dictionary by hand: the deserializer hands back a case-sensitive one.
@@ -70,9 +71,9 @@ internal sealed class PreviewConfigLoader(IRunFiles files)
         foreach (var (name, check) in config?.Checks ?? [])
         {
             if (check is null)
-                throw new InvalidOperationException($"Check '{name}' is not an object.");
+                throw new CheckUnavailableException($"Check '{name}' is not an object.");
             if (!checks.TryAdd(name, check))
-                throw new InvalidOperationException($"Check name '{name}' is defined twice (names are not case-sensitive).");
+                throw new CheckUnavailableException($"Check name '{name}' is defined twice (names are not case-sensitive).");
             ValidateCheck(name, check);
         }
         return checks;
@@ -303,33 +304,33 @@ internal sealed class PreviewConfigLoader(IRunFiles files)
     internal static void ValidateCheck(string name, CheckConfig check)
     {
         if (name.Length > CheckExecution.MaxCheckLength)
-            throw new InvalidOperationException($"Check name '{name}' is longer than {CheckExecution.MaxCheckLength} characters.");
+            throw new CheckUnavailableException($"Check name '{name}' is longer than {CheckExecution.MaxCheckLength} characters.");
         if (!IsSafeServiceName(name))
-            throw new InvalidOperationException($"Check name '{name}' must start with a letter or digit and contain only letters, digits, '.', '_' and '-'.");
+            throw new CheckUnavailableException($"Check name '{name}' must start with a letter or digit and contain only letters, digits, '.', '_' and '-'.");
         if (string.IsNullOrWhiteSpace(check.Command))
-            throw new InvalidOperationException($"Check '{name}' has no command.");
+            throw new CheckUnavailableException($"Check '{name}' has no command.");
         if (check.Cwd is not null)
             RequireRelative(name, "cwd", check.Cwd);
         foreach (var path in check.Paths ?? [])
             RequireRelative(name, "paths entry", path);
         foreach (var alias in check.Aliases ?? [])
             if (string.IsNullOrWhiteSpace(alias))
-                throw new InvalidOperationException($"Check '{name}' has an empty alias.");
+                throw new CheckUnavailableException($"Check '{name}' has an empty alias.");
         if (check.Report is { } report)
         {
             if (!ReportFormats.Contains(report.Format, StringComparer.OrdinalIgnoreCase))
-                throw new InvalidOperationException($"Check '{name}' has report format '{report.Format}': it must be one of {string.Join(", ", ReportFormats)}.");
+                throw new CheckUnavailableException($"Check '{name}' has report format '{report.Format}': it must be one of {string.Join(", ", ReportFormats)}.");
             RequireRelative(name, "report path", report.Path);
             if (report.Path.Split('/', '\\')[..^1].Any(s => s.AsSpan().IndexOfAny('*', '?') >= 0))
-                throw new InvalidOperationException($"Check '{name}' has report path '{report.Path}': only its last segment may contain '*' or '?'.");
+                throw new CheckUnavailableException($"Check '{name}' has report path '{report.Path}': only its last segment may contain '*' or '?'.");
         }
     }
 
     private static void RequireRelative(string check, string what, string value)
     {
         if (string.IsNullOrWhiteSpace(value))
-            throw new InvalidOperationException($"Check '{check}' has an empty {what}.");
+            throw new CheckUnavailableException($"Check '{check}' has an empty {what}.");
         if (value.StartsWith('/') || value.StartsWith('\\') || Path.IsPathRooted(value) || value.Split('/', '\\').Contains(".."))
-            throw new InvalidOperationException($"Check '{check}' has {what} '{value}': it must be a relative path inside the worktree, without '..'.");
+            throw new CheckUnavailableException($"Check '{check}' has {what} '{value}': it must be a relative path inside the worktree, without '..'.");
     }
 }

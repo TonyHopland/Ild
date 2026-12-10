@@ -387,11 +387,23 @@ public class CheckReportsTests : IDisposable
     {
         var fake = new Fake("unit");
         fake.Checks.Setup(c => c.BaseTreeHashAsync(RunId, "unit", It.IsAny<CancellationToken>()))
-            .ThrowsAsync(new InvalidOperationException("fatal: Not a valid object name origin/main"));
+            .ThrowsAsync(new CheckUnavailableException("fatal: Not a valid object name origin/main"));
 
         var error = await Assert.ThrowsAsync<CheckRequestException>(() => Reports(fake).CompareAsync(RunId, "unit", "base", "current", Ct));
 
         Assert.Contains("Could not resolve \"base\"", error.Message);
+    }
+
+    [Fact]
+    public async Task A_fault_resolving_a_tree_is_not_reported_as_a_refusal()
+    {
+        var fake = new Fake("unit");
+        fake.Checks.Setup(c => c.BaseTreeHashAsync(RunId, "unit", It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new InvalidOperationException("Sequence contains no elements"));
+
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => Reports(fake).CompareAsync(RunId, "unit", "base", "current", Ct));
+
+        Assert.Equal("Sequence contains no elements", error.Message);
     }
 
     // -- The routes -------------------------------------------------------------

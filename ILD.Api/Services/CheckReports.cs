@@ -272,7 +272,7 @@ public sealed class CheckReports(IRunChecks checks, IEventLogService events, ILo
                 _ => string.IsNullOrWhiteSpace(tree) ? throw new CheckRequestException("from and to are required: a tree hash, \"current\" or \"base\".") : tree.Trim(),
             };
         }
-        catch (InvalidOperationException ex)
+        catch (CheckUnavailableException ex)
         {
             throw new CheckRequestException($"Could not resolve \"{tree}\": {ex.Message}");
         }

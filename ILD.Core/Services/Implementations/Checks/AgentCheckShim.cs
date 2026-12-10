@@ -40,7 +40,7 @@ internal sealed class AgentCheckShim
             using var scope = scopes.CreateScope();
             checks = await new PreviewConfigLoader(scope.ServiceProvider.GetRunFiles()).LoadChecksAsync(ctx.RunContext.WorktreePath, ctx.Cancel);
         }
-        catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException)
+        catch (Exception ex) when (ex is CheckUnavailableException or IOException or UnauthorizedAccessException)
         {
             logger.LogWarning(ex, "Could not read the checks of run {RunId}, so its commands are not routed through the check cache: {Reason}", ctx.RunContext.LoopRunId, ex.Message);
             return null;
