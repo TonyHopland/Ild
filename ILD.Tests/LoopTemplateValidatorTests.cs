@@ -1017,4 +1017,70 @@ public class LoopTemplateValidatorTests
             new() { Edge("s", "n"), Edge("n", "c") });
         Assert.Empty(LoopTemplateValidator.Validate(g));
     }
+
+    private static LoopTemplateGraph WithCheckNode(object? checks, string? followingPrompt = null)
+    {
+        var check = Node("k", "Check");
+        if (checks is not null) check.Config["checks"] = System.Text.Json.JsonSerializer.SerializeToElement(checks);
+        return new LoopTemplateGraph(Guid.NewGuid(),
+            new() { Node("s", "Start"), check, Node("r", "Prompt", followingPrompt ?? "Checks:\n{{Checks.Summary}}"), Node("c", "Cleanup") },
+            new() { Edge("s", "k"), Edge("k", "r"), Edge("k", "c", "OnFailure"), Edge("r", "c") });
+    }
+
+    [Fact]
+    public void A_check_node_is_valid_with_or_without_check_names()
+    {
+        Assert.Empty(LoopTemplateValidator.Validate(WithCheckNode(null)));
+        Assert.Empty(LoopTemplateValidator.Validate(WithCheckNode(new[] { "unit", "e2e.web" })));
+    }
+
+    [Theory]
+    [InlineData("unit,")]
+    [InlineData("unit,,")]
+    [InlineData("../unit")]
+    public void A_check_node_rejects_check_names_that_are_not_valid_names(string names)
+    {
+        var errs = LoopTemplateValidator.Validate(WithCheckNode(names.Split(',')));
+
+        Assert.Contains(errs, e => e.Contains("Check node k") && e.Contains("checks"));
+    }
+
+    [Fact]
+    public void A_check_node_rejects_check_names_that_are_not_a_list()
+    {
+        var errs = LoopTemplateValidator.Validate(WithCheckNode("unit"));
+
+        Assert.Contains(errs, e => e.Contains("Check node k") && e.Contains("list of check names"));
+    }
+
+    [Fact]
+    public void A_check_node_rejects_a_named_output_since_it_only_succeeds_or_fails()
+    {
+        var graph = WithCheckNode(null);
+        graph.Nodes.First(n => n.Id == "k").Config["outputs"] = System.Text.Json.JsonSerializer.SerializeToElement(new[] { new { name = "OnSuccess" }, new { name = "OnFailure" }, new { name = "flaky" } });
+
+        Assert.Contains(LoopTemplateValidator.Validate(graph), e => e.Contains("flaky"));
+    }
+
+    [Theory]
+    [InlineData("{{Checks.Status}} {{Checks.Summary}}")]
+    [InlineData("{{Checks.unit.Status}} {{Checks.unit.TreeHash}} {{Checks.unit.Attempts}} {{Checks.unit.FailedTests}} {{Checks.unit.FlakyTests}} {{Checks.unit.DefinitionChanged}}")]
+    [InlineData("{{ checks.e2e.web.status }}")]
+    public void The_check_placeholders_are_known(string prompt)
+    {
+        Assert.Empty(LoopTemplateValidator.Validate(WithCheckNode(null, prompt)));
+    }
+
+    [Theory]
+    [InlineData("{{Checks.unit.Foo}}", "Checks.unit.Foo")]
+    [InlineData("{{Checks.Foo}}", "Checks.Foo")]
+    [InlineData("{{Checks.}}", "Checks.")]
+    [InlineData("{{Checks.unit}}", "Checks.unit")]
+    [InlineData("{{Checks..Status}}", "Checks..Status")]
+    public void An_unknown_check_placeholder_is_rejected(string prompt, string key)
+    {
+        var errs = LoopTemplateValidator.Validate(WithCheckNode(null, prompt));
+
+        Assert.Contains(errs, e => e.Contains($"Unknown placeholder '{{{{{key}}}}}'"));
+    }
 }

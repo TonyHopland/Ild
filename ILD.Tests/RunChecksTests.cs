@@ -620,6 +620,76 @@ public class RunChecksTests : IDisposable
         Assert.Empty(await checks.ListTestedAsync(run, ct: Ct));
     }
 
+    private void EditConfig(Action<System.Text.Json.Nodes.JsonObject> edit)
+    {
+        var path = Path.Combine(_worktree, PreviewConfigLoader.ConfigFileName);
+        var config = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(path))!.AsObject();
+        edit(config);
+        File.WriteAllText(path, config.ToJsonString());
+    }
+
+    [Fact]
+    public async Task A_definition_equal_to_the_one_on_the_base_branch_has_not_changed()
+    {
+        var run = NewRun();
+        var checks = Service();
+        Git("update-ref", "refs/remotes/origin/main", "HEAD");
+        // Other files, and other checks, changing does not touch this definition.
+        Edit("src/code.txt", "changed\n");
+        EditConfig(c => c["checks"]!["scoped"]!["command"] = "true");
+
+        Assert.False(await checks.DefinitionChangedAsync(run, "all", Ct));
+    }
+
+    [Fact]
+    public async Task A_definition_that_differs_from_the_base_branchs_has_changed_and_one_the_base_lacks_counts_as_changed()
+    {
+        var run = NewRun();
+        var checks = Service();
+        Git("update-ref", "refs/remotes/origin/main", "HEAD");
+        EditConfig(c =>
+        {
+            c["checks"]!["scoped"]!["command"] = "true";
+            c["checks"]!["added"] = System.Text.Json.Nodes.JsonNode.Parse("""{ "command": "true" }""");
+        });
+
+        Assert.True(await checks.DefinitionChangedAsync(run, "scoped", Ct));
+        Assert.True(await checks.DefinitionChangedAsync(run, "added", Ct));
+        Assert.False(await checks.DefinitionChangedAsync(run, "all", Ct));
+    }
+
+    [Fact]
+    public async Task Every_check_is_new_when_the_base_branch_has_no_config_file()
+    {
+        var run = NewRun();
+        var checks = Service();
+        Git("rm", "--quiet", "--cached", PreviewConfigLoader.ConfigFileName);
+        Git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "--quiet", "-m", "remove the config");
+        Git("update-ref", "refs/remotes/origin/main", "HEAD");
+        Git("reset", "--quiet", "--soft", "HEAD~1");
+
+        Assert.True(await checks.DefinitionChangedAsync(run, "all", Ct));
+    }
+
+    [Fact]
+    public async Task A_base_branch_the_worktree_does_not_know_is_an_error_not_an_answer()
+    {
+        var run = NewRun();
+
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => Service().DefinitionChangedAsync(run, "all", Ct));
+
+        Assert.Contains("not known", ex.Message);
+    }
+
+    [Fact]
+    public async Task A_worktree_that_is_not_a_git_repository_is_an_error_not_an_answer()
+    {
+        var run = NewRun();
+        Directory.Delete(Path.Combine(_worktree, ".git"), recursive: true);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Service().DefinitionChangedAsync(run, "all", Ct));
+    }
+
     [Fact]
     public async Task A_check_that_cannot_be_run_ends_with_the_reason_under_the_id_it_was_given()
     {

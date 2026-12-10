@@ -484,6 +484,7 @@ export enum NodeType {
   Human = "Human",
   Prompt = "Prompt",
   SetVariable = "SetVariable",
+  Check = "Check",
   PR = "PR",
   Condition = "Condition",
   Cleanup = "Cleanup",
@@ -850,6 +851,34 @@ export interface EventLogPage {
   entries: EventLogEntry[];
   nextCursor: number;
   hasMore: boolean;
+}
+
+/** One attempt at running a check, as the run's Checks section lists it. */
+export interface RunCheckExecution {
+  id: string;
+  check: string;
+  treeHash: string;
+  attempt: number;
+  /** queued, running, passed, failed, cancelled, or error (it could not be run at all). */
+  state: string;
+  error: string | null;
+  supersededById: string | null;
+  startedAt: string;
+  endedAt: string | null;
+  durationSeconds: number | null;
+}
+
+/** What a person should see before merging: a flaky test, or a check definition changed in the branch. */
+export interface RunCheckWarning {
+  check: string;
+  text: string;
+}
+
+export interface RunChecksView {
+  executions: RunCheckExecution[];
+  /** Why the checks at the current tree could not be read; null when they were. No warnings then is not "nothing to warn about". */
+  currentError: string | null;
+  warnings: RunCheckWarning[];
 }
 
 /** One message of a run's conversation, projected from the event whose id it carries. */

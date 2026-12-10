@@ -26,6 +26,7 @@ import {
   useRunEvents,
   type RunEvents,
 } from "./RunDetailSections";
+import { RunChecksSection } from "./RunChecks";
 import type { VersionGraph } from "./useWorkItemDetail";
 import { useRunActionLock, type RunAction, type RunActionLock } from "./useRunActionLock";
 import HaltSteerControls from "./HaltSteerControls";
@@ -723,6 +724,10 @@ function RunDetail({
       <RunCostSummary run={runDetail} />
       <RunVariables variables={runDetail.availableVariables ?? []} />
       <RunSessions runId={runDetail.id} sessions={runDetail.availableSessions ?? []} />
+      <RunChecksSection
+        runId={runDetail.id}
+        progress={`${runDetail.status}|${runDetail.nodes.length}|${runDetail.nodes[runDetail.nodes.length - 1]?.status ?? ""}`}
+      />
       {runDetail.id !== workItem.latestLoopRunId && <RunConversationHistory runId={runDetail.id} />}
       <HaltSteerControls
         run={runDetail}

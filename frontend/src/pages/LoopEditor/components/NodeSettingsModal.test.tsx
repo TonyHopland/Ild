@@ -41,6 +41,7 @@ function renderModal(overrides: Partial<Parameters<typeof NodeSettingsModal>[0]>
     conditionDefaultEdge: "false",
     conditionOutput: "{{Node.Input}}",
     assignments: [],
+    checkNames: "",
     aiProviders: [],
     globalNames: [],
     availableAiTools: [],
@@ -74,6 +75,7 @@ function renderModal(overrides: Partial<Parameters<typeof NodeSettingsModal>[0]>
     onConditionDefaultEdgeChange: vi.fn(),
     onConditionOutputChange: vi.fn(),
     onAssignmentsChange: vi.fn(),
+    onCheckNamesChange: vi.fn(),
     ...overrides,
   };
   render(<NodeSettingsModal {...props} />);

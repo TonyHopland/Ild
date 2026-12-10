@@ -52,6 +52,7 @@ const NODE_OUTPUTS = {
   Human: SUCCESS_AND_FAILURE,
   Prompt: SUCCESS_AND_FAILURE,
   SetVariable: SUCCESS_AND_FAILURE,
+  Check: SUCCESS_AND_FAILURE,
   PR: [...SUCCESS_AND_FAILURE, ...RESERVED.map((name) => ({ name, reserved: true }))],
   Condition: [{ name: "OnFailure" }],
   Cleanup: [],
@@ -2064,5 +2065,60 @@ describe("Loop Editor — Set Variable node", () => {
     expect(within(node).getByTestId("source-handle-success")).toBeTruthy();
     expect(within(node).getByTestId("source-handle-fail")).toBeTruthy();
     expect(within(node).queryByTestId("source-handle-respond")).toBeNull();
+  });
+});
+
+describe("Loop Editor — Check node", () => {
+  const checker = (config: Record<string, unknown>): TemplateNode => ({
+    id: "n-check",
+    type: NodeType.Check,
+    label: "Run checks",
+    config: { outputs: SUCCESS_AND_FAILURE, ...config },
+  });
+
+  test("the palette offers a Check node", async () => {
+    serve({ template: templateWith(checker({})) });
+    renderEditor("/loop-editor/tpl-1");
+    const item = (await screen.findAllByText("Check")).find((el) =>
+      el.closest(".palette-item, [draggable]"),
+    );
+    const setData = vi.fn();
+
+    fireEvent.dragStart(item!, { dataTransfer: { setData, effectAllowed: "" } });
+
+    expect(setData).toHaveBeenCalledWith("application/loop-node-type", NodeType.Check);
+  });
+
+  test("a node with no checks named opens empty, meaning every check", async () => {
+    const { dialog } = await openNode({ template: templateWith(checker({})) }, "Run checks");
+
+    expect((within(dialog).getByLabelText("Checks") as HTMLInputElement).value).toBe("");
+  });
+
+  test("the names a node runs open as written and save as a list", async () => {
+    const { calls, dialog } = await openNode(
+      { template: templateWith(checker({ checks: ["unit", "lint"] })) },
+      "Run checks",
+    );
+    const input = within(dialog).getByLabelText("Checks") as HTMLInputElement;
+    expect(input.value).toBe("unit, lint");
+
+    fireEvent.change(input, { target: { value: " unit , e2e,, " } });
+    const saved = await saveLoop(dialog, calls);
+
+    expect(configOf(saved, "n-check").checks).toEqual(["unit", "e2e"]);
+    expect(outputsOf(saved, "n-check")).toEqual(SUCCESS_AND_FAILURE);
+  });
+
+  test("clearing the names saves an empty list, so every check runs", async () => {
+    const { calls, dialog } = await openNode(
+      { template: templateWith(checker({ checks: ["unit"] })) },
+      "Run checks",
+    );
+
+    fireEvent.change(within(dialog).getByLabelText("Checks"), { target: { value: "" } });
+    const saved = await saveLoop(dialog, calls);
+
+    expect(configOf(saved, "n-check").checks).toEqual([]);
   });
 });

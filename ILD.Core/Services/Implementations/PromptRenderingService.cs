@@ -1,3 +1,4 @@
+using ILD.Core.Services.Implementations.Checks;
 using ILD.Core.Services.Interfaces;
 using ILD.Data.Stores.Interfaces;
 using Microsoft.Extensions.Logging;
@@ -11,6 +12,7 @@ public sealed class PromptRenderingService : IPromptRenderingService
     private readonly IRunConversationService _conversation;
     private readonly ILoopRunStore _runs;
     private readonly IGlobalVariableStore _globals;
+    private readonly IRunChecks? _checks;
     private readonly ILogger<PromptRenderingService>? _logger;
 
     public PromptRenderingService(
@@ -19,7 +21,8 @@ public sealed class PromptRenderingService : IPromptRenderingService
         IRunConversationService conversation,
         ILoopRunStore runs,
         IGlobalVariableStore globals,
-        ILogger<PromptRenderingService>? logger = null)
+        ILogger<PromptRenderingService>? logger = null,
+        IRunChecks? checks = null)
     {
         _resolver = resolver;
         _eventLog = eventLog;
@@ -27,6 +30,7 @@ public sealed class PromptRenderingService : IPromptRenderingService
         _runs = runs;
         _globals = globals;
         _logger = logger;
+        _checks = checks;
     }
 
     public async Task<string> RenderAsync(
@@ -82,6 +86,17 @@ public sealed class PromptRenderingService : IPromptRenderingService
             globals = (await _globals.GetAllAsync())
                 .ToDictionary(g => g.Name, g => g.Value, StringComparer.OrdinalIgnoreCase);
 
+        // Read only when the template asks, since it hashes the worktree. A failed read renders a visible marker, never nothing.
+        IReadOnlyList<CheckNodeResult>? checkResults = null;
+        if (_checks is not null && PromptPlaceholderRegistry.UsesChecks(template))
+        {
+            try { checkResults = await CheckNodeResults.ReadAsync(_checks, runId); }
+            catch (InvalidOperationException ex)
+            {
+                _logger?.LogWarning(ex, "Run {RunId}: check results could not be read; Checks placeholders render as unavailable", runId);
+            }
+        }
+
         var workTreeFiles = await _resolver.ReadWorkTreeFilesAsync(template, workItem.WorktreePath);
 
         return _resolver.Render(template, new PromptContext(
@@ -96,7 +111,8 @@ public sealed class PromptRenderingService : IPromptRenderingService
             ConversationHuman: conversationHuman,
             RunVariables: variables,
             GlobalVariables: globals,
-            WorkTreeFiles: workTreeFiles));
+            WorkTreeFiles: workTreeFiles,
+            Checks: checkResults));
     }
 
     // Attribution for the Full and AI views: author plus source node, stable and

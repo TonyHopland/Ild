@@ -2,7 +2,9 @@ using ILD.Core.Services.RunHosts.Local;
 using ILD.Core.Services.Implementations;
 using ILD.Core.Services.Interfaces;
 using ILD.Data.Entities;
+using ILD.Core.Services.Implementations.Checks;
 using ILD.Data.Enums;
+using Moq;
 
 namespace ILD.Tests;
 
@@ -24,13 +26,13 @@ public class PromptRenderingServiceTests
         public Guid Id { get; }
         public PromptRenderingService Renderer { get; }
 
-        public Run()
+        public Run(IRunChecks? checks = null)
         {
             _events = new EventLogService(_db.EventLogs, new NoopRunNotifier());
             _versionId = RunTimeline.SeedVersion(_db);
             Id = RunTimeline.SeedRun(_db, "WI-1", _versionId, LoopRunStatus.Running).Id;
             Renderer = new PromptRenderingService(new PromptTemplateResolver(host: LocalRunHost.Shared), _db.EventLogs,
-                new RunConversationService(_db.EventLogs, _db.LoopRuns), _db.LoopRuns, _db.GlobalVariables);
+                new RunConversationService(_db.EventLogs, _db.LoopRuns), _db.LoopRuns, _db.GlobalVariables, checks: checks);
         }
 
         /// <summary>One execution of a fresh node of <paramref name="type"/> completing with <paramref name="output"/>.</summary>
@@ -189,5 +191,65 @@ public class PromptRenderingServiceTests
         run.SeedLegacyVariable("PHASE", "plan", new DateTime(2025, 12, 31, 0, 0, 0, DateTimeKind.Utc));
 
         Assert.Equal("review|review", await run.RenderAsync("{{Var.phase}}|{{Var.Phase}}"));
+    }
+
+    private static Mock<IRunChecks> ChecksAt(string tree, CheckExecutionState state)
+    {
+        var checks = new Mock<IRunChecks>();
+        checks.Setup(c => c.ListChecksAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync(["unit"]);
+        checks.Setup(c => c.CurrentTreeHashAsync(It.IsAny<Guid>(), "unit", It.IsAny<CancellationToken>())).ReturnsAsync(tree);
+        checks.Setup(c => c.DefinitionChangedAsync(It.IsAny<Guid>(), "unit", It.IsAny<CancellationToken>())).ReturnsAsync(true);
+        checks.Setup(c => c.ListAsync(It.IsAny<Guid>(), "unit", It.IsAny<CancellationToken>())).ReturnsAsync(
+        [
+            // Only what was tested at the current tree is rendered; an earlier tree's result is not.
+            new CheckExecution { Id = Guid.NewGuid(), Check = "unit", TreeHash = "earlier", State = CheckExecutionState.Failed, Attempt = 1, StartedAt = DateTime.UtcNow.AddMinutes(1) },
+            new CheckExecution { Id = Guid.NewGuid(), Check = "unit", TreeHash = tree, State = state, Attempt = 1, StartedAt = DateTime.UtcNow },
+        ]);
+        checks.Setup(c => c.GetSummaryAsync(It.IsAny<Guid>(), "unit", tree, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new CheckSummary(5, 4, [new CheckTestSummary("Calc.Rounds", CheckTestStatus.Flaky, 5, 1)]));
+        return checks;
+    }
+
+    [Fact]
+    public async Task Check_placeholders_render_the_results_at_the_current_tree_only()
+    {
+        using var run = new Run(ChecksAt("now", CheckExecutionState.Passed).Object);
+
+        var result = await run.RenderAsync("{{Checks.Status}}|{{Checks.unit.Status}}|{{Checks.unit.TreeHash}}|{{Checks.unit.FlakyTests}}|{{Checks.unit.DefinitionChanged}}");
+
+        Assert.Equal("passed|passed|now|Calc.Rounds (failed 1/5)|yes", result);
+    }
+
+    [Fact]
+    public async Task A_check_with_no_result_at_the_current_tree_renders_as_not_run_there()
+    {
+        var checks = ChecksAt("now", CheckExecutionState.Passed);
+        checks.Setup(c => c.CurrentTreeHashAsync(It.IsAny<Guid>(), "unit", It.IsAny<CancellationToken>())).ReturnsAsync("edited-since");
+        using var run = new Run(checks.Object);
+
+        var result = await run.RenderAsync("{{Checks.unit.Status}}|{{Checks.Status}}");
+
+        Assert.Equal("not run at current tree|not run at current tree", result);
+    }
+
+    [Fact]
+    public async Task The_checks_are_not_read_for_a_template_that_names_none()
+    {
+        var checks = ChecksAt("now", CheckExecutionState.Passed);
+        using var run = new Run(checks.Object);
+
+        await run.RenderAsync("{{WorkItem.Title}} {{Checks.unit.Bogus}}");
+
+        checks.VerifyNoOtherCalls();
+    }
+
+    [Fact]
+    public async Task Check_placeholders_render_as_unavailable_when_the_checks_cannot_be_read()
+    {
+        var checks = new Mock<IRunChecks>();
+        checks.Setup(c => c.ListChecksAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ThrowsAsync(new InvalidOperationException("The run has no worktree to run a check in."));
+        using var run = new Run(checks.Object);
+
+        Assert.Equal($"[{CheckNodeResults.Unavailable}] Title", await run.RenderAsync("[{{Checks.Summary}}] {{WorkItem.Title}}"));
     }
 }

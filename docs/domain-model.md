@@ -26,6 +26,7 @@ Loop templates are directed graphs built from these node types:
 | `Human`   | Pauses for human input, which becomes `{{Node.Input}}` downstream                 |
 | `Prompt`  | Renders a templated prompt and emits it as output (composes prompts for AI nodes) |
 | `SetVariable` | Writes loop variables from templated values and passes its input on unchanged |
+| `Check`   | Runs the repository's checks at the current tree and routes on whether all passed; its output is their summary |
 | `PR`      | Creates or reuses a pull request and waits for merge/rejection webhooks           |
 | `Cleanup` | Terminal sink node; ends the run, and its worktree and session data are removed  |
 

@@ -1,0 +1,119 @@
+using ILD.Core.Services.Implementations.Checks;
+using ILD.Core.Services.Interfaces;
+using ILD.Data.Entities;
+using ILD.Data.Enums;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace ILD.Core.Services.Implementations.Executors;
+
+/// <summary>
+/// Runs the named checks (every check when none is named) at the worktree as it is now, through the check service,
+/// and waits for them. It takes <c>on_success</c> when every check passed and <c>on_failure</c> otherwise; either way
+/// its output is the summary of the checks at the current tree, with the flaky tests and changed definitions as
+/// warnings. A warning alone never fails the node, nor does a repository that defines no checks. A result stored for the tree is reused, so a loop that comes back
+/// with nothing changed does not run the suites again.
+/// </summary>
+public sealed class CheckNodeExecutor : INodeExecutor
+{
+    public NodeType NodeType => NodeType.Check;
+
+    public async IAsyncEnumerable<NodeOutcome> ExecuteAsync(NodeExecutionContext ctx)
+    {
+        var input = ctx.Run.PreviousNodeOutput;
+        yield return new NodeOutcome.NodeStarting(input);
+
+        var checks = ctx.Services.GetRequiredService<IRunChecks>();
+        var ct = ctx.CancellationToken;
+        var (names, error) = await ChooseAsync(checks, ctx, ct);
+        if (error is not null)
+        {
+            yield return new NodeOutcome.Fail(EdgeType.OnFailure, error);
+            yield break;
+        }
+
+        // A repository with no checks has nothing to fail: the loop goes on, and the output says so.
+        if (names.Count == 0)
+        {
+            yield return new NodeOutcome.Success(EdgeType.OnSuccess, CheckNodeResults.Summary([]));
+            yield break;
+        }
+
+        var (ids, startError) = await StartAsync(checks, ctx.Run.Id, names, ct);
+        // What was started is waited for even when a later check could not start: it runs on, and its result is part of the answer.
+        await WaitAsync(checks, ctx.Run.Id, ids, ct);
+
+        if (startError is not null)
+        {
+            var started = await CheckNodeResults.ReadAsync(checks, ctx.Run.Id, names.Take(ids.Count).ToList(), ct);
+            yield return new NodeOutcome.Fail(
+                EdgeType.OnFailure, startError,
+                started.Count == 0 ? startError : $"{startError}\n\n{CheckNodeResults.Summary(started)}");
+            yield break;
+        }
+
+        var results = await CheckNodeResults.ReadAsync(checks, ctx.Run.Id, names, ct);
+        var summary = CheckNodeResults.Summary(results);
+        if (results.All(r => r.IsPassed))
+            yield return new NodeOutcome.Success(EdgeType.OnSuccess, summary);
+        else
+            yield return new NodeOutcome.Fail(EdgeType.OnFailure, "The checks did not all pass.", summary);
+    }
+
+    private static async Task<(List<string> Names, string? Error)> ChooseAsync(IRunChecks checks, NodeExecutionContext ctx, CancellationToken ct)
+    {
+        var defined = await ListDefinedAsync(checks, ctx.Run.Id, ct);
+        if (defined.Error is not null)
+            return ([], defined.Error);
+        var wanted = NodeConfig.Parse<NodeConfig.Check>(ctx.Node.Config).Checks?
+            .Where(n => !string.IsNullOrWhiteSpace(n)).Select(n => n.Trim()).Distinct(StringComparer.OrdinalIgnoreCase).ToList() ?? [];
+        if (wanted.Count == 0)
+            return (defined.Names.ToList(), null);
+
+        var missing = wanted.Where(w => !defined.Names.Contains(w, StringComparer.OrdinalIgnoreCase)).ToList();
+        if (missing.Count > 0)
+            return ([], $"Check {string.Join(", ", missing.Select(m => $"'{m}'"))} is not defined in ild.config.json. It defines: {string.Join(", ", defined.Names)}.");
+        // The names as the repository spells them.
+        return (wanted.Select(w => defined.Names.First(d => string.Equals(d, w, StringComparison.OrdinalIgnoreCase))).ToList(), null);
+    }
+
+    private static async Task<(IReadOnlyList<string> Names, string? Error)> ListDefinedAsync(IRunChecks checks, Guid runId, CancellationToken ct)
+    {
+        try { return (await checks.ListChecksAsync(runId, ct), null); }
+        catch (InvalidOperationException ex) { return ([], ex.Message); }
+    }
+
+    /// <summary>Starts every check without waiting; the id of the last attempt of each is what to wait for.</summary>
+    private static async Task<(List<Guid> Ids, string? Error)> StartAsync(IRunChecks checks, Guid runId, List<string> names, CancellationToken ct)
+    {
+        var ids = new List<Guid>();
+        try
+        {
+            foreach (var name in names)
+                ids.Add((await checks.StartAsync(runId, name, 0, ct)).Executions[^1].Id);
+            return (ids, null);
+        }
+        catch (InvalidOperationException ex)
+        {
+            return (ids, ex.Message);
+        }
+    }
+
+    /// <summary>Returns when none of the executions is queued or running. An execution passed over for one that holds its tree's result is waited for through that one.</summary>
+    private static async Task WaitAsync(IRunChecks checks, Guid runId, List<Guid> ids, CancellationToken ct)
+    {
+        while (true)
+        {
+            // Taken before the state is read, so an ending in between is not missed.
+            var signal = checks.NextFinishAsync(runId);
+            var rows = (await checks.ListAsync(runId, ct: ct)).ToDictionary(e => e.Id);
+            if (!ids.Any(id => IsPending(rows, id)))
+                return;
+            await signal.WaitAsync(ct);
+        }
+    }
+
+    private static bool IsPending(Dictionary<Guid, CheckExecution> rows, Guid id)
+        => rows.TryGetValue(id, out var row)
+           && (row.State is CheckExecutionState.Queued or CheckExecutionState.Running
+               || (row.SupersededById is { } holder && IsPending(rows, holder)));
+}

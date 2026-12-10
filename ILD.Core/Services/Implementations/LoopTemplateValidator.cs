@@ -315,6 +315,9 @@ public static class LoopTemplateValidator
                 }
             }
 
+            if (string.Equals(node.NodeType, "Check", StringComparison.OrdinalIgnoreCase))
+                CheckNames(node, errors);
+
             var assignmentValues = string.Equals(node.NodeType, "SetVariable", StringComparison.OrdinalIgnoreCase)
                 ? AssignmentValues(node, errors)
                 : [];
@@ -338,6 +341,26 @@ public static class LoopTemplateValidator
         }
 
         return errors;
+    }
+
+    /// <summary>A Check node's <c>checks</c>, when set, must be a list of check names; the names themselves are the repository's, so only their shape is checked.</summary>
+    private static void CheckNames(LoopNodeDto node, List<string> errors)
+    {
+        const string Example = "\"checks\": [\"unit\", \"lint\"]";
+        var config = JsonSerializer.SerializeToNode(node.Config) as JsonObject;
+        if (config?["checks"] is null) return;
+        if (config["checks"] is not JsonArray names)
+        {
+            errors.Add($"Check node {node.Id} checks must be a list of check names, e.g. {Example}; leave it out to run every check.");
+            return;
+        }
+
+        for (var i = 0; i < names.Count; i++)
+        {
+            var name = names[i] is JsonValue v && v.TryGetValue<string>(out var text) ? text.Trim() : null;
+            if (name is null || !PreviewConfigLoader.IsSafeServiceName(name))
+                errors.Add($"Check node {node.Id} checks entry {i + 1} must be a check name: a letter or digit followed by letters, digits, '.', '_' or '-'.");
+        }
     }
 
     /// <summary>

@@ -156,6 +156,39 @@ public sealed class RunChecks : IRunChecks
     public async Task<string> BaseTreeHashAsync(Guid runId, string check, CancellationToken ct = default)
     {
         var setup = await PrepareAsync(runId, check, ct);
+        return await HashTreeAsync(setup, await BaseRefAsync(setup), ct);
+    }
+
+    // Prints the config file as the base branch holds it. Exits 3 when the worktree does not know the base, 4 when the base has no such file.
+    private const string BaseConfigScript = """
+        cd -- "$1" || exit 1
+        git rev-parse --git-dir >/dev/null || exit 1
+        git rev-parse --verify --quiet "$2^{commit}" >/dev/null || exit 3
+        git cat-file -e "$2:./$3" 2>/dev/null || exit 4
+        git show "$2:./$3"
+        """;
+
+    public async Task<bool> DefinitionChangedAsync(Guid runId, string check, CancellationToken ct = default)
+    {
+        var setup = await PrepareAsync(runId, check, ct);
+        using var scope = _scopes.CreateScope();
+        var result = await scope.ServiceProvider.GetRunCommands().RunToolAsync(
+            setup.Worktree, "/bin/sh",
+            ["-c", BaseConfigScript, "sh", Path.GetFullPath(setup.Worktree), await BaseRefAsync(setup), PreviewConfigLoader.ConfigFileName], null, ct);
+        if (result.ExitCode == 3)
+            throw new InvalidOperationException($"The base branch is not known to the worktree, so check '{setup.Check}' cannot be compared with it.");
+        // A base without the config file defines no checks, so every check is new.
+        if (result.ExitCode == 4)
+            return true;
+        if (!result.Success)
+            throw new InvalidOperationException($"Could not read {PreviewConfigLoader.ConfigFileName} on the base branch: {result.StdErr.Trim()}");
+        var onBase = PreviewConfigLoader.ReadDefinitions(result.StdOut);
+        return !onBase.TryGetValue(setup.Check, out var baseConfig) || DefinitionHashOf(baseConfig) != setup.DefinitionHash;
+    }
+
+    /// <summary><c>origin/&lt;base&gt;</c> for the run: its base branch, or its repository's default.</summary>
+    private async Task<string> BaseRefAsync(Setup setup)
+    {
         var repository = new Repository();
         if (setup.RepositoryId is { } repositoryId)
         {
@@ -163,7 +196,7 @@ public sealed class RunChecks : IRunChecks
             if (scope.ServiceProvider.GetService<IProviderStore>() is { } providers)
                 repository = await providers.GetRepositoryByIdAsync(repositoryId) ?? repository;
         }
-        return await HashTreeAsync(setup, $"origin/{RunBaseBranch.Resolve(setup.Run, repository)}", ct);
+        return $"origin/{RunBaseBranch.Resolve(setup.Run, repository)}";
     }
 
     public async Task<IReadOnlyList<CheckTestedTree>> ListTestedAsync(Guid runId, string? check = null, CancellationToken ct = default)

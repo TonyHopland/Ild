@@ -10,5 +10,6 @@ public enum NodeType
     PR = 5,
     Condition = 6,
     Cleanup = 10,
-    SetVariable = 11
+    SetVariable = 11,
+    Check = 12
 }
