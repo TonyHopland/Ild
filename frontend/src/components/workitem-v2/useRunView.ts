@@ -14,6 +14,8 @@ export interface RunView {
   error: string | null;
   /** Whether a conversation read has answered, or there is no run to read. */
   conversationRead: boolean;
+  /** The newest request to run checks the hub has announced, 0 before any: a cue to read the checks again. */
+  checksRequested: number;
 }
 
 function merge(
@@ -56,6 +58,7 @@ export function useRunView(
   const [messages, setMessages] = useState<RunConversationMessage[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [conversationRead, setConversationRead] = useState(!runId);
+  const [checksRequested, setChecksRequested] = useState(0);
   const mounted = useRef(true);
   // The newest event a conversation read has covered; reads go on from it.
   const cursor = useRef(0);
@@ -159,6 +162,8 @@ export function useRunView(
     if (!runId || connectionState !== "connected") return;
     let attached = true;
     const onEventLogged = (message: TypedSignalRMessage<"EventLogged">) => {
+      if (message.payload.runId === runId && message.payload.eventType === "ChecksRequested")
+        setChecksRequested((had) => Math.max(had, message.payload.id));
       if (message.payload.runId === runId && message.payload.id > cursor.current)
         readConversation();
     };
@@ -187,5 +192,5 @@ export function useRunView(
     };
   }, [runId, connectionState, on, off, invoke, readConversation, readRun]);
 
-  return { run: ownRead ? run : shared, messages, error, conversationRead };
+  return { run: ownRead ? run : shared, messages, error, conversationRead, checksRequested };
 }

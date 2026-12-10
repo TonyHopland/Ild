@@ -716,11 +716,13 @@ describe("Enter in the feedback box takes the parked node's default output", () 
 describe("the feedback pane shows the check warnings before an approval", () => {
   const WARNINGS = {
     executions: [],
+    requests: [],
     currentError: null,
     warnings: [
       { check: "unit", text: "flaky tests: Calc.Rounds (failed 1/5)" },
       { check: "e2e", text: "definition changed in this branch" },
     ],
+    definitionWarnings: [],
   };
 
   test.each([

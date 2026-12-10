@@ -33,7 +33,9 @@ beforeEach(() => {
   seedPreferences();
   vi.spyOn(loopRunService, "getChecks").mockResolvedValue({
     executions: [],
+    requests: [],
     currentError: null,
     warnings: [],
+    definitionWarnings: [],
   });
 });
