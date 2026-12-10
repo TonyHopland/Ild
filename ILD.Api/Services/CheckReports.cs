@@ -157,13 +157,14 @@ public sealed class CheckReports(IRunChecks checks)
         CheckSummary? summary = finished ? await checks.GetSummaryAsync(runId, row.Check, row.TreeHash, ct) : null;
         var end = row.EndedAt ?? DateTime.UtcNow;
         // A check that could not be run (a bad cwd, a worktree that never held still) ends Cancelled with the reason.
-        var errored = row.State == CheckExecutionState.Cancelled && row.Error is not null;
+        var status = CheckNodeResults.StatusOf(row);
+        var errored = status == "error";
         return new CheckReport(
-            row.Id, row.Check, errored ? "error" : row.State.ToString().ToLowerInvariant(), row.TreeHash, cached,
+            row.Id, row.Check, status, row.TreeHash, cached,
             summary is { Attempts: > 0 } ? summary.Description : null,
             row.ExitCode,
-            summary?.Tests.Where(t => t.Status == CheckTestStatus.Failing).Select(t => t.Name).ToList(),
-            summary?.Tests.Where(t => t.Status == CheckTestStatus.Flaky).Select(t => $"{t.Name} ({t.Description})").ToList(),
+            summary is null ? null : CheckNodeResults.FailedTests(summary),
+            summary is null ? null : CheckNodeResults.FlakyTests(summary),
             row.ReportError,
             row.Error,
             (int)Math.Max(0, (end - row.StartedAt).TotalSeconds),

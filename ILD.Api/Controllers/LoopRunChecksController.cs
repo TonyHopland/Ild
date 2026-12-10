@@ -45,16 +45,6 @@ public class LoopRunChecksController(IRunChecks checks, ILoopRunStore runs) : Co
                 durationSeconds = e.EndedAt is { } end ? (int)Math.Max(0, (end - e.StartedAt).TotalSeconds) : (int?)null,
             }),
             currentError,
-            current = current.Select(c => new
-            {
-                check = c.Check,
-                status = c.Status,
-                treeHash = c.TreeHash,
-                attempts = c.Attempts,
-                failedTests = c.FailedTests,
-                flakyTests = c.FlakyTests,
-                definitionChanged = c.DefinitionChanged,
-            }),
             warnings = current.SelectMany(c => c.Warnings.Select(w => new { check = c.Check, text = w })),
         });
     }

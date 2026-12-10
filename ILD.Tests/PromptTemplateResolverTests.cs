@@ -134,6 +134,15 @@ public class PromptTemplateResolverTests
     }
 
     [Fact]
+    public void A_definition_that_could_not_be_compared_is_a_warning_and_renders_as_such()
+    {
+        var results = new[] { new CheckNodeResult("unit", "passed", "t", "passed 1/1", [], [], false, "no base") };
+
+        Assert.Equal("could not be compared", Resolver.Render("{{Checks.unit.DefinitionChanged}}", new PromptContext(Checks: results)));
+        Assert.Equal(["definition could not be compared with the base: no base"], results[0].Warnings);
+    }
+
+    [Fact]
     public void Render_marks_check_placeholders_unavailable_when_the_results_could_not_be_read()
     {
         Assert.Equal($"[{CheckNodeResults.Unavailable}][{CheckNodeResults.Unavailable}]", Resolver.Render("[{{Checks.Status}}][{{Checks.unit.Status}}]", new PromptContext()));

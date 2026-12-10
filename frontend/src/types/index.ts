@@ -868,17 +868,6 @@ export interface RunCheckExecution {
   durationSeconds: number | null;
 }
 
-/** A check at the worktree's current tree. */
-export interface RunCheckCurrent {
-  check: string;
-  status: string;
-  treeHash: string;
-  attempts: string;
-  failedTests: string[];
-  flakyTests: string[];
-  definitionChanged: boolean;
-}
-
 /** What a person should see before merging: a flaky test, or a check definition changed in the branch. */
 export interface RunCheckWarning {
   check: string;
@@ -887,7 +876,6 @@ export interface RunCheckWarning {
 
 export interface RunChecksView {
   executions: RunCheckExecution[];
-  current: RunCheckCurrent[];
   /** Why the checks at the current tree could not be read; null when they were. No warnings then is not "nothing to warn about". */
   currentError: string | null;
   warnings: RunCheckWarning[];

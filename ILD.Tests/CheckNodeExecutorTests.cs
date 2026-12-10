@@ -193,6 +193,44 @@ public class CheckNodeExecutorTests
     }
 
     [Fact]
+    public async Task A_check_that_cannot_be_started_fails_with_the_reason_after_the_ones_already_started_end()
+    {
+        var fixture = new Fixture("lint", "unit")
+            .Ended("lint", CheckExecutionState.Running)
+            .Ended("unit", CheckExecutionState.Passed);
+        fixture.Checks.Setup(c => c.StartAsync(It.IsAny<Guid>(), "unit", It.IsAny<int>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new InvalidOperationException("Check 'unit' has no command."));
+
+        var running = RunAsync(fixture);
+        await Task.Delay(150, TestContext.Current.CancellationToken);
+        Assert.False(running.IsCompleted);
+        fixture.Executions["lint"].State = CheckExecutionState.Passed;
+        fixture.Summaries["lint"] = new CheckSummary(1, 1, []);
+        fixture.Finished.SetResult();
+
+        var fail = Failed(await running.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken));
+
+        Assert.Equal("Check 'unit' has no command.", fail.Reason);
+        Assert.Contains("- lint: passed", fail.Output);
+    }
+
+    [Fact]
+    public async Task A_definition_that_cannot_be_compared_with_the_base_warns_and_keeps_every_result()
+    {
+        var fixture = new Fixture("unit", "lint")
+            .Ended("unit", CheckExecutionState.Passed)
+            .Ended("lint", CheckExecutionState.Passed);
+        fixture.Checks.Setup(c => c.DefinitionChangedAsync(It.IsAny<Guid>(), "unit", It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new InvalidOperationException("The base branch is not known to the worktree."));
+
+        var output = Succeeded(await RunAsync(fixture)).Output!;
+
+        Assert.Contains("- unit: passed", output);
+        Assert.Contains("- lint: passed", output);
+        Assert.Contains("Warning: definition could not be compared with the base: The base branch is not known to the worktree.", output);
+    }
+
+    [Fact]
     public async Task A_check_that_cannot_be_started_fails_with_the_reason()
     {
         var fixture = new Fixture("unit").Ended("unit", CheckExecutionState.Passed);
@@ -213,7 +251,9 @@ public class CheckNodeExecutorTests
         await Task.Delay(150, TestContext.Current.CancellationToken);
         Assert.False(running.IsCompleted);
 
-        fixture.Ended("unit", CheckExecutionState.Passed);
+        // The same execution, now ended: the wait is over because it reached Passed, not because it vanished.
+        fixture.Executions["unit"].State = CheckExecutionState.Passed;
+        fixture.Summaries["unit"] = new CheckSummary(1, 1, []);
         fixture.Finished.SetResult();
 
         Succeeded(await running.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken));

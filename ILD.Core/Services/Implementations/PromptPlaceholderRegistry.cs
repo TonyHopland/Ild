@@ -96,10 +96,6 @@ public static class PromptPlaceholderRegistry
         return IsValidVariableName(name);
     }
 
-    /// <summary>A check name: what <c>ild.config.json</c> allows and a <c>{{Checks.&lt;name&gt;.&lt;Field&gt;}}</c> placeholder can hold.</summary>
-    internal static readonly Regex CheckNamePattern =
-        new(@"^[A-Za-z0-9][A-Za-z0-9._-]*$", RegexOptions.Compiled);
-
     /// <summary>
     /// True for <c>Checks.Status</c>, <c>Checks.Summary</c> (<paramref name="check"/> null) and <c>Checks.&lt;check&gt;.&lt;Field&gt;</c>
     /// with a field from <see cref="CheckResultFields.PerCheck"/>. The field follows the last dot, since a check's name may hold dots.
@@ -121,7 +117,7 @@ public static class PromptPlaceholderRegistry
         if (dot <= 0) return false;
         field = rest.Substring(dot + 1);
         check = rest.Substring(0, dot);
-        return CheckNamePattern.IsMatch(check) && CheckResultFields.PerCheck.Contains(field, StringComparer.OrdinalIgnoreCase);
+        return PreviewConfigLoader.IsSafeServiceName(check) && CheckResultFields.PerCheck.Contains(field, StringComparer.OrdinalIgnoreCase);
     }
 
     /// <summary>True when <paramref name="template"/> uses a <c>{{Checks.*}}</c> placeholder, so rendering it needs the checks' results.</summary>

@@ -1,15 +1,16 @@
 import { useEffect, useState } from "react";
-import type { RunCheckExecution, RunChecksView } from "../../types";
+import type { RunCheckExecution, RunCheckWarning, RunChecksView } from "../../types";
 import { loopRunService } from "../../services/auth";
 import { Collapsible, failureMessage } from "./RunDetailSections";
+
+type ChecksRead = { runId: string; view: RunChecksView } | { runId: string; failed: string };
 
 /**
  * A run's checks as the server has them: the executions and the warnings at the
  * worktree's current tree. Read again when `progress` changes (the run moved on),
- * so a check that finished meanwhile shows; a failed read leaves nothing shown.
+ * so a check that finished meanwhile shows. Null until read; a failed read is
+ * reported as one, never as "no checks".
  */
-type ChecksRead = { runId: string; view: RunChecksView } | { runId: string; failed: string };
-
 function useRunChecks(runId: string, progress: string): ChecksRead | null {
   const [read, setRead] = useState<ChecksRead | null>(null);
 
@@ -32,15 +33,27 @@ function useRunChecks(runId: string, progress: string): ChecksRead | null {
   return read?.runId === runId ? read : null;
 }
 
+function WarningItems({ warnings }: { warnings: RunCheckWarning[] }) {
+  return (
+    <ul>
+      {warnings.map((warning) => (
+        <li key={`${warning.check}:${warning.text}`}>
+          <strong>{warning.check}</strong>: {warning.text}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 /**
  * What to see before a merge: a flaky test at the tested tree, or a check whose
  * definition in this branch differs from the base branch's. Shown at a Human or
- * PR approval; it never blocks one.
+ * PR approval; it never blocks one. A read that failed says so: no warnings would
+ * otherwise look like nothing to warn about.
  */
 export function CheckWarnings({ runId }: { runId: string }) {
   const read = useRunChecks(runId, "");
   if (!read) return null;
-  // A read that failed says so: no warnings would otherwise look like nothing to warn about.
   const unread = "failed" in read ? read.failed : read.view.currentError;
   const warnings = "failed" in read ? [] : read.view.warnings;
   if (!unread && warnings.length === 0) return null;
@@ -50,13 +63,7 @@ export function CheckWarnings({ runId }: { runId: string }) {
       {unread && (
         <div>Flaky tests and changed check definitions could not be checked: {unread}</div>
       )}
-      <ul>
-        {warnings.map((warning) => (
-          <li key={`${warning.check}:${warning.text}`}>
-            <strong>{warning.check}</strong>: {warning.text}
-          </li>
-        ))}
-      </ul>
+      {warnings.length > 0 && <WarningItems warnings={warnings} />}
     </div>
   );
 }
@@ -130,10 +137,13 @@ function ExecutionRow({ runId, execution }: { runId: string; execution: RunCheck
  */
 export function RunChecksSection({ runId, progress }: { runId: string; progress: string }) {
   const read = useRunChecks(runId, progress);
-  const view = read && "view" in read ? read.view : null;
+  if (!read) return null;
+  if ("failed" in read)
+    return <div className="wiv2-run-hint">Checks could not be read: {read.failed}</div>;
+  const { view } = read;
   // An execution passed over for a stored result is the same attempt as the one that holds it.
-  const executions = view?.executions.filter((e) => e.supersededById === null) ?? [];
-  if (!view || executions.length === 0) return null;
+  const executions = view.executions.filter((e) => e.supersededById === null);
+  if (executions.length === 0) return null;
   return (
     <Collapsible title={`Checks (${executions.length})`}>
       {view.currentError && (
@@ -141,13 +151,7 @@ export function RunChecksSection({ runId, progress }: { runId: string; progress:
       )}
       {view.warnings.length > 0 && (
         <div className="wiv2-check-warnings" role="alert" aria-label="Check warnings">
-          <ul>
-            {view.warnings.map((warning) => (
-              <li key={`${warning.check}:${warning.text}`}>
-                <strong>{warning.check}</strong>: {warning.text}
-              </li>
-            ))}
-          </ul>
+          <WarningItems warnings={view.warnings} />
         </div>
       )}
       {executions.map((execution) => (

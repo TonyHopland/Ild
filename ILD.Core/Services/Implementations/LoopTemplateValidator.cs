@@ -358,7 +358,7 @@ public static class LoopTemplateValidator
         for (var i = 0; i < names.Count; i++)
         {
             var name = names[i] is JsonValue v && v.TryGetValue<string>(out var text) ? text.Trim() : null;
-            if (name is null || !PromptPlaceholderRegistry.CheckNamePattern.IsMatch(name))
+            if (name is null || !PreviewConfigLoader.IsSafeServiceName(name))
                 errors.Add($"Check node {node.Id} checks entry {i + 1} must be a check name: a letter or digit followed by letters, digits, '.', '_' or '-'.");
         }
     }

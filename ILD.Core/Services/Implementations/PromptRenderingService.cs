@@ -91,7 +91,7 @@ public sealed class PromptRenderingService : IPromptRenderingService
         if (_checks is not null && PromptPlaceholderRegistry.UsesChecks(template))
         {
             try { checkResults = await CheckNodeResults.ReadAsync(_checks, runId); }
-            catch (Exception ex) when (ex is not OperationCanceledException)
+            catch (InvalidOperationException ex)
             {
                 _logger?.LogWarning(ex, "Run {RunId}: check results could not be read; Checks placeholders render as unavailable", runId);
             }

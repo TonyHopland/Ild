@@ -3,13 +3,14 @@ namespace ILD.Data;
 /// <summary>
 /// The one definition of what a Check node reports, and so of the <c>{{Checks.*}}</c> placeholders that read it:
 /// <c>{{Checks.Status}}</c> and <c>{{Checks.Summary}}</c> for all the checks, <c>{{Checks.&lt;check&gt;.&lt;Field&gt;}}</c>
-/// for one. The renderer, the template validator and the loop authoring guide all read these names from here.
+/// for one. The renderer and the template validator read these names from here; the loop authoring guide, a fixed
+/// text, lists them by hand and a test keeps it in step.
 /// </summary>
 public static class CheckResultFields
 {
     public const string Prefix = "Checks.";
 
-    /// <summary>Overall status: <c>passed</c> when every check passed, <c>failed</c> when one did not.</summary>
+    /// <summary>Overall status: <c>passed</c> when every check passed, <c>failed</c> when one is red, otherwise <c>not run at current tree</c>.</summary>
     public const string Status = "Status";
 
     /// <summary>Every check on a few lines, with its warnings: what the Check node outputs.</summary>

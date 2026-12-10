@@ -1028,7 +1028,7 @@ public class LoopTemplateValidatorTests
     }
 
     [Fact]
-    public void A_check_node_is_valid_with_or_without_check_names_and_routes_success_and_failure()
+    public void A_check_node_is_valid_with_or_without_check_names()
     {
         Assert.Empty(LoopTemplateValidator.Validate(WithCheckNode(null)));
         Assert.Empty(LoopTemplateValidator.Validate(WithCheckNode(new[] { "unit", "e2e.web" })));

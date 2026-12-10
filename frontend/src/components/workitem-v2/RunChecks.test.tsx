@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test, vi } from "vite-plus/test";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { CheckWarnings, RunChecksSection } from "./RunChecks";
 import { loopRunService } from "../../services/auth";
 import type { RunCheckExecution, RunChecksView } from "../../types";
@@ -26,7 +26,7 @@ function execution(overrides: Partial<RunCheckExecution> = {}): RunCheckExecutio
 }
 
 function view(overrides: Partial<RunChecksView> = {}): RunChecksView {
-  return { executions: [], current: [], currentError: null, warnings: [], ...overrides };
+  return { executions: [], currentError: null, warnings: [], ...overrides };
 }
 
 describe("the run's Checks section", () => {
@@ -138,16 +138,22 @@ describe("the run's Checks section", () => {
     expect(await screen.findByRole("button", { name: /Checks \(1\)/ })).toBeTruthy();
   });
 
-  test("shows nothing for a run that ran no checks, or when they cannot be read", async () => {
+  test("shows nothing for a run that ran no checks", async () => {
     const getChecks = vi.spyOn(loopRunService, "getChecks").mockResolvedValue(view());
+
     const { container } = render(<RunChecksSection runId="run-1" progress="a" />);
     await waitFor(() => expect(getChecks).toHaveBeenCalled());
-    expect(container.textContent).toBe("");
+    await act(async () => {});
 
-    getChecks.mockRejectedValue({ status: 500, message: "boom" });
-    const failed = render(<RunChecksSection runId="run-2" progress="a" />);
-    await waitFor(() => expect(getChecks).toHaveBeenCalledWith("run-2"));
-    expect(failed.container.textContent).toBe("");
+    expect(container.textContent).toBe("");
+  });
+
+  test("says so when the checks cannot be read, rather than showing nothing", async () => {
+    vi.spyOn(loopRunService, "getChecks").mockRejectedValue({ status: 500, message: "boom" });
+
+    render(<RunChecksSection runId="run-1" progress="a" />);
+
+    expect(await screen.findByText(/Checks could not be read: boom/)).toBeTruthy();
   });
 
   test("reads again when the run has moved on, so a check that finished shows", async () => {
@@ -209,6 +215,7 @@ describe("the warnings shown at an approval", () => {
     const { container } = render(<CheckWarnings runId="run-1" />);
 
     await waitFor(() => expect(getChecks).toHaveBeenCalled());
+    await act(async () => {});
     expect(container.textContent).toBe("");
   });
 });

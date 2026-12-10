@@ -11,9 +11,10 @@ namespace ILD.Core.Services.Implementations.Checks;
 /// <param name="FailedTests">Tests that failed in every attempt.</param>
 /// <param name="FlakyTests">Tests that passed in some attempts and failed in others, each with how often.</param>
 /// <param name="DefinitionChanged">The check's definition differs from the one on the base branch.</param>
+/// <param name="DefinitionError">Why the definition could not be compared with the base branch's; null when it could. A warning, never a failure of the node.</param>
 public sealed record CheckNodeResult(
     string Check, string Status, string TreeHash, string Attempts,
-    IReadOnlyList<string> FailedTests, IReadOnlyList<string> FlakyTests, bool DefinitionChanged)
+    IReadOnlyList<string> FailedTests, IReadOnlyList<string> FlakyTests, bool DefinitionChanged, string? DefinitionError = null)
 {
     public const string Passed = "passed";
 
@@ -32,11 +33,15 @@ public sealed record CheckNodeResult(
                 warnings.Add($"flaky tests: {string.Join(", ", FlakyTests)}");
             if (DefinitionChanged)
                 warnings.Add(DefinitionChangedWarning);
+            if (DefinitionError is not null)
+                warnings.Add(DefinitionErrorWarning(DefinitionError));
             return warnings;
         }
     }
 
     public const string DefinitionChangedWarning = "definition changed in this branch";
+
+    public static string DefinitionErrorWarning(string reason) => $"definition could not be compared with the base: {reason}";
 }
 
 /// <summary>Reads the checks' results at the current tree from <see cref="IRunChecks"/> and says them as text, in one place for the node, the prompts and the API.</summary>
@@ -62,10 +67,10 @@ public static class CheckNodeResults
                 .Where(e => e.TreeHash == tree && e.SupersededById is null)
                 .OrderByDescending(e => e.StartedAt)
                 .FirstOrDefault();
-            var changed = await checks.DefinitionChangedAsync(runId, name, ct);
+            var (changed, definitionError) = await DefinitionChangedAsync(checks, runId, name, ct);
             if (latest is null)
             {
-                results.Add(new CheckNodeResult(name, CheckResultFields.NotRun, tree, "", [], [], changed));
+                results.Add(new CheckNodeResult(name, CheckResultFields.NotRun, tree, "", [], [], changed, definitionError));
                 continue;
             }
 
@@ -73,12 +78,27 @@ public static class CheckNodeResults
             results.Add(new CheckNodeResult(
                 name, StatusOf(latest), tree,
                 summary.Attempts > 0 ? summary.Description : "",
-                summary.Tests.Where(t => t.Status == CheckTestStatus.Failing).Select(t => t.Name).ToList(),
-                summary.Tests.Where(t => t.Status == CheckTestStatus.Flaky).Select(t => $"{t.Name} ({t.Description})").ToList(),
-                changed));
+                FailedTests(summary),
+                FlakyTests(summary),
+                changed, definitionError));
         }
         return results;
     }
+
+    /// <summary>A failed comparison is that check's warning: it must not cost the node the results of the checks that did run.</summary>
+    private static async Task<(bool Changed, string? Error)> DefinitionChangedAsync(IRunChecks checks, Guid runId, string name, CancellationToken ct)
+    {
+        try { return (await checks.DefinitionChangedAsync(runId, name, ct), null); }
+        catch (InvalidOperationException ex) { return (false, ex.Message); }
+    }
+
+    /// <summary>The tests that failed in every attempt.</summary>
+    public static List<string> FailedTests(CheckSummary summary)
+        => summary.Tests.Where(t => t.Status == CheckTestStatus.Failing).Select(t => t.Name).ToList();
+
+    /// <summary>The tests that failed in some attempts only, each with how often.</summary>
+    public static List<string> FlakyTests(CheckSummary summary)
+        => summary.Tests.Where(t => t.Status == CheckTestStatus.Flaky).Select(t => $"{t.Name} ({t.Description})").ToList();
 
     /// <summary>An execution that ended Cancelled with a reason could not be run at all, which is not the same as being stopped.</summary>
     public static string StatusOf(CheckExecution execution)
@@ -107,6 +127,8 @@ public static class CheckNodeResults
                 lines.Add($"  Flaky tests: {Listed(r.FlakyTests)}");
             if (r.DefinitionChanged)
                 lines.Add($"  Warning: {CheckNodeResult.DefinitionChangedWarning}");
+            if (r.DefinitionError is not null)
+                lines.Add($"  Warning: {CheckNodeResult.DefinitionErrorWarning(r.DefinitionError)}");
         }
         return string.Join("\n", lines);
     }
@@ -127,15 +149,20 @@ public static class CheckNodeResults
         var r = results.FirstOrDefault(x => string.Equals(x.Check, check, StringComparison.OrdinalIgnoreCase));
         if (r is null)
             return $"check '{check}' is not defined";
-        return field.ToLowerInvariant() switch
-        {
-            "status" => r.Status,
-            "treehash" => r.TreeHash,
-            "attempts" => r.Attempts,
-            "failedtests" => r.FailedTests.Count == 0 ? "none" : Listed(r.FailedTests),
-            "flakytests" => r.FlakyTests.Count == 0 ? "none" : Listed(r.FlakyTests),
-            _ => r.DefinitionChanged ? "yes" : "no",
-        };
+        return Field(r, field);
+    }
+
+    private static string Field(CheckNodeResult r, string field)
+    {
+        bool Is(string name) => string.Equals(field, name, StringComparison.OrdinalIgnoreCase);
+        if (Is(CheckResultFields.Status)) return r.Status;
+        if (Is(CheckResultFields.TreeHash)) return r.TreeHash;
+        if (Is(CheckResultFields.Attempts)) return r.Attempts;
+        if (Is(CheckResultFields.FailedTests)) return r.FailedTests.Count == 0 ? "none" : Listed(r.FailedTests);
+        if (Is(CheckResultFields.FlakyTests)) return r.FlakyTests.Count == 0 ? "none" : Listed(r.FlakyTests);
+        if (Is(CheckResultFields.DefinitionChanged))
+            return r.DefinitionError is not null ? "could not be compared" : r.DefinitionChanged ? "yes" : "no";
+        throw new ArgumentOutOfRangeException(nameof(field), field, "Not a field of a check.");
     }
 
     private static string Short(string treeHash) => treeHash.Length > 12 ? treeHash[..12] : treeHash;

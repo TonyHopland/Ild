@@ -39,13 +39,17 @@ public sealed class CheckNodeExecutor : INodeExecutor
         }
 
         var (ids, startError) = await StartAsync(checks, ctx.Run.Id, names, ct);
+        // What was started is waited for even when a later check could not start: it runs on, and its result is part of the answer.
+        await WaitAsync(checks, ctx.Run.Id, ids, ct);
+
         if (startError is not null)
         {
-            yield return new NodeOutcome.Fail(EdgeType.OnFailure, startError);
+            var started = await CheckNodeResults.ReadAsync(checks, ctx.Run.Id, names.Take(ids.Count).ToList(), ct);
+            yield return new NodeOutcome.Fail(
+                EdgeType.OnFailure, startError,
+                started.Count == 0 ? startError : $"{startError}\n\n{CheckNodeResults.Summary(started)}");
             yield break;
         }
-
-        await WaitAsync(checks, ctx.Run.Id, ids, ct);
 
         var results = await CheckNodeResults.ReadAsync(checks, ctx.Run.Id, names, ct);
         var summary = CheckNodeResults.Summary(results);
