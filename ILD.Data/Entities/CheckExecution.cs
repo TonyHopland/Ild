@@ -49,6 +49,16 @@ public class CheckExecution
     /// <summary>Why the check's test report could not be read or parsed; null when it was, or the check declares none. Never changes <see cref="State"/>.</summary>
     public string? ReportError { get; set; }
 
+    /// <summary>The longest <see cref="Error"/> kept.</summary>
+    public const int MaxErrorLength = 2000;
+
+    /// <summary>Why the check could not be run at all (a bad working directory, a worktree that never held still); null otherwise. Such an execution ends Cancelled and is never a hit.</summary>
+    [MaxLength(MaxErrorLength)]
+    public string? Error { get; set; }
+
+    /// <summary>The execution that holds the result for this one's tree, when this one was not run because that result existed by the time it could start; null otherwise. It ends Cancelled.</summary>
+    public Guid? SupersededById { get; set; }
+
     public LoopRun? LoopRun { get; set; }
 
     public List<CheckTestResult> TestResults { get; set; } = [];

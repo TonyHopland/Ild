@@ -407,6 +407,18 @@ Place an `ild.config.json` file in the root of a repository to enable QA preview
 
 ILD reads `run` from its checkout of the repository's base branch when a run starts, so a change the agent makes to it on its branch applies only once it is merged.
 
+### Checks
+
+`checks` names the repository's test suites, so that a run asks ILD to run them instead of running the commands itself. Each check is `{ "command", "cwd"?, "paths"?, "aliases"?, "report"? }`: `command` runs in the run's worktree (in `cwd`, relative to it); `paths` limits the files that decide whether a result is still valid (globs; without them the whole worktree counts); `report` (`{ "format": "junit" | "trx", "path" }`; only the last segment of the path may hold `*` or `?`) names the test report the command writes, which ILD reads into per-test results.
+
+```json
+{ "checks": { "unit": { "command": "dotnet test --logger \"trx\"", "report": { "format": "trx", "path": "TestResults/*.trx" } } } }
+```
+
+ILD keeps each result by the exact contents of the run's worktree (uncommitted changes included) and the check's definition, so asking again for an unchanged tree answers from the store and runs nothing, and two requests for a check that is already running share that execution. The results belong to the run and are not shared with other runs.
+
+A run agent uses the MCP tools `run_checks`, `wait_for_checks`, `get_check_log`, `search_check_log`, `compare_checks` and `list_tested_checks`, which are served to runs only. `run_checks` starts or joins a check (all of them by default) and waits up to `waitSeconds` (default 50, at most 300); `repeat` runs more attempts at the same tree to expose a flaky test. A wait that ends before the check does answers its progress and a cursor, and the agent calls `wait_for_checks` again rather than sleeping. `compare_checks` takes a tree hash, `current` or `base`; `base` is the tree of `origin/<base branch>` and only matches when the run has already run the check at that tree, since ILD does not check the base branch out itself.
+
 ### Profile fields
 
 | Field      | Type  | Description                                                                                             |

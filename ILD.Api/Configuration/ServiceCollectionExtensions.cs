@@ -260,6 +260,7 @@ public static class ServiceCollectionExtensions
         // sink is wrapped to pulse the signal first.
         services.AddSingleton<IWorkItemChangeFeed, WorkItemChangeFeed>();
         services.AddScoped<WorkItemChangeWatcher>();
+        services.AddScoped<CheckReports>();
         services.AddSingleton<IRunNotifier>(sp => new ChangeSignalingRunNotifier(
             ActivatorUtilities.CreateInstance<SignalRRunNotifier>(sp), sp.GetRequiredService<IWorkItemChangeFeed>()));
         services.AddSingleton<IWorkItemNotifier>(sp => new ChangeSignalingWorkItemNotifier(

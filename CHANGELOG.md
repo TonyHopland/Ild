@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Agents run your test suites through ILD and wait for the results without sleeping.** An unchanged tree is answered from the stored result instead of running again.
+
 ## [0.29.0] - 2026-12-09
 
 ### Upgrade notes

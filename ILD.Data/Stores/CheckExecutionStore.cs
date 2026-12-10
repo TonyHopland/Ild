@@ -27,6 +27,8 @@ public sealed class CheckExecutionStore(AppDbContext db) : ICheckExecutionStore
     public async Task<CheckExecution> StartAsync(Guid id, string treeHash, CancellationToken ct = default)
     {
         var execution = await db.CheckExecutions.FirstAsync(c => c.Id == id, ct);
+        if (execution.State is CheckExecutionState.Passed or CheckExecutionState.Failed or CheckExecutionState.Cancelled)
+            throw new InvalidOperationException($"Check execution {id} has ended ({execution.State}) and cannot be started.");
         var previous = await db.CheckExecutions
             .Where(c => c.LoopRunId == execution.LoopRunId && c.Check == execution.Check && c.TreeHash == treeHash
                 && c.DefinitionHash == execution.DefinitionHash && c.Id != id)
@@ -69,6 +71,18 @@ public sealed class CheckExecutionStore(AppDbContext db) : ICheckExecutionStore
             await db.SaveChangesAsync(ct);
         }
         return execution;
+    }
+
+    public async Task EndUnrunAsync(Guid id, string? error, Guid? supersededById, CancellationToken ct = default)
+    {
+        var execution = await db.CheckExecutions.FirstOrDefaultAsync(c => c.Id == id, ct);
+        if (execution is null || execution.State is CheckExecutionState.Passed or CheckExecutionState.Failed or CheckExecutionState.Cancelled)
+            return;
+        execution.State = CheckExecutionState.Cancelled;
+        execution.EndedAt = DateTime.UtcNow;
+        execution.Error = error is { Length: > CheckExecution.MaxErrorLength } ? error[..CheckExecution.MaxErrorLength] : error;
+        execution.SupersededById = supersededById;
+        await db.SaveChangesAsync(ct);
     }
 
     public async Task<CheckExecution?> FindFinishedAsync(Guid loopRunId, string check, string treeHash, string definitionHash, CancellationToken ct = default)
