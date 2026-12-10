@@ -276,7 +276,6 @@ public sealed class CheckShimLaunchTests : IDisposable
         Assert.True(new CheckShimBypasses(checks, []).IsBypass("dotnet test"));
     }
 
-
     private AgentExecutionContext Context(
         Func<string, Task>? progress = null, Dictionary<string, string>? environment = null, IReadOnlyList<string>? files = null)
         => new(

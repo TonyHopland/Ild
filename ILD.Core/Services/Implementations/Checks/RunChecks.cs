@@ -61,7 +61,6 @@ public sealed class RunChecks : IRunChecks
     private sealed record Setup(
         Guid RunId, string Worktree, string Check, CheckConfig Config, string DefinitionHash, Guid? RepositoryId, LoopRun Run);
 
-
     private sealed record Flight(CheckExecution Row, Task<CheckExecution> Task);
 
     private sealed record Begun(CheckStart Start, Task<CheckExecution> Done);
@@ -333,7 +332,6 @@ public sealed class RunChecks : IRunChecks
         CancellationTokenSource? token;
         lock (_gate)
         {
-            // A check still in flight holds both.
             if (_inFlight.Keys.Any(k => k.RunId == runId)) return;
             _runTokens.Remove(runId, out token);
             _finishSignals.Remove(runId);
@@ -577,7 +575,6 @@ public sealed class RunChecks : IRunChecks
         }
     }
 
-
     private async Task<int> RunProcessAsync(IServiceProvider sp, Setup setup, CheckExecution row, CancellationToken ct)
     {
         var worktree = Path.GetFullPath(setup.Worktree);
@@ -619,18 +616,13 @@ public sealed class RunChecks : IRunChecks
         }
     }
 
-    private async Task DiscardAsync(ICheckExecutionStore store, CheckExecution row)
-    {
-        await store.DeleteAsync(row.Id);
-        CheckLogFiles.Delete(row.LoopRunId, row.Id);
-    }
-
     private async Task ForgetAsync(CheckExecution row)
     {
         try
         {
             using var scope = _scopes.CreateScope();
-            await DiscardAsync(scope.ServiceProvider.GetRequiredService<ICheckExecutionStore>(), row);
+            await scope.ServiceProvider.GetRequiredService<ICheckExecutionStore>().DeleteAsync(row.Id);
+            CheckLogFiles.Delete(row.LoopRunId, row.Id);
         }
         catch (Exception ex) when (ex is DbException or DbUpdateException)
         {

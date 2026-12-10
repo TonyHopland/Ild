@@ -49,7 +49,7 @@ public static class TestReportParser
                 : CheckTestOutcome.Passed;
             results.Add(new CheckTestResult
             {
-                Name = Trim(string.IsNullOrEmpty(className) ? name : $"{className}.{name}", CheckTestResult.MaxNameLength),
+                Name = LoopEngine.Truncate(string.IsNullOrEmpty(className) ? name : $"{className}.{name}", CheckTestResult.MaxNameLength),
                 Outcome = outcome,
                 DurationMs = SecondsToMs((string?)test.Attribute("time")),
                 Message = failure is null ? null : TrimMessage((string?)failure.Attribute("message"), failure.Value),
@@ -75,7 +75,7 @@ public static class TestReportParser
             var error = test.Element(Trx + "Output")?.Element(Trx + "ErrorInfo");
             results.Add(new CheckTestResult
             {
-                Name = Trim((string?)test.Attribute("testName") ?? string.Empty, CheckTestResult.MaxNameLength),
+                Name = LoopEngine.Truncate((string?)test.Attribute("testName") ?? string.Empty, CheckTestResult.MaxNameLength),
                 Outcome = outcome,
                 DurationMs = TimeSpan.TryParse((string?)test.Attribute("duration"), CultureInfo.InvariantCulture, out var duration)
                     ? (long)Math.Round(duration.TotalMilliseconds)
@@ -99,8 +99,6 @@ public static class TestReportParser
             .Where(p => !string.IsNullOrEmpty(p))
             .Distinct()
             .ToList();
-        return parts.Count == 0 ? null : Trim(string.Join("\n", parts), CheckTestResult.MaxMessageLength);
+        return parts.Count == 0 ? null : LoopEngine.Truncate(string.Join("\n", parts), CheckTestResult.MaxMessageLength);
     }
-
-    private static string Trim(string text, int max) => text.Length <= max ? text : text[..(max - 1)] + "…";
 }

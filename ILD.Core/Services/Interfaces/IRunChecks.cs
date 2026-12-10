@@ -15,7 +15,7 @@ public interface IRunChecks
     /// The execution of <paramref name="check"/> at the worktree as it is now: the result already stored for that
     /// tree and check definition, the execution already running for it (joined), or a new one run in the run's
     /// container. <paramref name="rerun"/> runs again even when a result is stored, which adds an attempt. A tree that
-    /// changes while the check runs makes the result belong to no tree, so the same execution (and id) is run again at the new tree. One that cannot be run ends Cancelled with the reason in its report error.
+    /// changes while the check runs makes the result belong to no tree, so the same execution (and id) is run again at the new tree. One that cannot be run ends Cancelled with the reason in its error.
     /// Cancelling <paramref name="ct"/> stops the wait, not the execution; the run owns that.
     /// </summary>
     /// <exception cref="InvalidOperationException">The check is not defined or is invalid, could not be started, or the tree kept changing.</exception>

@@ -101,7 +101,6 @@ public sealed class CheckExecutionStore(AppDbContext db) : ICheckExecutionStore
             .OrderBy(c => c.StartedAt)
             .ToListAsync(ct);
 
-
     public async Task<IReadOnlyList<CheckExecution>> ListWithResultsAsync(Guid loopRunId, string check, string treeHash, CancellationToken ct = default)
         => await db.CheckExecutions.AsNoTracking()
             .Include(c => c.TestResults)

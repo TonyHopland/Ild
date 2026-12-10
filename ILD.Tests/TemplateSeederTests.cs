@@ -71,7 +71,6 @@ public class TemplateSeederTests
         Assert.DoesNotContain(graph.Edges, e => e.SourceNodeId == pr.Id && e.EdgeType == "OnFailure");
     }
 
-
     [Fact]
     public async Task SeedAsync_runs_the_checks_between_the_developer_and_the_reviewer()
     {

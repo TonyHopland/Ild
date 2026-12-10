@@ -77,7 +77,7 @@ public sealed class CheckReports(IRunChecks checks, IEventLogService events, ILo
             throw new CheckRequestException($"repeat must be between 0 and {MaxRepeat}.");
         var defined = await checks.ListChecksAsync(runId, ct);
         if (defined.Count == 0)
-            throw new CheckRequestException($"ild.config.json defines no checks.");
+            throw new CheckRequestException("ild.config.json defines no checks.");
         var chosen = names is { Count: > 0 } ? names.Distinct(StringComparer.OrdinalIgnoreCase).ToList() : defined.ToList();
 
         // Every name is validated before anything starts.
@@ -327,7 +327,6 @@ public sealed class CheckReports(IRunChecks checks, IEventLogService events, ILo
         }
     }
 }
-
 
 /// <summary>The body of <c>POST checks/run</c>; everything is optional.</summary>
 public sealed record RunChecksRequest(IReadOnlyList<string>? Checks, bool? Wait, int? WaitSeconds, int? Repeat);
