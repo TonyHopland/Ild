@@ -49,17 +49,18 @@ public sealed class CheckNodeExecutor : INodeExecutor
 
         if (startError is not null)
         {
-            var (started, _) = await ReadAsync(checks, ctx.Run.Id, names.Take(ids.Count).ToList(), ct);
-            yield return new NodeOutcome.Fail(
-                EdgeType.OnFailure, startError,
-                started is not { Count: > 0 } ? startError : $"{startError}\n\n{CheckNodeResults.Summary(started)}");
+            var (started, startedError) = await ReadAsync(checks, ctx.Run.Id, names.Take(ids.Count).ToList(), ct);
+            var output = startedError is not null ? $"{startError}\n\n{Unreadable(startedError)}"
+                : started is { Count: > 0 } ? $"{startError}\n\n{CheckNodeResults.Summary(started)}"
+                : startError;
+            yield return new NodeOutcome.Fail(EdgeType.OnFailure, startError, output);
             yield break;
         }
 
         var (results, readError) = await ReadAsync(checks, ctx.Run.Id, names, ct);
         if (results is null)
         {
-            yield return new NodeOutcome.Fail(EdgeType.OnFailure, $"The results of the checks could not be read: {readError}");
+            yield return new NodeOutcome.Fail(EdgeType.OnFailure, Unreadable(readError!));
             yield break;
         }
 
@@ -116,6 +117,8 @@ public sealed class CheckNodeExecutor : INodeExecutor
         try { return (await CheckNodeResults.ReadAsync(checks, runId, names, ct), null); }
         catch (CheckUnavailableException ex) { return (null, ex.Message); }
     }
+
+    private static string Unreadable(string reason) => $"The results of the checks could not be read: {reason}";
 
     /// <summary>Still queued or running. An execution passed over for one that holds its tree's result is pending through that one.</summary>
     private static bool IsPending(IReadOnlyDictionary<Guid, CheckExecution> rows, Guid id)

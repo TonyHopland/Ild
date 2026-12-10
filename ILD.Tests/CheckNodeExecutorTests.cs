@@ -60,7 +60,8 @@ public class CheckNodeExecutorTests
         }
     }
 
-    private static async Task<List<NodeOutcome>> RunAsync(Fixture fixture, object? config = null, IEventLogService? events = null, LoopNode? node = null)
+    private static async Task<List<NodeOutcome>> RunAsync(
+        Fixture fixture, object? config = null, IEventLogService? events = null, LoopNode? node = null, TimeProvider? time = null)
     {
         node ??= new LoopNode { Id = Guid.NewGuid(), NodeType = NodeType.Check, Config = JsonSerializer.Serialize(config ?? new { }) };
         var run = new LoopRun { Id = Guid.NewGuid(), WorkItemId = "WI-1", PreviousNodeOutput = "developer summary" };
@@ -68,7 +69,7 @@ public class CheckNodeExecutorTests
             .AddSingleton(fixture.Checks.Object)
             .AddSingleton(events ?? Mock.Of<IEventLogService>())
             .AddSingleton<ILogger<CheckNodeExecutor>>(NullLogger<CheckNodeExecutor>.Instance)
-            .AddSingleton<TimeProvider>(new FakeTimeProvider())
+            .AddSingleton(time ?? new FakeTimeProvider())
             .BuildServiceProvider();
         var outcomes = new List<NodeOutcome>();
         await foreach (var o in new CheckNodeExecutor().ExecuteAsync(new NodeExecutionContext(run, node, services, CancellationToken.None)))
@@ -261,6 +262,41 @@ public class CheckNodeExecutorTests
         var fail = Failed(await RunAsync(fixture));
 
         Assert.Equal("The results of the checks could not be read: The run's container cannot be reached.", fail.Reason);
+    }
+
+    [Fact]
+    public async Task A_check_that_cannot_be_started_says_so_when_the_results_of_the_others_cannot_be_read_either()
+    {
+        var fixture = new Fixture("lint", "unit").Ended("lint", CheckExecutionState.Passed);
+        fixture.Checks.Setup(c => c.StartAsync(It.IsAny<Guid>(), "unit", It.IsAny<int>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new CheckUnavailableException("Check 'unit' has no command."));
+        fixture.Checks.Setup(c => c.CurrentTreeHashAsync(It.IsAny<Guid>(), "lint", It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new CheckUnavailableException("The run's container cannot be reached."));
+
+        var fail = Failed(await RunAsync(fixture));
+
+        Assert.Equal("Check 'unit' has no command.", fail.Reason);
+        Assert.Equal(
+            "Check 'unit' has no command.\n\nThe results of the checks could not be read: The run's container cannot be reached.",
+            fail.Output);
+    }
+
+    [Fact]
+    public async Task A_check_that_ends_without_a_finish_signal_is_seen_at_the_next_recheck()
+    {
+        var fixture = new Fixture("unit").Ended("unit", CheckExecutionState.Running);
+        var clock = new FakeTimeProvider();
+
+        // Every call the node makes before it waits completes at once, so its recheck timer is set by the time this returns.
+        var running = RunAsync(fixture, time: clock);
+        Assert.False(running.IsCompleted);
+        fixture.Executions["unit"].State = CheckExecutionState.Passed;
+        fixture.Summaries["unit"] = new CheckSummary(1, 1, []);
+        clock.Advance(CheckWaits.Recheck - TimeSpan.FromMilliseconds(1));
+        Assert.False(running.IsCompleted);
+        clock.Advance(TimeSpan.FromMilliseconds(1));
+
+        Succeeded(await running.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken));
     }
 
     [Fact]
