@@ -55,11 +55,15 @@ public sealed class EgressProxy : BackgroundService
     private readonly Dictionary<IPAddress, DateTime> _refusalLogged = new();
     private readonly Func<string, CancellationToken, Task<IPAddress[]>> _resolve;
     private readonly Func<IPAddress[], int, CancellationToken, Task<TcpClient>> _dial;
+    private readonly TimeProvider _time;
     private readonly TaskCompletionSource<int> _bound = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
+    /// <param name="time">The clock the head and idle timeouts run on; the system clock unless a test drives it.</param>
     public EgressProxy(EgressProxyOptions options, EgressCredentials credentials, IEgressPolicy policy, INetworkLogRecorder log, ILogger<EgressProxy> logger,
-        Func<string, CancellationToken, Task<IPAddress[]>>? resolve = null, Func<IPAddress[], int, CancellationToken, Task<TcpClient>>? dial = null)
+        Func<string, CancellationToken, Task<IPAddress[]>>? resolve = null, Func<IPAddress[], int, CancellationToken, Task<TcpClient>>? dial = null,
+        TimeProvider? time = null)
     {
+        _time = time ?? TimeProvider.System;
         _resolve = resolve ?? EgressDestinationGuard.ResolveAsync;
         _dial = dial ?? EgressDestinationGuard.ConnectAsync;
         _options = options;
@@ -67,7 +71,7 @@ public sealed class EgressProxy : BackgroundService
         _policy = policy;
         _log = log;
         _logger = logger;
-        _relay = new EgressRelay(policy, log, logger, options.Limits.IdleTimeout);
+        _relay = new EgressRelay(policy, log, logger, options.Limits.IdleTimeout, _time);
         _limiter = new ConnectionLimiter(options.Limits);
         _logRows = new LogRowBudget<IPAddress>(options.Limits);
     }
@@ -183,7 +187,7 @@ public sealed class EgressProxy : BackgroundService
             {
                 client.NoDelay = true;
                 var stream = client.GetStream();
-                var head = await ReadHeadAsync(stream, _options.Limits.HeadTimeout, stoppingToken).ConfigureAwait(false);
+                var head = await ReadHeadAsync(stream, _options.Limits.HeadTimeout, _time, stoppingToken).ConfigureAwait(false);
                 if (head is null) return;
 
                 var request = ParseRequest(head.Value);
@@ -390,11 +394,11 @@ public sealed class EgressProxy : BackgroundService
     /// record for a redirected flow, or through the blank line ending the HTTP
     /// head otherwise. Returns null on a closed or oversized head.
     /// </summary>
-    private static async Task<ArraySegment<byte>?> ReadHeadAsync(NetworkStream stream, TimeSpan timeout, CancellationToken stoppingToken)
+    private static async Task<ArraySegment<byte>?> ReadHeadAsync(NetworkStream stream, TimeSpan timeout, TimeProvider time, CancellationToken stoppingToken)
     {
-        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
-        deadline.CancelAfter(timeout);
-        var ct = deadline.Token;
+        using var deadline = new CancellationTokenSource(timeout, time);
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken, deadline.Token);
+        var ct = linked.Token;
         var buffer = new byte[InitialHeadBytes];
         var filled = 0;
         while (true)

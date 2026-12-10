@@ -25,10 +25,13 @@ public sealed class EgressRelay
     private readonly ConcurrentDictionary<long, Tunnel> _tunnels = new();
     private long _nextTunnelId;
     private readonly TimeSpan _idleTimeout;
+    private readonly TimeProvider _time;
 
-    public EgressRelay(IEgressPolicy policy, INetworkLogRecorder log, ILogger logger, TimeSpan idleTimeout)
+    /// <param name="time">The clock the idle timeout runs on; the system clock unless a test drives it.</param>
+    public EgressRelay(IEgressPolicy policy, INetworkLogRecorder log, ILogger logger, TimeSpan idleTimeout, TimeProvider? time = null)
     {
         _idleTimeout = idleTimeout;
+        _time = time ?? TimeProvider.System;
         _policy = policy;
         _log = log;
         _logger = logger;
@@ -68,7 +71,7 @@ public sealed class EgressRelay
         string? installer = null)
     {
         var id = Interlocked.Increment(ref _nextTunnelId);
-        using var tunnel = new Tunnel(host, port, aiProviderId, installer, _idleTimeout, stoppingToken);
+        using var tunnel = new Tunnel(host, port, aiProviderId, installer, _idleTimeout, _time, stoppingToken);
         _tunnels[id] = tunnel;
         try
         {
@@ -151,18 +154,20 @@ public sealed class EgressRelay
 
     private sealed class Tunnel : IDisposable
     {
+        private readonly CancellationTokenSource _idleTimer;
         private readonly CancellationTokenSource _cts;
         private readonly TimeSpan _idle;
 
-        public Tunnel(string host, int port, Guid? aiProviderId, string? installer, TimeSpan idleTimeout, CancellationToken stopping)
+        public Tunnel(string host, int port, Guid? aiProviderId, string? installer, TimeSpan idleTimeout, TimeProvider time, CancellationToken stopping)
         {
             _idle = idleTimeout;
+            // Made with the clock, so the timer each Touch moves runs on it rather than on the system clock.
+            _idleTimer = new CancellationTokenSource(idleTimeout, time);
             Host = host;
             Port = port;
             AiProviderId = aiProviderId;
             Installer = installer;
-            _cts = CancellationTokenSource.CreateLinkedTokenSource(stopping);
-            Touch();
+            _cts = CancellationTokenSource.CreateLinkedTokenSource(stopping, _idleTimer.Token);
         }
 
         public string Host { get; }
@@ -174,7 +179,7 @@ public sealed class EgressRelay
         /// <summary>Bytes moved: the idle timer starts over.</summary>
         public void Touch()
         {
-            try { _cts.CancelAfter(_idle); } catch (ObjectDisposedException) { }
+            try { _idleTimer.CancelAfter(_idle); } catch (ObjectDisposedException) { }
         }
 
         public void Reset()
@@ -182,6 +187,10 @@ public sealed class EgressRelay
             try { _cts.Cancel(); } catch (ObjectDisposedException) { }
         }
 
-        public void Dispose() => _cts.Dispose();
+        public void Dispose()
+        {
+            _cts.Dispose();
+            _idleTimer.Dispose();
+        }
     }
 }
