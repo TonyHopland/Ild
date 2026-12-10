@@ -270,7 +270,7 @@
             "name": "OnFailure"
           }
         ],
-        "prompt": "You are the REVIEWER: a senior engineer who did not write this change. Change no files and commit nothing.\n\n## Work item\n{{WorkItem.Title}}\n\n{{WorkItem.Description}}\n\n## Plan\n{{Var.plan}}\n\n## Developer's summary\n{{Var.devSummary}}\n\n## Checks\nILD ran the repository's checks on this exact tree. Treat a flaky test or a changed check definition as a finding to look at, not as noise.\n\n{{Checks.Summary}}\n\nThe change is the commits on this branch that are not on the default branch (use git log and git diff against the merge-base). Run the tests if useful.\n\nCheck that the work item is done, the code is correct (error paths, edge cases), it is tested, and it follows the repository's conventions and that it does not introduce any new technical debt or other sloppy code. If you reviewed earlier rounds in this session, check your previous findings were addressed and do not raise new nits.\n\nEnd with exactly one of these alone on the last line:\nAPPROVED\nCHANGES_REQUESTED - above it, a numbered list of blocking findings, each at file:line with the fix needed.\nNEEDS_HUMAN - above it, a product or risk question neither the work item nor the plan answers, with options and your recommendation."
+        "prompt": "You are the REVIEWER: a senior engineer who did not write this change. Change no files and commit nothing.\n\n## Work item\n{{WorkItem.Title}}\n\n{{WorkItem.Description}}\n\n## Plan\n{{Var.plan}}\n\n## Developer's summary\n{{Var.devSummary}}\n\n## Checks\nILD ran the repository's checks on this exact tree. Treat a flaky test or a changed check definition as a finding to look at, not as noise.\n\n{{Checks.Summary}}\n\nThe change is the commits on this branch that are not on the default branch (use git log and git diff against the merge-base). To run the tests, use run_checks rather than the test commands: it answers at once for a tree that was already tested.\n\nCheck that the work item is done, the code is correct (error paths, edge cases), it is tested, and it follows the repository's conventions and that it does not introduce any new technical debt or other sloppy code. If you reviewed earlier rounds in this session, check your previous findings were addressed and do not raise new nits.\n\nEnd with exactly one of these alone on the last line:\nAPPROVED\nCHANGES_REQUESTED - above it, a numbered list of blocking findings, each at file:line with the fix needed.\nNEEDS_HUMAN - above it, a product or risk question neither the work item nor the plan answers, with options and your recommendation."
       }
     },
     {
@@ -414,6 +414,10 @@
         "assignments": [
           {
             "name": "pr_description",
+            "value": ""
+          },
+          {
+            "name": "summaryRetried",
             "value": ""
           }
         ]
@@ -717,6 +721,113 @@
           },
           {
             "name": "missing"
+          }
+        ]
+      }
+    },
+    {
+      "id": "3d6f0f0e-5b1e-4f3a-9a52-6c2b1f7e4a10",
+      "type": "Condition",
+      "label": "Summary Retried?",
+      "config": {
+        "__pos": {
+          "x": 2600,
+          "y": 260
+        },
+        "cases": [
+          {
+            "variant": "TextMatches",
+            "subject": "{{Var.summaryRetried}}",
+            "pattern": "^yes$",
+            "edgeName": "retried"
+          }
+        ],
+        "defaultEdge": "first",
+        "outputs": [
+          {
+            "name": "OnFailure"
+          },
+          {
+            "name": "retried"
+          },
+          {
+            "name": "first"
+          }
+        ]
+      }
+    },
+    {
+      "id": "c0a4e2d1-7f63-4b8e-9d15-2e8a6b4c9f37",
+      "type": "SetVariable",
+      "label": "Mark Summary Retry",
+      "config": {
+        "__pos": {
+          "x": 2600,
+          "y": 0
+        },
+        "outputs": [
+          {
+            "name": "OnSuccess"
+          },
+          {
+            "name": "OnFailure"
+          }
+        ],
+        "assignments": [
+          {
+            "name": "summaryRetried",
+            "value": "yes"
+          }
+        ]
+      }
+    },
+    {
+      "id": "5b9e7c3a-1d42-4f6b-8a0e-9c3d7e2f1b58",
+      "type": "Human",
+      "label": "Write PR Description",
+      "config": {
+        "__pos": {
+          "x": 2860,
+          "y": 260
+        },
+        "inputLabel": "The pull request description",
+        "prompt": "The PR description was not saved, even after a second try. Write it here: your answer becomes the pull request description.",
+        "outputs": [
+          {
+            "name": "OnSuccess"
+          },
+          {
+            "name": "OnFailure"
+          },
+          {
+            "name": "Answer",
+            "default": true,
+            "color": "#40006b"
+          }
+        ]
+      }
+    },
+    {
+      "id": "e7d2b9a4-3c58-4e1f-b6a7-0f4c8d2e9a63",
+      "type": "SetVariable",
+      "label": "Save PR Description",
+      "config": {
+        "__pos": {
+          "x": 2860,
+          "y": 520
+        },
+        "outputs": [
+          {
+            "name": "OnSuccess"
+          },
+          {
+            "name": "OnFailure"
+          }
+        ],
+        "assignments": [
+          {
+            "name": "pr_description",
+            "value": "{{Node.Input}}"
           }
         ]
       }
@@ -1041,9 +1152,44 @@
     {
       "id": "0f83876d-2204-46d6-8591-8b26c882303a",
       "sourceNodeId": "506ba549-95e9-4931-b308-0a6e86938994",
-      "targetNodeId": "a7bf26e8-b795-4fb8-8cac-ce5e76d053f2",
+      "targetNodeId": "3d6f0f0e-5b1e-4f3a-9a52-6c2b1f7e4a10",
       "edgeType": "Custom",
       "name": "missing"
+    },
+    {
+      "id": "9a1c5e7b-2f84-4d36-b0e9-6c3a8f2d4b71",
+      "sourceNodeId": "3d6f0f0e-5b1e-4f3a-9a52-6c2b1f7e4a10",
+      "targetNodeId": "c0a4e2d1-7f63-4b8e-9d15-2e8a6b4c9f37",
+      "edgeType": "Custom",
+      "name": "first"
+    },
+    {
+      "id": "4e8b2d6f-0a93-4c17-8e5b-1d7f3a9c2e40",
+      "sourceNodeId": "c0a4e2d1-7f63-4b8e-9d15-2e8a6b4c9f37",
+      "targetNodeId": "a7bf26e8-b795-4fb8-8cac-ce5e76d053f2",
+      "edgeType": "OnSuccess",
+      "name": null
+    },
+    {
+      "id": "b3f7a1c9-5e26-4d80-9b4a-7c2e0f8d6a15",
+      "sourceNodeId": "3d6f0f0e-5b1e-4f3a-9a52-6c2b1f7e4a10",
+      "targetNodeId": "5b9e7c3a-1d42-4f6b-8a0e-9c3d7e2f1b58",
+      "edgeType": "Custom",
+      "name": "retried"
+    },
+    {
+      "id": "6d0e4b8a-9c71-4f25-a3e6-2b5f9d1c7e84",
+      "sourceNodeId": "5b9e7c3a-1d42-4f6b-8a0e-9c3d7e2f1b58",
+      "targetNodeId": "e7d2b9a4-3c58-4e1f-b6a7-0f4c8d2e9a63",
+      "edgeType": "Custom",
+      "name": "Answer"
+    },
+    {
+      "id": "f2c8a6e0-4b97-4d13-8f5c-3a1e7b9d0c26",
+      "sourceNodeId": "e7d2b9a4-3c58-4e1f-b6a7-0f4c8d2e9a63",
+      "targetNodeId": "17252f7c-dddb-4799-973d-980b7320f405",
+      "edgeType": "OnSuccess",
+      "name": null
     }
   ]
 }

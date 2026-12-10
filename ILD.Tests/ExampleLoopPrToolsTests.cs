@@ -60,6 +60,33 @@ public class ExampleLoopPrToolsTests
         }
     }
 
+    [Fact]
+    public void A_pr_description_that_is_not_saved_is_asked_for_once_more_and_then_of_a_person()
+    {
+        using var doc = Loop("Develop.json");
+        var nodes = doc.RootElement.GetProperty("nodes").EnumerateArray().ToDictionary(n => n.GetProperty("id").GetString()!);
+        var edges = doc.RootElement.GetProperty("edges").EnumerateArray().ToList();
+        JsonElement Labelled(string label) => nodes.Values.Single(n => n.GetProperty("label").GetString() == label);
+        JsonElement Next(JsonElement from, string edge) => nodes[edges.Single(e =>
+            e.GetProperty("sourceNodeId").GetString() == from.GetProperty("id").GetString()
+            && (e.GetProperty("name").GetString() ?? e.GetProperty("edgeType").GetString()) == edge).GetProperty("targetNodeId").GetString()!];
+        string? Assigned(JsonElement setVariable, string name) => setVariable.GetProperty("config").GetProperty("assignments").EnumerateArray()
+            .Where(a => a.GetProperty("name").GetString() == name).Select(a => a.GetProperty("value").GetString()).SingleOrDefault();
+
+        var retried = Next(Labelled("Summary Saved?"), "missing");
+        var mark = Next(retried, "first");
+        var person = Next(retried, "retried");
+
+        Assert.Equal("", Assigned(Labelled("Clear Summary"), "summaryRetried"));
+        Assert.Equal("{{Var.summaryRetried}}", retried.GetProperty("config").GetProperty("cases")[0].GetProperty("subject").GetString());
+        Assert.Equal("yes", Assigned(mark, "summaryRetried"));
+        Assert.Equal("Summarize Brief", Next(mark, "OnSuccess").GetProperty("label").GetString());
+        Assert.Equal("Human", person.GetProperty("type").GetString());
+        var save = Next(person, "Answer");
+        Assert.Equal("{{Node.Input}}", Assigned(save, "pr_description"));
+        Assert.Equal("HIL?", Next(save, "OnSuccess").GetProperty("label").GetString());
+    }
+
     [Theory]
     [InlineData("Develop.json")]
     [InlineData("Prototype.json")]
