@@ -58,6 +58,7 @@ public class LoopEngineStartRunEventsTests
         public IEventLogService Events { get; }
         public Mock<ILoopTemplateResolver> Resolver { get; } = new();
         public Mock<IBranchNameOverrideService> Branches { get; } = new();
+        public Mock<IRunChecks> Checks { get; } = new();
         public LoopEngine Engine { get; }
         public Guid RepoId { get; }
         private IWorkItemManager _workItems = null!;
@@ -87,6 +88,7 @@ public class LoopEngineStartRunEventsTests
             services.AddSingleton(_ => _workItems);
             services.AddSingleton(Resolver.Object);
             services.AddSingleton(Branches.Object);
+            services.AddSingleton(Checks.Object);
             services.AddSingleton<IRunNotifier, NoopRunNotifier>();
             services.AddSingleton<INodeExecutorRegistry>(registry);
             var sp = services.BuildServiceProvider();
@@ -198,7 +200,7 @@ public class LoopEngineStartRunEventsTests
     }
 
     [Fact]
-    public async Task A_start_failing_after_its_run_exists_ends_that_run_failed_with_the_reason()
+    public async Task A_start_failing_after_its_run_exists_ends_that_run_failed_with_the_reason_and_stops_its_checks()
     {
         using var rig = new Rig();
         var workItemId = "WI-" + Guid.NewGuid().ToString("N");
@@ -220,6 +222,7 @@ public class LoopEngineStartRunEventsTests
         var failed = Assert.Single(RunTimeline.EndingEvents(rig.Db, run.Id));
         Assert.Equal(EventType.LoopRunFailed, failed.EventType);
         Assert.Contains(cause, failed.Data);
+        rig.Checks.Verify(c => c.CancelRunAsync(run.Id), Times.Once);
     }
 
     public enum PreRun { NoTemplate, AmbiguousTemplates, NoVersion, NoStartNode, BranchTaken }

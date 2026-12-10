@@ -986,6 +986,26 @@ public class RunChecksTests : IDisposable
         Assert.False(Directory.Exists(Path.GetDirectoryName(CheckLogFiles.PathOf(run, execution.Id))));
     }
 
+    /// <summary>The real cleaner over this database, the given checks service and <paramref name="reclaimer"/>.</summary>
+    private IFinishedRunCleaner Cleaner(RunChecks checks, IRunReclaimer reclaimer)
+    {
+        var services = new ServiceCollection();
+        services.AddScoped(_ => _db.OnOwnConnection());
+        services.AddScoped<ILoopRunStore, LoopRunStore>();
+        services.AddScoped<IAdapterSessionSnapshotStore, AdapterSessionSnapshotStore>();
+        services.AddSingleton(reclaimer);
+        services.AddSingleton<IRunChecks>(checks);
+        services.AddRealFinishedRunCleaner();
+        return services.BuildServiceProvider().GetRequiredService<IFinishedRunCleaner>();
+    }
+
+    private async Task EndRunAsync(Guid run, bool pinned = false)
+    {
+        await using var db = _db.OnOwnConnection();
+        await db.LoopRuns.Where(r => r.Id == run).ExecuteUpdateAsync(
+            s => s.SetProperty(r => r.Status, LoopRunStatus.Completed).SetProperty(r => r.Retain, pinned), Ct);
+    }
+
     [Fact]
     public async Task A_run_the_cleaner_removes_lets_go_of_its_locks()
     {
@@ -993,17 +1013,10 @@ public class RunChecksTests : IDisposable
         var checks = Service();
         await checks.RunAsync(run, "all", ct: Ct);
         Assert.True(checks.HeldStateCount > 0);
-        await using (var db = _db.OnOwnConnection())
-            await db.LoopRuns.Where(r => r.Id == run).ExecuteUpdateAsync(s => s.SetProperty(r => r.Status, LoopRunStatus.Completed), Ct);
-        var services = new ServiceCollection();
-        services.AddScoped(_ => _db.OnOwnConnection());
-        services.AddScoped<ILoopRunStore, LoopRunStore>();
-        services.AddScoped<IAdapterSessionSnapshotStore, AdapterSessionSnapshotStore>();
-        services.AddSingleton(Mock.Of<IRunReclaimer>(r => r.ReclaimLocalStateAsync(It.IsAny<LoopRun>()) == Task.FromResult(true)));
-        services.AddSingleton<IRunChecks>(checks);
-        services.AddRealFinishedRunCleaner();
+        await EndRunAsync(run);
 
-        var removed = await services.BuildServiceProvider().GetRequiredService<IFinishedRunCleaner>().RemoveLocalStateAsync(run);
+        var removed = await Cleaner(checks, Mock.Of<IRunReclaimer>(r => r.ReclaimLocalStateAsync(It.IsAny<LoopRun>()) == Task.FromResult(true)))
+            .RemoveLocalStateAsync(run);
 
         Assert.True(removed);
         Assert.Equal(0, checks.HeldStateCount);
@@ -1016,28 +1029,38 @@ public class RunChecksTests : IDisposable
         var checks = Service();
         var running = checks.RunAsync(run, "hanging", ct: Ct);
         await WaitForAsync(() => Count("hanging") == 1);
-        await using (var db = _db.OnOwnConnection())
-            await db.LoopRuns.Where(r => r.Id == run).ExecuteUpdateAsync(s => s.SetProperty(r => r.Status, LoopRunStatus.Completed), Ct);
+        await EndRunAsync(run);
         var reclaimed = new List<CheckExecutionState>();
-        var services = new ServiceCollection();
-        services.AddScoped(_ => _db.OnOwnConnection());
-        services.AddScoped<ILoopRunStore, LoopRunStore>();
-        services.AddScoped<IAdapterSessionSnapshotStore, AdapterSessionSnapshotStore>();
         var reclaimer = new Mock<IRunReclaimer>();
         reclaimer.Setup(r => r.ReclaimLocalStateAsync(It.IsAny<LoopRun>())).Returns(async () =>
         {
             reclaimed.AddRange((await checks.ListAsync(run, "hanging", Ct)).Select(e => e.State));
             return true;
         });
-        services.AddSingleton(reclaimer.Object);
-        services.AddSingleton<IRunChecks>(checks);
-        services.AddRealFinishedRunCleaner();
 
-        Assert.True(await services.BuildServiceProvider().GetRequiredService<IFinishedRunCleaner>().RemoveLocalStateAsync(run));
+        Assert.True(await Cleaner(checks, reclaimer.Object).RemoveLocalStateAsync(run));
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => running);
         Assert.Equal([CheckExecutionState.Cancelled], reclaimed);
         Assert.Equal(0, checks.HeldStateCount);
+    }
+
+    [Fact]
+    public async Task A_pinned_run_that_ends_has_its_check_killed_and_keeps_its_worktree()
+    {
+        var run = NewRun();
+        var checks = Service();
+        var running = checks.RunAsync(run, "hanging", ct: Ct);
+        await WaitForAsync(() => Count("hanging") == 1);
+        await EndRunAsync(run, pinned: true);
+        var reclaimer = new Mock<IRunReclaimer>();
+
+        Assert.False(await Cleaner(checks, reclaimer.Object).RemoveLocalStateAsync(run));
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => running);
+        Assert.Equal(CheckExecutionState.Cancelled, Assert.Single(await checks.ListAsync(run, "hanging", Ct)).State);
+        Assert.Equal(0, checks.HeldStateCount);
+        reclaimer.Verify(r => r.ReclaimLocalStateAsync(It.IsAny<LoopRun>()), Times.Never);
     }
 
     [Fact]

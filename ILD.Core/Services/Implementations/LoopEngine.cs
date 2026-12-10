@@ -269,6 +269,8 @@ public sealed partial class LoopEngine : ILoopEngine
         run.HumanFeedbackReason = HumanFeedbackReasons.RunCrashed;
         await store.UpdateRunAsync(run);
         await TrySafe(run.Id, () => eventLog.AppendAsync(run.Id, EventType.LoopRunFailed, reason));
+        if (_sp.GetService<IRunChecks>() is { } checks)
+            await TrySafe(run.Id, () => checks.CancelRunAsync(run.Id));
         await _notifier.RunStateChangedAsync(run.Id, LoopRunStatus.Running, LoopRunStatus.Failed);
         QueueChange(new WorkItemChange(run.WorkItemId, run.Id, WorkItemChangeKind.Failed, reason));
     }
