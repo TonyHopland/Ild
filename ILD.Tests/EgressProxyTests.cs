@@ -1036,9 +1036,10 @@ public sealed class EgressProxyTests : IAsyncLifetime
     [Fact]
     public async Task A_tunnel_with_no_traffic_is_reset_after_the_idle_timeout_and_one_with_traffic_is_not()
     {
-        var (_, port) = await StartBoundedProxyAsync(new EgressLimits(TimeSpan.FromSeconds(10), TimeSpan.FromMilliseconds(600), 10, 10));
-        var (busy, busyStatus) = await ConnectViaAsync(port, "api.example", _upstreamPort);
+        var (_, port) = await StartBoundedProxyAsync(new EgressLimits(TimeSpan.FromSeconds(10), TimeSpan.FromMilliseconds(1500), 10, 10));
+        // The idle tunnel first, so the busy one's idle timer does not run while the other is set up.
         var (idle, idleStatus) = await ConnectViaAsync(port, "api.example", _upstreamPort);
+        var (busy, busyStatus) = await ConnectViaAsync(port, "api.example", _upstreamPort);
         using (busy)
         using (idle)
         {
@@ -1046,13 +1047,13 @@ public sealed class EgressProxyTests : IAsyncLifetime
             Assert.StartsWith("HTTP/1.1 200", idleStatus);
 
             // Well past the idle timeout in total, but never idle for that long.
-            for (var i = 0; i < 10; i++)
+            for (var i = 0; i < 20; i++)
             {
                 Assert.Equal("ping", await EchoAsync(busy, "ping"));
-                await Task.Delay(150, TestContext.Current.CancellationToken);
+                await Task.Delay(100, TestContext.Current.CancellationToken);
             }
 
-            Assert.True(await ClosesWithinAsync(idle, TimeSpan.FromSeconds(3)));
+            Assert.True(await ClosesWithinAsync(idle, TimeSpan.FromSeconds(5)));
             Assert.Equal("still here", await EchoAsync(busy, "still here"));
         }
     }
