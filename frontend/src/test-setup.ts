@@ -27,10 +27,11 @@ globalThis.ResizeObserver = ResizeObserverStub as unknown as typeof ResizeObserv
 
 // Every test starts signed in with no preferences set: each setting at its
 // default, and nothing sent to the server. A test that needs a choice seeds it.
-// A run panel or an approval reads the run's checks; with no server a real read fails and shows its failure
-// message, which can match what a test looks for (or not) depending on timing. A test about checks spies its own.
 beforeEach(() => {
   seedPreferences();
+  // A run panel or an approval reads the run's checks. With no server that read fails, and
+  // its message could match what a test looks for depending on timing. A test about checks
+  // spies its own.
   vi.spyOn(loopRunService, "getChecks").mockResolvedValue({
     executions: [],
     requests: [],

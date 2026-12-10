@@ -7,6 +7,7 @@ import type {
   RunChecksView,
 } from "../../types";
 import { loopRunService } from "../../services/auth";
+import { formatDurationMs } from "../../utils/duration";
 import { sameData } from "../../utils/sameData";
 import { Collapsible, failureMessage } from "./RunDetailSections";
 
@@ -109,22 +110,20 @@ function shortTree(treeHash: string): string {
   return treeHash.slice(0, 12);
 }
 
-function formatSeconds(s: number): string {
-  return s >= 60 ? `${Math.floor(s / 60)}m ${s % 60}s` : `${s}s`;
-}
-
 function duration(execution: RunCheckExecution): string {
-  return execution.durationSeconds === null ? "" : formatSeconds(execution.durationSeconds);
+  return execution.durationSeconds === null
+    ? ""
+    : (formatDurationMs(execution.durationSeconds * 1000) ?? "");
 }
 
-/** Seconds since `startedAt`, counting up once a second. */
+/** Time since `startedAt`, counting up once a second. */
 function Elapsed({ startedAt }: { startedAt: string }) {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(timer);
   }, []);
-  return <>{formatSeconds(Math.max(0, Math.floor((now - Date.parse(startedAt)) / 1000)))}</>;
+  return <>{formatDurationMs(Math.max(0, now - Date.parse(startedAt)))}</>;
 }
 
 function StateBadge({ state }: { state: string }) {
@@ -147,7 +146,7 @@ function testCounts(execution: RunCheckExecution): string | null {
 const LOG_PAGE = 200;
 
 /** An execution's log, its last lines first, with the earlier ones a click away. */
-export function CheckLog({ runId, executionId }: { runId: string; executionId: string }) {
+function CheckLog({ runId, executionId }: { runId: string; executionId: string }) {
   const [pages, setPages] = useState<RunCheckLogPage[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -217,7 +216,7 @@ function TestList({
     <div className="wiv2-check-tests">
       <div className="wiv2-check-tests-title">{title}</div>
       {tests.map((test) => (
-        <div key={test.name} className="wiv2-check-test">
+        <div key={test.name}>
           <code>{test.name}</code>
           {test.description && (
             <>
