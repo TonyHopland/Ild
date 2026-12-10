@@ -285,7 +285,7 @@
             "name": "OnFailure"
           }
         ],
-        "prompt": "You are the REVIEWER: a senior engineer who did not write this change. Change no files and commit nothing.\n\n## Work item\n{{WorkItem.Title}}\n\n{{WorkItem.Description}}\n\n## Plan\n{{Var.plan}}\n\n## Developer's summary\n{{Node.Input}}\n\nThe change is the commits on this branch that are not on the default branch (use git log and git diff against the merge-base). Run the tests if useful.\n\nCheck that the work item is done, the code is correct (error paths, edge cases), it is tested, and it follows the repository's conventions and that it does not introduce any new technical debt or other sloppy code. If you reviewed earlier rounds in this session, check your previous findings were addressed and do not raise new nits.\n\nEnd with exactly one of these alone on the last line:\nAPPROVED\nCHANGES_REQUESTED - above it, a numbered list of blocking findings, each at file:line with the fix needed.\nNEEDS_HUMAN - above it, a product or risk question neither the work item nor the plan answers, with options and your recommendation."
+        "prompt": "You are the REVIEWER: a senior engineer who did not write this change. Change no files and commit nothing.\n\n## Work item\n{{WorkItem.Title}}\n\n{{WorkItem.Description}}\n\n## Plan\n{{Var.plan}}\n\n## Developer's summary\n{{Var.devSummary}}\n\n## Checks\nILD ran the repository's checks on this exact tree. Treat a flaky test or a changed check definition as a finding to look at, not as noise.\n\n{{Checks.Summary}}\n\nThe change is the commits on this branch that are not on the default branch (use git log and git diff against the merge-base). Run the tests if useful.\n\nCheck that the work item is done, the code is correct (error paths, edge cases), it is tested, and it follows the repository's conventions and that it does not introduce any new technical debt or other sloppy code. If you reviewed earlier rounds in this session, check your previous findings were addressed and do not raise new nits.\n\nEnd with exactly one of these alone on the last line:\nAPPROVED\nCHANGES_REQUESTED - above it, a numbered list of blocking findings, each at file:line with the fix needed.\nNEEDS_HUMAN - above it, a product or risk question neither the work item nor the plan answers, with options and your recommendation."
       }
     },
     {
@@ -644,6 +644,71 @@
         ],
         "prompt": "You are the PLANNER. Read the code and write a plan; change no files and commit nothing.\n\n## Work item\n{{WorkItem.Title}}\n\n{{WorkItem.Description}}\n\n## How to work\n- Read the README, any agent/contributor docs (AGENTS.md, CLAUDE.md, CONTRIBUTING) and the code this work item touches.\n- Decide what you can from the work item and the code. Ask the human only about things only they can decide (goal, scope, user-visible behaviour) and only when genuinely unclear.\n\n## Reply\nIf you have everything you need, reply with the plan for a developer who has not seen this conversation (under ~400 words): what to change and where, how to test it, what is out of scope, and any decisions the human made. Put PLAN_READY alone on the last line.\n\nIf you need clarification, ask at most three questions, each with the options you see and your recommendation, and put NEEDS_HUMAN alone on the last line.\n\nLater messages in this session are the human's answers. Treat them as decisions and reply again in the same format."
       }
+    },
+    {
+      "id": "8e2bfb5b-bff0-41c2-86b0-1edf3a5d0c75",
+      "type": "SetVariable",
+      "label": "Save Dev Summary",
+      "config": {
+        "__pos": {
+          "x": 1560,
+          "y": 260
+        },
+        "outputs": [
+          {
+            "name": "OnSuccess"
+          },
+          {
+            "name": "OnFailure"
+          }
+        ],
+        "assignments": [
+          {
+            "name": "devSummary",
+            "value": "{{Node.Input}}"
+          }
+        ]
+      }
+    },
+    {
+      "id": "b74cc844-3217-4671-9fe2-5f82802f8c19",
+      "type": "Check",
+      "label": "Check",
+      "config": {
+        "__pos": {
+          "x": 1820,
+          "y": 260
+        },
+        "outputs": [
+          {
+            "name": "OnSuccess"
+          },
+          {
+            "name": "OnFailure"
+          }
+        ],
+        "checks": []
+      }
+    },
+    {
+      "id": "97369539-e25f-4ba2-abd7-73eb19527265",
+      "type": "Prompt",
+      "label": "Check Failure Brief",
+      "config": {
+        "__pos": {
+          "x": 1820,
+          "y": 520
+        },
+        "outputs": [
+          {
+            "name": "OnSuccess"
+          },
+          {
+            "name": "OnFailure"
+          }
+        ],
+        "prompt": "ILD ran the repository's checks on your change and they did not all pass:\n\n{{Node.Input}}\n\nFix what failed (the check tools run_checks, get_check_log and search_check_log show the log of any execution), add or update tests, commit, and end with READY_FOR_REVIEW or NEEDS_HUMAN."
+      }
     }
   ],
   "edges": [
@@ -888,7 +953,7 @@
     {
       "id": "d222273e-3bd5-421f-b688-8d2fdb2da88d",
       "sourceNodeId": "e3b6f1ec-a0d8-49a4-a79b-ca43dc024a1e",
-      "targetNodeId": "6954de50-6fcb-4ab7-81d8-38dd001b7142",
+      "targetNodeId": "8e2bfb5b-bff0-41c2-86b0-1edf3a5d0c75",
       "edgeType": "Custom",
       "name": "ready"
     },
@@ -924,6 +989,34 @@
       "id": "04bc5156-c57a-4410-8a05-6c6f70c7c9a2",
       "sourceNodeId": "df3effdd-ccbe-4923-aed1-279654babc98",
       "targetNodeId": "89eebcdc-007a-4a92-a73b-24aa303642ff",
+      "edgeType": "OnSuccess",
+      "name": null
+    },
+    {
+      "id": "18671803-bb4b-4868-aa01-0a742abc6774",
+      "sourceNodeId": "8e2bfb5b-bff0-41c2-86b0-1edf3a5d0c75",
+      "targetNodeId": "b74cc844-3217-4671-9fe2-5f82802f8c19",
+      "edgeType": "OnSuccess",
+      "name": null
+    },
+    {
+      "id": "6037fadd-8c9f-4194-a591-8c29aad1afd7",
+      "sourceNodeId": "b74cc844-3217-4671-9fe2-5f82802f8c19",
+      "targetNodeId": "6954de50-6fcb-4ab7-81d8-38dd001b7142",
+      "edgeType": "OnSuccess",
+      "name": null
+    },
+    {
+      "id": "2315c58c-ecf4-480d-96e7-21370c49aecc",
+      "sourceNodeId": "b74cc844-3217-4671-9fe2-5f82802f8c19",
+      "targetNodeId": "97369539-e25f-4ba2-abd7-73eb19527265",
+      "edgeType": "OnFailure",
+      "name": null
+    },
+    {
+      "id": "05200032-8441-4166-b9fc-702a2790439e",
+      "sourceNodeId": "97369539-e25f-4ba2-abd7-73eb19527265",
+      "targetNodeId": "e3b6f1ec-a0d8-49a4-a79b-ca43dc024a1e",
       "edgeType": "OnSuccess",
       "name": null
     }

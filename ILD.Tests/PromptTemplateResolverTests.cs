@@ -1,3 +1,5 @@
+using ILD.Core.Services.Implementations.Checks;
+using ILD.Data;
 using ILD.Tests.Fakes;
 using ILD.Core.Services.RunHosts.Local;
 using System.Collections.Generic;
@@ -76,6 +78,65 @@ public class PromptTemplateResolverTests
         var name = new string('a', length);
 
         Assert.Equal(expected, PromptPlaceholderRegistry.IsValidVariableName(name));
+    }
+
+    private static readonly CheckNodeResult[] Results =
+    [
+        new("unit", "failed", "tree-unit", "passed 0/1", ["Calc.Adds", "Calc.Subtracts"], [], false),
+        new("e2e.web", "passed", "tree-e2e", "passed 4/5", [], ["Login.Redirects (failed 1/5)"], true),
+        new("lint", CheckResultFields.NotRun, "tree-lint", "", [], [], false),
+    ];
+
+    [Theory]
+    [InlineData("{{Checks.Status}}", "failed")]
+    [InlineData("{{Checks.unit.Status}}", "failed")]
+    [InlineData("{{Checks.UNIT.treehash}}", "tree-unit")]
+    [InlineData("{{Checks.unit.Attempts}}", "passed 0/1")]
+    [InlineData("{{Checks.unit.FailedTests}}", "Calc.Adds, Calc.Subtracts")]
+    [InlineData("{{Checks.unit.FlakyTests}}", "none")]
+    [InlineData("{{Checks.unit.DefinitionChanged}}", "no")]
+    [InlineData("{{Checks.e2e.web.Status}}", "passed")]
+    [InlineData("{{Checks.e2e.web.FlakyTests}}", "Login.Redirects (failed 1/5)")]
+    [InlineData("{{Checks.e2e.web.DefinitionChanged}}", "yes")]
+    [InlineData("{{Checks.lint.Status}}", "not run at current tree")]
+    [InlineData("{{Checks.nope.Status}}", "check 'nope' is not defined")]
+    public void Render_reads_the_check_results(string template, string expected)
+    {
+        Assert.Equal(expected, Resolver.Render(template, new PromptContext(Checks: Results)));
+    }
+
+    [Fact]
+    public void Render_summarizes_every_check_with_its_warnings()
+    {
+        var summary = Resolver.Render("{{Checks.Summary}}", new PromptContext(Checks: Results));
+
+        Assert.Equal(
+            """
+            Checks: failed
+            - unit: failed (passed 0/1, tree tree-unit)
+              Failed tests: Calc.Adds, Calc.Subtracts
+            - e2e.web: passed (passed 4/5, tree tree-e2e)
+              Flaky tests: Login.Redirects (failed 1/5)
+              Warning: definition changed in this branch
+            - lint: not run at current tree (tree tree-lint)
+            """.Replace("\r\n", "\n"),
+            summary);
+    }
+
+    [Fact]
+    public void Render_leaves_text_a_check_result_pulls_in_unexpanded()
+    {
+        var results = new[] { new CheckNodeResult("unit", "failed", "t", "", ["{{Var.secret}}"], [], false) };
+
+        var text = Resolver.Render("{{Checks.unit.FailedTests}}", new PromptContext(Checks: results, RunVariables: new Dictionary<string, string> { ["secret"] = "x" }));
+
+        Assert.Equal("{{Var.secret}}", text);
+    }
+
+    [Fact]
+    public void Render_leaves_check_placeholders_empty_when_the_results_could_not_be_read()
+    {
+        Assert.Equal("[][]", Resolver.Render("[{{Checks.Status}}][{{Checks.unit.Status}}]", new PromptContext()));
     }
 }
 

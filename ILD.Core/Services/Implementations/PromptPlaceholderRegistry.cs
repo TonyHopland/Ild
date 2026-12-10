@@ -1,3 +1,4 @@
+using ILD.Data;
 using System.Text.RegularExpressions;
 
 namespace ILD.Core.Services.Implementations;
@@ -95,10 +96,43 @@ public static class PromptPlaceholderRegistry
         return IsValidVariableName(name);
     }
 
+    /// <summary>A check name: what <c>ild.config.json</c> allows and a <c>{{Checks.&lt;name&gt;.&lt;Field&gt;}}</c> placeholder can hold.</summary>
+    internal static readonly Regex CheckNamePattern =
+        new(@"^[A-Za-z0-9][A-Za-z0-9._-]*$", RegexOptions.Compiled);
+
+    /// <summary>
+    /// True for <c>Checks.Status</c>, <c>Checks.Summary</c> (<paramref name="check"/> null) and <c>Checks.&lt;check&gt;.&lt;Field&gt;</c>
+    /// with a field from <see cref="CheckResultFields.PerCheck"/>. The field follows the last dot, since a check's name may hold dots.
+    /// Whether the check exists is not checked: that is the repository's, not the template's.
+    /// </summary>
+    public static bool TryCheckPlaceholder(string key, out string? check, out string field)
+    {
+        check = null;
+        field = "";
+        if (!key.StartsWith(CheckResultFields.Prefix, StringComparison.OrdinalIgnoreCase)) return false;
+        var rest = key.Substring(CheckResultFields.Prefix.Length);
+        if (CheckResultFields.Overall.Contains(rest, StringComparer.OrdinalIgnoreCase))
+        {
+            field = rest;
+            return true;
+        }
+
+        var dot = rest.LastIndexOf('.');
+        if (dot <= 0) return false;
+        field = rest.Substring(dot + 1);
+        check = rest.Substring(0, dot);
+        return CheckNamePattern.IsMatch(check) && CheckResultFields.PerCheck.Contains(field, StringComparer.OrdinalIgnoreCase);
+    }
+
+    /// <summary>True when <paramref name="template"/> uses a <c>{{Checks.*}}</c> placeholder, so rendering it needs the checks' results.</summary>
+    public static bool UsesChecks(string? template)
+        => !string.IsNullOrEmpty(template)
+           && Pattern.Matches(template).Any(m => TryCheckPlaceholder(m.Groups[1].Value, out _, out _));
+
     /// <summary>
     /// True for any name the resolver knows how to render — a fixed known name,
     /// the <c>WorkTree.File:&lt;rel&gt;</c> prefix, a <c>Var.&lt;name&gt;</c>
-    /// loop variable or a <c>Global.&lt;name&gt;</c> global variable with a valid name.
+    /// loop variable, a <c>Global.&lt;name&gt;</c> global variable with a valid name or a <c>Checks.*</c> placeholder.
     /// Whether such a global exists is not checked: that is the engine's halt.
     /// </summary>
     public static bool IsKnown(string name)
@@ -106,5 +140,6 @@ public static class PromptPlaceholderRegistry
            || name.StartsWith(WorkTreeFilePrefix, StringComparison.OrdinalIgnoreCase)
            || (name.StartsWith(VariablePrefix, StringComparison.OrdinalIgnoreCase)
                && IsValidVariableName(name.Substring(VariablePrefix.Length)))
-           || TryGlobalName(name, out _);
+           || TryGlobalName(name, out _)
+           || TryCheckPlaceholder(name, out _, out _);
 }

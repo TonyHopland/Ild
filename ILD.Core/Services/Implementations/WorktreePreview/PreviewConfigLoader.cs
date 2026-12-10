@@ -78,6 +78,25 @@ internal sealed class PreviewConfigLoader(IRunFiles files)
         return checks;
     }
 
+    /// <summary>
+    /// The checks as written in a config's text, unvalidated and in a case-insensitive dictionary: for comparing a
+    /// definition with another copy of the file, where an invalid or unreadable one simply differs. Empty when the text has none.
+    /// </summary>
+    public static IReadOnlyDictionary<string, CheckConfig> ReadDefinitions(string json)
+    {
+        var checks = new Dictionary<string, CheckConfig>(StringComparer.OrdinalIgnoreCase);
+        if (string.IsNullOrWhiteSpace(json))
+            return checks;
+        try
+        {
+            foreach (var (name, check) in JsonSerializer.Deserialize<IldWorkspaceConfig>(json, JsonOptions)?.Checks ?? [])
+                if (check is not null)
+                    checks[name] = check;
+        }
+        catch (JsonException) { /* an unreadable file defines nothing */ }
+        return checks;
+    }
+
     public static LoadedPreviewConfig RequireConfigured(LoadedPreviewConfig loaded)
         => loaded.Configured && loaded.Config != null
             ? loaded

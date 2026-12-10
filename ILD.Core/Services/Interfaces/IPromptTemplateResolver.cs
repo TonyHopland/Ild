@@ -40,4 +40,5 @@ public sealed record PromptContext(
     string? ConversationHuman = null,
     IReadOnlyDictionary<string, string>? RunVariables = null,
     IReadOnlyDictionary<string, string>? GlobalVariables = null,
-    IReadOnlyDictionary<string, string>? WorkTreeFiles = null);
+    IReadOnlyDictionary<string, string>? WorkTreeFiles = null,
+    IReadOnlyList<ILD.Core.Services.Implementations.Checks.CheckNodeResult>? Checks = null);
