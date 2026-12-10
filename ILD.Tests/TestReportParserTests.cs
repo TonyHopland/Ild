@@ -67,6 +67,38 @@ public class TestReportParserTests
     }
 
     [Fact]
+    public void Xunit_trx_under_the_testing_platform_gives_names_outcomes_durations_and_the_failure()
+    {
+        // Written by `dotnet test --project … --report-xunit-trx`, the form the repository's own dotnet check uses.
+        using var report = Fixture("xunit-mtp.trx");
+
+        var results = TestReportParser.Parse("trx", report);
+
+        Assert.Collection(results,
+            skipped =>
+            {
+                Assert.Equal("Sample.MathTests.IsSkipped", skipped.Name);
+                Assert.Equal(CheckTestOutcome.Skipped, skipped.Outcome);
+                Assert.Null(skipped.Message);
+            },
+            adds =>
+            {
+                Assert.Equal("Sample.MathTests.Adds", adds.Name);
+                Assert.Equal(CheckTestOutcome.Passed, adds.Outcome);
+                Assert.Equal(8, adds.DurationMs);
+                Assert.Null(adds.Message);
+            },
+            fails =>
+            {
+                Assert.Equal("Sample.MathTests.FailsOnPurpose", fails.Name);
+                Assert.Equal(CheckTestOutcome.Failed, fails.Outcome);
+                Assert.Equal(1, fails.DurationMs);
+                Assert.StartsWith("Assert.Equal() Failure: Values differ\nExpected: 3\nActual:   2", fails.Message);
+                Assert.Contains("at Sample.MathTests.FailsOnPurpose() in /work/Sample/T.cs:line 11", fails.Message);
+            });
+    }
+
+    [Fact]
     public void An_error_element_is_a_failure_and_a_long_message_is_trimmed()
     {
         var xml = $"""<testsuite><testcase classname="C" name="t" time="1.5"><error message="boom">{new string('x', 10_000)}</error></testcase></testsuite>""";

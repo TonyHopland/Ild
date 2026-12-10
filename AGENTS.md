@@ -35,7 +35,11 @@ release. Add a tool name to select part of the graph. For example, run
 `vp` is a **global** CLI — invoke it directly. Do NOT reach into `node_modules`
 (`node_modules/.bin/vite-plus`, `node_modules/vite-plus/dist/cli.js`) and do NOT
 use `pnpm vite-plus`/`npm test`/`npx vitest` — those paths do not exist or are
-not wired up here and will only waste time.
+not wired up here and will only waste time. The one exception is a fresh
+checkout without a global `vp` (an ILD run): run `pnpm install` at the repository
+root, then use the repository's own `../node_modules/.bin/vp` from `frontend`.
+In an ILD run, prefer the `frontend` and `dotnet` checks of `ild.config.json`
+(`run_checks`): the `frontend` check installs the dependencies itself.
 
 ```bash
 cd frontend && vp test                 # watch mode
@@ -46,7 +50,7 @@ cd frontend && vp check                # format + lint + type-check
 
 A frontend lint warning fails `vp check` and `vp lint` just as an error does, so fix it rather than suppress it.
 
-.NET tests: `dotnet test ILD.Tests/ILD.Tests.csproj`. A compiler or analyzer warning fails the build in every configuration, so fix it rather than suppress it. The suite ignores ambient `ILD_*`, `AGENT_*` and proxy variables (`ILD.Tests/TestEnvironmentBaseline.cs` clears them); a test that needs one must set it itself and restore it.
+.NET tests: `dotnet test ILD.Tests/ILD.Tests.csproj` (or `dotnet test --project ILD.Tests/ILD.Tests.csproj`, the form CI uses). A compiler or analyzer warning fails the build in every configuration, so fix it rather than suppress it. The suite ignores ambient `ILD_*`, `AGENT_*` and proxy variables (`ILD.Tests/TestEnvironmentBaseline.cs` clears them); a test that needs one must set it itself and restore it.
 
 ## Changelog Entries
 

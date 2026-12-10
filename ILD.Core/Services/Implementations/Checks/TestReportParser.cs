@@ -6,7 +6,7 @@ using ILD.Data.Enums;
 
 namespace ILD.Core.Services.Implementations.Checks;
 
-/// <summary>Reads the per-test results out of the report a check writes: JUnit XML (vitest and most others) or TRX (<c>dotnet test --logger trx</c>).</summary>
+/// <summary>Reads the per-test results out of the report a check writes: JUnit XML (vitest and most others) or TRX (<c>dotnet test --report-xunit-trx</c> under Microsoft.Testing.Platform, or <c>--logger trx</c> under VSTest).</summary>
 public static class TestReportParser
 {
     private static readonly XNamespace Trx = "http://microsoft.com/schemas/VisualStudio/TeamTest/2010";
