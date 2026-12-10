@@ -27,6 +27,8 @@ public sealed class CheckExecutionStore(AppDbContext db) : ICheckExecutionStore
     public async Task<CheckExecution> StartAsync(Guid id, string treeHash, CancellationToken ct = default)
     {
         var execution = await db.CheckExecutions.FirstAsync(c => c.Id == id, ct);
+        if (execution.State is CheckExecutionState.Passed or CheckExecutionState.Failed or CheckExecutionState.Cancelled)
+            throw new InvalidOperationException($"Check execution {id} has ended ({execution.State}) and cannot be started.");
         var previous = await db.CheckExecutions
             .Where(c => c.LoopRunId == execution.LoopRunId && c.Check == execution.Check && c.TreeHash == treeHash
                 && c.DefinitionHash == execution.DefinitionHash && c.Id != id)

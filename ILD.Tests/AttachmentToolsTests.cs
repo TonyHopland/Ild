@@ -105,7 +105,7 @@ public class AttachmentToolsTests
     }
 
     [Fact]
-    public void The_server_offers_one_reading_tool_and_two_that_write_which_only_a_run_is_served()
+    public void The_attachment_tools_are_one_reader_and_two_writers_and_the_run_only_set_is_those_two_with_the_check_tools()
     {
         var names = McpToolInvoker.Names();
 

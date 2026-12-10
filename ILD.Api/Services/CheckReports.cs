@@ -120,7 +120,7 @@ public sealed class CheckReports(IRunChecks checks)
             {
                 var reports = new List<CheckReport>();
                 foreach (var (id, row) in ended.Concat(pending))
-                    reports.Add(row is null ? Unknown(id) : await ReportAsync(runId, row, cached?.GetValueOrDefault(id), ct));
+                    reports.Add(row is null ? Unknown(id) : await ReportAsync(runId, Superseding(row, rows), cached?.GetValueOrDefault(id), ct));
                 var cursor = EncodeCursor(current.Where(c => pending.All(p => p.Id != c.Id)).Select(c => c.Id).Concat(seen ?? []));
                 return new CheckWaitResult(
                     cursor, pending.Count == 0, (int)(DateTime.UtcNow - started).TotalSeconds, reports,
@@ -141,7 +141,14 @@ public sealed class CheckReports(IRunChecks checks)
 
     private static CheckReport Unknown(Guid id)
         => new(id, string.Empty, "unknown", string.Empty, null, null, null, null, null, null, 0, 0, string.Empty,
-            "No such execution in this run: the id is wrong, or the execution was discarded because the tree changed under it. Call run_checks again.");
+            "No such execution in this run: the id is wrong. list_tested_checks shows the executions there are.");
+
+    /// <summary>An execution that was not run because its tree already had a result is reported as the execution that holds it.</summary>
+    private static CheckExecution Superseding(CheckExecution row, Dictionary<Guid, CheckExecution> rows)
+        => row.ReportError is { } note && note.StartsWith(RunChecks.SupersededPrefix, StringComparison.Ordinal)
+            && Guid.TryParse(note[RunChecks.SupersededPrefix.Length..], out var holder) && rows.TryGetValue(holder, out var earlier)
+            ? earlier
+            : row;
 
     private async Task<CheckReport> ReportAsync(Guid runId, CheckExecution row, bool? cached, CancellationToken ct)
     {
@@ -149,8 +156,10 @@ public sealed class CheckReports(IRunChecks checks)
         var finished = row.State is CheckExecutionState.Passed or CheckExecutionState.Failed;
         CheckSummary? summary = finished ? await checks.GetSummaryAsync(runId, row.Check, row.TreeHash, ct) : null;
         var end = row.EndedAt ?? DateTime.UtcNow;
+        // A check that could not be run (a bad cwd, a worktree that never held still) ends Cancelled with the reason.
+        var errored = row.State == CheckExecutionState.Cancelled && row.ReportError is not null;
         return new CheckReport(
-            row.Id, row.Check, row.State.ToString().ToLowerInvariant(), row.TreeHash, cached,
+            row.Id, row.Check, errored ? "error" : row.State.ToString().ToLowerInvariant(), row.TreeHash, cached,
             summary is { Attempts: > 0 } ? summary.Description : null,
             row.ExitCode,
             summary?.Tests.Where(t => t.Status == CheckTestStatus.Failing).Select(t => t.Name).ToList(),
@@ -159,7 +168,7 @@ public sealed class CheckReports(IRunChecks checks)
             (int)Math.Max(0, (end - row.StartedAt).TotalSeconds),
             lines.Count,
             Numbered(lines, Math.Max(1, lines.Count - TailLines + 1), lines.Count),
-            null);
+            errored ? "The check could not be run; reportError says why. Fix that and call run_checks again." : null);
     }
 
     public async Task<CheckLogPage> LogAsync(Guid runId, Guid executionId, int? tail, int? offset, int? limit, CancellationToken ct)
@@ -226,7 +235,7 @@ public sealed class CheckReports(IRunChecks checks)
         {
             return new CheckComparisonReport(name, left, right, await checks.CompareAsync(runId, name, left.TreeHash, right.TreeHash, ct));
         }
-        catch (InvalidOperationException ex)
+        catch (CheckNotTestedException ex)
         {
             var tip = from == "base" || to == "base"
                 ? " \"base\" only finds a tree this run has already tested: ILD does not check out the base branch itself. list_tested_checks shows the trees that were."
@@ -252,11 +261,8 @@ public sealed class CheckReports(IRunChecks checks)
         }
     }
 
-    public async Task<IReadOnlyList<CheckTestedTree>> TestedAsync(Guid runId, string? check, CancellationToken ct)
-    {
-        try { return await checks.ListTestedAsync(runId, check, ct); }
-        catch (InvalidOperationException ex) { throw new CheckRequestException(ex.Message); }
-    }
+    public Task<IReadOnlyList<CheckTestedTree>> TestedAsync(Guid runId, string? check, CancellationToken ct)
+        => checks.ListTestedAsync(runId, check, ct);
 
     private async Task<(CheckExecution Row, List<string> Lines)> ReadAsync(Guid runId, Guid executionId, CancellationToken ct)
     {

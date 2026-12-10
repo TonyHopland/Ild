@@ -59,7 +59,8 @@ public sealed class RunChecks : IRunChecks
     private sealed record Key(Guid RunId, string Check, string TreeHash, string DefinitionHash, Guid? RerunsOf = null);
 
     private sealed record Setup(
-        Guid RunId, string Worktree, string Check, CheckConfig Config, string DefinitionHash, Guid? RepositoryId, string? BaseBranchOverride);
+        Guid RunId, string Worktree, string Check, CheckConfig Config, string DefinitionHash, Guid? RepositoryId, LoopRun Run);
+
 
     private sealed record Flight(CheckExecution Row, Task<CheckExecution> Task);
 
@@ -76,6 +77,9 @@ public sealed class RunChecks : IRunChecks
         _limits = limits ?? RunReadLimits.FromEnvironment();
     }
 
+    /// <summary>What an execution's report error starts with when it was not run because its tree already had a result: the id of the execution that holds it follows.</summary>
+    public const string SupersededPrefix = "superseded by ";
+
     public async Task<CheckExecution> RunAsync(Guid runId, string check, bool rerun = false, CancellationToken ct = default)
         => await (await BeginAsync(runId, check, 0, rerun, ct)).Done.WaitAsync(ct);
 
@@ -87,8 +91,11 @@ public sealed class RunChecks : IRunChecks
         var setup = await PrepareAsync(runId, check, ct);
         var treeHash = await HashTreeAsync(setup, null, ct);
         var key = new Key(runId, setup.Check, treeHash, setup.DefinitionHash);
+        // Taken before anything is queued: a run stopped from here on cancels what is queued, instead of a new token reviving it.
+        CancellationToken runToken;
+        lock (_gate) runToken = TokenOf(runId);
 
-        var (primary, done, cached, joined) = await JoinOrStartAsync(setup, key, rerun, ct);
+        var (primary, done, cached, joined) = await JoinOrStartAsync(setup, key, rerun, runToken, ct);
         if (repeat <= 0)
             return new Begun(new CheckStart([primary], treeHash, cached, joined), done);
 
@@ -103,16 +110,15 @@ public sealed class RunChecks : IRunChecks
         Task<CheckExecution> chain;
         lock (_gate)
         {
-            var token = TokenOf(runId);
             var chainKey = key with { RerunsOf = rows[^1].Id };
-            _inFlight[chainKey] = new Flight(rows[^1], chain = Task.Run(() => RerunAsync(setup, chainKey, done, rows, token), CancellationToken.None));
+            _inFlight[chainKey] = new Flight(rows[^1], chain = Task.Run(() => RerunAsync(setup, chainKey, done, rows, runToken), CancellationToken.None));
         }
         return new Begun(new CheckStart([primary, .. rows], treeHash, false, joined), chain);
     }
 
     /// <summary>The execution already running at the key, or the stored result there, or a new execution (queued before this returns, so it has its id).</summary>
     private async Task<(CheckExecution Row, Task<CheckExecution> Done, bool Cached, bool Joined)> JoinOrStartAsync(
-        Setup setup, Key key, bool rerun, CancellationToken ct)
+        Setup setup, Key key, bool rerun, CancellationToken runToken, CancellationToken ct)
     {
         lock (_gate)
         {
@@ -134,9 +140,8 @@ public sealed class RunChecks : IRunChecks
         {
             if (!_inFlight.TryGetValue(key, out flight!))
             {
-                var token = TokenOf(setup.RunId);
                 // Started on the pool so that an execution that ends at once finds its entry to remove.
-                _inFlight[key] = new Flight(row, Task.Run(() => ExecuteAsync(setup, key, row, rerun, token), CancellationToken.None));
+                _inFlight[key] = new Flight(row, Task.Run(() => ExecuteAsync(setup, key, row, rerun, runToken), CancellationToken.None));
                 return (row, _inFlight[key].Task, false, false);
             }
         }
@@ -154,14 +159,14 @@ public sealed class RunChecks : IRunChecks
     public async Task<string> BaseTreeHashAsync(Guid runId, string check, CancellationToken ct = default)
     {
         var setup = await PrepareAsync(runId, check, ct);
-        var branch = setup.BaseBranchOverride?.Trim();
-        if (string.IsNullOrEmpty(branch) && setup.RepositoryId is { } repositoryId)
+        var repository = new Repository();
+        if (setup.RepositoryId is { } repositoryId)
         {
             using var scope = _scopes.CreateScope();
             if (scope.ServiceProvider.GetService<IProviderStore>() is { } providers)
-                branch = (await providers.GetRepositoryByIdAsync(repositoryId))?.DefaultBranch?.Trim();
+                repository = await providers.GetRepositoryByIdAsync(repositoryId) ?? repository;
         }
-        return await HashTreeAsync(setup, $"origin/{(string.IsNullOrEmpty(branch) ? "main" : branch)}", ct);
+        return await HashTreeAsync(setup, $"origin/{RunBaseBranch.Resolve(setup.Run, repository)}", ct);
     }
 
     public async Task<IReadOnlyList<CheckTestedTree>> ListTestedAsync(Guid runId, string? check = null, CancellationToken ct = default)
@@ -171,7 +176,7 @@ public sealed class RunChecks : IRunChecks
         var tested = new List<CheckTestedTree>();
         foreach (var name in names)
         {
-            var own = executions.Where(e => e.Check == name).ToList();
+            var own = executions.Where(e => e.Check == name && !(e.ReportError?.StartsWith(SupersededPrefix, StringComparison.Ordinal) ?? false)).ToList();
             if (own.Count == 0) continue;
             var current = await TryHashAsync(() => CurrentTreeHashAsync(runId, name, ct));
             var baseHash = await TryHashAsync(() => BaseTreeHashAsync(runId, name, ct));
@@ -238,9 +243,9 @@ public sealed class RunChecks : IRunChecks
         var from = AtLatestDefinition(await store.ListWithResultsAsync(runId, check, fromHash, ct));
         var to = AtLatestDefinition(await store.ListWithResultsAsync(runId, check, toHash, ct));
         if (from.Count == 0)
-            throw new InvalidOperationException($"Check '{check}' has no finished execution at tree {fromHash}.");
+            throw new CheckNotTestedException(check, fromHash);
         if (to.Count == 0)
-            throw new InvalidOperationException($"Check '{check}' has no finished execution at tree {toHash}.");
+            throw new CheckNotTestedException(check, toHash);
         return CheckResultAnalysis.Compare(CheckResultAnalysis.Summarize(from), CheckResultAnalysis.Summarize(to));
     }
 
@@ -339,7 +344,7 @@ public sealed class RunChecks : IRunChecks
         var config = checks[name];
         return new Setup(
             runId, run.WorktreePath!, name, config, DefinitionHashOf(config),
-            await RunRepository.IdOfAsync(run, sp.GetRequiredService<IWorkItemManager>()), run.BaseBranchOverride);
+            await RunRepository.IdOfAsync(run, sp.GetRequiredService<IWorkItemManager>()), run);
     }
 
     private static string DefinitionHashOf(CheckConfig config)
@@ -379,12 +384,10 @@ public sealed class RunChecks : IRunChecks
         }
         catch (Exception ex)
         {
-            // What was queued and never ran: marked cancelled when the run was, otherwise removed.
+            // What was queued and never ran is ended, with the reason when it was not the run being stopped.
             foreach (var row in rows.Skip(next + 1))
-            {
-                if (ex is OperationCanceledException) await FinishAfterFailureAsync(row.Id, CheckExecutionState.Cancelled);
-                else await ForgetAsync(row);
-            }
+                await FinishAfterFailureAsync(
+                    row.Id, CheckExecutionState.Cancelled, ex is OperationCanceledException ? null : $"Not run: an earlier attempt failed: {ex.Message}");
             if (ex is OperationCanceledException && next < rows.Count)
                 await FinishAfterFailureAsync(rows[next].Id, CheckExecutionState.Cancelled);
             throw;
@@ -419,7 +422,8 @@ public sealed class RunChecks : IRunChecks
                     treeHash = next ?? await HashTreeAsync(commands, setup, runToken);
                     if (!rerun && await store.FindFinishedAsync(setup.RunId, setup.Check, treeHash, setup.DefinitionHash, runToken) is { } earlier)
                     {
-                        await DiscardAsync(store, row!);
+                        // The id handed out stays, pointing at the execution that holds the result.
+                        await FinishAfterFailureAsync(row!.Id, CheckExecutionState.Cancelled, SupersededPrefix + earlier.Id);
                         row = null;
                         return earlier;
                     }
@@ -443,8 +447,6 @@ public sealed class RunChecks : IRunChecks
                     _log.LogInformation("The tree of run {RunId} changed while check {Check} ran; running it again", setup.RunId, setup.Check);
                     next = after;
                 }
-                await DiscardAsync(store, row!);
-                row = null;
                 throw new InvalidOperationException(
                     $"Check '{setup.Check}' was not reported: the worktree kept changing while it ran ({MaxTreeTries} tries).");
             }
@@ -459,10 +461,11 @@ public sealed class RunChecks : IRunChecks
                 await FinishAfterFailureAsync(row.Id, CheckExecutionState.Cancelled);
             throw;
         }
-        catch when (row is not null)
+        catch (Exception ex) when (row is not null)
         {
-            // Not a result of the suite (it never started, or could not be hashed): nothing to keep or to serve as a hit.
-            await ForgetAsync(row);
+            // Not a result of the suite (it never started, or could not be hashed): the execution ends with the reason, which is no hit, and the caller waiting on its id reads it.
+            _log.LogWarning(ex, "Check {Check} of run {RunId} could not be run", setup.Check, setup.RunId);
+            await FinishAfterFailureAsync(row.Id, CheckExecutionState.Cancelled, ex.Message);
             throw;
         }
         finally
@@ -598,12 +601,12 @@ public sealed class RunChecks : IRunChecks
         }
     }
 
-    private async Task FinishAfterFailureAsync(Guid id, CheckExecutionState state)
+    private async Task FinishAfterFailureAsync(Guid id, CheckExecutionState state, string? reportError = null)
     {
         try
         {
             using var scope = _scopes.CreateScope();
-            await scope.ServiceProvider.GetRequiredService<ICheckExecutionStore>().FinishAsync(id, state, null, CancellationToken.None);
+            await scope.ServiceProvider.GetRequiredService<ICheckExecutionStore>().FinishAsync(id, state, null, CancellationToken.None, null, reportError);
         }
         catch (Exception ex) when (ex is DbException or DbUpdateException)
         {

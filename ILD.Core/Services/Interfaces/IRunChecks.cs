@@ -15,7 +15,7 @@ public interface IRunChecks
     /// The execution of <paramref name="check"/> at the worktree as it is now: the result already stored for that
     /// tree and check definition, the execution already running for it (joined), or a new one run in the run's
     /// container. <paramref name="rerun"/> runs again even when a result is stored, which adds an attempt. A tree that
-    /// changes while the check runs makes the execution belong to no tree, so it is discarded and run again.
+    /// changes while the check runs makes the result belong to no tree, so the same execution (and id) is run again at the new tree. One that cannot be run ends Cancelled with the reason in its report error.
     /// Cancelling <paramref name="ct"/> stops the wait, not the execution; the run owns that.
     /// </summary>
     /// <exception cref="InvalidOperationException">The check is not defined or is invalid, could not be started, or the tree kept changing.</exception>
@@ -62,7 +62,7 @@ public interface IRunChecks
     /// Which tests started failing, started passing, fail at both trees, or are flaky at either, between two trees the
     /// check was run at. A test fails at a tree when it failed in every attempt there.
     /// </summary>
-    /// <exception cref="InvalidOperationException">The check has no finished execution at one of the trees.</exception>
+    /// <exception cref="CheckNotTestedException">The check has no finished execution at one of the trees.</exception>
     Task<CheckComparison> CompareAsync(Guid runId, string check, string fromHash, string toHash, CancellationToken ct = default);
 
     /// <summary>The log of an execution of the run, readable while it runs; null when there is none.</summary>
@@ -86,3 +86,7 @@ public sealed record CheckStart(IReadOnlyList<CheckExecution> Executions, string
 public sealed record CheckTestedTree(
     string Check, string TreeHash, IReadOnlyList<string> Labels, Guid LatestExecutionId, CheckExecutionState State,
     int Attempts, int PassedAttempts, DateTime LastAt);
+
+/// <summary>The check has no finished execution at a tree a comparison needs.</summary>
+public sealed class CheckNotTestedException(string check, string treeHash)
+    : InvalidOperationException($"Check '{check}' has no finished execution at tree {treeHash}.");

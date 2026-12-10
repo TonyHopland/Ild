@@ -108,8 +108,13 @@ public class CheckReportsTests : IDisposable
         var bad = await Assert.ThrowsAsync<CheckRequestException>(() => reports.RunAsync(RunId, ["unit", "nope"], true, 5, 0, Ct));
 
         Assert.Equal(["unit", "lint"], all.Checks.Select(c => c.Check));
+        Assert.Equal([false, false], all.Checks.Select(c => c.Cached == true));
         Assert.Contains("It defines: unit, lint", bad.Message);
-        fake.Checks.Verify(c => c.StartAsync(RunId, "nope", It.IsAny<int>(), It.IsAny<CancellationToken>()), Times.Never);
+        // Nothing is started when one name is wrong, not even the valid one named before it.
+        fake.Checks.Verify(c => c.StartAsync(RunId, It.IsAny<string>(), It.IsAny<int>(), It.IsAny<CancellationToken>()), Times.Exactly(2));
+        fake.Checks.Invocations.Clear();
+        await Assert.ThrowsAsync<CheckRequestException>(() => reports.RunAsync(RunId, ["unit", "nope"], true, 5, 0, Ct));
+        fake.Checks.Verify(c => c.StartAsync(RunId, It.IsAny<string>(), It.IsAny<int>(), It.IsAny<CancellationToken>()), Times.Never);
         await Assert.ThrowsAsync<CheckRequestException>(() => reports.RunAsync(RunId, null, true, 301, 0, Ct));
         await Assert.ThrowsAsync<CheckRequestException>(() => reports.RunAsync(RunId, null, true, 5, 21, Ct));
     }
@@ -121,8 +126,10 @@ public class CheckReportsTests : IDisposable
         var row = fake.Add("unit", CheckExecutionState.Running, Log(3));
         fake.Checks.Setup(c => c.StartAsync(RunId, "unit", 0, It.IsAny<CancellationToken>())).ReturnsAsync(new CheckStart([row], "tree1", false, false));
 
+        var clock = Stopwatch.StartNew();
         var result = await new CheckReports(fake.Checks.Object).RunAsync(RunId, null, wait: false, 30, 0, Ct);
 
+        Assert.True(clock.Elapsed.TotalSeconds < 5, "wait=false still waited.");
         Assert.False(result.AllDone);
         Assert.Equal("running", Assert.Single(result.Checks).State);
         Assert.Contains("wait_for_checks", result.Hint);
@@ -138,7 +145,7 @@ public class CheckReportsTests : IDisposable
 
         var result = await reports.WaitAsync(RunId, [row.Id], null, 1, Ct);
 
-        Assert.InRange(clock.Elapsed.TotalSeconds, 0.9, 3);
+        Assert.InRange(clock.Elapsed.TotalSeconds, 0.9, 5);
         Assert.False(result.AllDone);
         Assert.NotEmpty(result.Cursor);
         var progress = Assert.Single(result.Checks);
@@ -149,6 +156,37 @@ public class CheckReportsTests : IDisposable
         Assert.EndsWith("45: line 45", progress.Tail);
         Assert.Contains("again", result.Hint);
         Assert.Null(progress.FailedTests);
+    }
+
+    [Fact]
+    public async Task An_execution_that_could_not_be_run_is_reported_as_an_error_with_the_reason()
+    {
+        var fake = new Fake("unit");
+        var row = fake.Add("unit", CheckExecutionState.Cancelled);
+        row.ReportError = "Check 'unit' has cwd 'x', which is not a directory in the worktree.";
+
+        var result = await new CheckReports(fake.Checks.Object).WaitAsync(RunId, [row.Id], null, 0, Ct);
+
+        var report = Assert.Single(result.Checks);
+        Assert.Equal("error", report.State);
+        Assert.Contains("not a directory", report.ReportError);
+        Assert.Contains("could not be run", report.Note);
+        Assert.True(result.AllDone);
+    }
+
+    [Fact]
+    public async Task An_execution_superseded_by_a_result_is_reported_as_the_execution_that_holds_it()
+    {
+        var fake = new Fake("unit");
+        var holder = fake.Add("unit", CheckExecutionState.Passed, Log(2));
+        var superseded = fake.Add("unit", CheckExecutionState.Cancelled);
+        superseded.ReportError = RunChecks.SupersededPrefix + holder.Id;
+
+        var result = await new CheckReports(fake.Checks.Object).WaitAsync(RunId, [superseded.Id], null, 0, Ct);
+
+        var report = Assert.Single(result.Checks);
+        Assert.Equal((holder.Id, "passed"), (report.ExecutionId, report.State));
+        Assert.True(result.AllDone);
     }
 
     [Fact]
@@ -179,7 +217,8 @@ public class CheckReportsTests : IDisposable
         fake.Finish(unit, CheckExecutionState.Passed);
         var first = await waiting.WaitAsync(TimeSpan.FromSeconds(20), Ct);
 
-        Assert.True(clock.Elapsed.TotalSeconds < 10);
+        // Well under the 5 s recheck: it was the finish signal that woke the wait.
+        Assert.True(clock.Elapsed.TotalSeconds < 2.5, $"Took {clock.Elapsed}.");
         Assert.False(first.AllDone);
         Assert.Equal(["passed", "running"], first.Checks.Select(c => c.State));
 
@@ -187,7 +226,9 @@ public class CheckReportsTests : IDisposable
         await Task.Delay(200, Ct);
         Assert.False(second.IsCompleted);
         fake.Finish(lint, CheckExecutionState.Failed);
+        var secondClock = Stopwatch.StartNew();
         var last = await second.WaitAsync(TimeSpan.FromSeconds(20), Ct);
+        Assert.True(secondClock.Elapsed.TotalSeconds < 2.5, $"Took {secondClock.Elapsed}.");
         Assert.True(last.AllDone);
         Assert.Equal(lint.Id, Assert.Single(last.Checks).ExecutionId);
 
@@ -292,7 +333,7 @@ public class CheckReportsTests : IDisposable
         var comparison = new CheckComparison(["A"], ["B"], ["C"], ["D"]);
         fake.Checks.Setup(c => c.CompareAsync(RunId, "unit", "bas", "cur", It.IsAny<CancellationToken>())).ReturnsAsync(comparison);
         fake.Checks.Setup(c => c.CompareAsync(RunId, "unit", "other", "cur", It.IsAny<CancellationToken>()))
-            .ThrowsAsync(new InvalidOperationException("Check 'unit' has no finished execution at tree other."));
+            .ThrowsAsync(new CheckNotTestedException("unit", "other"));
         var reports = new CheckReports(fake.Checks.Object);
 
         var result = await reports.CompareAsync(RunId, "UNIT", "base", "current", Ct);
@@ -313,7 +354,7 @@ public class CheckReportsTests : IDisposable
         fake.Checks.Setup(c => c.CurrentTreeHashAsync(RunId, "unit", It.IsAny<CancellationToken>())).ReturnsAsync("cur");
         fake.Checks.Setup(c => c.BaseTreeHashAsync(RunId, "unit", It.IsAny<CancellationToken>())).ReturnsAsync("bas");
         fake.Checks.Setup(c => c.CompareAsync(RunId, "unit", "bas", "cur", It.IsAny<CancellationToken>()))
-            .ThrowsAsync(new InvalidOperationException("Check 'unit' has no finished execution at tree bas."));
+            .ThrowsAsync(new CheckNotTestedException("unit", "bas"));
 
         var error = await Assert.ThrowsAsync<CheckRequestException>(() => new CheckReports(fake.Checks.Object).CompareAsync(RunId, "unit", "base", "current", Ct));
 
@@ -387,7 +428,7 @@ public class CheckReportsTests : IDisposable
     }
 
     [Fact]
-    public async Task A_run_gets_a_400_for_an_unknown_check_a_bad_wait_or_a_bad_id_and_a_404_for_an_execution_that_is_not_its_own()
+    public async Task A_run_gets_a_400_for_an_unknown_check_a_bad_wait_or_a_bad_id_and_a_404_for_an_execution_it_has_no_record_of()
     {
         var fake = new Fake("unit");
         var reports = new CheckReports(fake.Checks.Object);

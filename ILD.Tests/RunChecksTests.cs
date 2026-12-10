@@ -47,6 +47,7 @@ public class RunChecksTests : IDisposable
             ["changes-once"] = new { command = $"echo x >> {Quote("changes-once.count")}; [ -f changed.txt ] || echo new > changed.txt" },
             ["changes-always"] = new { command = $"echo x >> {Quote("changes-always.count")}; echo $RANDOM >> churn.txt" },
             ["noisy"] = new { command = $"head -c 200 /dev/zero | tr '\\0' A; echo; while [ ! -f {Quote("go")} ]; do sleep 0.05; done; echo END" },
+            ["bad-cwd"] = new { command = "true", cwd = "missing" },
             ["chatty"] = new { command = $"for i in 1 2 3 4 5 6 7 8 9 10; do echo \"line $i\"; done; echo \"error: boom\"; while [ ! -f {Quote("go")} ]; do sleep 0.05; done; echo finished" },
             ["flaky"] = new
             {
@@ -354,7 +355,7 @@ public class RunChecksTests : IDisposable
         Assert.Equal("passed 0/2", summary.Description);
         Assert.All(summary.Tests, t => Assert.NotEqual(CheckTestStatus.Flaky, t.Status));
         Assert.Contains(summary.Tests, t => t.Status == CheckTestStatus.Failing);
-        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => checks.CompareAsync(run, "junit-report", first.TreeHash, "0000", Ct));
+        var error = await Assert.ThrowsAsync<CheckNotTestedException>(() => checks.CompareAsync(run, "junit-report", first.TreeHash, "0000", Ct));
         Assert.Contains("no finished execution at tree 0000", error.Message);
         var same = await checks.CompareAsync(run, "junit-report", first.TreeHash, first.TreeHash, Ct);
         Assert.Equal(["src/sample.test.ts.math > fails on purpose"], same.FailingInBoth);
@@ -499,10 +500,14 @@ public class RunChecksTests : IDisposable
         var run = NewRun();
         var checks = Service();
 
+        var clock = Stopwatch.StartNew();
         var first = await checks.StartAsync(run, "gated", ct: Ct);
         await WaitForAsync(() => Count("gated") == 1);
         var second = await checks.StartAsync(run, "gated", ct: Ct);
 
+        // Both returned while the check was still blocked on its go file.
+        Assert.False(File.Exists(Path.Combine(_outside, "go")));
+        Assert.True(clock.Elapsed.TotalSeconds < 20);
         Assert.False(first.Joined);
         Assert.True(second.Joined);
         Assert.False(second.Cached);
@@ -526,6 +531,10 @@ public class RunChecksTests : IDisposable
         await WaitUntilFinishedAsync(checks, run, start.Executions[^1].Id);
         var attempts = await checks.ListAsync(run, "flaky", Ct);
         Assert.Equal([1, 2, 3], attempts.Select(a => a.Attempt));
+        // One after another: each started only once the one before had ended.
+        Assert.Equal(attempts.Select(a => a.Id), start.Executions.Select(e => e.Id));
+        for (var i = 1; i < attempts.Count; i++)
+            Assert.True(attempts[i].StartedAt >= attempts[i - 1].EndedAt, "An attempt started before the one before it ended.");
         Assert.All(attempts, a => Assert.Equal(start.TreeHash, a.TreeHash));
         Assert.Equal(3, Count("flaky"));
         var summary = await checks.GetSummaryAsync(run, "flaky", start.TreeHash, Ct);
@@ -612,6 +621,73 @@ public class RunChecksTests : IDisposable
     }
 
     [Fact]
+    public async Task A_check_that_cannot_be_run_ends_with_the_reason_under_the_id_it_was_given()
+    {
+        var run = NewRun();
+        var checks = Service();
+
+        var start = await checks.StartAsync(run, "bad-cwd", ct: Ct);
+
+        await WaitForAsync(() => checks.ListAsync(run, ct: Ct).GetAwaiter().GetResult() is [{ State: CheckExecutionState.Cancelled }]);
+        var row = Assert.Single(await checks.ListAsync(run, ct: Ct));
+        Assert.Equal(start.Executions[0].Id, row.Id);
+        Assert.Contains("not a directory", row.ReportError);
+        var report = Assert.Single((await new ILD.Api.Services.CheckReports(checks).WaitAsync(run, [row.Id], null, 0, Ct)).Checks);
+        Assert.Equal("error", report.State);
+        Assert.Contains("not a directory", report.ReportError);
+    }
+
+    [Fact]
+    public async Task A_queued_execution_whose_tree_gets_a_result_meanwhile_is_reported_as_the_execution_that_holds_it()
+    {
+        var run = NewRun();
+        var checks = Service();
+        var first = await checks.StartAsync(run, "gated", ct: Ct);
+        await WaitForAsync(() => Count("gated") == 1);
+        Edit("src/code.txt", "edited\n");
+        var second = await checks.StartAsync(run, "gated", ct: Ct);
+        // Back at the first tree before the first execution ends: the second one finds that result waiting for it.
+        Edit("src/code.txt", "code\n");
+        File.WriteAllText(Path.Combine(_outside, "go"), "");
+
+        await WaitUntilFinishedAsync(checks, run, first.Executions[0].Id);
+        await WaitForAsync(() => checks.ListAsync(run, ct: Ct).GetAwaiter().GetResult().All(e => e.State != CheckExecutionState.Queued));
+
+        Assert.NotEqual(first.Executions[0].Id, second.Executions[0].Id);
+        var row = (await checks.ListAsync(run, ct: Ct)).Single(e => e.Id == second.Executions[0].Id);
+        Assert.Equal(CheckExecutionState.Cancelled, row.State);
+        Assert.Equal(RunChecks.SupersededPrefix + first.Executions[0].Id, row.ReportError);
+        Assert.Equal(1, Count("gated"));
+        var report = Assert.Single((await new ILD.Api.Services.CheckReports(checks).WaitAsync(run, [row.Id], null, 0, Ct)).Checks);
+        Assert.Equal((first.Executions[0].Id, "passed"), (report.ExecutionId, report.State));
+        Assert.DoesNotContain(await checks.ListTestedAsync(run, ct: Ct), t => t.LatestExecutionId == row.Id);
+    }
+
+    [Fact]
+    public async Task The_log_of_a_running_check_is_tailed_and_searched_by_line_through_the_reports()
+    {
+        var run = NewRun();
+        var checks = Service();
+        var reports = new ILD.Api.Services.CheckReports(checks);
+        var start = await checks.StartAsync(run, "chatty", ct: Ct);
+        var id = start.Executions[0].Id;
+        await WaitForAsync(() => checks.ReadLogAsync(run, id, Ct).GetAwaiter().GetResult()?.Contains("error: boom") == true);
+
+        var tail = await reports.LogAsync(run, id, 2, null, null, Ct);
+        var page = await reports.LogAsync(run, id, null, 3, 2, Ct);
+        var search = await reports.SearchAsync(run, id, "^error", 1, 5, Ct);
+
+        Assert.Equal("running", tail.State);
+        Assert.Equal("10: line 10\n11: error: boom", tail.Text);
+        Assert.Equal("3: line 3\n4: line 4", page.Text);
+        Assert.Equal(11, Assert.Single(search.Found).Line);
+        Assert.Equal("  10: line 10\n> 11: error: boom", search.Found[0].Context);
+        File.WriteAllText(Path.Combine(_outside, "go"), "");
+        await WaitUntilFinishedAsync(checks, run, id);
+        Assert.EndsWith("12: finished", (await reports.LogAsync(run, id, 1, null, null, Ct)).Text);
+    }
+
+    [Fact]
     public async Task Requests_for_a_check_already_running_at_the_same_tree_join_it()
     {
         var run = NewRun();
@@ -657,7 +733,7 @@ public class RunChecksTests : IDisposable
     }
 
     [Fact]
-    public async Task A_tree_that_never_holds_still_is_given_up_on_and_leaves_nothing_behind()
+    public async Task A_tree_that_never_holds_still_is_given_up_on_and_the_execution_ends_with_the_reason()
     {
         var run = NewRun();
         var checks = Service();
@@ -666,7 +742,11 @@ public class RunChecksTests : IDisposable
 
         Assert.Contains("kept changing", error.Message);
         Assert.Equal(RunChecks.MaxTreeTries, Count("changes-always"));
-        Assert.Empty(await checks.ListAsync(run, ct: Ct));
+        // The id the caller was given stays, ended without a result: it is no hit and says why.
+        var row = Assert.Single(await checks.ListAsync(run, ct: Ct));
+        Assert.Equal(CheckExecutionState.Cancelled, row.State);
+        Assert.Contains("kept changing", row.ReportError);
+        Assert.Null(await _services.CreateScope().ServiceProvider.GetRequiredService<ICheckExecutionStore>().FindFinishedAsync(run, "changes-always", row.TreeHash, row.DefinitionHash, Ct));
     }
 
     [Fact]
