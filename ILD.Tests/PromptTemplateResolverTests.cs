@@ -134,9 +134,9 @@ public class PromptTemplateResolverTests
     }
 
     [Fact]
-    public void Render_leaves_check_placeholders_empty_when_the_results_could_not_be_read()
+    public void Render_marks_check_placeholders_unavailable_when_the_results_could_not_be_read()
     {
-        Assert.Equal("[][]", Resolver.Render("[{{Checks.Status}}][{{Checks.unit.Status}}]", new PromptContext()));
+        Assert.Equal($"[{CheckNodeResults.Unavailable}][{CheckNodeResults.Unavailable}]", Resolver.Render("[{{Checks.Status}}][{{Checks.unit.Status}}]", new PromptContext()));
     }
 }
 

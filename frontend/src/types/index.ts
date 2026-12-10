@@ -888,6 +888,8 @@ export interface RunCheckWarning {
 export interface RunChecksView {
   executions: RunCheckExecution[];
   current: RunCheckCurrent[];
+  /** Why the checks at the current tree could not be read; null when they were. No warnings then is not "nothing to warn about". */
+  currentError: string | null;
   warnings: RunCheckWarning[];
 }
 

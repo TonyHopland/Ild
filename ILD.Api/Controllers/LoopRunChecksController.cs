@@ -22,10 +22,12 @@ public class LoopRunChecksController(IRunChecks checks, ILoopRunStore runs) : Co
             return NotFound();
 
         var executions = await checks.ListAsync(runId, ct: ct);
-        // A run whose worktree is gone, or whose config cannot be read, has its history but no current tree to report on.
-        IReadOnlyList<CheckNodeResult> current;
+        // A run whose worktree is gone, or whose config or base branch cannot be read, has its history but no current tree to report on:
+        // currentError says so, so that no warnings is never mistaken for nothing to warn about.
+        IReadOnlyList<CheckNodeResult> current = [];
+        string? currentError = null;
         try { current = await CheckNodeResults.ReadAsync(checks, runId, ct: ct); }
-        catch (InvalidOperationException) { current = []; }
+        catch (InvalidOperationException ex) { currentError = ex.Message; }
 
         return Ok(new
         {
@@ -42,6 +44,7 @@ public class LoopRunChecksController(IRunChecks checks, ILoopRunStore runs) : Co
                 endedAt = e.EndedAt,
                 durationSeconds = e.EndedAt is { } end ? (int)Math.Max(0, (end - e.StartedAt).TotalSeconds) : (int?)null,
             }),
+            currentError,
             current = current.Select(c => new
             {
                 check = c.Check,

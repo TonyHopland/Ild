@@ -8,8 +8,10 @@ import { Collapsible, failureMessage } from "./RunDetailSections";
  * worktree's current tree. Read again when `progress` changes (the run moved on),
  * so a check that finished meanwhile shows; a failed read leaves nothing shown.
  */
-function useRunChecks(runId: string, progress: string): RunChecksView | null {
-  const [read, setRead] = useState<{ runId: string; view: RunChecksView } | null>(null);
+type ChecksRead = { runId: string; view: RunChecksView } | { runId: string; failed: string };
+
+function useRunChecks(runId: string, progress: string): ChecksRead | null {
+  const [read, setRead] = useState<ChecksRead | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -17,9 +19,9 @@ function useRunChecks(runId: string, progress: string): RunChecksView | null {
       (view) => {
         if (!cancelled) setRead({ runId, view });
       },
-      () => {
-        // The warnings and the history are extras: a failed read must not hide the answer they sit beside.
-        if (!cancelled) setRead(null);
+      (error: unknown) => {
+        if (!cancelled)
+          setRead({ runId, failed: failureMessage(error, "The checks could not be read.") });
       },
     );
     return () => {
@@ -27,7 +29,7 @@ function useRunChecks(runId: string, progress: string): RunChecksView | null {
     };
   }, [runId, progress]);
 
-  return read?.runId === runId ? read.view : null;
+  return read?.runId === runId ? read : null;
 }
 
 /**
@@ -36,13 +38,20 @@ function useRunChecks(runId: string, progress: string): RunChecksView | null {
  * PR approval; it never blocks one.
  */
 export function CheckWarnings({ runId }: { runId: string }) {
-  const view = useRunChecks(runId, "");
-  if (!view || view.warnings.length === 0) return null;
+  const read = useRunChecks(runId, "");
+  if (!read) return null;
+  // A read that failed says so: no warnings would otherwise look like nothing to warn about.
+  const unread = "failed" in read ? read.failed : read.view.currentError;
+  const warnings = "failed" in read ? [] : read.view.warnings;
+  if (!unread && warnings.length === 0) return null;
   return (
     <div className="wiv2-check-warnings" role="alert" aria-label="Check warnings">
       <div className="wiv2-check-warnings-title">Check warnings</div>
+      {unread && (
+        <div>Flaky tests and changed check definitions could not be checked: {unread}</div>
+      )}
       <ul>
-        {view.warnings.map((warning) => (
+        {warnings.map((warning) => (
           <li key={`${warning.check}:${warning.text}`}>
             <strong>{warning.check}</strong>: {warning.text}
           </li>
@@ -120,12 +129,16 @@ function ExecutionRow({ runId, execution }: { runId: string; execution: RunCheck
  * history is for people; an agent reads results through the check tools.
  */
 export function RunChecksSection({ runId, progress }: { runId: string; progress: string }) {
-  const view = useRunChecks(runId, progress);
+  const read = useRunChecks(runId, progress);
+  const view = read && "view" in read ? read.view : null;
   // An execution passed over for a stored result is the same attempt as the one that holds it.
   const executions = view?.executions.filter((e) => e.supersededById === null) ?? [];
   if (!view || executions.length === 0) return null;
   return (
     <Collapsible title={`Checks (${executions.length})`}>
+      {view.currentError && (
+        <div className="wiv2-run-hint">Current results unavailable: {view.currentError}</div>
+      )}
       {view.warnings.length > 0 && (
         <div className="wiv2-check-warnings" role="alert" aria-label="Check warnings">
           <ul>

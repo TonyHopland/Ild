@@ -86,14 +86,14 @@ public sealed class PromptRenderingService : IPromptRenderingService
             globals = (await _globals.GetAllAsync())
                 .ToDictionary(g => g.Name, g => g.Value, StringComparer.OrdinalIgnoreCase);
 
-        // Read only when the template asks, since it hashes the worktree. Best-effort, but never silent.
+        // Read only when the template asks, since it hashes the worktree. A failed read renders a visible marker, never nothing.
         IReadOnlyList<CheckNodeResult>? checkResults = null;
         if (_checks is not null && PromptPlaceholderRegistry.UsesChecks(template))
         {
             try { checkResults = await CheckNodeResults.ReadAsync(_checks, runId); }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
-                _logger?.LogWarning(ex, "Run {RunId}: check results could not be read; Checks placeholders render empty", runId);
+                _logger?.LogWarning(ex, "Run {RunId}: check results could not be read; Checks placeholders render as unavailable", runId);
             }
         }
 

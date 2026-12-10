@@ -159,11 +159,13 @@ public sealed class RunChecks : IRunChecks
         return await HashTreeAsync(setup, await BaseRefAsync(setup), ct);
     }
 
-    // Prints the config file as the base branch holds it (nothing when it holds none); exits 3 when the worktree does not know the base.
+    // Prints the config file as the base branch holds it. Exits 3 when the worktree does not know the base, 4 when the base has no such file.
     private const string BaseConfigScript = """
         cd -- "$1" || exit 1
+        git rev-parse --git-dir >/dev/null || exit 1
         git rev-parse --verify --quiet "$2^{commit}" >/dev/null || exit 3
-        git show "$2:./$3" 2>/dev/null || true
+        git cat-file -e "$2:./$3" 2>/dev/null || exit 4
+        git show "$2:./$3"
         """;
 
     public async Task<bool> DefinitionChangedAsync(Guid runId, string check, CancellationToken ct = default)
@@ -174,7 +176,10 @@ public sealed class RunChecks : IRunChecks
             setup.Worktree, "/bin/sh",
             ["-c", BaseConfigScript, "sh", Path.GetFullPath(setup.Worktree), await BaseRefAsync(setup), PreviewConfigLoader.ConfigFileName], null, ct);
         if (result.ExitCode == 3)
-            return false;
+            throw new InvalidOperationException($"The base branch is not known to the worktree, so check '{setup.Check}' cannot be compared with it.");
+        // A base without the config file defines no checks, so every check is new.
+        if (result.ExitCode == 4)
+            return true;
         if (!result.Success)
             throw new InvalidOperationException($"Could not read {PreviewConfigLoader.ConfigFileName} on the base branch: {result.StdErr.Trim()}");
         var onBase = PreviewConfigLoader.ReadDefinitions(result.StdOut);

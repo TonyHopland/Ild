@@ -717,6 +717,7 @@ describe("the feedback pane shows the check warnings before an approval", () => 
   const WARNINGS = {
     executions: [],
     current: [],
+    currentError: null,
     warnings: [
       { check: "unit", text: "flaky tests: Calc.Rounds (failed 1/5)" },
       { check: "e2e", text: "definition changed in this branch" },
@@ -741,7 +742,7 @@ describe("the feedback pane shows the check warnings before an approval", () => 
     expect(warnings.textContent).toContain("e2e: definition changed in this branch");
   });
 
-  test("and nothing when the checks have none, or cannot be read", async () => {
+  test("the unreadable checks are reported, not hidden", async () => {
     mockDialogServices();
     stageParkedNode(human([{ name: "OnSuccess" }, { name: "OnFailure" }]));
     vi.spyOn(authServices.loopRunService, "getChecks").mockRejectedValue({
@@ -751,7 +752,9 @@ describe("the feedback pane shows the check warnings before an approval", () => 
 
     await renderDialog(makeParkedWorkItem());
 
-    expect(within(pane()).queryByRole("alert", { name: "Check warnings" })).toBeNull();
+    expect(within(pane()).getByRole("alert", { name: "Check warnings" }).textContent).toContain(
+      "boom",
+    );
     expectButtons(["Approve", "Reject"]);
   });
 });

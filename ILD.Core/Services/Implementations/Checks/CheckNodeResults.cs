@@ -44,6 +44,9 @@ public static class CheckNodeResults
 {
     private const int MaxListed = 20;
 
+    /// <summary>What a <c>{{Checks.*}}</c> placeholder renders when the results could not be read.</summary>
+    public const string Unavailable = "check results unavailable: they could not be read";
+
     /// <summary>
     /// The result of each of <paramref name="names"/> (every check when null) at the tree the worktree holds now, whatever
     /// ran there before. Nothing is run: a check with no result there is <see cref="CheckResultFields.NotRun"/>.
@@ -110,11 +113,13 @@ public static class CheckNodeResults
 
     /// <summary>
     /// The text of <paramref name="key"/> (<c>Checks.Status</c>, <c>Checks.Summary</c> or <c>Checks.&lt;check&gt;.&lt;Field&gt;</c>)
-    /// over <paramref name="results"/>; null results (unavailable) render empty.
+    /// over <paramref name="results"/>; null results (they could not be read) render as a visible marker, never as empty text a prompt would read as "nothing to report".
     /// </summary>
     public static string Render(string key, IReadOnlyList<CheckNodeResult>? results)
     {
-        if (results is null || !PromptPlaceholderRegistry.TryCheckPlaceholder(key, out var check, out var field))
+        if (results is null)
+            return Unavailable;
+        if (!PromptPlaceholderRegistry.TryCheckPlaceholder(key, out var check, out var field))
             return "";
         if (check is null)
             return string.Equals(field, CheckResultFields.Status, StringComparison.OrdinalIgnoreCase) ? Overall(results) : Summary(results);

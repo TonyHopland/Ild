@@ -52,9 +52,9 @@ public interface IRunChecks
     /// <summary>
     /// Whether the check's definition in the run's worktree differs from the one in <c>ild.config.json</c> on
     /// <c>origin/&lt;base&gt;</c>, the base being the run's base branch (or the repository's default). A check the base does
-    /// not define counts as changed. False when the base branch is not known to the worktree, since there is nothing to compare with.
+    /// not define counts as changed, and so does every check when the base has no config file.
     /// </summary>
-    /// <exception cref="InvalidOperationException">The check is not defined or is invalid.</exception>
+    /// <exception cref="InvalidOperationException">The check is not defined or is invalid, or the base branch is not known to the worktree or its config cannot be read.</exception>
     Task<bool> DefinitionChangedAsync(Guid runId, string check, CancellationToken ct = default);
 
     /// <summary>The trees the run has run its checks at (of one check when <paramref name="check"/> is set), each labelled <c>current</c> and <c>base</c> where it is the tree of the worktree now or of the base branch.</summary>

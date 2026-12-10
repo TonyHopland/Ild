@@ -672,11 +672,22 @@ public class RunChecksTests : IDisposable
     }
 
     [Fact]
-    public async Task Nothing_changed_is_reported_when_the_worktree_does_not_know_the_base_branch()
+    public async Task A_base_branch_the_worktree_does_not_know_is_an_error_not_an_answer()
     {
         var run = NewRun();
 
-        Assert.False(await Service().DefinitionChangedAsync(run, "all", Ct));
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => Service().DefinitionChangedAsync(run, "all", Ct));
+
+        Assert.Contains("not known", ex.Message);
+    }
+
+    [Fact]
+    public async Task A_worktree_that_is_not_a_git_repository_is_an_error_not_an_answer()
+    {
+        var run = NewRun();
+        Directory.Delete(Path.Combine(_worktree, ".git"), recursive: true);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Service().DefinitionChangedAsync(run, "all", Ct));
     }
 
     [Fact]

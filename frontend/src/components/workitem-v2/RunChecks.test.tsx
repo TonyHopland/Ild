@@ -26,7 +26,7 @@ function execution(overrides: Partial<RunCheckExecution> = {}): RunCheckExecutio
 }
 
 function view(overrides: Partial<RunChecksView> = {}): RunChecksView {
-  return { executions: [], current: [], warnings: [], ...overrides };
+  return { executions: [], current: [], currentError: null, warnings: [], ...overrides };
 }
 
 describe("the run's Checks section", () => {
@@ -179,6 +179,28 @@ describe("the warnings shown at an approval", () => {
 
     const warnings = await screen.findByRole("alert", { name: "Check warnings" });
     expect(warnings.textContent).toContain("e2e: definition changed in this branch");
+  });
+
+  test("say so when the checks could not be read, rather than showing nothing", async () => {
+    vi.spyOn(loopRunService, "getChecks").mockRejectedValue({ status: 500, message: "boom" });
+
+    render(<CheckWarnings runId="run-1" />);
+
+    expect((await screen.findByRole("alert", { name: "Check warnings" })).textContent).toContain(
+      "boom",
+    );
+  });
+
+  test("say so when the current tree could not be compared", async () => {
+    vi.spyOn(loopRunService, "getChecks").mockResolvedValue(
+      view({ currentError: "The base branch is not known to the worktree." }),
+    );
+
+    render(<CheckWarnings runId="run-1" />);
+
+    expect((await screen.findByRole("alert", { name: "Check warnings" })).textContent).toContain(
+      "The base branch is not known",
+    );
   });
 
   test("are not there when there is nothing to warn about", async () => {

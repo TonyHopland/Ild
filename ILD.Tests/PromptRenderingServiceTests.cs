@@ -244,12 +244,12 @@ public class PromptRenderingServiceTests
     }
 
     [Fact]
-    public async Task Check_placeholders_render_empty_when_the_checks_cannot_be_read()
+    public async Task Check_placeholders_render_as_unavailable_when_the_checks_cannot_be_read()
     {
         var checks = new Mock<IRunChecks>();
         checks.Setup(c => c.ListChecksAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ThrowsAsync(new InvalidOperationException("The run has no worktree to run a check in."));
         using var run = new Run(checks.Object);
 
-        Assert.Equal("[] Title", await run.RenderAsync("[{{Checks.Summary}}] {{WorkItem.Title}}"));
+        Assert.Equal($"[{CheckNodeResults.Unavailable}] Title", await run.RenderAsync("[{{Checks.Summary}}] {{WorkItem.Title}}"));
     }
 }
