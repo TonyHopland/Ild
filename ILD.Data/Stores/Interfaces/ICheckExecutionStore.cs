@@ -26,6 +26,12 @@ public interface ICheckExecutionStore
     /// <summary>Every execution of the run, oldest first, of one check when <paramref name="check"/> is set.</summary>
     Task<IReadOnlyList<CheckExecution>> ListAsync(Guid loopRunId, string? check = null, CancellationToken ct = default);
 
+    /// <summary>Stores the tests of an execution's report, or <paramref name="error"/> when the report could not be read.</summary>
+    Task SaveReportAsync(Guid id, IReadOnlyList<CheckTestResult> results, string? error, CancellationToken ct = default);
+
+    /// <summary>The finished (Passed or Failed) executions at the tree hash with their test results, by definition hash then attempt.</summary>
+    Task<IReadOnlyList<CheckExecution>> ListWithResultsAsync(Guid loopRunId, string check, string treeHash, CancellationToken ct = default);
+
     /// <summary>Removes an execution that belongs to no tree.</summary>
     Task DeleteAsync(Guid id, CancellationToken ct = default);
 

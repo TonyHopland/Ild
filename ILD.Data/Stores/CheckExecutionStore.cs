@@ -67,6 +67,28 @@ public sealed class CheckExecutionStore(AppDbContext db) : ICheckExecutionStore
             .OrderBy(c => c.StartedAt)
             .ToListAsync(ct);
 
+    public async Task SaveReportAsync(Guid id, IReadOnlyList<CheckTestResult> results, string? error, CancellationToken ct = default)
+    {
+        var execution = await db.CheckExecutions.FirstOrDefaultAsync(c => c.Id == id, ct);
+        if (execution is null) return;
+        foreach (var result in results)
+        {
+            result.Id = Guid.NewGuid();
+            result.CheckExecutionId = id;
+            db.CheckTestResults.Add(result);
+        }
+        execution.ReportError = error;
+        await db.SaveChangesAsync(ct);
+    }
+
+    public async Task<IReadOnlyList<CheckExecution>> ListWithResultsAsync(Guid loopRunId, string check, string treeHash, CancellationToken ct = default)
+        => await db.CheckExecutions.AsNoTracking()
+            .Include(c => c.TestResults)
+            .Where(c => c.LoopRunId == loopRunId && c.Check == check && c.TreeHash == treeHash
+                && (c.State == CheckExecutionState.Passed || c.State == CheckExecutionState.Failed))
+            .OrderBy(c => c.DefinitionHash).ThenBy(c => c.Attempt)
+            .ToListAsync(ct);
+
     public async Task DeleteAsync(Guid id, CancellationToken ct = default)
         => await db.CheckExecutions.Where(c => c.Id == id).ExecuteDeleteAsync(ct);
 

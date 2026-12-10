@@ -59,6 +59,7 @@ public class AppDbContext : DbContext
     public DbSet<HumanInputProposal> HumanInputProposals => Set<HumanInputProposal>();
     public DbSet<LoopTemplateProposal> LoopTemplateProposals => Set<LoopTemplateProposal>();
     public DbSet<CheckExecution> CheckExecutions => Set<CheckExecution>();
+    public DbSet<CheckTestResult> CheckTestResults => Set<CheckTestResult>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -376,6 +377,16 @@ public class AppDbContext : DbContext
         modelBuilder.Entity<CheckExecution>(e =>
         {
             e.HasIndex(c => new { c.LoopRunId, c.Check, c.TreeHash, c.DefinitionHash });
+        });
+
+        modelBuilder.Entity<CheckTestResult>(e =>
+        {
+            e.HasIndex(r => r.CheckExecutionId);
+            e.HasOne(r => r.CheckExecution)
+                .WithMany(c => c.TestResults)
+                .HasForeignKey(r => r.CheckExecutionId)
+                .OnDelete(DeleteBehavior.Cascade);
+            e.Property(r => r.Outcome).HasConversion<string>().HasMaxLength(16);
         });
 
         modelBuilder.Entity<LoopRunVariable>(e =>

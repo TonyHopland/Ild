@@ -46,5 +46,10 @@ public class CheckExecution
     /// <summary>1 for the first execution at the key, counting up.</summary>
     public int Attempt { get; set; }
 
+    /// <summary>Why the check's test report could not be read or parsed; null when it was, or the check declares none. Never changes <see cref="State"/>.</summary>
+    public string? ReportError { get; set; }
+
     public LoopRun? LoopRun { get; set; }
+
+    public List<CheckTestResult> TestResults { get; set; } = [];
 }

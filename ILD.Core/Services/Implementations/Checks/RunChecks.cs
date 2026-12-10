@@ -87,6 +87,33 @@ public sealed class RunChecks : IRunChecks
         return await scope.ServiceProvider.GetRequiredService<ICheckExecutionStore>().ListAsync(runId, check, ct);
     }
 
+    public async Task<CheckSummary> GetSummaryAsync(Guid runId, string check, string treeHash, CancellationToken ct = default)
+    {
+        using var scope = _scopes.CreateScope();
+        var executions = await scope.ServiceProvider.GetRequiredService<ICheckExecutionStore>().ListWithResultsAsync(runId, check, treeHash, ct);
+        return CheckResultAnalysis.Summarize(AtLatestDefinition(executions));
+    }
+
+    public async Task<CheckComparison> CompareAsync(Guid runId, string check, string fromHash, string toHash, CancellationToken ct = default)
+    {
+        using var scope = _scopes.CreateScope();
+        var store = scope.ServiceProvider.GetRequiredService<ICheckExecutionStore>();
+        var from = AtLatestDefinition(await store.ListWithResultsAsync(runId, check, fromHash, ct));
+        var to = AtLatestDefinition(await store.ListWithResultsAsync(runId, check, toHash, ct));
+        if (from.Count == 0)
+            throw new InvalidOperationException($"Check '{check}' has no finished execution at tree {fromHash}.");
+        if (to.Count == 0)
+            throw new InvalidOperationException($"Check '{check}' has no finished execution at tree {toHash}.");
+        return CheckResultAnalysis.Compare(CheckResultAnalysis.Summarize(from), CheckResultAnalysis.Summarize(to));
+    }
+
+    /// <summary>The executions at the definition hash of the latest finished one: attempts at an older definition of the check are not attempts at this one.</summary>
+    private static List<CheckExecution> AtLatestDefinition(IReadOnlyList<CheckExecution> executions)
+    {
+        var latest = executions.OrderByDescending(e => e.EndedAt).FirstOrDefault()?.DefinitionHash;
+        return executions.Where(e => e.DefinitionHash == latest).ToList();
+    }
+
     public async Task<string?> ReadLogAsync(Guid runId, Guid executionId, CancellationToken ct = default)
     {
         using var scope = _scopes.CreateScope();
@@ -220,10 +247,12 @@ public sealed class RunChecks : IRunChecks
                     }
 
                     row = await store.StartAsync(row!.Id, treeHash, runToken);
+                    var cleared = await ClearReportAsync(sp, setup, runToken);
                     var exitCode = await RunProcessAsync(sp, setup, row, runToken);
                     var after = await HashTreeAsync(commands, setup, runToken);
                     if (after == treeHash)
                     {
+                        await CaptureReportAsync(sp, setup, store, row.Id, cleared, runToken);
                         var finished = await store.FinishAsync(
                             row.Id, exitCode == 0 ? CheckExecutionState.Passed : CheckExecutionState.Failed, exitCode, CancellationToken.None);
                         row = null;
@@ -261,6 +290,78 @@ public sealed class RunChecks : IRunChecks
         finally
         {
             lock (_gate) _inFlight.Remove(key);
+        }
+    }
+
+    /// <summary>The files in the run that match the check's report path: direct children of its directory, since only the last segment may hold wildcards.</summary>
+    private static async Task<List<string>> FindReportsAsync(IRunFiles files, Setup setup, CancellationToken ct)
+    {
+        var path = Path.GetFullPath(Path.Combine(setup.Worktree, setup.Config.Report!.Path));
+        var directory = Path.GetDirectoryName(path)!;
+        return (await files.ListFilesAsync(directory, Path.GetFileName(path), ct))
+            .Select(f => f.Path)
+            .Where(p => string.Equals(Path.GetDirectoryName(Path.GetFullPath(p)), directory, StringComparison.Ordinal))
+            .ToList();
+    }
+
+    /// <summary>Deletes what an earlier attempt left at the report path, so this attempt never reads its report. False when something could not be removed.</summary>
+    private async Task<bool> ClearReportAsync(IServiceProvider sp, Setup setup, CancellationToken ct)
+    {
+        if (setup.Config.Report is null) return true;
+        try
+        {
+            var files = sp.GetRunFiles();
+            var stale = await FindReportsAsync(files, setup, ct);
+            return stale.Count == 0 || await files.DeleteAsync(stale, ct);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _log.LogWarning(ex, "Could not clear the report of check {Check} of run {RunId}", setup.Check, setup.RunId);
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Reads the check's report through the run host and stores its tests on the execution. Whatever goes wrong is
+    /// recorded as the execution's report error; it never changes the state or exit code and never throws.
+    /// </summary>
+    private async Task CaptureReportAsync(IServiceProvider sp, Setup setup, ICheckExecutionStore store, Guid executionId, bool cleared, CancellationToken ct)
+    {
+        if (setup.Config.Report is not { } report) return;
+        var results = new List<CheckTestResult>();
+        string? error = null;
+        try
+        {
+            if (!cleared)
+                throw new IOException("a report left by an earlier attempt could not be removed");
+            var files = sp.GetRunFiles();
+            var found = await FindReportsAsync(files, setup, ct);
+            if (found.Count == 0)
+                throw new FileNotFoundException($"no report was written at '{report.Path}'");
+            var limit = RunReadLimits.FromEnvironment().MaxFileBytes;
+            foreach (var path in found.Order(StringComparer.Ordinal))
+            {
+                if (await files.GetFileLengthAsync(path, ct) is { } length && length > limit)
+                    throw new IOException($"the report '{Path.GetFileName(path)}' is larger than {limit / RunReadLimits.Megabyte} MB");
+                await using var stream = await files.OpenFileForReadAsync(path, ct)
+                    ?? throw new FileNotFoundException($"the report '{Path.GetFileName(path)}' could not be opened");
+                results.AddRange(TestReportParser.Parse(report.Format, stream));
+            }
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            results.Clear();
+            error = $"Could not read the test report: {ex.Message}";
+            _log.LogInformation("Check {Check} of run {RunId}: {Error}", setup.Check, setup.RunId, error);
+        }
+
+        try
+        {
+            await store.SaveReportAsync(executionId, results, error, ct);
+        }
+        catch (Exception ex) when (ex is DbException or DbUpdateException)
+        {
+            _log.LogWarning(ex, "Could not store the test report of check execution {Id}", executionId);
         }
     }
 

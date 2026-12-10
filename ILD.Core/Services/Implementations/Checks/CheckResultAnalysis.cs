@@ -1,0 +1,92 @@
+using ILD.Data.Entities;
+using ILD.Data.Enums;
+
+namespace ILD.Core.Services.Implementations.Checks;
+
+/// <summary>How a test did across the attempts at one tree and definition hash that ran it.</summary>
+public enum CheckTestStatus
+{
+    /// <summary>Passed in every attempt that ran it.</summary>
+    Passing,
+    /// <summary>Failed in every attempt that ran it.</summary>
+    Failing,
+    /// <summary>Passed in some attempts and failed in others.</summary>
+    Flaky,
+}
+
+/// <summary>One test across the attempts: <see cref="Ran"/> attempts ran it (a skip is not a run), <see cref="Failed"/> of them failed it.</summary>
+public sealed record CheckTestSummary(string Name, CheckTestStatus Status, int Ran, int Failed)
+{
+    /// <summary>For example <c>failed 1/5</c>.</summary>
+    public string Description => $"failed {Failed}/{Ran}";
+}
+
+/// <summary>The attempts at one key: <see cref="PassedAttempts"/> of <see cref="Attempts"/> passed.</summary>
+public sealed record CheckSummary(int Attempts, int PassedAttempts, IReadOnlyList<CheckTestSummary> Tests)
+{
+    /// <summary>For example <c>passed 4/5</c>.</summary>
+    public string Description => $"passed {PassedAttempts}/{Attempts}";
+
+    public IReadOnlyList<CheckTestSummary> Flaky => Tests.Where(t => t.Status == CheckTestStatus.Flaky).ToList();
+}
+
+/// <summary>What changed between two trees for one check. Each list holds test names.</summary>
+public sealed record CheckComparison(
+    IReadOnlyList<string> NewlyFailing,
+    IReadOnlyList<string> NewlyPassing,
+    IReadOnlyList<string> FailingInBoth,
+    IReadOnlyList<string> FlakyInEither);
+
+/// <summary>Flaky detection and comparison over the stored attempts. Pure: it reads only what it is given.</summary>
+public static class CheckResultAnalysis
+{
+    /// <summary>
+    /// The summary of executions at one (check, tree hash, definition hash) with their <see cref="CheckExecution.TestResults"/>.
+    /// Only Passed and Failed executions count. A test that appears twice in one attempt fails that attempt if any of them failed.
+    /// </summary>
+    public static CheckSummary Summarize(IEnumerable<CheckExecution> executions)
+    {
+        var finished = executions.Where(e => e.State is CheckExecutionState.Passed or CheckExecutionState.Failed).ToList();
+        var ran = new Dictionary<string, (int Ran, int Failed)>(StringComparer.Ordinal);
+        foreach (var execution in finished)
+        {
+            foreach (var test in execution.TestResults.Where(t => t.Outcome != CheckTestOutcome.Skipped).GroupBy(t => t.Name))
+            {
+                var failed = test.Any(t => t.Outcome == CheckTestOutcome.Failed);
+                var (r, f) = ran.GetValueOrDefault(test.Key);
+                ran[test.Key] = (r + 1, f + (failed ? 1 : 0));
+            }
+        }
+
+        var tests = ran
+            .Select(e => new CheckTestSummary(
+                e.Key,
+                e.Value.Failed == 0 ? CheckTestStatus.Passing : e.Value.Failed == e.Value.Ran ? CheckTestStatus.Failing : CheckTestStatus.Flaky,
+                e.Value.Ran,
+                e.Value.Failed))
+            .OrderBy(t => t.Name, StringComparer.Ordinal)
+            .ToList();
+        return new CheckSummary(finished.Count, finished.Count(e => e.State == CheckExecutionState.Passed), tests);
+    }
+
+    /// <summary>
+    /// Whether the change from <paramref name="from"/> to <paramref name="to"/> broke tests or was already red. A flaky
+    /// test in either lands only in <see cref="CheckComparison.FlakyInEither"/>, since it is not failing at that tree.
+    /// </summary>
+    public static CheckComparison Compare(CheckSummary from, CheckSummary to)
+    {
+        var before = from.Tests.ToDictionary(t => t.Name, t => t.Status);
+        var after = to.Tests.ToDictionary(t => t.Name, t => t.Status);
+        CheckTestStatus? Before(string name) => before.TryGetValue(name, out var s) ? s : null;
+
+        var flaky = before.Concat(after).Where(e => e.Value == CheckTestStatus.Flaky).Select(e => e.Key).Distinct().ToHashSet();
+        var failingNow = after.Where(e => e.Value == CheckTestStatus.Failing).Select(e => e.Key).Where(n => !flaky.Contains(n)).ToList();
+        return new CheckComparison(
+            Sorted(failingNow.Where(n => Before(n) != CheckTestStatus.Failing)),
+            Sorted(after.Where(e => e.Value == CheckTestStatus.Passing && Before(e.Key) == CheckTestStatus.Failing).Select(e => e.Key)),
+            Sorted(failingNow.Where(n => Before(n) == CheckTestStatus.Failing)),
+            Sorted(flaky));
+    }
+
+    private static IReadOnlyList<string> Sorted(IEnumerable<string> names) => names.Order(StringComparer.Ordinal).ToList();
+}

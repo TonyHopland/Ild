@@ -8,6 +8,7 @@ ProjectAssets.json
 project.lock.json
 TestResults/
 *.trx
+frontend/test-results.xml
 
 ## Node
 node_modules/

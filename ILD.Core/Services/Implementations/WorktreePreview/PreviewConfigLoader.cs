@@ -301,6 +301,8 @@ internal sealed class PreviewConfigLoader(IRunFiles files)
             if (!ReportFormats.Contains(report.Format, StringComparer.OrdinalIgnoreCase))
                 throw new InvalidOperationException($"Check '{name}' has report format '{report.Format}': it must be one of {string.Join(", ", ReportFormats)}.");
             RequireRelative(name, "report path", report.Path);
+            if (report.Path.Split('/', '\\')[..^1].Any(s => s.AsSpan().IndexOfAny('*', '?') >= 0))
+                throw new InvalidOperationException($"Check '{name}' has report path '{report.Path}': only its last segment may contain '*' or '?'.");
         }
     }
 

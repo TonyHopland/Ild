@@ -45,6 +45,9 @@ public class RunChecksTests : IDisposable
             ["changes-once"] = new { command = $"echo x >> {Quote("changes-once.count")}; [ -f changed.txt ] || echo new > changed.txt" },
             ["changes-always"] = new { command = $"echo x >> {Quote("changes-always.count")}; echo $RANDOM >> churn.txt" },
             ["noisy"] = new { command = $"head -c 200 /dev/zero | tr '\\0' A; echo; while [ ! -f {Quote("go")} ]; do sleep 0.05; done; echo END" },
+            ["junit-report"] = new { command = $"mkdir -p ignored; cp '{Path.Combine(AppContext.BaseDirectory, "Fixtures", "reports", "vitest-junit.xml")}' ignored/report.xml; exit 1", report = new { format = "junit", path = "ignored/*.xml" } },
+            ["no-report"] = new { command = "exit 2", report = new { format = "junit", path = "ignored/report.xml" } },
+            ["bad-report"] = new { command = "mkdir -p ignored; echo '<oops' > ignored/report.xml", report = new { format = "junit", path = "ignored/report.xml" } },
         };
         Directory.CreateDirectory(Path.Combine(_worktree, "src"));
         Directory.CreateDirectory(Path.Combine(_worktree, "docs"));
@@ -159,6 +162,82 @@ public class RunChecksTests : IDisposable
         Assert.Equal(first.Id, second.Id);
         Assert.Equal(1, Count("all"));
         Assert.Contains("out", await checks.ReadLogAsync(run, first.Id, Ct));
+    }
+
+    [Fact]
+    public async Task The_tests_of_a_report_are_stored_on_the_execution_and_the_exit_code_stands()
+    {
+        var run = NewRun();
+
+        var execution = await Service().RunAsync(run, "junit-report", ct: Ct);
+
+        Assert.Equal(CheckExecutionState.Failed, execution.State);
+        Assert.Equal(1, execution.ExitCode);
+        Assert.Null(execution.ReportError);
+        var stored = _db.Context.CheckTestResults.AsNoTracking().Where(r => r.CheckExecutionId == execution.Id).OrderBy(r => r.Name).ToList();
+        Assert.Equal(
+            [CheckTestOutcome.Passed, CheckTestOutcome.Failed, CheckTestOutcome.Skipped],
+            stored.Select(r => r.Outcome));
+        Assert.Contains("expected 2 to be 3", stored[1].Message);
+    }
+
+    [Fact]
+    public async Task A_missing_report_is_recorded_and_leaves_the_state_and_exit_code_as_they_were()
+    {
+        var run = NewRun();
+
+        var execution = await Service().RunAsync(run, "no-report", ct: Ct);
+
+        Assert.Equal(CheckExecutionState.Failed, execution.State);
+        Assert.Equal(2, execution.ExitCode);
+        Assert.Contains("no report was written", execution.ReportError);
+        Assert.Empty(_db.Context.CheckTestResults);
+    }
+
+    [Fact]
+    public async Task An_unreadable_report_is_recorded_and_does_not_fail_a_passing_check()
+    {
+        var run = NewRun();
+
+        var execution = await Service().RunAsync(run, "bad-report", ct: Ct);
+
+        Assert.Equal(CheckExecutionState.Passed, execution.State);
+        Assert.Equal(0, execution.ExitCode);
+        Assert.Contains("Could not read the test report", execution.ReportError);
+        Assert.Empty(_db.Context.CheckTestResults);
+    }
+
+    [Fact]
+    public async Task A_report_left_by_an_earlier_attempt_is_deleted_and_never_parsed()
+    {
+        var run = NewRun();
+        var leftover = Path.Combine(_worktree, "ignored", "report.xml");
+        Edit("ignored/report.xml", "<testsuite><testcase classname=\"old\" name=\"stale\"/></testsuite>");
+
+        var execution = await Service().RunAsync(run, "no-report", ct: Ct);
+
+        Assert.False(File.Exists(leftover));
+        Assert.Contains("no report was written", execution.ReportError);
+        Assert.Empty(_db.Context.CheckTestResults);
+    }
+
+    [Fact]
+    public async Task Attempts_at_one_tree_show_up_in_the_summary_and_the_comparison_needs_both_trees_run()
+    {
+        var run = NewRun();
+        var checks = Service();
+        var first = await checks.RunAsync(run, "junit-report", ct: Ct);
+        await checks.RunAsync(run, "junit-report", rerun: true, ct: Ct);
+
+        var summary = await checks.GetSummaryAsync(run, "junit-report", first.TreeHash, Ct);
+
+        Assert.Equal("passed 0/2", summary.Description);
+        Assert.All(summary.Tests, t => Assert.NotEqual(CheckTestStatus.Flaky, t.Status));
+        Assert.Contains(summary.Tests, t => t.Status == CheckTestStatus.Failing);
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => checks.CompareAsync(run, "junit-report", first.TreeHash, "0000", Ct));
+        Assert.Contains("no finished execution at tree 0000", error.Message);
+        var same = await checks.CompareAsync(run, "junit-report", first.TreeHash, first.TreeHash, Ct);
+        Assert.Equal(["src/sample.test.ts.math > fails on purpose"], same.FailingInBoth);
     }
 
     [Fact]
@@ -535,6 +614,7 @@ public class CheckConfigTests : IDisposable
     [InlineData("""{ "checks": { "t": { "command": "x", "report": { "format": "tap", "path": "r.xml" } } } }""", "Check 't' has report format 'tap': it must be one of junit, trx")]
     [InlineData("""{ "checks": { "t": { "command": "x", "report": { "format": "junit", "path": "/tmp/r.xml" } } } }""", "Check 't' has report path '/tmp/r.xml'")]
     [InlineData("""{ "checks": { "t": { "command": "x", "report": { "format": "junit", "path": "" } } } }""", "Check 't' has an empty report path")]
+    [InlineData("""{ "checks": { "t": { "command": "x", "report": { "format": "junit", "path": "out/*/r.xml" } } } }""", "Check 't' has report path 'out/*/r.xml': only its last segment")]
     [InlineData("""{ "checks": { "t": { "command": 5 } } }""", "ild.config.json is not valid")]
     [InlineData("""{ "checks": { "t": null } }""", "Check 't' is not an object")]
     [InlineData("""{ "checks": { "Unit": { "command": "x" }, "unit": { "command": "y" } } }""", "Check name 'unit' is defined twice")]
