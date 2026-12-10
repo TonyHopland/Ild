@@ -27,7 +27,6 @@ public sealed record CheckSummary(int Attempts, int PassedAttempts, IReadOnlyLis
     /// <summary>For example <c>passed 4/5</c>.</summary>
     public string Description => $"passed {PassedAttempts}/{Attempts}";
 
-    public IReadOnlyList<CheckTestSummary> Flaky => Tests.Where(t => t.Status == CheckTestStatus.Flaky).ToList();
 }
 
 /// <summary>What changed between two trees for one check. Each list holds test names.</summary>

@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Reflection;
 using System.Text.Json;
 using ILD.Core.Services.Implementations;
 using ILD.Core.Services.Implementations.Checks;
@@ -26,6 +27,7 @@ public class RunChecksTests : IDisposable
     private readonly TestDb _db = new();
     private readonly List<Guid> _runs = [];
     private readonly IServiceProvider _services;
+    private readonly IServiceCollection _collection;
 
     public RunChecksTests()
     {
@@ -60,6 +62,7 @@ public class RunChecksTests : IDisposable
         Git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "--quiet", "-m", "initial");
 
         var services = new ServiceCollection();
+        _collection = services;
         services.AddScoped(_ => _db.OnOwnConnection());
         services.AddScoped<ILoopRunStore, LoopRunStore>();
         services.AddScoped<ICheckExecutionStore, CheckExecutionStore>();
@@ -121,6 +124,37 @@ public class RunChecksTests : IDisposable
 
     private RunChecks Service(int headChars = CheckLog.DefaultHeadChars, int tailChars = CheckLog.DefaultTailChars)
         => new(_services.GetRequiredService<IServiceScopeFactory>(), NullLogger<RunChecks>.Instance, headChars, tailChars);
+
+    /// <summary>A service over the same database whose run files are the real ones except for the calls in <paramref name="overrides"/>, by method name.</summary>
+    private RunChecks ServiceWith(Dictionary<string, Func<object?[], object?>>? overrides = null, RunReadLimits? limits = null)
+    {
+        var services = new ServiceCollection();
+        foreach (var descriptor in _collection) ((ICollection<ServiceDescriptor>)services).Add(descriptor);
+        var proxy = DispatchProxy.Create<IRunFiles, OverridableRunFiles>();
+        ((OverridableRunFiles)(object)proxy).Setup(_services.GetRunFiles(), overrides ?? []);
+        services.AddSingleton(proxy);
+        return new RunChecks(services.BuildServiceProvider().GetRequiredService<IServiceScopeFactory>(), NullLogger<RunChecks>.Instance,
+            CheckLog.DefaultHeadChars, CheckLog.DefaultTailChars, limits);
+    }
+
+    public class OverridableRunFiles : DispatchProxy
+    {
+        private IRunFiles _inner = null!;
+        private Dictionary<string, Func<object?[], object?>> _overrides = [];
+
+        public void Setup(IRunFiles inner, Dictionary<string, Func<object?[], object?>> overrides)
+        {
+            _inner = inner;
+            _overrides = overrides;
+        }
+
+        protected override object? Invoke(MethodInfo? targetMethod, object?[]? args)
+        {
+            if (_overrides.TryGetValue(targetMethod!.Name, out var replacement)) return replacement(args!);
+            try { return targetMethod.Invoke(_inner, args); }
+            catch (TargetInvocationException ex) { throw ex.InnerException!; }
+        }
+    }
 
     private int Count(string name)
     {
@@ -219,6 +253,84 @@ public class RunChecksTests : IDisposable
         Assert.False(File.Exists(leftover));
         Assert.Contains("no report was written", execution.ReportError);
         Assert.Empty(_db.Context.CheckTestResults);
+    }
+
+    [Fact]
+    public async Task A_leftover_report_that_cannot_be_deleted_is_never_read_and_the_check_still_ends()
+    {
+        var run = NewRun();
+        Edit("ignored/report.xml", "<testsuite><testcase classname=\"old\" name=\"stale\"/></testsuite>");
+        var checks = ServiceWith(new() { ["DeleteAsync"] = _ => Task.FromResult(false) });
+
+        var execution = await checks.RunAsync(run, "junit-report", ct: Ct);
+
+        Assert.Equal(CheckExecutionState.Failed, execution.State);
+        Assert.Equal(1, execution.ExitCode);
+        Assert.Contains("could not be removed", execution.ReportError);
+        Assert.Empty(_db.Context.CheckTestResults);
+    }
+
+    [Fact]
+    public async Task A_report_over_the_file_size_limit_is_recorded_and_not_parsed()
+    {
+        var run = NewRun();
+        var checks = ServiceWith(limits: new RunReadLimits { MaxFileBytes = 100 });
+
+        var execution = await checks.RunAsync(run, "junit-report", ct: Ct);
+
+        Assert.Equal(CheckExecutionState.Failed, execution.State);
+        Assert.Contains("is larger than", execution.ReportError);
+        Assert.Empty(_db.Context.CheckTestResults);
+    }
+
+    [Fact]
+    public async Task A_matching_file_in_a_subdirectory_is_ignored()
+    {
+        var run = NewRun();
+        Edit("ignored/nested/report.xml", "<testsuite><testcase classname=\"nested\" name=\"x\"/></testsuite>");
+
+        var execution = await Service().RunAsync(run, "no-report", ct: Ct);
+
+        Assert.True(File.Exists(Path.Combine(_worktree, "ignored", "nested", "report.xml")));
+        Assert.Contains("no report was written", execution.ReportError);
+        Assert.Empty(_db.Context.CheckTestResults);
+    }
+
+    [Fact]
+    public async Task Results_the_database_refuses_leave_the_execution_finished_with_a_report_error()
+    {
+        var run = NewRun();
+        var store = _services.CreateScope().ServiceProvider.GetRequiredService<ICheckExecutionStore>();
+        var queued = await store.QueueAsync(run, "all", "tree", "def", Ct);
+        await store.StartAsync(queued.Id, "tree", Ct);
+
+        var finished = await store.FinishAsync(queued.Id, CheckExecutionState.Passed, 0, Ct,
+            [new CheckTestResult { Name = null!, Outcome = CheckTestOutcome.Passed }], null);
+
+        Assert.Equal(CheckExecutionState.Passed, finished!.State);
+        Assert.Contains("Could not store the test report", finished.ReportError);
+        var stored = await _db.Context.CheckExecutions.AsNoTracking().SingleAsync(c => c.Id == queued.Id, Ct);
+        Assert.Equal(CheckExecutionState.Passed, stored.State);
+        Assert.Contains("Could not store the test report", stored.ReportError);
+        Assert.Empty(_db.Context.CheckTestResults);
+    }
+
+    [Fact]
+    public async Task The_summary_uses_the_newest_definition_of_the_check_at_a_tree()
+    {
+        var run = NewRun();
+        var store = _services.CreateScope().ServiceProvider.GetRequiredService<ICheckExecutionStore>();
+        foreach (var (definition, state) in new[] { ("old", CheckExecutionState.Failed), ("new", CheckExecutionState.Passed), ("new", CheckExecutionState.Passed) })
+        {
+            var execution = await store.QueueAsync(run, "all", "tree", definition, Ct);
+            await store.StartAsync(execution.Id, "tree", Ct);
+            await store.FinishAsync(execution.Id, state, state == CheckExecutionState.Passed ? 0 : 1, Ct);
+            await Task.Delay(5, Ct);
+        }
+
+        var summary = await Service().GetSummaryAsync(run, "all", "tree", Ct);
+
+        Assert.Equal("passed 2/2", summary.Description);
     }
 
     [Fact]

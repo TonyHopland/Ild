@@ -61,7 +61,7 @@ public class CheckResultAnalysisTests
         var a = Test(summary, "a");
         Assert.Equal(CheckTestStatus.Flaky, a.Status);
         Assert.Equal("failed 1/5", a.Description);
-        Assert.Same(a, Assert.Single(summary.Flaky));
+        Assert.Same(a, Assert.Single(summary.Tests, t => t.Status == CheckTestStatus.Flaky));
     }
 
     [Fact]

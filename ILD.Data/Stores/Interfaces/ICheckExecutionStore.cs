@@ -15,8 +15,9 @@ public interface ICheckExecutionStore
     /// </summary>
     Task<CheckExecution> StartAsync(Guid id, string treeHash, CancellationToken ct = default);
 
-    /// <summary>Ends an execution in <paramref name="state"/>; one already in a final state stays as it is.</summary>
-    Task<CheckExecution?> FinishAsync(Guid id, CheckExecutionState state, int? exitCode, CancellationToken ct = default);
+    /// <summary>Ends an execution in <paramref name="state"/>, with the tests of its report or why there are none, in one save; one already in a final state stays as it is. Results the database refuses are dropped and noted in the report error, never failing the execution.</summary>
+    Task<CheckExecution?> FinishAsync(Guid id, CheckExecutionState state, int? exitCode, CancellationToken ct = default,
+        IReadOnlyList<CheckTestResult>? results = null, string? reportError = null);
 
     /// <summary>The latest Passed or Failed execution at the key, or null.</summary>
     Task<CheckExecution?> FindFinishedAsync(Guid loopRunId, string check, string treeHash, string definitionHash, CancellationToken ct = default);
@@ -25,9 +26,6 @@ public interface ICheckExecutionStore
 
     /// <summary>Every execution of the run, oldest first, of one check when <paramref name="check"/> is set.</summary>
     Task<IReadOnlyList<CheckExecution>> ListAsync(Guid loopRunId, string? check = null, CancellationToken ct = default);
-
-    /// <summary>Stores the tests of an execution's report, or <paramref name="error"/> when the report could not be read.</summary>
-    Task SaveReportAsync(Guid id, IReadOnlyList<CheckTestResult> results, string? error, CancellationToken ct = default);
 
     /// <summary>The finished (Passed or Failed) executions at the tree hash with their test results, by definition hash then attempt.</summary>
     Task<IReadOnlyList<CheckExecution>> ListWithResultsAsync(Guid loopRunId, string check, string treeHash, CancellationToken ct = default);

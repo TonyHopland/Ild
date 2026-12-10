@@ -39,6 +39,7 @@ public sealed class RunChecks : IRunChecks
     private readonly ILogger<RunChecks> _log;
     private readonly int _headChars;
     private readonly int _tailChars;
+    private readonly RunReadLimits _limits;
     private readonly object _gate = new();
     // Guarded by _gate.
     private readonly Dictionary<Key, Task<CheckExecution>> _inFlight = new();
@@ -52,12 +53,13 @@ public sealed class RunChecks : IRunChecks
 
     public RunChecks(IServiceScopeFactory scopes, ILogger<RunChecks> log) : this(scopes, log, CheckLog.DefaultHeadChars, CheckLog.DefaultTailChars) { }
 
-    internal RunChecks(IServiceScopeFactory scopes, ILogger<RunChecks> log, int headChars, int tailChars)
+    internal RunChecks(IServiceScopeFactory scopes, ILogger<RunChecks> log, int headChars, int tailChars, RunReadLimits? limits = null)
     {
         _scopes = scopes;
         _log = log;
         _headChars = headChars;
         _tailChars = tailChars;
+        _limits = limits ?? RunReadLimits.FromEnvironment();
     }
 
     public async Task<CheckExecution> RunAsync(Guid runId, string check, bool rerun = false, CancellationToken ct = default)
@@ -252,9 +254,10 @@ public sealed class RunChecks : IRunChecks
                     var after = await HashTreeAsync(commands, setup, runToken);
                     if (after == treeHash)
                     {
-                        await CaptureReportAsync(sp, setup, store, row.Id, cleared, runToken);
+                        var (results, reportError) = await ReadReportAsync(sp, setup, cleared, runToken);
                         var finished = await store.FinishAsync(
-                            row.Id, exitCode == 0 ? CheckExecutionState.Passed : CheckExecutionState.Failed, exitCode, CancellationToken.None);
+                            row.Id, exitCode == 0 ? CheckExecutionState.Passed : CheckExecutionState.Failed, exitCode, CancellationToken.None,
+                            results, reportError);
                         row = null;
                         return finished!;
                     }
@@ -304,6 +307,9 @@ public sealed class RunChecks : IRunChecks
             .ToList();
     }
 
+    /// <summary>What the run host fails with when it cannot list, delete, read or open a file of the run, or the run is gone.</summary>
+    private static bool IsRunFileFailure(Exception ex) => ex is IOException or UnauthorizedAccessException or RunPodLostException;
+
     /// <summary>Deletes what an earlier attempt left at the report path, so this attempt never reads its report. False when something could not be removed.</summary>
     private async Task<bool> ClearReportAsync(IServiceProvider sp, Setup setup, CancellationToken ct)
     {
@@ -314,7 +320,7 @@ public sealed class RunChecks : IRunChecks
             var stale = await FindReportsAsync(files, setup, ct);
             return stale.Count == 0 || await files.DeleteAsync(stale, ct);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex) when (IsRunFileFailure(ex))
         {
             _log.LogWarning(ex, "Could not clear the report of check {Check} of run {RunId}", setup.Check, setup.RunId);
             return false;
@@ -322,14 +328,13 @@ public sealed class RunChecks : IRunChecks
     }
 
     /// <summary>
-    /// Reads the check's report through the run host and stores its tests on the execution. Whatever goes wrong is
-    /// recorded as the execution's report error; it never changes the state or exit code and never throws.
+    /// Reads the check's report through the run host. A report that is missing, too big or invalid comes back as an
+    /// error and no results; it never changes the execution's state or exit code.
     /// </summary>
-    private async Task CaptureReportAsync(IServiceProvider sp, Setup setup, ICheckExecutionStore store, Guid executionId, bool cleared, CancellationToken ct)
+    private async Task<(List<CheckTestResult> Results, string? Error)> ReadReportAsync(IServiceProvider sp, Setup setup, bool cleared, CancellationToken ct)
     {
-        if (setup.Config.Report is not { } report) return;
         var results = new List<CheckTestResult>();
-        string? error = null;
+        if (setup.Config.Report is not { } report) return (results, null);
         try
         {
             if (!cleared)
@@ -338,7 +343,7 @@ public sealed class RunChecks : IRunChecks
             var found = await FindReportsAsync(files, setup, ct);
             if (found.Count == 0)
                 throw new FileNotFoundException($"no report was written at '{report.Path}'");
-            var limit = RunReadLimits.FromEnvironment().MaxFileBytes;
+            var limit = _limits.MaxFileBytes;
             foreach (var path in found.Order(StringComparer.Ordinal))
             {
                 if (await files.GetFileLengthAsync(path, ct) is { } length && length > limit)
@@ -347,23 +352,15 @@ public sealed class RunChecks : IRunChecks
                     ?? throw new FileNotFoundException($"the report '{Path.GetFileName(path)}' could not be opened");
                 results.AddRange(TestReportParser.Parse(report.Format, stream));
             }
+            return (results, null);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex) when (ex is FormatException || IsRunFileFailure(ex))
         {
-            results.Clear();
-            error = $"Could not read the test report: {ex.Message}";
-            _log.LogInformation("Check {Check} of run {RunId}: {Error}", setup.Check, setup.RunId, error);
-        }
-
-        try
-        {
-            await store.SaveReportAsync(executionId, results, error, ct);
-        }
-        catch (Exception ex) when (ex is DbException or DbUpdateException)
-        {
-            _log.LogWarning(ex, "Could not store the test report of check execution {Id}", executionId);
+            _log.LogInformation(ex, "Check {Check} of run {RunId} has no readable test report", setup.Check, setup.RunId);
+            return ([], $"Could not read the test report: {ex.Message}");
         }
     }
+
 
     private async Task<int> RunProcessAsync(IServiceProvider sp, Setup setup, CheckExecution row, CancellationToken ct)
     {
