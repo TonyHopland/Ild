@@ -21,6 +21,7 @@ public sealed record CheckReport(
     IReadOnlyList<string>? FailedTests,
     IReadOnlyList<string>? FlakyTests,
     string? ReportError,
+    string? Error,
     int ElapsedSeconds,
     int LineCount,
     string Tail,
@@ -140,13 +141,12 @@ public sealed class CheckReports(IRunChecks checks)
     }
 
     private static CheckReport Unknown(Guid id)
-        => new(id, string.Empty, "unknown", string.Empty, null, null, null, null, null, null, 0, 0, string.Empty,
+        => new(id, string.Empty, "unknown", string.Empty, null, null, null, null, null, null, null, 0, 0, string.Empty,
             "No such execution in this run: the id is wrong. list_tested_checks shows the executions there are.");
 
     /// <summary>An execution that was not run because its tree already had a result is reported as the execution that holds it.</summary>
     private static CheckExecution Superseding(CheckExecution row, Dictionary<Guid, CheckExecution> rows)
-        => row.ReportError is { } note && note.StartsWith(RunChecks.SupersededPrefix, StringComparison.Ordinal)
-            && Guid.TryParse(note[RunChecks.SupersededPrefix.Length..], out var holder) && rows.TryGetValue(holder, out var earlier)
+        => row.SupersededById is { } holder && rows.TryGetValue(holder, out var earlier)
             ? earlier
             : row;
 
@@ -157,7 +157,7 @@ public sealed class CheckReports(IRunChecks checks)
         CheckSummary? summary = finished ? await checks.GetSummaryAsync(runId, row.Check, row.TreeHash, ct) : null;
         var end = row.EndedAt ?? DateTime.UtcNow;
         // A check that could not be run (a bad cwd, a worktree that never held still) ends Cancelled with the reason.
-        var errored = row.State == CheckExecutionState.Cancelled && row.ReportError is not null;
+        var errored = row.State == CheckExecutionState.Cancelled && row.Error is not null;
         return new CheckReport(
             row.Id, row.Check, errored ? "error" : row.State.ToString().ToLowerInvariant(), row.TreeHash, cached,
             summary is { Attempts: > 0 } ? summary.Description : null,
@@ -165,10 +165,11 @@ public sealed class CheckReports(IRunChecks checks)
             summary?.Tests.Where(t => t.Status == CheckTestStatus.Failing).Select(t => t.Name).ToList(),
             summary?.Tests.Where(t => t.Status == CheckTestStatus.Flaky).Select(t => $"{t.Name} ({t.Description})").ToList(),
             row.ReportError,
+            row.Error,
             (int)Math.Max(0, (end - row.StartedAt).TotalSeconds),
             lines.Count,
             Numbered(lines, Math.Max(1, lines.Count - TailLines + 1), lines.Count),
-            errored ? "The check could not be run; reportError says why. Fix that and call run_checks again." : null);
+            errored ? "The check could not be run; error says why. Fix that and call run_checks again." : null);
     }
 
     public async Task<CheckLogPage> LogAsync(Guid runId, Guid executionId, int? tail, int? offset, int? limit, CancellationToken ct)

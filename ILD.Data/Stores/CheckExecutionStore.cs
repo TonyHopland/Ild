@@ -73,6 +73,18 @@ public sealed class CheckExecutionStore(AppDbContext db) : ICheckExecutionStore
         return execution;
     }
 
+    public async Task EndUnrunAsync(Guid id, string? error, Guid? supersededById, CancellationToken ct = default)
+    {
+        var execution = await db.CheckExecutions.FirstOrDefaultAsync(c => c.Id == id, ct);
+        if (execution is null || execution.State is CheckExecutionState.Passed or CheckExecutionState.Failed or CheckExecutionState.Cancelled)
+            return;
+        execution.State = CheckExecutionState.Cancelled;
+        execution.EndedAt = DateTime.UtcNow;
+        execution.Error = error is { Length: > CheckExecution.MaxErrorLength } ? error[..CheckExecution.MaxErrorLength] : error;
+        execution.SupersededById = supersededById;
+        await db.SaveChangesAsync(ct);
+    }
+
     public async Task<CheckExecution?> FindFinishedAsync(Guid loopRunId, string check, string treeHash, string definitionHash, CancellationToken ct = default)
         => await db.CheckExecutions.AsNoTracking()
             .Where(c => c.LoopRunId == loopRunId && c.Check == check && c.TreeHash == treeHash && c.DefinitionHash == definitionHash

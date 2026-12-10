@@ -163,13 +163,14 @@ public class CheckReportsTests : IDisposable
     {
         var fake = new Fake("unit");
         var row = fake.Add("unit", CheckExecutionState.Cancelled);
-        row.ReportError = "Check 'unit' has cwd 'x', which is not a directory in the worktree.";
+        row.Error = "Check 'unit' has cwd 'x', which is not a directory in the worktree.";
 
         var result = await new CheckReports(fake.Checks.Object).WaitAsync(RunId, [row.Id], null, 0, Ct);
 
         var report = Assert.Single(result.Checks);
         Assert.Equal("error", report.State);
-        Assert.Contains("not a directory", report.ReportError);
+        Assert.Contains("not a directory", report.Error);
+        Assert.Null(report.ReportError);
         Assert.Contains("could not be run", report.Note);
         Assert.True(result.AllDone);
     }
@@ -180,7 +181,7 @@ public class CheckReportsTests : IDisposable
         var fake = new Fake("unit");
         var holder = fake.Add("unit", CheckExecutionState.Passed, Log(2));
         var superseded = fake.Add("unit", CheckExecutionState.Cancelled);
-        superseded.ReportError = RunChecks.SupersededPrefix + holder.Id;
+        superseded.SupersededById = holder.Id;
 
         var result = await new CheckReports(fake.Checks.Object).WaitAsync(RunId, [superseded.Id], null, 0, Ct);
 

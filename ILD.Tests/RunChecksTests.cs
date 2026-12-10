@@ -631,10 +631,10 @@ public class RunChecksTests : IDisposable
         await WaitForAsync(() => checks.ListAsync(run, ct: Ct).GetAwaiter().GetResult() is [{ State: CheckExecutionState.Cancelled }]);
         var row = Assert.Single(await checks.ListAsync(run, ct: Ct));
         Assert.Equal(start.Executions[0].Id, row.Id);
-        Assert.Contains("not a directory", row.ReportError);
+        Assert.Contains("not a directory", row.Error);
         var report = Assert.Single((await new ILD.Api.Services.CheckReports(checks).WaitAsync(run, [row.Id], null, 0, Ct)).Checks);
         Assert.Equal("error", report.State);
-        Assert.Contains("not a directory", report.ReportError);
+        Assert.Contains("not a directory", report.Error);
     }
 
     [Fact]
@@ -656,7 +656,8 @@ public class RunChecksTests : IDisposable
         Assert.NotEqual(first.Executions[0].Id, second.Executions[0].Id);
         var row = (await checks.ListAsync(run, ct: Ct)).Single(e => e.Id == second.Executions[0].Id);
         Assert.Equal(CheckExecutionState.Cancelled, row.State);
-        Assert.Equal(RunChecks.SupersededPrefix + first.Executions[0].Id, row.ReportError);
+        Assert.Equal(first.Executions[0].Id, row.SupersededById);
+        Assert.Null(row.Error);
         Assert.Equal(1, Count("gated"));
         var report = Assert.Single((await new ILD.Api.Services.CheckReports(checks).WaitAsync(run, [row.Id], null, 0, Ct)).Checks);
         Assert.Equal((first.Executions[0].Id, "passed"), (report.ExecutionId, report.State));
@@ -745,7 +746,7 @@ public class RunChecksTests : IDisposable
         // The id the caller was given stays, ended without a result: it is no hit and says why.
         var row = Assert.Single(await checks.ListAsync(run, ct: Ct));
         Assert.Equal(CheckExecutionState.Cancelled, row.State);
-        Assert.Contains("kept changing", row.ReportError);
+        Assert.Contains("kept changing", row.Error);
         Assert.Null(await _services.CreateScope().ServiceProvider.GetRequiredService<ICheckExecutionStore>().FindFinishedAsync(run, "changes-always", row.TreeHash, row.DefinitionHash, Ct));
     }
 

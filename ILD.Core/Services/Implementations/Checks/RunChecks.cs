@@ -77,9 +77,6 @@ public sealed class RunChecks : IRunChecks
         _limits = limits ?? RunReadLimits.FromEnvironment();
     }
 
-    /// <summary>What an execution's report error starts with when it was not run because its tree already had a result: the id of the execution that holds it follows.</summary>
-    public const string SupersededPrefix = "superseded by ";
-
     public async Task<CheckExecution> RunAsync(Guid runId, string check, bool rerun = false, CancellationToken ct = default)
         => await (await BeginAsync(runId, check, 0, rerun, ct)).Done.WaitAsync(ct);
 
@@ -176,7 +173,7 @@ public sealed class RunChecks : IRunChecks
         var tested = new List<CheckTestedTree>();
         foreach (var name in names)
         {
-            var own = executions.Where(e => e.Check == name && !(e.ReportError?.StartsWith(SupersededPrefix, StringComparison.Ordinal) ?? false)).ToList();
+            var own = executions.Where(e => e.Check == name && e.SupersededById is null).ToList();
             if (own.Count == 0) continue;
             var current = await TryHashAsync(() => CurrentTreeHashAsync(runId, name, ct));
             var baseHash = await TryHashAsync(() => BaseTreeHashAsync(runId, name, ct));
@@ -386,10 +383,10 @@ public sealed class RunChecks : IRunChecks
         {
             // What was queued and never ran is ended, with the reason when it was not the run being stopped.
             foreach (var row in rows.Skip(next + 1))
-                await FinishAfterFailureAsync(
-                    row.Id, CheckExecutionState.Cancelled, ex is OperationCanceledException ? null : $"Not run: an earlier attempt failed: {ex.Message}");
+                await EndUnrunAsync(
+                    row.Id, ex is OperationCanceledException ? null : $"Not run: an earlier attempt failed: {ex.Message}");
             if (ex is OperationCanceledException && next < rows.Count)
-                await FinishAfterFailureAsync(rows[next].Id, CheckExecutionState.Cancelled);
+                await EndUnrunAsync(rows[next].Id);
             throw;
         }
         finally
@@ -423,7 +420,7 @@ public sealed class RunChecks : IRunChecks
                     if (!rerun && await store.FindFinishedAsync(setup.RunId, setup.Check, treeHash, setup.DefinitionHash, runToken) is { } earlier)
                     {
                         // The id handed out stays, pointing at the execution that holds the result.
-                        await FinishAfterFailureAsync(row!.Id, CheckExecutionState.Cancelled, SupersededPrefix + earlier.Id);
+                        await EndUnrunAsync(row!.Id, supersededById: earlier.Id);
                         row = null;
                         return earlier;
                     }
@@ -458,14 +455,14 @@ public sealed class RunChecks : IRunChecks
         catch (OperationCanceledException)
         {
             if (row is not null)
-                await FinishAfterFailureAsync(row.Id, CheckExecutionState.Cancelled);
+                await EndUnrunAsync(row.Id);
             throw;
         }
         catch (Exception ex) when (row is not null)
         {
             // Not a result of the suite (it never started, or could not be hashed): the execution ends with the reason, which is no hit, and the caller waiting on its id reads it.
             _log.LogWarning(ex, "Check {Check} of run {RunId} could not be run", setup.Check, setup.RunId);
-            await FinishAfterFailureAsync(row.Id, CheckExecutionState.Cancelled, ex.Message);
+            await EndUnrunAsync(row.Id, ex.Message);
             throw;
         }
         finally
@@ -601,16 +598,16 @@ public sealed class RunChecks : IRunChecks
         }
     }
 
-    private async Task FinishAfterFailureAsync(Guid id, CheckExecutionState state, string? reportError = null)
+    private async Task EndUnrunAsync(Guid id, string? error = null, Guid? supersededById = null)
     {
         try
         {
             using var scope = _scopes.CreateScope();
-            await scope.ServiceProvider.GetRequiredService<ICheckExecutionStore>().FinishAsync(id, state, null, CancellationToken.None, null, reportError);
+            await scope.ServiceProvider.GetRequiredService<ICheckExecutionStore>().EndUnrunAsync(id, error, supersededById, CancellationToken.None);
         }
         catch (Exception ex) when (ex is DbException or DbUpdateException)
         {
-            _log.LogWarning(ex, "Could not mark check execution {Id} {State}", id, state);
+            _log.LogWarning(ex, "Could not end check execution {Id} without a result", id);
         }
     }
 }
