@@ -6,6 +6,8 @@ using ILD.Core.Services.Interfaces;
 using ILD.Data.Entities;
 using ILD.Data.Enums;
 using Microsoft.AspNetCore.WebUtilities;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace ILD.Api.Services;
 
@@ -50,7 +52,7 @@ public sealed class CheckRequestException(string message, bool notFound = false)
 /// Answers the agent's check tools over <see cref="IRunChecks"/>: starting and waiting (a long-poll that returns progress
 /// and a cursor rather than making the agent sleep), reading and searching a log by line, comparing trees.
 /// </summary>
-public sealed class CheckReports(IRunChecks checks)
+public sealed class CheckReports(IRunChecks checks, IEventLogService? events = null, ILogger<CheckReports>? logger = null)
 {
     public const int MaxWaitSeconds = 300;
     public const int DefaultWaitSeconds = 50;
@@ -85,8 +87,15 @@ public sealed class CheckReports(IRunChecks checks)
                 throw new CheckRequestException($"Check '{name}' is not defined in ild.config.json. It defines: {string.Join(", ", defined)}.");
 
         var started = new List<CheckStart>();
-        foreach (var name in chosen)
-            started.Add(await checks.StartAsync(runId, name, repeat, ct));
+        try
+        {
+            foreach (var name in chosen)
+                started.Add(await checks.StartAsync(runId, name, repeat, ct));
+        }
+        finally
+        {
+            await CheckRequest.From(CheckRequest.Agent, started).RecordAsync(events, runId, null, logger ?? (ILogger)NullLogger.Instance);
+        }
         var ids = started.Select(s => s.Executions[^1].Id).ToList();
         var cached = started.ToDictionary(s => s.Executions[^1].Id, s => s.Cached);
         return await WaitCoreAsync(runId, ids, null, wait ? waitSeconds : 0, untilAll: true, cached, ct);

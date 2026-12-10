@@ -31,6 +31,17 @@ public sealed record CheckNodeResult(
             var warnings = new List<string>();
             if (FlakyTests.Count > 0)
                 warnings.Add($"flaky tests: {string.Join(", ", FlakyTests)}");
+            warnings.AddRange(DefinitionWarnings);
+            return warnings;
+        }
+    }
+
+    /// <summary>The warnings about the check's definition rather than its tests at this tree.</summary>
+    public IReadOnlyList<string> DefinitionWarnings
+    {
+        get
+        {
+            var warnings = new List<string>();
             if (DefinitionChanged)
                 warnings.Add(DefinitionChangedWarning);
             if (DefinitionError is not null)

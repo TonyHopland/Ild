@@ -3,6 +3,8 @@ using ILD.Core.Services.Interfaces;
 using ILD.Data.Entities;
 using ILD.Data.Enums;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace ILD.Core.Services.Implementations.Executors;
 
@@ -38,7 +40,11 @@ public sealed class CheckNodeExecutor : INodeExecutor
             yield break;
         }
 
-        var (ids, startError) = await StartAsync(checks, ctx.Run.Id, names, ct);
+        var (starts, startError) = await StartAsync(checks, ctx.Run.Id, names, ct);
+        await CheckRequest.From(CheckRequest.Node, starts).RecordAsync(
+            ctx.Services.GetService<IEventLogService>(), ctx.Run.Id, ctx.Node.Id,
+            ctx.Services.GetService<ILogger<CheckNodeExecutor>>() ?? (ILogger)NullLogger.Instance);
+        var ids = starts.Select(s => s.Executions[^1].Id).ToList();
         // What was started is waited for even when a later check could not start: it runs on, and its result is part of the answer.
         await WaitAsync(checks, ctx.Run.Id, ids, ct);
 
@@ -82,19 +88,19 @@ public sealed class CheckNodeExecutor : INodeExecutor
         catch (InvalidOperationException ex) { return ([], ex.Message); }
     }
 
-    /// <summary>Starts every check without waiting; the id of the last attempt of each is what to wait for.</summary>
-    private static async Task<(List<Guid> Ids, string? Error)> StartAsync(IRunChecks checks, Guid runId, List<string> names, CancellationToken ct)
+    /// <summary>Starts every check without waiting, up to the first that cannot start.</summary>
+    private static async Task<(List<CheckStart> Starts, string? Error)> StartAsync(IRunChecks checks, Guid runId, List<string> names, CancellationToken ct)
     {
-        var ids = new List<Guid>();
+        var starts = new List<CheckStart>();
         try
         {
             foreach (var name in names)
-                ids.Add((await checks.StartAsync(runId, name, 0, ct)).Executions[^1].Id);
-            return (ids, null);
+                starts.Add(await checks.StartAsync(runId, name, 0, ct));
+            return (starts, null);
         }
         catch (InvalidOperationException ex)
         {
-            return (ids, ex.Message);
+            return (starts, ex.Message);
         }
     }
 

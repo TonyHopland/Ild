@@ -480,4 +480,37 @@ public class CheckReportsTests : IDisposable
         Assert.Equal("passed", Assert.Single(waited.Checks).State);
         Assert.Equal("2: line 2", log.Text);
     }
+
+    [Fact]
+    public async Task Run_records_one_request_with_every_check_its_repeats_and_whether_a_stored_result_answered()
+    {
+        var fake = new Fake("unit", "lint");
+        var stored = fake.Add("unit", CheckExecutionState.Passed);
+        var lint = fake.Add("lint", CheckExecutionState.Passed);
+        var again = fake.Add("lint", CheckExecutionState.Passed);
+        fake.Checks.Setup(c => c.StartAsync(RunId, "unit", 1, It.IsAny<CancellationToken>())).ReturnsAsync(new CheckStart([stored], "tree1", true, false));
+        fake.Checks.Setup(c => c.StartAsync(RunId, "lint", 1, It.IsAny<CancellationToken>())).ReturnsAsync(new CheckStart([lint, again], "tree1", false, false));
+        var events = new Mock<IEventLogService>();
+
+        await new CheckReports(fake.Checks.Object, events.Object).RunAsync(RunId, null, true, 5, 1, Ct);
+
+        var call = Assert.Single(events.Invocations);
+        Assert.Equal((RunId, EventType.ChecksRequested), ((Guid)call.Arguments[0]!, (EventType)call.Arguments[1]!));
+        var request = CheckRequest.Parse((string)call.Arguments[2]!)!;
+        Assert.Equal(CheckRequest.Agent, request.Source);
+        Assert.Equal([("unit", true), ("lint", false)], request.Checks.Select(c => (c.Check, c.Cached)));
+        Assert.Equal([stored.Id], request.Checks[0].ExecutionIds);
+        Assert.Equal([lint.Id, again.Id], request.Checks[1].ExecutionIds);
+    }
+
+    [Fact]
+    public async Task A_run_whose_names_are_wrong_records_nothing()
+    {
+        var fake = new Fake("unit");
+        var events = new Mock<IEventLogService>();
+
+        await Assert.ThrowsAsync<CheckRequestException>(() => new CheckReports(fake.Checks.Object, events.Object).RunAsync(RunId, ["nope"], true, 5, 0, Ct));
+
+        Assert.Empty(events.Invocations);
+    }
 }

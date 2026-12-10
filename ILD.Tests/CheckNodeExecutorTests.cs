@@ -56,11 +56,13 @@ public class CheckNodeExecutorTests
         }
     }
 
-    private static async Task<List<NodeOutcome>> RunAsync(Fixture fixture, object? config = null)
+    private static async Task<List<NodeOutcome>> RunAsync(Fixture fixture, object? config = null, IEventLogService? events = null, LoopNode? node = null)
     {
-        var node = new LoopNode { Id = Guid.NewGuid(), NodeType = NodeType.Check, Config = JsonSerializer.Serialize(config ?? new { }) };
+        node ??= new LoopNode { Id = Guid.NewGuid(), NodeType = NodeType.Check, Config = JsonSerializer.Serialize(config ?? new { }) };
         var run = new LoopRun { Id = Guid.NewGuid(), WorkItemId = "WI-1", PreviousNodeOutput = "developer summary" };
-        var services = new ServiceCollection().AddSingleton(fixture.Checks.Object).BuildServiceProvider();
+        var collection = new ServiceCollection().AddSingleton(fixture.Checks.Object);
+        if (events is not null) collection.AddSingleton(events);
+        var services = collection.BuildServiceProvider();
         var outcomes = new List<NodeOutcome>();
         await foreach (var o in new CheckNodeExecutor().ExecuteAsync(new NodeExecutionContext(run, node, services, CancellationToken.None)))
             outcomes.Add(o);
@@ -277,5 +279,52 @@ public class CheckNodeExecutorTests
         fixture.Finished.SetResult();
 
         Succeeded(await running.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
+    public async Task Records_the_checks_it_started_as_one_request_of_the_node()
+    {
+        var fixture = new Fixture("unit", "lint")
+            .Ended("unit", CheckExecutionState.Passed)
+            .Ended("lint", CheckExecutionState.Failed);
+        var events = new Mock<IEventLogService>();
+        var node = new LoopNode { Id = Guid.NewGuid(), NodeType = NodeType.Check, Config = "{}" };
+
+        await RunAsync(fixture, events: events.Object, node: node);
+
+        var data = Assert.Single(events.Invocations.Where(i => i.Method.Name == nameof(IEventLogService.AppendAsync)), i => (EventType)i.Arguments[1]! == EventType.ChecksRequested);
+        Assert.Equal(node.Id, data.Arguments[3]);
+        var request = CheckRequest.Parse((string)data.Arguments[2]!)!;
+        Assert.Equal(CheckRequest.Node, request.Source);
+        Assert.Equal(["unit", "lint"], request.Checks.Select(c => c.Check));
+        Assert.Equal([fixture.Executions["unit"].Id], request.Checks[0].ExecutionIds);
+        Assert.All(request.Checks, c => Assert.Equal(Tree, c.TreeHash));
+    }
+
+    [Fact]
+    public async Task A_start_that_fails_records_only_the_checks_already_started()
+    {
+        var fixture = new Fixture("lint", "unit")
+            .Ended("lint", CheckExecutionState.Passed)
+            .Ended("unit", CheckExecutionState.Passed);
+        fixture.Checks.Setup(c => c.StartAsync(It.IsAny<Guid>(), "unit", It.IsAny<int>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new InvalidOperationException("Check 'unit' has no command."));
+        var events = new Mock<IEventLogService>();
+
+        Failed(await RunAsync(fixture, events: events.Object));
+
+        var data = Assert.Single(events.Invocations, i => i.Method.Name == nameof(IEventLogService.AppendAsync));
+        Assert.Equal(["lint"], CheckRequest.Parse((string)data.Arguments[2]!)!.Checks.Select(c => c.Check));
+    }
+
+    [Fact]
+    public async Task A_request_that_cannot_be_recorded_still_runs_the_checks()
+    {
+        var fixture = new Fixture("unit").Ended("unit", CheckExecutionState.Passed);
+        var events = new Mock<IEventLogService>();
+        events.Setup(e => e.AppendAsync(It.IsAny<Guid>(), It.IsAny<EventType>(), It.IsAny<string>(), It.IsAny<Guid?>(), It.IsAny<Guid?>(), It.IsAny<string?>()))
+            .ThrowsAsync(new InvalidOperationException("store down"));
+
+        Succeeded(await RunAsync(fixture, events: events.Object));
     }
 }
