@@ -13,6 +13,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A Check node runs a repository's checks inside a loop and warns about flaky tests and changed check definitions before merge.**
 - **The test command an agent types, such as `dotnet test`, is answered from the check cache when it is one of a check's aliases.**
 
+### Changed
+
+- **A proposed loop template change is saved with Approve and save, no longer a second Save beside the Loop Editor's own.**
+
 ## [0.29.1] - 2026-12-10
 
 ### Fixed

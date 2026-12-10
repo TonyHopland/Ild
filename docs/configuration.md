@@ -412,8 +412,10 @@ ILD reads `run` from its checkout of the repository's base branch when a run sta
 `checks` names the repository's test suites, so that a run asks ILD to run them instead of running the commands itself. Each check is `{ "command", "cwd"?, "paths"?, "aliases"?, "report"? }`: `command` runs in the run's worktree (in `cwd`, relative to it); `paths` limits the files that decide whether a result is still valid (globs; without them the whole worktree counts); `report` (`{ "format": "junit" | "trx", "path" }`; only the last segment of the path may hold `*` or `?`) names the test report the command writes, which ILD reads into per-test results.
 
 ```json
-{ "checks": { "unit": { "command": "dotnet test --logger \"trx\"", "report": { "format": "trx", "path": "TestResults/*.trx" } } } }
+{ "checks": { "unit": { "command": "dotnet test --project Tests/Tests.csproj --results-directory Tests/TestResults --report-xunit-trx --report-xunit-trx-filename check.trx", "report": { "format": "trx", "path": "Tests/TestResults/*.trx" } } } }
 ```
+
+The command must write the report itself. Under Microsoft.Testing.Platform (`"test": { "runner": "Microsoft.Testing.Platform" }` in `global.json`), `dotnet test` rejects `--logger trx`: an xunit.v3 project writes TRX with `--report-xunit-trx`, while other frameworks need the `Microsoft.Testing.Extensions.TrxReport` package and `--report-trx`. Under VSTest, `--logger trx` still works. A check has no install step either, and a run starts from a fresh checkout, so a command that needs dependencies installs them first: `<install from the lockfile> && <run the tests>`. Prefer an install that reuses what is already there, so the check stays fast once dependencies are in place, and call the project's own copy of a tool rather than one that happens to be on the `PATH`. Keep reports in git-ignored paths, so that a check leaves the tree clean.
 
 ILD keeps each result by the exact contents of the run's worktree (uncommitted changes included) and the check's definition, so asking again for an unchanged tree answers from the store and runs nothing, and two requests for a check that is already running share that execution. The results belong to the run and are not shared with other runs.
 

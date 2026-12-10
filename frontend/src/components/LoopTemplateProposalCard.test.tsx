@@ -109,7 +109,7 @@ describe("LoopTemplateProposalCard", () => {
     expect(text).not.toContain("ild-loop-template/v2");
     expect(text).not.toContain("make -j4");
     expect(text).not.toContain('"nodes"');
-    expect(screen.getByRole("button", { name: "Save" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Approve and save" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Reject" })).toBeTruthy();
     expect(reviewControl()).toBeTruthy();
   });
@@ -119,7 +119,7 @@ describe("LoopTemplateProposalCard", () => {
     const onSettled = vi.fn();
     renderCard(makeProposal(), onSettled);
 
-    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    fireEvent.click(screen.getByRole("button", { name: "Approve and save" }));
 
     await waitFor(() => expect(onSettled).toHaveBeenCalled());
     expect(calls).toHaveLength(1);
@@ -134,7 +134,7 @@ describe("LoopTemplateProposalCard", () => {
     const onSettled = vi.fn();
     renderCard(makeProposal(), onSettled);
 
-    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    fireEvent.click(screen.getByRole("button", { name: "Approve and save" }));
 
     await waitFor(() => expect(onSettled).toHaveBeenCalled());
   });
@@ -209,7 +209,7 @@ describe("LoopTemplateProposalCard", () => {
       expect(text).toContain(status);
       expect(text).toMatch(shows);
       if (version !== null) expect(text).toMatch(/(^|[^0-9])8([^0-9]|$)/);
-      expect(screen.queryByRole("button", { name: "Save" })).toBeNull();
+      expect(screen.queryByRole("button", { name: "Approve and save" })).toBeNull();
       expect(screen.queryByRole("button", { name: "Reject" })).toBeNull();
       expect(reviewControl()).toBeNull();
     },

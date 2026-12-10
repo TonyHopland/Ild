@@ -71,16 +71,16 @@
   "checks": {
     "frontend": {
       "cwd": "frontend",
-      "command": "vp test --run --reporter=default --reporter=junit --outputFile.junit=test-results.xml",
+      "command": "pnpm install --frozen-lockfile --prefer-offline --ignore-scripts && ../node_modules/.bin/vp test --run --reporter=default --reporter=junit --outputFile.junit=test-results.xml",
       "paths": ["frontend/**", "package.json", "pnpm-lock.yaml", "pnpm-workspace.yaml", "vite.config.ts"],
       "aliases": ["vp test --run"],
       "report": { "format": "junit", "path": "frontend/test-results.xml" }
     },
     "dotnet": {
       "cwd": ".",
-      "command": "dotnet test ILD.Tests/ILD.Tests.csproj --logger trx",
+      "command": "dotnet test --project ILD.Tests/ILD.Tests.csproj --results-directory ILD.Tests/TestResults --report-xunit-trx --report-xunit-trx-filename ild-check.trx",
       "paths": ["ILD.*/**", "Directory.Build.props", "global.json", "ILD.sln"],
-      "aliases": ["dotnet test ILD.Tests/ILD.Tests.csproj"],
+      "aliases": ["dotnet test --project ILD.Tests/ILD.Tests.csproj", "dotnet test ILD.Tests/ILD.Tests.csproj"],
       "report": { "format": "trx", "path": "ILD.Tests/TestResults/*.trx" }
     }
   }
