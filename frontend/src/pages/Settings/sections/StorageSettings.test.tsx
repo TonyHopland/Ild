@@ -102,7 +102,7 @@ async function renderLoaded() {
   const spies = spyServices();
   spies.getOverview.mockResolvedValue(overview(false) as never);
   render(<StorageSettings />);
-  await screen.findAllByText(/Worktrees/);
+  await screen.findAllByText(/alpha/);
   return spies;
 }
 
@@ -123,7 +123,7 @@ describe("StorageSettings overview", () => {
 
     load.resolve(overview(false));
 
-    expect(await screen.findAllByText(/Worktrees/)).toBeTruthy();
+    expect(await screen.findAllByText(/alpha/)).toBeTruthy();
     expect(screen.queryAllByText(/measuring|loading/i)).toEqual([]);
     expect(screen.getAllByText(/Other ILD data/).length).toBeGreaterThan(0);
     expect(screen.getAllByText(/alpha/).length).toBeGreaterThan(0);
@@ -143,13 +143,13 @@ describe("StorageSettings overview", () => {
     const spies = spyServices();
     spies.getOverview.mockResolvedValue(overview(false) as never);
     render(<StorageSettings />);
-    await screen.findAllByText(/Worktrees/);
+    await screen.findAllByText(/alpha/);
     const marksWhenComplete = incompleteMarks();
     cleanup();
 
     spies.getOverview.mockResolvedValue(overview(true) as never);
     render(<StorageSettings />);
-    await screen.findAllByText(/Worktrees/);
+    await screen.findAllByText(/alpha/);
 
     expect(incompleteMarks()).toBeGreaterThan(marksWhenComplete);
   });
