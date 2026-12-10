@@ -297,7 +297,7 @@ public sealed class RepositoryManagerTests : IDisposable
     /// <summary>
     /// The Start node's steps for a run on an existing branch, against real git: a bare origin with a
     /// <c>Planning</c> branch, a base clone holding a stale local <c>Planning</c>, then fetch, reset the base to
-    /// origin/Planning, drop the stale branch, and cut the worktree from what is left at HEAD.
+    /// origin/main, set <c>Planning</c> to origin/Planning, and attach the worktree to it.
     /// </summary>
     private async Task<(string Work, string Bare, RepositoryManager Mgr, string Worktree, GitAuthOptions Auth, string OriginTip)> ContinuedBranchAsync()
     {
@@ -334,9 +334,8 @@ public sealed class RepositoryManagerTests : IDisposable
 
         Assert.True(await mgr.FetchAsync(target, TestContext.Current.CancellationToken, auth));
         Assert.True(await mgr.RemoteBranchExistsInBaseRepoAsync(target, "Planning"));
-        Assert.True(await mgr.ResetHardAsync(target, "origin/Planning", TestContext.Current.CancellationToken));
-        Assert.True(await mgr.LocalBranchExistsAsync(target, "Planning"));
-        Assert.True(await mgr.DeleteLocalBranchAsync(target, "Planning"));
+        Assert.True(await mgr.ResetHardAsync(target, "origin/main", TestContext.Current.CancellationToken));
+        Assert.True(await mgr.ResetLocalBranchToOriginAsync(target, "Planning"));
         var wt = await mgr.CreateWorktreeAsync(target, "Planning");
         return (work, bare, mgr, wt, auth, originTip);
     }
@@ -350,6 +349,17 @@ public sealed class RepositoryManagerTests : IDisposable
         Assert.Equal("second\n", File.ReadAllText(Path.Combine(wt, "plan.txt")));
         Assert.Equal("Planning", GitOut(wt, "rev-parse", "--abbrev-ref", "HEAD"));
         Assert.Equal(0, await mgr.GetCommitsAheadCountAsync(wt, "origin/Planning"));
+    }
+
+    [Fact]
+    public async Task A_run_continuing_an_existing_branch_keeps_main_at_origin_main_so_the_branch_diffs_against_it()
+    {
+        var (_, _, mgr, wt, _, _) = await ContinuedBranchAsync();
+
+        Assert.Equal(GitOut(wt, "rev-parse", "origin/main"), GitOut(wt, "rev-parse", "main"));
+        Assert.Equal("2", GitOut(wt, "rev-list", "--count", "main..HEAD"));
+        Assert.Equal("Planning", GitOut(wt, "rev-parse", "--abbrev-ref", "HEAD"));
+        Assert.Equal(2, await mgr.GetCommitsAheadCountAsync(wt, "main"));
     }
 
     [Fact]

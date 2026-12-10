@@ -1069,6 +1069,12 @@ public class RepositoryManager : IRepositoryManager
         return code == 0;
     }
 
+    public async Task<bool> ResetLocalBranchToOriginAsync(string repoPath, string branchName)
+    {
+        var (code, _, _) = await RunInBaseRepoAsync(repoPath, "branch", "--force", "--no-track", branchName, $"refs/remotes/origin/{branchName}");
+        return code == 0;
+    }
+
     public async Task<bool> LocalBranchExistsAsync(string repoPath, string branchName)
     {
         var (code, _, _) = await RunInBaseRepoAsync(repoPath, "rev-parse", "--verify", "--quiet", $"refs/heads/{branchName}");

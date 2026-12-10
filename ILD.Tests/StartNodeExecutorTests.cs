@@ -320,12 +320,10 @@ public class StartNodeExecutorTests : IDisposable
         var repoManager = new Mock<IRepositoryManager>();
         repoManager.Setup(m => m.FetchAsync(It.IsAny<string>(), It.IsAny<CancellationToken>(), It.IsAny<GitAuthOptions?>()))
             .ReturnsAsync(true);
-        repoManager.Setup(m => m.RemoteBranchExistsInBaseRepoAsync(_baseRepo, "Planning")).ReturnsAsync(true);
-        repoManager.Setup(m => m.ResetHardAsync(_baseRepo, "origin/Planning", It.IsAny<CancellationToken>()))
+        repoManager.Setup(m => m.RemoteBranchExistsInBaseRepoAsync(_baseRepo, It.IsAny<string>())).ReturnsAsync(true);
+        repoManager.Setup(m => m.ResetHardAsync(_baseRepo, "origin/release/1.0", It.IsAny<CancellationToken>()))
             .ReturnsAsync(true);
-        // A stale local branch of that name would be attached as it is.
-        repoManager.Setup(m => m.LocalBranchExistsAsync(_baseRepo, "Planning")).ReturnsAsync(true);
-        repoManager.Setup(m => m.DeleteLocalBranchAsync(_baseRepo, "Planning")).ReturnsAsync(true);
+        repoManager.Setup(m => m.ResetLocalBranchToOriginAsync(_baseRepo, "Planning")).ReturnsAsync(true);
         repoManager.Setup(m => m.CreateWorktreeAsync(_baseRepo, "Planning")).ReturnsAsync("/tmp/worktree");
 
         var (mgr, sp, run, node) = BuildContext(repoManager);
@@ -340,10 +338,36 @@ public class StartNodeExecutorTests : IDisposable
 
         Assert.DoesNotContain(outcomes, o => o is NodeOutcome.Fail);
         Assert.Contains(outcomes, o => o is NodeOutcome.WorktreeReady);
-        mgr.Verify(m => m.ResetHardAsync(_baseRepo, "origin/Planning", It.IsAny<CancellationToken>()), Times.Once);
-        mgr.Verify(m => m.ResetHardAsync(It.IsAny<string>(), "origin/release/1.0", It.IsAny<CancellationToken>()), Times.Never);
-        mgr.Verify(m => m.DeleteLocalBranchAsync(_baseRepo, "Planning"), Times.Once);
+        // The base clone's checked-out branch stays on the base: the run's view of
+        // the default branch must not become the continued branch's tip.
+        mgr.Verify(m => m.ResetHardAsync(_baseRepo, "origin/release/1.0", It.IsAny<CancellationToken>()), Times.Once);
+        mgr.Verify(m => m.ResetHardAsync(It.IsAny<string>(), "origin/Planning", It.IsAny<CancellationToken>()), Times.Never);
+        mgr.Verify(m => m.ResetLocalBranchToOriginAsync(_baseRepo, "Planning"), Times.Once);
         mgr.Verify(m => m.RebaseAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task A_run_continuing_a_branch_that_cannot_be_set_to_its_origin_tip_fails_without_a_worktree()
+    {
+        var repoManager = new Mock<IRepositoryManager>();
+        repoManager.Setup(m => m.FetchAsync(It.IsAny<string>(), It.IsAny<CancellationToken>(), It.IsAny<GitAuthOptions?>()))
+            .ReturnsAsync(true);
+        repoManager.Setup(m => m.RemoteBranchExistsInBaseRepoAsync(_baseRepo, "Planning")).ReturnsAsync(true);
+        repoManager.Setup(m => m.ResetHardAsync(_baseRepo, "origin/main", It.IsAny<CancellationToken>())).ReturnsAsync(true);
+        repoManager.Setup(m => m.ResetLocalBranchToOriginAsync(_baseRepo, "Planning")).ReturnsAsync(false);
+
+        var (mgr, sp, run, node) = BuildContext(repoManager);
+        run.BranchName = "Planning";
+        run.UseExistingBranch = true;
+
+        var executor = new StartNodeExecutor();
+        var outcomes = new List<NodeOutcome>();
+        await foreach (var o in executor.ExecuteAsync(new NodeExecutionContext(run, node, sp, CancellationToken.None)))
+            outcomes.Add(o);
+
+        var fail = outcomes.OfType<NodeOutcome.Fail>().Single();
+        Assert.Contains("origin/Planning", fail.Reason);
+        mgr.Verify(m => m.CreateWorktreeAsync(It.IsAny<string>(), It.IsAny<string>()), Times.Never);
     }
 
     [Fact]
