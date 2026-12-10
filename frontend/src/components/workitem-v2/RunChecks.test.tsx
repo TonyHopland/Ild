@@ -399,7 +399,7 @@ describe("a test run card", () => {
       },
     );
 
-    const warnings = screen.getByRole("alert", { name: "Check warnings" });
+    const warnings = screen.getByRole("note", { name: "Check warnings" });
     expect(warnings.textContent).toContain("unit: flaky tests: Calc.Rounds (failed 1/3)");
     expect(warnings.textContent).toContain("unit: definition changed in this branch");
     expect(warnings.textContent).not.toContain("e2e");
@@ -449,8 +449,9 @@ describe("a test run card", () => {
     expect(screen.queryByText("Calc.Adds")).toBeNull();
     fireEvent.click(headline());
 
-    expect(screen.getByText("tree 0123456789ab")).toBeTruthy();
-    expect(screen.getByText("attempt 2")).toBeTruthy();
+    expect(screen.getByText(/^attempt 2 · tree/).textContent).toBe(
+      "attempt 2 · tree 0123456789ab · exit 1",
+    );
     expect(screen.getByText("Calc.Adds")).toBeTruthy();
     expect(screen.getByText("expected 2, got 3")).toBeTruthy();
     expect(await screen.findByText("2: 1 failed")).toBeTruthy();

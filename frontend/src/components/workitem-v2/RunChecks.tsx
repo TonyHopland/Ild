@@ -356,13 +356,11 @@ function ExecutionDetails({ runId, execution }: { runId: string; execution: RunC
       <div className="wiv2-run-entry-head">
         <span className="wiv2-run-entry-name">{execution.check}</span>
         <StateBadge state={execution.state} />
-        <span className="wiv2-run-entry-meta">attempt {execution.attempt}</span>
-        <code className="wiv2-run-entry-meta" title={execution.treeHash}>
-          tree {shortTree(execution.treeHash)}
-        </code>
-        {execution.exitCode !== null && (
-          <span className="wiv2-run-entry-meta">exit {execution.exitCode}</span>
-        )}
+        <span className="wiv2-run-entry-meta">
+          attempt {execution.attempt} · tree{" "}
+          <code title={execution.treeHash}>{shortTree(execution.treeHash)}</code>
+          {execution.exitCode !== null && ` · exit ${execution.exitCode}`}
+        </span>
       </div>
       {execution.error && <div className="wiv2-node-error">{execution.error}</div>}
       {execution.reportError && <div className="wiv2-run-hint">{execution.reportError}</div>}
@@ -445,7 +443,7 @@ export function CheckRunCard({
               <CheckSummaryLine key={c.check} check={c} />
             ))}
             {warnings.length > 0 && (
-              <div className="wiv2-check-warnings" role="alert" aria-label="Check warnings">
+              <div className="wiv2-check-warnings" role="note" aria-label="Check warnings">
                 <WarningItems warnings={warnings} />
               </div>
             )}
