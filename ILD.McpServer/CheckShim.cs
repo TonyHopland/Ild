@@ -38,6 +38,14 @@ public sealed class CheckShim
     /// <summary>How the API is reached; the default for a real run.</summary>
     public HttpMessageHandler? Handler { get; init; }
 
+    /// <summary>How often a request is tried again while ILD does not answer it, and the wait before the first retry, which doubles.</summary>
+    public int Retries { get; init; } = 6;
+
+    public TimeSpan RetryDelay { get; init; } = TimeSpan.FromSeconds(1);
+
+    /// <summary>The exit code of a command that lost contact with ILD while its check ran: neither a pass nor a failure of the suite.</summary>
+    public const int LostContact = 75;
+
     /// <summary>How many seconds ILD may hold a request for the state of the check before answering that it is still running.</summary>
     public int PollSeconds { get; init; } = 2;
 
@@ -84,17 +92,17 @@ public sealed class CheckShim
         var ild = new IldClient(http, new IldClientOptions(config.ApiUrl, config.ApiToken, config.RunId));
 
         string executionId;
+        string treeHash;
         try
         {
             using var started = JsonDocument.Parse(await ild.PostJsonAsync(
                 "api/v1/agent/checks/run", new { checks = new[] { alias.Check }, wait = false }, ct));
             var report = started.RootElement.GetProperty("checks")[0];
             executionId = report.GetProperty("executionId").GetString()!;
+            treeHash = report.GetProperty("treeHash").GetString() ?? "";
             var cached = report.TryGetProperty("cached", out var c) && c.ValueKind == JsonValueKind.True;
-            var treeHash = report.GetProperty("treeHash").GetString() ?? "";
             var state = report.GetProperty("state").GetString();
-            Out.WriteLine(
-                $"[ild-check] {alias.Check} @ {(treeHash.Length > 12 ? treeHash[..12] : treeHash)}: {(cached ? $"cached ({state})" : state)}");
+            Out.WriteLine($"[ild-check] {alias.Check} @ {Short(treeHash)}: {(cached ? $"cached ({state})" : state)}");
         }
         catch (Exception ex) when (ex is McpException or JsonException or KeyNotFoundException or InvalidOperationException && !ct.IsCancellationRequested)
         {
@@ -108,12 +116,17 @@ public sealed class CheckShim
 
         try
         {
-            return await FollowAsync(ild, alias.Check, executionId, ct);
+            return await FollowAsync(ild, alias.Check, executionId, treeHash, ct);
         }
         catch (McpException ex) when (!ct.IsCancellationRequested)
         {
-            Error.WriteLine($"[ild-check] {alias.Check}: {ex.Message}");
-            return 1;
+            if (!IsTransient(ex))
+            {
+                Error.WriteLine($"[ild-check] {alias.Check}: {ex.Message}");
+                return 1;
+            }
+            Error.WriteLine($"[ild-check] lost contact with ILD while {alias.Check} ran, so its result is unknown; it may still be running there: {ex.Message}");
+            return LostContact;
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
@@ -121,21 +134,38 @@ public sealed class CheckShim
         }
     }
 
-    /// <summary>Prints the execution's log as it grows until the execution ends, then ends with what it reports.</summary>
-    private async Task<int> FollowAsync(IldClient ild, string check, string executionId, CancellationToken ct)
+    /// <summary>
+    /// Prints the log as it grows until the execution ends, then ends with what it reports. The execution followed is the one ILD
+    /// reports for the id (one queued behind a copy of the suite ends up as the execution that holds the result), and a check that is
+    /// run again at a changed tree starts its log over, so both start printing from the first line.
+    /// </summary>
+    private async Task<int> FollowAsync(IldClient ild, string check, string executionId, string treeHash, CancellationToken ct)
     {
         var next = 1;
         while (true)
         {
             // Read before the log, so a finished execution's log is read whole.
-            using var waited = JsonDocument.Parse(await ild.GetRawAsync(
-                $"api/v1/agent/checks/wait?ids={Uri.EscapeDataString(executionId)}&waitSeconds={PollSeconds}", ct));
+            using var waited = JsonDocument.Parse(await GetAsync(
+                ild, $"api/v1/agent/checks/wait?ids={Uri.EscapeDataString(executionId)}&waitSeconds={PollSeconds}", ct));
             var finished = waited.RootElement.GetProperty("allDone").GetBoolean();
+            var report = waited.RootElement.GetProperty("checks")[0];
+
+            if (StringOf(report, "executionId") is { Length: > 0 } reported && reported != executionId)
+            {
+                executionId = reported;
+                next = 1;
+            }
+            if (StringOf(report, "treeHash") is { Length: > 0 } tree && tree != treeHash)
+            {
+                treeHash = tree;
+                next = 1;
+                Out.WriteLine($"[ild-check] {check}: the tree changed, so the check runs again @ {Short(tree)}");
+            }
 
             while (true)
             {
-                using var page = JsonDocument.Parse(await ild.GetRawAsync(
-                    $"api/v1/agent/checks/executions/{Uri.EscapeDataString(executionId)}/log?offset={next}&limit={PageLines}&raw=true", ct));
+                using var page = JsonDocument.Parse(await GetAsync(
+                    ild, $"api/v1/agent/checks/executions/{Uri.EscapeDataString(executionId)}/log?offset={next}&limit={PageLines}&raw=true", ct));
                 var first = page.RootElement.GetProperty("firstLine").GetInt32();
                 var last = page.RootElement.GetProperty("lastLine").GetInt32();
                 var more = page.RootElement.GetProperty("hasMore").GetBoolean();
@@ -154,9 +184,31 @@ public sealed class CheckShim
             }
 
             if (finished)
-                return Conclude(check, waited.RootElement.GetProperty("checks")[0]);
+                return Conclude(check, report);
         }
     }
+
+    // A request is tried again while ILD is not answering it, since a check that is still running must not end the command.
+    private async Task<string> GetAsync(IldClient ild, string path, CancellationToken ct)
+    {
+        for (var attempt = 0; ; attempt++)
+        {
+            try
+            {
+                return await ild.GetRawAsync(path, ct);
+            }
+            catch (McpException ex) when (attempt < Retries && IsTransient(ex) && !ct.IsCancellationRequested)
+            {
+                await Task.Delay(RetryDelay * (1 << attempt), ct);
+            }
+        }
+    }
+
+    private static bool IsTransient(McpException ex)
+        => ex.Message.Contains("could not reach", StringComparison.Ordinal)
+           || System.Text.RegularExpressions.Regex.IsMatch(ex.Message, @" failed: (5\d\d|408|429) ");
+
+    private static string Short(string treeHash) => treeHash.Length > 12 ? treeHash[..12] : treeHash;
 
     private int Conclude(string check, JsonElement report)
     {

@@ -900,9 +900,8 @@ public sealed class ContainerRunHostTests : IAsyncLifetime
         Assert.Contains($"ILD_API_TOKEN={ApiToken}", exec.Env);
     }
 
-
     [Fact]
-    public async Task A_launch_stages_the_check_shim_with_its_wrappers_executable_and_has_its_staged_directory_first_on_the_PATH()
+    public async Task A_launch_stages_the_check_shim_with_its_wrappers_executable_and_swaps_its_directory_for_the_staged_one_at_the_front_of_the_PATH()
     {
         var readRoot = Path.Combine(_scratch, "agent-read");
         var shim = Directory.CreateDirectory(Path.Combine(readRoot, "ild-check-shim", _run.ToString("N"))).FullName;
@@ -919,7 +918,7 @@ public sealed class ContainerRunHostTests : IAsyncLifetime
         };
 
         using var process = await _host.StartCommandAsync(
-            RunCommand.Agent(Command(WorkingDirectory, "claude"), _run, null, NetworkMode.Monitor, new Dictionary<string, string?> { ["PATH"] = shim }, [wrapper, config])
+            RunCommand.Agent(Command(WorkingDirectory, "claude"), _run, null, NetworkMode.Monitor, new Dictionary<string, string?> { ["PATH"] = $"{shim}:/opt/bin" }, [wrapper, config])
                 with { FilesExecutable = [wrapper] },
             TestContext.Current.CancellationToken);
         await process.WaitForExitAsync(TestContext.Current.CancellationToken);
@@ -929,9 +928,10 @@ public sealed class ContainerRunHostTests : IAsyncLifetime
         Assert.Contains(($"{staged}/dotnet", "rx"), writes);
         Assert.Contains(($"{staged}/config.json", "ro"), writes);
         var launch = LaunchExec();
-        Assert.Contains(staged, launch.Command);
+        Assert.Contains($"{staged}:/opt/bin", launch.Command.Concat(launch.Env).SelectMany(c => c.Split(new[] { '=', ' ', '"', '\'' }, StringSplitOptions.RemoveEmptyEntries)));
         Assert.DoesNotContain(launch.Command.Concat(launch.Env), c => c.Contains(readRoot, StringComparison.Ordinal));
     }
+
     private PtyOptions Terminal() => new() { Cwd = WorkingDirectory, App = "/bin/bash", Cols = 80, Rows = 24, Name = "t" };
 
     [Theory]

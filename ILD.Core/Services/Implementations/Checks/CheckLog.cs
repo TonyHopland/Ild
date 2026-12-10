@@ -99,14 +99,14 @@ internal sealed class CheckLog : IDisposable
         return text.ToString();
     }
 
-    /// <summary>The log as it stands: the head from the file, then the tail.</summary>
-    public string Snapshot()
+    /// <summary>The log as it stands: the head from the file, then the tail, which with <paramref name="headOnly"/> is left out while the log is still written.</summary>
+    public string Snapshot(bool headOnly = false)
     {
         lock (_gate)
         {
             using var read = new FileStream(_path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
             using var reader = new StreamReader(read, Encoding.UTF8);
-            return _completed ? reader.ReadToEnd() : reader.ReadToEnd() + TailText();
+            return _completed || headOnly ? reader.ReadToEnd() : reader.ReadToEnd() + TailText();
         }
     }
 

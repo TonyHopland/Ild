@@ -158,7 +158,7 @@ public static class McpServerLauncher
         return environment;
     }
 
-    internal static List<string> SearchPath(string command, string? path)
+    private static List<string> SearchPath(string command, string? path)
         => (path ?? "")
             .Split(':')
             .Select(directory => Path.Combine(directory.Length == 0 ? "." : directory, command))

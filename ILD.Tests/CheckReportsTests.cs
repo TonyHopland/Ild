@@ -29,6 +29,7 @@ public class CheckReportsTests : IDisposable
         public readonly Mock<IRunChecks> Checks = new();
         public readonly List<CheckExecution> Rows = [];
         public readonly Dictionary<Guid, string> Logs = [];
+        public readonly Dictionary<Guid, string> Heads = [];
         public TaskCompletionSource Signal = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         public Fake(params string[] defined)
@@ -37,6 +38,8 @@ public class CheckReportsTests : IDisposable
             Checks.Setup(c => c.ListAsync(RunId, It.IsAny<string?>(), It.IsAny<CancellationToken>())).ReturnsAsync(() => Rows.ToList());
             Checks.Setup(c => c.ReadLogAsync(RunId, It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync((Guid _, Guid id, CancellationToken _) => Logs.GetValueOrDefault(id));
+            Checks.Setup(c => c.ReadLogHeadAsync(RunId, It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync((Guid _, Guid id, CancellationToken _) => Heads.GetValueOrDefault(id));
             Checks.Setup(c => c.NextFinishAsync(RunId)).Returns(() => Signal.Task);
             Checks.Setup(c => c.GetSummaryAsync(RunId, It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync(new CheckSummary(1, 0, [new CheckTestSummary("Suite.Broken", CheckTestStatus.Failing, 1, 1), new CheckTestSummary("Suite.Sometimes", CheckTestStatus.Flaky, 2, 1)]));
@@ -251,6 +254,19 @@ public class CheckReportsTests : IDisposable
         await Assert.ThrowsAsync<CheckRequestException>(() => reports.WaitAsync(RunId, [Guid.NewGuid()], "garbage!", 0, Ct));
         await Assert.ThrowsAsync<CheckRequestException>(() => reports.WaitAsync(RunId, [Guid.NewGuid()], null, 301, Ct));
         await Assert.ThrowsAsync<CheckRequestException>(() => reports.WaitAsync(RunId, [], null, 0, Ct));
+    }
+
+    [Fact]
+    public async Task A_raw_log_is_read_from_the_stable_head_of_a_running_check_as_whole_unnumbered_lines()
+    {
+        var fake = new Fake("unit");
+        var row = fake.Add("unit", CheckExecutionState.Running, Log(250));
+        fake.Heads[row.Id] = Log(5);
+        var reports = new CheckReports(fake.Checks.Object);
+
+        var raw = await reports.LogAsync(RunId, row.Id, null, 4, 10, Ct, raw: true);
+
+        Assert.Equal(("line 4\nline 5", 4, 5, false, 5), (raw.Text, raw.FirstLine, raw.LastLine, raw.HasMore, raw.TotalLines));
     }
 
     [Fact]

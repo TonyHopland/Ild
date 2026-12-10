@@ -173,12 +173,12 @@ public sealed class CheckReports(IRunChecks checks)
             errored ? "The check could not be run; error says why. Fix that and call run_checks again." : null);
     }
 
-    /// <param name="raw">The lines as the check printed them, whole and without numbers, for a reader that passes the log on (the <c>ild-check</c> shim); not the numbered, clipped lines an agent reads.</param>
+    /// <param name="raw">The lines as the check printed them, whole and without numbers, for a reader that passes the log on (the <c>ild-check</c> shim), who needs lines whose numbers hold while the check runs, so a running one is read to the end of its head; not the numbered, clipped lines an agent reads.</param>
     public async Task<CheckLogPage> LogAsync(Guid runId, Guid executionId, int? tail, int? offset, int? limit, CancellationToken ct, bool raw = false)
     {
         if (tail is not null && (offset is not null || limit is not null))
             throw new CheckRequestException("Give either tail, or offset and limit.");
-        var (row, lines) = await ReadAsync(runId, executionId, ct);
+        var (row, lines) = await ReadAsync(runId, executionId, ct, head: raw);
         int first, count;
         if (offset is null && limit is null)
         {
@@ -267,11 +267,11 @@ public sealed class CheckReports(IRunChecks checks)
     public Task<IReadOnlyList<CheckTestedTree>> TestedAsync(Guid runId, string? check, CancellationToken ct)
         => checks.ListTestedAsync(runId, check, ct);
 
-    private async Task<(CheckExecution Row, List<string> Lines)> ReadAsync(Guid runId, Guid executionId, CancellationToken ct)
+    private async Task<(CheckExecution Row, List<string> Lines)> ReadAsync(Guid runId, Guid executionId, CancellationToken ct, bool head = false)
     {
         var row = (await checks.ListAsync(runId, ct: ct)).FirstOrDefault(e => e.Id == executionId)
             ?? throw new CheckRequestException($"Execution {executionId} is not an execution of this run.", notFound: true);
-        return (row, Lines(await checks.ReadLogAsync(runId, executionId, ct)));
+        return (row, Lines(head ? await checks.ReadLogHeadAsync(runId, executionId, ct) : await checks.ReadLogAsync(runId, executionId, ct)));
     }
 
     private static List<string> Lines(string? log)

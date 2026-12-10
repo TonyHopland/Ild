@@ -102,6 +102,20 @@ public sealed class CheckShimLaunchTests : IDisposable
     }
 
     [Fact]
+    public void A_shell_or_interpreter_named_by_an_alias_gets_no_wrapper_because_it_would_switch_the_shim_off_for_the_whole_session()
+    {
+        var checks = new Dictionary<string, CheckConfig>
+        {
+            ["a"] = Check("x", null, "node test.js", "bash test.sh", "python -m pytest", "dotnet test"),
+        };
+
+        var written = CheckShimFiles.TryWrite(_run, _worktree, checks, "http://ild.example", "t", _launcher, NullLogger.Instance, _environment)!;
+
+        Assert.Equal(["dotnet"], written.Programs);
+        Assert.Equal(["dotnet"], written.Executables.Select(Path.GetFileName));
+    }
+
+    [Fact]
     public void A_run_with_no_aliases_gets_no_files()
     {
         var checks = new Dictionary<string, CheckConfig> { ["a"] = Check("dotnet test") };
@@ -233,7 +247,7 @@ public sealed class CheckShimLaunchTests : IDisposable
         var bypasses = new CheckShimBypasses([
             Check("dotnet test --logger \"trx\"", null, "dotnet test"),
             Check("vp test --run", "frontend", "vp test --run"),
-        ]);
+        ], ["dotnet", "vp"]);
 
         Assert.Equal(bypass, bypasses.IsBypass(command));
     }
@@ -242,7 +256,7 @@ public sealed class CheckShimLaunchTests : IDisposable
     public async Task Only_the_shell_tool_markers_of_a_chunk_are_counted_and_the_chunk_is_passed_on_unchanged()
     {
         var seen = new List<string>();
-        var bypasses = new CheckShimBypasses([Check("dotnet test", null, "dotnet test")]);
+        var bypasses = new CheckShimBypasses([Check("dotnet test", null, "dotnet test")], ["dotnet"]);
         var observe = bypasses.Observe(text => { seen.Add(text); return Task.CompletedTask; });
 
         await observe("narration /usr/bin/dotnet test\n[tool: Bash] /usr/bin/dotnet test\n[tool: Bash] dotnet test\n[tool: Write] /usr/bin/dotnet test\n");
@@ -250,22 +264,18 @@ public sealed class CheckShimLaunchTests : IDisposable
 
         Assert.Equal(3, bypasses.Count);
         Assert.Equal(2, seen.Count);
-        await new CheckShimBypasses([]).Observe(null)("anything");
+        await new CheckShimBypasses([], []).Observe(null)("anything");
     }
 
-    [Theory]
-    [InlineData("dotnet test --logger \"a b\" 'c d' e\\ f", new[] { "dotnet", "test", "--logger", "a b", "c d", "e f" })]
-    [InlineData("  vp   test  ", new[] { "vp", "test" })]
-    [InlineData("a;b|c", new[] { "a;b|c" })]
-    [InlineData("", new string[0])]
-    public void Words_are_split_like_a_shell_does_without_expanding_anything(string text, string[] words)
-        => Assert.Equal(words, ShellWords.Split(text));
-
     [Fact]
-    public void A_command_line_is_split_at_its_operators_outside_quotes()
-        => Assert.Equal(
-            [["cd", "x"], ["dotnet", "test", "a && b"], ["tail", "-5"], ["echo", "done"]],
-            ShellWords.Commands("cd x && dotnet test 'a && b' | tail -5; (echo done)"));
+    public void A_command_whose_program_has_no_wrapper_is_a_bypass_though_it_matches_an_alias_exactly()
+    {
+        var checks = new[] { Check("dotnet test", null, "dotnet test") };
+
+        Assert.False(new CheckShimBypasses(checks, ["dotnet"]).IsBypass("dotnet test"));
+        Assert.True(new CheckShimBypasses(checks, []).IsBypass("dotnet test"));
+    }
+
 
     private AgentExecutionContext Context(
         Func<string, Task>? progress = null, Dictionary<string, string>? environment = null, IReadOnlyList<string>? files = null)

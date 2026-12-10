@@ -76,6 +76,12 @@ public interface IRunChecks
     /// <summary>The log of an execution of the run, readable while it runs; null when there is none.</summary>
     Task<string?> ReadLogAsync(Guid runId, Guid executionId, CancellationToken ct = default);
 
+    /// <summary>
+    /// The log of an execution of the run as far as it will not change: all of an ended one, and of a running one the lines written to its
+    /// file (the head), which a rolling tail never reorders. For a reader that follows the log by line number. Null when there is none.
+    /// </summary>
+    Task<string?> ReadLogHeadAsync(Guid runId, Guid executionId, CancellationToken ct = default);
+
     /// <summary>Kills the run's checks, waits for them to end and marks them Cancelled.</summary>
     Task CancelRunAsync(Guid runId);
 

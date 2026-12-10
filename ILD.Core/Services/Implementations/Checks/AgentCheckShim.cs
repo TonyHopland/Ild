@@ -48,16 +48,16 @@ internal sealed class AgentCheckShim
         if (checks.Count == 0)
             return null;
 
-        var bypasses = new CheckShimBypasses(checks.Values);
         var variables = IldMcpServer.BuildEnvironment(ctx.RunContext, environment: environment);
         var launcher = IldMcpServer.ResolveServerDll(environment) is { } dll ? IldMcpServer.LaunchFor(dll).Command : null;
         // A launcher found through PATH would find the wrappers there, and start itself.
         if (launcher is null || !Path.IsPathRooted(launcher) || OperatingSystem.IsWindows()
             || variables.GetValueOrDefault("ILD_API_TOKEN") is not string { Length: > 0 } token)
-            return new AgentCheckShim(bypasses, null);
+            return new AgentCheckShim(new CheckShimBypasses(checks.Values, []), null);
 
-        return new AgentCheckShim(bypasses, CheckShimFiles.TryWrite(
-            ctx.RunContext.LoopRunId, ctx.RunContext.WorktreePath, checks, (string)variables["ILD_API_URL"]!, token, launcher, logger, environment));
+        var files = CheckShimFiles.TryWrite(
+            ctx.RunContext.LoopRunId, ctx.RunContext.WorktreePath, checks, (string)variables["ILD_API_URL"]!, token, launcher, logger, environment);
+        return new AgentCheckShim(new CheckShimBypasses(checks.Values, files?.Programs ?? []), files);
     }
 
     /// <summary><paramref name="ctx"/> with the wrappers' directory first on the <c>PATH</c> of every launch, the files declared, and the shell commands counted.</summary>

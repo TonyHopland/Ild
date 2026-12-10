@@ -1,11 +1,14 @@
 using System.Text.RegularExpressions;
+using ILD.Core.Services.Implementations.Adapters;
 
 namespace ILD.Core.Services.Implementations.Checks;
 
 /// <summary>
-/// Counts the shell commands an agent ran that are a check's command or alias but that the <c>ild-check</c> shim never saw:
-/// the program is named by a path (<c>/usr/bin/dotnet</c>, <c>node_modules/.bin/vp</c>), or the command is a check's own command
-/// that no alias covers. A bare program with the exact arguments of an alias goes through the shim and is not counted.
+/// Counts the shell commands an agent ran that are a check's command or alias but that the <c>ild-check</c> shim did not answer from the
+/// check cache: the program is named by a path (<c>/usr/bin/dotnet</c>, <c>node_modules/.bin/vp</c>) or has no wrapper, or the command is a
+/// check's own command that no alias covers. A bare program with a wrapper and the exact arguments of an alias goes through the shim and is
+/// not counted. The commands are read from the tool markers, which keep the first 120 characters of a command on one line, so the count is
+/// a lower bound.
 /// </summary>
 internal sealed partial class CheckShimBypasses
 {
@@ -18,15 +21,18 @@ internal sealed partial class CheckShimBypasses
         "bash", "sh", "shell", "commandexecution", "runshellcommand", "executebash", "execcommand", "localshell",
     };
 
+    private readonly HashSet<string> _wrapped;
     private readonly List<string[]> _aliases;
     private readonly List<string[]> _matched;
     private int _count;
 
-    internal CheckShimBypasses(IEnumerable<CheckConfig> checks)
+    /// <param name="wrappedPrograms">The programs the launch has a wrapper for; a command of any other program is never seen by the shim.</param>
+    internal CheckShimBypasses(IEnumerable<CheckConfig> checks, IEnumerable<string> wrappedPrograms)
     {
+        _wrapped = [.. wrappedPrograms];
         var all = checks.ToList();
-        _aliases = all.SelectMany(c => c.Aliases ?? []).Select(a => ShellWords.Split(a).ToArray()).Where(a => a.Length > 0).ToList();
-        _matched = _aliases.Concat(all.Select(c => ShellWords.Split(c.Command).ToArray())).Where(w => w.Length > 0).ToList();
+        _aliases = all.SelectMany(c => c.Aliases ?? []).Select(a => ExtraCliArgs.Tokenize(a).Tokens.ToArray()).Where(a => a.Length > 0).ToList();
+        _matched = _aliases.Concat(all.Select(c => ExtraCliArgs.Tokenize(c.Command).Tokens.ToArray())).Where(w => w.Length > 0).ToList();
     }
 
     /// <summary>The commands counted so far.</summary>
@@ -52,9 +58,9 @@ internal sealed partial class CheckShimBypasses
 
     private bool IsBypass(string commandLine, int depth)
     {
-        foreach (var command in ShellWords.Commands(commandLine))
+        foreach (var command in ExtraCliArgs.Commands(commandLine))
         {
-            var words = Unwrap(command);
+            var words = Unwrap([.. command]);
             if (words.Count == 0) continue;
 
             if (Shells.Contains(Path.GetFileName(words[0])))
@@ -66,8 +72,8 @@ internal sealed partial class CheckShimBypasses
             }
 
             var normalized = words.Skip(1).Prepend(Path.GetFileName(words[0])).ToArray();
-            var named = words[0].Contains('/');
-            if (_matched.Any(m => m.SequenceEqual(normalized)) && (named || !_aliases.Any(a => a.SequenceEqual(words))))
+            var answered = !words[0].Contains('/') && _wrapped.Contains(words[0]) && _aliases.Any(a => a.SequenceEqual(words));
+            if (!answered && _matched.Any(m => m.SequenceEqual(normalized)))
                 return true;
         }
         return false;

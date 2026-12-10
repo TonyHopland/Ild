@@ -53,7 +53,7 @@ public sealed class CheckShimTests : IDisposable
         }
     }
 
-    private sealed record Step(string Log, string State, bool Done, int? ExitCode = null, string? Error = null);
+    private sealed record Step(string Log, string State, bool Done, int? ExitCode = null, string? Error = null, string? Id = null, string? Tree = null);
 
     /// <summary>ILD as the shim sees it: each state request moves to the next step, and the log is that step's.</summary>
     private sealed class FakeIld(bool cached, params Step[] steps) : HttpMessageHandler
@@ -66,6 +66,14 @@ public sealed class CheckShimTests : IDisposable
         public string? RunBody { get; private set; }
         public string? Authorization { get; private set; }
         public HttpStatusCode RunStatus { get; init; } = HttpStatusCode.OK;
+
+        /// <summary>The ids whose log was read, in order.</summary>
+        public List<string> LogReads { get; } = [];
+
+        /// <summary>How many state requests are answered with this status before the steps are.</summary>
+        public int FailWaits { get; set; }
+
+        public HttpStatusCode WaitFailure { get; init; } = HttpStatusCode.ServiceUnavailable;
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
         {
@@ -85,12 +93,19 @@ public sealed class CheckShimTests : IDisposable
             if (path == "/api/v1/agent/checks/wait")
             {
                 OutputAtWait.Add(Output?.Invoke() ?? "");
+                if (FailWaits > 0)
+                {
+                    FailWaits--;
+                    return Json("{\"error\":\"down\"}", WaitFailure);
+                }
                 var step = steps[Math.Min(_step++, steps.Length - 1)];
                 return Json(new { cursor = "", allDone = step.Done, checks = new[] { Report(step, null) } });
             }
 
-            if (path == $"/api/v1/agent/checks/executions/{ExecutionId}/log")
+            if (path.StartsWith("/api/v1/agent/checks/executions/") && path.EndsWith("/log"))
             {
+                var logId = path["/api/v1/agent/checks/executions/".Length..^"/log".Length];
+                LogReads.Add(logId);
                 var query = System.Web.HttpUtility.ParseQueryString(request.RequestUri.Query);
                 var offset = int.Parse(query["offset"]!);
                 var limit = int.Parse(query["limit"]!);
@@ -101,7 +116,7 @@ public sealed class CheckShimTests : IDisposable
                 var last = Math.Min(lines.Count, offset + limit - 1);
                 return Json(new
                 {
-                    executionId = ExecutionId,
+                    executionId = logId,
                     totalLines = lines.Count,
                     firstLine = offset,
                     lastLine = last,
@@ -115,10 +130,10 @@ public sealed class CheckShimTests : IDisposable
 
         private static object Report(Step step, bool? cached) => new
         {
-            executionId = ExecutionId,
+            executionId = step.Id ?? ExecutionId,
             check = "backend",
             state = step.State,
-            treeHash = "abcdef0123456789abcdef",
+            treeHash = step.Tree ?? "abcdef0123456789abcdef",
             cached,
             exitCode = step.ExitCode,
             error = step.Error,
@@ -144,6 +159,7 @@ public sealed class CheckShimTests : IDisposable
             Error = stderr,
             Handler = ild,
             PollSeconds = 1,
+            RetryDelay = TimeSpan.Zero,
         };
         return (shim, stdout, stderr);
     }
@@ -251,6 +267,78 @@ public sealed class CheckShimTests : IDisposable
         const string header = "[ild-check] backend @ abcdef012345: running\n";
         Assert.Equal([header, header + "one\n", header + "one\ntwo\n"], ild.OutputAtWait);
         Assert.Equal(header + "one\ntwo\nthree\nfour\n", stdout.ToString());
+    }
+
+    [Fact]
+    public async Task A_check_queued_behind_another_execution_is_followed_under_the_id_ILD_reports_for_it()
+    {
+        const string holder = "7a3f0c1e-0000-4000-8000-0000000000ff";
+        var ild = new FakeIld(
+            false,
+            new Step("", "queued", false),
+            new Step("one\n", "running", false, Id: holder),
+            new Step("one\ntwo\n", "passed", true, 0, Id: holder));
+        var (shim, stdout, _) = NewShim(ild);
+
+        Assert.Equal(0, await RunAsync(shim, "dotnet", "test"));
+
+        Assert.Equal("[ild-check] backend @ abcdef012345: queued\none\ntwo\n", stdout.ToString());
+        Assert.Equal([holder, holder], ild.LogReads.Where(id => id == holder).ToList());
+        Assert.DoesNotContain(ExecutionId, ild.LogReads.Skip(1));
+    }
+
+    [Fact]
+    public async Task A_check_that_runs_again_at_a_changed_tree_is_printed_again_from_its_first_line()
+    {
+        var ild = new FakeIld(
+            false,
+            new Step("old one\nold two\n", "running", false),
+            new Step("new one\n", "running", false, Tree: "fedcba9876543210fedcba"),
+            new Step("new one\nnew two\n", "passed", true, 0, Tree: "fedcba9876543210fedcba"));
+        var (shim, stdout, _) = NewShim(ild);
+
+        Assert.Equal(0, await RunAsync(shim, "dotnet", "test"));
+
+        Assert.Equal(
+            "[ild-check] backend @ abcdef012345: running\nold one\n"
+            + "[ild-check] backend: the tree changed, so the check runs again @ fedcba987654\nnew one\nnew two\n",
+            stdout.ToString());
+    }
+
+    [Fact]
+    public async Task A_request_ILD_does_not_answer_is_tried_again_and_the_check_still_ends_with_its_exit_code()
+    {
+        var ild = new FakeIld(false, new Step("ok\n", "passed", true, 0)) { FailWaits = 2 };
+        var (shim, stdout, _) = NewShim(ild);
+
+        Assert.Equal(0, await RunAsync(shim, "dotnet", "test"));
+        Assert.EndsWith("ok\n", stdout.ToString());
+        Assert.Equal(3, ild.Requests.Count(r => r.Contains("checks/wait")));
+    }
+
+    [Fact]
+    public async Task A_command_that_loses_contact_with_ILD_for_good_ends_with_a_code_of_its_own_and_says_the_check_may_still_run()
+    {
+        var ild = new FakeIld(false, new Step("ok\n", "passed", true, 0)) { FailWaits = 100 };
+        var (shim, _, stderr) = NewShim(ild);
+
+        var code = await RunAsync(shim, "dotnet", "test");
+
+        Assert.Equal(CheckShim.LostContact, code);
+        Assert.Contains("may still be running", stderr.ToString());
+        Assert.Equal(7, ild.Requests.Count(r => r.Contains("checks/wait")));
+        Assert.Empty(_exec.Calls);
+    }
+
+    [Fact]
+    public async Task A_refusal_from_ILD_is_not_retried_and_ends_with_exit_code_1()
+    {
+        var ild = new FakeIld(false, new Step("", "passed", true, 0)) { FailWaits = 1, WaitFailure = HttpStatusCode.Forbidden };
+        var (shim, _, stderr) = NewShim(ild);
+
+        Assert.Equal(1, await RunAsync(shim, "dotnet", "test"));
+        Assert.Contains("403", stderr.ToString());
+        Assert.Equal(1, ild.Requests.Count(r => r.Contains("checks/wait")));
     }
 
     [Fact]

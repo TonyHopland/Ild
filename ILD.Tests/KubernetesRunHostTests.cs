@@ -651,10 +651,8 @@ public sealed class KubernetesRunHostTests : IAsyncLifetime
 
     private static readonly string[] ProxyVariables = ["HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "all_proxy", "NODE_USE_ENV_PROXY", "NO_PROXY", "no_proxy"];
 
-    // The exec of a started command: the one that runs the wrapper. Its environment is in the file the wrapper sources.
-
     [Fact]
-    public async Task A_launch_stages_the_check_shim_with_its_wrappers_executable_and_has_its_staged_directory_first_on_the_PATH()
+    public async Task A_launch_stages_the_check_shim_with_its_wrappers_executable_and_swaps_its_directory_for_the_staged_one_at_the_front_of_the_PATH()
     {
         var readRoot = Path.Combine(_scratch, "agent-read");
         var shim = Directory.CreateDirectory(Path.Combine(readRoot, "ild-check-shim", _run.ToString("N"))).FullName;
@@ -671,7 +669,7 @@ public sealed class KubernetesRunHostTests : IAsyncLifetime
         };
 
         using var process = await _host.StartCommandAsync(
-            RunCommand.Agent(Command(WorkingDirectory, "claude"), _run, null, NetworkMode.Monitor, new Dictionary<string, string?> { ["PATH"] = shim }, [wrapper, config])
+            RunCommand.Agent(Command(WorkingDirectory, "claude"), _run, null, NetworkMode.Monitor, new Dictionary<string, string?> { ["PATH"] = $"{shim}:/opt/bin" }, [wrapper, config])
                 with { FilesExecutable = [wrapper] },
             TestContext.Current.CancellationToken);
         await process.WaitForExitAsync(TestContext.Current.CancellationToken);
@@ -681,9 +679,11 @@ public sealed class KubernetesRunHostTests : IAsyncLifetime
         Assert.Contains(($"{staged}/dotnet", "rx"), writes);
         Assert.Contains(($"{staged}/config.json", "ro"), writes);
         var launch = LaunchExec();
-        Assert.Contains(staged, launch.Command);
+        Assert.Contains($"{staged}:/opt/bin", launch.Command.Concat(Env(launch)).SelectMany(c => c.Split('=', '2')).Concat(launch.Command.SelectMany(c => c.Split(' '))));
         Assert.DoesNotContain(launch.Command.Concat(Env(launch)), c => c.Contains(readRoot, StringComparison.Ordinal));
     }
+
+    // The exec of a started command: the one that runs the wrapper. Its environment is in the file the wrapper sources.
     private FakeExec LaunchExec() => _api.Execs.Last(e => e.Command.Any(c => c.Contains("setsid -w", StringComparison.Ordinal)));
 
     private IReadOnlyList<string> Env(FakeExec exec) => _api.EnvironmentOf(exec);

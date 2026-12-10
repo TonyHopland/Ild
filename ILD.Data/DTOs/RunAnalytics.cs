@@ -40,7 +40,8 @@ public sealed record AnalyticsQuery(
 ///   <item><c>AvgHumanFeedbackSeconds</c> — mean seconds between a
 ///   human-feedback request and the human's response; null when none recorded.</item>
 ///   <item><c>CheckShimBypasses</c> — shell commands agents ran that were a check's command or
-///   alias without going through the check shim (ADR-0045), such as a program given by its path.</item>
+///   alias that the check shim did not answer from the check cache (ADR-0045), such as a program given by its path. Read from the
+///   tool markers, which keep 120 characters of a command, so a lower bound.</item>
 /// </list>
 /// </summary>
 public sealed record TemplateAnalytics(
@@ -66,8 +67,8 @@ public sealed record TemplateAnalytics(
 /// the visits that both started and completed (null when none did).
 /// <see cref="Turns"/> is the turns the visits took (a visit woken again by a notification or a
 /// resume has more than one; 0 when none reported it) and <see cref="Models"/> the model ids they ran.
-/// <see cref="CheckShimBypasses"/> is the shell commands the visits ran that were a check's command or alias without going
-/// through the check shim, such as a program given by its path.
+/// <see cref="CheckShimBypasses"/> is the shell commands the visits ran that were a check's command or alias that the check
+/// shim did not answer from the check cache, such as a program given by its path (a lower bound).
 /// <see cref="TemplateVersion"/> is the version number the node belongs to; each
 /// version stores its own nodes, so two versions' "Coder" are two rows.
 /// </summary>

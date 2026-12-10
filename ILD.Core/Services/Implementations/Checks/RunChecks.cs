@@ -286,12 +286,18 @@ public sealed class RunChecks : IRunChecks
         return executions.Where(e => e.DefinitionHash == latest).ToList();
     }
 
-    public async Task<string?> ReadLogAsync(Guid runId, Guid executionId, CancellationToken ct = default)
+    public Task<string?> ReadLogAsync(Guid runId, Guid executionId, CancellationToken ct = default)
+        => ReadLogAsync(runId, executionId, head: false, ct);
+
+    public Task<string?> ReadLogHeadAsync(Guid runId, Guid executionId, CancellationToken ct = default)
+        => ReadLogAsync(runId, executionId, head: true, ct);
+
+    private async Task<string?> ReadLogAsync(Guid runId, Guid executionId, bool head, CancellationToken ct)
     {
         using var scope = _scopes.CreateScope();
         var execution = await scope.ServiceProvider.GetRequiredService<ICheckExecutionStore>().GetAsync(executionId, ct);
         if (execution is null || execution.LoopRunId != runId) return null;
-        if (_live.TryGetValue(executionId, out var live)) return live.Snapshot();
+        if (_live.TryGetValue(executionId, out var live)) return live.Snapshot(head);
         var path = CheckLogFiles.PathOf(runId, executionId);
         return File.Exists(path) ? await File.ReadAllTextAsync(path, ct) : null;
     }

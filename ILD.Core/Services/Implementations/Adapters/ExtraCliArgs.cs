@@ -24,12 +24,43 @@ public static class ExtraCliArgs
     /// </summary>
     public static ExtraCliArgsTokens Tokenize(string? raw)
     {
-        var tokens = new List<string>();
-        if (string.IsNullOrWhiteSpace(raw)) return new(tokens, null);
+        var (commands, error) = Parse(raw, operators: false);
+        return new(error is null && commands.Count > 0 ? commands[0] : [], error);
+    }
 
+    /// <summary>
+    /// Split a command line into its simple commands, each as its tokens as <see cref="Tokenize"/> reads them, ending a command at
+    /// an unquoted <c>;</c>, <c>&amp;</c>, <c>|</c>, parenthesis or newline. For matching what an agent typed against a check;
+    /// what the line is made of is never run. A line that cannot be read has no commands.
+    /// </summary>
+    public static IReadOnlyList<IReadOnlyList<string>> Commands(string? line)
+        => Parse(line, operators: true) is ({ } commands, null) ? commands : [];
+
+    private static (List<List<string>> Commands, string? Error) Parse(string? raw, bool operators)
+    {
+        var commands = new List<List<string>>();
+        if (string.IsNullOrWhiteSpace(raw)) return (commands, null);
+
+        var tokens = new List<string>();
         var current = new StringBuilder();
         var inToken = false;
         char? quote = null;
+
+        void EndToken()
+        {
+            if (inToken) tokens.Add(current.ToString());
+            current.Clear();
+            inToken = false;
+        }
+
+        void EndCommand()
+        {
+            EndToken();
+            if (tokens.Count == 0) return;
+            commands.Add(tokens);
+            tokens = [];
+        }
+
         for (var i = 0; i < raw.Length; i++)
         {
             var c = raw[i];
@@ -61,12 +92,10 @@ public static class ExtraCliArgs
                 quote = c;
                 inToken = true;
             }
+            else if (operators && c is ';' or '&' or '|' or '(' or ')' or '\n')
+                EndCommand();
             else if (c is ' ' or '\t' or '\r' or '\n')
-            {
-                if (inToken) tokens.Add(current.ToString());
-                current.Clear();
-                inToken = false;
-            }
+                EndToken();
             else
             {
                 current.Append(c);
@@ -76,10 +105,10 @@ public static class ExtraCliArgs
 
         if (quote is { } open)
             return Failed($"the {open} quote is not closed.");
-        if (inToken) tokens.Add(current.ToString());
-        return new(tokens, null);
+        EndCommand();
+        return (commands, null);
 
-        static ExtraCliArgsTokens Failed(string error) => new(Array.Empty<string>(), error);
+        static (List<List<string>>, string?) Failed(string error) => ([], error);
     }
 
     /// <summary>

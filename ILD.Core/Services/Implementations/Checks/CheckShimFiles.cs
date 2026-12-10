@@ -23,7 +23,7 @@ internal static class CheckShimFiles
     public const string Off = "off";
 
     /// <summary>The wrappers' directory, for the launch's <c>PATH</c>; <see cref="Files"/> are what a host that cannot share ILD's disk stages, <see cref="Executables"/> of them the wrappers.</summary>
-    public sealed record Written(string Directory, IReadOnlyList<string> Files, IReadOnlyList<string> Executables);
+    public sealed record Written(string Directory, IReadOnlyList<string> Files, IReadOnlyList<string> Executables, IReadOnlyList<string> Programs);
 
     /// <summary>
     /// Writes the wrappers and the config for <paramref name="checks"/>' aliases, each wrapper starting <paramref name="launcher"/>
@@ -35,9 +35,13 @@ internal static class CheckShimFiles
         string launcher, ILogger logger, IProcessEnvironment environment)
     {
         var aliases = checks
-            .SelectMany(check => (check.Value.Aliases ?? []).Select(alias => (Check: check.Key, Config: check.Value, Argv: ShellWords.Split(alias))))
-            .Where(a => a.Argv.Count > 0 && IsProgramName(a.Argv[0]))
+            .SelectMany(check => (check.Value.Aliases ?? []).Select(alias => (Check: check.Key, Config: check.Value, Argv: ExtraCliArgs.Tokenize(alias).Tokens)))
+            .Where(a => a.Argv.Count > 0)
             .ToList();
+        var refused = aliases.Select(a => a.Argv[0]).Where(program => !IsProgramName(program) || Unwrappable.Contains(program)).Distinct().ToList();
+        if (refused.Count > 0)
+            logger.LogWarning("The check aliases of run {RunId} name {Programs}, which get no ild-check wrapper: a shell or interpreter ahead of the agent on its PATH would switch the shim off for everything it runs, and other names cannot be a file name", runId, string.Join(", ", refused));
+        aliases = aliases.Where(a => !refused.Contains(a.Argv[0])).ToList();
         if (aliases.Count == 0)
             return null;
 
@@ -71,7 +75,7 @@ internal static class CheckShimFiles
             var configPath = Path.Combine(directory, ConfigName);
             AgentIsolation.WriteAgentReadableFile(configPath, JsonSerializer.SerializeToUtf8Bytes(config, JsonOptions));
             written.Add(configPath);
-            return new Written(directory, written, executables);
+            return new Written(directory, written, executables, [.. executables.Select(Path.GetFileName)!]);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -106,6 +110,12 @@ internal static class CheckShimFiles
     // A wrapper is a file named after the program, so the name must not reach outside the directory or need quoting to find.
     private static bool IsProgramName(string program)
         => program.Length > 0 && program[0] != '.' && program.All(c => char.IsAsciiLetterOrDigit(c) || c is '.' or '_' or '-' or '+');
+
+    // Programs the agent CLI itself runs through: a wrapper for one would be started for the CLI, and switch the shim off for the whole session.
+    private static readonly HashSet<string> Unwrappable = new(StringComparer.Ordinal)
+    {
+        "sh", "bash", "zsh", "dash", "ksh", "fish", "env", "node", "nodejs", "python", "python2", "python3", "perl", "ruby", "php", "deno", "bun",
+    };
 
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 }
