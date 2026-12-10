@@ -6,6 +6,7 @@ using ILD.Core.Services.Interfaces;
 using ILD.Data.Entities;
 using ILD.Data.Enums;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 
 namespace ILD.Tests;
@@ -23,6 +24,9 @@ public class CheckReportsTests : IDisposable
 
     private static readonly Guid RunId = Guid.NewGuid();
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    private static CheckReports Reports(Fake fake, IEventLogService? events = null)
+        => new(fake.Checks.Object, events ?? Mock.Of<IEventLogService>(), NullLogger<CheckReports>.Instance);
 
     private sealed class Fake
     {
@@ -79,7 +83,7 @@ public class CheckReportsTests : IDisposable
         var row = fake.Add("unit", CheckExecutionState.Failed, Log(30));
         fake.Checks.Setup(c => c.StartAsync(RunId, "unit", 0, It.IsAny<CancellationToken>())).ReturnsAsync(new CheckStart([row], "tree1", true, false));
 
-        var result = await new CheckReports(fake.Checks.Object).RunAsync(RunId, null, true, 5, 0, Ct);
+        var result = await Reports(fake).RunAsync(RunId, null, true, 5, 0, Ct);
 
         var report = Assert.Single(result.Checks);
         Assert.True(report.Cached);
@@ -105,7 +109,7 @@ public class CheckReportsTests : IDisposable
         var lint = fake.Add("lint", CheckExecutionState.Passed);
         fake.Checks.Setup(c => c.StartAsync(RunId, "unit", 2, It.IsAny<CancellationToken>())).ReturnsAsync(new CheckStart([unit], "t", false, false));
         fake.Checks.Setup(c => c.StartAsync(RunId, "lint", 2, It.IsAny<CancellationToken>())).ReturnsAsync(new CheckStart([lint], "t", false, true));
-        var reports = new CheckReports(fake.Checks.Object);
+        var reports = Reports(fake);
 
         var all = await reports.RunAsync(RunId, null, true, 5, 2, Ct);
         var bad = await Assert.ThrowsAsync<CheckRequestException>(() => reports.RunAsync(RunId, ["unit", "nope"], true, 5, 0, Ct));
@@ -130,7 +134,7 @@ public class CheckReportsTests : IDisposable
         fake.Checks.Setup(c => c.StartAsync(RunId, "unit", 0, It.IsAny<CancellationToken>())).ReturnsAsync(new CheckStart([row], "tree1", false, false));
 
         var clock = Stopwatch.StartNew();
-        var result = await new CheckReports(fake.Checks.Object).RunAsync(RunId, null, wait: false, 30, 0, Ct);
+        var result = await Reports(fake).RunAsync(RunId, null, wait: false, 30, 0, Ct);
 
         Assert.True(clock.Elapsed.TotalSeconds < 5, "wait=false still waited.");
         Assert.False(result.AllDone);
@@ -143,7 +147,7 @@ public class CheckReportsTests : IDisposable
     {
         var fake = new Fake("unit");
         var row = fake.Add("unit", CheckExecutionState.Running, Log(45));
-        var reports = new CheckReports(fake.Checks.Object);
+        var reports = Reports(fake);
         var clock = Stopwatch.StartNew();
 
         var result = await reports.WaitAsync(RunId, [row.Id], null, 1, Ct);
@@ -168,7 +172,7 @@ public class CheckReportsTests : IDisposable
         var row = fake.Add("unit", CheckExecutionState.Cancelled);
         row.Error = "Check 'unit' has cwd 'x', which is not a directory in the worktree.";
 
-        var result = await new CheckReports(fake.Checks.Object).WaitAsync(RunId, [row.Id], null, 0, Ct);
+        var result = await Reports(fake).WaitAsync(RunId, [row.Id], null, 0, Ct);
 
         var report = Assert.Single(result.Checks);
         Assert.Equal("error", report.State);
@@ -186,7 +190,7 @@ public class CheckReportsTests : IDisposable
         var superseded = fake.Add("unit", CheckExecutionState.Cancelled);
         superseded.SupersededById = holder.Id;
 
-        var result = await new CheckReports(fake.Checks.Object).WaitAsync(RunId, [superseded.Id], null, 0, Ct);
+        var result = await Reports(fake).WaitAsync(RunId, [superseded.Id], null, 0, Ct);
 
         var report = Assert.Single(result.Checks);
         Assert.Equal((holder.Id, "passed"), (report.ExecutionId, report.State));
@@ -200,7 +204,7 @@ public class CheckReportsTests : IDisposable
         var row = fake.Add("unit", CheckExecutionState.Queued);
         var clock = Stopwatch.StartNew();
 
-        var result = await new CheckReports(fake.Checks.Object).WaitAsync(RunId, [row.Id], null, 0, Ct);
+        var result = await Reports(fake).WaitAsync(RunId, [row.Id], null, 0, Ct);
 
         Assert.True(clock.Elapsed.TotalSeconds < 1);
         Assert.Equal("queued", Assert.Single(result.Checks).State);
@@ -212,7 +216,7 @@ public class CheckReportsTests : IDisposable
         var fake = new Fake("unit", "lint");
         var unit = fake.Add("unit", CheckExecutionState.Running);
         var lint = fake.Add("lint", CheckExecutionState.Running);
-        var reports = new CheckReports(fake.Checks.Object);
+        var reports = Reports(fake);
         var clock = Stopwatch.StartNew();
 
         var waiting = reports.WaitAsync(RunId, [unit.Id, lint.Id], null, 120, Ct);
@@ -245,7 +249,7 @@ public class CheckReportsTests : IDisposable
     public async Task A_wait_names_an_execution_that_is_gone_and_refuses_a_bad_cursor_or_wait()
     {
         var fake = new Fake("unit");
-        var reports = new CheckReports(fake.Checks.Object);
+        var reports = Reports(fake);
 
         var gone = await reports.WaitAsync(RunId, [Guid.NewGuid()], null, 0, Ct);
 
@@ -262,7 +266,7 @@ public class CheckReportsTests : IDisposable
         var fake = new Fake("unit");
         var row = fake.Add("unit", CheckExecutionState.Running, Log(250));
         fake.Heads[row.Id] = Log(5);
-        var reports = new CheckReports(fake.Checks.Object);
+        var reports = Reports(fake);
 
         var raw = await reports.LogAsync(RunId, row.Id, null, 4, 10, Ct, raw: true);
 
@@ -274,7 +278,7 @@ public class CheckReportsTests : IDisposable
     {
         var fake = new Fake("unit");
         var row = fake.Add("unit", CheckExecutionState.Running, Log(250));
-        var reports = new CheckReports(fake.Checks.Object);
+        var reports = Reports(fake);
 
         var tail = await reports.LogAsync(RunId, row.Id, 3, null, null, Ct);
         var page = await reports.LogAsync(RunId, row.Id, null, 10, 5, Ct);
@@ -303,7 +307,7 @@ public class CheckReportsTests : IDisposable
         var row = fake.Add("unit", CheckExecutionState.Queued);
         fake.Logs.Remove(row.Id);
 
-        var page = await new CheckReports(fake.Checks.Object).LogAsync(RunId, row.Id, null, null, null, Ct);
+        var page = await Reports(fake).LogAsync(RunId, row.Id, null, null, null, Ct);
 
         Assert.Equal((0, ""), (page.TotalLines, page.Text));
     }
@@ -313,7 +317,7 @@ public class CheckReportsTests : IDisposable
     {
         var fake = new Fake("unit");
         var row = fake.Add("unit", CheckExecutionState.Running, "a\nb\nerror: one\nc\nd\ne\nf\nerror: two\ng\nerror: three\n");
-        var reports = new CheckReports(fake.Checks.Object);
+        var reports = Reports(fake);
 
         var search = await reports.SearchAsync(RunId, row.Id, "error: (one|two)", 1, 50, Ct);
         var capped = await reports.SearchAsync(RunId, row.Id, "^error", 0, 2, Ct);
@@ -336,7 +340,7 @@ public class CheckReportsTests : IDisposable
         var fake = new Fake("unit");
         var row = fake.Add("unit", CheckExecutionState.Passed, new string('a', 40) + "!\n");
 
-        var error = await Assert.ThrowsAsync<CheckRequestException>(() => new CheckReports(fake.Checks.Object).SearchAsync(RunId, row.Id, "^(a+)+$", 0, 5, Ct));
+        var error = await Assert.ThrowsAsync<CheckRequestException>(() => Reports(fake).SearchAsync(RunId, row.Id, "^(a+)+$", 0, 5, Ct));
 
         Assert.Contains("too long", error.Message);
     }
@@ -351,7 +355,7 @@ public class CheckReportsTests : IDisposable
         fake.Checks.Setup(c => c.CompareAsync(RunId, "unit", "bas", "cur", It.IsAny<CancellationToken>())).ReturnsAsync(comparison);
         fake.Checks.Setup(c => c.CompareAsync(RunId, "unit", "other", "cur", It.IsAny<CancellationToken>()))
             .ThrowsAsync(new CheckNotTestedException("unit", "other"));
-        var reports = new CheckReports(fake.Checks.Object);
+        var reports = Reports(fake);
 
         var result = await reports.CompareAsync(RunId, "UNIT", "base", "current", Ct);
         var untested = await Assert.ThrowsAsync<CheckRequestException>(() => reports.CompareAsync(RunId, "unit", "other", "current", Ct));
@@ -373,7 +377,7 @@ public class CheckReportsTests : IDisposable
         fake.Checks.Setup(c => c.CompareAsync(RunId, "unit", "bas", "cur", It.IsAny<CancellationToken>()))
             .ThrowsAsync(new CheckNotTestedException("unit", "bas"));
 
-        var error = await Assert.ThrowsAsync<CheckRequestException>(() => new CheckReports(fake.Checks.Object).CompareAsync(RunId, "unit", "base", "current", Ct));
+        var error = await Assert.ThrowsAsync<CheckRequestException>(() => Reports(fake).CompareAsync(RunId, "unit", "base", "current", Ct));
 
         Assert.Contains("does not check out the base", error.Message);
     }
@@ -385,7 +389,7 @@ public class CheckReportsTests : IDisposable
         fake.Checks.Setup(c => c.BaseTreeHashAsync(RunId, "unit", It.IsAny<CancellationToken>()))
             .ThrowsAsync(new InvalidOperationException("fatal: Not a valid object name origin/main"));
 
-        var error = await Assert.ThrowsAsync<CheckRequestException>(() => new CheckReports(fake.Checks.Object).CompareAsync(RunId, "unit", "base", "current", Ct));
+        var error = await Assert.ThrowsAsync<CheckRequestException>(() => Reports(fake).CompareAsync(RunId, "unit", "base", "current", Ct));
 
         Assert.Contains("Could not resolve \"base\"", error.Message);
     }
@@ -420,7 +424,7 @@ public class CheckReportsTests : IDisposable
     public async Task Every_checks_route_is_refused_to_anything_but_a_run_without_touching_the_checks()
     {
         var fake = new Fake("unit");
-        var reports = new CheckReports(fake.Checks.Object);
+        var reports = Reports(fake);
         var id = Guid.NewGuid();
         foreach (var user in new[]
         {
@@ -448,7 +452,7 @@ public class CheckReportsTests : IDisposable
     public async Task A_run_gets_a_400_for_an_unknown_check_a_bad_wait_or_a_bad_id_and_a_404_for_an_execution_it_has_no_record_of()
     {
         var fake = new Fake("unit");
-        var reports = new CheckReports(fake.Checks.Object);
+        var reports = Reports(fake);
         var controller = Controller(Run());
 
         var unknown = Assert.IsType<BadRequestObjectResult>(await controller.RunChecks(new RunChecksRequest(["nope"], null, null, null), reports, Ct));
@@ -468,7 +472,7 @@ public class CheckReportsTests : IDisposable
         fake.Checks.Setup(c => c.StartAsync(RunId, "unit", 0, It.IsAny<CancellationToken>())).ReturnsAsync(new CheckStart([row], "tree1", true, false));
         fake.Checks.Setup(c => c.ListTestedAsync(RunId, null, It.IsAny<CancellationToken>()))
             .ReturnsAsync([new CheckTestedTree("unit", "tree1", ["current"], row.Id, CheckExecutionState.Passed, 1, 1, DateTime.UtcNow)]);
-        var reports = new CheckReports(fake.Checks.Object);
+        var reports = Reports(fake);
         var controller = Controller(Run());
 
         var ran = Assert.IsType<CheckWaitResult>(Assert.IsType<OkObjectResult>(await controller.RunChecks(null, reports, Ct)).Value);
@@ -479,5 +483,57 @@ public class CheckReportsTests : IDisposable
         Assert.Equal(row.Id, Assert.Single(ran.Checks).ExecutionId);
         Assert.Equal("passed", Assert.Single(waited.Checks).State);
         Assert.Equal("2: line 2", log.Text);
+    }
+
+    [Fact]
+    public async Task Run_records_one_request_with_every_check_its_repeats_and_whether_a_stored_result_answered()
+    {
+        var fake = new Fake("unit", "lint");
+        var stored = fake.Add("unit", CheckExecutionState.Passed);
+        var lint = fake.Add("lint", CheckExecutionState.Passed);
+        var again = fake.Add("lint", CheckExecutionState.Passed);
+        fake.Checks.Setup(c => c.StartAsync(RunId, "unit", 1, It.IsAny<CancellationToken>())).ReturnsAsync(new CheckStart([stored], "tree1", true, false));
+        fake.Checks.Setup(c => c.StartAsync(RunId, "lint", 1, It.IsAny<CancellationToken>())).ReturnsAsync(new CheckStart([lint, again], "tree1", false, false));
+        var events = new Mock<IEventLogService>();
+
+        await Reports(fake, events.Object).RunAsync(RunId, null, true, 5, 1, Ct);
+
+        var call = Assert.Single(events.Invocations);
+        Assert.Equal((RunId, EventType.ChecksRequested), ((Guid)call.Arguments[0]!, (EventType)call.Arguments[1]!));
+        var request = CheckRequest.Parse((string)call.Arguments[2]!)!;
+        Assert.Equal(CheckRequest.Agent, request.Source);
+        Assert.Equal([("unit", true), ("lint", false)], request.Checks.Select(c => (c.Check, c.Cached)));
+        Assert.Equal([stored.Id], request.Checks[0].ExecutionIds);
+        Assert.Equal([lint.Id, again.Id], request.Checks[1].ExecutionIds);
+    }
+
+    [Fact]
+    public void An_execution_passed_over_stands_for_the_end_of_its_holders_and_a_missing_or_circular_holder_stops_there()
+    {
+        var fake = new Fake("unit");
+        var holder = fake.Add("unit", CheckExecutionState.Passed);
+        var middle = fake.Add("unit", CheckExecutionState.Cancelled);
+        var last = fake.Add("unit", CheckExecutionState.Cancelled);
+        middle.SupersededById = holder.Id;
+        last.SupersededById = middle.Id;
+        var orphan = fake.Add("unit", CheckExecutionState.Cancelled);
+        orphan.SupersededById = Guid.NewGuid();
+        var rows = fake.Rows.ToDictionary(r => r.Id);
+
+        Assert.Same(holder, CheckReports.Superseding(last, rows));
+        Assert.Same(orphan, CheckReports.Superseding(orphan, rows));
+        holder.SupersededById = last.Id;
+        Assert.Same(holder, CheckReports.Superseding(last, rows));
+    }
+
+    [Fact]
+    public async Task A_run_whose_names_are_wrong_records_nothing()
+    {
+        var fake = new Fake("unit");
+        var events = new Mock<IEventLogService>();
+
+        await Assert.ThrowsAsync<CheckRequestException>(() => Reports(fake, events.Object).RunAsync(RunId, ["nope"], true, 5, 0, Ct));
+
+        Assert.Empty(events.Invocations);
     }
 }

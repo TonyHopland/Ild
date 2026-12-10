@@ -15,6 +15,7 @@ import MarkdownRenderer from "../MarkdownRenderer";
 import LiveStream from "../NodeTimeline/LiveStream";
 import BackgroundTasks from "../NodeTimeline/BackgroundTasks";
 import HaltSteerControls from "./HaltSteerControls";
+import { CheckRunCard, useRunChecks } from "./RunChecks";
 import Icon from "../Icon";
 import { asksForManualMerge } from "./offers";
 import { FeedbackBanner, PrView, QueuedPrWrites, feedbackFor } from "./panels";
@@ -252,11 +253,16 @@ function RunThread({
   revealGlobalProposalId,
   onShowRuns,
 }: ActionThreadProps & { runId: string | null }) {
+  const isCurrent = !!runId && workItem.currentLoopRunId === runId;
   const view = useRunView(runId, detail.runLock.settledOf(runId), {
-    isCurrent: !!runId && workItem.currentLoopRunId === runId,
+    isCurrent,
     run: detail.currentRun,
   });
   const { messages } = view;
+  // A new turn or a new request is the moment new checks can have started; the hook polls while one runs.
+  const checks = useRunChecks(runId, `${messages.length}:${view.checksRequested}`, isCurrent);
+  const checksView = checks && "view" in checks ? checks.view : null;
+  const checkRequests = checksView?.requests ?? [];
   const turnVariables = useTurnVariables(workItem.id, messages.length);
   const { proposals, refresh } = useEditProposals({ requestedByWorkItemId: workItem.id });
   const suggestions = useGlobalVariableProposals({ workItemId: workItem.id });
@@ -359,6 +365,7 @@ function RunThread({
 
   const isEmpty =
     messages.length === 0 &&
+    checkRequests.length === 0 &&
     !view.error &&
     !streaming &&
     !awaitingHuman &&
@@ -373,7 +380,26 @@ function RunThread({
   // One keyed list, so a card that moves to a new slot (its step's turn
   // arriving) is moved rather than remounted, and keeps a decision in progress.
   const entries: ReactNode[] = [...cards(answers.head)];
+  // A test run sits where it happened: before the first turn that came after it.
+  let nextRequest = 0;
+  const checkCardsBefore = (eventId: number) => {
+    while (nextRequest < checkRequests.length && checkRequests[nextRequest].eventId < eventId) {
+      const request = checkRequests[nextRequest++];
+      if (runId && checksView)
+        entries.push(
+          <Bubble
+            key={`checks:${request.eventId}`}
+            side="ai"
+            author="Tests"
+            timestamp={request.timestamp}
+          >
+            <CheckRunCard runId={runId} request={request} view={checksView} />
+          </Bubble>,
+        );
+    }
+  };
   messages.forEach((m, i) => {
+    checkCardsBefore(m.id);
     if (m.role === "system") {
       entries.push(
         <RunEvent key={`turn:${m.id}`} name={m.name} text={m.text} timestamp={m.timestamp} />,
@@ -396,6 +422,7 @@ function RunThread({
     }
     entries.push(...cards(afterTurn.get(i)), ...cards(answers.afterTurn.get(i)));
   });
+  checkCardsBefore(Infinity);
   // Halt, steer and cleanup act on this run, and wait for any other action on
   // it, wherever in the dialog that was started.
   entries.push(

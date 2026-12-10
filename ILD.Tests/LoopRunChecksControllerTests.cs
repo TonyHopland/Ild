@@ -1,11 +1,13 @@
 using System.Text.Json;
 using ILD.Api.Controllers;
+using ILD.Api.Services;
 using ILD.Core.Services.Implementations.Checks;
 using ILD.Core.Services.Interfaces;
 using ILD.Data.Entities;
 using ILD.Data.Enums;
 using ILD.Data.Stores.Interfaces;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 
 namespace ILD.Tests;
@@ -18,6 +20,8 @@ public class LoopRunChecksControllerTests
 
     private readonly Mock<IRunChecks> _checks = new();
     private readonly Mock<ILoopRunStore> _runs = new();
+    private readonly Mock<ICheckExecutionStore> _store = new();
+    private readonly Mock<IEventLogStore> _events = new();
 
     public LoopRunChecksControllerTests()
     {
@@ -25,12 +29,16 @@ public class LoopRunChecksControllerTests
         _checks.Setup(c => c.ListChecksAsync(RunId, It.IsAny<CancellationToken>())).ReturnsAsync(["unit"]);
         _checks.Setup(c => c.CurrentTreeHashAsync(RunId, "unit", It.IsAny<CancellationToken>())).ReturnsAsync(Tree);
         _checks.Setup(c => c.GetSummaryAsync(RunId, "unit", Tree, It.IsAny<CancellationToken>())).ReturnsAsync(new CheckSummary(0, 0, []));
+        _store.Setup(s => s.ListWithResultsAsync(RunId, It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync([]);
+        _events.Setup(e => e.GetByRunIdAfterAsync(RunId, 0, long.MaxValue, It.IsAny<IReadOnlyCollection<EventType>>())).ReturnsAsync([]);
     }
 
-    private LoopRunChecksController Controller() => new(_checks.Object, _runs.Object);
+    private LoopRunChecksController Controller() => new(_checks.Object, _runs.Object, _store.Object, _events.Object, NullLogger<LoopRunChecksController>.Instance);
+
+    private CheckReports Reports() => new(_checks.Object, Mock.Of<IEventLogService>(), NullLogger<CheckReports>.Instance);
 
     private static JsonElement Json(IActionResult result)
-        => JsonSerializer.SerializeToElement(Assert.IsType<OkObjectResult>(result).Value);
+        => JsonSerializer.SerializeToElement(Assert.IsType<OkObjectResult>(result).Value, new JsonSerializerOptions(JsonSerializerDefaults.Web));
 
     private void Executions(params CheckExecution[] rows)
         => _checks.Setup(c => c.ListAsync(RunId, It.IsAny<string?>(), It.IsAny<CancellationToken>()))
@@ -98,27 +106,149 @@ public class LoopRunChecksControllerTests
     }
 
     [Fact]
-    public async Task Reads_the_log_of_an_execution_of_the_run()
+    public async Task Reads_the_log_of_an_execution_tail_first_and_pages_back_from_a_line()
     {
-        var id = Guid.NewGuid();
-        _checks.Setup(c => c.ReadLogAsync(RunId, id, It.IsAny<CancellationToken>())).ReturnsAsync("3 tests passed");
+        var row = Row(CheckExecutionState.Passed);
+        Executions(row);
+        _checks.Setup(c => c.ReadLogAsync(RunId, row.Id, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(string.Join('\n', Enumerable.Range(1, 300).Select(i => $"line {i}")));
 
-        var body = Json(await Controller().GetLog(RunId.ToString(), id.ToString(), CancellationToken.None));
+        var tail = Json(await Controller().GetLog(RunId.ToString(), row.Id.ToString(), Reports(), CancellationToken.None));
+        var earlier = Json(await Controller().GetLog(RunId.ToString(), row.Id.ToString(), Reports(), CancellationToken.None, offset: 1, limit: 100));
 
-        Assert.Equal("3 tests passed", body.GetProperty("text").GetString());
+        Assert.Equal((300, 101, 300), (tail.GetProperty("totalLines").GetInt32(), tail.GetProperty("firstLine").GetInt32(), tail.GetProperty("lastLine").GetInt32()));
+        Assert.EndsWith("300: line 300", tail.GetProperty("text").GetString());
+        Assert.Equal((1, 100, true), (earlier.GetProperty("firstLine").GetInt32(), earlier.GetProperty("lastLine").GetInt32(), earlier.GetProperty("hasMore").GetBoolean()));
+        Assert.StartsWith("1: line 1", earlier.GetProperty("text").GetString());
     }
 
     [Fact]
     public async Task The_log_of_another_runs_execution_is_not_found_and_bad_ids_are_bad_requests()
     {
+        Executions(Row(CheckExecutionState.Passed));
         var other = Guid.NewGuid();
-        _checks.Setup(c => c.ReadLogAsync(RunId, other, It.IsAny<CancellationToken>())).ReturnsAsync((string?)null);
 
-        Assert.IsType<NotFoundResult>(await Controller().GetLog(RunId.ToString(), other.ToString(), CancellationToken.None));
-        Assert.IsType<BadRequestObjectResult>(await Controller().GetLog(RunId.ToString(), "nope", CancellationToken.None));
-        Assert.IsType<BadRequestObjectResult>(await Controller().GetLog("nope", other.ToString(), CancellationToken.None));
+        Assert.IsType<NotFoundResult>(await Controller().GetLog(RunId.ToString(), other.ToString(), Reports(), CancellationToken.None));
+        Assert.IsType<BadRequestObjectResult>(await Controller().GetLog(RunId.ToString(), "nope", Reports(), CancellationToken.None));
+        Assert.IsType<BadRequestObjectResult>(await Controller().GetLog("nope", other.ToString(), Reports(), CancellationToken.None));
     }
 
+    private void Requested(long eventId, CheckRequest request)
+        => RequestedData((eventId, JsonSerializer.Serialize(request, new JsonSerializerOptions(JsonSerializerDefaults.Web))));
+
+    private void RequestedData(params (long EventId, string Data)[] entries)
+        => _events.Setup(e => e.GetByRunIdAfterAsync(RunId, 0, long.MaxValue, It.Is<IReadOnlyCollection<EventType>>(t => t.Single() == EventType.ChecksRequested)))
+            .ReturnsAsync(entries.Select(entry => new EventLog
+            {
+                Id = entry.EventId, LoopRunId = RunId, EventType = EventType.ChecksRequested, Timestamp = new DateTime(2025, 1, 1, 0, 0, 0, DateTimeKind.Utc),
+                Data = entry.Data,
+            }).ToList());
+
+    [Fact]
+    public async Task A_request_whose_record_cannot_be_read_is_listed_with_the_reason_not_dropped()
+    {
+        var row = Row(CheckExecutionState.Passed);
+        Executions(row);
+        var good = new CheckRequest(CheckRequest.Node, [new CheckRequestEntry("unit", Tree, Cached: false, Joined: false, [row.Id])]);
+        RequestedData((7, "{not json"), (8, "null"), (9, JsonSerializer.Serialize(good, new JsonSerializerOptions(JsonSerializerDefaults.Web))));
+
+        var requests = Json(await Controller().Get(RunId.ToString(), CancellationToken.None)).GetProperty("requests").EnumerateArray().ToList();
+
+        Assert.Equal([7, 8, 9], requests.Select(r => r.GetProperty("eventId").GetInt64()));
+        foreach (var broken in requests.Take(2))
+        {
+            Assert.StartsWith("The record of this test run could not be read", broken.GetProperty("error").GetString());
+            Assert.Equal(JsonValueKind.Null, broken.GetProperty("source").ValueKind);
+            Assert.Empty(broken.GetProperty("checks").EnumerateArray());
+        }
+        Assert.Equal(JsonValueKind.Null, requests[2].GetProperty("error").ValueKind);
+        Assert.Equal("node", requests[2].GetProperty("source").GetString());
+    }
+
+    [Fact]
+    public async Task Lists_each_request_with_its_checks_and_the_executions_that_answered_them()
+    {
+        var holder = Row(CheckExecutionState.Passed, 1);
+        var passedOver = Row(CheckExecutionState.Cancelled, 2);
+        passedOver.SupersededById = holder.Id;
+        var repeat = Row(CheckExecutionState.Running, 3);
+        Executions(holder, passedOver, repeat);
+        Requested(42, new CheckRequest(CheckRequest.Agent, [new CheckRequestEntry("unit", Tree, Cached: true, Joined: false, [passedOver.Id, holder.Id, repeat.Id])]));
+
+        var body = Json(await Controller().Get(RunId.ToString(), CancellationToken.None));
+
+        var request = Assert.Single(body.GetProperty("requests").EnumerateArray());
+        Assert.Equal(42, request.GetProperty("eventId").GetInt64());
+        Assert.Equal("agent", request.GetProperty("source").GetString());
+        var check = Assert.Single(request.GetProperty("checks").EnumerateArray());
+        Assert.True(check.GetProperty("cached").GetBoolean());
+        Assert.Equal([holder.Id, repeat.Id], check.GetProperty("executionIds").EnumerateArray().Select(e => e.GetGuid()));
+    }
+
+    [Fact]
+    public async Task An_execution_carries_its_test_counts_failures_flaky_tests_and_attempts()
+    {
+        var first = Row(CheckExecutionState.Passed, 1);
+        var second = Row(CheckExecutionState.Failed, 2);
+        second.ExitCode = 1;
+        second.ReportError = "no report";
+        Executions(first, second);
+        first.TestResults = [Test("A.Works", CheckTestOutcome.Passed), Test("A.Sometimes", CheckTestOutcome.Passed)];
+        second.TestResults =
+        [
+            Test("A.Works", CheckTestOutcome.Passed), Test("A.Sometimes", CheckTestOutcome.Failed, "expected 1"),
+            Test("A.Later", CheckTestOutcome.Skipped),
+        ];
+        _store.Setup(s => s.ListWithResultsAsync(RunId, "unit", Tree, It.IsAny<CancellationToken>())).ReturnsAsync([first, second]);
+        _checks.Setup(c => c.GetSummaryAsync(RunId, "unit", Tree, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new CheckSummary(2, 1, [new CheckTestSummary("A.Sometimes", CheckTestStatus.Flaky, 2, 1), new CheckTestSummary("A.Works", CheckTestStatus.Passing, 2, 0)]));
+
+        var body = Json(await Controller().Get(RunId.ToString(), CancellationToken.None));
+
+        var row = body.GetProperty("executions").EnumerateArray().Last();
+        var counts = row.GetProperty("testCounts");
+        Assert.Equal((1, 1, 1), (counts.GetProperty("passed").GetInt32(), counts.GetProperty("failed").GetInt32(), counts.GetProperty("skipped").GetInt32()));
+        var failed = Assert.Single(row.GetProperty("failedTests").EnumerateArray());
+        Assert.Equal(("A.Sometimes", "expected 1"), (failed.GetProperty("name").GetString(), failed.GetProperty("message").GetString()));
+        var flaky = Assert.Single(row.GetProperty("flakyTests").EnumerateArray());
+        Assert.Equal(("A.Sometimes", "failed 1/2", "expected 1"),
+            (flaky.GetProperty("name").GetString(), flaky.GetProperty("description").GetString(), flaky.GetProperty("message").GetString()));
+        Assert.Equal("passed 1/2", row.GetProperty("attempts").GetString());
+        Assert.Equal((1, "no report"), (row.GetProperty("exitCode").GetInt32(), row.GetProperty("reportError").GetString()));
+        Assert.Equal(JsonValueKind.Null, row.GetProperty("lineCount").ValueKind);
+    }
+
+    [Fact]
+    public async Task A_running_execution_says_how_far_its_log_has_got_and_one_without_a_report_has_no_counts()
+    {
+        var running = Row(CheckExecutionState.Running);
+        Executions(running);
+        _checks.Setup(c => c.ReadLogAsync(RunId, running.Id, It.IsAny<CancellationToken>())).ReturnsAsync("building\n  ok 1 of 3 \n\n");
+
+        var row = Assert.Single(Json(await Controller().Get(RunId.ToString(), CancellationToken.None)).GetProperty("executions").EnumerateArray());
+
+        Assert.Equal(3, row.GetProperty("lineCount").GetInt32());
+        Assert.Equal("ok 1 of 3", row.GetProperty("lastLine").GetString());
+        Assert.Equal(JsonValueKind.Null, row.GetProperty("testCounts").ValueKind);
+        Assert.Equal(JsonValueKind.Null, row.GetProperty("attempts").ValueKind);
+    }
+
+    [Fact]
+    public async Task A_changed_definition_is_a_definition_warning_apart_from_the_flaky_tests()
+    {
+        Executions(Row(CheckExecutionState.Passed));
+        _checks.Setup(c => c.GetSummaryAsync(RunId, "unit", Tree, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new CheckSummary(2, 1, [new CheckTestSummary("Calc.Rounds", CheckTestStatus.Flaky, 2, 1)]));
+        _checks.Setup(c => c.DefinitionChangedAsync(RunId, "unit", It.IsAny<CancellationToken>())).ReturnsAsync(true);
+
+        var body = Json(await Controller().Get(RunId.ToString(), CancellationToken.None));
+
+        var warning = Assert.Single(body.GetProperty("definitionWarnings").EnumerateArray());
+        Assert.Equal(("unit", "definition changed in this branch"), (warning.GetProperty("check").GetString(), warning.GetProperty("text").GetString()));
+    }
+
+    private static CheckTestResult Test(string name, CheckTestOutcome outcome, string? message = null)
+        => new() { Id = Guid.NewGuid(), Name = name, Outcome = outcome, Message = message };
     [Fact]
     public void A_result_warns_of_flaky_tests_a_changed_definition_and_one_that_could_not_be_compared()
     {

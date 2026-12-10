@@ -6,6 +6,7 @@ using ILD.Core.Services.Interfaces;
 using ILD.Data.Entities;
 using ILD.Data.Enums;
 using Microsoft.AspNetCore.WebUtilities;
+using Microsoft.Extensions.Logging;
 
 namespace ILD.Api.Services;
 
@@ -50,7 +51,7 @@ public sealed class CheckRequestException(string message, bool notFound = false)
 /// Answers the agent's check tools over <see cref="IRunChecks"/>: starting and waiting (a long-poll that returns progress
 /// and a cursor rather than making the agent sleep), reading and searching a log by line, comparing trees.
 /// </summary>
-public sealed class CheckReports(IRunChecks checks)
+public sealed class CheckReports(IRunChecks checks, IEventLogService events, ILogger<CheckReports> logger)
 {
     public const int MaxWaitSeconds = 300;
     public const int DefaultWaitSeconds = 50;
@@ -85,8 +86,15 @@ public sealed class CheckReports(IRunChecks checks)
                 throw new CheckRequestException($"Check '{name}' is not defined in ild.config.json. It defines: {string.Join(", ", defined)}.");
 
         var started = new List<CheckStart>();
-        foreach (var name in chosen)
-            started.Add(await checks.StartAsync(runId, name, repeat, ct));
+        try
+        {
+            foreach (var name in chosen)
+                started.Add(await checks.StartAsync(runId, name, repeat, ct));
+        }
+        finally
+        {
+            await CheckRequest.From(CheckRequest.Agent, started).RecordAsync(events, runId, null, logger);
+        }
         var ids = started.Select(s => s.Executions[^1].Id).ToList();
         var cached = started.ToDictionary(s => s.Executions[^1].Id, s => s.Cached);
         return await WaitCoreAsync(runId, ids, null, wait ? waitSeconds : 0, untilAll: true, cached, ct);
@@ -144,11 +152,17 @@ public sealed class CheckReports(IRunChecks checks)
         => new(id, string.Empty, "unknown", string.Empty, null, null, null, null, null, null, null, 0, 0, string.Empty,
             "No such execution in this run: the id is wrong. list_tested_checks shows the executions there are.");
 
-    /// <summary>An execution that was not run because its tree already had a result is reported as the execution that holds it.</summary>
-    private static CheckExecution Superseding(CheckExecution row, Dictionary<Guid, CheckExecution> rows)
-        => row.SupersededById is { } holder && rows.TryGetValue(holder, out var earlier)
-            ? earlier
-            : row;
+    /// <summary>
+    /// An execution that was not run because its tree already had a result stands for the execution that holds it,
+    /// followed through any holder that was itself passed over; one whose holder is not in <paramref name="rows"/> stands for itself.
+    /// </summary>
+    public static CheckExecution Superseding(CheckExecution row, IReadOnlyDictionary<Guid, CheckExecution> rows)
+    {
+        var seen = new HashSet<Guid> { row.Id };
+        while (row.SupersededById is { } holder && rows.TryGetValue(holder, out var earlier) && seen.Add(earlier.Id))
+            row = earlier;
+        return row;
+    }
 
     private async Task<CheckReport> ReportAsync(Guid runId, CheckExecution row, bool? cached, CancellationToken ct)
     {
@@ -274,7 +288,8 @@ public sealed class CheckReports(IRunChecks checks)
         return (row, Lines(head ? await checks.ReadLogHeadAsync(runId, executionId, ct) : await checks.ReadLogAsync(runId, executionId, ct)));
     }
 
-    private static List<string> Lines(string? log)
+    /// <summary>A log's lines as the check printed them: without the carriage returns, and without the empty line after the last newline.</summary>
+    public static List<string> Lines(string? log)
     {
         if (string.IsNullOrEmpty(log)) return [];
         var lines = log.Split('\n').Select(l => l.TrimEnd('\r')).ToList();
@@ -282,7 +297,8 @@ public sealed class CheckReports(IRunChecks checks)
         return lines;
     }
 
-    private static string Clip(string line) => line.Length <= MaxLineChars ? line : line[..MaxLineChars] + "…";
+    /// <summary>A line cut to <see cref="MaxLineChars"/>, marked with … when it was cut.</summary>
+    public static string Clip(string line) => line.Length <= MaxLineChars ? line : line[..MaxLineChars] + "…";
 
     /// <summary>Lines <paramref name="first"/> to <paramref name="last"/> (1-based), each led by its number; <paramref name="mark"/> flags one with &gt;.</summary>
     private static string Numbered(List<string> lines, int first, int last, int? mark = null)

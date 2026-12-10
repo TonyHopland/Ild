@@ -48,13 +48,15 @@ function buildSessionSummary(preview: LoopRunSessionPreview): string[] {
   return lines;
 }
 
-/** A section that shows only its title until the user expands it. */
+/** A section that shows only its title, and its `summary` when it has one, until the user expands it. */
 export function Collapsible({
   title,
+  summary,
   onOpen,
   children,
 }: {
-  title: string;
+  title: React.ReactNode;
+  summary?: React.ReactNode;
   onOpen?: () => void;
   children: React.ReactNode;
 }) {
@@ -73,6 +75,7 @@ export function Collapsible({
         <span className="wiv2-node-chevron">{open ? "▾" : "▸"}</span>
         {title}
       </button>
+      {summary}
       {open && <div className="wiv2-collapsible-body">{children}</div>}
     </div>
   );
