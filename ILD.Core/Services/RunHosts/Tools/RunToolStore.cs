@@ -825,10 +825,11 @@ public static class RunToolStore
         fi
 
         # Held shared while installing: a prune takes it exclusively, so it never removes what an install is about to name. A prune
-        # that removed the folder while this waited left a lock nobody else sees; take the new one.
+        # that removed the folder while this waited left a lock nobody else sees; take the new one. Opened for reading too: NFS
+        # refuses a shared lock on a descriptor that is only open for writing (EBADF).
         while :; do
           mkdir -p "$root"
-          unlink_link "$root/.store.lock"; exec 7>>"$root/.store.lock"; flock -s 7
+          unlink_link "$root/.store.lock"; exec 7<>"$root/.store.lock"; flock -s 7
           [ "$(stat -L -c %i "$root/.store.lock" 2>/dev/null || true)" = "$(stat -L -c %i /proc/self/fd/7)" ] && break
         done
         mkdir -p "$root/manifests" "$root/agents" "$root/cache"
