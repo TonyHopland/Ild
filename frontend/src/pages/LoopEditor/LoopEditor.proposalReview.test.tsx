@@ -537,7 +537,10 @@ describe("a review opened while a save is in flight", () => {
       }
       return answerAsServer(call);
     };
-    fireEvent.click(screen.getByText("Save"));
+    // Another Save button can be on the page by now; click the editor's own.
+    fireEvent.click(
+      within(document.querySelector(".sidebar-primary-actions") as HTMLElement).getByText("Save"),
+    );
     fireEvent.click(await screen.findByText("Save changes"));
     await waitFor(() => expect(held).toBe(true));
 
