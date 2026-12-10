@@ -161,7 +161,6 @@ public sealed class EgressRelay
         public Tunnel(string host, int port, Guid? aiProviderId, string? installer, TimeSpan idleTimeout, TimeProvider time, CancellationToken stopping)
         {
             _idle = idleTimeout;
-            // Made with the clock, so the timer each Touch moves runs on it rather than on the system clock.
             _idleTimer = new CancellationTokenSource(idleTimeout, time);
             Host = host;
             Port = port;

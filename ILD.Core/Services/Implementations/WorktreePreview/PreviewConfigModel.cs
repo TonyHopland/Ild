@@ -15,7 +15,7 @@ internal sealed class IldWorkspaceConfig
     public PreviewRootConfig? Preview { get; set; }
 
     /// <summary>The repository's test suites by name: what a run's checks service runs and stores the results of.</summary>
-    public Dictionary<string, CheckConfig> Checks { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+    public Dictionary<string, CheckConfig> Checks { get; set; } = new();
 }
 
 /// <summary>
