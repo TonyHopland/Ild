@@ -4,6 +4,7 @@ using System.Collections.Concurrent;
 using System.Diagnostics;
 using ILD.Core.Services.Implementations;
 using ILD.Core.Services.Implementations.Adapters;
+using ILD.Core.Services.Implementations.Checks;
 using ILD.Core.Services.Implementations.Network;
 using ILD.Core.Services.Implementations.PackageFeeds;
 using ILD.Core.Services.Interfaces;
@@ -457,6 +458,7 @@ public sealed class LocalRunHost : IRunHost, IRunHostOperator, ILocalTerminalCom
     internal const string McpConfigKind = "mcp-config";
     internal const string PackageFeedConfigKind = "package-feed-config";
     internal const string PiExtensionKind = "pi-extension";
+    internal const string CheckShimKind = "check-shim";
     internal const string LegacyPiExtensionsKind = "legacy-pi-extensions";
     internal const string PreviewDataCopyKind = "preview-data-copy";
 
@@ -491,6 +493,7 @@ public sealed class LocalRunHost : IRunHost, IRunHostOperator, ILocalTerminalCom
         List(McpConfigKind, () => IldMcpServer.StaleConfigFiles(agentReadRoot, startedUtc));
         List(PackageFeedConfigKind, () => PackageFeedCredentialFiles.StaleFiles(agentReadRoot, startedUtc));
         List(PiExtensionKind, () => PiAdapter.StaleExtensions(agentReadRoot, liveIds, startedUtc));
+        List(CheckShimKind, () => CheckShimFiles.StaleDirectories(agentReadRoot, startedUtc));
         List(PreviewDataCopyKind, () => OrphanedPreviewDataCopies(scratchRoot, liveIds, startedUtc));
         leftovers.Add(new RunLeftover(LegacyPiExtensionsKind, scratchRoot));
         return (leftovers, listedAll);
@@ -505,6 +508,7 @@ public sealed class LocalRunHost : IRunHost, IRunHostOperator, ILocalTerminalCom
                 File.Delete(leftover.Location);
                 return true;
             case PiExtensionKind:
+            case CheckShimKind:
                 Directory.Delete(leftover.Location, recursive: true);
                 return true;
             case PreviewDataCopyKind:

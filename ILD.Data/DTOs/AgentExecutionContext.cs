@@ -54,5 +54,7 @@ public record AgentExecutionContext(
     Func<IReadOnlyList<RunBackgroundTask>, Task>? OnBackgroundTasks = null,
     // A chat turn whose chat is at control level 2 or 3 (ADR-0042): the MCP server then lists the control tools. Only what is listed;
     // every call is checked against the chat's level at that moment.
-    bool ChatControlTools = false
+    bool ChatControlTools = false,
+    // The files among AgentFiles that are programs (the check shim's wrappers), which a host that copies them into the run makes executable.
+    IReadOnlyList<string>? AgentExecutables = null
 );

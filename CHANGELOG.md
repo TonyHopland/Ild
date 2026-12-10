@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Agents run your test suites through ILD and wait for the results without sleeping.** An unchanged tree is answered from the stored result instead of running again.
 - **A Check node runs a repository's checks inside a loop and warns about flaky tests and changed check definitions before merge.**
+- **The test command an agent types, such as `dotnet test`, is answered from the check cache when it is one of a check's aliases.**
 
 ## [0.29.1] - 2026-12-10
 

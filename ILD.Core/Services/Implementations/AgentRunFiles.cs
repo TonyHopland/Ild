@@ -1,4 +1,5 @@
 using ILD.Core.Services.Implementations.Adapters;
+using ILD.Core.Services.Implementations.Checks;
 using ILD.Core.Services.Implementations.PackageFeeds;
 using ILD.Core.Services.RunHosts;
 using ILD.Core.Services.RunHosts.Local;
@@ -19,6 +20,7 @@ namespace ILD.Core.Services.Implementations;
 ///   deletes when its CLI exits, and the copy of the gateway certificate Copilot trusts,
 ///   <c>ild-copilot-ca-&lt;id&gt;-*.pem</c> beside them, and the stored session opencode imports,
 ///   <c>ild-opencode-session-&lt;id&gt;-*.json</c>;</item>
+///   <item>the check shim, <c>AgentReadRoot/ild-check-shim/&lt;id&gt;/</c>: the wrappers that put <c>ild-check</c> ahead of the toolchains, and the config with the launch's agent API token they read;</item>
 ///   <item>the package feed npm configs, <c>AgentReadRoot/ild-package-feeds/*.npmrc</c>,
 ///   which their launch or preview also deletes when it ends; only a run's own
 ///   (<c>&lt;id&gt;-*.npmrc</c>) go with the run;</item>
@@ -38,6 +40,7 @@ public static class AgentRunFiles
     public static Task<bool> DeleteAsync(Guid loopRunId, CancellationToken ct = default)
     {
         IldMcpServer.DeleteConfigFiles(loopRunId);
+        CheckShimFiles.Delete(loopRunId);
         PackageFeedCredentialFiles.DeleteRunFiles(loopRunId);
         return DeleteAgentDirectoriesAsync(loopRunId, ct);
     }

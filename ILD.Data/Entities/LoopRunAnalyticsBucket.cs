@@ -47,4 +47,7 @@ public class LoopRunAnalyticsBucket
     public long TotalInputTokens { get; set; }
     public long TotalOutputTokens { get; set; }
     public decimal TotalCostUsd { get; set; }
+
+    /// <summary>Shell commands agents ran that were a check's command or alias without going through the check shim.</summary>
+    public int CheckShimBypasses { get; set; }
 }

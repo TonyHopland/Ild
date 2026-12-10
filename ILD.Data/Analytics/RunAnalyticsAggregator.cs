@@ -13,7 +13,8 @@ public sealed record NodeFact(
     long InputTokens,
     long OutputTokens,
     decimal CostUsd,
-    string? AiProvider);
+    string? AiProvider,
+    int CheckShimBypasses = 0);
 
 /// <summary>A human-feedback request/response event used to compute turnaround.</summary>
 public sealed record FeedbackFact(EventType EventType, long Id, DateTime Timestamp);
@@ -41,6 +42,7 @@ public sealed class AnalyticsMetrics
     public long TotalInputTokens { get; set; }
     public long TotalOutputTokens { get; set; }
     public decimal TotalCostUsd { get; set; }
+    public int CheckShimBypasses { get; set; }
 
     public void Add(AnalyticsMetrics o)
     {
@@ -57,6 +59,7 @@ public sealed class AnalyticsMetrics
         TotalInputTokens += o.TotalInputTokens;
         TotalOutputTokens += o.TotalOutputTokens;
         TotalCostUsd += o.TotalCostUsd;
+        CheckShimBypasses += o.CheckShimBypasses;
     }
 
     /// <summary>Completed runs as a fraction of terminal runs; 0 when none are terminal.</summary>
@@ -118,6 +121,7 @@ public static class RunAnalyticsAggregator
             m.TotalInputTokens += n.InputTokens;
             m.TotalOutputTokens += n.OutputTokens;
             m.TotalCostUsd += n.CostUsd;
+            m.CheckShimBypasses += n.CheckShimBypasses;
         }
 
         foreach (var (requested, received) in PairFeedback(feedback))

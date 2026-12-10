@@ -27,14 +27,15 @@ internal sealed class PreparedRunCommand : IDisposable
     public RunCommand Command { get; }
 
     public static async Task<PreparedRunCommand> CreateAsync(
-        IServiceProvider services, Guid runId, Guid? repositoryId, ProcessStartInfo start, ILogger? logger, CancellationToken ct)
+        IServiceProvider services, Guid runId, Guid? repositoryId, ProcessStartInfo start, ILogger? logger, CancellationToken ct,
+        IReadOnlyDictionary<string, string>? environment = null)
     {
         var resolved = await services.GetRequiredService<IPackageFeedResolver>().ResolveAsync(repositoryId, ct);
         var feeds = PackageFeedCredentialFiles.Materialize(resolved.Feeds, runId.ToString("N"), logger);
         try
         {
             var mode = await services.GetService<IEgressPolicy>().LaunchModeAsync(ct);
-            var command = RunCommand.Prepared(start, runId, CommandEnvironment.Of(feeds.Environment), feeds.FilePath is null ? null : [feeds.FilePath], mode)
+            var command = RunCommand.Prepared(start, runId, CommandEnvironment.Of((environment ?? new Dictionary<string, string>()).Concat(feeds.Environment)), feeds.FilePath is null ? null : [feeds.FilePath], mode)
                 with { RunIn = runId, EgressProxy = services.GetService<EgressCredentials>() is { } credentials ? AgentIsolation.LaunchProxy(credentials, mode, new LaunchScope(LaunchKind.Run, runId)) : null };
             return new PreparedRunCommand(command, feeds);
         }

@@ -173,7 +173,8 @@ public sealed class CheckReports(IRunChecks checks)
             errored ? "The check could not be run; error says why. Fix that and call run_checks again." : null);
     }
 
-    public async Task<CheckLogPage> LogAsync(Guid runId, Guid executionId, int? tail, int? offset, int? limit, CancellationToken ct)
+    /// <param name="raw">The lines as the check printed them, whole and without numbers, for a reader that passes the log on (the <c>ild-check</c> shim); not the numbered, clipped lines an agent reads.</param>
+    public async Task<CheckLogPage> LogAsync(Guid runId, Guid executionId, int? tail, int? offset, int? limit, CancellationToken ct, bool raw = false)
     {
         if (tail is not null && (offset is not null || limit is not null))
             throw new CheckRequestException("Give either tail, or offset and limit.");
@@ -191,7 +192,7 @@ public sealed class CheckReports(IRunChecks checks)
             count = Math.Clamp(limit ?? DefaultLogLines, 1, MaxLogLines);
         }
         var last = Math.Min(lines.Count, first + count - 1);
-        return new CheckLogPage(row.Id, row.Check, row.State.ToString().ToLowerInvariant(), lines.Count, first, last, last < lines.Count, Numbered(lines, first, last));
+        return new CheckLogPage(row.Id, row.Check, row.State.ToString().ToLowerInvariant(), lines.Count, first, last, last < lines.Count, raw ? string.Join('\n', lines.Skip(first - 1).Take(Math.Max(0, last - first + 1))) : Numbered(lines, first, last));
     }
 
     public async Task<CheckLogSearch> SearchAsync(Guid runId, Guid executionId, string? pattern, int context, int maxMatches, CancellationToken ct)

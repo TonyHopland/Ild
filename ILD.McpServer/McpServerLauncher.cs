@@ -77,6 +77,15 @@ public static class McpServerLauncher
                 return Fail(BadFile, $"{path}: env must be an object of strings");
         }
 
+        return Exec(command, arguments, environment);
+    }
+
+    /// <summary>
+    /// Replace this process with <paramref name="command"/> (found on the <c>PATH</c> of <paramref name="environment"/> when it holds no slash)
+    /// run with <paramref name="arguments"/> and exactly <paramref name="environment"/>. Returns only when it could not be started, as the exit code to fail with.
+    /// </summary>
+    internal static int Exec(string command, IReadOnlyList<string> arguments, IReadOnlyDictionary<string, string> environment)
+    {
         var candidates = command.Contains('/')
             ? [command]
             : SearchPath(command, environment.GetValueOrDefault("PATH"));
@@ -141,7 +150,7 @@ public static class McpServerLauncher
 
     // Read once into a copy: .NET keeps its own view of the environment, and only
     // an explicit envp hands the server what this process holds plus the file's.
-    private static Dictionary<string, string> InheritedEnvironment()
+    internal static Dictionary<string, string> InheritedEnvironment()
     {
         var environment = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (DictionaryEntry variable in Environment.GetEnvironmentVariables())
@@ -149,7 +158,7 @@ public static class McpServerLauncher
         return environment;
     }
 
-    private static List<string> SearchPath(string command, string? path)
+    internal static List<string> SearchPath(string command, string? path)
         => (path ?? "")
             .Split(':')
             .Select(directory => Path.Combine(directory.Length == 0 ? "." : directory, command))

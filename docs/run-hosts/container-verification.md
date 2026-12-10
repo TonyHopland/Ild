@@ -69,6 +69,19 @@ Use a work item on a repository with a `package.json` and an `.nvmrc` (say `20`)
 | `run.tools`      | With `{"run": {"tools": ["python@3.12"]}}` merged to the base branch, the next run has `python3 --version` 3.12, and node as before                                                                                                                                                                                                                                |
 | A failed install | With `.nvmrc` set to `99` on the base branch, the run fails at Start with mise's message, and no `ild-run-…` container is left                                                                                                                                                                                                                                     |
 
+## 3c. The check shim
+
+Use a repository whose `ild.config.json` has a check with an alias, say `"checks": { "unit": { "command": "dotnet test --logger trx", "aliases": ["dotnet test"] } }`, and start a run on it.
+
+| Check             | Expected                                                                                                                                                                                                                                      |
+| ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| The wrapper       | In an agent turn, `command -v dotnet` prints a path ending `/agent-read/ild-check-shim/<run id without dashes>/dotnet`, an executable file with `config.json` beside it, and that directory is the first entry of `$PATH`                     |
+| An alias          | The agent runs `dotnet test` in the repository root: the first output line is `[ild-check] unit @ <tree>: running`, the test output follows as it is produced, and the exit code is the suite's. The execution is in the run's Checks section |
+| A repeat          | Without changing a file, `dotnet test` again prints `[ild-check] unit @ <tree>: cached (passed)` with the stored log and returns at once; the Checks section shows no new execution                                                           |
+| Anything else     | `dotnet test --filter Name~Foo` and `dotnet --version` run the real `dotnet`: no `[ild-check]` line and no new execution                                                                                                                      |
+| No recursion      | The check's own execution prints no `[ild-check]` line, and the real `dotnet` the shim hands a command to has `ILD_CHECK_SHIM=off` and no `ild-check-shim` directory on its `PATH`                                                            |
+| Gone with the run | When the worktree is cleaned up, ILD's agent read root holds no `ild-check-shim/<run id without dashes>` directory                                                                                                                            |
+
 ## 4. A killed ILD leaves nothing behind
 
 1. With a run at a Human node, kill ILD hard: `kill -9 <ild pid>` (or `podman kill ild`).

@@ -1630,6 +1630,7 @@ public sealed partial class LoopEngine : ILoopEngine
             // The turn count and model are facts of the visit even when it reported no tokens or cost.
             rn.Model = usage.Model;
             rn.Turns = usage.Turns;
+            rn.CheckShimBypasses = usage.CheckShimBypasses;
             rn.CacheReadTokens = usage.CacheReadTokens;
             rn.CacheWriteTokens = usage.CacheWriteTokens;
             if (usage.HasData)
