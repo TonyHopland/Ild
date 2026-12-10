@@ -215,6 +215,6 @@ public static class IldMcpServer
     /// <see cref="AgentIsolation.AgentReadRoot"/>, read from <paramref name="environment"/>
     /// rather than from the process.
     /// </summary>
-    private static string AgentReadRoot(IProcessEnvironment environment)
+    internal static string AgentReadRoot(IProcessEnvironment environment)
         => AgentIsolation.ResolveAgentReadRoot(environment.Get(AgentIsolation.AgentReadRootEnvVar));
 }

@@ -12,7 +12,9 @@ namespace ILD.Data.DTOs;
 /// <see cref="CacheReadTokens"/> and <see cref="CacheWriteTokens"/> are the cache parts of it
 /// when the CLI reports them. <see cref="Turns"/> counts the turns the visit took (a session
 /// woken again has more than one) and <see cref="Model"/> names the model(s) that spent the
-/// tokens; each is null when the CLI does not report it.
+/// tokens; each is null when the CLI does not report it. <see cref="CheckShimBypasses"/> counts the
+/// shell commands the agent ran that were a check's command or alias but did not go through the check shim; null
+/// when the run has no checks to measure.
 /// </summary>
 public sealed record TokenUsage(
     long InputTokens,
@@ -22,7 +24,8 @@ public sealed record TokenUsage(
     long? CacheReadTokens = null,
     long? CacheWriteTokens = null,
     int? Turns = null,
-    string? Model = null)
+    string? Model = null,
+    int? CheckShimBypasses = null)
 {
     /// <summary>True when any field carries a non-zero figure worth persisting.</summary>
     public bool HasData => InputTokens > 0 || OutputTokens > 0 || (CostUsd ?? 0m) > 0m;

@@ -6,10 +6,17 @@ using Microsoft.Extensions.Logging;
 if (args.Length > 0 && args[0] == McpServerLauncher.Flag)
     return McpServerLauncher.Run(args);
 
+if (args.Length > 0 && args[0] == CheckShim.Flag)
+{
+    using var interrupted = new CancellationTokenSource();
+    Console.CancelKeyPress += (_, e) => { e.Cancel = true; interrupted.Cancel(); };
+    return await new CheckShim().RunAsync(args, interrupted.Token);
+}
+
 await RunServerAsync(args);
 return 0;
 
-// Kept out of the top-level statements so that launcher mode never loads the host.
+// Kept out of the top-level statements so that launcher and shim mode never load the host.
 static async Task RunServerAsync(string[] args)
 {
     // MCP servers communicate over stdio. All informational logging MUST go to

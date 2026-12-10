@@ -1887,6 +1887,8 @@ export interface TemplateAnalytics {
   totalInputTokens: number;
   totalOutputTokens: number;
   totalCostUsd: number;
+  /** Shell commands agents ran that were a check's command or alias without going through the check shim. */
+  checkShimBypasses: number;
 }
 
 /**

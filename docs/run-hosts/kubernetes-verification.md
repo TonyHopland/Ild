@@ -65,6 +65,19 @@ And with a forward declared to one of those addresses and port, a `CONNECT` and 
 
 And this must work: `curl -m 5 -s -o /dev/null -w '%{http_code}\n' http://<ild service>.ild.svc:8080/api/v1/health`.
 
+## 3c. The check shim
+
+Use a repository whose `ild.config.json` has a check with an alias, say `"checks": { "unit": { "command": "dotnet test --logger trx", "aliases": ["dotnet test"] } }`, and start a run on it.
+
+| Check             | Expected                                                                                                                                                                                                                                                                                               |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| The wrapper       | In an agent turn, `command -v dotnet` prints a path ending `/agent-read/ild-check-shim/<run id without dashes>/dotnet`, an executable file with `config.json` beside it, and that directory is the first entry of `$PATH`                                                                              |
+| An alias          | The agent runs `dotnet test` in the repository root: the first output line is `[ild-check] unit @ <tree>: ` and the state (`running`, or `queued` behind another execution), the test output follows as it is produced, and the exit code is the suite's. The execution is in the run's Checks section |
+| A repeat          | Without changing a file, `dotnet test` again prints `[ild-check] unit @ <tree>: cached (passed)` with the stored log and returns at once; the Checks section shows no new execution                                                                                                                    |
+| Anything else     | `dotnet test --filter Name~Foo` and `dotnet --version` run the real `dotnet`: no `[ild-check]` line and no new execution                                                                                                                                                                               |
+| No recursion      | The check's own execution prints no `[ild-check]` line, and the real `dotnet` the shim hands a command to has `ILD_CHECK_SHIM=off` and no `ild-check-shim` directory on its `PATH`                                                                                                                     |
+| Gone with the run | When the worktree is cleaned up, ILD's agent read root holds no `ild-check-shim/<run id without dashes>` directory                                                                                                                                                                                     |
+
 ## 4. A killed ILD leaves nothing behind
 
 This makes ILD fail to delete a run, then lets the sweep clean up.

@@ -649,8 +649,8 @@ public class AgentController : ControllerBase, IActionFilter
     [HttpGet("checks/executions/{executionId:guid}/log")]
     public Task<IActionResult> GetCheckLog(
         Guid executionId, [FromServices] CheckReports reports, CancellationToken ct,
-        [FromQuery] int? tail = null, [FromQuery] int? offset = null, [FromQuery] int? limit = null)
-        => ChecksAsync(runId => reports.LogAsync(runId, executionId, tail, offset, limit, ct));
+        [FromQuery] int? tail = null, [FromQuery] int? offset = null, [FromQuery] int? limit = null, [FromQuery] bool raw = false)
+        => ChecksAsync(runId => reports.LogAsync(runId, executionId, tail, offset, limit, ct, raw));
 
     [HttpGet("checks/executions/{executionId:guid}/log/search")]
     public Task<IActionResult> SearchCheckLog(

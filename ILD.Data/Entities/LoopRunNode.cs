@@ -63,6 +63,10 @@ public class LoopRunNode
 
     public int? Turns { get; set; }
 
+    // The shell commands the agent ran in this visit that were a check's command or alias but did not go through the
+    // check shim (ADR-0045). Null when the visit measured none: not an AI node, or a repository with no checks.
+    public int? CheckShimBypasses { get; set; }
+
     public string? Model { get; set; }
 
     // The agent CLI's session id for this visit, written as soon as the adapter

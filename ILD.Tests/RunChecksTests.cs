@@ -47,6 +47,7 @@ public class RunChecksTests : IDisposable
             ["changes-once"] = new { command = $"echo x >> {Quote("changes-once.count")}; [ -f changed.txt ] || echo new > changed.txt" },
             ["changes-always"] = new { command = $"echo x >> {Quote("changes-always.count")}; echo $RANDOM >> churn.txt" },
             ["noisy"] = new { command = $"head -c 200 /dev/zero | tr '\\0' A; echo; while [ ! -f {Quote("go")} ]; do sleep 0.05; done; echo END" },
+            ["shim-off"] = new { command = $"echo \"shim=$ILD_CHECK_SHIM\" > {Quote("shim-off.txt")}" },
             ["bad-cwd"] = new { command = "true", cwd = "missing" },
             ["chatty"] = new { command = $"for i in 1 2 3 4 5 6 7 8 9 10; do echo \"line $i\"; done; echo \"error: boom\"; while [ ! -f {Quote("go")} ]; do sleep 0.05; done; echo finished" },
             ["flaky"] = new
@@ -842,6 +843,39 @@ public class RunChecksTests : IDisposable
         await WaitForAsync(() => Count("hanging") == 2);
         await checks.CancelRunAsync(run);
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => again);
+    }
+
+    [Fact]
+    public async Task A_check_runs_with_the_check_shim_off_so_that_a_command_it_starts_cannot_ask_for_the_check_again()
+    {
+        var run = NewRun();
+
+        await Service().RunAsync(run, "shim-off", ct: Ct);
+
+        Assert.Equal("shim=off", (await File.ReadAllTextAsync(Path.Combine(_outside, "shim-off.txt"), Ct)).Trim());
+    }
+
+    [Fact]
+    public async Task The_head_of_a_running_checks_log_stays_the_same_while_the_whole_log_grows_a_tail()
+    {
+        var run = NewRun();
+        var checks = Service(headChars: 50, tailChars: 50);
+
+        var running = checks.RunAsync(run, "noisy", ct: Ct);
+        string? head = null;
+        await WaitForAsync(() =>
+        {
+            var executions = checks.ListAsync(run, "noisy", Ct).GetAwaiter().GetResult();
+            if (executions.Count == 0 || executions[0].State != CheckExecutionState.Running) return false;
+            head = checks.ReadLogHeadAsync(run, executions[0].Id, Ct).GetAwaiter().GetResult();
+            return head is not null && checks.ReadLogAsync(run, executions[0].Id, Ct).GetAwaiter().GetResult()!.Contains("omitted");
+        });
+        File.WriteAllText(Path.Combine(_outside, "go"), "");
+        var execution = await running;
+
+        Assert.Equal(new string('A', 50), head);
+        Assert.StartsWith(head, (await checks.ReadLogHeadAsync(run, execution.Id, Ct))!);
+        Assert.Equal(await checks.ReadLogAsync(run, execution.Id, Ct), await checks.ReadLogHeadAsync(run, execution.Id, Ct));
     }
 
     [Fact]

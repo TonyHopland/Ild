@@ -1420,6 +1420,9 @@ namespace ILD.Data.Migrations
                     b.Property<int>("CancelledRuns")
                         .HasColumnType("integer");
 
+                    b.Property<int>("CheckShimBypasses")
+                        .HasColumnType("integer");
+
                     b.Property<int>("CompletedRuns")
                         .HasColumnType("integer");
 
@@ -1492,6 +1495,9 @@ namespace ILD.Data.Migrations
 
                     b.Property<long?>("CacheWriteTokens")
                         .HasColumnType("bigint");
+
+                    b.Property<int?>("CheckShimBypasses")
+                        .HasColumnType("integer");
 
                     b.Property<DateTime?>("CompletedAt")
                         .HasColumnType("timestamp with time zone");
