@@ -177,32 +177,3 @@
   max-height: 24rem;
   border-radius: 6px;
 }
-
-.markdown-attachment-lightbox {
-  position: fixed;
-  inset: 0;
-  z-index: 10000;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: rgba(0, 0, 0, 0.85);
-  cursor: zoom-out;
-}
-
-.markdown-attachment-lightbox img {
-  max-width: 95vw;
-  max-height: 95vh;
-  object-fit: contain;
-}
-
-.markdown-attachment-close {
-  position: absolute;
-  top: 0.75rem;
-  right: 1rem;
-  border: 0;
-  background: none;
-  color: #fff;
-  font-size: 2rem;
-  line-height: 1;
-  cursor: pointer;
-}

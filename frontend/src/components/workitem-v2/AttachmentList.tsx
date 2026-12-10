@@ -1,8 +1,9 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { WorkItem, WorkItemAttachment } from "../../types";
 import { workItemService } from "../../services/auth";
 import { formatBytes } from "../../utils/attachments";
 import { saveBlob } from "../../utils/saveBlob";
+import ImageLightbox from "../ImageLightbox";
 
 interface AttachmentListProps {
   workItem: WorkItem;
@@ -29,6 +30,21 @@ export default function AttachmentList({ workItem, onRemoved }: AttachmentListPr
   // read is best-effort: a file the server has accepted the deletion of is gone
   // whether or not the reread arrives, and must not still be offered here.
   const [deleted, setDeleted] = useState<ReadonlySet<string>>(() => new Set());
+
+  // The image being previewed, as an object URL that is released when it closes or this unmounts.
+  const [preview, setPreview] = useState<{ url: string; fileName: string } | null>(null);
+  const previewUrl = useRef<string | null>(null);
+  useEffect(
+    () => () => {
+      if (previewUrl.current) URL.revokeObjectURL(previewUrl.current);
+    },
+    [],
+  );
+  const closePreview = () => {
+    if (previewUrl.current) URL.revokeObjectURL(previewUrl.current);
+    previewUrl.current = null;
+    setPreview(null);
+  };
 
   const agentUploaded = new Set(workItem.agentUploadedAttachmentIds ?? []);
 
@@ -67,6 +83,15 @@ export default function AttachmentList({ workItem, onRemoved }: AttachmentListPr
       saveBlob(blob, attachment.fileName);
     });
 
+  const showPreview = (attachment: WorkItemAttachment) =>
+    act(attachment, `Failed to load ${attachment.fileName}.`, async () => {
+      const blob = await workItemService.downloadAttachment(workItem.id, attachment.id);
+      if (!blob.type.startsWith("image/")) throw new Error(`Can't preview ${attachment.fileName}.`);
+      if (previewUrl.current) URL.revokeObjectURL(previewUrl.current);
+      previewUrl.current = URL.createObjectURL(blob);
+      setPreview({ url: previewUrl.current, fileName: attachment.fileName });
+    });
+
   const remove = (attachment: WorkItemAttachment) =>
     act(attachment, `Failed to remove ${attachment.fileName}.`, async () => {
       await workItemService.deleteAttachment(workItem.id, attachment.id);
@@ -98,6 +123,17 @@ export default function AttachmentList({ workItem, onRemoved }: AttachmentListPr
           >
             Download
           </button>
+          {attachment.contentType.startsWith("image/") && (
+            <button
+              type="button"
+              className="btn btn-sm btn-secondary"
+              aria-label={`Preview ${attachment.fileName}`}
+              onClick={() => void showPreview(attachment)}
+              disabled={busy.has(attachment.id)}
+            >
+              Preview
+            </button>
+          )}
           <button
             type="button"
             className="wiv2-attach-remove"
@@ -114,6 +150,7 @@ export default function AttachmentList({ workItem, onRemoved }: AttachmentListPr
           )}
         </li>
       ))}
+      {preview && <ImageLightbox url={preview.url} alt={preview.fileName} onClose={closePreview} />}
     </ul>
   );
 }

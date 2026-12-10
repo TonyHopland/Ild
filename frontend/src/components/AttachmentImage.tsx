@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
-import { createPortal } from "react-dom";
 import { workItemService } from "../services/auth";
+import ImageLightbox from "./ImageLightbox";
 
 /** The route a human sees an attachment under; an agent's reply refers to its images by it. */
 const ATTACHMENT_SRC = /^\/api\/v1\/workitems\/([^/?#]+)\/attachments\/([0-9a-f-]{36})$/i;
@@ -60,15 +60,6 @@ export default function AttachmentImage({
     };
   }, [workItemId, attachmentId]);
 
-  useEffect(() => {
-    if (!enlarged) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setEnlarged(false);
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [enlarged]);
-
   if (loaded.state === "loading") {
     return (
       <span className="markdown-attachment-placeholder" role="status">
@@ -101,27 +92,7 @@ export default function AttachmentImage({
       >
         <img className="markdown-attachment-image" src={loaded.url} alt={alt ?? ""} />
       </button>
-      {enlarged &&
-        createPortal(
-          <div
-            className="markdown-attachment-lightbox"
-            role="dialog"
-            aria-modal="true"
-            aria-label={alt || "Image"}
-            onClick={() => setEnlarged(false)}
-          >
-            <img src={loaded.url} alt={alt ?? ""} />
-            <button
-              type="button"
-              className="markdown-attachment-close"
-              aria-label="Close"
-              onClick={() => setEnlarged(false)}
-            >
-              ×
-            </button>
-          </div>,
-          document.body,
-        )}
+      {enlarged && <ImageLightbox url={loaded.url} alt={alt} onClose={() => setEnlarged(false)} />}
     </>
   );
 }
