@@ -147,12 +147,11 @@ public sealed class StartNodeExecutor : INodeExecutor
                 ctx, sp, repoManager, run, repo, baseBranch, gitAuth);
             if (!baseOk) return (false, null, null, baseError);
 
-            // `worktree add -b` would attach a stale local branch of this name as it
-            // is; dropping it lets the worktree branch from the origin tip the base
-            // repo was just reset to. Only a local ref in ILD's own clone goes.
-            if (continuing && await repoManager.LocalBranchExistsAsync(basePath!, branch)
-                && !await repoManager.DeleteLocalBranchAsync(basePath!, branch))
-                return (false, null, null, $"could not replace the stale local branch '{branch}' with origin/{branch}");
+            // The base clone stays on the base, so the run's default branch is the
+            // real one; the continued branch is set to its origin tip and the
+            // worktree attaches it, replacing any stale local branch of that name.
+            if (continuing && !await repoManager.ResetLocalBranchToOriginAsync(basePath!, branch))
+                return (false, null, null, $"could not set the local branch '{branch}' to origin/{branch}");
 
             path = (await CreateEnvironmentAsync(ctx, sp, host, wi.Id,
                 new RunEnvironmentRequest(run.Id, basePath!, branch, repo.Id, KeepPreviewData: repo.KeepPreviewData))).WorkingDirectory;
@@ -207,8 +206,8 @@ public sealed class StartNodeExecutor : INodeExecutor
 
     /// <summary>
     /// Leaves the base repository present and checked out at
-    /// <c>origin/&lt;baseBranch&gt;</c> (or, for a run continuing an existing
-    /// branch, at that branch's origin tip), or says why it could not be.
+    /// <c>origin/&lt;baseBranch&gt;</c>, also for a run continuing an existing
+    /// branch, or says why it could not be.
     /// </summary>
     /// <remarks>
     /// One step rather than four, because the worktree is created from whatever
@@ -232,16 +231,11 @@ public sealed class StartNodeExecutor : INodeExecutor
 
         // A continued branch is the starting point, so it has to be there. Never
         // fall back to creating it: the human asked to continue work that exists.
-        if (run.UseExistingBranch && run.BranchName is { } existing)
-        {
-            if (!await repoManager.RemoteBranchExistsInBaseRepoAsync(basePath, existing))
-                return (false, null,
-                    $"branch 'origin/{existing}' does not exist on the remote — "
-                    + "push it or clear 'use existing branch' on the work item, then re-run");
-            if (!await repoManager.ResetHardAsync(basePath, $"origin/{existing}", ctx.CancellationToken))
-                return (false, null, $"failed to reset base repo to origin/{existing}");
-            return (true, basePath, null);
-        }
+        if (run.UseExistingBranch && run.BranchName is { } existing
+            && !await repoManager.RemoteBranchExistsInBaseRepoAsync(basePath, existing))
+            return (false, null,
+                $"branch 'origin/{existing}' does not exist on the remote — "
+                + "push it or clear 'use existing branch' on the work item, then re-run");
 
         // A base the human typed can simply not be there. Say so once, plainly,
         // instead of letting it surface as a reset or rebase failure — and never

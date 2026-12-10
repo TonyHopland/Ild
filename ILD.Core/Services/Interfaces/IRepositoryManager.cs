@@ -191,6 +191,13 @@ public interface IRepositoryManager
     Task<bool> DeleteLocalBranchAsync(string repoPath, string branchName);
 
     /// <summary>
+    /// Create or move the local branch <paramref name="branchName"/> in the repository at
+    /// <paramref name="repoPath"/> to <c>origin/&lt;branchName&gt;</c>, without tracking it.
+    /// Refused while that branch is checked out.
+    /// </summary>
+    Task<bool> ResetLocalBranchToOriginAsync(string repoPath, string branchName);
+
+    /// <summary>
     /// True if <paramref name="branchName"/> exists as a local branch in the
     /// repository at <paramref name="repoPath"/>.
     /// </summary>
