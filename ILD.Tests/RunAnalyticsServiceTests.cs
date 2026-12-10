@@ -154,6 +154,35 @@ public class RunAnalyticsServiceTests
     }
 
     [Fact]
+    public async Task Check_commands_that_got_past_the_shim_are_summed_per_template_and_per_node_and_survive_run_deletion()
+    {
+        using var db = new TestDb();
+        var template = AddTemplate(db, "coder");
+        var version = AddVersion(db, template.Id);
+        var coder = AddNode(db, version.Id, NodeType.AI);
+        var reviewer = AddNode(db, version.Id, NodeType.AI);
+        var t0 = new DateTime(2026, 6, 1, 9, 0, 0, DateTimeKind.Utc);
+        var archived = AddRun(db, version.Id, LoopRunStatus.Completed, t0);
+        AddRunNode(db, archived.Id, coder.Id, t0, t0.AddSeconds(1), incomingEdgeId: null, checkShimBypasses: 4);
+        var live = AddRun(db, version.Id, LoopRunStatus.Completed, t0.AddHours(1));
+        AddRunNode(db, live.Id, coder.Id, t0, t0.AddSeconds(1), incomingEdgeId: null, checkShimBypasses: 2);
+        AddRunNode(db, live.Id, coder.Id, t0, t0.AddSeconds(1), incomingEdgeId: null, checkShimBypasses: 1);
+        AddRunNode(db, live.Id, reviewer.Id, t0, t0.AddSeconds(1), incomingEdgeId: null);
+        db.Context.SaveChanges();
+        await db.LoopRuns.DeleteAsync(archived.Id);
+
+        var detail = Assert.Single(await new RunAnalyticsService(db.Fresh())
+            .GetTemplateAnalyticsAsync(new AnalyticsQuery(), template.Id, TestContext.Current.CancellationToken));
+
+        Assert.Equal(7, detail.Totals.CheckShimBypasses);
+        Assert.Equal(
+            [(coder.Id, 3), (reviewer.Id, 0)],
+            detail.Nodes.Select(n => (n.NodeId, n.CheckShimBypasses)).OrderByDescending(n => n.CheckShimBypasses));
+        var overview = await new RunAnalyticsService(db.Fresh()).GetOverviewAsync(new AnalyticsQuery(), TestContext.Current.CancellationToken);
+        Assert.Equal(7, Assert.Single(overview.Templates).CheckShimBypasses);
+    }
+
+    [Fact]
     public async Task Filters_by_provider_and_date_range_and_buckets_the_series()
     {
         using var db = new TestDb();
@@ -742,7 +771,7 @@ public class RunAnalyticsServiceTests
 
     private static void AddRunNode(
         TestDb db, Guid runId, Guid nodeId, DateTime started, DateTime completed,
-        Guid? incomingEdgeId, long? input = null, long? output = null, decimal? cost = null, string? aiProvider = null)
+        Guid? incomingEdgeId, long? input = null, long? output = null, decimal? cost = null, string? aiProvider = null, int? checkShimBypasses = null)
     {
         db.Context.LoopRunNodes.Add(new LoopRunNode
         {
@@ -757,6 +786,7 @@ public class RunAnalyticsServiceTests
             OutputTokens = output,
             CostUsd = cost,
             AiProvider = aiProvider,
+            CheckShimBypasses = checkShimBypasses,
         });
     }
 

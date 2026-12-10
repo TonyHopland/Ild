@@ -36,7 +36,7 @@ public class LoopEngineTokenUsageTests
     }
 
     [Fact]
-    public async Task Persists_turns_model_and_cache_split_even_when_no_tokens_or_cost_were_reported()
+    public async Task Persists_turns_model_cache_split_and_check_shim_bypasses_even_when_no_tokens_or_cost_were_reported()
     {
         using var h = new LoopEngineHarness();
         h.AddNode("s", NodeType.Start);
@@ -51,7 +51,7 @@ public class LoopEngineTokenUsageTests
         h.Registry.Register(new ScriptedExecutor(NodeType.AI,
             new NodeOutcome.NodeStarting("ai"),
             new NodeOutcome.Success(EdgeType.OnSuccess, "ai output",
-                Usage: new TokenUsage(0, 0, null, "Claude", CacheReadTokens: 0, CacheWriteTokens: 0, Turns: 3, Model: "claude-haiku-5-5"))));
+                Usage: new TokenUsage(0, 0, null, "Claude", CacheReadTokens: 0, CacheWriteTokens: 0, Turns: 3, Model: "claude-haiku-5-5", CheckShimBypasses: 2))));
         h.Registry.Register(new ScriptedExecutor(NodeType.Cleanup,
             new NodeOutcome.NodeStarting("cleanup"),
             new NodeOutcome.Terminal("done")));
@@ -62,6 +62,7 @@ public class LoopEngineTokenUsageTests
         var aiNode = h.ReloadRunNodes().Single(rn => rn.LoopNodeId == h.NodesById["a"].Id);
         Assert.Equal(3, aiNode.Turns);
         Assert.Equal("claude-haiku-5-5", aiNode.Model);
+        Assert.Equal(2, aiNode.CheckShimBypasses);
         Assert.Null(aiNode.InputTokens);
     }
 

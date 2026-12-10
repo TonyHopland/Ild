@@ -12,6 +12,7 @@ using ILD.Data.Stores;
 using ILD.Data.Stores.Interfaces;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Time.Testing;
 
 namespace ILD.Tests;
 
@@ -889,9 +890,9 @@ public sealed class EgressProxyTests : IAsyncLifetime
 
     // -- Bounds on what a client can hold open ------------------------------------
 
-    private async Task<(EgressProxy Proxy, int Port)> StartBoundedProxyAsync(EgressLimits limits, Action<EgressProxy>? configure = null)
+    private async Task<(EgressProxy Proxy, int Port)> StartBoundedProxyAsync(EgressLimits limits, Action<EgressProxy>? configure = null, TimeProvider? time = null)
     {
-        var proxy = new EgressProxy(new EgressProxyOptions(true, 0) { Limits = limits }, Creds, _policy, _log, NullLogger<EgressProxy>.Instance, PublicResolve, DialUpstream);
+        var proxy = new EgressProxy(new EgressProxyOptions(true, 0) { Limits = limits }, Creds, _policy, _log, NullLogger<EgressProxy>.Instance, PublicResolve, DialUpstream, time);
         configure?.Invoke(proxy);
         _extraProxies.Add(proxy);
         await proxy.StartAsync(CancellationToken.None);
@@ -950,11 +951,18 @@ public sealed class EgressProxyTests : IAsyncLifetime
     [Fact]
     public async Task A_connection_that_sends_no_head_is_closed_after_the_head_timeout()
     {
-        var (_, port) = await StartBoundedProxyAsync(new EgressLimits(TimeSpan.FromMilliseconds(200), TimeSpan.FromMinutes(1), 10, 10));
+        var clock = new WatchedClock();
+        var (_, port) = await StartBoundedProxyAsync(new EgressLimits(TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(15), 10, 10), time: clock);
 
         using var silent = await OpenSilentAsync(port);
+        // The proxy has accepted the connection and is waiting for its head once its deadline exists.
+        await clock.TimerCreated.WaitAsync(Timeout, TestContext.Current.CancellationToken);
+        clock.Advance(TimeSpan.FromSeconds(59));
+        Assert.False(await ClosesWithinAsync(silent, TimeSpan.FromMilliseconds(100)));
 
-        Assert.True(await ClosesWithinAsync(silent, TimeSpan.FromSeconds(2)));
+        clock.Advance(TimeSpan.FromSeconds(1));
+
+        Assert.True(await ClosesWithinAsync(silent, Timeout));
     }
 
     [Fact]
@@ -1036,7 +1044,9 @@ public sealed class EgressProxyTests : IAsyncLifetime
     [Fact]
     public async Task A_tunnel_with_no_traffic_is_reset_after_the_idle_timeout_and_one_with_traffic_is_not()
     {
-        var (_, port) = await StartBoundedProxyAsync(new EgressLimits(TimeSpan.FromSeconds(10), TimeSpan.FromMilliseconds(600), 10, 10));
+        var clock = new FakeTimeProvider();
+        var (_, port) = await StartBoundedProxyAsync(new EgressLimits(TimeSpan.FromSeconds(10), TimeSpan.FromMinutes(1), 10, 10), time: clock);
+        // A tunnel's idle timer exists before the proxy answers its CONNECT, so the clock can move as soon as both are open.
         var (busy, busyStatus) = await ConnectViaAsync(port, "api.example", _upstreamPort);
         var (idle, idleStatus) = await ConnectViaAsync(port, "api.example", _upstreamPort);
         using (busy)
@@ -1048,11 +1058,12 @@ public sealed class EgressProxyTests : IAsyncLifetime
             // Well past the idle timeout in total, but never idle for that long.
             for (var i = 0; i < 10; i++)
             {
+                clock.Advance(TimeSpan.FromSeconds(15));
                 Assert.Equal("ping", await EchoAsync(busy, "ping"));
-                await Task.Delay(150, TestContext.Current.CancellationToken);
             }
 
-            Assert.True(await ClosesWithinAsync(idle, TimeSpan.FromSeconds(3)));
+            // A minute on the fake clock only: the real one cannot have closed it.
+            Assert.True(await ClosesWithinAsync(idle, Timeout));
             Assert.Equal("still here", await EchoAsync(busy, "still here"));
         }
     }
@@ -1582,6 +1593,21 @@ public sealed class EgressProxyTests : IAsyncLifetime
 
         public void Advance(TimeSpan by)
             => Interlocked.Add(ref _timestamp, (long)(by.TotalSeconds * TimestampFrequency));
+    }
+
+    /// <summary>A fake clock that says when the first timer is made on it, so a test moves it only once the code is waiting on it.</summary>
+    private sealed class WatchedClock : FakeTimeProvider
+    {
+        private readonly TaskCompletionSource _timerCreated = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public Task TimerCreated => _timerCreated.Task;
+
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+        {
+            var timer = base.CreateTimer(callback, state, dueTime, period);
+            _timerCreated.TrySetResult();
+            return timer;
+        }
     }
 }
 

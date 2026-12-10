@@ -58,6 +58,8 @@ public class AppDbContext : DbContext
     public DbSet<GlobalVariableProposal> GlobalVariableProposals => Set<GlobalVariableProposal>();
     public DbSet<HumanInputProposal> HumanInputProposals => Set<HumanInputProposal>();
     public DbSet<LoopTemplateProposal> LoopTemplateProposals => Set<LoopTemplateProposal>();
+    public DbSet<CheckExecution> CheckExecutions => Set<CheckExecution>();
+    public DbSet<CheckTestResult> CheckTestResults => Set<CheckTestResult>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -370,6 +372,21 @@ public class AppDbContext : DbContext
         {
             e.HasKey(s => new { s.LoopRunId, s.AdapterName, s.PlaceholderId });
             e.HasIndex(s => new { s.LoopRunId, s.AdapterName, s.SessionId });
+        });
+
+        modelBuilder.Entity<CheckExecution>(e =>
+        {
+            e.HasIndex(c => new { c.LoopRunId, c.Check, c.TreeHash, c.DefinitionHash });
+        });
+
+        modelBuilder.Entity<CheckTestResult>(e =>
+        {
+            e.HasIndex(r => r.CheckExecutionId);
+            e.HasOne(r => r.CheckExecution)
+                .WithMany(c => c.TestResults)
+                .HasForeignKey(r => r.CheckExecutionId)
+                .OnDelete(DeleteBehavior.Cascade);
+            e.Property(r => r.Outcome).HasConversion<string>().HasMaxLength(16);
         });
 
         modelBuilder.Entity<LoopRunVariable>(e =>
@@ -723,6 +740,17 @@ public class AppDbContext : DbContext
             .WithMany(lr => lr.Variables)
             .HasForeignKey(v => v.LoopRunId)
             .OnDelete(DeleteBehavior.Cascade);
+
+        modelBuilder.Entity<CheckExecution>()
+            .HasOne(c => c.LoopRun)
+            .WithMany()
+            .HasForeignKey(c => c.LoopRunId)
+            .OnDelete(DeleteBehavior.Cascade);
+
+        modelBuilder.Entity<CheckExecution>()
+            .Property(c => c.State)
+            .HasConversion<string>()
+            .HasMaxLength(32);
 
         modelBuilder.Entity<LoopRunVariableWrite>()
             .HasOne(w => w.LoopRun)

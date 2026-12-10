@@ -1,8 +1,8 @@
-import { afterEach, describe, expect, test, vi } from "vite-plus/test";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vite-plus/test";
 import { render, screen, fireEvent, cleanup, act, within, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import WorkItemModalV2 from "./WorkItemModalV2";
-import { pressEscapeUntil, deferred, settle } from "../../test-support";
+import { pressEscapeUntil, deferred, settle, stubRunChecks } from "../../test-support";
 import {
   WorkItemStatus,
   WorkItem,
@@ -50,6 +50,8 @@ vi.mock("../../utils/vscodeAttachUri", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../utils/vscodeAttachUri")>()),
   openAppLink: vi.fn(),
 }));
+
+beforeEach(stubRunChecks);
 
 afterEach(() => {
   vi.useRealTimers();

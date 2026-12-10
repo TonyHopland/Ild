@@ -36,6 +36,7 @@ export interface NodeSettingsSnapshot {
   conditionDefaultEdge: string;
   conditionOutput: string;
   assignments: VariableAssignment[];
+  checkNames: string;
 }
 
 export interface LoopTemplateVersion {

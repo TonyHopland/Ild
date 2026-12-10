@@ -1,7 +1,9 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
+using ILD.Core.Services.Interfaces;
 using ILD.Core.Services.RunHosts;
+using ILD.Data.Entities;
 
 namespace ILD.Core.Services.Implementations;
 
@@ -42,6 +44,58 @@ internal sealed class PreviewConfigLoader(IRunFiles files)
         }
 
         return new LoadedPreviewConfig(true, worktreePath, configPath, config, null);
+    }
+
+    /// <summary>
+    /// The worktree's checks, validated; empty when it has no config file or no <c>checks</c> section. Unlike <see cref="LoadAsync"/>
+    /// this does not need a preview profile, and an invalid check is an error naming it rather than a missing config.
+    /// </summary>
+    public async Task<IReadOnlyDictionary<string, CheckConfig>> LoadChecksAsync(string worktreePath, CancellationToken cancellationToken)
+    {
+        await using var stream = await files.OpenFileForReadAsync(Path.Combine(worktreePath, ConfigFileName), cancellationToken);
+        if (stream is null)
+            return new Dictionary<string, CheckConfig>();
+
+        IldWorkspaceConfig? config;
+        try
+        {
+            config = await JsonSerializer.DeserializeAsync<IldWorkspaceConfig>(stream, JsonOptions, cancellationToken);
+        }
+        catch (JsonException ex)
+        {
+            throw new CheckUnavailableException($"{ConfigFileName} is not valid: {ex.Message}");
+        }
+
+        // Copied into a case-insensitive dictionary by hand: the deserializer hands back a case-sensitive one.
+        var checks = new Dictionary<string, CheckConfig>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (name, check) in config?.Checks ?? [])
+        {
+            if (check is null)
+                throw new CheckUnavailableException($"Check '{name}' is not an object.");
+            if (!checks.TryAdd(name, check))
+                throw new CheckUnavailableException($"Check name '{name}' is defined twice (names are not case-sensitive).");
+            ValidateCheck(name, check);
+        }
+        return checks;
+    }
+
+    /// <summary>
+    /// The checks as written in a config's text, unvalidated and in a case-insensitive dictionary: for comparing a
+    /// definition with another copy of the file, where an invalid or unreadable one simply differs. Empty when the text has none.
+    /// </summary>
+    public static IReadOnlyDictionary<string, CheckConfig> ReadDefinitions(string json)
+    {
+        var checks = new Dictionary<string, CheckConfig>(StringComparer.OrdinalIgnoreCase);
+        if (string.IsNullOrWhiteSpace(json))
+            return checks;
+        try
+        {
+            foreach (var (name, check) in JsonSerializer.Deserialize<IldWorkspaceConfig>(json, JsonOptions)?.Checks ?? [])
+                if (check is not null)
+                    checks[name] = check;
+        }
+        catch (JsonException) { /* an unreadable file defines nothing */ }
+        return checks;
     }
 
     public static LoadedPreviewConfig RequireConfigured(LoadedPreviewConfig loaded)
@@ -242,5 +296,41 @@ internal sealed class PreviewConfigLoader(IRunFiles files)
             throw new InvalidOperationException($"Preview service '{service.Name}' has invalid suggestedPort '{service.SuggestedPort}'.");
         if (service.HealthTimeoutSeconds is { } healthTimeout and (< 1 or > MaxHealthTimeoutSeconds))
             throw new InvalidOperationException($"Preview service '{service.Name}' has invalid healthTimeoutSeconds '{healthTimeout}': it must be between 1 and {MaxHealthTimeoutSeconds}.");
+    }
+
+    internal static readonly string[] ReportFormats = ["junit", "trx"];
+
+    /// <summary>Every rule a check must satisfy to be run; each error names the check.</summary>
+    internal static void ValidateCheck(string name, CheckConfig check)
+    {
+        if (name.Length > CheckExecution.MaxCheckLength)
+            throw new CheckUnavailableException($"Check name '{name}' is longer than {CheckExecution.MaxCheckLength} characters.");
+        if (!IsSafeServiceName(name))
+            throw new CheckUnavailableException($"Check name '{name}' must start with a letter or digit and contain only letters, digits, '.', '_' and '-'.");
+        if (string.IsNullOrWhiteSpace(check.Command))
+            throw new CheckUnavailableException($"Check '{name}' has no command.");
+        if (check.Cwd is not null)
+            RequireRelative(name, "cwd", check.Cwd);
+        foreach (var path in check.Paths ?? [])
+            RequireRelative(name, "paths entry", path);
+        foreach (var alias in check.Aliases ?? [])
+            if (string.IsNullOrWhiteSpace(alias))
+                throw new CheckUnavailableException($"Check '{name}' has an empty alias.");
+        if (check.Report is { } report)
+        {
+            if (!ReportFormats.Contains(report.Format, StringComparer.OrdinalIgnoreCase))
+                throw new CheckUnavailableException($"Check '{name}' has report format '{report.Format}': it must be one of {string.Join(", ", ReportFormats)}.");
+            RequireRelative(name, "report path", report.Path);
+            if (report.Path.Split('/', '\\')[..^1].Any(s => s.AsSpan().IndexOfAny('*', '?') >= 0))
+                throw new CheckUnavailableException($"Check '{name}' has report path '{report.Path}': only its last segment may contain '*' or '?'.");
+        }
+    }
+
+    private static void RequireRelative(string check, string what, string value)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+            throw new CheckUnavailableException($"Check '{check}' has an empty {what}.");
+        if (value.StartsWith('/') || value.StartsWith('\\') || Path.IsPathRooted(value) || value.Split('/', '\\').Contains(".."))
+            throw new CheckUnavailableException($"Check '{check}' has {what} '{value}': it must be a relative path inside the worktree, without '..'.");
     }
 }

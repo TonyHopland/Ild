@@ -2323,3 +2323,143 @@
   margin: 4px 0 0;
   padding-left: 18px;
 }
+
+/* What to see before a merge: flaky tests, or a check whose definition this branch changed. */
+.wiv2-check-warnings {
+  padding: 0.5rem 0.6rem;
+  font-size: 0.8rem;
+  color: #fde68a;
+  background-color: #2a2410;
+  border: 1px solid #854d0e;
+  border-radius: 0.375rem;
+}
+
+.wiv2-check-warnings-title {
+  font-weight: 600;
+  margin-bottom: 0.25rem;
+}
+
+.wiv2-check-warnings ul {
+  margin: 0;
+  padding-left: 1.1rem;
+}
+
+.wiv2-check-state {
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: #94a3b8;
+}
+
+.wiv2-check-state-passed {
+  color: #22c55e;
+}
+
+.wiv2-check-state-failed {
+  color: #f87171;
+}
+
+.wiv2-check-state-running {
+  color: #60a5fa;
+}
+
+/* A check that could not be run, or was stopped, is not a failing test. */
+.wiv2-check-state-error {
+  color: #fbbf24;
+}
+
+/* A test run in the Action thread: the result at a glance, details when opened. */
+.wiv2-check-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  padding-left: 0.6rem;
+  border-left: 3px solid #475569;
+}
+
+.wiv2-check-card-passed {
+  border-left-color: #22c55e;
+}
+
+.wiv2-check-card-failed {
+  border-left-color: #f87171;
+}
+
+.wiv2-check-card-running,
+.wiv2-check-card-queued {
+  border-left-color: #60a5fa;
+}
+
+.wiv2-check-card-error {
+  border-left-color: #fbbf24;
+}
+
+.wiv2-check-card .wiv2-collapsible-toggle {
+  gap: 0.6rem;
+  font-size: 0.85rem;
+}
+
+.wiv2-check-card .wiv2-collapsible-toggle .wiv2-check-state {
+  font-size: 0.85rem;
+}
+
+.wiv2-check-line {
+  display: flex;
+  align-items: baseline;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+  min-width: 0;
+  font-size: 0.8rem;
+}
+
+.wiv2-check-counts {
+  font-size: 0.75rem;
+  color: #cbd5e1;
+}
+
+.wiv2-check-cached {
+  font-size: 0.68rem;
+  padding: 0 0.35rem;
+  border: 1px solid #475569;
+  border-radius: 0.25rem;
+  color: #94a3b8;
+}
+
+.wiv2-check-last-line {
+  flex: 1 1 12rem;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.72rem;
+  color: #94a3b8;
+}
+
+.wiv2-check-line-error {
+  flex-basis: 100%;
+  font-size: 0.75rem;
+  color: #fbbf24;
+}
+
+.wiv2-check-tests {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  font-size: 0.78rem;
+  color: #e0e0e0;
+}
+
+.wiv2-check-tests-title {
+  font-weight: 600;
+  color: #c0c0d0;
+}
+
+.wiv2-check-log {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.25rem;
+}
+
+.wiv2-check-log > pre {
+  align-self: stretch;
+}

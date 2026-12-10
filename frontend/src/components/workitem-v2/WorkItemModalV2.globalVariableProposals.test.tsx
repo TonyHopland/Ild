@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test, vi } from "vite-plus/test";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vite-plus/test";
 import { render, cleanup, act, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import WorkItemModalV2 from "./WorkItemModalV2";
@@ -20,8 +20,11 @@ import {
   stubFetch,
   makeEditProposal,
   routeEveryHub,
+  stubRunChecks,
 } from "../../test-support";
 import { WorkItemHubProvider } from "../../hooks/useWorkItemHub";
+
+beforeEach(stubRunChecks);
 
 afterEach(() => {
   cleanup();

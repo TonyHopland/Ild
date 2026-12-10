@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { afterEach, describe, expect, test, vi } from "vite-plus/test";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vite-plus/test";
 import { render, screen, fireEvent, cleanup, act, within, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import WorkItemModalV2 from "./WorkItemModalV2";
@@ -25,7 +25,10 @@ import {
   flushPromises,
   makeEditProposal,
   routeEveryHub,
+  stubRunChecks,
 } from "../../test-support";
+
+beforeEach(stubRunChecks);
 
 afterEach(() => {
   cleanup();
@@ -1251,5 +1254,114 @@ describe("the answers on a parked item", () => {
 
     expect(within(panel).getByRole("button", { name: "Approve" })).toBeTruthy();
     expect(panel.querySelector(".feedback-actions-pending")).toBeNull();
+  });
+});
+
+describe("test runs in the thread", () => {
+  type ChecksView = Awaited<ReturnType<typeof authServices.loopRunService.getChecks>>;
+  type CheckExecution = ChecksView["executions"][number];
+
+  function checkExecution(id: string, check: string, state: string): CheckExecution {
+    return {
+      id,
+      check,
+      treeHash: "0123456789abcdef0123456789abcdef01234567",
+      attempt: 1,
+      state,
+      error: null,
+      supersededById: null,
+      startedAt: "2026-09-24T09:06:00Z",
+      endedAt: "2026-09-24T09:07:00Z",
+      durationSeconds: 60,
+      exitCode: state === "failed" ? 1 : 0,
+      reportError: null,
+      testCounts: { passed: 4, failed: state === "failed" ? 1 : 0, skipped: 0 },
+      failedTests: [],
+      attempts: null,
+      attemptCount: 0,
+      flakyTests: [],
+      warnings: [],
+      lineCount: null,
+      lastLine: null,
+    };
+  }
+
+  function checksView(): ChecksView {
+    return {
+      executions: [checkExecution("e1", "unit", "failed"), checkExecution("e2", "unit", "passed")],
+      requests: [
+        {
+          eventId: 6,
+          timestamp: "2026-09-24T09:06:00Z",
+          source: "agent",
+          error: null,
+          checks: [
+            { check: "unit", treeHash: "t", cached: false, joined: false, executionIds: ["e1"] },
+          ],
+        },
+        {
+          eventId: 10,
+          timestamp: "2026-09-24T09:10:00Z",
+          source: "node",
+          error: null,
+          checks: [
+            { check: "unit", treeHash: "t", cached: false, joined: false, executionIds: ["e2"] },
+          ],
+        },
+      ],
+      currentError: null,
+      warnings: [],
+      definitionWarnings: [],
+    };
+  }
+
+  test("each sits among the turns where it happened, and a finished run keeps them", async () => {
+    const run = makeRun({ id: "run-B", status: LoopRunStatus.Completed });
+    mockServices(
+      run,
+      [],
+      [msg(5, "run-B", "ai", "first turn"), msg(8, "run-B", "ai", "second turn")],
+    );
+    const getChecks = vi
+      .spyOn(authServices.loopRunService, "getChecks")
+      .mockResolvedValue(checksView());
+
+    const panel = await openActionTab(
+      makeWorkItem({
+        status: WorkItemStatus.Done,
+        currentLoopRunId: null,
+        latestLoopRunId: "run-B",
+      }),
+    );
+
+    await waitFor(() => expect(within(panel).getAllByLabelText("Test run")).toHaveLength(2));
+    expect(getChecks).toHaveBeenCalledWith("run-B");
+    const [failed, passed] = within(panel).getAllByLabelText("Test run");
+    expect(failed.textContent).toContain("Tests failed");
+    expect(passed.textContent).toContain("Tests passed");
+    const first = within(panel).getByText("first turn");
+    const second = within(panel).getByText("second turn");
+    const follows = (a: Node, b: Node) =>
+      !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(follows(first, failed) && follows(failed, second) && follows(second, passed)).toBe(true);
+    expect(row(failed).classList.contains("wiv2-bubble-row-ai")).toBe(true);
+    expect(within(panel).queryByText("No action required.")).toBeNull();
+  });
+
+  test("a request the hub announces is read and shown without a new turn", async () => {
+    const hub = mockHub();
+    mockServices(makeRun({ status: LoopRunStatus.Running }), [], [msg(5, "run-1", "ai", "turn")]);
+    const view = checksView();
+    const getChecks = vi
+      .spyOn(authServices.loopRunService, "getChecks")
+      .mockResolvedValue({ ...view, requests: [] });
+    const panel = await openActionTab(makeWorkItem());
+    await waitFor(() => expect(getChecks).toHaveBeenCalledWith("run-1"));
+    expect(within(panel).queryByLabelText("Test run")).toBeNull();
+
+    getChecks.mockResolvedValue({ ...view, requests: [view.requests[1]] });
+    await hub.emit("EventLogged", eventLogged("run-1", 10, "ChecksRequested"));
+
+    await waitFor(() => expect(within(panel).getByLabelText("Test run")).toBeTruthy());
   });
 });

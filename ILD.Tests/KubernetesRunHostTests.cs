@@ -55,8 +55,8 @@ public sealed class KubernetesRunHostTests : IAsyncLifetime
         _ => null,
     }) with { ReadyTimeout = TimeSpan.FromSeconds(10) };
 
-    private KubernetesRunHost NewHost(KubernetesRunHostOptions options, IReadOnlyList<RunAgent>? agents = null, TimeProvider? time = null, ExecRunHostServices? services = null)
-        => new(_api.Client(), options, FakeKubernetesApi.Namespace, new ProcessRunner(), _log) { Credentials = EgressProxyTests.Creds, Time = time ?? TimeProvider.System, Forwards = services?.Forwards, Probe = services?.Probe, Refusals = services?.Refusals, PreviewData = services?.PreviewData, ReadyPollInterval = TimeSpan.FromMilliseconds(10), Agents = () => agents ?? [], ChatToolsRoot = () => Path.Combine(_scratch, "chat-tools"), ResolveIld = (_, _) => Task.FromResult(new[] { System.Net.IPAddress.Parse("10.96.0.20") }), ClusterNameServer = () => "10.96.0.10" };
+    private KubernetesRunHost NewHost(KubernetesRunHostOptions options, IReadOnlyList<RunAgent>? agents = null, TimeProvider? time = null, ExecRunHostServices? services = null, string? agentReadRoot = null)
+        => new(_api.Client(), options, FakeKubernetesApi.Namespace, new ProcessRunner(), _log) { AgentReadRoot = () => agentReadRoot ?? AgentIsolation.AgentReadRoot, Credentials = EgressProxyTests.Creds, Time = time ?? TimeProvider.System, Forwards = services?.Forwards, Probe = services?.Probe, Refusals = services?.Refusals, PreviewData = services?.PreviewData, ReadyPollInterval = TimeSpan.FromMilliseconds(10), Agents = () => agents ?? [], ChatToolsRoot = () => Path.Combine(_scratch, "chat-tools"), ResolveIld = (_, _) => Task.FromResult(new[] { System.Net.IPAddress.Parse("10.96.0.20") }), ClusterNameServer = () => "10.96.0.10" };
 
     private string WorkingDirectory => RunPaths.WorkingDirectory(_run);
 
@@ -650,6 +650,38 @@ public sealed class KubernetesRunHostTests : IAsyncLifetime
     private string ChatOpenPolicyName => RunNames.OpenPolicy(ChatPodName);
 
     private static readonly string[] ProxyVariables = ["HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "all_proxy", "NODE_USE_ENV_PROXY", "NO_PROXY", "no_proxy"];
+
+    [Fact]
+    public async Task A_launch_stages_the_check_shim_with_its_wrappers_executable_and_swaps_its_directory_for_the_staged_one_at_the_front_of_the_PATH()
+    {
+        var readRoot = Path.Combine(_scratch, "agent-read");
+        var shim = Directory.CreateDirectory(Path.Combine(readRoot, "ild-check-shim", _run.ToString("N"))).FullName;
+        var wrapper = Path.Combine(shim, "dotnet");
+        var config = Path.Combine(shim, "config.json");
+        File.WriteAllText(wrapper, "#!/bin/sh\n");
+        File.WriteAllText(config, "{}");
+        _host = NewHost(Options(), agentReadRoot: readRoot);
+        await CreateRunAsync();
+        _api.OnExec = async e =>
+        {
+            if (e.WantsStdin) await e.ReadStdinToEndAsync();
+            await e.ExitAsync(0);
+        };
+
+        using var process = await _host.StartCommandAsync(
+            RunCommand.Agent(Command(WorkingDirectory, "claude"), _run, null, NetworkMode.Monitor, new Dictionary<string, string?> { ["PATH"] = $"{shim}:/opt/bin" }, [wrapper, config])
+                with { FilesExecutable = [wrapper] },
+            TestContext.Current.CancellationToken);
+        await process.WaitForExitAsync(TestContext.Current.CancellationToken);
+
+        var staged = $"{RunPaths.AgentReadDirectory}/ild-check-shim/{_run:N}";
+        var writes = _api.Execs.Where(e => e.Command.Contains(ExecRunHost.WriteFileScript)).Select(e => (Path: e.Command[^2], Mode: e.Command[^1])).ToList();
+        Assert.Contains(($"{staged}/dotnet", "rx"), writes);
+        Assert.Contains(($"{staged}/config.json", "ro"), writes);
+        var launch = LaunchExec();
+        Assert.Contains($"{staged}:/opt/bin", launch.Command.Concat(Env(launch)).SelectMany(c => c.Split(new[] { '=', ' ', '"', '\'' }, StringSplitOptions.RemoveEmptyEntries)));
+        Assert.DoesNotContain(launch.Command.Concat(Env(launch)), c => c.Contains(readRoot, StringComparison.Ordinal));
+    }
 
     // The exec of a started command: the one that runs the wrapper. Its environment is in the file the wrapper sources.
     private FakeExec LaunchExec() => _api.Execs.Last(e => e.Command.Any(c => c.Contains("setsid -w", StringComparison.Ordinal)));

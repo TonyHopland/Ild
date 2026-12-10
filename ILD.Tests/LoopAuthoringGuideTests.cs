@@ -15,6 +15,29 @@ public class LoopAuthoringGuideTests
             l => l.TrimStart().StartsWith(startsWith, StringComparison.Ordinal));
 
     [Fact]
+    public void The_node_type_list_documents_the_Check_node()
+    {
+        var line = Line("- Check:");
+
+        Assert.Contains("config.checks", line);
+        Assert.Contains("OnSuccess", line);
+        Assert.Contains("OnFailure", line);
+        Assert.Contains("flaky", line);
+        Assert.Contains("definition changed in this branch", line);
+    }
+
+    [Fact]
+    public void The_variables_line_names_every_check_placeholder_field()
+    {
+        var line = Line("Variables:");
+
+        Assert.Contains("{{Checks.Status}}", line);
+        Assert.Contains("{{Checks.Summary}}", line);
+        foreach (var field in CheckResultFields.PerCheck)
+            Assert.Contains(field, line);
+    }
+
+    [Fact]
     public void The_node_type_list_documents_the_Set_Variable_node()
     {
         var line = Line("- SetVariable:");

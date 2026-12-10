@@ -106,4 +106,10 @@ public enum EventType
 
     /// <summary>A paused run was resumed by an external-agent grant or a chat; says which.</summary>
     RunResumed = 33,
+
+    /// <summary>
+    /// A Check node or an agent's <c>run_checks</c> started checks. Its data is the request as JSON: where it came from
+    /// and, per check, the tree, whether a stored result answered it, and the executions that did.
+    /// </summary>
+    ChecksRequested = 34,
 }

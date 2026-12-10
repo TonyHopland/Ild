@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test, vi } from "vite-plus/test";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vite-plus/test";
 import { render, fireEvent, cleanup, act, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import WorkItemModalV2 from "./WorkItemModalV2";
@@ -17,11 +17,13 @@ import {
   type ParkedNode,
 } from "../../test-support.parkedNode";
 import { WorkItemHubProvider } from "../../hooks/useWorkItemHub";
-import { deferred, fakeHub, settle, routeEveryHub } from "../../test-support";
+import { deferred, fakeHub, settle, routeEveryHub, stubRunChecks } from "../../test-support";
 
 // The feedback pane offers an output as a button only when the node the run is
 // parked on shows that output to the user. It learns that from the run's pinned
 // template version, and offers nothing while it does not know.
+
+beforeEach(stubRunChecks);
 
 afterEach(() => {
   cleanup();
@@ -711,4 +713,51 @@ describe("Enter in the feedback box takes the parked node's default output", () 
       expect(document.activeElement).toBe(box());
     },
   );
+});
+
+describe("the feedback pane shows the check warnings before an approval", () => {
+  const WARNINGS = {
+    executions: [],
+    requests: [],
+    currentError: null,
+    warnings: [
+      { check: "unit", text: "flaky tests: Calc.Rounds (failed 1/5)" },
+      { check: "e2e", text: "definition changed in this branch" },
+    ],
+    definitionWarnings: [],
+  };
+
+  test.each([
+    ["a Human node", human([{ name: "OnSuccess" }, { name: "OnFailure" }]), {}],
+    ["a PR node", pr(), { humanFeedbackReason: PR_REASON, humanFeedbackActions: PR_ACTIONS }],
+  ])("at %s", async (_name, node, item) => {
+    mockDialogServices();
+    stageParkedNode(node);
+    const getChecks = vi
+      .spyOn(authServices.loopRunService, "getChecks")
+      .mockResolvedValue(WARNINGS);
+
+    await renderDialog(makeParkedWorkItem(item));
+
+    expect(getChecks).toHaveBeenCalledWith("run-1");
+    const warnings = within(pane()).getByRole("alert", { name: "Check warnings" });
+    expect(warnings.textContent).toContain("unit: flaky tests: Calc.Rounds (failed 1/5)");
+    expect(warnings.textContent).toContain("e2e: definition changed in this branch");
+  });
+
+  test("the unreadable checks are reported, not hidden", async () => {
+    mockDialogServices();
+    stageParkedNode(human([{ name: "OnSuccess" }, { name: "OnFailure" }]));
+    vi.spyOn(authServices.loopRunService, "getChecks").mockRejectedValue({
+      status: 500,
+      message: "boom",
+    });
+
+    await renderDialog(makeParkedWorkItem());
+
+    expect(within(pane()).getByRole("alert", { name: "Check warnings" }).textContent).toContain(
+      "boom",
+    );
+    expectButtons(["Approve", "Reject"]);
+  });
 });

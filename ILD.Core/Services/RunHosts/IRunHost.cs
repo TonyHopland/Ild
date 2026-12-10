@@ -81,6 +81,9 @@ public sealed record RunCommand
     /// <summary>Those of <see cref="Files"/> the command reads once: a host that copied them in removes its copies when the command ends.</summary>
     public IReadOnlyList<string> FilesReadOnce { get; init; } = [];
 
+    /// <summary>Those of <see cref="Files"/> the command runs: a host that copied them in makes them executable.</summary>
+    public IReadOnlyList<string> FilesExecutable { get; init; } = [];
+
     /// <summary>An agent CLI launch: the host gives it the provider's egress rules and environment.</summary>
     public static RunCommand Agent(
         ProcessStartInfo start, Guid ownerId, Guid? providerId, NetworkMode networkMode, IReadOnlyDictionary<string, string?>? environment, IReadOnlyList<string>? files = null)

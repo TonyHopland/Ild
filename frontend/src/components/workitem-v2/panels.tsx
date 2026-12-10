@@ -29,6 +29,7 @@ import type { RunAnswerAct } from "./useRunAnswer";
 import Icon from "../Icon";
 import { feedbackReasonLabel, pillClass, type Tone } from "../../utils/labels";
 import { failureMessage } from "./RunDetailSections";
+import { CheckWarnings } from "./RunChecks";
 import { repositoryName } from "../../utils/repositoryName";
 import { PR_AWAITING_MERGE } from "./offers";
 import { RestorePod } from "./RestorePodButton";
@@ -395,6 +396,7 @@ export function FeedbackBanner({
           </div>
         </div>
       )}
+      <CheckWarnings runId={answering} />
       <FeedbackActions
         input={{
           value: reply.input,

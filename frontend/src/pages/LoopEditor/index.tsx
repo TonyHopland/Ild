@@ -126,6 +126,7 @@ const paletteItems = [
   { type: NodeType.Human, label: "Human" },
   { type: NodeType.Prompt, label: "Prompt" },
   { type: NodeType.SetVariable, label: "Set Variable" },
+  { type: NodeType.Check, label: "Check" },
   { type: NodeType.PR, label: "PR" },
   { type: NodeType.Condition, label: "Condition" },
   { type: NodeType.Cleanup, label: "Cleanup" },
@@ -244,7 +245,9 @@ export default function LoopEditor() {
     conditionOutput,
     setConditionOutput,
     assignments,
+    checkNames,
     setAssignments,
+    setCheckNames,
     resolvedAiProvider,
   } = draft;
   const [labelError, setLabelError] = useState<string | null>(null);
@@ -1414,6 +1417,7 @@ export default function LoopEditor() {
                       conditionDefaultEdge={conditionDefaultEdge}
                       conditionOutput={conditionOutput}
                       assignments={assignments}
+                      checkNames={checkNames}
                       aiProviders={aiProviders}
                       availableAiTools={availableAiTools}
                       globalNames={globalNames}
@@ -1444,6 +1448,7 @@ export default function LoopEditor() {
                       onConditionDefaultEdgeChange={setConditionDefaultEdge}
                       onConditionOutputChange={setConditionOutput}
                       onAssignmentsChange={setAssignments}
+                      onCheckNamesChange={setCheckNames}
                     />
                   )}
 

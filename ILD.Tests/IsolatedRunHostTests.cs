@@ -59,7 +59,7 @@ public class IsolatedRunHostTests
         var run = Guid.NewGuid();
         host.RefuseExec = _ => new IOException("no such container");
 
-        var failure = await Assert.ThrowsAsync<InvalidOperationException>(
+        var failure = await Assert.ThrowsAsync<RunUnreachableException>(
             () => host.RunToolAsync(RunPaths.WorkingDirectory(run), "git", ["status"], ct: Ct));
 
         Assert.Contains($"could not run a command in the pod of run {run:N}: no such container", failure.Message);

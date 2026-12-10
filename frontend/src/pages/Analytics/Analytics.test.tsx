@@ -58,6 +58,7 @@ const overview: RunAnalyticsOverview = {
       totalInputTokens: 12_300,
       totalOutputTokens: 4_000,
       totalCostUsd: 1.25,
+      checkShimBypasses: 7,
     },
   ],
   providers: [
@@ -107,6 +108,7 @@ describe("Analytics page", () => {
     // Per-template success rate and time-per-node.
     expect(screen.getByText("67% success")).toBeTruthy();
     expect(screen.getByText("13s")).toBeTruthy(); // avg/node, 12.5s rounds to 13s
+    expect(screen.getByText("Unmediated checks").nextElementSibling?.textContent).toBe("7");
 
     // Provider breakdown and time series sections render. "claude" appears both
     // as a chart bar label and a filter <option>, so assert at least one.

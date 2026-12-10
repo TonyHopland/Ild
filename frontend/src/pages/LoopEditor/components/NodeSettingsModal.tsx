@@ -76,6 +76,7 @@ interface NodeSettingsModalProps {
   conditionDefaultEdge: string;
   conditionOutput: string;
   assignments: VariableAssignment[];
+  checkNames: string;
   aiProviders: AiProvider[];
   availableAiTools: AiToolDefinition[];
   /** Existing global variables, offered by every prompt field. */
@@ -107,6 +108,7 @@ interface NodeSettingsModalProps {
   onConditionDefaultEdgeChange: (value: string) => void;
   onConditionOutputChange: (value: string) => void;
   onAssignmentsChange: (value: VariableAssignment[]) => void;
+  onCheckNamesChange: (value: string) => void;
 }
 
 /** Titled group of related fields inside the node settings body. */
@@ -814,6 +816,7 @@ export function NodeSettingsModal({
   conditionDefaultEdge,
   conditionOutput,
   assignments,
+  checkNames,
   aiProviders,
   availableAiTools,
   globalNames,
@@ -844,6 +847,7 @@ export function NodeSettingsModal({
   onConditionDefaultEdgeChange,
   onConditionOutputChange,
   onAssignmentsChange,
+  onCheckNamesChange,
 }: NodeSettingsModalProps) {
   const selectedNodeType = (selectedNode.data as { type: NodeType }).type;
   const typeStyle = nodeStyleOf(selectedNodeType);
@@ -1155,6 +1159,27 @@ export function NodeSettingsModal({
               globalNames={globalNames}
               onChange={onAssignmentsChange}
             />
+          )}
+
+          {selectedNodeType === NodeType.Check && (
+            <div className="config-field">
+              <label htmlFor="check-node-checks">Checks</label>
+              <input
+                id="check-node-checks"
+                type="text"
+                value={checkNames}
+                onChange={(event) => onCheckNamesChange(event.target.value)}
+                placeholder="All checks"
+              />
+              <small className="config-help-text">
+                Comma separated names from the repository's ild.config.json; leave empty to run
+                every check. The node runs them at the current tree, waits, and takes{" "}
+                <strong>OnSuccess</strong> when all pass and <strong>OnFailure</strong> otherwise.
+                Its output is a summary of the checks, with warnings for flaky tests and a check
+                definition changed in this branch; prompts read it with{" "}
+                <code>{"{{Checks.Summary}}"}</code> and <code>{"{{Checks.<check>.<Field>}}"}</code>.
+              </small>
+            </div>
           )}
 
           {selectedNodeType === NodeType.PR && (

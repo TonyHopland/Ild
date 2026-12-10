@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Agents run your test suites through ILD, and a suite whose files have not changed returns its last result instead of running again.**
+- **A Check node runs a repository's checks inside a loop and warns about flaky tests and changed check definitions before merge.**
+- **A test command an agent types itself, such as `dotnet test`, returns the same stored result when the repository lists it as an alias of a check.**
+- **The Action tab shows each test run as a card with its progress and result, which opens to the failed tests and the log.**
+
+### Changed
+
+- **A proposed loop template change is saved with Approve and save, no longer a second Save beside the Loop Editor's own.**
+
+### Fixed
+
+- **A run that continues an existing branch sees the whole branch as its change, not only its own commits.**
+
 ## [0.29.1] - 2026-12-10
 
 ### Fixed

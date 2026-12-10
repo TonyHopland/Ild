@@ -16,11 +16,7 @@
           "y": -1.2675125220344299
         },
         "prompt": "{{Node.Input}}",
-        "toolAllowlist": [
-          "read",
-          "execute",
-          "ild"
-        ],
+        "toolAllowlist": ["read", "execute", "ild"],
         "matchRules": [
           {
             "pattern": "(?m)^[*`\\s]*RETRO_ASK([^\\w]|$)",
@@ -137,10 +133,7 @@
           "y": 0
         },
         "prompt": "{{Node.Input}}",
-        "toolAllowlist": [
-          "read",
-          "execute"
-        ],
+        "toolAllowlist": ["read", "execute", "ild"],
         "matchRules": [],
         "outputs": [
           {
@@ -166,11 +159,7 @@
         "aiProviderTag": "Reviewer",
         "useSession": true,
         "sessionPlaceholder": "reviewer",
-        "toolAllowlist": [
-          "read",
-          "execute",
-          "ild"
-        ],
+        "toolAllowlist": ["read", "execute", "ild"],
         "matchRules": [
           {
             "pattern": "(?m)^[*`\\s]*APPROVED([^\\w]|$)",
@@ -217,11 +206,7 @@
         "aiProviderTag": "Planner",
         "useSession": true,
         "sessionPlaceholder": "planner",
-        "toolAllowlist": [
-          "read",
-          "execute",
-          "ild"
-        ],
+        "toolAllowlist": ["read", "execute", "ild"],
         "matchRules": [
           {
             "pattern": "(?m)^[*`\\s]*PLAN_READY([^\\w]|$)",
@@ -285,7 +270,7 @@
             "name": "OnFailure"
           }
         ],
-        "prompt": "You are the REVIEWER: a senior engineer who did not write this change. Change no files and commit nothing.\n\n## Work item\n{{WorkItem.Title}}\n\n{{WorkItem.Description}}\n\n## Plan\n{{Var.plan}}\n\n## Developer's summary\n{{Node.Input}}\n\nThe change is the commits on this branch that are not on the default branch (use git log and git diff against the merge-base). Run the tests if useful.\n\nCheck that the work item is done, the code is correct (error paths, edge cases), it is tested, and it follows the repository's conventions and that it does not introduce any new technical debt or other sloppy code. If you reviewed earlier rounds in this session, check your previous findings were addressed and do not raise new nits.\n\nEnd with exactly one of these alone on the last line:\nAPPROVED\nCHANGES_REQUESTED - above it, a numbered list of blocking findings, each at file:line with the fix needed.\nNEEDS_HUMAN - above it, a product or risk question neither the work item nor the plan answers, with options and your recommendation."
+        "prompt": "You are the REVIEWER: a senior engineer who did not write this change. Change no files and commit nothing.\n\n## Work item\n{{WorkItem.Title}}\n\n{{WorkItem.Description}}\n\n## Plan\n{{Var.plan}}\n\n## Developer's summary\n{{Var.devSummary}}\n\n## Checks\nILD ran the repository's checks on this exact tree. Treat a flaky test or a changed check definition as a finding to look at, not as noise.\n\n{{Checks.Summary}}\n\nThe change is the commits on this branch that are not on the default branch (use git log and git diff against the merge-base). To run the tests, use run_checks rather than the test commands: it answers at once for a tree that was already tested.\n\nCheck that the work item is done, the code is correct (error paths, edge cases), it is tested, and it follows the repository's conventions and that it does not introduce any new technical debt or other sloppy code. If you reviewed earlier rounds in this session, check your previous findings were addressed and do not raise new nits.\n\nEnd with exactly one of these alone on the last line:\nAPPROVED\nCHANGES_REQUESTED - above it, a numbered list of blocking findings, each at file:line with the fix needed.\nNEEDS_HUMAN - above it, a product or risk question neither the work item nor the plan answers, with options and your recommendation."
       }
     },
     {
@@ -412,11 +397,11 @@
     {
       "id": "a5f4800d-964d-4f91-b364-0cb7b3928184",
       "type": "SetVariable",
-      "label": "Save Summary",
+      "label": "Clear Summary",
       "config": {
         "__pos": {
-          "x": 2080,
-          "y": 520
+          "x": 1820,
+          "y": -260
         },
         "outputs": [
           {
@@ -429,7 +414,11 @@
         "assignments": [
           {
             "name": "pr_description",
-            "value": "{{Node.Input}}"
+            "value": ""
+          },
+          {
+            "name": "summaryRetried",
+            "value": ""
           }
         ]
       }
@@ -481,7 +470,7 @@
             "name": "OnFailure"
           }
         ],
-        "prompt": "Write the pull request description for this change. Change no files and commit nothing.\n\n## Work item\n{{WorkItem.Title}}\n\n{{WorkItem.Description}}\n\nRead the commits on this branch that are not on the default branch (git log and git diff against the merge-base). Your whole reply is published as the PR description, so reply with only the description in markdown: no preamble, no closing remarks. Keep the prose brief, use the repository's own domain language (its GLOSSARY.md if there is one), and don't overwhelm the reader.\n\n## Summary\nOne or two sentences on what changes and why, next to the smallest visual that makes the key point clear. Pick one, occasionally two, and only if it helps:\n- Pseudocode, for logic or an algorithm.\n- A call tree, for runtime control flow.\n- A component tree, for UI structure, with the state and file paths that matter.\n- A shallow file tree with a comment per file, for a broad refactor or new files.\n- A Mermaid sequence diagram, for how components, the UI and the backend interact.\n- A diff of one of the above (lines added or removed in the tree, stack or pseudocode), when the structure already exists and the point is what changes.\n- A full code block only when most of it is new or the reader needs the exact shape.\nShow only the calls, files, props and states needed to understand the change.\n\n## Evidence\nBefore and after proof that it works. Prefer what you can show from running it: the exact test that failed before and passes now (as pseudocode or the test name), or command and console output. Mention screenshots only if the change is visual and the run produced them. Say plainly what was not tested or could not be run (for example integration tests or a manual check in the UI); never imply it was.\n\n## Merge Danger\n- **Door:** two-way door (cheap to roll back) or one-way door (hard to reverse: data or schema migrations, file or format changes, destructive actions, public API changes), with one line on why.\n- **Blast radius:** one word or a short phrase for what could break (for example consumers of an API, stored data, layout, mobile), then the possible ramifications in a line or two, if any.\n- Anything to do before or after merging.\n\nNo account names, hostnames, credentials or local paths."
+        "prompt": "Write the pull request description for this change. Change no files and commit nothing.\n\n## Work item\n{{WorkItem.Title}}\n\n{{WorkItem.Description}}\n\n## Check results at this tree\n{{Checks.Summary}}\n\nRead the commits on this branch that are not on origin's default branch: `git log origin/HEAD..HEAD` and `git diff origin/HEAD...HEAD`. Compare against origin, not a local branch, which can be stale. When the description is final, save it whole with set_loop_variable, name `pr_description`, as markdown of at most 8192 characters. That value, not your reply, becomes the PR description, so it has no preamble or closing remarks. Then reply with one line saying it is saved. Keep the prose brief, use the repository's own domain language (its GLOSSARY.md if there is one), and don't overwhelm the reader.\n\n## Summary\nOne or two sentences on what changes and why, next to the smallest visual that makes the key point clear. Pick one, occasionally two, and only if it helps:\n- Pseudocode, for logic or an algorithm.\n- A call tree, for runtime control flow.\n- A component tree, for UI structure, with the state and file paths that matter.\n- A shallow file tree with a comment per file, for a broad refactor or new files.\n- A Mermaid sequence diagram, for how components, the UI and the backend interact.\n- A diff of one of the above (lines added or removed in the tree, stack or pseudocode), when the structure already exists and the point is what changes.\n- A full code block only when most of it is new or the reader needs the exact shape.\nShow only the calls, files, props and states needed to understand the change.\n\n## Evidence\nBuild this from the check results above and the tests the developer and reviewer reported; do not rerun the suites yourself. A check marked \"not run at current tree\" is not evidence. Before and after proof that it works. Prefer what you can show from running it: the exact test that failed before and passes now (as pseudocode or the test name), or command and console output. Mention screenshots only if the change is visual and the run produced them. Say plainly what was not tested or could not be run (for example integration tests or a manual check in the UI); never imply it was.\n\n## Merge Danger\n- **Door:** two-way door (cheap to roll back) or one-way door (hard to reverse: data or schema migrations, file or format changes, destructive actions, public API changes), with one line on why.\n- **Blast radius:** one word or a short phrase for what could break (for example consumers of an API, stored data, layout, mobile), then the possible ramifications in a line or two, if any.\n- Anything to do before or after merging.\n\nNo account names, hostnames, credentials or local paths."
       }
     },
     {
@@ -573,12 +562,7 @@
         "aiProviderTag": "Developer",
         "useSession": true,
         "sessionPlaceholder": "developer",
-        "toolAllowlist": [
-          "read",
-          "write",
-          "execute",
-          "ild"
-        ],
+        "toolAllowlist": ["read", "write", "execute", "ild"],
         "matchRules": [
           {
             "pattern": "(?m)^[*`\\s]*READY_FOR_REVIEW([^\\w]|$)",
@@ -644,6 +628,209 @@
         ],
         "prompt": "You are the PLANNER. Read the code and write a plan; change no files and commit nothing.\n\n## Work item\n{{WorkItem.Title}}\n\n{{WorkItem.Description}}\n\n## How to work\n- Read the README, any agent/contributor docs (AGENTS.md, CLAUDE.md, CONTRIBUTING) and the code this work item touches.\n- Decide what you can from the work item and the code. Ask the human only about things only they can decide (goal, scope, user-visible behaviour) and only when genuinely unclear.\n\n## Reply\nIf you have everything you need, reply with the plan for a developer who has not seen this conversation (under ~400 words): what to change and where, how to test it, what is out of scope, and any decisions the human made. Put PLAN_READY alone on the last line.\n\nIf you need clarification, ask at most three questions, each with the options you see and your recommendation, and put NEEDS_HUMAN alone on the last line.\n\nLater messages in this session are the human's answers. Treat them as decisions and reply again in the same format."
       }
+    },
+    {
+      "id": "8e2bfb5b-bff0-41c2-86b0-1edf3a5d0c75",
+      "type": "SetVariable",
+      "label": "Save Dev Summary",
+      "config": {
+        "__pos": {
+          "x": 1560,
+          "y": 260
+        },
+        "outputs": [
+          {
+            "name": "OnSuccess"
+          },
+          {
+            "name": "OnFailure"
+          }
+        ],
+        "assignments": [
+          {
+            "name": "devSummary",
+            "value": "{{Node.Input}}"
+          }
+        ]
+      }
+    },
+    {
+      "id": "b74cc844-3217-4671-9fe2-5f82802f8c19",
+      "type": "Check",
+      "label": "Check",
+      "config": {
+        "__pos": {
+          "x": 1820,
+          "y": 260
+        },
+        "outputs": [
+          {
+            "name": "OnSuccess"
+          },
+          {
+            "name": "OnFailure"
+          }
+        ],
+        "checks": []
+      }
+    },
+    {
+      "id": "97369539-e25f-4ba2-abd7-73eb19527265",
+      "type": "Prompt",
+      "label": "Check Failure Brief",
+      "config": {
+        "__pos": {
+          "x": 1820,
+          "y": 520
+        },
+        "outputs": [
+          {
+            "name": "OnSuccess"
+          },
+          {
+            "name": "OnFailure"
+          }
+        ],
+        "prompt": "ILD ran the repository's checks on your change and they did not all pass:\n\n{{Node.Input}}\n\nFix what failed (the check tools run_checks, get_check_log and search_check_log show the log of any execution), add or update tests, commit, and end with READY_FOR_REVIEW or NEEDS_HUMAN."
+      }
+    },
+    {
+      "id": "506ba549-95e9-4931-b308-0a6e86938994",
+      "type": "Condition",
+      "label": "Summary Saved?",
+      "config": {
+        "__pos": {
+          "x": 2340,
+          "y": 260
+        },
+        "cases": [
+          {
+            "variant": "TextMatches",
+            "subject": "{{Var.pr_description}}",
+            "pattern": "\\S",
+            "edgeName": "saved"
+          }
+        ],
+        "defaultEdge": "missing",
+        "outputs": [
+          {
+            "name": "OnFailure"
+          },
+          {
+            "name": "saved"
+          },
+          {
+            "name": "missing"
+          }
+        ]
+      }
+    },
+    {
+      "id": "3d6f0f0e-5b1e-4f3a-9a52-6c2b1f7e4a10",
+      "type": "Condition",
+      "label": "Summary Retried?",
+      "config": {
+        "__pos": {
+          "x": 2600,
+          "y": 260
+        },
+        "cases": [
+          {
+            "variant": "TextMatches",
+            "subject": "{{Var.summaryRetried}}",
+            "pattern": "^yes$",
+            "edgeName": "retried"
+          }
+        ],
+        "defaultEdge": "first",
+        "outputs": [
+          {
+            "name": "OnFailure"
+          },
+          {
+            "name": "retried"
+          },
+          {
+            "name": "first"
+          }
+        ]
+      }
+    },
+    {
+      "id": "c0a4e2d1-7f63-4b8e-9d15-2e8a6b4c9f37",
+      "type": "SetVariable",
+      "label": "Mark Summary Retry",
+      "config": {
+        "__pos": {
+          "x": 2600,
+          "y": 0
+        },
+        "outputs": [
+          {
+            "name": "OnSuccess"
+          },
+          {
+            "name": "OnFailure"
+          }
+        ],
+        "assignments": [
+          {
+            "name": "summaryRetried",
+            "value": "yes"
+          }
+        ]
+      }
+    },
+    {
+      "id": "5b9e7c3a-1d42-4f6b-8a0e-9c3d7e2f1b58",
+      "type": "Human",
+      "label": "Write PR Description",
+      "config": {
+        "__pos": {
+          "x": 2860,
+          "y": 260
+        },
+        "inputLabel": "The pull request description",
+        "prompt": "The PR description was not saved, even after a second try. Write it here: your answer becomes the pull request description.",
+        "outputs": [
+          {
+            "name": "OnSuccess"
+          },
+          {
+            "name": "OnFailure"
+          },
+          {
+            "name": "Answer",
+            "default": true,
+            "color": "#40006b"
+          }
+        ]
+      }
+    },
+    {
+      "id": "e7d2b9a4-3c58-4e1f-b6a7-0f4c8d2e9a63",
+      "type": "SetVariable",
+      "label": "Save PR Description",
+      "config": {
+        "__pos": {
+          "x": 2860,
+          "y": 520
+        },
+        "outputs": [
+          {
+            "name": "OnSuccess"
+          },
+          {
+            "name": "OnFailure"
+          }
+        ],
+        "assignments": [
+          {
+            "name": "pr_description",
+            "value": "{{Node.Input}}"
+          }
+        ]
+      }
     }
   ],
   "edges": [
@@ -692,7 +879,7 @@
     {
       "id": "18b3ae8c-352d-4fdd-b47e-9867e9943d12",
       "sourceNodeId": "a5f4800d-964d-4f91-b364-0cb7b3928184",
-      "targetNodeId": "17252f7c-dddb-4799-973d-980b7320f405",
+      "targetNodeId": "a7bf26e8-b795-4fb8-8cac-ce5e76d053f2",
       "edgeType": "OnSuccess",
       "name": null
     },
@@ -748,7 +935,7 @@
     {
       "id": "6eceb5ee-f7e9-41da-8fe3-53fd6c05eb79",
       "sourceNodeId": "420f0b04-9301-4574-bf00-6f62e454762e",
-      "targetNodeId": "a5f4800d-964d-4f91-b364-0cb7b3928184",
+      "targetNodeId": "506ba549-95e9-4931-b308-0a6e86938994",
       "edgeType": "OnSuccess",
       "name": null
     },
@@ -769,7 +956,7 @@
     {
       "id": "8a42eb59-90b0-4051-94fd-6e1acce76b93",
       "sourceNodeId": "495ee1bc-45df-409a-82d0-f32619ded984",
-      "targetNodeId": "a7bf26e8-b795-4fb8-8cac-ce5e76d053f2",
+      "targetNodeId": "a5f4800d-964d-4f91-b364-0cb7b3928184",
       "edgeType": "Custom",
       "name": "approved"
     },
@@ -888,7 +1075,7 @@
     {
       "id": "d222273e-3bd5-421f-b688-8d2fdb2da88d",
       "sourceNodeId": "e3b6f1ec-a0d8-49a4-a79b-ca43dc024a1e",
-      "targetNodeId": "6954de50-6fcb-4ab7-81d8-38dd001b7142",
+      "targetNodeId": "8e2bfb5b-bff0-41c2-86b0-1edf3a5d0c75",
       "edgeType": "Custom",
       "name": "ready"
     },
@@ -924,6 +1111,83 @@
       "id": "04bc5156-c57a-4410-8a05-6c6f70c7c9a2",
       "sourceNodeId": "df3effdd-ccbe-4923-aed1-279654babc98",
       "targetNodeId": "89eebcdc-007a-4a92-a73b-24aa303642ff",
+      "edgeType": "OnSuccess",
+      "name": null
+    },
+    {
+      "id": "18671803-bb4b-4868-aa01-0a742abc6774",
+      "sourceNodeId": "8e2bfb5b-bff0-41c2-86b0-1edf3a5d0c75",
+      "targetNodeId": "b74cc844-3217-4671-9fe2-5f82802f8c19",
+      "edgeType": "OnSuccess",
+      "name": null
+    },
+    {
+      "id": "6037fadd-8c9f-4194-a591-8c29aad1afd7",
+      "sourceNodeId": "b74cc844-3217-4671-9fe2-5f82802f8c19",
+      "targetNodeId": "6954de50-6fcb-4ab7-81d8-38dd001b7142",
+      "edgeType": "OnSuccess",
+      "name": null
+    },
+    {
+      "id": "2315c58c-ecf4-480d-96e7-21370c49aecc",
+      "sourceNodeId": "b74cc844-3217-4671-9fe2-5f82802f8c19",
+      "targetNodeId": "97369539-e25f-4ba2-abd7-73eb19527265",
+      "edgeType": "OnFailure",
+      "name": null
+    },
+    {
+      "id": "05200032-8441-4166-b9fc-702a2790439e",
+      "sourceNodeId": "97369539-e25f-4ba2-abd7-73eb19527265",
+      "targetNodeId": "e3b6f1ec-a0d8-49a4-a79b-ca43dc024a1e",
+      "edgeType": "OnSuccess",
+      "name": null
+    },
+    {
+      "id": "86eedcbd-2e65-4b31-a2a5-5a9799289888",
+      "sourceNodeId": "506ba549-95e9-4931-b308-0a6e86938994",
+      "targetNodeId": "17252f7c-dddb-4799-973d-980b7320f405",
+      "edgeType": "Custom",
+      "name": "saved"
+    },
+    {
+      "id": "0f83876d-2204-46d6-8591-8b26c882303a",
+      "sourceNodeId": "506ba549-95e9-4931-b308-0a6e86938994",
+      "targetNodeId": "3d6f0f0e-5b1e-4f3a-9a52-6c2b1f7e4a10",
+      "edgeType": "Custom",
+      "name": "missing"
+    },
+    {
+      "id": "9a1c5e7b-2f84-4d36-b0e9-6c3a8f2d4b71",
+      "sourceNodeId": "3d6f0f0e-5b1e-4f3a-9a52-6c2b1f7e4a10",
+      "targetNodeId": "c0a4e2d1-7f63-4b8e-9d15-2e8a6b4c9f37",
+      "edgeType": "Custom",
+      "name": "first"
+    },
+    {
+      "id": "4e8b2d6f-0a93-4c17-8e5b-1d7f3a9c2e40",
+      "sourceNodeId": "c0a4e2d1-7f63-4b8e-9d15-2e8a6b4c9f37",
+      "targetNodeId": "a7bf26e8-b795-4fb8-8cac-ce5e76d053f2",
+      "edgeType": "OnSuccess",
+      "name": null
+    },
+    {
+      "id": "b3f7a1c9-5e26-4d80-9b4a-7c2e0f8d6a15",
+      "sourceNodeId": "3d6f0f0e-5b1e-4f3a-9a52-6c2b1f7e4a10",
+      "targetNodeId": "5b9e7c3a-1d42-4f6b-8a0e-9c3d7e2f1b58",
+      "edgeType": "Custom",
+      "name": "retried"
+    },
+    {
+      "id": "6d0e4b8a-9c71-4f25-a3e6-2b5f9d1c7e84",
+      "sourceNodeId": "5b9e7c3a-1d42-4f6b-8a0e-9c3d7e2f1b58",
+      "targetNodeId": "e7d2b9a4-3c58-4e1f-b6a7-0f4c8d2e9a63",
+      "edgeType": "Custom",
+      "name": "Answer"
+    },
+    {
+      "id": "f2c8a6e0-4b97-4d13-8f5c-3a1e7b9d0c26",
+      "sourceNodeId": "e7d2b9a4-3c58-4e1f-b6a7-0f4c8d2e9a63",
+      "targetNodeId": "17252f7c-dddb-4799-973d-980b7320f405",
       "edgeType": "OnSuccess",
       "name": null
     }

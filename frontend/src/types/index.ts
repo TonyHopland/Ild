@@ -484,6 +484,7 @@ export enum NodeType {
   Human = "Human",
   Prompt = "Prompt",
   SetVariable = "SetVariable",
+  Check = "Check",
   PR = "PR",
   Condition = "Condition",
   Cleanup = "Cleanup",
@@ -850,6 +851,98 @@ export interface EventLogPage {
   entries: EventLogEntry[];
   nextCursor: number;
   hasMore: boolean;
+}
+
+/** A test that failed in an execution, with its failure message when the report gave one. */
+export interface RunCheckFailedTest {
+  name: string;
+  message: string | null;
+}
+
+/** A test that passed in some attempts at the tree and failed in others. */
+export interface RunCheckFlakyTest {
+  name: string;
+  /** How often it failed, e.g. `failed 1/3`. */
+  description: string;
+  message: string | null;
+}
+
+/** One attempt at running a check, as the run's Checks section lists it. */
+export interface RunCheckExecution {
+  id: string;
+  check: string;
+  treeHash: string;
+  attempt: number;
+  /** queued, running, passed, failed, cancelled, or error (it could not be run at all). */
+  state: string;
+  error: string | null;
+  supersededById: string | null;
+  startedAt: string;
+  endedAt: string | null;
+  durationSeconds: number | null;
+  exitCode: number | null;
+  /** Why the test report could not be read; the state stands regardless. */
+  reportError: string | null;
+  /** The tests in its report; null when it has none. */
+  testCounts: { passed: number; failed: number; skipped: number } | null;
+  failedTests: RunCheckFailedTest[];
+  /** How the finished attempts at its tree did, e.g. `passed 2/3`; null when none finished. */
+  attempts: string | null;
+  /** How many attempts at its tree finished. */
+  attemptCount: number;
+  flakyTests: RunCheckFlakyTest[];
+  /** The warnings about the tests at its tree: its flaky tests. */
+  warnings: string[];
+  /** How far a running execution's log has got; null for one that is not running. */
+  lineCount: number | null;
+  lastLine: string | null;
+}
+
+/** One check of a request to run checks, and the executions that answered it. */
+export interface RunCheckRequestEntry {
+  check: string;
+  treeHash: string;
+  /** A stored result for the tree answered it; nothing ran. */
+  cached: boolean;
+  /** It joined an execution already running for the tree. */
+  joined: boolean;
+  executionIds: string[];
+}
+
+/** A Check node or an agent's run_checks starting checks, at the event that records it. */
+export interface RunCheckRequest {
+  eventId: number;
+  timestamp: string;
+  /** Null when the record could not be read; `error` says why. */
+  source: "node" | "agent" | null;
+  /** Why the record of this request could not be read; its checks are then empty. */
+  error: string | null;
+  checks: RunCheckRequestEntry[];
+}
+
+/** A page of a check execution's log, its lines numbered. */
+export interface RunCheckLogPage {
+  totalLines: number;
+  firstLine: number;
+  lastLine: number;
+  hasMore: boolean;
+  text: string;
+}
+
+/** What a person should see before merging: a flaky test, or a check definition changed in the branch. */
+export interface RunCheckWarning {
+  check: string;
+  text: string;
+}
+
+export interface RunChecksView {
+  executions: RunCheckExecution[];
+  requests: RunCheckRequest[];
+  /** Why the checks at the current tree could not be read; null when they were. No warnings then is not "nothing to warn about". */
+  currentError: string | null;
+  warnings: RunCheckWarning[];
+  /** Of the checks as they stand: a definition changed in the branch, or one that could not be compared. */
+  definitionWarnings: RunCheckWarning[];
 }
 
 /** One message of a run's conversation, projected from the event whose id it carries. */
@@ -1858,6 +1951,8 @@ export interface TemplateAnalytics {
   totalInputTokens: number;
   totalOutputTokens: number;
   totalCostUsd: number;
+  /** Shell commands agents ran that were a check's command or alias without going through the check shim. */
+  checkShimBypasses: number;
 }
 
 /**

@@ -290,14 +290,14 @@ public static class AgentIsolation
 
     /// <summary>
     /// Write a file in a <see cref="CreateAgentReadDirectory"/> tree: owner-only, and moved into place whole, so a
-    /// reader (pi nodes of one run start in parallel) never sees it half-written.
+    /// reader (pi nodes of one run start in parallel) never sees it half-written. An <paramref name="executable"/> file is one its owner may run.
     /// </summary>
-    public static void WriteAgentReadableFile(string path, byte[] content)
+    public static void WriteAgentReadableFile(string path, byte[] content, bool executable = false)
     {
         var temp = AgentReadableTempFor(path);
         try
         {
-            using (var file = new FileStream(temp, OwnerOnlyNewFile(FileOptions.None)))
+            using (var file = new FileStream(temp, OwnerOnlyNewFile(FileOptions.None, executable)))
                 file.Write(content);
             File.Move(temp, path, overwrite: true);
         }
@@ -328,11 +328,11 @@ public static class AgentIsolation
     private static string AgentReadableTempFor(string path)
         => Path.Combine(Path.GetDirectoryName(Path.GetFullPath(path))!, $".{Path.GetFileName(path)}.{Guid.NewGuid():N}.tmp");
 
-    private static FileStreamOptions OwnerOnlyNewFile(FileOptions fileOptions)
+    private static FileStreamOptions OwnerOnlyNewFile(FileOptions fileOptions, bool executable = false)
     {
         var options = new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write, Options = fileOptions };
         if (!OperatingSystem.IsWindows())
-            options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+            options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite | (executable ? UnixFileMode.UserExecute : UnixFileMode.None);
         return options;
     }
 

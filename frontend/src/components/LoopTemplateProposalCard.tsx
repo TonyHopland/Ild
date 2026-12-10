@@ -73,7 +73,7 @@ interface LoopTemplateProposalCardProps {
 /**
  * An agent's proposed change to a saved loop template: the template, the
  * version it was made against, why, and what it changes. While it is pending:
- * Save, which saves the document exactly as proposed; Reject with an optional
+ * Approve and save, which saves the document exactly as proposed; Reject with an optional
  * reason; and Review, which opens it in the Loop Editor as an unsaved working copy.
  */
 export default function LoopTemplateProposalCard({
@@ -113,7 +113,7 @@ export default function LoopTemplateProposalCard({
         approve={() => loopTemplateProposalService.save(proposal.id)}
         reject={(reason) => loopTemplateProposalService.reject(proposal.id, reason)}
         onSettled={onSettled}
-        approveLabel="Save"
+        approveLabel="Approve and save"
         extraActions={
           <Link className="btn btn-secondary btn-sm" to={reviewPath(proposal)}>
             Review

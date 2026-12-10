@@ -1,6 +1,7 @@
-import { afterEach, describe, expect, test, vi } from "vite-plus/test";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vite-plus/test";
 import { render, screen, fireEvent, cleanup, waitFor, within, act } from "@testing-library/react";
 import RunsPanel from "./RunsPanel";
+import { CHECKS_POLL_MS } from "./RunChecks";
 import { loopRunService } from "../../services/auth";
 import {
   WorkItem,
@@ -12,8 +13,11 @@ import {
   LoopRunNodeStatus,
   NodeType,
   EdgeType,
+  type RunChecksView,
 } from "../../types";
-import { deferred } from "../../test-support";
+import { deferred, stubRunChecks } from "../../test-support";
+
+beforeEach(stubRunChecks);
 
 afterEach(() => {
   cleanup();
@@ -1845,5 +1849,74 @@ describe("RunsPanel retry", () => {
     fireEvent.click(screen.getByRole("button", { name: "Resume this node's agent session" }));
 
     await waitFor(() => expect(resumeFromNode).toHaveBeenCalledWith(RUN_A, "d"));
+  });
+});
+
+describe("RunsPanel checks", () => {
+  function runningCheck(): RunChecksView {
+    return {
+      executions: [
+        {
+          id: "exec-1",
+          check: "unit",
+          treeHash: "0123456789abcdef0123456789abcdef01234567",
+          attempt: 1,
+          state: "running",
+          error: null,
+          supersededById: null,
+          startedAt: "2025-01-01T00:00:00Z",
+          endedAt: null,
+          durationSeconds: null,
+          exitCode: null,
+          reportError: null,
+          testCounts: null,
+          failedTests: [],
+          attempts: null,
+          attemptCount: 0,
+          flakyTests: [],
+          warnings: [],
+          lineCount: 3,
+          lastLine: "ok 1",
+        },
+      ],
+      requests: [],
+      currentError: null,
+      warnings: [],
+      definitionWarnings: [],
+    };
+  }
+
+  async function checkReadsOver(currentLoopRunId: string | null): Promise<number> {
+    vi.useFakeTimers();
+    try {
+      const getChecks = vi.spyOn(loopRunService, "getChecks").mockResolvedValue(runningCheck());
+      const detail = run({ status: LoopRunStatus.Running, completedAt: null });
+      vi.spyOn(loopRunService, "getById").mockResolvedValue(detail);
+      render(
+        <RunsPanel
+          workItem={workItem({ status: WorkItemStatus.Running, currentLoopRunId })}
+          runs={[detail]}
+          progressText=""
+        />,
+      );
+      await act(async () => {});
+      const first = getChecks.mock.calls.length;
+      expect(first).toBeGreaterThan(0);
+      for (let i = 0; i < 2; i++)
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(CHECKS_POLL_MS);
+        });
+      return getChecks.mock.calls.length - first;
+    } finally {
+      vi.useRealTimers();
+    }
+  }
+
+  test("of the current run are read again while one is running", async () => {
+    expect(await checkReadsOver("run-1")).toBeGreaterThanOrEqual(2);
+  });
+
+  test("of an older run are not read again", async () => {
+    expect(await checkReadsOver("run-2")).toBe(0);
   });
 });

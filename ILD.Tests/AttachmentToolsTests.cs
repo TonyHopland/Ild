@@ -105,7 +105,7 @@ public class AttachmentToolsTests
     }
 
     [Fact]
-    public void The_server_offers_one_reading_tool_and_two_that_write_which_only_a_run_is_served()
+    public void The_attachment_tools_are_one_reader_and_two_writers_and_the_run_only_set_is_those_two_with_the_check_tools()
     {
         var names = McpToolInvoker.Names();
 
@@ -113,7 +113,7 @@ public class AttachmentToolsTests
             new[] { "delete_workitem_attachment", "get_workitem_attachment", "upload_workitem_attachment" },
             names.Where(n => n.Contains("attachment", StringComparison.OrdinalIgnoreCase)).OrderBy(n => n, StringComparer.Ordinal).ToArray());
         Assert.Equal(
-            new[] { "delete_workitem_attachment", "upload_workitem_attachment" },
+            new[] { "compare_checks", "delete_workitem_attachment", "get_check_log", "list_tested_checks", "run_checks", "search_check_log", "upload_workitem_attachment", "wait_for_checks" },
             ILD.McpServer.ExternalAgentTools.RunOnlyToolNames.OrderBy(n => n, StringComparer.Ordinal).ToArray());
     }
 }

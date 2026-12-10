@@ -72,6 +72,33 @@ public class TemplateSeederTests
     }
 
     [Fact]
+    public async Task SeedAsync_runs_the_checks_between_the_developer_and_the_reviewer()
+    {
+        using var db = new TestDb();
+        var mgr = new LoopTemplateManager(db.LoopTemplates);
+        await TemplateSeeder.SeedAsync(db.LoopTemplates, mgr);
+        var develop = (await db.LoopTemplates.GetAllAsync()).Single(t => t.Name == "Develop");
+        var graph = (await mgr.GetVersionGraphAsync(develop.Id, 1))!;
+
+        var developer = graph.Nodes.Single(n => n.Label == "Develop");
+        var save = graph.Nodes.Single(n => n.Label == "Save Dev Summary");
+        var check = graph.Nodes.Single(n => n.NodeType == "Check");
+        var reviewBrief = graph.Nodes.Single(n => n.Label == "Review Brief");
+        var failureBrief = graph.Nodes.Single(n => n.Label == "Check Failure Brief");
+
+        Assert.Contains(graph.Edges, e => e.SourceNodeId == developer.Id && e.TargetNodeId == save.Id && e.Name == "ready");
+        Assert.Contains(graph.Edges, e => e.SourceNodeId == save.Id && e.TargetNodeId == check.Id && e.EdgeType == "OnSuccess");
+        Assert.Contains(graph.Edges, e => e.SourceNodeId == check.Id && e.TargetNodeId == reviewBrief.Id && e.EdgeType == "OnSuccess");
+        Assert.Contains(graph.Edges, e => e.SourceNodeId == check.Id && e.TargetNodeId == failureBrief.Id && e.EdgeType == "OnFailure");
+        Assert.Contains(graph.Edges, e => e.SourceNodeId == failureBrief.Id && e.TargetNodeId == developer.Id);
+
+        // The check node's output replaces the developer's summary as the reviewer's input, so the summary is kept in a variable.
+        var prompt = reviewBrief.Config["prompt"]!.ToString()!;
+        Assert.Contains("{{Var.devSummary}}", prompt);
+        Assert.DoesNotContain("{{Node.Input}}", prompt);
+        Assert.Contains("{{Checks.Summary}}", prompt);
+    }
+    [Fact]
     public async Task SeedAsync_is_a_no_op_when_templates_already_exist()
     {
         using var db = new TestDb();

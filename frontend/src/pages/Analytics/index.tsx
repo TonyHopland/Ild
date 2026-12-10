@@ -229,6 +229,12 @@ function TemplateCard({ t }: { t: TemplateAnalytics }) {
           <dd>{t.rejectRoutings}</dd>
         </div>
         <div>
+          <dt title="Check commands agents ran past the check cache, such as a program given by its path">
+            Unmediated checks
+          </dt>
+          <dd>{t.checkShimBypasses}</dd>
+        </div>
+        <div>
           <dt>Human turnaround</dt>
           <dd>{seconds(t.avgHumanFeedbackSeconds)}</dd>
         </div>

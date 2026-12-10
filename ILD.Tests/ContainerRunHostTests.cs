@@ -61,9 +61,10 @@ public sealed class ContainerRunHostTests : IAsyncLifetime
             _ => null,
         }) with { ReadyTimeout = TimeSpan.FromSeconds(10) };
 
-    private ContainerRunHost NewHost(ContainerRunHostOptions options, IReadOnlyList<RunAgent>? agents = null, TimeProvider? time = null, ExecRunHostServices? services = null)
+    private ContainerRunHost NewHost(ContainerRunHostOptions options, IReadOnlyList<RunAgent>? agents = null, TimeProvider? time = null, ExecRunHostServices? services = null, string? agentReadRoot = null)
         => new(options, new ProcessRunner(), _log)
         {
+            AgentReadRoot = () => agentReadRoot ?? AgentIsolation.AgentReadRoot,
             Time = time ?? TimeProvider.System,
             Forwards = services?.Forwards,
             Probe = services?.Probe,
@@ -897,6 +898,38 @@ public sealed class ContainerRunHostTests : IAsyncLifetime
         var exec = LaunchExec();
         Assert.Contains($"ANTHROPIC_API_KEY={GatewayToken}", exec.Env);
         Assert.Contains($"ILD_API_TOKEN={ApiToken}", exec.Env);
+    }
+
+    [Fact]
+    public async Task A_launch_stages_the_check_shim_with_its_wrappers_executable_and_swaps_its_directory_for_the_staged_one_at_the_front_of_the_PATH()
+    {
+        var readRoot = Path.Combine(_scratch, "agent-read");
+        var shim = Directory.CreateDirectory(Path.Combine(readRoot, "ild-check-shim", _run.ToString("N"))).FullName;
+        var wrapper = Path.Combine(shim, "dotnet");
+        var config = Path.Combine(shim, "config.json");
+        File.WriteAllText(wrapper, "#!/bin/sh\n");
+        File.WriteAllText(config, "{}");
+        _host = NewHost(Options(), agentReadRoot: readRoot);
+        await CreateRunAsync();
+        _api.OnExec = async e =>
+        {
+            if (e.WantsStdin) await e.ReadStdinToEndAsync();
+            await e.ExitAsync(0);
+        };
+
+        using var process = await _host.StartCommandAsync(
+            RunCommand.Agent(Command(WorkingDirectory, "claude"), _run, null, NetworkMode.Monitor, new Dictionary<string, string?> { ["PATH"] = $"{shim}:/opt/bin" }, [wrapper, config])
+                with { FilesExecutable = [wrapper] },
+            TestContext.Current.CancellationToken);
+        await process.WaitForExitAsync(TestContext.Current.CancellationToken);
+
+        var staged = $"{RunPaths.AgentReadDirectory}/ild-check-shim/{_run:N}";
+        var writes = _api.Execs.Where(e => e.Command.Contains(ExecRunHost.WriteFileScript)).Select(e => (Path: e.Command[^2], Mode: e.Command[^1])).ToList();
+        Assert.Contains(($"{staged}/dotnet", "rx"), writes);
+        Assert.Contains(($"{staged}/config.json", "ro"), writes);
+        var launch = LaunchExec();
+        Assert.Contains($"{staged}:/opt/bin", launch.Command.Concat(launch.Env).SelectMany(c => c.Split(new[] { '=', ' ', '"', '\'' }, StringSplitOptions.RemoveEmptyEntries)));
+        Assert.DoesNotContain(launch.Command.Concat(launch.Env), c => c.Contains(readRoot, StringComparison.Ordinal));
     }
 
     private PtyOptions Terminal() => new() { Cwd = WorkingDirectory, App = "/bin/bash", Cols = 80, Rows = 24, Name = "t" };

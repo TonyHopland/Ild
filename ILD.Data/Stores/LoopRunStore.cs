@@ -875,7 +875,7 @@ public class LoopRunStore : ILoopRunStore
             .Where(n => n.LoopRunId == run.Id)
             .Select(n => new NodeFact(
                 n.StartedAt, n.CompletedAt, n.IncomingEdgeId,
-                n.InputTokens ?? 0, n.OutputTokens ?? 0, n.CostUsd ?? 0m, n.AiProvider))
+                n.InputTokens ?? 0, n.OutputTokens ?? 0, n.CostUsd ?? 0m, n.AiProvider, n.CheckShimBypasses ?? 0))
             .ToListAsync();
 
         var edgeIds = nodes.Where(n => n.IncomingEdgeId.HasValue).Select(n => n.IncomingEdgeId!.Value).Distinct().ToList();
@@ -937,5 +937,6 @@ public class LoopRunStore : ILoopRunStore
         bucket.TotalInputTokens += m.TotalInputTokens;
         bucket.TotalOutputTokens += m.TotalOutputTokens;
         bucket.TotalCostUsd += m.TotalCostUsd;
+        bucket.CheckShimBypasses += m.CheckShimBypasses;
     }
 }

@@ -146,7 +146,7 @@ public sealed class RunAnalyticsService : IRunAnalyticsService
             var runIds = liveRuns.Select(r => r.RunId).ToList();
             visits = await _db.LoopRunNodes
                 .Where(n => runIds.Contains(n.LoopRunId))
-                .Select(n => new NodeVisit(n.LoopNodeId, n.Status, n.StartedAt, n.CompletedAt, n.Turns, n.Model))
+                .Select(n => new NodeVisit(n.LoopNodeId, n.Status, n.StartedAt, n.CompletedAt, n.Turns, n.Model, n.CheckShimBypasses))
                 .ToListAsync(cancellationToken);
             var versionIds = liveRuns.Select(r => r.VersionId).Distinct().ToList();
             templateNodes = await _db.LoopNodes
@@ -186,7 +186,8 @@ public sealed class RunAnalyticsService : IRunAnalyticsService
             visits.Count(v => v.Status == LoopRunNodeStatus.Failed),
             timed.Count == 0 ? null : timed.Average(),
             visits.Sum(v => v.Turns ?? 0),
-            visits.SelectMany(v => ModelIds.Split(v.Model)).Distinct().Order(StringComparer.Ordinal).ToList());
+            visits.SelectMany(v => ModelIds.Split(v.Model)).Distinct().Order(StringComparer.Ordinal).ToList(),
+            visits.Sum(v => v.CheckShimBypasses ?? 0));
     }
 
     /// <summary>
@@ -205,7 +206,7 @@ public sealed class RunAnalyticsService : IRunAnalyticsService
                     metrics.RunCount, metrics.CompletedRuns, metrics.FailedRuns, metrics.CancelledRuns,
                     metrics.SuccessRate, metrics.AvgNodeSeconds,
                     metrics.OnFailureRoutings, metrics.RejectRoutings, metrics.AvgFeedbackSeconds,
-                    metrics.TotalInputTokens, metrics.TotalOutputTokens, metrics.TotalCostUsd);
+                    metrics.TotalInputTokens, metrics.TotalOutputTokens, metrics.TotalCostUsd, metrics.CheckShimBypasses);
             })
             .OrderByDescending(t => t.TotalCostUsd)
             .ThenByDescending(t => t.TotalRuns)
@@ -249,6 +250,7 @@ public sealed class RunAnalyticsService : IRunAnalyticsService
                 n.OutputTokens,
                 n.CostUsd,
                 n.AiProvider,
+                n.CheckShimBypasses,
             })
             .ToListAsync(ct);
 
@@ -272,7 +274,7 @@ public sealed class RunAnalyticsService : IRunAnalyticsService
             var nodeFacts = nodesByRun[run.Id]
                 .Select(n => new NodeFact(
                     n.StartedAt, n.CompletedAt, n.IncomingEdgeId,
-                    n.InputTokens ?? 0, n.OutputTokens ?? 0, n.CostUsd ?? 0m, n.AiProvider))
+                    n.InputTokens ?? 0, n.OutputTokens ?? 0, n.CostUsd ?? 0m, n.AiProvider, n.CheckShimBypasses ?? 0))
                 .ToList();
             var feedbackFacts = feedbackByRun[run.Id]
                 .Select(f => new FeedbackFact(f.EventType, f.Id, f.Timestamp))
@@ -310,6 +312,7 @@ public sealed class RunAnalyticsService : IRunAnalyticsService
                 TotalInputTokens = b.TotalInputTokens,
                 TotalOutputTokens = b.TotalOutputTokens,
                 TotalCostUsd = b.TotalCostUsd,
+                CheckShimBypasses = b.CheckShimBypasses,
             })).ToList();
     }
 
@@ -388,7 +391,7 @@ public sealed class RunAnalyticsService : IRunAnalyticsService
     /// <summary>A still-existing run's contribution, with the run and the version it ran.</summary>
     private sealed record LiveRun(Guid RunId, Guid VersionId, RunContribution Contribution);
 
-    private sealed record NodeVisit(Guid LoopNodeId, LoopRunNodeStatus Status, DateTime? StartedAt, DateTime? CompletedAt, int? Turns, string? Model);
+    private sealed record NodeVisit(Guid LoopNodeId, LoopRunNodeStatus Status, DateTime? StartedAt, DateTime? CompletedAt, int? Turns, string? Model, int? CheckShimBypasses);
 
     private sealed record TemplateNode(Guid Id, Guid TemplateId, string Label, NodeType NodeType, int VersionNumber);
 

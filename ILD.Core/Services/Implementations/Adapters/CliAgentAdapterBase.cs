@@ -1,3 +1,4 @@
+using ILD.Core.Services.Implementations.Checks;
 using ILD.Core.Services.Implementations.Files;
 using ILD.Data;
 using System.Diagnostics;
@@ -147,8 +148,13 @@ public abstract class CliAgentAdapterBase : IAgentAdapter
                 return NodeExecutionResult.Fail(
                     $"[{CliName}-error] AI node requires a valid worktree path; refusing to run outside the loop's worktree.");
 
+            var shim = await AgentCheckShim.PrepareAsync(ScopeFactory, ctx, RunFacingEnvironmentFor(ctx), Logger);
+            if (shim is not null)
+                ctx = shim.Apply(ctx);
+
             turn = CreateTurn(ctx, worktreePath, gateway);
-            return await RunAsync(turn, ctx);
+            var result = await RunAsync(turn, ctx);
+            return shim?.Count(result) ?? result;
         }
         catch (AgentTurnFailedException failed)
         {
@@ -408,6 +414,7 @@ public abstract class CliAgentAdapterBase : IAgentAdapter
                 {
                     RunIn = RunHost.HolderOf(psi.WorkingDirectory) ?? OwnerOf(ctx),
                     FilesReadOnce = readOnce ? (agentFiles ?? []).Where(file => !string.IsNullOrEmpty(file)).Select(file => file!).ToList() : [],
+                    FilesExecutable = ctx.AgentExecutables ?? [],
                 },
                 ctx.Cancel),
             AgentOutputLimit);

@@ -104,6 +104,7 @@ public sealed class StuckRunWatchdog : BackgroundService
         var recovery = sp.GetRequiredService<IRecoveryManager>();
         var workItems = sp.GetRequiredService<IWorkItemManager>();
         var eventLog = sp.GetRequiredService<IEventLogService>();
+        var checks = sp.GetService<IRunChecks>();
 
         // Superset of the orphaned-Running sweep by one shape — the shutdown park
         // startup never came back for — which is exactly what makes it the same
@@ -154,7 +155,7 @@ public sealed class StuckRunWatchdog : BackgroundService
                 // strand the other orphaned runs until the next interval.
                 try
                 {
-                    await HealCompletedButRunningAsync(runStore, workItems, eventLog, run);
+                    await HealCompletedButRunningAsync(runStore, workItems, eventLog, checks, run);
                     recovered++;
                 }
                 catch (Exception ex)
@@ -206,7 +207,7 @@ public sealed class StuckRunWatchdog : BackgroundService
     /// human review so it leaves the Running column. See issue #39.
     /// </summary>
     private async Task HealCompletedButRunningAsync(
-        ILoopRunStore runStore, IWorkItemManager workItems, IEventLogService eventLog, LoopRun run)
+        ILoopRunStore runStore, IWorkItemManager workItems, IEventLogService eventLog, IRunChecks? checks, LoopRun run)
     {
         _log.LogWarning(
             "Reconciling run {RunId} (work item {WorkItemId}): Running with CompletedAt {CompletedAt:o} and no driver",
@@ -228,6 +229,12 @@ public sealed class StuckRunWatchdog : BackgroundService
         catch (Exception ex)
         {
             _log.LogWarning(ex, "Could not record the failure of healed run {RunId}", run.Id);
+        }
+        // The run has ended, so a check it started ends with it.
+        if (checks is not null)
+        {
+            try { await checks.CancelRunAsync(run.Id); }
+            catch (Exception ex) { _log.LogWarning(ex, "Could not stop the checks of healed run {RunId}", run.Id); }
         }
         await workItems.TransitionAsync(_actor, run.WorkItemId, RemoteWorkItemStatus.HumanFeedback,
             reason: HumanFeedbackReasons.RunCrashed, humanFeedbackReason: HumanFeedbackReasons.RunCrashed,

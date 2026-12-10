@@ -5,15 +5,18 @@ namespace ILD.Core.Services.Interfaces;
 /// drives it, its worktree, local branch and AI session snapshots go and the run
 /// row, history included, stays until retention deletes it. Called when a run
 /// ends by any route, and by the retention sweeper as a backstop for whatever a
-/// finished run left behind. Pinned runs are never touched.
+/// finished run left behind. The run's checks are stopped first, a pinned
+/// run's included; a pinned run keeps everything else.
 /// </summary>
 public interface IFinishedRunCleaner
 {
     /// <summary>
-    /// Remove the run's local state through <c>RunCleanup</c>. Touches nothing,
-    /// and returns false, while the engine still drives the run, or when it is
-    /// gone, pinned, or has not ended; a Failed run counts as ended only with
-    /// <paramref name="allowFailed"/>. A second call while one is in flight for
+    /// Stop the run's checks, then remove its local state through <c>RunCleanup</c>.
+    /// Touches nothing, and returns false, while the engine still drives the run,
+    /// or when it is gone or has not ended; a Failed run counts as ended only with
+    /// <paramref name="allowFailed"/>. A pinned run that has ended has its checks
+    /// stopped and their unfinished executions marked Cancelled, keeps its
+    /// worktree, branch and sessions, and returns false. A second call while one is in flight for
     /// the same run returns false at once, and the one in flight then tries again
     /// unless it already removed everything, so a call made once the run ended
     /// or was let go is never lost. True when the run's local state was

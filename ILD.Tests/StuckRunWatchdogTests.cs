@@ -150,10 +150,12 @@ public class StuckRunWatchdogTests
         // A dedicated store over a fresh context so the watchdog's read reflects
         // the row's DB state, not the seeding context's tracked (CompletedAt-less)
         // instance.
-        var watchdog = BuildWatchdog(new LoopRunStore(db.Fresh()), engine.Object, recovery.Object, workItems.Object);
+        var checks = new Mock<IRunChecks>();
+        var watchdog = BuildWatchdog(new LoopRunStore(db.Fresh()), engine.Object, recovery.Object, workItems.Object, checks: checks.Object);
         await watchdog.SweepOnceAsync(CancellationToken.None);
 
-        // Finalized, not re-driven.
+        // Finalized, not re-driven, and the checks it started are stopped.
+        checks.Verify(c => c.CancelRunAsync(run.Id), Times.Once);
         recovery.Verify(r => r.RecoverRunAsync(It.IsAny<Guid>()), Times.Never);
         workItems.Verify(w => w.TransitionAsync(It.IsAny<WorkItemActor>(), run.WorkItemId, RemoteWorkItemStatus.HumanFeedback,
             It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<Guid?>(), It.IsAny<string?>()), Times.Once);
@@ -378,9 +380,11 @@ public class StuckRunWatchdogTests
 
     private static StuckRunWatchdog BuildWatchdog(
         ILoopRunStore runStore, ILoopEngine engine, IRecoveryManager recovery, IWorkItemManager workItems,
-        IEventLogService? eventLog = null)
+        IEventLogService? eventLog = null, IRunChecks? checks = null)
     {
         var services = new ServiceCollection();
+        if (checks is not null)
+            services.AddSingleton(checks);
         services.AddSingleton(runStore);
         services.AddSingleton(recovery);
         services.AddSingleton(workItems);

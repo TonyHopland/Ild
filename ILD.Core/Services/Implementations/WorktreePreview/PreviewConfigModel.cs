@@ -13,6 +13,29 @@ internal sealed record PreviewProfile(LoadedPreviewConfig Loaded, string Name, P
 internal sealed class IldWorkspaceConfig
 {
     public PreviewRootConfig? Preview { get; set; }
+
+    /// <summary>The repository's test suites by name: what a run's checks service runs and stores the results of.</summary>
+    public Dictionary<string, CheckConfig> Checks { get; set; } = new();
+}
+
+/// <summary>
+/// One test suite. <see cref="Paths"/> limits which files make up its cache key (the whole tree without it),
+/// <see cref="Aliases"/> are the command lines a PATH shim answers from the stored result, and <see cref="Report"/>
+/// says where the suite writes a machine-readable report and in which format.
+/// </summary>
+internal sealed class CheckConfig
+{
+    public string? Cwd { get; set; }
+    public string Command { get; set; } = string.Empty;
+    public List<string>? Paths { get; set; }
+    public List<string>? Aliases { get; set; }
+    public CheckReportConfig? Report { get; set; }
+}
+
+internal sealed class CheckReportConfig
+{
+    public string Format { get; set; } = string.Empty;
+    public string Path { get; set; } = string.Empty;
 }
 
 internal sealed class PreviewRootConfig

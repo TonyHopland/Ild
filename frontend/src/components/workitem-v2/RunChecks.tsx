@@ -1,0 +1,489 @@
+import { useEffect, useState } from "react";
+import type {
+  RunCheckExecution,
+  RunCheckLogPage,
+  RunCheckRequest,
+  RunCheckWarning,
+  RunChecksView,
+} from "../../types";
+import { loopRunService } from "../../services/auth";
+import { formatDurationMs } from "../../utils/duration";
+import { sameData } from "../../utils/sameData";
+import { Collapsible, failureMessage } from "./RunDetailSections";
+
+type ChecksRead = { runId: string; view: RunChecksView } | { runId: string; failed: string };
+
+/** How often a live run's checks are read again while one of them is queued or running. */
+export const CHECKS_POLL_MS = 3000;
+
+function isPending(execution: RunCheckExecution): boolean {
+  return execution.state === "queued" || execution.state === "running";
+}
+
+/**
+ * A run's checks as the server has them: the executions, the requests that
+ * started them and the warnings at the worktree's current tree. Read again when
+ * `progress` changes (the run moved on), so a check that finished meanwhile
+ * shows, and with `live` every few seconds while one is queued or running. Null
+ * until read; a failed read is reported as one, never as "no checks".
+ */
+export function useRunChecks(
+  runId: string | null,
+  progress: string,
+  live = false,
+): ChecksRead | null {
+  const [read, setRead] = useState<ChecksRead | null>(null);
+  // Of the last view read: a failed read in between keeps it, so one failure does not stop the polling.
+  const [pendingOf, setPendingOf] = useState<string | null>(null);
+  const [tick, setTick] = useState(0);
+  const [reads, setReads] = useState(0);
+
+  useEffect(() => {
+    if (!runId) return;
+    let cancelled = false;
+    loopRunService.getChecks(runId).then(
+      (view) => {
+        if (cancelled) return;
+        setRead((had) =>
+          had && "view" in had && had.runId === runId && sameData(had.view, view)
+            ? had
+            : { runId, view },
+        );
+        setPendingOf(view.executions.some(isPending) ? runId : null);
+        setReads((n) => n + 1);
+      },
+      (error: unknown) => {
+        if (cancelled) return;
+        setRead({ runId, failed: failureMessage(error, "The checks could not be read.") });
+        setReads((n) => n + 1);
+      },
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [runId, progress, tick]);
+
+  const current = runId && read?.runId === runId ? read : null;
+  const pending = !!runId && pendingOf === runId;
+  useEffect(() => {
+    if (!live || !pending) return;
+    const timer = setTimeout(() => setTick((t) => t + 1), CHECKS_POLL_MS);
+    return () => clearTimeout(timer);
+  }, [live, pending, reads]);
+
+  return current;
+}
+
+function WarningItems({ warnings }: { warnings: RunCheckWarning[] }) {
+  return (
+    <ul>
+      {warnings.map((warning) => (
+        <li key={`${warning.check}:${warning.text}`}>
+          <strong>{warning.check}</strong>: {warning.text}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/**
+ * What to see before a merge: a flaky test at the tested tree, or a check whose
+ * definition in this branch differs from the base branch's. Shown at a Human or
+ * PR approval; it never blocks one. A read that failed says so: no warnings would
+ * otherwise look like nothing to warn about.
+ */
+export function CheckWarnings({ runId }: { runId: string }) {
+  const read = useRunChecks(runId, "");
+  if (!read) return null;
+  const unread = "failed" in read ? read.failed : read.view.currentError;
+  const warnings = "failed" in read ? [] : read.view.warnings;
+  if (!unread && warnings.length === 0) return null;
+  return (
+    <div className="wiv2-check-warnings" role="alert" aria-label="Check warnings">
+      <div className="wiv2-check-warnings-title">Check warnings</div>
+      {unread && (
+        <div>Flaky tests and changed check definitions could not be checked: {unread}</div>
+      )}
+      {warnings.length > 0 && <WarningItems warnings={warnings} />}
+    </div>
+  );
+}
+
+function shortTree(treeHash: string): string {
+  return treeHash.slice(0, 12);
+}
+
+function duration(execution: RunCheckExecution): string {
+  return execution.durationSeconds === null
+    ? ""
+    : (formatDurationMs(execution.durationSeconds * 1000) ?? "");
+}
+
+/** Time since `startedAt`, counting up once a second. */
+function Elapsed({ startedAt }: { startedAt: string }) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, []);
+  return <>{formatDurationMs(Math.max(0, now - Date.parse(startedAt)))}</>;
+}
+
+function StateBadge({ state }: { state: string }) {
+  return <span className={`wiv2-check-state wiv2-check-state-${state}`}>{state}</span>;
+}
+
+/** `12 passed · 1 failed · 2 skipped`, from the execution's test report. */
+function testCounts(execution: RunCheckExecution): string | null {
+  const counts = execution.testCounts;
+  if (!counts) return null;
+  return [
+    `${counts.passed} passed`,
+    counts.failed > 0 && `${counts.failed} failed`,
+    counts.skipped > 0 && `${counts.skipped} skipped`,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}
+
+const LOG_PAGE = 200;
+
+/** An execution's log, its last lines first, with the earlier ones a click away. */
+function CheckLog({ runId, executionId }: { runId: string; executionId: string }) {
+  const [pages, setPages] = useState<RunCheckLogPage[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    loopRunService.getCheckLog(runId, executionId).then(
+      (page) => {
+        if (!cancelled) setPages([page]);
+      },
+      (e: unknown) => {
+        if (!cancelled) setError(failureMessage(e, "The log could not be read."));
+      },
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [runId, executionId]);
+
+  if (error) return <div className="wiv2-node-error">{error}</div>;
+  if (!pages) return <div className="wiv2-run-hint">Loading log…</div>;
+  const first = pages[0].firstLine;
+  const text = pages.map((p) => p.text).join("\n");
+
+  const loadEarlier = async () => {
+    const offset = Math.max(1, first - LOG_PAGE);
+    setLoading(true);
+    try {
+      const page = await loopRunService.getCheckLog(runId, executionId, {
+        offset,
+        limit: first - offset,
+      });
+      setPages((had) => (had ? [page, ...had] : [page]));
+    } catch (e) {
+      setError(failureMessage(e, "The log could not be read."));
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  return (
+    <div className="wiv2-check-log">
+      {first > 1 && (
+        <button
+          type="button"
+          className="btn btn-sm btn-secondary"
+          onClick={() => void loadEarlier()}
+          disabled={loading}
+        >
+          {loading ? "Loading…" : `Load earlier lines (${first - 1} more)`}
+        </button>
+      )}
+      <pre className="wiv2-node-pre">{text || "(empty log)"}</pre>
+    </div>
+  );
+}
+
+function TestList({
+  title,
+  tests,
+}: {
+  title: string;
+  tests: { name: string; message: string | null; description?: string }[];
+}) {
+  if (tests.length === 0) return null;
+  return (
+    <div className="wiv2-check-tests">
+      <div className="wiv2-check-tests-title">{title}</div>
+      {tests.map((test) => (
+        <div key={test.name}>
+          <code>{test.name}</code>
+          {test.description && (
+            <>
+              {" "}
+              <span className="wiv2-run-entry-meta">{test.description}</span>
+            </>
+          )}
+          {test.message && <pre className="wiv2-node-pre">{test.message}</pre>}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/**
+ * One execution: its check, state, attempt and tree, and why it could not run.
+ * The Runs tab lists it with its counts and duration and the log a click away;
+ * an opened test run card (`details`) adds the exit code, the report's problem,
+ * the failed and flaky tests, and shows the log at once.
+ */
+function ExecutionRow({
+  runId,
+  execution,
+  details = false,
+}: {
+  runId: string;
+  execution: RunCheckExecution;
+  details?: boolean;
+}) {
+  const [open, setOpen] = useState(false);
+  const counts = details ? null : testCounts(execution);
+  const showLog = details || open;
+  return (
+    <div className="wiv2-run-entry">
+      <div className="wiv2-run-entry-head">
+        <span className="wiv2-run-entry-name">{execution.check}</span>
+        <StateBadge state={execution.state} />
+        {counts && <span className="wiv2-check-counts">{counts}</span>}
+        <span className="wiv2-run-entry-meta">
+          attempt {execution.attempt} · tree{" "}
+          <code title={execution.treeHash}>{shortTree(execution.treeHash)}</code>
+          {details && execution.exitCode !== null && ` · exit ${execution.exitCode}`}
+          {!details && duration(execution) && ` · ${duration(execution)}`}
+        </span>
+        {!details && (
+          <button
+            type="button"
+            className="btn btn-sm btn-secondary"
+            onClick={() => setOpen(!open)}
+            aria-label={`${open ? "Hide" : "Show"} log of ${execution.check} attempt ${execution.attempt}`}
+          >
+            {open ? "Hide log" : "Log"}
+          </button>
+        )}
+      </div>
+      {execution.error && <div className="wiv2-node-error">{execution.error}</div>}
+      {details && (
+        <>
+          {execution.reportError && <div className="wiv2-run-hint">{execution.reportError}</div>}
+          <TestList title="Failed tests" tests={execution.failedTests} />
+          <TestList title="Flaky tests" tests={execution.flakyTests} />
+        </>
+      )}
+      {showLog && (
+        <CheckLog
+          key={`${execution.state}:${execution.lineCount ?? ""}`}
+          runId={runId}
+          executionId={execution.id}
+        />
+      )}
+    </div>
+  );
+}
+
+/**
+ * The checks ILD ran in this run: each execution with its tree, attempt, state
+ * and duration and a viewable log, and the warnings at the current tree. This
+ * history is for people; an agent reads results through the check tools.
+ */
+export function RunChecksSection({
+  runId,
+  progress,
+  live = false,
+}: {
+  runId: string;
+  progress: string;
+  live?: boolean;
+}) {
+  const read = useRunChecks(runId, progress, live);
+  if (!read) return null;
+  if ("failed" in read)
+    return <div className="wiv2-run-hint">Checks could not be read: {read.failed}</div>;
+  const { view } = read;
+  // An execution passed over for a stored result is the same attempt as the one that holds it.
+  const executions = view.executions.filter((e) => e.supersededById === null);
+  if (executions.length === 0) return null;
+  return (
+    <Collapsible title={`Checks (${executions.length})`}>
+      {view.currentError && (
+        <div className="wiv2-run-hint">Current results unavailable: {view.currentError}</div>
+      )}
+      {view.warnings.length > 0 && (
+        <div className="wiv2-check-warnings" role="alert" aria-label="Check warnings">
+          <WarningItems warnings={view.warnings} />
+        </div>
+      )}
+      {executions.map((execution) => (
+        <ExecutionRow key={execution.id} runId={runId} execution={execution} />
+      ))}
+    </Collapsible>
+  );
+}
+
+/** One check of a request: the executions that answered it, oldest first. */
+interface RequestedCheck {
+  check: string;
+  treeHash: string;
+  cached: boolean;
+  executions: RunCheckExecution[];
+}
+
+function requestedChecks(request: RunCheckRequest, view: RunChecksView): RequestedCheck[] {
+  const byId = new Map(view.executions.map((e) => [e.id, e]));
+  return request.checks.map((entry) => ({
+    check: entry.check,
+    treeHash: entry.treeHash,
+    cached: entry.cached,
+    executions: entry.executionIds.flatMap((id) => byId.get(id) ?? []),
+  }));
+}
+
+/** The execution that says where a check stands: the one still going, else the last. */
+function standing(check: RequestedCheck): RunCheckExecution | null {
+  return check.executions.find(isPending) ?? check.executions[check.executions.length - 1] ?? null;
+}
+
+/**
+ * How the request as a whole stands: still going while any check is, then
+ * failed when a test failed. A check that could not be run (error) or was
+ * stopped (cancelled) is not a test failure and says so.
+ */
+function overallState(checks: RequestedCheck[]): string {
+  const states = checks.map((c) => standing(c)?.state ?? "unknown");
+  for (const state of ["running", "queued", "failed", "error", "cancelled", "unknown"])
+    if (states.includes(state)) return state;
+  return "passed";
+}
+
+const OVERALL_LABEL: Record<string, string> = {
+  running: "Tests running",
+  queued: "Tests queued",
+  passed: "Tests passed",
+  failed: "Tests failed",
+  error: "Tests could not be run",
+  cancelled: "Tests cancelled",
+  unknown: "Tests",
+};
+
+function CheckSummaryLine({ check }: { check: RequestedCheck }) {
+  const execution = standing(check);
+  if (!execution)
+    return (
+      <div className="wiv2-check-line">
+        <span className="wiv2-run-entry-name">{check.check}</span>
+        <span className="wiv2-run-hint">no longer recorded</span>
+      </div>
+    );
+  const running = execution.state === "running";
+  const counts = testCounts(execution);
+  const attempts = execution.attemptCount > 1 ? execution.attempts : null;
+  return (
+    <div className="wiv2-check-line">
+      <span className="wiv2-run-entry-name">{check.check}</span>
+      <StateBadge state={execution.state} />
+      {counts && <span className="wiv2-check-counts">{counts}</span>}
+      {attempts && <span className="wiv2-run-entry-meta">{attempts}</span>}
+      {check.cached && <span className="wiv2-check-cached">cached</span>}
+      {running && (
+        <span className="wiv2-run-entry-meta">
+          <Elapsed startedAt={execution.startedAt} />
+          {execution.lineCount !== null && ` · ${execution.lineCount} lines`}
+        </span>
+      )}
+      {!running && duration(execution) && (
+        <span className="wiv2-run-entry-meta">{duration(execution)}</span>
+      )}
+      {running && execution.lastLine && (
+        <code className="wiv2-check-last-line" title={execution.lastLine}>
+          {execution.lastLine}
+        </code>
+      )}
+      {execution.state === "error" && execution.error && (
+        <span className="wiv2-check-line-error">{execution.error}</span>
+      )}
+    </div>
+  );
+}
+
+/**
+ * One request to run checks (a Check node, or an agent's run_checks) as the
+ * Action thread shows it: at a glance whether the tests passed, each check's
+ * state, counts and duration, the warnings to see; opened, each execution's
+ * tree, attempt, failed and flaky tests and log.
+ */
+export function CheckRunCard({
+  runId,
+  request,
+  view,
+}: {
+  runId: string;
+  request: RunCheckRequest;
+  view: RunChecksView;
+}) {
+  // The server could not read what was requested: the test run still happened, so it shows as one that cannot be read.
+  if (request.error)
+    return (
+      <div className="wiv2-check-card wiv2-check-card-error" aria-label="Test run">
+        <div className="wiv2-check-line">
+          <span className="wiv2-check-state wiv2-check-state-error">
+            Test run could not be read
+          </span>
+        </div>
+        <div className="wiv2-run-hint">{request.error}</div>
+      </div>
+    );
+  const checks = requestedChecks(request, view);
+  const overall = overallState(checks);
+  const warnings: RunCheckWarning[] = checks.flatMap((c) => [
+    ...(standing(c)?.warnings ?? []).map((text) => ({ check: c.check, text })),
+    ...view.definitionWarnings.filter((w) => w.check === c.check),
+  ]);
+  const title = (
+    <>
+      <span className={`wiv2-check-state wiv2-check-state-${overall}`}>
+        {OVERALL_LABEL[overall]}
+      </span>
+      <span className="wiv2-run-entry-meta">
+        {request.source === "node" ? "Check node" : "run_checks"}
+      </span>
+    </>
+  );
+  return (
+    <div className={`wiv2-check-card wiv2-check-card-${overall}`} aria-label="Test run">
+      <Collapsible
+        title={title}
+        summary={
+          <>
+            {checks.map((c) => (
+              <CheckSummaryLine key={c.check} check={c} />
+            ))}
+            {warnings.length > 0 && (
+              <div className="wiv2-check-warnings" role="note" aria-label="Check warnings">
+                <WarningItems warnings={warnings} />
+              </div>
+            )}
+          </>
+        }
+      >
+        {checks.flatMap((c) =>
+          c.executions.map((execution) => (
+            <ExecutionRow key={execution.id} runId={runId} execution={execution} details />
+          )),
+        )}
+      </Collapsible>
+    </div>
+  );
+}

@@ -269,6 +269,8 @@ public sealed partial class LoopEngine : ILoopEngine
         run.HumanFeedbackReason = HumanFeedbackReasons.RunCrashed;
         await store.UpdateRunAsync(run);
         await TrySafe(run.Id, () => eventLog.AppendAsync(run.Id, EventType.LoopRunFailed, reason));
+        if (_sp.GetService<IRunChecks>() is { } checks)
+            await TrySafe(run.Id, () => checks.CancelRunAsync(run.Id));
         await _notifier.RunStateChangedAsync(run.Id, LoopRunStatus.Running, LoopRunStatus.Failed);
         QueueChange(new WorkItemChange(run.WorkItemId, run.Id, WorkItemChangeKind.Failed, reason));
     }
@@ -355,6 +357,9 @@ public sealed partial class LoopEngine : ILoopEngine
         {
             try { cts.Cancel(); } catch { }
         }
+        // A check the run started is its process too: it ends with the run, before the worktree goes.
+        if (scope.ServiceProvider.GetService<IRunChecks>() is { } checks)
+            await TrySafe(runId, () => checks.CancelRunAsync(runId));
         await _notifier.RunStateChangedAsync(runId, old, LoopRunStatus.Cancelled);
         QueueChange(new WorkItemChange(run.WorkItemId, run.Id, WorkItemChangeKind.StatusChanged, $"Run cancelled: {reason}", ActorChatSessionId: actorChatSessionId));
         // A parked run is cleaned here; one a loop still drives is cleaned as the loop exits.
@@ -1627,6 +1632,7 @@ public sealed partial class LoopEngine : ILoopEngine
             // The turn count and model are facts of the visit even when it reported no tokens or cost.
             rn.Model = usage.Model;
             rn.Turns = usage.Turns;
+            rn.CheckShimBypasses = usage.CheckShimBypasses;
             rn.CacheReadTokens = usage.CacheReadTokens;
             rn.CacheWriteTokens = usage.CacheWriteTokens;
             if (usage.HasData)

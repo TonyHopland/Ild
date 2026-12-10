@@ -82,4 +82,16 @@ public class RunConversationProjectionTests
         Assert.Empty(await new RunConversationService(db.EventLogs, db.LoopRuns).ProjectAsync(run.Id, events));
         Assert.False(RunConversationEvents.Contains(EventType.VariableSet, fromAiNode: false));
     }
+
+    [Fact]
+    public async Task A_request_to_run_checks_is_not_a_message()
+    {
+        using var db = new TestDb();
+        var run = RunTimeline.SeedRun(db, "WI-1", RunTimeline.SeedVersion(db), LoopRunStatus.Running);
+        var events = new[] { new EventLog { Id = 1, LoopRunId = run.Id, EventType = EventType.ChecksRequested, Data = "{\"source\":\"agent\",\"checks\":[]}", Timestamp = DateTime.UtcNow } };
+
+        Assert.Empty(await new RunConversationService(db.EventLogs, db.LoopRuns).ProjectAsync(run.Id, events));
+        Assert.False(RunConversationEvents.Contains(EventType.ChecksRequested, fromAiNode: false));
+        Assert.False(RunConversationEvents.Contains(EventType.ChecksRequested, fromAiNode: true));
+    }
 }

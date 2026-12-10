@@ -407,6 +407,24 @@ Place an `ild.config.json` file in the root of a repository to enable QA preview
 
 ILD reads `run` from its checkout of the repository's base branch when a run starts, so a change the agent makes to it on its branch applies only once it is merged.
 
+### Checks
+
+`checks` names the repository's test suites, so that a run asks ILD to run them instead of running the commands itself. Each check is `{ "command", "cwd"?, "paths"?, "aliases"?, "report"? }`: `command` runs in the run's worktree (in `cwd`, relative to it); `paths` limits the files that decide whether a result is still valid (globs; without them the whole worktree counts); `report` (`{ "format": "junit" | "trx", "path" }`; only the last segment of the path may hold `*` or `?`) names the test report the command writes, which ILD reads into per-test results.
+
+```json
+{ "checks": { "unit": { "command": "dotnet test --project Tests/Tests.csproj --results-directory Tests/TestResults --report-xunit-trx --report-xunit-trx-filename check.trx", "report": { "format": "trx", "path": "Tests/TestResults/*.trx" } } } }
+```
+
+The command must write the report itself. Under Microsoft.Testing.Platform (`"test": { "runner": "Microsoft.Testing.Platform" }` in `global.json`), `dotnet test` rejects `--logger trx`: an xunit.v3 project writes TRX with `--report-xunit-trx`, while other frameworks need the `Microsoft.Testing.Extensions.TrxReport` package and `--report-trx`. Under VSTest, `--logger trx` still works. A check has no install step either, and a run starts from a fresh checkout, so a command that needs dependencies installs them first: `<install from the lockfile> && <run the tests>`. Prefer an install that reuses what is already there, so the check stays fast once dependencies are in place, and call the project's own copy of a tool rather than one that happens to be on the `PATH`. Keep reports in git-ignored paths, so that a check leaves the tree clean.
+
+ILD keeps each result by the exact contents of the run's worktree (uncommitted changes included) and the check's definition, so asking again for an unchanged tree answers from the store and runs nothing, and two requests for a check that is already running share that execution. The results belong to the run and are not shared with other runs.
+
+A run agent uses the MCP tools `run_checks`, `wait_for_checks`, `get_check_log`, `search_check_log`, `compare_checks` and `list_tested_checks`, which are served to runs only. `run_checks` starts or joins a check (all of them by default) and waits up to `waitSeconds` (default 50, at most 300); `repeat` runs more attempts at the same tree to expose a flaky test. A wait that ends before the check does answers its progress and a cursor, and the agent calls `wait_for_checks` again rather than sleeping. `compare_checks` takes a tree hash, `current` or `base`; `base` is the tree of `origin/<base branch>` and only matches when the run has already run the check at that tree, since ILD does not check the base branch out itself.
+
+`aliases` lists the command lines an agent types out of habit that stand for the check, such as `["dotnet test", "vp test --run"]`. A run's agent finds a small `ild-check` wrapper ahead of each program named first in an alias on its `PATH`: when the command line equals an alias word for word, in the check's `cwd`, the wrapper asks ILD for the check instead, prints its log as it arrives and exits with its exit code, so a tree that already has a result answers at once; any other command line (`--filter`, watch mode, a single file, another subcommand) runs the real program. The wrappers are made when the agent launches, from the aliases then in the worktree's `ild.config.json`; a program that is written by a path (`/usr/bin/dotnet`) is not caught, nor is an alias that names a shell or interpreter (`node`, `bash`, `python`, …), which gets no wrapper because one ahead of the agent on `PATH` would switch the shim off for everything it runs; the template analytics count those commands (from the first 120 characters of each, so a lower bound). See [ADR-0045](./adr/0045-test-commands-an-agent-types-go-through-the-check-cache.md).
+
+A loop runs checks with a **Check** node: it starts the named checks, or every check, at the current tree, waits, and routes `on_success` when all passed. Its output and `{{Checks.*}}` in later prompts report the results at the current tree, with two warnings that never fail the node: flaky tests, and **definition changed in this branch** when a check's definition differs from the one in `ild.config.json` on `origin/<base>` (a check the base lacks counts as changed). People see both warnings on the run's Checks section and at a Human or PR approval.
+
 ### Profile fields
 
 | Field      | Type  | Description                                                                                             |

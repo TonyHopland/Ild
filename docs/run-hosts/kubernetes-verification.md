@@ -65,6 +65,10 @@ And with a forward declared to one of those addresses and port, a `CONNECT` and 
 
 And this must work: `curl -m 5 -s -o /dev/null -w '%{http_code}\n' http://<ild service>.ild.svc:8080/api/v1/health`.
 
+## 3c. The check shim
+
+Run [section 3c of the container verification](./container-verification.md#3c-the-check-shim) on a run pod: the shim behaves the same on either host.
+
 ## 4. A killed ILD leaves nothing behind
 
 This makes ILD fail to delete a run, then lets the sweep clean up.

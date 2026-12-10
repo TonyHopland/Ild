@@ -37,6 +37,11 @@ const nodeStyles: Record<string, NodeStyle> = {
     border: "#84cc16",
     icon: "\u2254",
   },
+  [NodeType.Check]: {
+    bg: "#052e16",
+    border: "#22c55e",
+    icon: "✓",
+  },
   [NodeType.PR]: {
     bg: "#0c4a6e",
     border: "#0ea5e9",

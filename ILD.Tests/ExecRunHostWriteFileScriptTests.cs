@@ -98,4 +98,16 @@ public sealed class ExecRunHostWriteFileScriptTests : IDisposable
         Assert.Equal("two", File.ReadAllText(file));
         Assert.Equal((UnixFileMode)0b100_100_100, File.GetUnixFileMode(file));
     }
+
+    [Fact]
+    public void An_executable_write_makes_a_0555_file_even_over_a_read_only_one()
+    {
+        var file = Path.Combine(_dir, "bin", "tool");
+
+        Assert.Equal(0, Run(file, "ro", "one").Exit);
+        Assert.Equal(0, Run(file, "rx", "two").Exit);
+
+        Assert.Equal("two", File.ReadAllText(file));
+        Assert.Equal((UnixFileMode)0b101_101_101, File.GetUnixFileMode(file));
+    }
 }

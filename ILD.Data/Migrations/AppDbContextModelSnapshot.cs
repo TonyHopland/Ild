@@ -748,6 +748,97 @@ namespace ILD.Data.Migrations
                     b.ToTable("ChatWakeUps");
                 });
 
+            modelBuilder.Entity("ILD.Data.Entities.CheckExecution", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("Attempt")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Check")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)");
+
+                    b.Property<string>("DefinitionHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<DateTime?>("EndedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Error")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)");
+
+                    b.Property<int?>("ExitCode")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid>("LoopRunId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("ReportError")
+                        .HasColumnType("text");
+
+                    b.Property<DateTime>("StartedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("State")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<Guid?>("SupersededById")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("TreeHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("LoopRunId", "Check", "TreeHash", "DefinitionHash");
+
+                    b.ToTable("CheckExecutions");
+                });
+
+            modelBuilder.Entity("ILD.Data.Entities.CheckTestResult", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("CheckExecutionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<long>("DurationMs")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("Message")
+                        .HasMaxLength(4096)
+                        .HasColumnType("character varying(4096)");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(1024)
+                        .HasColumnType("character varying(1024)");
+
+                    b.Property<string>("Outcome")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CheckExecutionId");
+
+                    b.ToTable("CheckTestResults");
+                });
+
             modelBuilder.Entity("ILD.Data.Entities.EventLog", b =>
                 {
                     b.Property<long>("Id")
@@ -1329,6 +1420,9 @@ namespace ILD.Data.Migrations
                     b.Property<int>("CancelledRuns")
                         .HasColumnType("integer");
 
+                    b.Property<int>("CheckShimBypasses")
+                        .HasColumnType("integer");
+
                     b.Property<int>("CompletedRuns")
                         .HasColumnType("integer");
 
@@ -1401,6 +1495,9 @@ namespace ILD.Data.Migrations
 
                     b.Property<long?>("CacheWriteTokens")
                         .HasColumnType("bigint");
+
+                    b.Property<int?>("CheckShimBypasses")
+                        .HasColumnType("integer");
 
                     b.Property<DateTime?>("CompletedAt")
                         .HasColumnType("timestamp with time zone");
@@ -2233,6 +2330,28 @@ namespace ILD.Data.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("ILD.Data.Entities.CheckExecution", b =>
+                {
+                    b.HasOne("ILD.Data.Entities.LoopRun", "LoopRun")
+                        .WithMany()
+                        .HasForeignKey("LoopRunId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("LoopRun");
+                });
+
+            modelBuilder.Entity("ILD.Data.Entities.CheckTestResult", b =>
+                {
+                    b.HasOne("ILD.Data.Entities.CheckExecution", "CheckExecution")
+                        .WithMany("TestResults")
+                        .HasForeignKey("CheckExecutionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("CheckExecution");
+                });
+
             modelBuilder.Entity("ILD.Data.Entities.EventLog", b =>
                 {
                     b.HasOne("ILD.Data.Entities.LoopRun", "LoopRun")
@@ -2418,6 +2537,11 @@ namespace ILD.Data.Migrations
             modelBuilder.Entity("ILD.Data.Entities.ChatSession", b =>
                 {
                     b.Navigation("Messages");
+                });
+
+            modelBuilder.Entity("ILD.Data.Entities.CheckExecution", b =>
+                {
+                    b.Navigation("TestResults");
                 });
 
             modelBuilder.Entity("ILD.Data.Entities.LoopNode", b =>

@@ -4,7 +4,7 @@ import { useSyncExternalStore, type ReactElement } from "react";
 import { act, fireEvent, screen, within } from "@testing-library/react";
 import { vi, type Mock } from "vite-plus/test";
 import type { SignalRConnection } from "./hooks/useSignalR";
-import { workItemService } from "./services/auth";
+import { loopRunService, workItemService } from "./services/auth";
 import { compareServerOrder } from "./utils/taskboardColumns";
 import { compareTags, matchesTaskboardFilter, sameTag } from "./utils/taskboardFilter";
 import { WorkItemStatus } from "./types";
@@ -183,6 +183,21 @@ export function mockTaskboardServer(initial: WorkItem[]) {
   const getTags = vi.spyOn(workItemService, "getTags").mockImplementation(async () => tags());
   const getAll = vi.spyOn(workItemService, "getAll").mockResolvedValue([]);
   return { items, page, counts, tags, getPage, getCounts, getTags, getAll };
+}
+
+/**
+ * Answers every read of a run's checks with none. A run panel or an approval reads them, and with no
+ * server that read fails with a message that can match what a test looks for, depending on timing. A test
+ * about checks spies its own.
+ */
+export function stubRunChecks(): void {
+  vi.spyOn(loopRunService, "getChecks").mockResolvedValue({
+    executions: [],
+    requests: [],
+    currentError: null,
+    warnings: [],
+    definitionWarnings: [],
+  });
 }
 
 /** A request the stubbed `fetch` received. */

@@ -1,4 +1,5 @@
 using System.Text.RegularExpressions;
+using ILD.Core.Services.Implementations.Checks;
 using ILD.Core.Services.Interfaces;
 using ILD.Core.Services.RunHosts;
 using Microsoft.Extensions.Logging;
@@ -96,6 +97,8 @@ public sealed class PromptTemplateResolver : IPromptTemplateResolver
                 var name = key.Substring(PromptPlaceholderRegistry.VariablePrefix.Length);
                 return context.RunVariables != null && context.RunVariables.TryGetValue(name, out var val) ? val : "";
             }
+            if (PromptPlaceholderRegistry.TryCheckPlaceholder(key, out _, out _))
+                return CheckNodeResults.Render(key, context.Checks);
             if (PromptPlaceholderRegistry.TryGlobalName(key, out var global))
             {
                 // The engine halts before a node whose globals are missing; one

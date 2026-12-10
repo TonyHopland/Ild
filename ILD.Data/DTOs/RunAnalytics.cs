@@ -39,6 +39,9 @@ public sealed record AnalyticsQuery(
 ///   (custom "Reject") edge.</item>
 ///   <item><c>AvgHumanFeedbackSeconds</c> — mean seconds between a
 ///   human-feedback request and the human's response; null when none recorded.</item>
+///   <item><c>CheckShimBypasses</c> — shell commands agents ran that were a check's command or
+///   alias that the check shim did not answer from the check cache (ADR-0045), such as a program given by its path. Read from the
+///   tool markers, which keep 120 characters of a command, so a lower bound.</item>
 /// </list>
 /// </summary>
 public sealed record TemplateAnalytics(
@@ -55,7 +58,8 @@ public sealed record TemplateAnalytics(
     double? AvgHumanFeedbackSeconds,
     long TotalInputTokens,
     long TotalOutputTokens,
-    decimal TotalCostUsd);
+    decimal TotalCostUsd,
+    int CheckShimBypasses = 0);
 
 /// <summary>
 /// One template node's visits in the runs behind a <see cref="TemplateAnalyticsDetail"/>:
@@ -63,6 +67,8 @@ public sealed record TemplateAnalytics(
 /// the visits that both started and completed (null when none did).
 /// <see cref="Turns"/> is the turns the visits took (a visit woken again by a notification or a
 /// resume has more than one; 0 when none reported it) and <see cref="Models"/> the model ids they ran.
+/// <see cref="CheckShimBypasses"/> is the shell commands the visits ran that were a check's command or alias that the check
+/// shim did not answer from the check cache, such as a program given by its path (a lower bound).
 /// <see cref="TemplateVersion"/> is the version number the node belongs to; each
 /// version stores its own nodes, so two versions' "Coder" are two rows.
 /// </summary>
@@ -75,7 +81,8 @@ public sealed record TemplateNodeAnalytics(
     int Failures,
     double? AvgSeconds,
     int Turns,
-    IReadOnlyList<string> Models);
+    IReadOnlyList<string> Models,
+    int CheckShimBypasses = 0);
 
 /// <summary>
 /// A template's dashboard row with per-node figures beside it. The figures in
