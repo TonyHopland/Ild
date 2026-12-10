@@ -16,11 +16,7 @@
           "y": -1.2675125220344299
         },
         "prompt": "{{Node.Input}}",
-        "toolAllowlist": [
-          "read",
-          "execute",
-          "ild"
-        ],
+        "toolAllowlist": ["read", "execute", "ild"],
         "matchRules": [
           {
             "pattern": "(?m)^[*`\\s]*RETRO_ASK([^\\w]|$)",
@@ -137,10 +133,7 @@
           "y": 0
         },
         "prompt": "{{Node.Input}}",
-        "toolAllowlist": [
-          "read",
-          "execute"
-        ],
+        "toolAllowlist": ["read", "execute", "ild"],
         "matchRules": [],
         "outputs": [
           {
@@ -166,11 +159,7 @@
         "aiProviderTag": "Reviewer",
         "useSession": true,
         "sessionPlaceholder": "reviewer",
-        "toolAllowlist": [
-          "read",
-          "execute",
-          "ild"
-        ],
+        "toolAllowlist": ["read", "execute", "ild"],
         "matchRules": [
           {
             "pattern": "(?m)^[*`\\s]*APPROVED([^\\w]|$)",
@@ -217,11 +206,7 @@
         "aiProviderTag": "Planner",
         "useSession": true,
         "sessionPlaceholder": "planner",
-        "toolAllowlist": [
-          "read",
-          "execute",
-          "ild"
-        ],
+        "toolAllowlist": ["read", "execute", "ild"],
         "matchRules": [
           {
             "pattern": "(?m)^[*`\\s]*PLAN_READY([^\\w]|$)",
@@ -412,11 +397,11 @@
     {
       "id": "a5f4800d-964d-4f91-b364-0cb7b3928184",
       "type": "SetVariable",
-      "label": "Save Summary",
+      "label": "Clear Summary",
       "config": {
         "__pos": {
-          "x": 2080,
-          "y": 520
+          "x": 1820,
+          "y": -260
         },
         "outputs": [
           {
@@ -429,7 +414,7 @@
         "assignments": [
           {
             "name": "pr_description",
-            "value": "{{Node.Input}}"
+            "value": ""
           }
         ]
       }
@@ -481,7 +466,7 @@
             "name": "OnFailure"
           }
         ],
-        "prompt": "Write the pull request description for this change. Change no files and commit nothing.\n\n## Work item\n{{WorkItem.Title}}\n\n{{WorkItem.Description}}\n\nRead the commits on this branch that are not on the default branch (git log and git diff against the merge-base). Your whole reply is published as the PR description, so reply with only the description in markdown: no preamble, no closing remarks. Keep the prose brief, use the repository's own domain language (its GLOSSARY.md if there is one), and don't overwhelm the reader.\n\n## Summary\nOne or two sentences on what changes and why, next to the smallest visual that makes the key point clear. Pick one, occasionally two, and only if it helps:\n- Pseudocode, for logic or an algorithm.\n- A call tree, for runtime control flow.\n- A component tree, for UI structure, with the state and file paths that matter.\n- A shallow file tree with a comment per file, for a broad refactor or new files.\n- A Mermaid sequence diagram, for how components, the UI and the backend interact.\n- A diff of one of the above (lines added or removed in the tree, stack or pseudocode), when the structure already exists and the point is what changes.\n- A full code block only when most of it is new or the reader needs the exact shape.\nShow only the calls, files, props and states needed to understand the change.\n\n## Evidence\nBefore and after proof that it works. Prefer what you can show from running it: the exact test that failed before and passes now (as pseudocode or the test name), or command and console output. Mention screenshots only if the change is visual and the run produced them. Say plainly what was not tested or could not be run (for example integration tests or a manual check in the UI); never imply it was.\n\n## Merge Danger\n- **Door:** two-way door (cheap to roll back) or one-way door (hard to reverse: data or schema migrations, file or format changes, destructive actions, public API changes), with one line on why.\n- **Blast radius:** one word or a short phrase for what could break (for example consumers of an API, stored data, layout, mobile), then the possible ramifications in a line or two, if any.\n- Anything to do before or after merging.\n\nNo account names, hostnames, credentials or local paths."
+        "prompt": "Write the pull request description for this change. Change no files and commit nothing.\n\n## Work item\n{{WorkItem.Title}}\n\n{{WorkItem.Description}}\n\n## Check results at this tree\n{{Checks.Summary}}\n\nRead the commits on this branch that are not on origin's default branch: `git log origin/HEAD..HEAD` and `git diff origin/HEAD...HEAD`. Compare against origin, not a local branch, which can be stale. When the description is final, save it whole with set_loop_variable, name `pr_description`, as markdown of at most 8192 characters. That value, not your reply, becomes the PR description, so it has no preamble or closing remarks. Then reply with one line saying it is saved. Keep the prose brief, use the repository's own domain language (its GLOSSARY.md if there is one), and don't overwhelm the reader.\n\n## Summary\nOne or two sentences on what changes and why, next to the smallest visual that makes the key point clear. Pick one, occasionally two, and only if it helps:\n- Pseudocode, for logic or an algorithm.\n- A call tree, for runtime control flow.\n- A component tree, for UI structure, with the state and file paths that matter.\n- A shallow file tree with a comment per file, for a broad refactor or new files.\n- A Mermaid sequence diagram, for how components, the UI and the backend interact.\n- A diff of one of the above (lines added or removed in the tree, stack or pseudocode), when the structure already exists and the point is what changes.\n- A full code block only when most of it is new or the reader needs the exact shape.\nShow only the calls, files, props and states needed to understand the change.\n\n## Evidence\nBuild this from the check results above and the tests the developer and reviewer reported; do not rerun the suites yourself. A check marked \"not run at current tree\" is not evidence. Before and after proof that it works. Prefer what you can show from running it: the exact test that failed before and passes now (as pseudocode or the test name), or command and console output. Mention screenshots only if the change is visual and the run produced them. Say plainly what was not tested or could not be run (for example integration tests or a manual check in the UI); never imply it was.\n\n## Merge Danger\n- **Door:** two-way door (cheap to roll back) or one-way door (hard to reverse: data or schema migrations, file or format changes, destructive actions, public API changes), with one line on why.\n- **Blast radius:** one word or a short phrase for what could break (for example consumers of an API, stored data, layout, mobile), then the possible ramifications in a line or two, if any.\n- Anything to do before or after merging.\n\nNo account names, hostnames, credentials or local paths."
       }
     },
     {
@@ -573,12 +558,7 @@
         "aiProviderTag": "Developer",
         "useSession": true,
         "sessionPlaceholder": "developer",
-        "toolAllowlist": [
-          "read",
-          "write",
-          "execute",
-          "ild"
-        ],
+        "toolAllowlist": ["read", "write", "execute", "ild"],
         "matchRules": [
           {
             "pattern": "(?m)^[*`\\s]*READY_FOR_REVIEW([^\\w]|$)",
@@ -709,6 +689,37 @@
         ],
         "prompt": "ILD ran the repository's checks on your change and they did not all pass:\n\n{{Node.Input}}\n\nFix what failed (the check tools run_checks, get_check_log and search_check_log show the log of any execution), add or update tests, commit, and end with READY_FOR_REVIEW or NEEDS_HUMAN."
       }
+    },
+    {
+      "id": "506ba549-95e9-4931-b308-0a6e86938994",
+      "type": "Condition",
+      "label": "Summary Saved?",
+      "config": {
+        "__pos": {
+          "x": 2340,
+          "y": 260
+        },
+        "cases": [
+          {
+            "variant": "TextMatches",
+            "subject": "{{Var.pr_description}}",
+            "pattern": "\\S",
+            "edgeName": "saved"
+          }
+        ],
+        "defaultEdge": "missing",
+        "outputs": [
+          {
+            "name": "OnFailure"
+          },
+          {
+            "name": "saved"
+          },
+          {
+            "name": "missing"
+          }
+        ]
+      }
     }
   ],
   "edges": [
@@ -757,7 +768,7 @@
     {
       "id": "18b3ae8c-352d-4fdd-b47e-9867e9943d12",
       "sourceNodeId": "a5f4800d-964d-4f91-b364-0cb7b3928184",
-      "targetNodeId": "17252f7c-dddb-4799-973d-980b7320f405",
+      "targetNodeId": "a7bf26e8-b795-4fb8-8cac-ce5e76d053f2",
       "edgeType": "OnSuccess",
       "name": null
     },
@@ -813,7 +824,7 @@
     {
       "id": "6eceb5ee-f7e9-41da-8fe3-53fd6c05eb79",
       "sourceNodeId": "420f0b04-9301-4574-bf00-6f62e454762e",
-      "targetNodeId": "a5f4800d-964d-4f91-b364-0cb7b3928184",
+      "targetNodeId": "506ba549-95e9-4931-b308-0a6e86938994",
       "edgeType": "OnSuccess",
       "name": null
     },
@@ -834,7 +845,7 @@
     {
       "id": "8a42eb59-90b0-4051-94fd-6e1acce76b93",
       "sourceNodeId": "495ee1bc-45df-409a-82d0-f32619ded984",
-      "targetNodeId": "a7bf26e8-b795-4fb8-8cac-ce5e76d053f2",
+      "targetNodeId": "a5f4800d-964d-4f91-b364-0cb7b3928184",
       "edgeType": "Custom",
       "name": "approved"
     },
@@ -1019,6 +1030,20 @@
       "targetNodeId": "e3b6f1ec-a0d8-49a4-a79b-ca43dc024a1e",
       "edgeType": "OnSuccess",
       "name": null
+    },
+    {
+      "id": "86eedcbd-2e65-4b31-a2a5-5a9799289888",
+      "sourceNodeId": "506ba549-95e9-4931-b308-0a6e86938994",
+      "targetNodeId": "17252f7c-dddb-4799-973d-980b7320f405",
+      "edgeType": "Custom",
+      "name": "saved"
+    },
+    {
+      "id": "0f83876d-2204-46d6-8591-8b26c882303a",
+      "sourceNodeId": "506ba549-95e9-4931-b308-0a6e86938994",
+      "targetNodeId": "a7bf26e8-b795-4fb8-8cac-ce5e76d053f2",
+      "edgeType": "Custom",
+      "name": "missing"
     }
   ]
 }
