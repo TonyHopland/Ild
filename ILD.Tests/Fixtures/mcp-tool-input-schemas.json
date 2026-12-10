@@ -1391,5 +1391,180 @@
       "workItemId",
       "path"
     ]
+  },
+  "run_checks": {
+    "type": "object",
+    "properties": {
+      "checks": {
+        "description": "Names of the checks to run, as defined in ild.config.json. Default: every check.",
+        "type": [
+          "array",
+          "null"
+        ],
+        "items": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "default": null
+      },
+      "wait": {
+        "description": "Wait until the checks end (default true). false returns at once with the execution ids; follow them with wait_for_checks.",
+        "type": "boolean",
+        "default": true
+      },
+      "waitSeconds": {
+        "description": "How long to wait, 0 to 300 seconds. Default 50. The wait ending early is not a failure: see allDone.",
+        "type": [
+          "integer",
+          "null"
+        ],
+        "default": null
+      },
+      "repeat": {
+        "description": "Run this many more attempts at the same tree after the first (0 to 20), for a flaky test. Default 0.",
+        "type": [
+          "integer",
+          "null"
+        ],
+        "default": null
+      }
+    }
+  },
+  "wait_for_checks": {
+    "type": "object",
+    "properties": {
+      "executionIds": {
+        "description": "The executionIds to wait for, 1 to 20, as returned by run_checks.",
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "cursor": {
+        "description": "The cursor of the last answer; leave out the first time.",
+        "type": [
+          "string",
+          "null"
+        ],
+        "default": null
+      },
+      "waitSeconds": {
+        "description": "How long to wait for one to finish, 0 to 300. Default 50.",
+        "type": [
+          "integer",
+          "null"
+        ],
+        "default": null
+      }
+    },
+    "required": [
+      "executionIds"
+    ]
+  },
+  "get_check_log": {
+    "type": "object",
+    "properties": {
+      "executionId": {
+        "description": "The execution id, from run_checks, wait_for_checks or list_tested_checks.",
+        "type": "string"
+      },
+      "tail": {
+        "description": "Return the last N lines (1 to 1000). Not with offset or limit.",
+        "type": [
+          "integer",
+          "null"
+        ],
+        "default": null
+      },
+      "offset": {
+        "description": "The line number to start at, from 1, to read a page.",
+        "type": [
+          "integer",
+          "null"
+        ],
+        "default": null
+      },
+      "limit": {
+        "description": "How many lines to return from offset (1 to 1000, default 200).",
+        "type": [
+          "integer",
+          "null"
+        ],
+        "default": null
+      }
+    },
+    "required": [
+      "executionId"
+    ]
+  },
+  "search_check_log": {
+    "type": "object",
+    "properties": {
+      "executionId": {
+        "description": "The execution id, from run_checks, wait_for_checks or list_tested_checks.",
+        "type": "string"
+      },
+      "pattern": {
+        "description": "A regular expression (.NET syntax), matched against each line.",
+        "type": "string"
+      },
+      "context": {
+        "description": "Lines of context before and after each match, 0 to 20. Default 3.",
+        "type": [
+          "integer",
+          "null"
+        ],
+        "default": null
+      },
+      "maxMatches": {
+        "description": "The most matches to return, 1 to 200. Default 50.",
+        "type": [
+          "integer",
+          "null"
+        ],
+        "default": null
+      }
+    },
+    "required": [
+      "executionId",
+      "pattern"
+    ]
+  },
+  "compare_checks": {
+    "type": "object",
+    "properties": {
+      "check": {
+        "description": "The check name, as defined in ild.config.json.",
+        "type": "string"
+      },
+      "from": {
+        "description": "A tree hash, \"current\" or \"base\": where the comparison starts.",
+        "type": "string"
+      },
+      "to": {
+        "description": "A tree hash, \"current\" or \"base\": where it ends.",
+        "type": "string"
+      }
+    },
+    "required": [
+      "check",
+      "from",
+      "to"
+    ]
+  },
+  "list_tested_checks": {
+    "type": "object",
+    "properties": {
+      "check": {
+        "description": "Only this check. Default: every check.",
+        "type": [
+          "string",
+          "null"
+        ],
+        "default": null
+      }
+    }
   }
 }

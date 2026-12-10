@@ -47,6 +47,14 @@ public class RunChecksTests : IDisposable
             ["changes-once"] = new { command = $"echo x >> {Quote("changes-once.count")}; [ -f changed.txt ] || echo new > changed.txt" },
             ["changes-always"] = new { command = $"echo x >> {Quote("changes-always.count")}; echo $RANDOM >> churn.txt" },
             ["noisy"] = new { command = $"head -c 200 /dev/zero | tr '\\0' A; echo; while [ ! -f {Quote("go")} ]; do sleep 0.05; done; echo END" },
+            ["chatty"] = new { command = $"for i in 1 2 3 4 5 6 7 8 9 10; do echo \"line $i\"; done; echo \"error: boom\"; while [ ! -f {Quote("go")} ]; do sleep 0.05; done; echo finished" },
+            ["flaky"] = new
+            {
+                command = $"n=$(cat {Quote("flaky.count")} 2>/dev/null | wc -l); echo x >> {Quote("flaky.count")}; mkdir -p ignored; " +
+                    "if [ $((n % 2)) -eq 0 ]; then echo '<testsuites><testsuite name=\"s\"><testcase classname=\"c\" name=\"t\"><failure message=\"boom\"/></testcase></testsuite></testsuites>' > ignored/report.xml; exit 1; " +
+                    "else echo '<testsuites><testsuite name=\"s\"><testcase classname=\"c\" name=\"t\"/></testsuite></testsuites>' > ignored/report.xml; fi",
+                report = new { format = "junit", path = "ignored/report.xml" },
+            },
             ["junit-report"] = new { command = $"mkdir -p ignored; cp '{Path.Combine(AppContext.BaseDirectory, "Fixtures", "reports", "vitest-junit.xml")}' ignored/report.xml; exit 1", report = new { format = "junit", path = "ignored/*.xml" } },
             ["no-report"] = new { command = "exit 2", report = new { format = "junit", path = "ignored/report.xml" } },
             ["bad-report"] = new { command = "mkdir -p ignored; echo '<oops' > ignored/report.xml", report = new { format = "junit", path = "ignored/report.xml" } },
@@ -466,6 +474,143 @@ public class RunChecksTests : IDisposable
         Assert.Equal(2, Count("all"));
     }
 
+    private async Task WaitUntilFinishedAsync(RunChecks checks, Guid run, Guid executionId)
+        => await WaitForAsync(() => checks.ListAsync(run, ct: Ct).GetAwaiter().GetResult()
+            .Any(e => e.Id == executionId && e.State is CheckExecutionState.Passed or CheckExecutionState.Failed));
+
+    [Fact]
+    public async Task Starting_a_check_at_a_tree_with_a_stored_result_returns_it_as_cached_and_runs_nothing()
+    {
+        var run = NewRun();
+        var checks = Service();
+        var first = await checks.RunAsync(run, "all", ct: Ct);
+
+        var start = await checks.StartAsync(run, "all", ct: Ct);
+
+        Assert.True(start.Cached);
+        Assert.False(start.Joined);
+        Assert.Equal(first.Id, Assert.Single(start.Executions).Id);
+        Assert.Equal(1, Count("all"));
+    }
+
+    [Fact]
+    public async Task Starting_a_check_that_is_running_joins_it_and_returns_its_id_at_once()
+    {
+        var run = NewRun();
+        var checks = Service();
+
+        var first = await checks.StartAsync(run, "gated", ct: Ct);
+        await WaitForAsync(() => Count("gated") == 1);
+        var second = await checks.StartAsync(run, "gated", ct: Ct);
+
+        Assert.False(first.Joined);
+        Assert.True(second.Joined);
+        Assert.False(second.Cached);
+        Assert.Equal(first.Executions[0].Id, second.Executions[0].Id);
+        Assert.Single(await checks.ListAsync(run, "gated", Ct));
+        File.WriteAllText(Path.Combine(_outside, "go"), "");
+        await WaitUntilFinishedAsync(checks, run, first.Executions[0].Id);
+        Assert.Equal(1, Count("gated"));
+    }
+
+    [Fact]
+    public async Task Repeat_queues_more_attempts_at_the_same_tree_which_run_one_after_another_and_expose_a_flaky_test()
+    {
+        var run = NewRun();
+        var checks = Service();
+
+        var start = await checks.StartAsync(run, "flaky", repeat: 2, ct: Ct);
+
+        Assert.Equal(3, start.Executions.Count);
+        Assert.Equal(3, start.Executions.Select(e => e.Id).Distinct().Count());
+        await WaitUntilFinishedAsync(checks, run, start.Executions[^1].Id);
+        var attempts = await checks.ListAsync(run, "flaky", Ct);
+        Assert.Equal([1, 2, 3], attempts.Select(a => a.Attempt));
+        Assert.All(attempts, a => Assert.Equal(start.TreeHash, a.TreeHash));
+        Assert.Equal(3, Count("flaky"));
+        var summary = await checks.GetSummaryAsync(run, "flaky", start.TreeHash, Ct);
+        Assert.Equal("passed 1/3", summary.Description);
+        Assert.Equal(CheckTestStatus.Flaky, Assert.Single(summary.Tests).Status);
+    }
+
+    [Fact]
+    public async Task Cancelling_the_run_marks_the_queued_repeats_cancelled_too()
+    {
+        var run = NewRun();
+        var checks = Service();
+        var start = await checks.StartAsync(run, "hanging", repeat: 2, ct: Ct);
+        await WaitForAsync(() => Count("hanging") == 1);
+
+        await checks.CancelRunAsync(run);
+
+        await WaitForAsync(() => checks.ListAsync(run, "hanging", Ct).GetAwaiter().GetResult().All(e => e.State == CheckExecutionState.Cancelled));
+        Assert.Equal(3, (await checks.ListAsync(run, "hanging", Ct)).Count);
+        Assert.Equal(1, Count("hanging"));
+    }
+
+    [Fact]
+    public async Task An_unknown_check_is_refused_naming_the_defined_ones_and_the_defined_ones_are_listed()
+    {
+        var run = NewRun();
+        var checks = Service();
+
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => checks.StartAsync(run, "nope", ct: Ct));
+
+        Assert.Contains("all", error.Message);
+        Assert.Contains("gated", await checks.ListChecksAsync(run, Ct));
+    }
+
+    [Fact]
+    public async Task The_next_finish_signal_completes_when_an_execution_ends_not_before()
+    {
+        var run = NewRun();
+        var checks = Service();
+        var start = await checks.StartAsync(run, "gated", ct: Ct);
+        await WaitForAsync(() => Count("gated") == 1);
+        var signal = checks.NextFinishAsync(run);
+
+        Assert.False(signal.IsCompleted);
+        File.WriteAllText(Path.Combine(_outside, "go"), "");
+        await signal.WaitAsync(TimeSpan.FromSeconds(30), Ct);
+
+        await WaitUntilFinishedAsync(checks, run, start.Executions[0].Id);
+    }
+
+    [Fact]
+    public async Task The_base_tree_is_the_tree_of_origin_base_and_is_tested_only_if_the_run_ran_it()
+    {
+        var run = NewRun();
+        var checks = Service();
+        Git("update-ref", "refs/remotes/origin/main", "HEAD");
+        var baseTree = await checks.BaseTreeHashAsync(run, "all", Ct);
+        Assert.Equal(GitOutput("rev-parse", "HEAD^{tree}").Trim(), baseTree);
+        Assert.Equal(baseTree, await checks.CurrentTreeHashAsync(run, "all", Ct));
+        var onBase = await checks.RunAsync(run, "all", ct: Ct);
+
+        Edit("src/code.txt", "changed\n");
+        var current = await checks.CurrentTreeHashAsync(run, "all", Ct);
+        await checks.RunAsync(run, "all", ct: Ct);
+
+        Assert.NotEqual(baseTree, current);
+        Assert.Equal(baseTree, await checks.BaseTreeHashAsync(run, "all", Ct));
+        var tested = await checks.ListTestedAsync(run, ct: Ct);
+        Assert.Equal(["base"], Assert.Single(tested, t => t.TreeHash == baseTree).Labels);
+        Assert.Equal(["current"], Assert.Single(tested, t => t.TreeHash == current).Labels);
+        Assert.Equal(onBase.Id, Assert.Single(tested, t => t.TreeHash == baseTree).LatestExecutionId);
+        // The paths of a check apply to the base tree as they do to the current one.
+        Assert.NotEqual(baseTree, await checks.BaseTreeHashAsync(run, "scoped", Ct));
+    }
+
+    [Fact]
+    public async Task A_base_branch_the_worktree_does_not_know_cannot_be_hashed()
+    {
+        var run = NewRun();
+        var checks = Service();
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => checks.BaseTreeHashAsync(run, "all", Ct));
+        Assert.Empty(await checks.ListTestedAsync(run, ct: Ct));
+    }
+
     [Fact]
     public async Task Requests_for_a_check_already_running_at_the_same_tree_join_it()
     {
@@ -489,13 +634,17 @@ public class RunChecksTests : IDisposable
     }
 
     [Fact]
-    public async Task A_tree_that_changes_while_the_check_runs_discards_the_execution_and_runs_again()
+    public async Task A_tree_that_changes_while_the_check_runs_runs_the_same_execution_again_under_its_id()
     {
         var run = NewRun();
         var checks = Service();
+        var queued = (await checks.StartAsync(run, "changes-once", ct: Ct)).Executions[0];
 
-        var execution = await checks.RunAsync(run, "changes-once", ct: Ct);
+        await WaitForAsync(() => checks.ListAsync(run, "changes-once", Ct).GetAwaiter().GetResult() is [{ State: CheckExecutionState.Passed }]);
+        var execution = Assert.Single(await checks.ListAsync(run, "changes-once", Ct));
 
+        // The id handed out when the check was started is the one that ends with the result.
+        Assert.Equal(queued.Id, execution.Id);
         Assert.Equal(CheckExecutionState.Passed, execution.State);
         Assert.Equal(2, Count("changes-once"));
         Assert.Equal(1, execution.Attempt);

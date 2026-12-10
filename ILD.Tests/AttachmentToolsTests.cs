@@ -113,7 +113,7 @@ public class AttachmentToolsTests
             new[] { "delete_workitem_attachment", "get_workitem_attachment", "upload_workitem_attachment" },
             names.Where(n => n.Contains("attachment", StringComparison.OrdinalIgnoreCase)).OrderBy(n => n, StringComparer.Ordinal).ToArray());
         Assert.Equal(
-            new[] { "delete_workitem_attachment", "upload_workitem_attachment" },
+            new[] { "compare_checks", "delete_workitem_attachment", "get_check_log", "list_tested_checks", "run_checks", "search_check_log", "upload_workitem_attachment", "wait_for_checks" },
             ILD.McpServer.ExternalAgentTools.RunOnlyToolNames.OrderBy(n => n, StringComparer.Ordinal).ToArray());
     }
 }

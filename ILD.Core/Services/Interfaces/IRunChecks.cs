@@ -1,5 +1,6 @@
 using ILD.Core.Services.Implementations.Checks;
 using ILD.Data.Entities;
+using ILD.Data.Enums;
 
 namespace ILD.Core.Services.Interfaces;
 
@@ -20,6 +21,36 @@ public interface IRunChecks
     /// <exception cref="InvalidOperationException">The check is not defined or is invalid, could not be started, or the tree kept changing.</exception>
     /// <exception cref="OperationCanceledException">The run was cancelled while the check was waiting or running.</exception>
     Task<CheckExecution> RunAsync(Guid runId, string check, bool rerun = false, CancellationToken ct = default);
+
+    /// <summary>
+    /// Starts <paramref name="check"/> at the worktree as it is now and returns at once, without waiting for it: the
+    /// stored result for that tree and definition (a hit; nothing runs), the execution already running for it
+    /// (joined), or a new one, queued so that it has its id when this returns. <paramref name="repeat"/> more attempts
+    /// at the same tree are queued behind it and run one after another. Wait for them with <see cref="NextFinishAsync"/>
+    /// and <see cref="ListAsync"/>.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">The check is not defined or is invalid, or the worktree could not be hashed.</exception>
+    Task<CheckStart> StartAsync(Guid runId, string check, int repeat = 0, CancellationToken ct = default);
+
+    /// <summary>A task that completes the next time one of the run's executions ends (in any state). Take it before reading the executions' state, so an ending in between is not missed.</summary>
+    Task NextFinishAsync(Guid runId);
+
+    /// <summary>The names of the checks the run's repository defines, in the order its config gives.</summary>
+    Task<IReadOnlyList<string>> ListChecksAsync(Guid runId, CancellationToken ct = default);
+
+    /// <summary>The tree hash a check would be run at now (its paths applied), uncommitted changes included.</summary>
+    Task<string> CurrentTreeHashAsync(Guid runId, string check, CancellationToken ct = default);
+
+    /// <summary>
+    /// The tree hash of <c>origin/&lt;base&gt;</c> for the check, the base being the run's base branch (or the repository's
+    /// default). ILD never checks the base out: this only names its tree, so a result exists for it only if the run
+    /// happened to run the check at that tree.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">The base branch is not known to the worktree.</exception>
+    Task<string> BaseTreeHashAsync(Guid runId, string check, CancellationToken ct = default);
+
+    /// <summary>The trees the run has run its checks at (of one check when <paramref name="check"/> is set), each labelled <c>current</c> and <c>base</c> where it is the tree of the worktree now or of the base branch.</summary>
+    Task<IReadOnlyList<CheckTestedTree>> ListTestedAsync(Guid runId, string? check = null, CancellationToken ct = default);
 
     /// <summary>Every attempt of the run's checks, oldest first; of one check when <paramref name="check"/> is set.</summary>
     Task<IReadOnlyList<CheckExecution>> ListAsync(Guid runId, string? check = null, CancellationToken ct = default);
@@ -43,3 +74,15 @@ public interface IRunChecks
     /// <summary>Lets go of what is held for a run that has ended or been deleted. Nothing is killed: a run with a check still running keeps its state.</summary>
     void ReleaseRun(Guid runId);
 }
+
+/// <summary>
+/// What <see cref="IRunChecks.StartAsync"/> began: <see cref="Executions"/> is the attempt that was joined, found or
+/// queued, then the repeats behind it, so the last one ends last. <see cref="Cached"/> is true when the first is a
+/// stored result and nothing was started for it; <see cref="Joined"/> when it was already running.
+/// </summary>
+public sealed record CheckStart(IReadOnlyList<CheckExecution> Executions, string TreeHash, bool Cached, bool Joined);
+
+/// <summary>A tree a check was run at: its latest attempt, and how the finished attempts at the latest definition did.</summary>
+public sealed record CheckTestedTree(
+    string Check, string TreeHash, IReadOnlyList<string> Labels, Guid LatestExecutionId, CheckExecutionState State,
+    int Attempts, int PassedAttempts, DateTime LastAt);
