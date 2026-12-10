@@ -909,7 +909,10 @@ export interface RunCheckRequestEntry {
 export interface RunCheckRequest {
   eventId: number;
   timestamp: string;
-  source: "node" | "agent";
+  /** Null when the record could not be read; `error` says why. */
+  source: "node" | "agent" | null;
+  /** Why the record of this request could not be read; its checks are then empty. */
+  error: string | null;
   checks: RunCheckRequestEntry[];
 }
 

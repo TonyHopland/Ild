@@ -4,7 +4,6 @@ using ILD.Data.Entities;
 using ILD.Data.Enums;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Logging.Abstractions;
 
 namespace ILD.Core.Services.Implementations.Executors;
 
@@ -42,8 +41,8 @@ public sealed class CheckNodeExecutor : INodeExecutor
 
         var (starts, startError) = await StartAsync(checks, ctx.Run.Id, names, ct);
         await CheckRequest.From(CheckRequest.Node, starts).RecordAsync(
-            ctx.Services.GetService<IEventLogService>(), ctx.Run.Id, ctx.Node.Id,
-            ctx.Services.GetService<ILogger<CheckNodeExecutor>>() ?? (ILogger)NullLogger.Instance);
+            ctx.Services.GetRequiredService<IEventLogService>(), ctx.Run.Id, ctx.Node.Id,
+            ctx.Services.GetRequiredService<ILogger<CheckNodeExecutor>>());
         var ids = starts.Select(s => s.Executions[^1].Id).ToList();
         // What was started is waited for even when a later check could not start: it runs on, and its result is part of the answer.
         await WaitAsync(checks, ctx.Run.Id, ids, ct);

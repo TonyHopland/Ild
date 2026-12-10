@@ -79,15 +79,11 @@ describe("the run's Checks section", () => {
     render(<RunChecksSection runId="run-1" progress="a" />);
     fireEvent.click(await screen.findByRole("button", { name: /Checks \(2\)/ }));
 
-    expect(screen.getByText("unit")).toBeTruthy();
-    expect(screen.getByText("passed")).toBeTruthy();
-    expect(screen.getByText("attempt 1")).toBeTruthy();
-    expect(screen.getAllByText("0123456789ab")).toHaveLength(2);
-    expect(screen.getByText("1m 5s")).toBeTruthy();
-    expect(screen.getByText("lint")).toBeTruthy();
-    expect(screen.getByText("failed")).toBeTruthy();
-    expect(screen.getByText("attempt 2")).toBeTruthy();
-    expect(screen.getByText("7s")).toBeTruthy();
+    const rows = [...document.querySelectorAll(".wiv2-run-entry-head")].map((r) => r.textContent);
+    expect(rows).toEqual([
+      "unitpassedattempt 1 · tree 0123456789ab · 1m 5sLog",
+      "lintfailedattempt 2 · tree 0123456789ab · 7sLog",
+    ]);
   });
 
   test("shows the log of an execution when asked, and hides it again", async () => {
@@ -258,6 +254,7 @@ function request(
     eventId: 10,
     timestamp: "2025-01-01T00:00:00Z",
     source: "agent",
+    error: null,
     checks: checks.map((c) => ({
       check: c.check,
       treeHash: "0123456789abcdef0123456789abcdef01234567",
@@ -280,6 +277,18 @@ function card(
 const headline = () => screen.getByRole("button", { expanded: false });
 
 describe("a test run card", () => {
+  test("whose record could not be read says so instead of disappearing", () => {
+    card([execution()], {
+      ...request([]),
+      source: null,
+      error: "The record of this test run could not be read: bad",
+    });
+
+    expect(screen.getByLabelText("Test run").textContent).toContain("Test run could not be read");
+    expect(screen.getByText("The record of this test run could not be read: bad")).toBeTruthy();
+    expect(screen.queryByText("Tests passed")).toBeNull();
+  });
+
   test("while running shows the check queued or running, how long it has run and its latest line", () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2025-01-01T00:00:42Z"));

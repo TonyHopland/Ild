@@ -205,31 +205,83 @@ export function CheckLog({ runId, executionId }: { runId: string; executionId: s
   );
 }
 
-function ExecutionRow({ runId, execution }: { runId: string; execution: RunCheckExecution }) {
+function TestList({
+  title,
+  tests,
+}: {
+  title: string;
+  tests: { name: string; message: string | null; description?: string }[];
+}) {
+  if (tests.length === 0) return null;
+  return (
+    <div className="wiv2-check-tests">
+      <div className="wiv2-check-tests-title">{title}</div>
+      {tests.map((test) => (
+        <div key={test.name} className="wiv2-check-test">
+          <code>{test.name}</code>
+          {test.description && (
+            <>
+              {" "}
+              <span className="wiv2-run-entry-meta">{test.description}</span>
+            </>
+          )}
+          {test.message && <pre className="wiv2-node-pre">{test.message}</pre>}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/**
+ * One execution: its check, state, attempt and tree, and why it could not run.
+ * The Runs tab lists it with its counts and duration and the log a click away;
+ * an opened test run card (`details`) adds the exit code, the report's problem,
+ * the failed and flaky tests, and shows the log at once.
+ */
+function ExecutionRow({
+  runId,
+  execution,
+  details = false,
+}: {
+  runId: string;
+  execution: RunCheckExecution;
+  details?: boolean;
+}) {
   const [open, setOpen] = useState(false);
-  const counts = testCounts(execution);
+  const counts = details ? null : testCounts(execution);
+  const showLog = details || open;
   return (
     <div className="wiv2-run-entry">
       <div className="wiv2-run-entry-head">
         <span className="wiv2-run-entry-name">{execution.check}</span>
         <StateBadge state={execution.state} />
         {counts && <span className="wiv2-check-counts">{counts}</span>}
-        <span className="wiv2-run-entry-meta">attempt {execution.attempt}</span>
-        <code className="wiv2-run-entry-meta" title={execution.treeHash}>
-          {shortTree(execution.treeHash)}
-        </code>
-        <span className="wiv2-run-entry-meta">{duration(execution)}</span>
-        <button
-          type="button"
-          className="btn btn-sm btn-secondary"
-          onClick={() => setOpen(!open)}
-          aria-label={`${open ? "Hide" : "Show"} log of ${execution.check} attempt ${execution.attempt}`}
-        >
-          {open ? "Hide log" : "Log"}
-        </button>
+        <span className="wiv2-run-entry-meta">
+          attempt {execution.attempt} · tree{" "}
+          <code title={execution.treeHash}>{shortTree(execution.treeHash)}</code>
+          {details && execution.exitCode !== null && ` · exit ${execution.exitCode}`}
+          {!details && duration(execution) && ` · ${duration(execution)}`}
+        </span>
+        {!details && (
+          <button
+            type="button"
+            className="btn btn-sm btn-secondary"
+            onClick={() => setOpen(!open)}
+            aria-label={`${open ? "Hide" : "Show"} log of ${execution.check} attempt ${execution.attempt}`}
+          >
+            {open ? "Hide log" : "Log"}
+          </button>
+        )}
       </div>
       {execution.error && <div className="wiv2-node-error">{execution.error}</div>}
-      {open && <CheckLog runId={runId} executionId={execution.id} />}
+      {details && (
+        <>
+          {execution.reportError && <div className="wiv2-run-hint">{execution.reportError}</div>}
+          <TestList title="Failed tests" tests={execution.failedTests} />
+          <TestList title="Flaky tests" tests={execution.flakyTests} />
+        </>
+      )}
+      {showLog && <CheckLog key={execution.state} runId={runId} executionId={execution.id} />}
     </div>
   );
 }
@@ -350,48 +402,6 @@ function CheckSummaryLine({ check }: { check: RequestedCheck }) {
   );
 }
 
-function ExecutionDetails({ runId, execution }: { runId: string; execution: RunCheckExecution }) {
-  return (
-    <div className="wiv2-run-entry">
-      <div className="wiv2-run-entry-head">
-        <span className="wiv2-run-entry-name">{execution.check}</span>
-        <StateBadge state={execution.state} />
-        <span className="wiv2-run-entry-meta">
-          attempt {execution.attempt} · tree{" "}
-          <code title={execution.treeHash}>{shortTree(execution.treeHash)}</code>
-          {execution.exitCode !== null && ` · exit ${execution.exitCode}`}
-        </span>
-      </div>
-      {execution.error && <div className="wiv2-node-error">{execution.error}</div>}
-      {execution.reportError && <div className="wiv2-run-hint">{execution.reportError}</div>}
-      {execution.failedTests.length > 0 && (
-        <div className="wiv2-check-tests">
-          <div className="wiv2-check-tests-title">Failed tests</div>
-          {execution.failedTests.map((test) => (
-            <div key={test.name} className="wiv2-check-test">
-              <code>{test.name}</code>
-              {test.message && <pre className="wiv2-node-pre">{test.message}</pre>}
-            </div>
-          ))}
-        </div>
-      )}
-      {execution.flakyTests.length > 0 && (
-        <div className="wiv2-check-tests">
-          <div className="wiv2-check-tests-title">Flaky tests</div>
-          {execution.flakyTests.map((test) => (
-            <div key={test.name} className="wiv2-check-test">
-              <code>{test.name}</code>{" "}
-              <span className="wiv2-run-entry-meta">{test.description}</span>
-              {test.message && <pre className="wiv2-node-pre">{test.message}</pre>}
-            </div>
-          ))}
-        </div>
-      )}
-      <CheckLog key={execution.state} runId={runId} executionId={execution.id} />
-    </div>
-  );
-}
-
 /**
  * One request to run checks (a Check node, or an agent's run_checks) as the
  * Action thread shows it: at a glance whether the tests passed, each check's
@@ -407,6 +417,18 @@ export function CheckRunCard({
   request: RunCheckRequest;
   view: RunChecksView;
 }) {
+  // The server could not read what was requested: the test run still happened, so it shows as one that cannot be read.
+  if (request.error)
+    return (
+      <div className="wiv2-check-card wiv2-check-card-error" aria-label="Test run">
+        <div className="wiv2-check-line">
+          <span className="wiv2-check-state wiv2-check-state-error">
+            Test run could not be read
+          </span>
+        </div>
+        <div className="wiv2-run-hint">{request.error}</div>
+      </div>
+    );
   const checks = requestedChecks(request, view);
   const overall = overallState(checks);
   const warnings: RunCheckWarning[] = checks.flatMap((c) => {
@@ -452,7 +474,7 @@ export function CheckRunCard({
       >
         {checks.flatMap((c) =>
           c.executions.map((execution) => (
-            <ExecutionDetails key={execution.id} runId={runId} execution={execution} />
+            <ExecutionRow key={execution.id} runId={runId} execution={execution} details />
           )),
         )}
       </Collapsible>

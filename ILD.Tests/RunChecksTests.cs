@@ -703,7 +703,7 @@ public class RunChecksTests : IDisposable
         var row = Assert.Single(await checks.ListAsync(run, ct: Ct));
         Assert.Equal(start.Executions[0].Id, row.Id);
         Assert.Contains("not a directory", row.Error);
-        var report = Assert.Single((await new ILD.Api.Services.CheckReports(checks).WaitAsync(run, [row.Id], null, 0, Ct)).Checks);
+        var report = Assert.Single((await new ILD.Api.Services.CheckReports(checks, Mock.Of<IEventLogService>(), NullLogger<ILD.Api.Services.CheckReports>.Instance).WaitAsync(run, [row.Id], null, 0, Ct)).Checks);
         Assert.Equal("error", report.State);
         Assert.Contains("not a directory", report.Error);
     }
@@ -730,7 +730,7 @@ public class RunChecksTests : IDisposable
         Assert.Equal(first.Executions[0].Id, row.SupersededById);
         Assert.Null(row.Error);
         Assert.Equal(1, Count("gated"));
-        var report = Assert.Single((await new ILD.Api.Services.CheckReports(checks).WaitAsync(run, [row.Id], null, 0, Ct)).Checks);
+        var report = Assert.Single((await new ILD.Api.Services.CheckReports(checks, Mock.Of<IEventLogService>(), NullLogger<ILD.Api.Services.CheckReports>.Instance).WaitAsync(run, [row.Id], null, 0, Ct)).Checks);
         Assert.Equal((first.Executions[0].Id, "passed"), (report.ExecutionId, report.State));
         Assert.DoesNotContain(await checks.ListTestedAsync(run, ct: Ct), t => t.LatestExecutionId == row.Id);
     }
@@ -740,7 +740,7 @@ public class RunChecksTests : IDisposable
     {
         var run = NewRun();
         var checks = Service();
-        var reports = new ILD.Api.Services.CheckReports(checks);
+        var reports = new ILD.Api.Services.CheckReports(checks, Mock.Of<IEventLogService>(), NullLogger<ILD.Api.Services.CheckReports>.Instance);
         var start = await checks.StartAsync(run, "chatty", ct: Ct);
         var id = start.Executions[0].Id;
         await WaitForAsync(() => checks.ReadLogAsync(run, id, Ct).GetAwaiter().GetResult()?.Contains("error: boom") == true);

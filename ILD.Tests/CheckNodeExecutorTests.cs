@@ -4,7 +4,10 @@ using ILD.Core.Services.Implementations.Executors;
 using ILD.Core.Services.Interfaces;
 using ILD.Data.Entities;
 using ILD.Data.Enums;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 
 namespace ILD.Tests;
@@ -60,9 +63,11 @@ public class CheckNodeExecutorTests
     {
         node ??= new LoopNode { Id = Guid.NewGuid(), NodeType = NodeType.Check, Config = JsonSerializer.Serialize(config ?? new { }) };
         var run = new LoopRun { Id = Guid.NewGuid(), WorkItemId = "WI-1", PreviousNodeOutput = "developer summary" };
-        var collection = new ServiceCollection().AddSingleton(fixture.Checks.Object);
-        if (events is not null) collection.AddSingleton(events);
-        var services = collection.BuildServiceProvider();
+        var services = new ServiceCollection()
+            .AddSingleton(fixture.Checks.Object)
+            .AddSingleton(events ?? Mock.Of<IEventLogService>())
+            .AddSingleton<ILogger<CheckNodeExecutor>>(NullLogger<CheckNodeExecutor>.Instance)
+            .BuildServiceProvider();
         var outcomes = new List<NodeOutcome>();
         await foreach (var o in new CheckNodeExecutor().ExecuteAsync(new NodeExecutionContext(run, node, services, CancellationToken.None)))
             outcomes.Add(o);
@@ -323,8 +328,20 @@ public class CheckNodeExecutorTests
         var fixture = new Fixture("unit").Ended("unit", CheckExecutionState.Passed);
         var events = new Mock<IEventLogService>();
         events.Setup(e => e.AppendAsync(It.IsAny<Guid>(), It.IsAny<EventType>(), It.IsAny<string>(), It.IsAny<Guid?>(), It.IsAny<Guid?>(), It.IsAny<string?>()))
-            .ThrowsAsync(new InvalidOperationException("store down"));
+            .ThrowsAsync(new DbUpdateException("store down"));
 
         Succeeded(await RunAsync(fixture, events: events.Object));
+    }
+
+    [Fact]
+    public async Task A_record_that_fails_for_a_reason_other_than_the_database_is_not_hidden()
+    {
+        var fixture = new Fixture("unit").Ended("unit", CheckExecutionState.Passed);
+        var events = new Mock<IEventLogService>();
+        events.Setup(e => e.AppendAsync(It.IsAny<Guid>(), It.IsAny<EventType>(), It.IsAny<string>(), It.IsAny<Guid?>(), It.IsAny<Guid?>(), It.IsAny<string?>()))
+            .ThrowsAsync(new InvalidOperationException("a bug"));
+
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => RunAsync(fixture, events: events.Object));
+        Assert.Equal("a bug", error.Message);
     }
 }

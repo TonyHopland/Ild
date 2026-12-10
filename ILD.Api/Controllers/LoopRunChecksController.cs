@@ -1,3 +1,4 @@
+using System.Text.Json;
 using ILD.Api.Services;
 using ILD.Core.Services.Implementations.Checks;
 using ILD.Core.Services.Interfaces;
@@ -16,10 +17,9 @@ namespace ILD.Api.Controllers;
 [ApiController]
 [Route("api/v1/loopruns/{id}/checks")]
 public class LoopRunChecksController(
-    IRunChecks checks, ILoopRunStore runs, ICheckExecutionStore executionStore, IEventLogStore events) : ControllerBase
+    IRunChecks checks, ILoopRunStore runs, ICheckExecutionStore executionStore, IEventLogStore events,
+    ILogger<LoopRunChecksController> logger) : ControllerBase
 {
-    private const int MaxLastLineChars = 300;
-
     [HttpGet]
     public async Task<IActionResult> Get(string id, CancellationToken ct)
     {
@@ -81,20 +81,22 @@ public class LoopRunChecksController(
                     lastLine,
                 };
             }),
-            requests = requested.Select(r => (Event: r, Request: CheckRequest.Parse(r.Data)))
-                .Where(r => r.Request is not null)
+            requests = requested.Select(r => (Event: r, Read: ReadRequest(runId, r)))
                 .Select(r => new
                 {
                     eventId = r.Event.Id,
                     timestamp = r.Event.Timestamp,
-                    source = r.Request!.Source,
-                    checks = r.Request.Checks.Select(c => new
+                    source = r.Read.Request?.Source,
+                    error = r.Read.Error,
+                    checks = (r.Read.Request?.Checks ?? []).Select(c => new
                     {
                         check = c.Check,
                         treeHash = c.TreeHash,
                         cached = c.Cached,
                         joined = c.Joined,
-                        executionIds = c.ExecutionIds.Select(e => Holder(byId, e)).Distinct(),
+                        executionIds = c.ExecutionIds
+                            .Select(e => byId.TryGetValue(e, out var row) ? CheckReports.Superseding(row, byId).Id : e)
+                            .Distinct(),
                     }),
                 }),
             currentError,
@@ -122,13 +124,21 @@ public class LoopRunChecksController(
         }
     }
 
-    /// <summary>An execution that was not run because its tree already had a result is answered by the execution that holds it.</summary>
-    private static Guid Holder(Dictionary<Guid, CheckExecution> byId, Guid id)
+    /// <summary>
+    /// The request an event records. One that cannot be read is logged and answered with the reason, so its test run
+    /// shows as unreadable rather than as no test run at all.
+    /// </summary>
+    private (CheckRequest? Request, string? Error) ReadRequest(Guid runId, EventLog entry)
     {
-        var seen = new HashSet<Guid>();
-        while (byId.TryGetValue(id, out var row) && row.SupersededById is { } holder && seen.Add(id))
-            id = holder;
-        return id;
+        try
+        {
+            return (CheckRequest.Parse(entry.Data), null);
+        }
+        catch (JsonException ex)
+        {
+            logger.LogError(ex, "The checks requested in event {EventId} of run {RunId} could not be read", entry.Id, runId);
+            return (null, $"The record of this test run could not be read: {ex.Message}");
+        }
     }
 
     private sealed record TreeResults(CheckSummary Summary, Dictionary<Guid, List<CheckTestResult>> Tests);
@@ -159,11 +169,9 @@ public class LoopRunChecksController(
         var progress = new Dictionary<Guid, (int, string?)>();
         foreach (var e in executions.Where(e => e.State == CheckExecutionState.Running))
         {
-            var lines = (await checks.ReadLogAsync(runId, e.Id, ct) ?? "")
-                .Split('\n').Select(l => l.TrimEnd('\r')).ToList();
-            if (lines[^1].Length == 0) lines.RemoveAt(lines.Count - 1);
+            var lines = CheckReports.Lines(await checks.ReadLogAsync(runId, e.Id, ct));
             var last = lines.LastOrDefault(l => l.Trim().Length > 0)?.Trim();
-            progress[e.Id] = (lines.Count, last is { Length: > MaxLastLineChars } ? last[..MaxLastLineChars] + "…" : last);
+            progress[e.Id] = (lines.Count, last is null ? null : CheckReports.Clip(last));
         }
         return progress;
     }

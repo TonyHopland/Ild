@@ -1289,6 +1289,7 @@ describe("test runs in the thread", () => {
           eventId: 6,
           timestamp: "2026-09-24T09:06:00Z",
           source: "agent",
+          error: null,
           checks: [
             { check: "unit", treeHash: "t", cached: false, joined: false, executionIds: ["e1"] },
           ],
@@ -1297,6 +1298,7 @@ describe("test runs in the thread", () => {
           eventId: 10,
           timestamp: "2026-09-24T09:10:00Z",
           source: "node",
+          error: null,
           checks: [
             { check: "unit", treeHash: "t", cached: false, joined: false, executionIds: ["e2"] },
           ],

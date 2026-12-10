@@ -7,6 +7,7 @@ using ILD.Data.Entities;
 using ILD.Data.Enums;
 using ILD.Data.Stores.Interfaces;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 
 namespace ILD.Tests;
@@ -32,9 +33,9 @@ public class LoopRunChecksControllerTests
         _events.Setup(e => e.GetByRunIdAfterAsync(RunId, 0, long.MaxValue, It.IsAny<IReadOnlyCollection<EventType>>())).ReturnsAsync([]);
     }
 
-    private LoopRunChecksController Controller() => new(_checks.Object, _runs.Object, _store.Object, _events.Object);
+    private LoopRunChecksController Controller() => new(_checks.Object, _runs.Object, _store.Object, _events.Object, NullLogger<LoopRunChecksController>.Instance);
 
-    private CheckReports Reports() => new(_checks.Object);
+    private CheckReports Reports() => new(_checks.Object, Mock.Of<IEventLogService>(), NullLogger<CheckReports>.Instance);
 
     private static JsonElement Json(IActionResult result)
         => JsonSerializer.SerializeToElement(Assert.IsType<OkObjectResult>(result).Value, new JsonSerializerOptions(JsonSerializerDefaults.Web));
@@ -133,12 +134,36 @@ public class LoopRunChecksControllerTests
     }
 
     private void Requested(long eventId, CheckRequest request)
+        => RequestedData((eventId, JsonSerializer.Serialize(request, new JsonSerializerOptions(JsonSerializerDefaults.Web))));
+
+    private void RequestedData(params (long EventId, string Data)[] entries)
         => _events.Setup(e => e.GetByRunIdAfterAsync(RunId, 0, long.MaxValue, It.Is<IReadOnlyCollection<EventType>>(t => t.Single() == EventType.ChecksRequested)))
-            .ReturnsAsync([new EventLog
+            .ReturnsAsync(entries.Select(entry => new EventLog
             {
-                Id = eventId, LoopRunId = RunId, EventType = EventType.ChecksRequested, Timestamp = new DateTime(2025, 1, 1, 0, 0, 0, DateTimeKind.Utc),
-                Data = JsonSerializer.Serialize(request, new JsonSerializerOptions(JsonSerializerDefaults.Web)),
-            }]);
+                Id = entry.EventId, LoopRunId = RunId, EventType = EventType.ChecksRequested, Timestamp = new DateTime(2025, 1, 1, 0, 0, 0, DateTimeKind.Utc),
+                Data = entry.Data,
+            }).ToList());
+
+    [Fact]
+    public async Task A_request_whose_record_cannot_be_read_is_listed_with_the_reason_not_dropped()
+    {
+        var row = Row(CheckExecutionState.Passed);
+        Executions(row);
+        var good = new CheckRequest(CheckRequest.Node, [new CheckRequestEntry("unit", Tree, Cached: false, Joined: false, [row.Id])]);
+        RequestedData((7, "{not json"), (8, "null"), (9, JsonSerializer.Serialize(good, new JsonSerializerOptions(JsonSerializerDefaults.Web))));
+
+        var requests = Json(await Controller().Get(RunId.ToString(), CancellationToken.None)).GetProperty("requests").EnumerateArray().ToList();
+
+        Assert.Equal([7, 8, 9], requests.Select(r => r.GetProperty("eventId").GetInt64()));
+        foreach (var broken in requests.Take(2))
+        {
+            Assert.StartsWith("The record of this test run could not be read", broken.GetProperty("error").GetString());
+            Assert.Equal(JsonValueKind.Null, broken.GetProperty("source").ValueKind);
+            Assert.Empty(broken.GetProperty("checks").EnumerateArray());
+        }
+        Assert.Equal(JsonValueKind.Null, requests[2].GetProperty("error").ValueKind);
+        Assert.Equal("node", requests[2].GetProperty("source").GetString());
+    }
 
     [Fact]
     public async Task Lists_each_request_with_its_checks_and_the_executions_that_answered_them()
