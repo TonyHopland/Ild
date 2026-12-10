@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<testsuites name="vitest tests" tests="3" failures="1" errors="0" time="0.04087407">
+    <testsuite name="src/sample.test.ts" timestamp="2026-12-10T06:15:11.254Z" hostname="runner" tests="3" failures="1" errors="0" skipped="1" time="0.04087407">
+        <testcase classname="src/sample.test.ts" name="math &gt; adds" time="0.006669235">
+        </testcase>
+        <testcase classname="src/sample.test.ts" name="math &gt; fails on purpose" time="0.027017585">
+            <failure message="expected 2 to be 3 // Object.is equality" type="AssertionError">
+AssertionError: expected 2 to be 3 // Object.is equality
+
+- Expected
++ Received
+
+- 3
++ 2
+
+ ❯ src/sample.test.ts:4:48
+            </failure>
+        </testcase>
+        <testcase classname="src/sample.test.ts" name="math &gt; is skipped" time="0">
+            <skipped/>
+        </testcase>
+    </testsuite>
+</testsuites>

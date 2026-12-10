@@ -39,7 +39,8 @@ public sealed class CheckExecutionStore(AppDbContext db) : ICheckExecutionStore
         return execution;
     }
 
-    public async Task<CheckExecution?> FinishAsync(Guid id, CheckExecutionState state, int? exitCode, CancellationToken ct = default)
+    public async Task<CheckExecution?> FinishAsync(Guid id, CheckExecutionState state, int? exitCode, CancellationToken ct = default,
+        IReadOnlyList<CheckTestResult>? results = null, string? reportError = null)
     {
         var execution = await db.CheckExecutions.FirstOrDefaultAsync(c => c.Id == id, ct);
         if (execution is null || execution.State is CheckExecutionState.Passed or CheckExecutionState.Failed or CheckExecutionState.Cancelled)
@@ -47,7 +48,26 @@ public sealed class CheckExecutionStore(AppDbContext db) : ICheckExecutionStore
         execution.State = state;
         execution.ExitCode = exitCode;
         execution.EndedAt = DateTime.UtcNow;
-        await db.SaveChangesAsync(ct);
+        execution.ReportError = reportError;
+        foreach (var result in results ?? [])
+        {
+            result.Id = Guid.NewGuid();
+            result.CheckExecutionId = id;
+            db.CheckTestResults.Add(result);
+        }
+
+        try
+        {
+            await db.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateException ex) when (results is { Count: > 0 })
+        {
+            // The report is a bonus: the check's own result is saved without it.
+            foreach (var entry in db.ChangeTracker.Entries<CheckTestResult>().Where(e => e.State == EntityState.Added).ToList())
+                entry.State = EntityState.Detached;
+            execution.ReportError = $"Could not store the test report: {ex.InnerException?.Message ?? ex.Message}";
+            await db.SaveChangesAsync(ct);
+        }
         return execution;
     }
 
@@ -65,6 +85,15 @@ public sealed class CheckExecutionStore(AppDbContext db) : ICheckExecutionStore
         => await db.CheckExecutions.AsNoTracking()
             .Where(c => c.LoopRunId == loopRunId && (check == null || c.Check == check))
             .OrderBy(c => c.StartedAt)
+            .ToListAsync(ct);
+
+
+    public async Task<IReadOnlyList<CheckExecution>> ListWithResultsAsync(Guid loopRunId, string check, string treeHash, CancellationToken ct = default)
+        => await db.CheckExecutions.AsNoTracking()
+            .Include(c => c.TestResults)
+            .Where(c => c.LoopRunId == loopRunId && c.Check == check && c.TreeHash == treeHash
+                && (c.State == CheckExecutionState.Passed || c.State == CheckExecutionState.Failed))
+            .OrderBy(c => c.DefinitionHash).ThenBy(c => c.Attempt)
             .ToListAsync(ct);
 
     public async Task DeleteAsync(Guid id, CancellationToken ct = default)

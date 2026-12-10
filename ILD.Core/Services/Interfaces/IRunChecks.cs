@@ -1,3 +1,4 @@
+using ILD.Core.Services.Implementations.Checks;
 using ILD.Data.Entities;
 
 namespace ILD.Core.Services.Interfaces;
@@ -22,6 +23,16 @@ public interface IRunChecks
 
     /// <summary>Every attempt of the run's checks, oldest first; of one check when <paramref name="check"/> is set.</summary>
     Task<IReadOnlyList<CheckExecution>> ListAsync(Guid runId, string? check = null, CancellationToken ct = default);
+
+    /// <summary>How the attempts at the tree did (<c>passed 4/5</c>) and each test across them, flaky ones included, at the check's latest definition there.</summary>
+    Task<CheckSummary> GetSummaryAsync(Guid runId, string check, string treeHash, CancellationToken ct = default);
+
+    /// <summary>
+    /// Which tests started failing, started passing, fail at both trees, or are flaky at either, between two trees the
+    /// check was run at. A test fails at a tree when it failed in every attempt there.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">The check has no finished execution at one of the trees.</exception>
+    Task<CheckComparison> CompareAsync(Guid runId, string check, string fromHash, string toHash, CancellationToken ct = default);
 
     /// <summary>The log of an execution of the run, readable while it runs; null when there is none.</summary>
     Task<string?> ReadLogAsync(Guid runId, Guid executionId, CancellationToken ct = default);

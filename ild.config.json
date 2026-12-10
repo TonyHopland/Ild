@@ -71,7 +71,7 @@
   "checks": {
     "frontend": {
       "cwd": "frontend",
-      "command": "vp test --run",
+      "command": "vp test --run --reporter=default --reporter=junit --outputFile.junit=test-results.xml",
       "paths": ["frontend/**", "package.json", "pnpm-lock.yaml", "pnpm-workspace.yaml", "vite.config.ts"],
       "aliases": ["vp test --run"],
       "report": { "format": "junit", "path": "frontend/test-results.xml" }
