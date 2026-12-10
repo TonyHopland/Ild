@@ -37,7 +37,9 @@ function execution(overrides: Partial<RunCheckExecution> = {}): RunCheckExecutio
     testCounts: null,
     failedTests: [],
     attempts: null,
+    attemptCount: 0,
     flakyTests: [],
+    warnings: [],
     lineCount: null,
     lastLine: null,
     ...overrides,
@@ -199,6 +201,50 @@ describe("the run's Checks section", () => {
     expect(await screen.findByText("passed")).toBeTruthy();
     expect(getChecks).toHaveBeenCalledTimes(2);
   });
+
+  test("of the current run is read again while a check runs", async () => {
+    vi.useFakeTimers();
+    try {
+      vi.spyOn(loopRunService, "getChecks")
+        .mockResolvedValueOnce(
+          view({ executions: [execution({ state: "running", durationSeconds: null })] }),
+        )
+        .mockResolvedValue(view({ executions: [execution()] }));
+
+      render(<RunChecksSection runId="run-1" progress="a" live />);
+      await act(async () => {});
+      fireEvent.click(screen.getByRole("button", { name: /Checks \(1\)/ }));
+      expect(screen.getByText("running")).toBeTruthy();
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(CHECKS_POLL_MS);
+      });
+
+      expect(screen.getByText("passed")).toBeTruthy();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test("reads an open log of a running check again as it grows", async () => {
+    const running = (lineCount: number) =>
+      view({
+        executions: [execution({ state: "running", durationSeconds: null, lineCount })],
+      });
+    const getChecks = vi.spyOn(loopRunService, "getChecks").mockResolvedValue(running(1));
+    vi.spyOn(loopRunService, "getCheckLog")
+      .mockResolvedValueOnce(logPage("line 1"))
+      .mockResolvedValue(logPage("line 1\nline 2", { totalLines: 2, lastLine: 2 }));
+
+    const { rerender } = render(<RunChecksSection runId="run-1" progress="a" />);
+    fireEvent.click(await screen.findByRole("button", { name: /Checks \(1\)/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Show log of unit attempt 1" }));
+    expect(await screen.findByText("line 1")).toBeTruthy();
+
+    getChecks.mockResolvedValue(running(2));
+    rerender(<RunChecksSection runId="run-1" progress="b" />);
+
+    expect(await screen.findByText(/line 1\s+line 2/)).toBeTruthy();
+  });
 });
 
 describe("the warnings shown at an approval", () => {
@@ -341,6 +387,15 @@ describe("a test run card", () => {
     expect(screen.getByLabelText("Test run").classList).toContain("wiv2-check-card-passed");
   });
 
+  test("leaves out the attempts when there was only one", () => {
+    card(
+      [execution({ attempts: "passed 1/1", attemptCount: 1 })],
+      request([{ check: "unit", executionIds: ["exec-1"] }]),
+    );
+
+    expect(screen.queryByText("passed 1/1")).toBeNull();
+  });
+
   test("failed says so per check and overall, with the attempts when there were several", () => {
     card(
       [
@@ -351,6 +406,7 @@ describe("a test run card", () => {
           state: "failed",
           testCounts: { passed: 11, failed: 1, skipped: 0 },
           attempts: "passed 1/2",
+          attemptCount: 2,
         }),
       ],
       request([{ check: "unit", executionIds: ["exec-1", "exec-2"] }]),
@@ -396,7 +452,9 @@ describe("a test run card", () => {
       [
         execution({
           attempts: "passed 2/3",
+          attemptCount: 3,
           flakyTests: [{ name: "Calc.Rounds", description: "failed 1/3", message: "off by one" }],
+          warnings: ["flaky tests: Calc.Rounds (failed 1/3)"],
         }),
       ],
       request([{ check: "unit", executionIds: ["exec-1"] }]),
@@ -503,6 +561,31 @@ describe("a live run's checks", () => {
         await vi.advanceTimersByTimeAsync(CHECKS_POLL_MS * 3);
       });
       expect(getChecks).toHaveBeenCalledTimes(3);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test("are read again after a read that failed, while one was running when last read", async () => {
+    vi.useFakeTimers();
+    try {
+      vi.spyOn(loopRunService, "getChecks")
+        .mockResolvedValueOnce(view({ executions: [execution({ state: "running" })] }))
+        .mockRejectedValueOnce({ status: 502, message: "Bad Gateway" })
+        .mockResolvedValue(view({ executions: [execution({ state: "passed" })] }));
+
+      render(<Live live />);
+      await act(async () => {});
+      expect(screen.getByText("running")).toBeTruthy();
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(CHECKS_POLL_MS);
+      });
+      expect(screen.getByText("unread")).toBeTruthy();
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(CHECKS_POLL_MS);
+      });
+
+      expect(screen.getByText("passed")).toBeTruthy();
     } finally {
       vi.useRealTimers();
     }

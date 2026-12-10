@@ -239,6 +239,8 @@ public class LoopRunChecksControllerTests
         Assert.Equal(("A.Sometimes", "failed 1/2", "expected 1"),
             (flaky.GetProperty("name").GetString(), flaky.GetProperty("description").GetString(), flaky.GetProperty("message").GetString()));
         Assert.Equal("passed 1/2", row.GetProperty("attempts").GetString());
+        Assert.Equal(2, row.GetProperty("attemptCount").GetInt32());
+        Assert.Equal("flaky tests: A.Sometimes (failed 1/2)", Assert.Single(row.GetProperty("warnings").EnumerateArray()).GetString());
         Assert.Equal((1, "no report"), (row.GetProperty("exitCode").GetInt32(), row.GetProperty("reportError").GetString()));
         Assert.Equal(JsonValueKind.Null, row.GetProperty("lineCount").ValueKind);
     }
@@ -256,6 +258,8 @@ public class LoopRunChecksControllerTests
         Assert.Equal("ok 1 of 3", row.GetProperty("lastLine").GetString());
         Assert.Equal(JsonValueKind.Null, row.GetProperty("testCounts").ValueKind);
         Assert.Equal(JsonValueKind.Null, row.GetProperty("attempts").ValueKind);
+        Assert.Equal(0, row.GetProperty("attemptCount").GetInt32());
+        Assert.Empty(row.GetProperty("warnings").EnumerateArray());
     }
 
     [Fact]

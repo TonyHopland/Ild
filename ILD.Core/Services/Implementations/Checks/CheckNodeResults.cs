@@ -24,17 +24,11 @@ public sealed record CheckNodeResult(
     public bool IsRed => Status is "failed" or "error" or "cancelled";
 
     /// <summary>What a person sees before merging: flaky tests and a definition that differs from the base's.</summary>
-    public IReadOnlyList<string> Warnings
-    {
-        get
-        {
-            var warnings = new List<string>();
-            if (FlakyTests.Count > 0)
-                warnings.Add($"flaky tests: {string.Join(", ", FlakyTests)}");
-            warnings.AddRange(DefinitionWarnings);
-            return warnings;
-        }
-    }
+    public IReadOnlyList<string> Warnings => [.. TestWarnings(FlakyTests), .. DefinitionWarnings];
+
+    /// <summary>The warnings about the tests at a tree: its flaky tests, each with how often it failed.</summary>
+    public static IReadOnlyList<string> TestWarnings(IReadOnlyList<string> flakyTests)
+        => flakyTests.Count > 0 ? [$"flaky tests: {string.Join(", ", flakyTests)}"] : [];
 
     /// <summary>The warnings about the check's definition rather than its tests at this tree.</summary>
     public IReadOnlyList<string> DefinitionWarnings
@@ -136,10 +130,7 @@ public static class CheckNodeResults
                 lines.Add($"  Failed tests: {Listed(r.FailedTests)}");
             if (r.FlakyTests.Count > 0)
                 lines.Add($"  Flaky tests: {Listed(r.FlakyTests)}");
-            if (r.DefinitionChanged)
-                lines.Add($"  Warning: {CheckNodeResult.DefinitionChangedWarning}");
-            if (r.DefinitionError is not null)
-                lines.Add($"  Warning: {CheckNodeResult.DefinitionErrorWarning(r.DefinitionError)}");
+            lines.AddRange(r.DefinitionWarnings.Select(w => $"  Warning: {w}"));
         }
         return string.Join("\n", lines);
     }

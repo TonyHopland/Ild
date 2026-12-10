@@ -726,6 +726,7 @@ function RunDetail({
       <RunSessions runId={runDetail.id} sessions={runDetail.availableSessions ?? []} />
       <RunChecksSection
         runId={runDetail.id}
+        live={runDetail.id === currentRunId}
         progress={`${runDetail.status}|${runDetail.nodes.length}|${runDetail.nodes[runDetail.nodes.length - 1]?.status ?? ""}`}
       />
       {runDetail.id !== workItem.latestLoopRunId && <RunConversationHistory runId={runDetail.id} />}

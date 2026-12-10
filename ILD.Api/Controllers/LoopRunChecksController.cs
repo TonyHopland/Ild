@@ -71,12 +71,14 @@ public class LoopRunChecksController(
                     failedTests = tests.Where(t => t.Outcome == CheckTestOutcome.Failed)
                         .Select(t => new { name = t.Name, message = t.Message }),
                     attempts = result?.Summary is { Attempts: > 0 } summary ? summary.Description : null,
+                    attemptCount = result?.Summary.Attempts ?? 0,
                     flakyTests = result is null ? [] : result.Summary.Tests.Where(t => t.Status == CheckTestStatus.Flaky).Select(t => new
                     {
                         name = t.Name,
                         description = t.Description,
                         message = result.Tests.Values.SelectMany(r => r).FirstOrDefault(r => r.Name == t.Name && r.Outcome == CheckTestOutcome.Failed)?.Message,
                     }),
+                    warnings = result is null ? [] : CheckNodeResult.TestWarnings(CheckNodeResults.FlakyTests(result.Summary)),
                     lineCount = progress.ContainsKey(e.Id) ? lineCount : (int?)null,
                     lastLine,
                 };

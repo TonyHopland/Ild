@@ -33,6 +33,8 @@ export function useRunChecks(
   live = false,
 ): ChecksRead | null {
   const [read, setRead] = useState<ChecksRead | null>(null);
+  // Of the last view read: a failed read in between keeps it, so one failure does not stop the polling.
+  const [pendingOf, setPendingOf] = useState<string | null>(null);
   const [tick, setTick] = useState(0);
   const [reads, setReads] = useState(0);
 
@@ -41,18 +43,19 @@ export function useRunChecks(
     let cancelled = false;
     loopRunService.getChecks(runId).then(
       (view) => {
-        if (!cancelled)
-          setRead((had) =>
-            had && "view" in had && had.runId === runId && sameData(had.view, view)
-              ? had
-              : { runId, view },
-          );
-        if (!cancelled) setReads((n) => n + 1);
+        if (cancelled) return;
+        setRead((had) =>
+          had && "view" in had && had.runId === runId && sameData(had.view, view)
+            ? had
+            : { runId, view },
+        );
+        setPendingOf(view.executions.some(isPending) ? runId : null);
+        setReads((n) => n + 1);
       },
       (error: unknown) => {
-        if (!cancelled)
-          setRead({ runId, failed: failureMessage(error, "The checks could not be read.") });
-        if (!cancelled) setReads((n) => n + 1);
+        if (cancelled) return;
+        setRead({ runId, failed: failureMessage(error, "The checks could not be read.") });
+        setReads((n) => n + 1);
       },
     );
     return () => {
@@ -61,7 +64,7 @@ export function useRunChecks(
   }, [runId, progress, tick]);
 
   const current = runId && read?.runId === runId ? read : null;
-  const pending = !!current && "view" in current && current.view.executions.some(isPending);
+  const pending = !!runId && pendingOf === runId;
   useEffect(() => {
     if (!live || !pending) return;
     const timer = setTimeout(() => setTick((t) => t + 1), CHECKS_POLL_MS);
@@ -280,7 +283,13 @@ function ExecutionRow({
           <TestList title="Flaky tests" tests={execution.flakyTests} />
         </>
       )}
-      {showLog && <CheckLog key={execution.state} runId={runId} executionId={execution.id} />}
+      {showLog && (
+        <CheckLog
+          key={`${execution.state}:${execution.lineCount ?? ""}`}
+          runId={runId}
+          executionId={execution.id}
+        />
+      )}
     </div>
   );
 }
@@ -290,8 +299,16 @@ function ExecutionRow({
  * and duration and a viewable log, and the warnings at the current tree. This
  * history is for people; an agent reads results through the check tools.
  */
-export function RunChecksSection({ runId, progress }: { runId: string; progress: string }) {
-  const read = useRunChecks(runId, progress);
+export function RunChecksSection({
+  runId,
+  progress,
+  live = false,
+}: {
+  runId: string;
+  progress: string;
+  live?: boolean;
+}) {
+  const read = useRunChecks(runId, progress, live);
   if (!read) return null;
   if ("failed" in read)
     return <div className="wiv2-run-hint">Checks could not be read: {read.failed}</div>;
@@ -372,7 +389,7 @@ function CheckSummaryLine({ check }: { check: RequestedCheck }) {
     );
   const running = execution.state === "running";
   const counts = testCounts(execution);
-  const attempts = execution.attempts?.endsWith("/1") ? null : execution.attempts;
+  const attempts = execution.attemptCount > 1 ? execution.attempts : null;
   return (
     <div className="wiv2-check-line">
       <span className="wiv2-run-entry-name">{check.check}</span>
@@ -430,20 +447,10 @@ export function CheckRunCard({
     );
   const checks = requestedChecks(request, view);
   const overall = overallState(checks);
-  const warnings: RunCheckWarning[] = checks.flatMap((c) => {
-    const flaky = standing(c)?.flakyTests ?? [];
-    return [
-      ...(flaky.length > 0
-        ? [
-            {
-              check: c.check,
-              text: `flaky tests: ${flaky.map((t) => `${t.name} (${t.description})`).join(", ")}`,
-            },
-          ]
-        : []),
-      ...view.definitionWarnings.filter((w) => w.check === c.check),
-    ];
-  });
+  const warnings: RunCheckWarning[] = checks.flatMap((c) => [
+    ...(standing(c)?.warnings ?? []).map((text) => ({ check: c.check, text })),
+    ...view.definitionWarnings.filter((w) => w.check === c.check),
+  ]);
   const title = (
     <>
       <span className={`wiv2-check-state wiv2-check-state-${overall}`}>

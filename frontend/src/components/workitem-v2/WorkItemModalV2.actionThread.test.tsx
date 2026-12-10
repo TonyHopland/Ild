@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { afterEach, describe, expect, test, vi } from "vite-plus/test";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vite-plus/test";
 import { render, screen, fireEvent, cleanup, act, within, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import WorkItemModalV2 from "./WorkItemModalV2";
@@ -25,7 +25,10 @@ import {
   flushPromises,
   makeEditProposal,
   routeEveryHub,
+  stubRunChecks,
 } from "../../test-support";
+
+beforeEach(stubRunChecks);
 
 afterEach(() => {
   cleanup();
@@ -1275,7 +1278,9 @@ describe("test runs in the thread", () => {
       testCounts: { passed: 4, failed: state === "failed" ? 1 : 0, skipped: 0 },
       failedTests: [],
       attempts: null,
+      attemptCount: 0,
       flakyTests: [],
+      warnings: [],
       lineCount: null,
       lastLine: null,
     };

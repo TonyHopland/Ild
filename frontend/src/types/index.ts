@@ -888,7 +888,11 @@ export interface RunCheckExecution {
   failedTests: RunCheckFailedTest[];
   /** How the finished attempts at its tree did, e.g. `passed 2/3`; null when none finished. */
   attempts: string | null;
+  /** How many attempts at its tree finished. */
+  attemptCount: number;
   flakyTests: RunCheckFlakyTest[];
+  /** The warnings about the tests at its tree: its flaky tests. */
+  warnings: string[];
   /** How far a running execution's log has got; null for one that is not running. */
   lineCount: number | null;
   lastLine: string | null;
