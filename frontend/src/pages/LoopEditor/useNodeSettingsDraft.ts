@@ -88,6 +88,19 @@ function readAssignments(config: Record<string, unknown>): VariableAssignment[] 
   return [{ name: "", value: "" }];
 }
 
+/** The check names a Check node runs, as the comma separated text the settings edit; empty runs every check. */
+function readCheckNames(config: Record<string, unknown>): string {
+  const raw = config.checks;
+  return Array.isArray(raw) ? raw.map(String).join(", ") : "";
+}
+
+function parseCheckNames(text: string): string[] {
+  return text
+    .split(",")
+    .map((name) => name.trim())
+    .filter((name) => name !== "");
+}
+
 /**
  * Reads a Condition switch's default output. A missing one reads as blank,
  * which the settings show as an error to fix rather than filling in a guess.
@@ -136,6 +149,7 @@ export function useNodeSettingsDraft(aiProviders: AiProvider[], fixedOutputs: Fi
   const [conditionDefaultEdge, setConditionDefaultEdge] = useState("");
   const [conditionOutput, setConditionOutput] = useState(CONDITION_DEFAULT_TEMPLATE);
   const [assignments, setAssignments] = useState<VariableAssignment[]>([]);
+  const [checkNames, setCheckNames] = useState("");
   const [original, setOriginal] = useState<NodeSettingsSnapshot | null>(null);
 
   const resolvedAiProvider = useMemo(
@@ -177,6 +191,7 @@ export function useNodeSettingsDraft(aiProviders: AiProvider[], fixedOutputs: Fi
       setConditionDefaultEdge(readConditionDefaultEdge(config));
       setConditionOutput((config.output as string) ?? CONDITION_DEFAULT_TEMPLATE);
       setAssignments(readAssignments(config));
+      setCheckNames(readCheckNames(config));
 
       setOriginal({
         label: data.label || "",
@@ -199,6 +214,7 @@ export function useNodeSettingsDraft(aiProviders: AiProvider[], fixedOutputs: Fi
         conditionDefaultEdge: readConditionDefaultEdge(config),
         conditionOutput: (config.output as string) ?? CONDITION_DEFAULT_TEMPLATE,
         assignments: readAssignments(config),
+        checkNames: readCheckNames(config),
       });
     },
     [aiProviders],
@@ -336,6 +352,8 @@ export function useNodeSettingsDraft(aiProviders: AiProvider[], fixedOutputs: Fi
       config.tag = undefined;
     } else if (type === NodeType.SetVariable) {
       config.assignments = assignments.map(({ name, value }) => ({ name, value }));
+    } else if (type === NodeType.Check) {
+      config.checks = parseCheckNames(checkNames);
     }
 
     setOriginal(null);
@@ -388,6 +406,7 @@ export function useNodeSettingsDraft(aiProviders: AiProvider[], fixedOutputs: Fi
       setConditionDefaultEdge(original.conditionDefaultEdge);
       setConditionOutput(original.conditionOutput);
       setAssignments(original.assignments);
+      setCheckNames(original.checkNames);
     }
     setOriginal(null);
   };
@@ -435,6 +454,8 @@ export function useNodeSettingsDraft(aiProviders: AiProvider[], fixedOutputs: Fi
     setConditionOutput,
     assignments,
     setAssignments,
+    checkNames,
+    setCheckNames,
     resolvedAiProvider,
     open,
     save,

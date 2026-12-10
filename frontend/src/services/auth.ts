@@ -36,6 +36,7 @@ import {
   ChatScheduleList,
   LoopTemplateVersion,
   EventLogPage,
+  RunChecksView,
   RunConversation,
   AgentAdapterDescriptor,
   ConfigFieldDescriptor,
@@ -766,6 +767,16 @@ export const loopRunService = {
 
   getEvents: async (runId: string, cursor = 0, limit = 100): Promise<EventLogPage> => {
     return api.get<EventLogPage>(`/loopruns/${runId}/events?cursor=${cursor}&limit=${limit}`);
+  },
+
+  /** The run's check executions, and its checks' warnings at the worktree's current tree. */
+  getChecks: async (runId: string): Promise<RunChecksView> => {
+    return api.get<RunChecksView>(`/loopruns/${runId}/checks`);
+  },
+
+  /** The log of one check execution, readable while it runs. */
+  getCheckLog: async (runId: string, executionId: string): Promise<{ text: string }> => {
+    return api.get<{ text: string }>(`/loopruns/${runId}/checks/${executionId}/log`);
   },
 
   /** The run's conversation, or with `after` only what follows that event. */

@@ -712,3 +712,46 @@ describe("Enter in the feedback box takes the parked node's default output", () 
     },
   );
 });
+
+describe("the feedback pane shows the check warnings before an approval", () => {
+  const WARNINGS = {
+    executions: [],
+    current: [],
+    warnings: [
+      { check: "unit", text: "flaky tests: Calc.Rounds (failed 1/5)" },
+      { check: "e2e", text: "definition changed in this branch" },
+    ],
+  };
+
+  test.each([
+    ["a Human node", human([{ name: "OnSuccess" }, { name: "OnFailure" }]), {}],
+    ["a PR node", pr(), { humanFeedbackReason: PR_REASON, humanFeedbackActions: PR_ACTIONS }],
+  ])("at %s", async (_name, node, item) => {
+    mockDialogServices();
+    stageParkedNode(node);
+    const getChecks = vi
+      .spyOn(authServices.loopRunService, "getChecks")
+      .mockResolvedValue(WARNINGS);
+
+    await renderDialog(makeParkedWorkItem(item));
+
+    expect(getChecks).toHaveBeenCalledWith("run-1");
+    const warnings = within(pane()).getByRole("alert", { name: "Check warnings" });
+    expect(warnings.textContent).toContain("unit: flaky tests: Calc.Rounds (failed 1/5)");
+    expect(warnings.textContent).toContain("e2e: definition changed in this branch");
+  });
+
+  test("and nothing when the checks have none, or cannot be read", async () => {
+    mockDialogServices();
+    stageParkedNode(human([{ name: "OnSuccess" }, { name: "OnFailure" }]));
+    vi.spyOn(authServices.loopRunService, "getChecks").mockRejectedValue({
+      status: 500,
+      message: "boom",
+    });
+
+    await renderDialog(makeParkedWorkItem());
+
+    expect(within(pane()).queryByRole("alert", { name: "Check warnings" })).toBeNull();
+    expectButtons(["Approve", "Reject"]);
+  });
+});

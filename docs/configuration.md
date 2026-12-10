@@ -419,6 +419,8 @@ ILD keeps each result by the exact contents of the run's worktree (uncommitted c
 
 A run agent uses the MCP tools `run_checks`, `wait_for_checks`, `get_check_log`, `search_check_log`, `compare_checks` and `list_tested_checks`, which are served to runs only. `run_checks` starts or joins a check (all of them by default) and waits up to `waitSeconds` (default 50, at most 300); `repeat` runs more attempts at the same tree to expose a flaky test. A wait that ends before the check does answers its progress and a cursor, and the agent calls `wait_for_checks` again rather than sleeping. `compare_checks` takes a tree hash, `current` or `base`; `base` is the tree of `origin/<base branch>` and only matches when the run has already run the check at that tree, since ILD does not check the base branch out itself.
 
+A loop runs checks with a **Check** node: it starts the named checks, or every check, at the current tree, waits, and routes `on_success` when all passed. Its output and `{{Checks.*}}` in later prompts report the results at the current tree, with two warnings that never fail the node: flaky tests, and **definition changed in this branch** when a check's definition differs from the one in `ild.config.json` on `origin/<base>` (a check the base lacks counts as changed). People see both warnings on the run's Checks section and at a Human or PR approval.
+
 ### Profile fields
 
 | Field      | Type  | Description                                                                                             |

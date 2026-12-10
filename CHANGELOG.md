@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - **Agents run your test suites through ILD and wait for the results without sleeping.** An unchanged tree is answered from the stored result instead of running again.
+- **A Check node runs a repository's checks inside a loop and warns about flaky tests and changed check definitions before merge.**
 
 ## [0.29.0] - 2026-12-09
 

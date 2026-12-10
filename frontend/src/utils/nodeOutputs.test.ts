@@ -611,6 +611,7 @@ describe("outputControlsShown: which node types list outputs with the eye, shiel
     [NodeType.Cleanup, false],
     [NodeType.Prompt, false],
     [NodeType.SetVariable, false],
+    [NodeType.Check, false],
   ])("a %s node: %s", (type, shown) => {
     expect(outputControlsShown(type)).toBe(shown);
   });
