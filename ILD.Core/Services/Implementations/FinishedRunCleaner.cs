@@ -78,16 +78,19 @@ public sealed class FinishedRunCleaner : IFinishedRunCleaner
 
             var runs = sp.GetRequiredService<ILoopRunStore>();
             var run = await runs.GetByIdAsync(runId);
-            if (run is null || run.Retain) return false;
+            if (run is null) return false;
             if (!RunCleanup.HasEnded(run) && !(allowFailed && run.Status == LoopRunStatus.Failed))
                 return false;
+
+            // A check the run started ends with it, before its worktree goes.
+            if (sp.GetService<IRunChecks>() is { } checks)
+                await checks.CancelRunAsync(runId);
+            if (run.Retain) return false;
 
             var outcome = await RunCleanup.CleanUpAsync(
                 run, sp.GetRequiredService<IRunReclaimer>(), runs, sp.GetRequiredService<IAdapterSessionSnapshotStore>(), _claudeProjects);
             if (outcome == RunCleanupOutcome.ReclaimFailed)
                 _log.LogWarning("Run {RunId} ended but its worktree or branch could not be removed; the retention sweeper retries", runId);
-            if (outcome == RunCleanupOutcome.Cleaned)
-                sp.GetService<IRunChecks>()?.ReleaseRun(runId);
             return outcome == RunCleanupOutcome.Cleaned;
         }
         catch (Exception ex)

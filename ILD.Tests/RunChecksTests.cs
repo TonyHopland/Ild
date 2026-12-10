@@ -1010,6 +1010,63 @@ public class RunChecksTests : IDisposable
     }
 
     [Fact]
+    public async Task A_run_that_ends_with_a_check_running_has_the_check_killed_before_its_worktree_goes()
+    {
+        var run = NewRun();
+        var checks = Service();
+        var running = checks.RunAsync(run, "hanging", ct: Ct);
+        await WaitForAsync(() => Count("hanging") == 1);
+        await using (var db = _db.OnOwnConnection())
+            await db.LoopRuns.Where(r => r.Id == run).ExecuteUpdateAsync(s => s.SetProperty(r => r.Status, LoopRunStatus.Completed), Ct);
+        var reclaimed = new List<CheckExecutionState>();
+        var services = new ServiceCollection();
+        services.AddScoped(_ => _db.OnOwnConnection());
+        services.AddScoped<ILoopRunStore, LoopRunStore>();
+        services.AddScoped<IAdapterSessionSnapshotStore, AdapterSessionSnapshotStore>();
+        var reclaimer = new Mock<IRunReclaimer>();
+        reclaimer.Setup(r => r.ReclaimLocalStateAsync(It.IsAny<LoopRun>())).Returns(async () =>
+        {
+            reclaimed.AddRange((await checks.ListAsync(run, "hanging", Ct)).Select(e => e.State));
+            return true;
+        });
+        services.AddSingleton(reclaimer.Object);
+        services.AddSingleton<IRunChecks>(checks);
+        services.AddRealFinishedRunCleaner();
+
+        Assert.True(await services.BuildServiceProvider().GetRequiredService<IFinishedRunCleaner>().RemoveLocalStateAsync(run));
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => running);
+        Assert.Equal([CheckExecutionState.Cancelled], reclaimed);
+        Assert.Equal(0, checks.HeldStateCount);
+    }
+
+    [Fact]
+    public async Task Stopping_a_run_whose_check_fails_with_an_error_as_it_is_killed_still_releases_and_ends_it()
+    {
+        var run = NewRun();
+        var reached = new TaskCompletionSource();
+        var checks = ServiceWith(new()
+        {
+            ["DirectoryExistsAsync"] = args => Task.Run<bool>(async () =>
+            {
+                reached.TrySetResult();
+                try { await Task.Delay(Timeout.Infinite, (CancellationToken)args[1]!); }
+                catch (OperationCanceledException) { }
+                throw new IOException("the run's files went away");
+            }),
+        });
+        var start = await checks.StartAsync(run, "all", ct: Ct);
+        await reached.Task.WaitAsync(Ct);
+
+        await checks.CancelRunAsync(run);
+
+        Assert.Equal(0, checks.HeldStateCount);
+        var execution = Assert.Single(await checks.ListAsync(run, "all", Ct));
+        Assert.Equal(start.Executions[0].Id, execution.Id);
+        Assert.Equal(CheckExecutionState.Cancelled, execution.State);
+    }
+
+    [Fact]
     public async Task A_check_that_is_not_defined_names_the_checks_that_are()
     {
         var error = await Assert.ThrowsAsync<CheckUnavailableException>(() => Service().RunAsync(NewRun(), "nope", ct: Ct));

@@ -52,8 +52,8 @@ public sealed class RunChecks : IRunChecks
     private readonly Dictionary<Key, Flight> _inFlight = new();
     private readonly Dictionary<Guid, TaskCompletionSource> _finishSignals = new();
     private readonly Dictionary<Guid, CancellationTokenSource> _runTokens = new();
+    private readonly Dictionary<(Guid Run, string Check), SemaphoreSlim> _gates = new();
     private readonly ConcurrentDictionary<Guid, CheckLog> _live = new();
-    private readonly ConcurrentDictionary<(Guid Run, string Check), SemaphoreSlim> _gates = new();
 
     /// <summary>What a request joins is the key with no <paramref name="RerunsOf"/>; the repeats a request queued are one chain, held under the id of its last row.</summary>
     private sealed record Key(Guid RunId, string Check, string TreeHash, string DefinitionHash, Guid? RerunsOf = null);
@@ -320,7 +320,7 @@ public sealed class RunChecks : IRunChecks
         foreach (var execution in running)
         {
             try { await execution; }
-            catch (Exception ex) when (ex is OperationCanceledException or InvalidOperationException) { }
+            catch (Exception ex) { _log.LogDebug(ex, "A check of run {RunId} ended in an error as the run was stopped", runId); }
         }
         ReleaseRun(runId);
         using var scope = _scopes.CreateScope();
@@ -331,16 +331,20 @@ public sealed class RunChecks : IRunChecks
     public void ReleaseRun(Guid runId)
     {
         CancellationTokenSource? token;
+        var gates = new List<SemaphoreSlim>();
         lock (_gate)
         {
             if (_inFlight.Keys.Any(k => k.RunId == runId)) return;
             _runTokens.Remove(runId, out token);
             _finishSignals.Remove(runId);
+            foreach (var key in _gates.Keys.Where(k => k.Run == runId).ToList())
+                if (_gates.Remove(key, out var gate))
+                    gates.Add(gate);
         }
+        // Only an execution in flight takes a gate, and the run has none, so nothing holds or waits on these.
         token?.Dispose();
-        foreach (var key in _gates.Keys.Where(k => k.Run == runId).ToList())
-            if (_gates.TryRemove(key, out var gate))
-                gate.Dispose();
+        foreach (var gate in gates)
+            gate.Dispose();
     }
 
     internal int HeldStateCount
@@ -455,7 +459,12 @@ public sealed class RunChecks : IRunChecks
             string treeHash;
 
             // Two copies of a suite never run in one worktree at once.
-            var gate = _gates.GetOrAdd((setup.RunId, setup.Check), _ => new SemaphoreSlim(1, 1));
+            SemaphoreSlim? gate;
+            lock (_gate)
+            {
+                if (!_gates.TryGetValue((setup.RunId, setup.Check), out gate))
+                    _gates[(setup.RunId, setup.Check)] = gate = new SemaphoreSlim(1, 1);
+            }
             await gate.WaitAsync(runToken);
             try
             {
