@@ -1,4 +1,5 @@
-import { afterEach, describe, expect, test, vi } from "vite-plus/test";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vite-plus/test";
+import { stubRunChecks } from "../../test-support";
 import { render, screen, cleanup, act } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import WorkItemModalV2 from "./WorkItemModalV2";
@@ -7,6 +8,8 @@ import type { WorkItemHistoryEntry } from "../../types";
 import * as signalRHook from "../../hooks/useSignalR";
 import * as authServices from "../../services/auth";
 import { WorkItemHubProvider } from "../../hooks/useWorkItemHub";
+
+beforeEach(stubRunChecks);
 
 afterEach(() => {
   cleanup();

@@ -1,5 +1,4 @@
-import { beforeEach, vi } from "vite-plus/test";
-import { loopRunService } from "./services/auth";
+import { beforeEach } from "vite-plus/test";
 import { seedPreferences } from "./utils/userPreferences";
 
 // Global test setup. Runs once per test file before any tests.
@@ -29,14 +28,4 @@ globalThis.ResizeObserver = ResizeObserverStub as unknown as typeof ResizeObserv
 // default, and nothing sent to the server. A test that needs a choice seeds it.
 beforeEach(() => {
   seedPreferences();
-  // A run panel or an approval reads the run's checks. With no server that read fails, and
-  // its message could match what a test looks for depending on timing. A test about checks
-  // spies its own.
-  vi.spyOn(loopRunService, "getChecks").mockResolvedValue({
-    executions: [],
-    requests: [],
-    currentError: null,
-    warnings: [],
-    definitionWarnings: [],
-  });
 });

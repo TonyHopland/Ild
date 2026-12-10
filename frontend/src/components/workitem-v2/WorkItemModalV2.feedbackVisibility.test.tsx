@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test, vi } from "vite-plus/test";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vite-plus/test";
 import { render, fireEvent, cleanup, act, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import WorkItemModalV2 from "./WorkItemModalV2";
@@ -17,11 +17,13 @@ import {
   type ParkedNode,
 } from "../../test-support.parkedNode";
 import { WorkItemHubProvider } from "../../hooks/useWorkItemHub";
-import { deferred, fakeHub, settle, routeEveryHub } from "../../test-support";
+import { deferred, fakeHub, settle, routeEveryHub, stubRunChecks } from "../../test-support";
 
 // The feedback pane offers an output as a button only when the node the run is
 // parked on shows that output to the user. It learns that from the run's pinned
 // template version, and offers nothing while it does not know.
+
+beforeEach(stubRunChecks);
 
 afterEach(() => {
   cleanup();

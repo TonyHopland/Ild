@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test, vi } from "vite-plus/test";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vite-plus/test";
 import { render, screen, fireEvent, cleanup, waitFor, within, act } from "@testing-library/react";
 import RunsPanel from "./RunsPanel";
 import { loopRunService } from "../../services/auth";
@@ -13,7 +13,9 @@ import {
   NodeType,
   EdgeType,
 } from "../../types";
-import { deferred } from "../../test-support";
+import { deferred, stubRunChecks } from "../../test-support";
+
+beforeEach(stubRunChecks);
 
 afterEach(() => {
   cleanup();
