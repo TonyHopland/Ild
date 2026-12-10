@@ -396,6 +396,22 @@ describe("a test run card", () => {
     expect(screen.queryByText("passed 1/1")).toBeNull();
   });
 
+  test("goes by the attempt count rather than the wording of the attempts", () => {
+    card(
+      [
+        execution({ attempts: "passed 2/2", attemptCount: 1 }),
+        execution({ id: "exec-2", check: "lint", attempts: "passed 1/1", attemptCount: 2 }),
+      ],
+      request([
+        { check: "unit", executionIds: ["exec-1"] },
+        { check: "lint", executionIds: ["exec-2"] },
+      ]),
+    );
+
+    expect(screen.queryByText("passed 2/2")).toBeNull();
+    expect(screen.getByText("passed 1/1")).toBeTruthy();
+  });
+
   test("failed says so per check and overall, with the attempts when there were several", () => {
     card(
       [
