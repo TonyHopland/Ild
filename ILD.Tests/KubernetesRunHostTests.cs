@@ -679,7 +679,7 @@ public sealed class KubernetesRunHostTests : IAsyncLifetime
         Assert.Contains(($"{staged}/dotnet", "rx"), writes);
         Assert.Contains(($"{staged}/config.json", "ro"), writes);
         var launch = LaunchExec();
-        Assert.Contains($"{staged}:/opt/bin", launch.Command.Concat(Env(launch)).SelectMany(c => c.Split('=', '2')).Concat(launch.Command.SelectMany(c => c.Split(' '))));
+        Assert.Contains($"{staged}:/opt/bin", launch.Command.Concat(Env(launch)).SelectMany(c => c.Split(new[] { '=', ' ', '"', '\'' }, StringSplitOptions.RemoveEmptyEntries)));
         Assert.DoesNotContain(launch.Command.Concat(Env(launch)), c => c.Contains(readRoot, StringComparison.Ordinal));
     }
 
