@@ -1,0 +1,80 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TestRun id="249cb59d-afd0-4806-bf31-d87141fb9528" name="@runner 2026-12-10 06:15:45" xmlns="http://microsoft.com/schemas/VisualStudio/TeamTest/2010">
+  <Times creation="2026-12-10T06:15:45.1774395+00:00" queuing="2026-12-10T06:15:45.1774396+00:00" start="2026-12-10T06:15:42.8258122+00:00" finish="2026-12-10T06:15:45.1859491+00:00" />
+  <TestSettings name="default" id="e1dd857d-b9b7-4914-b290-dd0ccc8c0819">
+    <Deployment runDeploymentRoot="_runner_2026-12-10_06_15_45" />
+  </TestSettings>
+  <Results>
+    <UnitTestResult executionId="7fbe985d-895d-4e1a-8357-25fa3fe1c054" testId="724e3881-10c8-9d78-dfb1-70af37dcbfd6" testName="Sample.MathTests.FailsOnPurpose" computerName="runner" duration="00:00:00.0260000" startTime="2026-12-10T06:15:44.4286281+00:00" endTime="2026-12-10T06:15:44.4916865+00:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Failed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="7fbe985d-895d-4e1a-8357-25fa3fe1c054">
+      <Output>
+        <ErrorInfo>
+          <Message>Assert.Equal() Failure: Values differ
+Expected: 3
+Actual:   2</Message>
+          <StackTrace>   at Sample.MathTests.FailsOnPurpose() in /work/Sample/T.cs:line 6
+   at System.Reflection.MethodBaseInvoker.InterpretedInvoke_Method(Object obj, IntPtr* args)
+   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)</StackTrace>
+        </ErrorInfo>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="f5be43d9-bbd1-4163-9e92-381b017a8d3d" testId="a2a8813f-6bef-d0f7-1f58-e9e6c420d01e" testName="Sample.MathTests.IsSkipped" computerName="runner" duration="00:00:00.0010000" startTime="2026-12-10T06:15:44.5048813+00:00" endTime="2026-12-10T06:15:44.5057153+00:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="NotExecuted" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="f5be43d9-bbd1-4163-9e92-381b017a8d3d">
+      <Output>
+        <ErrorInfo>
+          <Message>not today</Message>
+        </ErrorInfo>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="602c9938-2885-41ff-852c-2510f6c4881e" testId="04a7793c-9079-9c8f-2c65-80a4b1f4933f" testName="Sample.MathTests.Adds" computerName="runner" duration="00:00:00.0010000" startTime="2026-12-10T06:15:44.5012854+00:00" endTime="2026-12-10T06:15:44.5033210+00:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Passed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="602c9938-2885-41ff-852c-2510f6c4881e" />
+  </Results>
+  <TestDefinitions>
+    <UnitTest name="Sample.MathTests.Adds" storage="/work/Sample/bin/debug/net10.0/sample.dll" id="04a7793c-9079-9c8f-2c65-80a4b1f4933f">
+      <Execution id="602c9938-2885-41ff-852c-2510f6c4881e" />
+      <TestMethod codeBase="/work/Sample/bin/Debug/net10.0/Sample.dll" adapterTypeName="executor://xunit/VsTestRunner3/netcore/" className="Sample.MathTests" name="Adds" />
+    </UnitTest>
+    <UnitTest name="Sample.MathTests.IsSkipped" storage="/work/Sample/bin/debug/net10.0/sample.dll" id="a2a8813f-6bef-d0f7-1f58-e9e6c420d01e">
+      <Execution id="f5be43d9-bbd1-4163-9e92-381b017a8d3d" />
+      <TestMethod codeBase="/work/Sample/bin/Debug/net10.0/Sample.dll" adapterTypeName="executor://xunit/VsTestRunner3/netcore/" className="Sample.MathTests" name="IsSkipped" />
+    </UnitTest>
+    <UnitTest name="Sample.MathTests.FailsOnPurpose" storage="/work/Sample/bin/debug/net10.0/sample.dll" id="724e3881-10c8-9d78-dfb1-70af37dcbfd6">
+      <Execution id="7fbe985d-895d-4e1a-8357-25fa3fe1c054" />
+      <TestMethod codeBase="/work/Sample/bin/Debug/net10.0/Sample.dll" adapterTypeName="executor://xunit/VsTestRunner3/netcore/" className="Sample.MathTests" name="FailsOnPurpose" />
+    </UnitTest>
+  </TestDefinitions>
+  <TestEntries>
+    <TestEntry testId="724e3881-10c8-9d78-dfb1-70af37dcbfd6" executionId="7fbe985d-895d-4e1a-8357-25fa3fe1c054" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestEntry testId="a2a8813f-6bef-d0f7-1f58-e9e6c420d01e" executionId="f5be43d9-bbd1-4163-9e92-381b017a8d3d" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestEntry testId="04a7793c-9079-9c8f-2c65-80a4b1f4933f" executionId="602c9938-2885-41ff-852c-2510f6c4881e" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+  </TestEntries>
+  <TestLists>
+    <TestList name="Results Not in a List" id="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestList name="All Loaded Results" id="19431567-8539-422a-85d7-44ee4e166bda" />
+  </TestLists>
+  <ResultSummary outcome="Failed">
+    <Counters total="3" executed="2" passed="1" failed="1" error="0" timeout="0" aborted="0" inconclusive="0" passedButRunAborted="0" notRunnable="0" notExecuted="0" disconnected="0" warning="0" completed="0" inProgress="0" pending="0" />
+    <Output>
+      <StdOut>[xUnit.net 00:00:00.00] xUnit.net VSTest Adapter v4.0.1+0f7d528729 (64-bit .NET 10.0.15)
+[xUnit.net 00:00:00.26]   Discovering: Sample
+[xUnit.net 00:00:00.64]   Discovered:  Sample
+[xUnit.net 00:00:00.91]   Starting:    Sample
+[xUnit.net 00:00:01.68]       Assert.Equal() Failure: Values differ
+[xUnit.net 00:00:01.68]       Expected: 3
+[xUnit.net 00:00:01.68]       Actual:   2
+[xUnit.net 00:00:01.69]       Stack Trace:
+[xUnit.net 00:00:01.69]         /work/Sample/T.cs(6,0): at Sample.MathTests.FailsOnPurpose()
+[xUnit.net 00:00:01.69]            at System.Reflection.MethodBaseInvoker.InterpretedInvoke_Method(Object obj, IntPtr* args)
+[xUnit.net 00:00:01.69]            at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
+[xUnit.net 00:00:01.71]       not today
+[xUnit.net 00:00:01.72]   Finished:    Sample (ID = '751ad303bf7f0531afba36c427495a3b0b818d62f9bd4c76f9a7b08b43bf1696')
+Test 'Sample.MathTests.IsSkipped' was skipped in the test run.
+</StdOut>
+    </Output>
+    <RunInfos>
+      <RunInfo computerName="runner" outcome="Error" timestamp="2026-12-10T06:15:45.0897309+00:00">
+        <Text>[xUnit.net 00:00:01.68]     Sample.MathTests.FailsOnPurpose [FAIL]</Text>
+      </RunInfo>
+      <RunInfo computerName="runner" outcome="Warning" timestamp="2026-12-10T06:15:45.0902968+00:00">
+        <Text>[xUnit.net 00:00:01.71]     Sample.MathTests.IsSkipped [SKIP]</Text>
+      </RunInfo>
+    </RunInfos>
+  </ResultSummary>
+</TestRun>

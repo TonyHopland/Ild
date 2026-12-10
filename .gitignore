@@ -8,6 +8,7 @@ ProjectAssets.json
 project.lock.json
 TestResults/
 *.trx
+!ILD.Tests/Fixtures/reports/*.trx
 frontend/test-results.xml
 
 ## Node
