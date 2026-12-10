@@ -75,6 +75,9 @@ public sealed class CheckShimTests : IDisposable
 
         public HttpStatusCode WaitFailure { get; init; } = HttpStatusCode.ServiceUnavailable;
 
+        /// <summary>The body every state request is answered with in place of the steps, when set.</summary>
+        public string? WaitBody { get; init; }
+
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
         {
             var target = request.Method + " " + request.RequestUri!.PathAndQuery;
@@ -98,6 +101,8 @@ public sealed class CheckShimTests : IDisposable
                     FailWaits--;
                     return Json("{\"error\":\"down\"}", WaitFailure);
                 }
+                if (WaitBody is not null)
+                    return Json(WaitBody);
                 var step = steps[Math.Min(_step++, steps.Length - 1)];
                 return Json(new { cursor = "", allDone = step.Done, checks = new[] { Report(step, null) } });
             }
@@ -339,6 +344,21 @@ public sealed class CheckShimTests : IDisposable
         Assert.Equal(1, await RunAsync(shim, "dotnet", "test"));
         Assert.Contains("403", stderr.ToString());
         Assert.Equal(1, ild.Requests.Count(r => r.Contains("checks/wait")));
+    }
+
+    [Theory]
+    [InlineData("not json")]
+    [InlineData("{}")]
+    [InlineData("{\"allDone\":true,\"checks\":[]}")]
+    [InlineData("{\"allDone\":\"yes\",\"checks\":[{}]}")]
+    public async Task An_answer_from_ILD_that_cannot_be_read_ends_with_exit_code_1_and_says_so(string body)
+    {
+        var ild = new FakeIld(false, new Step("", "running", false)) { WaitBody = body };
+        var (shim, _, stderr) = NewShim(ild);
+
+        Assert.Equal(1, await RunAsync(shim, "dotnet", "test"));
+        Assert.Contains("could not be read", stderr.ToString());
+        Assert.Empty(_exec.Calls);
     }
 
     [Fact]

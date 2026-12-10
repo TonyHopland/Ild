@@ -104,7 +104,7 @@ public sealed class CheckShim
             var state = report.GetProperty("state").GetString();
             Out.WriteLine($"[ild-check] {alias.Check} @ {Short(treeHash)}: {(cached ? $"cached ({state})" : state)}");
         }
-        catch (Exception ex) when (ex is McpException or JsonException or KeyNotFoundException or InvalidOperationException && !ct.IsCancellationRequested)
+        catch (Exception ex) when ((ex is McpException || IsMalformed(ex)) && !ct.IsCancellationRequested)
         {
             Error.WriteLine($"[ild-check] {alias.Check} was not started in ILD, so {program} runs directly: {ex.Message}");
             return PassThrough(directory, program, arguments);
@@ -127,6 +127,11 @@ public sealed class CheckShim
             }
             Error.WriteLine($"[ild-check] lost contact with ILD while {alias.Check} ran, so its result is unknown; it may still be running there: {ex.Message}");
             return LostContact;
+        }
+        catch (Exception ex) when (IsMalformed(ex) && !ct.IsCancellationRequested)
+        {
+            Error.WriteLine($"[ild-check] ILD answered about {alias.Check} with something that could not be read, so its result is unknown: {ex.Message}");
+            return 1;
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
@@ -203,6 +208,9 @@ public sealed class CheckShim
             }
         }
     }
+
+    /// <summary>What reading an answer of ILD that is not the shape asked for fails with.</summary>
+    private static bool IsMalformed(Exception ex) => ex is JsonException or KeyNotFoundException or IndexOutOfRangeException or InvalidOperationException;
 
     private static bool IsTransient(McpException ex)
         => ex.Message.Contains("could not reach", StringComparison.Ordinal)
