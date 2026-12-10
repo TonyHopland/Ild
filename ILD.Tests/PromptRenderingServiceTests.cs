@@ -252,4 +252,13 @@ public class PromptRenderingServiceTests
 
         Assert.Equal($"[{CheckNodeResults.Unavailable}] Title", await run.RenderAsync("[{{Checks.Summary}}] {{WorkItem.Title}}"));
     }
+
+    [Theory]
+    [MemberData(nameof(UnreachableRunChecks.Failures), MemberType = typeof(UnreachableRunChecks))]
+    public async Task Check_placeholders_render_as_unavailable_when_the_run_files_cannot_be_reached(string failure)
+    {
+        using var run = new Run(UnreachableRunChecks.Create(UnreachableRunChecks.Failure(failure)));
+
+        Assert.Equal($"[{CheckNodeResults.Unavailable}] Title", await run.RenderAsync("[{{Checks.Summary}}] {{WorkItem.Title}}"));
+    }
 }

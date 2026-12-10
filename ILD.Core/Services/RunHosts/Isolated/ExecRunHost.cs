@@ -2036,7 +2036,7 @@ public abstract class ExecRunHost(IProcessRunner runner, ILogger? logger) : IRun
 
     private ExecOwner OwnerFor(string path)
         => RunHolders.FromPath(path, HostsChats) is { IsOwnDisk: false } holder ? holder.ToExecOwner()
-            : throw new InvalidOperationException($"{path} is not a path in a run's or chat's {Noun}");
+            : throw new RunUnreachableException($"{path} is not a path in a run's or chat's {Noun}");
 
     private async Task<IExecStream> OpenExecAsync(
         ExecOwner owner, IReadOnlyList<string> command, IReadOnlyDictionary<string, string>? environment, bool stdin, bool tty, CancellationToken ct)
@@ -2051,7 +2051,7 @@ public abstract class ExecRunHost(IProcessRunner runner, ILogger? logger) : IRun
         catch (Exception ex) when (ex is not OperationCanceledException and not RunPodLostException)
         {
             work?.Dispose();
-            throw new InvalidOperationException($"could not run a command in the {Noun} of {(owner.Chat ? "chat" : "run")} {owner.Id:N}: {ex.Message}", ex);
+            throw new RunUnreachableException($"could not run a command in the {Noun} of {(owner.Chat ? "chat" : "run")} {owner.Id:N}: {ex.Message}", ex);
         }
         catch
         {

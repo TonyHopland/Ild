@@ -98,6 +98,21 @@ public class LoopRunChecksControllerTests
         Assert.Empty(body.GetProperty("warnings").EnumerateArray());
     }
 
+    [Theory]
+    [MemberData(nameof(UnreachableRunChecks.Failures), MemberType = typeof(UnreachableRunChecks))]
+    public async Task A_run_whose_files_cannot_be_reached_keeps_its_history_and_says_why(string failure)
+    {
+        var error = UnreachableRunChecks.Failure(failure);
+        var checks = UnreachableRunChecks.Create(error, Row(CheckExecutionState.Passed));
+        var controller = new LoopRunChecksController(checks, _runs.Object, _store.Object, _events.Object, NullLogger<LoopRunChecksController>.Instance);
+
+        var body = Json(await controller.Get(RunId.ToString(), CancellationToken.None));
+
+        Assert.Single(body.GetProperty("executions").EnumerateArray());
+        Assert.Equal(error.Message, body.GetProperty("currentError").GetString());
+        Assert.Empty(body.GetProperty("warnings").EnumerateArray());
+    }
+
     [Fact]
     public async Task A_fault_reading_the_current_tree_is_not_reported_as_the_tree_being_unreadable()
     {

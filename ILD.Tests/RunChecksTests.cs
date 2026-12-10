@@ -621,6 +621,36 @@ public class RunChecksTests : IDisposable
         Assert.Empty(await checks.ListTestedAsync(run, ct: Ct));
     }
 
+    [Theory]
+    [MemberData(nameof(UnreachableRunChecks.Failures), MemberType = typeof(UnreachableRunChecks))]
+    public async Task A_run_whose_config_cannot_be_reached_is_a_check_that_cannot_be_read(string failure)
+    {
+        var cause = UnreachableRunChecks.Failure(failure);
+
+        var error = await Assert.ThrowsAsync<CheckUnavailableException>(() => UnreachableRunChecks.Create(cause).ListChecksAsync(Guid.NewGuid(), Ct));
+
+        Assert.Same(cause, error.InnerException);
+        Assert.Equal(cause.Message, error.Message);
+    }
+
+    [Theory]
+    [MemberData(nameof(UnreachableRunChecks.Failures), MemberType = typeof(UnreachableRunChecks))]
+    public async Task A_run_whose_worktree_cannot_be_reached_by_git_is_a_check_that_cannot_be_read(string failure)
+    {
+        var run = NewRun();
+        var cause = UnreachableRunChecks.Failure(failure);
+        var commands = new Mock<IRunCommands>();
+        commands.Setup(c => c.RunToolAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<IReadOnlyList<string>>(), It.IsAny<RunToolStreams?>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(cause);
+        var services = new ServiceCollection();
+        foreach (var descriptor in _collection) ((ICollection<ServiceDescriptor>)services).Add(descriptor);
+        services.AddSingleton(commands.Object);
+        var checks = new RunChecks(services.BuildServiceProvider().GetRequiredService<IServiceScopeFactory>(), NullLogger<RunChecks>.Instance);
+
+        Assert.Same(cause, (await Assert.ThrowsAsync<CheckUnavailableException>(() => checks.CurrentTreeHashAsync(run, "all", Ct))).InnerException);
+        Assert.Same(cause, (await Assert.ThrowsAsync<CheckUnavailableException>(() => checks.DefinitionChangedAsync(run, "all", Ct))).InnerException);
+    }
+
     private void EditConfig(Action<System.Text.Json.Nodes.JsonObject> edit)
     {
         var path = Path.Combine(_worktree, PreviewConfigLoader.ConfigFileName);

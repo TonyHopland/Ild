@@ -171,9 +171,10 @@ public sealed class RunChecks : IRunChecks
     {
         var setup = await PrepareAsync(runId, check, ct);
         using var scope = _scopes.CreateScope();
-        var result = await scope.ServiceProvider.GetRunCommands().RunToolAsync(
+        var baseRef = await BaseRefAsync(setup);
+        var result = await ReachRunAsync(() => scope.ServiceProvider.GetRunCommands().RunToolAsync(
             setup.Worktree, "/bin/sh",
-            ["-c", BaseConfigScript, "sh", Path.GetFullPath(setup.Worktree), await BaseRefAsync(setup), PreviewConfigLoader.ConfigFileName], null, ct);
+            ["-c", BaseConfigScript, "sh", Path.GetFullPath(setup.Worktree), baseRef, PreviewConfigLoader.ConfigFileName], null, ct));
         if (result.ExitCode == 3)
             throw new CheckUnavailableException($"The base branch is not known to the worktree, so check '{setup.Check}' cannot be compared with it.");
         // A base without the config file defines no checks, so every check is new.
@@ -363,7 +364,17 @@ public sealed class RunChecks : IRunChecks
             ?? throw new CheckUnavailableException($"Run {runId} not found.");
         if (string.IsNullOrEmpty(run.WorktreePath))
             throw new CheckUnavailableException("The run has no worktree to run a check in.");
-        return (run, await new PreviewConfigLoader(sp.GetRunFiles()).LoadChecksAsync(run.WorktreePath, ct));
+        return (run, await ReachRunAsync(() => new PreviewConfigLoader(sp.GetRunFiles()).LoadChecksAsync(run.WorktreePath, ct)));
+    }
+
+    /// <summary>What the run host fails with when the run's container cannot be reached, is gone, or was never made.</summary>
+    internal static bool IsRunUnreachable(Exception ex) => ex is RunUnreachableException or RunPodLostException or PredatesContainersException;
+
+    /// <summary>A read of the run through its host, where a run that cannot be reached is a check that cannot be read.</summary>
+    private static async Task<T> ReachRunAsync<T>(Func<Task<T>> read)
+    {
+        try { return await read(); }
+        catch (Exception ex) when (IsRunUnreachable(ex)) { throw new CheckUnavailableException(ex.Message, ex); }
     }
 
     private async Task<Setup> PrepareAsync(Guid runId, string check, CancellationToken ct)
@@ -397,7 +408,7 @@ public sealed class RunChecks : IRunChecks
         if (paths is not null)
             arguments.AddRange(paths.Select(p => $":(glob){p}"));
 
-        var result = await commands.RunToolAsync(setup.Worktree, "/bin/sh", arguments, null, ct);
+        var result = await ReachRunAsync(() => commands.RunToolAsync(setup.Worktree, "/bin/sh", arguments, null, ct));
         if (!result.Success)
             throw new CheckUnavailableException($"Could not hash the worktree for check '{setup.Check}': {result.StdErr.Trim()}");
         return paths is null ? result.StdOut.Trim() : Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(result.StdOut)));
