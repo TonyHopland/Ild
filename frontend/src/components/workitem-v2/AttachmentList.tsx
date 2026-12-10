@@ -17,7 +17,7 @@ interface AttachmentListProps {
 /**
  * The files on a work item, from the metadata the item already carries. The
  * bytes are fetched through the API client and saved under the attachment's own
- * name: the token travels in a header, so a bare href would fetch them signed
+ * name, or, for an image, shown in a lightbox: the token travels in a header, so a bare href would fetch them signed
  * out, and a blob URL opened in a tab would run on ILD's own origin.
  */
 export default function AttachmentList({ workItem, onRemoved }: AttachmentListProps) {
@@ -34,8 +34,10 @@ export default function AttachmentList({ workItem, onRemoved }: AttachmentListPr
   // The image being previewed, as an object URL that is released when it closes or this unmounts.
   const [preview, setPreview] = useState<{ url: string; fileName: string } | null>(null);
   const previewUrl = useRef<string | null>(null);
+  const unmounted = useRef(false);
   useEffect(
     () => () => {
+      unmounted.current = true;
       if (previewUrl.current) URL.revokeObjectURL(previewUrl.current);
     },
     [],
@@ -86,6 +88,7 @@ export default function AttachmentList({ workItem, onRemoved }: AttachmentListPr
   const showPreview = (attachment: WorkItemAttachment) =>
     act(attachment, `Failed to load ${attachment.fileName}.`, async () => {
       const blob = await workItemService.downloadAttachment(workItem.id, attachment.id);
+      if (unmounted.current) return;
       if (!blob.type.startsWith("image/")) throw new Error(`Can't preview ${attachment.fileName}.`);
       if (previewUrl.current) URL.revokeObjectURL(previewUrl.current);
       previewUrl.current = URL.createObjectURL(blob);

@@ -27,7 +27,8 @@ function setup(download: () => Promise<Blob>) {
   const save = vi.spyOn(saveBlobModule, "saveBlob").mockImplementation(() => {});
   const create = vi.fn(() => "blob:preview");
   const revoke = vi.fn();
-  vi.stubGlobal("URL", Object.assign(URL, { createObjectURL: create, revokeObjectURL: revoke }));
+  URL.createObjectURL = create;
+  URL.revokeObjectURL = revoke;
   const view = render(<AttachmentList workItem={workItem} onRemoved={vi.fn()} />);
   return { downloadSpy, save, create, revoke, view };
 }
@@ -58,7 +59,7 @@ describe("previewing an image attachment", () => {
   });
 
   test.each([
-    ["Escape", () => fireEvent.keyDown(window, { key: "Escape" })],
+    ["Escape", () => fireEvent.keyDown(document.body, { key: "Escape" })],
     ["the close button", () => fireEvent.click(screen.getByRole("button", { name: "Close" }))],
     ["the backdrop", () => fireEvent.click(screen.getByRole("dialog"))],
   ])("%s closes it and revokes the URL", async (_name, close) => {
@@ -83,6 +84,18 @@ describe("previewing an image attachment", () => {
     await open();
     expect(screen.getByText("Can't preview shot.png.")).toBeTruthy();
     expect(screen.queryByRole("dialog")).toBeNull();
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  test("a preview still loading when the list unmounts is never opened or leaked", async () => {
+    let resolve!: (blob: Blob) => void;
+    const { create, view } = setup(() => new Promise<Blob>((r) => (resolve = r)));
+    await open();
+    view.unmount();
+    await act(async () => {
+      resolve(new Blob(["x"], { type: "image/png" }));
+      await Promise.resolve();
+    });
     expect(create).not.toHaveBeenCalled();
   });
 

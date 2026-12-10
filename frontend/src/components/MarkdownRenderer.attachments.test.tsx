@@ -118,7 +118,7 @@ describe("MarkdownRenderer attachment images", () => {
 
     const dialog = await screen.findByRole("dialog");
     expect(dialog.querySelector("img")?.getAttribute("src")).toBe("blob:shot");
-    fireEvent.keyDown(window, { key: "Escape" });
+    fireEvent.keyDown(document.body, { key: "Escape" });
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
 });

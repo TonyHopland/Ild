@@ -13,11 +13,15 @@ export default function ImageLightbox({
   onClose: () => void;
 }) {
   useEffect(() => {
+    // Captured and stopped so an Escape that closes the image does not also reach a dialog
+    // underneath that closes on Escape.
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
+      if (e.key !== "Escape") return;
+      e.stopPropagation();
+      onClose();
     };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    document.addEventListener("keydown", onKey, true);
+    return () => document.removeEventListener("keydown", onKey, true);
   }, [onClose]);
 
   return createPortal(
