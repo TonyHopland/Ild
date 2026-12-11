@@ -8,14 +8,14 @@ namespace ILD.Core.Services.Remote;
 /// </summary>
 public static class PrMergeGate
 {
+    /// <summary>The refusal while the provider has not yet said whether the pull request can be merged; it clears on its own.</summary>
+    public const string MergeabilityUnknown = "The provider has not yet worked out whether the pull request can be merged.";
+
     /// <summary>
     /// Why the pull request may not be merged, or null when it may: open, not a draft, no conflict,
     /// every check finished and none failed (and at least one exists), and nothing the provider reports
     /// as still standing in the way, such as a required review.
     /// </summary>
-    /// <summary>The refusal while the provider has not yet said whether the pull request can be merged; it clears on its own.</summary>
-    public const string MergeabilityUnknown = "The provider has not yet worked out whether the pull request can be merged.";
-
     public static string? Refusal(RemotePrSnapshot snapshot)
     {
         if (snapshot.Merged) return "The pull request is already merged.";
@@ -30,8 +30,10 @@ public static class PrMergeGate
             case RemotePrCiStatus.Pending: return "CI has not finished on the pull request.";
             case RemotePrCiStatus.None: return "The pull request has no CI checks, so there is no green CI to merge on.";
         }
+        // Checked before the block: a provider still computing mergeability also reports the merge as blocked.
+        if (snapshot.Mergeable is null || string.Equals(snapshot.MergeableState, "unknown", StringComparison.OrdinalIgnoreCase))
+            return MergeabilityUnknown;
         if (snapshot.MergeBlocked) return "The provider reports the merge is blocked (a required review or policy is outstanding, or the branch is behind its base).";
-        if (snapshot.Mergeable != true) return MergeabilityUnknown;
         return null;
     }
 

@@ -26,6 +26,11 @@ public class PrChecksFinishedTests
 
     private static readonly RemotePrCheck Failing = new("build", "failure", "https://ci/1", "boom", "42");
 
+    /// <summary>What the adapter reports while the provider is still working out mergeability.</summary>
+    private static RemotePrSnapshot BlockedShape(RemotePrSnapshot s) => s with { MergeableState = "blocked", MergeBlocked = true };
+
+    private static readonly Func<RemotePrSnapshot, RemotePrSnapshot> UnknownShape = s => s with { Mergeable = null, MergeableState = "unknown", MergeBlocked = true };
+
     private static RemotePrSnapshot Snapshot(RemotePrCiStatus ci, string head, params RemotePrCheck[] failed)
         => new("t", "b", "open", false, null, null, ci, failed, false, false,
             Array.Empty<RemotePrConversationEntry>(), DateTime.UtcNow) { HeadSha = head, Mergeable = true, MergeableState = "clean" };
@@ -132,7 +137,7 @@ public class PrChecksFinishedTests
     {
         using var h = new Harness();
 
-        await h.PollAsync(Snapshot(RemotePrCiStatus.Passed, "aaa") with { Mergeable = null, MergeableState = null });
+        await h.PollAsync(UnknownShape(Snapshot(RemotePrCiStatus.Passed, "aaa")));
         Assert.Empty(h.Feed.Published);
         await h.PollAsync(Snapshot(RemotePrCiStatus.Passed, "aaa"));
         await h.PollAsync(Snapshot(RemotePrCiStatus.Passed, "aaa"));
@@ -141,12 +146,36 @@ public class PrChecksFinishedTests
     }
 
     [Fact]
+    public async Task A_standing_seen_again_after_an_unknown_tick_is_not_announced_twice()
+    {
+        using var h = new Harness();
+
+        await h.PollAsync(Snapshot(RemotePrCiStatus.Passed, "aaa"));
+        await h.PollAsync(UnknownShape(Snapshot(RemotePrCiStatus.Passed, "aaa")));
+        await h.PollAsync(Snapshot(RemotePrCiStatus.Passed, "aaa"));
+
+        Assert.Single(h.Feed.Published);
+    }
+
+    [Fact]
+    public async Task A_refusal_seen_again_after_an_unknown_tick_is_not_announced_twice()
+    {
+        using var h = new Harness();
+
+        await h.PollAsync(BlockedShape(Snapshot(RemotePrCiStatus.Passed, "aaa")));
+        await h.PollAsync(UnknownShape(Snapshot(RemotePrCiStatus.Passed, "aaa")));
+        await h.PollAsync(BlockedShape(Snapshot(RemotePrCiStatus.Passed, "aaa")));
+
+        Assert.Single(h.Feed.Published);
+    }
+
+    [Fact]
     public async Task A_refusal_on_green_ci_is_published_and_the_clearing_of_it_wakes_again()
     {
         using var h = new Harness();
 
-        await h.PollAsync(Snapshot(RemotePrCiStatus.Passed, "aaa") with { MergeBlocked = true });
-        await h.PollAsync(Snapshot(RemotePrCiStatus.Passed, "aaa") with { MergeBlocked = true });
+        await h.PollAsync(BlockedShape(Snapshot(RemotePrCiStatus.Passed, "aaa")));
+        await h.PollAsync(BlockedShape(Snapshot(RemotePrCiStatus.Passed, "aaa")));
         await h.PollAsync(Snapshot(RemotePrCiStatus.Passed, "aaa"));
         await h.PollAsync(Snapshot(RemotePrCiStatus.Passed, "aaa"));
 

@@ -19,8 +19,8 @@ public enum WorkItemChangeKind
     Deleted,
     /// <summary>
     /// CI on the pull request a run is parked at finished (passed, or failed with no <c>on_ci_failed</c> edge to move the run on),
-    /// and again when a green pull request becomes mergeable or stops being so on the same head commit. Not sent while the provider
-    /// has not yet said whether it can be merged. It carries the PR, the head commit, the result and, on a failure, the failed checks.
+    /// and again when a green pull request becomes mergeable or is refused for a reason on the same head commit, once for each
+    /// such standing of a head. Not sent while the provider has not yet said whether it can be merged. It carries the PR, the head commit, the result and, on a failure, the failed checks.
     /// </summary>
     PrChecksFinished,
 }

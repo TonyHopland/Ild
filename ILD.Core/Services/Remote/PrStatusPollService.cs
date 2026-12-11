@@ -140,11 +140,18 @@ public sealed class PrStatusPollService : IPrStatusPollService
         // a whole row, here or later in the pass; that would put its stale position back
         // over the engine's and leave the run waiting on a node nobody can answer. If
         // nothing was written the run has moved on, and the pass ends without touching it.
-        var snapshotBefore = PrSnapshotJson.TryParse(run.PrSnapshot);
-        var badgesBefore = WorkItemPrStatus.From(snapshotBefore);
+        var badgesBefore = WorkItemPrStatus.From(PrSnapshotJson.TryParse(run.PrSnapshot));
         var baselineBefore = run.PrPolledEdgeStates;
         var storedSnapshot = PrSnapshotJson.Serialize(snapshot);
-        var storedStates = string.Join(",", newStates);
+        // What a following chat was last told about CI rides in the baseline column, so a poll that sees mergeability
+        // unknown in between does not make the same standing look new again. A re-park clears it with the rest.
+        var announced = AnnouncedChecks(baselineBefore);
+        var standing = ChecksStanding(snapshot);
+        var announce = standing is not (null or "unknown") && !string.IsNullOrEmpty(snapshot.HeadSha)
+            && announced != ChecksMarker(snapshot.HeadSha, standing);
+        if (announce)
+            announced = ChecksMarker(snapshot.HeadSha!, standing!);
+        var storedStates = string.Join(",", announced is null ? newStates : newStates.Append(announced));
         if (!await _runs.TryRecordPrPollAsync(run.Id, runNode.LoopNodeId, storedSnapshot, storedStates))
             return;
         // Later code in this pass reads these; the store has already written them.
@@ -227,7 +234,7 @@ public sealed class PrStatusPollService : IPrStatusPollService
         if (edge is null)
         {
             // No edge takes the run off the node, so nothing else tells a following chat that CI is done or that the PR became mergeable.
-            if (IsNewChecksResult(snapshotBefore, snapshot))
+            if (announce)
                 await PublishChecksFinishedAsync(run, snapshot);
             return;
         }
@@ -252,7 +259,7 @@ public sealed class PrStatusPollService : IPrStatusPollService
     }
 
     /// <summary>
-    /// Where a pull request stands for a following chat: CI failed, CI passed and a grant may merge, CI passed and something
+    /// Where a pull request stands for a following chat, announced once per head commit and standing: CI failed, CI passed and a grant may merge, CI passed and something
     /// still refuses the merge, or CI passed with mergeability not yet known (a state that is never announced, so the chat is
     /// not woken only to be told to wait). Null while CI has no final result.
     /// </summary>
@@ -268,15 +275,12 @@ public sealed class PrStatusPollService : IPrStatusPollService
         };
     }
 
-    /// <summary>The standing is one to announce and differs from what the stored snapshot showed for this head commit.</summary>
-    private static bool IsNewChecksResult(RemotePrSnapshot? before, RemotePrSnapshot now)
-    {
-        var standing = ChecksStanding(now);
-        if (standing is null or "unknown" || string.IsNullOrEmpty(now.HeadSha)) return false;
-        return before is null
-            || !string.Equals(before.HeadSha, now.HeadSha, StringComparison.OrdinalIgnoreCase)
-            || ChecksStanding(before) != standing;
-    }
+    private const string ChecksMarkerPrefix = "checks:";
+
+    private static string ChecksMarker(string head, string standing) => $"{ChecksMarkerPrefix}{head.ToLowerInvariant()}:{standing}";
+
+    private static string? AnnouncedChecks(string? baseline)
+        => PrNodeEdges.ParseStates(baseline).FirstOrDefault(s => s.StartsWith(ChecksMarkerPrefix, StringComparison.Ordinal));
 
     private async Task PublishChecksFinishedAsync(LoopRun run, RemotePrSnapshot snapshot)
     {
@@ -284,7 +288,6 @@ public sealed class PrStatusPollService : IPrStatusPollService
         var passed = snapshot.Ci == RemotePrCiStatus.Passed;
         await _changeFeed.PublishAsync(new WorkItemChange(
                 run.WorkItemId, run.Id, WorkItemChangeKind.PrChecksFinished,
-                Reason: passed ? "CI passed" : "CI failed",
                 PrUrl: run.PrUrl,
                 HeadSha: snapshot.HeadSha,
                 Ci: snapshot.Ci,
