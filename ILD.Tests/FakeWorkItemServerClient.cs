@@ -278,6 +278,7 @@ public sealed class FakeWorkItemServerClient : IWorkItemServerClient
             UseExistingBranch = req.UseExistingBranch,
             AddDependencies = req.AddDependencies?.ToList(),
             RemoveDependencies = req.RemoveDependencies?.ToList(),
+            HasExternalChanges = req.HasExternalChanges,
             Rationale = req.Rationale,
             CreatedByLoopRunId = req.CreatedByLoopRunId,
             CreatedByChatSessionId = req.CreatedByChatSessionId,
@@ -317,6 +318,12 @@ public sealed class FakeWorkItemServerClient : IWorkItemServerClient
         if (reason?.Trim().Length > WorkItemEditProposalService.MaxRejectionReasonLength)
             throw new HttpRequestException("The reject was refused: 400 Bad Request.", null, System.Net.HttpStatusCode.BadRequest);
         return ToRemote(await _proposals.RejectAsync(workItemId, proposalId, reason, ct));
+    }
+
+    public async Task<ILD.Core.Services.Remote.EditProposalDecisionResult> MarkEditProposalStaleAsync(WorkItemServerOptions opts, string workItemId, Guid proposalId, WorkItemActor actor, CancellationToken ct = default)
+    {
+        ActAs(actor);
+        return ToRemote(await _proposals.MarkStaleAsync(workItemId, proposalId, ct));
     }
 
     public Task MarkEditProposalDecisionsDeliveredAsync(WorkItemServerOptions opts, IReadOnlyList<Guid> proposalIds, WorkItemActor actor, CancellationToken ct = default)

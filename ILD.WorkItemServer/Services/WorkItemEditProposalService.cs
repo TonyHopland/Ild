@@ -52,6 +52,8 @@ public interface IWorkItemEditProposalService
 
     Task<EditProposalDecisionResult> RejectAsync(string workItemId, Guid proposalId, string? reason, CancellationToken ct = default);
 
+    Task<EditProposalDecisionResult> MarkStaleAsync(string workItemId, Guid proposalId, CancellationToken ct = default);
+
     /// <summary>
     /// Record that the proposing chat has been told these decisions. A proposal
     /// still pending is left alone: it has no decision yet, and acknowledging it
@@ -146,7 +148,7 @@ public sealed class WorkItemEditProposalService : IWorkItemEditProposalService
     {
         if (req.Title is null && req.Description is null && req.Tags is null
             && req.BranchNameOverride is null && req.BaseBranchOverride is null && req.UseExistingBranch is null
-            && req.AddDependencies is null && req.RemoveDependencies is null)
+            && req.AddDependencies is null && req.RemoveDependencies is null && !req.HasExternalChanges)
             return "Propose at least one of title, description, tags, branchNameOverride, baseBranchOverride, useExistingBranch, addDependencies or removeDependencies.";
         if (req.AddDependencies is { Count: 0 } || req.RemoveDependencies is { Count: 0 })
             return "A dependency list, when given, must name at least one work item.";
@@ -303,6 +305,20 @@ public sealed class WorkItemEditProposalService : IWorkItemEditProposalService
             return await RefusedAsync(workItemId, proposalId, ct);
         return new EditProposalDecisionResult(
             EditProposalDecisionOutcome.Rejected, await ReadAsync(workItemId, proposalId, ct), null);
+    }
+
+    /// <summary>
+    /// Mark a pending proposal Stale without applying it: for a client that holds part of what the proposal
+    /// changes and found that part moved on.
+    /// </summary>
+    public async Task<EditProposalDecisionResult> MarkStaleAsync(string workItemId, Guid proposalId, CancellationToken ct = default)
+    {
+        var proposal = await FindAsync(workItemId, proposalId, ct);
+        if (proposal is null) return NotFound();
+        if (await DecideAsync(proposal.Id, WorkItemEditProposalStatus.Stale, null, _clock.GetUtcNow().UtcDateTime, ct) == 0)
+            return await RefusedAsync(workItemId, proposalId, ct);
+        return new EditProposalDecisionResult(
+            EditProposalDecisionOutcome.Stale, await ReadAsync(workItemId, proposalId, ct), null);
     }
 
     public async Task MarkDecisionsDeliveredAsync(IReadOnlyList<Guid> proposalIds, CancellationToken ct = default)

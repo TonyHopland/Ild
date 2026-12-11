@@ -61,6 +61,10 @@ public sealed class WorkItemEditProposalsController : ControllerBase
         return ToActionResult(await _proposals.RejectAsync(id, proposalId, req.Reason, ct));
     }
 
+    [HttpPost("workitems/{id}/edit-proposals/{proposalId:guid}/stale")]
+    public async Task<IActionResult> MarkStale(string id, Guid proposalId, CancellationToken ct)
+        => ToActionResult(await _proposals.MarkStaleAsync(id, proposalId, ct));
+
     [HttpPost("edit-proposals/delivered")]
     public async Task<IActionResult> MarkDelivered([FromBody] MarkEditProposalsDeliveredRequest req, CancellationToken ct)
     {

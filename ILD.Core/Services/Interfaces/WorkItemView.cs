@@ -52,6 +52,12 @@ public sealed class WorkItemView
     public bool UseExistingBranch { get; set; }
 
     /// <summary>
+    /// The issue this work item is linked to, on the provider of its repository, or null. Kept on this instance,
+    /// not on the WorkItem server (ADR-0046).
+    /// </summary>
+    public string? IssueUrl { get; set; }
+
+    /// <summary>
     /// The repository the item's next run is created on. Editable, and like the
     /// branch overrides never retroactive: see <see cref="RunRepositoryId"/>.
     /// </summary>

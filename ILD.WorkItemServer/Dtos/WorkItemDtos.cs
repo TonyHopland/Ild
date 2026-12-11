@@ -359,6 +359,12 @@ public sealed class CreateEditProposalRequest
     /// <summary>Ids of current dependencies to remove. Null = none.</summary>
     public IReadOnlyList<string>? RemoveDependencies { get; set; }
 
+    /// <summary>
+    /// The proposal also changes data this server does not hold, which its client keeps and applies itself. Such a
+    /// proposal may name none of the fields above.
+    /// </summary>
+    public bool HasExternalChanges { get; set; }
+
     public string? Rationale { get; set; }
     public Guid? CreatedByLoopRunId { get; set; }
     public Guid? CreatedByChatSessionId { get; set; }

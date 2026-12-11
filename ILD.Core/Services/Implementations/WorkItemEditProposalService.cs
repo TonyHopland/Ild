@@ -9,9 +9,12 @@ public sealed class WorkItemEditProposalService : IWorkItemEditProposalService
     private readonly IWorkItemManager _workItems;
     private readonly IAgentSessionResolver _sessions;
     private readonly IChatNotifier _chatNotifier;
+    private readonly IIssueLinkService _issueLinks;
 
-    public WorkItemEditProposalService(IWorkItemManager workItems, IAgentSessionResolver sessions, IChatNotifier chatNotifier)
+    public WorkItemEditProposalService(
+        IWorkItemManager workItems, IAgentSessionResolver sessions, IChatNotifier chatNotifier, IIssueLinkService issueLinks)
     {
+        _issueLinks = issueLinks;
         _workItems = workItems;
         _sessions = sessions;
         _chatNotifier = chatNotifier;
@@ -22,8 +25,8 @@ public sealed class WorkItemEditProposalService : IWorkItemEditProposalService
     {
         if (request.Title is null && request.Description is null && request.Tags is null
             && request.BranchNameOverride is null && request.BaseBranchOverride is null && request.UseExistingBranch is null
-            && request.AddDependencies is null && request.RemoveDependencies is null)
-            return Invalid("Propose at least one of title, description, tags, branchNameOverride, baseBranchOverride, useExistingBranch, addDependencies or removeDependencies.");
+            && request.AddDependencies is null && request.RemoveDependencies is null && request.IssueUrl is null)
+            return Invalid("Propose at least one of title, description, tags, branchNameOverride, baseBranchOverride, useExistingBranch, addDependencies, removeDependencies or issueUrl.");
         if (request.Title is not null && string.IsNullOrWhiteSpace(request.Title))
             return Invalid("A proposed title cannot be blank.");
         if (await BranchNameRules.ValidateEditAsync(
@@ -35,10 +38,15 @@ public sealed class WorkItemEditProposalService : IWorkItemEditProposalService
         if (await CheckDependenciesAsync(workItemId, addDependencies, removeDependencies) is { } refused)
             return refused;
 
+        var (issueUrl, issueError) = await CheckIssueUrlAsync(workItemId, request.IssueUrl, ct);
+        if (issueError is not null)
+            return issueError.Value.NotFound ? new(WorkItemEditProposalOutcome.NotFound) : Invalid(issueError.Value.Message);
+
         if (await _sessions.ActorAsync(caller) is not { } actor)
             return new(WorkItemEditProposalOutcome.Unauthorized);
         var proposal = new RemoteCreateEditProposalRequest
         {
+            IssueUrl = issueUrl,
             Title = request.Title,
             Description = request.Description,
             Tags = request.Tags,
@@ -65,6 +73,26 @@ public sealed class WorkItemEditProposalService : IWorkItemEditProposalService
             default:
                 return Invalid(result.Error);
         }
+    }
+
+    /// <summary>
+    /// The canonical address a proposed link carries, empty for an unlink, null when the proposal leaves the link out.
+    /// A link the work item's repository's provider does not serve, or one that changes nothing, is refused now rather
+    /// than when a person approves it.
+    /// </summary>
+    private async Task<(string? Url, (bool NotFound, string Message)? Error)> CheckIssueUrlAsync(string workItemId, string? proposed, CancellationToken ct)
+    {
+        if (proposed is null) return (null, null);
+        if (await _workItems.GetWorkItemAsync(workItemId) is not { } workItem) return (null, (true, string.Empty));
+        var current = await _issueLinks.GetAsync(workItemId, ct);
+        if (string.IsNullOrWhiteSpace(proposed))
+            return current is null
+                ? (null, (false, "This work item has no linked issue, so there is nothing to remove."))
+                : (string.Empty, null);
+
+        var check = await _issueLinks.ValidateAsync(workItem.RepositoryId, proposed, ct);
+        if (check.Error is { } error) return (null, (false, error));
+        return check.Url == current ? (null, (false, "This work item is already linked to that issue.")) : (check.Url, null);
     }
 
     private static WorkItemEditProposalResult Invalid(string? error) => new(WorkItemEditProposalOutcome.Invalid, error);
