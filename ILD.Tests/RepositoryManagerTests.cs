@@ -294,6 +294,34 @@ public sealed class RepositoryManagerTests : IDisposable
     }
 
     [Fact]
+    public async Task CreateWorktree_leaves_another_clones_unhealthy_worktree_at_the_old_path_alone()
+    {
+        var root = Path.Combine(_tmp, "wt");
+        var other = Path.Combine(_tmp, "other");
+        Directory.CreateDirectory(other);
+        Git(other, "init", "-b", "main");
+        Git(other, "config", "user.email", "t@t.io");
+        Git(other, "config", "user.name", "Tester");
+        File.WriteAllText(Path.Combine(other, "OTHER.md"), "other\n");
+        Git(other, "add", "-A");
+        Git(other, "commit", "-m", "init");
+        Forbid(other);
+        var legacy = Path.Combine(root, "feature", "foo");
+        Directory.CreateDirectory(Path.GetDirectoryName(legacy)!);
+        Git(other, "worktree", "add", "-b", "feature/foo", legacy);
+        File.WriteAllText(Path.Combine(other, ".git", "worktrees", "foo", "HEAD"), "garbage");
+        var mgr = NewManager(root);
+        Assert.False(await mgr.ValidateWorktreeHealthAsync(legacy));
+
+        var path = await mgr.CreateWorktreeAsync(Repo, "feature/foo", RepoId);
+
+        Assert.Equal(Path.Combine(root, RepoId.ToString("N"), "feature", "foo"), path);
+        Assert.True(await mgr.ValidateWorktreeHealthAsync(path));
+        Assert.True(Directory.Exists(legacy));
+        Assert.Contains(legacy, GitOutput(other, "worktree", "list"));
+    }
+
+    [Fact]
     public async Task CreateWorktree_clears_an_unhealthy_worktree_at_the_old_path_before_using_the_new_one()
     {
         var root = Path.Combine(_tmp, "wt");
