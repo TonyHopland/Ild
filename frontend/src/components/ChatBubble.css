@@ -315,6 +315,7 @@
 }
 
 .chat-panel-content {
+  container-type: size;
   flex: 1;
   display: flex;
   flex-direction: column;
@@ -784,17 +785,13 @@ textarea.chat-input {
   padding: 0.4rem 0 0.5rem;
 }
 
-/* Open settings take at most half the chat box and scroll inside it. */
-.chat-settings[open] {
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-  max-height: 50%;
-}
-
+/*
+ * Open settings scroll inside the chat box. The body sits in the details' own content box, not directly in the
+ * details, so it can only be limited against the chat box's height: the room left once the summary, the message box
+ * and a strip of transcript are kept.
+ */
 .chat-settings[open] > .chat-settings-body {
-  flex: 1 1 auto;
-  min-height: 0;
+  max-height: max(7rem, calc(100cqh - 8rem));
   overflow-y: auto;
 }
 
