@@ -1,6 +1,7 @@
 using System.Text;
 using System.Text.Json;
 using ILD.Core.Services.Interfaces;
+using ILD.Data.DTOs;
 using ILD.Data.Entities;
 
 namespace ILD.Core.Services.Implementations;
@@ -47,6 +48,17 @@ public static class ChatWakeUpText
                 break;
             case WorkItemChangeKind.Failed:
                 text.Append(change.NodeLabel is null ? "the run failed." : $"the run failed at the node \"{change.NodeLabel}\".");
+                break;
+            case WorkItemChangeKind.PrChecksFinished when change.Ci == RemotePrCiStatus.Passed && !string.IsNullOrWhiteSpace(change.MergeRefusal):
+                text.Append($"CI passed on PR {change.PrUrl} at {change.HeadSha}, but `merge_pull_request` is still refused: {change.MergeRefusal.Trim()}");
+                break;
+            case WorkItemChangeKind.PrChecksFinished when change.Ci == RemotePrCiStatus.Passed:
+                text.Append($"CI passed on PR {change.PrUrl} at {change.HeadSha}; `merge_pull_request` is now allowed.");
+                break;
+            case WorkItemChangeKind.PrChecksFinished:
+                text.Append($"CI failed on PR {change.PrUrl} at {change.HeadSha}; `merge_pull_request` stays refused until it passes. You can send the item back.");
+                if (!string.IsNullOrWhiteSpace(change.FailedChecks))
+                    text.Append("\nFailed checks:\n").Append(change.FailedChecks.Trim());
                 break;
             case WorkItemChangeKind.Deleted:
                 text.Append("the work item was deleted.");

@@ -241,7 +241,10 @@ public class LoopRun : IHasUpdatedAt
     // Comma-separated set of PR edge-state names (on_*) that were true at the
     // previous poll, used to fire custom edges only on state transitions. Reset
     // to null when the run (re)parks at a PR node so an already-true state
-    // counts as a transition on the first poll after parking.
+    // counts as a transition on the first poll after parking. It also carries one
+    // "checks:<head>:<standing>" entry: the last CI standing announced to the chats
+    // following the item, so the same standing of a head is announced once. It is
+    // cleared with the edge states on a re-park.
     [MaxLength(512)]
     public string? PrPolledEdgeStates { get; set; }
 

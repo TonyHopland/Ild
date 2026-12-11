@@ -1,4 +1,5 @@
 using ILD.Core.Services.Remote;
+using ILD.Data.DTOs;
 
 namespace ILD.Core.Services.Interfaces;
 
@@ -16,11 +17,17 @@ public enum WorkItemChangeKind
     StatusChanged,
     /// <summary>The item was deleted.</summary>
     Deleted,
+    /// <summary>
+    /// CI on the pull request a run is parked at finished (passed, or failed with no <c>on_ci_failed</c> edge to move the run on),
+    /// and again when a green pull request becomes mergeable or is refused for a reason on the same head commit, once for each
+    /// such standing of a head. Not sent while the provider has not yet said whether it can be merged. It carries the PR, the head commit, the result and, on a failure, the failed checks.
+    /// </summary>
+    PrChecksFinished,
 }
 
 /// <summary>
 /// What changed about a work item (ADR-0043). A stop carries the node's label and type, its prompt and the
-/// outputs it offers; every change carries the run and a reason when there is one, and the chat that made it when a chat did.
+/// outputs it offers; a <see cref="WorkItemChangeKind.PrChecksFinished"/> carries the PR, its head commit, the CI result, the failed checks and what still refuses a merge; every change carries the run and a reason when there is one, and the chat that made it when a chat did.
 /// </summary>
 public sealed record WorkItemChange(
     string WorkItemId,
@@ -33,11 +40,16 @@ public sealed record WorkItemChange(
     IReadOnlyList<string>? Outputs = null,
     string? HaltReason = null,
     RemoteWorkItemStatus? Status = null,
-    Guid? ActorChatSessionId = null);
+    Guid? ActorChatSessionId = null,
+    string? PrUrl = null,
+    string? HeadSha = null,
+    RemotePrCiStatus? Ci = null,
+    string? FailedChecks = null,
+    string? MergeRefusal = null);
 
 /// <summary>
 /// The one server-side source of "this work item changed" (ADR-0043). A run's parks, completions, failures and cancels, the
-/// status changes ILD makes and a delete are published to it, except the scheduler's moves of an item to Running or Human
+/// status changes ILD makes and a delete are published to it, as is a final CI result on a parked PR (from the PR heartbeat), except the scheduler's moves of an item to Running or Human
 /// Feedback, which wake no chat and pulse the feed through the notifier; a status change made on the work item server outside ILD
 /// is not, beyond the stop of the run it may cause.
 /// Two things listen: a waiting <c>workitems/changes</c> call (ADR-0037), which only needs to know that something may

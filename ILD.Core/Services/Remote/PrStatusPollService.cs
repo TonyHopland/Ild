@@ -44,6 +44,7 @@ public sealed class PrStatusPollService : IPrStatusPollService
     private readonly IWorkItemManager? _workItems;
     private readonly IEventLogService? _eventLog;
     private readonly IWorkItemNotifier? _boardNotifier;
+    private readonly IWorkItemChangeFeed? _changeFeed;
 
     public PrStatusPollService(
         ILoopRunStore runs,
@@ -53,7 +54,8 @@ public sealed class PrStatusPollService : IPrStatusPollService
         ILogger<PrStatusPollService> log,
         IWorkItemManager? workItems = null,
         IEventLogService? eventLog = null,
-        IWorkItemNotifier? boardNotifier = null)
+        IWorkItemNotifier? boardNotifier = null,
+        IWorkItemChangeFeed? changeFeed = null)
     {
         _runs = runs;
         _remote = remote;
@@ -63,6 +65,7 @@ public sealed class PrStatusPollService : IPrStatusPollService
         _workItems = workItems;
         _eventLog = eventLog;
         _boardNotifier = boardNotifier;
+        _changeFeed = changeFeed;
     }
 
     public async Task PollOnceAsync(CancellationToken ct = default)
@@ -140,7 +143,15 @@ public sealed class PrStatusPollService : IPrStatusPollService
         var badgesBefore = WorkItemPrStatus.From(PrSnapshotJson.TryParse(run.PrSnapshot));
         var baselineBefore = run.PrPolledEdgeStates;
         var storedSnapshot = PrSnapshotJson.Serialize(snapshot);
-        var storedStates = string.Join(",", newStates);
+        // What a following chat was last told about CI rides in the baseline column, so a poll that sees mergeability
+        // unknown in between does not make the same standing look new again. A re-park clears it with the rest.
+        var announced = AnnouncedChecks(baselineBefore);
+        var standing = ChecksStanding(snapshot);
+        var announce = standing is not (null or "unknown") && !string.IsNullOrEmpty(snapshot.HeadSha)
+            && announced != ChecksMarker(snapshot.HeadSha, standing);
+        if (announce)
+            announced = ChecksMarker(snapshot.HeadSha!, standing!);
+        var storedStates = string.Join(",", announced is null ? newStates : newStates.Append(announced));
         if (!await _runs.TryRecordPrPollAsync(run.Id, runNode.LoopNodeId, storedSnapshot, storedStates))
             return;
         // Later code in this pass reads these; the store has already written them.
@@ -221,7 +232,12 @@ public sealed class PrStatusPollService : IPrStatusPollService
 
         var edge = PrNodeEdges.HighestPriority(candidates);
         if (edge is null)
+        {
+            // No edge takes the run off the node, so nothing else tells a following chat that CI is done or that the PR became mergeable.
+            if (announce)
+                await PublishChecksFinishedAsync(run, snapshot);
             return;
+        }
 
         // Carry why: the signal's output becomes the resumed node's output, so a
         // node wired to on_ci_failed reads the failing checks out of
@@ -240,6 +256,43 @@ public sealed class PrStatusPollService : IPrStatusPollService
         if (countedReview is { } counted)
             await _runs.SetPrReviewCountedAtAsync(run.Id, counted);
         await _engine.SignalNodeResultAsync(run.Id, runNode.Id, signal, byPerson);
+    }
+
+    /// <summary>
+    /// Where a pull request stands for a following chat, announced once per head commit and standing: CI failed, CI passed and a grant may merge, CI passed and something
+    /// still refuses the merge, or CI passed with mergeability not yet known (a state that is never announced, so the chat is
+    /// not woken only to be told to wait). Null while CI has no final result.
+    /// </summary>
+    private static string? ChecksStanding(RemotePrSnapshot snapshot)
+    {
+        if (snapshot.Ci == RemotePrCiStatus.Failed) return "failed";
+        if (snapshot.Ci != RemotePrCiStatus.Passed) return null;
+        return PrMergeGate.GrantRefusal(snapshot) switch
+        {
+            null => "mergeable",
+            PrMergeGate.MergeabilityUnknown => "unknown",
+            _ => "refused",
+        };
+    }
+
+    private const string ChecksMarkerPrefix = "checks:";
+
+    private static string ChecksMarker(string head, string standing) => $"{ChecksMarkerPrefix}{head.ToLowerInvariant()}:{standing}";
+
+    private static string? AnnouncedChecks(string? baseline)
+        => PrNodeEdges.ParseStates(baseline).FirstOrDefault(s => s.StartsWith(ChecksMarkerPrefix, StringComparison.Ordinal));
+
+    private async Task PublishChecksFinishedAsync(LoopRun run, RemotePrSnapshot snapshot)
+    {
+        if (_changeFeed is null) return;
+        var passed = snapshot.Ci == RemotePrCiStatus.Passed;
+        await _changeFeed.PublishAsync(new WorkItemChange(
+                run.WorkItemId, run.Id, WorkItemChangeKind.PrChecksFinished,
+                PrUrl: run.PrUrl,
+                HeadSha: snapshot.HeadSha,
+                Ci: snapshot.Ci,
+                FailedChecks: passed ? null : PrNodeEdges.DescribeFailedChecks(snapshot, run.WorkItemId),
+                MergeRefusal: passed ? PrMergeGate.GrantRefusal(snapshot) : null));
     }
 
     /// <summary>What <see cref="TryAutoMergeAsync"/> did: merged, found the head moved on, or did not merge.</summary>

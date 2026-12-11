@@ -147,7 +147,7 @@ public static class PrNodeEdges
         };
     }
 
-    private static string DescribeFailedChecks(RemotePrSnapshot snapshot, string? workItemId)
+    internal static string DescribeFailedChecks(RemotePrSnapshot snapshot, string? workItemId)
     {
         var checks = snapshot.FailedChecks;
         if (checks is null || checks.Count == 0) return string.Empty;
