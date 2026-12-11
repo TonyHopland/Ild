@@ -897,8 +897,10 @@ public class RunChecksTests : IDisposable
         {
             var executions = checks.ListAsync(run, "noisy", Ct).GetAwaiter().GetResult();
             if (executions.Count == 0 || executions[0].State != CheckExecutionState.Running) return false;
+            // The head is final only once the log has outgrown its cap: read it after that, not before, or an empty head read before the output arrived passes.
+            if (checks.ReadLogAsync(run, executions[0].Id, Ct).GetAwaiter().GetResult()?.Contains("omitted") != true) return false;
             head = checks.ReadLogHeadAsync(run, executions[0].Id, Ct).GetAwaiter().GetResult();
-            return head is not null && checks.ReadLogAsync(run, executions[0].Id, Ct).GetAwaiter().GetResult()!.Contains("omitted");
+            return head is not null;
         });
         File.WriteAllText(Path.Combine(_outside, "go"), "");
         var execution = await running;

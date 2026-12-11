@@ -12,9 +12,12 @@ namespace ILD.Core.Services.Implementations.Checks;
 /// <param name="FlakyTests">Tests that passed in some attempts and failed in others, each with how often.</param>
 /// <param name="DefinitionChanged">The check's definition differs from the one on the base branch.</param>
 /// <param name="DefinitionError">Why the definition could not be compared with the base branch's; null when it could. A warning, never a failure of the node.</param>
+/// <param name="AttemptCount">How many attempts finished at the tree.</param>
+/// <param name="TestCounts">How many tests the attempts reported; null when no report had test results.</param>
 public sealed record CheckNodeResult(
     string Check, string Status, string TreeHash, string Attempts,
-    IReadOnlyList<string> FailedTests, IReadOnlyList<string> FlakyTests, bool DefinitionChanged, string? DefinitionError = null)
+    IReadOnlyList<string> FailedTests, IReadOnlyList<string> FlakyTests, bool DefinitionChanged, string? DefinitionError = null,
+    int AttemptCount = 0, CheckTestCounts? TestCounts = null)
 {
     public const string Passed = "passed";
 
@@ -85,7 +88,7 @@ public static class CheckNodeResults
                 summary.Attempts > 0 ? summary.Description : "",
                 FailedTests(summary),
                 FlakyTests(summary),
-                changed, definitionError));
+                changed, definitionError, summary.Attempts, CheckTestCounts.Of(summary)));
         }
         return results;
     }
@@ -124,7 +127,10 @@ public static class CheckNodeResults
         var lines = new List<string> { $"Checks: {Overall(results)}" };
         foreach (var r in results)
         {
-            var detail = string.Join(", ", new[] { r.Attempts, $"tree {Short(r.TreeHash)}" }.Where(d => d.Length > 0));
+            var parts = new List<string>();
+            if (r.TestCounts is not null) parts.Add(r.TestCounts.Description);
+            if (r.AttemptCount > 1) parts.Add($"attempts: {r.Attempts}");
+            var detail = string.Join("; ", [.. parts, $"tree {Short(r.TreeHash)}"]);
             lines.Add($"- {r.Check}: {r.Status} ({detail})");
             if (r.FailedTests.Count > 0)
                 lines.Add($"  Failed tests: {Listed(r.FailedTests)}");
@@ -173,4 +179,25 @@ public static class CheckNodeResults
         => tests.Count <= MaxListed
             ? string.Join(", ", tests)
             : $"{string.Join(", ", tests.Take(MaxListed))} and {tests.Count - MaxListed} more";
+}
+
+/// <summary>How many tests a check's reports hold at a tree. Flaky tests are counted apart from passed ones.</summary>
+public sealed record CheckTestCounts(int Total, int Passed, int Failed, int Flaky, int Skipped)
+{
+    /// <summary>For example <c>7587 tests: 7580 passed, 2 failed, 5 skipped</c>; failed, flaky and skipped appear only when non-zero.</summary>
+    public string Description
+    {
+        get
+        {
+            var parts = new List<string> { $"{Passed} passed" };
+            if (Failed > 0) parts.Add($"{Failed} failed");
+            if (Flaky > 0) parts.Add($"{Flaky} flaky");
+            if (Skipped > 0) parts.Add($"{Skipped} skipped");
+            return $"{Total} {(Total == 1 ? "test" : "tests")}: {string.Join(", ", parts)}";
+        }
+    }
+
+    /// <summary>Null when the summary holds no tests, so a check without test results says nothing about counts.</summary>
+    public static CheckTestCounts? Of(CheckSummary summary)
+        => summary.Total == 0 ? null : new CheckTestCounts(summary.Total, summary.Passing, summary.Failing, summary.Flaky, summary.Skipped);
 }

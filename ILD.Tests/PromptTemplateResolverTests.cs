@@ -82,8 +82,8 @@ public class PromptTemplateResolverTests
 
     private static readonly CheckNodeResult[] Results =
     [
-        new("unit", "failed", "tree-unit", "passed 0/1", ["Calc.Adds", "Calc.Subtracts"], [], false),
-        new("e2e.web", "passed", "tree-e2e", "passed 4/5", [], ["Login.Redirects (failed 1/5)"], true),
+        new("unit", "failed", "tree-unit", "passed 0/1", ["Calc.Adds", "Calc.Subtracts"], [], false, AttemptCount: 1, TestCounts: new CheckTestCounts(3, 1, 2, 0, 0)),
+        new("e2e.web", "passed", "tree-e2e", "passed 4/5", [], ["Login.Redirects (failed 1/5)"], true, AttemptCount: 5, TestCounts: new CheckTestCounts(10, 9, 0, 1, 1)),
         new("lint", CheckResultFields.NotRun, "tree-lint", "", [], [], false),
     ];
 
@@ -113,9 +113,9 @@ public class PromptTemplateResolverTests
         Assert.Equal(
             """
             Checks: failed
-            - unit: failed (passed 0/1, tree tree-unit)
+            - unit: failed (3 tests: 1 passed, 2 failed; tree tree-unit)
               Failed tests: Calc.Adds, Calc.Subtracts
-            - e2e.web: passed (passed 4/5, tree tree-e2e)
+            - e2e.web: passed (10 tests: 9 passed, 1 flaky, 1 skipped; attempts: passed 4/5; tree tree-e2e)
               Flaky tests: Login.Redirects (failed 1/5)
               Warning: definition changed in this branch
             - lint: not run at current tree (tree tree-lint)
@@ -131,6 +131,21 @@ public class PromptTemplateResolverTests
         var text = Resolver.Render("{{Checks.unit.FailedTests}}", new PromptContext(Checks: results, RunVariables: new Dictionary<string, string> { ["secret"] = "x" }));
 
         Assert.Equal("{{Var.secret}}", text);
+    }
+
+    [Fact]
+    public void Summary_shows_counts_only_when_there_are_tests_and_attempts_only_above_one()
+    {
+        var results = new[]
+        {
+            new CheckNodeResult("a", "passed", "t", "passed 1/1", [], [], false, AttemptCount: 1, TestCounts: new CheckTestCounts(1, 1, 0, 0, 0)),
+            new CheckNodeResult("b", "passed", "t", "passed 1/1", [], [], false, AttemptCount: 1),
+            new CheckNodeResult("c", "failed", "t", "passed 4/5", [], [], false, AttemptCount: 5),
+        };
+
+        Assert.Equal(
+            "Checks: failed\n- a: passed (1 test: 1 passed; tree t)\n- b: passed (tree t)\n- c: failed (attempts: passed 4/5; tree t)",
+            CheckNodeResults.Summary(results));
     }
 
     [Fact]

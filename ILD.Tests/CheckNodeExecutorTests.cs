@@ -103,7 +103,7 @@ public class CheckNodeExecutorTests
         Assert.Equal("developer summary", Assert.IsType<NodeOutcome.NodeStarting>(outcomes[0]).EffectiveInput);
         var output = Succeeded(outcomes).Output;
         Assert.Contains("Checks: passed", output);
-        Assert.Contains($"- unit: passed (passed 1/1, tree {Tree[..12]})", output);
+        Assert.Contains($"- unit: passed (tree {Tree[..12]})", output);
         Assert.Contains("- lint: passed", output);
         Assert.DoesNotContain("Warning", output);
         Assert.Equal(["unit", "lint"], fixture.Started);
@@ -146,7 +146,7 @@ public class CheckNodeExecutorTests
         var output = Succeeded(await RunAsync(fixture)).Output;
 
         Assert.Contains("Checks: passed", output);
-        Assert.Contains("passed 4/5", output);
+        Assert.Contains("(1 test: 0 passed, 1 flaky; attempts: passed 4/5; tree", output);
         Assert.Contains("Flaky tests: Calc.Rounds (failed 1/5)", output);
     }
 
