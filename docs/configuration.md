@@ -857,7 +857,7 @@ Set as build args (e.g. in `.env` consumed by `docker compose build`):
 | `WITH_CERTS`           | Import `.crt` or `.pem` files from `certs/` into ILD's image at build time; the runner image does not get them |
 | `DOTNET_VERSION`       | Tag of the .NET SDK and ASP.NET runtime images ILD is built and runs on (default `10.0`)                       |
 | `NODE_VERSION`         | Tag of the Node image the frontend is built with (default `26-alpine`)                                         |
-| `NODE_RUNTIME_VERSION` | Node in ILD's image, which installs the coding agents (default `26.14.0`; see below)                           |
+| `NODE_RUNTIME_VERSION` | Node in ILD's image, which installs the coding agents (default `26.15.0`; see below)                           |
 | `NPM_VERSION`          | npm installed over the one Node ships (default `12.2.3`; see below)                                            |
 | `ILD_UID` / `ILD_GID`  | uid and gid of the `ild` user ILD runs as (default 10001)                                                      |
 | `RUNNER_WITH_CHROME`   | `runner` target only: `0` builds the runner image without Chrome (default `1`)                                 |
@@ -926,7 +926,7 @@ in the background; the **AI Provider** page shows each agent's current/latest
 version, lets you trigger an install or update manually, and reports failures
 (e.g. the npm registry being unreachable).
 
-The image installs Node `NODE_RUNTIME_VERSION` (26.14.0 by default, `latest`
+The image installs Node `NODE_RUNTIME_VERSION` (26.15.0 by default, `latest`
 for the newest) and then npm `NPM_VERSION` (12.2.3 by default) in place of the
 npm that Node ships. `NPM_VERSION` takes an exact version, not a range or
 `latest`: the build checks that npm reports exactly that version for the `ild`
