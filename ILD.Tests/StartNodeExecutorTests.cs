@@ -111,7 +111,7 @@ public class StartNodeExecutorTests : IDisposable
         Assert.Contains("fetch origin", fail.Reason);
         Assert.DoesNotContain(outcomes, o => o is NodeOutcome.WorktreeReady);
         // A stale base must never be turned into a worktree.
-        mgr.Verify(m => m.CreateWorktreeAsync(It.IsAny<string>(), It.IsAny<string>()), Times.Never);
+        mgr.Verify(m => m.CreateWorktreeAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<Guid>()), Times.Never);
         mgr.Verify(m => m.ResetHardAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
         Assert.False(BaseRepoClone.IsTracked(run.RepositoryId!.Value), "the failed Start node kept the repository's lock");
     }
@@ -124,7 +124,7 @@ public class StartNodeExecutorTests : IDisposable
             .ReturnsAsync(true);
         repoManager.Setup(m => m.ResetHardAsync(_baseRepo, "origin/main", It.IsAny<CancellationToken>()))
             .ReturnsAsync(true);
-        repoManager.Setup(m => m.CreateWorktreeAsync(_baseRepo, It.IsAny<string>()))
+        repoManager.Setup(m => m.CreateWorktreeAsync(_baseRepo, It.IsAny<string>(), It.IsAny<Guid>()))
             .ReturnsAsync("/tmp/worktree");
         repoManager.Setup(m => m.RebaseAsync("/tmp/worktree", "origin/main", It.IsAny<CancellationToken>()))
             .ReturnsAsync(new RebaseResult(true, Array.Empty<string>(), null));
@@ -169,9 +169,9 @@ public class StartNodeExecutorTests : IDisposable
             outcomes.Add(o);
 
         Assert.Contains(outcomes, o => o is NodeOutcome.WorktreeReady);
-        mgr.Verify(m => m.CreateWorktreeAsync(_baseRepo, It.IsAny<string>()), Times.Once);
+        mgr.Verify(m => m.CreateWorktreeAsync(_baseRepo, It.IsAny<string>(), It.IsAny<Guid>()), Times.Once);
         mgr.Verify(m => m.FetchAsync(editedRepoPath, It.IsAny<CancellationToken>(), It.IsAny<GitAuthOptions?>()), Times.Never);
-        mgr.Verify(m => m.CreateWorktreeAsync(editedRepoPath, It.IsAny<string>()), Times.Never);
+        mgr.Verify(m => m.CreateWorktreeAsync(editedRepoPath, It.IsAny<string>(), It.IsAny<Guid>()), Times.Never);
     }
 
     [Fact]
@@ -187,7 +187,7 @@ public class StartNodeExecutorTests : IDisposable
         repoManager.Setup(m => m.ResetHardAsync(_baseRepo, "origin/main", It.IsAny<CancellationToken>()))
             .Callback(() => Record("reset"))
             .ReturnsAsync(true);
-        repoManager.Setup(m => m.CreateWorktreeAsync(_baseRepo, It.IsAny<string>()))
+        repoManager.Setup(m => m.CreateWorktreeAsync(_baseRepo, It.IsAny<string>(), It.IsAny<Guid>()))
             .Callback(() => Record("add worktree"))
             .ReturnsAsync("/tmp/worktree");
         repoManager.Setup(m => m.RebaseAsync("/tmp/worktree", "origin/main", It.IsAny<CancellationToken>()))
@@ -273,7 +273,7 @@ public class StartNodeExecutorTests : IDisposable
             .ReturnsAsync(true);
         repoManager.Setup(m => m.ResetHardAsync(_baseRepo, "origin/main", It.IsAny<CancellationToken>()))
             .ReturnsAsync(true);
-        repoManager.Setup(m => m.CreateWorktreeAsync(_baseRepo, It.IsAny<string>()))
+        repoManager.Setup(m => m.CreateWorktreeAsync(_baseRepo, It.IsAny<string>(), It.IsAny<Guid>()))
             .ReturnsAsync("/tmp/worktree");
         repoManager.Setup(m => m.RebaseAsync("/tmp/worktree", "origin/main", It.IsAny<CancellationToken>()))
             .ReturnsAsync(new RebaseResult(true, Array.Empty<string>(), null));
@@ -292,7 +292,7 @@ public class StartNodeExecutorTests : IDisposable
         repoManager.Setup(m => m.RemoteBranchExistsInBaseRepoAsync(_baseRepo, "release/1.0")).ReturnsAsync(true);
         repoManager.Setup(m => m.ResetHardAsync(_baseRepo, "origin/release/1.0", It.IsAny<CancellationToken>()))
             .ReturnsAsync(true);
-        repoManager.Setup(m => m.CreateWorktreeAsync(_baseRepo, It.IsAny<string>()))
+        repoManager.Setup(m => m.CreateWorktreeAsync(_baseRepo, It.IsAny<string>(), It.IsAny<Guid>()))
             .ReturnsAsync("/tmp/worktree");
         repoManager.Setup(m => m.RebaseAsync("/tmp/worktree", "origin/release/1.0", It.IsAny<CancellationToken>()))
             .ReturnsAsync(new RebaseResult(true, Array.Empty<string>(), null));
@@ -324,7 +324,7 @@ public class StartNodeExecutorTests : IDisposable
         repoManager.Setup(m => m.ResetHardAsync(_baseRepo, "origin/release/1.0", It.IsAny<CancellationToken>()))
             .ReturnsAsync(true);
         repoManager.Setup(m => m.ResetLocalBranchToOriginAsync(_baseRepo, "Planning")).ReturnsAsync(true);
-        repoManager.Setup(m => m.CreateWorktreeAsync(_baseRepo, "Planning")).ReturnsAsync("/tmp/worktree");
+        repoManager.Setup(m => m.CreateWorktreeAsync(_baseRepo, "Planning", It.IsAny<Guid>())).ReturnsAsync("/tmp/worktree");
 
         var (mgr, sp, run, node) = BuildContext(repoManager);
         run.BranchName = "Planning";
@@ -367,7 +367,7 @@ public class StartNodeExecutorTests : IDisposable
 
         var fail = outcomes.OfType<NodeOutcome.Fail>().Single();
         Assert.Contains("origin/Planning", fail.Reason);
-        mgr.Verify(m => m.CreateWorktreeAsync(It.IsAny<string>(), It.IsAny<string>()), Times.Never);
+        mgr.Verify(m => m.CreateWorktreeAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<Guid>()), Times.Never);
     }
 
     [Fact]
@@ -391,7 +391,7 @@ public class StartNodeExecutorTests : IDisposable
         Assert.Contains("origin/Planning", fail.Reason);
         Assert.Contains("does not exist", fail.Reason);
         mgr.Verify(m => m.ResetHardAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
-        mgr.Verify(m => m.CreateWorktreeAsync(It.IsAny<string>(), It.IsAny<string>()), Times.Never);
+        mgr.Verify(m => m.CreateWorktreeAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<Guid>()), Times.Never);
     }
 
     [Fact]
@@ -418,7 +418,7 @@ public class StartNodeExecutorTests : IDisposable
         Assert.DoesNotContain(outcomes, o => o is NodeOutcome.WorktreeReady);
         // Nothing is reset, built, or rebased on a base we could not find.
         mgr.Verify(m => m.ResetHardAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
-        mgr.Verify(m => m.CreateWorktreeAsync(It.IsAny<string>(), It.IsAny<string>()), Times.Never);
+        mgr.Verify(m => m.CreateWorktreeAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<Guid>()), Times.Never);
     }
 
     [Fact]
@@ -438,7 +438,7 @@ public class StartNodeExecutorTests : IDisposable
         repoManager.Setup(m => m.RemoteBranchExistsInBaseRepoAsync(It.IsAny<string>(), "release/1.0")).ReturnsAsync(true);
         repoManager.Setup(m => m.ResetHardAsync(It.IsAny<string>(), "origin/release/1.0", It.IsAny<CancellationToken>()))
             .ReturnsAsync(true);
-        repoManager.Setup(m => m.CreateWorktreeAsync(It.IsAny<string>(), It.IsAny<string>()))
+        repoManager.Setup(m => m.CreateWorktreeAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<Guid>()))
             .ReturnsAsync("/tmp/worktree");
         repoManager.Setup(m => m.RebaseAsync("/tmp/worktree", "origin/release/1.0", It.IsAny<CancellationToken>()))
             .ReturnsAsync(new RebaseResult(true, Array.Empty<string>(), null));
@@ -479,7 +479,7 @@ public class StartNodeExecutorTests : IDisposable
         var fail = outcomes.OfType<NodeOutcome.Fail>().Single();
         Assert.Contains("no/such/branch", fail.Reason);
         mgr.Verify(m => m.ResetHardAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
-        mgr.Verify(m => m.CreateWorktreeAsync(It.IsAny<string>(), It.IsAny<string>()), Times.Never);
+        mgr.Verify(m => m.CreateWorktreeAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<Guid>()), Times.Never);
     }
 
     [Theory]

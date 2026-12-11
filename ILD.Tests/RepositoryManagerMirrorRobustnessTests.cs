@@ -55,7 +55,7 @@ public class RepositoryManagerMirrorRobustnessTests : IDisposable
         Assert.True(ok, error);
         GitCli.Run(basePath, "config", "user.name", "Tester");
         GitCli.Run(basePath, "config", "user.email", "t@t.io");
-        var wt = await mgr.CreateWorktreeAsync(basePath, branch);
+        var wt = await mgr.CreateWorktreeAsync(basePath, branch, Guid.NewGuid());
         File.WriteAllText(Path.Combine(wt, "run.txt"), "run output\n");
         Assert.True(await mgr.CommitAsync(wt, "run work"));
         return (remote, basePath, auth, wt);
@@ -269,7 +269,7 @@ public class RepositoryManagerMirrorRobustnessTests : IDisposable
         var target = Path.Combine(clonesParent, "base");
         var (ok, error) = await mgr.CloneAsync(remote, target, TestContext.Current.CancellationToken, auth);
         Assert.True(ok, error);
-        var worktree = await mgr.CreateWorktreeAsync(target, "ild/wi-38-run-1");
+        var worktree = await mgr.CreateWorktreeAsync(target, "ild/wi-38-run-1", Guid.NewGuid());
 
         Assert.False(watcher.CloneParentExisted);
         Assert.False(watcher.WorktreeParentExisted);

@@ -294,7 +294,7 @@ public class RunReclaimerTests : IDisposable
             .AddInMemoryCollection(new Dictionary<string, string?> { ["App:WorktreesPath"] = worktreesRoot })
             .Build();
         var repo = new Mock<IRepositoryManager>();
-        repo.Setup(r => r.CreateWorktreeAsync(It.IsAny<string>(), It.IsAny<string>())).ReturnsAsync(stored);
+        repo.Setup(r => r.CreateWorktreeAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<Guid>())).ReturnsAsync(stored);
         repo.Setup(r => r.DestroyWorktreeAsync(stored))
             .Callback(() => Directory.Delete(worktree, recursive: true))
             .Returns(Task.CompletedTask);

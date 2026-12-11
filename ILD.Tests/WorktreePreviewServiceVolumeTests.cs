@@ -71,7 +71,7 @@ public class WorktreePreviewServiceVolumeTests : IDisposable
     private static Mock<IRepositoryManager> Worktrees()
     {
         var worktrees = new Mock<IRepositoryManager>();
-        worktrees.Setup(r => r.CreateWorktreeAsync(It.IsAny<string>(), It.IsAny<string>())).ReturnsAsync((string path, string _) => path);
+        worktrees.Setup(r => r.CreateWorktreeAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<Guid>())).ReturnsAsync((string path, string _, Guid __) => path);
         return worktrees;
     }
 

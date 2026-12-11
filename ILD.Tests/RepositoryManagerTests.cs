@@ -15,6 +15,7 @@ public sealed class RepositoryManagerTests : IDisposable
 {
     // Not a group this host knows, so the mirrors stay where they are made.
 
+    private static readonly Guid RepoId = Guid.NewGuid();
     private readonly string _tmp;
     private readonly string _repo;
     private bool _repoInitialised;
@@ -73,7 +74,7 @@ public sealed class RepositoryManagerTests : IDisposable
     public async Task CreateWorktree_creates_a_new_branch_and_directory()
     {
         var mgr = NewManager(Path.Combine(_tmp, "wt"));
-        var path = await mgr.CreateWorktreeAsync(Repo, "feature-x");
+        var path = await mgr.CreateWorktreeAsync(Repo, "feature-x", RepoId);
 
         Assert.True(Directory.Exists(path));
         Assert.True(File.Exists(Path.Combine(path, "README.md")));
@@ -85,7 +86,7 @@ public sealed class RepositoryManagerTests : IDisposable
     public async Task CreateWorktree_supports_branch_names_with_slashes()
     {
         var mgr = NewManager(Path.Combine(_tmp, "wt"));
-        var path = await mgr.CreateWorktreeAsync(Repo, "ild/wi-11");
+        var path = await mgr.CreateWorktreeAsync(Repo, "ild/wi-11", RepoId);
 
         Assert.EndsWith(Path.Combine("ild", "wi-11"), path);
         Assert.True(Directory.Exists(path));
@@ -97,7 +98,7 @@ public sealed class RepositoryManagerTests : IDisposable
     public async Task Commit_and_diff_round_trip()
     {
         var mgr = NewManager(Path.Combine(_tmp, "wt"));
-        var path = await mgr.CreateWorktreeAsync(Repo, "feature-y");
+        var path = await mgr.CreateWorktreeAsync(Repo, "feature-y", RepoId);
         File.WriteAllText(Path.Combine(path, "new.txt"), "content\n");
 
         Assert.True((await mgr.CommitAsync(path, "add file")));
@@ -121,7 +122,7 @@ public sealed class RepositoryManagerTests : IDisposable
         // (or the repo) could materialise it on disk. Even with no .gitignore entry,
         // an untracked .env must never ride into the run commit — and thence the PR.
         var mgr = NewManager(Path.Combine(_tmp, "wt"));
-        var path = await mgr.CreateWorktreeAsync(Repo, "feature-secret");
+        var path = await mgr.CreateWorktreeAsync(Repo, "feature-secret", RepoId);
 
         File.WriteAllText(Path.Combine(path, ".env"), "API_TOKEN=super-secret\n");
         File.WriteAllText(Path.Combine(path, ".ild.env"), "DB_PASSWORD=hunter2\n");
@@ -150,7 +151,7 @@ public sealed class RepositoryManagerTests : IDisposable
         Git(Repo, "commit", "-m", "track env");
 
         var mgr = NewManager(Path.Combine(_tmp, "wt"));
-        var path = await mgr.CreateWorktreeAsync(Repo, "feature-tracked-env");
+        var path = await mgr.CreateWorktreeAsync(Repo, "feature-tracked-env", RepoId);
 
         File.WriteAllText(Path.Combine(path, ".env"), "PUBLIC=2\n");
         Assert.True((await mgr.CommitAsync(path, "edit tracked env")));
@@ -170,7 +171,7 @@ public sealed class RepositoryManagerTests : IDisposable
         // synthesized by worktree creation rather than checked out from the repo.
         Assert.False(File.Exists(Path.Combine(Repo, "opencode.json")));
 
-        var path = await mgr.CreateWorktreeAsync(Repo, "feature-no-stub");
+        var path = await mgr.CreateWorktreeAsync(Repo, "feature-no-stub", RepoId);
 
         Assert.False(File.Exists(Path.Combine(path, "opencode.json")));
     }
@@ -179,7 +180,7 @@ public sealed class RepositoryManagerTests : IDisposable
     public async Task DestroyWorktree_removes_directory()
     {
         var mgr = NewManager(Path.Combine(_tmp, "wt"));
-        var path = await mgr.CreateWorktreeAsync(Repo, "feature-z");
+        var path = await mgr.CreateWorktreeAsync(Repo, "feature-z", RepoId);
         Assert.True(Directory.Exists(path));
 
         await mgr.DestroyWorktreeAsync(path);
@@ -193,7 +194,7 @@ public sealed class RepositoryManagerTests : IDisposable
         if (!OperatingSystem.IsLinux() || Environment.UserName == "root") return;
 
         var mgr = NewManager(Path.Combine(_tmp, "wt"));
-        var path = await mgr.CreateWorktreeAsync(Repo, "feature-locked");
+        var path = await mgr.CreateWorktreeAsync(Repo, "feature-locked", RepoId);
         var locked = Directory.CreateDirectory(Path.Combine(path, "locked")).FullName;
         File.WriteAllText(Path.Combine(locked, "file"), "x");
         File.SetUnixFileMode(locked, UnixFileMode.UserRead | UnixFileMode.UserExecute);
@@ -237,7 +238,7 @@ public sealed class RepositoryManagerTests : IDisposable
 
         var logger = new RecordingLogger<RepositoryManager>();
         var mgr = NewManager(Path.Combine(_tmp, "wt"), logger);
-        var path = await mgr.CreateWorktreeAsync(Repo, "feature-stuck");
+        var path = await mgr.CreateWorktreeAsync(Repo, "feature-stuck", RepoId);
         var parent = Path.GetDirectoryName(path)!;
         File.SetUnixFileMode(parent, UnixFileMode.UserRead | UnixFileMode.UserExecute);
 
@@ -269,8 +270,8 @@ public sealed class RepositoryManagerTests : IDisposable
         Forbid(other);
 
         var mgr = NewManager(root);
-        var first = await mgr.CreateWorktreeAsync(Repo, "feature/foo");
-        var second = await mgr.CreateWorktreeAsync(other, "feature/foo");
+        var first = await mgr.CreateWorktreeAsync(Repo, "feature/foo", RepoId);
+        var second = await mgr.CreateWorktreeAsync(other, "feature/foo", Guid.NewGuid());
 
         Assert.NotEqual(first, second);
         Assert.True(await mgr.ValidateWorktreeHealthAsync(first));
@@ -287,23 +288,41 @@ public sealed class RepositoryManagerTests : IDisposable
         Directory.CreateDirectory(Path.GetDirectoryName(legacy)!);
         Git(Repo, "worktree", "add", "-b", "feature/old", legacy);
 
-        var path = await NewManager(root).CreateWorktreeAsync(Repo, "feature/old");
+        var path = await NewManager(root).CreateWorktreeAsync(Repo, "feature/old", RepoId);
 
         Assert.Equal(legacy, path);
+    }
+
+    [Fact]
+    public async Task CreateWorktree_clears_an_unhealthy_worktree_at_the_old_path_before_using_the_new_one()
+    {
+        var root = Path.Combine(_tmp, "wt");
+        var legacy = Path.Combine(root, "feature", "broken");
+        Directory.CreateDirectory(Path.GetDirectoryName(legacy)!);
+        Git(Repo, "worktree", "add", "-b", "feature/broken", legacy);
+        // Still registered and pointing at this clone, but git can no longer work in it.
+        File.WriteAllText(Path.Combine(Repo, ".git", "worktrees", "broken", "HEAD"), "garbage");
+        var mgr = NewManager(root);
+        Assert.False(await mgr.ValidateWorktreeHealthAsync(legacy));
+
+        var path = await mgr.CreateWorktreeAsync(Repo, "feature/broken", RepoId);
+
+        Assert.Equal(Path.Combine(root, RepoId.ToString("N"), "feature", "broken"), path);
+        Assert.True(await mgr.ValidateWorktreeHealthAsync(path));
+        Assert.False(Directory.Exists(legacy));
     }
 
     [Fact]
     public async Task CreateWorktree_recreates_stale_non_repo_directory()
     {
         var root = Path.Combine(_tmp, "wt");
-        var mgr = NewManager(root);
-        // Learn where this repository's worktree for the branch goes, then leave junk there.
-        var stalePath = await mgr.CreateWorktreeAsync(Repo, "ild/wi-11");
-        await mgr.DestroyWorktreeAsync(stalePath);
+        var stalePath = Path.Combine(root, RepoId.ToString("N"), "ild", "wi-11");
         Directory.CreateDirectory(stalePath);
         File.WriteAllText(Path.Combine(stalePath, "leftover.txt"), "stale");
 
-        var path = await mgr.CreateWorktreeAsync(Repo, "ild/wi-11");
+        var mgr = NewManager(root);
+
+        var path = await mgr.CreateWorktreeAsync(Repo, "ild/wi-11", RepoId);
         Assert.Equal(stalePath, path);
         Assert.True(File.Exists(Path.Combine(path, "README.md")));
         Assert.False(File.Exists(Path.Combine(path, "leftover.txt")));
@@ -314,7 +333,7 @@ public sealed class RepositoryManagerTests : IDisposable
     public async Task ReadFile_returns_content_and_blocks_path_traversal()
     {
         var mgr = NewManager(Path.Combine(_tmp, "wt"));
-        var path = await mgr.CreateWorktreeAsync(Repo, "feature-r");
+        var path = await mgr.CreateWorktreeAsync(Repo, "feature-r", RepoId);
 
         Assert.Contains("hello", (await mgr.ReadFileAsync(path, "README.md")));
         Assert.Null((await mgr.ReadFileAsync(path, "../README.md")));
@@ -327,7 +346,7 @@ public sealed class RepositoryManagerTests : IDisposable
     {
         var (work, mgr) = CloneWithOrigin();
         var origin = GitOutput(work, "remote", "get-url", "origin").Trim();
-        var wt = await mgr.CreateWorktreeAsync(work, branch);
+        var wt = await mgr.CreateWorktreeAsync(work, branch, RepoId);
         File.WriteAllText(Path.Combine(wt, "run.txt"), "run output\n");
         Assert.True(await mgr.CommitAsync(wt, "run work"));
         return (origin, wt, mgr);
@@ -375,7 +394,7 @@ public sealed class RepositoryManagerTests : IDisposable
         Assert.True(await mgr.RemoteBranchExistsInBaseRepoAsync(target, "Planning"));
         Assert.True(await mgr.ResetHardAsync(target, "origin/main", TestContext.Current.CancellationToken));
         Assert.True(await mgr.ResetLocalBranchToOriginAsync(target, "Planning"));
-        var wt = await mgr.CreateWorktreeAsync(target, "Planning");
+        var wt = await mgr.CreateWorktreeAsync(target, "Planning", RepoId);
         return (work, bare, mgr, wt, auth, originTip);
     }
 
@@ -527,7 +546,7 @@ public sealed class RepositoryManagerTests : IDisposable
     public async Task ResolveBaseRepoPathAsync_returns_base_repo_from_worktree()
     {
         var mgr = NewManager(Path.Combine(_tmp, "wt"));
-        var wtPath = await mgr.CreateWorktreeAsync(Repo, "resolve-test");
+        var wtPath = await mgr.CreateWorktreeAsync(Repo, "resolve-test", RepoId);
 
         var basePath = await mgr.ResolveBaseRepoPathAsync(wtPath);
         Assert.NotNull(basePath);
@@ -563,7 +582,7 @@ public sealed class RepositoryManagerTests : IDisposable
     public async Task ListWorktreeFiles_tags_each_file_with_its_change_status()
     {
         var (work, mgr) = CloneWithOrigin();
-        var wt = await mgr.CreateWorktreeAsync(work, "feature-files");
+        var wt = await mgr.CreateWorktreeAsync(work, "feature-files", RepoId);
 
         // Committed changes on the branch: add, modify, delete.
         File.WriteAllText(Path.Combine(wt, "added.txt"), "new file\n");
@@ -588,7 +607,7 @@ public sealed class RepositoryManagerTests : IDisposable
     public async Task ReadWorktreeFile_returns_content_and_diff_for_changed_files()
     {
         var (work, mgr) = CloneWithOrigin();
-        var wt = await mgr.CreateWorktreeAsync(work, "feature-read");
+        var wt = await mgr.CreateWorktreeAsync(work, "feature-read", RepoId);
 
         File.WriteAllText(Path.Combine(wt, "mod.txt"), "changed\n");
         File.Delete(Path.Combine(wt, "gone.txt"));
@@ -627,7 +646,7 @@ public sealed class RepositoryManagerTests : IDisposable
     {
         if (Environment.IsPrivilegedProcess) Assert.Skip("root reads a mode-0000 file");
         var (work, mgr) = CloneWithOrigin();
-        var wt = await mgr.CreateWorktreeAsync(work, "feature-download");
+        var wt = await mgr.CreateWorktreeAsync(work, "feature-download", RepoId);
         var locked = Path.Combine(wt, "locked.png");
         File.WriteAllText(locked, "png");
         File.SetUnixFileMode(locked, UnixFileMode.None);
@@ -645,7 +664,7 @@ public sealed class RepositoryManagerTests : IDisposable
     {
         if (Environment.IsPrivilegedProcess) Assert.Skip("root reads a mode-0000 file");
         var (work, mgr) = CloneWithOrigin();
-        var wt = await mgr.CreateWorktreeAsync(work, "feature-unreadable");
+        var wt = await mgr.CreateWorktreeAsync(work, "feature-unreadable", RepoId);
         var locked = Path.Combine(wt, "locked.png");
         File.WriteAllText(locked, "png");
         File.SetUnixFileMode(locked, UnixFileMode.None);
@@ -657,7 +676,7 @@ public sealed class RepositoryManagerTests : IDisposable
     public async Task ReadWorktreeFile_answers_not_found_for_a_directory_and_a_missing_file()
     {
         var (work, mgr) = CloneWithOrigin();
-        var wt = await mgr.CreateWorktreeAsync(work, "feature-notfile");
+        var wt = await mgr.CreateWorktreeAsync(work, "feature-notfile", RepoId);
         Directory.CreateDirectory(Path.Combine(wt, "sub"));
 
         Assert.Null(await mgr.ReadWorktreeFileAsync(wt, "sub"));
@@ -672,7 +691,7 @@ public sealed class RepositoryManagerTests : IDisposable
         // that so the diff can only anchor via the stored default branch.
         Git(work, "symbolic-ref", "-d", "refs/remotes/origin/HEAD");
 
-        var wt = await mgr.CreateWorktreeAsync(work, "feature-stored-branch");
+        var wt = await mgr.CreateWorktreeAsync(work, "feature-stored-branch", RepoId);
         File.WriteAllText(Path.Combine(wt, "added.txt"), "new file\n");
         File.WriteAllText(Path.Combine(wt, "mod.txt"), "changed\n");
         Git(wt, "add", "-A");
@@ -696,7 +715,7 @@ public sealed class RepositoryManagerTests : IDisposable
         var (work, mgr) = CloneWithOrigin();
         Git(work, "symbolic-ref", "-d", "refs/remotes/origin/HEAD");
 
-        var wt = await mgr.CreateWorktreeAsync(work, "feature-stored-read");
+        var wt = await mgr.CreateWorktreeAsync(work, "feature-stored-read", RepoId);
         File.WriteAllText(Path.Combine(wt, "mod.txt"), "changed\n");
         Git(wt, "add", "-A");
         Git(wt, "commit", "-m", "edit");
@@ -712,7 +731,7 @@ public sealed class RepositoryManagerTests : IDisposable
     {
         var (work, mgr) = CloneWithOrigin();
         // origin/HEAD stays set (as after a fresh clone).
-        var wt = await mgr.CreateWorktreeAsync(work, "feature-fallback");
+        var wt = await mgr.CreateWorktreeAsync(work, "feature-fallback", RepoId);
         File.WriteAllText(Path.Combine(wt, "mod.txt"), "changed\n");
         Git(wt, "add", "-A");
         Git(wt, "commit", "-m", "edit");
@@ -727,7 +746,7 @@ public sealed class RepositoryManagerTests : IDisposable
     public async Task ListWorktreeCommits_lists_the_run_branch_first_parent_commits_newest_first()
     {
         var (work, mgr) = CloneWithOrigin();
-        var wt = await mgr.CreateWorktreeAsync(work, "feature-commits");
+        var wt = await mgr.CreateWorktreeAsync(work, "feature-commits", RepoId);
         var forkPoint = GitOut(wt, "rev-parse", "HEAD");
 
         var none = await mgr.ListWorktreeCommitsAsync(wt, "main");
@@ -766,7 +785,7 @@ public sealed class RepositoryManagerTests : IDisposable
     {
         var (work, mgr) = CloneWithOrigin();
         Git(work, "symbolic-ref", "-d", "refs/remotes/origin/HEAD");
-        var wt = await mgr.CreateWorktreeAsync(work, "feature-no-base");
+        var wt = await mgr.CreateWorktreeAsync(work, "feature-no-base", RepoId);
         File.WriteAllText(Path.Combine(wt, "a.txt"), "alpha\n");
         Git(wt, "add", "-A");
         Git(wt, "commit", "-m", "Add a");
@@ -900,7 +919,7 @@ public sealed class RepositoryManagerTests : IDisposable
     private async Task<(RepositoryManager Mgr, string Wt, string ForkPoint, string First, string Second)> BranchWithTwoCommitsAndPendingWorkAsync()
     {
         var (work, mgr) = CloneWithOrigin();
-        var wt = await mgr.CreateWorktreeAsync(work, "feature-range");
+        var wt = await mgr.CreateWorktreeAsync(work, "feature-range", RepoId);
         var forkPoint = GitOut(wt, "rev-parse", "HEAD");
 
         File.WriteAllText(Path.Combine(wt, "a.txt"), "alpha\n");
@@ -955,7 +974,7 @@ public sealed class RepositoryManagerTests : IDisposable
     public async Task ReadWorktreeFile_flags_binary_and_blocks_path_traversal()
     {
         var (work, mgr) = CloneWithOrigin();
-        var wt = await mgr.CreateWorktreeAsync(work, "feature-binary");
+        var wt = await mgr.CreateWorktreeAsync(work, "feature-binary", RepoId);
 
         // A NUL byte makes the file binary — content is withheld, and nothing
         // the viewer could draw comes back for an extension it can't render.
@@ -976,7 +995,7 @@ public sealed class RepositoryManagerTests : IDisposable
     public async Task ReadWorktreeFile_inlines_a_renderable_image_as_base64()
     {
         var (work, mgr) = CloneWithOrigin();
-        var wt = await mgr.CreateWorktreeAsync(work, "feature-image");
+        var wt = await mgr.CreateWorktreeAsync(work, "feature-image", RepoId);
 
         var bytes = PngBytes();
         File.WriteAllBytes(Path.Combine(wt, "logo.PNG"), bytes);
@@ -994,7 +1013,7 @@ public sealed class RepositoryManagerTests : IDisposable
     public async Task ReadWorktreeFile_falls_back_to_the_binary_shape_for_an_oversized_image()
     {
         var (work, mgr) = CloneWithOrigin();
-        var wt = await mgr.CreateWorktreeAsync(work, "feature-huge-image");
+        var wt = await mgr.CreateWorktreeAsync(work, "feature-huge-image", RepoId);
 
         // Past the inlining cap the read must degrade to the plain binary
         // response rather than either erroring or shipping the payload.
@@ -1014,7 +1033,7 @@ public sealed class RepositoryManagerTests : IDisposable
     public async Task ReadWorktreeFile_serves_svg_as_text_rather_than_as_an_image()
     {
         var (work, mgr) = CloneWithOrigin();
-        var wt = await mgr.CreateWorktreeAsync(work, "feature-svg");
+        var wt = await mgr.CreateWorktreeAsync(work, "feature-svg", RepoId);
 
         // An SVG from a worktree is untrusted markup, so it is read as source
         // and never handed to the viewer as something to draw.
@@ -1033,7 +1052,7 @@ public sealed class RepositoryManagerTests : IDisposable
     public async Task WriteWorktreeFile_saves_the_edit_and_reports_what_it_changed()
     {
         var (work, mgr) = CloneWithOrigin();
-        var wt = await mgr.CreateWorktreeAsync(work, "feature-write");
+        var wt = await mgr.CreateWorktreeAsync(work, "feature-write", RepoId);
         var head = GitOut(wt, "rev-parse", "HEAD");
 
         var saved = await mgr.WriteWorktreeFileAsync(wt, "mod.txt", "edited\n");
@@ -1054,7 +1073,7 @@ public sealed class RepositoryManagerTests : IDisposable
     public async Task WriteWorktreeFile_refuses_a_path_that_escapes_the_worktree()
     {
         var (work, mgr) = CloneWithOrigin();
-        var wt = await mgr.CreateWorktreeAsync(work, "feature-write-escape");
+        var wt = await mgr.CreateWorktreeAsync(work, "feature-write-escape", RepoId);
         var outside = Path.Combine(Directory.GetParent(wt)!.FullName, "outside.txt");
         await File.WriteAllTextAsync(outside, "untouched\n", TestContext.Current.CancellationToken);
 
@@ -1086,7 +1105,7 @@ public sealed class RepositoryManagerTests : IDisposable
     public async Task WriteWorktreeFile_replaces_the_file_without_leaving_a_mark_on_it()
     {
         var (work, mgr) = CloneWithOrigin();
-        var wt = await mgr.CreateWorktreeAsync(work, "feature-write-bytes");
+        var wt = await mgr.CreateWorktreeAsync(work, "feature-write-bytes", RepoId);
         var target = Path.Combine(wt, "mod.txt");
 
         // Longer than the sniff reads, so the write has to truncate rather than
@@ -1103,7 +1122,7 @@ public sealed class RepositoryManagerTests : IDisposable
     public async Task A_link_out_of_the_worktree_is_not_a_way_through_the_guard()
     {
         var (work, mgr) = CloneWithOrigin();
-        var wt = await mgr.CreateWorktreeAsync(work, "feature-write-link");
+        var wt = await mgr.CreateWorktreeAsync(work, "feature-write-link", RepoId);
         var outside = Path.Combine(Directory.GetParent(wt)!.FullName, "outside.txt");
         await File.WriteAllTextAsync(outside, "untouched\n", TestContext.Current.CancellationToken);
 
@@ -1126,7 +1145,7 @@ public sealed class RepositoryManagerTests : IDisposable
     public async Task A_chain_of_links_too_long_to_follow_is_refused_rather_than_half_resolved()
     {
         var (work, mgr) = CloneWithOrigin();
-        var wt = await mgr.CreateWorktreeAsync(work, "feature-write-chain");
+        var wt = await mgr.CreateWorktreeAsync(work, "feature-write-chain", RepoId);
         var outside = Path.Combine(Directory.GetParent(wt)!.FullName, "outside.txt");
         await File.WriteAllTextAsync(outside, "untouched\n", TestContext.Current.CancellationToken);
 
@@ -1147,7 +1166,7 @@ public sealed class RepositoryManagerTests : IDisposable
     public async Task A_link_within_the_worktree_still_writes_through_to_its_target()
     {
         var (work, mgr) = CloneWithOrigin();
-        var wt = await mgr.CreateWorktreeAsync(work, "feature-write-inner-link");
+        var wt = await mgr.CreateWorktreeAsync(work, "feature-write-inner-link", RepoId);
         var target = Path.Combine(wt, "inner.txt");
         await File.WriteAllTextAsync(target, "before\n", TestContext.Current.CancellationToken);
         File.CreateSymbolicLink(Path.Combine(wt, "alias.txt"), target);
@@ -1202,7 +1221,7 @@ public sealed class RepositoryManagerTests : IDisposable
     {
         var (work, mgr) = CloneWithOrigin();
         var origin = GitOutput(work, "remote", "get-url", "origin").Trim();
-        var wt = await mgr.CreateWorktreeAsync(work, branch);
+        var wt = await mgr.CreateWorktreeAsync(work, branch, RepoId);
         Git(wt, "push", "-u", "origin", branch);
         return (origin, wt, mgr);
     }

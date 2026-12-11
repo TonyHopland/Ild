@@ -49,7 +49,7 @@ public sealed class WorktreeInspectorTests : IDisposable
         Git(work, "config", "user.email", "t@t.io");
         Git(work, "config", "user.name", "Tester");
 
-        _worktree = await _repos.CreateWorktreeAsync(work, "ild/wi-1-run-1");
+        _worktree = await _repos.CreateWorktreeAsync(work, "ild/wi-1-run-1", Guid.NewGuid());
         File.WriteAllText(Path.Combine(_worktree, "committed.txt"), "committed line\n");
         Git(_worktree, "add", "-A");
         Git(_worktree, "commit", "-m", "run commit");

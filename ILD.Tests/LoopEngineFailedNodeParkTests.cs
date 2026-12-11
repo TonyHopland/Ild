@@ -343,7 +343,7 @@ public class LoopEngineFailedNodeParkTests
             new[] { LoopRunNodeStatus.Failed, LoopRunNodeStatus.Failed, LoopRunNodeStatus.Succeeded },
             nodes.Where(n => n.LoopNodeId == start.Id).Select(n => n.Status));
         Assert.Equal(LoopRunNodeStatus.Succeeded, Assert.Single(nodes, n => n.LoopNodeId == h.NodesById["tests"].Id).Status);
-        setup.RepoManager.Verify(m => m.CreateWorktreeAsync(It.IsAny<string>(), It.IsAny<string>()), Times.Once);
+        setup.RepoManager.Verify(m => m.CreateWorktreeAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<Guid>()), Times.Once);
         setup.Preview.Verify(p => p.InstallAsync(setup.Worktree, It.IsAny<string?>(), It.IsAny<string?>(),
             It.IsAny<IReadOnlyList<PackageFeedCredential>?>(), It.IsAny<PreviewVolumeScope?>(), It.IsAny<CancellationToken>()), Times.Exactly(3));
     }
@@ -370,7 +370,7 @@ public class LoopEngineFailedNodeParkTests
                 .ReturnsAsync(true);
             RepoManager.Setup(m => m.ResetHardAsync(_baseRepo, "origin/main", It.IsAny<CancellationToken>()))
                 .ReturnsAsync(true);
-            RepoManager.Setup(m => m.CreateWorktreeAsync(_baseRepo, It.IsAny<string>()))
+            RepoManager.Setup(m => m.CreateWorktreeAsync(_baseRepo, It.IsAny<string>(), It.IsAny<Guid>()))
                 .ReturnsAsync(Worktree);
             RepoManager.Setup(m => m.RebaseAsync(Worktree, "origin/main", It.IsAny<CancellationToken>()))
                 .ReturnsAsync(new RebaseResult(true, Array.Empty<string>(), null));

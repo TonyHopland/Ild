@@ -36,7 +36,7 @@ public interface IRepositoryManager
     /// </summary>
     Task<(bool Success, string? Error)> CloneAsync(string cloneUrl, string targetPath, CancellationToken cancellationToken = default, GitAuthOptions? auth = null);
 
-    Task<string> CreateWorktreeAsync(string repoPath, string branchName);
+    Task<string> CreateWorktreeAsync(string repoPath, string branchName, Guid repositoryId);
     Task DestroyWorktreeAsync(string worktreePath);
     Task<bool> ValidateWorktreeHealthAsync(string worktreePath);
     Task<bool> CheckoutBranchAsync(string worktreePath, string branchName);
