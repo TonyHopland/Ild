@@ -1619,9 +1619,7 @@ public class WorkItemManager : IWorkItemManager
 
             var current = await _remoteProvider.GetPullRequestSnapshotAsync(repo.CloneUrl, prNumber);
             var refusal = current is null ? "The pull request's state could not be read. Try again."
-                : current.ChangesRequested ? "A reviewer requested changes on the pull request."
-                : PrMergeGate.Refusal(current)
-                    ?? (string.IsNullOrEmpty(current.HeadSha) ? "The provider did not say which commit CI ran on, so the merge cannot be pinned to it." : null);
+                : PrMergeGate.GrantRefusal(current);
             if (refusal is not null)
                 return new MergePullRequestResult(false, refusal, false, null);
             expectedHeadSha = current!.HeadSha;

@@ -270,7 +270,7 @@ public sealed class PrStatusPollService : IPrStatusPollService
                 HeadSha: snapshot.HeadSha,
                 Ci: snapshot.Ci,
                 FailedChecks: passed ? null : PrNodeEdges.DescribeFailedChecks(snapshot, run.WorkItemId),
-            MergeRefusal: passed ? PrMergeGate.Refusal(snapshot) : null));
+            MergeRefusal: passed ? PrMergeGate.GrantRefusal(snapshot) : null));
     }
 
     /// <summary>What <see cref="TryAutoMergeAsync"/> did: merged, found the head moved on, or did not merge.</summary>

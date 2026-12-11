@@ -138,6 +138,23 @@ public class PrChecksFinishedTests
     }
 
     [Fact]
+    public async Task Green_ci_with_changes_requested_publishes_a_refusal_and_does_not_say_merge_is_allowed()
+    {
+        using var h = new Harness();
+
+        await h.PollAsync(Snapshot(RemotePrCiStatus.Passed, "aaa") with { Mergeable = true, MergeableState = "clean", ChangesRequested = true });
+
+        var change = Assert.Single(h.Feed.Published);
+        Assert.Contains("requested changes", change.MergeRefusal);
+        var text = ChatWakeUpText.Render([new ChatWakeUp
+        {
+            Id = Guid.NewGuid(), ChatSessionId = Guid.NewGuid(), WorkItemId = "wi-1", Kind = change.Kind.ToString(), CreatedAt = DateTime.UtcNow,
+            Payload = System.Text.Json.JsonSerializer.Serialize(change),
+        }]);
+        Assert.DoesNotContain("is now allowed", text);
+    }
+
+    [Fact]
     public async Task A_new_push_followed_by_green_ci_wakes_again()
     {
         using var h = new Harness();
