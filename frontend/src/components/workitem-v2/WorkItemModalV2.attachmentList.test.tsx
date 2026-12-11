@@ -214,4 +214,33 @@ describe("attachment failures are visible", () => {
     await waitFor(() => expect(overview().textContent).toContain("WorkItemServer unreachable"));
     expect(screen.getByRole("button", { name: "Download shot.png" })).toBeTruthy();
   });
+
+  test("Escape closes an open image preview and leaves the dialog open", async () => {
+    mockServices();
+    vi.spyOn(authServices.workItemService, "downloadAttachment").mockResolvedValue(
+      new Blob(["x"], { type: "image/png" }),
+    );
+    const createUrl = vi.fn(() => "blob:preview");
+    URL.createObjectURL = createUrl;
+    URL.revokeObjectURL = vi.fn();
+    const onClose = vi.fn();
+    render(
+      <MemoryRouter>
+        <WorkItemModalV2 workItem={makeWorkItem()} onClose={onClose} onSave={vi.fn()} />
+      </MemoryRouter>,
+      { wrapper: WorkItemHubProvider },
+    );
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    await click(screen.getByRole("button", { name: "Preview shot.png" }));
+    expect(screen.getByRole("dialog", { name: "shot.png" })).toBeTruthy();
+
+    await act(async () => {
+      fireEvent.keyDown(document.body, { key: "Escape" });
+    });
+    expect(screen.queryByRole("dialog", { name: "shot.png" })).toBeNull();
+    expect(onClose).not.toHaveBeenCalled();
+  });
 });
