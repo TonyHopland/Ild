@@ -62,6 +62,21 @@ public sealed class RepositoryManagerTests : IDisposable
         }
     }
 
+    /// <summary>A second source repository, for tests that need two clones; it holds <c>OTHER.md</c>.</summary>
+    private string OtherRepo()
+    {
+        var other = Path.Combine(_tmp, "other");
+        Directory.CreateDirectory(other);
+        Git(other, "init", "-b", "main");
+        Git(other, "config", "user.email", "t@t.io");
+        Git(other, "config", "user.name", "Tester");
+        File.WriteAllText(Path.Combine(other, "OTHER.md"), "other\n");
+        Git(other, "add", "-A");
+        Git(other, "commit", "-m", "init");
+        Forbid(other);
+        return other;
+    }
+
     public void Dispose()
     {
         var violations = _auditors.SelectMany(a => a.Violations).ToList();
@@ -259,15 +274,7 @@ public sealed class RepositoryManagerTests : IDisposable
     public async Task CreateWorktree_gives_each_repository_its_own_folder_for_the_same_branch()
     {
         var root = Path.Combine(_tmp, "wt");
-        var other = Path.Combine(_tmp, "other");
-        Directory.CreateDirectory(other);
-        Git(other, "init", "-b", "main");
-        Git(other, "config", "user.email", "t@t.io");
-        Git(other, "config", "user.name", "Tester");
-        File.WriteAllText(Path.Combine(other, "OTHER.md"), "other\n");
-        Git(other, "add", "-A");
-        Git(other, "commit", "-m", "init");
-        Forbid(other);
+        var other = OtherRepo();
 
         var mgr = NewManager(root);
         var first = await mgr.CreateWorktreeAsync(Repo, "feature/foo", RepoId);
@@ -297,15 +304,7 @@ public sealed class RepositoryManagerTests : IDisposable
     public async Task CreateWorktree_leaves_another_clones_unhealthy_worktree_at_the_old_path_alone()
     {
         var root = Path.Combine(_tmp, "wt");
-        var other = Path.Combine(_tmp, "other");
-        Directory.CreateDirectory(other);
-        Git(other, "init", "-b", "main");
-        Git(other, "config", "user.email", "t@t.io");
-        Git(other, "config", "user.name", "Tester");
-        File.WriteAllText(Path.Combine(other, "OTHER.md"), "other\n");
-        Git(other, "add", "-A");
-        Git(other, "commit", "-m", "init");
-        Forbid(other);
+        var other = OtherRepo();
         var legacy = Path.Combine(root, "feature", "foo");
         Directory.CreateDirectory(Path.GetDirectoryName(legacy)!);
         Git(other, "worktree", "add", "-b", "feature/foo", legacy);
