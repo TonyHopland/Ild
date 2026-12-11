@@ -72,7 +72,7 @@ function ChatConversation({
   preparing: boolean;
   preparationError: string | null;
   settingChanges: ChatSettingChange[];
-  /** The chat's settings, folded away above the transcript. */
+  /** The chat's settings, behind a toggle above the transcript and opening over it. */
   settings: React.ReactNode;
   /** Why the last settings change failed; shown outside the folded settings so it is seen and announced. */
   settingsError: string | null;
@@ -82,6 +82,7 @@ function ChatConversation({
 }) {
   const [draft, setDraft] = useState("");
   const lastSent = useRef<string | null>(null);
+  const settingsRef = useRef<HTMLDetailsElement>(null);
 
   // A message the failed preparation could not carry goes back into an empty box to be sent again.
   useEffect(() => {
@@ -91,46 +92,67 @@ function ChatConversation({
     setDraft((current) => (current === "" ? message : current));
   }, [preparationError]);
 
+  // The open settings lie over the transcript, so a press anywhere else folds them away.
+  useEffect(() => {
+    const onPointerDown = (e: PointerEvent) => {
+      const details = settingsRef.current;
+      if (details?.open && !details.contains(e.target as Node)) details.open = false;
+    };
+    document.addEventListener("pointerdown", onPointerDown);
+    return () => document.removeEventListener("pointerdown", onPointerDown);
+  }, []);
+
   if (covered) return null;
 
   return (
     <div className="chat-panel-content">
-      <details className="chat-settings">
-        <summary>Chat settings</summary>
-        {settings}
-      </details>
       {settingsError && (
         <span className="chat-error" role="alert">
           {settingsError}
         </span>
       )}
-      <div className="chat-panel-body" ref={scrollRef}>
-        <ChatTranscript
-          chatSessionId={chatSessionId}
-          messages={messages}
-          streaming={streaming}
-          settingChanges={settingChanges}
-          revealGlobalProposalId={revealGlobalProposalId}
-        />
-        {/* Visible for the whole turn — including while text streams — so it
+      <div className="chat-panel-stage">
+        <details
+          className="chat-settings"
+          ref={settingsRef}
+          onKeyDown={(e) => {
+            if (e.key !== "Escape" || !e.currentTarget.open) return;
+            e.stopPropagation();
+            e.currentTarget.open = false;
+            e.currentTarget.querySelector("summary")?.focus();
+          }}
+        >
+          <summary>Chat settings</summary>
+          {settings}
+        </details>
+        <div className="chat-panel-body" ref={scrollRef}>
+          <ChatTranscript
+            chatSessionId={chatSessionId}
+            messages={messages}
+            streaming={streaming}
+            settingChanges={settingChanges}
+            revealGlobalProposalId={revealGlobalProposalId}
+          />
+          {/* Visible for the whole turn — including while text streams — so it
             is clear the agent is still working rather than done. */}
-        {preparing && (
-          <div className="chat-muted chat-typing" role="status">
-            Preparing container…
-            <span className="chat-typing-dots" aria-hidden="true" />
-          </div>
-        )}
-        {preparationError !== null && (
-          <div className="chat-error" role="alert">
-            The chat's container could not be prepared: {preparationError}
-          </div>
-        )}
-        {busy && (
-          <div className="chat-muted chat-typing" role="status">
-            {streaming ? "Responding" : "Thinking"}
-            <span className="chat-typing-dots" aria-hidden="true" />
-          </div>
-        )}
+          {preparing && (
+            <div className="chat-muted chat-typing" role="status">
+              Preparing container…
+              <span className="chat-typing-dots" aria-hidden="true" />
+            </div>
+          )}
+          {preparationError !== null && (
+            <div className="chat-error" role="alert">
+              The chat's container could not be prepared: {preparationError}
+            </div>
+          )}
+          {busy && (
+            <div className="chat-muted chat-typing" role="status">
+              {streaming ? "Responding" : "Thinking"}
+              <span className="chat-typing-dots" aria-hidden="true" />
+            </div>
+          )}
+        </div>
       </div>
 
       <form

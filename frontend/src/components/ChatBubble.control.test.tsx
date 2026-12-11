@@ -413,4 +413,55 @@ describe("chat control level", () => {
 
     expect(within(panel()).queryByText("Following")).toBeNull();
   });
+
+  describe("the open settings lie over the transcript", () => {
+    async function openSettings() {
+      openChatAt("OwnAndSelected");
+      await renderChatBubble();
+      await openChatPanel();
+      await resumeChat("Alpha");
+      const details = panel().querySelector<HTMLDetailsElement>("details.chat-settings")!;
+      details.open = true;
+      return details;
+    }
+
+    test("Escape inside them folds them and returns focus to the toggle", async () => {
+      const details = await openSettings();
+      const toggle = details.querySelector("summary")!;
+      const seen = vi.fn();
+      document.addEventListener("keydown", seen);
+
+      fireEvent.keyDown(within(panel()).getByRole("radio", { name: /Create and propose/ }), {
+        key: "Escape",
+      });
+      document.removeEventListener("keydown", seen);
+
+      expect(details.open).toBe(false);
+      expect(document.activeElement).toBe(toggle);
+      // Taken here, so it does not also close the bubble or a modal behind it.
+      expect(seen).not.toHaveBeenCalled();
+    });
+
+    test("a press outside them folds them, and a press inside leaves them open", async () => {
+      const details = await openSettings();
+
+      fireEvent.pointerDown(within(panel()).getByRole("radio", { name: /Create and propose/ }));
+      expect(details.open).toBe(true);
+
+      fireEvent.pointerDown(within(panel()).getByLabelText("Chat message"));
+      expect(details.open).toBe(false);
+    });
+
+    test("Escape with the settings folded is left to the rest of the page", async () => {
+      const details = await openSettings();
+      details.open = false;
+      const seen = vi.fn();
+      document.addEventListener("keydown", seen);
+
+      fireEvent.keyDown(details.querySelector("summary")!, { key: "Escape" });
+      document.removeEventListener("keydown", seen);
+
+      expect(seen).toHaveBeenCalled();
+    });
+  });
 });
