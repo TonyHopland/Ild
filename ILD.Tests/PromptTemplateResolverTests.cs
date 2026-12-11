@@ -82,8 +82,8 @@ public class PromptTemplateResolverTests
 
     private static readonly CheckNodeResult[] Results =
     [
-        new("unit", "failed", "tree-unit", "passed 0/1", ["Calc.Adds", "Calc.Subtracts"], [], false, null, 1, new CheckTestCounts(3, 1, 2, 0, 0)),
-        new("e2e.web", "passed", "tree-e2e", "passed 4/5", [], ["Login.Redirects (failed 1/5)"], true, null, 5, new CheckTestCounts(10, 9, 0, 1, 1)),
+        new("unit", "failed", "tree-unit", "passed 0/1", ["Calc.Adds", "Calc.Subtracts"], [], false, AttemptCount: 1, TestCounts: new CheckTestCounts(3, 1, 2, 0, 0)),
+        new("e2e.web", "passed", "tree-e2e", "passed 4/5", [], ["Login.Redirects (failed 1/5)"], true, AttemptCount: 5, TestCounts: new CheckTestCounts(10, 9, 0, 1, 1)),
         new("lint", CheckResultFields.NotRun, "tree-lint", "", [], [], false),
     ];
 
@@ -138,7 +138,7 @@ public class PromptTemplateResolverTests
     {
         var results = new[]
         {
-            new CheckNodeResult("a", "passed", "t", "passed 1/1", [], [], false, null, 1, new CheckTestCounts(1, 1, 0, 0, 0)),
+            new CheckNodeResult("a", "passed", "t", "passed 1/1", [], [], false, AttemptCount: 1, TestCounts: new CheckTestCounts(1, 1, 0, 0, 0)),
             new CheckNodeResult("b", "passed", "t", "passed 1/1", [], [], false, null, 1, null),
             new CheckNodeResult("c", "failed", "t", "passed 4/5", [], [], false, null, 5, null),
         };

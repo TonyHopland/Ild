@@ -89,52 +89,47 @@ describe("the run's Checks section", () => {
   });
 
   test("counts runs and requests apart and says cached requests reuse a run", async () => {
-    const entry = (cached: boolean) => ({
-      check: "unit",
-      treeHash: "0123456789abcdef0123456789abcdef01234567",
-      cached,
-      joined: false,
-      executionIds: ["exec-1"],
-    });
-    const request = (eventId: number, cached: boolean): RunCheckRequest => ({
-      eventId,
-      timestamp: "2025-01-01T00:00:00Z",
-      source: "agent",
-      error: null,
-      checks: [entry(cached)],
-    });
     vi.spyOn(loopRunService, "getChecks").mockResolvedValue(
-      view({ executions: [execution()], requests: [request(1, false), request(2, true)] }),
+      view({
+        executions: [execution()],
+        requests: [
+          request([{ check: "unit", executionIds: ["exec-1"] }], { eventId: 1 }),
+          request([{ check: "unit", executionIds: ["exec-1"], cached: true }], { eventId: 2 }),
+        ],
+      }),
     );
 
     render(<RunChecksSection runId="run-1" progress="a" />);
     fireEvent.click(await screen.findByRole("button", { name: /Checks \(1 run, 2 requests\)/ }));
 
     expect(
-      screen.getByText("Cached requests reuse an earlier run instead of running again."),
+      screen.getByText("Cached or joined requests reuse an earlier run instead of running again."),
     ).toBeTruthy();
   });
 
-  test("uses the singular for one request and leaves out the cached hint when none was cached", async () => {
+  test("says a request that joined a run in progress reuses it too", async () => {
+    vi.spyOn(loopRunService, "getChecks").mockResolvedValue(
+      view({
+        executions: [execution()],
+        requests: [
+          request([{ check: "unit", executionIds: ["exec-1"] }], { eventId: 1 }),
+          request([{ check: "unit", executionIds: ["exec-1"], joined: true }], { eventId: 2 }),
+        ],
+      }),
+    );
+
+    render(<RunChecksSection runId="run-1" progress="a" />);
+    fireEvent.click(await screen.findByRole("button", { name: /Checks \(1 run, 2 requests\)/ }));
+
+    expect(screen.getByText(/Cached or joined requests reuse an earlier run/)).toBeTruthy();
+  });
+
+  test("uses the singular for one request and leaves out the hint when none was cached or joined", async () => {
     vi.spyOn(loopRunService, "getChecks").mockResolvedValue(
       view({
         executions: [execution(), execution({ id: "exec-2", attempt: 2 })],
         requests: [
-          {
-            eventId: 1,
-            timestamp: "2025-01-01T00:00:00Z",
-            source: "node",
-            error: null,
-            checks: [
-              {
-                check: "unit",
-                treeHash: "0123456789abcdef0123456789abcdef01234567",
-                cached: false,
-                joined: false,
-                executionIds: ["exec-1", "exec-2"],
-              },
-            ],
-          },
+          request([{ check: "unit", executionIds: ["exec-1", "exec-2"] }], { source: "node" }),
         ],
       }),
     );
@@ -142,7 +137,7 @@ describe("the run's Checks section", () => {
     render(<RunChecksSection runId="run-1" progress="a" />);
     fireEvent.click(await screen.findByRole("button", { name: /Checks \(2 runs, 1 request\)/ }));
 
-    expect(screen.queryByText(/Cached requests reuse/)).toBeNull();
+    expect(screen.queryByText(/reuse an earlier run/)).toBeNull();
   });
 
   test("shows the log of an execution when asked, and hides it again", async () => {
@@ -350,7 +345,7 @@ describe("the warnings shown at an approval", () => {
 });
 
 function request(
-  checks: { check: string; executionIds: string[]; cached?: boolean }[],
+  checks: { check: string; executionIds: string[]; cached?: boolean; joined?: boolean }[],
   overrides: Partial<RunCheckRequest> = {},
 ): RunCheckRequest {
   return {
@@ -362,7 +357,7 @@ function request(
       check: c.check,
       treeHash: "0123456789abcdef0123456789abcdef01234567",
       cached: c.cached ?? false,
-      joined: false,
+      joined: c.joined ?? false,
       executionIds: c.executionIds,
     })),
     ...overrides,

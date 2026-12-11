@@ -129,7 +129,7 @@ public static class CheckNodeResults
         {
             var parts = new List<string>();
             if (r.TestCounts is not null) parts.Add(r.TestCounts.Description);
-            if (r.AttemptCount > 1 && r.Attempts.Length > 0) parts.Add($"attempts: {r.Attempts}");
+            if (r.AttemptCount > 1) parts.Add($"attempts: {r.Attempts}");
             var detail = string.Join("; ", [.. parts, $"tree {Short(r.TreeHash)}"]);
             lines.Add($"- {r.Check}: {r.Status} ({detail})");
             if (r.FailedTests.Count > 0)
