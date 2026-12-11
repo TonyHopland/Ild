@@ -61,13 +61,11 @@ public sealed class BranchNameOverrideService : IBranchNameOverrideService
         // A run row is the strongest local claim and the most useful one to
         // report: it names who is holding the branch and how to let go of it.
         //
-        // Deliberately global rather than scoped to the repository: every run's
-        // worktree lands under one shared root keyed by branch name alone
-        // (RepositoryManager.CreateWorktreeAsync), so two repositories cannot
-        // both hold `feature/foo`. Should the worktree root ever become
-        // per-repository, this must be narrowed to the repository or it starts
-        // reporting conflicts that are not there.
-        var holder = await _runs.GetByBranchNameAsync(name);
+        // Scoped to the repository: a branch name only clashes within one
+        // repository, and each repository's worktrees live in a folder of
+        // their own (RepositoryManager.CreateWorktreeAsync), so the same name
+        // can be held in two repositories at once.
+        var holder = await _runs.GetByBranchNameAsync(name, repositoryId);
         if (holder is not null)
         {
             var whose = string.Equals(holder.WorkItemId, workItemId, StringComparison.Ordinal)

@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Work items in different repositories can share a branch name.**
 - **A chat following a work item hears when CI on its pull request finishes.**
 - **Preview image attachments before downloading them.**
 - **Agents run your test suites through ILD, and a suite whose files have not changed returns its last result instead of running again.**

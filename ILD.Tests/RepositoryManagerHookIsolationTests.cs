@@ -100,7 +100,7 @@ public class RepositoryManagerHookIsolationTests : IDisposable
         Assert.True(cloned, cloneError);
         Plant(basePath);
 
-        var wt = await mgr.CreateWorktreeAsync(basePath, Branch);
+        var wt = await mgr.CreateWorktreeAsync(basePath, Branch, Guid.NewGuid());
         _agentSide.Write(Path.Combine(wt, ".gitattributes"), "*.txt filter=x diff=x\n");
         _agentSide.Write(Path.Combine(wt, "note.txt"), "first\n");
         Assert.True(await mgr.CommitAsync(wt, "first"));

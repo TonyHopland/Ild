@@ -51,9 +51,9 @@ public class LoopRunStore : ILoopRunStore
             .ThenByDescending(r => r.Id)
             .FirstOrDefaultAsync();
 
-    public async Task<LoopRun?> GetByBranchNameAsync(string branchName)
+    public async Task<LoopRun?> GetByBranchNameAsync(string branchName, Guid? repositoryId)
         => await _db.LoopRuns
-            .Where(r => r.BranchName == branchName)
+            .Where(r => r.BranchName == branchName && r.RepositoryId == repositoryId)
             .OrderByDescending(r => r.StartedAt ?? r.CreatedAt)
             .ThenByDescending(r => r.Id)
             .FirstOrDefaultAsync();

@@ -56,7 +56,7 @@ public sealed class LocalRunHost : IRunHost, IRunHostOperator, ILocalTerminalCom
 
     public async Task<RunEnvironment> CreateAsync(RunEnvironmentRequest request, CancellationToken ct = default)
     {
-        var path = await Repositories().CreateWorktreeAsync(request.BasePath, request.BranchName);
+        var path = await Repositories().CreateWorktreeAsync(request.BasePath, request.BranchName, request.RepositoryId);
         if (request.KeepPreviewData)
             await FillPreviewDataAsync(request.OwnerId, path, request.RepositoryId, ct);
         _made.TryAdd(request.OwnerId, 0);

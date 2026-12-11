@@ -90,7 +90,7 @@ public class RepositoryManagerBundleFlowTests : IDisposable
         GitCli.Run(basePath, "config", "user.name", "Tester");
         GitCli.Run(basePath, "config", "user.email", "t@t.io");
 
-        var wt = await mgr.CreateWorktreeAsync(basePath, "ild/wi-1-run-1");
+        var wt = await mgr.CreateWorktreeAsync(basePath, "ild/wi-1-run-1", Guid.NewGuid());
         File.WriteAllText(Path.Combine(wt, "run.txt"), "run output\n");
         Assert.True(await mgr.CommitAsync(wt, "run work"));
 
@@ -147,7 +147,7 @@ public class RepositoryManagerBundleFlowTests : IDisposable
         var auth = new GitAuthOptions(remote, "tok", "Forgejo");
         var basePath = Path.Combine(_tmp, "base");
         Assert.True((await mgr.CloneAsync(remote, basePath, ct, auth)).Success);
-        var wt = await mgr.CreateWorktreeAsync(basePath, "ild/wi-2-run-1");
+        var wt = await mgr.CreateWorktreeAsync(basePath, "ild/wi-2-run-1", Guid.NewGuid());
         var clonedBundles = bundles.Bundles.Count;
         Assert.Contains(bundles.Bundles, b => !b.Contains("--stdin"));
 
@@ -186,7 +186,7 @@ public class RepositoryManagerBundleFlowTests : IDisposable
         Assert.True((await mgr.CloneAsync(remote, basePath, ct, auth)).Success);
         GitCli.Run(basePath, "config", "user.name", "Tester");
         GitCli.Run(basePath, "config", "user.email", "t@t.io");
-        var wt = await mgr.CreateWorktreeAsync(basePath, "ild/wi-3-run-1");
+        var wt = await mgr.CreateWorktreeAsync(basePath, "ild/wi-3-run-1", Guid.NewGuid());
 
         // A branch exists upstream, the run learns of it, then it is replaced by a directory of branches.
         GitCli.Run(remote, "branch", "feature", GitCli.Out(remote, "commit-tree", "-p", "main", "-m", "f", "main^{tree}"));

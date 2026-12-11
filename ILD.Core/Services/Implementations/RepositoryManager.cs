@@ -105,11 +105,32 @@ public class RepositoryManager : IRepositoryManager
         }
     }
 
-    public async Task<string> CreateWorktreeAsync(string repoPath, string branchName)
+    public async Task<string> CreateWorktreeAsync(string repoPath, string branchName, Guid repositoryId)
     {
         Directory.CreateDirectory(_worktreesRoot);
-        var worktreePath = Path.GetFullPath(Path.Combine(_worktreesRoot, branchName));
+        // One folder per repository, so two repositories can each hold the same branch name.
+        var worktreePath = Path.GetFullPath(Path.Combine(_worktreesRoot, repositoryId.ToString("N"), branchName));
         await RunAsync(repoPath, "worktree", "prune");
+
+        // Worktrees made before the folders were split by repository sit at <root>/<branch>. One
+        // that is healthy and belongs to this clone keeps being used, or a resumed run would find
+        // its branch "already checked out" there; an unhealthy one is cleared first, because git
+        // still has the branch checked out at the old path and the add below would fail.
+        //
+        // This fallback only serves runs that predate the per-repository folders. Since the 2026-10
+        // amendment to ADR-0008 a worktree goes when its run ends, so only active, Failed or pinned
+        // runs from before that change can still have one; delete this once none are left.
+        var legacyPath = Path.GetFullPath(Path.Combine(_worktreesRoot, branchName));
+        if (await _host.DirectoryExistsAsync(legacyPath)
+            && LocalWorktrees.TrustedRepositoryRoot(legacyPath) is { } legacyOwner
+            && Path.GetFullPath(legacyOwner) == Path.GetFullPath(repoPath))
+        {
+            if (await ValidateWorktreeHealthAsync(legacyPath))
+                return legacyPath;
+
+            await DestroyWorktreeAsync(legacyPath);
+            await RunAsync(repoPath, "worktree", "prune");
+        }
 
         if (await _host.DirectoryExistsAsync(worktreePath))
         {

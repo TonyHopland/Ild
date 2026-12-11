@@ -84,10 +84,7 @@ public sealed class WorktreePreviewServiceHealthUrlTests
     [Fact]
     public async Task The_health_probe_does_not_follow_a_redirect_to_another_host()
     {
-        var other = new HttpListener();
-        var otherPort = FreePort();
-        other.Prefixes.Add($"http://127.0.0.1:{otherPort}/");
-        other.Start();
+        var (other, otherPort) = StartListenerOnFreePort();
         var hits = 0;
         _ = Task.Run(async () =>
         {
@@ -103,10 +100,7 @@ public sealed class WorktreePreviewServiceHealthUrlTests
             }
         }, TestContext.Current.CancellationToken);
 
-        var redirecting = new HttpListener();
-        var redirectingPort = FreePort();
-        redirecting.Prefixes.Add($"http://127.0.0.1:{redirectingPort}/");
-        redirecting.Start();
+        var (redirecting, redirectingPort) = StartListenerOnFreePort();
         _ = Task.Run(async () =>
         {
             while (redirecting.IsListening)
@@ -139,6 +133,29 @@ public sealed class WorktreePreviewServiceHealthUrlTests
         {
             redirecting.Close();
             other.Close();
+        }
+    }
+
+    /// <summary>
+    /// A started listener on a free loopback port. A port found free can be taken by another
+    /// test before the listener binds it, so the bind is retried on a fresh port.
+    /// </summary>
+    private static (HttpListener Listener, int Port) StartListenerOnFreePort()
+    {
+        for (var attempt = 1; ; attempt++)
+        {
+            var port = FreePort();
+            var listener = new HttpListener();
+            listener.Prefixes.Add($"http://127.0.0.1:{port}/");
+            try
+            {
+                listener.Start();
+                return (listener, port);
+            }
+            catch (HttpListenerException) when (attempt < 10)
+            {
+                listener.Close();
+            }
         }
     }
 

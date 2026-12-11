@@ -81,7 +81,7 @@ internal sealed class FakeRunHost : IRunHost
     public async Task<RunEnvironment> CreateAsync(RunEnvironmentRequest request, CancellationToken ct = default)
     {
         if (OnCreate is not null) await OnCreate();
-        var path = _repositories is null ? WorkingDirectoryFor(request) : await _repositories.CreateWorktreeAsync(request.BasePath, request.BranchName);
+        var path = _repositories is null ? WorkingDirectoryFor(request) : await _repositories.CreateWorktreeAsync(request.BasePath, request.BranchName, request.RepositoryId);
         lock (_gate)
         {
             Created.Add(request);

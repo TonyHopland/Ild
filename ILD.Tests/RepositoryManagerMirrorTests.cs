@@ -18,6 +18,7 @@ public class RepositoryManagerMirrorTests : IDisposable
 {
     // Not a group this host knows, so the mirrors stay where they are made.
 
+    private static readonly Guid RepoId = Guid.NewGuid();
     private readonly string _tmp = Path.Combine(Path.GetTempPath(), "ild-mirror-tests-" + Guid.NewGuid().ToString("N"));
     private readonly string _mirrors;
     private readonly string _worktrees;
@@ -63,7 +64,7 @@ public class RepositoryManagerMirrorTests : IDisposable
 
     private async Task<string> CommittedWorktreeAsync(RepositoryManager mgr, string basePath, string branch, string content = "run output\n")
     {
-        var wt = await mgr.CreateWorktreeAsync(basePath, branch);
+        var wt = await mgr.CreateWorktreeAsync(basePath, branch, RepoId);
         File.WriteAllText(Path.Combine(wt, "run.txt"), content);
         Assert.True(await mgr.CommitAsync(wt, "run work"));
         return wt;
@@ -256,7 +257,7 @@ public class RepositoryManagerMirrorTests : IDisposable
         Assert.True(touching.Count == 0, "git was started for the refused worktree: " + string.Join("; ", touching));
 
         // The same path is rebuilt the way an unhealthy worktree is.
-        var rebuilt = await mgr.CreateWorktreeAsync(basePath, "ild/wi-13-run-1");
+        var rebuilt = await mgr.CreateWorktreeAsync(basePath, "ild/wi-13-run-1", RepoId);
         Assert.Equal(wt, rebuilt);
         Assert.True(File.Exists(Path.Combine(rebuilt, ".git")));
         Assert.True(await mgr.ValidateWorktreeHealthAsync(rebuilt));
@@ -285,7 +286,7 @@ public class RepositoryManagerMirrorTests : IDisposable
         File.WriteAllText(victim, "KEEP\n");
         File.Delete(exclude);
         File.CreateSymbolicLink(exclude, victim);
-        var wt = await mgr.CreateWorktreeAsync(basePath, "ild/wi-15-run-1");
+        var wt = await mgr.CreateWorktreeAsync(basePath, "ild/wi-15-run-1", RepoId);
         File.WriteAllText(Path.Combine(wt, "app.txt"), "code\n");
 
         Assert.True(await mgr.CommitAsync(wt, "work"));

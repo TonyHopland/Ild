@@ -4,7 +4,7 @@ namespace ILD.Core.Services.Implementations;
 /// What makes a work item's custom branch name (<c>BranchNameOverride</c>)
 /// legal. The name is used <em>verbatim</em> as both a git branch and — through
 /// <c>RepositoryManager.CreateWorktreeAsync</c>, which appends it to the
-/// worktrees root — a directory path, so a deliberately typed name is either
+/// repository's folder under the worktrees root — a directory path, so a deliberately typed name is either
 /// accepted as written or refused with a reason. It is never sanitised into
 /// something else: silently turning <c>release/1.0</c> into <c>release-1-0</c>
 /// is worse than saying no.
