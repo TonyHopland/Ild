@@ -138,6 +138,7 @@
 
 .chat-panel-body {
   flex: 1;
+  min-height: 0;
   overflow-y: auto;
   padding: 0.85rem;
   display: flex;
@@ -773,6 +774,7 @@ textarea.chat-input {
 .chat-settings > summary {
   cursor: pointer;
   color: #a0a0b0;
+  flex-shrink: 0;
 }
 
 .chat-settings-body {
@@ -780,7 +782,19 @@ textarea.chat-input {
   flex-direction: column;
   gap: 0.4rem;
   padding: 0.4rem 0 0.5rem;
-  max-height: 55vh;
+}
+
+/* Open settings take at most half the chat box and scroll inside it. */
+.chat-settings[open] {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  max-height: 50%;
+}
+
+.chat-settings[open] > .chat-settings-body {
+  flex: 1 1 auto;
+  min-height: 0;
   overflow-y: auto;
 }
 
