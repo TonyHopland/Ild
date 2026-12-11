@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **A chat following a work item hears when CI on its pull request finishes.**
 - **Preview image attachments before downloading them.**
 - **Agents run your test suites through ILD, and a suite whose files have not changed returns its last result instead of running again.**
 - **A Check node runs a repository's checks inside a loop and warns about flaky tests and changed check definitions before merge.**

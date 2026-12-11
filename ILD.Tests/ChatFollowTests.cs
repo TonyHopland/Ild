@@ -3,6 +3,8 @@ using ILD.Core.Services.Implementations.Adapters;
 using ILD.Core.Services.Interfaces;
 using ILD.Core.Services.Remote;
 using ILD.Core.Services.RunHosts.Local;
+using ILD.Data;
+using ILD.Data.DTOs;
 using ILD.Data.Entities;
 using ILD.Data.Enums;
 using Microsoft.EntityFrameworkCore;
@@ -163,6 +165,20 @@ public sealed class ChatFollowTests : IDisposable
         Assert.Equal(new[] { chat, other }.Order(), wakeUps.Select(w => w.ChatSessionId).Order());
         Assert.Contains("\"Review\"", wakeUps[0].Payload);
         // The item goes on: the follow stays.
+        Assert.Equal(["WI-1"], Followed(chat));
+    }
+
+    [Fact]
+    public async Task A_finished_ci_run_wakes_a_follower_and_keeps_the_follow()
+    {
+        var chat = await SeedChatAsync(ChatControlLevel.All);
+        Item("WI-1");
+        await Follows().FollowAsync(chat, "WI-1", Ct);
+
+        await Follows().RecordAsync(new WorkItemChange("WI-1", Guid.NewGuid(), WorkItemChangeKind.PrChecksFinished, "CI passed",
+            PrUrl: "https://github.com/team/repo/pull/7", HeadSha: "aaa", Ci: RemotePrCiStatus.Passed), Ct);
+
+        Assert.Equal("PrChecksFinished", Assert.Single(WakeUps()).Kind);
         Assert.Equal(["WI-1"], Followed(chat));
     }
 

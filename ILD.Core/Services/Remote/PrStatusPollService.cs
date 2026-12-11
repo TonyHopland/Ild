@@ -44,6 +44,7 @@ public sealed class PrStatusPollService : IPrStatusPollService
     private readonly IWorkItemManager? _workItems;
     private readonly IEventLogService? _eventLog;
     private readonly IWorkItemNotifier? _boardNotifier;
+    private readonly IWorkItemChangeFeed? _changeFeed;
 
     public PrStatusPollService(
         ILoopRunStore runs,
@@ -53,7 +54,8 @@ public sealed class PrStatusPollService : IPrStatusPollService
         ILogger<PrStatusPollService> log,
         IWorkItemManager? workItems = null,
         IEventLogService? eventLog = null,
-        IWorkItemNotifier? boardNotifier = null)
+        IWorkItemNotifier? boardNotifier = null,
+        IWorkItemChangeFeed? changeFeed = null)
     {
         _runs = runs;
         _remote = remote;
@@ -63,6 +65,7 @@ public sealed class PrStatusPollService : IPrStatusPollService
         _workItems = workItems;
         _eventLog = eventLog;
         _boardNotifier = boardNotifier;
+        _changeFeed = changeFeed;
     }
 
     public async Task PollOnceAsync(CancellationToken ct = default)
@@ -137,7 +140,8 @@ public sealed class PrStatusPollService : IPrStatusPollService
         // a whole row, here or later in the pass; that would put its stale position back
         // over the engine's and leave the run waiting on a node nobody can answer. If
         // nothing was written the run has moved on, and the pass ends without touching it.
-        var badgesBefore = WorkItemPrStatus.From(PrSnapshotJson.TryParse(run.PrSnapshot));
+        var snapshotBefore = PrSnapshotJson.TryParse(run.PrSnapshot);
+        var badgesBefore = WorkItemPrStatus.From(snapshotBefore);
         var baselineBefore = run.PrPolledEdgeStates;
         var storedSnapshot = PrSnapshotJson.Serialize(snapshot);
         var storedStates = string.Join(",", newStates);
@@ -221,7 +225,12 @@ public sealed class PrStatusPollService : IPrStatusPollService
 
         var edge = PrNodeEdges.HighestPriority(candidates);
         if (edge is null)
+        {
+            // No edge takes the run off the node, so nothing else tells a following chat that CI is done.
+            if (IsNewFinalCi(snapshotBefore, snapshot))
+                await PublishChecksFinishedAsync(run, snapshot);
             return;
+        }
 
         // Carry why: the signal's output becomes the resumed node's output, so a
         // node wired to on_ci_failed reads the failing checks out of
@@ -240,6 +249,34 @@ public sealed class PrStatusPollService : IPrStatusPollService
         if (countedReview is { } counted)
             await _runs.SetPrReviewCountedAtAsync(run.Id, counted);
         await _engine.SignalNodeResultAsync(run.Id, runNode.Id, signal, byPerson);
+    }
+
+    /// <summary>CI is final on a head commit the stored snapshot did not already show with a final result.</summary>
+    private static bool IsNewFinalCi(RemotePrSnapshot? before, RemotePrSnapshot now)
+        => now.Ci is RemotePrCiStatus.Passed or RemotePrCiStatus.Failed
+           && !string.IsNullOrEmpty(now.HeadSha)
+           && (before is null
+               || !string.Equals(before.HeadSha, now.HeadSha, StringComparison.OrdinalIgnoreCase)
+               || before.Ci is not (RemotePrCiStatus.Passed or RemotePrCiStatus.Failed));
+
+    private async Task PublishChecksFinishedAsync(LoopRun run, RemotePrSnapshot snapshot)
+    {
+        if (_changeFeed is null) return;
+        var passed = snapshot.Ci == RemotePrCiStatus.Passed;
+        try
+        {
+            await _changeFeed.PublishAsync(new WorkItemChange(
+                run.WorkItemId, run.Id, WorkItemChangeKind.PrChecksFinished,
+                Reason: passed ? "CI passed" : "CI failed",
+                PrUrl: run.PrUrl,
+                HeadSha: snapshot.HeadSha,
+                Ci: snapshot.Ci,
+                FailedChecks: passed ? null : PrNodeEdges.DescribeFailedChecks(snapshot, run.WorkItemId)));
+        }
+        catch (Exception ex)
+        {
+            _log.LogWarning(ex, "Could not publish the CI result of run {RunId}", run.Id);
+        }
     }
 
     /// <summary>What <see cref="TryAutoMergeAsync"/> did: merged, found the head moved on, or did not merge.</summary>
