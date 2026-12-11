@@ -303,9 +303,8 @@ public sealed class RepositoryManagerTests : IDisposable
         Directory.CreateDirectory(stalePath);
         File.WriteAllText(Path.Combine(stalePath, "leftover.txt"), "stale");
 
-
-        Assert.Equal(stalePath, path);
         var path = await mgr.CreateWorktreeAsync(Repo, "ild/wi-11");
+        Assert.Equal(stalePath, path);
         Assert.True(File.Exists(Path.Combine(path, "README.md")));
         Assert.False(File.Exists(Path.Combine(path, "leftover.txt")));
         Assert.True((await mgr.ValidateWorktreeHealthAsync(path)));
