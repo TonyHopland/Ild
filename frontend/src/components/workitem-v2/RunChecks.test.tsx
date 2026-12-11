@@ -79,13 +79,70 @@ describe("the run's Checks section", () => {
     );
 
     render(<RunChecksSection runId="run-1" progress="a" />);
-    fireEvent.click(await screen.findByRole("button", { name: /Checks \(2\)/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /Checks \(2 run/ }));
 
     const rows = [...document.querySelectorAll(".wiv2-run-entry-head")].map((r) => r.textContent);
     expect(rows).toEqual([
       "unitpassedattempt 1 · tree 0123456789ab · 1m 5sLog",
       "lintfailedattempt 2 · tree 0123456789ab · 7sLog",
     ]);
+  });
+
+  test("counts runs and requests apart and says cached requests reuse a run", async () => {
+    const entry = (cached: boolean) => ({
+      check: "unit",
+      treeHash: "0123456789abcdef0123456789abcdef01234567",
+      cached,
+      joined: false,
+      executionIds: ["exec-1"],
+    });
+    const request = (eventId: number, cached: boolean): RunCheckRequest => ({
+      eventId,
+      timestamp: "2025-01-01T00:00:00Z",
+      source: "agent",
+      error: null,
+      checks: [entry(cached)],
+    });
+    vi.spyOn(loopRunService, "getChecks").mockResolvedValue(
+      view({ executions: [execution()], requests: [request(1, false), request(2, true)] }),
+    );
+
+    render(<RunChecksSection runId="run-1" progress="a" />);
+    fireEvent.click(await screen.findByRole("button", { name: /Checks \(1 run, 2 requests\)/ }));
+
+    expect(
+      screen.getByText("Cached requests reuse an earlier run instead of running again."),
+    ).toBeTruthy();
+  });
+
+  test("uses the singular for one request and leaves out the cached hint when none was cached", async () => {
+    vi.spyOn(loopRunService, "getChecks").mockResolvedValue(
+      view({
+        executions: [execution(), execution({ id: "exec-2", attempt: 2 })],
+        requests: [
+          {
+            eventId: 1,
+            timestamp: "2025-01-01T00:00:00Z",
+            source: "node",
+            error: null,
+            checks: [
+              {
+                check: "unit",
+                treeHash: "0123456789abcdef0123456789abcdef01234567",
+                cached: false,
+                joined: false,
+                executionIds: ["exec-1", "exec-2"],
+              },
+            ],
+          },
+        ],
+      }),
+    );
+
+    render(<RunChecksSection runId="run-1" progress="a" />);
+    fireEvent.click(await screen.findByRole("button", { name: /Checks \(2 runs, 1 request\)/ }));
+
+    expect(screen.queryByText(/Cached requests reuse/)).toBeNull();
   });
 
   test("shows the log of an execution when asked, and hides it again", async () => {
@@ -95,7 +152,7 @@ describe("the run's Checks section", () => {
       .mockResolvedValue(logPage("1: 3 tests passed"));
 
     render(<RunChecksSection runId="run-1" progress="a" />);
-    fireEvent.click(await screen.findByRole("button", { name: /Checks \(1\)/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /Checks \(1 run/ }));
     fireEvent.click(screen.getByRole("button", { name: "Show log of unit attempt 1" }));
 
     expect(await screen.findByText("1: 3 tests passed")).toBeTruthy();
@@ -113,7 +170,7 @@ describe("the run's Checks section", () => {
     });
 
     render(<RunChecksSection runId="run-1" progress="a" />);
-    fireEvent.click(await screen.findByRole("button", { name: /Checks \(1\)/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /Checks \(1 run/ }));
     fireEvent.click(screen.getByRole("button", { name: "Show log of unit attempt 1" }));
 
     expect(await screen.findByText("Not Found")).toBeTruthy();
@@ -127,7 +184,7 @@ describe("the run's Checks section", () => {
     );
 
     render(<RunChecksSection runId="run-1" progress="a" />);
-    fireEvent.click(await screen.findByRole("button", { name: /Checks \(1\)/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /Checks \(1 run/ }));
 
     expect(screen.getByText("The working directory is missing.")).toBeTruthy();
   });
@@ -144,7 +201,7 @@ describe("the run's Checks section", () => {
     );
 
     render(<RunChecksSection runId="run-1" progress="a" />);
-    fireEvent.click(await screen.findByRole("button", { name: /Checks \(1\)/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /Checks \(1 run/ }));
 
     const warnings = screen.getByRole("alert", { name: "Check warnings" });
     expect(warnings.textContent).toContain("flaky tests: Calc.Rounds (failed 1/5)");
@@ -163,7 +220,7 @@ describe("the run's Checks section", () => {
 
     render(<RunChecksSection runId="run-1" progress="a" />);
 
-    expect(await screen.findByRole("button", { name: /Checks \(1\)/ })).toBeTruthy();
+    expect(await screen.findByRole("button", { name: /Checks \(1 run/ })).toBeTruthy();
   });
 
   test("shows nothing for a run that ran no checks", async () => {
@@ -193,7 +250,7 @@ describe("the run's Checks section", () => {
       .mockResolvedValue(view({ executions: [execution()] }));
 
     const { rerender } = render(<RunChecksSection runId="run-1" progress="a" />);
-    fireEvent.click(await screen.findByRole("button", { name: /Checks \(1\)/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /Checks \(1 run/ }));
     expect(screen.getByText("running")).toBeTruthy();
 
     rerender(<RunChecksSection runId="run-1" progress="b" />);
@@ -213,7 +270,7 @@ describe("the run's Checks section", () => {
 
       render(<RunChecksSection runId="run-1" progress="a" live />);
       await act(async () => {});
-      fireEvent.click(screen.getByRole("button", { name: /Checks \(1\)/ }));
+      fireEvent.click(screen.getByRole("button", { name: /Checks \(1 run/ }));
       expect(screen.getByText("running")).toBeTruthy();
       await act(async () => {
         await vi.advanceTimersByTimeAsync(CHECKS_POLL_MS);
@@ -236,7 +293,7 @@ describe("the run's Checks section", () => {
       .mockResolvedValue(logPage("line 1\nline 2", { totalLines: 2, lastLine: 2 }));
 
     const { rerender } = render(<RunChecksSection runId="run-1" progress="a" />);
-    fireEvent.click(await screen.findByRole("button", { name: /Checks \(1\)/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /Checks \(1 run/ }));
     fireEvent.click(screen.getByRole("button", { name: "Show log of unit attempt 1" }));
     expect(await screen.findByText("line 1")).toBeTruthy();
 

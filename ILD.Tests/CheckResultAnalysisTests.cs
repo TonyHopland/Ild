@@ -86,6 +86,16 @@ public class CheckResultAnalysisTests
     }
 
     [Fact]
+    public void Counts_cover_passing_failing_flaky_and_skipped_tests()
+    {
+        var summary = Summary(
+            Attempt(("ok", P), ("bad", F), ("sometimes", P), ("skip", S), ("ranonce", S)),
+            Attempt(("ok", P), ("bad", F), ("sometimes", F), ("skip", S), ("ranonce", P)));
+
+        Assert.Equal((5, 2, 1, 1, 1), (summary.Total, summary.Passing, summary.Failing, summary.Flaky, summary.Skipped));
+    }
+
+    [Fact]
     public void A_name_twice_in_one_attempt_fails_that_attempt_if_either_failed()
     {
         var summary = Summary(Attempt(("a", P), ("a", F)), Attempt(("a", P), ("a", P)));

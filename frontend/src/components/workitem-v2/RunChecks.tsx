@@ -294,6 +294,14 @@ function ExecutionRow({
   );
 }
 
+/** "Checks (3 runs, 7 requests)": the runs that executed, and the requests (Action-tab cards) they answered, cached ones included. */
+function checksTitle(runs: number, requests: number): string {
+  const count = (n: number, noun: string) => `${n} ${noun}${n === 1 ? "" : "s"}`;
+  return requests === 0
+    ? `Checks (${count(runs, "run")})`
+    : `Checks (${count(runs, "run")}, ${count(requests, "request")})`;
+}
+
 /**
  * The checks ILD ran in this run: each execution with its tree, attempt, state
  * and duration and a viewable log, and the warnings at the current tree. This
@@ -316,8 +324,15 @@ export function RunChecksSection({
   // An execution passed over for a stored result is the same attempt as the one that holds it.
   const executions = view.executions.filter((e) => e.supersededById === null);
   if (executions.length === 0) return null;
+  const requests = view.requests.length;
+  const anyCached = view.requests.some((r) => r.checks.some((c) => c.cached));
   return (
-    <Collapsible title={`Checks (${executions.length})`}>
+    <Collapsible title={checksTitle(executions.length, requests)}>
+      {anyCached && (
+        <div className="wiv2-run-hint">
+          Cached requests reuse an earlier run instead of running again.
+        </div>
+      )}
       {view.currentError && (
         <div className="wiv2-run-hint">Current results unavailable: {view.currentError}</div>
       )}
