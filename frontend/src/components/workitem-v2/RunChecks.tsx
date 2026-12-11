@@ -325,10 +325,10 @@ export function RunChecksSection({
   const executions = view.executions.filter((e) => e.supersededById === null);
   if (executions.length === 0) return null;
   const requests = view.requests.length;
-  const anyCached = view.requests.some((r) => r.checks.some((c) => c.cached || c.joined));
+  const anyReused = view.requests.some((r) => r.checks.some((c) => c.cached || c.joined));
   return (
     <Collapsible title={checksTitle(executions.length, requests)}>
-      {anyCached && (
+      {anyReused && (
         <div className="wiv2-run-hint">
           Cached or joined requests reuse an earlier run instead of running again.
         </div>

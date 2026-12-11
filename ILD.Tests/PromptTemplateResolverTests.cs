@@ -139,8 +139,8 @@ public class PromptTemplateResolverTests
         var results = new[]
         {
             new CheckNodeResult("a", "passed", "t", "passed 1/1", [], [], false, AttemptCount: 1, TestCounts: new CheckTestCounts(1, 1, 0, 0, 0)),
-            new CheckNodeResult("b", "passed", "t", "passed 1/1", [], [], false, null, 1, null),
-            new CheckNodeResult("c", "failed", "t", "passed 4/5", [], [], false, null, 5, null),
+            new CheckNodeResult("b", "passed", "t", "passed 1/1", [], [], false, AttemptCount: 1),
+            new CheckNodeResult("c", "failed", "t", "passed 4/5", [], [], false, AttemptCount: 5),
         };
 
         Assert.Equal(

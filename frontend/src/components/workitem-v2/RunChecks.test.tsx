@@ -140,6 +140,16 @@ describe("the run's Checks section", () => {
     expect(screen.queryByText(/reuse an earlier run/)).toBeNull();
   });
 
+  test("titles a view with runs and no requests with the runs alone", async () => {
+    vi.spyOn(loopRunService, "getChecks").mockResolvedValue(view({ executions: [execution()] }));
+
+    render(<RunChecksSection runId="run-1" progress="a" />);
+
+    expect((await screen.findByRole("button", { name: /Checks/ })).textContent).toMatch(
+      /^▸Checks \(1 run\)$/,
+    );
+  });
+
   test("shows the log of an execution when asked, and hides it again", async () => {
     vi.spyOn(loopRunService, "getChecks").mockResolvedValue(view({ executions: [execution()] }));
     const getLog = vi
