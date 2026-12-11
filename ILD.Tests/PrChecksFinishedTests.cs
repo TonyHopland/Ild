@@ -117,6 +117,27 @@ public class PrChecksFinishedTests
     }
 
     [Fact]
+    public async Task A_failure_followed_by_green_ci_on_the_same_head_wakes_again()
+    {
+        using var h = new Harness();
+
+        await h.PollAsync(Snapshot(RemotePrCiStatus.Failed, "aaa", Failing));
+        await h.PollAsync(Snapshot(RemotePrCiStatus.Passed, "aaa"));
+
+        Assert.Equal(new RemotePrCiStatus?[] { RemotePrCiStatus.Failed, RemotePrCiStatus.Passed }, h.Feed.Published.Select(c => c.Ci));
+    }
+
+    [Fact]
+    public async Task Green_ci_on_a_pull_request_that_may_not_merge_yet_says_why()
+    {
+        using var h = new Harness();
+
+        await h.PollAsync(Snapshot(RemotePrCiStatus.Passed, "aaa"));
+
+        Assert.False(string.IsNullOrEmpty(Assert.Single(h.Feed.Published).MergeRefusal));
+    }
+
+    [Fact]
     public async Task A_new_push_followed_by_green_ci_wakes_again()
     {
         using var h = new Harness();
@@ -177,6 +198,12 @@ public class PrChecksFinishedTests
         var passed = Render(new WorkItemChange("wi-1", null, WorkItemChangeKind.PrChecksFinished, PrUrl: PrUrl, HeadSha: "aaa", Ci: RemotePrCiStatus.Passed));
         Assert.Contains($"CI passed on PR {PrUrl} at aaa", passed);
         Assert.Contains("merge_pull_request", passed);
+        Assert.DoesNotContain("refused", passed);
+
+        var blocked = Render(new WorkItemChange("wi-1", null, WorkItemChangeKind.PrChecksFinished, PrUrl: PrUrl, HeadSha: "aaa",
+            Ci: RemotePrCiStatus.Passed, MergeRefusal: "The pull request has a merge conflict."));
+        Assert.Contains("CI passed", blocked);
+        Assert.Contains("still refused: The pull request has a merge conflict.", blocked);
 
         var failed = Render(new WorkItemChange("wi-1", null, WorkItemChangeKind.PrChecksFinished, PrUrl: PrUrl, HeadSha: "aaa",
             Ci: RemotePrCiStatus.Failed, FailedChecks: "### build — failure\ncheck id: 42"));

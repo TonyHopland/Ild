@@ -26,7 +26,7 @@ public enum WorkItemChangeKind
 
 /// <summary>
 /// What changed about a work item (ADR-0043). A stop carries the node's label and type, its prompt and the
-/// outputs it offers; a <see cref="WorkItemChangeKind.PrChecksFinished"/> carries the PR, its head commit, the CI result and the failed checks; every change carries the run and a reason when there is one, and the chat that made it when a chat did.
+/// outputs it offers; a <see cref="WorkItemChangeKind.PrChecksFinished"/> carries the PR, its head commit, the CI result, the failed checks and what still refuses a merge; every change carries the run and a reason when there is one, and the chat that made it when a chat did.
 /// </summary>
 public sealed record WorkItemChange(
     string WorkItemId,
@@ -43,7 +43,8 @@ public sealed record WorkItemChange(
     string? PrUrl = null,
     string? HeadSha = null,
     RemotePrCiStatus? Ci = null,
-    string? FailedChecks = null);
+    string? FailedChecks = null,
+    string? MergeRefusal = null);
 
 /// <summary>
 /// The one server-side source of "this work item changed" (ADR-0043). A run's parks, completions, failures and cancels, the

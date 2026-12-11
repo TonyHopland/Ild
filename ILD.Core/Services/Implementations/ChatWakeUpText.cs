@@ -49,6 +49,9 @@ public static class ChatWakeUpText
             case WorkItemChangeKind.Failed:
                 text.Append(change.NodeLabel is null ? "the run failed." : $"the run failed at the node \"{change.NodeLabel}\".");
                 break;
+            case WorkItemChangeKind.PrChecksFinished when change.Ci == RemotePrCiStatus.Passed && !string.IsNullOrWhiteSpace(change.MergeRefusal):
+                text.Append($"CI passed on PR {change.PrUrl} at {change.HeadSha}, but `merge_pull_request` is still refused: {change.MergeRefusal.Trim()}");
+                break;
             case WorkItemChangeKind.PrChecksFinished when change.Ci == RemotePrCiStatus.Passed:
                 text.Append($"CI passed on PR {change.PrUrl} at {change.HeadSha}; `merge_pull_request` is now allowed.");
                 break;

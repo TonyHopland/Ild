@@ -251,32 +251,26 @@ public sealed class PrStatusPollService : IPrStatusPollService
         await _engine.SignalNodeResultAsync(run.Id, runNode.Id, signal, byPerson);
     }
 
-    /// <summary>CI is final on a head commit the stored snapshot did not already show with a final result.</summary>
+    /// <summary>CI has a final result the stored snapshot did not already show for this head commit.</summary>
     private static bool IsNewFinalCi(RemotePrSnapshot? before, RemotePrSnapshot now)
         => now.Ci is RemotePrCiStatus.Passed or RemotePrCiStatus.Failed
            && !string.IsNullOrEmpty(now.HeadSha)
            && (before is null
                || !string.Equals(before.HeadSha, now.HeadSha, StringComparison.OrdinalIgnoreCase)
-               || before.Ci is not (RemotePrCiStatus.Passed or RemotePrCiStatus.Failed));
+               || before.Ci != now.Ci);
 
     private async Task PublishChecksFinishedAsync(LoopRun run, RemotePrSnapshot snapshot)
     {
         if (_changeFeed is null) return;
         var passed = snapshot.Ci == RemotePrCiStatus.Passed;
-        try
-        {
-            await _changeFeed.PublishAsync(new WorkItemChange(
+        await _changeFeed.PublishAsync(new WorkItemChange(
                 run.WorkItemId, run.Id, WorkItemChangeKind.PrChecksFinished,
                 Reason: passed ? "CI passed" : "CI failed",
                 PrUrl: run.PrUrl,
                 HeadSha: snapshot.HeadSha,
                 Ci: snapshot.Ci,
-                FailedChecks: passed ? null : PrNodeEdges.DescribeFailedChecks(snapshot, run.WorkItemId)));
-        }
-        catch (Exception ex)
-        {
-            _log.LogWarning(ex, "Could not publish the CI result of run {RunId}", run.Id);
-        }
+                FailedChecks: passed ? null : PrNodeEdges.DescribeFailedChecks(snapshot, run.WorkItemId),
+            MergeRefusal: passed ? PrMergeGate.Refusal(snapshot) : null));
     }
 
     /// <summary>What <see cref="TryAutoMergeAsync"/> did: merged, found the head moved on, or did not merge.</summary>
