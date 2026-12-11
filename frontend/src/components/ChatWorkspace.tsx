@@ -72,7 +72,7 @@ function ChatConversation({
   preparing: boolean;
   preparationError: string | null;
   settingChanges: ChatSettingChange[];
-  /** The chat's settings, folded away above the transcript. */
+  /** The chat's settings, behind a toggle above the transcript and opening over it. */
   settings: React.ReactNode;
   /** Why the last settings change failed; shown outside the folded settings so it is seen and announced. */
   settingsError: string | null;

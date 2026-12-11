@@ -428,13 +428,18 @@ describe("chat control level", () => {
     test("Escape inside them folds them and returns focus to the toggle", async () => {
       const details = await openSettings();
       const toggle = details.querySelector("summary")!;
+      const seen = vi.fn();
+      document.addEventListener("keydown", seen);
 
       fireEvent.keyDown(within(panel()).getByRole("radio", { name: /Create and propose/ }), {
         key: "Escape",
       });
+      document.removeEventListener("keydown", seen);
 
       expect(details.open).toBe(false);
       expect(document.activeElement).toBe(toggle);
+      // Taken here, so it does not also close the bubble or a modal behind it.
+      expect(seen).not.toHaveBeenCalled();
     });
 
     test("a press outside them folds them, and a press inside leaves them open", async () => {
