@@ -207,6 +207,19 @@ public class ExternalGrantsController : ControllerBase
                 createdAt = p.CreatedAt,
             }));
 
+        foreach (var p in await _db.IssueCommentProposals.AsNoTracking()
+                     .Where(p => p.CreatedByExternalGrantId == grantId && p.Status == IssueCommentProposalStatus.Pending)
+                     .ToListAsync(ct))
+            proposals.Add((p.CreatedAt, new
+            {
+                kind = "issueComment",
+                id = p.Id,
+                target = p.WorkItemId,
+                summary = $"Comment on the issue of work item {p.WorkItemId}",
+                rationale = (string?)null,
+                createdAt = p.CreatedAt,
+            }));
+
         return proposals.OrderByDescending(p => p.CreatedAt).Select(p => p.Item).ToList();
     }
 }

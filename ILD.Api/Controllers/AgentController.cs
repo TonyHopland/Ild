@@ -318,6 +318,7 @@ public class AgentController : ControllerBase, IActionFilter
                 blocksCount = w.BlocksCount,
                 actionable = w.IsActionable,
                 repositoryId = w.RepositoryId == Guid.Empty ? null : w.RepositoryId,
+                issueUrl = w.IssueUrl,
                 createdByLoopRunId = w.CreatedByLoopRunId,
                 createdByChatSessionId = w.CreatedByChatSessionId,
                 createdByExternalGrantId = w.CreatedByExternalGrantId,
@@ -460,6 +461,7 @@ public class AgentController : ControllerBase, IActionFilter
             // The repository the current run's worktree and branch belong to,
             // which re-pointing the item for its next run does not move.
             runRepositoryId = wi.RunRepositoryId == Guid.Empty ? null : wi.RunRepositoryId,
+            issueUrl = wi.IssueUrl,
                 loopTemplateVersionId = (Guid?)null,
             createdByLoopRunId = wi.CreatedByLoopRunId,
             createdByChatSessionId = wi.CreatedByChatSessionId,
@@ -2051,7 +2053,8 @@ public class AgentController : ControllerBase, IActionFilter
                 createdByExternalGrantId: createdByExternalGrantId,
                 branchNameOverride: branchNameOverride,
                 baseBranchOverride: baseBranchOverride,
-                useExistingBranch: request.UseExistingBranch == true);
+                useExistingBranch: request.UseExistingBranch == true,
+                issueUrl: request.IssueUrl);
         }
         catch (InvalidOperationException ex)
         {
@@ -2072,6 +2075,7 @@ public class AgentController : ControllerBase, IActionFilter
             createdByLoopRunId = created?.CreatedByLoopRunId,
             createdByChatSessionId = created?.CreatedByChatSessionId,
             createdByExternalGrantId = created?.CreatedByExternalGrantId,
+            issueUrl = created?.IssueUrl,
         });
     }
 
@@ -2092,11 +2096,20 @@ public class AgentController : ControllerBase, IActionFilter
 
         if (await _sessions.ActorAsync(Caller) is not { } actor)
             return Unauthorized();
-        var ok = await _workItems.UpdateAsync(
-            actor, id, request.Title, request.Description ?? string.Empty, request.Tags,
-            branchNameOverride: request.BranchNameOverride,
-            baseBranchOverride: request.BaseBranchOverride,
-            useExistingBranch: request.UseExistingBranch);
+        bool ok;
+        try
+        {
+            ok = await _workItems.UpdateAsync(
+                actor, id, request.Title, request.Description ?? string.Empty, request.Tags,
+                branchNameOverride: request.BranchNameOverride,
+                baseBranchOverride: request.BaseBranchOverride,
+                useExistingBranch: request.UseExistingBranch,
+                issueUrl: request.IssueUrl);
+        }
+        catch (IssueLinkRefusedException ex)
+        {
+            return BadRequest(new { error = ex.Message });
+        }
         if (!ok)
             return StatusCode(503, new { error = "Work item update failed." });
 
@@ -2110,6 +2123,7 @@ public class AgentController : ControllerBase, IActionFilter
             branchNameOverride = updated?.BranchNameOverride,
             baseBranchOverride = updated?.BaseBranchOverride,
             useExistingBranch = updated?.UseExistingBranch,
+            issueUrl = updated?.IssueUrl,
         });
     }
 
@@ -2386,6 +2400,139 @@ public class AgentController : ControllerBase, IActionFilter
             {
                 error = $"The node does not offer the output '{output}'. It offers: {string.Join(", ", result.OfferedOutputs!)}.",
             }),
+        };
+    }
+
+    // -- Issues (ADR-0046) ----------------------------------------------------
+    //
+    // Agents read the issue a work item is linked to, list a repository's issues, and suggest a comment for the
+    // linked one. Posting is human-only and lives on IssueCommentProposalsController; nothing here writes to a tracker.
+
+    [HttpGet("issue")]
+    public async Task<IActionResult> GetIssue(
+        [FromServices] IIssueTracker tracker,
+        [FromQuery] string? workItemId = null,
+        [FromQuery] string? issueUrl = null,
+        [FromQuery] string? repositoryId = null,
+        CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(workItemId) == string.IsNullOrWhiteSpace(issueUrl))
+            return BadRequest(new { error = "Give either a workItemId (the issue it is linked to) or an issueUrl with its repositoryId, not both." });
+
+        Guid? repository;
+        string url;
+        if (!string.IsNullOrWhiteSpace(workItemId))
+        {
+            if (await _workItems.GetWorkItemAsync(workItemId) is not { } workItem) return NotFound();
+            if (workItem.IssueUrl is not { } linked)
+                return Conflict(new { error = $"Work item {workItemId} has no linked issue. Pass an issueUrl and a repositoryId to read an issue that is not linked." });
+            (repository, url) = (workItem.RepositoryId, linked);
+        }
+        else
+        {
+            if (!Guid.TryParse(repositoryId, out var parsed))
+                return BadRequest(new { error = "repositoryId is required with an issueUrl: the issue is read through that repository's provider. Call list_repositories to find it." });
+            (repository, url) = (parsed, issueUrl!);
+        }
+
+        var read = await tracker.GetAsync(repository, url, cancellationToken);
+        if (!read.Ok) return UnprocessableEntity(new { error = read.Error });
+        var issue = read.Value!;
+        return Ok(new
+        {
+            number = issue.Number,
+            title = issue.Title,
+            description = issue.Description,
+            state = issue.State,
+            labels = issue.Labels,
+            author = issue.Author,
+            createdAt = issue.CreatedAt,
+            updatedAt = issue.UpdatedAt,
+            url = issue.Url,
+            comments = issue.Comments.Select(c => new { id = c.Id, author = c.Author, createdAt = c.CreatedAt, body = c.Body, url = c.Url }),
+        });
+    }
+
+    [HttpGet("issues")]
+    public async Task<IActionResult> ListIssues(
+        [FromServices] IIssueTracker tracker,
+        [FromQuery] string? repositoryId = null,
+        [FromQuery] string? scope = null,
+        [FromQuery] string state = "open",
+        [FromQuery] string[]? labels = null,
+        [FromQuery] string? text = null,
+        [FromQuery] int page = 1,
+        [FromQuery] int pageSize = 30,
+        CancellationToken cancellationToken = default)
+    {
+        if (!Guid.TryParse(repositoryId, out var repository))
+            return BadRequest(new { error = "repositoryId is required. Call list_repositories to find it." });
+        if (!new[] { "open", "closed", "all" }.Contains(state, StringComparer.OrdinalIgnoreCase))
+            return BadRequest(new { error = "state must be open, closed or all." });
+        if (page < 1) page = 1;
+        pageSize = Math.Clamp(pageSize, 1, 100);
+
+        var listed = await tracker.ListAsync(
+            repository,
+            scope,
+            new RemoteIssueQuery(
+                state.ToLowerInvariant(), (labels ?? []).Where(l => !string.IsNullOrWhiteSpace(l)).Select(l => l.Trim()).ToList(),
+                text, page, pageSize),
+            cancellationToken);
+        if (!listed.Ok) return UnprocessableEntity(new { error = listed.Error });
+        return Ok(new
+        {
+            page,
+            hasMore = listed.Value!.HasMore,
+            issues = listed.Value.Issues.Select(i => new
+            {
+                number = i.Number,
+                title = i.Title,
+                state = i.State,
+                labels = i.Labels,
+                author = i.Author,
+                updatedAt = i.UpdatedAt,
+                url = i.Url,
+                commentCount = i.CommentCount,
+            }),
+        });
+    }
+
+    [HttpPost("workitems/{id}/issue-comment-proposals")]
+    public async Task<IActionResult> ProposeIssueComment(
+        string id,
+        [FromBody] AgentIssueCommentProposalRequest request,
+        [FromServices] IIssueCommentProposalService proposals,
+        CancellationToken cancellationToken)
+    {
+        var (proposer, sessionError) = await ResolveProposingSessionAsync();
+        if (sessionError is not null)
+            return sessionError;
+
+        // A loop run speaks only for the issue of the work item it is running; a chat or a grant, for any it can read.
+        if (proposer!.RunId is { } runId && !await _sessions.RunWorksOnAsync(runId, id))
+            return StatusCode(403, new { error = "A loop run may propose a comment only for the issue of its own work item." });
+
+        // Checked as it will be stored: the save drops NUL characters.
+        var body = AppDbContext.WithoutNul(request.Body ?? string.Empty).Trim();
+        if (body.Length == 0)
+            return BadRequest(new { error = "Give the comment's text." });
+        if (body.Length > IssueCommentProposal.MaxBodyLength)
+            return BadRequest(new { error = $"The comment is {body.Length:N0} / {IssueCommentProposal.MaxBodyLength:N0} characters; shorten it and propose it again." });
+
+        var result = await proposals.ProposeAsync(id, body, proposer.RunId, proposer.ChatSessionId, cancellationToken, proposer.GrantId);
+        return result.Outcome switch
+        {
+            IssueCommentProposalOutcome.Created => StatusCode(StatusCodes.Status201Created, new
+            {
+                id = result.Proposal!.Id,
+                workItemId = result.Proposal.WorkItemId,
+                issueUrl = result.Proposal.IssueUrl,
+                status = result.Proposal.Status.ToString(),
+                note = "Nothing was posted: a person approves or rejects this comment.",
+            }),
+            IssueCommentProposalOutcome.NotFound => NotFound(),
+            _ => Conflict(new { error = $"Work item {id} has no linked issue, so there is nothing to comment on." }),
         };
     }
 

@@ -57,6 +57,9 @@ public sealed class WorkItemView
     /// </summary>
     public string? IssueUrl { get; set; }
 
+    /// <summary>How many issue comment proposals on this item still wait for a person.</summary>
+    public int PendingIssueCommentProposalCount { get; set; }
+
     /// <summary>
     /// The repository the item's next run is created on. Editable, and like the
     /// branch overrides never retroactive: see <see cref="RunRepositoryId"/>.

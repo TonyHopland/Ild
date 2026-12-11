@@ -258,15 +258,24 @@ public class WorkItemsController : ControllerBase
         var branchNameOverride = BranchNameRules.Normalize(request.BranchNameOverride);
         var baseBranchOverride = BranchNameRules.Normalize(request.BaseBranchOverride);
 
-        var id = await _workItemManager.CreateWorkItemAsync(
-            user, request.Title, request.Description,
-            repositoryId,
-            createdByLoopRunId: null,
-            forceBacklog: false,
-            tags: request.Tags,
-            branchNameOverride: branchNameOverride,
-            baseBranchOverride: baseBranchOverride,
-            useExistingBranch: request.UseExistingBranch == true);
+        string id;
+        try
+        {
+            id = await _workItemManager.CreateWorkItemAsync(
+                user, request.Title, request.Description,
+                repositoryId,
+                createdByLoopRunId: null,
+                forceBacklog: false,
+                tags: request.Tags,
+                branchNameOverride: branchNameOverride,
+                baseBranchOverride: baseBranchOverride,
+                useExistingBranch: request.UseExistingBranch == true,
+                issueUrl: request.IssueUrl);
+        }
+        catch (IssueLinkRefusedException ex)
+        {
+            return BadRequest(new { error = ex.Message });
+        }
 
         if (Enum.TryParse<RemoteAiProviderOverrideMode>(request.AiProviderOverride, ignoreCase: true, out var overrideMode)
             && overrideMode != RemoteAiProviderOverrideMode.None)
@@ -322,9 +331,17 @@ public class WorkItemsController : ControllerBase
             repositoryId = parsedRepositoryId;
         }
 
-        var ok = await _workItemManager.UpdateAsync(
-            user, id, request.Title, request.Description, request.Tags, overrideMode, overrideProviderId,
-            request.BranchNameOverride, request.BaseBranchOverride, repositoryId, request.UseExistingBranch);
+        bool ok;
+        try
+        {
+            ok = await _workItemManager.UpdateAsync(
+                user, id, request.Title, request.Description, request.Tags, overrideMode, overrideProviderId,
+                request.BranchNameOverride, request.BaseBranchOverride, repositoryId, request.UseExistingBranch, request.IssueUrl);
+        }
+        catch (IssueLinkRefusedException ex)
+        {
+            return BadRequest(new { error = ex.Message });
+        }
         if (!ok) return NotFound();
         var wi = await _workItemManager.GetWorkItemAsync(id);
         return Ok(wi);

@@ -45,6 +45,7 @@ public class WorkItemManager : IWorkItemManager
     private readonly IAgentAttachmentStore? _agentAttachments;
     private readonly IIssueLinkService? _issueLinks;
     private readonly IWorkItemIssueLinkStore? _issueLinkStore;
+    private readonly IIssueCommentProposalStore? _issueCommentProposals;
 
     private readonly IWorkItemChangeFeed? _changeFeed;
     private readonly IRunChecks? _runChecks;
@@ -73,8 +74,10 @@ public class WorkItemManager : IWorkItemManager
         IAgentAttachmentStore? agentAttachments = null,
         IRunChecks? runChecks = null,
         IIssueLinkService? issueLinks = null,
-        IWorkItemIssueLinkStore? issueLinkStore = null)
+        IWorkItemIssueLinkStore? issueLinkStore = null,
+        IIssueCommentProposalStore? issueCommentProposals = null)
     {
+        _issueCommentProposals = issueCommentProposals;
         _issueLinks = issueLinks;
         _issueLinkStore = issueLinkStore;
         _runChecks = runChecks;
@@ -267,19 +270,34 @@ public class WorkItemManager : IWorkItemManager
         return remote == null ? null : await ViewOfAsync(opts, remote);
     }
 
+    /// <summary>What ILD keeps about the work items' issues: the link and the comment proposals waiting on a person.</summary>
+    private sealed record IssueState(string? Url, int PendingComments);
+
+    private async Task<IReadOnlyDictionary<string, IssueState>> IssueStatesAsync(IReadOnlyCollection<string> workItemIds)
+    {
+        var urls = _issueLinkStore is null ? new Dictionary<string, string>() : await _issueLinkStore.GetUrlsAsync(workItemIds);
+        var pending = _issueCommentProposals is null
+            ? new Dictionary<string, int>()
+            : (await _issueCommentProposals.ListPendingForWorkItemsAsync(workItemIds, CancellationToken.None))
+                .GroupBy(p => p.WorkItemId).ToDictionary(g => g.Key, g => g.Count());
+        return urls.Keys.Concat(pending.Keys).Distinct()
+            .ToDictionary(id => id, id => new IssueState(urls.GetValueOrDefault(id), pending.GetValueOrDefault(id)));
+    }
+
     private async Task<WorkItemView> ViewOfAsync(WorkItemServerOptions opts, RemoteWorkItem remote)
         => await ViewOfAsync(opts, remote, await _loopRunStore.GetAllByWorkItemAsync(remote.Id),
             await _loopRunStore.GetWorkItemStatusReasonAsync(remote.Id),
-            _issueLinkStore is null ? null : await _issueLinkStore.GetUrlAsync(remote.Id));
+            (await IssueStatesAsync([remote.Id])).GetValueOrDefault(remote.Id));
 
     /// <summary>A work item the server has just returned, joined with its runs and status reason.</summary>
     private async Task<WorkItemView> ViewOfAsync(
-        WorkItemServerOptions opts, RemoteWorkItem remote, IReadOnlyList<LoopRun> runs, WorkItemStatusReason? statusReason, string? issueUrl)
+        WorkItemServerOptions opts, RemoteWorkItem remote, IReadOnlyList<LoopRun> runs, WorkItemStatusReason? statusReason, IssueState? issue)
     {
         await RecordUnreportedPullRequestsAsync(opts, remote, runs);
         var currentRun = CurrentRun(runs);
         var view = BuildView(remote, currentRun, runs, _previewService.IsPreviewRunning(currentRun?.WorktreePath ?? string.Empty), _previewService.PreviewState(currentRun?.WorktreePath ?? string.Empty), statusReason);
-        view.IssueUrl = issueUrl;
+        view.IssueUrl = issue?.Url;
+        view.PendingIssueCommentProposalCount = issue?.PendingComments ?? 0;
         if (_agentAttachments is not null && view.Attachments.Count > 0)
             view.AgentUploadedAttachmentIds = (await _agentAttachments.AgentUploadedAmongAsync(remote.Id, view.Attachments.Select(a => a.Id).ToList())).ToList();
         return view;
@@ -327,11 +345,11 @@ public class WorkItemManager : IWorkItemManager
         var pageIds = page.Select(w => w.Id).ToList();
         var runsByWorkItem = candidateRuns ?? await RunsByWorkItemAsync(pageIds);
         var statusReasons = await _loopRunStore.GetWorkItemStatusReasonsAsync(pageIds);
-        var issueUrls = _issueLinkStore is null ? null : await _issueLinkStore.GetUrlsAsync(pageIds);
+        var issues = await IssueStatesAsync(pageIds);
         var views = new List<WorkItemView>(page.Count);
         foreach (var remote in page)
             views.Add(await ViewOfAsync(opts, remote, runsByWorkItem.GetValueOrDefault(remote.Id) ?? [],
-                statusReasons.GetValueOrDefault(remote.Id), issueUrls?.GetValueOrDefault(remote.Id)));
+                statusReasons.GetValueOrDefault(remote.Id), issues.GetValueOrDefault(remote.Id)));
         return new WorkItemPage(views, matching.Count);
     }
 
