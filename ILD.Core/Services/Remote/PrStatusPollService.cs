@@ -226,8 +226,8 @@ public sealed class PrStatusPollService : IPrStatusPollService
         var edge = PrNodeEdges.HighestPriority(candidates);
         if (edge is null)
         {
-            // No edge takes the run off the node, so nothing else tells a following chat that CI is done.
-            if (IsNewFinalCi(snapshotBefore, snapshot))
+            // No edge takes the run off the node, so nothing else tells a following chat that CI is done or that the PR became mergeable.
+            if (IsNewChecksResult(snapshotBefore, snapshot))
                 await PublishChecksFinishedAsync(run, snapshot);
             return;
         }
@@ -251,13 +251,32 @@ public sealed class PrStatusPollService : IPrStatusPollService
         await _engine.SignalNodeResultAsync(run.Id, runNode.Id, signal, byPerson);
     }
 
-    /// <summary>CI has a final result the stored snapshot did not already show for this head commit.</summary>
-    private static bool IsNewFinalCi(RemotePrSnapshot? before, RemotePrSnapshot now)
-        => now.Ci is RemotePrCiStatus.Passed or RemotePrCiStatus.Failed
-           && !string.IsNullOrEmpty(now.HeadSha)
-           && (before is null
-               || !string.Equals(before.HeadSha, now.HeadSha, StringComparison.OrdinalIgnoreCase)
-               || before.Ci != now.Ci);
+    /// <summary>
+    /// Where a pull request stands for a following chat: CI failed, CI passed and a grant may merge, CI passed and something
+    /// still refuses the merge, or CI passed with mergeability not yet known (a state that is never announced, so the chat is
+    /// not woken only to be told to wait). Null while CI has no final result.
+    /// </summary>
+    private static string? ChecksStanding(RemotePrSnapshot snapshot)
+    {
+        if (snapshot.Ci == RemotePrCiStatus.Failed) return "failed";
+        if (snapshot.Ci != RemotePrCiStatus.Passed) return null;
+        return PrMergeGate.GrantRefusal(snapshot) switch
+        {
+            null => "mergeable",
+            PrMergeGate.MergeabilityUnknown => "unknown",
+            _ => "refused",
+        };
+    }
+
+    /// <summary>The standing is one to announce and differs from what the stored snapshot showed for this head commit.</summary>
+    private static bool IsNewChecksResult(RemotePrSnapshot? before, RemotePrSnapshot now)
+    {
+        var standing = ChecksStanding(now);
+        if (standing is null or "unknown" || string.IsNullOrEmpty(now.HeadSha)) return false;
+        return before is null
+            || !string.Equals(before.HeadSha, now.HeadSha, StringComparison.OrdinalIgnoreCase)
+            || ChecksStanding(before) != standing;
+    }
 
     private async Task PublishChecksFinishedAsync(LoopRun run, RemotePrSnapshot snapshot)
     {
@@ -270,7 +289,7 @@ public sealed class PrStatusPollService : IPrStatusPollService
                 HeadSha: snapshot.HeadSha,
                 Ci: snapshot.Ci,
                 FailedChecks: passed ? null : PrNodeEdges.DescribeFailedChecks(snapshot, run.WorkItemId),
-            MergeRefusal: passed ? PrMergeGate.GrantRefusal(snapshot) : null));
+                MergeRefusal: passed ? PrMergeGate.GrantRefusal(snapshot) : null));
     }
 
     /// <summary>What <see cref="TryAutoMergeAsync"/> did: merged, found the head moved on, or did not merge.</summary>

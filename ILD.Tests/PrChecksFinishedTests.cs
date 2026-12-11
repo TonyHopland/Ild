@@ -28,7 +28,7 @@ public class PrChecksFinishedTests
 
     private static RemotePrSnapshot Snapshot(RemotePrCiStatus ci, string head, params RemotePrCheck[] failed)
         => new("t", "b", "open", false, null, null, ci, failed, false, false,
-            Array.Empty<RemotePrConversationEntry>(), DateTime.UtcNow) { HeadSha = head };
+            Array.Empty<RemotePrConversationEntry>(), DateTime.UtcNow) { HeadSha = head, Mergeable = true, MergeableState = "clean" };
 
     private sealed class RecordingFeed : IWorkItemChangeFeed
     {
@@ -128,13 +128,31 @@ public class PrChecksFinishedTests
     }
 
     [Fact]
-    public async Task Green_ci_on_a_pull_request_that_may_not_merge_yet_says_why()
+    public async Task Green_ci_waits_for_mergeability_to_be_known_then_wakes_once()
     {
         using var h = new Harness();
 
+        await h.PollAsync(Snapshot(RemotePrCiStatus.Passed, "aaa") with { Mergeable = null, MergeableState = null });
+        Assert.Empty(h.Feed.Published);
+        await h.PollAsync(Snapshot(RemotePrCiStatus.Passed, "aaa"));
         await h.PollAsync(Snapshot(RemotePrCiStatus.Passed, "aaa"));
 
-        Assert.False(string.IsNullOrEmpty(Assert.Single(h.Feed.Published).MergeRefusal));
+        Assert.Null(Assert.Single(h.Feed.Published).MergeRefusal);
+    }
+
+    [Fact]
+    public async Task A_refusal_on_green_ci_is_published_and_the_clearing_of_it_wakes_again()
+    {
+        using var h = new Harness();
+
+        await h.PollAsync(Snapshot(RemotePrCiStatus.Passed, "aaa") with { MergeBlocked = true });
+        await h.PollAsync(Snapshot(RemotePrCiStatus.Passed, "aaa") with { MergeBlocked = true });
+        await h.PollAsync(Snapshot(RemotePrCiStatus.Passed, "aaa"));
+        await h.PollAsync(Snapshot(RemotePrCiStatus.Passed, "aaa"));
+
+        Assert.Equal(2, h.Feed.Published.Count);
+        Assert.False(string.IsNullOrEmpty(h.Feed.Published[0].MergeRefusal));
+        Assert.Null(h.Feed.Published[1].MergeRefusal);
     }
 
     [Fact]
@@ -142,7 +160,7 @@ public class PrChecksFinishedTests
     {
         using var h = new Harness();
 
-        await h.PollAsync(Snapshot(RemotePrCiStatus.Passed, "aaa") with { Mergeable = true, MergeableState = "clean", ChangesRequested = true });
+        await h.PollAsync(Snapshot(RemotePrCiStatus.Passed, "aaa") with { ChangesRequested = true });
 
         var change = Assert.Single(h.Feed.Published);
         Assert.Contains("requested changes", change.MergeRefusal);
@@ -197,7 +215,7 @@ public class PrChecksFinishedTests
     {
         using var h = new Harness(autoMerge: true);
 
-        await h.PollAsync(Snapshot(RemotePrCiStatus.Passed, "aaa") with { Mergeable = true, MergeableState = "clean" });
+        await h.PollAsync(Snapshot(RemotePrCiStatus.Passed, "aaa"));
 
         Assert.Empty(h.Feed.Published);
         h.Merged();
