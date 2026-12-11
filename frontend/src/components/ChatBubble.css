@@ -774,6 +774,7 @@ textarea.chat-input {
 .chat-settings > summary {
   cursor: pointer;
   color: #a0a0b0;
+  flex-shrink: 0;
 }
 
 .chat-settings-body {
@@ -781,9 +782,6 @@ textarea.chat-input {
   flex-direction: column;
   gap: 0.4rem;
   padding: 0.4rem 0 0.5rem;
-  flex: 1 1 auto;
-  min-height: 0;
-  overflow-y: auto;
 }
 
 /* Open settings take at most half the chat box and scroll inside it. */
@@ -794,13 +792,10 @@ textarea.chat-input {
   max-height: 50%;
 }
 
-.chat-settings > summary {
-  flex-shrink: 0;
-}
-
-/* The start form already scrolls as a whole: no nested scrollbar. */
-.chat-start .chat-settings-body {
-  overflow: visible;
+.chat-settings[open] > .chat-settings-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
 }
 
 .chat-levels {
