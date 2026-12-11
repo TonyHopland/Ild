@@ -42,6 +42,7 @@ import type {
   ChatEditProposalsChangedPayload,
   GlobalVariableProposalsChangedPayload,
   HumanInputProposalsChangedPayload,
+  IssueCommentProposalsChangedPayload,
   ChatGlobalVariableProposalsChangedPayload,
   LoopTemplateProposalsChangedPayload,
   ChatLoopTemplateProposalsChangedPayload,
@@ -87,6 +88,7 @@ export interface SignalREventPayloads {
   ChatEditProposalsChanged: ChatEditProposalsChangedPayload;
   GlobalVariableProposalsChanged: GlobalVariableProposalsChangedPayload;
   HumanInputProposalsChanged: HumanInputProposalsChangedPayload;
+  IssueCommentProposalsChanged: IssueCommentProposalsChangedPayload;
   ChatGlobalVariableProposalsChanged: ChatGlobalVariableProposalsChangedPayload;
   LoopTemplateProposalsChanged: LoopTemplateProposalsChangedPayload;
   ChatLoopTemplateProposalsChanged: ChatLoopTemplateProposalsChangedPayload;

@@ -3,11 +3,13 @@ import { TurnVariableChange, WorkItem } from "../../types";
 import { useEditProposals } from "../../hooks/useEditProposals";
 import { useGlobalVariableProposals } from "../../hooks/useGlobalVariableProposals";
 import { useHumanInputProposals } from "../../hooks/useHumanInputProposals";
+import { useIssueCommentProposals } from "../../hooks/useIssueCommentProposals";
 import { useLoopTemplateProposals } from "../../hooks/useLoopTemplateProposals";
 import { workItemService } from "../../services/auth";
 import EditProposalCard from "../EditProposalCard";
 import GlobalVariableProposalCard from "../GlobalVariableProposalCard";
 import HumanInputProposalCard from "../HumanInputProposalCard";
+import IssueCommentProposalCard from "../IssueCommentProposalCard";
 import LoopTemplateProposalCard from "../LoopTemplateProposalCard";
 import { placeActionProposals, placeHumanInputProposals } from "../editProposalPlacement";
 import { sameData } from "../../utils/sameData";
@@ -268,6 +270,7 @@ function RunThread({
   const suggestions = useGlobalVariableProposals({ workItemId: workItem.id });
   const loopProposals = useLoopTemplateProposals({ workItemId: workItem.id });
   const humanInput = useHumanInputProposals(workItem.id);
+  const issueComments = useIssueCommentProposals(workItem.id);
   const threadRef = useRef<HTMLDivElement | null>(null);
   const pinnedToBottom = useRef(true);
   const savedScrollTop = useRef(0);
@@ -363,7 +366,20 @@ function RunThread({
     view.run?.waitingRunNodeId,
   );
 
+  // About the work item's linked issue, not a step, so they sit in the thread of the run that made them
+  // and, for a chat's or another run's, in the current run's.
+  const issueCommentCards = (issueComments.proposals ?? [])
+    .filter((proposal) => isCurrent || proposal.createdByLoopRunId === runId)
+    .map((proposal) => (
+      <IssueCommentProposalCard
+        key={`icproposal:${proposal.id}`}
+        proposal={proposal}
+        onSettled={issueComments.refresh}
+      />
+    ));
+
   const isEmpty =
+    issueCommentCards.length === 0 &&
     messages.length === 0 &&
     checkRequests.length === 0 &&
     !view.error &&
@@ -468,6 +484,7 @@ function RunThread({
       />
     </Bubble>,
     ...cards(end),
+    ...issueCommentCards,
   );
 
   return (

@@ -401,6 +401,19 @@ public class WorkItemsController : ControllerBase
     /// Makes the run's lost pod again for a person, without running a node or sending the AI anything, and without moving the run out
     /// of the state it is parked in (ADR-0040).
     /// </summary>
+    /// <summary>
+    /// Advice on a pasted issue URL while it is being typed: whether it is an issue on the provider of the
+    /// repository's remote. Saving enforces the same rule.
+    /// </summary>
+    [HttpGet("issue-url-check")]
+    public async Task<IActionResult> CheckIssueUrl(
+        [FromQuery] string? url, [FromQuery] string? repositoryId, [FromServices] IIssueLinkService issueLinks, CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(url) || !Guid.TryParse(repositoryId, out var repository))
+            return BadRequest(new { error = "url and repositoryId are required." });
+        return Ok(new { error = (await issueLinks.ValidateAsync(repository, url, cancellationToken)).Error });
+    }
+
     [HttpPost("{id}/restore-pod")]
     public async Task<IActionResult> RestorePod(string id, [FromServices] IRunPodRestorer pods, CancellationToken ct)
     {
