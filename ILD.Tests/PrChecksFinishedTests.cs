@@ -26,9 +26,10 @@ public class PrChecksFinishedTests
 
     private static readonly RemotePrCheck Failing = new("build", "failure", "https://ci/1", "boom", "42");
 
-    /// <summary>What the adapter reports while the provider is still working out mergeability.</summary>
+    /// <summary>What the adapter reports for a merge blocked by a required review or policy.</summary>
     private static RemotePrSnapshot BlockedShape(RemotePrSnapshot s) => s with { MergeableState = "blocked", MergeBlocked = true };
 
+    /// <summary>What the adapter reports while the provider is still working out mergeability.</summary>
     private static readonly Func<RemotePrSnapshot, RemotePrSnapshot> UnknownShape = s => s with { Mergeable = null, MergeableState = "unknown", MergeBlocked = true };
 
     private static RemotePrSnapshot Snapshot(RemotePrCiStatus ci, string head, params RemotePrCheck[] failed)
