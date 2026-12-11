@@ -21,7 +21,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- **Chat settings scroll inside the chat box instead of spilling past it.**
 - **Open chat settings fit inside the chat and scroll, leaving the message box in view.**
 - **A run that continues an existing branch sees the whole branch as its change, not only its own commits.**
 

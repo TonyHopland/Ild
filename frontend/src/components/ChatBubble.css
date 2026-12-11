@@ -294,6 +294,7 @@
 }
 
 .chat-input-row {
+  flex-shrink: 0;
   display: flex;
   gap: 0.4rem;
   padding: 0.6rem;
@@ -786,12 +787,20 @@ textarea.chat-input {
 }
 
 /*
- * Open settings scroll inside the chat box. The body sits in the details' own content box, not directly in the
- * details, so it can only be limited against the chat box's height: the room left once the summary, the message box
- * and a strip of transcript are kept.
+ * Open settings scroll inside the chat box. Everything in a details but its summary sits in the details' own
+ * ::details-content box, so that box is the flex item that scrolls. The details shrinks first when the message box or
+ * the error banner grows; the container-height cap keeps a strip of transcript in view.
  */
-.chat-settings[open] > .chat-settings-body {
-  max-height: max(7rem, calc(100cqh - 8rem));
+.chat-settings[open] {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  max-height: max(9rem, calc(100cqh - 6rem));
+}
+
+.chat-settings[open]::details-content {
+  flex: 1 1 auto;
+  min-height: 0;
   overflow-y: auto;
 }
 
