@@ -76,7 +76,7 @@ RUN rid="linux-$( [ "${TARGETARCH:-amd64}" = "arm64" ] && echo arm64 || echo x64
 FROM mcr.microsoft.com/dotnet/aspnet:${DOTNET_VERSION} AS final
 WORKDIR /app
 
-ARG NODE_RUNTIME_VERSION=26.14.0
+ARG NODE_RUNTIME_VERSION=26.15.0
 ARG NPM_VERSION=12.2.3
 ARG WITH_CERTS=0
 # Not APP_UID/APP_GID: the .NET base images set those as ENV (1654), and an ENV wins over an ARG of the same
@@ -215,9 +215,9 @@ ARG RUNNER_UID=10001
 # Pinned like Node and npm, so a new mise release cannot change the image without a commit. mise's apt repository
 # lists only its newest version, so apt cannot hold a pin: the .deb for the pinned version is downloaded from the
 # repository's pool and checked against the SHA-256 below, one per architecture. To bump, change the version and both sums.
-ARG MISE_VERSION=2026.12.2
-ARG MISE_SHA256_AMD64=80ac3d77c1c72aba363318ec87c3e4c673def499d0987c98edb3ef2fe70dc594
-ARG MISE_SHA256_ARM64=f8933705cf323f13b9cf163b2f6fd4ca7d56f154696c7a1ee696d6cf935285cd
+ARG MISE_VERSION=2026.12.6
+ARG MISE_SHA256_AMD64=f5cfc944a19267fee4470a042e4bb04cb61216e279485d1c36cb41b9c977f485
+ARG MISE_SHA256_ARM64=faaba60d553dc79e68a916ab2b2879b54bbf13ef0a63674597a89f4a28d1afff
 ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update && apt-get install -y --no-install-recommends \
       bash tini git ca-certificates curl wget gnupg xz-utils unzip zip jq ripgrep build-essential socat \

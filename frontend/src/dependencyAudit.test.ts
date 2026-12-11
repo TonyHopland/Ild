@@ -75,7 +75,7 @@ const patchedFloors: {
   // Vite+ aliases vite to vite-plus-core, which bundles the Vite that runs, so the
   // floor is the first core whose package.json bundledVersions.vite is 8.0.16
   // (0.1.24); every 1.x release bundles 8.3.1 or later, and 8.x (the versioning
-  // Vite+ 1.8 moved the core to) bundles 8.3.8.
+  // Vite+ 1.8 moved the core to) bundles 8.4.2 as of 8.4.2000.
   {
     name: "@voidzero-dev/vite-plus-core",
     floors: { 0: "0.1.24", 1: "1.0.0", 8: "8.0.0" },

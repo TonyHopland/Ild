@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+
+- **Updated .NET to 10.0.16 and the image's Node to 26.15.0, which fix security issues in each.**
+
 ### Added
 
 - **A chat following a work item hears when CI on its pull request finishes.**

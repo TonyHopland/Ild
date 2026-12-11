@@ -9,9 +9,13 @@
 
   <ItemGroup>
     <PackageReference Include="KubernetesClient" Version="21.0.41" />
-    <PackageReference Include="Microsoft.Extensions.Hosting.Abstractions" Version="10.0.15" />
+    <!-- Pin the transitive Microsoft.Bcl.Cryptography (from System.IdentityModel.Tokens.Jwt):
+         versions before 10.0.16 carry GHSA-jhxf-6qff-p2jg. Remove once Jwt depends on a
+         fixed version. -->
+    <PackageReference Include="Microsoft.Bcl.Cryptography" Version="10.0.16" />
+    <PackageReference Include="Microsoft.Extensions.Hosting.Abstractions" Version="10.0.16" />
     <PackageReference Include="Porta.Pty" Version="2.2.4" />
-    <PackageReference Include="Microsoft.Extensions.Http" Version="10.0.15" />
+    <PackageReference Include="Microsoft.Extensions.Http" Version="10.0.16" />
     <PackageReference Include="Microsoft.Extensions.Identity.Core" Version="10.0.16" />
     <PackageReference Include="Microsoft.Extensions.Options" Version="10.0.16" />
     <PackageReference Include="System.IdentityModel.Tokens.Jwt" Version="8.25.0" />
