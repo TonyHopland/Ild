@@ -255,17 +255,57 @@ public sealed class RepositoryManagerTests : IDisposable
     }
 
     [Fact]
+    public async Task CreateWorktree_gives_each_repository_its_own_folder_for_the_same_branch()
+    {
+        var root = Path.Combine(_tmp, "wt");
+        var other = Path.Combine(_tmp, "other");
+        Directory.CreateDirectory(other);
+        Git(other, "init", "-b", "main");
+        Git(other, "config", "user.email", "t@t.io");
+        Git(other, "config", "user.name", "Tester");
+        File.WriteAllText(Path.Combine(other, "OTHER.md"), "other\n");
+        Git(other, "add", "-A");
+        Git(other, "commit", "-m", "init");
+        Forbid(other);
+
+        var mgr = NewManager(root);
+        var first = await mgr.CreateWorktreeAsync(Repo, "feature/foo");
+        var second = await mgr.CreateWorktreeAsync(other, "feature/foo");
+
+        Assert.NotEqual(first, second);
+        Assert.True(await mgr.ValidateWorktreeHealthAsync(first));
+        Assert.True(await mgr.ValidateWorktreeHealthAsync(second));
+        Assert.True(File.Exists(Path.Combine(first, "README.md")));
+        Assert.True(File.Exists(Path.Combine(second, "OTHER.md")));
+    }
+
+    [Fact]
+    public async Task CreateWorktree_keeps_using_a_healthy_worktree_at_the_old_per_branch_path()
+    {
+        var root = Path.Combine(_tmp, "wt");
+        var legacy = Path.Combine(root, "feature", "old");
+        Directory.CreateDirectory(Path.GetDirectoryName(legacy)!);
+        Git(Repo, "worktree", "add", "-b", "feature/old", legacy);
+
+        var path = await NewManager(root).CreateWorktreeAsync(Repo, "feature/old");
+
+        Assert.Equal(legacy, path);
+    }
+
+    [Fact]
     public async Task CreateWorktree_recreates_stale_non_repo_directory()
     {
         var root = Path.Combine(_tmp, "wt");
-        var stalePath = Path.Combine(root, "ild", "wi-11");
+        var mgr = NewManager(root);
+        // Learn where this repository's worktree for the branch goes, then leave junk there.
+        var stalePath = await mgr.CreateWorktreeAsync(Repo, "ild/wi-11");
+        await mgr.DestroyWorktreeAsync(stalePath);
         Directory.CreateDirectory(stalePath);
         File.WriteAllText(Path.Combine(stalePath, "leftover.txt"), "stale");
 
-        var mgr = NewManager(root);
-        var path = await mgr.CreateWorktreeAsync(Repo, "ild/wi-11");
 
         Assert.Equal(stalePath, path);
+        var path = await mgr.CreateWorktreeAsync(Repo, "ild/wi-11");
         Assert.True(File.Exists(Path.Combine(path, "README.md")));
         Assert.False(File.Exists(Path.Combine(path, "leftover.txt")));
         Assert.True((await mgr.ValidateWorktreeHealthAsync(path)));

@@ -43,7 +43,7 @@ public class LoopRunStoreLatestRunTieTests
         var store = lowerWrittenFirst ? Seed(db, Lower, Higher) : Seed(db, Higher, Lower);
 
         Assert.Equal(Higher, (await store.GetLatestByWorkItemAsync("WI-1"))!.Id);
-        Assert.Equal(Higher, (await store.GetByBranchNameAsync("ild/wi-1"))!.Id);
+        Assert.Equal(Higher, (await store.GetByBranchNameAsync("ild/wi-1", null))!.Id);
         Assert.Equal(Higher, (await store.GetByWorktreePathAsync("/work/wi-1"))!.Id);
         Assert.Equal(new[] { Higher, Lower }, (await store.GetAllByWorkItemAsync("WI-1")).Select(r => r.Id));
         Assert.Equal(new[] { Higher, Lower }, (await store.GetByWorkItemPagedAsync("WI-1", 0, 10)).Select(r => r.Id));

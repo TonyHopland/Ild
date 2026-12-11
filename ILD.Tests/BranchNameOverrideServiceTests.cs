@@ -57,10 +57,33 @@ public class BranchNameOverrideServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task The_same_branch_held_in_another_repository_is_not_a_conflict()
+    {
+        var (svc, db, repoId, git) = Setup();
+        var other = new Repository
+        {
+            Id = Guid.NewGuid(),
+            Name = "other",
+            RemoteProviderId = db.Context.Repositories.Single(r => r.Id == repoId).RemoteProviderId,
+            CloneUrl = "https://example/other.git",
+        };
+        db.Context.Repositories.Add(other);
+        db.Context.SaveChanges();
+        SeedRun(db, other.Id, "WI-9", "feature/foo", LoopRunStatus.Completed);
+        git.Setup(g => g.LocalBranchExistsAsync(It.IsAny<string>(), It.IsAny<string>())).ReturnsAsync(false);
+        git.Setup(g => g.RemoteHasBranchAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>(), It.IsAny<GitAuthOptions?>()))
+            .ReturnsAsync(false);
+
+        var verdict = await svc.InspectAsync("feature/foo", repoId, "WI-1", TestContext.Current.CancellationToken);
+
+        Assert.True(verdict.IsUsable);
+    }
+
+    [Fact]
     public async Task A_run_of_the_same_work_item_holding_the_branch_is_a_conflict_naming_that_run()
     {
         var (svc, db, repoId, git) = Setup();
-        var run = SeedRun(db, "WI-1", "feature/foo", LoopRunStatus.Completed);
+        var run = SeedRun(db, repoId, "WI-1", "feature/foo", LoopRunStatus.Completed);
 
         var verdict = await svc.InspectAsync("feature/foo", repoId, "WI-1", TestContext.Current.CancellationToken);
 
@@ -84,7 +107,7 @@ public class BranchNameOverrideServiceTests : IDisposable
     public async Task An_active_holder_is_told_to_end_the_run_before_freeing_the_branch(LoopRunStatus status)
     {
         var (svc, db, repoId, _) = Setup();
-        SeedRun(db, "WI-1", "feature/foo", status);
+        SeedRun(db, repoId, "WI-1", "feature/foo", status);
 
         var verdict = await svc.InspectAsync("feature/foo", repoId, "WI-1", TestContext.Current.CancellationToken);
 
@@ -99,7 +122,7 @@ public class BranchNameOverrideServiceTests : IDisposable
     public async Task A_finished_holder_is_offered_cleanup_as_the_non_destructive_way_out(LoopRunStatus status)
     {
         var (svc, db, repoId, _) = Setup();
-        SeedRun(db, "WI-1", "feature/foo", status);
+        SeedRun(db, repoId, "WI-1", "feature/foo", status);
 
         var verdict = await svc.InspectAsync("feature/foo", repoId, "WI-1", TestContext.Current.CancellationToken);
 
@@ -112,7 +135,7 @@ public class BranchNameOverrideServiceTests : IDisposable
     public async Task A_run_of_another_work_item_holding_the_branch_names_that_work_item()
     {
         var (svc, db, repoId, _) = Setup();
-        SeedRun(db, "WI-9", "feature/foo", LoopRunStatus.Running);
+        SeedRun(db, repoId, "WI-9", "feature/foo", LoopRunStatus.Running);
 
         var verdict = await svc.InspectAsync("feature/foo", repoId, "WI-1", TestContext.Current.CancellationToken);
 
@@ -214,14 +237,14 @@ public class BranchNameOverrideServiceTests : IDisposable
     public async Task A_run_holding_the_branch_still_conflicts_when_continuing_it()
     {
         var (svc, db, repoId, _) = Setup();
-        var run = SeedRun(db, "WI-9", "Planning", LoopRunStatus.Running);
+        var run = SeedRun(db, repoId, "WI-9", "Planning", LoopRunStatus.Running);
 
         var verdict = await svc.InspectExistingAsync("Planning", repoId, "WI-1", TestContext.Current.CancellationToken);
 
         Assert.Contains(run.Id.ToString(), verdict.Conflict);
     }
 
-    private static LoopRun SeedRun(TestDb db, string workItemId, string branchName, LoopRunStatus status)
+    private static LoopRun SeedRun(TestDb db, Guid repositoryId, string workItemId, string branchName, LoopRunStatus status)
     {
         var template = new LoopTemplate { Id = Guid.NewGuid(), Name = "t" };
         var version = new LoopTemplateVersion { Id = Guid.NewGuid(), LoopTemplateId = template.Id, VersionNumber = 1 };
@@ -231,6 +254,7 @@ public class BranchNameOverrideServiceTests : IDisposable
         {
             Id = Guid.NewGuid(),
             WorkItemId = workItemId,
+            RepositoryId = repositoryId,
             LoopTemplateVersionId = version.Id,
             Status = status,
             RecoveryPolicy = RecoveryPolicy.AutoResume,

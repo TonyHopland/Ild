@@ -108,8 +108,19 @@ public class RepositoryManager : IRepositoryManager
     public async Task<string> CreateWorktreeAsync(string repoPath, string branchName)
     {
         Directory.CreateDirectory(_worktreesRoot);
-        var worktreePath = Path.GetFullPath(Path.Combine(_worktreesRoot, branchName));
+        // One folder per base clone, so two repositories can each hold the same branch name.
+        var worktreePath = Path.GetFullPath(Path.Combine(_worktreesRoot, RepositoryKey(repoPath), branchName));
         await RunAsync(repoPath, "worktree", "prune");
+
+        // Worktrees made before the folders were split sit at <root>/<branch>; one that is still
+        // healthy and belongs to this clone keeps being used, or a resumed run would find its
+        // branch "already checked out" there.
+        var legacyPath = Path.GetFullPath(Path.Combine(_worktreesRoot, branchName));
+        if (await _host.DirectoryExistsAsync(legacyPath)
+            && LocalWorktrees.TrustedRepositoryRoot(legacyPath) is { } legacyOwner
+            && Path.GetFullPath(legacyOwner) == Path.GetFullPath(repoPath)
+            && await ValidateWorktreeHealthAsync(legacyPath))
+            return legacyPath;
 
         if (await _host.DirectoryExistsAsync(worktreePath))
         {
@@ -141,6 +152,11 @@ public class RepositoryManager : IRepositoryManager
         // for config, and the worktree's own .git already marks the root.
         return worktreePath;
     }
+
+    /// <summary>A short, stable folder name for a base clone: the start of the SHA-256 of its full path.</summary>
+    private static string RepositoryKey(string repoPath)
+        => Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(
+            System.Text.Encoding.UTF8.GetBytes(Path.GetFullPath(repoPath))))[..12];
 
     public async Task DestroyWorktreeAsync(string worktreePath)
     {
