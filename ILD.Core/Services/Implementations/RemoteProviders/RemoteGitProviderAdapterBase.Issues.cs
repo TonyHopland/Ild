@@ -1,0 +1,189 @@
+using System.Globalization;
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using ILD.Core.Services.Interfaces;
+using ILD.Data.DTOs;
+using ILD.Data.Entities;
+
+namespace ILD.Core.Services.Implementations.RemoteProviders;
+
+/// <summary>Issue access for the Gitea-shaped REST surface GitHub and Forgejo share.</summary>
+public abstract partial class RemoteGitProviderAdapterBase
+{
+    private const int IssueCommentPageSize = 100;
+    private const int MaxIssueCommentPages = 10;
+    private const string IssuesPathSegment = "issues";
+
+    [GeneratedRegex("^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")]
+    private static partial Regex RepositoryScope();
+
+    public virtual RemoteIssueRef? TryParseIssueUrl(RemoteProvider provider, Uri issueUri, ResolvedRemoteRepository home)
+    {
+        if (!string.Equals(provider.Type, ProviderType, StringComparison.OrdinalIgnoreCase)
+            || !Uri.TryCreate(provider.Url, UriKind.Absolute, out var providerUri)
+            || !HostMatches(providerUri, issueUri))
+            return null;
+
+        var segments = issueUri.AbsolutePath.Split('/', StringSplitOptions.RemoveEmptyEntries);
+        if (segments.Length < 4
+            || !segments[2].Equals(IssuesPathSegment, StringComparison.OrdinalIgnoreCase)
+            || segments[3].Length == 0 || !segments[3].All(char.IsAsciiDigit))
+            return null;
+
+        return new RemoteIssueRef(
+            home.ApiBase, segments[0], segments[1], segments[3],
+            $"{issueUri.GetLeftPart(UriPartial.Authority)}/{segments[0]}/{segments[1]}/{IssuesPathSegment}/{segments[3]}");
+    }
+
+    public virtual RemoteIssueRef? TryResolveIssueScope(ResolvedRemoteRepository home, string? scope)
+    {
+        if (string.IsNullOrWhiteSpace(scope))
+            return new RemoteIssueRef(home.ApiBase, home.Owner, home.Repo, string.Empty, string.Empty);
+        var trimmed = scope.Trim();
+        if (!RepositoryScope().IsMatch(trimmed)) return null;
+        var parts = trimmed.Split('/');
+        return new RemoteIssueRef(home.ApiBase, parts[0], parts[1], string.Empty, string.Empty);
+    }
+
+    public virtual async Task<RemoteIssueResult<RemoteIssue>> GetIssueAsync(
+        HttpClient http, RemoteProvider provider, RemoteIssueRef issue, CancellationToken ct)
+    {
+        ApplyHeaders(http, provider);
+        var issueApi = IssueApi(issue);
+        using var resp = await http.GetAsync(issueApi, ct);
+        if (!resp.IsSuccessStatusCode)
+            return RemoteIssueResult<RemoteIssue>.Failure(ReadRefusal(resp.StatusCode));
+
+        using var doc = JsonDocument.Parse(await resp.Content.ReadAsStringAsync(ct));
+        var root = doc.RootElement;
+        if (root.TryGetProperty("pull_request", out var pull) && pull.ValueKind == JsonValueKind.Object)
+            return RemoteIssueResult<RemoteIssue>.Failure("That is a pull request, not an issue.");
+
+        var comments = new List<RemoteIssueComment>();
+        for (var page = 1; page <= MaxIssueCommentPages; page++)
+        {
+            using var commentsResp = await http.GetAsync(
+                $"{issueApi}/comments?per_page={IssueCommentPageSize}&limit={IssueCommentPageSize}&page={page}", ct);
+            if (!commentsResp.IsSuccessStatusCode)
+                return RemoteIssueResult<RemoteIssue>.Failure(ReadRefusal(commentsResp.StatusCode));
+            using var commentsDoc = JsonDocument.Parse(await commentsResp.Content.ReadAsStringAsync(ct));
+            if (commentsDoc.RootElement.ValueKind != JsonValueKind.Array) break;
+            foreach (var c in commentsDoc.RootElement.EnumerateArray())
+                comments.Add(new RemoteIssueComment(
+                    IssueId(c), IssueLogin(c, "user"), IssueDate(c, "created_at"), ReadString(c, "body") ?? string.Empty, ReadString(c, "html_url")));
+            if (commentsDoc.RootElement.GetArrayLength() < IssueCommentPageSize) break;
+        }
+
+        return RemoteIssueResult<RemoteIssue>.Success(new RemoteIssue(
+            issue.Number,
+            ReadString(root, "title") ?? string.Empty,
+            ReadString(root, "body"),
+            ReadString(root, "state") ?? "open",
+            IssueLabels(root),
+            IssueLogin(root, "user"),
+            IssueDate(root, "created_at"),
+            IssueDate(root, "updated_at"),
+            ReadString(root, "html_url") ?? issue.WebUrl,
+            comments));
+    }
+
+    public virtual async Task<RemoteIssueResult<RemoteIssuePage>> ListIssuesAsync(
+        HttpClient http, RemoteProvider provider, RemoteIssueRef scope, RemoteIssueQuery query, CancellationToken ct)
+    {
+        ApplyHeaders(http, provider);
+        using var resp = await http.GetAsync(
+            $"{scope.ApiBase}/repos/{scope.Owner}/{scope.Repo}/{IssuesPathSegment}?{IssueListQuery(query)}", ct);
+        if (!resp.IsSuccessStatusCode)
+            return RemoteIssueResult<RemoteIssuePage>.Failure(ReadRefusal(resp.StatusCode));
+
+        using var doc = JsonDocument.Parse(await resp.Content.ReadAsStringAsync(ct));
+        return RemoteIssueResult<RemoteIssuePage>.Success(ReadIssuePage(doc.RootElement, query));
+    }
+
+    public virtual async Task<RemoteIssueCommentResult> CreateIssueCommentAsync(
+        HttpClient http, RemoteProvider provider, RemoteIssueRef issue, string body, CancellationToken ct)
+    {
+        ApplyHeaders(http, provider);
+        using var resp = await http.PostAsJsonAsync($"{IssueApi(issue)}/comments", new { body }, ct);
+        if (!resp.IsSuccessStatusCode)
+            return new RemoteIssueCommentResult(false, null, $"The comment was refused (HTTP {(int)resp.StatusCode}).");
+        try
+        {
+            using var doc = JsonDocument.Parse(await resp.Content.ReadAsStringAsync(ct));
+            return new RemoteIssueCommentResult(true, ReadString(doc.RootElement, "html_url"), null);
+        }
+        catch (JsonException)
+        {
+            return new RemoteIssueCommentResult(true, null, null);
+        }
+    }
+
+    /// <summary>The query string that lists a tracker's issues in <paramref name="query"/>'s page.</summary>
+    protected virtual string IssueListQuery(RemoteIssueQuery query)
+    {
+        var parts = new List<string>
+        {
+            $"state={query.State}",
+            $"per_page={query.PageSize}",
+            $"limit={query.PageSize}",
+            $"page={query.Page}",
+        };
+        if (query.Labels.Count > 0)
+            parts.Add($"labels={Uri.EscapeDataString(string.Join(',', query.Labels))}");
+        return string.Join('&', parts);
+    }
+
+    /// <summary>
+    /// Rows from an array of issues. A pull request the forge lists beside the issues is not one, so it is left out.
+    /// </summary>
+    protected static RemoteIssuePage ReadIssuePage(JsonElement issues, RemoteIssueQuery query)
+    {
+        var rows = new List<RemoteIssueSummary>();
+        var count = 0;
+        if (issues.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var item in issues.EnumerateArray())
+            {
+                count++;
+                if (item.TryGetProperty("pull_request", out var pull) && pull.ValueKind == JsonValueKind.Object) continue;
+                rows.Add(new RemoteIssueSummary(
+                    item.TryGetProperty("number", out var n) && n.ValueKind == JsonValueKind.Number ? n.GetRawText() : string.Empty,
+                    ReadString(item, "title") ?? string.Empty,
+                    ReadString(item, "state") ?? "open",
+                    IssueLabels(item),
+                    IssueLogin(item, "user"),
+                    IssueDate(item, "updated_at"),
+                    ReadString(item, "html_url") ?? string.Empty,
+                    item.TryGetProperty("comments", out var c) && c.ValueKind == JsonValueKind.Number ? c.GetInt32() : 0));
+            }
+        }
+        return new RemoteIssuePage(rows, count >= query.PageSize);
+    }
+
+    protected static string IssueApi(RemoteIssueRef issue)
+        => $"{issue.ApiBase}/repos/{issue.Owner}/{issue.Repo}/{IssuesPathSegment}/{issue.Number}";
+
+    protected static string ReadRefusal(HttpStatusCode status)
+        => status == HttpStatusCode.NotFound
+            ? "The issue was not found, or the provider's credentials cannot read it."
+            : $"The provider refused to read the issue (HTTP {(int)status}).";
+
+    private static string IssueId(JsonElement element)
+        => element.TryGetProperty("id", out var id) && id.ValueKind == JsonValueKind.Number ? id.GetRawText() : string.Empty;
+
+    private static string? IssueLogin(JsonElement element, string property)
+        => element.TryGetProperty(property, out var user) && user.ValueKind == JsonValueKind.Object ? ReadString(user, "login") : null;
+
+    private static IReadOnlyList<string> IssueLabels(JsonElement element)
+        => element.TryGetProperty("labels", out var labels) && labels.ValueKind == JsonValueKind.Array
+            ? labels.EnumerateArray().Select(l => ReadString(l, "name")).OfType<string>().ToList()
+            : [];
+
+    protected static DateTime? IssueDate(JsonElement element, string property)
+        => ReadString(element, property) is { } text
+            && DateTime.TryParse(text, CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal, out var parsed)
+                ? parsed
+                : null;
+}

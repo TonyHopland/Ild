@@ -1,8 +1,11 @@
 namespace ILD.Data.DTOs;
 
-/// <summary>An issue a provider's tracker holds, found by the URL a person pastes or a number a list gives.</summary>
-/// <param name="Scope">What the provider files the issue under: the repository (<c>owner/repo</c>) on GitHub and Forgejo, the project on Azure DevOps.</param>
-public sealed record RemoteIssueRef(string Scope, string Number, string WebUrl, string ApiBase, string? Repository = null);
+/// <summary>
+/// Where an issue lives on a provider, with the API root to reach it. <paramref name="Owner"/> and <paramref name="Repo"/> name the
+/// repository on GitHub and Forgejo; on Azure DevOps <paramref name="Owner"/> is the project, <paramref name="Repo"/> is empty and
+/// <paramref name="ApiBase"/> is the organisation. An empty <paramref name="Number"/> names the tracker itself, for listing.
+/// </summary>
+public sealed record RemoteIssueRef(string ApiBase, string Owner, string Repo, string Number, string WebUrl);
 
 public sealed record RemoteIssueComment(string Id, string? Author, DateTime? CreatedAt, string Body, string? Url);
 

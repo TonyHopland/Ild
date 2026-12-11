@@ -21,6 +21,11 @@ public sealed class ForgejoRemoteGitProviderAdapter : RemoteGitProviderAdapterBa
     protected override string BuildApiBase(Uri providerUri)
         => providerUri.ToString().TrimEnd('/') + "/api/v1";
 
+    protected override string IssueListQuery(RemoteIssueQuery query)
+        => base.IssueListQuery(query)
+            + "&type=issues"
+            + (string.IsNullOrWhiteSpace(query.Text) ? string.Empty : $"&q={Uri.EscapeDataString(query.Text.Trim())}");
+
     /// <summary>
     /// Forgejo answers "I do not have this" with a zero or an empty string
     /// rather than by leaving the field out, so a plain <c>??</c> fallback never

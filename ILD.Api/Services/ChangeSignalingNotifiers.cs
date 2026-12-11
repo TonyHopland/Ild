@@ -41,6 +41,7 @@ public sealed class ChangeSignalingWorkItemNotifier(IWorkItemNotifier inner, IWo
     public Task GlobalVariableProposalsChangedAsync(string name) => inner.GlobalVariableProposalsChangedAsync(name);
     public Task LoopTemplateProposalsChangedAsync(Guid templateId) => inner.LoopTemplateProposalsChangedAsync(templateId);
     public Task HumanInputProposalsChangedAsync(string workItemId) => inner.HumanInputProposalsChangedAsync(workItemId);
+    public Task IssueCommentProposalsChangedAsync(string workItemId) => inner.IssueCommentProposalsChangedAsync(workItemId);
 }
 
 /// <summary>Pulses <see cref="IWorkItemChangeFeed"/> when a run changes state, pauses, resumes or halts, then passes every call on.</summary>
