@@ -146,7 +146,7 @@ public class CheckNodeExecutorTests
         var output = Succeeded(await RunAsync(fixture)).Output;
 
         Assert.Contains("Checks: passed", output);
-        Assert.Contains("attempts: passed 4/5", output);
+        Assert.Contains("(1 test: 0 passed, 1 flaky; attempts: passed 4/5; tree", output);
         Assert.Contains("Flaky tests: Calc.Rounds (failed 1/5)", output);
     }
 

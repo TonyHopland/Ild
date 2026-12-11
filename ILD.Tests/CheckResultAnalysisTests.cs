@@ -96,6 +96,18 @@ public class CheckResultAnalysisTests
     }
 
     [Fact]
+    public void Test_counts_are_taken_from_the_summary_and_absent_without_tests()
+    {
+        var summary = Summary(
+            Attempt(("ok", P), ("bad", F), ("skip", S)),
+            Attempt(("ok", P), ("bad", F), ("skip", S)));
+
+        Assert.Equal(new CheckTestCounts(3, 1, 1, 0, 1), CheckTestCounts.Of(summary));
+        Assert.Equal("3 tests: 1 passed, 1 failed, 1 skipped", CheckTestCounts.Of(summary)!.Description);
+        Assert.Null(CheckTestCounts.Of(Summary(Attempt())));
+    }
+
+    [Fact]
     public void A_name_twice_in_one_attempt_fails_that_attempt_if_either_failed()
     {
         var summary = Summary(Attempt(("a", P), ("a", F)), Attempt(("a", P), ("a", P)));
