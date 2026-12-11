@@ -1,0 +1,353 @@
+using System.Net;
+using ILD.Core.Services.Implementations;
+using ILD.Core.Services.Implementations.RemoteProviders;
+using ILD.Core.Services.Interfaces;
+using ILD.Core.Services.Remote;
+using ILD.Core.Services.RunHosts.Local;
+using ILD.Data.Entities;
+using ILD.Data.Enums;
+using ILD.Data.Stores;
+using ILD.Tests.Fakes;
+using Moq;
+
+namespace ILD.Tests;
+
+/// <summary>
+/// A work item's link to an issue, the edit proposals that change it, and the comment proposals that
+/// target it (ADR-0046), through the real manager and services over the in-memory WorkItem server.
+/// </summary>
+public sealed class IssueLinkTests : IDisposable
+{
+    private const string Linked = "https://github.com/o/tracker/issues/12";
+    private const string Other = "https://github.com/o/tracker/issues/13";
+
+    private readonly TestDb _db = new();
+    private readonly RoutingHttpHandler _http = new();
+    private readonly Mock<IWorkItemNotifier> _notifier = new();
+    private readonly WorkItemManager _manager;
+    private readonly IssueLinkService _links;
+    private readonly IssueCommentProposalService _comments;
+    private readonly Guid _repositoryId = Guid.NewGuid();
+    private readonly Guid _runId = Guid.NewGuid();
+
+    public IssueLinkTests()
+    {
+        var provider = new RemoteProvider { Id = Guid.NewGuid(), Name = "GitHub", Type = "GitHub", Url = "https://github.com", ApiKey = "k" };
+        _db.Context.RemoteProviders.Add(provider);
+        _db.Context.Repositories.Add(new Repository
+        {
+            Id = _repositoryId, Name = "main-repo", CloneUrl = "https://github.com/o/main-repo.git", RemoteProviderId = provider.Id,
+        });
+        _db.Context.SaveChanges();
+
+        var linkStore = new WorkItemIssueLinkStore(_db.Context);
+        var commentStore = new IssueCommentProposalStore(_db.Context);
+        var tracker = new IssueTracker(_db.Providers, [new GitHubRemoteGitProviderAdapter(), new ForgejoRemoteGitProviderAdapter()], new HttpClient(_http));
+        _links = new IssueLinkService(tracker, linkStore, commentStore, _notifier.Object, new WorkItemIssueLinkLocks());
+        _manager = new WorkItemManager(
+            new Mock<IRepositoryManager>().Object, _db.Providers, new Mock<IEventLogService>().Object, _db.LoopRuns,
+            _db.ServerClient, _db.ServerOptions, TestActors.Instance, runHost: LocalRunHost.Shared,
+            notifier: _notifier.Object, issueLinks: _links, issueLinkStore: linkStore, issueCommentProposals: commentStore);
+        _comments = new IssueCommentProposalService(commentStore, _manager, linkStore, _links, tracker, _notifier.Object);
+    }
+
+    public void Dispose() => _db.Dispose();
+
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    private Task<string> CreateAsync(string? issueUrl = null, string title = "Fix it")
+        => _manager.CreateWorkItemAsync(TestActors.Human, title, "body", _repositoryId, null, true, issueUrl: issueUrl);
+
+    private async Task<WorkItemView> ReadAsync(string id) => (await _manager.GetWorkItemAsync(id))!;
+
+    private void AnswerComments(HttpStatusCode status = HttpStatusCode.Created)
+        => _http.MapUrl(u => u.EndsWith("/issues/12/comments", StringComparison.Ordinal),
+            _ => new HttpResponseMessage(status)
+            {
+                Content = new StringContent("""{"id":1,"html_url":"https://github.com/o/tracker/issues/12#issuecomment-1"}"""),
+            }, HttpMethod.Post);
+
+    private int Posts => _http.Calls.Count(c => c.Method == HttpMethod.Post);
+
+    // ---- linking ----
+
+    [Fact]
+    public async Task A_work_item_created_with_an_issue_url_is_linked_to_its_canonical_form_and_the_list_shows_it()
+    {
+        var id = await CreateAsync(Linked + "#issuecomment-4");
+
+        Assert.Equal(Linked, (await ReadAsync(id)).IssueUrl);
+        var listed = await _manager.ListSummariesAsync(new WorkItemListQuery());
+        Assert.Equal(Linked, listed.Single(w => w.Id == id).IssueUrl);
+    }
+
+    [Fact]
+    public async Task A_url_on_another_provider_is_refused_on_create_and_no_work_item_is_made()
+    {
+        var error = await Assert.ThrowsAsync<IssueLinkRefusedException>(() => CreateAsync("https://elsewhere.test/o/r/issues/1"));
+
+        Assert.Equal("This issue is not on GitHub, the provider of main-repo.", error.Message);
+        Assert.Empty(await _manager.ListSummariesAsync(new WorkItemListQuery()));
+    }
+
+    [Fact]
+    public async Task Update_leaves_the_link_when_it_is_omitted_replaces_it_and_removes_it_with_an_empty_string()
+    {
+        var id = await CreateAsync(Linked);
+
+        await _manager.UpdateAsync(TestActors.Human, id, "T2", "d");
+        Assert.Equal(Linked, (await ReadAsync(id)).IssueUrl);
+
+        await _manager.UpdateAsync(TestActors.Human, id, "T2", "d", issueUrl: Other);
+        Assert.Equal(Other, (await ReadAsync(id)).IssueUrl);
+
+        await _manager.UpdateAsync(TestActors.Human, id, "T2", "d", issueUrl: "");
+        Assert.Null((await ReadAsync(id)).IssueUrl);
+    }
+
+    [Fact]
+    public async Task An_update_with_a_url_on_another_provider_is_refused_before_anything_is_written()
+    {
+        var id = await CreateAsync(Linked);
+
+        await Assert.ThrowsAsync<IssueLinkRefusedException>(
+            () => _manager.UpdateAsync(TestActors.Human, id, "Changed title", "d", issueUrl: "https://elsewhere.test/o/r/issues/1"));
+
+        var view = await ReadAsync(id);
+        Assert.Equal("Fix it", view.Title);
+        Assert.Equal(Linked, view.IssueUrl);
+    }
+
+    [Fact]
+    public async Task Moving_a_linked_item_to_a_repository_on_another_provider_is_refused_until_the_link_is_changed()
+    {
+        var id = await CreateAsync(Linked);
+        var otherProvider = new RemoteProvider { Id = Guid.NewGuid(), Name = "Forge", Type = "Forgejo", Url = "https://forge.test", ApiKey = "k" };
+        var otherRepository = Guid.NewGuid();
+        _db.Context.RemoteProviders.Add(otherProvider);
+        _db.Context.Repositories.Add(new Repository { Id = otherRepository, Name = "forge-repo", CloneUrl = "https://forge.test/o/r.git", RemoteProviderId = otherProvider.Id });
+        await _db.Context.SaveChangesAsync(Ct);
+
+        var error = await Assert.ThrowsAsync<IssueLinkRefusedException>(
+            () => _manager.UpdateAsync(TestActors.Human, id, "Fix it", "body", repositoryId: otherRepository));
+
+        Assert.Contains("not on Forge, the provider of forge-repo", error.Message);
+        Assert.Equal(_repositoryId, (await ReadAsync(id)).RepositoryId);
+    }
+
+    [Fact]
+    public async Task Deleting_the_work_item_drops_its_link_and_stales_what_was_pending()
+    {
+        var id = await CreateAsync(Linked);
+        var proposed = await _comments.ProposeAsync(id, "hello", _runId, null, Ct);
+
+        await _manager.DeleteAsync(TestActors.Human, id);
+
+        Assert.Null(await new WorkItemIssueLinkStore(_db.Context).GetUrlAsync(id, Ct));
+        Assert.Equal(IssueCommentProposalStatus.Stale, (await new IssueCommentProposalStore(_db.Context).GetAsync(proposed.Proposal!.Id, Ct))!.Status);
+    }
+
+    // ---- edit proposals that carry the link ----
+
+    private async Task<RemoteWorkItemEditProposal> ProposeEditAsync(string id, string? issueUrl, string? title = null)
+    {
+        var result = await _manager.ProposeEditAsync(TestActors.Human, id, new RemoteCreateEditProposalRequest { IssueUrl = issueUrl, Title = title, CreatedByLoopRunId = _runId }, Ct);
+        Assert.Equal(EditProposalCreateOutcome.Created, result.Outcome);
+        return result.Proposal!;
+    }
+
+    [Fact]
+    public async Task A_proposal_that_only_changes_the_link_shows_the_old_and_new_url_and_applies_on_approval()
+    {
+        var id = await CreateAsync(Linked);
+
+        var proposal = await ProposeEditAsync(id, Other);
+
+        var listed = Assert.Single((await _manager.ListEditProposalsAsync(id, Ct))!);
+        Assert.Equal((Other, Linked), (listed.Proposed.IssueUrl, listed.Snapshot.IssueUrl));
+        Assert.Equal(Linked, (await ReadAsync(id)).IssueUrl);
+
+        var approval = await _manager.ApproveEditProposalAsync(TestActors.Human, id, proposal.Id, Ct);
+
+        Assert.Equal(EditProposalDecisionOutcome.Applied, approval.Outcome);
+        Assert.Equal(Other, (await ReadAsync(id)).IssueUrl);
+    }
+
+    [Fact]
+    public async Task A_proposal_that_unlinks_applies_with_the_other_fields_it_carries()
+    {
+        var id = await CreateAsync(Linked);
+        var proposal = await ProposeEditAsync(id, "", title: "Retitled");
+
+        var approval = await _manager.ApproveEditProposalAsync(TestActors.Human, id, proposal.Id, Ct);
+
+        Assert.Equal(EditProposalDecisionOutcome.Applied, approval.Outcome);
+        var view = await ReadAsync(id);
+        Assert.Equal(("Retitled", null), (view.Title, view.IssueUrl));
+    }
+
+    [Fact]
+    public async Task A_link_a_human_changed_since_the_proposal_makes_it_stale_and_applies_none_of_it()
+    {
+        var id = await CreateAsync(Linked);
+        var proposal = await ProposeEditAsync(id, Other, title: "Retitled");
+        await _manager.SetIssueLinkAsync(TestActors.Human, id, "https://github.com/o/tracker/issues/99", Ct);
+
+        var approval = await _manager.ApproveEditProposalAsync(TestActors.Human, id, proposal.Id, Ct);
+
+        Assert.Equal(EditProposalDecisionOutcome.Stale, approval.Outcome);
+        Assert.Equal(RemoteEditProposalStatus.Stale, approval.Proposal!.Status);
+        var view = await ReadAsync(id);
+        Assert.Equal(("Fix it", "https://github.com/o/tracker/issues/99"), (view.Title, view.IssueUrl));
+    }
+
+    [Fact]
+    public async Task A_field_a_human_changed_since_the_proposal_leaves_the_link_alone_too()
+    {
+        var id = await CreateAsync(Linked);
+        var proposal = await ProposeEditAsync(id, Other, title: "Retitled");
+        await _manager.UpdateAsync(TestActors.Human, id, "Human title", "body");
+
+        var approval = await _manager.ApproveEditProposalAsync(TestActors.Human, id, proposal.Id, Ct);
+
+        Assert.Equal(EditProposalDecisionOutcome.Stale, approval.Outcome);
+        Assert.Equal(Linked, (await ReadAsync(id)).IssueUrl);
+    }
+
+    [Fact]
+    public async Task A_proposed_url_that_is_no_longer_on_the_repositorys_provider_is_refused_and_stays_pending()
+    {
+        var id = await CreateAsync(Linked);
+        var proposal = await ProposeEditAsync(id, Other);
+        var provider = _db.Context.RemoteProviders.Single();
+        provider.Url = "https://ghe.example";
+        _db.Context.Repositories.Single().CloneUrl = "https://ghe.example/o/r.git";
+        await _db.Context.SaveChangesAsync(Ct);
+
+        var approval = await _manager.ApproveEditProposalAsync(TestActors.Human, id, proposal.Id, Ct);
+
+        Assert.Equal(EditProposalDecisionOutcome.Refused, approval.Outcome);
+        Assert.Contains("main-repo", approval.Error);
+        Assert.Equal(RemoteEditProposalStatus.Pending, (await _manager.ListEditProposalsAsync(id, Ct))!.Single().Status);
+        Assert.Equal(Linked, (await ReadAsync(id)).IssueUrl);
+    }
+
+    // ---- comment proposals ----
+
+    [Fact]
+    public async Task Proposing_a_comment_for_an_unlinked_work_item_is_refused()
+    {
+        var id = await CreateAsync();
+
+        var result = await _comments.ProposeAsync(id, "hello", _runId, null, Ct);
+
+        Assert.Equal(IssueCommentProposalOutcome.NotLinked, result.Outcome);
+    }
+
+    [Fact]
+    public async Task A_newer_proposal_from_the_same_source_supersedes_the_earlier_one()
+    {
+        var id = await CreateAsync(Linked);
+        var first = (await _comments.ProposeAsync(id, "one", _runId, null, Ct)).Proposal!;
+        var second = (await _comments.ProposeAsync(id, "two", _runId, null, Ct)).Proposal!;
+        var fromAChat = (await _comments.ProposeAsync(id, "three", null, Guid.NewGuid(), Ct)).Proposal!;
+
+        var store = new IssueCommentProposalStore(_db.Context);
+        Assert.Equal(IssueCommentProposalStatus.Superseded, (await store.GetAsync(first.Id, Ct))!.Status);
+        Assert.Equal(IssueCommentProposalStatus.Pending, (await store.GetAsync(second.Id, Ct))!.Status);
+        Assert.Equal(IssueCommentProposalStatus.Pending, (await store.GetAsync(fromAChat.Id, Ct))!.Status);
+        Assert.Equal(2, (await ReadAsync(id)).PendingIssueCommentProposalCount);
+    }
+
+    [Fact]
+    public async Task Approving_posts_the_comment_exactly_as_proposed_once_and_keeps_where_it_landed()
+    {
+        var id = await CreateAsync(Linked);
+        AnswerComments();
+        var proposal = (await _comments.ProposeAsync(id, "Tested on 2.1: fixed.", _runId, null, Ct)).Proposal!;
+        Assert.Equal(0, Posts);
+
+        var decision = await _comments.ApproveAsync(proposal.Id, "alice", Ct);
+
+        Assert.Equal(IssueCommentDecisionOutcome.Approved, decision.Outcome);
+        Assert.Equal(("alice", "https://github.com/o/tracker/issues/12#issuecomment-1"), (decision.Proposal!.DecidedBy, decision.Proposal.PostedCommentUrl));
+        var post = Assert.Single(_http.Bodies, c => c.Method == HttpMethod.Post);
+        Assert.Contains("\"body\":\"Tested on 2.1: fixed.\"", post.Body);
+    }
+
+    [Fact]
+    public async Task Of_two_racing_approvals_only_one_posts()
+    {
+        var id = await CreateAsync(Linked);
+        AnswerComments();
+        var proposal = (await _comments.ProposeAsync(id, "once", _runId, null, Ct)).Proposal!;
+
+        var decisions = await Task.WhenAll(_comments.ApproveAsync(proposal.Id, "a", Ct), _comments.ApproveAsync(proposal.Id, "b", Ct));
+
+        Assert.Equal(1, Posts);
+        Assert.Equal([IssueCommentDecisionOutcome.Approved, IssueCommentDecisionOutcome.NotPending], decisions.Select(d => d.Outcome).Order());
+    }
+
+    [Fact]
+    public async Task A_refused_post_gives_the_claim_back_as_stale_with_the_reason_and_nothing_reads_approved()
+    {
+        var id = await CreateAsync(Linked);
+        AnswerComments(HttpStatusCode.Forbidden);
+        var proposal = (await _comments.ProposeAsync(id, "nope", _runId, null, Ct)).Proposal!;
+
+        var decision = await _comments.ApproveAsync(proposal.Id, "alice", Ct);
+
+        Assert.Equal(IssueCommentDecisionOutcome.Stale, decision.Outcome);
+        Assert.Contains("HTTP 403", decision.Error);
+        Assert.Equal(IssueCommentProposalStatus.Stale, decision.Proposal!.Status);
+        Assert.Contains("HTTP 403", decision.Proposal.FailureMessage);
+        Assert.Null(decision.Proposal.DecidedBy);
+    }
+
+    [Fact]
+    public async Task Rejecting_posts_nothing_and_keeps_the_reason()
+    {
+        var id = await CreateAsync(Linked);
+        var proposal = (await _comments.ProposeAsync(id, "no", _runId, null, Ct)).Proposal!;
+
+        var decision = await _comments.RejectAsync(proposal.Id, "  not now ", "alice", Ct);
+
+        Assert.Equal(IssueCommentDecisionOutcome.Rejected, decision.Outcome);
+        Assert.Equal("not now", decision.Proposal!.RejectionReason);
+        Assert.Equal(0, Posts);
+        Assert.Equal(IssueCommentDecisionOutcome.NotPending, (await _comments.ApproveAsync(proposal.Id, "alice", Ct)).Outcome);
+    }
+
+    [Fact]
+    public async Task Changing_or_removing_the_link_makes_a_pending_proposal_stale_and_it_can_no_longer_be_posted()
+    {
+        var id = await CreateAsync(Linked);
+        AnswerComments();
+        var changed = (await _comments.ProposeAsync(id, "a", _runId, null, Ct)).Proposal!;
+        var removed = (await _comments.ProposeAsync(id, "b", null, Guid.NewGuid(), Ct)).Proposal!;
+
+        await _manager.SetIssueLinkAsync(TestActors.Human, id, Other, Ct);
+
+        var store = new IssueCommentProposalStore(_db.Context);
+        Assert.Equal(IssueCommentProposalStatus.Stale, (await store.GetAsync(changed.Id, Ct))!.Status);
+        Assert.Equal(IssueCommentProposalStatus.Stale, (await store.GetAsync(removed.Id, Ct))!.Status);
+        Assert.Equal(IssueCommentDecisionOutcome.NotPending, (await _comments.ApproveAsync(changed.Id, "alice", Ct)).Outcome);
+        Assert.Equal(0, Posts);
+        _notifier.Verify(n => n.IssueCommentProposalsChangedAsync(id), Times.AtLeastOnce);
+
+        var afterRemoval = (await _comments.ProposeAsync(id, "c", _runId, null, Ct)).Proposal!;
+        await _manager.SetIssueLinkAsync(TestActors.Human, id, "", Ct);
+        Assert.Equal(IssueCommentProposalStatus.Stale, (await store.GetAsync(afterRemoval.Id, Ct))!.Status);
+    }
+
+    [Fact]
+    public async Task A_proposal_stays_pending_when_the_issue_is_closed_or_the_run_ends()
+    {
+        var id = await CreateAsync(Linked);
+        var proposal = (await _comments.ProposeAsync(id, "still worth it", _runId, null, Ct)).Proposal!;
+
+        await _manager.SetIssueLinkAsync(TestActors.Human, id, Linked, Ct);
+
+        Assert.Equal(IssueCommentProposalStatus.Pending, (await new IssueCommentProposalStore(_db.Context).GetAsync(proposal.Id, Ct))!.Status);
+    }
+}

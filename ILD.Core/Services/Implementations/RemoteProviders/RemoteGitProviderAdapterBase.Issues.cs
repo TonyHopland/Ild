@@ -16,7 +16,7 @@ public abstract partial class RemoteGitProviderAdapterBase
     private const int MaxIssueCommentPages = 10;
     private const string IssuesPathSegment = "issues";
 
-    [GeneratedRegex("^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")]
+    [GeneratedRegex(@"^(?!\.+/)[A-Za-z0-9_.-]+/(?!\.+$)[A-Za-z0-9_.-]+$")]
     private static partial Regex RepositoryScope();
 
     public virtual RemoteIssueRef? TryParseIssueUrl(RemoteProvider provider, Uri issueUri, ResolvedRemoteRepository home)
