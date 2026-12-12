@@ -530,7 +530,10 @@ function PreviewServiceTable({
   portInputs,
   onPortChange,
   detail,
+  startProfile,
 }: {
+  /** The profile a start takes the services from, when the person chose one other than the loaded one. */
+  startProfile?: string;
   services: WorktreePreviewService[];
   portInputs: Record<string, string>;
   onPortChange: (alias: string, value: string) => void;
@@ -666,7 +669,7 @@ function PreviewServiceTable({
       const parsed = Number.parseInt(raw, 10);
       if (Number.isFinite(parsed) && parsed > 0) overrides[service.portAlias] = parsed;
     }
-    void detail.handleStartService(service.name, overrides, true);
+    void detail.handleStartService(service.name, overrides, true, startProfile);
   };
 
   const startInProgress = isStartInProgress(detail.preview?.state);
@@ -998,7 +1001,18 @@ export function PreviewPanel({
   // User-edited port overrides keyed by port alias. Only touched aliases live
   // here so untouched services keep the backend's automatic port allocation.
   const [portInputs, setPortInputs] = useState<Record<string, string>>({});
-  const serviceAliases = preview?.services?.map((s) => s.portAlias).join(",") ?? "";
+  // The profile chosen to start, when there is more than one and nothing is started yet.
+  const [chosenProfile, setChosenProfile] = useState<string | null>(null);
+  const profiles = preview?.profiles ?? [];
+  const canChooseProfile =
+    profiles.length > 1 &&
+    !isStartInProgress(preview?.state) &&
+    !(preview?.services?.some((service) => service.status !== "stopped") ?? false);
+  const chosen = canChooseProfile ? profiles.find((p) => p.name === chosenProfile) : undefined;
+  // Only a choice other than the one the preview already shows goes into a start.
+  const startProfile = chosen && chosen.name !== preview?.profileName ? chosen.name : undefined;
+  const shownServices = chosen?.services ?? preview?.services;
+  const serviceAliases = shownServices?.map((s) => s.portAlias).join(",") ?? "";
   // Reset edits when the set of services changes (e.g. a different profile).
   useEffect(() => {
     setPortInputs({});
@@ -1031,7 +1045,7 @@ export function PreviewPanel({
       const parsed = Number.parseInt(raw, 10);
       if (Number.isFinite(parsed) && parsed > 0) overrides[alias] = parsed;
     }
-    void detail.handleStartPreview(overrides);
+    void detail.handleStartPreview(overrides, startProfile);
   };
 
   return (
@@ -1045,7 +1059,24 @@ export function PreviewPanel({
             return <span className={`${pillClass(pill.tone)} pill-dot`}>{pill.label}</span>;
           })()
         )}
-        {preview?.profileName && <span className="run-time">profile: {preview.profileName}</span>}
+        {canChooseProfile ? (
+          <label className="run-time">
+            profile:{" "}
+            <select
+              aria-label="Preview profile"
+              value={chosen?.name ?? preview?.profileName ?? ""}
+              onChange={(e) => setChosenProfile(e.target.value)}
+            >
+              {profiles.map((p) => (
+                <option key={p.name} value={p.name}>
+                  {p.name}
+                </option>
+              ))}
+            </select>
+          </label>
+        ) : (
+          preview?.profileName && <span className="run-time">profile: {preview.profileName}</span>
+        )}
       </div>
       {preview?.install && (
         <div className="preview-message">
@@ -1063,9 +1094,10 @@ export function PreviewPanel({
       {!previewError && preview?.message && (
         <div className="preview-message">{preview.message}</div>
       )}
-      {preview?.services?.length ? (
+      {shownServices?.length ? (
         <PreviewServiceTable
-          services={preview.services}
+          services={shownServices}
+          startProfile={startProfile}
           portInputs={portInputs}
           onPortChange={(alias, value) => setPortInputs((prev) => ({ ...prev, [alias]: value }))}
           detail={detail}

@@ -43,6 +43,7 @@ internal sealed class PreviewResponses(PreviewProxyBase proxyBase)
             PublicHost = runtime.PublicHost,
             StateDirectory = runtime.StateDirectory,
             Services = serviceResponses,
+            Profiles = ProfilesOf(loaded),
         };
     }
 
@@ -127,14 +128,7 @@ internal sealed class PreviewResponses(PreviewProxyBase proxyBase)
     {
         var resolvedProfileName = profileName ?? (loaded.Configured && loaded.Config != null ? PreviewConfigLoader.SelectProfileName(loaded.Config, null) : null);
         var stoppedServices = resolvedProfileName != null && loaded.Config?.Preview?.Profiles.TryGetValue(resolvedProfileName, out var profile) == true
-            ? profile.Services.Select(service => new WorktreePreviewServiceResponse
-            {
-                Name = service.Name,
-                PortAlias = service.Port,
-                Status = "stopped",
-                SuggestedPort = service.SuggestedPort,
-                DependsOn = PreviewTemplates.DependsOnOf(service, profile.Services),
-            }).ToList()
+            ? StoppedRows(profile)
             : new List<WorktreePreviewServiceResponse>();
 
         return new WorktreePreviewResponse
@@ -148,8 +142,25 @@ internal sealed class PreviewResponses(PreviewProxyBase proxyBase)
             StateDirectory = stateDirectory,
             Message = loaded.Message,
             Services = stoppedServices,
+            Profiles = ProfilesOf(loaded),
         };
     }
+
+    private static List<WorktreePreviewServiceResponse> StoppedRows(PreviewProfileConfig profile)
+        => profile.Services.Select(service => new WorktreePreviewServiceResponse
+        {
+            Name = service.Name,
+            PortAlias = service.Port,
+            Status = "stopped",
+            SuggestedPort = service.SuggestedPort,
+            DependsOn = PreviewTemplates.DependsOnOf(service, profile.Services),
+        }).ToList();
+
+    private static List<WorktreePreviewProfileResponse> ProfilesOf(LoadedPreviewConfig loaded)
+        => loaded.Config?.Preview?.Profiles
+            .Where(entry => entry.Value != null)
+            .Select(entry => new WorktreePreviewProfileResponse { Name = entry.Key, Services = StoppedRows(entry.Value) })
+            .ToList() ?? new();
 
     /// <summary>The snapshot a start begins with: starting, and <paramref name="pending"/> services (all by default) waiting their turn.</summary>
     public WorktreePreviewResponse BuildPendingResponse(LoadedPreviewConfig loaded, string profileName, IReadOnlyCollection<string>? pending = null)
