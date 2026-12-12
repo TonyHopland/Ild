@@ -91,7 +91,7 @@ public sealed class IssueCommentProposalService : IIssueCommentProposalService
         return new(IssueCommentDecisionOutcome.Rejected, proposal);
     }
 
-    /// <summary>Posts only while the work item is still linked to the issue the proposal targets.</summary>
+    /// <summary>Posts to the issue the proposal targets if the work item is still linked to it when checked; the check is not atomic with the post.</summary>
     private async Task<(string? Error, string? Url)> PostAsync(IssueCommentProposal proposal)
     {
         if (await _workItems.GetWorkItemAsync(proposal.WorkItemId) is not { } workItem)
