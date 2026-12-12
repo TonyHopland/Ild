@@ -15,6 +15,7 @@ A chat has a control level and a controlled list; a grant has the scopes Read on
 ## Settled points
 
 - Old values map as in [ADR-0047](0047-work-item-and-actor-permissions-are-ask-or-allow.md) "Settled points"; the migration is one-off and the old columns are dropped after it.
+- **Scope gates acts, and for grants also reads; it does not gate a chat's reads.** A chat keeps reading any item's worktree, preview and PR whatever its scope (ADR-0037, ADR-0038). A grant reads, and acts on, only items in its scope, as today (own items) and wider under `selected` or `all`. Outside its scope a grant can only ask, and cannot read. So chat level 1 and grant Full both map to scope `own` without taking reads from chats.
 - A grant's own items are those it created. Its expiry and revocation are unchanged (ADR-0037).
 - Defaults for a new chat: scope `own`, `createWorkItems` per the existing `AllowCreateWorkItems` default, every other actor permission `ask`. For a new grant: scope `own`, every actor permission `off` until the operator picks.
 - `answerRuns` covers answering the Human node and the halt controls (continue, with guidance, abandon) of a waiting run.
@@ -28,4 +29,4 @@ A chat has a control level and a controlled list; a grant has the scopes Read on
 ## Consequences
 
 - The grant dialog and chat settings become one component of the same fields.
-- Existing grants keep working through the mapping; their capabilities are unchanged on the day of migration.
+- Existing grants map as in ADR-0047, with two deliberate changes of capability on the day of migration: (a) a `Control` grant's direct merge (ADR-0039) now follows the item's `merge` permission, like every other actor's: `allow` merges behind the gate, `ask` (the default) creates a merge request. The migration does not write `merge = allow` for grants; an operator who wants the old behaviour sets it on the items. (b) Nothing else changes.

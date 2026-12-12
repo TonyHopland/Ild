@@ -12,7 +12,7 @@ Work item permissions are facts about the item: they have to be read with it, ch
 - **Written whole, conditionally.** The block is written as one value in the ordinary update (`PATCH`/`PUT`), with the history entry and `X-ILD-Actor` every field gets. It takes an optional expected block (compare-and-set) so a human change and a default write cannot overwrite each other.
 - **Atomic request apply.** The conditional update used to apply an approved edit (expected values of the editable fields and a dependency snapshot) is part of the contract; see ADR-0048.
 - **Adapters.** An adapter over an external tracker maps the block if the tracker has a place for it, otherwise keeps it in its own side table keyed by the tracker's item id. The built-in server stores it as a column. An adapter must return the block it was given.
-- **Who writes.** Only a human-originated call (an operator's session) writes `permissions`; the WorkItem Server accepts the block from Ild's service credential only, and Ild exposes no agent route or tool that sets it ([ADR-0047](0047-work-item-and-actor-permissions-are-ask-or-allow.md)). Agents' `create_workitem` and `update_workitem` have no permission fields.
+- **Who writes.** Only a human *chooses* a permission value. The only other writers are ILD's own default write on discovery (ADR-0047) and the one-off tag migration; both run under Ild's service credential. The WorkItem Server accepts the block from that credential only, and Ild exposes no agent route or tool that sets it ([ADR-0047](0047-work-item-and-actor-permissions-are-ask-or-allow.md)). Agents' `create_workitem` and `update_workitem` have no permission fields.
 
 ## Settled points
 

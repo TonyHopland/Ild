@@ -1,6 +1,6 @@
 # The runaway-graph safety net counts AI steps between human interactions, globally
 
-> **Related to [ADR-0047](0047-work-item-and-actor-permissions-are-ask-or-allow.md) / [ADR-0048](0048-every-ask-is-one-request.md) (2026-12-12):** unchanged. A human deciding a request counts as a human interaction; a run parked on `openPr = ask` does not count toward the cap.
+> **Related to [ADR-0047](0047-work-item-and-actor-permissions-are-ask-or-allow.md) / [ADR-0048](0048-every-ask-is-one-request.md) (2026-12-12):** unchanged. Only a person deciding an `openPr`, `merge` or `answerRun` request on the run's own item refills the count, as the matching person actions do today; other kinds refill nothing. A run parked on `openPr = ask` does not count toward the cap while parked.
 
 
 The loop engine bounds a runaway graph with **one** number per run: how many AI
