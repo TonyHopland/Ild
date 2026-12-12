@@ -45,6 +45,23 @@ cd frontend && vp test --run src/utils/__tests__/workItemJson.test.ts   # single
 cd frontend && vp check                # format + lint + type-check
 ```
 
+## Storybook
+
+Components are built and checked on their own in Storybook, without the API, the WorkItem Server or seeded data. Each story is also a test that runs in headless Chrome.
+
+```bash
+cd frontend && vp run storybook            # dev server on http://localhost:6006
+cd frontend && vp run build-storybook      # static build into frontend/storybook-static
+cd frontend && vp test --run --project storybook   # the story tests (the `storybook` check)
+```
+
+- **Where:** `Component.stories.tsx` next to the component, CSF3 with typed `Meta`/`StoryObj`. `.storybook/preview.tsx` loads the app's CSS and wraps every story in a `MemoryRouter`, the auth context, `ChatInboxProvider` and `WorkItemHubProvider`. SignalR is replaced by a stub that is always connected and hears nothing (`.storybook/main.ts`).
+- **Mocking:** stub a service in the story's `beforeEach` with `spyOn` from `storybook/test` (for example `spyOn(workItemService, "getPage").mockResolvedValue(...)`), the way the jsdom tests use `vi.spyOn`. The spy is restored after the story.
+- **When:** write a story for any new or changed visual component, with one story per state that matters (empty, loading, error, long content, many items, narrow width). Put what must hold, such as "the list scrolls and stays in the viewport", in a `play` function: layout and overflow cannot be checked in jsdom.
+- **Browser:** the story tests use the system Chrome (`/usr/bin/google-chrome`; set `CHROME_PATH` where it is elsewhere) and never download one. Do not run `playwright install`; installs set `PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1`.
+- **Plain `vp test --run` runs all three Vitest projects**, browser one included. The `frontend` check runs only `jsdom` and `node`, and the `storybook` check runs the stories, so the slow browser start stays off the quick check.
+- **Looking at it:** start the `storybook` preview profile and open a story with the chrome-devtools MCP, for example `/iframe.html?id=chat-chatsettings--search-results-overflow&viewMode=story`.
+
 A frontend lint warning fails `vp check` and `vp lint` just as an error does, so fix it rather than suppress it.
 
 .NET tests: `dotnet test ILD.Tests/ILD.Tests.csproj` (or `dotnet test --project ILD.Tests/ILD.Tests.csproj`, the form CI uses). A compiler or analyzer warning fails the build in every configuration, so fix it rather than suppress it. The suite ignores ambient `ILD_*`, `AGENT_*` and proxy variables (`ILD.Tests/TestEnvironmentBaseline.cs` clears them); a test that needs one must set it itself and restore it.

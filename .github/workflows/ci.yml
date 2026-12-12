@@ -53,7 +53,19 @@ jobs:
         working-directory: frontend
 
       - name: Frontend tests
-        run: vp test --run
+        run: vp test --run --project jsdom --project node
+        working-directory: frontend
+
+      # The stories run in the Chrome the runner already has; nothing downloads a browser.
+      - name: Story tests (headless Chrome)
+        run: vp test --run --project storybook
+        working-directory: frontend
+        env:
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"
+          CHROME_PATH: /usr/bin/google-chrome
+
+      - name: Build Storybook
+        run: vp run build-storybook
         working-directory: frontend
 
   backend:

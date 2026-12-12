@@ -10,6 +10,8 @@ TestResults/
 *.trx
 !ILD.Tests/Fixtures/reports/*.trx
 frontend/test-results.xml
+frontend/storybook-results.xml
+frontend/storybook-static/
 
 ## Node
 node_modules/
