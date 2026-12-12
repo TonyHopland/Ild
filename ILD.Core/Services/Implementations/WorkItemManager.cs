@@ -1976,7 +1976,7 @@ public class WorkItemManager : IWorkItemManager
 
     private async Task<ServerApproval> ApproveOnServerAsync(
         WorkItemServerOptions opts, WorkItemActor approver, string workItemId, Guid proposalId, RemoteWorkItemEditProposal? pending, CancellationToken ct,
-        CancellationToken serverCt = default)
+        CancellationToken serverCt)
     {
         if (await RefuseDependencyAdditionsAsync(opts, workItemId, pending, ct) is { } refused)
             return new(refused, null);
