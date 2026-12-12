@@ -52,6 +52,9 @@ public sealed record ContainerRunHostOptions
 
     public TimeSpan ReadyTimeout { get; init; } = TimeSpan.FromMinutes(2);
 
+    /// <summary>How long the engine has to answer the settings page's rootless check before ILD says it cannot reach it.</summary>
+    public TimeSpan WarningTimeout { get; init; } = TimeSpan.FromSeconds(5);
+
     /// <summary>ILD's address as the run reaches it (<c>ILD_API_URL</c>): a host name the run's container is given the address of ILD for.</summary>
     public string IldUrl { get; init; } = string.Empty;
 

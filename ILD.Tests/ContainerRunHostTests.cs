@@ -2014,7 +2014,8 @@ public sealed class ContainerRunHostTests : IAsyncLifetime
 
         var gone = new TaskCompletionSource();
         _api.BeforeRequest = _ => gone.Task;
-        var warning = await _host.WarningAsync(TestContext.Current.CancellationToken);
+        using var impatient = NewHost(Options() with { WarningTimeout = TimeSpan.FromMilliseconds(50) });
+        var warning = await impatient.WarningAsync(TestContext.Current.CancellationToken);
         gone.SetResult();
 
         Assert.Contains("cannot reach", warning);

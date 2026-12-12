@@ -1103,7 +1103,7 @@ public sealed class ContainerRunHost : ExecRunHost, IDirectRouteEngine, IChatEng
     {
         // A socket that stalls must not hold the settings page for the HTTP client's own five minutes.
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        limit.CancelAfter(TimeSpan.FromSeconds(5));
+        limit.CancelAfter(_options.WarningTimeout);
         try
         {
             var rootless = await IsRootlessAsync(limit.Token);
