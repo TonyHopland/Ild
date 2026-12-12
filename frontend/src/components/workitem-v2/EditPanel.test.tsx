@@ -205,3 +205,104 @@ describe("EditPanel existing branch", () => {
     });
   });
 });
+
+describe("EditPanel linked issue", () => {
+  const checkBranch = () =>
+    vi
+      .spyOn(authServices.workItemService, "checkBranchName")
+      .mockResolvedValue({ error: null, warning: null });
+
+  test("a pasted address is checked as typed and its refusal is shown beside the field", async () => {
+    checkBranch();
+    vi.spyOn(authServices.workItemService, "checkIssueUrl").mockResolvedValue({
+      error: "This issue is not on GitHub, the provider of alpha.",
+    });
+
+    render(
+      <EditPanel
+        workItem={makeWorkItem()}
+        detail={makeDetail()}
+        onSave={vi.fn()}
+        onDone={vi.fn()}
+      />,
+    );
+    const field = screen.getByLabelText("Linked issue (optional)");
+    fireEvent.change(field, { target: { value: "https://other.test/o/r/issues/1" } });
+
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain("not on GitHub");
+    expect(field.getAttribute("aria-invalid")).toBe("true");
+  });
+
+  test("a valid address is saved with the item, and an untouched field sends nothing", async () => {
+    checkBranch();
+    vi.spyOn(authServices.workItemService, "checkIssueUrl").mockResolvedValue({ error: null });
+    const update = vi
+      .spyOn(authServices.workItemService, "update")
+      .mockResolvedValue(makeWorkItem());
+    const onDone = vi.fn();
+
+    const { unmount } = render(
+      <EditPanel
+        workItem={makeWorkItem({ title: "Before" })}
+        detail={makeDetail()}
+        onSave={vi.fn()}
+        onDone={onDone}
+      />,
+    );
+    fireEvent.change(screen.getByLabelText("Title"), { target: { value: "After" } });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Update" }));
+    });
+    await waitFor(() => expect(onDone).toHaveBeenCalled());
+    expect(update.mock.calls[0][1]).not.toHaveProperty("issueUrl");
+    unmount();
+
+    render(
+      <EditPanel
+        workItem={makeWorkItem()}
+        detail={makeDetail()}
+        onSave={vi.fn()}
+        onDone={onDone}
+      />,
+    );
+    fireEvent.change(screen.getByLabelText("Linked issue (optional)"), {
+      target: { value: "  https://github.example.test/o/r/issues/7 " },
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Update" }));
+    });
+    await waitFor(() => expect(update).toHaveBeenCalledTimes(2));
+    expect(update.mock.calls[1][1]).toMatchObject({
+      issueUrl: "https://github.example.test/o/r/issues/7",
+    });
+  });
+
+  test("clearing the field of a linked item sends an empty address to unlink it", async () => {
+    checkBranch();
+    const check = vi.spyOn(authServices.workItemService, "checkIssueUrl");
+    const update = vi
+      .spyOn(authServices.workItemService, "update")
+      .mockResolvedValue(makeWorkItem());
+    const onDone = vi.fn();
+
+    render(
+      <EditPanel
+        workItem={makeWorkItem({ issueUrl: "https://github.example.test/o/r/issues/7" })}
+        detail={makeDetail()}
+        onSave={vi.fn()}
+        onDone={onDone}
+      />,
+    );
+    const field = screen.getByLabelText("Linked issue (optional)") as HTMLInputElement;
+    expect(field.value).toBe("https://github.example.test/o/r/issues/7");
+    fireEvent.change(field, { target: { value: "" } });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Update" }));
+    });
+
+    await waitFor(() => expect(onDone).toHaveBeenCalled());
+    expect(update.mock.calls[0][1]).toMatchObject({ issueUrl: "" });
+    expect(check).not.toHaveBeenCalled();
+  });
+});
