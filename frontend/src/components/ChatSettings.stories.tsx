@@ -4,6 +4,7 @@ import ChatSettings, { DEFAULT_TOOLS } from "./ChatSettings";
 import { workItemService } from "../services/auth";
 import type { ChatControlledItem, WorkItem } from "../types";
 import { WorkItemStatus } from "../types";
+import { ChatPanelStage } from "./ChatWorkspace";
 import "./ChatBubble.css";
 
 const listed = (count: number, prefix: string): ChatControlledItem[] =>
@@ -80,5 +81,63 @@ export const SearchResultsOverflow: Story = {
     await expect(rect.right).toBeLessThanOrEqual(window.innerWidth);
     await expect(rect.height).toBeLessThan(window.innerHeight / 2);
     await expect(results.scrollWidth).toBeLessThanOrEqual(results.clientWidth);
+  },
+};
+
+const STAGE_HEIGHT = 420;
+
+/** The open chat's frame: the stage the settings open over, and the message box under it. */
+function inChatPanel(Story: () => React.ReactElement) {
+  return (
+    <div
+      className="chat-panel-content"
+      style={{ width: 420, height: STAGE_HEIGHT, border: "1px solid #3d3d5c" }}
+    >
+      {Story()}
+      <div className="chat-input-row">
+        <textarea className="chat-input" rows={1} aria-label="Chat message" />
+      </div>
+    </div>
+  );
+}
+
+const transcript = (
+  <div className="chat-panel-body">
+    {Array.from({ length: 8 }, (_, i) => (
+      <div key={i} className="chat-msg chat-msg-assistant">
+        Transcript line {i + 1}
+      </div>
+    ))}
+  </div>
+);
+
+/**
+ * The open settings lie over the transcript, inside its stage: they scroll when there is more than the
+ * stage holds, and never reach the message box (776, 781).
+ */
+export const OpenOverTranscript: StoryObj<typeof ChatSettings> = {
+  args: { items: listed(25, "ctl"), followed: listed(25, "fol") },
+  decorators: [inChatPanel],
+  render: (args) => (
+    <ChatPanelStage settings={<ChatSettings {...args} />}>{transcript}</ChatPanelStage>
+  ),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(canvas.getByText("Chat settings"));
+    const details = canvasElement.querySelector<HTMLDetailsElement>("details.chat-settings")!;
+    const stage = canvasElement.querySelector(".chat-panel-stage")!;
+    const body = details.querySelector(".chat-settings-body")!;
+    await expect(details.open).toBe(true);
+    // The open settings are the details' ::details-content box; its box is measured through its style.
+    const layer = getComputedStyle(details, "::details-content");
+    const stageRect = stage.getBoundingClientRect();
+    const toggleRow = details.querySelector("summary")!.getBoundingClientRect().height;
+    await expect(parseFloat(layer.height)).toBeLessThanOrEqual(stageRect.height - toggleRow + 1);
+    // More settings than fit, so the layer scrolls rather than growing past the stage.
+    await expect(body.getBoundingClientRect().height).toBeGreaterThan(parseFloat(layer.height));
+    await expect(layer.overflowY).toBe("auto");
+    // And the message box under the stage is still in view, outside it.
+    const box = canvas.getByRole("textbox", { name: "Chat message" }).getBoundingClientRect();
+    await expect(box.top).toBeGreaterThanOrEqual(stageRect.bottom);
   },
 };

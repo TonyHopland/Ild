@@ -60,7 +60,7 @@ cd frontend && vp test --run --project storybook   # the story tests (the `story
 - **When:** write a story for any new or changed visual component, with one story per state that matters (empty, loading, error, long content, many items, narrow width). Put what must hold, such as "the list scrolls and stays in the viewport", in a `play` function: layout and overflow cannot be checked in jsdom.
 - **Browser:** the story tests use the system Chrome (`/usr/bin/google-chrome`; set `CHROME_PATH` where it is elsewhere) and never download one. Do not run `playwright install`; installs set `PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1`.
 - **Plain `vp test --run` runs all three Vitest projects**, browser one included. The `frontend` check runs only `jsdom` and `node`, and the `storybook` check runs the stories, so the slow browser start stays off the quick check.
-- **Looking at it:** start the `storybook` preview profile and open a story with the chrome-devtools MCP, for example `/iframe.html?id=chat-chatsettings--search-results-overflow&viewMode=story`.
+- **Looking at it:** start the `storybook` preview profile and open a story with the chrome-devtools MCP, for example `/iframe.html?id=chat-chatsettings--open-over-transcript&viewMode=story`.
 
 A frontend lint warning fails `vp check` and `vp lint` just as an error does, so fix it rather than suppress it.
 
