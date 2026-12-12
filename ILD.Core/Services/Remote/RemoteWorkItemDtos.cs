@@ -364,8 +364,8 @@ public sealed class RemoteCreateEditProposalRequest
     public IReadOnlyList<string>? RemoveDependencies { get; set; }
 
     /// <summary>
-    /// The WorkItem server has no such field: it tells the server only that the proposal also changes the linked
-    /// issue, which ILD keeps and applies itself (ADR-0046).
+    /// Tells the server the proposal also changes something it does not store (the linked issue, which ILD keeps and
+    /// applies itself, ADR-0046), so a proposal with none of the server's own fields is accepted.
     /// </summary>
     public bool HasExternalChanges { get; set; }
 

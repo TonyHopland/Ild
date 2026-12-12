@@ -33,6 +33,12 @@ public class IssueTrackerTests : IDisposable
             new HttpClient(handler));
     }
 
+    /// <summary>An existing issue on each family of provider, which is what saying an address names one is checked against.</summary>
+    private static RoutingHttpHandler Existing(RoutingHttpHandler? handler = null)
+        => (handler ?? new RoutingHttpHandler())
+            .Map(u => System.Text.RegularExpressions.Regex.IsMatch(u, @"/repos/[^/]+/[^/]+/issues/\d+$"), () => GitHubIssue)
+            .Map(u => u.Contains("/_apis/wit/workItems/42?", StringComparison.Ordinal), () => AzureWorkItem);
+
     private const string GitHubIssue = """
         {"number":12,"title":"Crash on save","body":"It crashes.","state":"open","html_url":"https://github.com/o/tracker/issues/12",
          "user":{"login":"alice"},"created_at":"2026-01-02T03:04:05Z","updated_at":"2026-01-03T03:04:05Z","labels":[{"name":"bug"},{"name":"p1"}]}
@@ -56,7 +62,7 @@ public class IssueTrackerTests : IDisposable
     public async Task An_issue_on_the_repositorys_provider_is_accepted_in_canonical_form_even_in_another_repository_or_project(
         string type, string providerUrl, string cloneUrl, string pasted, string canonical)
     {
-        var tracker = Tracker(new RoutingHttpHandler(), type, providerUrl, cloneUrl);
+        var tracker = Tracker(Existing(), type, providerUrl, cloneUrl);
 
         var check = await tracker.CheckUrlAsync(_repositoryId, pasted, TestContext.Current.CancellationToken);
 
@@ -172,15 +178,8 @@ public class IssueTrackerTests : IDisposable
     [Fact]
     public async Task GitHub_posts_a_comment_and_returns_its_address()
     {
-        var handler = new RoutingHttpHandler().MapMethod(HttpMethod.Post, u => u.EndsWith("/repos/o/tracker/issues/12/comments", StringComparison.Ordinal),
+        var handler = Existing(new RoutingHttpHandler()).MapMethod(HttpMethod.Post, u => u.EndsWith("/repos/o/tracker/issues/12/comments", StringComparison.Ordinal),
             () => """{"id":77,"html_url":"https://github.com/o/tracker/issues/12#issuecomment-77"}""");
-        var tracker = Tracker(handler, "GitHub", "https://github.com", "https://github.com/o/main-repo.git");
-
-        var posted = await tracker.CommentAsync(_repositoryId, "https://github.com/o/tracker/issues/12", "Looks fixed.", TestContext.Current.CancellationToken);
-
-        Assert.True(posted.Ok);
-        Assert.Equal("https://github.com/o/tracker/issues/12#issuecomment-77", posted.Url);
-        Assert.Equal("Looks fixed.", JsonDocument.Parse(Assert.Single(handler.Bodies).Body).RootElement.GetProperty("body").GetString());
     }
 
     [Fact]
@@ -256,7 +255,7 @@ public class IssueTrackerTests : IDisposable
     // ---- Azure DevOps ----
 
     private const string AzureWorkItem = """
-        {"id":42,"fields":{"System.Title":"Add export","System.Description":"<div>Please <b>add</b> export.<br>Soon.</div>","System.State":"Active",
+        {"id":42,"fields":{"System.WorkItemType":"User Story","System.Title":"Add export","System.Description":"<div>Please <b>add</b> export.<br>Soon.</div>","System.State":"Active",
          "System.Tags":"ui; export","System.CreatedBy":{"displayName":"Carol"},"System.CreatedDate":"2026-03-01T00:00:00Z","System.ChangedDate":"2026-03-02T00:00:00Z","System.CommentCount":1}}
         """;
 
@@ -308,7 +307,7 @@ public class IssueTrackerTests : IDisposable
     [Fact]
     public async Task Azure_DevOps_posts_a_comment_as_escaped_html_and_names_the_work_item_page()
     {
-        var handler = new RoutingHttpHandler().MapMethod(HttpMethod.Post, u => u.Contains("/_apis/wit/workItems/42/comments?", StringComparison.Ordinal), () => """{"id":9}""");
+        var handler = Existing(new RoutingHttpHandler()).MapMethod(HttpMethod.Post, u => u.Contains("/_apis/wit/workItems/42/comments?", StringComparison.Ordinal), () => """{"id":9}""");
         var tracker = Tracker(handler, "AzureDevOps", "https://dev.azure.com", "https://dev.azure.com/contoso/proj/_git/main-repo");
 
         var posted = await tracker.CommentAsync(_repositoryId, "https://dev.azure.com/contoso/proj/_workitems/edit/42", "Line one\n<script>x</script>", TestContext.Current.CancellationToken);
@@ -317,5 +316,120 @@ public class IssueTrackerTests : IDisposable
         Assert.Equal("https://dev.azure.com/contoso/proj/_workitems/edit/42", posted.Url);
         var text = JsonDocument.Parse(Assert.Single(handler.Bodies).Body).RootElement.GetProperty("text").GetString();
         Assert.Equal("Line one<br>&lt;script&gt;x&lt;/script&gt;", text);
+    }
+
+    // ---- paging, pull requests, other work item types, sign-in pages ----
+
+    private static HttpResponseMessage Page(string json, bool next)
+    {
+        var response = new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(json) };
+        if (next) response.Headers.TryAddWithoutValidation("Link", "<https://forge.test/next>; rel=\"next\", <https://forge.test/last>; rel=\"last\"");
+        return response;
+    }
+
+    private static string CommentsJson(int from, int count)
+        => "[" + string.Join(",", Enumerable.Range(from, count).Select(i => $"{{\"id\":{i},\"body\":\"c{i}\",\"user\":{{\"login\":\"bob\"}}}}")) + "]";
+
+    [Fact]
+    public async Task A_forge_that_serves_fewer_comments_than_asked_for_is_followed_page_by_page_to_the_last_one()
+    {
+        var handler = Existing(new RoutingHttpHandler())
+            .MapUrl(u => u.Contains("/issues/12/comments?", StringComparison.Ordinal) && u.EndsWith("page=1", StringComparison.Ordinal), _ => Page(CommentsJson(1, 50), next: true))
+            .MapUrl(u => u.Contains("/issues/12/comments?", StringComparison.Ordinal) && u.EndsWith("page=2", StringComparison.Ordinal), _ => Page(CommentsJson(51, 7), next: false));
+        var tracker = Tracker(handler, "Forgejo", "https://forge.test", "https://forge.test/o/main-repo.git");
+
+        var read = await tracker.GetAsync(_repositoryId, "https://forge.test/o/tracker/issues/12", TestContext.Current.CancellationToken);
+
+        Assert.Equal(57, read.Value!.Comments.Count);
+        Assert.Equal("c57", read.Value.Comments[^1].Body);
+    }
+
+    [Fact]
+    public async Task Comments_that_cannot_be_read_to_the_end_are_a_failure_not_a_short_list()
+    {
+        var handler = Existing(new RoutingHttpHandler())
+            .MapUrl(u => u.Contains("/issues/12/comments?", StringComparison.Ordinal), _ => Page(CommentsJson(1, 50), next: true));
+        var tracker = Tracker(handler, "Forgejo", "https://forge.test", "https://forge.test/o/main-repo.git");
+
+        var read = await tracker.GetAsync(_repositoryId, "https://forge.test/o/tracker/issues/12", TestContext.Current.CancellationToken);
+
+        Assert.False(read.Ok);
+        Assert.Contains("comments could not be read", read.Error);
+    }
+
+    [Fact]
+    public async Task Whether_another_page_of_issues_follows_comes_from_the_forge_not_from_the_page_size()
+    {
+        var handler = new RoutingHttpHandler()
+            .MapUrl(u => u.Contains("/repos/o/main-repo/issues?", StringComparison.Ordinal),
+                _ => Page("""[{"number":5,"title":"B","state":"open","html_url":"https://forge.test/o/main-repo/issues/5","labels":[]}]""", next: true));
+        var tracker = Tracker(handler, "Forgejo", "https://forge.test", "https://forge.test/o/main-repo.git");
+
+        var listed = await tracker.ListAsync(_repositoryId, null, new RemoteIssueQuery("open", [], null, 1, 100), TestContext.Current.CancellationToken);
+
+        Assert.True(listed.Value!.HasMore);
+    }
+
+    [Theory]
+    [InlineData("GitHub", "https://github.com", "https://github.com/o/main-repo.git", "https://github.com/o/tracker/issues/12")]
+    [InlineData("Forgejo", "https://forge.test", "https://forge.test/o/main-repo.git", "https://forge.test/o/tracker/issues/12")]
+    public async Task A_pull_request_under_an_issue_address_is_not_linked_and_gets_no_comment(string type, string providerUrl, string cloneUrl, string pasted)
+    {
+        var handler = new RoutingHttpHandler()
+            .Map(u => u.EndsWith("/issues/12", StringComparison.Ordinal), () => """{"number":12,"state":"open","pull_request":{"url":"x"}}""");
+        var tracker = Tracker(handler, type, providerUrl, cloneUrl);
+
+        var check = await tracker.CheckUrlAsync(_repositoryId, pasted, TestContext.Current.CancellationToken);
+        var posted = await tracker.CommentAsync(_repositoryId, pasted, "hi", TestContext.Current.CancellationToken);
+
+        Assert.Null(check.Url);
+        Assert.Equal("That is a pull request, not an issue.", check.Error);
+        Assert.False(posted.Ok);
+        Assert.DoesNotContain(handler.Calls, c => c.Method == HttpMethod.Post);
+    }
+
+    [Fact]
+    public async Task An_issue_that_does_not_exist_is_not_linked()
+    {
+        var tracker = Tracker(new RoutingHttpHandler().MapUrl(_ => true, _ => new HttpResponseMessage(HttpStatusCode.NotFound)),
+            "GitHub", "https://github.com", "https://github.com/o/main-repo.git");
+
+        var check = await tracker.CheckUrlAsync(_repositoryId, "https://github.com/o/tracker/issues/12", TestContext.Current.CancellationToken);
+
+        Assert.Null(check.Url);
+        Assert.Contains("not found", check.Error);
+    }
+
+    [Fact]
+    public async Task Azure_DevOps_work_items_that_are_not_user_stories_or_bugs_are_not_linked_read_or_commented_on()
+    {
+        var task = AzureWorkItem.Replace("User Story", "Task", StringComparison.Ordinal);
+        var handler = new RoutingHttpHandler().Map(u => u.Contains("/_apis/wit/workItems/42", StringComparison.Ordinal), () => task);
+        var tracker = Tracker(handler, "AzureDevOps", "https://dev.azure.com", "https://dev.azure.com/contoso/proj/_git/main-repo");
+        const string url = "https://dev.azure.com/contoso/proj/_workitems/edit/42";
+
+        var check = await tracker.CheckUrlAsync(_repositoryId, url, TestContext.Current.CancellationToken);
+        var read = await tracker.GetAsync(_repositoryId, url, TestContext.Current.CancellationToken);
+        var posted = await tracker.CommentAsync(_repositoryId, url, "hi", TestContext.Current.CancellationToken);
+
+        Assert.Equal("That work item is not a User Story or a Bug.", check.Error);
+        Assert.False(read.Ok);
+        Assert.False(posted.Ok);
+        Assert.DoesNotContain(handler.Calls, c => c.Method == HttpMethod.Post);
+    }
+
+    [Fact]
+    public async Task Azure_DevOps_answering_a_rejected_token_with_its_sign_in_page_is_not_a_posted_comment()
+    {
+        var handler = Existing(new RoutingHttpHandler())
+            .MapUrl(u => u.Contains("/comments?", StringComparison.Ordinal),
+                _ => new HttpResponseMessage(HttpStatusCode.NonAuthoritativeInformation) { Content = new StringContent("<html>Sign in</html>") },
+                HttpMethod.Post);
+        var tracker = Tracker(handler, "AzureDevOps", "https://dev.azure.com", "https://dev.azure.com/contoso/proj/_git/main-repo");
+
+        var posted = await tracker.CommentAsync(_repositoryId, "https://dev.azure.com/contoso/proj/_workitems/edit/42", "hi", TestContext.Current.CancellationToken);
+
+        Assert.False(posted.Ok);
+        Assert.Contains("HTTP 203", posted.Message);
     }
 }

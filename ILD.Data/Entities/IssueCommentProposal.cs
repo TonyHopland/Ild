@@ -51,7 +51,7 @@ public class IssueCommentProposal : IAgentProposal<IssueCommentProposalStatus>
     [MaxLength(256)]
     public string? DecidedBy { get; set; }
 
-    /// <summary>The posted comment's web address, once approved and when the provider named it.</summary>
+    /// <summary>The posted comment's web address once approved. A provider whose comments have none (Azure DevOps) gives the address of the work item they were posted on.</summary>
     [MaxLength(WorkItemIssueLink.MaxUrlLength)]
     public string? PostedCommentUrl { get; set; }
 

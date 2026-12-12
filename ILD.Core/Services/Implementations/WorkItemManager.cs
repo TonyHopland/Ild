@@ -819,15 +819,6 @@ public class WorkItemManager : IWorkItemManager
         return check.Url ?? throw new IssueLinkRefusedException(check.Error!);
     }
 
-    public async Task<IssueLinkResult> SetIssueLinkAsync(WorkItemActor actor, string workItemId, string? issueUrl, CancellationToken ct = default)
-    {
-        if (_issueLinks is null) return new(null, false, "Issue links are not available.");
-        if (await GetWorkItemAsync(workItemId) is not { } workItem) return new(null, false, "No such work item.");
-        var result = await _issueLinks.SetAsync(workItemId, workItem.RepositoryId, issueUrl, actor.Username, ct);
-        if (result.Changed) await _notifier.WorkItemStateChangedAsync(workItemId, workItem.Status, workItem.Status);
-        return result;
-    }
-
     public async Task<ReorderOutcome> ReorderAsync(
         WorkItemActor actor, string workItemId, string? aboveId, string? belowId, RemoteWorkItemStatus? targetStatus = null)
     {
@@ -1947,7 +1938,6 @@ public class WorkItemManager : IWorkItemManager
                     ProposedIssueUrl = proposedLink,
                     SnapshotIssueUrl = snapshotLink,
                 }, ct);
-            await WithIssueLinksAsync([created], ct);
             await _notifier.WorkItemEditProposalsChangedAsync(workItemId);
             await HintRequestersAsync(workItemId, await WithRequestersAsync([created]));
         }
@@ -1997,8 +1987,13 @@ public class WorkItemManager : IWorkItemManager
             return refused;
         var result = await _server.ApproveEditProposalAsync(opts, workItemId, proposalId, ApprovalActor(approver, pending), ct);
         // All or none: the link is written only once the server has applied the rest.
+        string? linkError = null;
         if (result.Outcome == EditProposalDecisionOutcome.Applied && pending?.Proposed.IssueUrl is { } appliedLink)
-            await _issueLinks!.SetLockedAsync(workItemId, result.WorkItem?.RepositoryId, appliedLink, approver.Username, ct);
+        {
+            linkError = (await _issueLinks!.SetLockedAsync(workItemId, result.WorkItem?.RepositoryId, appliedLink, approver.Username, ct)).Error;
+            if (linkError is not null)
+                _logger.LogWarning("Proposal {ProposalId} on {WorkItemId} was applied but its issue link was not: {Error}", proposalId, workItemId, linkError);
+        }
         WorkItemView? updatedView = null;
         // An applied proposal is an edit like any other, so the board hears of it
         // the way UpdateAsync announces one.
@@ -2016,7 +2011,9 @@ public class WorkItemManager : IWorkItemManager
             else if (proposal is not null)
                 await HintRequestersAsync(workItemId, [proposal]);
         }
-        return new EditProposalApproval(result.Outcome, proposal, updatedView);
+        return new EditProposalApproval(
+            result.Outcome, proposal, updatedView,
+            linkError is null ? null : $"The edit was applied, but the issue link was not: {linkError}");
     }
 
     /// <summary>

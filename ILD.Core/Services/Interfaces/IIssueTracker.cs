@@ -3,10 +3,7 @@ using ILD.Data.DTOs;
 namespace ILD.Core.Services.Interfaces;
 
 /// <summary>What a pasted issue URL came to: the address to store, or why it was refused.</summary>
-public sealed record IssueUrlCheck(string? Url, string? Error)
-{
-    public bool Ok => Url is not null;
-}
+public sealed record IssueUrlCheck(string? Url, string? Error);
 
 /// <summary>
 /// Reads and comments on issues through the remote provider of a repository, with that provider's

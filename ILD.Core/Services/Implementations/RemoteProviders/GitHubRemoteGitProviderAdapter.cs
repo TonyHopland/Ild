@@ -371,7 +371,7 @@ public sealed class GitHubRemoteGitProviderAdapter : RemoteGitProviderAdapterBas
 
         using var doc = JsonDocument.Parse(await resp.Content.ReadAsStringAsync(ct));
         return RemoteIssueResult<RemoteIssuePage>.Success(
-            doc.RootElement.TryGetProperty("items", out var items) ? ReadIssuePage(items, query) : new RemoteIssuePage([], false));
+            doc.RootElement.TryGetProperty("items", out var items) ? ReadIssuePage(items, query, NextPageOffered(resp)) : new RemoteIssuePage([], false));
     }
 
     // The GraphQL endpoint sits beside the REST base: github.com →

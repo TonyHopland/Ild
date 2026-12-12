@@ -5,10 +5,7 @@ public sealed class IssueLinkRefusedException(string message) : InvalidOperation
 
 /// <param name="Url">The work item's link after the call; null when it has none.</param>
 /// <param name="Changed">Whether the call changed the link.</param>
-public sealed record IssueLinkResult(string? Url, bool Changed, string? Error)
-{
-    public bool Ok => Error is null;
-}
+public sealed record IssueLinkResult(string? Url, bool Changed, string? Error);
 
 /// <summary>
 /// The rules of the link between a work item and an issue (ADR-0046): it is validated against the provider of

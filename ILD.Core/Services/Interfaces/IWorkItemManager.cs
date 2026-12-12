@@ -18,12 +18,6 @@ public interface IWorkItemManager
     /// </summary>
     Task<bool> UpdateAsync(WorkItemActor actor, string workItemId, string title, string description, IEnumerable<string>? tags = null, RemoteAiProviderOverrideMode? aiProviderOverride = null, Guid? aiProviderOverrideId = null, string? branchNameOverride = null, string? baseBranchOverride = null, Guid? repositoryId = null, bool? useExistingBranch = null, string? issueUrl = null);
 
-    /// <summary>
-    /// Link the work item to an issue on the provider of its repository, or unlink it when <paramref name="issueUrl"/> is blank.
-    /// A URL that is not on that provider is refused in the result and nothing changes (ADR-0046).
-    /// </summary>
-    Task<IssueLinkResult> SetIssueLinkAsync(WorkItemActor actor, string workItemId, string? issueUrl, CancellationToken ct = default);
-
     Task<WorkItemView?> GetWorkItemAsync(string workItemId);
 
     /// <summary>

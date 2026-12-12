@@ -398,10 +398,6 @@ public class WorkItemsController : ControllerBase
     }
 
     /// <summary>
-    /// Makes the run's lost pod again for a person, without running a node or sending the AI anything, and without moving the run out
-    /// of the state it is parked in (ADR-0040).
-    /// </summary>
-    /// <summary>
     /// Advice on a pasted issue URL while it is being typed: whether it is an issue on the provider of the
     /// repository's remote. Saving enforces the same rule.
     /// </summary>
@@ -414,6 +410,10 @@ public class WorkItemsController : ControllerBase
         return Ok(new { error = (await issueLinks.ValidateAsync(repository, url, cancellationToken)).Error });
     }
 
+    /// <summary>
+    /// Makes the run's lost pod again for a person, without running a node or sending the AI anything, and without moving the run out
+    /// of the state it is parked in (ADR-0040).
+    /// </summary>
     [HttpPost("{id}/restore-pod")]
     public async Task<IActionResult> RestorePod(string id, [FromServices] IRunPodRestorer pods, CancellationToken ct)
     {
@@ -800,7 +800,7 @@ public class WorkItemsController : ControllerBase
             {
                 case EditProposalDecisionOutcome.Applied:
                     await HintProposingChatsAsync(id, chatNotifier, cancellationToken);
-                    return Ok(new { proposal = result.Proposal, workItem = result.WorkItem });
+                    return Ok(new { proposal = result.Proposal, workItem = result.WorkItem, error = result.Error });
                 case EditProposalDecisionOutcome.Stale:
                     await HintProposingChatsAsync(id, chatNotifier, cancellationToken);
                     return Conflict(new

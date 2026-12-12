@@ -2424,6 +2424,7 @@ public class AgentController : ControllerBase, IActionFilter
         if (!string.IsNullOrWhiteSpace(workItemId))
         {
             if (await _workItems.GetWorkItemAsync(workItemId) is not { } workItem) return NotFound();
+            if (await CallerMayReadAsync(workItemId) is { } unreachable) return unreachable;
             if (workItem.IssueUrl is not { } linked)
                 return Conflict(new { error = $"Work item {workItemId} has no linked issue. Pass an issueUrl and a repositoryId to read an issue that is not linked." });
             (repository, url) = (workItem.RepositoryId, linked);
@@ -2508,6 +2509,9 @@ public class AgentController : ControllerBase, IActionFilter
         var (proposer, sessionError) = await ResolveProposingSessionAsync();
         if (sessionError is not null)
             return sessionError;
+
+        if (await CallerMayReadAsync(id) is { } unreachable)
+            return unreachable;
 
         // A loop run speaks only for the issue of the work item it is running; a chat or a grant, for any it can read.
         if (proposer!.RunId is { } runId && !await _sessions.RunWorksOnAsync(runId, id))

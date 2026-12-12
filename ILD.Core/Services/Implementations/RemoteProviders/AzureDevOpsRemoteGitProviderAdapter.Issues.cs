@@ -85,11 +85,13 @@ public sealed partial class AzureDevOpsRemoteGitProviderAdapter
         ApplyHeaders(http, provider);
         var workItemApi = WorkItemApi(issue);
         using var resp = await http.GetAsync(Versioned(workItemApi), ct);
-        if (!resp.IsSuccessStatusCode)
+        if (!Answered(resp))
             return RemoteIssueResult<RemoteIssue>.Failure(ReadRefusal(resp.StatusCode));
 
         using var doc = JsonDocument.Parse(await resp.Content.ReadAsStringAsync(ct));
         var fields = Obj(doc.RootElement, "fields");
+        if (NotAnIssue(fields) is { } notAnIssue)
+            return RemoteIssueResult<RemoteIssue>.Failure(notAnIssue);
         var comments = new List<RemoteIssueComment>();
         string? continuation = null;
         for (var page = 0; page < MaxCommentPages; page++)
@@ -97,7 +99,7 @@ public sealed partial class AzureDevOpsRemoteGitProviderAdapter
             var url = $"{workItemApi}/comments?$top={CommentPageSize}&api-version={CommentsApiVersion}"
                 + (continuation is null ? string.Empty : $"&continuationToken={Uri.EscapeDataString(continuation)}");
             using var commentsResp = await http.GetAsync(url, ct);
-            if (!commentsResp.IsSuccessStatusCode)
+            if (!Answered(commentsResp))
                 return RemoteIssueResult<RemoteIssue>.Failure(ReadRefusal(commentsResp.StatusCode));
             using var commentsDoc = JsonDocument.Parse(await commentsResp.Content.ReadAsStringAsync(ct));
             if (commentsDoc.RootElement.TryGetProperty("comments", out var list) && list.ValueKind == JsonValueKind.Array)
@@ -136,7 +138,7 @@ public sealed partial class AzureDevOpsRemoteGitProviderAdapter
         var project = Uri.EscapeDataString(scope.Owner);
         using var wiqlResp = await http.PostAsJsonAsync(
             Versioned($"{scope.ApiBase}/{project}/_apis/wit/wiql", $"$top={top}"), new { query = Wiql(scope, query) }, ct);
-        if (!wiqlResp.IsSuccessStatusCode)
+        if (!Answered(wiqlResp))
             return RemoteIssueResult<RemoteIssuePage>.Failure(ReadRefusal(wiqlResp.StatusCode));
 
         using var wiqlDoc = JsonDocument.Parse(await wiqlResp.Content.ReadAsStringAsync(ct));
@@ -149,7 +151,7 @@ public sealed partial class AzureDevOpsRemoteGitProviderAdapter
 
         using var batchResp = await http.PostAsJsonAsync(
             Versioned($"{scope.ApiBase}/{project}/_apis/wit/workitemsbatch"), new { ids = pageIds, fields = ListedFields }, ct);
-        if (!batchResp.IsSuccessStatusCode)
+        if (!Answered(batchResp))
             return RemoteIssueResult<RemoteIssuePage>.Failure(ReadRefusal(batchResp.StatusCode));
 
         using var batchDoc = JsonDocument.Parse(await batchResp.Content.ReadAsStringAsync(ct));
@@ -184,10 +186,29 @@ public sealed partial class AzureDevOpsRemoteGitProviderAdapter
         ApplyHeaders(http, provider);
         using var resp = await http.PostAsJsonAsync(
             $"{WorkItemApi(issue)}/comments?api-version={CommentsApiVersion}", new { text = TextToHtml(body) }, ct);
-        return resp.IsSuccessStatusCode
+        return Answered(resp)
             ? new RemoteIssueCommentResult(true, issue.WebUrl, null)
             : new RemoteIssueCommentResult(false, null, $"The comment was refused (HTTP {(int)resp.StatusCode}).");
     }
+
+    public override async Task<string?> CheckIssueAsync(
+        HttpClient http, RemoteProvider provider, RemoteIssueRef issue, CancellationToken ct)
+    {
+        ApplyHeaders(http, provider);
+        using var resp = await http.GetAsync(Versioned(WorkItemApi(issue), "fields=System.WorkItemType"), ct);
+        if (!Answered(resp))
+            return ReadRefusal(resp.StatusCode);
+        using var doc = JsonDocument.Parse(await resp.Content.ReadAsStringAsync(ct));
+        return NotAnIssue(Obj(doc.RootElement, "fields"));
+    }
+
+    /// <summary>A rejected token is answered 203 with the sign-in page, which is not an answer.</summary>
+    private bool Answered(HttpResponseMessage resp) => resp.IsSuccessStatusCode && !RejectsCredentials(resp.StatusCode);
+
+    private static string? NotAnIssue(JsonElement fields)
+        => ReadString(fields, "System.WorkItemType") is { } type && IssueTypes.Contains(type, StringComparer.OrdinalIgnoreCase)
+            ? null
+            : "That work item is not a User Story or a Bug.";
 
     private static JsonElement Obj(JsonElement element, string property)
         => element.ValueKind == JsonValueKind.Object && element.TryGetProperty(property, out var child) ? child : default;

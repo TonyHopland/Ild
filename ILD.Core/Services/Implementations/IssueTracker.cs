@@ -30,7 +30,9 @@ public sealed class IssueTracker : IIssueTracker
     public async Task<IssueUrlCheck> CheckUrlAsync(Guid? repositoryId, string url, CancellationToken ct = default)
     {
         var resolved = await ResolveAsync(repositoryId, url);
-        return resolved.Error is not null ? new(null, resolved.Error) : new(resolved.Issue!.WebUrl, null);
+        if (resolved.Error is not null) return new(null, resolved.Error);
+        var problem = await CheckIssueAsync(resolved, url, ct);
+        return problem is not null ? new(null, problem) : new(resolved.Issue!.WebUrl, null);
     }
 
     public async Task<RemoteIssueResult<RemoteIssue>> GetAsync(Guid? repositoryId, string issueUrl, CancellationToken ct = default)
@@ -75,12 +77,27 @@ public sealed class IssueTracker : IIssueTracker
         if (resolved.Error is not null) return new RemoteIssueCommentResult(false, null, resolved.Error);
         try
         {
+            if (await resolved.Adapter!.CheckIssueAsync(_http, resolved.Provider!, resolved.Issue!, ct) is { } problem)
+                return new RemoteIssueCommentResult(false, null, problem);
             return await resolved.Adapter!.CreateIssueCommentAsync(_http, resolved.Provider!, resolved.Issue!, body, ct);
         }
         catch (Exception ex) when (ex is HttpRequestException or JsonException or TaskCanceledException && !ct.IsCancellationRequested)
         {
             _log.LogWarning(ex, "Commenting on issue {IssueUrl} failed", issueUrl);
             return new RemoteIssueCommentResult(false, null, ProviderFailed);
+        }
+    }
+
+    private async Task<string?> CheckIssueAsync(Resolved resolved, string url, CancellationToken ct)
+    {
+        try
+        {
+            return await resolved.Adapter!.CheckIssueAsync(_http, resolved.Provider!, resolved.Issue!, ct);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or JsonException or TaskCanceledException && !ct.IsCancellationRequested)
+        {
+            _log.LogWarning(ex, "Checking issue {IssueUrl} failed", url);
+            return ProviderFailed;
         }
     }
 

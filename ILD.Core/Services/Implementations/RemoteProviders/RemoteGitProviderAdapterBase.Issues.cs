@@ -12,8 +12,6 @@ namespace ILD.Core.Services.Implementations.RemoteProviders;
 /// <summary>Issue access for the Gitea-shaped REST surface GitHub and Forgejo share.</summary>
 public abstract partial class RemoteGitProviderAdapterBase
 {
-    private const int IssueCommentPageSize = 100;
-    private const int MaxIssueCommentPages = 10;
     private const string IssuesPathSegment = "issues";
 
     [GeneratedRegex(@"^(?!\.+/)[A-Za-z0-9_.-]+/(?!\.+$)[A-Za-z0-9_.-]+$")]
@@ -59,22 +57,15 @@ public abstract partial class RemoteGitProviderAdapterBase
         using var doc = JsonDocument.Parse(await resp.Content.ReadAsStringAsync(ct));
         var root = doc.RootElement;
         if (root.TryGetProperty("pull_request", out var pull) && pull.ValueKind == JsonValueKind.Object)
-            return RemoteIssueResult<RemoteIssue>.Failure("That is a pull request, not an issue.");
+            return RemoteIssueResult<RemoteIssue>.Failure(PullRequestRefusal);
 
-        var comments = new List<RemoteIssueComment>();
-        for (var page = 1; page <= MaxIssueCommentPages; page++)
-        {
-            using var commentsResp = await http.GetAsync(
-                $"{issueApi}/comments?per_page={IssueCommentPageSize}&limit={IssueCommentPageSize}&page={page}", ct);
-            if (!commentsResp.IsSuccessStatusCode)
-                return RemoteIssueResult<RemoteIssue>.Failure(ReadRefusal(commentsResp.StatusCode));
-            using var commentsDoc = JsonDocument.Parse(await commentsResp.Content.ReadAsStringAsync(ct));
-            if (commentsDoc.RootElement.ValueKind != JsonValueKind.Array) break;
-            foreach (var c in commentsDoc.RootElement.EnumerateArray())
-                comments.Add(new RemoteIssueComment(
-                    IssueId(c), IssueLogin(c, "user"), IssueDate(c, "created_at"), ReadString(c, "body") ?? string.Empty, ReadString(c, "html_url")));
-            if (commentsDoc.RootElement.GetArrayLength() < IssueCommentPageSize) break;
-        }
+        var commentItems = await ReadAllPagesAsync(http, $"{issueApi}/comments");
+        if (commentItems is null)
+            return RemoteIssueResult<RemoteIssue>.Failure("The issue's comments could not be read in full.");
+        var comments = commentItems
+            .Select(c => new RemoteIssueComment(
+                IssueId(c), IssueLogin(c, "user"), IssueDate(c, "created_at"), ReadString(c, "body") ?? string.Empty, ReadString(c, "html_url")))
+            .ToList();
 
         return RemoteIssueResult<RemoteIssue>.Success(new RemoteIssue(
             issue.Number,
@@ -99,7 +90,7 @@ public abstract partial class RemoteGitProviderAdapterBase
             return RemoteIssueResult<RemoteIssuePage>.Failure(ReadRefusal(resp.StatusCode));
 
         using var doc = JsonDocument.Parse(await resp.Content.ReadAsStringAsync(ct));
-        return RemoteIssueResult<RemoteIssuePage>.Success(ReadIssuePage(doc.RootElement, query));
+        return RemoteIssueResult<RemoteIssuePage>.Success(ReadIssuePage(doc.RootElement, query, NextPageOffered(resp)));
     }
 
     public virtual async Task<RemoteIssueCommentResult> CreateIssueCommentAsync(
@@ -120,6 +111,25 @@ public abstract partial class RemoteGitProviderAdapterBase
         }
     }
 
+    public virtual async Task<string?> CheckIssueAsync(
+        HttpClient http, RemoteProvider provider, RemoteIssueRef issue, CancellationToken ct)
+    {
+        ApplyHeaders(http, provider);
+        using var resp = await http.GetAsync(IssueApi(issue), ct);
+        if (!resp.IsSuccessStatusCode)
+            return ReadRefusal(resp.StatusCode);
+        using var doc = JsonDocument.Parse(await resp.Content.ReadAsStringAsync(ct));
+        return doc.RootElement.TryGetProperty("pull_request", out var pull) && pull.ValueKind == JsonValueKind.Object
+            ? PullRequestRefusal
+            : null;
+    }
+
+    protected const string PullRequestRefusal = "That is a pull request, not an issue.";
+
+    /// <summary>Whether the forge says another page follows, by its <c>Link</c> header when it sends one.</summary>
+    protected static bool? NextPageOffered(HttpResponseMessage resp)
+        => resp.Headers.TryGetValues("Link", out var values) ? HasNextPage(string.Join(",", values)) : null;
+
     /// <summary>The query string that lists a tracker's issues in <paramref name="query"/>'s page.</summary>
     protected virtual string IssueListQuery(RemoteIssueQuery query)
     {
@@ -138,7 +148,7 @@ public abstract partial class RemoteGitProviderAdapterBase
     /// <summary>
     /// Rows from an array of issues. A pull request the forge lists beside the issues is not one, so it is left out.
     /// </summary>
-    protected static RemoteIssuePage ReadIssuePage(JsonElement issues, RemoteIssueQuery query)
+    protected static RemoteIssuePage ReadIssuePage(JsonElement issues, RemoteIssueQuery query, bool? nextPageOffered = null)
     {
         var rows = new List<RemoteIssueSummary>();
         var count = 0;
@@ -159,7 +169,7 @@ public abstract partial class RemoteGitProviderAdapterBase
                     item.TryGetProperty("comments", out var c) && c.ValueKind == JsonValueKind.Number ? c.GetInt32() : 0));
             }
         }
-        return new RemoteIssuePage(rows, count >= query.PageSize);
+        return new RemoteIssuePage(rows, nextPageOffered ?? count >= query.PageSize);
     }
 
     protected static string IssueApi(RemoteIssueRef issue)

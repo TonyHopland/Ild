@@ -87,6 +87,12 @@ public interface IRemoteGitProviderAdapter
     RemoteIssueRef? TryParseIssueUrl(RemoteProvider provider, Uri issueUri, ResolvedRemoteRepository home);
 
     /// <summary>
+    /// Null when the issue exists, is readable and is an issue (not a pull request, and on Azure DevOps a User Story or
+    /// Bug); otherwise why not.
+    /// </summary>
+    Task<string?> CheckIssueAsync(HttpClient http, RemoteProvider provider, RemoteIssueRef issue, CancellationToken ct);
+
+    /// <summary>
     /// The tracker to list: <paramref name="home"/>'s own when <paramref name="scope"/> is null, otherwise another
     /// repository (<c>owner/repo</c>) or, on Azure DevOps, another project of the same organisation. Null when
     /// <paramref name="scope"/> is not a name this provider's trackers have.

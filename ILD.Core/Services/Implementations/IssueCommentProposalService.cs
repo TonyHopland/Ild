@@ -76,7 +76,7 @@ public sealed class IssueCommentProposalService : IIssueCommentProposalService
         }
         catch
         {
-            await _proposals.RevertToStaleAsync(id, null, CancellationToken.None);
+            await _proposals.RevertToStaleAsync(id, "Posting failed unexpectedly. Nothing is known to have been posted.", CancellationToken.None);
             await _notifier.IssueCommentProposalsChangedAsync(proposal.WorkItemId);
             throw;
         }

@@ -50,6 +50,7 @@ public sealed class AgentIssueEndpointsTests : IDisposable
         _db.Context.SaveChanges();
 
         var notifier = new Mock<IWorkItemNotifier>().Object;
+        _http.Map(u => System.Text.RegularExpressions.Regex.IsMatch(u, @"/repos/[^/]+/[^/]+/issues/\d+$"), () => """{"number":1,"state":"open"}""");
         var linkStore = new WorkItemIssueLinkStore(_db.Context);
         var commentStore = new IssueCommentProposalStore(_db.Context);
         _tracker = new IssueTracker(_db.Providers, [new GitHubRemoteGitProviderAdapter()], new HttpClient(_http));
@@ -119,6 +120,7 @@ public sealed class AgentIssueEndpointsTests : IDisposable
     public async Task get_issue_refuses_an_item_with_no_linked_issue_and_says_how_to_read_one_anyway()
     {
         var id = await MakeItemAsync();
+        await PointRunAtAsync(_runId, id);
 
         var result = await As(_runId).GetIssue(_tracker, workItemId: id, cancellationToken: Ct);
 
@@ -147,16 +149,77 @@ public sealed class AgentIssueEndpointsTests : IDisposable
         var own = await MakeItemAsync(Issue);
         var someoneElses = await MakeItemAsync(Issue);
         await PointRunAtAsync(_runId, own);
+        var calls = _http.Calls.Count;
 
         var refused = await As(_runId).ProposeIssueComment(someoneElses, new AgentIssueCommentProposalRequest { Body = "hello" }, _comments, Ct);
         var accepted = await As(_runId).ProposeIssueComment(own, new AgentIssueCommentProposalRequest { Body = "hello" }, _comments, Ct);
 
         Assert.Equal(403, Assert.IsAssignableFrom<ObjectResult>(refused).StatusCode);
-        Assert.Contains("its own work item", ErrorOf(refused));
+        Assert.Contains("another run", ErrorOf(refused));
         Assert.Equal(201, Assert.IsAssignableFrom<ObjectResult>(accepted).StatusCode);
         Assert.Contains("Nothing was posted", Json(((ObjectResult)accepted).Value).GetProperty("note").GetString());
         Assert.Empty(await new IssueCommentProposalStore(_db.Context).ListForWorkItemAsync(someoneElses, null, Ct));
-        Assert.Empty(_http.Calls);
+        Assert.Equal(calls, _http.Calls.Count);
+    }
+
+    [Fact]
+    public async Task A_run_cannot_read_the_linked_issue_of_another_runs_work_item()
+    {
+        var someoneElses = await MakeItemAsync(Issue);
+        var calls = _http.Calls.Count;
+
+        var result = await As(_runId).GetIssue(_tracker, workItemId: someoneElses, cancellationToken: Ct);
+
+        Assert.Equal(403, Assert.IsAssignableFrom<ObjectResult>(result).StatusCode);
+        Assert.Equal(calls, _http.Calls.Count);
+    }
+
+    [Fact]
+    public async Task A_grant_cannot_read_or_propose_on_a_work_item_it_cannot_reach()
+    {
+        var grant = new ExternalAgentGrant
+        {
+            Id = Guid.NewGuid(), Name = "ext", TokenHash = "h", CreatedBy = "ada", CreatedAt = DateTime.UtcNow,
+            ExpiresAt = DateTime.UtcNow.AddDays(1), Scope = ExternalAgentGrantScope.Full,
+        };
+        _db.Context.ExternalAgentGrants.Add(grant);
+        await _db.Context.SaveChangesAsync(Ct);
+        var id = await MakeItemAsync(Issue);
+        var controller = As(_runId);
+        controller.ControllerContext.HttpContext!.User = new System.Security.Claims.ClaimsPrincipal(new System.Security.Claims.ClaimsIdentity(
+            [
+                new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.Role, ILD.Api.Authentication.IldAuthentication.ExternalAgentRole),
+                new System.Security.Claims.Claim(ILD.Api.Authentication.IldAuthentication.SessionSourceClaim, "grant"),
+                new System.Security.Claims.Claim(ILD.Api.Authentication.IldAuthentication.SessionIdClaim, grant.Id.ToString()),
+                new System.Security.Claims.Claim(ILD.Api.Authentication.IldAuthentication.GrantScopeClaim, nameof(ExternalAgentGrantScope.Full)),
+            ],
+            "ILD", System.Security.Claims.ClaimTypes.Name, System.Security.Claims.ClaimTypes.Role));
+
+        var read = await controller.GetIssue(_tracker, workItemId: id, cancellationToken: Ct);
+        var proposed = await controller.ProposeIssueComment(id, new AgentIssueCommentProposalRequest { Body = "hello" }, _comments, Ct);
+
+        Assert.Equal(403, Assert.IsAssignableFrom<ObjectResult>(read).StatusCode);
+        Assert.Equal(403, Assert.IsAssignableFrom<ObjectResult>(proposed).StatusCode);
+        Assert.Empty(await new IssueCommentProposalStore(_db.Context).ListForWorkItemAsync(id, null, Ct));
+    }
+
+    [Fact]
+    public async Task get_issue_reads_an_issue_by_address_through_the_repository_and_needs_that_repository()
+    {
+        _http.MapMethod(HttpMethod.Get, u => u.EndsWith("/repos/o/tracker/issues/12", StringComparison.Ordinal),
+            () => """{"number":12,"title":"Crash","body":"b","state":"open","html_url":"https://github.com/o/tracker/issues/12","user":{"login":"alice"},"labels":[{"name":"bug"}]}""");
+        _http.MapMethod(HttpMethod.Get, u => u.Contains("/issues/12/comments?", StringComparison.Ordinal), () => "[]");
+
+        var read = await As(_runId).GetIssue(_tracker, issueUrl: Issue, repositoryId: _repositoryId.ToString(), cancellationToken: Ct);
+        var noRepository = await As(_runId).GetIssue(_tracker, issueUrl: Issue, cancellationToken: Ct);
+        var both = await As(_runId).GetIssue(_tracker, workItemId: "WI-1", issueUrl: Issue, cancellationToken: Ct);
+        var elsewhere = await As(_runId).GetIssue(_tracker, issueUrl: "https://other.test/o/tracker/issues/12", repositoryId: _repositoryId.ToString(), cancellationToken: Ct);
+
+        Assert.Equal("Crash", Json(Assert.IsType<OkObjectResult>(read).Value).GetProperty("title").GetString());
+        Assert.Equal(400, Assert.IsAssignableFrom<ObjectResult>(noRepository).StatusCode);
+        Assert.Equal(400, Assert.IsAssignableFrom<ObjectResult>(both).StatusCode);
+        Assert.Equal(422, Assert.IsAssignableFrom<ObjectResult>(elsewhere).StatusCode);
+        Assert.Contains("not on GitHub", ErrorOf(elsewhere));
     }
 
     [Fact]

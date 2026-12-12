@@ -366,17 +366,15 @@ function RunThread({
     view.run?.waitingRunNodeId,
   );
 
-  // About the work item's linked issue, not a step, so they sit in the thread of the run that made them
-  // and, for a chat's or another run's, in the current run's.
-  const issueCommentCards = (issueComments.proposals ?? [])
-    .filter((proposal) => isCurrent || proposal.createdByLoopRunId === runId)
-    .map((proposal) => (
-      <IssueCommentProposalCard
-        key={`icproposal:${proposal.id}`}
-        proposal={proposal}
-        onSettled={issueComments.refresh}
-      />
-    ));
+  // About the work item's linked issue, not a step, and the thread is the latest run's, so all of them show here:
+  // a chat's, a grant's and an earlier run's too, whether or not that run is still going.
+  const issueCommentCards = (issueComments.proposals ?? []).map((proposal) => (
+    <IssueCommentProposalCard
+      key={`icproposal:${proposal.id}`}
+      proposal={proposal}
+      onSettled={issueComments.refresh}
+    />
+  ));
 
   const isEmpty =
     issueCommentCards.length === 0 &&

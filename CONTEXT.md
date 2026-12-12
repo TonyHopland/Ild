@@ -43,7 +43,7 @@ The one issue on its repository's remote provider (GitHub, Forgejo or Azure DevO
 _Avoid_: ticket link, tracker item
 
 **Issue Comment Proposal**:
-An agent's suggested comment on a work item's **Linked Issue** (`propose_issue_comment`), posted only when a human approves it. Approval claims the proposal first, then posts; a failed post leaves it Stale with the error. It goes Stale when the link changes or is removed. A source has at most one pending per work item.
+An agent's suggested comment on a work item's **Linked Issue** (`propose_issue_comment`), posted only when a human approves it. Approval claims the proposal first, then posts; a failed post leaves it Stale with the error. It goes Stale when the link changes or is removed. A source has at most one pending per work item; a newer one from the same source marks the earlier Superseded.
 _Avoid_: issue reply, auto comment
 
 **Human Input Proposal**:
