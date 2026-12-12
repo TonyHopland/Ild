@@ -25,6 +25,7 @@ internal sealed class HttpPreviewHealthProbe(IHttpClientFactory httpClientFactor
         var clock = Stopwatch.StartNew();
         using var client = httpClientFactory.CreateClient(PreviewHealthProbeClient.Name);
         var probed = await ReachableHealthUrlAsync(host, healthUrl, worktreePath, cancellationToken);
+        var pause = timings.FirstHealthPollDelay < timings.HealthPollDelay ? timings.FirstHealthPollDelay : timings.HealthPollDelay;
         while (clock.Elapsed < timeout)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -44,7 +45,8 @@ internal sealed class HttpPreviewHealthProbe(IHttpClientFactory httpClientFactor
                 throw new InvalidOperationException($"Preview service '{serviceName}' exited with code {watched.Process.ExitCode} before it became healthy.");
             }
 
-            await Task.Delay(timings.HealthPollDelay, cancellationToken);
+            await Task.Delay(pause, cancellationToken);
+            pause = pause * 2 < timings.HealthPollDelay ? pause * 2 : timings.HealthPollDelay;
         }
 
         throw new InvalidOperationException(

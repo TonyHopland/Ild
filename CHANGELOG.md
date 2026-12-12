@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.30.0] - 2026-12-12
+
 ### Security
 
 - **Updated .NET to 10.0.16 and the image's Node to 26.15.0, which fix security issues in each.**
@@ -26,6 +28,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - **A proposed loop template change is saved with Approve and save, no longer a second Save beside the Loop Editor's own.**
+- **The example Develop loop lets the planner answer agents' questions it can settle before asking you, and retries a step whose agent crashed.**
 
 ### Fixed
 

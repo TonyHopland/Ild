@@ -917,12 +917,12 @@ export interface RunCheckRequestEntry {
   executionIds: string[];
 }
 
-/** A Check node or an agent's run_checks starting checks, at the event that records it. */
+/** A Check node, an agent's run_checks or a test command the agent typed starting checks, at the event that records it. */
 export interface RunCheckRequest {
   eventId: number;
   timestamp: string;
   /** Null when the record could not be read; `error` says why. */
-  source: "node" | "agent" | null;
+  source: "node" | "agent" | "command" | null;
   /** Why the record of this request could not be read; its checks are then empty. */
   error: string | null;
   checks: RunCheckRequestEntry[];

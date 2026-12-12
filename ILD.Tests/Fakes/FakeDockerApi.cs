@@ -119,6 +119,9 @@ internal sealed class FakeDockerApi : IAsyncDisposable
 
     public string? ContainerListBody { get; set; }
 
+    /// <summary>Containers whose inspection fails as Podman's does for one it is removing: a 500 that says there is no such container.</summary>
+    public HashSet<string> BeingRemoved { get; } = new(StringComparer.Ordinal);
+
     /// <summary>Whether the engine refuses every request, as one that has gone away would.</summary>
     public bool Down { get; set; }
 
@@ -436,6 +439,8 @@ internal sealed class FakeDockerApi : IAsyncDisposable
 
                 ("POST", ["containers", "create"]) => CreateContainer(request),
                 ("GET", ["containers", "json"]) => (200, _containers.Values.Where(c => (request.Param("all") is "true" or "1" || c.Running || c.Started) && Matches(request, c.Labels)).Select(c => new { Id = c.Name, Names = new[] { "/" + c.Name }, c.Labels }).ToList()),
+                ("GET", ["containers", var name, "json"]) when BeingRemoved.Contains(name) =>
+                    Failure(500, $"no container with ID {name} found in database: no such container"),
                 ("GET", ["containers", var name, "json"]) => InspectContainer(name),
                 ("GET", ["containers", var name, "stats"]) => !_containers.TryGetValue(name, out var measured) ? Failure(404, $"no such container: {name}") : StatsFailure is { } failure ? Failure(failure, "stats failed") : StatsAnswer(),
                 ("POST", ["containers", var name, "start"]) => StartContainer(name),
