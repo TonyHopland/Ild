@@ -47,5 +47,6 @@ Short records of architectural decisions that are **hard to reverse, surprising 
 | [0043](./0043-chats-are-woken-by-the-items-they-follow.md)                   | A chat follows work items and is woken, as a turn of its own, when they change                            |
 | [0044](./0044-run-agents-may-write-attachments-and-ild-records-who-uploaded-them.md) | Run agents may attach files to their work item; ILD records which ones, and an agent deletes only those |
 | [0045](./0045-test-commands-an-agent-types-go-through-the-check-cache.md) | The test commands an agent types go through the check cache by a `PATH` shim; direct runs past it are counted |
+| [0046](./0046-a-work-item-links-an-issue-and-agents-only-propose-comments.md) | A work item links one issue on its repository's provider; agents read issues through tools and only propose comments a human approves |
 
 New ADRs use the next sequential number; see the format in `.agents/skills/grill-with-docs/ADR-FORMAT.md`.
