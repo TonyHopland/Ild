@@ -15,7 +15,7 @@ A chat has a control level and a controlled list; a grant has the scopes Read on
 ## Settled points
 
 - Old values map as in [ADR-0047](0047-work-item-and-actor-permissions-are-ask-or-allow.md) "Settled points"; the migration is one-off and the old columns are dropped after it.
-- **Scope gates acts, and for grants also reads; it does not gate a chat's reads.** A chat keeps reading any item's worktree, preview and PR whatever its scope (ADR-0037, ADR-0038). A grant reads, and acts on, only items in its scope, as today (own items) and wider under `selected` or `all`. Outside its scope a grant can only ask, and cannot read. So chat level 1 and grant Full both map to scope `own` without taking reads from chats.
+- **Scope gates actions, never reads; reads stay exactly as today.** Every grant reads the backlog and work items, a read-only one included. A grant reaches a work item's preview, pull request and attachments only for items it created, whatever its scope, and never reads a worktree (ADR-0038). A chat reads any item, worktree included. Scope decides only whether an action follows the item's permissions (inside) or can only create a request (outside).
 - A grant's own items are those it created. Its expiry and revocation are unchanged (ADR-0037).
 - Defaults for a new chat: scope `own`, `createWorkItems` per the existing `AllowCreateWorkItems` default, every other actor permission `ask`. For a new grant: scope `own`, every actor permission `off` until the operator picks.
 - `answerRuns` covers answering the Human node and the halt controls (continue, with guidance, abandon) of a waiting run.
