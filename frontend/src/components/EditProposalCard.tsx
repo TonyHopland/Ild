@@ -177,13 +177,7 @@ export default function EditProposalCard({ proposal, onSettled }: EditProposalCa
 
       <ProposalDecision
         pending={proposal.status === "Pending"}
-        approve={async () => {
-          const approved = await workItemService.approveEditProposal(
-            proposal.workItemId,
-            proposal.id,
-          );
-          if (approved.error) throw new Error(approved.error);
-        }}
+        approve={() => workItemService.approveEditProposal(proposal.workItemId, proposal.id)}
         reject={(reason) =>
           workItemService.rejectEditProposal(proposal.workItemId, proposal.id, reason)
         }

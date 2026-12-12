@@ -2524,7 +2524,7 @@ public class AgentController : ControllerBase, IActionFilter
         if (body.Length > IssueCommentProposal.MaxBodyLength)
             return BadRequest(new { error = $"The comment is {body.Length:N0} / {IssueCommentProposal.MaxBodyLength:N0} characters; shorten it and propose it again." });
 
-        var result = await proposals.ProposeAsync(id, body, proposer.RunId, proposer.ChatSessionId, cancellationToken, proposer.GrantId);
+        var result = await proposals.ProposeAsync(id, body, proposer.RunId, proposer.ChatSessionId, proposer.GrantId, cancellationToken);
         return result.Outcome switch
         {
             IssueCommentProposalOutcome.Created => StatusCode(StatusCodes.Status201Created, new

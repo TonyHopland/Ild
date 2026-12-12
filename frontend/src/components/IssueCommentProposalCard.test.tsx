@@ -67,4 +67,18 @@ describe("IssueCommentProposalCard", () => {
 
     expect(container.textContent).toContain("Not posted. The provider request failed.");
   });
+
+  test("a superseded comment says a newer one replaced it and offers no decision", () => {
+    const { container } = render(
+      <IssueCommentProposalCard
+        proposal={makeProposal({ status: "Superseded" })}
+        onSettled={vi.fn()}
+      />,
+    );
+
+    expect(container.textContent).toContain(
+      "A newer suggestion from the same source replaced this one.",
+    );
+    expect(screen.queryByRole("button", { name: "Approve" })).toBeNull();
+  });
 });

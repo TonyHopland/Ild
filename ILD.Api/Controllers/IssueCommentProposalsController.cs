@@ -57,7 +57,7 @@ public class IssueCommentProposalsController : ControllerBase
     }
 
     [HttpPost("{id:guid}/reject")]
-    public async Task<IActionResult> Reject(Guid id, [FromBody] RejectEditProposalRequest request, CancellationToken ct)
+    public async Task<IActionResult> Reject(Guid id, [FromBody] RejectIssueCommentRequest request, CancellationToken ct)
     {
         var result = await _service.RejectAsync(id, request.Reason, DecidedBy, ct);
         return result.Outcome == IssueCommentDecisionOutcome.Rejected ? Ok(View(result.Proposal!)) : DecisionRefused(result);
@@ -87,4 +87,11 @@ public class IssueCommentProposalsController : ControllerBase
         createdByChatSessionId = p.CreatedByChatSessionId,
         createdByExternalGrantId = p.CreatedByExternalGrantId,
     };
+}
+
+/// <summary>The optional reason a person gives for rejecting a suggested comment.</summary>
+public sealed class RejectIssueCommentRequest
+{
+    [System.ComponentModel.DataAnnotations.StringLength(2000)]
+    public string? Reason { get; set; }
 }

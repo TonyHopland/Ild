@@ -12,7 +12,7 @@ public interface IIssueCommentProposalService
 {
     /// <summary>Store a suggestion from the given run, chat or external-agent grant for the work item's linked issue.</summary>
     Task<IssueCommentProposalResult> ProposeAsync(
-        string workItemId, string body, Guid? runId, Guid? chatSessionId, CancellationToken ct, Guid? externalGrantId = null);
+        string workItemId, string body, Guid? runId, Guid? chatSessionId, Guid? externalGrantId, CancellationToken ct);
 
     /// <summary>
     /// Claim a pending suggestion, then post its body exactly as proposed under the provider's credentials.

@@ -143,7 +143,7 @@ public sealed partial class AzureDevOpsRemoteGitProviderAdapter
 
         using var wiqlDoc = JsonDocument.Parse(await wiqlResp.Content.ReadAsStringAsync(ct));
         var ids = wiqlDoc.RootElement.TryGetProperty("workItems", out var found) && found.ValueKind == JsonValueKind.Array
-            ? found.EnumerateArray().Select(w => w.TryGetProperty("id", out var id) ? id.GetInt32() : 0).Where(id => id > 0).ToList()
+            ? found.EnumerateArray().Select(w => ReadWorkItemId(w)).Where(id => id > 0).ToList()
             : [];
         var pageIds = ids.Skip(skip).Take(query.PageSize).ToList();
         var hasMore = ids.Count > skip + query.PageSize;
@@ -157,9 +157,10 @@ public sealed partial class AzureDevOpsRemoteGitProviderAdapter
         using var batchDoc = JsonDocument.Parse(await batchResp.Content.ReadAsStringAsync(ct));
         var rows = batchDoc.RootElement.TryGetProperty(CollectionProperty, out var items) && items.ValueKind == JsonValueKind.Array
             ? items.EnumerateArray()
+                .Where(item => ReadWorkItemId(item) > 0)
                 .Select(item =>
                 {
-                    var id = item.GetProperty("id").GetInt32();
+                    var id = ReadWorkItemId(item);
                     var fields = Obj(item, "fields");
                     return (Id: id, Row: new RemoteIssueSummary(
                         id.ToString(System.Globalization.CultureInfo.InvariantCulture),
@@ -209,6 +210,11 @@ public sealed partial class AzureDevOpsRemoteGitProviderAdapter
         => ReadString(fields, "System.WorkItemType") is { } type && IssueTypes.Contains(type, StringComparer.OrdinalIgnoreCase)
             ? null
             : "That work item is not a User Story or a Bug.";
+
+    private static int ReadWorkItemId(JsonElement element)
+        => element.ValueKind == JsonValueKind.Object && element.TryGetProperty("id", out var id) && id.ValueKind == JsonValueKind.Number && id.TryGetInt32(out var value)
+            ? value
+            : 0;
 
     private static JsonElement Obj(JsonElement element, string property)
         => element.ValueKind == JsonValueKind.Object && element.TryGetProperty(property, out var child) ? child : default;

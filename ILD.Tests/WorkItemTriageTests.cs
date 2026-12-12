@@ -1,3 +1,4 @@
+using ILD.Tests.Fakes;
 using ILD.Core.Services.RunHosts.Local;
 using ILD.Core.Services.Implementations;
 using ILD.Core.Services.Interfaces;
@@ -29,7 +30,7 @@ public sealed class WorkItemTriageTests : IDisposable
             new Mock<IEventLogService>().Object,
             _db.LoopRuns,
             _db.ServerClient,
-            _db.ServerOptions, TestActors.Instance, runHost: LocalRunHost.Shared);
+            _db.ServerOptions, TestActors.Instance, runHost: LocalRunHost.Shared, issueLinks: NoIssueLinks.Instance);
     }
 
     public void Dispose() => _db.Dispose();

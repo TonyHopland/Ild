@@ -1,3 +1,4 @@
+using ILD.Tests.Fakes;
 using ILD.Core.Services.RunHosts.Local;
 using ILD.Api.Controllers;
 using ILD.Core.Services.Implementations;
@@ -61,7 +62,7 @@ public class WorkItemsControllerTransitionTests
             db.LoopRuns,
             db.ServerClient,
             db.ServerOptions, TestActors.Instance,
-            engine: new Mock<ILoopEngine>().Object, runHost: LocalRunHost.Shared);
+            engine: new Mock<ILoopEngine>().Object, runHost: LocalRunHost.Shared, issueLinks: NoIssueLinks.Instance);
 
         var controller = TestActors.SignedIn(new WorkItemsController(
             mgr,

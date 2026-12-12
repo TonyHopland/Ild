@@ -159,6 +159,7 @@ public class IssueTrackerTests : IDisposable
         Assert.Contains("labels=bug", url);
         Assert.Contains("page=2", url);
         Assert.Contains("per_page=50", url);
+        Assert.DoesNotContain("limit=", url);
     }
 
     [Fact]
@@ -239,6 +240,7 @@ public class IssueTrackerTests : IDisposable
         Assert.Contains("type=issues", listUrl);
         Assert.Contains("state=closed", listUrl);
         Assert.Contains("q=crash", listUrl);
+        Assert.Contains("limit=30", listUrl);
     }
 
     [Fact]
@@ -431,5 +433,20 @@ public class IssueTrackerTests : IDisposable
 
         Assert.False(posted.Ok);
         Assert.Contains("HTTP 203", posted.Message);
+    }
+
+    [Fact]
+    public async Task Azure_DevOps_rows_without_a_readable_id_are_left_out_instead_of_failing_the_list()
+    {
+        var handler = new RoutingHttpHandler()
+            .Map(u => u.Contains("/_apis/wit/wiql?", StringComparison.Ordinal), () => """{"workItems":[{"id":42},{"url":"x"},{"id":"n"}]}""")
+            .Map(u => u.Contains("/_apis/wit/workitemsbatch?", StringComparison.Ordinal), () => """
+                {"value":[{"fields":{"System.Title":"No id"}},{"id":42,"fields":{"System.Title":"First","System.State":"Active"}}]}
+                """);
+        var tracker = Tracker(handler, "AzureDevOps", "https://dev.azure.com", "https://dev.azure.com/contoso/proj/_git/main-repo");
+
+        var listed = await tracker.ListAsync(_repositoryId, null, new RemoteIssueQuery("open", [], null, 1, 30), TestContext.Current.CancellationToken);
+
+        Assert.Equal("42", Assert.Single(listed.Value!.Issues).Number);
     }
 }

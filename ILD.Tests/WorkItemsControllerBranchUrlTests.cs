@@ -1,3 +1,4 @@
+using ILD.Tests.Fakes;
 using ILD.Core.Services.RunHosts.Local;
 using ILD.Api.Controllers;
 using ILD.Core.Services.Implementations;
@@ -109,7 +110,7 @@ public class WorkItemsControllerBranchUrlTests
             db.LoopRuns,
             db.ServerClient,
             db.ServerOptions, TestActors.Instance,
-            engine: new Mock<ILoopEngine>().Object, runHost: LocalRunHost.Shared);
+            engine: new Mock<ILoopEngine>().Object, runHost: LocalRunHost.Shared, issueLinks: NoIssueLinks.Instance);
 
         var id = await mgr.CreateWorkItemAsync(TestActors.Human, "Link me", "", repo.Id);
         var worktree = Path.Combine(Path.GetTempPath(), "ild-link-" + Guid.NewGuid().ToString("N"));

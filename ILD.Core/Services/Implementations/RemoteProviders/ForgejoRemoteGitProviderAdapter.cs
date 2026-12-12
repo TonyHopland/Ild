@@ -23,6 +23,7 @@ public sealed class ForgejoRemoteGitProviderAdapter : RemoteGitProviderAdapterBa
 
     protected override string IssueListQuery(RemoteIssueQuery query)
         => base.IssueListQuery(query)
+            + $"&limit={query.PageSize}"
             + "&type=issues"
             + (string.IsNullOrWhiteSpace(query.Text) ? string.Empty : $"&q={Uri.EscapeDataString(query.Text.Trim())}");
 

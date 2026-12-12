@@ -57,9 +57,9 @@ public sealed class AgentIssueEndpointsTests : IDisposable
         var links = new IssueLinkService(_tracker, linkStore, commentStore, notifier, new WorkItemIssueLinkLocks());
         _manager = new WorkItemManager(
             new Mock<IRepositoryManager>().Object, _db.Providers, new Mock<IEventLogService>().Object, _db.LoopRuns,
-            _db.ServerClient, _db.ServerOptions, TestActors.Instance, runHost: LocalRunHost.Shared,
-            notifier: notifier, issueLinks: links, issueLinkStore: linkStore, issueCommentProposals: commentStore);
-        _comments = new IssueCommentProposalService(commentStore, _manager, linkStore, links, _tracker, notifier);
+            _db.ServerClient, _db.ServerOptions, TestActors.Instance, runHost: LocalRunHost.Shared, issueLinks: links,
+            notifier: notifier);
+        _comments = new IssueCommentProposalService(commentStore, _manager, links, _tracker, notifier);
         _sessions = AgentSessions.Resolver(_db, _manager);
         _editProposals = new WorkItemEditProposalService(_manager, _sessions, new Mock<IChatNotifier>().Object, links);
 

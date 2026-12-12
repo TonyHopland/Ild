@@ -364,8 +364,8 @@ export const workItemService = {
   approveEditProposal: async (
     id: string,
     proposalId: string,
-  ): Promise<{ proposal: WorkItemEditProposal; workItem: WorkItem; error?: string | null }> => {
-    return api.post<{ proposal: WorkItemEditProposal; workItem: WorkItem; error?: string | null }>(
+  ): Promise<{ proposal: WorkItemEditProposal; workItem: WorkItem }> => {
+    return api.post<{ proposal: WorkItemEditProposal; workItem: WorkItem }>(
       `/workitems/${id}/edit-proposals/${proposalId}/approve`,
       {},
     );

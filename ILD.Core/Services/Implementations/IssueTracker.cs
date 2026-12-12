@@ -31,7 +31,7 @@ public sealed class IssueTracker : IIssueTracker
     {
         var resolved = await ResolveAsync(repositoryId, url);
         if (resolved.Error is not null) return new(null, resolved.Error);
-        var problem = await CheckIssueAsync(resolved, url, ct);
+        var problem = await GuardedAsync(() => resolved.Adapter!.CheckIssueAsync(_http, resolved.Provider!, resolved.Issue!, ct), ProviderFailed, $"Checking issue {url}", ct);
         return problem is not null ? new(null, problem) : new(resolved.Issue!.WebUrl, null);
     }
 
@@ -39,15 +39,9 @@ public sealed class IssueTracker : IIssueTracker
     {
         var resolved = await ResolveAsync(repositoryId, issueUrl);
         if (resolved.Error is not null) return RemoteIssueResult<RemoteIssue>.Failure(resolved.Error);
-        try
-        {
-            return await resolved.Adapter!.GetIssueAsync(_http, resolved.Provider!, resolved.Issue!, ct);
-        }
-        catch (Exception ex) when (ex is HttpRequestException or JsonException or TaskCanceledException && !ct.IsCancellationRequested)
-        {
-            _log.LogWarning(ex, "Reading issue {IssueUrl} failed", issueUrl);
-            return RemoteIssueResult<RemoteIssue>.Failure(ProviderFailed);
-        }
+        return await GuardedAsync(
+            () => resolved.Adapter!.GetIssueAsync(_http, resolved.Provider!, resolved.Issue!, ct),
+            RemoteIssueResult<RemoteIssue>.Failure(ProviderFailed), $"Reading issue {issueUrl}", ct);
     }
 
     public async Task<RemoteIssueResult<RemoteIssuePage>> ListAsync(
@@ -60,44 +54,34 @@ public sealed class IssueTracker : IIssueTracker
         if (adapter.TryResolveIssueScope(home, scope) is not { } tracker)
             return RemoteIssueResult<RemoteIssuePage>.Failure(
                 $"'{scope}' is not a tracker on {provider.Name}, the provider of {repository.Name}. Name another repository as owner/repo, or on Azure DevOps a project of the same organisation.");
-        try
-        {
-            return await adapter.ListIssuesAsync(_http, provider, tracker, query, ct);
-        }
-        catch (Exception ex) when (ex is HttpRequestException or JsonException or TaskCanceledException && !ct.IsCancellationRequested)
-        {
-            _log.LogWarning(ex, "Listing issues for repository {RepositoryId} failed", repositoryId);
-            return RemoteIssueResult<RemoteIssuePage>.Failure(ProviderFailed);
-        }
+        return await GuardedAsync(
+            () => adapter.ListIssuesAsync(_http, provider, tracker, query, ct),
+            RemoteIssueResult<RemoteIssuePage>.Failure(ProviderFailed), $"Listing issues for repository {repositoryId}", ct);
     }
 
     public async Task<RemoteIssueCommentResult> CommentAsync(Guid? repositoryId, string issueUrl, string body, CancellationToken ct = default)
     {
         var resolved = await ResolveAsync(repositoryId, issueUrl);
         if (resolved.Error is not null) return new RemoteIssueCommentResult(false, null, resolved.Error);
-        try
+        return await GuardedAsync(async () =>
         {
             if (await resolved.Adapter!.CheckIssueAsync(_http, resolved.Provider!, resolved.Issue!, ct) is { } problem)
                 return new RemoteIssueCommentResult(false, null, problem);
             return await resolved.Adapter!.CreateIssueCommentAsync(_http, resolved.Provider!, resolved.Issue!, body, ct);
-        }
-        catch (Exception ex) when (ex is HttpRequestException or JsonException or TaskCanceledException && !ct.IsCancellationRequested)
-        {
-            _log.LogWarning(ex, "Commenting on issue {IssueUrl} failed", issueUrl);
-            return new RemoteIssueCommentResult(false, null, ProviderFailed);
-        }
+        }, new RemoteIssueCommentResult(false, null, ProviderFailed), $"Commenting on issue {issueUrl}", ct);
     }
 
-    private async Task<string?> CheckIssueAsync(Resolved resolved, string url, CancellationToken ct)
+    /// <summary>A provider that cannot be reached or answers with something unreadable is an answer for the agent, not a fault.</summary>
+    private async Task<T> GuardedAsync<T>(Func<Task<T>> call, T failed, string what, CancellationToken ct)
     {
         try
         {
-            return await resolved.Adapter!.CheckIssueAsync(_http, resolved.Provider!, resolved.Issue!, ct);
+            return await call();
         }
         catch (Exception ex) when (ex is HttpRequestException or JsonException or TaskCanceledException && !ct.IsCancellationRequested)
         {
-            _log.LogWarning(ex, "Checking issue {IssueUrl} failed", url);
-            return ProviderFailed;
+            _log.LogWarning(ex, "{What} failed", what);
+            return failed;
         }
     }
 

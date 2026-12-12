@@ -84,15 +84,8 @@ public sealed class WorkItemEditProposalService : IWorkItemEditProposalService
     {
         if (proposed is null) return (null, null);
         if (await _workItems.GetWorkItemAsync(workItemId) is not { } workItem) return (null, (true, string.Empty));
-        var current = await _issueLinks.GetAsync(workItemId, ct);
-        if (string.IsNullOrWhiteSpace(proposed))
-            return current is null
-                ? (null, (false, "This work item has no linked issue, so there is nothing to remove."))
-                : (string.Empty, null);
-
-        var check = await _issueLinks.ValidateAsync(workItem.RepositoryId, proposed, ct);
-        if (check.Error is { } error) return (null, (false, error));
-        return check.Url == current ? (null, (false, "This work item is already linked to that issue.")) : (check.Url, null);
+        var check = await _issueLinks.CheckProposedAsync(workItemId, workItem.RepositoryId, proposed, ct);
+        return check.Error is { } error ? (null, (false, error)) : (check.Url, null);
     }
 
     private static WorkItemEditProposalResult Invalid(string? error) => new(WorkItemEditProposalOutcome.Invalid, error);

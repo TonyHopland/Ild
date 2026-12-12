@@ -137,7 +137,6 @@ public abstract partial class RemoteGitProviderAdapterBase
         {
             $"state={query.State}",
             $"per_page={query.PageSize}",
-            $"limit={query.PageSize}",
             $"page={query.Page}",
         };
         if (query.Labels.Count > 0)

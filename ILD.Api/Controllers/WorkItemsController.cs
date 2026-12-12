@@ -403,11 +403,11 @@ public class WorkItemsController : ControllerBase
     /// </summary>
     [HttpGet("issue-url-check")]
     public async Task<IActionResult> CheckIssueUrl(
-        [FromQuery] string? url, [FromQuery] string? repositoryId, [FromServices] IIssueLinkService issueLinks, CancellationToken cancellationToken)
+        [FromQuery] string? url, [FromQuery] string? repositoryId, [FromServices] IIssueTracker tracker, CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(url) || !Guid.TryParse(repositoryId, out var repository))
             return BadRequest(new { error = "url and repositoryId are required." });
-        return Ok(new { error = (await issueLinks.ValidateAsync(repository, url, cancellationToken)).Error });
+        return Ok(new { error = (await tracker.CheckUrlAsync(repository, url, cancellationToken)).Error });
     }
 
     /// <summary>
@@ -800,7 +800,7 @@ public class WorkItemsController : ControllerBase
             {
                 case EditProposalDecisionOutcome.Applied:
                     await HintProposingChatsAsync(id, chatNotifier, cancellationToken);
-                    return Ok(new { proposal = result.Proposal, workItem = result.WorkItem, error = result.Error });
+                    return Ok(new { proposal = result.Proposal, workItem = result.WorkItem });
                 case EditProposalDecisionOutcome.Stale:
                     await HintProposingChatsAsync(id, chatNotifier, cancellationToken);
                     return Conflict(new

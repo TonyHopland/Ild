@@ -78,6 +78,12 @@ export default function IssueCommentProposalCard({
         </p>
       )}
 
+      {proposal.status === "Superseded" && (
+        <p className="proposal-reason">
+          Not posted. A newer suggestion from the same source replaced this one.
+        </p>
+      )}
+
       {proposal.status === "Stale" && (
         <p className="proposal-reason">
           Not posted.{" "}
