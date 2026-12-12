@@ -2286,56 +2286,6 @@ namespace ILD.Data.Migrations
                     b.ToTable("UserSessions");
                 });
 
-            modelBuilder.Entity("ILD.Data.Entities.WorkItemEditProposalIssueLink", b =>
-                {
-                    b.Property<Guid>("ProposalId")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("uuid");
-
-                    b.Property<string>("ProposedIssueUrl")
-                        .IsRequired()
-                        .HasMaxLength(2048)
-                        .HasColumnType("character varying(2048)");
-
-                    b.Property<string>("SnapshotIssueUrl")
-                        .HasMaxLength(2048)
-                        .HasColumnType("character varying(2048)");
-
-                    b.Property<string>("WorkItemId")
-                        .IsRequired()
-                        .HasMaxLength(128)
-                        .HasColumnType("character varying(128)");
-
-                    b.HasKey("ProposalId");
-
-                    b.HasIndex("WorkItemId");
-
-                    b.ToTable("WorkItemEditProposalIssueLinks");
-                });
-
-            modelBuilder.Entity("ILD.Data.Entities.WorkItemIssueLink", b =>
-                {
-                    b.Property<string>("WorkItemId")
-                        .HasMaxLength(128)
-                        .HasColumnType("character varying(128)");
-
-                    b.Property<string>("IssueUrl")
-                        .IsRequired()
-                        .HasMaxLength(2048)
-                        .HasColumnType("character varying(2048)");
-
-                    b.Property<DateTime>("UpdatedAt")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<string>("UpdatedBy")
-                        .HasMaxLength(256)
-                        .HasColumnType("character varying(256)");
-
-                    b.HasKey("WorkItemId");
-
-                    b.ToTable("WorkItemIssueLinks");
-                });
-
             modelBuilder.Entity("ILD.Data.Entities.WorkItemStatusReason", b =>
                 {
                     b.Property<string>("WorkItemId")

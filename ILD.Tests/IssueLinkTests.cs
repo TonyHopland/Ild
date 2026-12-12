@@ -42,15 +42,14 @@ public sealed class IssueLinkTests : IDisposable
         _db.Context.SaveChanges();
 
         _http.Map(u => System.Text.RegularExpressions.Regex.IsMatch(u, @"/repos/[^/]+/[^/]+/issues/\d+$"), () => """{"number":1,"state":"open"}""");
-        var linkStore = new WorkItemIssueLinkStore(_db.Context);
         var commentStore = new IssueCommentProposalStore(_db.Context);
         var tracker = new IssueTracker(_db.Providers, [new GitHubRemoteGitProviderAdapter(), new ForgejoRemoteGitProviderAdapter()], new HttpClient(_http));
-        _links = new IssueLinkService(tracker, linkStore, commentStore, _notifier.Object, new WorkItemIssueLinkLocks());
+        _links = new IssueLinkService(tracker, commentStore, _notifier.Object);
         _manager = new WorkItemManager(
             new Mock<IRepositoryManager>().Object, _db.Providers, new Mock<IEventLogService>().Object, _db.LoopRuns,
             _db.ServerClient, _db.ServerOptions, TestActors.Instance, runHost: LocalRunHost.Shared, issueLinks: _links,
             notifier: _notifier.Object);
-        _comments = new IssueCommentProposalService(commentStore, _manager, _links, tracker, _notifier.Object);
+        _comments = new IssueCommentProposalService(commentStore, _manager, tracker, _notifier.Object);
     }
 
     public void Dispose() => _db.Dispose();
@@ -138,14 +137,13 @@ public sealed class IssueLinkTests : IDisposable
     }
 
     [Fact]
-    public async Task Deleting_the_work_item_drops_its_link_and_stales_what_was_pending()
+    public async Task Deleting_the_work_item_stales_the_comments_that_were_pending()
     {
         var id = await CreateAsync(Linked);
         var proposed = await _comments.ProposeAsync(id, "hello", _runId, null, null, Ct);
 
         await _manager.DeleteAsync(TestActors.Human, id);
 
-        Assert.Null(await new WorkItemIssueLinkStore(_db.Context).GetUrlAsync(id, Ct));
         Assert.Equal(IssueCommentProposalStatus.Stale, (await new IssueCommentProposalStore(_db.Context).GetAsync(proposed.Proposal!.Id, Ct))!.Status);
     }
 
@@ -153,7 +151,7 @@ public sealed class IssueLinkTests : IDisposable
 
     private async Task<RemoteWorkItemEditProposal> ProposeEditAsync(string id, string? issueUrl, string? title = null)
     {
-        var result = await _manager.ProposeEditAsync(TestActors.Human, id, new RemoteCreateEditProposalRequest { IssueUrl = issueUrl, Title = title, CreatedByLoopRunId = _runId }, Ct);
+        var result = await _manager.ProposeEditAsync(TestActors.Human, id, new RemoteCreateEditProposalRequest { LinkedIssueUrl = issueUrl, Title = title, CreatedByLoopRunId = _runId }, Ct);
         Assert.Equal(EditProposalCreateOutcome.Created, result.Outcome);
         return result.Proposal!;
     }
@@ -166,7 +164,7 @@ public sealed class IssueLinkTests : IDisposable
         var proposal = await ProposeEditAsync(id, Other);
 
         var listed = Assert.Single((await _manager.ListEditProposalsAsync(id, Ct))!);
-        Assert.Equal((Other, Linked), (listed.Proposed.IssueUrl, listed.Snapshot.IssueUrl));
+        Assert.Equal((Other, Linked), (listed.Proposed.LinkedIssueUrl, listed.Snapshot.LinkedIssueUrl));
         Assert.Equal(Linked, (await ReadAsync(id)).IssueUrl);
 
         var approval = await _manager.ApproveEditProposalAsync(TestActors.Human, id, proposal.Id, Ct);
@@ -362,7 +360,7 @@ public sealed class IssueLinkTests : IDisposable
         var store = new IssueCommentProposalStore(_db.Context);
         var racing = new ClaimedAfterRead(store, "the other approver");
         var service = new IssueCommentProposalService(
-            racing, _manager, _links,
+            racing, _manager,
             new IssueTracker(_db.Providers, [new GitHubRemoteGitProviderAdapter()], new HttpClient(_http)), _notifier.Object);
 
         var decision = await service.ApproveAsync(proposal.Id, "me", Ct);
@@ -395,7 +393,7 @@ public sealed class IssueLinkTests : IDisposable
     }
 
     [Fact]
-    public async Task An_approved_proposal_writes_the_link_it_checked_without_asking_the_provider_again()
+    public async Task Approving_a_link_proposal_asks_the_provider_once_and_the_server_applies_the_link_with_the_other_fields()
     {
         var id = await CreateAsync(Linked);
         var proposal = await ProposeEditAsync(id, Other, title: "Retitled");
@@ -415,7 +413,7 @@ public sealed class IssueLinkTests : IDisposable
     }
 
     [Fact]
-    public async Task A_link_given_on_create_or_update_is_written_as_checked_without_asking_the_provider_again()
+    public async Task A_link_given_on_create_or_update_is_checked_once_and_stored_on_the_work_item_server()
     {
         var reads = 0;
         _http.MapUrl(u => u.EndsWith("/issues/77", StringComparison.Ordinal),
@@ -426,6 +424,7 @@ public sealed class IssueLinkTests : IDisposable
         var created = await CreateAsync("https://github.com/o/tracker/issues/77");
         Assert.Equal(1, reads);
         Assert.Equal("https://github.com/o/tracker/issues/77", (await ReadAsync(created)).IssueUrl);
+        Assert.Equal("https://github.com/o/tracker/issues/77", (await _db.ServerClient.GetAsync(await _db.ServerOptions.ResolveForWorkItemAsync(created, Ct), created, Ct))!.LinkedIssueUrl);
 
         var updated = await CreateAsync();
         reads = 0;
@@ -435,7 +434,7 @@ public sealed class IssueLinkTests : IDisposable
     }
 
     [Fact]
-    public async Task An_update_that_names_no_link_and_no_repository_makes_no_server_read_and_no_link_update_or_write()
+    public async Task An_update_that_names_no_link_and_no_repository_reads_nothing_from_the_server_and_checks_no_link()
     {
         var links = new Mock<IIssueLinkService>();
         var server = new Mock<IWorkItemServerClient>();
@@ -448,8 +447,7 @@ public sealed class IssueLinkTests : IDisposable
         Assert.True(await manager.UpdateAsync(TestActors.Human, "WI-1", "Fix it", "body"));
 
         server.Verify(s => s.GetAsync(It.IsAny<WorkItemServerOptions>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
-        links.Verify(l => l.UpdateAsync(It.IsAny<string>(), It.IsAny<Guid?>(), It.IsAny<string?>(), It.IsAny<string>(), It.IsAny<Func<Task<Guid?>>>(), It.IsAny<Func<Task<RemoteWorkItem?>>>(), It.IsAny<Func<RemoteWorkItem?, bool>>(), It.IsAny<CancellationToken>()), Times.Never);
-        links.Verify(l => l.StoreAsync(It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+        links.Verify(l => l.CheckUpdateAsync(It.IsAny<Guid?>(), It.IsAny<string?>(), It.IsAny<Guid?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     // ---- the people's side of comment proposals ----
@@ -519,53 +517,41 @@ public sealed class IssueLinkTests : IDisposable
         Assert.Equal(0, Posts);
     }
 
-    // ---- what happens after the server has committed ----
+    [Fact]
+    public async Task Approving_a_proposal_that_changes_the_link_makes_the_pending_comments_stale_and_keeps_the_ones_for_the_new_link()
+    {
+        var id = await CreateAsync(Linked);
+        var comment = (await _comments.ProposeAsync(id, "about the old link", _runId, null, null, Ct)).Proposal!;
+        var proposal = await ProposeEditAsync(id, Other);
+
+        var approval = await _manager.ApproveEditProposalAsync(TestActors.Human, id, proposal.Id, Ct);
+
+        Assert.Equal(EditProposalDecisionOutcome.Applied, approval.Outcome);
+        Assert.Equal(IssueCommentProposalStatus.Stale, (await new IssueCommentProposalStore(_db.Context).GetAsync(comment.Id, Ct))!.Status);
+        Assert.Equal(0, (await ReadAsync(id)).PendingIssueCommentProposalCount);
+        var next = (await _comments.ProposeAsync(id, "about the new one", _runId, null, null, Ct)).Proposal!;
+        Assert.Equal(Other, next.IssueUrl);
+    }
 
     [Fact]
-    public async Task An_approved_link_is_still_written_when_the_approver_goes_away_once_the_server_has_applied()
+    public async Task A_comment_proposed_before_the_link_changed_is_not_posted_even_if_it_was_still_pending()
     {
         var id = await CreateAsync(Linked);
         AnswerComments();
-        var comment = (await _comments.ProposeAsync(id, "about the old link", _runId, null, null, Ct)).Proposal!;
-        var proposal = await ProposeEditAsync(id, Other);
-        using var gone = new CancellationTokenSource();
+        var comment = (await _comments.ProposeAsync(id, "old", _runId, null, null, Ct)).Proposal!;
+        await _db.ServerClient.UpdateAsync(await _db.ServerOptions.ResolveForWorkItemAsync(id, Ct), id, new RemoteUpdateWorkItemRequest { LinkedIssueUrl = Other }, TestActors.Human, Ct);
 
-        var approval = await _links.ApproveAsync(
-            new IssueLinkApprovalRequest(id, proposal.Id, Other, "ada"),
-            () => Task.FromResult(new ApprovedItemState(_repositoryId, true)),
-            () =>
-            {
-                gone.Cancel();
-                return Task.FromResult(true);
-            },
-            applied => applied, gone.Token);
+        var decision = await _comments.ApproveAsync(comment.Id, "alice", Ct);
 
-        Assert.Equal(IssueLinkApprovalVerdict.Approved, approval.Verdict);
-        Assert.Equal(Other, (await ReadAsync(id)).IssueUrl);
-        Assert.Equal(IssueCommentProposalStatus.Stale, (await new IssueCommentProposalStore(_db.Context).GetAsync(comment.Id, Ct))!.Status);
+        Assert.Equal(IssueCommentDecisionOutcome.Stale, decision.Outcome);
+        Assert.Contains("linked issue changed", decision.Error);
+        Assert.Equal(0, Posts);
     }
 
-    [Fact]
-    public async Task An_update_writes_its_link_even_when_the_caller_goes_away_after_the_server_applied_it()
-    {
-        var id = await CreateAsync();
-        using var gone = new CancellationTokenSource();
-
-        var updated = await _links.UpdateAsync(
-            id, null, Linked, "ada", () => Task.FromResult<Guid?>(_repositoryId),
-            () =>
-            {
-                gone.Cancel();
-                return Task.FromResult(true);
-            },
-            applied => applied, gone.Token);
-
-        Assert.True(updated);
-        Assert.Equal(Linked, (await ReadAsync(id)).IssueUrl);
-    }
+    // ---- the rules where the link is set ----
 
     [Fact]
-    public async Task An_update_checks_its_link_against_the_repository_it_reads_at_update_time()
+    public async Task A_link_given_with_a_move_is_checked_against_the_repository_the_item_moves_to()
     {
         var id = await CreateAsync();
         var otherProvider = new RemoteProvider { Id = Guid.NewGuid(), Name = "Forge", Type = "Forgejo", Url = "https://forge.test", ApiKey = "k" };
@@ -573,13 +559,12 @@ public sealed class IssueLinkTests : IDisposable
         _db.Context.RemoteProviders.Add(otherProvider);
         _db.Context.Repositories.Add(new Repository { Id = otherRepository, Name = "forge-repo", CloneUrl = "https://forge.test/o/r.git", RemoteProviderId = otherProvider.Id });
         await _db.Context.SaveChangesAsync(Ct);
-        var ran = false;
 
-        var error = await Assert.ThrowsAsync<IssueLinkRefusedException>(() => _links.UpdateAsync(
-            id, null, Linked, "ada", () => Task.FromResult<Guid?>(otherRepository), () => { ran = true; return Task.FromResult(true); }, applied => applied, Ct));
+        var error = await Assert.ThrowsAsync<IssueLinkRefusedException>(
+            () => _manager.UpdateAsync(TestActors.Human, id, "Fix it", "body", repositoryId: otherRepository, issueUrl: Linked));
 
         Assert.Contains("not on Forge", error.Message);
-        Assert.False(ran);
+        Assert.Equal(_repositoryId, (await ReadAsync(id)).RepositoryId);
         Assert.Null((await ReadAsync(id)).IssueUrl);
     }
 
@@ -600,125 +585,4 @@ public sealed class IssueLinkTests : IDisposable
         Assert.Equal(("Changed by a person", Linked), ((await ReadAsync(id)).Title, (await ReadAsync(id)).IssueUrl));
     }
 
-    [Fact]
-    public async Task A_proposal_whose_link_record_cannot_be_written_is_marked_stale_so_it_cannot_be_approved_without_its_link()
-    {
-        var id = await CreateAsync(Linked);
-        var store = new Mock<ILD.Data.Stores.Interfaces.IWorkItemIssueLinkStore>();
-        store.Setup(s => s.GetUrlAsync(id, It.IsAny<CancellationToken>())).ReturnsAsync(Linked);
-        store.Setup(s => s.AddProposalLinkAsync(It.IsAny<WorkItemEditProposalIssueLink>(), It.IsAny<CancellationToken>())).ThrowsAsync(new InvalidOperationException("disk full"));
-        var failing = new IssueLinkService(
-            new IssueTracker(_db.Providers, [new GitHubRemoteGitProviderAdapter()], new HttpClient(_http)),
-            store.Object, new IssueCommentProposalStore(_db.Context), _notifier.Object, new WorkItemIssueLinkLocks());
-        var manager = new WorkItemManager(
-            new Mock<IRepositoryManager>().Object, _db.Providers, new Mock<IEventLogService>().Object, _db.LoopRuns,
-            _db.ServerClient, _db.ServerOptions, TestActors.Instance, runHost: LocalRunHost.Shared, issueLinks: failing);
-        await Assert.ThrowsAsync<InvalidOperationException>(() => manager.ProposeEditAsync(
-            TestActors.Human, id, new RemoteCreateEditProposalRequest { IssueUrl = Other, Title = "Retitled", CreatedByLoopRunId = _runId }, Ct));
-
-        var left = Assert.Single((await _manager.ListEditProposalsAsync(id, Ct))!);
-        Assert.Equal(RemoteEditProposalStatus.Stale, left.Status);
-        var approval = await _manager.ApproveEditProposalAsync(TestActors.Human, id, left.Id, Ct);
-        Assert.NotEqual(EditProposalDecisionOutcome.Applied, approval.Outcome);
-        Assert.Equal("Fix it", (await ReadAsync(id)).Title);
-    }
-
-    // ---- a request that is cancelled while the server commits ----
-
-    /// <summary>Forwards every call to <see cref="Inner"/>, except those <see cref="Intercept"/> answers.</summary>
-    public class ForwardingServer : System.Reflection.DispatchProxy
-    {
-        public IWorkItemServerClient Inner { get; set; } = null!;
-
-        public Func<System.Reflection.MethodInfo, object?[], object?>? Intercept { get; set; }
-
-        protected override object? Invoke(System.Reflection.MethodInfo? targetMethod, object?[]? args)
-            => Intercept?.Invoke(targetMethod!, args!) ?? targetMethod!.Invoke(Inner, args);
-    }
-
-    private WorkItemManager ManagerOver(IWorkItemServerClient server)
-        => new(
-            new Mock<IRepositoryManager>().Object, _db.Providers, new Mock<IEventLogService>().Object, _db.LoopRuns,
-            server, _db.ServerOptions, TestActors.Instance, runHost: LocalRunHost.Shared, issueLinks: _links, notifier: _notifier.Object);
-
-    [Fact]
-    public async Task An_approval_the_server_applied_keeps_its_link_when_the_caller_is_cancelled_while_the_server_commits()
-    {
-        var id = await CreateAsync(Linked);
-        var proposal = await ProposeEditAsync(id, Other, title: "Retitled");
-        using var gone = new CancellationTokenSource();
-        var server = Forwarding(_db.ServerClient, (method, args) =>
-        {
-            if (method.Name != nameof(IWorkItemServerClient.ApproveEditProposalAsync)) return null;
-            var token = (CancellationToken)args[^1]!;
-            args[^1] = CancellationToken.None;
-            var applied = (Task<EditProposalDecisionResult>)method.Invoke(_db.ServerClient, args)!;
-            return Task.Run(async () =>
-            {
-                var result = await applied;
-                gone.Cancel();
-                token.ThrowIfCancellationRequested();
-                return result;
-            });
-        });
-
-        var approval = await ManagerOver(server).ApproveEditProposalAsync(TestActors.Human, id, proposal.Id, gone.Token);
-
-        Assert.Equal(EditProposalDecisionOutcome.Applied, approval.Outcome);
-        Assert.Equal(("Retitled", Other), ((await ReadAsync(id)).Title, (await ReadAsync(id)).IssueUrl));
-    }
-
-    [Fact]
-    public async Task A_proposal_the_server_created_gets_its_link_record_when_the_caller_is_cancelled_while_the_server_commits()
-    {
-        var id = await CreateAsync(Linked);
-        using var gone = new CancellationTokenSource();
-        var server = Forwarding(_db.ServerClient, (method, args) =>
-        {
-            if (method.Name != nameof(IWorkItemServerClient.CreateEditProposalAsync)) return null;
-            var token = (CancellationToken)args[^1]!;
-            args[^1] = CancellationToken.None;
-            var created = (Task<EditProposalCreateResult>)method.Invoke(_db.ServerClient, args)!;
-            return Task.Run(async () =>
-            {
-                var result = await created;
-                gone.Cancel();
-                token.ThrowIfCancellationRequested();
-                return result;
-            });
-        });
-
-        var result = await ManagerOver(server).ProposeEditAsync(
-            TestActors.Human, id, new RemoteCreateEditProposalRequest { IssueUrl = Other, Title = "Retitled", CreatedByLoopRunId = _runId }, gone.Token);
-
-        Assert.Equal(EditProposalCreateOutcome.Created, result.Outcome);
-        var listed = Assert.Single((await _manager.ListEditProposalsAsync(id, Ct))!);
-        Assert.Equal((RemoteEditProposalStatus.Pending, Other, Linked), (listed.Status, listed.Proposed.IssueUrl, listed.Snapshot.IssueUrl));
-    }
-
-    [Fact]
-    public async Task When_the_link_record_cannot_be_written_and_staling_the_proposal_fails_too_both_errors_are_thrown()
-    {
-        var store = new Mock<ILD.Data.Stores.Interfaces.IWorkItemIssueLinkStore>();
-        store.Setup(s => s.GetUrlAsync("WI-1", It.IsAny<CancellationToken>())).ReturnsAsync((string?)null);
-        store.Setup(s => s.AddProposalLinkAsync(It.IsAny<WorkItemEditProposalIssueLink>(), It.IsAny<CancellationToken>())).ThrowsAsync(new InvalidOperationException("disk full"));
-        var service = new IssueLinkService(
-            new IssueTracker(_db.Providers, [new GitHubRemoteGitProviderAdapter()], new HttpClient(_http)),
-            store.Object, new IssueCommentProposalStore(_db.Context), _notifier.Object, new WorkItemIssueLinkLocks());
-
-        var error = await Assert.ThrowsAsync<AggregateException>(() => service.RecordProposalAsync(
-            "WI-1", Other, () => Task.FromResult(Guid.NewGuid()), created => created,
-            _ => throw new HttpRequestException("server away"), Ct));
-
-        Assert.Collection(error.InnerExceptions, e => Assert.Equal("disk full", e.Message), e => Assert.Equal("server away", e.Message));
-    }
-
-    private static IWorkItemServerClient Forwarding(IWorkItemServerClient inner, Func<System.Reflection.MethodInfo, object?[], object?> intercept)
-    {
-        var proxy = System.Reflection.DispatchProxy.Create<IWorkItemServerClient, ForwardingServer>();
-        var forwarding = (ForwardingServer)(object)proxy;
-        forwarding.Inner = inner;
-        forwarding.Intercept = intercept;
-        return proxy;
-    }
 }

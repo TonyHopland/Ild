@@ -12,6 +12,7 @@ namespace ILD.Data.Entities;
 public class IssueCommentProposal : IAgentProposal<IssueCommentProposalStatus>
 {
     public const int MaxBodyLength = 8192;
+    public const int MaxUrlLength = 2048;
 
     [Key]
     public Guid Id { get; set; }
@@ -21,7 +22,7 @@ public class IssueCommentProposal : IAgentProposal<IssueCommentProposalStatus>
     public string WorkItemId { get; set; } = string.Empty;
 
     [Required]
-    [MaxLength(WorkItemIssueLink.MaxUrlLength)]
+    [MaxLength(MaxUrlLength)]
     public string IssueUrl { get; set; } = string.Empty;
 
     [Required]
@@ -52,7 +53,7 @@ public class IssueCommentProposal : IAgentProposal<IssueCommentProposalStatus>
     public string? DecidedBy { get; set; }
 
     /// <summary>The posted comment's web address once approved. A provider whose comments have none (Azure DevOps) gives the address of the work item they were posted on.</summary>
-    [MaxLength(WorkItemIssueLink.MaxUrlLength)]
+    [MaxLength(MaxUrlLength)]
     public string? PostedCommentUrl { get; set; }
 
     /// <summary>The reason an approval's post failed, kept on the Stale proposal it gave back.</summary>

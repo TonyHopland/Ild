@@ -39,7 +39,7 @@ An agent's proposed change to a saved **Loop Template** that saves nothing until
 _Avoid_: template edit request, loop patch
 
 **Linked Issue**:
-The one issue on its repository's remote provider (GitHub, Forgejo or Azure DevOps) that a work item points to, stored by ILD beside the work item and never in the WorkItem Server. A person or an agent (`issueUrl` on `create_workitem`, `update_workitem`, `propose_workitem_edit`) sets it; the issue must be on the repository's provider. Agents read issues with `get_issue` and `list_issues`. There is no Issue node and nothing waits on an issue.
+The one issue on its repository's remote provider (GitHub, Forgejo or Azure DevOps) that a work item points to, stored with the work item on the WorkItem Server (`linkedIssueUrl`), the first Ild-specific fact kept there (ADR-0046). A person or an agent (`issueUrl` on `create_workitem`, `update_workitem`, `propose_workitem_edit`) sets it; the issue must be on the repository's provider. Agents read issues with `get_issue` and `list_issues`. There is no Issue node and nothing waits on an issue.
 _Avoid_: ticket link, tracker item
 
 **Issue Comment Proposal**:

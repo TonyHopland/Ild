@@ -51,15 +51,14 @@ public sealed class AgentIssueEndpointsTests : IDisposable
 
         var notifier = new Mock<IWorkItemNotifier>().Object;
         _http.Map(u => System.Text.RegularExpressions.Regex.IsMatch(u, @"/repos/[^/]+/[^/]+/issues/\d+$"), () => """{"number":1,"state":"open"}""");
-        var linkStore = new WorkItemIssueLinkStore(_db.Context);
         var commentStore = new IssueCommentProposalStore(_db.Context);
         _tracker = new IssueTracker(_db.Providers, [new GitHubRemoteGitProviderAdapter()], new HttpClient(_http));
-        var links = new IssueLinkService(_tracker, linkStore, commentStore, notifier, new WorkItemIssueLinkLocks());
+        var links = new IssueLinkService(_tracker, commentStore, notifier);
         _manager = new WorkItemManager(
             new Mock<IRepositoryManager>().Object, _db.Providers, new Mock<IEventLogService>().Object, _db.LoopRuns,
             _db.ServerClient, _db.ServerOptions, TestActors.Instance, runHost: LocalRunHost.Shared, issueLinks: links,
             notifier: notifier);
-        _comments = new IssueCommentProposalService(commentStore, _manager, links, _tracker, notifier);
+        _comments = new IssueCommentProposalService(commentStore, _manager, _tracker, notifier);
         _sessions = AgentSessions.Resolver(_db, _manager);
         _editProposals = new WorkItemEditProposalService(_manager, _sessions, new Mock<IChatNotifier>().Object, links);
 

@@ -63,6 +63,7 @@ public sealed class FakeWorkItemServerClient : IWorkItemServerClient
         BranchNameOverride = dto.BranchNameOverride,
         BaseBranchOverride = dto.BaseBranchOverride,
         UseExistingBranch = dto.UseExistingBranch,
+        LinkedIssueUrl = dto.LinkedIssueUrl,
         AiProviderOverride = (RemoteAiProviderOverrideMode)(int)dto.AiProviderOverride,
         AiProviderOverrideId = dto.AiProviderOverrideId,
         PendingEditProposalCount = dto.PendingEditProposalCount,
@@ -86,6 +87,7 @@ public sealed class FakeWorkItemServerClient : IWorkItemServerClient
             BranchNameOverride = req.BranchNameOverride,
             BaseBranchOverride = req.BaseBranchOverride,
             UseExistingBranch = req.UseExistingBranch,
+            LinkedIssueUrl = req.LinkedIssueUrl,
         }, ct);
         return ToRemote(dto);
     }
@@ -121,6 +123,7 @@ public sealed class FakeWorkItemServerClient : IWorkItemServerClient
             BranchNameOverride = req.BranchNameOverride,
             BaseBranchOverride = req.BaseBranchOverride,
             UseExistingBranch = req.UseExistingBranch,
+            LinkedIssueUrl = req.LinkedIssueUrl,
             RepositoryId = req.RepositoryId,
             Priority = req.Priority,
             AiProviderOverride = req.AiProviderOverride is { } mode ? (AiProviderOverrideMode)(int)mode : null,
@@ -276,9 +279,9 @@ public sealed class FakeWorkItemServerClient : IWorkItemServerClient
             BranchNameOverride = req.BranchNameOverride,
             BaseBranchOverride = req.BaseBranchOverride,
             UseExistingBranch = req.UseExistingBranch,
+            LinkedIssueUrl = req.LinkedIssueUrl,
             AddDependencies = req.AddDependencies?.ToList(),
             RemoveDependencies = req.RemoveDependencies?.ToList(),
-            HasExternalChanges = req.HasExternalChanges,
             Rationale = req.Rationale,
             CreatedByLoopRunId = req.CreatedByLoopRunId,
             CreatedByChatSessionId = req.CreatedByChatSessionId,
@@ -320,12 +323,6 @@ public sealed class FakeWorkItemServerClient : IWorkItemServerClient
         return ToRemote(await _proposals.RejectAsync(workItemId, proposalId, reason, ct));
     }
 
-    public async Task<ILD.Core.Services.Remote.EditProposalDecisionResult> MarkEditProposalStaleAsync(WorkItemServerOptions opts, string workItemId, Guid proposalId, WorkItemActor actor, CancellationToken ct = default)
-    {
-        ActAs(actor);
-        return ToRemote(await _proposals.MarkStaleAsync(workItemId, proposalId, ct));
-    }
-
     public Task MarkEditProposalDecisionsDeliveredAsync(WorkItemServerOptions opts, IReadOnlyList<Guid> proposalIds, WorkItemActor actor, CancellationToken ct = default)
     {
         ActAs(actor);
@@ -364,6 +361,7 @@ public sealed class FakeWorkItemServerClient : IWorkItemServerClient
         BranchNameOverride = dto.BranchNameOverride,
         BaseBranchOverride = dto.BaseBranchOverride,
         UseExistingBranch = dto.UseExistingBranch,
+        LinkedIssueUrl = dto.LinkedIssueUrl,
         AddDependencies = dto.AddDependencies?.Select(ToRemote).ToList(),
         RemoveDependencies = dto.RemoveDependencies?.Select(ToRemote).ToList(),
         Dependencies = dto.Dependencies,

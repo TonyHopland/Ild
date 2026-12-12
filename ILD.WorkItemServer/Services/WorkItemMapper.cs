@@ -115,6 +115,7 @@ internal static class WorkItemMapper
         BranchNameOverride = w.BranchNameOverride,
         BaseBranchOverride = w.BaseBranchOverride,
         UseExistingBranch = w.UseExistingBranch,
+        LinkedIssueUrl = w.LinkedIssueUrl,
     };
 
     /// <summary>
@@ -138,4 +139,7 @@ internal static class WorkItemMapper
     /// </summary>
     public static string? NormalizeBranchRef(string? raw)
         => string.IsNullOrWhiteSpace(raw) ? null : raw.Trim();
+
+    /// <summary>A linked issue address as it is stored: trimmed, blank is none.</summary>
+    public static string? NormalizeIssueUrl(string? raw) => NormalizeBranchRef(raw);
 }

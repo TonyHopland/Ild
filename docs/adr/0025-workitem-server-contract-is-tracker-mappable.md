@@ -34,3 +34,7 @@ The contract now carries a work item's change history, because trackers keep one
 
 - Every mutating request names who it acts for in an `X-ILD-Actor` header, and is refused without one. The server records it without interpreting it.
 - The header names the user and a kind (human, agent, chat, system), and for every kind but human a detail naming what acted on the user's behalf; it may name the work item a loop run was working on. A history read returns the user name for certain and the kind, detail and work item only as optional, opaque attribution: an adapter over a tracker that keeps no such notion leaves them out, and a client shows nothing for an absent one.
+
+## Amendment: the linked issue ([ADR-0046](./0046-a-work-item-links-an-issue-and-agents-only-propose-comments.md))
+
+A work item's linked issue is stored with the work item on the WorkItem Server (`linkedIssueUrl`), as the first Ild-specific fact kept there, so that it takes part in the work item's history and in the compare-and-apply of its edit proposals ([ADR-0022](./0022-agent-edits-are-human-approved-proposals.md)). An adapter over an external tracker has to carry it. A later ADR will supersede this one with a clean split between work item facts and Ild session facts.

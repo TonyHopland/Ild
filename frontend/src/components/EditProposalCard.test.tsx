@@ -213,8 +213,8 @@ describe("EditProposalCard source and time", () => {
 describe("EditProposalCard linked issue", () => {
   const withIssue = (proposed: string, snapshot: string | null) =>
     makeProposal({
-      proposed: { title: null, issueUrl: proposed },
-      snapshot: { title: "Old title", issueUrl: snapshot },
+      proposed: { title: null, linkedIssueUrl: proposed },
+      snapshot: { title: "Old title", linkedIssueUrl: snapshot },
     } as Partial<WorkItemEditProposal>);
 
   test("shows the old and the new address", () => {

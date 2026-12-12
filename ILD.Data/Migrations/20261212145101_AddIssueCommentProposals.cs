@@ -6,7 +6,7 @@ using Microsoft.EntityFrameworkCore.Migrations;
 namespace ILD.Data.Migrations
 {
     /// <inheritdoc />
-    public partial class AddWorkItemIssueLinks : Migration
+    public partial class AddIssueCommentProposals : Migration
     {
         /// <inheritdoc />
         protected override void Up(MigrationBuilder migrationBuilder)
@@ -34,34 +34,6 @@ namespace ILD.Data.Migrations
                 constraints: table =>
                 {
                     table.PrimaryKey("PK_IssueCommentProposals", x => x.Id);
-                });
-
-            migrationBuilder.CreateTable(
-                name: "WorkItemEditProposalIssueLinks",
-                columns: table => new
-                {
-                    ProposalId = table.Column<Guid>(type: "uuid", nullable: false),
-                    WorkItemId = table.Column<string>(type: "character varying(128)", maxLength: 128, nullable: false),
-                    ProposedIssueUrl = table.Column<string>(type: "character varying(2048)", maxLength: 2048, nullable: false),
-                    SnapshotIssueUrl = table.Column<string>(type: "character varying(2048)", maxLength: 2048, nullable: true)
-                },
-                constraints: table =>
-                {
-                    table.PrimaryKey("PK_WorkItemEditProposalIssueLinks", x => x.ProposalId);
-                });
-
-            migrationBuilder.CreateTable(
-                name: "WorkItemIssueLinks",
-                columns: table => new
-                {
-                    WorkItemId = table.Column<string>(type: "character varying(128)", maxLength: 128, nullable: false),
-                    IssueUrl = table.Column<string>(type: "character varying(2048)", maxLength: 2048, nullable: false),
-                    UpdatedAt = table.Column<DateTime>(type: "timestamp with time zone", nullable: false),
-                    UpdatedBy = table.Column<string>(type: "character varying(256)", maxLength: 256, nullable: true)
-                },
-                constraints: table =>
-                {
-                    table.PrimaryKey("PK_WorkItemIssueLinks", x => x.WorkItemId);
                 });
 
             migrationBuilder.CreateIndex(
@@ -104,11 +76,6 @@ namespace ILD.Data.Migrations
                 name: "IX_IssueCommentProposals_WorkItemId",
                 table: "IssueCommentProposals",
                 column: "WorkItemId");
-
-            migrationBuilder.CreateIndex(
-                name: "IX_WorkItemEditProposalIssueLinks_WorkItemId",
-                table: "WorkItemEditProposalIssueLinks",
-                column: "WorkItemId");
         }
 
         /// <inheritdoc />
@@ -116,12 +83,6 @@ namespace ILD.Data.Migrations
         {
             migrationBuilder.DropTable(
                 name: "IssueCommentProposals");
-
-            migrationBuilder.DropTable(
-                name: "WorkItemEditProposalIssueLinks");
-
-            migrationBuilder.DropTable(
-                name: "WorkItemIssueLinks");
         }
     }
 }

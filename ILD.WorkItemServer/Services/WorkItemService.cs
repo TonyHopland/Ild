@@ -96,6 +96,7 @@ public sealed class WorkItemService : IWorkItemService
             BaseBranchOverride = WorkItemMapper.NormalizeBranchRef(req.BaseBranchOverride),
             // Continuing a branch needs the name of one.
             UseExistingBranch = req.UseExistingBranch && WorkItemMapper.NormalizeBranchRef(req.BranchNameOverride) != null,
+            LinkedIssueUrl = WorkItemMapper.NormalizeIssueUrl(req.LinkedIssueUrl),
         };
         WorkItemMapper.WriteTags(w, req.Tags ?? Array.Empty<string>());
         WorkItemMapper.WriteDependencies(w, req.Dependencies ?? Array.Empty<string>());
@@ -202,6 +203,8 @@ public sealed class WorkItemService : IWorkItemService
             w.BaseBranchOverride = WorkItemMapper.NormalizeBranchRef(req.BaseBranchOverride);
         if (req.UseExistingBranch != null)
             w.UseExistingBranch = req.UseExistingBranch.Value;
+        if (req.LinkedIssueUrl != null)
+            w.LinkedIssueUrl = WorkItemMapper.NormalizeIssueUrl(req.LinkedIssueUrl);
         // The flag only means something beside a name, so clearing the name clears it too.
         if (w.BranchNameOverride == null)
             w.UseExistingBranch = false;

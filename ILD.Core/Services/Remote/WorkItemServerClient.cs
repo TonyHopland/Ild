@@ -90,9 +90,6 @@ public interface IWorkItemServerClient
 
     Task<EditProposalDecisionResult> RejectEditProposalAsync(WorkItemServerOptions opts, string workItemId, Guid proposalId, string? reason, WorkItemActor actor, CancellationToken ct = default);
 
-    /// <summary>Mark a pending proposal Stale without applying it.</summary>
-    Task<EditProposalDecisionResult> MarkEditProposalStaleAsync(WorkItemServerOptions opts, string workItemId, Guid proposalId, WorkItemActor actor, CancellationToken ct = default);
-
     /// <summary>
     /// Record that the proposing chat has been told these decisions. Ids of
     /// proposals still pending are ignored.
@@ -383,9 +380,6 @@ public sealed class WorkItemServerClient : IWorkItemServerClient
 
     public Task<EditProposalDecisionResult> RejectEditProposalAsync(WorkItemServerOptions opts, string workItemId, Guid proposalId, string? reason, WorkItemActor actor, CancellationToken ct = default)
         => DecideEditProposalAsync(opts, workItemId, proposalId, "reject", new { reason }, actor, ct);
-
-    public Task<EditProposalDecisionResult> MarkEditProposalStaleAsync(WorkItemServerOptions opts, string workItemId, Guid proposalId, WorkItemActor actor, CancellationToken ct = default)
-        => DecideEditProposalAsync(opts, workItemId, proposalId, "stale", body: null, actor, ct);
 
     /// <summary>
     /// The server answers a refused decision with a 409 whose body says why and

@@ -46,6 +46,10 @@ public class WorkItemEditProposal
     [MaxLength(256)]
     public string? ProposedBaseBranchOverride { get; set; }
 
+    /// <summary>Null when the link was not proposed; blank is a proposal to remove it.</summary>
+    [MaxLength(2048)]
+    public string? ProposedLinkedIssueUrl { get; set; }
+
     /// <summary>Null when the flag was not proposed.</summary>
     public bool? ProposedUseExistingBranch { get; set; }
 
@@ -70,6 +74,9 @@ public class WorkItemEditProposal
     public string? SnapshotBaseBranchOverride { get; set; }
 
     public bool SnapshotUseExistingBranch { get; set; }
+
+    [MaxLength(2048)]
+    public string? SnapshotLinkedIssueUrl { get; set; }
 
     /// <summary>
     /// The item's DependenciesJson when the proposal was made, taken only when

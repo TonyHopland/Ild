@@ -46,7 +46,7 @@ public sealed class WorkItemEditProposalService : IWorkItemEditProposalService
             return new(WorkItemEditProposalOutcome.Unauthorized);
         var proposal = new RemoteCreateEditProposalRequest
         {
-            IssueUrl = issueUrl,
+            LinkedIssueUrl = issueUrl,
             Title = request.Title,
             Description = request.Description,
             Tags = request.Tags,
@@ -84,7 +84,7 @@ public sealed class WorkItemEditProposalService : IWorkItemEditProposalService
     {
         if (proposed is null) return (null, null);
         if (await _workItems.GetWorkItemAsync(workItemId) is not { } workItem) return (null, (true, string.Empty));
-        var check = await _issueLinks.CheckProposedAsync(workItemId, workItem.RepositoryId, proposed, ct);
+        var check = await _issueLinks.CheckProposedAsync(workItem.IssueUrl, workItem.RepositoryId, proposed, ct);
         return check.Error is { } error ? (null, (false, error)) : (check.Url, null);
     }
 

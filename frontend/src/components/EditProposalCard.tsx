@@ -153,11 +153,14 @@ export default function EditProposalCard({ proposal, onSettled }: EditProposalCa
             </dd>
           </>
         )}
-        {proposed.issueUrl != null && (
+        {proposed.linkedIssueUrl != null && (
           <>
             <dt>Linked issue</dt>
             <dd>
-              <OverrideChange before={snapshot.issueUrl ?? null} after={proposed.issueUrl} />
+              <OverrideChange
+                before={snapshot.linkedIssueUrl ?? null}
+                after={proposed.linkedIssueUrl}
+              />
             </dd>
           </>
         )}

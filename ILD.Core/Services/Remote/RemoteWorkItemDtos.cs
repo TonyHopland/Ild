@@ -116,6 +116,9 @@ public sealed class RemoteWorkItem
     /// <summary>The item's runs continue the existing origin branch named by <see cref="BranchNameOverride"/>.</summary>
     public bool UseExistingBranch { get; set; }
 
+    /// <summary>The issue this work item is linked to, on the provider of its repository, or null (ADR-0046).</summary>
+    public string? LinkedIssueUrl { get; set; }
+
     /// <summary>How many edit proposals on this item still wait for a human. Zero on a poll.</summary>
     public int PendingEditProposalCount { get; set; }
 }
@@ -141,6 +144,9 @@ public sealed class RemoteCreateWorkItemRequest
 
     /// <summary>The new item's runs continue the existing origin branch named by <see cref="BranchNameOverride"/>.</summary>
     public bool UseExistingBranch { get; set; }
+
+    /// <summary>The issue the new item is linked to, already validated against its repository's provider; blank/null = none.</summary>
+    public string? LinkedIssueUrl { get; set; }
 }
 
 public sealed class RemoteUpdateWorkItemRequest
@@ -166,6 +172,9 @@ public sealed class RemoteUpdateWorkItemRequest
 
     /// <summary>Replaces the use-existing-branch flag; null leaves it untouched.</summary>
     public bool? UseExistingBranch { get; set; }
+
+    /// <summary>Replaces the linked issue, already validated; null leaves it untouched, blank removes it.</summary>
+    public string? LinkedIssueUrl { get; set; }
 
     /// <summary>Replaces the repository the item's next run works in; null leaves it untouched.</summary>
     public Guid? RepositoryId { get; set; }
@@ -291,6 +300,9 @@ public sealed class RemoteEditProposalFields
     public string? BranchNameOverride { get; set; }
     public string? BaseBranchOverride { get; set; }
 
+    /// <summary>Proposed side: null = not proposed, blank = remove the link.</summary>
+    public string? LinkedIssueUrl { get; set; }
+
     /// <summary>Proposed side: null = not proposed.</summary>
     public bool? UseExistingBranch { get; set; }
 
@@ -302,13 +314,6 @@ public sealed class RemoteEditProposalFields
 
     /// <summary>Snapshot side only.</summary>
     public IReadOnlyList<string>? Dependencies { get; set; }
-
-    /// <summary>
-    /// The linked issue URL, filled in by ILD (the WorkItem server never sends it). Proposed side: null = not proposed,
-    /// empty = a proposal to unlink. Snapshot side: the link when the proposal was made, null for none or when it did
-    /// not propose one.
-    /// </summary>
-    public string? IssueUrl { get; set; }
 }
 
 /// <summary>A work item a proposal names as a dependency. Title is null once that item no longer exists.</summary>
@@ -360,21 +365,12 @@ public sealed class RemoteCreateEditProposalRequest
     public string? BranchNameOverride { get; set; }
     public string? BaseBranchOverride { get; set; }
     public bool? UseExistingBranch { get; set; }
+
+    /// <summary>The issue address the proposal sets, already validated; blank removes the link, null leaves it out.</summary>
+    public string? LinkedIssueUrl { get; set; }
+
     public IReadOnlyList<string>? AddDependencies { get; set; }
     public IReadOnlyList<string>? RemoveDependencies { get; set; }
-
-    /// <summary>
-    /// Tells the server the proposal also changes something it does not store (the linked issue, which ILD keeps and
-    /// applies itself, ADR-0046), so a proposal with none of the server's own fields is accepted.
-    /// </summary>
-    public bool HasExternalChanges { get; set; }
-
-    /// <summary>
-    /// The issue URL the proposal sets, empty to clear it; null leaves the link out. Kept by ILD, never sent.
-    /// </summary>
-    [System.Text.Json.Serialization.JsonIgnore]
-    public string? IssueUrl { get; set; }
-
     public string? Rationale { get; set; }
     public Guid? CreatedByLoopRunId { get; set; }
     public Guid? CreatedByChatSessionId { get; set; }

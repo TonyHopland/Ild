@@ -220,7 +220,7 @@ export interface WorkItemEditProposal {
     addDependencies?: EditProposalDependency[] | null;
     removeDependencies?: EditProposalDependency[] | null;
     /** The linked issue URL the proposal sets; empty proposes unlinking it. */
-    issueUrl?: string | null;
+    linkedIssueUrl?: string | null;
   };
   snapshot: {
     title: string | null;
@@ -230,8 +230,8 @@ export interface WorkItemEditProposal {
     baseBranchOverride: string | null;
     useExistingBranch?: boolean | null;
     dependencies?: string[] | null;
-    /** The link when the proposal was made, for a proposal that changes it. */
-    issueUrl?: string | null;
+    /** The work item's link when the proposal was made. */
+    linkedIssueUrl?: string | null;
   };
   rationale: string | null;
   rejectionReason: string | null;

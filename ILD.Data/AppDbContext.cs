@@ -58,8 +58,6 @@ public class AppDbContext : DbContext
     public DbSet<GlobalVariableProposal> GlobalVariableProposals => Set<GlobalVariableProposal>();
     public DbSet<HumanInputProposal> HumanInputProposals => Set<HumanInputProposal>();
     public DbSet<IssueCommentProposal> IssueCommentProposals => Set<IssueCommentProposal>();
-    public DbSet<WorkItemIssueLink> WorkItemIssueLinks => Set<WorkItemIssueLink>();
-    public DbSet<WorkItemEditProposalIssueLink> WorkItemEditProposalIssueLinks => Set<WorkItemEditProposalIssueLink>();
     public DbSet<LoopTemplateProposal> LoopTemplateProposals => Set<LoopTemplateProposal>();
     public DbSet<CheckExecution> CheckExecutions => Set<CheckExecution>();
     public DbSet<CheckTestResult> CheckTestResults => Set<CheckTestResult>();
@@ -565,8 +563,6 @@ public class AppDbContext : DbContext
                 .IsUnique()
                 .HasFilter("\"Status\" = 0");
         });
-
-        modelBuilder.Entity<WorkItemEditProposalIssueLink>(e => e.HasIndex(l => l.WorkItemId));
 
         modelBuilder.Entity<LoopTemplateProposal>(e =>
         {

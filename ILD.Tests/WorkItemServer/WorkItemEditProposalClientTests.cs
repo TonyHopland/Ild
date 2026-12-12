@@ -113,6 +113,116 @@ public sealed class WorkItemEditProposalClientTests : IClassFixture<WorkItemEdit
         Assert.Equal("false", history.First(e => e.Field == "useExistingBranch").NewValue);
     }
 
+    private const string Linked = "https://github.com/o/tracker/issues/12";
+    private const string Other = "https://github.com/o/tracker/issues/13";
+
+    private async Task<RemoteWorkItem> CreateLinkedItemAsync() =>
+        await _client.CreateAsync(_opts, new RemoteCreateWorkItemRequest { Title = "Linked item", LinkedIssueUrl = Linked }, TestActors.Human, TestContext.Current.CancellationToken);
+
+    [Fact]
+    public async Task A_work_item_keeps_its_linked_issue_and_every_change_of_it_is_a_history_entry()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var item = await CreateLinkedItemAsync();
+        Assert.Equal(Linked, item.LinkedIssueUrl);
+
+        await _client.UpdateAsync(_opts, item.Id, new RemoteUpdateWorkItemRequest { Title = "Renamed" }, TestActors.Human, ct);
+        Assert.Equal(Linked, (await _client.GetAsync(_opts, item.Id, ct))!.LinkedIssueUrl);
+
+        await _client.UpdateAsync(_opts, item.Id, new RemoteUpdateWorkItemRequest { LinkedIssueUrl = "  " + Other + " " }, TestActors.Human, ct);
+        Assert.Equal(Other, (await _client.GetAsync(_opts, item.Id, ct))!.LinkedIssueUrl);
+
+        await _client.UpdateAsync(_opts, item.Id, new RemoteUpdateWorkItemRequest { LinkedIssueUrl = "" }, TestActors.Human, ct);
+        Assert.Null((await _client.GetAsync(_opts, item.Id, ct))!.LinkedIssueUrl);
+
+        var changes = (await _client.GetHistoryAsync(_opts, item.Id, ct))!.Where(e => e.Field == "linkedIssueUrl").OrderBy(e => e.Timestamp).ToList();
+        Assert.Equal([Linked, Other, null], changes.Select(e => e.NewValue));
+        Assert.Equal([null, Linked, Other], changes.Select(e => e.OldValue));
+    }
+
+    [Fact]
+    public async Task A_proposal_that_only_changes_the_link_is_accepted_and_applies_with_a_history_entry()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var item = await CreateLinkedItemAsync();
+
+        var proposal = await ProposeAsync(item.Id, new RemoteCreateEditProposalRequest { LinkedIssueUrl = Other, Rationale = "Moved to the new issue." });
+
+        Assert.Equal((Other, Linked), (proposal.Proposed.LinkedIssueUrl, proposal.Snapshot.LinkedIssueUrl));
+        Assert.Equal(Linked, (await _client.GetAsync(_opts, item.Id, ct))!.LinkedIssueUrl);
+
+        var approved = await _client.ApproveEditProposalAsync(_opts, item.Id, proposal.Id, TestActors.Human, ct);
+
+        Assert.Equal(EditProposalDecisionOutcome.Applied, approved.Outcome);
+        Assert.Equal(Other, approved.WorkItem!.LinkedIssueUrl);
+        var change = (await _client.GetHistoryAsync(_opts, item.Id, ct))!.First(e => e.Field == "linkedIssueUrl");
+        Assert.Equal((Other, Linked, "Moved to the new issue."), (change.NewValue, change.OldValue, change.Reason));
+    }
+
+    [Fact]
+    public async Task A_proposal_with_a_blank_link_removes_it_along_with_the_other_fields_it_carries()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var item = await CreateLinkedItemAsync();
+        var proposal = await ProposeAsync(item.Id, new RemoteCreateEditProposalRequest { LinkedIssueUrl = "", Title = "Retitled" });
+
+        var approved = await _client.ApproveEditProposalAsync(_opts, item.Id, proposal.Id, TestActors.Human, ct);
+
+        Assert.Equal(EditProposalDecisionOutcome.Applied, approved.Outcome);
+        var stored = (await _client.GetAsync(_opts, item.Id, ct))!;
+        Assert.Equal(("Retitled", null), (stored.Title, stored.LinkedIssueUrl));
+    }
+
+    [Fact]
+    public async Task A_link_a_human_changed_since_the_proposal_makes_it_stale_and_applies_none_of_its_fields()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var item = await CreateLinkedItemAsync();
+        var proposal = await ProposeAsync(item.Id, new RemoteCreateEditProposalRequest { LinkedIssueUrl = Other, Title = "Retitled" });
+        await _client.UpdateAsync(_opts, item.Id, new RemoteUpdateWorkItemRequest { LinkedIssueUrl = "https://github.com/o/tracker/issues/99" }, TestActors.Human, ct);
+
+        var approved = await _client.ApproveEditProposalAsync(_opts, item.Id, proposal.Id, TestActors.Human, ct);
+
+        Assert.Equal(EditProposalDecisionOutcome.Stale, approved.Outcome);
+        var stored = (await _client.GetAsync(_opts, item.Id, ct))!;
+        Assert.Equal(("Linked item", "https://github.com/o/tracker/issues/99"), (stored.Title, stored.LinkedIssueUrl));
+    }
+
+    [Fact]
+    public async Task A_proposal_that_leaves_the_link_out_still_goes_stale_when_a_human_changes_the_link()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var item = await CreateLinkedItemAsync();
+        var proposal = await ProposeAsync(item.Id, new RemoteCreateEditProposalRequest { Title = "Retitled" });
+        await _client.UpdateAsync(_opts, item.Id, new RemoteUpdateWorkItemRequest { LinkedIssueUrl = Other }, TestActors.Human, ct);
+
+        var approved = await _client.ApproveEditProposalAsync(_opts, item.Id, proposal.Id, TestActors.Human, ct);
+
+        Assert.Equal(EditProposalDecisionOutcome.Stale, approved.Outcome);
+        Assert.Equal("Linked item", (await _client.GetAsync(_opts, item.Id, ct))!.Title);
+    }
+
+    [Fact]
+    public async Task A_proposed_link_longer_than_the_server_stores_is_refused()
+    {
+        var item = await CreateLinkedItemAsync();
+
+        var result = await _client.CreateEditProposalAsync(
+            _opts, item.Id, new RemoteCreateEditProposalRequest { LinkedIssueUrl = "https://github.com/o/t/issues/" + new string('1', 2100) }, TestActors.Human, TestContext.Current.CancellationToken);
+
+        Assert.Equal(EditProposalCreateOutcome.Invalid, result.Outcome);
+    }
+
+    [Fact]
+    public async Task A_proposal_with_nothing_in_it_is_refused()
+    {
+        var item = await CreateLinkedItemAsync();
+
+        var result = await _client.CreateEditProposalAsync(_opts, item.Id, new RemoteCreateEditProposalRequest(), TestActors.Human, TestContext.Current.CancellationToken);
+
+        Assert.Equal(EditProposalCreateOutcome.Invalid, result.Outcome);
+    }
+
     [Fact]
     public async Task A_proposal_snapshots_the_item_changes_nothing_and_approving_it_applies_exactly_the_proposed_fields()
     {
@@ -191,40 +301,6 @@ public sealed class WorkItemEditProposalClientTests : IClassFixture<WorkItemEdit
         AssertFieldsEqual(stored, "Old backlog item", "Edited by a human.",
             new[] { "legacy-tag", "HIL" }, "feature/original", "develop");
         Assert.Equal(RemoteEditProposalStatus.Stale, (await ReadProposalAsync(item.Id, proposal.Id)).Status);
-    }
-
-    [Fact]
-    public async Task A_proposal_with_no_fields_of_its_own_is_refused_unless_it_says_it_changes_something_outside_the_server()
-    {
-        var item = await CreateItemAsync();
-
-        var refused = await _client.CreateEditProposalAsync(_opts, item.Id, new RemoteCreateEditProposalRequest(), TestActors.Human, TestContext.Current.CancellationToken);
-        var accepted = await _client.CreateEditProposalAsync(_opts, item.Id, new RemoteCreateEditProposalRequest { HasExternalChanges = true }, TestActors.Human, TestContext.Current.CancellationToken);
-
-        Assert.NotEqual(EditProposalCreateOutcome.Created, refused.Outcome);
-        Assert.Equal(EditProposalCreateOutcome.Created, accepted.Outcome);
-        var approved = await _client.ApproveEditProposalAsync(_opts, item.Id, accepted.Proposal!.Id, TestActors.Human, TestContext.Current.CancellationToken);
-        Assert.Equal(EditProposalDecisionOutcome.Applied, approved.Outcome);
-        AssertFieldsEqual((await _client.GetAsync(_opts, item.Id, TestContext.Current.CancellationToken))!, "Old backlog item",
-            "The original description.", new[] { "legacy-tag", "HIL" }, "feature/original", "develop");
-    }
-
-    [Fact]
-    public async Task Marking_a_pending_proposal_stale_applies_nothing_and_a_decided_one_cannot_be_marked()
-    {
-        var item = await CreateItemAsync();
-        var proposal = await ProposeAsync(item.Id, new RemoteCreateEditProposalRequest { Title = "Agent title" });
-
-        var marked = await _client.MarkEditProposalStaleAsync(_opts, item.Id, proposal.Id, TestActors.Human, TestContext.Current.CancellationToken);
-
-        Assert.Equal(EditProposalDecisionOutcome.Stale, marked.Outcome);
-        Assert.Equal(RemoteEditProposalStatus.Stale, (await ReadProposalAsync(item.Id, proposal.Id)).Status);
-        Assert.Equal("Old backlog item", (await _client.GetAsync(_opts, item.Id, TestContext.Current.CancellationToken))!.Title);
-
-        var again = await _client.MarkEditProposalStaleAsync(_opts, item.Id, proposal.Id, TestActors.Human, TestContext.Current.CancellationToken);
-        Assert.Equal(EditProposalDecisionOutcome.NotPending, again.Outcome);
-        var missing = await _client.MarkEditProposalStaleAsync(_opts, item.Id, Guid.NewGuid(), TestActors.Human, TestContext.Current.CancellationToken);
-        Assert.Equal(EditProposalDecisionOutcome.NotFound, missing.Outcome);
     }
 
     /// <summary>

@@ -241,10 +241,8 @@ public class WorkItemManager : IWorkItemManager
             BranchNameOverride = branchNameOverride,
             BaseBranchOverride = baseBranchOverride,
             UseExistingBranch = useExistingBranch,
+            LinkedIssueUrl = issueLink,
         }, actor);
-
-        if (issueLink is not null)
-            await _issueLinks.StoreAsync(serverWi.Id, issueLink, actor.Username);
 
         // Broadcast the creation so connected clients (e.g. the Taskboard) add
         // the new item live instead of only on a manual refresh. Creation has
@@ -265,17 +263,16 @@ public class WorkItemManager : IWorkItemManager
     private async Task<WorkItemView> ViewOfAsync(WorkItemServerOptions opts, RemoteWorkItem remote)
         => await ViewOfAsync(opts, remote, await _loopRunStore.GetAllByWorkItemAsync(remote.Id),
             await _loopRunStore.GetWorkItemStatusReasonAsync(remote.Id),
-            (await _issueLinks.StatesAsync([remote.Id])).GetValueOrDefault(remote.Id));
+            (await _issueLinks.PendingCommentsAsync([remote.Id])).GetValueOrDefault(remote.Id));
 
     /// <summary>A work item the server has just returned, joined with its runs and status reason.</summary>
     private async Task<WorkItemView> ViewOfAsync(
-        WorkItemServerOptions opts, RemoteWorkItem remote, IReadOnlyList<LoopRun> runs, WorkItemStatusReason? statusReason, LinkedIssueState? issue)
+        WorkItemServerOptions opts, RemoteWorkItem remote, IReadOnlyList<LoopRun> runs, WorkItemStatusReason? statusReason, int pendingIssueComments)
     {
         await RecordUnreportedPullRequestsAsync(opts, remote, runs);
         var currentRun = CurrentRun(runs);
         var view = BuildView(remote, currentRun, runs, _previewService.IsPreviewRunning(currentRun?.WorktreePath ?? string.Empty), _previewService.PreviewState(currentRun?.WorktreePath ?? string.Empty), statusReason);
-        view.IssueUrl = issue?.Url;
-        view.PendingIssueCommentProposalCount = issue?.PendingComments ?? 0;
+        view.PendingIssueCommentProposalCount = pendingIssueComments;
         if (_agentAttachments is not null && view.Attachments.Count > 0)
             view.AgentUploadedAttachmentIds = (await _agentAttachments.AgentUploadedAmongAsync(remote.Id, view.Attachments.Select(a => a.Id).ToList())).ToList();
         return view;
@@ -323,11 +320,11 @@ public class WorkItemManager : IWorkItemManager
         var pageIds = page.Select(w => w.Id).ToList();
         var runsByWorkItem = candidateRuns ?? await RunsByWorkItemAsync(pageIds);
         var statusReasons = await _loopRunStore.GetWorkItemStatusReasonsAsync(pageIds);
-        var issues = await _issueLinks.StatesAsync(pageIds);
+        var pendingIssueComments = await _issueLinks.PendingCommentsAsync(pageIds);
         var views = new List<WorkItemView>(page.Count);
         foreach (var remote in page)
             views.Add(await ViewOfAsync(opts, remote, runsByWorkItem.GetValueOrDefault(remote.Id) ?? [],
-                statusReasons.GetValueOrDefault(remote.Id), issues.GetValueOrDefault(remote.Id)));
+                statusReasons.GetValueOrDefault(remote.Id), pendingIssueComments.GetValueOrDefault(remote.Id)));
         return new WorkItemPage(views, matching.Count);
     }
 
@@ -399,12 +396,9 @@ public class WorkItemManager : IWorkItemManager
         var statusById = all.ToDictionary(w => w.Id, w => w.Status);
         var blocksCount = BuildReverseEdgeCounts(all);
 
-        var page = ApplyListQuery(all, query, statusById)
+        return ApplyListQuery(all, query, statusById)
             .Skip(ClampSkip(query.Skip))
             .Take(ClampTake(query.Take))
-            .ToList();
-        var issues = await _issueLinks.StatesAsync(page.Select(w => w.Id).ToList());
-        return page
             .Select(w => new WorkItemSummary(
                 w.Id,
                 w.Title,
@@ -421,7 +415,7 @@ public class WorkItemManager : IWorkItemManager
                 w.CreatedByLoopRunId,
                 w.CreatedByChatSessionId,
                 w.CreatedByExternalGrantId,
-                issues.GetValueOrDefault(w.Id)?.Url))
+                w.LinkedIssueUrl))
             .ToList();
     }
 
@@ -554,6 +548,7 @@ public class WorkItemManager : IWorkItemManager
             BranchNameOverride = remote.BranchNameOverride,
             BaseBranchOverride = remote.BaseBranchOverride,
             UseExistingBranch = remote.UseExistingBranch,
+            IssueUrl = remote.LinkedIssueUrl,
             RepositoryId = remote.RepositoryId,
             RunRepositoryId = run?.RepositoryId,
             CreatedByLoopRunId = run?.CreatedByLoopRunId ?? remote.CreatedByLoopRunId,
@@ -740,7 +735,13 @@ public class WorkItemManager : IWorkItemManager
         string? issueUrl = null)
     {
         var opts = await _options.ResolveForWorkItemAsync(workItemId);
-        var request = new RemoteUpdateWorkItemRequest
+        string? linkedIssueUrl = null;
+        if (issueUrl is not null || repositoryId is not null)
+        {
+            if (await _server.GetAsync(opts, workItemId) is not { } current) return false;
+            linkedIssueUrl = await _issueLinks.CheckUpdateAsync(current.RepositoryId, current.LinkedIssueUrl, repositoryId, issueUrl);
+        }
+        var updated = await _server.UpdateAsync(opts, workItemId, new RemoteUpdateWorkItemRequest
         {
             Title = title,
             Description = description,
@@ -751,15 +752,10 @@ public class WorkItemManager : IWorkItemManager
             BaseBranchOverride = baseBranchOverride,
             UseExistingBranch = useExistingBranch,
             RepositoryId = repositoryId,
-        };
-        var updated = issueUrl is null && repositoryId is null
-            ? await _server.UpdateAsync(opts, workItemId, request, actor)
-            : await _issueLinks.UpdateAsync(
-                workItemId, repositoryId, issueUrl, actor.Username,
-                async () => (await _server.GetAsync(opts, workItemId))?.RepositoryId,
-                () => _server.UpdateAsync(opts, workItemId, request, actor),
-                result => result is not null);
+            LinkedIssueUrl = linkedIssueUrl,
+        }, actor);
         if (updated == null) return false;
+        if (issueUrl is not null) await _issueLinks.StaleCommentProposalsAsync(workItemId, updated.LinkedIssueUrl);
 
         // Broadcast the edit so connected clients (e.g. the Taskboard) refresh
         // the card live instead of only on a manual page reload. An edit doesn't
@@ -1820,7 +1816,7 @@ public class WorkItemManager : IWorkItemManager
         await _loopRunStore.ClearWorkItemStatusReasonAsync(workItemId);
         if (_agentAttachments is not null)
             await _agentAttachments.ForgetWorkItemAsync(workItemId);
-        await _issueLinks.ForgetAsync(workItemId);
+        await _issueLinks.StaleCommentProposalsAsync(workItemId, null);
 
         // Delete all LoopRuns for this work item. Reclaim each run's local
         // git state first — once the rows are gone the retention sweeper can
@@ -1876,20 +1872,11 @@ public class WorkItemManager : IWorkItemManager
 
     public async Task<EditProposalCreateResult> ProposeEditAsync(WorkItemActor actor, string workItemId, RemoteCreateEditProposalRequest request, CancellationToken ct = default)
     {
-        var opts = await _options.ResolveForWorkItemAsync(workItemId, ct);
-        request.HasExternalChanges = request.IssueUrl is not null;
-        var result = request.IssueUrl is { } proposedLink
-            ? await _issueLinks.RecordProposalAsync(
-                workItemId, proposedLink,
-                // Once the server has the proposal its link record must follow, so a caller that goes away does not stop it.
-                () => _server.CreateEditProposalAsync(opts, workItemId, request, actor, CancellationToken.None),
-                r => r.Outcome == EditProposalCreateOutcome.Created ? r.Proposal?.Id : null,
-                proposalId => _server.MarkEditProposalStaleAsync(opts, workItemId, proposalId, actor, CancellationToken.None), ct)
-            : await _server.CreateEditProposalAsync(opts, workItemId, request, actor, ct);
+        var result = await _server.CreateEditProposalAsync(await _options.ResolveForWorkItemAsync(workItemId, ct), workItemId, request, actor, ct);
         if (result is { Outcome: EditProposalCreateOutcome.Created, Proposal: { } created })
         {
             await _notifier.WorkItemEditProposalsChangedAsync(workItemId);
-            await HintRequestersAsync(workItemId, await WithRequestersAndLinksAsync([created]));
+            await HintRequestersAsync(workItemId, await WithRequestersAsync([created]));
         }
         return result;
     }
@@ -1897,11 +1884,11 @@ public class WorkItemManager : IWorkItemManager
     public async Task<IReadOnlyList<RemoteWorkItemEditProposal>?> ListEditProposalsAsync(string workItemId, CancellationToken ct = default)
     {
         var proposals = await _server.ListEditProposalsAsync(await _options.ResolveForWorkItemAsync(workItemId, ct), workItemId, ct);
-        return proposals == null ? null : await WithRequestersAndLinksAsync(proposals);
+        return proposals == null ? null : await WithRequestersAsync(proposals);
     }
 
     public async Task<IReadOnlyList<RemoteWorkItemEditProposal>> QueryEditProposalsAsync(RemoteEditProposalQuery query, CancellationToken ct = default)
-        => await WithRequestersAndLinksAsync(await _server.QueryEditProposalsAsync(await _options.ResolveForRepositoryAsync(null, ct), query, ct));
+        => await WithRequestersAsync(await _server.QueryEditProposalsAsync(await _options.ResolveForRepositoryAsync(null, ct), query, ct));
 
     public async Task<IReadOnlyList<RemoteWorkItemEditProposal>> ListRequestedEditProposalsAsync(string workItemId, CancellationToken ct = default)
     {
@@ -1921,37 +1908,10 @@ public class WorkItemManager : IWorkItemManager
     {
         var opts = await _options.ResolveForWorkItemAsync(workItemId, ct);
         var pending = (await _server.ListEditProposalsAsync(opts, workItemId, ct))?.FirstOrDefault(p => p.Id == proposalId);
-        if (pending is not null) pending = (await WithRequestersAndLinksAsync([pending]))[0];
-
-        EditProposalDecisionResult result;
-        var item = pending is { Status: RemoteEditProposalStatus.Pending, Proposed.IssueUrl: not null }
-            ? await _server.GetAsync(opts, workItemId, ct)
-            : null;
-        if (item is not null && pending is { Proposed.IssueUrl: { } proposedLink })
-        {
-            var linked = await _issueLinks.ApproveAsync(
-                new IssueLinkApprovalRequest(workItemId, proposalId, proposedLink, approver.Username),
-                async () =>
-                {
-                    var now = await _server.GetAsync(opts, workItemId, ct);
-                    return new ApprovedItemState(now?.RepositoryId, now is not null && StillMatchesSnapshot(now, pending.Snapshot));
-                },
-                () => ApproveOnServerAsync(opts, approver, workItemId, proposalId, pending, ct, CancellationToken.None),
-                step => step.Result?.Outcome == EditProposalDecisionOutcome.Applied,
-                ct);
-            if (linked.Verdict == IssueLinkApprovalVerdict.Stale)
-                return await MarkStaleAsync(approver, opts, workItemId, pending, ct);
-            if (linked.Verdict == IssueLinkApprovalVerdict.Refused)
-                return new EditProposalApproval(EditProposalDecisionOutcome.Refused, pending, null, linked.Error);
-            if (linked.Result!.Refusal is { } refusal) return refusal;
-            result = linked.Result.Result!;
-        }
-        else
-        {
-            var step = await ApproveOnServerAsync(opts, approver, workItemId, proposalId, pending, ct, ct);
-            if (step.Refusal is { } refusal) return refusal;
-            result = step.Result!;
-        }
+        if (pending is not null) pending = (await WithRequestersAsync([pending]))[0];
+        if (await RefuseUnacceptableChangesAsync(opts, workItemId, pending, ct) is { } refused)
+            return refused;
+        var result = await _server.ApproveEditProposalAsync(opts, workItemId, proposalId, ApprovalActor(approver, pending), ct);
         WorkItemView? updatedView = null;
         // An applied proposal is an edit like any other, so the board hears of it
         // the way UpdateAsync announces one.
@@ -1959,58 +1919,42 @@ public class WorkItemManager : IWorkItemManager
         {
             await _notifier.WorkItemStateChangedAsync(updated.Id, updated.Status, updated.Status);
             updatedView = await ViewOfAsync(opts, updated);
+            if (pending?.Proposed.LinkedIssueUrl is not null)
+                await _issueLinks.StaleCommentProposalsAsync(workItemId, updated.LinkedIssueUrl, CancellationToken.None);
         }
-        var proposal = result.Proposal is null ? null : (await WithRequestersAndLinksAsync([result.Proposal]))[0];
+        var proposal = result.Proposal is null ? null : (await WithRequestersAsync([result.Proposal]))[0];
         if (result.Outcome is EditProposalDecisionOutcome.Applied or EditProposalDecisionOutcome.Stale)
         {
             await _notifier.WorkItemEditProposalsChangedAsync(workItemId);
             if (result.Outcome == EditProposalDecisionOutcome.Applied)
-                await HintRequestersOfItemsProposalsAsync(opts, workItemId, CancellationToken.None);
+                await HintRequestersOfItemsProposalsAsync(opts, workItemId, ct);
             else if (proposal is not null)
                 await HintRequestersAsync(workItemId, [proposal]);
         }
         return new EditProposalApproval(result.Outcome, proposal, updatedView);
     }
 
-    private sealed record ServerApproval(EditProposalApproval? Refusal, EditProposalDecisionResult? Result);
-
-    private async Task<ServerApproval> ApproveOnServerAsync(
-        WorkItemServerOptions opts, WorkItemActor approver, string workItemId, Guid proposalId, RemoteWorkItemEditProposal? pending, CancellationToken ct,
-        CancellationToken serverCt)
-    {
-        if (await RefuseDependencyAdditionsAsync(opts, workItemId, pending, ct) is { } refused)
-            return new(refused, null);
-        return new(null, await _server.ApproveEditProposalAsync(opts, workItemId, proposalId, ApprovalActor(approver, pending), serverCt));
-    }
-
-    private async Task<EditProposalApproval> MarkStaleAsync(
-        WorkItemActor approver, WorkItemServerOptions opts, string workItemId, RemoteWorkItemEditProposal proposal, CancellationToken ct)
-    {
-        var stale = await _server.MarkEditProposalStaleAsync(opts, workItemId, proposal.Id, ApprovalActor(approver, proposal), ct);
-        var staled = stale.Proposal is null ? null : (await WithRequestersAndLinksAsync([stale.Proposal]))[0];
-        if (stale.Outcome == EditProposalDecisionOutcome.Stale)
-        {
-            await _notifier.WorkItemEditProposalsChangedAsync(workItemId);
-            if (staled is not null) await HintRequestersAsync(workItemId, [staled]);
-        }
-        return new EditProposalApproval(stale.Outcome, staled, null);
-    }
-
     /// <summary>
-    /// The WorkItem server knows nothing of cycles, so ILD checks a pending
-    /// proposal's dependency additions before forwarding its approve. Only while
+    /// The WorkItem server knows nothing of cycles or of issue providers, so ILD checks a pending
+    /// proposal's dependency additions and its linked issue before forwarding its approve. Only while
     /// the item still matches the snapshot: otherwise the server makes it Stale,
     /// which is the answer that wins. The check is not atomic with the write,
     /// the same as a human adding an edge.
     /// </summary>
-    private async Task<EditProposalApproval?> RefuseDependencyAdditionsAsync(
+    private async Task<EditProposalApproval?> RefuseUnacceptableChangesAsync(
         WorkItemServerOptions opts, string workItemId, RemoteWorkItemEditProposal? proposal, CancellationToken ct)
     {
-        if (proposal is not { Status: RemoteEditProposalStatus.Pending, Proposed.AddDependencies: { Count: > 0 } additions })
+        if (proposal is not { Status: RemoteEditProposalStatus.Pending })
+            return null;
+        var additions = proposal.Proposed.AddDependencies ?? [];
+        var link = proposal.Proposed.LinkedIssueUrl ?? string.Empty;
+        if (additions.Count == 0 && link.Length == 0)
             return null;
         var item = await _server.GetAsync(opts, workItemId, ct);
         if (item is null || !StillMatchesSnapshot(item, proposal.Snapshot))
             return null;
+        if (await _issueLinks.CheckApprovalAsync(item.RepositoryId, link, ct) is { } linkProblem)
+            return new EditProposalApproval(EditProposalDecisionOutcome.Refused, proposal, null, linkProblem);
         foreach (var addition in additions)
         {
             if (await CheckNewDependencyAsync(workItemId, addition.Id) is { } problem)
@@ -2042,13 +1986,14 @@ public class WorkItemManager : IWorkItemManager
         && item.BranchNameOverride == snapshot.BranchNameOverride
         && item.BaseBranchOverride == snapshot.BaseBranchOverride
         && item.UseExistingBranch == (snapshot.UseExistingBranch ?? false)
+        && item.LinkedIssueUrl == snapshot.LinkedIssueUrl
         && (snapshot.Dependencies is null || item.Dependencies.ToHashSet().SetEquals(snapshot.Dependencies));
 
     public async Task<EditProposalDecisionResult> RejectEditProposalAsync(WorkItemActor actor, string workItemId, Guid proposalId, string? reason, CancellationToken ct = default)
     {
         var result = await _server.RejectEditProposalAsync(await _options.ResolveForWorkItemAsync(workItemId, ct), workItemId, proposalId, reason, actor, ct);
         if (result.Proposal is null) return result;
-        var proposal = (await WithRequestersAndLinksAsync([result.Proposal]))[0];
+        var proposal = (await WithRequestersAsync([result.Proposal]))[0];
         if (result.Outcome == EditProposalDecisionOutcome.Rejected)
         {
             await _notifier.WorkItemEditProposalsChangedAsync(workItemId);
@@ -2093,13 +2038,11 @@ public class WorkItemManager : IWorkItemManager
         => await _server.MarkEditProposalDecisionsDeliveredAsync(await _options.ResolveForRepositoryAsync(null, ct), proposalIds, actor, ct);
 
     /// <summary>
-    /// Fills in what ILD adds to the server's proposals: the issue link side of the ones that change it, and the work
-    /// item whose loop run made each one, read from the run itself (a run that no longer exists names nothing, and neither
-    /// does a chat).
+    /// Names the work item whose loop run made each proposal, read from the run
+    /// itself. A run that no longer exists names nothing, and neither does a chat.
     /// </summary>
-    private async Task<IReadOnlyList<RemoteWorkItemEditProposal>> WithRequestersAndLinksAsync(IReadOnlyList<RemoteWorkItemEditProposal> proposals)
+    private async Task<IReadOnlyList<RemoteWorkItemEditProposal>> WithRequestersAsync(IReadOnlyList<RemoteWorkItemEditProposal> proposals)
     {
-        await WithIssueLinksAsync(proposals);
         var requesterOfRun = new Dictionary<Guid, string?>();
         foreach (var proposal in proposals)
         {
@@ -2109,18 +2052,6 @@ public class WorkItemManager : IWorkItemManager
             proposal.RequestedByWorkItemId = requester;
         }
         return proposals;
-    }
-
-    /// <summary>Fills in the issue link side of the proposals that change it, which the WorkItem server does not hold.</summary>
-    private async Task WithIssueLinksAsync(IReadOnlyList<RemoteWorkItemEditProposal> proposals)
-    {
-        var links = await _issueLinks.ProposalLinksAsync(proposals.Select(p => p.Id).ToList());
-        foreach (var proposal in proposals)
-        {
-            if (!links.TryGetValue(proposal.Id, out var link)) continue;
-            proposal.Proposed.IssueUrl = link.ProposedIssueUrl;
-            proposal.Snapshot.IssueUrl = link.SnapshotIssueUrl;
-        }
     }
 
     /// <summary>The requesting items show these proposals in their Action tab, so they re-read too.</summary>
@@ -2143,7 +2074,7 @@ public class WorkItemManager : IWorkItemManager
         try { proposals = await _server.ListEditProposalsAsync(opts, workItemId, ct); }
         catch (HttpRequestException) { return; }
         if (proposals != null)
-            await HintRequestersAsync(workItemId, await WithRequestersAndLinksAsync(proposals));
+            await HintRequestersAsync(workItemId, await WithRequestersAsync(proposals));
     }
 
     // ──────────────────────────────────────────────────────────────────

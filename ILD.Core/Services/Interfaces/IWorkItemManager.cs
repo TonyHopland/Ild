@@ -17,7 +17,6 @@ public interface IWorkItemManager
     /// <paramref name="useExistingBranch"/>, which null also leaves alone.
     /// </summary>
     Task<bool> UpdateAsync(WorkItemActor actor, string workItemId, string title, string description, IEnumerable<string>? tags = null, RemoteAiProviderOverrideMode? aiProviderOverride = null, Guid? aiProviderOverrideId = null, string? branchNameOverride = null, string? baseBranchOverride = null, Guid? repositoryId = null, bool? useExistingBranch = null, string? issueUrl = null);
-
     Task<WorkItemView?> GetWorkItemAsync(string workItemId);
 
     /// <summary>

@@ -56,7 +56,6 @@ public static class ServiceCollectionExtensions
         services.AddScoped<IWorkItemManager, WorkItemManager>();
         services.AddScoped<ILoopTemplateManager, LoopTemplateManager>();
         services.AddScoped<IHumanInputProposalService, HumanInputProposalService>();
-        services.AddSingleton<WorkItemIssueLinkLocks>();
         services.AddScoped<IIssueTracker, IssueTracker>();
         services.AddScoped<IIssueLinkService, IssueLinkService>();
         services.AddScoped<IIssueCommentProposalService, IssueCommentProposalService>();

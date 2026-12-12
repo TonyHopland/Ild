@@ -11,20 +11,17 @@ public sealed class IssueCommentProposalService : IIssueCommentProposalService
 
     private readonly IIssueCommentProposalStore _proposals;
     private readonly IWorkItemManager _workItems;
-    private readonly IIssueLinkService _linkService;
     private readonly IIssueTracker _tracker;
     private readonly IWorkItemNotifier _notifier;
 
     public IssueCommentProposalService(
         IIssueCommentProposalStore proposals,
         IWorkItemManager workItems,
-        IIssueLinkService linkService,
         IIssueTracker tracker,
         IWorkItemNotifier notifier)
     {
         _proposals = proposals;
         _workItems = workItems;
-        _linkService = linkService;
         _tracker = tracker;
         _notifier = notifier;
     }
@@ -32,25 +29,22 @@ public sealed class IssueCommentProposalService : IIssueCommentProposalService
     public async Task<IssueCommentProposalResult> ProposeAsync(
         string workItemId, string body, Guid? runId, Guid? chatSessionId, Guid? externalGrantId, CancellationToken ct)
     {
-        if (await _workItems.GetWorkItemAsync(workItemId) is null)
+        if (await _workItems.GetWorkItemAsync(workItemId) is not { } workItem)
             return new(IssueCommentProposalOutcome.NotFound);
+        if (workItem.IssueUrl is not { } issueUrl)
+            return new(IssueCommentProposalOutcome.NotLinked);
 
-        return await _linkService.WithCurrentLinkAsync(workItemId, async link =>
+        var proposal = await _proposals.ProposeAsync(new IssueCommentProposal
         {
-            if (link is not { } issueUrl) return new IssueCommentProposalResult(IssueCommentProposalOutcome.NotLinked);
-
-            var proposal = await _proposals.ProposeAsync(new IssueCommentProposal
-            {
-                WorkItemId = workItemId,
-                IssueUrl = issueUrl,
-                Body = body,
-                CreatedByLoopRunId = runId,
-                CreatedByChatSessionId = chatSessionId,
-                CreatedByExternalGrantId = externalGrantId,
-            }, ct);
-            await _notifier.IssueCommentProposalsChangedAsync(workItemId);
-            return new IssueCommentProposalResult(IssueCommentProposalOutcome.Created, proposal);
+            WorkItemId = workItemId,
+            IssueUrl = issueUrl,
+            Body = body,
+            CreatedByLoopRunId = runId,
+            CreatedByChatSessionId = chatSessionId,
+            CreatedByExternalGrantId = externalGrantId,
         }, ct);
+        await _notifier.IssueCommentProposalsChangedAsync(workItemId);
+        return new IssueCommentProposalResult(IssueCommentProposalOutcome.Created, proposal);
     }
 
     public async Task<IssueCommentDecision> ApproveAsync(Guid id, string decidedBy, CancellationToken ct)
@@ -97,22 +91,16 @@ public sealed class IssueCommentProposalService : IIssueCommentProposalService
         return new(IssueCommentDecisionOutcome.Rejected, proposal);
     }
 
-    /// <summary>
-    /// Posts under the work item's link lock, so a link change cannot slip between the check that the
-    /// proposal still targets the linked issue and the post.
-    /// </summary>
+    /// <summary>Posts only while the work item is still linked to the issue the proposal targets.</summary>
     private async Task<(string? Error, string? Url)> PostAsync(IssueCommentProposal proposal)
     {
-        return await _linkService.WithCurrentLinkAsync(proposal.WorkItemId, async link =>
-        {
-            if (link != proposal.IssueUrl)
-                return ((string?)LinkChanged, (string?)null);
-            if (await _workItems.GetWorkItemAsync(proposal.WorkItemId) is not { } workItem)
-                return ("The work item no longer exists, so the comment was not posted.", null);
+        if (await _workItems.GetWorkItemAsync(proposal.WorkItemId) is not { } workItem)
+            return ("The work item no longer exists, so the comment was not posted.", null);
+        if (workItem.IssueUrl != proposal.IssueUrl)
+            return (LinkChanged, null);
 
-            var posted = await _tracker.CommentAsync(workItem.RepositoryId, proposal.IssueUrl, proposal.Body, CancellationToken.None);
-            return posted.Ok ? (null, posted.Url) : (posted.Message ?? "The provider refused the comment.", null);
-        }, CancellationToken.None);
+        var posted = await _tracker.CommentAsync(workItem.RepositoryId, proposal.IssueUrl, proposal.Body, CancellationToken.None);
+        return posted.Ok ? (null, posted.Url) : (posted.Message ?? "The provider refused the comment.", null);
     }
 
     private async Task<IssueCommentDecision> RefusedAsync(Guid id, CancellationToken ct)
