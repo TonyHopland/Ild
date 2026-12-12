@@ -1,5 +1,8 @@
 # ADR-0039: A grant can be given control of work
 
+> **Superseded by [ADR-0050](0050-chats-and-grants-share-one-actor-model-and-the-agent-is-told-its-permissions.md) (2026-12-12):** the Control scope is `controlRuns` / `answerRuns` = `allow` with scope `all`.
+
+
 Amends [ADR-0037](0037-external-agents-use-expiring-revocable-grants.md). An AI session outside ILD could file a work item with a `Full` grant but could not start it or answer a human-feedback stop, so an operator had to be at the keyboard for every item. The operator wants a level that lets the outside AI drive an item from Backlog to done.
 
 ## Decision
