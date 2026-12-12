@@ -70,11 +70,11 @@ public interface IIssueLinkService
     /// Runs <paramref name="createOnServer"/>, a proposal's creation, recording the link half of it beside the server's
     /// row together with the link as it was just before.
     /// The record is written even if the caller goes away; if it still cannot be written, <paramref name="markStale"/> stales the
-    /// server's proposal so one that lost its link cannot be approved, and the failure is rethrown.
+    /// server's proposal so one that lost its link cannot be approved, and the failure is rethrown (with the one from staling it, in an <see cref="AggregateException"/>, when that fails too).
     /// </summary>
     Task<T> RecordProposalAsync<T>(
         string workItemId, string proposedUrl, Func<Task<T>> createOnServer, Func<T, Guid?> createdProposalId,
-        Func<T, Task> markStale, CancellationToken ct = default);
+        Func<Guid, Task> markStale, CancellationToken ct = default);
 
     /// <summary>
     /// Approves a proposal that changes the link so that all of it applies or none: it is Stale when the link is no

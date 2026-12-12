@@ -75,7 +75,7 @@ public sealed class IssueLinkService : IIssueLinkService
 
     public async Task<T> RecordProposalAsync<T>(
         string workItemId, string proposedUrl, Func<Task<T>> createOnServer, Func<T, Guid?> createdProposalId,
-        Func<T, Task> markStale, CancellationToken ct = default)
+        Func<Guid, Task> markStale, CancellationToken ct = default)
     {
         // Read before the proposal exists, so the snapshot is never newer than the item it was made against.
         var snapshot = await _links.GetUrlAsync(workItemId, ct);
@@ -92,9 +92,16 @@ public sealed class IssueLinkService : IIssueLinkService
                 SnapshotIssueUrl = snapshot,
             }, CancellationToken.None);
         }
-        catch
+        catch (Exception original)
         {
-            await markStale(created);
+            try
+            {
+                await markStale(proposalId);
+            }
+            catch (Exception staling)
+            {
+                throw new AggregateException("The proposal's link record could not be written, and the proposal could not be marked Stale.", original, staling);
+            }
             throw;
         }
         return created;

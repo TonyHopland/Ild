@@ -25,7 +25,7 @@ internal sealed class NoIssueLinks : IIssueLinkService
     public Task<ProposedIssueLink> CheckProposedAsync(string workItemId, Guid? repositoryId, string issueUrl, CancellationToken ct = default)
         => Task.FromResult(new ProposedIssueLink(null, "Issue links are not available."));
 
-    public async Task<T> RecordProposalAsync<T>(string workItemId, string proposedUrl, Func<Task<T>> createOnServer, Func<T, Guid?> createdProposalId, Func<T, Task> markStale, CancellationToken ct = default)
+    public async Task<T> RecordProposalAsync<T>(string workItemId, string proposedUrl, Func<Task<T>> createOnServer, Func<T, Guid?> createdProposalId, Func<Guid, Task> markStale, CancellationToken ct = default)
         => await createOnServer();
 
     public async Task<IssueLinkApproval<T>> ApproveAsync<T>(IssueLinkApprovalRequest request, Func<Task<ApprovedItemState>> readItem, Func<Task<T>> approve, Func<T, bool> applied, CancellationToken ct = default)

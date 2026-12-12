@@ -1880,9 +1880,11 @@ public class WorkItemManager : IWorkItemManager
         request.HasExternalChanges = request.IssueUrl is not null;
         var result = request.IssueUrl is { } proposedLink
             ? await _issueLinks.RecordProposalAsync(
-                workItemId, proposedLink, () => _server.CreateEditProposalAsync(opts, workItemId, request, actor, ct),
+                workItemId, proposedLink,
+                // Once the server has the proposal its link record must follow, so a caller that goes away does not stop it.
+                () => _server.CreateEditProposalAsync(opts, workItemId, request, actor, CancellationToken.None),
                 r => r.Outcome == EditProposalCreateOutcome.Created ? r.Proposal?.Id : null,
-                r => _server.MarkEditProposalStaleAsync(opts, workItemId, r.Proposal!.Id, actor, CancellationToken.None), ct)
+                proposalId => _server.MarkEditProposalStaleAsync(opts, workItemId, proposalId, actor, CancellationToken.None), ct)
             : await _server.CreateEditProposalAsync(opts, workItemId, request, actor, ct);
         if (result is { Outcome: EditProposalCreateOutcome.Created, Proposal: { } created })
         {
@@ -1934,7 +1936,7 @@ public class WorkItemManager : IWorkItemManager
                     var now = await _server.GetAsync(opts, workItemId, ct);
                     return new ApprovedItemState(now?.RepositoryId, now is not null && StillMatchesSnapshot(now, pending.Snapshot));
                 },
-                () => ApproveOnServerAsync(opts, approver, workItemId, proposalId, pending, ct),
+                () => ApproveOnServerAsync(opts, approver, workItemId, proposalId, pending, ct, CancellationToken.None),
                 step => step.Result?.Outcome == EditProposalDecisionOutcome.Applied,
                 ct);
             if (linked.Verdict == IssueLinkApprovalVerdict.Stale)
@@ -1946,7 +1948,7 @@ public class WorkItemManager : IWorkItemManager
         }
         else
         {
-            var step = await ApproveOnServerAsync(opts, approver, workItemId, proposalId, pending, ct);
+            var step = await ApproveOnServerAsync(opts, approver, workItemId, proposalId, pending, ct, ct);
             if (step.Refusal is { } refusal) return refusal;
             result = step.Result!;
         }
@@ -1963,7 +1965,7 @@ public class WorkItemManager : IWorkItemManager
         {
             await _notifier.WorkItemEditProposalsChangedAsync(workItemId);
             if (result.Outcome == EditProposalDecisionOutcome.Applied)
-                await HintRequestersOfItemsProposalsAsync(opts, workItemId, ct);
+                await HintRequestersOfItemsProposalsAsync(opts, workItemId, CancellationToken.None);
             else if (proposal is not null)
                 await HintRequestersAsync(workItemId, [proposal]);
         }
@@ -1973,11 +1975,12 @@ public class WorkItemManager : IWorkItemManager
     private sealed record ServerApproval(EditProposalApproval? Refusal, EditProposalDecisionResult? Result);
 
     private async Task<ServerApproval> ApproveOnServerAsync(
-        WorkItemServerOptions opts, WorkItemActor approver, string workItemId, Guid proposalId, RemoteWorkItemEditProposal? pending, CancellationToken ct)
+        WorkItemServerOptions opts, WorkItemActor approver, string workItemId, Guid proposalId, RemoteWorkItemEditProposal? pending, CancellationToken ct,
+        CancellationToken serverCt = default)
     {
         if (await RefuseDependencyAdditionsAsync(opts, workItemId, pending, ct) is { } refused)
             return new(refused, null);
-        return new(null, await _server.ApproveEditProposalAsync(opts, workItemId, proposalId, ApprovalActor(approver, pending), ct));
+        return new(null, await _server.ApproveEditProposalAsync(opts, workItemId, proposalId, ApprovalActor(approver, pending), serverCt));
     }
 
     private async Task<EditProposalApproval> MarkStaleAsync(

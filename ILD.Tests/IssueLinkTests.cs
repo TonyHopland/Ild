@@ -565,7 +565,7 @@ public sealed class IssueLinkTests : IDisposable
     }
 
     [Fact]
-    public async Task An_update_checks_its_link_against_the_repository_it_finds_under_the_lock()
+    public async Task An_update_checks_its_link_against_the_repository_it_reads_at_update_time()
     {
         var id = await CreateAsync();
         var otherProvider = new RemoteProvider { Id = Guid.NewGuid(), Name = "Forge", Type = "Forgejo", Url = "https://forge.test", ApiKey = "k" };
@@ -621,5 +621,104 @@ public sealed class IssueLinkTests : IDisposable
         var approval = await _manager.ApproveEditProposalAsync(TestActors.Human, id, left.Id, Ct);
         Assert.NotEqual(EditProposalDecisionOutcome.Applied, approval.Outcome);
         Assert.Equal("Fix it", (await ReadAsync(id)).Title);
+    }
+
+    // ---- a request that is cancelled while the server commits ----
+
+    /// <summary>Forwards every call to <see cref="Inner"/>, except those <see cref="Intercept"/> answers.</summary>
+    public class ForwardingServer : System.Reflection.DispatchProxy
+    {
+        public IWorkItemServerClient Inner { get; set; } = null!;
+
+        public Func<System.Reflection.MethodInfo, object?[], object?>? Intercept { get; set; }
+
+        protected override object? Invoke(System.Reflection.MethodInfo? targetMethod, object?[]? args)
+            => Intercept?.Invoke(targetMethod!, args!) ?? targetMethod!.Invoke(Inner, args);
+    }
+
+    private WorkItemManager ManagerOver(IWorkItemServerClient server)
+        => new(
+            new Mock<IRepositoryManager>().Object, _db.Providers, new Mock<IEventLogService>().Object, _db.LoopRuns,
+            server, _db.ServerOptions, TestActors.Instance, runHost: LocalRunHost.Shared, issueLinks: _links, notifier: _notifier.Object);
+
+    [Fact]
+    public async Task An_approval_the_server_applied_keeps_its_link_when_the_caller_is_cancelled_while_the_server_commits()
+    {
+        var id = await CreateAsync(Linked);
+        var proposal = await ProposeEditAsync(id, Other, title: "Retitled");
+        using var gone = new CancellationTokenSource();
+        var server = Forwarding(_db.ServerClient, (method, args) =>
+        {
+            if (method.Name != nameof(IWorkItemServerClient.ApproveEditProposalAsync)) return null;
+            var token = (CancellationToken)args[^1]!;
+            args[^1] = CancellationToken.None;
+            var applied = (Task<EditProposalDecisionResult>)method.Invoke(_db.ServerClient, args)!;
+            return Task.Run(async () =>
+            {
+                var result = await applied;
+                gone.Cancel();
+                token.ThrowIfCancellationRequested();
+                return result;
+            });
+        });
+
+        var approval = await ManagerOver(server).ApproveEditProposalAsync(TestActors.Human, id, proposal.Id, gone.Token);
+
+        Assert.Equal(EditProposalDecisionOutcome.Applied, approval.Outcome);
+        Assert.Equal(("Retitled", Other), ((await ReadAsync(id)).Title, (await ReadAsync(id)).IssueUrl));
+    }
+
+    [Fact]
+    public async Task A_proposal_the_server_created_gets_its_link_record_when_the_caller_is_cancelled_while_the_server_commits()
+    {
+        var id = await CreateAsync(Linked);
+        using var gone = new CancellationTokenSource();
+        var server = Forwarding(_db.ServerClient, (method, args) =>
+        {
+            if (method.Name != nameof(IWorkItemServerClient.CreateEditProposalAsync)) return null;
+            var token = (CancellationToken)args[^1]!;
+            args[^1] = CancellationToken.None;
+            var created = (Task<EditProposalCreateResult>)method.Invoke(_db.ServerClient, args)!;
+            return Task.Run(async () =>
+            {
+                var result = await created;
+                gone.Cancel();
+                token.ThrowIfCancellationRequested();
+                return result;
+            });
+        });
+
+        var result = await ManagerOver(server).ProposeEditAsync(
+            TestActors.Human, id, new RemoteCreateEditProposalRequest { IssueUrl = Other, Title = "Retitled", CreatedByLoopRunId = _runId }, gone.Token);
+
+        Assert.Equal(EditProposalCreateOutcome.Created, result.Outcome);
+        var listed = Assert.Single((await _manager.ListEditProposalsAsync(id, Ct))!);
+        Assert.Equal((RemoteEditProposalStatus.Pending, Other, Linked), (listed.Status, listed.Proposed.IssueUrl, listed.Snapshot.IssueUrl));
+    }
+
+    [Fact]
+    public async Task When_the_link_record_cannot_be_written_and_staling_the_proposal_fails_too_both_errors_are_thrown()
+    {
+        var store = new Mock<ILD.Data.Stores.Interfaces.IWorkItemIssueLinkStore>();
+        store.Setup(s => s.GetUrlAsync("WI-1", It.IsAny<CancellationToken>())).ReturnsAsync((string?)null);
+        store.Setup(s => s.AddProposalLinkAsync(It.IsAny<WorkItemEditProposalIssueLink>(), It.IsAny<CancellationToken>())).ThrowsAsync(new InvalidOperationException("disk full"));
+        var service = new IssueLinkService(
+            new IssueTracker(_db.Providers, [new GitHubRemoteGitProviderAdapter()], new HttpClient(_http)),
+            store.Object, new IssueCommentProposalStore(_db.Context), _notifier.Object, new WorkItemIssueLinkLocks());
+
+        var error = await Assert.ThrowsAsync<AggregateException>(() => service.RecordProposalAsync(
+            "WI-1", Other, () => Task.FromResult(Guid.NewGuid()), created => created,
+            _ => throw new HttpRequestException("server away"), Ct));
+
+        Assert.Collection(error.InnerExceptions, e => Assert.Equal("disk full", e.Message), e => Assert.Equal("server away", e.Message));
+    }
+
+    private static IWorkItemServerClient Forwarding(IWorkItemServerClient inner, Func<System.Reflection.MethodInfo, object?[], object?> intercept)
+    {
+        var proxy = System.Reflection.DispatchProxy.Create<IWorkItemServerClient, ForwardingServer>();
+        var forwarding = (ForwardingServer)(object)proxy;
+        forwarding.Inner = inner;
+        forwarding.Intercept = intercept;
+        return proxy;
     }
 }
