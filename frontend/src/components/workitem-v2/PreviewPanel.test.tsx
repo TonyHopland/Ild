@@ -412,7 +412,11 @@ describe("PreviewPanel against the services", () => {
       await Promise.resolve();
     });
 
-    expect(startSpy).toHaveBeenCalledWith("wi-1", { portOverrides: { web: 4000 }, wait: false });
+    expect(startSpy).toHaveBeenCalledWith("wi-1", {
+      portOverrides: { web: 4000 },
+      wait: false,
+      profileName: "app",
+    });
   });
 
   test("a stopped preview with several profiles offers each, and starts the one chosen", async () => {
@@ -473,6 +477,119 @@ describe("PreviewPanel against the services", () => {
       await Promise.resolve();
     });
     expect(startSpy).toHaveBeenCalledWith("wi-1", { wait: false, profileName: "storybook" });
+  });
+
+  test("a stopped preview that still reports a non-default profile starts that one", async () => {
+    mockServices();
+    const stopped = (name: string, port: number) => ({
+      name,
+      portAlias: name,
+      status: "stopped",
+      port: null,
+      suggestedPort: port,
+      healthUrl: null,
+      publicUrl: null,
+      localUrl: null,
+      agentUrl: null,
+      logFilePath: null,
+      processId: null,
+      exitCode: null,
+    });
+    vi.spyOn(authServices.workItemService, "getPreview").mockResolvedValue({
+      configured: true,
+      state: "stopped",
+      worktreePath: "/wt",
+      configPath: "/wt/ild.config.json",
+      profileName: "storybook",
+      publicHost: null,
+      stateDirectory: null,
+      message: null,
+      services: [stopped("storybook", 6100)],
+      profiles: [
+        { name: "app", services: [stopped("web", 5173)] },
+        { name: "storybook", services: [stopped("storybook", 6100)] },
+      ],
+    });
+    const startSpy = vi.spyOn(authServices.workItemService, "startPreview").mockResolvedValue({
+      configured: true,
+      state: "stopped",
+      worktreePath: "/wt",
+      configPath: "/wt/ild.config.json",
+      profileName: "storybook",
+      publicHost: null,
+      stateDirectory: null,
+      message: null,
+      services: [],
+    });
+    await renderPreview();
+
+    await screen.findByLabelText("Preview profile");
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Start Preview" }));
+      await Promise.resolve();
+    });
+
+    expect(startSpy).toHaveBeenCalledWith("wi-1", { wait: false, profileName: "storybook" });
+  });
+
+  test("starting one service after choosing a profile starts it from that profile", async () => {
+    mockServices();
+    const stopped = (name: string, port: number) => ({
+      name,
+      portAlias: name,
+      status: "stopped",
+      port: null,
+      suggestedPort: port,
+      healthUrl: null,
+      publicUrl: null,
+      localUrl: null,
+      agentUrl: null,
+      logFilePath: null,
+      processId: null,
+      exitCode: null,
+    });
+    vi.spyOn(authServices.workItemService, "getPreview").mockResolvedValue({
+      configured: true,
+      state: "stopped",
+      worktreePath: "/wt",
+      configPath: "/wt/ild.config.json",
+      profileName: "app",
+      publicHost: null,
+      stateDirectory: null,
+      message: null,
+      services: [stopped("web", 5173)],
+      profiles: [
+        { name: "app", services: [stopped("web", 5173)] },
+        { name: "storybook", services: [stopped("storybook", 6100)] },
+      ],
+    });
+    const startServiceSpy = vi
+      .spyOn(authServices.workItemService, "startPreviewService")
+      .mockResolvedValue({
+        configured: true,
+        state: "stopped",
+        worktreePath: "/wt",
+        configPath: "/wt/ild.config.json",
+        profileName: "storybook",
+        publicHost: null,
+        stateDirectory: null,
+        message: null,
+        services: [],
+      });
+    await renderPreview();
+
+    fireEvent.change(await screen.findByLabelText("Preview profile"), {
+      target: { value: "storybook" },
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Start" }));
+      await Promise.resolve();
+    });
+
+    expect(startServiceSpy).toHaveBeenCalledWith("wi-1", "storybook", {
+      profileName: "storybook",
+      startDependencies: true,
+    });
   });
 
   test("a single profile shows its name and no choice", async () => {
@@ -608,6 +725,7 @@ describe("PreviewPanel against the services", () => {
     });
 
     expect(startServiceSpy).toHaveBeenCalledWith("wi-1", "web", {
+      profileName: "app",
       portOverrides: { web: 4000 },
       startDependencies: true,
     });
@@ -665,7 +783,10 @@ describe("PreviewPanel against the services", () => {
       await Promise.resolve();
     });
 
-    expect(startServiceSpy).toHaveBeenCalledWith("wi-1", "web", { startDependencies: true });
+    expect(startServiceSpy).toHaveBeenCalledWith("wi-1", "web", {
+      profileName: "app",
+      startDependencies: true,
+    });
   });
 
   test("the per-row Stop button stops only that service", async () => {

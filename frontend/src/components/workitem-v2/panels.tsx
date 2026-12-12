@@ -1009,8 +1009,9 @@ export function PreviewPanel({
     !isStartInProgress(preview?.state) &&
     !(preview?.services?.some((service) => service.status !== "stopped") ?? false);
   const chosen = canChooseProfile ? profiles.find((p) => p.name === chosenProfile) : undefined;
-  // Only a choice other than the one the preview already shows goes into a start.
-  const startProfile = chosen && chosen.name !== preview?.profileName ? chosen.name : undefined;
+  // A start names the profile the tab shows: left out, the server starts the config's default, which is not
+  // always the one a stopped or failed preview still reports.
+  const startProfile = chosen?.name ?? preview?.profileName ?? undefined;
   const shownServices = chosen?.services ?? preview?.services;
   const serviceAliases = shownServices?.map((s) => s.portAlias).join(",") ?? "";
   // Reset edits when the set of services changes (e.g. a different profile).
