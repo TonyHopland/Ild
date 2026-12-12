@@ -1,9 +1,15 @@
 import { defineConfig } from "vite-plus";
 import react from "@vitejs/plugin-react";
+import { storybookTest } from "@storybook/addon-vitest/vitest-plugin";
+import { playwright } from "@vitest/browser-playwright";
 
-const apiProxyTarget =
-  (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env
-    ?.ILD_API_PROXY_TARGET ?? "http://localhost:5000";
+const env =
+  (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env ?? {};
+const apiProxyTarget = env.ILD_API_PROXY_TARGET ?? "http://localhost:5000";
+
+// Stories run in the Chrome already on the machine; no browser is downloaded for them. CHROME_PATH
+// points at another Chrome where it is not at the usual place.
+const chromePath = env.CHROME_PATH ?? "/usr/bin/google-chrome";
 
 export default defineConfig({
   plugins: react(),
@@ -71,6 +77,21 @@ export default defineConfig({
         test: { name: "jsdom", environment: "jsdom", include: ["src/**/*.test.tsx"] },
       },
       { extends: true, test: { name: "node", environment: "node", include: ["src/**/*.test.ts"] } },
+      // Every story is a test in headless Chrome; its play function is what it checks.
+      {
+        plugins: [storybookTest({ configDir: ".storybook" })],
+        test: {
+          name: "storybook",
+          browser: {
+            enabled: true,
+            headless: true,
+            provider: playwright({
+              launchOptions: { executablePath: chromePath, args: ["--no-sandbox"] },
+            }),
+            instances: [{ browser: "chromium" }],
+          },
+        },
+      },
     ],
   },
 });

@@ -40,6 +40,49 @@ const addedItem = (items: ChatControlledItem[], item: WorkItem): ChatControlledI
     : [...items, { workItemId: item.id, title: item.title, status: item.status, gone: false }];
 
 /**
+ * The frame of the transcript, with the chat's settings behind a toggle at its top. Open, the settings lie
+ * over the transcript and stay inside the frame (see `.chat-panel-stage` in ChatBubble.css).
+ */
+export function ChatPanelStage({
+  settings,
+  children,
+}: {
+  settings: React.ReactNode;
+  children: React.ReactNode;
+}) {
+  const settingsRef = useRef<HTMLDetailsElement>(null);
+
+  // The open settings lie over the transcript, so a press anywhere else folds them away.
+  useEffect(() => {
+    const onPointerDown = (e: PointerEvent) => {
+      const details = settingsRef.current;
+      if (details?.open && !details.contains(e.target as Node)) details.open = false;
+    };
+    document.addEventListener("pointerdown", onPointerDown);
+    return () => document.removeEventListener("pointerdown", onPointerDown);
+  }, []);
+
+  return (
+    <div className="chat-panel-stage">
+      <details
+        className="chat-settings"
+        ref={settingsRef}
+        onKeyDown={(e) => {
+          if (e.key !== "Escape" || !e.currentTarget.open) return;
+          e.stopPropagation();
+          e.currentTarget.open = false;
+          e.currentTarget.querySelector("summary")?.focus();
+        }}
+      >
+        <summary>Chat settings</summary>
+        {settings}
+      </details>
+      {children}
+    </div>
+  );
+}
+
+/**
  * The open chat: its transcript and the message being typed. Keyed by the chat, so
  * a draft belongs to the chat it was typed in and goes when the user leaves it. It
  * stays mounted, showing nothing, while the chat list covers a narrow panel, so a
@@ -82,7 +125,6 @@ function ChatConversation({
 }) {
   const [draft, setDraft] = useState("");
   const lastSent = useRef<string | null>(null);
-  const settingsRef = useRef<HTMLDetailsElement>(null);
 
   // A message the failed preparation could not carry goes back into an empty box to be sent again.
   useEffect(() => {
@@ -91,16 +133,6 @@ function ChatConversation({
     lastSent.current = null;
     setDraft((current) => (current === "" ? message : current));
   }, [preparationError]);
-
-  // The open settings lie over the transcript, so a press anywhere else folds them away.
-  useEffect(() => {
-    const onPointerDown = (e: PointerEvent) => {
-      const details = settingsRef.current;
-      if (details?.open && !details.contains(e.target as Node)) details.open = false;
-    };
-    document.addEventListener("pointerdown", onPointerDown);
-    return () => document.removeEventListener("pointerdown", onPointerDown);
-  }, []);
 
   if (covered) return null;
 
@@ -111,20 +143,7 @@ function ChatConversation({
           {settingsError}
         </span>
       )}
-      <div className="chat-panel-stage">
-        <details
-          className="chat-settings"
-          ref={settingsRef}
-          onKeyDown={(e) => {
-            if (e.key !== "Escape" || !e.currentTarget.open) return;
-            e.stopPropagation();
-            e.currentTarget.open = false;
-            e.currentTarget.querySelector("summary")?.focus();
-          }}
-        >
-          <summary>Chat settings</summary>
-          {settings}
-        </details>
+      <ChatPanelStage settings={settings}>
         <div className="chat-panel-body" ref={scrollRef}>
           <ChatTranscript
             chatSessionId={chatSessionId}
@@ -153,7 +172,7 @@ function ChatConversation({
             </div>
           )}
         </div>
-      </div>
+      </ChatPanelStage>
 
       <form
         className="chat-input-row"

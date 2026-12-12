@@ -114,15 +114,16 @@ export function useWorktreePreview(workItem: WorkItem | null) {
   // The start runs on in the background: its progress, and a failure, arrive as
   // PreviewStateChanged pushes rather than on a request held open for minutes.
   const handleStartPreview = useCallback(
-    async (portOverrides?: Record<string, number>) => {
+    async (portOverrides?: Record<string, number>, profileName?: string) => {
       if (!workItem) return;
       const hasOverrides = portOverrides && Object.keys(portOverrides).length > 0;
       await writePreview(
         () =>
-          workItemService.startPreview(
-            workItem.id,
-            hasOverrides ? { portOverrides, wait: false } : { wait: false },
-          ),
+          workItemService.startPreview(workItem.id, {
+            wait: false,
+            ...(hasOverrides ? { portOverrides } : {}),
+            ...(profileName ? { profileName } : {}),
+          }),
         "Failed to start preview.",
         setPreviewStarting,
       );
@@ -138,12 +139,14 @@ export function useWorktreePreview(workItem: WorkItem | null) {
       service: string,
       portOverrides?: Record<string, number>,
       startDependencies?: boolean,
+      profileName?: string,
     ) => {
       if (!workItem) return;
       const hasOverrides = portOverrides && Object.keys(portOverrides).length > 0;
       await writePreview(
         () =>
           workItemService.startPreviewService(workItem.id, service, {
+            ...(profileName ? { profileName } : {}),
             ...(hasOverrides ? { portOverrides } : {}),
             ...(startDependencies ? { startDependencies } : {}),
           }),

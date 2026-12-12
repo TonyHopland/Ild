@@ -36,6 +36,12 @@ public sealed class WorktreePreviewResponse
     public WorktreePreviewInstallProgress? Install { get; set; }
     public List<WorktreePreviewServiceResponse> Services { get; set; } = new();
 
+    /// <summary>
+    /// Every profile in the config, with its services as stopped rows, so a person can pick which one to start.
+    /// <see cref="ProfileName"/> is the one <see cref="Services"/> belongs to.
+    /// </summary>
+    public List<WorktreePreviewProfileResponse> Profiles { get; set; } = new();
+
     /// <summary>A deep-enough copy: new response and service rows, so changing one leaves the original (a shared snapshot) alone.</summary>
     public WorktreePreviewResponse Clone() => new()
     {
@@ -49,7 +55,17 @@ public sealed class WorktreePreviewResponse
         Message = Message,
         Install = Install,
         Services = Services.Select(row => row.Clone()).ToList(),
+        Profiles = Profiles.Select(profile => profile.Clone()).ToList(),
     };
+}
+
+/// <summary>A profile of <c>ild.config.json</c> and the services it starts, each as a stopped row.</summary>
+public sealed class WorktreePreviewProfileResponse
+{
+    public string Name { get; set; } = string.Empty;
+    public List<WorktreePreviewServiceResponse> Services { get; set; } = new();
+
+    public WorktreePreviewProfileResponse Clone() => new() { Name = Name, Services = Services.Select(row => row.Clone()).ToList() };
 }
 
 /// <summary>The install step a start is on: 1-based <see cref="Index"/> of <see cref="Total"/>, and its command as written in <c>ild.config.json</c>.</summary>

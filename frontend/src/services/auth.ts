@@ -507,7 +507,12 @@ export const workItemService = {
   startPreviewService: async (
     id: string,
     service: string,
-    request?: { portOverrides?: Record<string, number>; startDependencies?: boolean },
+    request?: {
+      /** The profile to start it from while nothing runs; the running preview's own wins. */
+      profileName?: string;
+      portOverrides?: Record<string, number>;
+      startDependencies?: boolean;
+    },
   ): Promise<WorktreePreview> => {
     return api.post<WorktreePreview>(
       `/workitems/${id}/preview/services/${encodeURIComponent(service)}/start`,

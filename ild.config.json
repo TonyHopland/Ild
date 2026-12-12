@@ -6,7 +6,7 @@
         "install": [
           {
             "cwd": ".",
-            "command": "command -v vp \u003E/dev/null 2\u003E\u00261 || npm install -g vite-plus"
+            "command": "command -v vp >/dev/null 2>&1 || npm install -g vite-plus"
           },
           {
             "cwd": "frontend",
@@ -65,23 +65,87 @@
             "public": true
           }
         ]
+      },
+      "storybook": {
+        "install": [
+          {
+            "cwd": ".",
+            "command": "command -v vp >/dev/null 2>&1 || npm install -g vite-plus"
+          },
+          {
+            "cwd": "frontend",
+            "command": "vp install"
+          }
+        ],
+        "services": [
+          {
+            "name": "storybook",
+            "cwd": "frontend",
+            "command": "../node_modules/.bin/vp run storybook --host ${HOST} --port ${PORT} --no-open --ci",
+            "port": "storybook",
+            "suggestedPort": 6100,
+            "healthUrl": "http://127.0.0.1:${PORT}/",
+            "public": true
+          }
+        ]
       }
     }
   },
   "checks": {
     "frontend": {
       "cwd": "frontend",
-      "command": "pnpm install --frozen-lockfile --prefer-offline --ignore-scripts && ../node_modules/.bin/vp test --run --reporter=default --reporter=junit --outputFile.junit=test-results.xml",
-      "paths": ["frontend/**", "package.json", "pnpm-lock.yaml", "pnpm-workspace.yaml", "vite.config.ts"],
-      "aliases": ["vp test --run"],
-      "report": { "format": "junit", "path": "frontend/test-results.xml" }
+      "command": "pnpm install --frozen-lockfile --prefer-offline --ignore-scripts && ../node_modules/.bin/vp test --run --project jsdom --project node --reporter=default --reporter=junit --outputFile.junit=test-results.xml",
+      "paths": [
+        "frontend/**",
+        "package.json",
+        "pnpm-lock.yaml",
+        "pnpm-workspace.yaml",
+        "vite.config.ts"
+      ],
+      "aliases": [
+        "vp test --run",
+        "vp test --run --project jsdom --project node"
+      ],
+      "report": {
+        "format": "junit",
+        "path": "frontend/test-results.xml"
+      }
+    },
+    "storybook": {
+      "cwd": "frontend",
+      "command": "pnpm install --frozen-lockfile --prefer-offline --ignore-scripts && ../node_modules/.bin/vp test --run --project storybook --reporter=default --reporter=junit --outputFile.junit=storybook-results.xml",
+      "paths": [
+        "frontend/**",
+        "package.json",
+        "pnpm-lock.yaml",
+        "pnpm-workspace.yaml",
+        "vite.config.ts"
+      ],
+      "aliases": [
+        "vp test --run --project storybook"
+      ],
+      "report": {
+        "format": "junit",
+        "path": "frontend/storybook-results.xml"
+      }
     },
     "dotnet": {
       "cwd": ".",
       "command": "dotnet test --project ILD.Tests/ILD.Tests.csproj --results-directory ILD.Tests/TestResults --report-xunit-trx --report-xunit-trx-filename ild-check.trx",
-      "paths": ["ILD.*/**", "Directory.Build.props", "global.json", "ILD.sln"],
-      "aliases": ["dotnet test --project ILD.Tests/ILD.Tests.csproj", "dotnet test ILD.Tests/ILD.Tests.csproj"],
-      "report": { "format": "trx", "path": "ILD.Tests/TestResults/*.trx" }
+      "paths": [
+        "ILD.*/**",
+        "Directory.Build.props",
+        "global.json",
+        "ILD.sln"
+      ],
+      "aliases": [
+        "dotnet test --project ILD.Tests/ILD.Tests.csproj",
+        "dotnet test ILD.Tests/ILD.Tests.csproj"
+      ],
+      "report": {
+        "format": "trx",
+        "path": "ILD.Tests/TestResults/*.trx"
+      }
     }
   }
 }

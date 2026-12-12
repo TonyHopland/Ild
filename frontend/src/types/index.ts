@@ -312,6 +312,11 @@ export interface WorkItemPrStatus {
   changesRequested: boolean;
 }
 
+export interface WorktreePreviewProfile {
+  name: string;
+  services: WorktreePreviewService[];
+}
+
 export interface WorktreePreviewService {
   name: string;
   portAlias: string;
@@ -351,6 +356,8 @@ export interface WorktreePreview {
   worktreePath: string;
   configPath: string | null;
   profileName: string | null;
+  /** Every profile in the config with its services as stopped rows, for choosing which one to start. */
+  profiles?: WorktreePreviewProfile[];
   publicHost: string | null;
   stateDirectory: string | null;
 
