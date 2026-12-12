@@ -496,6 +496,60 @@ describe("a test run card", () => {
     expect(screen.getByLabelText("Test run").classList).toContain("wiv2-check-card-failed");
   });
 
+  test("with several attempts counts a flaky test as flaky, as the check summary does, and adds up their time", () => {
+    const flakyTests = [{ name: "probe", description: "failed 2/3", message: null }];
+    card(
+      [
+        execution({
+          attempt: 1,
+          durationSeconds: 3,
+          testCounts: { passed: 100, failed: 0, skipped: 0 },
+        }),
+        execution({
+          id: "exec-2",
+          attempt: 2,
+          durationSeconds: 4,
+          state: "failed",
+          testCounts: { passed: 99, failed: 1, skipped: 0 },
+          failedTests: [{ name: "probe", message: "nope" }],
+          attempts: "passed 1/3",
+          attemptCount: 3,
+          flakyTests,
+        }),
+        execution({
+          id: "exec-3",
+          attempt: 3,
+          durationSeconds: 5,
+          state: "failed",
+          testCounts: { passed: 98, failed: 2, skipped: 0 },
+          failedTests: [
+            { name: "probe", message: "nope" },
+            { name: "real", message: "broken" },
+          ],
+          attempts: "passed 1/3",
+          attemptCount: 3,
+          flakyTests,
+        }),
+      ],
+      request([{ check: "unit", executionIds: ["exec-1", "exec-2", "exec-3"] }]),
+    );
+
+    expect(screen.getByText("98 passed · 1 failed · 1 flaky")).toBeTruthy();
+    expect(screen.getByText("12s")).toBeTruthy();
+  });
+
+  test("names where the request came from: a Check node, run_checks or a test command the agent typed", () => {
+    const one = [{ check: "unit", executionIds: ["exec-1"] }];
+    const { unmount } = card([execution()], request(one, { source: "command" }));
+    expect(headline().textContent).toContain("test command");
+    unmount();
+    const node = card([execution()], request(one, { source: "node" }));
+    expect(headline().textContent).toContain("Check node");
+    node.unmount();
+    card([execution()], request(one));
+    expect(headline().textContent).toContain("run_checks");
+  });
+
   test("a check that could not be run is an error, not a failure, and says why", () => {
     card(
       [execution({ state: "error", error: "The working directory is missing.", exitCode: null })],

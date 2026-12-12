@@ -78,7 +78,7 @@ public sealed class CheckTools
     }
 
     [McpServerTool(Name = "compare_checks", ReadOnly = true)]
-    [Description("Compare how a check's tests did at two trees of this run: which started failing, started passing, fail at both, or are flaky at either. Needs a finished execution of the check with a test report at each tree. from and to are a tree hash (see list_tested_checks), \"current\" (the worktree now) or \"base\" (the tree of origin/<base branch>). \"base\" only matches if this run already ran the check at that tree: ILD does not check out the base branch itself, so it answers an error saying so otherwise. Answers {check, from, to, comparison: {newlyFailing, newlyPassing, failingInBoth, flakyInEither}}. A test fails at a tree when it failed in every attempt there.")]
+    [Description("Compare how a check's tests did at two trees of this run: which started failing, started passing, fail at both, or are flaky at either. Needs a finished execution of the check with a test report at each tree. from and to are a tree hash (see list_tested_checks), \"current\" (the worktree now) or \"base\" (the tree of origin/<base branch>). \"base\" only matches if this run already ran the check at that tree: ILD does not check out the base branch itself, so it answers an error saying so otherwise; to compare with base later, run the check before changing anything. Answers {check, from, to, comparison: {newlyFailing, newlyPassing, failingInBoth, flakyInEither}}. A test fails at a tree when it failed in every attempt there.")]
     public Task<string> CompareChecks(
         [Description("The check name, as defined in ild.config.json.")] string check,
         [Description("A tree hash, \"current\" or \"base\": where the comparison starts.")] string from,

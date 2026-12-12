@@ -182,7 +182,7 @@ public sealed class CheckShimTests : IDisposable
 
         Assert.Equal(3, code);
         Assert.Equal("[ild-check] backend @ abcdef012345: running\nrestoring\nbuilding\n1 failed\n", stdout.ToString());
-        Assert.Equal("""{"checks":["backend"],"wait":false}""", ild.RunBody);
+        Assert.Equal("""{"checks":["backend"],"wait":false,"fromCommand":true}""", ild.RunBody);
         Assert.Equal($"Bearer {Token}", ild.Authorization);
         Assert.Empty(_exec.Calls);
     }
@@ -195,7 +195,7 @@ public sealed class CheckShimTests : IDisposable
 
         Assert.Equal(0, await RunAsync(shim, "vp", "test", "--run"));
         Assert.Contains("[ild-check] frontend", stdout.ToString());
-        Assert.Equal("""{"checks":["frontend"],"wait":false}""", ild.RunBody);
+        Assert.Equal("""{"checks":["frontend"],"wait":false,"fromCommand":true}""", ild.RunBody);
         Assert.Empty(_exec.Calls);
 
         var (elsewhere, _, _) = NewShim(null, directory: _worktree);

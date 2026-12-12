@@ -102,6 +102,10 @@ internal sealed class DockerApiClient : IDisposable
         if (!response.IsSuccessStatusCode)
         {
             if (tolerate.Contains(response.StatusCode)) return null;
+            // Podman answers a request that races a container's removal with a 500 saying there is no such container, where Docker says 404.
+            if (tolerate.Contains(HttpStatusCode.NotFound) && response.StatusCode == HttpStatusCode.InternalServerError
+                && MessageOf(text)?.Contains("no such container", StringComparison.OrdinalIgnoreCase) == true)
+                return null;
             throw new DockerApiException(response.StatusCode, $"{method} {path}: {MessageOf(text) ?? response.ReasonPhrase ?? response.StatusCode.ToString()}");
         }
         if (string.IsNullOrWhiteSpace(text)) return null;

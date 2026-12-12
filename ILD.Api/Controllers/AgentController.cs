@@ -632,7 +632,7 @@ public class AgentController : ControllerBase, IActionFilter
     [HttpPost("checks/run")]
     public Task<IActionResult> RunChecks([FromBody] RunChecksRequest? request, [FromServices] CheckReports reports, CancellationToken ct)
         => ChecksAsync(runId => reports.RunAsync(
-            runId, request?.Checks, request?.Wait ?? true, request?.WaitSeconds ?? CheckReports.DefaultWaitSeconds, request?.Repeat ?? 0, ct));
+            runId, request?.Checks, request?.Wait ?? true, request?.WaitSeconds ?? CheckReports.DefaultWaitSeconds, request?.Repeat ?? 0, ct, request?.FromCommand ?? false));
 
     [HttpGet("checks/wait")]
     public Task<IActionResult> WaitForChecks(

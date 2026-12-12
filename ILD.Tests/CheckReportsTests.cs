@@ -528,6 +528,20 @@ public class CheckReportsTests : IDisposable
     }
 
     [Fact]
+    public async Task A_run_the_check_shim_asks_for_is_recorded_as_a_test_command()
+    {
+        var fake = new Fake("unit");
+        var stored = fake.Add("unit", CheckExecutionState.Passed);
+        fake.Checks.Setup(c => c.StartAsync(RunId, "unit", 0, It.IsAny<CancellationToken>())).ReturnsAsync(new CheckStart([stored], "tree1", true, false));
+        var events = new Mock<IEventLogService>();
+
+        await Reports(fake, events.Object).RunAsync(RunId, ["unit"], false, 5, 0, Ct, fromCommand: true);
+
+        var call = Assert.Single(events.Invocations);
+        Assert.Equal(CheckRequest.Command, CheckRequest.Parse((string)call.Arguments[2]!).Source);
+    }
+
+    [Fact]
     public void An_execution_passed_over_stands_for_the_end_of_its_holders_and_a_missing_or_circular_holder_stops_there()
     {
         var fake = new Fake("unit");

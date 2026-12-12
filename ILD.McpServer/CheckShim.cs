@@ -96,7 +96,7 @@ public sealed class CheckShim
         try
         {
             using var started = JsonDocument.Parse(await ild.PostJsonAsync(
-                "api/v1/agent/checks/run", new { checks = new[] { alias.Check }, wait = false }, ct));
+                "api/v1/agent/checks/run", new { checks = new[] { alias.Check }, wait = false, fromCommand = true }, ct));
             var report = started.RootElement.GetProperty("checks")[0];
             executionId = report.GetProperty("executionId").GetString()!;
             treeHash = report.GetProperty("treeHash").GetString() ?? "";
