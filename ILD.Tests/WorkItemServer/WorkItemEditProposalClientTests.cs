@@ -193,6 +193,40 @@ public sealed class WorkItemEditProposalClientTests : IClassFixture<WorkItemEdit
         Assert.Equal(RemoteEditProposalStatus.Stale, (await ReadProposalAsync(item.Id, proposal.Id)).Status);
     }
 
+    [Fact]
+    public async Task A_proposal_with_no_fields_of_its_own_is_refused_unless_it_says_it_changes_something_outside_the_server()
+    {
+        var item = await CreateItemAsync();
+
+        var refused = await _client.CreateEditProposalAsync(_opts, item.Id, new RemoteCreateEditProposalRequest(), TestActors.Human, TestContext.Current.CancellationToken);
+        var accepted = await _client.CreateEditProposalAsync(_opts, item.Id, new RemoteCreateEditProposalRequest { HasExternalChanges = true }, TestActors.Human, TestContext.Current.CancellationToken);
+
+        Assert.NotEqual(EditProposalCreateOutcome.Created, refused.Outcome);
+        Assert.Equal(EditProposalCreateOutcome.Created, accepted.Outcome);
+        var approved = await _client.ApproveEditProposalAsync(_opts, item.Id, accepted.Proposal!.Id, TestActors.Human, TestContext.Current.CancellationToken);
+        Assert.Equal(EditProposalDecisionOutcome.Applied, approved.Outcome);
+        AssertFieldsEqual((await _client.GetAsync(_opts, item.Id, TestContext.Current.CancellationToken))!, "Old backlog item",
+            "The original description.", new[] { "legacy-tag", "HIL" }, "feature/original", "develop");
+    }
+
+    [Fact]
+    public async Task Marking_a_pending_proposal_stale_applies_nothing_and_a_decided_one_cannot_be_marked()
+    {
+        var item = await CreateItemAsync();
+        var proposal = await ProposeAsync(item.Id, new RemoteCreateEditProposalRequest { Title = "Agent title" });
+
+        var marked = await _client.MarkEditProposalStaleAsync(_opts, item.Id, proposal.Id, TestActors.Human, TestContext.Current.CancellationToken);
+
+        Assert.Equal(EditProposalDecisionOutcome.Stale, marked.Outcome);
+        Assert.Equal(RemoteEditProposalStatus.Stale, (await ReadProposalAsync(item.Id, proposal.Id)).Status);
+        Assert.Equal("Old backlog item", (await _client.GetAsync(_opts, item.Id, TestContext.Current.CancellationToken))!.Title);
+
+        var again = await _client.MarkEditProposalStaleAsync(_opts, item.Id, proposal.Id, TestActors.Human, TestContext.Current.CancellationToken);
+        Assert.Equal(EditProposalDecisionOutcome.NotPending, again.Outcome);
+        var missing = await _client.MarkEditProposalStaleAsync(_opts, item.Id, Guid.NewGuid(), TestActors.Human, TestContext.Current.CancellationToken);
+        Assert.Equal(EditProposalDecisionOutcome.NotFound, missing.Outcome);
+    }
+
     /// <summary>
     /// Staleness is about the five editable fields only. A status transition
     /// moves the item's UpdatedAt without touching any of them, and must not make a proposal on an active item unapprovable.
