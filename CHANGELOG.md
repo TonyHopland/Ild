@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Link a work item to an issue on its repository's provider, so agents can read it and propose comments that you approve before they are posted.**
+
 ## [0.30.0] - 2026-12-12
 
 ### Security
@@ -15,7 +19,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- **Link a work item to an issue on its repository's provider, so agents can read it and propose comments that you approve before they are posted.**
 - **Work items in different repositories can share a branch name.**
 - **A chat following a work item hears when CI on its pull request finishes.**
 - **Preview image attachments before downloading them.**
