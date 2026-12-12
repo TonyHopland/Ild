@@ -67,7 +67,7 @@ public sealed class CheckReports(IRunChecks checks, IEventLogService events, ILo
     private static readonly TimeSpan RegexTimeout = TimeSpan.FromSeconds(2);
 
     public async Task<CheckWaitResult> RunAsync(
-        Guid runId, IReadOnlyList<string>? names, bool wait, int waitSeconds, int repeat, CancellationToken ct)
+        Guid runId, IReadOnlyList<string>? names, bool wait, int waitSeconds, int repeat, CancellationToken ct, bool fromCommand = false)
     {
         RequireWait(waitSeconds);
         if (repeat is < 0 or > MaxRepeat)
@@ -90,7 +90,7 @@ public sealed class CheckReports(IRunChecks checks, IEventLogService events, ILo
         }
         finally
         {
-            await CheckRequest.From(CheckRequest.Agent, started).RecordAsync(events, runId, null, logger);
+            await CheckRequest.From(fromCommand ? CheckRequest.Command : CheckRequest.Agent, started).RecordAsync(events, runId, null, logger);
         }
         var ids = started.Select(s => s.Executions[^1].Id).ToList();
         var cached = started.ToDictionary(s => s.Executions[^1].Id, s => s.Cached);
@@ -253,7 +253,7 @@ public sealed class CheckReports(IRunChecks checks, IEventLogService events, ILo
         catch (CheckNotTestedException ex)
         {
             var tip = from == "base" || to == "base"
-                ? " \"base\" only finds a tree this run has already tested: ILD does not check out the base branch itself. list_tested_checks shows the trees that were."
+                ? " \"base\" only finds a tree this run has already tested: ILD does not check out the base branch itself. To have a base result, run the check before changing anything (or while the worktree matches the base again). list_tested_checks shows the trees that were tested."
                 : " list_tested_checks shows the trees this run has tested.";
             throw new CheckRequestException(ex.Message + tip);
         }
@@ -326,5 +326,8 @@ public sealed class CheckReports(IRunChecks checks, IEventLogService events, ILo
     }
 }
 
-/// <summary>The body of <c>POST checks/run</c>; everything is optional.</summary>
-public sealed record RunChecksRequest(IReadOnlyList<string>? Checks, bool? Wait, int? WaitSeconds, int? Repeat);
+/// <summary>
+/// The body of <c>POST checks/run</c>; everything is optional. <see cref="FromCommand"/> marks a request the check shim makes
+/// for a test command the agent typed, so a person sees it as that rather than as a <c>run_checks</c> call.
+/// </summary>
+public sealed record RunChecksRequest(IReadOnlyList<string>? Checks, bool? Wait, int? WaitSeconds, int? Repeat, bool? FromCommand = null);

@@ -11,14 +11,16 @@ namespace ILD.Core.Services.Implementations.Checks;
 public sealed record CheckRequestEntry(string Check, string TreeHash, bool Cached, bool Joined, IReadOnlyList<Guid> ExecutionIds);
 
 /// <summary>
-/// One request to run checks: a Check node starting its checks (<see cref="Node"/>) or an agent calling
-/// <c>run_checks</c> (<see cref="Agent"/>), with every check it started and its repeats. Recorded as a
+/// One request to run checks: a Check node starting its checks (<see cref="Node"/>), an agent calling
+/// <c>run_checks</c> (<see cref="Agent"/>) or a test command the agent typed that the check shim caught
+/// (<see cref="Command"/>), with every check it started and its repeats. Recorded as a
 /// <see cref="EventType.ChecksRequested"/> event, so a person sees when the checks ran and which executions answered.
 /// </summary>
 public sealed record CheckRequest(string Source, IReadOnlyList<CheckRequestEntry> Checks)
 {
     public const string Node = "node";
     public const string Agent = "agent";
+    public const string Command = "command";
 
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 

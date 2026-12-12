@@ -146,6 +146,34 @@ function testCounts(execution: RunCheckExecution): string | null {
     .join(" · ");
 }
 
+/**
+ * Where the tests stand across a request's attempts at one tree, as the check summary words it:
+ * a flaky test (one that both passed and failed there) counts as flaky, not as passed or failed.
+ */
+function attemptsCounts(execution: RunCheckExecution): string | null {
+  const counts = execution.testCounts;
+  if (!counts || execution.flakyTests.length === 0) return testCounts(execution);
+  const flaky = new Set(execution.flakyTests.map((t) => t.name));
+  const flakyFailed = execution.failedTests.filter((t) => flaky.has(t.name)).length;
+  return [
+    `${Math.max(0, counts.passed - (flaky.size - flakyFailed))} passed`,
+    counts.failed - flakyFailed > 0 && `${counts.failed - flakyFailed} failed`,
+    `${flaky.size} flaky`,
+    counts.skipped > 0 && `${counts.skipped} skipped`,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}
+
+/** The time a request's finished executions of a check took between them. */
+function totalDuration(executions: RunCheckExecution[]): string {
+  const seconds = executions.flatMap((e) =>
+    e.durationSeconds === null ? [] : [e.durationSeconds],
+  );
+  if (seconds.length === 0) return "";
+  return formatDurationMs(seconds.reduce((a, b) => a + b, 0) * 1000) ?? "";
+}
+
 const LOG_PAGE = 200;
 
 /** An execution's log, its last lines first, with the earlier ones a click away. */
@@ -383,6 +411,12 @@ function overallState(checks: RequestedCheck[]): string {
   return "passed";
 }
 
+const SOURCE_LABEL: Record<NonNullable<RunCheckRequest["source"]>, string> = {
+  node: "Check node",
+  agent: "run_checks",
+  command: "test command",
+};
+
 const OVERALL_LABEL: Record<string, string> = {
   running: "Tests running",
   queued: "Tests queued",
@@ -403,8 +437,9 @@ function CheckSummaryLine({ check }: { check: RequestedCheck }) {
       </div>
     );
   const running = execution.state === "running";
-  const counts = testCounts(execution);
+  const counts = attemptsCounts(execution);
   const attempts = execution.attemptCount > 1 ? execution.attempts : null;
+  const took = isPending(execution) ? "" : totalDuration(check.executions);
   return (
     <div className="wiv2-check-line">
       <span className="wiv2-run-entry-name">{check.check}</span>
@@ -418,9 +453,7 @@ function CheckSummaryLine({ check }: { check: RequestedCheck }) {
           {execution.lineCount !== null && ` · ${execution.lineCount} lines`}
         </span>
       )}
-      {!running && duration(execution) && (
-        <span className="wiv2-run-entry-meta">{duration(execution)}</span>
-      )}
+      {!running && took && <span className="wiv2-run-entry-meta">{took}</span>}
       {running && execution.lastLine && (
         <code className="wiv2-check-last-line" title={execution.lastLine}>
           {execution.lastLine}
@@ -434,7 +467,7 @@ function CheckSummaryLine({ check }: { check: RequestedCheck }) {
 }
 
 /**
- * One request to run checks (a Check node, or an agent's run_checks) as the
+ * One request to run checks (a Check node, an agent's run_checks or a test command it typed) as the
  * Action thread shows it: at a glance whether the tests passed, each check's
  * state, counts and duration, the warnings to see; opened, each execution's
  * tree, attempt, failed and flaky tests and log.
@@ -471,9 +504,7 @@ export function CheckRunCard({
       <span className={`wiv2-check-state wiv2-check-state-${overall}`}>
         {OVERALL_LABEL[overall]}
       </span>
-      <span className="wiv2-run-entry-meta">
-        {request.source === "node" ? "Check node" : "run_checks"}
-      </span>
+      <span className="wiv2-run-entry-meta">{SOURCE_LABEL[request.source ?? "agent"]}</span>
     </>
   );
   return (

@@ -506,6 +506,18 @@ public sealed class ContainerRunHostTests : IAsyncLifetime
         Assert.Contains("The run container no longer exists", ex.Message);
     }
 
+    [Fact]
+    public async Task A_command_that_races_its_containers_removal_says_it_is_gone_without_a_warning()
+    {
+        _api.BeingRemoved.Add(Name(_run));
+
+        var ex = await Assert.ThrowsAsync<RunPodLostException>(
+            () => _host.StartCommandAsync(RunCommand.Prepared(Command(WorkingDirectory, "ls"), _run), TestContext.Current.CancellationToken));
+
+        Assert.Contains("The run container no longer exists", ex.Message);
+        Assert.DoesNotContain(_log.Warnings, w => w.Contains("why it ended", StringComparison.Ordinal));
+    }
+
     // -- The direct route (network mode Off) -------------------------------------
 
     private async Task<IRunProcess> StartAsync(NetworkMode mode, bool prepared = false, ContainerRunHost? host = null, Guid? run = null)
