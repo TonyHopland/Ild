@@ -48,12 +48,17 @@ public class TemplateSeederTests
         Assert.Contains(graph.Edges, e => e.SourceNodeId == hil.Id && e.TargetNodeId == pr.Id && e.Name == "no_hil");
         Assert.Contains(graph.Edges, e => e.SourceNodeId == approve.Id && e.TargetNodeId == pr.Id && e.Name == "approve");
 
-        // The human's send_back button reaches the developer.
+        // The human's send_back button reaches the developer, saving what they sent for the reviewer on the way.
+        var saveSendBack = graph.Nodes.Single(n => n.Label == "Save Send Back");
         Assert.Contains(graph.Edges, e =>
             e.SourceNodeId == pr.Id
-            && e.TargetNodeId == sendBackBrief.Id
+            && e.TargetNodeId == saveSendBack.Id
             && e.EdgeType == "Custom"
             && e.Name == "send_back");
+        Assert.Contains(graph.Edges, e =>
+            e.SourceNodeId == saveSendBack.Id
+            && e.TargetNodeId == sendBackBrief.Id
+            && e.EdgeType == "OnSuccess");
 
         // A merged PR must reach the retro — without it the run would park forever (no fallback).
         Assert.Contains(graph.Edges, e =>

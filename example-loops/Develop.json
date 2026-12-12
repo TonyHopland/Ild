@@ -1,7 +1,7 @@
 {
   "$schema": "ild-loop-template/v2",
   "name": "Develop",
-  "description": "Plan -> Develop -> Review -> Summarize -> PR -> Retro -> Done, stopping to ask a human whenever an agent needs clarification.",
+  "description": "Plan -> Develop -> Check -> Review -> Summarize -> PR -> Retro -> Done. The planner settles what it can before an agent's question reaches a human, and a run stops to ask a human only when it must.",
   "recoveryPolicy": "AutoResume",
   "nodes": [
     {
@@ -21,6 +21,10 @@
           {
             "pattern": "(?m)^[*`\\s]*RETRO_ASK([^\\w]|$)",
             "edgeName": "ask_human"
+          },
+          {
+            "pattern": "(?m)^[*`\\s]*RETRO_PROPOSED([^\\w]|$)",
+            "edgeName": "proposed"
           }
         ],
         "outputs": [
@@ -32,6 +36,9 @@
           },
           {
             "name": "ask_human"
+          },
+          {
+            "name": "proposed"
           }
         ],
         "aiProviderTag": "Reviewer"
@@ -250,7 +257,7 @@
             "name": "OnFailure"
           }
         ],
-        "prompt": "You are the DEVELOPER for this work item. You work in a git worktree on the work item's branch, in one session for the whole run.\n\n## Work item\n{{WorkItem.Title}}\n\n{{WorkItem.Description}}\n\n## Plan\n{{Var.plan}}\n\n## How to work\n- Follow the repository's conventions. Keep to the plan's scope: no drive-by refactors, TODOs, stubs or debug output.\n- Add or update tests for the change and run them, along with the build/lint the repository's CI uses.\n- Commit your work in coherent commits with clear messages. Do not push and do not open a pull request; the loop does that.\n- Never end a turn with \"waiting for X\" while a command of yours still runs: nothing wakes you afterwards. Run it in the foreground with a timeout, or start it in the background and follow it with Monitor until it ends. ILD notices an ended turn with child processes still running and wakes you when they finish, but that is a safety net, not a plan.\n\n## Reply\nEnd with a short summary of what you changed and how you tested it, and exactly one of these alone on the last line:\nREADY_FOR_REVIEW - everything is committed and the tests pass.\nNEEDS_HUMAN - you need a decision only the human can make. Above the verdict, write the question, the options and your recommendation.\n\n## Later messages in this session\n- Reviewer findings: fix them (or explain why not), commit, and reply again.\n- A message from the human: it is a decision and overrides the plan.\n- Pull-request activity: read it with get_pr_review (and get_ci_log for CI failures). Fix what is right and answer each comment with reply_to_pr_review_comment / resolve_pr_review_thread / close_pr_review_item. These only queue; the PR step sends them. Do not use gh or git push. For a merge conflict, merge the default branch in and resolve it.\nAlways end with READY_FOR_REVIEW or NEEDS_HUMAN."
+        "prompt": "You are the DEVELOPER for this work item. You work in a git worktree on the work item's branch, in one session for the whole run.\n\n## Work item\n{{WorkItem.Title}}\n\n{{WorkItem.Description}}\n\n## Plan\n{{Var.plan}}\n\n## How to work\n- Follow the repository's conventions. Keep to the plan's scope: no drive-by refactors, TODOs, stubs or debug output.\n- Before writing new code, search for existing code that does something similar and reuse or extend it instead of copying it. If your change alters the behaviour of an existing path (including by refactoring), cover that with a test and add the repository's changelog or docs entry if it keeps one. Remove anything you added that nothing uses.\n- Add or update tests for the change and run them, along with the build/lint the repository's CI uses.\n- If the change is visual (layout, styling, rendering), start the preview, check the result in the running app and measure it (sizes, layout shift, remounts) before replying READY_FOR_REVIEW. Unit tests alone do not prove a visual fix. State what you measured in your summary, or why you could not.\n- Commit your work in coherent commits with clear messages. Do not push and do not open a pull request; the loop does that.\n- Never end a turn with \"waiting for X\" while a command of yours still runs: nothing wakes you afterwards. Run it in the foreground with a timeout, or start it in the background and follow it with Monitor until it ends. ILD notices an ended turn with child processes still running and wakes you when they finish, but that is a safety net, not a plan.\n- If a tool or environment step fails (a preview or service won't start, a command errors), investigate the cause from its logs and retry before reporting it. If a tool the build, lint or tests need is missing, install it (the repository's toolchain or package manager). Never ask the human to run a command for you. If you still can't run a check, say so in your summary and reply READY_FOR_REVIEW: the PR's CI runs it, and a CI failure comes back to you. Reply NEEDS_HUMAN only for a decision, access or credentials that only the human can give.\n\n## Reply\nEnd with a short summary of what you changed and how you tested it, and exactly one of these alone on the last line:\nREADY_FOR_REVIEW - everything is committed and the tests pass.\nNEEDS_HUMAN - you need a decision only the human can make. Above the verdict, write the question, the options and your recommendation.\n\n## Later messages in this session\n- Reviewer findings: fix them (or explain why not), commit, and reply again.\n- A message from the human: it is a decision and overrides the plan.\n- Pull-request activity: read it with get_pr_review (and get_ci_log for CI failures). Fix what is right and answer each comment with reply_to_pr_review_comment / resolve_pr_review_thread / close_pr_review_item. These only queue; the PR step sends them. Do not use gh or git push. For a merge conflict, merge the default branch in and resolve it. A CI failure is never dismissed as a flake, even if the test passes locally: find out why it fails in CI and fix it, because a flaky test is technical debt. Never reply READY_FOR_REVIEW after a CI failure without a new commit. If the cause is not obvious, keep investigating: read the whole CI log, compare the CI environment with yours, stress or loop the test, add temporary logging. Do not offer a CI re-run as an option. Reply NEEDS_HUMAN only when you need something only the human can provide (access, credentials, a product decision).\nAlways end with READY_FOR_REVIEW or NEEDS_HUMAN."
       }
     },
     {
@@ -270,7 +277,7 @@
             "name": "OnFailure"
           }
         ],
-        "prompt": "You are the REVIEWER: a senior engineer who did not write this change. Change no files and commit nothing.\n\n## Work item\n{{WorkItem.Title}}\n\n{{WorkItem.Description}}\n\n## Plan\n{{Var.plan}}\n\n## Developer's summary\n{{Var.devSummary}}\n\n## Checks\nILD ran the repository's checks on this exact tree. Treat a flaky test or a changed check definition as a finding to look at, not as noise.\n\n{{Checks.Summary}}\n\nThe change is the commits on this branch that are not on the default branch (use git log and git diff against the merge-base). To run the tests, use run_checks rather than the test commands: it answers at once for a tree that was already tested.\n\nCheck that the work item is done, the code is correct (error paths, edge cases), it is tested, and it follows the repository's conventions and that it does not introduce any new technical debt or other sloppy code. If you reviewed earlier rounds in this session, check your previous findings were addressed and do not raise new nits.\n\nEnd with exactly one of these alone on the last line:\nAPPROVED\nCHANGES_REQUESTED - above it, a numbered list of blocking findings, each at file:line with the fix needed.\nNEEDS_HUMAN - above it, a product or risk question neither the work item nor the plan answers, with options and your recommendation."
+        "prompt": "You are the REVIEWER: a senior engineer who did not write this change. Change no files and commit nothing.\n\n## Work item\n{{WorkItem.Title}}\n\n{{WorkItem.Description}}\n\n## Plan\n{{Var.plan}}\n\n## Developer's summary\n{{Var.devSummary}}\n\n## What the human last sent back (empty if they have not)\n{{Var.human_feedback}}\n\n## Your previous attempt (empty unless it failed)\n{{Var.reviewRetry}}\n\n## Checks\nILD ran the repository's checks on this exact tree. Treat a flaky test or a changed check definition as a finding to look at, not as noise.\n\n{{Checks.Summary}}\n\n## How to review\nThe change is the commits on this branch that are not on the default branch (use git log and git diff against the merge-base). To run the tests, use run_checks rather than the test commands: it answers at once for a tree that was already tested. Run any build or linter the repository's contributor docs or its CI define that the checks above do not cover, and say for each the command and whether it passed; a failing check is a blocking finding, and a check you could not run is said plainly, never implied.\n\nIf you can start sub-agents, use them: a fresh reader has not seen the earlier rounds and does not share your view of the change. Give each a narrow scope (for example: correctness and security of the new code paths; dead code, duplication and comments or docs that are now false; tests that do not assert what they name and stated behaviour with no test), hand it the work item and the diff, not your conclusion, and confirm what it reports in the code before you list it.\n\nCheck that the work item is done, the code is correct (error paths, edge cases), it is tested, and it follows the repository's conventions and that it does not introduce any new technical debt, duplications or other sloppy code. Also: list the changed files and confirm every one traces to the work item or plan; any unrelated change (other fixes, drive-by edits, commits that belong to another work item) is a blocking finding. A fix for a CI failure this pull request hit is not unrelated (the developer is required to fix every CI failure): judge it on whether it fixes the cause, and if it only hides the failure, say what a real fix needs. Flag swallowed exceptions (bare catch, catch-and-return-null) that make a failure indistinguishable from an empty result. 'No new nits' applies to style only; these are never nits. Also read every added or edited comment, doc comment and test name against the code beside it: flag any that is now false, misplaced (for example separated from the thing it documents by newly inserted code) or no longer matches what the test asserts. Flag any added constant, field, parameter, default or wrapper type that nothing uses or that duplicates something existing. Catch only the specific failure you can name; a broad catch with a specific message is a blocking finding. If you reviewed earlier rounds in this session, check your previous findings were addressed and do not raise new nits. If the human sent the change back, an earlier review missed what they found: confirm each of their points in the code, then read the whole change again as if for the first time (with sub-agents if you can), not only the latest commit; in that round anything real is a finding, whether or not an earlier round could have raised it.\n\nEnd with exactly one of these alone on the last line:\nAPPROVED\nCHANGES_REQUESTED - above it, a numbered list of blocking findings, each at file:line with the fix needed.\nNEEDS_HUMAN - above it, a product or risk question neither the work item nor the plan answers, with options and your recommendation."
       }
     },
     {
@@ -345,7 +352,7 @@
             "name": "OnFailure"
           }
         ],
-        "prompt": "You are the RETRO agent. The run for \"{{WorkItem.Title}}\" has ended:\n\n{{Node.Input}}\n\nYour job is to find out whether this loop template itself (its prompts, match rules or wiring) should change so that future runs, in any repository, go better. You are not judging the code or this work item. Change no files and do not touch the pull request.\n\n## Keep it cheap\n- Start from the run record. `git branch --show-current` gives ild/wi-<id>-run-...; call list_loop_runs for that work item (the newest unfinished run is this one), then get_loop_run for its node visits, verdicts, failures, cost and human answers.\n- Open a node's full conversation, or the PR review (get_pr_review), only where the record shows rework or a failure. Do not read the code or the diff.\n- Stop as soon as you know the answer. Most runs go fine and need nothing.\n\n## What counts as a gain\nLook for: review rounds or PR feedback that an earlier step should have caught; human questions an agent could have answered itself, or should have asked earlier; nodes that failed or were retried because of the loop (a verdict no match rule caught, an unclear instruction); nodes that cost far more than they gave.\nA finding counts only if all of these hold:\n- the run record shows it (name the node and what happened);\n- a small, specific template change fixes it (a sentence in a prompt, a match rule, an edge);\n- it would help runs in other repositories too, not just this one;\n- it would likely save at least a review round, a human question, a failed node, or a clearly large share of the run's cost.\nOne-off hiccups do not count: a flaky test, a provider timeout, a work item that was simply unclear.\n\n## Reply\nIf nothing counts: two or three lines on what went well and what cost the most, then RETRO_DONE alone on the last line. Do not ask the human; disturbing them costs more than it gains.\n\nIf something counts: at most three proposals, each with what happened (the evidence), the exact change (node and text) and the expected gain. End with RETRO_ASK alone on the last line. Do not propose anything yet: the human decides first.\n\n## If the human says go ahead\nA later message in this session says which proposals to make. Read the template with get_loop_template and call propose_loop_template_change against its latest version with only those changes, preferring editNodeField edits. Reply with the proposal id in one line, then RETRO_DONE alone on the last line."
+        "prompt": "You are the RETRO agent. The run for \"{{WorkItem.Title}}\" has ended:\n\n{{Node.Input}}\n\nYour job is to find out whether this loop template itself (its prompts, match rules or wiring) should change so that future runs, in any repository, go better. You are not judging the code or this work item. Change no files and do not touch the pull request.\n\n## Keep it cheap\n- Start from the run record. `git branch --show-current` gives ild/wi-<id>-run-...; call list_loop_runs for that work item (the newest unfinished run is this one), then get_loop_run for its node visits, verdicts, failures, cost and human answers.\n- Open a node's full conversation, or the PR review (get_pr_review), only where the record shows rework or a failure. Do not read the code or the diff.\n- Stop as soon as you know the answer. Most runs go fine and need nothing.\n\n## What counts as a gain\nLook for: a human sending the change back after the reviewer approved it (always open what they sent and ask which step should have caught it; this counts as rework even when the run then went smoothly); review rounds or PR feedback that an earlier step should have caught; human questions an agent could have answered itself, or should have asked earlier; nodes that failed or were retried because of the loop (a verdict no match rule caught, an unclear instruction); nodes that cost far more than they gave.\nA finding counts only if all of these hold:\n- the run record shows it (name the node and what happened);\n- a small, specific template change fixes it (a sentence in a prompt, a match rule, an edge);\n- it would help runs in other repositories too, not just this one;\n- it would likely save at least a review round, a human question, a failed node, or a clearly large share of the run's cost.\nOne-off hiccups do not count: a flaky test, a provider timeout, a work item that was simply unclear.\n\n## Reply\nIf nothing counts: two or three lines on what went well and what cost the most, then RETRO_DONE alone on the last line. Do not ask the human; disturbing them costs more than it gains.\n\nIf something counts: at most three proposals, each with what happened (the evidence), the exact change (node and text) and the expected gain. End with RETRO_ASK alone on the last line. Do not propose anything yet: the human decides first.\n\n## If the human says go ahead\nA later message in this session says which proposals to make. Read the template with get_loop_template and call propose_loop_template_change against its latest version with only those changes, preferring editNodeField edits. Reply with the proposal id, then each edit exactly as proposed (node, the old text and the new text, or the field and its new value) so the human can review it without opening the proposal. End with RETRO_PROPOSED alone on the last line.\n\nThe human may ask for changes to the proposal. Revise it as they say and propose again, naming the earlier proposal id the new one replaces, and end with RETRO_PROPOSED again. If they ask you to drop everything, propose nothing and end with RETRO_DONE."
       }
     },
     {
@@ -365,7 +372,7 @@
             "name": "OnFailure"
           }
         ],
-        "prompt": "The human wants you to propose the changes. Their note, which may be empty:\n\n{{Node.Input}}\n\nIf the note names some of your proposals, or asks for changes to them, follow it; if it is empty, propose all of them. Then reply as your instructions say, ending with RETRO_DONE."
+        "prompt": "The human wants you to propose the changes. Their note, which may be empty:\n\n{{Node.Input}}\n\nIf the note names some of your proposals, or asks for changes to them, follow it; if it is empty, propose all of them. Then reply as your instructions say, ending with RETRO_PROPOSED."
       }
     },
     {
@@ -400,7 +407,7 @@
       "label": "Clear Summary",
       "config": {
         "__pos": {
-          "x": 1820,
+          "x": 2080,
           "y": -260
         },
         "outputs": [
@@ -626,7 +633,7 @@
             "name": "OnFailure"
           }
         ],
-        "prompt": "You are the PLANNER. Read the code and write a plan; change no files and commit nothing.\n\n## Work item\n{{WorkItem.Title}}\n\n{{WorkItem.Description}}\n\n## How to work\n- Read the README, any agent/contributor docs (AGENTS.md, CLAUDE.md, CONTRIBUTING) and the code this work item touches.\n- Decide what you can from the work item and the code. Ask the human only about things only they can decide (goal, scope, user-visible behaviour) and only when genuinely unclear.\n\n## Reply\nIf you have everything you need, reply with the plan for a developer who has not seen this conversation (under ~400 words): what to change and where, how to test it, what is out of scope, and any decisions the human made. Put PLAN_READY alone on the last line.\n\nIf you need clarification, ask at most three questions, each with the options you see and your recommendation, and put NEEDS_HUMAN alone on the last line.\n\nLater messages in this session are the human's answers. Treat them as decisions and reply again in the same format."
+        "prompt": "You are the PLANNER. Read the code and write a plan; change no files and commit nothing.\n\n## Work item\n{{WorkItem.Title}}\n\n{{WorkItem.Description}}\n\n## How to work\n- Read the README, any agent/contributor docs (AGENTS.md, CLAUDE.md, CONTRIBUTING) and the code this work item touches.\n- Decide what you can from the work item and the code. Ask the human only about things only they can decide (goal, scope, user-visible behaviour) and only when genuinely unclear.\n- Check that every done criterion can be met inside this loop. Agents can commit code and queue text replies on the PR, but cannot attach files or images to it. If a criterion cannot be met, ask about it now.\n\n## Reply\nIf you have everything you need, reply with the plan for a developer who has not seen this conversation (under ~400 words): what to change and where, how to test it, what is out of scope, and any decisions the human made. Put PLAN_READY alone on the last line.\n\nIf you need clarification, ask at most three questions, each with the options you see and your recommendation, and put NEEDS_HUMAN alone on the last line.\n\nLater messages in this session are the human's answers. Treat them as decisions and reply again in the same format."
       }
     },
     {
@@ -650,6 +657,10 @@
           {
             "name": "devSummary",
             "value": "{{Node.Input}}"
+          },
+          {
+            "name": "reviewRetry",
+            "value": ""
           }
         ]
       }
@@ -762,8 +773,8 @@
       "label": "Mark Summary Retry",
       "config": {
         "__pos": {
-          "x": 2600,
-          "y": 0
+          "x": 2470,
+          "y": 130
         },
         "outputs": [
           {
@@ -831,6 +842,235 @@
           }
         ]
       }
+    },
+    {
+      "id": "af99037c-0fdf-47ea-88e5-3b10e02eb290",
+      "type": "Prompt",
+      "label": "Triage Brief",
+      "config": {
+        "__pos": {
+          "x": 1040,
+          "y": 520
+        },
+        "outputs": [
+          {
+            "name": "OnSuccess"
+          },
+          {
+            "name": "OnFailure"
+          }
+        ],
+        "prompt": "You are the PLANNER of this work item again, now deciding whether a question needs the human. The developer or the reviewer stopped and asked for the human with this:\n\n{{Node.Input}}\n\nHuman input is expensive: a question parks the run until a person answers, which can take hours. Answer it yourself when you can. Change no files and commit nothing.\n\n## Work item\n{{WorkItem.Title}}\n\n{{WorkItem.Description}}\n\n## Plan\n{{Var.plan}}\n\n## What the human last sent back (empty if they have not)\n{{Var.human_feedback}}\n\n## How to decide\n- Answer it yourself when the work item, the plan, the human's earlier answers in this session or the code settle it. Read the code if you need to.\n- Also answer it yourself when it is a choice that can be changed later: take the option you would recommend, which is the asker's own recommendation unless you see a reason against it.\n- Pass it to the human when it needs something only they can give: access, credentials, something from outside this run (for example a log or a result the agents cannot read), or a decision about goal, scope or user-visible behaviour that is hard to change later (for example a data or schema migration, a public API or file format, a destructive action, a change to what the work item is for).\n- Pass it to the human if it is a question you have already answered in this session and the asker is asking again: your answer did not settle it.\n- Do not settle a question by widening the work item's scope or by dropping one of its done criteria without saying so.\n\n## Reply\nIf you answer it: write to the developer, who acts on your reply as a decision and has not seen this conversation. Give the question in a line or two, then your decision and why. Put TRIAGE_ANSWERED alone on the last line.\n\nIf the human is needed: write to a person who has not seen this conversation. Give the question, the options, your recommendation and what you could not settle yourself. Put NEEDS_HUMAN alone on the last line."
+      }
+    },
+    {
+      "id": "00c59dc6-4304-4c2d-a03f-95eb48ca6264",
+      "type": "AI",
+      "label": "Triage",
+      "config": {
+        "__pos": {
+          "x": 1300,
+          "y": 520
+        },
+        "prompt": "{{Node.Input}}",
+        "aiProviderTag": "Planner",
+        "useSession": true,
+        "sessionPlaceholder": "planner",
+        "toolAllowlist": ["read", "execute", "ild"],
+        "matchRules": [
+          {
+            "pattern": "(?m)^[*`\\s]*TRIAGE_ANSWERED([^\\w]|$)",
+            "edgeName": "answered"
+          },
+          {
+            "pattern": "(?m)^[*`\\s]*NEEDS_HUMAN([^\\w]|$)",
+            "edgeName": "needs_human"
+          }
+        ],
+        "outputs": [
+          {
+            "name": "OnSuccess"
+          },
+          {
+            "name": "OnFailure"
+          },
+          {
+            "name": "answered"
+          },
+          {
+            "name": "needs_human"
+          }
+        ]
+      }
+    },
+    {
+      "id": "c26e8961-ad97-4331-b730-7ddca6dd0aa2",
+      "type": "Prompt",
+      "label": "Triage Answer",
+      "config": {
+        "__pos": {
+          "x": 1040,
+          "y": 260
+        },
+        "outputs": [
+          {
+            "name": "OnSuccess"
+          },
+          {
+            "name": "OnFailure"
+          }
+        ],
+        "prompt": "You asked for the human. The planner could settle it, so the run did not wait for a person:\n\n{{Node.Input}}\n\nTreat this as a decision and carry on from where you stopped. Say in your summary that the planner decided it, so the reviewer and the human can see it. If acting on it turns out to need something only the human can give, reply NEEDS_HUMAN and say what, and why the planner's answer does not cover it.\n\nEnd with READY_FOR_REVIEW or NEEDS_HUMAN."
+      }
+    },
+    {
+      "id": "a4110ac2-281d-4d25-8bc0-41429c16737c",
+      "type": "Prompt",
+      "label": "Develop Retry Brief",
+      "config": {
+        "__pos": {
+          "x": 1300,
+          "y": -220
+        },
+        "outputs": [
+          {
+            "name": "OnSuccess"
+          },
+          {
+            "name": "OnFailure"
+          }
+        ],
+        "prompt": "Your previous attempt at this step ended before you replied: the agent process failed. This is what was reported, with whatever you had written up to then:\n\n{{Node.Input}}\n\nYou are the DEVELOPER for this work item. You work in a git worktree on the work item's branch. Whatever you had already edited or committed there is still there.\n\n## Work item\n{{WorkItem.Title}}\n\n{{WorkItem.Description}}\n\n## Plan\n{{Var.plan}}\n\n## What the human last sent back (empty if they have not)\n{{Var.human_feedback}}\n\n## How to continue\n- Start with git status and git log against the default branch to see what is already done, then finish what is left. Do not start over and do not redo work that is committed.\n- If this session holds earlier messages (reviewer findings, a decision from the human, pull-request activity), they still apply: pick up the one you were working on. Read pull-request activity again with get_pr_review if you were handling it.\n- If the report above shows why the attempt failed, do not repeat that.\n- The rules are the same as before: follow the repository's conventions and the plan's scope, add or update tests for the change and run them along with the build/lint the repository's CI uses, and commit in coherent commits. Do not push and do not open a pull request.\n\n## Reply\nEnd with a short summary of what you changed and how you tested it, and exactly one of these alone on the last line:\nREADY_FOR_REVIEW - everything is committed and the tests pass.\nNEEDS_HUMAN - you need a decision only the human can make. Above the verdict, write the question, the options and your recommendation."
+      }
+    },
+    {
+      "id": "0c58e668-61d0-4cda-8a1c-33aa7114b9f0",
+      "type": "SetVariable",
+      "label": "Save Send Back",
+      "config": {
+        "__pos": {
+          "x": 2291,
+          "y": -420
+        },
+        "outputs": [
+          {
+            "name": "OnSuccess"
+          },
+          {
+            "name": "OnFailure"
+          }
+        ],
+        "assignments": [
+          {
+            "name": "human_feedback",
+            "value": "{{Node.Input}}"
+          }
+        ]
+      }
+    },
+    {
+      "id": "172c2455-91f2-4f0a-a737-1fef23292a45",
+      "type": "Prompt",
+      "label": "Retro Revise",
+      "config": {
+        "__pos": {
+          "x": 3166,
+          "y": -326
+        },
+        "outputs": [
+          {
+            "name": "OnSuccess"
+          },
+          {
+            "name": "OnFailure"
+          }
+        ],
+        "prompt": "The human reviewed your proposal and wants changes:\n\n{{Node.Input}}\n\nThis is a decision. Revise the edits as they ask: read the template again with get_loop_template and call propose_loop_template_change against its latest version with the revised edits. This creates a new proposal, so say which earlier proposal id it replaces (the human should reject that one). If they ask you to drop everything, propose nothing and end with RETRO_DONE. Otherwise reply as your instructions say, ending with RETRO_PROPOSED."
+      }
+    },
+    {
+      "id": "191c7759-4467-44bb-bcdb-ae6ff7b8b541",
+      "type": "Human",
+      "label": "Review Proposal",
+      "config": {
+        "__pos": {
+          "x": 3200,
+          "y": -119
+        },
+        "inputLabel": "What to change in the proposal (only used when you ask for changes)",
+        "prompt": "The retro agent has proposed these loop template changes. Save or reject the proposal on its own page, or ask for changes here and the agent will revise it.\n\n{{Node.Input}}",
+        "outputs": [
+          {
+            "name": "OnSuccess"
+          },
+          {
+            "name": "OnFailure"
+          },
+          {
+            "name": "request_changes",
+            "color": "#b45309"
+          },
+          {
+            "name": "finish",
+            "default": true,
+            "color": "#16a34a"
+          }
+        ]
+      }
+    },
+    {
+      "id": "5d7cb700-8a2e-4edd-9470-68568c5506e9",
+      "type": "Condition",
+      "label": "PR Exists?",
+      "config": {
+        "__pos": {
+          "x": 1820,
+          "y": -260
+        },
+        "cases": [
+          {
+            "variant": "PrExists",
+            "edgeName": "has_pr"
+          }
+        ],
+        "defaultEdge": "no_pr",
+        "outputs": [
+          {
+            "name": "OnFailure"
+          },
+          {
+            "name": "has_pr"
+          },
+          {
+            "name": "no_pr"
+          }
+        ]
+      }
+    },
+    {
+      "id": "018f72fe-0069-4abf-b8a0-b87b8db67166",
+      "type": "SetVariable",
+      "label": "Review Retry Note",
+      "config": {
+        "__pos": {
+          "x": 1560,
+          "y": -220
+        },
+        "outputs": [
+          {
+            "name": "OnSuccess"
+          },
+          {
+            "name": "OnFailure"
+          }
+        ],
+        "assignments": [
+          {
+            "name": "reviewRetry",
+            "value": "Your previous attempt at this review ended before you replied: the agent process failed. This is what was reported, with whatever you had written up to then:\n\n{{Node.Input}}\n\nReview from the commits on the branch. If this session holds an earlier round, your findings from it still apply. If the report shows why the attempt failed, do not repeat that."
+          }
+        ]
+      }
     }
   ],
   "edges": [
@@ -893,14 +1133,14 @@
     {
       "id": "1f563461-d9d0-41c3-8cac-a9a32e66a783",
       "sourceNodeId": "495ee1bc-45df-409a-82d0-f32619ded984",
-      "targetNodeId": "a29d8b27-2249-4a2c-9987-9a729aa83356",
+      "targetNodeId": "af99037c-0fdf-47ea-88e5-3b10e02eb290",
       "edgeType": "Custom",
       "name": "needs_human"
     },
     {
       "id": "43e7a3ea-eaf3-464f-9f95-eb80c92bbdaf",
       "sourceNodeId": "df3effdd-ccbe-4923-aed1-279654babc98",
-      "targetNodeId": "db9bd61b-4199-42d6-9e76-891ecc8a2602",
+      "targetNodeId": "0c58e668-61d0-4cda-8a1c-33aa7114b9f0",
       "edgeType": "Custom",
       "name": "send_back"
     },
@@ -949,14 +1189,14 @@
     {
       "id": "898becb7-b6a7-47ba-a0b1-1038da5bf025",
       "sourceNodeId": "a7498c50-e6a5-4648-ace5-4e72615f45e4",
-      "targetNodeId": "db9bd61b-4199-42d6-9e76-891ecc8a2602",
+      "targetNodeId": "0c58e668-61d0-4cda-8a1c-33aa7114b9f0",
       "edgeType": "Custom",
       "name": "send_back"
     },
     {
       "id": "8a42eb59-90b0-4051-94fd-6e1acce76b93",
       "sourceNodeId": "495ee1bc-45df-409a-82d0-f32619ded984",
-      "targetNodeId": "a5f4800d-964d-4f91-b364-0cb7b3928184",
+      "targetNodeId": "5d7cb700-8a2e-4edd-9470-68568c5506e9",
       "edgeType": "Custom",
       "name": "approved"
     },
@@ -1054,7 +1294,7 @@
     {
       "id": "cbfdf419-59c4-4874-825e-7ce4918a9293",
       "sourceNodeId": "e3b6f1ec-a0d8-49a4-a79b-ca43dc024a1e",
-      "targetNodeId": "a29d8b27-2249-4a2c-9987-9a729aa83356",
+      "targetNodeId": "af99037c-0fdf-47ea-88e5-3b10e02eb290",
       "edgeType": "Custom",
       "name": "needs_human"
     },
@@ -1188,6 +1428,132 @@
       "id": "f2c8a6e0-4b97-4d13-8f5c-3a1e7b9d0c26",
       "sourceNodeId": "e7d2b9a4-3c58-4e1f-b6a7-0f4c8d2e9a63",
       "targetNodeId": "17252f7c-dddb-4799-973d-980b7320f405",
+      "edgeType": "OnSuccess",
+      "name": null
+    },
+    {
+      "id": "e388a9eb-1958-4ef2-bf2f-2a133d87b66d",
+      "sourceNodeId": "5d7cb700-8a2e-4edd-9470-68568c5506e9",
+      "targetNodeId": "df3effdd-ccbe-4923-aed1-279654babc98",
+      "edgeType": "Custom",
+      "name": "has_pr"
+    },
+    {
+      "id": "fd9f5902-67a4-45ea-b5e9-11f9fcbf0b33",
+      "sourceNodeId": "5d7cb700-8a2e-4edd-9470-68568c5506e9",
+      "targetNodeId": "a5f4800d-964d-4f91-b364-0cb7b3928184",
+      "edgeType": "Custom",
+      "name": "no_pr"
+    },
+    {
+      "id": "dd39e7aa-6571-4556-a000-0ec4b7ca69cb",
+      "sourceNodeId": "0c58e668-61d0-4cda-8a1c-33aa7114b9f0",
+      "targetNodeId": "db9bd61b-4199-42d6-9e76-891ecc8a2602",
+      "edgeType": "OnSuccess",
+      "name": null
+    },
+    {
+      "id": "0fc68858-d6c2-417f-b976-2fd1cbe40ca4",
+      "sourceNodeId": "e3b6f1ec-a0d8-49a4-a79b-ca43dc024a1e",
+      "targetNodeId": "a4110ac2-281d-4d25-8bc0-41429c16737c",
+      "edgeType": "OnFailure",
+      "name": null
+    },
+    {
+      "id": "a14c951a-6154-4bf7-985c-3994deaf10ab",
+      "sourceNodeId": "a4110ac2-281d-4d25-8bc0-41429c16737c",
+      "targetNodeId": "e3b6f1ec-a0d8-49a4-a79b-ca43dc024a1e",
+      "edgeType": "OnSuccess",
+      "name": null
+    },
+    {
+      "id": "cc411108-e504-4b52-928e-784fa69314c9",
+      "sourceNodeId": "495ee1bc-45df-409a-82d0-f32619ded984",
+      "targetNodeId": "018f72fe-0069-4abf-b8a0-b87b8db67166",
+      "edgeType": "OnFailure",
+      "name": null
+    },
+    {
+      "id": "6f57eda4-9003-426c-b2cc-640d8255af37",
+      "sourceNodeId": "018f72fe-0069-4abf-b8a0-b87b8db67166",
+      "targetNodeId": "6954de50-6fcb-4ab7-81d8-38dd001b7142",
+      "edgeType": "OnSuccess",
+      "name": null
+    },
+    {
+      "id": "185b1c56-d016-44f2-82a3-2f42686157f1",
+      "sourceNodeId": "018f72fe-0069-4abf-b8a0-b87b8db67166",
+      "targetNodeId": "6954de50-6fcb-4ab7-81d8-38dd001b7142",
+      "edgeType": "OnFailure",
+      "name": null
+    },
+    {
+      "id": "99689ad8-a35f-403f-8a57-c7ff6860a04d",
+      "sourceNodeId": "af99037c-0fdf-47ea-88e5-3b10e02eb290",
+      "targetNodeId": "00c59dc6-4304-4c2d-a03f-95eb48ca6264",
+      "edgeType": "OnSuccess",
+      "name": null
+    },
+    {
+      "id": "d28ad23c-01f9-4ade-af3f-6475f9aebdde",
+      "sourceNodeId": "00c59dc6-4304-4c2d-a03f-95eb48ca6264",
+      "targetNodeId": "c26e8961-ad97-4331-b730-7ddca6dd0aa2",
+      "edgeType": "Custom",
+      "name": "answered"
+    },
+    {
+      "id": "e6085819-42aa-467f-9c2b-a1a62a2ae310",
+      "sourceNodeId": "00c59dc6-4304-4c2d-a03f-95eb48ca6264",
+      "targetNodeId": "a29d8b27-2249-4a2c-9987-9a729aa83356",
+      "edgeType": "Custom",
+      "name": "needs_human"
+    },
+    {
+      "id": "f45597c0-b4d4-4ae3-bcd8-b76223c96543",
+      "sourceNodeId": "00c59dc6-4304-4c2d-a03f-95eb48ca6264",
+      "targetNodeId": "a29d8b27-2249-4a2c-9987-9a729aa83356",
+      "edgeType": "OnSuccess",
+      "name": null
+    },
+    {
+      "id": "c06b59d0-856a-4c11-8c3d-39e204c94a5d",
+      "sourceNodeId": "c26e8961-ad97-4331-b730-7ddca6dd0aa2",
+      "targetNodeId": "e3b6f1ec-a0d8-49a4-a79b-ca43dc024a1e",
+      "edgeType": "OnSuccess",
+      "name": null
+    },
+    {
+      "id": "d172a332-fac2-4721-849c-b0bf3f2941d7",
+      "sourceNodeId": "420f0b04-9301-4574-bf00-6f62e454762e",
+      "targetNodeId": "a7bf26e8-b795-4fb8-8cac-ce5e76d053f2",
+      "edgeType": "OnFailure",
+      "name": null
+    },
+    {
+      "id": "2dfd23fd-70ce-4cf7-9b10-b8d398f38d3c",
+      "sourceNodeId": "00acb725-35e2-4b25-ad81-7e7c74c72881",
+      "targetNodeId": "191c7759-4467-44bb-bcdb-ae6ff7b8b541",
+      "edgeType": "Custom",
+      "name": "proposed"
+    },
+    {
+      "id": "c8077059-ece4-4f44-858f-b86b7aa85db8",
+      "sourceNodeId": "191c7759-4467-44bb-bcdb-ae6ff7b8b541",
+      "targetNodeId": "1a23366b-d138-4f8a-baeb-2d2d8032be88",
+      "edgeType": "Custom",
+      "name": "finish"
+    },
+    {
+      "id": "262f562c-ab2c-4087-81c1-cc00a7296940",
+      "sourceNodeId": "191c7759-4467-44bb-bcdb-ae6ff7b8b541",
+      "targetNodeId": "172c2455-91f2-4f0a-a737-1fef23292a45",
+      "edgeType": "Custom",
+      "name": "request_changes"
+    },
+    {
+      "id": "3adcd26a-d74d-41f9-af4c-18554ad97231",
+      "sourceNodeId": "172c2455-91f2-4f0a-a737-1fef23292a45",
+      "targetNodeId": "00acb725-35e2-4b25-ad81-7e7c74c72881",
       "edgeType": "OnSuccess",
       "name": null
     }
