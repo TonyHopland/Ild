@@ -14,3 +14,7 @@ overrides:
 peerDependencyRules:
   allowAny:
     - vite
+# Storybook pulls in esbuild, whose install script only fetches a binary the app does not use
+# (Vite+ bundles with Rolldown). Say so, or pnpm fails the install over an unreviewed build script.
+allowBuilds:
+  esbuild: false
