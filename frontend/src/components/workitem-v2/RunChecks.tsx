@@ -439,7 +439,7 @@ function CheckSummaryLine({ check }: { check: RequestedCheck }) {
   const running = execution.state === "running";
   const counts = attemptsCounts(execution);
   const attempts = execution.attemptCount > 1 ? execution.attempts : null;
-  const took = totalDuration(check.executions);
+  const took = isPending(execution) ? "" : totalDuration(check.executions);
   return (
     <div className="wiv2-check-line">
       <span className="wiv2-run-entry-name">{check.check}</span>

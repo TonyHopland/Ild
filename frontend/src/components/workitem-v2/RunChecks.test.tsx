@@ -538,6 +538,25 @@ describe("a test run card", () => {
     expect(screen.getByText("12s")).toBeTruthy();
   });
 
+  test("shows no time while an attempt is still queued behind the finished ones", () => {
+    card(
+      [
+        execution({ attempt: 1, durationSeconds: 3 }),
+        execution({
+          id: "exec-2",
+          attempt: 2,
+          state: "queued",
+          endedAt: null,
+          durationSeconds: null,
+        }),
+      ],
+      request([{ check: "unit", executionIds: ["exec-1", "exec-2"] }]),
+    );
+
+    expect(screen.getByText("queued")).toBeTruthy();
+    expect(screen.queryByText("3s")).toBeNull();
+  });
+
   test("names where the request came from: a Check node, run_checks or a test command the agent typed", () => {
     const one = [{ check: "unit", executionIds: ["exec-1"] }];
     const { unmount } = card([execution()], request(one, { source: "command" }));
