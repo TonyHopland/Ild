@@ -151,6 +151,7 @@ public sealed class ExecRunHostForwardsScriptTests : IDisposable
 
         RunAs("ild:token", "15432", "postgres", "5432", "-");
 
+        for (var i = 0; i < 50 && Alive(without); i++) Thread.Sleep(50);
         Assert.False(Alive(without));
         for (var i = 0; i < 50 && Started().Length < 2; i++) Thread.Sleep(50);
         Assert.Equal("TCP-LISTEN:15432,bind=127.0.0.1,reuseaddr,fork PROXY:ild:postgres:5432,proxyport=3128,proxyauth=ild:token", Started()[^1]);
