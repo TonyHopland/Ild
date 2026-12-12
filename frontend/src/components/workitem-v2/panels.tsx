@@ -532,7 +532,7 @@ function PreviewServiceTable({
   detail,
   startProfile,
 }: {
-  /** The profile a start takes the services from, when the person chose one other than the loaded one. */
+  /** The profile the tab shows; every start names it so the server does not fall back to the config's default. */
   startProfile?: string;
   services: WorktreePreviewService[];
   portInputs: Record<string, string>;
