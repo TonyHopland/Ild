@@ -740,10 +740,7 @@ public class WorkItemManager : IWorkItemManager
         string? issueUrl = null)
     {
         var opts = await _options.ResolveForWorkItemAsync(workItemId);
-        IssueLinkPlan? issueLink = null;
-        if (issueUrl is not null || repositoryId is not null)
-            issueLink = await _issueLinks.PlanUpdateAsync(workItemId, (await _server.GetAsync(opts, workItemId))?.RepositoryId, repositoryId, issueUrl);
-        var updated = await _server.UpdateAsync(opts, workItemId, new RemoteUpdateWorkItemRequest
+        var request = new RemoteUpdateWorkItemRequest
         {
             Title = title,
             Description = description,
@@ -754,10 +751,15 @@ public class WorkItemManager : IWorkItemManager
             BaseBranchOverride = baseBranchOverride,
             UseExistingBranch = useExistingBranch,
             RepositoryId = repositoryId,
-        }, actor);
+        };
+        var updated = issueUrl is null && repositoryId is null
+            ? await _server.UpdateAsync(opts, workItemId, request, actor)
+            : await _issueLinks.UpdateAsync(
+                workItemId, repositoryId, issueUrl, actor.Username,
+                async () => (await _server.GetAsync(opts, workItemId))?.RepositoryId,
+                () => _server.UpdateAsync(opts, workItemId, request, actor),
+                result => result is not null);
         if (updated == null) return false;
-        if (issueLink is not null)
-            await _issueLinks.StoreAsync(workItemId, issueLink.Url, actor.Username);
 
         // Broadcast the edit so connected clients (e.g. the Taskboard) refresh
         // the card live instead of only on a manual page reload. An edit doesn't
@@ -1879,7 +1881,8 @@ public class WorkItemManager : IWorkItemManager
         var result = request.IssueUrl is { } proposedLink
             ? await _issueLinks.RecordProposalAsync(
                 workItemId, proposedLink, () => _server.CreateEditProposalAsync(opts, workItemId, request, actor, ct),
-                r => r.Outcome == EditProposalCreateOutcome.Created ? r.Proposal?.Id : null, ct)
+                r => r.Outcome == EditProposalCreateOutcome.Created ? r.Proposal?.Id : null,
+                r => _server.MarkEditProposalStaleAsync(opts, workItemId, r.Proposal!.Id, actor, CancellationToken.None), ct)
             : await _server.CreateEditProposalAsync(opts, workItemId, request, actor, ct);
         if (result is { Outcome: EditProposalCreateOutcome.Created, Proposal: { } created })
         {
@@ -1925,7 +1928,12 @@ public class WorkItemManager : IWorkItemManager
         if (item is not null && pending is { Proposed.IssueUrl: { } proposedLink })
         {
             var linked = await _issueLinks.ApproveAsync(
-                new IssueLinkApprovalRequest(workItemId, proposalId, proposedLink, item.RepositoryId, StillMatchesSnapshot(item, pending.Snapshot), approver.Username),
+                new IssueLinkApprovalRequest(workItemId, proposalId, proposedLink, approver.Username),
+                async () =>
+                {
+                    var now = await _server.GetAsync(opts, workItemId, ct);
+                    return new ApprovedItemState(now?.RepositoryId, now is not null && StillMatchesSnapshot(now, pending.Snapshot));
+                },
                 () => ApproveOnServerAsync(opts, approver, workItemId, proposalId, pending, ct),
                 step => step.Result?.Outcome == EditProposalDecisionOutcome.Applied,
                 ct);

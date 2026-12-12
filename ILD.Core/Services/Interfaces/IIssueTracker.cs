@@ -8,8 +8,8 @@ public sealed record IssueUrlCheck(string? Url, string? Error);
 /// <summary>
 /// Reads and comments on issues through the remote provider of a repository, with that provider's
 /// credentials (ADR-0046). Every call names the repository whose provider is meant, so an issue is only
-/// ever reached through the provider its work item's pull requests use. A failure is an answer with a
-/// message for the agent, never an exception, except cancellation.
+/// ever reached through the provider its work item's pull requests use. A failed or unreadable provider
+/// response is an answer with a message for the agent, not an exception.
 /// </summary>
 public interface IIssueTracker
 {

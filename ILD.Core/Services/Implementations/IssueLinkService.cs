@@ -6,6 +6,8 @@ namespace ILD.Core.Services.Implementations;
 
 public sealed class IssueLinkService : IIssueLinkService
 {
+    private sealed record LinkChange(string? Url);
+
     private readonly IIssueTracker _tracker;
     private readonly IWorkItemIssueLinkStore _links;
     private readonly IIssueCommentProposalStore _commentProposals;
@@ -40,17 +42,16 @@ public sealed class IssueLinkService : IIssueLinkService
     public async Task<string?> ValidateNewAsync(Guid? repositoryId, string? issueUrl, CancellationToken ct = default)
         => string.IsNullOrWhiteSpace(issueUrl) ? null : await RequireValidAsync(repositoryId, issueUrl, ct);
 
-    public async Task<IssueLinkPlan?> PlanUpdateAsync(
-        string workItemId, Guid? currentRepositoryId, Guid? newRepositoryId, string? issueUrl, CancellationToken ct = default)
+    public async Task<T> UpdateAsync<T>(
+        string workItemId, Guid? newRepositoryId, string? issueUrl, string updatedBy,
+        Func<Task<Guid?>> currentRepository, Func<Task<T>> update, Func<T, bool> applied, CancellationToken ct = default)
     {
-        if (issueUrl is not null)
-            return new(await ValidateNewAsync(newRepositoryId ?? currentRepositoryId, issueUrl, ct));
-
-        if (newRepositoryId is null || newRepositoryId == currentRepositoryId) return null;
-        if (await _links.GetUrlAsync(workItemId, ct) is { } existing
-            && (await _tracker.CheckUrlAsync(newRepositoryId, existing, ct)).Error is { } error)
-            throw new IssueLinkRefusedException($"{error} Change or remove the issue link before moving the work item to this repository.");
-        return null;
+        using var held = await _locks.EnterAsync(workItemId, ct);
+        var change = await PlanAsync(workItemId, await currentRepository(), newRepositoryId, issueUrl, ct);
+        var result = await update();
+        // The server has committed: the link follows even if the caller has gone away.
+        if (applied(result) && change is not null) await StoreHeldAsync(workItemId, change.Url, updatedBy, CancellationToken.None);
+        return result;
     }
 
     public async Task StoreAsync(string workItemId, string? canonicalUrl, string updatedBy, CancellationToken ct = default)
@@ -73,24 +74,35 @@ public sealed class IssueLinkService : IIssueLinkService
     }
 
     public async Task<T> RecordProposalAsync<T>(
-        string workItemId, string proposedUrl, Func<Task<T>> createOnServer, Func<T, Guid?> createdProposalId, CancellationToken ct = default)
+        string workItemId, string proposedUrl, Func<Task<T>> createOnServer, Func<T, Guid?> createdProposalId,
+        Func<T, Task> markStale, CancellationToken ct = default)
     {
         // Read before the proposal exists, so the snapshot is never newer than the item it was made against.
         var snapshot = await _links.GetUrlAsync(workItemId, ct);
         var created = await createOnServer();
-        if (createdProposalId(created) is { } proposalId)
+        if (createdProposalId(created) is not { } proposalId) return created;
+
+        try
+        {
             await _links.AddProposalLinkAsync(new WorkItemEditProposalIssueLink
             {
                 ProposalId = proposalId,
                 WorkItemId = workItemId,
                 ProposedIssueUrl = proposedUrl,
                 SnapshotIssueUrl = snapshot,
-            }, ct);
+            }, CancellationToken.None);
+        }
+        catch
+        {
+            await markStale(created);
+            throw;
+        }
         return created;
     }
 
     public async Task<IssueLinkApproval<T>> ApproveAsync<T>(
-        IssueLinkApprovalRequest request, Func<Task<T>> approve, Func<T, bool> applied, CancellationToken ct = default)
+        IssueLinkApprovalRequest request, Func<Task<ApprovedItemState>> readItem, Func<Task<T>> approve, Func<T, bool> applied,
+        CancellationToken ct = default)
     {
         using var held = await _locks.EnterAsync(request.WorkItemId, ct);
 
@@ -101,14 +113,16 @@ public sealed class IssueLinkService : IIssueLinkService
         string? canonical = null;
         if (request.ProposedUrl.Length > 0)
         {
-            var check = await _tracker.CheckUrlAsync(request.RepositoryId, request.ProposedUrl, ct);
+            var item = await readItem();
+            var check = await _tracker.CheckUrlAsync(item.RepositoryId, request.ProposedUrl, ct);
             if (check.Url is null)
-                return request.ItemUnchanged ? new(IssueLinkApprovalVerdict.Refused, Error: check.Error) : new(IssueLinkApprovalVerdict.Stale);
+                return item.MatchesSnapshot ? new(IssueLinkApprovalVerdict.Refused, Error: check.Error) : new(IssueLinkApprovalVerdict.Stale);
             canonical = check.Url;
         }
 
         var result = await approve();
-        if (applied(result)) await StoreHeldAsync(request.WorkItemId, canonical, request.ApprovedBy, ct);
+        // The server has committed: the link follows even if the caller has gone away.
+        if (applied(result)) await StoreHeldAsync(request.WorkItemId, canonical, request.ApprovedBy, CancellationToken.None);
         return new(IssueLinkApprovalVerdict.Approved, result);
     }
 
@@ -124,6 +138,18 @@ public sealed class IssueLinkService : IIssueLinkService
         await _links.RemoveAsync(workItemId, ct);
         await _links.RemoveProposalLinksOfWorkItemAsync(workItemId, ct);
         await StaleProposalsAsync(workItemId, null, ct);
+    }
+
+    private async Task<LinkChange?> PlanAsync(string workItemId, Guid? currentRepositoryId, Guid? newRepositoryId, string? issueUrl, CancellationToken ct)
+    {
+        if (issueUrl is not null)
+            return new LinkChange(await ValidateNewAsync(newRepositoryId ?? currentRepositoryId, issueUrl, ct));
+
+        if (newRepositoryId is null || newRepositoryId == currentRepositoryId) return null;
+        if (await _links.GetUrlAsync(workItemId, ct) is { } existing
+            && (await _tracker.CheckUrlAsync(newRepositoryId, existing, ct)).Error is { } error)
+            throw new IssueLinkRefusedException($"{error} Change or remove the issue link before moving the work item to this repository.");
+        return null;
     }
 
     private async Task<string> RequireValidAsync(Guid? repositoryId, string issueUrl, CancellationToken ct)

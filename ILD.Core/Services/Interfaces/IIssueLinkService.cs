@@ -8,9 +8,6 @@ public sealed class IssueLinkRefusedException(string message) : InvalidOperation
 /// <summary>What ILD keeps about a work item's issue: its link and the comment proposals waiting on a person.</summary>
 public sealed record LinkedIssueState(string? Url, int PendingComments);
 
-/// <summary>The link an update leaves on the work item: the canonical address, or null to remove it.</summary>
-public sealed record IssueLinkPlan(string? Url);
-
 /// <summary>
 /// What a proposed link comes to when it is made: the canonical address to carry (empty to unlink), or the reason
 /// it is refused.
@@ -22,7 +19,7 @@ public enum IssueLinkApprovalVerdict
     /// <summary>The approval ran, and the link was written with the rest if the approval applied.</summary>
     Approved,
 
-    /// <summary>The link changed since the proposal was made, so nothing was run.</summary>
+    /// <summary>The link changed since the proposal was made, or the item changed and its proposed address is not valid any more, so nothing was run.</summary>
     Stale,
 
     /// <summary>The proposed address is not an issue on the repository's provider any more, so nothing was run.</summary>
@@ -32,9 +29,10 @@ public enum IssueLinkApprovalVerdict
 public sealed record IssueLinkApproval<T>(IssueLinkApprovalVerdict Verdict, T? Result = default, string? Error = null);
 
 /// <param name="ProposedUrl">The proposal's link; empty to unlink.</param>
-/// <param name="RepositoryId">The repository the work item has now.</param>
-/// <param name="ItemUnchanged">Whether the item still matches the proposal's snapshot; when it does not, the approval is Stale whatever the link.</param>
-public sealed record IssueLinkApprovalRequest(string WorkItemId, Guid ProposalId, string ProposedUrl, Guid? RepositoryId, bool ItemUnchanged, string ApprovedBy);
+public sealed record IssueLinkApprovalRequest(string WorkItemId, Guid ProposalId, string ProposedUrl, string ApprovedBy);
+
+/// <summary>The work item as the approval finds it under the lock: its repository, and whether it still matches the proposal's snapshot.</summary>
+public sealed record ApprovedItemState(Guid? RepositoryId, bool MatchesSnapshot);
 
 /// <summary>
 /// The rules of the link between a work item and an issue (ADR-0046): it is validated against the provider of
@@ -53,13 +51,16 @@ public interface IIssueLinkService
     Task<string?> ValidateNewAsync(Guid? repositoryId, string? issueUrl, CancellationToken ct = default);
 
     /// <summary>
-    /// What an update does to the link, refused before anything is written: a given address must be on the provider of
-    /// the repository the item will have, and so must the existing one when the item moves repository. Null leaves the link.
+    /// Runs a work item update that may change its link, so the link it leaves is on the provider of the repository the item
+    /// will have: a given address (empty removes it) is checked, and so is the existing one when the item moves repository,
+    /// before <paramref name="update"/> runs, and the result is written, checked, once <paramref name="update"/> says it
+    /// applied. Nothing changes when the link is refused with <see cref="IssueLinkRefusedException"/>.
     /// </summary>
-    Task<IssueLinkPlan?> PlanUpdateAsync(
-        string workItemId, Guid? currentRepositoryId, Guid? newRepositoryId, string? issueUrl, CancellationToken ct = default);
+    Task<T> UpdateAsync<T>(
+        string workItemId, Guid? newRepositoryId, string? issueUrl, string updatedBy,
+        Func<Task<Guid?>> currentRepository, Func<Task<T>> update, Func<T, bool> applied, CancellationToken ct = default);
 
-    /// <summary>Writes a link <see cref="ValidateNewAsync"/> or <see cref="PlanUpdateAsync"/> returned (null removes it); nothing is checked again.</summary>
+    /// <summary>Writes a link <see cref="ValidateNewAsync"/> returned (null removes it); nothing is checked again.</summary>
     Task StoreAsync(string workItemId, string? canonicalUrl, string updatedBy, CancellationToken ct = default);
 
     /// <summary>Checks the link an agent proposes now, rather than when a person approves it.</summary>
@@ -68,9 +69,12 @@ public interface IIssueLinkService
     /// <summary>
     /// Runs <paramref name="createOnServer"/>, a proposal's creation, recording the link half of it beside the server's
     /// row together with the link as it was just before.
+    /// The record is written even if the caller goes away; if it still cannot be written, <paramref name="markStale"/> stales the
+    /// server's proposal so one that lost its link cannot be approved, and the failure is rethrown.
     /// </summary>
     Task<T> RecordProposalAsync<T>(
-        string workItemId, string proposedUrl, Func<Task<T>> createOnServer, Func<T, Guid?> createdProposalId, CancellationToken ct = default);
+        string workItemId, string proposedUrl, Func<Task<T>> createOnServer, Func<T, Guid?> createdProposalId,
+        Func<T, Task> markStale, CancellationToken ct = default);
 
     /// <summary>
     /// Approves a proposal that changes the link so that all of it applies or none: it is Stale when the link is no
@@ -79,7 +83,8 @@ public interface IIssueLinkService
     /// written with no second look at the provider.
     /// </summary>
     Task<IssueLinkApproval<T>> ApproveAsync<T>(
-        IssueLinkApprovalRequest request, Func<Task<T>> approve, Func<T, bool> applied, CancellationToken ct = default);
+        IssueLinkApprovalRequest request, Func<Task<ApprovedItemState>> readItem, Func<Task<T>> approve, Func<T, bool> applied,
+        CancellationToken ct = default);
 
     /// <summary>Runs <paramref name="action"/> with the work item's link, which cannot change until it returns.</summary>
     Task<T> WithCurrentLinkAsync<T>(string workItemId, Func<string?, Task<T>> action, CancellationToken ct = default);
