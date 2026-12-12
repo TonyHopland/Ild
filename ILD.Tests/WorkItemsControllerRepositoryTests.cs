@@ -1,3 +1,4 @@
+using ILD.Tests.Fakes;
 using ILD.Core.Services.RunHosts.Local;
 using ILD.Api.Controllers;
 using ILD.Core.Services.Implementations;
@@ -184,7 +185,7 @@ public class WorkItemsControllerRepositoryTests
             db.LoopRuns,
             db.ServerClient,
             db.ServerOptions, TestActors.Instance,
-            engine: new Mock<ILoopEngine>().Object, runHost: LocalRunHost.Shared);
+            engine: new Mock<ILoopEngine>().Object, runHost: LocalRunHost.Shared, issueLinks: NoIssueLinks.Instance);
 
         var branchNames = new Mock<IBranchNameOverrideService>();
         branchNames.Setup(b => b.InspectAsync(It.IsAny<string?>(), It.IsAny<Guid?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))

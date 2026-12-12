@@ -146,6 +146,10 @@ export interface WorkItem {
   agentUploadedAttachmentIds?: string[] | null;
   /** Agent-proposed edits to this item still waiting for a human decision. */
   pendingEditProposalCount?: number;
+  /** The issue this work item is linked to, on its repository's provider. */
+  issueUrl?: string | null;
+  /** Comment suggestions for the linked issue that wait for a person. */
+  pendingIssueCommentProposalCount?: number;
   /**
    * Set on a Ready item the latest scheduler pass held back because its
    * repository had reached its parallelism limit; null otherwise.
@@ -215,6 +219,8 @@ export interface WorkItemEditProposal {
     useExistingBranch?: boolean | null;
     addDependencies?: EditProposalDependency[] | null;
     removeDependencies?: EditProposalDependency[] | null;
+    /** The linked issue URL the proposal sets; empty proposes unlinking it. */
+    linkedIssueUrl?: string | null;
   };
   snapshot: {
     title: string | null;
@@ -224,6 +230,8 @@ export interface WorkItemEditProposal {
     baseBranchOverride: string | null;
     useExistingBranch?: boolean | null;
     dependencies?: string[] | null;
+    /** The work item's link when the proposal was made. */
+    linkedIssueUrl?: string | null;
   };
   rationale: string | null;
   rejectionReason: string | null;
@@ -1052,6 +1060,37 @@ export interface HumanInputProposal {
   createdByExternalGrantId?: string | null;
 }
 
+export type IssueCommentProposalStatus =
+  | "Pending"
+  | "Approved"
+  | "Rejected"
+  | "Stale"
+  | "Superseded";
+
+/**
+ * An agent's suggested comment for the issue a work item is linked to. Nothing is posted until a human
+ * approves it; the body goes to the tracker exactly as written, under the provider's credentials.
+ */
+export interface IssueCommentProposal {
+  id: string;
+  workItemId: string;
+  /** The issue it targets: the one the work item was linked to when it was proposed. */
+  issueUrl: string;
+  body: string;
+  status: IssueCommentProposalStatus;
+  rejectionReason: string | null;
+  /** Why an approval's post was refused, on the Stale proposal it gave back. */
+  failureMessage: string | null;
+  decidedBy: string | null;
+  /** The posted comment's address, once approved. */
+  postedCommentUrl: string | null;
+  createdAt: string;
+  decidedAt: string | null;
+  createdByLoopRunId: string | null;
+  createdByChatSessionId: string | null;
+  createdByExternalGrantId?: string | null;
+}
+
 export type GlobalVariableProposalStatus =
   | "Pending"
   | "Approved"
@@ -1487,6 +1526,10 @@ export interface GlobalVariableProposalsChangedPayload {
 }
 
 export interface HumanInputProposalsChangedPayload {
+  workItemId: string;
+}
+
+export interface IssueCommentProposalsChangedPayload {
   workItemId: string;
 }
 
@@ -2049,7 +2092,8 @@ export type ExternalGrantProposalKind =
   | "workItemEdit"
   | "globalVariable"
   | "loopTemplate"
-  | "humanInput";
+  | "humanInput"
+  | "issueComment";
 
 export interface ExternalGrantProposal {
   kind: ExternalGrantProposalKind;

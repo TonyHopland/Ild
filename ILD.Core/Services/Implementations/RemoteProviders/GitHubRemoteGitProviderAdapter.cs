@@ -348,6 +348,32 @@ public sealed class GitHubRemoteGitProviderAdapter : RemoteGitProviderAdapterBas
         return baseUrl + "/api/v3";
     }
 
+    /// <summary>
+    /// GitHub's issue list has no text filter, so a search goes through the search API, which also lists
+    /// pull requests unless told <c>is:issue</c>.
+    /// </summary>
+    public override async Task<RemoteIssueResult<RemoteIssuePage>> ListIssuesAsync(
+        HttpClient http, RemoteProvider provider, RemoteIssueRef scope, RemoteIssueQuery query, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(query.Text))
+            return await base.ListIssuesAsync(http, provider, scope, query, ct);
+
+        ApplyHeaders(http, provider);
+        var terms = new List<string> { $"repo:{scope.Owner}/{scope.Repo}", "is:issue" };
+        if (!query.State.Equals("all", StringComparison.OrdinalIgnoreCase))
+            terms.Add($"state:{query.State}");
+        terms.AddRange(query.Labels.Select(l => $"label:\"{l.Replace("\"", string.Empty)}\""));
+        terms.Add(query.Text.Trim());
+        using var resp = await http.GetAsync(
+            $"{scope.ApiBase}/search/issues?q={Uri.EscapeDataString(string.Join(' ', terms))}&per_page={query.PageSize}&page={query.Page}", ct);
+        if (!resp.IsSuccessStatusCode)
+            return RemoteIssueResult<RemoteIssuePage>.Failure(ReadRefusal(resp.StatusCode));
+
+        using var doc = JsonDocument.Parse(await resp.Content.ReadAsStringAsync(ct));
+        return RemoteIssueResult<RemoteIssuePage>.Success(
+            doc.RootElement.TryGetProperty("items", out var items) ? ReadIssuePage(items, query, NextPageOffered(resp)) : new RemoteIssuePage([], false));
+    }
+
     // The GraphQL endpoint sits beside the REST base: github.com →
     // https://api.github.com/graphql; GitHub Enterprise → .../api/graphql.
     private static string GraphQlEndpoint(string apiBase)

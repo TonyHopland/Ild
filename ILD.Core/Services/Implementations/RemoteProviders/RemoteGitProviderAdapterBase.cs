@@ -21,7 +21,7 @@ namespace ILD.Core.Services.Implementations.RemoteProviders;
 /// like Gitea (Azure DevOps) overrides the virtual members wholesale rather than
 /// bending its REST surface into this one.
 /// </summary>
-public abstract class RemoteGitProviderAdapterBase : IRemoteGitProviderAdapter
+public abstract partial class RemoteGitProviderAdapterBase : IRemoteGitProviderAdapter
 {
     public abstract string ProviderType { get; }
     public abstract string WebhookRouteSegment { get; }

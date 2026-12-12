@@ -209,3 +209,42 @@ describe("EditProposalCard source and time", () => {
     );
   });
 });
+
+describe("EditProposalCard linked issue", () => {
+  const withIssue = (proposed: string, snapshot: string | null) =>
+    makeProposal({
+      proposed: { title: null, linkedIssueUrl: proposed },
+      snapshot: { title: "Old title", linkedIssueUrl: snapshot },
+    } as Partial<WorkItemEditProposal>);
+
+  test("shows the old and the new address", () => {
+    const { container } = render(
+      <EditProposalCard
+        proposal={withIssue(
+          "https://github.example.test/o/r/issues/8",
+          "https://github.example.test/o/r/issues/7",
+        )}
+        onSettled={vi.fn()}
+      />,
+    );
+    const text = container.textContent ?? "";
+
+    expect(text).toContain("Linked issue");
+    expect(text).toContain("issues/7");
+    expect(text).toContain("issues/8");
+  });
+
+  test("an unlink shows what it removes, and a proposal without the link shows no row", () => {
+    const { container, rerender } = render(
+      <EditProposalCard
+        proposal={withIssue("", "https://github.example.test/o/r/issues/7")}
+        onSettled={vi.fn()}
+      />,
+    );
+    expect(container.textContent).toContain("issues/7");
+    expect(container.textContent).toContain("cleared");
+
+    rerender(<EditProposalCard proposal={makeProposal()} onSettled={vi.fn()} />);
+    expect(container.textContent).not.toContain("Linked issue");
+  });
+});

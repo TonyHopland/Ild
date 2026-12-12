@@ -111,6 +111,9 @@ export default function WorkItemCard({
   const prCount = workItem.pullRequests?.length ?? 0;
   const proposalCount = workItem.pendingEditProposalCount ?? 0;
   const proposalLabel = proposalCount === 1 ? "1 proposed edit" : `${proposalCount} proposed edits`;
+  const commentCount = workItem.pendingIssueCommentProposalCount ?? 0;
+  const commentLabel =
+    commentCount === 1 ? "1 proposed issue comment" : `${commentCount} proposed issue comments`;
   const queuePill = queueStatusPill(workItem, schedulerPaused);
   const statusLabel = workItemStatusLabel(workItem.status);
   const previewDot = previewDotFor(workItem.previewState);
@@ -181,6 +184,11 @@ export default function WorkItemCard({
       {proposalCount > 0 && (
         <div className="work-item-edit-proposals" title={proposalLabel}>
           {proposalLabel}
+        </div>
+      )}
+      {commentCount > 0 && (
+        <div className="work-item-edit-proposals" title={commentLabel}>
+          {commentLabel}
         </div>
       )}
       {showRunningMeta && (

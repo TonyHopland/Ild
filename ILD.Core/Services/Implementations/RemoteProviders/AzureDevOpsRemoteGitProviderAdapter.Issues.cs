@@ -1,0 +1,253 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using ILD.Core.Services.Interfaces;
+using ILD.Data.DTOs;
+using ILD.Data.Entities;
+
+namespace ILD.Core.Services.Implementations.RemoteProviders;
+
+/// <summary>
+/// Issues on Azure DevOps are the User Story and Bug work items of a project. The tracker is addressed as
+/// <c>{organisation}/{project}</c>: <see cref="RemoteIssueRef.ApiBase"/> is the organisation and
+/// <see cref="RemoteIssueRef.Owner"/> the project.
+/// </summary>
+public sealed partial class AzureDevOpsRemoteGitProviderAdapter
+{
+    private const string WorkItemsPathSegment = "_workitems";
+
+    /// <summary>The comments API is still a preview in 7.1.</summary>
+    private const string CommentsApiVersion = "7.1-preview.4";
+
+    private const int MaxCommentPages = 5;
+    private const int CommentPageSize = 200;
+    private const int MaxWiqlResults = 5000;
+    private static readonly string[] ClosedStates = ["Closed", "Done", "Removed", "Completed"];
+    private static readonly string[] IssueTypes = ["User Story", "Bug"];
+    private static readonly string[] ListedFields =
+    [
+        "System.Title", "System.State", "System.Tags", "System.CreatedBy", "System.ChangedDate", "System.CommentCount",
+    ];
+
+    [GeneratedRegex("<(br|/p|/div|/li|/h[1-6]|/tr)\\s*/?>", RegexOptions.IgnoreCase)]
+    private static partial Regex LineBreakingTag();
+
+    [GeneratedRegex("<[^>]+>")]
+    private static partial Regex AnyTag();
+
+    public override RemoteIssueRef? TryParseIssueUrl(RemoteProvider provider, Uri issueUri, ResolvedRemoteRepository home)
+    {
+        if (!string.Equals(provider.Type, ProviderType, StringComparison.OrdinalIgnoreCase)
+            || !Uri.TryCreate(provider.Url, UriKind.Absolute, out var providerUri)
+            || !HostMatches(providerUri, issueUri))
+            return null;
+
+        var segments = issueUri.AbsolutePath.Split('/', StringSplitOptions.RemoveEmptyEntries);
+        var at = Array.FindIndex(segments, s => s.Equals(WorkItemsPathSegment, StringComparison.OrdinalIgnoreCase));
+        if (at < 0 || at + 2 >= segments.Length
+            || !segments[at + 1].Equals("edit", StringComparison.OrdinalIgnoreCase)
+            || segments[at + 2].Length == 0 || !segments[at + 2].All(char.IsAsciiDigit))
+            return null;
+
+        var scope = segments[..at];
+        var legacyOrganization = LegacyOrganization(issueUri.Host);
+        if (scope.Length < (legacyOrganization is null ? 2 : 1))
+            return null;
+
+        var organization = legacyOrganization ?? Uri.UnescapeDataString(scope[^2]);
+        if (!OrganizationAllowed(providerUri, issueUri, organization)
+            || !organization.Equals(home.Owner, StringComparison.OrdinalIgnoreCase))
+            return null;
+
+        var organizationRoot = $"{issueUri.Scheme}://{issueUri.Authority}"
+            + (scope.Length > 1 ? "/" + string.Join('/', scope[..^1]) : string.Empty);
+        var project = Uri.UnescapeDataString(scope[^1]);
+        var number = segments[at + 2];
+        return new RemoteIssueRef(organizationRoot, project, string.Empty, number, WebUrl(organizationRoot, project, number));
+    }
+
+    public override RemoteIssueRef? TryResolveIssueScope(ResolvedRemoteRepository home, string? scope)
+    {
+        var homeSegments = new Uri(home.ApiBase).AbsolutePath.Split('/', StringSplitOptions.RemoveEmptyEntries);
+        if (homeSegments.Length == 0) return null;
+        var authority = new Uri(home.ApiBase).GetLeftPart(UriPartial.Authority);
+        var organizationRoot = authority + (homeSegments.Length > 1 ? "/" + string.Join('/', homeSegments[..^1]) : string.Empty);
+        var project = string.IsNullOrWhiteSpace(scope) ? Uri.UnescapeDataString(homeSegments[^1]) : scope.Trim();
+        if (project.Contains('/') || project.Contains('\\')) return null;
+        return new RemoteIssueRef(organizationRoot, project, string.Empty, string.Empty, string.Empty);
+    }
+
+    public override async Task<RemoteIssueResult<RemoteIssue>> GetIssueAsync(
+        HttpClient http, RemoteProvider provider, RemoteIssueRef issue, CancellationToken ct)
+    {
+        ApplyHeaders(http, provider);
+        var workItemApi = WorkItemApi(issue);
+        using var resp = await http.GetAsync(Versioned(workItemApi), ct);
+        if (!Answered(resp))
+            return RemoteIssueResult<RemoteIssue>.Failure(ReadRefusal(resp.StatusCode));
+
+        using var doc = JsonDocument.Parse(await resp.Content.ReadAsStringAsync(ct));
+        var fields = Obj(doc.RootElement, "fields");
+        if (NotAnIssue(fields) is { } notAnIssue)
+            return RemoteIssueResult<RemoteIssue>.Failure(notAnIssue);
+        var comments = new List<RemoteIssueComment>();
+        string? continuation = null;
+        for (var page = 0; page < MaxCommentPages; page++)
+        {
+            var url = $"{workItemApi}/comments?$top={CommentPageSize}&api-version={CommentsApiVersion}"
+                + (continuation is null ? string.Empty : $"&continuationToken={Uri.EscapeDataString(continuation)}");
+            using var commentsResp = await http.GetAsync(url, ct);
+            if (!Answered(commentsResp))
+                return RemoteIssueResult<RemoteIssue>.Failure(ReadRefusal(commentsResp.StatusCode));
+            using var commentsDoc = JsonDocument.Parse(await commentsResp.Content.ReadAsStringAsync(ct));
+            if (commentsDoc.RootElement.TryGetProperty("comments", out var list) && list.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var c in list.EnumerateArray())
+                    comments.Add(new RemoteIssueComment(
+                        c.TryGetProperty("id", out var id) ? id.GetRawText() : string.Empty,
+                        ReadString(Obj(c, "createdBy"), "displayName"),
+                        IssueDate(c, "createdDate"),
+                        HtmlToText(ReadString(c, "text") ?? string.Empty),
+                        null));
+            }
+            continuation = ReadString(commentsDoc.RootElement, "continuationToken") ?? ReadString(commentsDoc.RootElement, "nextPageToken");
+            if (string.IsNullOrEmpty(continuation)) break;
+        }
+
+        return RemoteIssueResult<RemoteIssue>.Success(new RemoteIssue(
+            issue.Number,
+            ReadString(fields, "System.Title") ?? string.Empty,
+            ReadString(fields, "System.Description") is { } description ? HtmlToText(description) : null,
+            ReadString(fields, "System.State") ?? string.Empty,
+            Tags(fields),
+            ReadString(Obj(fields, "System.CreatedBy"), "displayName"),
+            IssueDate(fields, "System.CreatedDate"),
+            IssueDate(fields, "System.ChangedDate"),
+            issue.WebUrl,
+            comments));
+    }
+
+    public override async Task<RemoteIssueResult<RemoteIssuePage>> ListIssuesAsync(
+        HttpClient http, RemoteProvider provider, RemoteIssueRef scope, RemoteIssueQuery query, CancellationToken ct)
+    {
+        ApplyHeaders(http, provider);
+        var skip = (query.Page - 1) * query.PageSize;
+        var top = Math.Min(skip + query.PageSize + 1, MaxWiqlResults);
+        var project = Uri.EscapeDataString(scope.Owner);
+        using var wiqlResp = await http.PostAsJsonAsync(
+            Versioned($"{scope.ApiBase}/{project}/_apis/wit/wiql", $"$top={top}"), new { query = Wiql(scope, query) }, ct);
+        if (!Answered(wiqlResp))
+            return RemoteIssueResult<RemoteIssuePage>.Failure(ReadRefusal(wiqlResp.StatusCode));
+
+        using var wiqlDoc = JsonDocument.Parse(await wiqlResp.Content.ReadAsStringAsync(ct));
+        var ids = wiqlDoc.RootElement.TryGetProperty("workItems", out var found) && found.ValueKind == JsonValueKind.Array
+            ? found.EnumerateArray().Select(w => ReadWorkItemId(w)).Where(id => id > 0).ToList()
+            : [];
+        var pageIds = ids.Skip(skip).Take(query.PageSize).ToList();
+        var hasMore = ids.Count > skip + query.PageSize;
+        if (pageIds.Count == 0) return RemoteIssueResult<RemoteIssuePage>.Success(new RemoteIssuePage([], false));
+
+        using var batchResp = await http.PostAsJsonAsync(
+            Versioned($"{scope.ApiBase}/{project}/_apis/wit/workitemsbatch"), new { ids = pageIds, fields = ListedFields }, ct);
+        if (!Answered(batchResp))
+            return RemoteIssueResult<RemoteIssuePage>.Failure(ReadRefusal(batchResp.StatusCode));
+
+        using var batchDoc = JsonDocument.Parse(await batchResp.Content.ReadAsStringAsync(ct));
+        var rows = batchDoc.RootElement.TryGetProperty(CollectionProperty, out var items) && items.ValueKind == JsonValueKind.Array
+            ? items.EnumerateArray()
+                .Where(item => ReadWorkItemId(item) > 0)
+                .Select(item =>
+                {
+                    var id = ReadWorkItemId(item);
+                    var fields = Obj(item, "fields");
+                    return (Id: id, Row: new RemoteIssueSummary(
+                        id.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                        ReadString(fields, "System.Title") ?? string.Empty,
+                        ReadString(fields, "System.State") ?? string.Empty,
+                        Tags(fields),
+                        ReadString(Obj(fields, "System.CreatedBy"), "displayName"),
+                        IssueDate(fields, "System.ChangedDate"),
+                        WebUrl(scope.ApiBase, scope.Owner, id.ToString(System.Globalization.CultureInfo.InvariantCulture)),
+                        fields.ValueKind == JsonValueKind.Object && fields.TryGetProperty("System.CommentCount", out var count) && count.ValueKind == JsonValueKind.Number
+                            ? count.GetInt32()
+                            : 0));
+                })
+                .OrderBy(r => pageIds.IndexOf(r.Id))
+                .Select(r => r.Row)
+                .ToList()
+            : [];
+        return RemoteIssueResult<RemoteIssuePage>.Success(new RemoteIssuePage(rows, hasMore));
+    }
+
+    public override async Task<RemoteIssueCommentResult> CreateIssueCommentAsync(
+        HttpClient http, RemoteProvider provider, RemoteIssueRef issue, string body, CancellationToken ct)
+    {
+        ApplyHeaders(http, provider);
+        using var resp = await http.PostAsJsonAsync(
+            $"{WorkItemApi(issue)}/comments?api-version={CommentsApiVersion}", new { text = TextToHtml(body) }, ct);
+        return Answered(resp)
+            ? new RemoteIssueCommentResult(true, issue.WebUrl, null)
+            : new RemoteIssueCommentResult(false, null, $"The comment was refused (HTTP {(int)resp.StatusCode}).");
+    }
+
+    public override async Task<string?> CheckIssueAsync(
+        HttpClient http, RemoteProvider provider, RemoteIssueRef issue, CancellationToken ct)
+    {
+        ApplyHeaders(http, provider);
+        using var resp = await http.GetAsync(Versioned(WorkItemApi(issue), "fields=System.WorkItemType"), ct);
+        if (!Answered(resp))
+            return ReadRefusal(resp.StatusCode);
+        using var doc = JsonDocument.Parse(await resp.Content.ReadAsStringAsync(ct));
+        return NotAnIssue(Obj(doc.RootElement, "fields"));
+    }
+
+    /// <summary>A rejected token is answered 203 with the sign-in page, which is not an answer.</summary>
+    private bool Answered(HttpResponseMessage resp) => resp.IsSuccessStatusCode && !RejectsCredentials(resp.StatusCode);
+
+    private static string? NotAnIssue(JsonElement fields)
+        => ReadString(fields, "System.WorkItemType") is { } type && IssueTypes.Contains(type, StringComparer.OrdinalIgnoreCase)
+            ? null
+            : "That work item is not a User Story or a Bug.";
+
+    private static int ReadWorkItemId(JsonElement element)
+        => element.ValueKind == JsonValueKind.Object && element.TryGetProperty("id", out var id) && id.ValueKind == JsonValueKind.Number && id.TryGetInt32(out var value)
+            ? value
+            : 0;
+
+    private static JsonElement Obj(JsonElement element, string property)
+        => element.ValueKind == JsonValueKind.Object && element.TryGetProperty(property, out var child) ? child : default;
+
+    private static string WorkItemApi(RemoteIssueRef issue)
+        => $"{issue.ApiBase}/{Uri.EscapeDataString(issue.Owner)}/_apis/wit/workItems/{issue.Number}";
+
+    private static string WebUrl(string organizationRoot, string project, string number)
+        => $"{organizationRoot}/{Uri.EscapeDataString(project)}/{WorkItemsPathSegment}/edit/{number}";
+
+    private static IReadOnlyList<string> Tags(JsonElement fields)
+        => (ReadString(fields, "System.Tags") ?? string.Empty)
+            .Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+
+    private static string Wiql(RemoteIssueRef scope, RemoteIssueQuery query)
+    {
+        static string Quote(string value) => "'" + value.Replace("'", "''") + "'";
+        var clauses = new List<string>
+        {
+            $"[System.TeamProject] = {Quote(scope.Owner)}",
+            $"[System.WorkItemType] IN ({string.Join(", ", IssueTypes.Select(Quote))})",
+        };
+        var closed = string.Join(", ", ClosedStates.Select(Quote));
+        if (query.State.Equals("open", StringComparison.OrdinalIgnoreCase)) clauses.Add($"[System.State] NOT IN ({closed})");
+        else if (query.State.Equals("closed", StringComparison.OrdinalIgnoreCase)) clauses.Add($"[System.State] IN ({closed})");
+        clauses.AddRange(query.Labels.Select(l => $"[System.Tags] CONTAINS {Quote(l)}"));
+        if (!string.IsNullOrWhiteSpace(query.Text))
+            clauses.Add($"([System.Title] CONTAINS {Quote(query.Text.Trim())} OR [System.Description] CONTAINS {Quote(query.Text.Trim())})");
+        return $"SELECT [System.Id] FROM WorkItems WHERE {string.Join(" AND ", clauses)} ORDER BY [System.ChangedDate] DESC";
+    }
+
+    private static string HtmlToText(string html)
+        => WebUtility.HtmlDecode(AnyTag().Replace(LineBreakingTag().Replace(html, "\n"), string.Empty)).Trim();
+
+    private static string TextToHtml(string text)
+        => WebUtility.HtmlEncode(text).Replace("\r\n", "\n").Replace("\n", "<br>");
+}

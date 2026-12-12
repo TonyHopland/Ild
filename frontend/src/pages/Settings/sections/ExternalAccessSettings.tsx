@@ -35,6 +35,7 @@ function proposalLink(proposal: ExternalGrantProposal): string {
   switch (proposal.kind) {
     case "workItemEdit":
     case "humanInput":
+    case "issueComment":
       return `/taskboard/${encodeURIComponent(proposal.target)}`;
     case "loopTemplate":
       return `/loop-editor/${encodeURIComponent(proposal.target)}`;

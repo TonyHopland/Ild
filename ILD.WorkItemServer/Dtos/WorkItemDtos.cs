@@ -43,6 +43,9 @@ public sealed class WorkItemDto
     /// <summary>The item's runs continue the existing origin branch named by <see cref="BranchNameOverride"/>.</summary>
     public bool UseExistingBranch { get; set; }
 
+    /// <summary>The issue the item is linked to, or null.</summary>
+    public string? LinkedIssueUrl { get; set; }
+
     /// <summary>
     /// How many edit proposals on this item still wait for a human. Zero on the
     /// poll response, which stays bodiless.
@@ -86,6 +89,9 @@ public sealed class CreateWorkItemRequest
 
     /// <summary>Runs continue the existing origin branch named by <see cref="BranchNameOverride"/>.</summary>
     public bool UseExistingBranch { get; set; }
+
+    /// <summary>The issue the new item is linked to. Blank/null leaves it unlinked.</summary>
+    public string? LinkedIssueUrl { get; set; }
 }
 
 public sealed class UpdateWorkItemRequest
@@ -117,6 +123,9 @@ public sealed class UpdateWorkItemRequest
 
     /// <summary>Null leaves the flag unchanged; like the branch name it only affects the item's next run.</summary>
     public bool? UseExistingBranch { get; set; }
+
+    /// <summary>Replaces the issue the item is linked to under the same null-means-unchanged / blank-means-clear convention as <see cref="BranchNameOverride"/>.</summary>
+    public string? LinkedIssueUrl { get; set; }
 
     /// <summary>
     /// Replaces the repository the item's runs work in. Null leaves it
@@ -299,6 +308,9 @@ public sealed class EditProposalFieldsDto
     public string? BranchNameOverride { get; set; }
     public string? BaseBranchOverride { get; set; }
 
+    /// <summary>Proposed side: null = not proposed, blank = remove the link.</summary>
+    public string? LinkedIssueUrl { get; set; }
+
     /// <summary>Proposed side: null = not proposed.</summary>
     public bool? UseExistingBranch { get; set; }
 
@@ -349,6 +361,9 @@ public sealed class CreateEditProposalRequest
 
     /// <summary>Null = not proposed; blank = a proposal to clear it.</summary>
     public string? BaseBranchOverride { get; set; }
+
+    /// <summary>Null = not proposed; blank = a proposal to remove the link.</summary>
+    public string? LinkedIssueUrl { get; set; }
 
     /// <summary>Null = not proposed.</summary>
     public bool? UseExistingBranch { get; set; }

@@ -11,12 +11,13 @@ public sealed class WorkItemEditProposalServiceTests : IDisposable
 {
     private readonly AgentSessionWorld _world = new();
     private readonly Mock<IChatNotifier> _chatNotifier = new();
+    private readonly Mock<IIssueLinkService> _issueLinks = new();
     private readonly WorkItemEditProposalService _service;
     private RemoteCreateEditProposalRequest? _sent;
 
     public WorkItemEditProposalServiceTests()
     {
-        _service = new WorkItemEditProposalService(_world.WorkItems.Object, _world.Resolver, _chatNotifier.Object);
+        _service = new WorkItemEditProposalService(_world.WorkItems.Object, _world.Resolver, _chatNotifier.Object, _issueLinks.Object);
         _world.WorkItems.Setup(m => m.GetWorkItemAsync("WI-1")).ReturnsAsync(new WorkItemView { Id = "WI-1" });
         _world.WorkItems.Setup(m => m.GetDependenciesAsync("WI-1")).ReturnsAsync([new WorkItemView { Id = "WI-3" }]);
         _world.WorkItems
@@ -38,7 +39,7 @@ public sealed class WorkItemEditProposalServiceTests : IDisposable
 
     public static TheoryData<string, AgentWorkItemEditProposalRequest, string> InvalidEdits => new()
     {
-        { "nothing proposed", new(), "Propose at least one of title, description, tags, branchNameOverride, baseBranchOverride, useExistingBranch, addDependencies or removeDependencies." },
+        { "nothing proposed", new(), "Propose at least one of title, description, tags, branchNameOverride, baseBranchOverride, useExistingBranch, addDependencies, removeDependencies or issueUrl." },
         { "only a rationale", new() { Rationale = "just because" }, "Propose at least one of" },
         { "empty title", new() { Title = "" }, "A proposed title cannot be blank." },
         { "blank title", new() { Title = "   " }, "A proposed title cannot be blank." },

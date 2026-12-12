@@ -48,6 +48,7 @@ export default function EditPanel({
   // the field named baseBranchOverride — not a doubling of the branch's base.
   const baseBaseBranchOverride = workItem?.baseBranchOverride ?? "";
   const baseUseExistingBranch = workItem?.useExistingBranch ?? false;
+  const baseIssueUrl = workItem?.issueUrl ?? "";
 
   const [title, setTitle] = useState(baseTitle);
   const [description, setDescription] = useState(baseDescription);
@@ -61,6 +62,8 @@ export default function EditPanel({
   const [branchNameCheck, setBranchNameCheck] = useState<BranchNameCheck | null>(null);
   const [baseBranchOverride, setBaseBranchOverride] = useState(baseBaseBranchOverride);
   const [useExistingBranch, setUseExistingBranch] = useState(baseUseExistingBranch);
+  const [issueUrl, setIssueUrl] = useState(baseIssueUrl);
+  const [issueUrlError, setIssueUrlError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   // Problems with the two required fields, said beside them when Create or
@@ -109,6 +112,31 @@ export default function EditPanel({
 
   const branchNameProblem = branchNameCheck?.error ?? branchNameCheck?.warning ?? null;
 
+  // A link must be on the provider of the repository's remote, so it is checked as it is typed and
+  // again when the repository changes. The server refuses it on save all the same.
+  useEffect(() => {
+    const url = issueUrl.trim();
+    if (!url || !repositoryId || url === baseIssueUrl) {
+      setIssueUrlError(null);
+      return;
+    }
+    let cancelled = false;
+    const timer = setTimeout(() => {
+      workItemService
+        .checkIssueUrl(url, repositoryId)
+        .then((result) => {
+          if (!cancelled) setIssueUrlError(result.error);
+        })
+        .catch(() => {
+          if (!cancelled) setIssueUrlError(null);
+        });
+    }, 400);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [issueUrl, repositoryId, baseIssueUrl]);
+
   const dirty =
     title !== baseTitle ||
     description !== baseDescription ||
@@ -120,6 +148,7 @@ export default function EditPanel({
     branchNameOverride !== baseBranchNameOverride ||
     baseBranchOverride !== baseBaseBranchOverride ||
     useExistingBranch !== baseUseExistingBranch ||
+    issueUrl.trim() !== baseIssueUrl ||
     attachments.staged.length > 0;
 
   useEffect(() => {
@@ -163,6 +192,8 @@ export default function EditPanel({
       baseBranchOverride: baseBranchOverride.trim(),
       // Only meaningful with a branch name, which the server insists on.
       useExistingBranch: useExistingBranch && branchNameOverride.trim() !== "",
+      // Sent only when changed: an empty string unlinks, and leaving it out leaves the link alone.
+      ...(issueUrl.trim() !== baseIssueUrl ? { issueUrl: issueUrl.trim() } : {}),
     };
 
     try {
@@ -339,6 +370,26 @@ export default function EditPanel({
         />
         <small className="form-hint">
           A tag that names a loop template decides which loop runs this item.
+        </small>
+      </div>
+      <div className="form-group">
+        <label htmlFor="wiv2-issue-url">Linked issue (optional)</label>
+        <input
+          id="wiv2-issue-url"
+          type="url"
+          value={issueUrl}
+          onChange={(e) => setIssueUrl(e.target.value)}
+          placeholder="Paste the address of an issue on the repository's provider"
+          aria-invalid={issueUrlError ? true : undefined}
+          aria-describedby="wiv2-issue-url-hint"
+        />
+        <small
+          id="wiv2-issue-url-hint"
+          className={issueUrlError ? "form-hint is-problem" : "form-hint"}
+          role={issueUrlError ? "alert" : undefined}
+        >
+          {issueUrlError ??
+            "Agents can read this issue and suggest comments on it, which you approve before anything is posted. Clear it to unlink."}
         </small>
       </div>
       {/* Rarely needed, so folded; open when the item already uses any of them. */}

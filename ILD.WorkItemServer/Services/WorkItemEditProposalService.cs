@@ -65,6 +65,7 @@ public sealed class WorkItemEditProposalService : IWorkItemEditProposalService
     public const int MaxPendingPerWorkItem = 20;
     public const int MaxTitleLength = 512;
     public const int MaxBranchRefLength = 256;
+    public const int MaxLinkedIssueUrlLength = 2048;
     public const int MaxRationaleLength = 2000;
     public const int MaxRejectionReasonLength = 2000;
 
@@ -104,7 +105,7 @@ public sealed class WorkItemEditProposalService : IWorkItemEditProposalService
 
         var item = await _db.WorkItems.AsNoTracking()
             .Where(w => w.InternalId == key.Value)
-            .Select(w => new { w.Title, w.Description, w.TagsJson, w.BranchNameOverride, w.BaseBranchOverride, w.UseExistingBranch, w.DependenciesJson })
+            .Select(w => new { w.Title, w.Description, w.TagsJson, w.BranchNameOverride, w.BaseBranchOverride, w.UseExistingBranch, w.LinkedIssueUrl, w.DependenciesJson })
             .SingleAsync(ct);
 
         var proposal = new WorkItemEditProposal
@@ -117,6 +118,7 @@ public sealed class WorkItemEditProposalService : IWorkItemEditProposalService
             ProposedBranchNameOverride = req.BranchNameOverride?.Trim(),
             ProposedBaseBranchOverride = req.BaseBranchOverride?.Trim(),
             ProposedUseExistingBranch = req.UseExistingBranch,
+            ProposedLinkedIssueUrl = req.LinkedIssueUrl?.Trim(),
             ProposedAddDependenciesJson = req.AddDependencies is null ? null : WorkItemMapper.SerializeDependencies(req.AddDependencies),
             ProposedRemoveDependenciesJson = req.RemoveDependencies is null ? null : WorkItemMapper.SerializeDependencies(req.RemoveDependencies),
             SnapshotTitle = item.Title,
@@ -125,6 +127,7 @@ public sealed class WorkItemEditProposalService : IWorkItemEditProposalService
             SnapshotBranchNameOverride = item.BranchNameOverride,
             SnapshotBaseBranchOverride = item.BaseBranchOverride,
             SnapshotUseExistingBranch = item.UseExistingBranch,
+            SnapshotLinkedIssueUrl = item.LinkedIssueUrl,
             SnapshotDependenciesJson = req.AddDependencies is null && req.RemoveDependencies is null ? null : item.DependenciesJson,
             Rationale = string.IsNullOrWhiteSpace(req.Rationale) ? null : req.Rationale.Trim(),
             CreatedByLoopRunId = req.CreatedByLoopRunId,
@@ -146,8 +149,8 @@ public sealed class WorkItemEditProposalService : IWorkItemEditProposalService
     {
         if (req.Title is null && req.Description is null && req.Tags is null
             && req.BranchNameOverride is null && req.BaseBranchOverride is null && req.UseExistingBranch is null
-            && req.AddDependencies is null && req.RemoveDependencies is null)
-            return "Propose at least one of title, description, tags, branchNameOverride, baseBranchOverride, useExistingBranch, addDependencies or removeDependencies.";
+            && req.LinkedIssueUrl is null && req.AddDependencies is null && req.RemoveDependencies is null)
+            return "Propose at least one of title, description, tags, branchNameOverride, baseBranchOverride, useExistingBranch, linkedIssueUrl, addDependencies or removeDependencies.";
         if (req.AddDependencies is { Count: 0 } || req.RemoveDependencies is { Count: 0 })
             return "A dependency list, when given, must name at least one work item.";
         var dependencyIds = (req.AddDependencies ?? []).Concat(req.RemoveDependencies ?? []).ToList();
@@ -165,6 +168,8 @@ public sealed class WorkItemEditProposalService : IWorkItemEditProposalService
             return $"A branch name may be at most {MaxBranchRefLength} characters.";
         if (req.BaseBranchOverride?.Trim().Length > MaxBranchRefLength)
             return $"A base branch may be at most {MaxBranchRefLength} characters.";
+        if (req.LinkedIssueUrl?.Trim().Length > MaxLinkedIssueUrlLength)
+            return $"A linked issue address may be at most {MaxLinkedIssueUrlLength} characters.";
         if (req.Rationale?.Trim().Length > MaxRationaleLength)
             return $"A rationale may be at most {MaxRationaleLength} characters.";
         if ((req.CreatedByLoopRunId is not null ? 1 : 0) + (req.CreatedByChatSessionId is not null ? 1 : 0) + (req.CreatedByExternalGrantId is not null ? 1 : 0) > 1)
@@ -230,6 +235,7 @@ public sealed class WorkItemEditProposalService : IWorkItemEditProposalService
                 && w.BranchNameOverride == proposal.SnapshotBranchNameOverride
                 && w.BaseBranchOverride == proposal.SnapshotBaseBranchOverride
                 && w.UseExistingBranch == proposal.SnapshotUseExistingBranch
+                && w.LinkedIssueUrl == proposal.SnapshotLinkedIssueUrl
                 && (expectedDependencies == null || w.DependenciesJson == expectedDependencies))
             .ExecuteUpdateAsync(s =>
             {
@@ -245,6 +251,8 @@ public sealed class WorkItemEditProposalService : IWorkItemEditProposalService
                     s.SetProperty(w => w.BaseBranchOverride, WorkItemMapper.NormalizeBranchRef(baseBranch));
                 if (ProposedUseExistingBranch(proposal) is { } useExisting)
                     s.SetProperty(w => w.UseExistingBranch, useExisting);
+                if (proposal.ProposedLinkedIssueUrl is { } linkedIssueUrl)
+                    s.SetProperty(w => w.LinkedIssueUrl, WorkItemMapper.NormalizeIssueUrl(linkedIssueUrl));
                 if (proposedDependencies is not null)
                     s.SetProperty(w => w.DependenciesJson, proposedDependencies);
                 s.SetProperty(w => w.UpdatedAt, now);
@@ -405,6 +413,8 @@ public sealed class WorkItemEditProposalService : IWorkItemEditProposalService
         if (ProposedUseExistingBranch(proposal) is { } useExisting)
             Compare(WorkItemHistoryFields.UseExistingBranch,
                 WorkItemHistoryFields.Encode(proposal.SnapshotUseExistingBranch), WorkItemHistoryFields.Encode(useExisting));
+        if (proposal.ProposedLinkedIssueUrl is { } linkedIssueUrl)
+            Compare(WorkItemHistoryFields.LinkedIssueUrl, proposal.SnapshotLinkedIssueUrl, WorkItemMapper.NormalizeIssueUrl(linkedIssueUrl));
         if (proposedDependencies is not null)
             Compare(WorkItemHistoryFields.Dependencies, expectedDependencies, proposedDependencies);
         return changes;
@@ -457,6 +467,7 @@ public sealed class WorkItemEditProposalService : IWorkItemEditProposalService
             Tags = p.ProposedTagsJson is null ? null : WorkItemMapper.DeserializeTags(p.ProposedTagsJson),
             BranchNameOverride = p.ProposedBranchNameOverride,
             BaseBranchOverride = p.ProposedBaseBranchOverride,
+            LinkedIssueUrl = p.ProposedLinkedIssueUrl,
             UseExistingBranch = p.ProposedUseExistingBranch,
             AddDependencies = NamedDependencies(p.ProposedAddDependenciesJson, titles),
             RemoveDependencies = NamedDependencies(p.ProposedRemoveDependenciesJson, titles),
@@ -468,6 +479,7 @@ public sealed class WorkItemEditProposalService : IWorkItemEditProposalService
             Tags = WorkItemMapper.DeserializeTags(p.SnapshotTagsJson),
             BranchNameOverride = p.SnapshotBranchNameOverride,
             BaseBranchOverride = p.SnapshotBaseBranchOverride,
+            LinkedIssueUrl = p.SnapshotLinkedIssueUrl,
             UseExistingBranch = p.SnapshotUseExistingBranch,
             Dependencies = p.SnapshotDependenciesJson is null ? null : DeserializeIds(p.SnapshotDependenciesJson),
         },

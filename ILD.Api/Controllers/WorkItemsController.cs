@@ -258,15 +258,24 @@ public class WorkItemsController : ControllerBase
         var branchNameOverride = BranchNameRules.Normalize(request.BranchNameOverride);
         var baseBranchOverride = BranchNameRules.Normalize(request.BaseBranchOverride);
 
-        var id = await _workItemManager.CreateWorkItemAsync(
-            user, request.Title, request.Description,
-            repositoryId,
-            createdByLoopRunId: null,
-            forceBacklog: false,
-            tags: request.Tags,
-            branchNameOverride: branchNameOverride,
-            baseBranchOverride: baseBranchOverride,
-            useExistingBranch: request.UseExistingBranch == true);
+        string id;
+        try
+        {
+            id = await _workItemManager.CreateWorkItemAsync(
+                user, request.Title, request.Description,
+                repositoryId,
+                createdByLoopRunId: null,
+                forceBacklog: false,
+                tags: request.Tags,
+                branchNameOverride: branchNameOverride,
+                baseBranchOverride: baseBranchOverride,
+                useExistingBranch: request.UseExistingBranch == true,
+                issueUrl: request.IssueUrl);
+        }
+        catch (IssueLinkRefusedException ex)
+        {
+            return BadRequest(new { error = ex.Message });
+        }
 
         if (Enum.TryParse<RemoteAiProviderOverrideMode>(request.AiProviderOverride, ignoreCase: true, out var overrideMode)
             && overrideMode != RemoteAiProviderOverrideMode.None)
@@ -322,9 +331,17 @@ public class WorkItemsController : ControllerBase
             repositoryId = parsedRepositoryId;
         }
 
-        var ok = await _workItemManager.UpdateAsync(
-            user, id, request.Title, request.Description, request.Tags, overrideMode, overrideProviderId,
-            request.BranchNameOverride, request.BaseBranchOverride, repositoryId, request.UseExistingBranch);
+        bool ok;
+        try
+        {
+            ok = await _workItemManager.UpdateAsync(
+                user, id, request.Title, request.Description, request.Tags, overrideMode, overrideProviderId,
+                request.BranchNameOverride, request.BaseBranchOverride, repositoryId, request.UseExistingBranch, request.IssueUrl);
+        }
+        catch (IssueLinkRefusedException ex)
+        {
+            return BadRequest(new { error = ex.Message });
+        }
         if (!ok) return NotFound();
         var wi = await _workItemManager.GetWorkItemAsync(id);
         return Ok(wi);
@@ -378,6 +395,19 @@ public class WorkItemsController : ControllerBase
         Guid? repoId = Guid.TryParse(repositoryId, out var parsed) ? parsed : null;
         var verdict = await _branchNames.InspectAsync(name, repoId, workItemId, useExistingBranch, cancellationToken);
         return Ok(new { error = verdict.ValidationError, warning = verdict.Conflict });
+    }
+
+    /// <summary>
+    /// Advice on a pasted issue URL while it is being typed: whether it is an issue on the provider of the
+    /// repository's remote. Saving enforces the same rule.
+    /// </summary>
+    [HttpGet("issue-url-check")]
+    public async Task<IActionResult> CheckIssueUrl(
+        [FromQuery] string? url, [FromQuery] string? repositoryId, [FromServices] IIssueTracker tracker, CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(url) || !Guid.TryParse(repositoryId, out var repository))
+            return BadRequest(new { error = "url and repositoryId are required." });
+        return Ok(new { error = (await tracker.CheckUrlAsync(repository, url, cancellationToken)).Error });
     }
 
     /// <summary>

@@ -1398,6 +1398,19 @@ export function MetaPanel({
         <span className="detail-label">Completed</span>
         <span className="detail-value wiv2-meta-date">{fmt(workItem.completedAt)}</span>
       </div>
+      {workItem.issueUrl && (
+        <div className="wiv2-meta-row wiv2-meta-col">
+          <span className="detail-label">Issue</span>
+          <a
+            href={workItem.issueUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="detail-value wiv2-meta-mono pr-link"
+          >
+            {workItem.issueUrl}
+          </a>
+        </div>
+      )}
       {workItem.branchName && (
         <div className="wiv2-meta-row wiv2-meta-col">
           <span className="detail-label">Branch</span>

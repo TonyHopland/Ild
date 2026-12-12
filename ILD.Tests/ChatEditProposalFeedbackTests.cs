@@ -103,7 +103,7 @@ public sealed class ChatEditProposalFeedbackTests : IDisposable
         var adapter = new RecordingChatAdapter();
         var unreachable = new WorkItemManager(
             Mock.Of<IRepositoryManager>(), _db.Providers, Mock.Of<IEventLogService>(), _db.LoopRuns,
-            new WorkItemServerClient(new HttpClient(new ThrowingHandler())), _db.ServerOptions, TestActors.Instance, runHost: LocalRunHost.Shared);
+            new WorkItemServerClient(new HttpClient(new ThrowingHandler())), _db.ServerOptions, TestActors.Instance, runHost: LocalRunHost.Shared, issueLinks: NoIssueLinks.Instance);
         var svc = NewService(adapter, unreachable);
         var chat = (await svc.StartAsync("alice", (await SeedProviderAsync()).Id, new[] { "ild" }, TestContext.Current.CancellationToken)).Id;
 
@@ -143,7 +143,7 @@ public sealed class ChatEditProposalFeedbackTests : IDisposable
     }
 
     private WorkItemManager NewWorkItemManager(IWorkItemServerOptionsResolver options)
-        => new(Mock.Of<IRepositoryManager>(), _db.Providers, Mock.Of<IEventLogService>(), _db.LoopRuns, _db.ServerClient, options, TestActors.Instance, runHost: LocalRunHost.Shared);
+        => new(Mock.Of<IRepositoryManager>(), _db.Providers, Mock.Of<IEventLogService>(), _db.LoopRuns, _db.ServerClient, options, TestActors.Instance, runHost: LocalRunHost.Shared, issueLinks: NoIssueLinks.Instance);
 
     private ChatService NewService(IAgentAdapter adapter, IWorkItemManager workItems)
         => new(

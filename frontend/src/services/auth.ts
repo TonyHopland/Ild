@@ -20,6 +20,7 @@ import {
   GlobalVariableProposal,
   GlobalVariableProposalStatus,
   HumanInputProposal,
+  IssueCommentProposal,
   LoopTemplateProposal,
   LoopTemplateProposalStatus,
   RemoteProvider,
@@ -323,6 +324,12 @@ export const workItemService = {
     if (opts?.workItemId) params.set("workItemId", opts.workItemId);
     if (opts?.useExistingBranch) params.set("useExistingBranch", "true");
     return api.get<BranchNameCheck>(`/workitems/branch-name-check?${params}`);
+  },
+
+  /** Whether a pasted issue URL is on the provider of the repository's remote; `error` says why not. */
+  checkIssueUrl: async (url: string, repositoryId: string): Promise<{ error: string | null }> => {
+    const params = new URLSearchParams({ url, repositoryId });
+    return api.get<{ error: string | null }>(`/workitems/issue-url-check?${params}`);
   },
 
   getRuns: async (id: string, opts?: { skip?: number; take?: number }): Promise<LoopRun[]> => {
@@ -960,6 +967,30 @@ export const humanInputProposalService = {
   reject: async (proposalId: string, reason?: string): Promise<HumanInputProposal> => {
     return api.post<HumanInputProposal>(
       `/human-input-proposals/${proposalId}/reject`,
+      reason ? { reason } : {},
+    );
+  },
+};
+
+export const issueCommentProposalService = {
+  /** Newest first. */
+  list: async (workItemId: string): Promise<IssueCommentProposal[]> => {
+    return api.get<IssueCommentProposal[]>(
+      `/issue-comment-proposals?workItemId=${encodeURIComponent(workItemId)}`,
+    );
+  },
+
+  /** Posts the comment to the tracker exactly as it was proposed. */
+  approve: async (proposalId: string): Promise<{ proposal: IssueCommentProposal }> => {
+    return api.post<{ proposal: IssueCommentProposal }>(
+      `/issue-comment-proposals/${proposalId}/approve`,
+      {},
+    );
+  },
+
+  reject: async (proposalId: string, reason?: string): Promise<IssueCommentProposal> => {
+    return api.post<IssueCommentProposal>(
+      `/issue-comment-proposals/${proposalId}/reject`,
       reason ? { reason } : {},
     );
   },

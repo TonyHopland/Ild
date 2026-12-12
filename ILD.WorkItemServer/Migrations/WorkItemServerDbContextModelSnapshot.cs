@@ -17,7 +17,7 @@ namespace ILD.WorkItemServer.Migrations
         {
 #pragma warning disable 612, 618
             modelBuilder
-                .HasAnnotation("ProductVersion", "10.0.14")
+                .HasAnnotation("ProductVersion", "10.0.16")
                 .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
@@ -78,6 +78,10 @@ namespace ILD.WorkItemServer.Migrations
 
                     b.Property<DateTime?>("LastHeartbeatAt")
                         .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("LinkedIssueUrl")
+                        .HasMaxLength(2048)
+                        .HasColumnType("character varying(2048)");
 
                     b.Property<double>("Priority")
                         .HasColumnType("double precision");
@@ -199,6 +203,10 @@ namespace ILD.WorkItemServer.Migrations
                     b.Property<string>("ProposedDescription")
                         .HasColumnType("text");
 
+                    b.Property<string>("ProposedLinkedIssueUrl")
+                        .HasMaxLength(2048)
+                        .HasColumnType("character varying(2048)");
+
                     b.Property<string>("ProposedRemoveDependenciesJson")
                         .HasColumnType("text");
 
@@ -233,6 +241,10 @@ namespace ILD.WorkItemServer.Migrations
 
                     b.Property<string>("SnapshotDescription")
                         .HasColumnType("text");
+
+                    b.Property<string>("SnapshotLinkedIssueUrl")
+                        .HasMaxLength(2048)
+                        .HasColumnType("character varying(2048)");
 
                     b.Property<string>("SnapshotTagsJson")
                         .IsRequired()

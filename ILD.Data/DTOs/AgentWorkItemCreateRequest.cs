@@ -63,4 +63,8 @@ public class AgentWorkItemCreateRequest
     /// When true, <see cref="BranchNameOverride"/> (required) names a branch that already exists on origin: runs check it out, commit on top of it and push to it (fast-forward only), instead of refusing the name as taken.
     /// </summary>
     public bool? UseExistingBranch { get; set; }
+
+    /// <summary>The issue the new item is linked to, on the provider of its repository. Omit for none.</summary>
+    [StringLength(2048)]
+    public string? IssueUrl { get; set; }
 }

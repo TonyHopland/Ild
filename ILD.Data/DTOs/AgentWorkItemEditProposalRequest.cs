@@ -40,6 +40,13 @@ public class AgentWorkItemEditProposalRequest
     /// <summary>Ids of the item's current dependencies it should stop depending on.</summary>
     public List<string>? RemoveDependencies { get; set; }
 
+    /// <summary>
+    /// The issue URL the item should be linked to, on the provider of its repository. Omit (null) to leave the link
+    /// out of the proposal; an empty string proposes removing it.
+    /// </summary>
+    [StringLength(2048)]
+    public string? IssueUrl { get; set; }
+
     /// <summary>Why the agent proposes it, shown to the human deciding.</summary>
     [StringLength(2000)]
     public string? Rationale { get; set; }

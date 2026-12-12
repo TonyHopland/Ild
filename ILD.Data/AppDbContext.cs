@@ -57,6 +57,7 @@ public class AppDbContext : DbContext
     public DbSet<GlobalVariable> GlobalVariables => Set<GlobalVariable>();
     public DbSet<GlobalVariableProposal> GlobalVariableProposals => Set<GlobalVariableProposal>();
     public DbSet<HumanInputProposal> HumanInputProposals => Set<HumanInputProposal>();
+    public DbSet<IssueCommentProposal> IssueCommentProposals => Set<IssueCommentProposal>();
     public DbSet<LoopTemplateProposal> LoopTemplateProposals => Set<LoopTemplateProposal>();
     public DbSet<CheckExecution> CheckExecutions => Set<CheckExecution>();
     public DbSet<CheckTestResult> CheckTestResults => Set<CheckTestResult>();
@@ -540,6 +541,25 @@ public class AppDbContext : DbContext
                 .IsUnique()
                 .HasFilter("\"Status\" = 0");
             e.HasIndex(p => new { p.CreatedByExternalGrantId, p.WorkItemId }, "IX_HumanInputProposals_Grant_Pending")
+                .IsUnique()
+                .HasFilter("\"Status\" = 0");
+        });
+
+        modelBuilder.Entity<IssueCommentProposal>(e =>
+        {
+            e.HasIndex(p => p.WorkItemId);
+            e.HasIndex(p => p.CreatedByLoopRunId);
+            e.HasIndex(p => p.CreatedByChatSessionId);
+            e.HasIndex(p => p.CreatedByExternalGrantId);
+            // One pending proposal per source per work item, enforced where the
+            // race is. The filter is IssueCommentProposalStatus.Pending (0).
+            e.HasIndex(p => new { p.CreatedByLoopRunId, p.WorkItemId }, "IX_IssueCommentProposals_LoopRun_Pending")
+                .IsUnique()
+                .HasFilter("\"Status\" = 0");
+            e.HasIndex(p => new { p.CreatedByChatSessionId, p.WorkItemId }, "IX_IssueCommentProposals_ChatSession_Pending")
+                .IsUnique()
+                .HasFilter("\"Status\" = 0");
+            e.HasIndex(p => new { p.CreatedByExternalGrantId, p.WorkItemId }, "IX_IssueCommentProposals_Grant_Pending")
                 .IsUnique()
                 .HasFilter("\"Status\" = 0");
         });

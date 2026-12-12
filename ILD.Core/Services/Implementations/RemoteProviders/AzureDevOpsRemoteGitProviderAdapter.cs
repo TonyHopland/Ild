@@ -21,7 +21,7 @@ namespace ILD.Core.Services.Implementations.RemoteProviders;
 /// threads rather than issue comments, and its service hooks carry no signature
 /// at all.
 /// </summary>
-public sealed class AzureDevOpsRemoteGitProviderAdapter : RemoteGitProviderAdapterBase
+public sealed partial class AzureDevOpsRemoteGitProviderAdapter : RemoteGitProviderAdapterBase
 {
     /// <summary>
     /// Every Azure DevOps request must name an API version or the service

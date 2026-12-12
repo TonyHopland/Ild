@@ -272,5 +272,5 @@ public sealed class ChatProposalDecisionBriefingTests : IDisposable
             new ChatLoopScratchpad(),
             new ChatCloneCoordinator(),
             workItems: new WorkItemManager(
-                Mock.Of<IRepositoryManager>(), _db.Providers, Mock.Of<IEventLogService>(), _db.LoopRuns, _db.ServerClient, _db.ServerOptions, TestActors.Instance, runHost: LocalRunHost.Shared), claudeProjects: TestClaudeProjectFolders.Instance, runHost: LocalRunHost.Shared);
+                Mock.Of<IRepositoryManager>(), _db.Providers, Mock.Of<IEventLogService>(), _db.LoopRuns, _db.ServerClient, _db.ServerOptions, TestActors.Instance, runHost: LocalRunHost.Shared, issueLinks: NoIssueLinks.Instance), claudeProjects: TestClaudeProjectFolders.Instance, runHost: LocalRunHost.Shared);
 }

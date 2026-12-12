@@ -79,6 +79,36 @@ public interface IRemoteGitProviderAdapter
     /// </summary>
     Task<ConnectionTestResult> TestConnectionAsync(HttpClient http, RemoteProvider provider, CancellationToken ct);
 
+    /// <summary>
+    /// The issue a URL names, when it is on this adapter's provider: the same host, and on Azure DevOps the same
+    /// organisation as <paramref name="home"/>, the repository the work item belongs to. Null for any other URL,
+    /// including a pull request or a page that is not an issue.
+    /// </summary>
+    RemoteIssueRef? TryParseIssueUrl(RemoteProvider provider, Uri issueUri, ResolvedRemoteRepository home);
+
+    /// <summary>
+    /// Null when the issue exists, is readable and is an issue (not a pull request, and on Azure DevOps a User Story or
+    /// Bug); otherwise why not.
+    /// </summary>
+    Task<string?> CheckIssueAsync(HttpClient http, RemoteProvider provider, RemoteIssueRef issue, CancellationToken ct);
+
+    /// <summary>
+    /// The tracker to list: <paramref name="home"/>'s own when <paramref name="scope"/> is null, otherwise another
+    /// repository (<c>owner/repo</c>) or, on Azure DevOps, another project of the same organisation. Null when
+    /// <paramref name="scope"/> is not a name this provider's trackers have.
+    /// </summary>
+    RemoteIssueRef? TryResolveIssueScope(ResolvedRemoteRepository home, string? scope);
+
+    /// <summary>Read one issue with its comments, using the provider credentials.</summary>
+    Task<RemoteIssueResult<RemoteIssue>> GetIssueAsync(HttpClient http, RemoteProvider provider, RemoteIssueRef issue, CancellationToken ct);
+
+    Task<RemoteIssueResult<RemoteIssuePage>> ListIssuesAsync(
+        HttpClient http, RemoteProvider provider, RemoteIssueRef scope, RemoteIssueQuery query, CancellationToken ct);
+
+    /// <summary>Post a comment on an issue, using the provider credentials.</summary>
+    Task<RemoteIssueCommentResult> CreateIssueCommentAsync(
+        HttpClient http, RemoteProvider provider, RemoteIssueRef issue, string body, CancellationToken ct);
+
     bool VerifyWebhookSignature(string body, IReadOnlyDictionary<string, string> headers, string secret);
     WebhookPayload? ParseWebhookPayload(string body, IReadOnlyDictionary<string, string> headers);
 }

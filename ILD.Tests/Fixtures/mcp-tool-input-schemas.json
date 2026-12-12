@@ -150,6 +150,14 @@
           "null"
         ],
         "default": null
+      },
+      "issueUrl": {
+        "description": "Optional web address of an issue to link the new item to. It must be an issue on the remote provider of the item's repository (the same host and, on Azure DevOps, organisation); the issue may be in another repository or project of that provider. Anything else is refused. Read the issue first with get_issue. Omit for no link.",
+        "type": [
+          "string",
+          "null"
+        ],
+        "default": null
       }
     },
     "required": [
@@ -300,6 +308,35 @@
   "get_global_variables": {
     "type": "object",
     "properties": {}
+  },
+  "get_issue": {
+    "type": "object",
+    "properties": {
+      "workItemId": {
+        "description": "A work item GUID whose linked issue to read. Leave empty when passing issueUrl.",
+        "type": [
+          "string",
+          "null"
+        ],
+        "default": null
+      },
+      "issueUrl": {
+        "description": "The issue's web address. Needs repositoryId. Leave empty when passing workItemId.",
+        "type": [
+          "string",
+          "null"
+        ],
+        "default": null
+      },
+      "repositoryId": {
+        "description": "The repository GUID whose provider holds the issue (from list_repositories). Needed with issueUrl.",
+        "type": [
+          "string",
+          "null"
+        ],
+        "default": null
+      }
+    }
   },
   "get_loop_authoring_guide": {
     "type": "object",
@@ -590,6 +627,63 @@
     "type": "object",
     "properties": {}
   },
+  "list_issues": {
+    "type": "object",
+    "properties": {
+      "repositoryId": {
+        "description": "The repository GUID (from list_repositories) whose provider and, by default, issues are listed.",
+        "type": "string"
+      },
+      "scope": {
+        "description": "Optional other tracker on the same provider: owner/repo on GitHub and Forgejo, a project name on Azure DevOps.",
+        "type": [
+          "string",
+          "null"
+        ],
+        "default": null
+      },
+      "state": {
+        "description": "open (default), closed or all.",
+        "type": "string",
+        "default": "open"
+      },
+      "labels": {
+        "description": "Optional labels (Azure DevOps: tags); an issue must carry all of them.",
+        "type": [
+          "array",
+          "null"
+        ],
+        "items": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "default": null
+      },
+      "text": {
+        "description": "Optional text to search for in the issues.",
+        "type": [
+          "string",
+          "null"
+        ],
+        "default": null
+      },
+      "page": {
+        "description": "Page number, starting at 1 (default 1).",
+        "type": "integer",
+        "default": 1
+      },
+      "pageSize": {
+        "description": "Rows per page (default 30, max 100).",
+        "type": "integer",
+        "default": 30
+      }
+    },
+    "required": [
+      "repositoryId"
+    ]
+  },
   "list_loop_runs": {
     "type": "object",
     "properties": {
@@ -820,6 +914,23 @@
       "rationale"
     ]
   },
+  "propose_issue_comment": {
+    "type": "object",
+    "properties": {
+      "workItemId": {
+        "description": "The work item whose linked issue to comment on.",
+        "type": "string"
+      },
+      "body": {
+        "description": "The comment text (markdown, up to 8192 chars), posted exactly as written once approved.",
+        "type": "string"
+      }
+    },
+    "required": [
+      "workItemId",
+      "body"
+    ]
+  },
   "propose_loop_template_change": {
     "type": "object",
     "properties": {
@@ -995,6 +1106,14 @@
             "null"
           ]
         },
+        "default": null
+      },
+      "issueUrl": {
+        "description": "Proposed web address of the issue the item is linked to, on the remote provider of its repository. Pass an empty string to propose removing the link; omit to leave it out of the proposal. The proposal goes stale if the link is changed before approval.",
+        "type": [
+          "string",
+          "null"
+        ],
         "default": null
       },
       "rationale": {
@@ -1348,6 +1467,14 @@
         "description": "Optional. Omit to leave unchanged. true makes the item continue the branch that ALREADY exists on origin named by branchNameOverride (this call's or the item's current one; required): runs check it out at its latest commit, commit on top and push to it, fast-forward only — no force-push, no deletion, and a missing branch fails the run clearly. false goes back to a fresh branch (a name that exists on origin is then refused as a clash). baseBranchOverride is only the PR target. An already-open PR for the branch is reused. Only the item's next run is affected.",
         "type": [
           "boolean",
+          "null"
+        ],
+        "default": null
+      },
+      "issueUrl": {
+        "description": "Optional web address of the issue the item is linked to, on the remote provider of its repository. Omit to leave the link unchanged; pass an empty string to remove it. A URL on another provider is refused.",
+        "type": [
+          "string",
           "null"
         ],
         "default": null

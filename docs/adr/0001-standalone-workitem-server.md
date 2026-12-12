@@ -8,3 +8,7 @@ Refined by [ADR-0025](./0025-workitem-server-contract-is-tracker-mappable.md): t
 
 - ILD-local state (loop runs, templates, providers, event logs, and anything else Ild-specific about a work item) stays in `ILD.Data`; the two stores are separate databases with their own lifecycles.
 - Every work-item read/write is a network call, so `WorkItemManager` is remote-backed and callers must tolerate latency and unavailability.
+
+## Amendment: the linked issue ([ADR-0046](./0046-a-work-item-links-an-issue-and-agents-only-propose-comments.md))
+
+A work item's linked issue is an Ild-specific fact kept on the WorkItem Server, not in `ILD.Data`, as the first exception to the consequence above ([ADR-0025](./0025-workitem-server-contract-is-tracker-mappable.md) is amended the same way).

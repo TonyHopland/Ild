@@ -63,6 +63,7 @@ public sealed class FakeWorkItemServerClient : IWorkItemServerClient
         BranchNameOverride = dto.BranchNameOverride,
         BaseBranchOverride = dto.BaseBranchOverride,
         UseExistingBranch = dto.UseExistingBranch,
+        LinkedIssueUrl = dto.LinkedIssueUrl,
         AiProviderOverride = (RemoteAiProviderOverrideMode)(int)dto.AiProviderOverride,
         AiProviderOverrideId = dto.AiProviderOverrideId,
         PendingEditProposalCount = dto.PendingEditProposalCount,
@@ -86,6 +87,7 @@ public sealed class FakeWorkItemServerClient : IWorkItemServerClient
             BranchNameOverride = req.BranchNameOverride,
             BaseBranchOverride = req.BaseBranchOverride,
             UseExistingBranch = req.UseExistingBranch,
+            LinkedIssueUrl = req.LinkedIssueUrl,
         }, ct);
         return ToRemote(dto);
     }
@@ -121,6 +123,7 @@ public sealed class FakeWorkItemServerClient : IWorkItemServerClient
             BranchNameOverride = req.BranchNameOverride,
             BaseBranchOverride = req.BaseBranchOverride,
             UseExistingBranch = req.UseExistingBranch,
+            LinkedIssueUrl = req.LinkedIssueUrl,
             RepositoryId = req.RepositoryId,
             Priority = req.Priority,
             AiProviderOverride = req.AiProviderOverride is { } mode ? (AiProviderOverrideMode)(int)mode : null,
@@ -276,6 +279,7 @@ public sealed class FakeWorkItemServerClient : IWorkItemServerClient
             BranchNameOverride = req.BranchNameOverride,
             BaseBranchOverride = req.BaseBranchOverride,
             UseExistingBranch = req.UseExistingBranch,
+            LinkedIssueUrl = req.LinkedIssueUrl,
             AddDependencies = req.AddDependencies?.ToList(),
             RemoveDependencies = req.RemoveDependencies?.ToList(),
             Rationale = req.Rationale,
@@ -357,6 +361,7 @@ public sealed class FakeWorkItemServerClient : IWorkItemServerClient
         BranchNameOverride = dto.BranchNameOverride,
         BaseBranchOverride = dto.BaseBranchOverride,
         UseExistingBranch = dto.UseExistingBranch,
+        LinkedIssueUrl = dto.LinkedIssueUrl,
         AddDependencies = dto.AddDependencies?.Select(ToRemote).ToList(),
         RemoveDependencies = dto.RemoveDependencies?.Select(ToRemote).ToList(),
         Dependencies = dto.Dependencies,
