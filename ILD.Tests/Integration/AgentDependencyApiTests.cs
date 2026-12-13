@@ -388,7 +388,7 @@ public class AgentDependencyApiTests : IClassFixture<AgentDependencyApiTests.Hos
         });
 
         Assert.Equal(new[] { dropped }, await host.StoredDependenciesAsync(itemId));
-        Assert.Equal(2, (await GetItemAsync(host, itemId)).GetProperty("pendingEditProposalCount").GetInt32());
+        Assert.Equal(2, (await GetItemAsync(host, itemId)).GetProperty("pendingRequestCount").GetInt32());
 
         var asHuman = await ReadProposalAsync(host, itemId, proposalId);
         var agentList = await agent.GetAsync($"/api/v1/agent/requests?kind=workItemEdit&workItemId={itemId}", Ct);
