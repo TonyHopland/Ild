@@ -454,7 +454,7 @@ public sealed class ChatServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task ExecuteTurnAsync_without_open_work_item_sends_the_raw_message_and_no_extra_dirs()
+    public async Task ExecuteTurnAsync_without_open_work_item_sends_the_permissions_and_the_raw_message_and_no_extra_dirs()
     {
         var provider = await SeedProviderAsync();
         var adapter = new FakeAdapter(_ => Task.FromResult(NodeExecutionResult.Ok("ok")));
@@ -463,7 +463,9 @@ public sealed class ChatServiceTests : IDisposable
 
         await svc.ExecuteTurnAsync(started.Id, Guid.NewGuid(), "plain message", openWorkItemId: null, openLoopDocument: null, CancellationToken.None);
 
-        Assert.Equal("plain message", adapter.LastContext!.Prompt);
+        Assert.StartsWith("Your permissions", adapter.LastContext!.Prompt);
+        Assert.EndsWith("\n\nplain message", adapter.LastContext.Prompt);
+        Assert.DoesNotContain("[Chat Context]", adapter.LastContext.Prompt);
         Assert.Null(adapter.LastContext.AdditionalAllowedDirectories);
     }
 
@@ -745,7 +747,8 @@ public sealed class ChatServiceTests : IDisposable
         const string message = "Why do {{WorkItem.Title}}, {{Var.handoff}} and <Foo.Bar> vanish from my prompt?";
         await svc.ExecuteTurnAsync(started.Id, Guid.NewGuid(), message, CancellationToken.None);
 
-        Assert.Equal(message, cli.CapturedPrompt);
+        Assert.StartsWith("Your permissions", cli.CapturedPrompt);
+        Assert.EndsWith($"\n\n{message}", cli.CapturedPrompt);
         Assert.Equal(adapter.LastContext!.Prompt, cli.CapturedPrompt);
     }
 
@@ -766,7 +769,7 @@ public sealed class ChatServiceTests : IDisposable
 
         // Chat has no file-inlining side channel: the agent already runs with
         // scratch as its cwd and reads files with its own tools.
-        Assert.Equal(message, cli.CapturedPrompt);
+        Assert.EndsWith($"\n\n{message}", cli.CapturedPrompt);
         Assert.DoesNotContain("INLINED-FILE-BODY", cli.CapturedPrompt);
     }
 

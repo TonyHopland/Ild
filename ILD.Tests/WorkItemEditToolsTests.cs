@@ -4,40 +4,46 @@ using ILD.Tests.Fakes;
 namespace ILD.Tests;
 
 /// <summary>
-/// The MCP half of Work Item Edit Proposals, addressed by tool name and
-/// parameter names — the schema the agent actually sees. An omitted field must
-/// stay omitted on the wire: the server reads a present-but-empty branch
-/// override as "clear it", so a tool that filled in defaults would propose
-/// changes the agent never asked for.
+/// The MCP half of changing a work item, addressed by tool name and parameter names — the schema the agent actually sees. An omitted
+/// field must stay omitted on the wire: the server reads a present-but-empty value as "clear it", so a tool that filled in defaults would
+/// change what the agent never asked to change, or ask for it.
 /// </summary>
-public class WorkItemEditProposalToolsTests
+public class WorkItemEditToolsTests
 {
     [Fact]
-    public async Task propose_workitem_edit_posts_only_the_fields_given_plus_the_rationale()
+    public async Task update_workitem_puts_only_the_fields_given_plus_the_rationale()
     {
-        var (result, request, body) = await McpToolInvoker.InvokeAsync("propose_workitem_edit", new Dictionary<string, object?>
+        var (result, request, body) = await McpToolInvoker.InvokeAsync("update_workitem", new Dictionary<string, object?>
         {
             ["id"] = "wi-42",
             ["description"] = "A sharper description.",
             ["baseBranchOverride"] = "",
             ["rationale"] = "The old description no longer matches the code.",
-        }, """{"id":"p-1","status":"Pending"}""");
+        }, """{"id":"p-1","state":"pending","note":"request created: nothing changed yet, a person approves or rejects it."}""");
 
-        Assert.Equal(HttpMethod.Post, request.Method);
-        Assert.Equal($"{McpToolInvoker.BaseAddress}api/v1/agent/workitems/wi-42/edit-requests", request.RequestUri!.ToString());
+        Assert.Equal(HttpMethod.Put, request.Method);
+        Assert.Equal($"{McpToolInvoker.BaseAddress}api/v1/agent/workitems/wi-42", request.RequestUri!.ToString());
         var json = JsonDocument.Parse(body!).RootElement;
         Assert.Equal("A sharper description.", json.GetProperty("description").GetString());
         Assert.Equal("", json.GetProperty("baseBranchOverride").GetString());
         Assert.Equal("The old description no longer matches the code.", json.GetProperty("rationale").GetString());
-        foreach (var omitted in new[] { "title", "tags", "branchNameOverride" })
+        foreach (var omitted in new[] { "title", "tags", "branchNameOverride", "useExistingBranch", "issueUrl" })
             Assert.True(!json.TryGetProperty(omitted, out var v) || v.ValueKind == JsonValueKind.Null, $"{omitted} was sent");
-        Assert.Contains("p-1", result);
+        Assert.Contains("request created", result);
     }
 
     [Fact]
-    public async Task propose_workitem_edit_carries_tags_as_given()
+    public void update_workitem_needs_only_the_id()
     {
-        var (_, _, body) = await McpToolInvoker.InvokeAsync("propose_workitem_edit", new Dictionary<string, object?>
+        var required = McpToolInvoker.Tool("update_workitem").GetParameters().Where(p => !p.HasDefaultValue).Select(p => p.Name);
+
+        Assert.Equal(new[] { "id" }, required);
+    }
+
+    [Fact]
+    public async Task update_workitem_carries_tags_as_given()
+    {
+        var (_, _, body) = await McpToolInvoker.InvokeAsync("update_workitem", new Dictionary<string, object?>
         {
             ["id"] = "wi-42",
             ["tags"] = new[] { "HIL", "bugfix" },
@@ -45,31 +51,6 @@ public class WorkItemEditProposalToolsTests
 
         var tags = JsonDocument.Parse(body!).RootElement.GetProperty("tags");
         Assert.Equal(new[] { "HIL", "bugfix" }, tags.EnumerateArray().Select(t => t.GetString()).ToArray());
-    }
-
-    [Fact]
-    public async Task propose_workitem_edit_carries_dependency_changes_as_given_and_omits_the_list_not_given()
-    {
-        var (_, _, body) = await McpToolInvoker.InvokeAsync("propose_workitem_edit", new Dictionary<string, object?>
-        {
-            ["id"] = "wi-42",
-            ["addDependencies"] = new[] { "wi-277", "wi-278" },
-        }, "{}");
-
-        var json = JsonDocument.Parse(body!).RootElement;
-        Assert.Equal(new[] { "wi-277", "wi-278" },
-            json.GetProperty("addDependencies").EnumerateArray().Select(t => t.GetString()).ToArray());
-        Assert.True(!json.TryGetProperty("removeDependencies", out var removed) || removed.ValueKind == JsonValueKind.Null);
-        Assert.True(!json.TryGetProperty("title", out var title) || title.ValueKind == JsonValueKind.Null);
-
-        var (_, _, removeBody) = await McpToolInvoker.InvokeAsync("propose_workitem_edit", new Dictionary<string, object?>
-        {
-            ["id"] = "wi-42",
-            ["removeDependencies"] = new[] { "wi-12" },
-        }, "{}");
-
-        Assert.Equal(new[] { "wi-12" }, JsonDocument.Parse(removeBody!).RootElement
-            .GetProperty("removeDependencies").EnumerateArray().Select(t => t.GetString()).ToArray());
     }
 
     [Fact]
@@ -101,15 +82,23 @@ public class WorkItemEditProposalToolsTests
     }
 
     [Fact]
-    public async Task list_workitem_edit_proposals_reads_the_items_proposals_from_the_agent_surface()
+    public async Task comment_on_issue_posts_the_body_to_the_work_items_issue_comments()
     {
-        const string listed = """[{"id":"p-1","status":"Rejected","rejectionReason":"Too vague."}]""";
+        var (result, request, body) = await McpToolInvoker.InvokeAsync("comment_on_issue", new Dictionary<string, object?>
+        {
+            ["workItemId"] = "WI 1/odd",
+            ["body"] = "Fixed in the next release.",
+        }, """{"id":"c-1","state":"pending","note":"request created: nothing was posted, a person approves or rejects this comment."}""");
 
-        var (result, request, _) = await McpToolInvoker.InvokeAsync("list_workitem_edit_proposals",
-            new Dictionary<string, object?> { ["id"] = "wi-42" }, listed);
+        Assert.Equal(HttpMethod.Post, request.Method);
+        Assert.Equal($"{McpToolInvoker.BaseAddress}api/v1/agent/workitems/{Uri.EscapeDataString("WI 1/odd")}/issue-comments", request.RequestUri!.AbsoluteUri);
+        Assert.Equal("Fixed in the next release.", JsonDocument.Parse(body!).RootElement.GetProperty("body").GetString());
+        Assert.Contains("request created", result);
+    }
 
-        Assert.Equal(HttpMethod.Get, request.Method);
-        Assert.Equal($"{McpToolInvoker.BaseAddress}api/v1/agent/requests?kind=workItemEdit&workItemId=wi-42", request.RequestUri!.ToString());
-        Assert.Contains("Too vague.", result);
+    [Fact]
+    public void No_tool_whose_name_says_propose_or_lists_proposals_is_left()
+    {
+        Assert.DoesNotContain(McpToolInvoker.Names(), n => n.Contains("propos", StringComparison.OrdinalIgnoreCase));
     }
 }

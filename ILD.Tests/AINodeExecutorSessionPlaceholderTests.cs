@@ -92,7 +92,7 @@ public class AINodeExecutorSessionPlaceholderTests
         await RunAsync(sp, MakeRun(), MakeNode(SessionConfig("s")));
 
         Assert.Equal("sess-1", adapter.Captured!.SessionId);
-        Assert.Equal("(no answer given)", adapter.Captured.Prompt);
+        Assert.Equal("(no answer given)", RunPromptBlock.Strip(adapter.Captured.Prompt));
     }
 
     [Fact]

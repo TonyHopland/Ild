@@ -16,7 +16,7 @@ namespace ILD.Tests.Integration;
 public class LoopTemplateRequestApiTests(SharedApiFactory factory) : IClassFixture<SharedApiFactory>
 {
     private const string TemplatesUrl = "/api/v1/looptemplates";
-    private const string AgentRequestsUrl = "/api/v1/agent/loop-templates/requests";
+    private const string AgentTemplatesUrl = "/api/v1/agent/loop-templates";
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -79,9 +79,9 @@ public class LoopTemplateRequestApiTests(SharedApiFactory factory) : IClassFixtu
     {
         var document = SaveBody(s.Name, buildCommand);
         document["$schema"] = "ild-loop-template/v2";
-        return await s.Agent.PostAsJsonAsync(AgentRequestsUrl, new
+        return await s.Agent.PutAsJsonAsync($"{AgentTemplatesUrl}/{s.TemplateId}", new
         {
-            nameOrId = s.TemplateId.ToString(), baseVersion, document = document.ToJsonString(), rationale = "Builds keep failing.",
+            baseVersion, document = document.ToJsonString(), rationale = "Builds keep failing.",
         }, Ct);
     }
 

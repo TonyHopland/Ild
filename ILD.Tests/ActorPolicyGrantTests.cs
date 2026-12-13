@@ -158,11 +158,14 @@ public sealed class ActorPolicyGrantTests : IDisposable
     public void Each_control_tool_group_follows_the_permission_or_scope_that_decides_it()
     {
         Assert.Empty(ActorPermissions.AllOff().ToolGroups());
-        Assert.Equal(["merge"], new ActorPermissions { ActOnWorkItems = ActorPermissionState.Ask }.ToolGroups());
+        Assert.Equal(["act"], new ActorPermissions { ActOnWorkItems = ActorPermissionState.Ask }.ToolGroups());
+        Assert.Equal(["create"], new ActorPermissions { CreateWorkItems = ActorPermissionState.Allow }.ToolGroups());
         Assert.Equal(["control"], new ActorPermissions { ControlRuns = ActorPermissionState.Allow }.ToolGroups());
         Assert.Equal(["answer"], new ActorPermissions { AnswerRuns = ActorPermissionState.Ask }.ToolGroups());
+        Assert.Equal(["variables"], new ActorPermissions { ChangeGlobalVariables = ActorPermissionState.Ask }.ToolGroups());
+        Assert.Equal(["templates"], new ActorPermissions { ChangeLoopTemplates = ActorPermissionState.Allow }.ToolGroups());
         Assert.Equal(["follow"], new ActorPermissions { Scope = ActorScope.Selected }.ToolGroups());
-        Assert.Equal(["control", "answer", "merge"], ActorPermissions.ForNewChat().ToolGroups());
+        Assert.Equal(["act", "create", "control", "answer", "variables", "templates"], ActorPermissions.ForNewChat().ToolGroups());
     }
 
     [Fact]
@@ -170,8 +173,8 @@ public sealed class ActorPolicyGrantTests : IDisposable
     {
         var every = new ActorPermissions
         {
-            ActOnWorkItems = ActorPermissionState.Allow, ControlRuns = ActorPermissionState.Allow,
-            AnswerRuns = ActorPermissionState.Allow, Scope = ActorScope.All,
+            ActOnWorkItems = ActorPermissionState.Allow, CreateWorkItems = ActorPermissionState.Allow, ControlRuns = ActorPermissionState.Allow,
+            AnswerRuns = ActorPermissionState.Allow, ChangeGlobalVariables = ActorPermissionState.Allow, ChangeLoopTemplates = ActorPermissionState.Ask, Scope = ActorScope.All,
         };
 
         Assert.Equal(ILD.McpServer.ExternalAgentTools.AllGroups.Order(), every.ToolGroups().Order());

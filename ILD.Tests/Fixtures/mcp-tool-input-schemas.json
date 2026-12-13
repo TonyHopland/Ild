@@ -3,7 +3,7 @@
     "type": "object",
     "properties": {
       "workItemId": {
-        "description": "GUID of the dependent work item (the one that waits). Must have been created by this session.",
+        "description": "GUID of the dependent work item (the one that waits).",
         "type": "string"
       },
       "dependsOnWorkItemId": {
@@ -14,6 +14,94 @@
     "required": [
       "workItemId",
       "dependsOnWorkItemId"
+    ]
+  },
+  "change_loop_template": {
+    "type": "object",
+    "properties": {
+      "nameOrId": {
+        "description": "Loop template GUID, or its exact name (case-insensitive; archived templates included), as get_loop_template takes it.",
+        "type": "string"
+      },
+      "baseVersion": {
+        "description": "The version get_loop_template returned with the document; must be the template's latest version.",
+        "type": "integer"
+      },
+      "rationale": {
+        "description": "Why the loop should change this way (up to 2000 chars), shown to the person deciding. Required whatever the answer will be: you cannot know in advance whether the call acts or asks.",
+        "type": "string"
+      },
+      "edits": {
+        "description": "The edits to make, in order, to the latest version (an Edit List). Use this for most changes; omit document.",
+        "type": [
+          "array",
+          "null"
+        ],
+        "items": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "properties": {
+            "op": {
+              "description": "editNodeField, setNodeField or editFile.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "nodeId": {
+              "description": "The node's id (editNodeField, setNodeField).",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "field": {
+              "description": "The config field, e.g. prompt or outputs (editNodeField, setNodeField).",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "oldString": {
+              "description": "The exact text to replace; must match exactly once (editNodeField: in the field's decoded text; editFile: in the document JSON as get_loop_template returned it).",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "newString": {
+              "description": "The replacement text (editNodeField, editFile).",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "value": {
+              "description": "The field's whole new value as text; a JSON array as text for outputs, matchRules, cases, toolAllowlist and assignments (setNodeField).",
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        },
+        "default": null
+      },
+      "document": {
+        "description": "The complete new ild-loop-template/v2 document, as JSON text, for a rewrite only; omit edits.",
+        "type": [
+          "string",
+          "null"
+        ],
+        "default": null
+      }
+    },
+    "required": [
+      "nameOrId",
+      "baseVersion",
+      "rationale"
     ]
   },
   "clone_repository": {
@@ -58,6 +146,23 @@
       "commentId"
     ]
   },
+  "comment_on_issue": {
+    "type": "object",
+    "properties": {
+      "workItemId": {
+        "description": "The work item whose linked issue to comment on.",
+        "type": "string"
+      },
+      "body": {
+        "description": "The comment text (markdown, up to 8192 chars), posted exactly as written.",
+        "type": "string"
+      }
+    },
+    "required": [
+      "workItemId",
+      "body"
+    ]
+  },
   "comment_on_pr": {
     "type": "object",
     "properties": {
@@ -73,6 +178,28 @@
     "required": [
       "workItemId",
       "body"
+    ]
+  },
+  "compare_checks": {
+    "type": "object",
+    "properties": {
+      "check": {
+        "description": "The check name, as defined in ild.config.json.",
+        "type": "string"
+      },
+      "from": {
+        "description": "A tree hash, \"current\" or \"base\": where the comparison starts.",
+        "type": "string"
+      },
+      "to": {
+        "description": "A tree hash, \"current\" or \"base\": where it ends.",
+        "type": "string"
+      }
+    },
+    "required": [
+      "check",
+      "from",
+      "to"
     ]
   },
   "create_workitem": {
@@ -251,6 +378,42 @@
       }
     }
   },
+  "get_check_log": {
+    "type": "object",
+    "properties": {
+      "executionId": {
+        "description": "The execution id, from run_checks, wait_for_checks or list_tested_checks.",
+        "type": "string"
+      },
+      "tail": {
+        "description": "Return the last N lines (1 to 1000). Not with offset or limit.",
+        "type": [
+          "integer",
+          "null"
+        ],
+        "default": null
+      },
+      "offset": {
+        "description": "The line number to start at, from 1, to read a page.",
+        "type": [
+          "integer",
+          "null"
+        ],
+        "default": null
+      },
+      "limit": {
+        "description": "How many lines to return from offset (1 to 1000, default 200).",
+        "type": [
+          "integer",
+          "null"
+        ],
+        "default": null
+      }
+    },
+    "required": [
+      "executionId"
+    ]
+  },
   "get_ci_log": {
     "type": "object",
     "properties": {
@@ -399,6 +562,19 @@
     "type": "object",
     "properties": {}
   },
+  "get_permissions": {
+    "type": "object",
+    "properties": {
+      "workItemId": {
+        "description": "Optional work item GUID: also return what each action on this work item means for you.",
+        "type": [
+          "string",
+          "null"
+        ],
+        "default": null
+      }
+    }
+  },
   "get_pr_review": {
     "type": "object",
     "properties": {
@@ -474,6 +650,18 @@
     },
     "required": [
       "service"
+    ]
+  },
+  "get_request": {
+    "type": "object",
+    "properties": {
+      "requestId": {
+        "description": "The request's id, as the call that created it answered.",
+        "type": "string"
+      }
+    },
+    "required": [
+      "requestId"
     ]
   },
   "get_template_analytics": {
@@ -623,9 +811,107 @@
       "workItemId"
     ]
   },
-  "list_global_variable_proposals": {
+  "human_feedback_edge": {
     "type": "object",
-    "properties": {}
+    "properties": {
+      "workItemId": {
+        "description": "The work item waiting for an answer.",
+        "type": "string"
+      },
+      "runId": {
+        "description": "The run the item is parked on.",
+        "type": "string"
+      },
+      "name": {
+        "description": "The name of the output to take.",
+        "type": "string"
+      },
+      "input": {
+        "description": "Optional text for the output's successor (up to 8192 chars).",
+        "type": [
+          "string",
+          "null"
+        ],
+        "default": null
+      }
+    },
+    "required": [
+      "workItemId",
+      "runId",
+      "name"
+    ]
+  },
+  "human_feedback_input": {
+    "type": "object",
+    "properties": {
+      "workItemId": {
+        "description": "The work item waiting for an answer.",
+        "type": "string"
+      },
+      "runId": {
+        "description": "The run the item is parked on.",
+        "type": "string"
+      },
+      "input": {
+        "description": "Optional text for the next step (up to 8192 chars).",
+        "type": [
+          "string",
+          "null"
+        ],
+        "default": null
+      }
+    },
+    "required": [
+      "workItemId",
+      "runId"
+    ]
+  },
+  "human_feedback_reject": {
+    "type": "object",
+    "properties": {
+      "workItemId": {
+        "description": "The work item waiting for an answer.",
+        "type": "string"
+      },
+      "runId": {
+        "description": "The run the item is parked on.",
+        "type": "string"
+      },
+      "input": {
+        "description": "Optional reason (up to 8192 chars).",
+        "type": [
+          "string",
+          "null"
+        ],
+        "default": null
+      }
+    },
+    "required": [
+      "workItemId",
+      "runId"
+    ]
+  },
+  "human_feedback_respond": {
+    "type": "object",
+    "properties": {
+      "workItemId": {
+        "description": "The work item waiting for an answer.",
+        "type": "string"
+      },
+      "runId": {
+        "description": "The run the item is parked on.",
+        "type": "string"
+      },
+      "input": {
+        "description": "What to tell the agent (up to 8192 chars).",
+        "type": "string"
+      }
+    },
+    "required": [
+      "workItemId",
+      "runId",
+      "input"
+    ]
   },
   "list_issues": {
     "type": "object",
@@ -731,10 +1017,6 @@
       }
     }
   },
-  "list_loop_template_proposals": {
-    "type": "object",
-    "properties": {}
-  },
   "list_loop_templates": {
     "type": "object",
     "properties": {
@@ -782,17 +1064,47 @@
       }
     }
   },
-  "list_workitem_edit_proposals": {
+  "list_requests": {
     "type": "object",
     "properties": {
-      "id": {
-        "description": "Work item GUID.",
-        "type": "string"
+      "workItemId": {
+        "description": "Only the requests about this work item.",
+        "type": [
+          "string",
+          "null"
+        ],
+        "default": null
+      },
+      "state": {
+        "description": "Only requests in this state: pending, approved, rejected, stale or withdrawn.",
+        "type": [
+          "string",
+          "null"
+        ],
+        "default": null
+      },
+      "kind": {
+        "description": "Only requests of this kind: workItemEdit, issueComment, globalVariable, loopTemplate, answerRun, merge, createWorkItem, controlRun, openPr or prComment.",
+        "type": [
+          "string",
+          "null"
+        ],
+        "default": null
       }
-    },
-    "required": [
-      "id"
-    ]
+    }
+  },
+  "list_tested_checks": {
+    "type": "object",
+    "properties": {
+      "check": {
+        "description": "Only this check. Default: every check.",
+        "type": [
+          "string",
+          "null"
+        ],
+        "default": null
+      }
+    }
   },
   "list_workitems": {
     "type": "object",
@@ -865,291 +1177,6 @@
       }
     }
   },
-  "propose_global_variable_change": {
-    "type": "object",
-    "properties": {
-      "name": {
-        "description": "Variable name: a letter, then letters/digits/underscores (e.g. review_rules). Matched ignoring case.",
-        "type": "string"
-      },
-      "value": {
-        "description": "The complete new text of the variable. May be empty.",
-        "type": "string"
-      },
-      "rationale": {
-        "description": "Why the variable should say this (up to 2000 chars), shown to the human deciding.",
-        "type": "string"
-      }
-    },
-    "required": [
-      "name",
-      "value",
-      "rationale"
-    ]
-  },
-  "propose_human_input": {
-    "type": "object",
-    "properties": {
-      "workItemId": {
-        "description": "The work item waiting for human input.",
-        "type": "string"
-      },
-      "output": {
-        "description": "The output to take: OnSuccess, OnFailure or a named output of the Human or PR node.",
-        "type": "string"
-      },
-      "text": {
-        "description": "The input or context to send with the output (up to 8192 chars). May be empty.",
-        "type": "string"
-      },
-      "rationale": {
-        "description": "Why this is the answer (up to 2000 chars), shown to the human deciding.",
-        "type": "string"
-      }
-    },
-    "required": [
-      "workItemId",
-      "output",
-      "text",
-      "rationale"
-    ]
-  },
-  "list_requests": {
-    "type": "object",
-    "properties": {
-      "workItemId": {
-        "description": "Only the requests about this work item.",
-        "type": [
-          "string",
-          "null"
-        ],
-        "default": null
-      },
-      "state": {
-        "description": "Only requests in this state: pending, approved, rejected, stale or withdrawn.",
-        "type": [
-          "string",
-          "null"
-        ],
-        "default": null
-      }
-    }
-  },
-  "propose_issue_comment": {
-    "type": "object",
-    "properties": {
-      "workItemId": {
-        "description": "The work item whose linked issue to comment on.",
-        "type": "string"
-      },
-      "body": {
-        "description": "The comment text (markdown, up to 8192 chars), posted exactly as written.",
-        "type": "string"
-      }
-    },
-    "required": [
-      "workItemId",
-      "body"
-    ]
-  },
-  "propose_loop_template_change": {
-    "type": "object",
-    "properties": {
-      "nameOrId": {
-        "description": "Loop template GUID, or its exact name (case-insensitive; archived templates included), as get_loop_template takes it.",
-        "type": "string"
-      },
-      "baseVersion": {
-        "description": "The version get_loop_template returned with the document; must be the template's latest version.",
-        "type": "integer"
-      },
-      "rationale": {
-        "description": "Why the loop should change this way (up to 2000 chars), shown to the human deciding.",
-        "type": "string"
-      },
-      "edits": {
-        "description": "The edits to make, in order, to the latest version (an Edit List). Use this for most changes; omit document.",
-        "type": [
-          "array",
-          "null"
-        ],
-        "items": {
-          "type": [
-            "object",
-            "null"
-          ],
-          "properties": {
-            "op": {
-              "description": "editNodeField, setNodeField or editFile.",
-              "type": [
-                "string",
-                "null"
-              ]
-            },
-            "nodeId": {
-              "description": "The node's id (editNodeField, setNodeField).",
-              "type": [
-                "string",
-                "null"
-              ]
-            },
-            "field": {
-              "description": "The config field, e.g. prompt or outputs (editNodeField, setNodeField).",
-              "type": [
-                "string",
-                "null"
-              ]
-            },
-            "oldString": {
-              "description": "The exact text to replace; must match exactly once (editNodeField: in the field's decoded text; editFile: in the document JSON as get_loop_template returned it).",
-              "type": [
-                "string",
-                "null"
-              ]
-            },
-            "newString": {
-              "description": "The replacement text (editNodeField, editFile).",
-              "type": [
-                "string",
-                "null"
-              ]
-            },
-            "value": {
-              "description": "The field's whole new value as text; a JSON array as text for outputs, matchRules, cases, toolAllowlist and assignments (setNodeField).",
-              "type": [
-                "string",
-                "null"
-              ]
-            }
-          }
-        },
-        "default": null
-      },
-      "document": {
-        "description": "The complete proposed ild-loop-template/v2 document, as JSON text, for a rewrite only; omit edits.",
-        "type": [
-          "string",
-          "null"
-        ],
-        "default": null
-      }
-    },
-    "required": [
-      "nameOrId",
-      "baseVersion",
-      "rationale"
-    ]
-  },
-  "propose_workitem_edit": {
-    "type": "object",
-    "properties": {
-      "id": {
-        "description": "Work item GUID. Any work item.",
-        "type": "string"
-      },
-      "title": {
-        "description": "Proposed title (1..512 chars). Omit to leave the title out of the proposal.",
-        "type": [
-          "string",
-          "null"
-        ],
-        "default": null
-      },
-      "description": {
-        "description": "Proposed description (markdown). Omit to leave the description out of the proposal.",
-        "type": [
-          "string",
-          "null"
-        ],
-        "default": null
-      },
-      "tags": {
-        "description": "Proposed replacement list of tags. Tags that name a loop template select the loop that runs the item; other tags are plain labels. Omit to leave tags out of the proposal.",
-        "type": [
-          "array",
-          "null"
-        ],
-        "items": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "default": null
-      },
-      "branchNameOverride": {
-        "description": "Proposed custom branch name used verbatim by every run of the item. Must be a valid git branch name. Pass an empty string to propose going back to the generated per-run branch name; omit to leave it out of the proposal.",
-        "type": [
-          "string",
-          "null"
-        ],
-        "default": null
-      },
-      "baseBranchOverride": {
-        "description": "Proposed base branch the item's runs start from and open PRs against. Pass an empty string to propose going back to the repository's default branch; omit to leave it out of the proposal.",
-        "type": [
-          "string",
-          "null"
-        ],
-        "default": null
-      },
-      "useExistingBranch": {
-        "description": "Proposed true or false for continuing a branch that ALREADY exists on origin: with true, runs check out the item's branchNameOverride (required, here or already on the item) at its latest commit, commit on top and push to it, fast-forward only — no force-push or deletion; a missing branch fails the run clearly. baseBranchOverride is only the PR target. Omit to leave it out of the proposal.",
-        "type": [
-          "boolean",
-          "null"
-        ],
-        "default": null
-      },
-      "addDependencies": {
-        "description": "Proposed work item GUIDs for the item to start depending on. Each must exist, not already be a dependency, and not create a cycle. Omit to add none.",
-        "type": [
-          "array",
-          "null"
-        ],
-        "items": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "default": null
-      },
-      "removeDependencies": {
-        "description": "Proposed work item GUIDs for the item to stop depending on. Each must be a current dependency. Omit to remove none.",
-        "type": [
-          "array",
-          "null"
-        ],
-        "items": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "default": null
-      },
-      "issueUrl": {
-        "description": "Proposed web address of the issue the item is linked to, on the remote provider of its repository. Pass an empty string to propose removing the link; omit to leave it out of the proposal. The proposal goes stale if the link is changed before approval.",
-        "type": [
-          "string",
-          "null"
-        ],
-        "default": null
-      },
-      "rationale": {
-        "description": "Optional short reason for the edit (up to 2000 chars), shown to the human deciding.",
-        "type": [
-          "string",
-          "null"
-        ],
-        "default": null
-      }
-    },
-    "required": [
-      "id"
-    ]
-  },
   "pull_branch": {
     "type": "object",
     "properties": {
@@ -1183,7 +1210,7 @@
     "type": "object",
     "properties": {
       "workItemId": {
-        "description": "GUID of the dependent work item (the one that waits). Must have been created by this session.",
+        "description": "GUID of the dependent work item (the one that waits).",
         "type": "string"
       },
       "dependsOnWorkItemId": {
@@ -1235,6 +1262,79 @@
       "threadId"
     ]
   },
+  "run_checks": {
+    "type": "object",
+    "properties": {
+      "checks": {
+        "description": "Names of the checks to run, as defined in ild.config.json. Default: every check.",
+        "type": [
+          "array",
+          "null"
+        ],
+        "items": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "default": null
+      },
+      "wait": {
+        "description": "Wait until the checks end (default true). false returns at once with the execution ids; follow them with wait_for_checks.",
+        "type": "boolean",
+        "default": true
+      },
+      "waitSeconds": {
+        "description": "How long to wait, 0 to 300 seconds. Default 50. The wait ending early is not a failure: see allDone.",
+        "type": [
+          "integer",
+          "null"
+        ],
+        "default": null
+      },
+      "repeat": {
+        "description": "Run this many more attempts at the same tree after the first (0 to 20), for a flaky test. Default 0.",
+        "type": [
+          "integer",
+          "null"
+        ],
+        "default": null
+      }
+    }
+  },
+  "search_check_log": {
+    "type": "object",
+    "properties": {
+      "executionId": {
+        "description": "The execution id, from run_checks, wait_for_checks or list_tested_checks.",
+        "type": "string"
+      },
+      "pattern": {
+        "description": "A regular expression (.NET syntax), matched against each line.",
+        "type": "string"
+      },
+      "context": {
+        "description": "Lines of context before and after each match, 0 to 20. Default 3.",
+        "type": [
+          "integer",
+          "null"
+        ],
+        "default": null
+      },
+      "maxMatches": {
+        "description": "The most matches to return, 1 to 200. Default 50.",
+        "type": [
+          "integer",
+          "null"
+        ],
+        "default": null
+      }
+    },
+    "required": [
+      "executionId",
+      "pattern"
+    ]
+  },
   "search_worktree": {
     "type": "object",
     "properties": {
@@ -1263,6 +1363,28 @@
     "required": [
       "workItemId",
       "pattern"
+    ]
+  },
+  "set_global_variable": {
+    "type": "object",
+    "properties": {
+      "name": {
+        "description": "Variable name: a letter, then letters/digits/underscores (e.g. review_rules). Matched ignoring case.",
+        "type": "string"
+      },
+      "value": {
+        "description": "The complete new text of the variable. May be empty.",
+        "type": "string"
+      },
+      "rationale": {
+        "description": "Why the variable should say this (up to 2000 chars), shown to the person deciding. Required whatever the answer will be: you cannot know in advance whether the call acts or asks.",
+        "type": "string"
+      }
+    },
+    "required": [
+      "name",
+      "value",
+      "rationale"
     ]
   },
   "set_loop_node_field": {
@@ -1442,17 +1564,24 @@
     "type": "object",
     "properties": {
       "id": {
-        "description": "Work item GUID. Must have been created by this session.",
+        "description": "Work item GUID.",
         "type": "string"
       },
       "title": {
-        "description": "New title (1..512 chars).",
-        "type": "string"
+        "description": "New title (1..512 chars). Omit to leave the title as it is.",
+        "type": [
+          "string",
+          "null"
+        ],
+        "default": null
       },
       "description": {
-        "description": "New description (markdown).",
-        "type": "string",
-        "default": ""
+        "description": "New description (markdown). Omit to leave it as it is; an empty string clears it.",
+        "type": [
+          "string",
+          "null"
+        ],
+        "default": null
       },
       "tags": {
         "description": "Optional replacement list of tags. Omit to leave tags unchanged.",
@@ -1499,28 +1628,18 @@
           "null"
         ],
         "default": null
-      }
-    },
-    "required": [
-      "id",
-      "title"
-    ]
-  },
-  "withdraw_pr_write": {
-    "type": "object",
-    "properties": {
-      "workItemId": {
-        "description": "Work item GUID.",
-        "type": "string"
       },
-      "writeId": {
-        "description": "The id the queuing tool returned for the write, or an id from list_queued_pr_writes.",
-        "type": "string"
+      "rationale": {
+        "description": "Optional short reason for the edit (up to 2000 chars), shown to the person deciding when the call becomes a request.",
+        "type": [
+          "string",
+          "null"
+        ],
+        "default": null
       }
     },
     "required": [
-      "workItemId",
-      "writeId"
+      "id"
     ]
   },
   "upload_workitem_attachment": {
@@ -1539,46 +1658,6 @@
       "workItemId",
       "path"
     ]
-  },
-  "run_checks": {
-    "type": "object",
-    "properties": {
-      "checks": {
-        "description": "Names of the checks to run, as defined in ild.config.json. Default: every check.",
-        "type": [
-          "array",
-          "null"
-        ],
-        "items": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "default": null
-      },
-      "wait": {
-        "description": "Wait until the checks end (default true). false returns at once with the execution ids; follow them with wait_for_checks.",
-        "type": "boolean",
-        "default": true
-      },
-      "waitSeconds": {
-        "description": "How long to wait, 0 to 300 seconds. Default 50. The wait ending early is not a failure: see allDone.",
-        "type": [
-          "integer",
-          "null"
-        ],
-        "default": null
-      },
-      "repeat": {
-        "description": "Run this many more attempts at the same tree after the first (0 to 20), for a flaky test. Default 0.",
-        "type": [
-          "integer",
-          "null"
-        ],
-        "default": null
-      }
-    }
   },
   "wait_for_checks": {
     "type": "object",
@@ -1611,108 +1690,21 @@
       "executionIds"
     ]
   },
-  "get_check_log": {
+  "withdraw_pr_write": {
     "type": "object",
     "properties": {
-      "executionId": {
-        "description": "The execution id, from run_checks, wait_for_checks or list_tested_checks.",
+      "workItemId": {
+        "description": "Work item GUID.",
         "type": "string"
       },
-      "tail": {
-        "description": "Return the last N lines (1 to 1000). Not with offset or limit.",
-        "type": [
-          "integer",
-          "null"
-        ],
-        "default": null
-      },
-      "offset": {
-        "description": "The line number to start at, from 1, to read a page.",
-        "type": [
-          "integer",
-          "null"
-        ],
-        "default": null
-      },
-      "limit": {
-        "description": "How many lines to return from offset (1 to 1000, default 200).",
-        "type": [
-          "integer",
-          "null"
-        ],
-        "default": null
-      }
-    },
-    "required": [
-      "executionId"
-    ]
-  },
-  "search_check_log": {
-    "type": "object",
-    "properties": {
-      "executionId": {
-        "description": "The execution id, from run_checks, wait_for_checks or list_tested_checks.",
-        "type": "string"
-      },
-      "pattern": {
-        "description": "A regular expression (.NET syntax), matched against each line.",
-        "type": "string"
-      },
-      "context": {
-        "description": "Lines of context before and after each match, 0 to 20. Default 3.",
-        "type": [
-          "integer",
-          "null"
-        ],
-        "default": null
-      },
-      "maxMatches": {
-        "description": "The most matches to return, 1 to 200. Default 50.",
-        "type": [
-          "integer",
-          "null"
-        ],
-        "default": null
-      }
-    },
-    "required": [
-      "executionId",
-      "pattern"
-    ]
-  },
-  "compare_checks": {
-    "type": "object",
-    "properties": {
-      "check": {
-        "description": "The check name, as defined in ild.config.json.",
-        "type": "string"
-      },
-      "from": {
-        "description": "A tree hash, \"current\" or \"base\": where the comparison starts.",
-        "type": "string"
-      },
-      "to": {
-        "description": "A tree hash, \"current\" or \"base\": where it ends.",
+      "writeId": {
+        "description": "The id the queuing tool returned for the write, or an id from list_queued_pr_writes.",
         "type": "string"
       }
     },
     "required": [
-      "check",
-      "from",
-      "to"
+      "workItemId",
+      "writeId"
     ]
-  },
-  "list_tested_checks": {
-    "type": "object",
-    "properties": {
-      "check": {
-        "description": "Only this check. Default: every check.",
-        "type": [
-          "string",
-          "null"
-        ],
-        "default": null
-      }
-    }
   }
 }

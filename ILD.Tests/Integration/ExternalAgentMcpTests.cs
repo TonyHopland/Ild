@@ -3,6 +3,7 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
 using ILD.Data.Entities;
+using ILD.Tests.Fakes;
 using ILD.Data.Enums;
 using Microsoft.Extensions.DependencyInjection;
 using ModelContextProtocol.Client;
@@ -177,9 +178,53 @@ public class ExternalAgentMcpTests(ExternalAgentMcpTests.Host host) : IClassFixt
 
         foreach (var tool in ControlTools)
             Assert.Equal(offered || (scope == "Full" && tool == "merge_pull_request"), names.Contains(tool));
-        Assert.Contains("create_workitem", names);
     }
 
+
+    [Fact]
+    public async Task A_grant_with_everything_off_is_listed_no_tool_that_writes_and_still_every_read_and_the_permissions_tool()
+    {
+        var (_, token) = await CreateGrantAsync("ReadOnly");
+        await using var client = await ConnectAsync(token);
+
+        var names = (await client.ListToolsAsync(cancellationToken: Ct)).Select(t => t.Name).ToHashSet();
+
+        Assert.Empty(names.Intersect(ILD.McpServer.ExternalAgentTools.PermissionOf.Keys));
+        Assert.Contains("list_workitems", names);
+        Assert.Contains("get_global_variables", names);
+        Assert.Contains("get_permissions", names);
+        Assert.Contains("list_requests", names);
+        Assert.Contains("get_request", names);
+    }
+
+    [Theory]
+    [InlineData("Full")]
+    [InlineData("Control")]
+    public async Task A_grant_is_listed_the_tools_of_each_permission_that_is_not_off(string scope)
+    {
+        var (_, token) = await CreateGrantAsync(scope);
+        await using var client = await ConnectAsync(token);
+
+        var names = (await client.ListToolsAsync(cancellationToken: Ct)).Select(t => t.Name).ToHashSet();
+
+        Assert.True(names.IsSupersetOf(["create_workitem", "update_workitem", "comment_on_issue", "add_workitem_dependency"]));
+        Assert.Contains("set_global_variable", names);
+        Assert.Contains("change_loop_template", names);
+        Assert.DoesNotContain(names, n => n.StartsWith("propose_", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task A_grant_is_listed_a_tool_again_once_the_operator_turns_its_permission_on()
+    {
+        var (id, token) = await CreateGrantAsync("ReadOnly");
+        await using var client = await ConnectAsync(token);
+        Assert.DoesNotContain("set_global_variable", (await client.ListToolsAsync(cancellationToken: Ct)).Select(t => t.Name));
+
+        var changed = await host.Operator.PutAsJsonAsync($"/api/v1/external-grants/{id}/permissions", new { permissions = new { changeGlobalVariables = "ask" } }, Ct);
+        changed.EnsureSuccessStatusCode();
+
+        Assert.Contains("set_global_variable", (await client.ListToolsAsync(cancellationToken: Ct)).Select(t => t.Name));
+    }
 
     [Theory]
     [InlineData("ReadOnly")]
@@ -233,11 +278,22 @@ public class ExternalAgentMcpTests(ExternalAgentMcpTests.Host host) : IClassFixt
         Assert.Empty(JsonDocument.Parse(TextOf(second)).RootElement.GetProperty("changed").EnumerateArray());
     }
     [Fact]
-    public void ILDs_own_agents_are_not_given_the_control_tools()
+    public void ILDs_own_agents_are_not_given_the_control_tools_but_a_run_is_given_the_answer_tools()
     {
-        Assert.DoesNotContain(typeof(ILD.McpServer.Tools.WorkItemControlTools), ILD.McpServer.ExternalAgentTools.RunAndChatToolTypes);
-        Assert.DoesNotContain(typeof(ILD.McpServer.Tools.WorkItemControlTools), ILD.McpServer.ExternalAgentTools.ToolTypes);
-        Assert.Equal(ControlTools.OrderBy(n => n), ILD.McpServer.ExternalAgentTools.ControlToolNames.OrderBy(n => n));
+        var control = typeof(ILD.McpServer.Tools.WorkItemControlTools);
+        Assert.DoesNotContain(control, ILD.McpServer.ExternalAgentTools.RunToolTypes);
+        Assert.Contains(control, ILD.McpServer.ExternalAgentTools.ChatToolTypes);
+        Assert.Contains(control, ILD.McpServer.ExternalAgentTools.ToolTypes);
+        Assert.Equal(
+            ControlTools.Where(n => !n.StartsWith("human_feedback_", StringComparison.Ordinal)).OrderBy(n => n),
+            McpToolInvoker.Names(control).OrderBy(n => n));
+
+        var answers = typeof(ILD.McpServer.Tools.HumanFeedbackTools);
+        Assert.Contains(answers, ILD.McpServer.ExternalAgentTools.RunToolTypes);
+        Assert.Contains(answers, ILD.McpServer.ExternalAgentTools.ToolTypes);
+        Assert.Equal(
+            ControlTools.Where(n => n.StartsWith("human_feedback_", StringComparison.Ordinal)).OrderBy(n => n),
+            McpToolInvoker.Names(answers).OrderBy(n => n));
     }
 
     [Fact]
@@ -250,7 +306,7 @@ public class ExternalAgentMcpTests(ExternalAgentMcpTests.Host host) : IClassFixt
 
         Assert.Contains("list_workitems", names);
         Assert.Contains("create_workitem", names);
-        Assert.Contains("propose_workitem_edit", names);
+        Assert.Contains("update_workitem", names);
         Assert.Contains("get_loop_authoring_guide", names);
         Assert.Contains("list_repositories", names);
         Assert.DoesNotContain("get_loop_variables", names);
@@ -261,7 +317,7 @@ public class ExternalAgentMcpTests(ExternalAgentMcpTests.Host host) : IClassFixt
     }
 
     [Fact]
-    public async Task A_client_lists_creates_and_proposes_and_the_proposal_waits_for_the_operator()
+    public async Task A_client_lists_creates_and_edits_and_an_edit_of_an_item_it_did_not_create_waits_for_the_operator()
     {
         var (grantId, token) = await CreateGrantAsync();
         var existing = await host.Operator.PostAsJsonAsync("/api/v1/workitems",
@@ -286,7 +342,7 @@ public class ExternalAgentMcpTests(ExternalAgentMcpTests.Host host) : IClassFixt
         var item = JsonDocument.Parse(await host.Operator.GetStringAsync($"/api/v1/workitems/{createdId}", Ct)).RootElement;
         Assert.Equal(grantId, item.GetProperty("createdByExternalGrantId").GetGuid());
 
-        var proposed = await client.CallToolAsync("propose_workitem_edit", new Dictionary<string, object?>
+        var proposed = await client.CallToolAsync("update_workitem", new Dictionary<string, object?>
         {
             ["id"] = existingId,
             ["description"] = "new",

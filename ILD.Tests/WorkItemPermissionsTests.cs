@@ -587,14 +587,14 @@ public sealed class WorkItemPermissionsTests : IDisposable
     public async Task An_agent_that_asks_for_an_edit_with_permissions_changes_nothing_even_once_a_person_approves_it()
     {
         var id = await _manager.CreateWorkItemAsync(TestActors.Human, "theirs", "", _repository.Id);
-        var request = JsonSerializer.Deserialize<AgentWorkItemEditProposalRequest>($$"""{"title":"better",{{Smuggled}} }""", Web)!;
+        var request = JsonSerializer.Deserialize<AgentWorkItemUpdateRequest>($$"""{"title":"better",{{Smuggled}} }""", Web)!;
         var store = new RequestStore(_db.Context);
         var requests = new RequestService(
             store, new RequestEvents(store, new Mock<IWorkItemNotifier>().Object), _manager, new Mock<IIssueTracker>().Object,
             new Mock<IGlobalVariableStore>().Object, new Mock<ILoopTemplateManager>().Object, _db.LoopRuns);
         var asking = new WorkItemEditRequestService(_manager, new RequestAsker(requests, AgentSessions.Resolver(_db, _manager), _db.LoopRuns), NoIssueLinks.Instance);
 
-        await Agent().RequestWorkItemEdit(id, request, asking, Ct);
+        await Agent().UpdateWorkItem(id, request, asking, Ct);
         AssertDefaults((await ServerItemAsync(id)).Ild!.Permissions);
 
         var pending = Assert.Single(await store.ListAsync(new RequestQuery(id, Kind: RequestKinds.WorkItemEdit), Ct));

@@ -26,6 +26,7 @@ public sealed class RequestKindsTests : IDisposable
     private readonly Mock<IWorkItemManager> _manager = new();
     private readonly Mock<ILoopTemplateManager> _templates = new();
     private readonly Mock<ILoopTemplateLookup> _lookup = new();
+    private readonly Mock<IWorkItemNotifier> _notifier = new();
     private readonly RequestEvents _events;
     private readonly RequestService _service;
     private readonly RequestAsker _asker;
@@ -35,7 +36,7 @@ public sealed class RequestKindsTests : IDisposable
     {
         _store = new RequestStore(_db.Context);
         _variables = new GlobalVariableStore(_db.Context);
-        _events = new RequestEvents(_store, new Mock<IWorkItemNotifier>().Object);
+        _events = new RequestEvents(_store, _notifier.Object);
         _service = new RequestService(_store, _events, _manager.Object, new Mock<IIssueTracker>().Object, _variables, _templates.Object, _db.LoopRuns);
         var sessions = new Mock<IAgentSessionResolver>();
         sessions.Setup(s => s.StampAsync(It.IsAny<AgentProposer>())).ReturnsAsync((AgentProposer p) => new ProposalStamp(p.RunId, p.ChatSessionId, p.GrantId, null, null));
@@ -54,12 +55,12 @@ public sealed class RequestKindsTests : IDisposable
     {
         var settings = new Mock<ISchedulerSettingsService>();
         settings.Setup(s => s.GetGlobalVariableMaxLengthAsync(It.IsAny<CancellationToken>())).ReturnsAsync(GlobalVariable.MaxValueLength);
-        return new GlobalVariableRequestService(_asker, _variables, settings.Object);
+        return new GlobalVariableRequestService(_asker, _events, _variables, settings.Object);
     }
 
     private async Task<Request> AskVariableAsync(string name, string value, AgentProposer? proposer = null)
     {
-        var result = await GlobalVariables().AskAsync(new AgentGlobalVariableProposalRequest { Name = name, Value = value, Rationale = "why" }, proposer ?? _grant, Ct);
+        var result = await GlobalVariables().AskAsync(new AgentGlobalVariableRequest { Name = name, Value = value, Rationale = "why" }, proposer ?? _grant, Ct);
         Assert.Equal(GlobalVariableRequestOutcome.Created, result.Outcome);
         return result.Request!;
     }
@@ -186,11 +187,39 @@ public sealed class RequestKindsTests : IDisposable
     [Fact]
     public async Task A_global_variable_request_with_a_blank_rationale_or_a_bad_name_is_refused()
     {
-        var blank = await GlobalVariables().AskAsync(new AgentGlobalVariableProposalRequest { Name = "x", Value = "v", Rationale = " " }, _grant, Ct);
-        var badName = await GlobalVariables().AskAsync(new AgentGlobalVariableProposalRequest { Name = "1 bad", Value = "v", Rationale = "why" }, _grant, Ct);
+        var blank = await GlobalVariables().AskAsync(new AgentGlobalVariableRequest { Name = "x", Value = "v", Rationale = " " }, _grant, Ct);
+        var badName = await GlobalVariables().AskAsync(new AgentGlobalVariableRequest { Name = "1 bad", Value = "v", Rationale = "why" }, _grant, Ct);
 
         Assert.Equal((GlobalVariableRequestOutcome.Invalid, GlobalVariableRequestOutcome.Invalid), (blank.Outcome, badName.Outcome));
         Assert.Empty(_db.Context.Requests);
+    }
+
+    [Fact]
+    public async Task Changing_a_global_variable_at_once_writes_the_value_creates_a_missing_one_and_stales_the_pending_requests_for_it()
+    {
+        await SeedVariableAsync("review_rules", "old");
+        var pending = await AskVariableAsync("review_rules", "wanted");
+
+        var changed = await GlobalVariables().ChangeAsync(new AgentGlobalVariableRequest { Name = "review_rules", Value = "now", Rationale = "why" }, Ct);
+        var created = await GlobalVariables().ChangeAsync(new AgentGlobalVariableRequest { Name = "brand_new", Value = "hello", Rationale = "why" }, Ct);
+
+        Assert.Equal((GlobalVariableRequestOutcome.Changed, "now"), (changed.Outcome, changed.Variable!.Value));
+        Assert.Equal((GlobalVariableRequestOutcome.Changed, "hello"), (created.Outcome, (await _variables.GetByNameAsync("BRAND_NEW", Ct))!.Value));
+        Assert.Equal(RequestStates.Stale, (await StoredAsync(pending.Id)).State);
+        _notifier.Verify(n => n.RequestDecidedAsync(pending.Id, RequestKinds.GlobalVariable, It.IsAny<string?>(), RequestStates.Stale), Times.Once);
+    }
+
+    [Fact]
+    public async Task Changing_a_global_variable_at_once_keeps_the_rules_of_asking_and_writes_nothing_when_one_is_broken()
+    {
+        await SeedVariableAsync("review_rules", "old");
+
+        var noValue = await GlobalVariables().ChangeAsync(new AgentGlobalVariableRequest { Name = "review_rules", Rationale = "why" }, Ct);
+        var noRationale = await GlobalVariables().ChangeAsync(new AgentGlobalVariableRequest { Name = "review_rules", Value = "x" }, Ct);
+        var badName = await GlobalVariables().ChangeAsync(new AgentGlobalVariableRequest { Name = "1 bad", Value = "x", Rationale = "why" }, Ct);
+
+        Assert.All(new[] { noValue, noRationale, badName }, r => Assert.Equal(GlobalVariableRequestOutcome.Invalid, r.Outcome));
+        Assert.Equal("old", (await _variables.GetByNameAsync("REVIEW_RULES", Ct))!.Value);
     }
 
     // ---- loop template ----
@@ -206,7 +235,7 @@ public sealed class RequestKindsTests : IDisposable
         return new LoopTemplateRequestService(_asker, _events, _templates.Object, _lookup.Object);
     }
 
-    private static AgentLoopTemplateProposalRequest TemplateAsk(int baseVersion, string document = """{"name":"x"}""")
+    private static AgentLoopTemplateRequest TemplateAsk(int baseVersion, string document = """{"name":"x"}""")
         => new() { NameOrId = "Release Loop", BaseVersion = baseVersion, Document = document, Rationale = "why" };
 
     [Fact]
@@ -345,9 +374,38 @@ public sealed class RequestKindsTests : IDisposable
         Assert.Equal(RequestStates.Stale, (await StoredAsync(pending.Id)).State);
     }
 
+    [Fact]
+    public async Task Changing_a_loop_template_at_once_saves_the_next_version_and_stales_the_pending_requests_it_left_behind()
+    {
+        var template = Template();
+        var service = LoopTemplates(template, 3);
+        var pending = (await service.AskAsync(TemplateAsk(3), _grant, Ct)).Request!;
+        var staled = new Request { Id = pending.Id, Kind = RequestKinds.LoopTemplate, State = RequestStates.Stale, WorkItemId = null };
+        _templates.Setup(t => t.SaveRequestAsync(It.IsAny<Request>()))
+            .ReturnsAsync(new LoopTemplateVersionSave(LoopTemplateVersionSaveOutcome.Saved, 4, null, [staled]));
+
+        var result = await service.ChangeAsync(TemplateAsk(3), Ct);
+
+        Assert.Equal((LoopTemplateRequestOutcome.Changed, template.Id, 4), (result.Outcome, result.TemplateId, result.Version));
+        _notifier.Verify(n => n.RequestDecidedAsync(pending.Id, RequestKinds.LoopTemplate, It.IsAny<string?>(), RequestStates.Stale), Times.Once);
+    }
+
+    [Fact]
+    public async Task Changing_a_loop_template_at_once_against_an_older_version_saves_nothing_and_names_the_latest()
+    {
+        var service = LoopTemplates(Template(), 4);
+        _templates.Setup(t => t.SaveRequestAsync(It.IsAny<Request>()))
+            .ReturnsAsync(new LoopTemplateVersionSave(LoopTemplateVersionSaveOutcome.Conflict, null, null, []));
+
+        var result = await service.ChangeAsync(TemplateAsk(3), Ct);
+
+        Assert.Equal((LoopTemplateRequestOutcome.NotLatest, 4), (result.Outcome, result.LatestVersion));
+        Assert.Empty(_db.Context.Requests);
+    }
+
     // ---- human input (answerRun) ----
 
-    private (HumanInputRequestService Service, Guid RunId, Guid VisitId) ParkedRun()
+    private (HumanInputRequestService Service, Guid RunId, Guid VisitId) ParkedRun(bool wireFailure = true)
     {
         var template = Template("hil");
         var version = new LoopTemplateVersion { Id = Guid.NewGuid(), LoopTemplateId = template.Id, VersionNumber = 1, CreatedAt = DateTime.UtcNow };
@@ -368,9 +426,10 @@ public sealed class RequestKindsTests : IDisposable
         _db.Context.LoopRunNodes.Add(visit);
         var cleanup = new LoopNode { Id = Guid.NewGuid(), LoopTemplateVersionId = version.Id, NodeType = ILD.Data.Enums.NodeType.Cleanup, Label = "Cleanup", CreatedAt = DateTime.UtcNow };
         _db.Context.LoopNodes.Add(cleanup);
-        _db.Context.LoopNodeEdges.AddRange(
-            new LoopNodeEdge { Id = Guid.NewGuid(), SourceNodeId = node.Id, TargetNodeId = cleanup.Id, EdgeType = ILD.Data.Enums.EdgeType.OnSuccess },
-            new LoopNodeEdge { Id = Guid.NewGuid(), SourceNodeId = node.Id, TargetNodeId = cleanup.Id, EdgeType = ILD.Data.Enums.EdgeType.OnFailure });
+        _db.Context.LoopNodeEdges.Add(
+            new LoopNodeEdge { Id = Guid.NewGuid(), SourceNodeId = node.Id, TargetNodeId = cleanup.Id, EdgeType = ILD.Data.Enums.EdgeType.OnSuccess });
+        if (wireFailure)
+            _db.Context.LoopNodeEdges.Add(new LoopNodeEdge { Id = Guid.NewGuid(), SourceNodeId = node.Id, TargetNodeId = cleanup.Id, EdgeType = ILD.Data.Enums.EdgeType.OnFailure });
         _db.Context.SaveChanges();
         _manager.Setup(m => m.GetWorkItemAsync(Item)).ReturnsAsync(new WorkItemView { Id = Item, Title = "t" });
         return (new HumanInputRequestService(_asker, _db.LoopRuns, _manager.Object), run.Id, visit.Id);
@@ -422,6 +481,19 @@ public sealed class RequestKindsTests : IDisposable
     }
 
     [Fact]
+    public async Task A_run_offers_only_the_outputs_the_parked_node_has_wired_and_an_answer_naming_another_is_refused()
+    {
+        var (service, runId, _) = ParkedRun(wireFailure: false);
+
+        var wired = await service.AskAsync(Item, "OnSuccess", "go on", "why", new AgentProposer(runId, null, null), Ct);
+        var unwired = await service.AskAsync(Item, "OnFailure", "stop", "why", new AgentProposer(runId, null, null), Ct);
+
+        Assert.Equal((HumanInputRequestOutcome.Created, HumanInputRequestOutcome.OutputNotOffered), (wired.Outcome, unwired.Outcome));
+        Assert.Equal(["OnSuccess"], unwired.OfferedOutputs!);
+        Assert.Single(_db.Context.Requests);
+    }
+
+    [Fact]
     public async Task Rejecting_a_human_input_request_sends_nothing_and_asking_again_supersedes_it()
     {
         var (service, runId, _) = ParkedRun();
@@ -458,7 +530,7 @@ public sealed class RequestKindsTests : IDisposable
         _manager.Setup(m => m.GetDependenciesAsync(Item)).ReturnsAsync(dependsOn.Select(d => new WorkItemView { Id = d, Title = d }).ToList());
         var service = new WorkItemEditRequestService(_manager.Object, _asker, NoIssueLinks.Instance);
         var result = await service.AskAsync(
-            Item, new AgentWorkItemEditProposalRequest { Title = title, AddDependencies = add, RemoveDependencies = remove, Rationale = "clearer" }, proposer ?? _grant, Ct);
+            Item, new AgentWorkItemEditRequest { Title = title, AddDependencies = add, RemoveDependencies = remove, Rationale = "clearer" }, proposer ?? _grant, Ct);
         Assert.Equal(WorkItemEditRequestOutcome.Created, result.Outcome);
         return result.Request!;
     }

@@ -6,18 +6,18 @@ using ILD.Tests.Fakes;
 namespace ILD.Tests;
 
 /// <summary>
-/// The MCP half of Loop Template Proposals, addressed by tool name and
-/// parameter names — the schema the agent actually sees. Agents propose a whole
-/// template document against the version they read and read what became of
-/// their proposals; no tool saves, rejects or applies one.
+/// The MCP half of changing a Loop Template, addressed by tool name and
+/// parameter names — the schema the agent actually sees. Agents change a whole
+/// template document or an Edit List against the version they read, which the API saves or turns into a
+/// request; no tool decides a request.
 /// </summary>
-public class LoopTemplateProposalToolsTests
+public class LoopTemplateToolsTests
 {
     [Fact]
-    public async Task propose_loop_template_change_posts_the_template_the_base_version_the_whole_document_and_the_rationale()
+    public async Task change_loop_template_puts_the_base_version_the_whole_document_and_the_rationale_to_the_escaped_template()
     {
         const string document = """{"$schema":"ild-loop-template/v2","name":"Release Loop","description":"","recoveryPolicy":"AutoResume","nodes":[],"edges":[]}""";
-        var (result, request, body) = await McpToolInvoker.InvokeAsync("propose_loop_template_change", new Dictionary<string, object?>
+        var (result, request, body) = await McpToolInvoker.InvokeAsync("change_loop_template", new Dictionary<string, object?>
         {
             ["nameOrId"] = "Release Loop",
             ["baseVersion"] = 3,
@@ -25,10 +25,9 @@ public class LoopTemplateProposalToolsTests
             ["rationale"] = "Builds keep failing.",
         }, """{"id":"lp-1","templateId":"t-1","baseVersion":3,"status":"Pending"}""");
 
-        Assert.Equal(HttpMethod.Post, request.Method);
-        Assert.Equal($"{McpToolInvoker.BaseAddress}api/v1/agent/loop-templates/requests", request.RequestUri!.ToString());
+        Assert.Equal(HttpMethod.Put, request.Method);
+        Assert.Equal($"{McpToolInvoker.BaseAddress}api/v1/agent/loop-templates/Release%20Loop", request.RequestUri!.AbsoluteUri);
         var json = JsonDocument.Parse(body!).RootElement;
-        Assert.Equal("Release Loop", json.GetProperty("nameOrId").GetString());
         Assert.Equal(3, json.GetProperty("baseVersion").GetInt32());
         Assert.Equal(document, json.GetProperty("document").GetString());
         Assert.Equal("Builds keep failing.", json.GetProperty("rationale").GetString());
@@ -36,7 +35,7 @@ public class LoopTemplateProposalToolsTests
     }
 
     [Fact]
-    public async Task propose_loop_template_change_posts_an_edit_list_as_a_json_array()
+    public async Task change_loop_template_puts_an_edit_list_as_a_json_array()
     {
         var edits = new[]
         {
@@ -44,7 +43,7 @@ public class LoopTemplateProposalToolsTests
             new LoopTemplateEdit { Op = "setNodeField", NodeId = "build", Field = "outputs", Value = "[{\"name\":\"approve\"}]" },
             new LoopTemplateEdit { Op = "editFile", OldString = "\"label\":\"Cleanup\"", NewString = "\"label\":\"Tidy up\"" },
         };
-        var (result, request, body) = await McpToolInvoker.InvokeAsync("propose_loop_template_change", new Dictionary<string, object?>
+        var (result, request, body) = await McpToolInvoker.InvokeAsync("change_loop_template", new Dictionary<string, object?>
         {
             ["nameOrId"] = "Release Loop",
             ["baseVersion"] = 3,
@@ -52,7 +51,7 @@ public class LoopTemplateProposalToolsTests
             ["rationale"] = "Builds keep failing.",
         }, """{"id":"lp-1","templateId":"t-1","baseVersion":3,"status":"Pending"}""");
 
-        Assert.Equal($"{McpToolInvoker.BaseAddress}api/v1/agent/loop-templates/requests", request.RequestUri!.ToString());
+        Assert.Equal($"{McpToolInvoker.BaseAddress}api/v1/agent/loop-templates/Release%20Loop", request.RequestUri!.AbsoluteUri);
         var json = JsonNode.Parse(body!)!.AsObject();
         Assert.True(json["document"] is null, json.ToJsonString());
         var sent = Assert.IsType<JsonArray>(json["edits"]);
@@ -64,21 +63,10 @@ public class LoopTemplateProposalToolsTests
     }
 
     [Fact]
-    public async Task list_loop_template_proposals_reads_the_callers_own_from_the_agent_surface()
-    {
-        var (result, request, _) = await McpToolInvoker.InvokeAsync("list_loop_template_proposals", new Dictionary<string, object?>(),
-            """[{"id":"lp-1","status":"Rejected","rejectionReason":"Keep one job."}]""");
-
-        Assert.Equal(HttpMethod.Get, request.Method);
-        Assert.Equal($"{McpToolInvoker.BaseAddress}api/v1/agent/requests?kind=loopTemplate", request.RequestUri!.ToString());
-        Assert.Contains("Keep one job.", result);
-    }
-
-    [Fact]
-    public void No_tool_saves_rejects_or_applies_a_loop_template_proposal()
+    public void The_template_tools_are_two_to_read_and_one_to_change_and_none_saves_or_decides()
     {
         Assert.Equal(
-            new[] { "get_loop_template", "list_loop_template_proposals", "list_loop_templates", "propose_loop_template_change" },
+            new[] { "change_loop_template", "get_loop_template", "list_loop_templates" },
             McpToolInvoker.Names()
                 .Where(n => n.Contains("loop_template", StringComparison.Ordinal))
                 .OrderBy(n => n, StringComparer.Ordinal));

@@ -84,7 +84,7 @@ public class AiTraversalCapAiNodeSeamTests
         var resumed = adapter.Calls[1];
         // The node's own prompt, rendered, with the human's note appended —
         // not the note on its own, and not into the earlier session.
-        Assert.Equal("Work on WI title\n\nyou are going in circles", resumed.Prompt);
+        Assert.Equal("Work on WI title\n\nyou are going in circles", RunPromptBlock.Strip(resumed.Prompt));
         Assert.Null(resumed.SessionId);
     }
 
@@ -127,7 +127,7 @@ public class AiTraversalCapAiNodeSeamTests
         await h.WaitUntilIdleAsync();
 
         var resumed = adapter.Calls[1];
-        Assert.Equal("Follow be brief\n\nit is set now", resumed.Prompt);
+        Assert.Equal("Follow be brief\n\nit is set now", RunPromptBlock.Strip(resumed.Prompt));
         Assert.Null(resumed.SessionId);
     }
 

@@ -70,7 +70,8 @@ public sealed class ChatScheduleFiringTests
         Assert.Equal(AllToolGroups.ToHashSet(), chat.GetProperty("tools").EnumerateArray().Select(t => t.GetString()!).ToHashSet());
         var userMessage = chat.GetProperty("messages").EnumerateArray().Single(m => m.GetProperty("role").GetString() == "user");
         Assert.EndsWith(userMessage.GetProperty("content").GetString()!, turn.Prompt);
-        Assert.Contains("not allowed this chat to create work items", turn.Prompt);
+        Assert.StartsWith("Your permissions", turn.Prompt);
+        Assert.Contains("- Creating work items: off", turn.Prompt);
     }
 
     [Fact]

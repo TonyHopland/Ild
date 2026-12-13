@@ -307,12 +307,12 @@ public sealed class ChatControlTests : IDisposable
         Assert.Null(await NewService().GetPermissionsAsync("bob", id, Ct));
     }
 
-    // ── creating work items ──────────────────────────────────────────────────
+    // ── telling the agent its permissions ────────────────────────────────────
 
     [Fact]
-    public async Task The_agent_is_told_on_each_turn_that_creating_is_off_and_not_once_it_is_on()
+    public async Task Each_turn_opens_with_the_permissions_as_they_are_then_and_a_change_shows_on_the_next_turn()
     {
-        var id = await StartAsync(With(p => p.CreateWorkItems = ActorPermissionState.Off));
+        var id = await StartAsync(With(p => { p.CreateWorkItems = ActorPermissionState.Off; p.ControlRuns = ActorPermissionState.Ask; p.ChangeGlobalVariables = ActorPermissionState.Allow; }));
         var adapter = new RecordingChatAdapter();
 
         await NewService(_db.Fresh(), adapter).ExecuteTurnAsync(id, Guid.NewGuid(), "first", CancellationToken.None);
@@ -320,8 +320,16 @@ public sealed class ChatControlTests : IDisposable
             new ChatSettingsUpdate(new ActorPermissionsPatch(CreateWorkItems: ActorPermissionState.Allow)), Ct);
         await NewService(_db.Fresh(), adapter).ExecuteTurnAsync(id, Guid.NewGuid(), "second", CancellationToken.None);
 
-        Assert.Contains("not allowed this chat to create work items", adapter.Prompts[0]);
-        Assert.DoesNotContain("create work items", adapter.Prompts[1]);
+        Assert.StartsWith("Your permissions", adapter.Prompts[0]);
+        Assert.Contains("- Creating work items: off", adapter.Prompts[0]);
+        Assert.Contains("- Controlling runs: ask", adapter.Prompts[0]);
+        Assert.Contains("- Changing global variables: allow", adapter.Prompts[0]);
+        Assert.Contains("- Scope: the work items you created", adapter.Prompts[0]);
+        Assert.EndsWith("first", adapter.Prompts[0]);
+        Assert.StartsWith("Your permissions", adapter.Prompts[1]);
+        Assert.Contains("- Creating work items: allow", adapter.Prompts[1]);
+        Assert.DoesNotContain("Creating work items: off", adapter.Prompts[1]);
+        Assert.DoesNotContain("not allowed this chat to create work items", adapter.Prompts[0]);
     }
 
     // ── the policy ───────────────────────────────────────────────────────────

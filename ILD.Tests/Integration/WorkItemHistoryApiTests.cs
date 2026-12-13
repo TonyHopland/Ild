@@ -199,7 +199,7 @@ public class WorkItemHistoryApiTests : IClassFixture<WorkItemHistoryApiTests.Hos
         if (proposer == Proposer.LoopRun) runId = await SeedRunAsync(host.Factory, parent, runningStepLabel: "AI Planner");
         else chatId = await SeedChatSessionAsync(host.Factory, "carol");
 
-        var propose = await host.Agent(runId, chatId).PostAsJsonAsync($"/api/v1/agent/workitems/{id}/edit-requests",
+        var propose = await host.Agent(runId, chatId).PutAsJsonAsync($"/api/v1/agent/workitems/{id}",
             new { title = "Clearer title", rationale = "The old one is vague." }, Ct);
         Assert.Equal(HttpStatusCode.Created, propose.StatusCode);
         var proposalId = Str(await ReadJsonAsync(propose), "id")!;
