@@ -222,6 +222,50 @@ public sealed class WorkItemPermissionsTests : IDisposable
 
     private const string AllAllowJson = """{"openPr":"allow","merge":"allow","prComments":"allow","issueComments":"allow","edit":"allow"}""";
 
+    private WorkItemsController HumansWith(IRequestService requests) => TestActors.SignedIn(new WorkItemsController(
+        _manager, new Mock<ILoopEngine>().Object, new Mock<IWorkItemPreview>().Object, new Mock<IRepositoryManager>().Object,
+        _db.LoopRuns, _db.Providers, new Mock<IBranchNameOverrideService>().Object,
+        ILD.Core.Services.Attachments.AttachmentLimits.FromEnvironment(), NullLogger<WorkItemsController>.Instance, requests));
+
+    private static string PrCommentsJson(string state) => AllAllowJson.Replace("\"prComments\":\"allow\"", $"\"prComments\":\"{state}\"");
+
+    [Fact]
+    public async Task Changing_pr_comments_to_ask_holds_the_writes_already_queued()
+    {
+        var id = await _manager.CreateWorkItemAsync(TestActors.Human, "mine", "", _repository.Id);
+        var requests = new Mock<IRequestService>();
+
+        Assert.IsType<OkObjectResult>(await HumansWith(requests.Object).SetPermissions(id, Request(PrCommentsJson("ask"))));
+
+        requests.Verify(r => r.HoldQueuedPrWritesAsync(id, It.IsAny<CancellationToken>()), Times.Once);
+        requests.Verify(r => r.ReleasePendingPrWritesAsync(It.IsAny<string>(), It.IsAny<WorkItemActor>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task Changing_pr_comments_to_allow_releases_the_pending_requests_as_the_signed_in_person()
+    {
+        var id = await _manager.CreateWorkItemAsync(TestActors.Human, "mine", "", _repository.Id);
+        Assert.IsType<OkObjectResult>(await Humans().SetPermissions(id, Request(PrCommentsJson("ask"))));
+        var requests = new Mock<IRequestService>();
+
+        Assert.IsType<OkObjectResult>(await HumansWith(requests.Object).SetPermissions(id, Request(PrCommentsJson("allow"))));
+
+        requests.Verify(r => r.ReleasePendingPrWritesAsync(id, It.Is<WorkItemActor>(a => a.Username == "tester" && a.Kind == RemoteWorkItemActorKind.Human), It.IsAny<CancellationToken>()), Times.Once);
+        requests.Verify(r => r.HoldQueuedPrWritesAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task A_change_that_leaves_pr_comments_alone_neither_holds_nor_releases()
+    {
+        var id = await _manager.CreateWorkItemAsync(TestActors.Human, "mine", "", _repository.Id);
+        var requests = new Mock<IRequestService>();
+
+        // prComments stays at its default, allow; only the others change.
+        Assert.IsType<OkObjectResult>(await HumansWith(requests.Object).SetPermissions(id, Request(AllAllowJson)));
+
+        requests.VerifyNoOtherCalls();
+    }
+
     [Fact]
     public async Task A_person_changes_an_items_permissions()
     {

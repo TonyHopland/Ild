@@ -1,3 +1,4 @@
+using ILD.Core.Services.Implementations;
 using ILD.Core.Services.Implementations.Executors;
 using ILD.Core.Services.Implementations.RemoteProviders;
 using ILD.Core.Services.Interfaces;
@@ -65,7 +66,11 @@ public interface IPrReviewService
 /// </summary>
 public interface IPrWriteQueue
 {
-    Task<bool> DropQueuedAsync(Guid runId, string writeId);
+    /// <summary>
+    /// Takes a write out of the run's queue. A write held for a request (<c>prComments = ask</c>) rejects that request as
+    /// <paramref name="decider"/>, a person.
+    /// </summary>
+    Task<bool> DropQueuedAsync(Guid runId, string writeId, WorkItemActor? decider = null);
 }
 
 /// <summary>
@@ -102,6 +107,10 @@ public sealed class PrReviewService : IPrReviewService, IPrWriteQueue
     private readonly IRemoteProvider _remote;
     private readonly IRunNotifier? _notifier;
     private readonly IEventLogService? _events;
+    private readonly PrWriteQueueEditor _queue;
+    private readonly IRequestService? _requests;
+    private readonly IRequestAsker? _asker;
+    private readonly IWorkItemManager? _workItems;
 
     /// <summary>
     /// <paramref name="notifier"/> and <paramref name="events"/> are optional
@@ -111,14 +120,22 @@ public sealed class PrReviewService : IPrReviewService, IPrWriteQueue
     /// refresh the run, which is most of the window a person has to drop it;
     /// without the event log a closed item leaves no trace, which costs the
     /// record and not the decision.
+    ///
+    /// <paramref name="requests"/>, <paramref name="asker"/> and <paramref name="workItems"/> make a write a request under
+    /// <c>prComments = ask</c>; without them every write is queued as under Allow.
     /// </summary>
     public PrReviewService(
-        ILoopRunStore runs, IRemoteProvider remote, IRunNotifier? notifier = null, IEventLogService? events = null)
+        ILoopRunStore runs, IRemoteProvider remote, IRunNotifier? notifier = null, IEventLogService? events = null,
+        IRequestService? requests = null, IRequestAsker? asker = null, IWorkItemManager? workItems = null)
     {
         _runs = runs;
         _remote = remote;
         _notifier = notifier;
         _events = events;
+        _queue = new PrWriteQueueEditor(runs, notifier);
+        _requests = requests;
+        _asker = asker;
+        _workItems = workItems;
     }
 
     private const string NoPullRequest =
@@ -203,6 +220,9 @@ public sealed class PrReviewService : IPrReviewService, IPrWriteQueue
         if (placed.Refusal is not null)
             return placed.Refusal;
 
+        if (placed.RequestId is { } replyRequest)
+            return new RemotePrWriteResult(true, placed.Id, RequestNote(replyRequest, placed.Replaced is not null));
+
         return new RemotePrWriteResult(true, placed.Id, placed.Replaced is null
             ? "Queued: this answer goes out when the PR node next runs, and can be dropped before then."
             : $"Replaced the {Named(placed.Replaced)} you had queued for this item, keeping its id: this answer goes out instead when the PR node next runs, and can be dropped before then.");
@@ -238,6 +258,9 @@ public sealed class PrReviewService : IPrReviewService, IPrWriteQueue
                 PrCommentLedger.Fingerprint(thread.Path, thread.Line, thread.Body)));
         if (placed.Refusal is not null)
             return placed.Refusal;
+
+        if (placed.RequestId is { } resolveRequest)
+            return new RemotePrWriteResult(true, placed.Id, RequestNote(resolveRequest, replaced: false));
 
         return new RemotePrWriteResult(true, placed.Id, placed.AlreadyQueued
             ? "Already queued: you have this thread waiting to be closed when the PR node next runs, so nothing more was queued."
@@ -283,6 +306,9 @@ public sealed class PrReviewService : IPrReviewService, IPrWriteQueue
         // to say, so none replaces another.
         var placed = await PlaceAsync(target.Run, Caller.Of(callerRunId, callerChatSessionId), null,
             new PrQueuedWrite(NewIntentId(), PrQueuedWrite.Comment, string.Empty, body, null, null, DateTime.UtcNow));
+        if (placed.RequestId is { } commentRequest)
+            return new RemotePrWriteResult(true, placed.Id, RequestNote(commentRequest, replaced: false));
+
         return placed.Refusal ?? new RemotePrWriteResult(true, placed.Id,
             "Queued: this comment goes out when the PR node next runs, and can be dropped before then.");
     }
@@ -348,7 +374,9 @@ public sealed class PrReviewService : IPrReviewService, IPrWriteQueue
 
         await RecordClosedAsync(target.Run, item, commentId);
 
-        if (placed.Replaced is not null)
+        if (placed.RequestId is { } closeRequest)
+            closed += $" {RequestNote(closeRequest, placed.Replaced is not null)}";
+        else if (placed.Replaced is not null)
             closed += $" It replaced the {Named(placed.Replaced)} you had queued for this item.";
         else if (placed.Withdrawn is not null)
             closed += $" The {Named(placed.Withdrawn)} you had queued for this item was withdrawn.";
@@ -372,7 +400,7 @@ public sealed class PrReviewService : IPrReviewService, IPrWriteQueue
         var caller = Caller.Of(callerRunId, callerChatSessionId);
         PrQueuedWrite? withdrawn = null;
         string? refused = null;
-        var written = await MutateQueueAsync(target.Run.Id, queued =>
+        var written = await _queue.MutateAsync(target.Run.Id, queued =>
         {
             withdrawn = queued.FirstOrDefault(q => string.Equals(q.Id, writeId, StringComparison.Ordinal));
             refused = withdrawn is null
@@ -391,7 +419,8 @@ public sealed class PrReviewService : IPrReviewService, IPrWriteQueue
             return new RemotePrWriteResult(false, writeId,
                 "The queue is being changed from somewhere else; nothing was withdrawn. Try again.");
 
-        await PutFindingBackAsync(target.Run.Id, withdrawn!.SourceHash);
+        await WithdrawRequestAsync(withdrawn!, caller, target.Run);
+        await _queue.PutFindingBackAsync(target.Run.Id, withdrawn!.SourceHash);
         await RecordWithdrawnAsync(target.Run.Id, caller, withdrawn);
         return new RemotePrWriteResult(true, writeId, "Withdrawn: this write will not be sent.");
     }
@@ -463,74 +492,23 @@ public sealed class PrReviewService : IPrReviewService, IPrWriteQueue
     /// thread stays open and the finding stays undelivered, so a later review
     /// raises it again rather than it vanishing.
     /// </summary>
-    public async Task<bool> DropQueuedAsync(Guid runId, string writeId)
+    public async Task<bool> DropQueuedAsync(Guid runId, string writeId, WorkItemActor? decider = null)
     {
-        string? dropped = null;
-        var changed = await MutateQueueAsync(runId, queued =>
+        // A write waiting on a request is dropped by rejecting it, so its asker is told and the request does not stay pending.
+        var rejected = false;
+        if (_requests is not null
+            && PrCommentQueueJson.TryParse(await _runs.GetPrCommentQueueAsync(runId))
+                .FirstOrDefault(q => string.Equals(q.Id, writeId, StringComparison.Ordinal))?.RequestId is { } requestId
+            && requestId != PrQueuedWrite.RequestPending)
         {
-            var kept = queued.Where(q => !string.Equals(q.Id, writeId, StringComparison.Ordinal)).ToList();
-            if (kept.Count == queued.Count)
-                return null;
-            dropped = queued.First(q => string.Equals(q.Id, writeId, StringComparison.Ordinal)).SourceHash;
-            return kept;
-        });
-
-        // The poll path marked the finding delivered when it handed it over, so
-        // without this a dropped answer leaves it suppressed and "dropping loses
-        // nothing" is false: a later review restating it would be swallowed.
-        if (changed)
-            await PutFindingBackAsync(runId, dropped);
-        return changed;
-    }
-
-    /// <summary>
-    /// Put the finding an intent answered back within reach, because that answer
-    /// is not going to arrive. Compare-and-set against the heartbeat, which
-    /// writes this same column at the end of every tick and would otherwise
-    /// silently undo this.
-    ///
-    /// Only while no write still waiting in the queue answers the same finding:
-    /// that answer IS going to arrive, and nothing marks the finding delivered
-    /// again when it does, so forgetting it would let a later review restating
-    /// it start a round that answers it twice. The queue and the ledger are two
-    /// columns with a compare-and-set each, so an answer queued between reading
-    /// the queue and forgetting would slip past a plain check. Hence the fence:
-    /// the queue is read again after forgetting, and if it moved, the finding
-    /// is remembered again and the decision retaken against the queue as it now
-    /// stands. An answer queued after the fence arrives at a finding already put
-    /// back, exactly as an answer to one never handed over does.
-    /// </summary>
-    private async Task PutFindingBackAsync(Guid runId, string? sourceHash)
-    {
-        if (string.IsNullOrEmpty(sourceHash))
-            return;
-
-        for (var attempt = 0; attempt < QueueWriteAttempts; attempt++)
-        {
-            var queue = await _runs.GetPrCommentQueueAsync(runId);
-            if (PrCommentQueueJson.TryParse(queue).Any(q => string.Equals(q.SourceHash, sourceHash, StringComparison.Ordinal)))
-                return;
-
-            string? head = null;
-            var forgot = await PrCommentLedgerWriter.MutateAsync(_runs, runId, state =>
-            {
-                head = state?.Head;
-                return state is not null && state.DeliveredHashes.Contains(sourceHash, StringComparer.Ordinal)
-                    ? state.ForgetDeliveredContent(sourceHash)
-                    : null;
-            });
-            if (!forgot || string.Equals(await _runs.GetPrCommentQueueAsync(runId), queue, StringComparison.Ordinal))
-                return;
-
-            // Remembered only on the head it was forgotten on: hashes are per-head,
-            // and one carried onto a head the heartbeat has since moved to would
-            // suppress the same finding restated against new code.
-            await PrCommentLedgerWriter.MutateAsync(_runs, runId, state =>
-                state is null || !string.Equals(state.Head, head, StringComparison.Ordinal)
-                    ? null
-                    : state with { DeliveredHashes = PrCommentLedger.Remember(state.DeliveredHashes, sourceHash) });
+            var decision = await _requests.RejectAsync(requestId, DroppedReason, decider ?? WorkItemActor.Human("a person"), CancellationToken.None);
+            rejected = decision.Outcome == RequestDecisionOutcome.Rejected;
         }
+
+        return await _queue.RemoveAsync(runId, writeId) || rejected;
     }
+
+    private const string DroppedReason = "A person dropped this write from the queue.";
 
     /// <summary>Lines of the answered text quoted back before the answer.</summary>
     private const int QuotedLines = 8;
@@ -559,43 +537,6 @@ public sealed class PrReviewService : IPrReviewService, IPrWriteQueue
 
     private static string NewIntentId() => Guid.NewGuid().ToString("N")[..12];
 
-    /// <summary>Attempts before a contended queue gives up; each one re-reads the row it lost to.</summary>
-    private const int QueueWriteAttempts = 5;
-
-    /// <summary>
-    /// Read the queue, apply <paramref name="change"/>, and write it back only
-    /// if nothing else moved it meanwhile — retrying on the row it lost to.
-    /// Plain read-modify-write loses one of two simultaneous edits, and for a
-    /// DROP that is not a lost edit but a public comment a human had stopped
-    /// going out anyway. <paramref name="change"/> returns null for "nothing to
-    /// do", which is the answer when the item has already gone.
-    /// </summary>
-    private async Task<bool> MutateQueueAsync(
-        Guid runId, Func<IReadOnlyList<PrQueuedWrite>, List<PrQueuedWrite>?> change)
-    {
-        for (var attempt = 0; attempt < QueueWriteAttempts; attempt++)
-        {
-            var current = await _runs.GetPrCommentQueueAsync(runId);
-            var changed = change(PrCommentQueueJson.TryParse(current));
-            if (changed is null)
-                return false;
-
-            var json = changed.Count == 0 ? null : PrCommentQueueJson.Serialize(changed);
-            if (await _runs.TrySetPrCommentQueueAsync(runId, current, json))
-            {
-                // Every change to the queue goes through here, so this is the one
-                // place that has to tell the UI. The round is mid-flight when an
-                // agent queues, and nothing else refreshes the run until it parks
-                // — by which time the PR node has already sent it.
-                if (_notifier is not null)
-                    await _notifier.PrQueueChangedAsync(runId);
-                return true;
-            }
-        }
-
-        return false;
-    }
-
     /// <summary>
     /// Who is queuing, as the queue records it: the run when there is one,
     /// otherwise the chat session — never both.
@@ -623,7 +564,8 @@ public sealed class PrReviewService : IPrReviewService, IPrWriteQueue
         string? Id = null,
         PrQueuedWrite? Replaced = null,
         PrQueuedWrite? Withdrawn = null,
-        bool AlreadyQueued = false);
+        bool AlreadyQueued = false,
+        Guid? RequestId = null);
 
     /// <summary>
     /// Make <paramref name="write"/> the caller's pending word on
@@ -655,10 +597,14 @@ public sealed class PrReviewService : IPrReviewService, IPrWriteQueue
                 ItemId = item?.Id, ItemKind = item?.Kind,
                 QueuedByRunId = caller.RunId, QueuedByChatSessionId = caller.ChatSessionId,
             };
+        // Decided before the write is queued, so a write under Ask is held from the moment it exists.
+        var hold = write is not null && await AsksAsync(run.WorkItemId);
+        if (hold)
+            intent = intent! with { RequestId = PrQueuedWrite.RequestPending };
         PrQueuedWrite? previous = null, waiting = null, placed = null;
         var full = false;
         var unchanged = false;
-        var written = await MutateQueueAsync(run.Id, queued =>
+        var written = await _queue.MutateAsync(run.Id, queued =>
         {
             previous = item is not { } answered
                 ? null
@@ -694,12 +640,83 @@ public sealed class PrReviewService : IPrReviewService, IPrWriteQueue
         else if (previous is not null)
             await RecordWithdrawnAsync(run.Id, caller, previous);
 
+        // A correction that is not asked about again, or a withdrawal, takes the request the earlier write waited on with it;
+        // one that is asked about again has its request replaced by the new one, which has the same target.
+        if (previous is not null && !hold)
+            await WithdrawRequestAsync(previous, caller, run);
+
+        Guid? requestId = null;
+        if (hold && placed is not null)
+        {
+            requestId = await AskAsync(run, caller, placed);
+            if (requestId is null)
+                return new Placement(new RemotePrWriteResult(false, null,
+                    $"This work item already has {Request.MaxWorkItemRequests} requests waiting for a person; nothing more is queued until they are decided."));
+        }
+
         return new Placement(
             null,
             placed?.Id ?? waiting?.Id,
             Replaced: placed is null ? null : previous,
             Withdrawn: placed is null ? previous : null,
-            AlreadyQueued: waiting is not null);
+            AlreadyQueued: waiting is not null,
+            RequestId: requestId);
+    }
+
+    private static string RequestNote(Guid requestId, bool replaced)
+        => $"Request created ({requestId}){(replaced ? ", replacing the one you had for this item" : string.Empty)}: this work item asks before a pull-request write goes out, so a person approves or rejects it. Approving it does not send it: it is released and goes out when the PR node next runs. Until then you can still withdraw or correct it.";
+
+    /// <summary>Whether the work item asks before a pull-request write goes out. An item with no permissions yet reads as the default, Allow.</summary>
+    private async Task<bool> AsksAsync(string workItemId)
+        => _asker is not null && _workItems is not null
+            && (await _workItems.GetWorkItemAsync(workItemId))?.Permissions?.PrComments == RemoteWorkItemPermissionState.Ask;
+
+    private static AgentProposer ProposerOf(LoopRun run, Caller caller)
+        => caller.RunId is null && caller.ChatSessionId is null
+            ? new AgentProposer(run.Id, null, null)
+            : new AgentProposer(caller.RunId, caller.ChatSessionId, null);
+
+    /// <summary>
+    /// Makes the request the queued write waits on and records it on the write. Null when nothing was asked: the work item
+    /// has too many requests waiting, or the write was dropped meanwhile; the write is then gone from the queue.
+    /// </summary>
+    private async Task<Guid?> AskAsync(LoopRun run, Caller caller, PrQueuedWrite placed)
+    {
+        var payload = new RequestPayloads.PrComment(run.Id, placed.Id, placed.Kind, placed.TargetId, placed.Body);
+        RequestCreateResult created;
+        try
+        {
+            created = await _asker!.AskAsync(
+                RequestKinds.PrComment, run.WorkItemId, RequestTargets.PrComment(run.Id, placed.Id), payload.ToJson(), null,
+                ProposerOf(run, caller), CancellationToken.None);
+        }
+        catch
+        {
+            // A write nobody asked about would sit held for ever; take it back out and let the failure through.
+            await _queue.RemoveAsync(run.Id, placed.Id, onlyHeldBy: PrQueuedWrite.RequestPending);
+            throw;
+        }
+        if (created.Request is not { } request)
+        {
+            await _queue.RemoveAsync(run.Id, placed.Id, onlyHeldBy: PrQueuedWrite.RequestPending);
+            return null;
+        }
+
+        if (await _queue.HoldAsync(run.Id, placed.Id, PrQueuedWrite.RequestPending, request.Id))
+            return request.Id;
+
+        await _requests!.WithdrawAsync(request.Id, request.RequesterKind, request.RequesterId, CancellationToken.None);
+        return null;
+    }
+
+    /// <summary>Takes back the request a write the caller queued was waiting on, if it was waiting on one.</summary>
+    private async Task WithdrawRequestAsync(PrQueuedWrite write, Caller caller, LoopRun run)
+    {
+        if (_requests is null || write.RequestId is not { } id || id == PrQueuedWrite.RequestPending)
+            return;
+
+        var (kind, requesterId) = RequestAsker.RequesterOf(ProposerOf(run, caller));
+        await _requests.WithdrawAsync(id, kind, requesterId, CancellationToken.None);
     }
 
     /// <summary>How a tool result names the caller's earlier write for an item.</summary>

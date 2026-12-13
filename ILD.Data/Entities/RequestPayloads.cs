@@ -17,6 +17,13 @@ public static class RequestPayloads
         public static IssueComment Read(string json) => JsonSerializer.Deserialize<IssueComment>(json, Json)!;
     }
 
+    /// <summary>One queued pull-request write: what the PR node sends once the request is approved.</summary>
+    public sealed record PrComment(Guid RunId, string WriteId, string Kind, string? Target, string? Body)
+    {
+        public string ToJson() => JsonSerializer.Serialize(this, Json);
+        public static PrComment Read(string json) => JsonSerializer.Deserialize<PrComment>(json, Json)!;
+    }
+
     public sealed record Merge(string PrUrl, string? HeadSha, bool DeleteBranch)
     {
         public string ToJson() => JsonSerializer.Serialize(this, Json);

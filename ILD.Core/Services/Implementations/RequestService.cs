@@ -1,8 +1,11 @@
 using System.Text.Json;
+using Microsoft.Extensions.Logging;
 using ILD.Core.Services.Remote;
 using ILD.Core.Services.Interfaces;
 using ILD.Data;
 using ILD.Data.Entities;
+using ILD.Data.Enums;
+using ILD.Data.DTOs;
 using ILD.Data.Stores;
 using ILD.Data.Stores.Interfaces;
 
@@ -20,11 +23,18 @@ public sealed class RequestService : IRequestService
     private readonly IGlobalVariableStore _variables;
     private readonly ILoopTemplateManager _templates;
     private readonly ILoopRunStore _runs;
+    private readonly PrWriteQueueEditor _queue;
+    private readonly IEventLogService? _eventLog;
+    private readonly ILogger<RequestService>? _logger;
 
     public RequestService(
         IRequestStore requests, IRequestEvents events, IWorkItemManager workItems, IIssueTracker tracker,
-        IGlobalVariableStore variables, ILoopTemplateManager templates, ILoopRunStore runs)
+        IGlobalVariableStore variables, ILoopTemplateManager templates, ILoopRunStore runs,
+        IRunNotifier? notifier = null, IEventLogService? eventLog = null, ILogger<RequestService>? logger = null)
     {
+        _logger = logger;
+        _queue = new PrWriteQueueEditor(runs, notifier);
+        _eventLog = eventLog;
         _requests = requests;
         _events = events;
         _workItems = workItems;
@@ -56,7 +66,11 @@ public sealed class RequestService : IRequestService
         return new RequestCreateResult(created.Request);
     }
 
-    public async Task<RequestDecision> ApproveAsync(Guid id, WorkItemActor decider, CancellationToken ct)
+    public Task<RequestDecision> ApproveAsync(Guid id, WorkItemActor decider, CancellationToken ct)
+        => ApproveAsync(id, decider, null, ct);
+
+    /// <param name="releasedBy">What a released pull-request write says it was released by, when not a person's approval.</param>
+    private async Task<RequestDecision> ApproveAsync(Guid id, WorkItemActor decider, string? releasedBy, CancellationToken ct)
     {
         if (decider.Kind != RemoteWorkItemActorKind.Human)
             return new(RequestDecisionOutcome.NotHuman, await _requests.GetAsync(id, ct));
@@ -73,7 +87,7 @@ public sealed class RequestService : IRequestService
         Applied applied;
         try
         {
-            applied = await ApplyAsync(request, decider);
+            applied = await ApplyAsync(request, decider, releasedBy);
         }
         catch
         {
@@ -110,6 +124,8 @@ public sealed class RequestService : IRequestService
         var rejected = (await _requests.GetAsync(id, ct))!;
         if (request.Kind == RequestKinds.OpenPr)
             await RejectOpenPrAsync(request, rejected.Reason, decider);
+        else if (request.Kind == RequestKinds.PrComment)
+            await RemoveRejectedPrCommentAsync(request);
         await _events.DecidedAsync(rejected);
         return new(RequestDecisionOutcome.Rejected, rejected);
     }
@@ -128,9 +144,10 @@ public sealed class RequestService : IRequestService
                 new RequestQuery(workItemId, RequesterKinds.Run, runId, RequestStates.Pending, RequestKinds.OpenPr), ct))
             .FirstOrDefault();
 
-    private async Task<Applied> ApplyAsync(Request request, WorkItemActor decider)
+    private async Task<Applied> ApplyAsync(Request request, WorkItemActor decider, string? releasedBy)
         => request.Kind switch
         {
+            RequestKinds.PrComment => await ReleasePrCommentAsync(request, releasedBy),
             RequestKinds.IssueComment => await PostIssueCommentAsync(request),
             RequestKinds.OpenPr => await ContinueOpenPrAsync(request, decider),
             RequestKinds.Merge => await MergeAsync(request, decider),
@@ -269,6 +286,108 @@ public sealed class RequestService : IRequestService
         // Every other pending edit of the item was made against the fields just replaced.
         await _events.StaleAsync(RequestKinds.WorkItemEdit, request.WorkItemId, _ => true, "The work item changed.");
         return new(null);
+    }
+
+    private const string ReleasedOutcome = "Released: goes out at the PR node's next visit.";
+    private const string ReleasedByAllowOutcome = "Released by switching PR comments to Allow: goes out at the PR node's next visit.";
+
+    /// <summary>
+    /// Approving a pull-request write sends nothing. It is released to the queue the PR node drains at its next visit, if
+    /// the write is still queued under this request and the run it waits for is still going to visit.
+    /// </summary>
+    private async Task<Applied> ReleasePrCommentAsync(Request request, string? releasedBy)
+    {
+        var payload = RequestPayloads.PrComment.Read(request.Payload);
+        if (await _runs.GetByIdAsync(payload.RunId) is not { Status: LoopRunStatus.Running or LoopRunStatus.WaitingHuman })
+            return new("The run this was queued on has ended, so the write will not be sent.");
+        var held = PrCommentQueueJson.TryParse(await _runs.GetPrCommentQueueAsync(payload.RunId))
+            .Any(q => string.Equals(q.Id, payload.WriteId, StringComparison.Ordinal) && q.RequestId == request.Id);
+        return held
+            ? new(null, releasedBy ?? ReleasedOutcome)
+            : new("The write is no longer queued, so there is nothing to release.");
+    }
+
+    /// <summary>A no removes the write and puts its finding back, as dropping it does; the requester is told by the decision.</summary>
+    private async Task RemoveRejectedPrCommentAsync(Request request)
+    {
+        var payload = RequestPayloads.PrComment.Read(request.Payload);
+        await _queue.RemoveAsync(payload.RunId, payload.WriteId, onlyHeldBy: request.Id);
+    }
+
+    /// <summary>How long a write may wait at <see cref="PrQueuedWrite.RequestPending"/> before it counts as one whose request was never made.</summary>
+    private static readonly TimeSpan AskingTakes = TimeSpan.FromMinutes(1);
+
+    public async Task HoldQueuedPrWritesAsync(string workItemId, CancellationToken ct)
+    {
+        if (await _runs.GetActiveByWorkItemAsync(workItemId) is not { } run)
+            return;
+
+        var pending = (await _requests.ListAsync(new RequestQuery(workItemId, State: RequestStates.Pending), ct)).Count;
+        var room = Math.Max(0, Request.MaxWorkItemRequests - pending);
+
+        // One step, so the drain cannot send a write between its being found unheld and its being held. A write beyond
+        // the room is removed: nothing is sent unapproved, and the finding it answered comes back on the next review.
+        var asking = new List<PrQueuedWrite>();
+        var removed = new List<PrQueuedWrite>();
+        await _queue.MutateAsync(run.Id, queued =>
+        {
+            asking.Clear();
+            removed.Clear();
+            // A write left at RequestPending long after it was queued lost its request when the asking failed; it is asked about again.
+            var unheld = queued.Where(q => !q.IsHeld || (q.RequestId == PrQueuedWrite.RequestPending && q.QueuedAt < DateTime.UtcNow - AskingTakes)).ToList();
+            if (unheld.Count == 0)
+                return null;
+            asking.AddRange(unheld.Take(room));
+            removed.AddRange(unheld.Skip(room));
+            return queued
+                .Where(q => !removed.Contains(q))
+                .Select(q => asking.Contains(q) ? q with { RequestId = PrQueuedWrite.RequestPending } : q)
+                .ToList();
+        });
+
+        foreach (var write in removed)
+        {
+            await _queue.PutFindingBackAsync(run.Id, write.SourceHash);
+            await RecordAsync(run.Id, EventType.PrQueuedWriteWithdrawn,
+                $"Queued write {write.Id} removed: PR comments now ask, and this work item already has {Request.MaxWorkItemRequests} requests waiting. It was not sent.");
+        }
+
+        foreach (var write in asking)
+        {
+            var (requesterKind, requesterId) = write.QueuedByRunId is { } byRun ? (RequesterKinds.Run, byRun)
+                : write.QueuedByChatSessionId is { } byChat ? (RequesterKinds.Chat, byChat)
+                : (RequesterKinds.Run, run.Id);
+            var payload = new RequestPayloads.PrComment(run.Id, write.Id, write.Kind, write.TargetId, write.Body);
+            var created = await CreateAsync(new NewRequest(
+                RequestKinds.PrComment, workItemId, RequestTargets.PrComment(run.Id, write.Id), payload.ToJson(), null,
+                requesterKind, requesterId, $"{requesterKind} {requesterId}"), ct);
+            if (created.Request is not { } request)
+                await _queue.RemoveAsync(run.Id, write.Id, onlyHeldBy: PrQueuedWrite.RequestPending);
+            else if (!await _queue.HoldAsync(run.Id, write.Id, PrQueuedWrite.RequestPending, request.Id))
+                await WithdrawAsync(request.Id, request.RequesterKind, request.RequesterId, ct);
+        }
+    }
+
+    public async Task ReleasePendingPrWritesAsync(string workItemId, WorkItemActor decider, CancellationToken ct)
+    {
+        foreach (var request in await _requests.ListAsync(
+                     new RequestQuery(workItemId, State: RequestStates.Pending, Kind: RequestKinds.PrComment), ct))
+            await ApproveAsync(request.Id, decider, ReleasedByAllowOutcome, ct);
+    }
+
+    /// <summary>Best-effort: an event log that will not take the record costs the record, not the decision it describes. The failure is logged.</summary>
+    private async Task RecordAsync(Guid runId, EventType type, string data)
+    {
+        if (_eventLog is null)
+            return;
+        try
+        {
+            await _eventLog.AppendAsync(runId, type, data);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger?.LogWarning(ex, "Could not record {EventType} for run {RunId}", type, runId);
+        }
     }
 
     private async Task<RequestDecision> RefusedAsync(Guid id, CancellationToken ct)

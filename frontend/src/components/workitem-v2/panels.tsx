@@ -11,8 +11,10 @@ import {
   WorkItemPullRequest,
   WorkItemStatus,
   WorktreePreviewService,
+  PrQueuedWrite,
 } from "../../types";
 import { loopRunService, repositoryService } from "../../services/auth";
+import { requestService } from "../../services/requests";
 import { useStoredPreviewEnv } from "../../hooks/useStoredPreviewEnv";
 import { makeLoopTagMatcher, parseTags } from "../../utils/workItemJson";
 import { prStatusBadges } from "../../utils/prStatusBadges";
@@ -51,6 +53,10 @@ import {
  *
  * Dropping loses nothing: the thread stays open and the finding stays
  * undelivered, so the next review raises it again.
+ *
+ * When the item asks before pull-request comments go out (PR comments = Ask),
+ * each write here is a request: it waits for Approve or Reject, and approving it
+ * only releases it to the PR node's next visit — nothing is sent at that moment.
  */
 export function QueuedPrWrites({
   workItem,
@@ -70,17 +76,14 @@ export function QueuedPrWrites({
 
   const runId = workItem.currentLoopRunId;
   const busy = dropping !== null;
-  const drop = async (writeId: string) => {
+  const act = async (writeId: string, run: () => Promise<unknown>, failure: string) => {
     if (!runId || busy) return;
     setDropping(writeId);
     setDropError(null);
     try {
-      await loopRunService.dropQueuedPrWrite(runId, writeId);
+      await run();
     } catch (error) {
-      setDropError(
-        (error as { message?: string })?.message ??
-          "Could not drop this. It may already have gone out on the pull request.",
-      );
+      setDropError((error as { message?: string })?.message ?? failure);
     } finally {
       setDropping(null);
     }
@@ -94,6 +97,21 @@ export function QueuedPrWrites({
       setDropError((prev) => prev ?? "Could not re-read the run; this list may be out of date.");
     }
   };
+  const drop = (writeId: string) =>
+    act(
+      writeId,
+      () => loopRunService.dropQueuedPrWrite(runId!, writeId),
+      "Could not drop this. It may already have gone out on the pull request.",
+    );
+  const decide = (write: PrQueuedWrite, approve: boolean) =>
+    act(
+      write.id,
+      () =>
+        approve
+          ? requestService.approve(write.requestId!)
+          : requestService.reject(write.requestId!),
+      "Could not record the decision. The request may already have been decided.",
+    );
 
   return (
     <div className="wiv2-pr-queue">
@@ -103,8 +121,11 @@ export function QueuedPrWrites({
             Waiting to go out on the pull request ({queued.length})
           </div>
           <div className="wiv2-pr-queue-hint">
-            Sent when the PR node next runs. Drop anything you do not want said — the thread stays
-            open and the finding comes back on the next review.
+            {queued.some(awaitsDecision)
+              ? "This item asks before comments go out. Approving releases a write to the PR node's next visit; it is not sent at once. "
+              : "Sent when the PR node next runs. "}
+            Drop anything you do not want said — the thread stays open and the finding comes back on
+            the next review.
           </div>
         </>
       )}
@@ -127,18 +148,53 @@ export function QueuedPrWrites({
             {write.path ? ` · ${write.path}${write.line ? `:${write.line}` : ""}` : ""}
           </div>
           {write.body && <div className="wiv2-pr-queue-body">{write.body}</div>}
-          <button
-            type="button"
-            className="wiv2-pr-queue-drop"
-            disabled={busy}
-            onClick={() => void drop(write.id)}
-          >
-            {dropping === write.id ? "Dropping…" : "Drop"}
-          </button>
+          {write.requestState === "approved" && (
+            <div className="wiv2-pr-queue-state">
+              Approved, will be sent at the PR node's next visit
+            </div>
+          )}
+          {awaitsDecision(write) ? (
+            <>
+              <div className="wiv2-pr-queue-state">Awaiting approval</div>
+              <button
+                type="button"
+                className="wiv2-pr-queue-approve"
+                disabled={busy}
+                onClick={() => void decide(write, true)}
+              >
+                Approve
+              </button>
+              <button
+                type="button"
+                className="wiv2-pr-queue-drop"
+                disabled={busy}
+                onClick={() => void decide(write, false)}
+              >
+                Reject
+              </button>
+            </>
+          ) : (
+            <button
+              type="button"
+              className="wiv2-pr-queue-drop"
+              disabled={busy}
+              onClick={() => void drop(write.id)}
+            >
+              {dropping === write.id ? "Dropping…" : "Drop"}
+            </button>
+          )}
         </div>
       ))}
     </div>
   );
+}
+
+/** A write a person can approve or reject: its request exists and is pending. Anything else can only be dropped. */
+function awaitsDecision(write: {
+  requestId?: string | null;
+  requestState?: string | null;
+}): boolean {
+  return write.requestState === "pending" && !!write.requestId;
 }
 
 /**

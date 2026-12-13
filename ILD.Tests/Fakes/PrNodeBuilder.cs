@@ -31,6 +31,7 @@ internal sealed class PrNodeBuilder
     public IPromptRenderingService? Rendering { get; set; }
 
     public IRequestService? Requests { get; set; }
+    public IRequestStore? RequestStore { get; set; }
 
     public PrNodeBuilder(bool strictRemote = false, string cloneUrl = "https://example.com/o/r.git")
     {
@@ -67,6 +68,7 @@ internal sealed class PrNodeBuilder
         if (Events is not null) services.AddSingleton(Events);
         if (Rendering is not null) services.AddSingleton(Rendering);
         if (Requests is not null) services.AddSingleton(Requests);
+        if (RequestStore is not null) services.AddSingleton(RequestStore);
         return services.BuildServiceProvider();
     }
 

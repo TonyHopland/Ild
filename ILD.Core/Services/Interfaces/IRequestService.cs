@@ -24,6 +24,18 @@ public interface IRequestService
     /// <summary>The requester takes back its own pending request.</summary>
     Task<RequestDecision> WithdrawAsync(Guid id, string requesterKind, Guid requesterId, CancellationToken ct);
 
+    /// <summary>
+    /// <c>prComments</c> went to Ask: every unsent write in the work item's live run queue without a request gets one, so the
+    /// PR node sends none of them until a person approves. Writes beyond the room for pending requests are removed.
+    /// </summary>
+    Task HoldQueuedPrWritesAsync(string workItemId, CancellationToken ct);
+
+    /// <summary>
+    /// <c>prComments</c> went to Allow: every pending pull-request write request of the work item is approved as
+    /// <paramref name="decider"/>, which releases its write to the PR node's next visit.
+    /// </summary>
+    Task ReleasePendingPrWritesAsync(string workItemId, WorkItemActor decider, CancellationToken ct);
+
     /// <summary>The pending request to open a pull request that a run parked on, if there is one.</summary>
     Task<Request?> PendingOpenPrAsync(string workItemId, Guid runId, CancellationToken ct);
 }
