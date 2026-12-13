@@ -2,13 +2,25 @@ import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router";
 import { ROUTES } from "../../../utils/constants";
 import { externalGrantService } from "../../../services/externalGrants";
-import { grantPermissionsFor, grantScopeOf } from "../../../utils/actorPermissions";
+import ConfirmModal from "../../../components/ConfirmModal";
+import ActorPermissionsPanel from "../../../components/permissions/ActorPermissionsPanel";
+import { addedItem } from "../../../components/permissions/WorkItemPicker";
+import {
+  actorDetails,
+  actorSummary,
+  GRANT_PERMISSIONS,
+  GRANT_PRESETS,
+  sameActorPermissions,
+} from "../../../utils/actorPermissions";
 import type {
+  ActorPermissions,
+  ActorPermissionsView,
+  ChatControlledItem,
   ExternalAgentGrant,
   ExternalAgentGrantDetail,
-  ExternalAgentGrantScope,
   ExternalGrantProposal,
   IssuedExternalAgentGrant,
+  WorkItem,
 } from "../../../types";
 import { errorMessage } from "../../../utils/errorMessage";
 import {
@@ -16,7 +28,6 @@ import {
   buildAccessInstructions,
   discoveryUrl,
   formatTimeLeft,
-  GRANT_SCOPES,
   mcpUrl,
 } from "../../../utils/externalAccess";
 import { formatRelativeTime } from "../../../utils/relativeTime";
@@ -88,7 +99,7 @@ function IssuedAccess({
     baseUrl,
     token,
     expiresAt: grant.expiresAt,
-    scope: grantScopeOf(grant.permissions),
+    permissions: grant.permissions,
   });
   return (
     <section className="settings-card" aria-label="New access">
@@ -120,6 +131,52 @@ function IssuedAccess({
         <CopyButton text={instructions} label="everything" />
       </div>
     </section>
+  );
+}
+
+/** The panel a grant is created, renewed or edited with, with the presets that fill it in. */
+function GrantPermissionsForm({
+  value,
+  onChange,
+  disabled,
+  items,
+  onAddItem,
+  onRemoveItem,
+  selectedNote,
+}: {
+  value: ActorPermissions;
+  onChange: (value: ActorPermissions) => void;
+  disabled?: boolean;
+  items?: ChatControlledItem[];
+  onAddItem?: (item: WorkItem) => void;
+  onRemoveItem?: (workItemId: string) => void;
+  selectedNote?: string;
+}) {
+  return (
+    <div className="external-grant-permissions">
+      <div className="external-access-actions" role="group" aria-label="Presets">
+        {GRANT_PRESETS.map((preset) => (
+          <button
+            key={preset.label}
+            type="button"
+            className="btn btn-sm btn-secondary"
+            disabled={disabled}
+            onClick={() => onChange(preset.permissions)}
+          >
+            {preset.label}
+          </button>
+        ))}
+      </div>
+      <ActorPermissionsPanel
+        value={value}
+        onChange={onChange}
+        disabled={disabled}
+        items={items}
+        onAddItem={onAddItem}
+        onRemoveItem={onRemoveItem}
+        selectedNote={selectedNote}
+      />
+    </div>
   );
 }
 
@@ -166,7 +223,7 @@ function GrantDetail({ detail, now }: { detail: ExternalAgentGrantDetail; now: n
   );
 }
 
-/** Asks for the new lifetime and rights; the grant keeps its name, items and history. */
+/** Asks for the new lifetime and permissions; the grant keeps its name, items and history. */
 function RenewDialog({
   grant,
   busy,
@@ -175,11 +232,11 @@ function RenewDialog({
 }: {
   grant: ExternalAgentGrant;
   busy: boolean;
-  onConfirm: (lifetimeMinutes: number, scope: ExternalAgentGrantScope) => void;
+  onConfirm: (lifetimeMinutes: number, permissions: ActorPermissions) => void;
   onCancel: () => void;
 }) {
   const [lifetime, setLifetime] = useState<number>(LIFETIMES[1].minutes);
-  const [scope, setScope] = useState<ExternalAgentGrantScope>(grantScopeOf(grant.permissions));
+  const [permissions, setPermissions] = useState<ActorPermissions>(grant.permissions);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -219,23 +276,11 @@ function RenewDialog({
               ))}
             </select>
           </SettingRow>
-          <SettingRow
-            label="Rights"
-            help={GRANT_SCOPES.find((s) => s.value === scope)?.allows}
-            htmlFor="external-grant-renew-scope"
-          >
-            <select
-              id="external-grant-renew-scope"
-              value={scope}
-              onChange={(e) => setScope(e.target.value as ExternalAgentGrantScope)}
-            >
-              {GRANT_SCOPES.map((s) => (
-                <option key={s.value} value={s.value}>
-                  {s.label}
-                </option>
-              ))}
-            </select>
-          </SettingRow>
+          <GrantPermissionsForm
+            value={permissions}
+            onChange={setPermissions}
+            selectedNote="Change the selected list in the grant's details."
+          />
         </div>
         <div className="modal-footer">
           <button type="button" className="btn btn-secondary" onClick={onCancel}>
@@ -245,7 +290,7 @@ function RenewDialog({
             type="button"
             className="btn btn-primary"
             disabled={busy}
-            onClick={() => onConfirm(lifetime, scope)}
+            onClick={() => onConfirm(lifetime, permissions)}
           >
             Renew and show new token
           </button>
@@ -260,15 +305,61 @@ function GrantRow({
   now,
   onRevoke,
   onRenew,
+  onChanged,
 }: {
   grant: ExternalAgentGrant;
   now: number;
   onRevoke: (grant: ExternalAgentGrant) => void;
   onRenew: (grant: ExternalAgentGrant) => void;
+  onChanged: () => void;
 }) {
   const [open, setOpen] = useState(false);
   const [detail, setDetail] = useState<ExternalAgentGrantDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [held, setHeld] = useState<{
+    permissions: ActorPermissions;
+    items: ChatControlledItem[];
+  }>();
+  const [saving, setSaving] = useState(false);
+
+  const readHeld = (view: ActorPermissionsView) =>
+    setHeld((prev) => ({
+      permissions: view.permissions,
+      items: view.selectedWorkItemIds.map(
+        (workItemId) =>
+          prev?.items.find((i) => i.workItemId === workItemId) ?? {
+            workItemId,
+            title: null,
+            status: null,
+            gone: false,
+          },
+      ),
+    }));
+
+  const change = async (
+    permissions: Partial<ActorPermissions>,
+    add: string[] = [],
+    remove: string[] = [],
+  ) => {
+    setSaving(true);
+    try {
+      readHeld(await externalGrantService.setPermissions(grant.id, permissions, add, remove));
+      setError(null);
+      onChanged();
+    } catch (err) {
+      setError(errorMessage(err, "Failed to change the grant's permissions."));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  useEffect(() => {
+    if (!open) return;
+    externalGrantService
+      .getPermissions(grant.id)
+      .then(readHeld)
+      .catch((err) => setError(errorMessage(err, "Failed to load the grant's permissions.")));
+  }, [open, grant.id]);
 
   const load = useCallback(async () => {
     try {
@@ -293,12 +384,9 @@ function GrantRow({
         <div>
           <span className="settings-row-label">{grant.name}</span>
           <span className={`settings-badge external-grant-${grant.status}`}>{grant.status}</span>
-          {grantScopeOf(grant.permissions) === "ReadOnly" && (
-            <span className="settings-badge">read-only</span>
-          )}
-          {grantScopeOf(grant.permissions) === "Control" && (
-            <span className="settings-badge">control of work</span>
-          )}
+          <span className="settings-badge" title={actorDetails(grant.permissions)}>
+            {actorSummary(grant.permissions)}
+          </span>
           <div className="settings-row-help">
             {live
               ? formatTimeLeft(grant.expiresAt, now)
@@ -341,6 +429,25 @@ function GrantRow({
         </div>
       </div>
       {open && error && <div className="settings-error">{error}</div>}
+      {open && held && (
+        <div className="external-grant-detail">
+          <h4>Permissions</h4>
+          <GrantPermissionsForm
+            value={held.permissions}
+            disabled={!live || saving}
+            onChange={(next) => void change(next)}
+            items={held.items}
+            onAddItem={(item) => {
+              readHeld({
+                permissions: held.permissions,
+                selectedWorkItemIds: addedItem(held.items, item).map((i) => i.workItemId),
+              });
+              void change({}, [item.id]);
+            }}
+            onRemoveItem={(id) => void change({}, [], [id])}
+          />
+        </div>
+      )}
       {open && detail && <GrantDetail detail={detail} now={now} />}
     </li>
   );
@@ -350,7 +457,9 @@ function GrantRow({
 export default function ExternalAccessSettings() {
   const [name, setName] = useState("");
   const [lifetime, setLifetime] = useState<number>(LIFETIMES[1].minutes);
-  const [scope, setScope] = useState<ExternalAgentGrantScope>("Full");
+  const [permissions, setPermissions] = useState<ActorPermissions>(GRANT_PERMISSIONS);
+  const [selectedItems, setSelectedItems] = useState<ChatControlledItem[]>([]);
+  const [revoking, setRevoking] = useState<ExternalAgentGrant | null>(null);
   const [grants, setGrants] = useState<ExternalAgentGrant[]>([]);
   const [issued, setIssued] = useState<IssuedExternalAgentGrant | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -381,10 +490,24 @@ export default function ExternalAccessSettings() {
   const create = async () => {
     setCreating(true);
     try {
-      setIssued(
-        await externalGrantService.create(name.trim(), lifetime, grantPermissionsFor(scope)),
-      );
+      const created = await externalGrantService.create(name.trim(), lifetime, permissions);
+      setIssued(created);
       setName("");
+      if (permissions.scope === "selected" && selectedItems.length > 0) {
+        try {
+          await externalGrantService.setPermissions(
+            created.grant.id,
+            {},
+            selectedItems.map((i) => i.workItemId),
+          );
+        } catch (err) {
+          setError(
+            errorMessage(err, "The access was created, but its selected list was not saved."),
+          );
+        }
+      }
+      setPermissions(GRANT_PERMISSIONS);
+      setSelectedItems([]);
       setError(null);
       await refresh();
     } catch (err) {
@@ -394,17 +517,16 @@ export default function ExternalAccessSettings() {
     }
   };
 
-  const renew = async (lifetimeMinutes: number, newScope: ExternalAgentGrantScope) => {
+  const renew = async (lifetimeMinutes: number, newPermissions: ActorPermissions) => {
     if (!renewing) return;
     setRenewBusy(true);
     try {
       setIssued(
         await externalGrantService.renew(renewing.id, {
           lifetimeMinutes,
-          permissions:
-            newScope === grantScopeOf(renewing.permissions)
-              ? undefined
-              : grantPermissionsFor(newScope),
+          permissions: sameActorPermissions(newPermissions, renewing.permissions)
+            ? undefined
+            : newPermissions,
         }),
       );
       setRenewing(null);
@@ -419,6 +541,7 @@ export default function ExternalAccessSettings() {
   };
 
   const revoke = async (grant: ExternalAgentGrant) => {
+    setRevoking(null);
     try {
       await externalGrantService.revoke(grant.id);
       await refresh();
@@ -485,21 +608,19 @@ export default function ExternalAccessSettings() {
           </select>
         </SettingRow>
         <SettingRow
-          label="Rights"
-          help={GRANT_SCOPES.find((s) => s.value === scope)?.allows}
-          htmlFor="external-grant-scope"
+          label="Permissions"
+          help="What the AI may do. Everything is off until you pick."
         >
-          <select
-            id="external-grant-scope"
-            value={scope}
-            onChange={(e) => setScope(e.target.value as ExternalAgentGrantScope)}
-          >
-            {GRANT_SCOPES.map((s) => (
-              <option key={s.value} value={s.value}>
-                {s.label}
-              </option>
-            ))}
-          </select>
+          <GrantPermissionsForm
+            value={permissions}
+            onChange={setPermissions}
+            disabled={creating}
+            items={selectedItems}
+            onAddItem={(item) => setSelectedItems((prev) => addedItem(prev, item))}
+            onRemoveItem={(id) =>
+              setSelectedItems((prev) => prev.filter((i) => i.workItemId !== id))
+            }
+          />
         </SettingRow>
         <div className="external-access-actions">
           <button
@@ -534,19 +655,29 @@ export default function ExternalAccessSettings() {
                 key={g.id}
                 grant={g}
                 now={now}
-                onRevoke={(grant) => void revoke(grant)}
+                onRevoke={setRevoking}
                 onRenew={setRenewing}
+                onChanged={() => void refresh()}
               />
             ))}
           </ul>
         )}
       </section>
 
+      <ConfirmModal
+        isOpen={revoking !== null}
+        title={`Revoke ${revoking?.name ?? ""}`}
+        message="Its token stops working at once. The work items it created stay, and its pending requests stay decidable. You can renew it later."
+        confirmText="Revoke"
+        onConfirm={() => revoking && void revoke(revoking)}
+        onCancel={() => setRevoking(null)}
+      />
+
       {renewing && (
         <RenewDialog
           grant={renewing}
           busy={renewBusy}
-          onConfirm={(minutes, newScope) => void renew(minutes, newScope)}
+          onConfirm={(minutes, next) => void renew(minutes, next)}
           onCancel={() => setRenewing(null)}
         />
       )}

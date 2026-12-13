@@ -972,6 +972,39 @@ public sealed class ChatServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task ListForUserAsync_marks_a_chat_with_a_pending_request_as_needing_the_user()
+    {
+        var provider = await SeedProviderAsync();
+        var svc = NewService(new FakeAdapter(_ => Task.FromResult(NodeExecutionResult.Ok("ok"))));
+        var waiting = await svc.StartAsync("alice", provider.Id, new[] { "ild" }, TestContext.Current.CancellationToken);
+        var decided = await svc.StartAsync("alice", provider.Id, new[] { "ild" }, TestContext.Current.CancellationToken);
+        var quiet = await svc.StartAsync("alice", provider.Id, new[] { "ild" }, TestContext.Current.CancellationToken);
+        var grantsOnly = await svc.StartAsync("alice", provider.Id, new[] { "ild" }, TestContext.Current.CancellationToken);
+        Request Ask(string requesterKind, Guid requesterId, string state) => new()
+        {
+            Id = Guid.NewGuid(),
+            Kind = RequestKinds.WorkItemEdit,
+            WorkItemId = "WI-1",
+            TargetKey = $"{requesterKind}:{requesterId}:{state}",
+            RequesterKind = requesterKind,
+            RequesterId = requesterId,
+            State = state,
+        };
+        _db.Context.Requests.AddRange(
+            Ask(RequesterKinds.Chat, waiting.Id, RequestStates.Pending),
+            Ask(RequesterKinds.Chat, decided.Id, RequestStates.Approved),
+            Ask(RequesterKinds.Grant, grantsOnly.Id, RequestStates.Pending));
+        await _db.Context.SaveChangesAsync(TestContext.Current.CancellationToken);
+
+        var history = await svc.ListForUserAsync("alice", TestContext.Current.CancellationToken);
+
+        Assert.True(history.Single(c => c.Id == waiting.Id).NeedsYou);
+        Assert.False(history.Single(c => c.Id == decided.Id).NeedsYou);
+        Assert.False(history.Single(c => c.Id == quiet.Id).NeedsYou);
+        Assert.False(history.Single(c => c.Id == grantsOnly.Id).NeedsYou);
+    }
+
+    [Fact]
     public async Task GetByIdAsync_is_scoped_to_the_owning_user()
     {
         var provider = await SeedProviderAsync();

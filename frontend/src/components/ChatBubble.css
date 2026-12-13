@@ -621,6 +621,9 @@
 }
 
 .chat-history-meta .chat-control-badge {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
   padding: 0.05rem 0.3rem;
 }
 
@@ -744,7 +747,7 @@ textarea.chat-input {
   background: rgba(99, 102, 241, 0.5);
 }
 
-/* A chat that holds control of work items says so in the header beside its name and in the list beside its date. */
+/* A chat says what it may do in the header beside its name and in the list beside its date. */
 .chat-control-badge {
   flex-shrink: 0;
   display: inline-block;
@@ -759,7 +762,7 @@ textarea.chat-input {
   white-space: nowrap;
 }
 
-.chat-control-badge[data-level="All"] {
+.chat-control-badge[data-scope="all"] {
   background: rgba(248, 113, 113, 0.15);
   border-color: rgba(248, 113, 113, 0.5);
   color: #fca5a5;

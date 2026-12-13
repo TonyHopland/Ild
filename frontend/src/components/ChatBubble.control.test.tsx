@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, test, vi } from "vite-plus/test";
 import { screen, fireEvent, waitFor, within } from "@testing-library/react";
 import { workItemService } from "../services/auth";
-import { WorkItemStatus, type ChatControlLevel, type ChatSession, type WorkItem } from "../types";
-import { chatPermissionsFor } from "../utils/actorPermissions";
+import { WorkItemStatus, type ActorPermissions, type ChatSession, type WorkItem } from "../types";
+import { CHAT_PERMISSIONS } from "../utils/actorPermissions";
 import { deferred, emitHubEvent, openChatList, signalRHub } from "../test-support";
 import {
   chatMessage,
@@ -37,73 +37,75 @@ const header = () => panel().querySelector<HTMLElement>(".chat-panel-heading")!;
 const workItem = (id: string, title: string): WorkItem =>
   ({ id, title, status: WorkItemStatus.Ready }) as WorkItem;
 
-function openChatAt(level: ChatControlLevel, extra: Partial<ChatSession> = {}) {
-  server.chats = [chatSummary("a", "Alpha", { permissions: chatPermissionsFor(level, true) })];
-  server.sessions.a = chatSession({
-    id: "a",
-    name: "Alpha",
-    permissions: chatPermissionsFor(level, true),
-    ...extra,
-  });
+/** What a chat holds: a new chat's permissions with `changes` on top. */
+const held = (changes: Partial<ActorPermissions> = {}): ActorPermissions => ({
+  ...CHAT_PERMISSIONS,
+  ...changes,
+});
+const controlsSelected = held({ controlRuns: "allow", answerRuns: "allow", scope: "selected" });
+const controlsAll = held({ controlRuns: "allow", answerRuns: "allow", scope: "all" });
+
+function openChatAt(permissions: ActorPermissions, extra: Partial<ChatSession> = {}) {
+  server.chats = [chatSummary("a", "Alpha", { permissions })];
+  server.sessions.a = chatSession({ id: "a", name: "Alpha", permissions, ...extra });
 }
 
-describe("chat control level", () => {
-  test("a chat at level 2 or 3 shows its level in the header and in the list, and a chat at level 1 none", async () => {
+const scopeGroup = () => within(panel()).getByRole("radiogroup", { name: "Scope" });
+const permissionGroup = (name: string) => within(panel()).getByRole("radiogroup", { name });
+
+describe("chat permissions", () => {
+  test("a chat shows what it may do in the header and in the list", async () => {
     server.chats = [
-      chatSummary("a", "Alpha", { permissions: chatPermissionsFor("OwnAndSelected", true) }),
-      chatSummary("b", "Beta", { permissions: chatPermissionsFor("All", true) }),
-      chatSummary("c", "Gamma", { permissions: chatPermissionsFor("CreateAndPropose", true) }),
+      chatSummary("a", "Alpha", { permissions: controlsSelected }),
+      chatSummary("b", "Beta", { permissions: controlsAll }),
+      chatSummary("c", "Gamma", { permissions: held() }),
       chatSummary("d", "Delta"),
     ];
-    server.sessions.a = chatSession({
-      id: "a",
-      name: "Alpha",
-      permissions: chatPermissionsFor("OwnAndSelected", true),
-    });
+    server.sessions.a = chatSession({ id: "a", name: "Alpha", permissions: controlsSelected });
     await renderChatBubble();
     await openChatPanel();
     await openChatList();
 
     const badges = (name: string) =>
-      within(screen.getByText(name).closest("li")!).queryAllByText(/^Control:/);
-    expect(badges("Alpha").map((b) => b.textContent)).toEqual(["Control: Limited"]);
-    expect(badges("Beta").map((b) => b.textContent)).toEqual(["Control: All"]);
-    expect(badges("Gamma")).toHaveLength(0);
+      within(screen.getByText(name).closest("li")!).queryAllByText(/^Acts on/);
+    expect(badges("Alpha").map((b) => b.textContent)).toEqual([
+      "Acts on own and selected · controls",
+    ]);
+    expect(badges("Beta").map((b) => b.textContent)).toEqual(["Acts on all · controls"]);
+    expect(badges("Gamma").map((b) => b.textContent)).toEqual(["Acts on own · asks to control"]);
     expect(badges("Delta")).toHaveLength(0);
     // On the date line, not beside the name, so a long title is not squeezed by it.
     const [badge] = badges("Alpha");
     expect(badge.closest(".chat-history-title")).toBeNull();
     expect(badge.parentElement!.querySelector(".chat-history-date")).not.toBeNull();
-    expect(badge.getAttribute("title")).toBe(
-      "Full control of the work items this chat created and the ones on its list",
-    );
+    expect(badge.getAttribute("title")).toContain("Control runs: Allow");
+    expect(badge.getAttribute("title")).toContain("Scope: Selected");
 
     await resumeChat("Alpha");
-    expect(within(header()).getByText("Control: Limited")).toBeTruthy();
+    expect(within(header()).getByText("Acts on own and selected · controls")).toBeTruthy();
   });
 
   test("the badge follows a change made in another tab, announced by the settings hint", async () => {
-    openChatAt("CreateAndPropose");
+    openChatAt(held());
     await renderChatBubble();
     await openChatPanel();
     await resumeChat("Alpha");
-    expect(within(header()).queryByText("Control: All")).toBeNull();
+    expect(within(header()).getByText("Acts on own · asks to control")).toBeTruthy();
 
-    server.update("a", { permissions: chatPermissionsFor("All", true) });
-    server.sessions.a = { ...server.sessions.a, permissions: chatPermissionsFor("All", true) };
+    server.update("a", { permissions: controlsAll });
+    server.sessions.a = { ...server.sessions.a, permissions: controlsAll };
     emitHubEvent("ChatSettingsChanged", { chatSessionId: "a" });
-    await waitFor(() => expect(within(header()).getByText("Control: All")).toBeTruthy());
+    await waitFor(() => expect(within(header()).getByText("Acts on all · controls")).toBeTruthy());
 
-    server.update("a", { permissions: chatPermissionsFor("CreateAndPropose", true) });
-    server.sessions.a = {
-      ...server.sessions.a,
-      permissions: chatPermissionsFor("CreateAndPropose", true),
-    };
+    server.update("a", { permissions: held() });
+    server.sessions.a = { ...server.sessions.a, permissions: held() };
     emitHubEvent("ChatSettingsChanged", { chatSessionId: "a" });
-    await waitFor(() => expect(within(header()).queryByText("Control: All")).toBeNull());
+    await waitFor(() =>
+      expect(within(header()).getByText("Acts on own · asks to control")).toBeTruthy(),
+    );
   });
 
-  test("a chat is started at the chosen level with the picked work items", async () => {
+  test("a chat is started with the chosen permissions and the picked work items", async () => {
     services.aiProviderService.getAll.mockResolvedValue([
       { id: "p1", name: "Claude", type: "claude-code", isDefault: true },
     ] as never);
@@ -116,7 +118,12 @@ describe("chat control level", () => {
     await openChatPanel();
     await startNewChat();
 
-    fireEvent.click(await screen.findByLabelText(/Full control: own and selected/));
+    expect(screen.queryByLabelText("Search work items to add")).toBeNull();
+    fireEvent.click(
+      await within(await screen.findByRole("radiogroup", { name: "Scope" })).findByLabelText(
+        "Selected",
+      ),
+    );
     fireEvent.change(screen.getByLabelText("Search work items to add"), {
       target: { value: "login" },
     });
@@ -124,17 +131,14 @@ describe("chat control level", () => {
     fireEvent.click(screen.getByRole("button", { name: "Start chat" }));
 
     await waitFor(() =>
-      expect(chatService.start).toHaveBeenCalledWith(
-        "p1",
-        ["ild"],
-        chatPermissionsFor("OwnAndSelected", true),
-        ["WI-7"],
-      ),
+      expect(chatService.start).toHaveBeenCalledWith("p1", ["ild"], held({ scope: "selected" }), [
+        "WI-7",
+      ]),
     );
   });
 
   test("the picker searches by id or title one page at a time, and picking adds the item to the list", async () => {
-    openChatAt("OwnAndSelected", { controlledItems: [] });
+    openChatAt(controlsSelected, { controlledItems: [] });
     const getPage = vi
       .spyOn(workItemService, "getPage")
       .mockResolvedValue({ items: [workItem("WI-7", "Fix login")], total: 1 });
@@ -170,7 +174,7 @@ describe("chat control level", () => {
   });
 
   test("listed items show id, title and status, and an item that is gone is shown as gone and can be removed", async () => {
-    openChatAt("OwnAndSelected", {
+    openChatAt(controlsSelected, {
       controlledItems: [
         { workItemId: "WI-1", title: "Fix login", status: "Ready", gone: false },
         { workItemId: "WI-9", title: null, status: null, gone: true },
@@ -190,8 +194,8 @@ describe("chat control level", () => {
     );
   });
 
-  test("a change of level or tools is sent from the open chat, and each change shows as a line in the transcript", async () => {
-    openChatAt("CreateAndPropose");
+  test("a change of permissions or tools is sent from the open chat, and each change shows as a line in the transcript", async () => {
+    openChatAt(held());
     // The server records each change as it takes it, as the real one does.
     chatService.updateSettings.mockImplementation((_id, change) => {
       const session = server.sessions.a;
@@ -222,10 +226,10 @@ describe("chat control level", () => {
     await resumeChat("Alpha");
 
     expect(within(panel()).queryByText(/Scope:/)).toBeNull();
-    fireEvent.click(within(panel()).getByLabelText(/Full control: all/));
+    fireEvent.click(within(scopeGroup()).getByLabelText("All"));
     await within(panel()).findByText(/Scope: Own → All/);
     expect(chatService.updateSettings).toHaveBeenCalledWith("a", {
-      permissions: chatPermissionsFor("All", true),
+      permissions: held({ scope: "all" }),
     });
 
     await waitFor(() =>
@@ -236,7 +240,7 @@ describe("chat control level", () => {
     expect(chatService.updateSettings).toHaveBeenCalledWith("a", { tools: ["ild", "read"] });
   });
 
-  test("creating work items is on by default on the start form and can be turned off before starting", async () => {
+  test("a new chat starts with the new-chat defaults, and each permission and the scope can be set before starting", async () => {
     services.aiProviderService.getAll.mockResolvedValue([
       { id: "p1", name: "Claude", type: "claude-code", isDefault: true },
     ] as never);
@@ -245,25 +249,32 @@ describe("chat control level", () => {
     await openChatPanel();
     await startNewChat();
 
-    const allow = (await screen.findByLabelText(/Allow creating work items/)) as HTMLInputElement;
-    expect(allow.checked).toBe(true);
-    fireEvent.click(screen.getByLabelText(/Full control: all/));
-    fireEvent.click(allow);
-    expect(allow.checked).toBe(false);
+    const state = (group: HTMLElement) =>
+      within(group)
+        .getAllByRole("radio")
+        .find((r) => (r as HTMLInputElement).checked)!.parentElement!.textContent;
+    await screen.findByRole("radiogroup", { name: "Create work items" });
+    expect(state(permissionGroup("Create work items"))).toBe("Allow");
+    expect(state(permissionGroup("Control runs"))).toBe("Ask");
+    expect(state(scopeGroup())).toBe("Own");
+
+    fireEvent.click(within(permissionGroup("Create work items")).getByLabelText("Off"));
+    fireEvent.click(within(permissionGroup("Answer runs")).getByLabelText("Allow"));
+    fireEvent.click(within(scopeGroup()).getByLabelText("All"));
     fireEvent.click(screen.getByRole("button", { name: "Start chat" }));
 
     await waitFor(() =>
       expect(chatService.start).toHaveBeenCalledWith(
         "p1",
         ["ild"],
-        chatPermissionsFor("All", false),
+        held({ createWorkItems: "off", answerRuns: "allow", scope: "all" }),
         [],
       ),
     );
   });
 
   test("turning creating work items off and on in the open chat is sent and shown", async () => {
-    openChatAt("All");
+    openChatAt(controlsAll);
     chatService.updateSettings.mockImplementation((_id, change) => {
       server.sessions.a = {
         ...server.sessions.a,
@@ -274,26 +285,26 @@ describe("chat control level", () => {
     await renderChatBubble();
     await openChatPanel();
     await resumeChat("Alpha");
-    const allow = () =>
-      within(panel()).getByLabelText(/Allow creating work items/) as HTMLInputElement;
-    expect(allow().checked).toBe(true);
+    const input = (label: string) =>
+      within(permissionGroup("Create work items")).getByLabelText(label) as HTMLInputElement;
+    expect(input("Allow").checked).toBe(true);
 
-    fireEvent.click(allow());
+    fireEvent.click(input("Off"));
     expect(chatService.updateSettings).toHaveBeenCalledWith("a", {
-      permissions: { createWorkItems: "off" },
+      permissions: { ...controlsAll, createWorkItems: "off" },
     });
-    await waitFor(() => expect(allow().checked).toBe(false));
-    await waitFor(() => expect(allow().disabled).toBe(false));
+    await waitFor(() => expect(input("Off").checked).toBe(true));
+    await waitFor(() => expect(input("Off").disabled).toBe(false));
 
-    fireEvent.click(allow());
+    fireEvent.click(input("Allow"));
     expect(chatService.updateSettings).toHaveBeenCalledWith("a", {
-      permissions: { createWorkItems: "allow" },
+      permissions: { ...controlsAll, createWorkItems: "allow" },
     });
-    await waitFor(() => expect(allow().checked).toBe(true));
+    await waitFor(() => expect(input("Allow").checked).toBe(true));
   });
 
   test("the settings are off while a change is on its way, so two quick tool changes cannot overwrite each other", async () => {
-    openChatAt("CreateAndPropose");
+    openChatAt(held());
     const release = deferred<void>();
     chatService.updateSettings.mockReturnValue(release.promise);
     await renderChatBubble();
@@ -311,7 +322,7 @@ describe("chat control level", () => {
   });
 
   test("a change still on its way locks only its own chat's settings, until it has been read back", async () => {
-    openChatAt("CreateAndPropose");
+    openChatAt(held());
     server.chats = [...server.chats, chatSummary("b", "Bravo")];
     server.sessions.b = chatSession({ id: "b", name: "Bravo" });
     const release = deferred<void>();
@@ -344,7 +355,7 @@ describe("chat control level", () => {
   });
 
   test("a turn a followed work item started is shown as a system event, not as a message from either side", async () => {
-    openChatAt("All", {
+    openChatAt(controlsAll, {
       messages: [
         chatMessage({
           id: "m1",
@@ -366,7 +377,7 @@ describe("chat control level", () => {
   });
 
   test("the following list shows what the chat follows and Stop ends a follow", async () => {
-    openChatAt("All", {
+    openChatAt(controlsAll, {
       followedItems: [{ workItemId: "WI-5", title: "Fix login", status: "Running", gone: false }],
     });
     chatService.unfollow.mockImplementation(() => {
@@ -385,7 +396,7 @@ describe("chat control level", () => {
   });
 
   test("the operator can make the chat follow a work item from the settings", async () => {
-    openChatAt("All", { followedItems: [] });
+    openChatAt(controlsAll, { followedItems: [] });
     vi.spyOn(workItemService, "getPage").mockResolvedValue({
       items: [workItem("WI-7", "Fix login")],
       total: 1,
@@ -412,7 +423,7 @@ describe("chat control level", () => {
   });
 
   test("a failed settings change is announced outside the folded settings", async () => {
-    openChatAt("All", {
+    openChatAt(controlsAll, {
       followedItems: [{ workItemId: "WI-5", title: "Fix login", status: "Running", gone: false }],
     });
     chatService.unfollow.mockRejectedValue(new Error("The work item server is unreachable."));
@@ -430,8 +441,8 @@ describe("chat control level", () => {
     expect(details.contains(alert)).toBe(false);
   });
 
-  test("a chat at level 1 has no following list", async () => {
-    openChatAt("CreateAndPropose");
+  test("a chat whose scope is its own has no following list", async () => {
+    openChatAt(held());
     await renderChatBubble();
     await openChatPanel();
     await resumeChat("Alpha");
@@ -441,7 +452,7 @@ describe("chat control level", () => {
 
   describe("the open settings lie over the transcript", () => {
     async function openSettings() {
-      openChatAt("OwnAndSelected");
+      openChatAt(controlsSelected);
       await renderChatBubble();
       await openChatPanel();
       await resumeChat("Alpha");
@@ -456,7 +467,7 @@ describe("chat control level", () => {
       const seen = vi.fn();
       document.addEventListener("keydown", seen);
 
-      fireEvent.keyDown(within(panel()).getByRole("radio", { name: /Create and propose/ }), {
+      fireEvent.keyDown(within(panel()).getByRole("radio", { name: "Own" }), {
         key: "Escape",
       });
       document.removeEventListener("keydown", seen);
@@ -470,7 +481,7 @@ describe("chat control level", () => {
     test("a press outside them folds them, and a press inside leaves them open", async () => {
       const details = await openSettings();
 
-      fireEvent.pointerDown(within(panel()).getByRole("radio", { name: /Create and propose/ }));
+      fireEvent.pointerDown(within(panel()).getByRole("radio", { name: "Own" }));
       expect(details.open).toBe(true);
 
       fireEvent.pointerDown(within(panel()).getByLabelText("Chat message"));

@@ -13,6 +13,11 @@ export function WorkItemHubProvider({ children }: { children: ReactNode }) {
   return <WorkItemHubContext.Provider value={hub}>{children}</WorkItemHubContext.Provider>;
 }
 
+/** The shared work-item hub connection, or null where no provider is above, for a listener that can do without it. */
+export function useOptionalWorkItemHub(): SignalRConnection | null {
+  return useContext(WorkItemHubContext);
+}
+
 /** The app's shared work-item hub connection. Only valid inside WorkItemHubProvider. */
 export function useSharedWorkItemHub(): SignalRConnection {
   const context = useContext(WorkItemHubContext);

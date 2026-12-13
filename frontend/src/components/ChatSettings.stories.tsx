@@ -4,6 +4,7 @@ import ChatSettings, { DEFAULT_TOOLS } from "./ChatSettings";
 import { workItemService } from "../services/auth";
 import type { ChatControlledItem, WorkItem } from "../types";
 import { WorkItemStatus } from "../types";
+import { CHAT_PERMISSIONS } from "../utils/actorPermissions";
 import { ChatPanelStage } from "./ChatWorkspace";
 import "./ChatBubble.css";
 
@@ -32,14 +33,12 @@ const meta = {
   decorators: [(Story) => <div style={{ width: 420 }}>{Story()}</div>],
   args: {
     tools: DEFAULT_TOOLS(),
-    level: "OwnAndSelected",
-    allowCreate: true,
+    permissions: { ...CHAT_PERMISSIONS, controlRuns: "allow", scope: "selected" },
     items: [],
     midChat: true,
     followed: [],
     onToggleTool: fn(),
-    onLevel: fn(),
-    onAllowCreate: fn(),
+    onPermissions: fn(),
     onAdd: fn(),
     onRemove: fn(),
     onFollow: fn(),

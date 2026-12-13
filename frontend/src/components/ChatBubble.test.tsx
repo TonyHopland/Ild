@@ -14,7 +14,7 @@ import {
   stubChatServices,
 } from "../test-support.chatBubble";
 import { FAB_POSITION_KEY, PANEL_POSITION_KEY, PANEL_SIZE_KEY } from "./chatPlacement";
-import { chatPermissionsFor } from "../utils/actorPermissions";
+import { CHAT_PERMISSIONS } from "../utils/actorPermissions";
 
 const { getOpenLoopDocument, setCurrentChatSessionId } = vi.hoisted(() => ({
   getOpenLoopDocument: vi.fn(),
@@ -224,12 +224,7 @@ describe("ChatBubble", () => {
 
     const input = await screen.findByLabelText("Chat message");
     expect(input).toBeTruthy();
-    expect(chatService.start).toHaveBeenCalledWith(
-      "p1",
-      ["ild"],
-      chatPermissionsFor("CreateAndPropose", true),
-      [],
-    );
+    expect(chatService.start).toHaveBeenCalledWith("p1", ["ild"], CHAT_PERMISSIONS, []);
 
     // A chat that has never run a turn is idle: nothing to stop, nothing working.
     expect(screen.queryByLabelText("Stop")).toBeNull();

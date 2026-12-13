@@ -7,9 +7,8 @@ import type {
   ChatMessage,
   ChatSession,
   ChatSettingChange,
-  ChatControlLevel,
+  ActorPermissions,
   ChatControlledItem,
-  WorkItem,
   ChatMessageAppendedPayload,
   ChatTurnProgressPayload,
   ChatTurnStartedPayload,
@@ -26,19 +25,14 @@ import ChatTranscript from "./ChatTranscript";
 import { getOpenLoopDocument } from "../utils/openLoopDocument";
 import { byTranscriptOrder } from "../utils/transcriptOrder";
 import { setCurrentChatSessionId } from "../services/chatSessionStore";
-import { chatAllowsCreate, chatLevelOf, chatPermissionsFor } from "../utils/actorPermissions";
+import { addedItem } from "./permissions/WorkItemPicker";
+import { CHAT_PERMISSIONS } from "../utils/actorPermissions";
 import "./ChatBubble.css";
 
 // Stands in for the turn a message has just started, between posting it and the
 // server naming that turn. A message interrupts rather than queues, so whatever
 // turn id we were holding is already stale — and the chat is busy either way.
 const PENDING_TURN = "pending";
-
-/** The controlled list with the picked work item on it, once. */
-const addedItem = (items: ChatControlledItem[], item: WorkItem): ChatControlledItem[] =>
-  items.some((i) => i.workItemId === item.id)
-    ? items
-    : [...items, { workItemId: item.id, title: item.title, status: item.status, gone: false }];
 
 /**
  * The frame of the transcript, with the chat's settings behind a toggle at its top. Open, the settings lie
@@ -236,8 +230,8 @@ function ChatConversation({
 export interface ChatWorkspaceView {
   /** The server's current title for the open chat, or null when none is open. */
   title: string | null;
-  /** The open chat's control level, for the badge in the frame's header; null when none is open. */
-  controlLevel: ChatControlLevel | null;
+  /** The open chat's permissions, for the badge in the frame's header; null when none is open. */
+  permissions: ActorPermissions | null;
   error: string | null;
   /** The chat list, or nothing while the frame has it closed. */
   sidebar: React.ReactNode;
@@ -396,9 +390,8 @@ export default function ChatWorkspace({
   const [providers, setProviders] = useState<AiProvider[]>([]);
   const [providerId, setProviderId] = useState("");
   const [tools, setTools] = useState<Set<string>>(DEFAULT_TOOLS);
-  const [startLevel, setStartLevel] = useState<ChatControlLevel>("CreateAndPropose");
+  const [startPermissions, setStartPermissions] = useState<ActorPermissions>(CHAT_PERMISSIONS);
   const [startItems, setStartItems] = useState<ChatControlledItem[]>([]);
-  const [startAllowCreate, setStartAllowCreate] = useState(true);
   const [settingsError, setSettingsError] = useState<string | null>(null);
   const [settingsBusy, setSettingsBusy] = useState<ReadonlySet<string>>(() => new Set());
   const [error, setError] = useState<string | null>(null);
@@ -786,16 +779,15 @@ export default function ChatWorkspace({
       const created = await chatService.start(
         providerId,
         Array.from(tools),
-        chatPermissionsFor(startLevel, startAllowCreate),
-        startLevel === "OwnAndSelected" ? startItems.map((i) => i.workItemId) : [],
+        startPermissions,
+        startPermissions.scope === "selected" ? startItems.map((i) => i.workItemId) : [],
       );
       // The chat exists now whatever became of this view, and the list outlives the
       // view. Starting a chat sends no inbox hint, and a chat with nothing in it yet
       // has nothing to mark read, so nothing else would put it in the list.
       void refreshHistory().catch((err) => console.error(err));
       if (visitRef.current !== visit) return;
-      setStartLevel("CreateAndPropose");
-      setStartAllowCreate(true);
+      setStartPermissions(CHAT_PERMISSIONS);
       setStartItems([]);
       if (routesStartedChat) {
         onActiveChatChangeRef.current?.(created.id);
@@ -1068,8 +1060,10 @@ export default function ChatWorkspace({
   // title hint re-reads, before what the chat was opened with.
   const title = session ? (history.find((c) => c.id === session.id)?.name ?? session.name) : null;
   // The open chat's own read when it has one, so a change shows before the list has been read again.
-  const controlLevel = session
-    ? chatLevelOf(session.permissions ?? history.find((c) => c.id === session.id)?.permissions)
+  const permissions = session
+    ? (session.permissions ??
+      history.find((c) => c.id === session.id)?.permissions ??
+      CHAT_PERMISSIONS)
     : null;
 
   const sidebar = sidebarShown && (
@@ -1117,20 +1111,12 @@ export default function ChatWorkspace({
           midChat
           disabled={settingsBusy.has(session.id)}
           tools={new Set(session.tools)}
-          level={chatLevelOf(session.permissions)}
-          allowCreate={chatAllowsCreate(session.permissions)}
+          permissions={session.permissions ?? CHAT_PERMISSIONS}
           items={session.controlledItems ?? []}
           onToggleTool={(key) =>
             void changeSettings({ tools: Array.from(toggledTools(new Set(session.tools), key)) })
           }
-          onLevel={(level) =>
-            void changeSettings({
-              permissions: chatPermissionsFor(level, chatAllowsCreate(session.permissions)),
-            })
-          }
-          onAllowCreate={(allow) =>
-            void changeSettings({ permissions: { createWorkItems: allow ? "allow" : "off" } })
-          }
+          onPermissions={(next) => void changeSettings({ permissions: next })}
           onAdd={(item) => void changeSettings({ addWorkItemIds: [item.id] })}
           onRemove={(id) => void changeSettings({ removeWorkItemIds: [id] })}
           followed={session.followedItems ?? []}
@@ -1167,12 +1153,10 @@ export default function ChatWorkspace({
           <ChatSettings
             midChat={false}
             tools={tools}
-            level={startLevel}
-            allowCreate={startAllowCreate}
+            permissions={startPermissions}
             items={startItems}
             onToggleTool={toggleTool}
-            onLevel={setStartLevel}
-            onAllowCreate={setStartAllowCreate}
+            onPermissions={setStartPermissions}
             onAdd={(item) => setStartItems((prev) => addedItem(prev, item))}
             onRemove={(id) => setStartItems((prev) => prev.filter((i) => i.workItemId !== id))}
           />
@@ -1185,5 +1169,5 @@ export default function ChatWorkspace({
     )
   );
 
-  return children({ title, controlLevel, error, sidebar, content });
+  return children({ title, permissions, error, sidebar, content });
 }
