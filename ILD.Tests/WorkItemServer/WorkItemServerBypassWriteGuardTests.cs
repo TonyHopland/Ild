@@ -15,7 +15,7 @@ public class WorkItemServerBypassWriteGuardTests
     // Each of these has been checked: the WorkItems writes among them (the Running
     // claim and the PR record in WorkItemService, the applied edit proposal in
     // WorkItemEditProposalService) write their history explicitly; the board
-    // renumber in WorkItemService writes only the priority, and the heartbeat
+    // renumber and the Ild block compare-and-set lock in WorkItemService write only the priority and UpdatedAt, and the heartbeat
     // refresh after a backup import only LastHeartbeatAt, neither of which history
     // tracks; WorkItemRows' claim is a row lock that changes nothing; the rest touch
     // other tables.
@@ -25,7 +25,7 @@ public class WorkItemServerBypassWriteGuardTests
         ["Services/WorkItemAttachmentService.cs"] = 1,
         ["Services/WorkItemEditProposalService.cs"] = 4,
         ["Services/WorkItemRows.cs"] = 1,
-        ["Services/WorkItemService.cs"] = 3,
+        ["Services/WorkItemService.cs"] = 4,
     };
 
     private static readonly Regex BulkWrite =
