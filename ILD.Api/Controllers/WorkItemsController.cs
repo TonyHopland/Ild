@@ -29,8 +29,9 @@ public class WorkItemsController : ControllerBase
     private readonly IProviderStore _providerStore;
     private readonly IBranchNameOverrideService _branchNames;
     private readonly AttachmentLimits _attachmentLimits;
+    private readonly IRequestService? _requests;
 
-    public WorkItemsController(IWorkItemManager workItemManager, ILoopEngine engine, IWorkItemPreview preview, IRepositoryManager repositoryManager, ILoopRunStore loopRunStore, IProviderStore providerStore, IBranchNameOverrideService branchNames, AttachmentLimits attachmentLimits, ILogger<WorkItemsController> logger)
+    public WorkItemsController(IWorkItemManager workItemManager, ILoopEngine engine, IWorkItemPreview preview, IRepositoryManager repositoryManager, ILoopRunStore loopRunStore, IProviderStore providerStore, IBranchNameOverrideService branchNames, AttachmentLimits attachmentLimits, ILogger<WorkItemsController> logger, IRequestService? requests = null)
     {
         _workItemManager = workItemManager;
         _engine = engine;
@@ -41,6 +42,7 @@ public class WorkItemsController : ControllerBase
         _logger = logger;
         _branchNames = branchNames;
         _attachmentLimits = attachmentLimits;
+        _requests = requests;
     }
 
     // The branch the worktree diff forks from — resolved here rather than left
@@ -687,7 +689,25 @@ public class WorkItemsController : ControllerBase
     /// for a session whose user can no longer be resolved, which is refused as
     /// unauthorized: a change nobody can be named for is not made.
     /// </summary>
-    private WorkItemActor? SignedInUser => User.Identity?.Name is { Length: > 0 } name ? WorkItemActor.Human(name) : null;
+    /// <summary>
+    /// A run parked on the ask to open its pull request has a request, which the Approve and Reject of the Action tab decide. Null when
+    /// the run has none, so any other answer goes to the run as before.
+    /// </summary>
+    private async Task<IActionResult?> DecideOpenPrRequestAsync(string id, Guid? runId, bool approve, string? reason)
+    {
+        if (_requests is null || runId is not { } run || SignedInUser is not { } user) return null;
+        var ct = HttpContext?.RequestAborted ?? CancellationToken.None;
+        if (await _requests.PendingOpenPrAsync(id, run, ct) is not { } pending) return null;
+
+        var decision = approve
+            ? await _requests.ApproveAsync(pending.Id, user, ct)
+            : await _requests.RejectAsync(pending.Id, reason, user, ct);
+        return decision.Outcome is RequestDecisionOutcome.Approved or RequestDecisionOutcome.Rejected
+            ? Ok()
+            : Conflict(new { error = decision.Error ?? "The request is no longer waiting for an answer." });
+    }
+
+    private WorkItemActor? SignedInUser => User?.Identity?.Name is { Length: > 0 } name ? WorkItemActor.Human(name) : null;
 
     /// <summary>What the item may do without asking (ADR-0047). Only a person reads or sets it here; no agent route does.</summary>
     [HttpGet("{id}/permissions")]
@@ -1001,6 +1021,9 @@ public class WorkItemsController : ControllerBase
         if (!ModelState.IsValid)
             return BadRequest(ModelState);
 
+        if (await DecideOpenPrRequestAsync(id, request.RunId, approve: true, reason: null) is { } decided)
+            return decided;
+
         return await RunControlHttpResult.AnswerAsync(request.RunId,
             runId => _workItemManager.SubmitHumanFeedbackInputAsync(id, runId, request.Input ?? string.Empty));
     }
@@ -1011,6 +1034,9 @@ public class WorkItemsController : ControllerBase
         // Validate length only when text is supplied; reject without text is valid.
         if (request.Input is { Length: > 8192 })
             return BadRequest(new { error = "Input exceeds 8192 characters" });
+
+        if (await DecideOpenPrRequestAsync(id, request.RunId, approve: false, request.Input) is { } decided)
+            return decided;
 
         return await RunControlHttpResult.AnswerAsync(request.RunId,
             runId => _workItemManager.RejectHumanFeedbackAsync(id, runId, request.Input));

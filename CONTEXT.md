@@ -44,9 +44,8 @@ _Avoid_: template edit request, loop patch
 The one issue on its repository's remote provider (GitHub, Forgejo or Azure DevOps) that a work item points to, stored with the work item on the WorkItem Server (`linkedIssueUrl`), the first Ild-specific fact kept there (ADR-0046). A person or an agent (`issueUrl` on `create_workitem`, `update_workitem`, `propose_workitem_edit`) sets it; the issue must be on the repository's provider. Agents read issues with `get_issue` and `list_issues`. There is no Issue node and nothing waits on an issue.
 _Avoid_: ticket link, tracker item
 
-**Issue Comment Proposal**:
-_Being replaced by a **Request** of kind `issueComment` (2026-12-12), see ADR-0047–0050; the old behaviour stays until the work items of the permissions feature land._
-An agent's suggested comment on a work item's **Linked Issue** (`propose_issue_comment`), posted only when a human approves it. Approval claims the proposal first, then posts; a failed post leaves it Stale with the error. It goes Stale when the link changes or is removed. A source has at most one pending per work item; a newer one from the same source marks the earlier Superseded.
+**Issue Comment Request**:
+A **Request** of kind `issueComment`: an agent's comment on a work item's **Linked Issue** (`propose_issue_comment`). Under the item's Issue comments permission Allow it is posted at once; under Ask it waits for a human. Approval claims the request first, then posts; a failed post leaves it stale with the error. It goes stale when the link changes or is removed. A requester has at most one pending per work item; a newer one makes the earlier stale.
 _Avoid_: issue reply, auto comment
 
 **Human Input Proposal**:

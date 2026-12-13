@@ -242,7 +242,10 @@ public interface IWorkItemManager
     /// recorded under <paramref name="mergedBy"/>. A merge the forge refuses after the gate passed may move the run along
     /// the edge for why. Returns <c>null</c> when the work item or its current run cannot be found.
     /// </summary>
-    Task<MergePullRequestResult?> MergePullRequestAsync(WorkItemActor mergedBy, string workItemId, bool deleteBranch);
+    Task<MergePullRequestResult?> MergePullRequestAsync(WorkItemActor mergedBy, string workItemId, bool deleteBranch, string? pinnedHeadSha = null);
+
+    /// <summary>The work item's pull request and the head commit the provider reports for it now. Null when the work item does not exist.</summary>
+    Task<PullRequestHeadRead?> ReadPullRequestHeadAsync(string workItemId);
 
     /// <summary>
     /// Merge on behalf of a grant with control of work. Unlike the operator's merge, the run must also be parked on its PR node;
@@ -357,6 +360,9 @@ public sealed record MergePullRequestResult(
     bool BranchDeleted,
     string? BranchWarning)
 {
+    /// <summary>The pull request is closed or merged, or its head moved past the pinned commit: what was asked to be merged is gone.</summary>
+    public bool NoLongerHolds { get; init; }
+
     /// <summary>The reserved PR edge the click fired when the merge was refused but the pull request's state still decided the run's next step.</summary>
     public string? FiredEdge { get; init; }
 
@@ -440,3 +446,6 @@ public sealed record PullBranchResult(
         or PullBranchOutcome.AlreadyUpToDate
         or PullBranchOutcome.NoRemoteBranch;
 }
+
+/// <param name="Error">Why the pull request could not be read; null when <paramref name="PrUrl"/> and <paramref name="HeadSha"/> are its.</param>
+public sealed record PullRequestHeadRead(string? PrUrl, string? HeadSha, string? Error);

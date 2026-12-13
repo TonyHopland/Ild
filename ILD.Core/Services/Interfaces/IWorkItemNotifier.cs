@@ -63,10 +63,14 @@ public interface IWorkItemNotifier
     Task HumanInputProposalsChangedAsync(string workItemId);
 
     /// <summary>
-    /// Signals that the issue comment proposals for a work item changed — one was made, decided, or went
-    /// stale — so its Action tab and board card re-read them. A hint only: listeners re-fetch.
+    /// Signals that a request was made (ADR-0048), so inboxes and the work item's Action tab re-read them. A hint only: listeners re-fetch.
     /// </summary>
-    Task IssueCommentProposalsChangedAsync(string workItemId);
+    Task RequestCreatedAsync(Guid requestId, string kind, string? workItemId);
+
+    /// <summary>
+    /// Signals that a request was decided, went stale or was withdrawn, with the state it is in now. A hint only: listeners re-fetch.
+    /// </summary>
+    Task RequestDecidedAsync(Guid requestId, string kind, string? workItemId, string state);
 
     /// <summary>
     /// Signals that a work item was deleted, so boards drop its card. <paramref name="affectedIds"/>
@@ -90,6 +94,7 @@ public sealed class NoopWorkItemNotifier : IWorkItemNotifier
     public Task GlobalVariableProposalsChangedAsync(string name) => Task.CompletedTask;
     public Task LoopTemplateProposalsChangedAsync(Guid templateId) => Task.CompletedTask;
     public Task HumanInputProposalsChangedAsync(string workItemId) => Task.CompletedTask;
-    public Task IssueCommentProposalsChangedAsync(string workItemId) => Task.CompletedTask;
+    public Task RequestCreatedAsync(Guid requestId, string kind, string? workItemId) => Task.CompletedTask;
+    public Task RequestDecidedAsync(Guid requestId, string kind, string? workItemId, string state) => Task.CompletedTask;
     public Task WorkItemDeletedAsync(string workItemId, IReadOnlyList<string> affectedIds) => Task.CompletedTask;
 }

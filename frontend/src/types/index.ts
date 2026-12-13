@@ -1091,6 +1091,27 @@ export interface HumanInputProposal {
   createdByExternalGrantId?: string | null;
 }
 
+export type AiRequestState = "pending" | "approved" | "rejected" | "stale" | "withdrawn";
+
+/** What an AI asked a person for, as the requests API shows it (ADR-0048). */
+export interface AiRequest {
+  id: string;
+  kind: string;
+  workItemId: string | null;
+  requester: { kind: "run" | "chat" | "grant"; id: string; detail: string | null };
+  payload: Record<string, string | number | boolean | null | undefined>;
+  state: AiRequestState;
+  /** Stale because the requester asked again. */
+  superseded: boolean;
+  decidedBy: { kind: string; name: string } | null;
+  decidedAt: string | null;
+  /** Why a person rejected it, or why it went stale. */
+  reason: string | null;
+  outcome: string | null;
+  failureMessage: string | null;
+  createdAt: string;
+}
+
 export type IssueCommentProposalStatus =
   | "Pending"
   | "Approved"
@@ -1560,8 +1581,17 @@ export interface HumanInputProposalsChangedPayload {
   workItemId: string;
 }
 
-export interface IssueCommentProposalsChangedPayload {
-  workItemId: string;
+export interface RequestCreatedPayload {
+  requestId: string;
+  kind: string;
+  workItemId: string | null;
+}
+
+export interface RequestDecidedPayload {
+  requestId: string;
+  kind: string;
+  workItemId: string | null;
+  state: AiRequestState;
 }
 
 export interface ChatGlobalVariableProposalsChangedPayload {

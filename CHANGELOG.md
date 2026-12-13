@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Link a work item to an issue on its repository's provider, so agents can read it and propose comments that you approve before they are posted.**
 - **A work item's Merge permission, not the `AutoMerge` tag, decides whether its pull request merges without you, and merging by hand now refuses a draft, red, conflicted or change-requested pull request with the reason.**
 - **A work item's Open PR permission set to Ask makes the run stop before it pushes or opens a pull request and show you its branch, target, title and description; approving opens it and rejecting follows `on_rejected` with your reason, so the `Develop` loop no longer needs a `HIL` branch.**
+- **Everything an agent asks you for is one request: a comment on the linked issue under Ask, a merge by a chat or grant under Ask, and the pull request a run wants to open. You approve or reject each, and the agent is told what you decided; an Issue comments permission of Allow posts at once.**
 
 ## [0.30.0] - 2026-12-12
 

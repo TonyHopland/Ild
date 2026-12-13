@@ -1,0 +1,54 @@
+using ILD.Core.Services.Interfaces;
+using ILD.Core.Services.Remote;
+using ILD.Data.Entities;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+
+namespace ILD.Core.Services.Implementations;
+
+/// <summary>
+/// Makes a pending request to open a pull request stale when the run that asked ends (ADR-0048): the run has no pull request
+/// to open any more. Listens to the <see cref="IWorkItemChangeFeed"/> like the chats that follow an item.
+/// </summary>
+public sealed class RequestChangeRecorder : IHostedService
+{
+    private readonly IWorkItemChangeFeed _feed;
+    private readonly IServiceScopeFactory _scopes;
+    private IDisposable? _subscription;
+
+    public RequestChangeRecorder(IWorkItemChangeFeed feed, IServiceScopeFactory scopes)
+    {
+        _feed = feed;
+        _scopes = scopes;
+    }
+
+    public Task StartAsync(CancellationToken cancellationToken)
+    {
+        _subscription ??= _feed.Subscribe(RecordAsync);
+        return Task.CompletedTask;
+    }
+
+    public Task StopAsync(CancellationToken cancellationToken)
+    {
+        _subscription?.Dispose();
+        _subscription = null;
+        return Task.CompletedTask;
+    }
+
+    private async Task RecordAsync(WorkItemChange change)
+    {
+        if (!EndsRun(change)) return;
+        using var scope = _scopes.CreateScope();
+        await scope.ServiceProvider.GetRequiredService<IRequestEvents>().StaleAsync(
+            RequestKinds.OpenPr, change.WorkItemId,
+            r => change.RunId is not { } runId || r.RequesterId == runId,
+            "The run ended before the pull request was opened.");
+    }
+
+    private static bool EndsRun(WorkItemChange change) => change switch
+    {
+        { Kind: WorkItemChangeKind.Completed or WorkItemChangeKind.Failed or WorkItemChangeKind.Deleted } => true,
+        { Kind: WorkItemChangeKind.StatusChanged, Status: not (RemoteWorkItemStatus.Running or RemoteWorkItemStatus.HumanFeedback) } => true,
+        _ => false,
+    };
+}

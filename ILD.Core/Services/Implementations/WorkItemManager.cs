@@ -44,6 +44,7 @@ public class WorkItemManager : IWorkItemManager
     private readonly IHumanInputProposalStore? _humanInputProposals;
     private readonly IAgentAttachmentStore? _agentAttachments;
     private readonly IIssueLinkService _issueLinks;
+    private readonly IRequestEvents? _requestEvents;
 
     private readonly IWorkItemChangeFeed? _changeFeed;
     private readonly IRunChecks? _runChecks;
@@ -71,9 +72,11 @@ public class WorkItemManager : IWorkItemManager
         RunPreparations? runPreparations = null,
         IWorkItemChangeFeed? changeFeed = null,
         IAgentAttachmentStore? agentAttachments = null,
-        IRunChecks? runChecks = null)
+        IRunChecks? runChecks = null,
+        IRequestEvents? requestEvents = null)
     {
         _issueLinks = issueLinks;
+        _requestEvents = requestEvents;
         _runChecks = runChecks;
         _changeFeed = changeFeed;
         _agentAttachments = agentAttachments;
@@ -864,7 +867,7 @@ public class WorkItemManager : IWorkItemManager
             LinkedIssueUrl = linkedIssueUrl,
         }, actor);
         if (updated == null) return false;
-        if (issueUrl is not null) await _issueLinks.StaleCommentProposalsAsync(workItemId, updated.LinkedIssueUrl);
+        if (issueUrl is not null) await _issueLinks.StaleCommentRequestsAsync(workItemId, updated.LinkedIssueUrl);
 
         // Broadcast the edit so connected clients (e.g. the Taskboard) refresh
         // the card live instead of only on a manual page reload. An edit doesn't
@@ -1718,13 +1721,30 @@ public class WorkItemManager : IWorkItemManager
         return true;
     }
 
-    public Task<MergePullRequestResult?> MergePullRequestAsync(WorkItemActor mergedBy, string workItemId, bool deleteBranch)
-        => MergeAsync(mergedBy, workItemId, deleteBranch, requireParked: false);
+    public Task<MergePullRequestResult?> MergePullRequestAsync(WorkItemActor mergedBy, string workItemId, bool deleteBranch, string? pinnedHeadSha = null)
+        => MergeAsync(mergedBy, workItemId, deleteBranch, requireParked: false, pinnedHeadSha);
 
     public Task<MergePullRequestResult?> MergeGreenPullRequestAsync(WorkItemActor mergedBy, string workItemId, bool deleteBranch)
         => MergeAsync(mergedBy, workItemId, deleteBranch, requireParked: true);
 
-    private async Task<MergePullRequestResult?> MergeAsync(WorkItemActor mergedBy, string workItemId, bool deleteBranch, bool requireParked)
+    public async Task<PullRequestHeadRead?> ReadPullRequestHeadAsync(string workItemId)
+    {
+        if (await GetWorkItemAsync(workItemId) is not { } wi) return null;
+        if (string.IsNullOrEmpty(wi.PrUrl))
+            return new PullRequestHeadRead(null, null, "Work item has no linked pull request.");
+        if (_remoteProvider == null || wi.RunRepositoryId == null)
+            return new PullRequestHeadRead(null, null, "The work item's pull request cannot be read: no remote provider or repository.");
+        var repo = await _providerStore.GetRepositoryByIdAsync(wi.RunRepositoryId.Value);
+        var prNumber = RemotePrUrl.ExtractPrNumber(wi.PrUrl);
+        if (repo is null || prNumber is null)
+            return new PullRequestHeadRead(null, null, $"Could not find the pull request '{wi.PrUrl}'.");
+        var snapshot = await _remoteProvider.GetPullRequestSnapshotAsync(repo.CloneUrl, prNumber);
+        return snapshot is null
+            ? new PullRequestHeadRead(null, null, "The pull request's state could not be read. Try again.")
+            : new PullRequestHeadRead(wi.PrUrl, snapshot.HeadSha, null);
+    }
+
+    private async Task<MergePullRequestResult?> MergeAsync(WorkItemActor mergedBy, string workItemId, bool deleteBranch, bool requireParked, string? pinnedHeadSha = null)
     {
         var wi = await GetWorkItemAsync(workItemId);
         if (wi == null) return null;
@@ -1759,13 +1779,16 @@ public class WorkItemManager : IWorkItemManager
         }
 
         var current = await _remoteProvider.GetPullRequestSnapshotAsync(repo.CloneUrl, prNumber);
+        var headMoved = pinnedHeadSha is not null && current is not null && current.HeadSha != pinnedHeadSha;
         var refusal = current is null ? "The pull request's state could not be read. Try again."
+            : headMoved ? "The pull request's head moved past the commit that was asked to be merged."
             : PrMergeGate.Refusal(current);
         if (refusal is not null)
         {
             // What the gate refused on may still be a state the template has an edge for, which the person is offered.
             var suggested = current is null ? null : SuggestedEdge(PrNodeEdges.ActiveStates(current), await LoadWiredPrEdgesAsync(runId));
-            return new MergePullRequestResult(false, refusal, false, null) { SuggestedEdge = suggested };
+            var gone = headMoved || current is { Merged: true } || current is not null && !string.Equals(current.State, "open", StringComparison.OrdinalIgnoreCase);
+            return new MergePullRequestResult(false, refusal, false, null) { SuggestedEdge = suggested, NoLongerHolds = gone };
         }
         var expectedHeadSha = current!.HeadSha;
 
@@ -1805,6 +1828,9 @@ public class WorkItemManager : IWorkItemManager
                 await _eventLog.TryAppendAsync(runId, EventType.PrMergeFailed, $"Merge of {wi.PrUrl} failed", _logger);
             return await HandleRefusedMergeAsync(wi.Id, runId, fresh, wired, mergedBy);
         }
+
+        if (_requestEvents is not null)
+            await _requestEvents.StaleAsync(RequestKinds.Merge, wi.Id, _ => true, "The pull request was merged.");
 
         await _eventLog.TryAppendAsync(runId, EventType.PrMerged,
             $"PR {wi.PrUrl} merged by {mergedBy.Detail ?? mergedBy.Username}", _logger);
@@ -1943,7 +1969,7 @@ public class WorkItemManager : IWorkItemManager
         await _loopRunStore.ClearWorkItemStatusReasonAsync(workItemId);
         if (_agentAttachments is not null)
             await _agentAttachments.ForgetWorkItemAsync(workItemId);
-        await _issueLinks.StaleCommentProposalsAsync(workItemId, null);
+        await _issueLinks.StaleCommentRequestsAsync(workItemId, null);
 
         // Delete all LoopRuns for this work item. Reclaim each run's local
         // git state first — once the rows are gone the retention sweeper can
@@ -2047,7 +2073,7 @@ public class WorkItemManager : IWorkItemManager
             await _notifier.WorkItemStateChangedAsync(updated.Id, updated.Status, updated.Status);
             updatedView = await ViewOfAsync(opts, updated);
             if (pending?.Proposed.LinkedIssueUrl is not null)
-                await _issueLinks.StaleCommentProposalsAsync(workItemId, updated.LinkedIssueUrl, CancellationToken.None);
+                await _issueLinks.StaleCommentRequestsAsync(workItemId, updated.LinkedIssueUrl, CancellationToken.None);
         }
         var proposal = result.Proposal is null ? null : (await WithRequestersAsync([result.Proposal]))[0];
         if (result.Outcome is EditProposalDecisionOutcome.Applied or EditProposalDecisionOutcome.Stale)

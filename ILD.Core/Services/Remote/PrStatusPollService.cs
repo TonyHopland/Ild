@@ -45,6 +45,7 @@ public sealed class PrStatusPollService : IPrStatusPollService
     private readonly IEventLogService? _eventLog;
     private readonly IWorkItemNotifier? _boardNotifier;
     private readonly IWorkItemChangeFeed? _changeFeed;
+    private readonly IRequestEvents? _requestEvents;
 
     public PrStatusPollService(
         ILoopRunStore runs,
@@ -55,7 +56,8 @@ public sealed class PrStatusPollService : IPrStatusPollService
         IWorkItemManager? workItems = null,
         IEventLogService? eventLog = null,
         IWorkItemNotifier? boardNotifier = null,
-        IWorkItemChangeFeed? changeFeed = null)
+        IWorkItemChangeFeed? changeFeed = null,
+        IRequestEvents? requestEvents = null)
     {
         _runs = runs;
         _remote = remote;
@@ -66,6 +68,7 @@ public sealed class PrStatusPollService : IPrStatusPollService
         _eventLog = eventLog;
         _boardNotifier = boardNotifier;
         _changeFeed = changeFeed;
+        _requestEvents = requestEvents;
     }
 
     public async Task PollOnceAsync(CancellationToken ct = default)
@@ -108,6 +111,8 @@ public sealed class PrStatusPollService : IPrStatusPollService
             await _runs.ClearPrPushedCommitAsync(run.Id, pushed);
             run.PrPushedCommit = null;
         }
+
+        await StaleMergeRequestsAsync(run.WorkItemId, snapshot);
 
         var runNode = await ResolveRunNodeAsync(run);
         if (runNode is null)
@@ -256,6 +261,19 @@ public sealed class PrStatusPollService : IPrStatusPollService
         if (countedReview is { } counted)
             await _runs.SetPrReviewCountedAtAsync(run.Id, counted);
         await _engine.SignalNodeResultAsync(run.Id, runNode.Id, signal, byPerson);
+    }
+
+    /// <summary>A merge request is only for the pull request as it was asked about: it goes stale once that is closed or merged, or its head moves on.</summary>
+    private async Task StaleMergeRequestsAsync(string workItemId, RemotePrSnapshot snapshot)
+    {
+        if (_requestEvents is null) return;
+        if (snapshot.Merged || !string.Equals(snapshot.State, "open", StringComparison.OrdinalIgnoreCase))
+            await _requestEvents.StaleAsync(RequestKinds.Merge, workItemId, _ => true, "The pull request was closed or merged.");
+        else
+            await _requestEvents.StaleAsync(
+                RequestKinds.Merge, workItemId,
+                r => !string.Equals(r.Snapshot, snapshot.HeadSha, StringComparison.OrdinalIgnoreCase),
+                "The pull request's head moved past the commit that was asked to be merged.");
     }
 
     /// <summary>

@@ -58,7 +58,9 @@ public static class ServiceCollectionExtensions
         services.AddScoped<IHumanInputProposalService, HumanInputProposalService>();
         services.AddScoped<IIssueTracker, IssueTracker>();
         services.AddScoped<IIssueLinkService, IssueLinkService>();
-        services.AddScoped<IIssueCommentProposalService, IssueCommentProposalService>();
+        services.AddScoped<IRequestEvents, RequestEvents>();
+        services.AddScoped<IRequestService, RequestService>();
+        services.AddHostedService<RequestChangeRecorder>();
         services.AddScoped<IAgentSessionResolver, AgentSessionResolver>();
         services.AddScoped<IChatControlPolicy, ChatControlPolicy>();
         services.AddScoped<IChatFollowService, ChatFollowService>();

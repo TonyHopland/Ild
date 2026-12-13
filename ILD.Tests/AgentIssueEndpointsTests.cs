@@ -8,6 +8,7 @@ using ILD.Data.DTOs;
 using ILD.Data.Entities;
 using ILD.Data.Enums;
 using ILD.Data.Stores;
+using ILD.Data.Stores.Interfaces;
 using ILD.Tests.Fakes;
 using ILD.Tests.Integration;
 using Microsoft.AspNetCore.Mvc;
@@ -26,7 +27,8 @@ public sealed class AgentIssueEndpointsTests : IDisposable
     private readonly TestDb _db = new();
     private readonly RoutingHttpHandler _http = new();
     private readonly WorkItemManager _manager;
-    private readonly IssueCommentProposalService _comments;
+    private readonly RequestService _requests;
+    private readonly RequestStore _requestStore;
     private readonly WorkItemEditProposalService _editProposals;
     private readonly IssueTracker _tracker;
     private readonly IAgentSessionResolver _sessions;
@@ -51,14 +53,15 @@ public sealed class AgentIssueEndpointsTests : IDisposable
 
         var notifier = new Mock<IWorkItemNotifier>().Object;
         _http.Map(u => System.Text.RegularExpressions.Regex.IsMatch(u, @"/repos/[^/]+/[^/]+/issues/\d+$"), () => """{"number":1,"state":"open"}""");
-        var commentStore = new IssueCommentProposalStore(_db.Context);
+        _requestStore = new RequestStore(_db.Context);
+        var events = new RequestEvents(_requestStore, notifier);
         _tracker = new IssueTracker(_db.Providers, [new GitHubRemoteGitProviderAdapter()], new HttpClient(_http));
-        var links = new IssueLinkService(_tracker, commentStore, notifier);
+        var links = new IssueLinkService(_tracker, _requestStore, events);
         _manager = new WorkItemManager(
             new Mock<IRepositoryManager>().Object, _db.Providers, new Mock<IEventLogService>().Object, _db.LoopRuns,
             _db.ServerClient, _db.ServerOptions, TestActors.Instance, runHost: LocalRunHost.Shared, issueLinks: links,
             notifier: notifier);
-        _comments = new IssueCommentProposalService(commentStore, _manager, _tracker, notifier);
+        _requests = new RequestService(_requestStore, events, _manager, _tracker);
         _sessions = AgentSessions.Resolver(_db, _manager);
         _editProposals = new WorkItemEditProposalService(_manager, _sessions, new Mock<IChatNotifier>().Object, links);
 
@@ -130,16 +133,16 @@ public sealed class AgentIssueEndpointsTests : IDisposable
     }
 
     [Fact]
-    public async Task propose_issue_comment_refuses_an_item_with_no_linked_issue_and_stores_nothing()
+    public async Task comment_on_issue_refuses_an_item_with_no_linked_issue_and_stores_nothing()
     {
         var id = await MakeItemAsync();
         await PointRunAtAsync(_runId, id);
 
-        var result = await As(_runId).ProposeIssueComment(id, new AgentIssueCommentProposalRequest { Body = "hello" }, _comments, Ct);
+        var result = await As(_runId).CommentOnIssue(id, new AgentIssueCommentProposalRequest { Body = "hello" }, _requests, _tracker, Ct);
 
         Assert.Equal(409, Assert.IsAssignableFrom<ObjectResult>(result).StatusCode);
         Assert.Contains("no linked issue", ErrorOf(result));
-        Assert.Empty(await new IssueCommentProposalStore(_db.Context).ListForWorkItemAsync(id, null, Ct));
+        Assert.Empty(await _requestStore.ListAsync(new RequestQuery(id), Ct));
     }
 
     [Fact]
@@ -150,14 +153,14 @@ public sealed class AgentIssueEndpointsTests : IDisposable
         await PointRunAtAsync(_runId, own);
         var calls = _http.Calls.Count;
 
-        var refused = await As(_runId).ProposeIssueComment(someoneElses, new AgentIssueCommentProposalRequest { Body = "hello" }, _comments, Ct);
-        var accepted = await As(_runId).ProposeIssueComment(own, new AgentIssueCommentProposalRequest { Body = "hello" }, _comments, Ct);
+        var refused = await As(_runId).CommentOnIssue(someoneElses, new AgentIssueCommentProposalRequest { Body = "hello" }, _requests, _tracker, Ct);
+        var accepted = await As(_runId).CommentOnIssue(own, new AgentIssueCommentProposalRequest { Body = "hello" }, _requests, _tracker, Ct);
 
         Assert.Equal(403, Assert.IsAssignableFrom<ObjectResult>(refused).StatusCode);
         Assert.Contains("another run", ErrorOf(refused));
         Assert.Equal(201, Assert.IsAssignableFrom<ObjectResult>(accepted).StatusCode);
-        Assert.Contains("Nothing was posted", Json(((ObjectResult)accepted).Value).GetProperty("note").GetString());
-        Assert.Empty(await new IssueCommentProposalStore(_db.Context).ListForWorkItemAsync(someoneElses, null, Ct));
+        Assert.Contains("nothing was posted", Json(((ObjectResult)accepted).Value).GetProperty("note").GetString());
+        Assert.Empty(await _requestStore.ListAsync(new RequestQuery(someoneElses), Ct));
         Assert.Equal(calls, _http.Calls.Count);
     }
 
@@ -195,11 +198,11 @@ public sealed class AgentIssueEndpointsTests : IDisposable
             "ILD", System.Security.Claims.ClaimTypes.Name, System.Security.Claims.ClaimTypes.Role));
 
         var read = await controller.GetIssue(_tracker, workItemId: id, cancellationToken: Ct);
-        var proposed = await controller.ProposeIssueComment(id, new AgentIssueCommentProposalRequest { Body = "hello" }, _comments, Ct);
+        var proposed = await controller.CommentOnIssue(id, new AgentIssueCommentProposalRequest { Body = "hello" }, _requests, _tracker, Ct);
 
         Assert.Equal(403, Assert.IsAssignableFrom<ObjectResult>(read).StatusCode);
         Assert.Equal(403, Assert.IsAssignableFrom<ObjectResult>(proposed).StatusCode);
-        Assert.Empty(await new IssueCommentProposalStore(_db.Context).ListForWorkItemAsync(id, null, Ct));
+        Assert.Empty(await _requestStore.ListAsync(new RequestQuery(id), Ct));
     }
 
     [Fact]

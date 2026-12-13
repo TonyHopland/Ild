@@ -61,9 +61,13 @@ public class SignalRWorkItemNotifier : IWorkItemNotifier
         => _hub.Clients.Group(WorkItemGroup)
             .SendAsync("HumanInputProposalsChanged", new HumanInputProposalsChangedPayload(workItemId));
 
-    public Task IssueCommentProposalsChangedAsync(string workItemId)
+    public Task RequestCreatedAsync(Guid requestId, string kind, string? workItemId)
         => _hub.Clients.Group(WorkItemGroup)
-            .SendAsync("IssueCommentProposalsChanged", new IssueCommentProposalsChangedPayload(workItemId));
+            .SendAsync("RequestCreated", new RequestCreatedPayload(requestId, kind, workItemId));
+
+    public Task RequestDecidedAsync(Guid requestId, string kind, string? workItemId, string state)
+        => _hub.Clients.Group(WorkItemGroup)
+            .SendAsync("RequestDecided", new RequestDecidedPayload(requestId, kind, workItemId, state));
 
     public Task WorkItemDeletedAsync(string workItemId, IReadOnlyList<string> affectedIds)
         => _hub.Clients.Group(WorkItemGroup)

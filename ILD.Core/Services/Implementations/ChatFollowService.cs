@@ -139,6 +139,12 @@ public sealed class ChatFollowService : IChatFollowService
 
     public async Task RecordAsync(WorkItemChange change, CancellationToken ct = default)
     {
+        if (change.Kind == WorkItemChangeKind.RequestDecided)
+        {
+            await QueueRequestDecidedAsync(change, ct);
+            return;
+        }
+
         // The item is done: the follows end with the final wake-up, whoever made the change.
         var endsFollows = change.Kind is WorkItemChangeKind.Completed or WorkItemChangeKind.Deleted || change is { Kind: WorkItemChangeKind.StatusChanged, Status: RemoteWorkItemStatus.Done };
         var wakes = WakesAChat(change);
@@ -203,6 +209,24 @@ public sealed class ChatFollowService : IChatFollowService
         }
         foreach (var chat in ended.Distinct())
             await NotifyAsync(chat);
+    }
+
+    /// <summary>The chat that asked is told how its request came out, whether or not it follows the item.</summary>
+    private async Task QueueRequestDecidedAsync(WorkItemChange change, CancellationToken ct)
+    {
+        if (change.RequestChatSessionId is not { } chat || !await _db.ChatSessions.AnyAsync(c => c.Id == chat, ct)) return;
+        await SaveWakeUpsAsync(
+        [
+            new ChatWakeUp
+            {
+                Id = Guid.NewGuid(),
+                ChatSessionId = chat,
+                WorkItemId = change.WorkItemId,
+                Kind = change.Kind.ToString(),
+                Payload = JsonSerializer.Serialize(change),
+                CreatedAt = DateTime.UtcNow,
+            },
+        ], ct);
     }
 
     /// <summary>

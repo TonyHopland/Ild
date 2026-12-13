@@ -1,0 +1,86 @@
+using ILD.Core.Services.Remote;
+using ILD.Data.Entities;
+
+namespace ILD.Core.Services.Interfaces;
+
+/// <summary>
+/// What a human does with a request (ADR-0048): the one place that creates requests, decides them and records who
+/// decided. Only a person decides; a chat, a grant or a run is refused. Approval claims the request first, then does what
+/// was asked, so of two approvals only one acts.
+/// </summary>
+public interface IRequestService
+{
+    /// <summary>Stores a pending request and announces it. The requester's earlier pending request for the same target goes stale.</summary>
+    Task<RequestCreateResult> CreateAsync(NewRequest request, CancellationToken ct);
+
+    /// <summary>
+    /// Claims a pending request and does what it asks as <paramref name="decider"/>. A failed action gives the claim back as
+    /// stale and says why; an action whose gate is not met yet (a merge) leaves the request pending with the reason.
+    /// </summary>
+    Task<RequestDecision> ApproveAsync(Guid id, WorkItemActor decider, CancellationToken ct);
+
+    Task<RequestDecision> RejectAsync(Guid id, string? reason, WorkItemActor decider, CancellationToken ct);
+
+    /// <summary>The requester takes back its own pending request.</summary>
+    Task<RequestDecision> WithdrawAsync(Guid id, string requesterKind, Guid requesterId, CancellationToken ct);
+
+    /// <summary>The pending request to open a pull request that a run parked on, if there is one.</summary>
+    Task<Request?> PendingOpenPrAsync(string workItemId, Guid runId, CancellationToken ct);
+}
+
+/// <param name="Snapshot">What the ask was made against, to tell whether it moved on.</param>
+public sealed record NewRequest(
+    string Kind,
+    string? WorkItemId,
+    string TargetKey,
+    string Payload,
+    string? Snapshot,
+    string RequesterKind,
+    Guid RequesterId,
+    string? RequesterDetail);
+
+/// <param name="Request">The stored request; null when the work item already has too many pending.</param>
+public sealed record RequestCreateResult(Request? Request);
+
+public enum RequestDecisionOutcome
+{
+    Approved,
+    Rejected,
+    Withdrawn,
+
+    /// <summary>What was asked was not done (it moved on or the action failed) and the request went stale.</summary>
+    Stale,
+
+    /// <summary>Approved, but the action's gate is not met yet: the request is still pending.</summary>
+    StillPending,
+
+    /// <summary>Already decided, stale or withdrawn, or decided by someone else a moment earlier.</summary>
+    NotPending,
+
+    NotFound,
+
+    /// <summary>The decider is not a person.</summary>
+    NotHuman,
+}
+
+/// <param name="Request">The request after the decision; null only when it was not found.</param>
+/// <param name="Error">Why nothing was done, for <see cref="RequestDecisionOutcome.Stale"/> and <see cref="RequestDecisionOutcome.StillPending"/>.</param>
+public sealed record RequestDecision(RequestDecisionOutcome Outcome, Request? Request, string? Error = null);
+
+/// <summary>Tells everyone who needs to know that a request was made, decided or went stale (ADR-0048).</summary>
+public interface IRequestEvents
+{
+    Task CreatedAsync(Request request);
+
+    /// <summary>The hub only: the requester replaced it by asking again, so it is not told it was stale.</summary>
+    Task SupersededAsync(Request request);
+
+    /// <summary>The hub, the change feed that wakes a grant's wait, and a chat's wake-up when a chat asked and it was decided or went stale.</summary>
+    Task DecidedAsync(Request request);
+
+    /// <summary>
+    /// Every pending request of <paramref name="kind"/> (of <paramref name="workItemId"/> when given) that
+    /// <paramref name="movedOn"/> says no longer holds goes stale with <paramref name="reason"/>, and its requester is told.
+    /// </summary>
+    Task StaleAsync(string kind, string? workItemId, Func<Request, bool> movedOn, string reason, CancellationToken ct = default);
+}

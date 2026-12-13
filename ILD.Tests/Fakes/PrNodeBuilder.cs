@@ -30,6 +30,8 @@ internal sealed class PrNodeBuilder
     public IEventLogService? Events { get; set; }
     public IPromptRenderingService? Rendering { get; set; }
 
+    public IRequestService? Requests { get; set; }
+
     public PrNodeBuilder(bool strictRemote = false, string cloneUrl = "https://example.com/o/r.git")
     {
         Remote = new Mock<IRemoteProvider>(strictRemote ? MockBehavior.Strict : MockBehavior.Default);
@@ -64,6 +66,7 @@ internal sealed class PrNodeBuilder
         if (Notifier is not null) services.AddSingleton(Notifier);
         if (Events is not null) services.AddSingleton(Events);
         if (Rendering is not null) services.AddSingleton(Rendering);
+        if (Requests is not null) services.AddSingleton(Requests);
         return services.BuildServiceProvider();
     }
 

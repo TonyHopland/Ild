@@ -60,6 +60,9 @@ public static class ChatWakeUpText
                 if (!string.IsNullOrWhiteSpace(change.FailedChecks))
                     text.Append("\nFailed checks:\n").Append(change.FailedChecks.Trim());
                 break;
+            case WorkItemChangeKind.RequestDecided:
+                text.Append(RequestDecidedSentence(change));
+                break;
             case WorkItemChangeKind.Deleted:
                 text.Append("the work item was deleted.");
                 break;
@@ -68,7 +71,7 @@ public static class ChatWakeUpText
                 break;
         }
 
-        if (!string.IsNullOrWhiteSpace(change.Reason) && change.Kind is not (WorkItemChangeKind.Completed or WorkItemChangeKind.Deleted))
+        if (!string.IsNullOrWhiteSpace(change.Reason) && change.Kind is not (WorkItemChangeKind.Completed or WorkItemChangeKind.Deleted or WorkItemChangeKind.RequestDecided))
             text.Append($"\nReason: {change.Reason.Trim()}");
         if (!string.IsNullOrWhiteSpace(change.Prompt))
         {
@@ -81,6 +84,18 @@ public static class ChatWakeUpText
             text.Append("\nOutputs you can answer with: ").Append(string.Join(", ", outputs));
         if (change.HaltReason == nameof(Data.Enums.HaltReason.MaxAiTraversals))
             text.Append("\nThis stop is the AI step limit: only the operator can continue it, so report it and wait.");
+    }
+
+    private static string RequestDecidedSentence(WorkItemChange change)
+    {
+        var request = $"your request {change.RequestId} ({change.RequestKind})";
+        var reason = string.IsNullOrWhiteSpace(change.Reason) ? null : change.Reason.Trim();
+        return change.RequestState switch
+        {
+            RequestStates.Approved => $"a person approved {request}." + (string.IsNullOrWhiteSpace(change.RequestOutcome) ? string.Empty : $" Result: {change.RequestOutcome.Trim()}"),
+            RequestStates.Rejected => $"a person rejected {request}. " + (reason is null ? "No reason was given." : $"Reason: {reason}"),
+            _ => $"{request} is stale and nothing was done." + (reason is null ? string.Empty : $" Why: {reason}") + " Ask again if it still matters.",
+        };
     }
 
     private static WorkItemChange Read(ChatWakeUp wakeUp)

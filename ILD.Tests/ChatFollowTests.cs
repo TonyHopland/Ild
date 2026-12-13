@@ -87,6 +87,41 @@ public sealed class ChatFollowTests : IDisposable
     private static WorkItemChange Parked(string id, string node = "Review", string prompt = "Is the plan right?")
         => new(id, Guid.NewGuid(), WorkItemChangeKind.Parked, "Human input needed", node, "Human", prompt, ["Approve", "Rework"]);
 
+    // ---- Requests ---------------------------------------------------------------------------------------------------------------
+
+    [Fact]
+    public async Task A_chat_is_told_how_its_request_came_out_even_when_it_follows_nothing_and_no_other_chat_is()
+    {
+        var chat = await SeedChatAsync(ChatControlLevel.All);
+        var bystander = await SeedChatAsync(ChatControlLevel.All);
+        var request = Guid.NewGuid();
+
+        await Follows().RecordAsync(new WorkItemChange(
+            "WI-1", null, WorkItemChangeKind.RequestDecided, "Not now",
+            RequestId: request, RequestKind: "merge", RequestState: "rejected", RequestChatSessionId: chat), Ct);
+
+        var wakeUp = Assert.Single(WakeUps(chat));
+        Assert.Empty(WakeUps(bystander));
+        var text = ChatWakeUpText.Render([wakeUp]);
+        Assert.Contains($"a person rejected your request {request} (merge)", text);
+        Assert.Contains("Reason: Not now", text);
+        Assert.Empty(Followed(chat));
+    }
+
+    [Theory]
+    [InlineData("approved", "a person approved your request")]
+    [InlineData("stale", "is stale and nothing was done")]
+    public async Task A_wake_up_for_an_approved_or_stale_request_says_so(string state, string expected)
+    {
+        var chat = await SeedChatAsync(ChatControlLevel.All);
+
+        await Follows().RecordAsync(new WorkItemChange(
+            "WI-1", null, WorkItemChangeKind.RequestDecided, "The link changed.",
+            RequestId: Guid.NewGuid(), RequestKind: "issueComment", RequestState: state, RequestOutcome: "https://example.test/c/1", RequestChatSessionId: chat), Ct);
+
+        Assert.Contains(expected, ChatWakeUpText.Render(WakeUps(chat)));
+    }
+
     // ---- What a chat may follow ---------------------------------------------------------------------------------------------
 
     [Fact]
