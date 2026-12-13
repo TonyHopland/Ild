@@ -18,14 +18,12 @@ namespace ILD.Api.Controllers;
 public class LoopTemplatesController : ControllerBase
 {
     private readonly ILoopTemplateManager _loopTemplateManager;
-    private readonly IWorkItemNotifier _notifier;
-    private readonly IChatNotifier _chatNotifier;
+    private readonly IRequestEvents _events;
 
-    public LoopTemplatesController(ILoopTemplateManager loopTemplateManager, IWorkItemNotifier notifier, IChatNotifier chatNotifier)
+    public LoopTemplatesController(ILoopTemplateManager loopTemplateManager, IRequestEvents events)
     {
         _loopTemplateManager = loopTemplateManager;
-        _notifier = notifier;
-        _chatNotifier = chatNotifier;
+        _events = events;
     }
 
     private async Task<object> ToFlatAsync(LoopTemplate t)
@@ -98,9 +96,9 @@ public class LoopTemplatesController : ControllerBase
     }
 
     /// <summary>
-    /// Saves the next version. Naming the Loop Template Proposal the loop was
-    /// reviewed from applies that proposal when it still can (ADR-0028); either
-    /// way the template's other pending proposals go stale.
+    /// Saves the next version. Naming the loop template request the loop was
+    /// reviewed from approves that request when it still can be (ADR-0028, ADR-0048); either
+    /// way the template's other pending requests go stale.
     /// </summary>
     [HttpPut("{id}")]
     public async Task<IActionResult> Update(string id, [FromBody] LoopTemplateUpdateRequest request)
@@ -117,19 +115,19 @@ public class LoopTemplatesController : ControllerBase
                 request.Description,
                 graph,
                 request.RecoveryPolicy,
-                request.FromProposalId);
+                request.FromRequestId is { } fromRequest ? new LoopTemplateRequestSave(fromRequest, User.Identity?.Name ?? string.Empty) : null);
         }
         catch (InvalidOperationException ex)
         {
             return BadRequest(new { error = ex.Message });
         }
-        await LoopTemplateProposalHints.SendAsync(_notifier, _chatNotifier, guid, saved.ProposalsChanged, saved.ChangedChatSessionIds);
+        await AnnounceAsync(saved.Approved, saved.Staled);
         return saved.Outcome switch
         {
-            LoopTemplateVersionSaveOutcome.Saved => Ok(new { id = guid, version = saved.VersionNumber, proposalApplied = saved.ProposalApplied }),
+            LoopTemplateVersionSaveOutcome.Saved => Ok(new { id = guid, version = saved.VersionNumber, requestApplied = saved.Approved is not null }),
             LoopTemplateVersionSaveOutcome.TemplateNotFound => BadRequest(new { error = $"Template {guid} not found" }),
             LoopTemplateVersionSaveOutcome.Conflict => Conflict(new { error = "Someone else saved this template at the same moment; save again." }),
-            _ => throw new UnreachableException($"A save that requires no proposal ended as {saved.Outcome}."),
+            _ => throw new UnreachableException($"A save that requires no request ended as {saved.Outcome}."),
         };
     }
 
@@ -233,7 +231,16 @@ public class LoopTemplatesController : ControllerBase
         if (!Guid.TryParse(id, out var guid))
             return BadRequest(new { error = "Invalid GUID" });
         var staled = await _loopTemplateManager.DeleteLoopTemplateAsync(guid);
-        await LoopTemplateProposalHints.SendAsync(_notifier, _chatNotifier, guid, staled.Count, staled.ChatSessionIds);
+        await AnnounceAsync(null, staled);
         return NoContent();
+    }
+
+    /// <summary>Tells everyone who needs to know that the save approved a request and made others stale.</summary>
+    private async Task AnnounceAsync(Request? approved, IReadOnlyList<Request> staled)
+    {
+        if (approved is not null)
+            await _events.DecidedAsync(approved);
+        foreach (var request in staled)
+            await _events.DecidedAsync(request);
     }
 }

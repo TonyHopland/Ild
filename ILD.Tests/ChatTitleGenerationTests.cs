@@ -98,9 +98,6 @@ public sealed class ChatTitleGenerationTests : IDisposable
         public Task TurnCompletedAsync(Guid chatSessionId, Guid turnId, bool interrupted) => Task.CompletedTask;
         public Task LoopUpdateRequestedAsync(Guid chatSessionId, string document) => Task.CompletedTask;
         public Task ActivityChangedAsync(string userId, Guid chatSessionId) => Task.CompletedTask;
-        public Task EditProposalsChangedAsync(Guid chatSessionId) => Task.CompletedTask;
-        public Task GlobalVariableProposalsChangedAsync(Guid chatSessionId) => Task.CompletedTask;
-        public Task LoopTemplateProposalsChangedAsync(Guid chatSessionId) => Task.CompletedTask;
         public Task UnreadChangedAsync(string userId, Guid chatSessionId) => Task.CompletedTask;
     }
 

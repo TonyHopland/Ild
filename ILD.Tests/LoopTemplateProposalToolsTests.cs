@@ -26,7 +26,7 @@ public class LoopTemplateProposalToolsTests
         }, """{"id":"lp-1","templateId":"t-1","baseVersion":3,"status":"Pending"}""");
 
         Assert.Equal(HttpMethod.Post, request.Method);
-        Assert.Equal($"{McpToolInvoker.BaseAddress}api/v1/agent/loop-templates/proposals", request.RequestUri!.ToString());
+        Assert.Equal($"{McpToolInvoker.BaseAddress}api/v1/agent/loop-templates/requests", request.RequestUri!.ToString());
         var json = JsonDocument.Parse(body!).RootElement;
         Assert.Equal("Release Loop", json.GetProperty("nameOrId").GetString());
         Assert.Equal(3, json.GetProperty("baseVersion").GetInt32());
@@ -52,7 +52,7 @@ public class LoopTemplateProposalToolsTests
             ["rationale"] = "Builds keep failing.",
         }, """{"id":"lp-1","templateId":"t-1","baseVersion":3,"status":"Pending"}""");
 
-        Assert.Equal($"{McpToolInvoker.BaseAddress}api/v1/agent/loop-templates/proposals", request.RequestUri!.ToString());
+        Assert.Equal($"{McpToolInvoker.BaseAddress}api/v1/agent/loop-templates/requests", request.RequestUri!.ToString());
         var json = JsonNode.Parse(body!)!.AsObject();
         Assert.True(json["document"] is null, json.ToJsonString());
         var sent = Assert.IsType<JsonArray>(json["edits"]);
@@ -70,7 +70,7 @@ public class LoopTemplateProposalToolsTests
             """[{"id":"lp-1","status":"Rejected","rejectionReason":"Keep one job."}]""");
 
         Assert.Equal(HttpMethod.Get, request.Method);
-        Assert.Equal($"{McpToolInvoker.BaseAddress}api/v1/agent/loop-templates/proposals", request.RequestUri!.ToString());
+        Assert.Equal($"{McpToolInvoker.BaseAddress}api/v1/agent/requests?kind=loopTemplate", request.RequestUri!.ToString());
         Assert.Contains("Keep one job.", result);
     }
 

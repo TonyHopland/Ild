@@ -8,6 +8,8 @@ using ILD.Core.Services.RunHosts.Local;
 using ILD.Data.DTOs;
 using ILD.Data.Entities;
 using ILD.Data.Enums;
+using ILD.Data.Stores;
+using ILD.Data.Stores.Interfaces;
 using ILD.Tests.Fakes;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -537,26 +539,28 @@ public sealed class WorkItemPermissionsTests : IDisposable
         var id = JsonSerializer.SerializeToElement(created.Value).GetProperty("id").GetString()!;
         var request = JsonSerializer.Deserialize<AgentWorkItemUpdateRequest>($$"""{"title":"renamed",{{Smuggled}} }""", Web)!;
 
-        Assert.IsNotType<ForbidResult>(await Agent().UpdateWorkItem(id, request));
+        Assert.IsNotType<ForbidResult>(await Agent().UpdateWorkItem(id, request, new Mock<IWorkItemEditRequestService>().Object, Ct));
 
         Assert.Equal("renamed", (await _manager.GetWorkItemAsync(id))!.Title);
         AssertDefaults((await ServerItemAsync(id)).Ild!.Permissions);
     }
 
     [Fact]
-    public async Task An_agent_that_proposes_an_edit_with_permissions_changes_nothing_even_once_a_person_approves_it()
+    public async Task An_agent_that_asks_for_an_edit_with_permissions_changes_nothing_even_once_a_person_approves_it()
     {
         var id = await _manager.CreateWorkItemAsync(TestActors.Human, "theirs", "", _repository.Id);
         var request = JsonSerializer.Deserialize<AgentWorkItemEditProposalRequest>($$"""{"title":"better",{{Smuggled}} }""", Web)!;
-        var proposals = new WorkItemEditProposalService(
-            _manager, AgentSessions.Resolver(_db, _manager), new Mock<IChatNotifier>().Object, NoIssueLinks.Instance);
+        var store = new RequestStore(_db.Context);
+        var requests = new RequestService(
+            store, new RequestEvents(store, new Mock<IWorkItemNotifier>().Object), _manager, new Mock<IIssueTracker>().Object,
+            new Mock<IGlobalVariableStore>().Object, new Mock<ILoopTemplateManager>().Object, _db.LoopRuns);
+        var asking = new WorkItemEditRequestService(_manager, new RequestAsker(requests, AgentSessions.Resolver(_db, _manager), _db.LoopRuns), NoIssueLinks.Instance);
 
-        await Agent().ProposeWorkItemEdit(id, request, proposals, Ct);
+        await Agent().RequestWorkItemEdit(id, request, asking, Ct);
         AssertDefaults((await ServerItemAsync(id)).Ild!.Permissions);
 
-        var opts = await _db.ServerOptions.ResolveForRepositoryAsync(_repository.Id, Ct);
-        var pending = Assert.Single((await _db.ServerClient.ListEditProposalsAsync(opts, id, Ct))!);
-        await _db.ServerClient.ApproveEditProposalAsync(opts, id, pending.Id, TestActors.Human, Ct);
+        var pending = Assert.Single(await store.ListAsync(new RequestQuery(id, Kind: RequestKinds.WorkItemEdit), Ct));
+        await requests.ApproveAsync(pending.Id, TestActors.Human, Ct);
 
         Assert.Equal("better", (await ServerItemAsync(id)).Title);
         AssertDefaults((await ServerItemAsync(id)).Ild!.Permissions);

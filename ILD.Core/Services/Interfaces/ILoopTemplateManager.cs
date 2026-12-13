@@ -3,6 +3,7 @@ using ILD.Data.DTOs;
 using Microsoft.Extensions.Logging;
 using ILD.Data.Enums;
 using ILD.Data.Entities;
+using ILD.Data.Stores.Interfaces;
 namespace ILD.Core.Services.Interfaces;
 
 public interface ILoopTemplateManager
@@ -16,20 +17,19 @@ public interface ILoopTemplateManager
 
     /// <summary>
     /// A Loop Editor save: the next version of the template, and the name,
-    /// description and policy with it. Naming the Loop Template Proposal it was
-    /// reviewed from marks that proposal Applied when it can still apply; any
-    /// other pending proposal of the template goes Stale. An invalid graph throws
+    /// description and policy with it. Naming the loop template request it was
+    /// reviewed from approves that request when it can still be; any other pending
+    /// request of the template goes stale. An invalid graph throws
     /// <see cref="InvalidOperationException"/>.
     /// </summary>
     Task<LoopTemplateVersionSave> SaveNewVersionAsync(
-        Guid templateId, string name, string description, LoopTemplateGraph graph, RecoveryPolicy recoveryPolicy, Guid? fromProposalId = null);
+        Guid templateId, string name, string description, LoopTemplateGraph graph, RecoveryPolicy recoveryPolicy, LoopTemplateRequestSave? fromRequest = null);
 
     /// <summary>
-    /// A proposal's own Save: its document as the next version, only while the
-    /// proposal is pending and its base version is the latest. A template that
-    /// has moved on makes it Stale and writes nothing.
+    /// A loop template request's approval, which has claimed the request already: its document as the next version, only
+    /// while the request's base version is the latest. A template that has moved on writes nothing and is a conflict.
     /// </summary>
-    Task<LoopTemplateVersionSave> SaveProposalAsync(LoopTemplateProposal proposal);
+    Task<LoopTemplateVersionSave> SaveRequestAsync(Request request);
 
     /// <summary>
     /// Check a proposed <c>ild-loop-template/v2</c> document the way a Loop Editor
@@ -50,6 +50,6 @@ public interface ILoopTemplateManager
     Task<LoopTemplateGraph?> GetVersionGraphAsync(Guid templateId, int versionNumber);
     Task<(bool Valid, IReadOnlyList<string> Errors)> ValidateGraphAsync(LoopTemplateGraph graph);
 
-    /// <summary>Deletes the template, making its pending proposals stale.</summary>
-    Task<StaledProposals> DeleteLoopTemplateAsync(Guid templateId);
+    /// <summary>Deletes the template, making its pending requests stale; they are returned to be announced.</summary>
+    Task<IReadOnlyList<Request>> DeleteLoopTemplateAsync(Guid templateId);
 }

@@ -418,82 +418,17 @@ public sealed class WorkItemHistoryCaptureTests : IAsyncLifetime
         Assert.Equal(2, events.Select(e => e.SaveId).Distinct().Count());
     }
 
-    // ── Approved edit proposals (ExecuteUpdate) ────────────────────────────
-
-    private WorkItemEditProposalService Proposals() => new(_db, _svc, _clock);
-
-    private async Task<(WorkItemDto Item, WorkItemDto Dep)> CreateProposableItemAsync()
-    {
-        var dep = await _svc.CreateAsync(new CreateWorkItemRequest { Title = "dep" }, Ct);
-        var item = await _svc.CreateAsync(new CreateWorkItemRequest
-        {
-            Title = "Old title",
-            Description = "Kept description",
-            Tags = new[] { "feature" },
-        }, Ct);
-        return (item, dep);
-    }
-
-    private async Task<Guid> ProposeAsync(string itemId, CreateEditProposalRequest req)
-    {
-        var created = await Proposals().CreateAsync(itemId, req, Ct);
-        Assert.Equal(EditProposalCreateOutcome.Created, created.Outcome);
-        return created.Proposal!.Id;
-    }
+    // ── Conditional updates ────────────────────────────────────────────────
 
     [Fact]
-    public async Task An_approved_proposal_writes_one_changed_save_for_exactly_the_fields_it_changed()
+    public async Task A_conditional_update_whose_history_insert_fails_leaves_the_item_unchanged()
     {
-        var (item, dep) = await CreateProposableItemAsync();
-        var proposalId = await ProposeAsync(item.Id, new CreateEditProposalRequest
-        {
-            Title = "New title",
-            Description = "Kept description",
-            Tags = new[] { "feature", "ui" },
-            AddDependencies = new[] { dep.Id },
-            CreatedByLoopRunId = Guid.NewGuid(),
-        });
-        var before = (await RowsAsync(item.Id)).Count;
-        var approver = new WorkItemActor("bob", WorkItemActorKind.Human, $"edit proposal {proposalId} by run 3f2a", "7");
-        _db.HistoryActor = approver;
-
-        var result = await Proposals().ApproveAsync(item.Id, proposalId, Ct);
-
-        Assert.Equal(EditProposalDecisionOutcome.Applied, result.Outcome);
-        var rows = await RowsAfterAsync(item.Id, before);
-        Assert.Equal(new[] { "dependencies", "tags", "title" }, rows.Select(r => r.Field).Order(StringComparer.Ordinal));
-        AssertOneSave(rows, WorkItemHistoryKind.Changed, approver);
-        var stored = await ReadItemAsync(item.Id);
-        Assert.Equal("New title", ValueOf(rows, "title"));
-        Assert.Equal(stored.TagsJson, ValueOf(rows, "tags"));
-        Assert.Equal(stored.DependenciesJson, ValueOf(rows, "dependencies"));
-    }
-
-    [Fact]
-    public async Task A_stale_or_already_decided_approve_writes_no_history()
-    {
-        var (item, _) = await CreateProposableItemAsync();
-        var staleId = await ProposeAsync(item.Id, new CreateEditProposalRequest { Title = "Proposed title" });
-        await _svc.UpdateAsync(item.Id, new UpdateWorkItemRequest { Description = "A human edit since" }, Ct);
-        var rejectedId = await ProposeAsync(item.Id, new CreateEditProposalRequest { Title = "Another title" });
-        await Proposals().RejectAsync(item.Id, rejectedId, "no", Ct);
-        var before = (await RowsAsync(item.Id)).Count;
-
-        Assert.Equal(EditProposalDecisionOutcome.Stale, (await Proposals().ApproveAsync(item.Id, staleId, Ct)).Outcome);
-        Assert.Equal(EditProposalDecisionOutcome.NotPending, (await Proposals().ApproveAsync(item.Id, rejectedId, Ct)).Outcome);
-
-        Assert.Equal(before, (await RowsAsync(item.Id)).Count);
-    }
-
-    [Fact]
-    public async Task An_approve_whose_history_insert_fails_leaves_the_item_unchanged()
-    {
-        var (item, _) = await CreateProposableItemAsync();
-        var proposalId = await ProposeAsync(item.Id, new CreateEditProposalRequest { Title = "New title" });
+        var item = await _svc.CreateAsync(new CreateWorkItemRequest { Title = "Old title", Description = "Body" }, Ct);
         var before = (await RowsAsync(item.Id)).Count;
 
         _failHistoryInsert.Armed = true;
-        await Record.ExceptionAsync(() => Proposals().ApproveAsync(item.Id, proposalId, Ct));
+        await Record.ExceptionAsync(() => _svc.UpdateAsync(
+            item.Id, new UpdateWorkItemRequest { Title = "New title", Expected = new ExpectedWorkItemDto { Title = "Old title", Description = "Body" } }, Ct));
         _failHistoryInsert.Armed = false;
 
         Assert.Equal("Old title", (await ReadItemAsync(item.Id)).Title);

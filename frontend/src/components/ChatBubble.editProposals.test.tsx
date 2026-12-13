@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test, vi } from "vite-plus/test";
 import { screen, fireEvent, waitFor, within, act } from "@testing-library/react";
-import type { ChatMessage, ChatSession, WorkItem, WorkItemEditProposal } from "../types";
+import type { AiRequest, ChatMessage, ChatSession, WorkItemEditProposal } from "../types";
 import {
   documentOrder,
   emitHubEvent,
@@ -76,10 +76,7 @@ afterEach(() => {
 describe("ChatBubble edit proposals", () => {
   test("the chat that made a proposal shows it in its transcript with a working Approve", async () => {
     workItemService.listEditProposalsFor.mockResolvedValue([proposal()]);
-    workItemService.approveEditProposal.mockResolvedValue({
-      proposal: proposal({ status: "Approved" }),
-      workItem: {} as WorkItem,
-    });
+    workItemService.approveEditProposal.mockResolvedValue({} as AiRequest);
 
     await openResumed(session());
 
@@ -95,9 +92,7 @@ describe("ChatBubble edit proposals", () => {
 
     fireEvent.click(within(transcript).getByRole("button", { name: "Approve" }));
 
-    await waitFor(() =>
-      expect(workItemService.approveEditProposal).toHaveBeenCalledWith("wi-9", "p-1"),
-    );
+    await waitFor(() => expect(workItemService.approveEditProposal).toHaveBeenCalledWith("p-1"));
   });
 
   test("each card sits after the reply of the turn that made it, and a decision does not move it", async () => {
@@ -120,10 +115,7 @@ describe("ChatBubble edit proposals", () => {
         p === pendingA ? { ...p, status: "Approved", decidedAt: "2026-09-26T12:00:00Z" } : p,
       ),
     );
-    workItemService.approveEditProposal.mockResolvedValue({
-      proposal: { ...pendingA, status: "Approved" },
-      workItem: {} as WorkItem,
-    });
+    workItemService.approveEditProposal.mockResolvedValue({} as AiRequest);
 
     await openResumed({
       ...session(),

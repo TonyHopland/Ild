@@ -416,9 +416,8 @@ public class LoopRunsController : ControllerBase
         if (run == null) return NotFound();
         if (run.Status == ILD.Data.Enums.LoopRunStatus.Running)
             return BadRequest(new { error = "Cannot delete a running loop. Cancel it first." });
-        if (User.Identity?.Name is not { Length: > 0 } username)
+        if (User.Identity?.Name is not { Length: > 0 })
             return Unauthorized();
-        var user = WorkItemActor.Human(username);
 
         // The row may only go once the git state it names is verifiably gone —
         // a deleted row would leave the leftovers orphaned with nothing
@@ -426,15 +425,8 @@ public class LoopRunsController : ControllerBase
         if (!await _runReclaimer.ReclaimLocalStateAsync(run))
             return Conflict(new { error = "Could not reclaim the run's worktree/branch; the run was not deleted. Retry, or check server logs." });
 
-        // Its pending edit proposals go with it, or nothing would ever decide them.
-        try
-        {
-            await _workItemManager.WithdrawPendingProposalsOfRunAsync(user, guid, cancellationToken);
-        }
-        catch (HttpRequestException ex)
-        {
-            return StatusCode(503, new { error = "WorkItemServer unreachable: the run's pending edit proposals could not be withdrawn, so the run was not deleted. Retry later.", detail = ex.Message });
-        }
+        // Its pending edit requests go with it, or nothing would ever decide them.
+        await _workItemManager.WithdrawPendingRequestsOfRunAsync(guid, cancellationToken);
 
         var deleted = await _workItemManager.DeleteRunAsync(guid);
         return deleted ? NoContent() : NotFound();

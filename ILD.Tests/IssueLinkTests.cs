@@ -1,5 +1,6 @@
 using System.Net;
 using ILD.Api.Controllers;
+using ILD.Api.Services;
 using ILD.Core.Services.Implementations;
 using ILD.Core.Services.Implementations.RemoteProviders;
 using ILD.Core.Services.Interfaces;
@@ -52,7 +53,8 @@ public sealed class IssueLinkTests : IDisposable
             new Mock<IRepositoryManager>().Object, _db.Providers, new Mock<IEventLogService>().Object, _db.LoopRuns,
             _db.ServerClient, _db.ServerOptions, TestActors.Instance, runHost: LocalRunHost.Shared, issueLinks: _links,
             notifier: _notifier.Object);
-        _requests = new RequestService(_requestStore, events, _manager, tracker);
+        _requests = new RequestService(
+            _requestStore, events, _manager, tracker, new Mock<IGlobalVariableStore>().Object, new Mock<ILoopTemplateManager>().Object, _db.LoopRuns);
     }
 
     public void Dispose() => _db.Dispose();
@@ -150,88 +152,91 @@ public sealed class IssueLinkTests : IDisposable
         Assert.Equal(RequestStates.Stale, (await StoredAsync(proposed.Id)).State);
     }
 
-    // ---- edit proposals that carry the link ----
+    // ---- edit requests that carry the link ----
 
-    private async Task<RemoteWorkItemEditProposal> ProposeEditAsync(string id, string? issueUrl, string? title = null)
+
+    private async Task<Request> AskEditAsync(string id, string? issueUrl, string? title = null)
     {
-        var result = await _manager.ProposeEditAsync(TestActors.Human, id, new RemoteCreateEditProposalRequest { LinkedIssueUrl = issueUrl, Title = title, CreatedByLoopRunId = _runId }, Ct);
-        Assert.Equal(EditProposalCreateOutcome.Created, result.Outcome);
-        return result.Proposal!;
+        var item = await ReadAsync(id);
+        var payload = new RequestPayloads.WorkItemEdit(title, null, null, null, null, null, issueUrl, null, null, null);
+        var snapshot = new RequestPayloads.WorkItemEditSnapshot(
+            item.Title, item.Description, item.Tags.ToList(), item.BranchNameOverride, item.BaseBranchOverride, item.UseExistingBranch, item.IssueUrl, null);
+        var created = await _requests.CreateAsync(new NewRequest(
+            RequestKinds.WorkItemEdit, id, RequestTargets.WorkItemEdit(id), payload.ToJson(), snapshot.ToJson(),
+            RequesterKinds.Run, _runId, null), Ct);
+        return created.Request!;
     }
 
     [Fact]
-    public async Task A_proposal_that_only_changes_the_link_shows_the_old_and_new_url_and_applies_on_approval()
+    public async Task An_edit_request_that_only_changes_the_link_applies_on_approval()
     {
         var id = await CreateAsync(Linked);
 
-        var proposal = await ProposeEditAsync(id, Other);
+        var request = await AskEditAsync(id, Other);
 
-        var listed = Assert.Single((await _manager.ListEditProposalsAsync(id, Ct))!);
-        Assert.Equal((Other, Linked), (listed.Proposed.LinkedIssueUrl, listed.Snapshot.LinkedIssueUrl));
         Assert.Equal(Linked, (await ReadAsync(id)).IssueUrl);
+        var approval = await _requests.ApproveAsync(request.Id, TestActors.Human, Ct);
 
-        var approval = await _manager.ApproveEditProposalAsync(TestActors.Human, id, proposal.Id, Ct);
-
-        Assert.Equal(EditProposalDecisionOutcome.Applied, approval.Outcome);
+        Assert.Equal(RequestDecisionOutcome.Approved, approval.Outcome);
         Assert.Equal(Other, (await ReadAsync(id)).IssueUrl);
     }
 
     [Fact]
-    public async Task A_proposal_that_unlinks_applies_with_the_other_fields_it_carries()
+    public async Task An_edit_request_that_unlinks_applies_with_the_other_fields_it_carries()
     {
         var id = await CreateAsync(Linked);
-        var proposal = await ProposeEditAsync(id, "", title: "Retitled");
+        var request = await AskEditAsync(id, "", title: "Retitled");
 
-        var approval = await _manager.ApproveEditProposalAsync(TestActors.Human, id, proposal.Id, Ct);
+        var approval = await _requests.ApproveAsync(request.Id, TestActors.Human, Ct);
 
-        Assert.Equal(EditProposalDecisionOutcome.Applied, approval.Outcome);
+        Assert.Equal(RequestDecisionOutcome.Approved, approval.Outcome);
         var view = await ReadAsync(id);
         Assert.Equal(("Retitled", null), (view.Title, view.IssueUrl));
     }
 
     [Fact]
-    public async Task A_link_a_human_changed_since_the_proposal_makes_it_stale_and_applies_none_of_it()
+    public async Task A_link_a_human_changed_since_the_request_makes_it_stale_and_applies_none_of_it()
     {
         var id = await CreateAsync(Linked);
-        var proposal = await ProposeEditAsync(id, Other, title: "Retitled");
+        var request = await AskEditAsync(id, Other, title: "Retitled");
         await _manager.UpdateAsync(TestActors.Human, id, "Fix it", "body", issueUrl: "https://github.com/o/tracker/issues/99");
 
-        var approval = await _manager.ApproveEditProposalAsync(TestActors.Human, id, proposal.Id, Ct);
+        var approval = await _requests.ApproveAsync(request.Id, TestActors.Human, Ct);
 
-        Assert.Equal(EditProposalDecisionOutcome.Stale, approval.Outcome);
-        Assert.Equal(RemoteEditProposalStatus.Stale, approval.Proposal!.Status);
+        Assert.Equal(RequestDecisionOutcome.Stale, approval.Outcome);
+        Assert.Equal(RequestStates.Stale, (await StoredAsync(request.Id)).State);
         var view = await ReadAsync(id);
         Assert.Equal(("Fix it", "https://github.com/o/tracker/issues/99"), (view.Title, view.IssueUrl));
     }
 
     [Fact]
-    public async Task A_field_a_human_changed_since_the_proposal_leaves_the_link_alone_too()
+    public async Task A_field_a_human_changed_since_the_request_leaves_the_link_alone_too()
     {
         var id = await CreateAsync(Linked);
-        var proposal = await ProposeEditAsync(id, Other, title: "Retitled");
+        var request = await AskEditAsync(id, Other, title: "Retitled");
         await _manager.UpdateAsync(TestActors.Human, id, "Human title", "body");
 
-        var approval = await _manager.ApproveEditProposalAsync(TestActors.Human, id, proposal.Id, Ct);
+        var approval = await _requests.ApproveAsync(request.Id, TestActors.Human, Ct);
 
-        Assert.Equal(EditProposalDecisionOutcome.Stale, approval.Outcome);
+        Assert.Equal(RequestDecisionOutcome.Stale, approval.Outcome);
         Assert.Equal(Linked, (await ReadAsync(id)).IssueUrl);
     }
 
     [Fact]
-    public async Task A_proposed_url_that_is_no_longer_on_the_repositorys_provider_is_refused_and_stays_pending()
+    public async Task A_requested_url_that_is_no_longer_on_the_repositorys_provider_is_refused_and_stays_pending()
     {
         var id = await CreateAsync(Linked);
-        var proposal = await ProposeEditAsync(id, Other);
+        var request = await AskEditAsync(id, Other);
         var provider = _db.Context.RemoteProviders.Single();
         provider.Url = "https://ghe.example";
         _db.Context.Repositories.Single().CloneUrl = "https://ghe.example/o/r.git";
         await _db.Context.SaveChangesAsync(Ct);
 
-        var approval = await _manager.ApproveEditProposalAsync(TestActors.Human, id, proposal.Id, Ct);
+        var approval = await _requests.ApproveAsync(request.Id, TestActors.Human, Ct);
 
-        Assert.Equal(EditProposalDecisionOutcome.Refused, approval.Outcome);
+        Assert.Equal(RequestDecisionOutcome.StillPending, approval.Outcome);
         Assert.Contains("main-repo", approval.Error);
-        Assert.Equal(RemoteEditProposalStatus.Pending, (await _manager.ListEditProposalsAsync(id, Ct))!.Single().Status);
+        Assert.Equal(RequestStates.Pending, (await StoredAsync(request.Id)).State);
         Assert.Equal(Linked, (await ReadAsync(id)).IssueUrl);
     }
 
@@ -364,7 +369,8 @@ public sealed class IssueLinkTests : IDisposable
         var racing = new ClaimedAfterRead(_requestStore, "the other approver");
         var service = new RequestService(
             racing, new RequestEvents(_requestStore, _notifier.Object), _manager,
-            new IssueTracker(_db.Providers, [new GitHubRemoteGitProviderAdapter()], new HttpClient(_http)));
+            new IssueTracker(_db.Providers, [new GitHubRemoteGitProviderAdapter()], new HttpClient(_http)),
+            new Mock<IGlobalVariableStore>().Object, new Mock<ILoopTemplateManager>().Object, _db.LoopRuns);
 
         var decision = await service.ApproveAsync(request.Id, TestActors.Human, Ct);
 
@@ -377,6 +383,8 @@ public sealed class IssueLinkTests : IDisposable
     /// <summary>Hands out the request as it was, then lets another approver claim it before the caller does.</summary>
     private sealed class ClaimedAfterRead(RequestStore inner, string rival) : IRequestStore
     {
+        public Task<IReadOnlyList<Guid>> ImportAsync(IReadOnlyList<Request> requests, CancellationToken ct) => inner.ImportAsync(requests, ct);
+
         public async Task<Request?> GetAsync(Guid id, CancellationToken ct)
         {
             var seen = await inner.GetAsync(id, ct);
@@ -402,7 +410,7 @@ public sealed class IssueLinkTests : IDisposable
     public async Task Approving_a_link_proposal_asks_the_provider_once_and_the_server_applies_the_link_with_the_other_fields()
     {
         var id = await CreateAsync(Linked);
-        var proposal = await ProposeEditAsync(id, Other, title: "Retitled");
+        var proposal = await AskEditAsync(id, Other, title: "Retitled");
         var reads = 0;
         _http.MapUrl(u => u.EndsWith("/issues/13", StringComparison.Ordinal),
             _ => new HttpResponseMessage(++reads == 1 ? HttpStatusCode.OK : HttpStatusCode.NotFound)
@@ -410,9 +418,9 @@ public sealed class IssueLinkTests : IDisposable
                 Content = new StringContent("""{"number":13,"state":"open"}"""),
             }, HttpMethod.Get);
 
-        var approval = await _manager.ApproveEditProposalAsync(TestActors.Human, id, proposal.Id, Ct);
+        var approval = await _requests.ApproveAsync(proposal.Id, TestActors.Human, Ct);
 
-        Assert.Equal(EditProposalDecisionOutcome.Applied, approval.Outcome);
+        Assert.Equal(RequestDecisionOutcome.Approved, approval.Outcome);
         Assert.Equal(1, reads);
         var view = await ReadAsync(id);
         Assert.Equal(("Retitled", Other), (view.Title, view.IssueUrl));
@@ -460,7 +468,7 @@ public sealed class IssueLinkTests : IDisposable
     // ---- the people's side of comment requests ----
 
     private RequestsController Decisions()
-        => new(_requests, _requestStore)
+        => new(_requests, _requestStore, _db.LoopRuns, new RequestViewer(_db.Context, _db.LoopTemplates, _manager))
         {
             ControllerContext = new Microsoft.AspNetCore.Mvc.ControllerContext
             {
@@ -483,11 +491,11 @@ public sealed class IssueLinkTests : IDisposable
         var request = await AskAsync(id, "text", run: _runId);
         var controller = Decisions();
 
-        Assert.IsType<Microsoft.AspNetCore.Mvc.BadRequestObjectResult>(await controller.List(null, null, null, null, null, Ct));
-        Assert.IsType<Microsoft.AspNetCore.Mvc.BadRequestObjectResult>(await controller.List(id, null, null, "Nonsense", null, Ct));
-        var listed = Body(await controller.List(id, null, null, "pending", RequestKinds.IssueComment, Ct));
+        Assert.IsType<Microsoft.AspNetCore.Mvc.BadRequestObjectResult>(await controller.List(null, null, null, null, null, null, Ct));
+        Assert.IsType<Microsoft.AspNetCore.Mvc.BadRequestObjectResult>(await controller.List(id, null, null, "Nonsense", null, null, Ct));
+        var listed = Body(await controller.List(id, null, null, "pending", RequestKinds.IssueComment, null, Ct));
         Assert.Equal("text", Assert.Single(listed.EnumerateArray()).GetProperty("payload").GetProperty("body").GetString());
-        Assert.Single(Body(await controller.List(null, null, null, "pending", null, Ct)).EnumerateArray());
+        Assert.Single(Body(await controller.List(null, null, null, "pending", null, null, Ct)).EnumerateArray());
 
         var approved = Body(await controller.Approve(request.Id, Ct));
         Assert.Equal("ada", approved.GetProperty("decidedBy").GetProperty("name").GetString());
@@ -530,11 +538,11 @@ public sealed class IssueLinkTests : IDisposable
     {
         var id = await CreateAsync(Linked);
         var comment = await AskAsync(id, "about the old link", run: _runId);
-        var proposal = await ProposeEditAsync(id, Other);
+        var proposal = await AskEditAsync(id, Other);
 
-        var approval = await _manager.ApproveEditProposalAsync(TestActors.Human, id, proposal.Id, Ct);
+        var approval = await _requests.ApproveAsync(proposal.Id, TestActors.Human, Ct);
 
-        Assert.Equal(EditProposalDecisionOutcome.Applied, approval.Outcome);
+        Assert.Equal(RequestDecisionOutcome.Approved, approval.Outcome);
         Assert.Equal(RequestStates.Stale, (await StoredAsync(comment.Id)).State);
         Assert.Equal(0, (await ReadAsync(id)).PendingIssueCommentProposalCount);
         var next = await AskAsync(id, "about the new one", run: _runId);
@@ -580,16 +588,16 @@ public sealed class IssueLinkTests : IDisposable
     public async Task An_invalid_proposed_url_on_an_item_whose_fields_changed_is_stale_not_refused()
     {
         var id = await CreateAsync(Linked);
-        var proposal = await ProposeEditAsync(id, Other, title: "Retitled");
+        var proposal = await AskEditAsync(id, Other, title: "Retitled");
         await _manager.UpdateAsync(TestActors.Human, id, "Changed by a person", "body");
         _db.Context.RemoteProviders.Single().Url = "https://ghe.example";
         _db.Context.Repositories.Single().CloneUrl = "https://ghe.example/o/r.git";
         await _db.Context.SaveChangesAsync(Ct);
 
-        var approval = await _manager.ApproveEditProposalAsync(TestActors.Human, id, proposal.Id, Ct);
+        var approval = await _requests.ApproveAsync(proposal.Id, TestActors.Human, Ct);
 
-        Assert.Equal(EditProposalDecisionOutcome.Stale, approval.Outcome);
-        Assert.Equal(RemoteEditProposalStatus.Stale, (await _manager.ListEditProposalsAsync(id, Ct))!.Single().Status);
+        Assert.Equal(RequestDecisionOutcome.Stale, approval.Outcome);
+        Assert.Equal(RequestStates.Stale, (await StoredAsync(proposal.Id)).State);
         Assert.Equal(("Changed by a person", Linked), ((await ReadAsync(id)).Title, (await ReadAsync(id)).IssueUrl));
     }
 

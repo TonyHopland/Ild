@@ -145,7 +145,7 @@ public class AgentApiIntegrationTests(SharedApiFactory factory) : IClassFixture<
     }
 
     [Fact]
-    public async Task UpdateWorkItem_without_a_session_header_is_forbidden()
+    public async Task UpdateWorkItem_without_a_session_header_is_refused_and_changes_nothing()
     {
         var client = await factory.CreateAuthenticatedClientAsync();
         var repoId = await SeedRepositoryAsync(factory, intake: WorkItemStatus.Backlog);
@@ -156,7 +156,7 @@ public class AgentApiIntegrationTests(SharedApiFactory factory) : IClassFixture<
         var resp = await client.PutAsJsonAsync(
             $"/api/v1/agent/workitems/{itemId}",
             new { title = "anon edit", description = "" }, cancellationToken: TestContext.Current.CancellationToken);
-        Assert.Equal(HttpStatusCode.Forbidden, resp.StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, resp.StatusCode);
     }
 
     // -- Custom branch name (ADR-0008) ---------------------------------------

@@ -18,7 +18,7 @@ afterEach(() => {
 });
 
 describe("useEditProposals for a work item", () => {
-  test("re-reads on a hint for that item only", async () => {
+  test("re-reads on an edit request hint for that item only", async () => {
     const hub = fakeHub("connected");
     routeHubs(signalRHook, { "/hubs/work-item": hub, "/hubs/chat": fakeHub("connected") });
     let onServer = [makeEditProposal()];
@@ -34,16 +34,25 @@ describe("useEditProposals for a work item", () => {
     const readsAfterMount = list.mock.calls.length;
 
     onServer = [makeEditProposal({ status: "Approved" })];
-    await hub.emit("WorkItemEditProposalsChanged", { workItemId: "wi-other" });
+    await hub.emit("RequestCreated", {
+      requestId: "r-1",
+      kind: "workItemEdit",
+      workItemId: "wi-other",
+    });
     expect(list).toHaveBeenCalledTimes(readsAfterMount);
 
-    await hub.emit("WorkItemEditProposalsChanged", { workItemId: "wi-1" });
+    await hub.emit("RequestCreated", {
+      requestId: "r-1",
+      kind: "workItemEdit",
+      workItemId: "wi-1",
+    });
     await waitFor(() => expect(result.current.proposals?.[0]?.status).toBe("Approved"));
   });
 });
 
+// A request names the item it edits, not the one whose run asked, so a requesting item re-reads on any edit request.
 describe("useEditProposals for a requesting work item", () => {
-  test("reads what the item's runs proposed, joins the work-item hub first, and re-reads on a work-item hint for it only", async () => {
+  test("reads what the item's runs proposed, joins the work-item hub first, and re-reads on an edit request hint for any item", async () => {
     const itemHub = fakeHub("connected");
     const chatHub = fakeHub("connected");
     routeHubs(signalRHook, { "/hubs/work-item": itemHub, "/hubs/chat": chatHub });
@@ -66,11 +75,20 @@ describe("useEditProposals for a requesting work item", () => {
     const readsAfterMount = list.mock.calls.length;
 
     onServer = [makeEditProposal({ workItemId: "wi-2", status: "Stale" })];
-    await itemHub.emit("WorkItemEditProposalsChanged", { workItemId: "wi-2" });
-    await chatHub.emit("ChatEditProposalsChanged", { chatSessionId: "wi-1" });
+    await itemHub.emit("RequestCreated", {
+      requestId: "r-1",
+      kind: "issueComment",
+      workItemId: "wi-2",
+    });
+    expect(chatHub.invoke).not.toHaveBeenCalled();
     expect(list).toHaveBeenCalledTimes(readsAfterMount);
 
-    await itemHub.emit("WorkItemEditProposalsChanged", { workItemId: "wi-1" });
+    await itemHub.emit("RequestDecided", {
+      requestId: "r-1",
+      kind: "workItemEdit",
+      workItemId: "wi-2",
+      state: "stale",
+    });
     await waitFor(() => expect(result.current.proposals?.[0]?.status).toBe("Stale"));
   });
 });

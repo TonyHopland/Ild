@@ -2,7 +2,7 @@ import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, fn, spyOn, userEvent, waitFor, within } from "storybook/test";
 import EditProposalCard from "./EditProposalCard";
 import { workItemService } from "../services/auth";
-import type { WorkItem, WorkItemEditProposal } from "../types";
+import type { AiRequest, WorkItemEditProposal } from "../types";
 
 const proposal: WorkItemEditProposal = {
   id: "p-1",
@@ -30,11 +30,8 @@ const meta = {
   args: { proposal, onSettled: fn() },
   // The card approves and rejects through the work-item service; the spies stand in for the server.
   beforeEach: () => {
-    spyOn(workItemService, "approveEditProposal").mockResolvedValue({
-      proposal,
-      workItem: {} as WorkItem,
-    });
-    spyOn(workItemService, "rejectEditProposal").mockResolvedValue(proposal);
+    spyOn(workItemService, "approveEditProposal").mockResolvedValue({} as AiRequest);
+    spyOn(workItemService, "rejectEditProposal").mockResolvedValue({} as AiRequest);
   },
   decorators: [(Story) => <div style={{ maxWidth: 560 }}>{Story()}</div>],
 } satisfies Meta<typeof EditProposalCard>;
@@ -56,6 +53,6 @@ export const Approve: Story = {
   play: async ({ canvasElement, args }) => {
     await userEvent.click(within(canvasElement).getByRole("button", { name: "Approve" }));
     await waitFor(() => expect(args.onSettled).toHaveBeenCalledOnce());
-    await expect(workItemService.approveEditProposal).toHaveBeenCalledWith("wi-12", "p-1");
+    await expect(workItemService.approveEditProposal).toHaveBeenCalledWith("p-1");
   },
 };

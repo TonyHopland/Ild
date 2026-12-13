@@ -32,8 +32,6 @@ public sealed class ChatControlTests : IDisposable
     private ChatService NewService(AppDbContext? context = null, IAgentAdapter? adapter = null, Exception? readFails = null)
     {
         var workItems = new Mock<IWorkItemManager>();
-        workItems.Setup(w => w.QueryEditProposalsAsync(It.IsAny<ILD.Core.Services.Remote.RemoteEditProposalQuery>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync([]);
         workItems.Setup(w => w.GetWorkItemAsync(It.IsAny<string>()))
             .ReturnsAsync((string id) => readFails is null ? (ExistingItems.Contains(id) ? new WorkItemView { Id = id, Title = $"Title {id}" } : null) : throw readFails);
         var registry = Mock.Of<IAgentAdapterRegistry>(r =>

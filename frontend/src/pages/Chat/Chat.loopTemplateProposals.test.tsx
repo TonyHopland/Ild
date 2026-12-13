@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vite-plus/test";
 import { render, screen, cleanup } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router";
-import type { AiProvider, ChatMessage, ChatSession, User } from "../../types";
+import type { AiProvider, ChatMessage, ChatSession, LoopTemplateProposal, User } from "../../types";
 
 const { chatService, aiProviderService, workItemService, authService } = vi.hoisted(() => ({
   chatService: {
@@ -52,6 +52,7 @@ import {
   signalRHub,
   stubFetch,
 } from "../../test-support";
+import { requestOfLoopTemplate } from "../../test-support.requests";
 import { WorkItemHubProvider } from "../../hooks/useWorkItemHub";
 
 const user: User = { id: "1", username: "test", createdAt: "" };
@@ -111,8 +112,8 @@ function proposal(rationale: string, anchor: number | null, createdAt: string) {
   });
 }
 
-/** What GET /loop-template-proposals?chatSessionId=s1 answers; a test changes it. */
-let served: unknown[] = [];
+/** What GET /requests?kind=loopTemplate&chatSessionId=s1 answers; a test changes it. */
+let served: LoopTemplateProposal[] = [];
 const askedFor: (string | null)[] = [];
 
 beforeEach(() => {
@@ -133,9 +134,13 @@ beforeEach(() => {
   authService.getUser.mockReturnValue(user);
   authService.getMe.mockResolvedValue(user);
   stubFetch((call) => {
-    if (call.path !== "/api/v1/loop-template-proposals") throw new Error("offline");
+    if (call.path !== "/api/v1/requests") throw new Error("offline");
+    if (call.query.get("kind") !== "loopTemplate") return reply(200, []);
     askedFor.push(call.query.get("chatSessionId"));
-    return reply(200, call.query.get("chatSessionId") === "s1" ? served : []);
+    return reply(
+      200,
+      call.query.get("chatSessionId") === "s1" ? served.map((p) => requestOfLoopTemplate(p)) : [],
+    );
   });
 });
 
@@ -193,7 +198,11 @@ describe("loop template proposals in a chat", () => {
     expect(screen.getAllByRole("button", { name: "Approve and save" })).toHaveLength(2);
 
     served = [...served, proposal("Made just now", 3, "2026-09-26T10:40:00Z")];
-    await signalRHub.emit("ChatLoopTemplateProposalsChanged", { chatSessionId: "s1" });
+    await signalRHub.emit("RequestCreated", {
+      requestId: "r-1",
+      kind: "loopTemplate",
+      workItemId: null,
+    });
 
     await screen.findByText("Made just now", { exact: false });
   });

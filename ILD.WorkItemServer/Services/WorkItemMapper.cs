@@ -62,8 +62,7 @@ internal static class WorkItemMapper
         => w.TagsJson = SerializeTags(tags);
 
     /// <summary>
-    /// The serialized column value, for an edit proposal: it holds proposed tags
-    /// in the column's own form and approving writes them straight to the row.
+    /// The serialized column value for a tag list.
     /// </summary>
     public static string SerializeTags(IReadOnlyList<string> tags)
         => JsonSerializer.Serialize(tags, JsonOpts);
@@ -73,10 +72,7 @@ internal static class WorkItemMapper
 
     /// <summary>
     /// A list of work item ids in the form <see cref="WorkItem.DependenciesJson"/>
-    /// stores. Used for the item's own dependency list, and separately for each
-    /// edit proposal column that holds ids (the additions, the removals and the
-    /// snapshot set), so an approve can compare against and write the item's
-    /// column directly.
+    /// stores.
     /// </summary>
     public static string SerializeDependencies(IReadOnlyList<string> deps)
         => JsonSerializer.Serialize(deps, JsonOpts);

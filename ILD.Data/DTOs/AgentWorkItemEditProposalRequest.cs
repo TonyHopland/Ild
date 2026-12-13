@@ -4,7 +4,7 @@ namespace ILD.Data.DTOs;
 
 /// <summary>
 /// Request body for the agent-scoped propose-edit endpoint
-/// (<c>POST /api/v1/agent/workitems/{id}/edit-proposals</c>). Every field is
+/// (<c>POST /api/v1/agent/workitems/{id}/edit-requests</c>). Every field is
 /// optional and only the ones sent are proposed: a field left out (or null) is
 /// not a change, and an empty branch override is a proposal to clear it. At
 /// least one of the five fields or the two dependency lists must be sent.

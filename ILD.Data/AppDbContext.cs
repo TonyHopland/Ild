@@ -55,10 +55,7 @@ public class AppDbContext : DbContext
     public DbSet<PackageFeed> PackageFeeds => Set<PackageFeed>();
     public DbSet<RepositoryPackageFeed> RepositoryPackageFeeds => Set<RepositoryPackageFeed>();
     public DbSet<GlobalVariable> GlobalVariables => Set<GlobalVariable>();
-    public DbSet<GlobalVariableProposal> GlobalVariableProposals => Set<GlobalVariableProposal>();
-    public DbSet<HumanInputProposal> HumanInputProposals => Set<HumanInputProposal>();
     public DbSet<Request> Requests => Set<Request>();
-    public DbSet<LoopTemplateProposal> LoopTemplateProposals => Set<LoopTemplateProposal>();
     public DbSet<CheckExecution> CheckExecutions => Set<CheckExecution>();
     public DbSet<CheckTestResult> CheckTestResults => Set<CheckTestResult>();
 
@@ -523,47 +520,6 @@ public class AppDbContext : DbContext
             e.HasIndex(g => g.NormalizedName).IsUnique();
         });
 
-        modelBuilder.Entity<GlobalVariableProposal>(e =>
-        {
-            e.HasIndex(p => p.NormalizedName);
-            e.HasIndex(p => p.CreatedByLoopRunId);
-            e.HasIndex(p => p.CreatedByChatSessionId);
-            e.HasIndex(p => p.CreatedByExternalGrantId);
-            // One pending suggestion per source per variable, enforced where the
-            // race is: two suggestions that both pass the supersede step must not
-            // both stay pending. The filter is GlobalVariableProposalStatus.Pending (0).
-            e.HasIndex(p => new { p.CreatedByLoopRunId, p.NormalizedName }, "IX_GlobalVariableProposals_LoopRun_Pending")
-                .IsUnique()
-                .HasFilter("\"Status\" = 0");
-            e.HasIndex(p => new { p.CreatedByChatSessionId, p.NormalizedName }, "IX_GlobalVariableProposals_ChatSession_Pending")
-                .IsUnique()
-                .HasFilter("\"Status\" = 0");
-            e.HasIndex(p => new { p.CreatedByExternalGrantId, p.NormalizedName }, "IX_GlobalVariableProposals_Grant_Pending")
-                .IsUnique()
-                .HasFilter("\"Status\" = 0");
-        });
-
-        modelBuilder.Entity<HumanInputProposal>(e =>
-        {
-            e.HasIndex(p => p.WorkItemId);
-            e.HasIndex(p => p.RunNodeId);
-            e.HasIndex(p => p.CreatedByLoopRunId);
-            e.HasIndex(p => p.CreatedByChatSessionId);
-            e.HasIndex(p => p.CreatedByExternalGrantId);
-            // One pending suggestion per source per work item, enforced where the
-            // race is: two suggestions that both pass the supersede step must not
-            // both stay pending. The filter is HumanInputProposalStatus.Pending (0).
-            e.HasIndex(p => new { p.CreatedByLoopRunId, p.WorkItemId }, "IX_HumanInputProposals_LoopRun_Pending")
-                .IsUnique()
-                .HasFilter("\"Status\" = 0");
-            e.HasIndex(p => new { p.CreatedByChatSessionId, p.WorkItemId }, "IX_HumanInputProposals_ChatSession_Pending")
-                .IsUnique()
-                .HasFilter("\"Status\" = 0");
-            e.HasIndex(p => new { p.CreatedByExternalGrantId, p.WorkItemId }, "IX_HumanInputProposals_Grant_Pending")
-                .IsUnique()
-                .HasFilter("\"Status\" = 0");
-        });
-
         modelBuilder.Entity<Request>(e =>
         {
             e.HasIndex(r => r.WorkItemId);
@@ -573,26 +529,6 @@ public class AppDbContext : DbContext
             e.HasIndex(r => new { r.RequesterKind, r.RequesterId, r.TargetKey }, "IX_Requests_Requester_Target_Pending")
                 .IsUnique()
                 .HasFilter("\"State\" = 'pending'");
-        });
-
-        modelBuilder.Entity<LoopTemplateProposal>(e =>
-        {
-            e.HasIndex(p => p.LoopTemplateId);
-            e.HasIndex(p => p.CreatedByLoopRunId);
-            e.HasIndex(p => p.CreatedByChatSessionId);
-            e.HasIndex(p => p.CreatedByExternalGrantId);
-            // One pending proposal per source per template, enforced where the
-            // race is: two proposals that both pass the supersede step must not
-            // both stay pending. The filter is LoopTemplateProposalStatus.Pending (0).
-            e.HasIndex(p => new { p.CreatedByLoopRunId, p.LoopTemplateId }, "IX_LoopTemplateProposals_LoopRun_Pending")
-                .IsUnique()
-                .HasFilter("\"Status\" = 0");
-            e.HasIndex(p => new { p.CreatedByChatSessionId, p.LoopTemplateId }, "IX_LoopTemplateProposals_ChatSession_Pending")
-                .IsUnique()
-                .HasFilter("\"Status\" = 0");
-            e.HasIndex(p => new { p.CreatedByExternalGrantId, p.LoopTemplateId }, "IX_LoopTemplateProposals_Grant_Pending")
-                .IsUnique()
-                .HasFilter("\"Status\" = 0");
         });
     }
 

@@ -14,7 +14,10 @@ export interface ProposalCountKind<T> {
   key: string;
   read: () => Promise<T>;
   empty: T;
-  hint: SignalREventName;
+  /** The board events that make it read again. */
+  hints: SignalREventName[];
+  /** Whether a hint's payload is about this kind; every hint is by default. */
+  matches?: (payload: unknown) => boolean;
 }
 
 interface CountView<T> {
@@ -35,7 +38,9 @@ interface Reader {
  * on the app's shared work-item hub.
  */
 export function usePendingProposalCount<T>(kind: ProposalCountKind<T>): T {
-  const { key, hint } = kind;
+  const { key } = kind;
+  // A kind written inline has a new array every render; the events it names are what matters.
+  const hintNames = kind.hints.join(",");
   const kindRef = useLatest(kind);
   const connection = useSharedWorkItemHub();
   const { on, off } = connection;
@@ -70,9 +75,15 @@ export function usePendingProposalCount<T>(kind: ProposalCountKind<T>): T {
   useJoinThenRefresh(connection, null, refresh);
 
   useEffect(() => {
-    on(hint, refresh);
-    return () => off(hint, refresh);
-  }, [on, off, hint, refresh]);
+    const onHint = (message: { payload: unknown }) => {
+      if (kindRef.current.matches?.(message.payload) ?? true) refresh();
+    };
+    const hints = hintNames.split(",") as SignalREventName[];
+    for (const hint of hints) on(hint, onHint);
+    return () => {
+      for (const hint of hints) off(hint, onHint);
+    };
+  }, [on, off, hintNames, kindRef, refresh]);
 
   return view?.key === key ? view.count : kind.empty;
 }

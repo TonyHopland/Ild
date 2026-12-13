@@ -4,7 +4,7 @@ using ILD.Data.Entities;
 namespace ILD.Data.DTOs;
 
 /// <summary>
-/// Request body for <c>POST /api/v1/agent/global-variables/proposals</c>: a
+/// Request body for <c>POST /api/v1/agent/global-variables/requests</c>: a
 /// suggested whole new value for a global variable, which a name no variable
 /// has suggests creating. Suggesting applies nothing — a human approves or
 /// rejects each suggestion.
@@ -17,6 +17,6 @@ public class AgentGlobalVariableProposalRequest
     public string? Value { get; set; }
 
     /// <summary>Why the agent suggests it, shown to the human deciding.</summary>
-    [StringLength(GlobalVariableProposal.MaxRationaleLength)]
+    [StringLength(Request.MaxRationaleLength)]
     public string? Rationale { get; set; }
 }

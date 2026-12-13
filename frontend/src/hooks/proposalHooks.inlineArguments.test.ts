@@ -24,6 +24,8 @@ function sharedHub(): FakeHub {
   return hub;
 }
 
+const created = { requestId: "r-1", kind: "loopTemplate", workItemId: null };
+
 afterEach(() => {
   vi.restoreAllMocks();
 });
@@ -39,12 +41,12 @@ describe("passed inline, every render", () => {
           key: "loop-template",
           read: () => read(),
           empty: {},
-          hint: "LoopTemplateProposalsChanged",
+          hints: ["RequestCreated"],
         }),
       { wrapper: WorkItemHubProvider },
     );
     await waitFor(() => expect(result.current).toEqual({ "tpl-1": 2 }));
-    const listening = [...(hub.handlers.LoopTemplateProposalsChanged ?? [])];
+    const listening = [...(hub.handlers.RequestCreated ?? [])];
     rerender();
     rerender();
     await settle();
@@ -52,9 +54,9 @@ describe("passed inline, every render", () => {
     expect(hub.invoke).toHaveBeenCalledTimes(1);
     expect(read).toHaveBeenCalledTimes(1);
     expect(result.current).toEqual({ "tpl-1": 2 });
-    expect([...(hub.handlers.LoopTemplateProposalsChanged ?? [])]).toEqual(listening);
+    expect([...(hub.handlers.RequestCreated ?? [])]).toEqual(listening);
 
-    await hub.emit("LoopTemplateProposalsChanged", { templateId: "tpl-1" });
+    await hub.emit("RequestCreated", created);
     await settle();
     expect(read).toHaveBeenCalledTimes(2);
   });
@@ -69,7 +71,7 @@ describe("passed inline, every render", () => {
           {
             key: "loop-template",
             read: () => read(),
-            hint: () => boardHint("LoopTemplateProposalsChanged"),
+            hint: () => boardHint("RequestCreated"),
           },
           "template",
           "tpl-1",
@@ -77,7 +79,7 @@ describe("passed inline, every render", () => {
       { wrapper: WorkItemHubProvider },
     );
     await waitFor(() => expect(result.current.proposals?.map((p) => p.id)).toEqual(["p-1"]));
-    const listening = [...(hub.handlers.LoopTemplateProposalsChanged ?? [])];
+    const listening = [...(hub.handlers.RequestCreated ?? [])];
     rerender();
     rerender();
     await settle();
@@ -85,9 +87,9 @@ describe("passed inline, every render", () => {
     expect(hub.invoke).toHaveBeenCalledTimes(1);
     expect(read).toHaveBeenCalledTimes(1);
     expect(result.current.proposals?.map((p) => p.id)).toEqual(["p-1"]);
-    expect([...(hub.handlers.LoopTemplateProposalsChanged ?? [])]).toEqual(listening);
+    expect([...(hub.handlers.RequestCreated ?? [])]).toEqual(listening);
 
-    await hub.emit("LoopTemplateProposalsChanged", { templateId: "tpl-1" });
+    await hub.emit("RequestCreated", created);
     await settle();
     expect(read).toHaveBeenCalledTimes(2);
   });
@@ -102,13 +104,13 @@ describe("another kind for the same target", () => {
       key: "loop-template",
       read: () => readTemplates(),
       empty: 0,
-      hint: "LoopTemplateProposalsChanged",
+      hints: ["RequestCreated"],
     };
     const variables: ProposalCountKind<number> = {
       key: "global-variable",
       read: () => readVariables(),
       empty: 0,
-      hint: "GlobalVariableProposalsChanged",
+      hints: ["RequestDecided"],
     };
 
     const { result, rerender } = renderHook(({ kind }) => usePendingProposalCount(kind), {
@@ -116,17 +118,17 @@ describe("another kind for the same target", () => {
       initialProps: { kind: templates },
     });
     await waitFor(() => expect(result.current).toBe(2));
-    expect(hub.handlers.LoopTemplateProposalsChanged?.size).toBe(1);
+    expect(hub.handlers.RequestCreated?.size).toBe(1);
 
     rerender({ kind: variables });
     await waitFor(() => expect(result.current).toBe(5));
 
     expect(readVariables).toHaveBeenCalledTimes(1);
-    expect(hub.handlers.LoopTemplateProposalsChanged?.size ?? 0).toBe(0);
-    expect(hub.handlers.GlobalVariableProposalsChanged?.size).toBe(1);
+    expect(hub.handlers.RequestCreated?.size ?? 0).toBe(0);
+    expect(hub.handlers.RequestDecided?.size).toBe(1);
 
-    await hub.emit("LoopTemplateProposalsChanged", { templateId: "tpl-1" });
-    await hub.emit("GlobalVariableProposalsChanged", {});
+    await hub.emit("RequestCreated", created);
+    await hub.emit("RequestDecided", { ...created, state: "approved" });
     await settle();
     expect(readTemplates).toHaveBeenCalledTimes(1);
     expect(readVariables).toHaveBeenCalledTimes(2);
@@ -139,12 +141,12 @@ describe("another kind for the same target", () => {
     const templates = {
       key: "loop-template",
       read: () => readTemplates(),
-      hint: () => boardHint("LoopTemplateProposalsChanged"),
+      hint: () => boardHint("RequestCreated"),
     };
     const others = {
       key: "other",
       read: () => readOthers(),
-      hint: () => boardHint("GlobalVariableProposalsChanged"),
+      hint: () => boardHint("RequestDecided"),
     };
 
     const { result, rerender } = renderHook(({ kind }) => useProposalList(kind, "item", "wi-1"), {
@@ -152,17 +154,17 @@ describe("another kind for the same target", () => {
       initialProps: { kind: templates },
     });
     await waitFor(() => expect(result.current.proposals?.map((p) => p.id)).toEqual(["lt-1"]));
-    expect(hub.handlers.LoopTemplateProposalsChanged?.size).toBe(1);
+    expect(hub.handlers.RequestCreated?.size).toBe(1);
 
     rerender({ kind: others });
     await waitFor(() => expect(result.current.proposals?.map((p) => p.id)).toEqual(["other-1"]));
 
     expect(readOthers).toHaveBeenCalledTimes(1);
-    expect(hub.handlers.LoopTemplateProposalsChanged?.size ?? 0).toBe(0);
-    expect(hub.handlers.GlobalVariableProposalsChanged?.size).toBe(1);
+    expect(hub.handlers.RequestCreated?.size ?? 0).toBe(0);
+    expect(hub.handlers.RequestDecided?.size).toBe(1);
 
-    await hub.emit("LoopTemplateProposalsChanged", { templateId: "tpl-1" });
-    await hub.emit("GlobalVariableProposalsChanged", {});
+    await hub.emit("RequestCreated", created);
+    await hub.emit("RequestDecided", { ...created, state: "approved" });
     await settle();
     expect(readTemplates).toHaveBeenCalledTimes(1);
     expect(readOthers).toHaveBeenCalledTimes(2);
@@ -182,13 +184,13 @@ describe("another kind for the same target", () => {
       key: "loop-template",
       read: () => readTemplates(),
       empty: 0,
-      hint: "LoopTemplateProposalsChanged",
+      hints: ["RequestCreated"],
     };
     const variables: ProposalCountKind<number> = {
       key: "global-variable",
       read: () => readVariables(),
       empty: -1,
-      hint: "GlobalVariableProposalsChanged",
+      hints: ["RequestDecided"],
     };
 
     const { result, rerender } = renderHook(({ kind }) => usePendingProposalCount(kind), {
@@ -222,13 +224,13 @@ describe("another kind for the same target", () => {
       key: "loop-template",
       read: () => readTemplates(),
       empty: 0,
-      hint: "LoopTemplateProposalsChanged",
+      hints: ["RequestCreated"],
     };
     const variables: ProposalCountKind<number> = {
       key: "global-variable",
       read: () => readVariables(),
       empty: -1,
-      hint: "GlobalVariableProposalsChanged",
+      hints: ["RequestDecided"],
     };
 
     const { result, rerender } = renderHook(({ kind }) => usePendingProposalCount(kind), {

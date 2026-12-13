@@ -1004,178 +1004,6 @@ namespace ILD.Data.Migrations
                     b.ToTable("GlobalVariables");
                 });
 
-            modelBuilder.Entity("ILD.Data.Entities.GlobalVariableProposal", b =>
-                {
-                    b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("uuid");
-
-                    b.Property<int?>("ChatReplySequence")
-                        .HasColumnType("integer");
-
-                    b.Property<DateTime>("CreatedAt")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<Guid?>("CreatedByChatSessionId")
-                        .HasColumnType("uuid");
-
-                    b.Property<Guid?>("CreatedByExternalGrantId")
-                        .HasColumnType("uuid");
-
-                    b.Property<Guid?>("CreatedByLoopRunId")
-                        .HasColumnType("uuid");
-
-                    b.Property<Guid?>("CreatedByRunNodeId")
-                        .HasColumnType("uuid");
-
-                    b.Property<DateTime?>("DecidedAt")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<DateTime?>("DecisionDeliveredAt")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<string>("Name")
-                        .IsRequired()
-                        .HasMaxLength(128)
-                        .HasColumnType("character varying(128)");
-
-                    b.Property<string>("NormalizedName")
-                        .IsRequired()
-                        .HasMaxLength(128)
-                        .HasColumnType("character varying(128)");
-
-                    b.Property<string>("Rationale")
-                        .IsRequired()
-                        .HasMaxLength(2000)
-                        .HasColumnType("character varying(2000)");
-
-                    b.Property<string>("RejectionReason")
-                        .HasMaxLength(2000)
-                        .HasColumnType("character varying(2000)");
-
-                    b.Property<DateTime?>("SnapshotUpdatedAt")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<int>("Status")
-                        .HasColumnType("integer");
-
-                    b.Property<string>("Value")
-                        .IsRequired()
-                        .HasMaxLength(8192)
-                        .HasColumnType("character varying(8192)");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("CreatedByChatSessionId");
-
-                    b.HasIndex("CreatedByExternalGrantId");
-
-                    b.HasIndex("CreatedByLoopRunId");
-
-                    b.HasIndex("NormalizedName");
-
-                    b.HasIndex(new[] { "CreatedByChatSessionId", "NormalizedName" }, "IX_GlobalVariableProposals_ChatSession_Pending")
-                        .IsUnique()
-                        .HasFilter("\"Status\" = 0");
-
-                    b.HasIndex(new[] { "CreatedByExternalGrantId", "NormalizedName" }, "IX_GlobalVariableProposals_Grant_Pending")
-                        .IsUnique()
-                        .HasFilter("\"Status\" = 0");
-
-                    b.HasIndex(new[] { "CreatedByLoopRunId", "NormalizedName" }, "IX_GlobalVariableProposals_LoopRun_Pending")
-                        .IsUnique()
-                        .HasFilter("\"Status\" = 0");
-
-                    b.ToTable("GlobalVariableProposals");
-                });
-
-            modelBuilder.Entity("ILD.Data.Entities.HumanInputProposal", b =>
-                {
-                    b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("uuid");
-
-                    b.Property<DateTime>("CreatedAt")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<Guid?>("CreatedByChatSessionId")
-                        .HasColumnType("uuid");
-
-                    b.Property<Guid?>("CreatedByExternalGrantId")
-                        .HasColumnType("uuid");
-
-                    b.Property<Guid?>("CreatedByLoopRunId")
-                        .HasColumnType("uuid");
-
-                    b.Property<DateTime?>("DecidedAt")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<string>("DecidedBy")
-                        .HasMaxLength(256)
-                        .HasColumnType("character varying(256)");
-
-                    b.Property<DateTime?>("DecisionDeliveredAt")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<string>("Output")
-                        .IsRequired()
-                        .HasMaxLength(256)
-                        .HasColumnType("character varying(256)");
-
-                    b.Property<string>("Rationale")
-                        .IsRequired()
-                        .HasMaxLength(2000)
-                        .HasColumnType("character varying(2000)");
-
-                    b.Property<string>("RejectionReason")
-                        .HasMaxLength(2000)
-                        .HasColumnType("character varying(2000)");
-
-                    b.Property<Guid>("RunId")
-                        .HasColumnType("uuid");
-
-                    b.Property<Guid>("RunNodeId")
-                        .HasColumnType("uuid");
-
-                    b.Property<int>("Status")
-                        .HasColumnType("integer");
-
-                    b.Property<string>("Text")
-                        .IsRequired()
-                        .HasMaxLength(8192)
-                        .HasColumnType("character varying(8192)");
-
-                    b.Property<string>("WorkItemId")
-                        .IsRequired()
-                        .HasColumnType("text");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("CreatedByChatSessionId");
-
-                    b.HasIndex("CreatedByExternalGrantId");
-
-                    b.HasIndex("CreatedByLoopRunId");
-
-                    b.HasIndex("RunNodeId");
-
-                    b.HasIndex("WorkItemId");
-
-                    b.HasIndex(new[] { "CreatedByChatSessionId", "WorkItemId" }, "IX_HumanInputProposals_ChatSession_Pending")
-                        .IsUnique()
-                        .HasFilter("\"Status\" = 0");
-
-                    b.HasIndex(new[] { "CreatedByExternalGrantId", "WorkItemId" }, "IX_HumanInputProposals_Grant_Pending")
-                        .IsUnique()
-                        .HasFilter("\"Status\" = 0");
-
-                    b.HasIndex(new[] { "CreatedByLoopRunId", "WorkItemId" }, "IX_HumanInputProposals_LoopRun_Pending")
-                        .IsUnique()
-                        .HasFilter("\"Status\" = 0");
-
-                    b.ToTable("HumanInputProposals");
-                });
-
             modelBuilder.Entity("ILD.Data.Entities.LoopNode", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1701,92 +1529,6 @@ namespace ILD.Data.Migrations
                     b.ToTable("LoopTemplates");
                 });
 
-            modelBuilder.Entity("ILD.Data.Entities.LoopTemplateProposal", b =>
-                {
-                    b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("uuid");
-
-                    b.Property<int?>("AppliedVersion")
-                        .HasColumnType("integer");
-
-                    b.Property<int>("BaseVersion")
-                        .HasColumnType("integer");
-
-                    b.Property<int?>("ChatReplySequence")
-                        .HasColumnType("integer");
-
-                    b.Property<DateTime>("CreatedAt")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<Guid?>("CreatedByChatSessionId")
-                        .HasColumnType("uuid");
-
-                    b.Property<Guid?>("CreatedByExternalGrantId")
-                        .HasColumnType("uuid");
-
-                    b.Property<Guid?>("CreatedByLoopRunId")
-                        .HasColumnType("uuid");
-
-                    b.Property<Guid?>("CreatedByRunNodeId")
-                        .HasColumnType("uuid");
-
-                    b.Property<DateTime?>("DecidedAt")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<DateTime?>("DecisionDeliveredAt")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<string>("Document")
-                        .IsRequired()
-                        .HasColumnType("text");
-
-                    b.Property<bool>("EditedBeforeSave")
-                        .HasColumnType("boolean");
-
-                    b.Property<string>("Edits")
-                        .HasColumnType("text");
-
-                    b.Property<Guid>("LoopTemplateId")
-                        .HasColumnType("uuid");
-
-                    b.Property<string>("Rationale")
-                        .IsRequired()
-                        .HasMaxLength(2000)
-                        .HasColumnType("character varying(2000)");
-
-                    b.Property<string>("RejectionReason")
-                        .HasMaxLength(2000)
-                        .HasColumnType("character varying(2000)");
-
-                    b.Property<int>("Status")
-                        .HasColumnType("integer");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("CreatedByChatSessionId");
-
-                    b.HasIndex("CreatedByExternalGrantId");
-
-                    b.HasIndex("CreatedByLoopRunId");
-
-                    b.HasIndex("LoopTemplateId");
-
-                    b.HasIndex(new[] { "CreatedByChatSessionId", "LoopTemplateId" }, "IX_LoopTemplateProposals_ChatSession_Pending")
-                        .IsUnique()
-                        .HasFilter("\"Status\" = 0");
-
-                    b.HasIndex(new[] { "CreatedByExternalGrantId", "LoopTemplateId" }, "IX_LoopTemplateProposals_Grant_Pending")
-                        .IsUnique()
-                        .HasFilter("\"Status\" = 0");
-
-                    b.HasIndex(new[] { "CreatedByLoopRunId", "LoopTemplateId" }, "IX_LoopTemplateProposals_LoopRun_Pending")
-                        .IsUnique()
-                        .HasFilter("\"Status\" = 0");
-
-                    b.ToTable("LoopTemplateProposals");
-                });
-
             modelBuilder.Entity("ILD.Data.Entities.LoopTemplateVersion", b =>
                 {
                     b.Property<Guid>("Id")
@@ -2099,6 +1841,9 @@ namespace ILD.Data.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid");
 
+                    b.Property<int?>("ChatReplySequence")
+                        .HasColumnType("integer");
+
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
 
@@ -2148,6 +1893,9 @@ namespace ILD.Data.Migrations
                         .IsRequired()
                         .HasMaxLength(16)
                         .HasColumnType("character varying(16)");
+
+                    b.Property<Guid?>("RunNodeId")
+                        .HasColumnType("uuid");
 
                     b.Property<string>("Snapshot")
                         .HasColumnType("text");

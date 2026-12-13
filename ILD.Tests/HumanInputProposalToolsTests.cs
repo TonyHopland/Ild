@@ -23,7 +23,7 @@ public class HumanInputProposalToolsTests
         Assert.Equal(HttpMethod.Post, seen.Method);
         var uri = seen.RequestUri!.AbsoluteUri;
         Assert.StartsWith($"{McpToolInvoker.BaseAddress}api/v1/agent/workitems/", uri);
-        Assert.EndsWith($"{Uri.EscapeDataString("WI 1/odd")}/human-input-proposals", uri);
+        Assert.EndsWith($"{Uri.EscapeDataString("WI 1/odd")}/human-input-requests", uri);
         var json = JsonDocument.Parse(body!).RootElement;
         Assert.Equal("Rework", json.GetProperty("output").GetString());
         Assert.Equal("Split it up.\nThen retry.", json.GetProperty("text").GetString());

@@ -3,7 +3,7 @@ using ILD.Data.Entities;
 namespace ILD.Data.DTOs;
 
 /// <summary>
-/// Request body for <c>POST /api/v1/agent/workitems/{id}/human-input-proposals</c>:
+/// Request body for <c>POST /api/v1/agent/workitems/{id}/human-input-requests</c>:
 /// a suggested answer to the question a work item is parked on at a Human node.
 /// Suggesting delivers nothing — a human approves or rejects each suggestion.
 /// </summary>

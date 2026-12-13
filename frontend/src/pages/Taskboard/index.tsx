@@ -227,10 +227,12 @@ export default function Taskboard() {
       }
     };
 
-    const onEditProposalsChanged = (
-      message: TypedSignalRMessage<"WorkItemEditProposalsChanged">,
+    // An edit request made or decided changes the item's pending count, and its fields when approved.
+    const onEditRequestChanged = (
+      message: TypedSignalRMessage<"RequestCreated"> | TypedSignalRMessage<"RequestDecided">,
     ) => {
-      syncWorkItem(message.payload.workItemId, { itemChanged: false });
+      const { kind, workItemId } = message.payload;
+      if (kind === "workItemEdit" && workItemId) syncWorkItem(workItemId, { itemChanged: false });
     };
 
     on("HumanFeedbackRequired", onHumanFeedback);
@@ -240,7 +242,8 @@ export default function Taskboard() {
     on("WorkItemPrStatusChanged", resyncCard);
     on("WorkItemBoardReordered", onBoardReordered);
     on("WorkItemDeleted", onWorkItemDeleted);
-    on("WorkItemEditProposalsChanged", onEditProposalsChanged);
+    on("RequestCreated", onEditRequestChanged);
+    on("RequestDecided", onEditRequestChanged);
 
     return () => {
       off("HumanFeedbackRequired", onHumanFeedback);
@@ -250,7 +253,8 @@ export default function Taskboard() {
       off("WorkItemPrStatusChanged", resyncCard);
       off("WorkItemBoardReordered", onBoardReordered);
       off("WorkItemDeleted", onWorkItemDeleted);
-      off("WorkItemEditProposalsChanged", onEditProposalsChanged);
+      off("RequestCreated", onEditRequestChanged);
+      off("RequestDecided", onEditRequestChanged);
       for (const t of delayedTimers) clearTimeout(t);
     };
   }, [on, off]);

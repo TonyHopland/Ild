@@ -34,7 +34,9 @@ public static class ChatWakeUpText
     {
         var change = Read(wakeUp);
         var run = change.RunId is { } runId ? $", run {runId}" : string.Empty;
-        text.Append($"Work item {wakeUp.WorkItemId}{run} ({wakeUp.CreatedAt:yyyy-MM-dd HH:mm:ss} UTC): ");
+        // A request about no work item (a global variable, a loop template) has none to name.
+        var subject = wakeUp.WorkItemId.Length == 0 ? "Request" : $"Work item {wakeUp.WorkItemId}";
+        text.Append($"{subject}{run} ({wakeUp.CreatedAt:yyyy-MM-dd HH:mm:ss} UTC): ");
         switch (change.Kind)
         {
             case WorkItemChangeKind.Parked when change.NodeLabel is not null:

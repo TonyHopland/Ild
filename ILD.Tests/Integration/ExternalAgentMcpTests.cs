@@ -127,7 +127,7 @@ public class ExternalAgentMcpTests(ExternalAgentMcpTests.Host host) : IClassFixt
         foreach (var (tool, arguments) in new (string, Dictionary<string, object?>)[]
                  {
                      ("get_preview", new() { ["workItemId"] = id }),
-                     ("update_workitem", new() { ["id"] = id, ["title"] = "x" }),
+                     ("delete_workitem", new() { ["id"] = id }),
                  })
         {
             var result = await client.CallToolAsync(tool, arguments, cancellationToken: Ct);

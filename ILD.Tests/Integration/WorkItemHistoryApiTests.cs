@@ -199,11 +199,11 @@ public class WorkItemHistoryApiTests : IClassFixture<WorkItemHistoryApiTests.Hos
         if (proposer == Proposer.LoopRun) runId = await SeedRunAsync(host.Factory, parent, runningStepLabel: "AI Planner");
         else chatId = await SeedChatSessionAsync(host.Factory, "carol");
 
-        var propose = await host.Agent(runId, chatId).PostAsJsonAsync($"/api/v1/agent/workitems/{id}/edit-proposals",
+        var propose = await host.Agent(runId, chatId).PostAsJsonAsync($"/api/v1/agent/workitems/{id}/edit-requests",
             new { title = "Clearer title", rationale = "The old one is vague." }, Ct);
         Assert.Equal(HttpStatusCode.Created, propose.StatusCode);
         var proposalId = Str(await ReadJsonAsync(propose), "id")!;
-        var approve = await host.Human.PostAsync($"/api/v1/workitems/{id}/edit-proposals/{proposalId}/approve", null, Ct);
+        var approve = await host.Human.PostAsync($"/api/v1/requests/{proposalId}/approve", null, Ct);
         Assert.Equal(HttpStatusCode.OK, approve.StatusCode);
 
         var title = Assert.Single(await HistoryAsync(host, id), e => Str(e, "kind") == "Changed" && Str(e, "field") == "title");

@@ -145,8 +145,9 @@ describe("edit proposals on the shared work-item hub", () => {
     });
     expect(workItemAsks(asked)).toEqual(["/hubs/work-item"]);
     expect(asked).not.toContain("/hubs/chat");
-    expect(attached(shared, ["WorkItemEditProposalsChanged"])).toEqual([
-      "WorkItemEditProposalsChanged",
+    expect(attached(shared, ["RequestCreated", "RequestDecided"])).toEqual([
+      "RequestCreated",
+      "RequestDecided",
     ]);
     expect(read).not.toHaveBeenCalled();
 
@@ -163,30 +164,27 @@ describe("edit proposals on the shared work-item hub", () => {
     await waitFor(() => expect(read).toHaveBeenCalledTimes(2));
     expect(shared.invoke).toHaveBeenCalledWith("SubscribeToWorkItems");
 
-    await shared.emit("WorkItemEditProposalsChanged", { workItemId: "wi-1" });
+    await shared.emit("RequestCreated", {
+      requestId: "r-1",
+      kind: "workItemEdit",
+      workItemId: "wi-1",
+    });
     await waitFor(() => expect(read).toHaveBeenCalledTimes(3));
     expect(chat.invoke).not.toHaveBeenCalled();
 
     removeConsumer();
-    expect(attached(shared, ["WorkItemEditProposalsChanged"])).toEqual([]);
+    expect(attached(shared, ["RequestCreated", "RequestDecided"])).toEqual([]);
   });
 
-  test("a chat's proposals still join and leave that chat's group on a chat hub of their own", async () => {
+  test("a chat's proposals read on the shared hub too and ask for no chat group or connection", async () => {
     const { shared, chat, asked } = hubs();
     const read = vi.spyOn(workItemService, "listEditProposalsFor").mockResolvedValue([]);
 
     renderHook(() => useEditProposals({ chatSessionId: "c-1" }), { wrapper: hookWrapper });
     await waitFor(() => expect(read).toHaveBeenCalledWith({ chatSessionId: "c-1" }));
-    expect(chat.invoke).toHaveBeenCalledWith("SubscribeToChat", "c-1");
-    expect(asked).toContain("/hubs/chat");
+    expect(shared.invoke).toHaveBeenCalledWith("SubscribeToWorkItems");
+    expect(chat.invoke).not.toHaveBeenCalled();
+    expect(asked).not.toContain("/hubs/chat");
     expect(workItemAsks(asked)).toEqual(["/hubs/work-item"]);
-    expect(attached(chat, ["ChatEditProposalsChanged"])).toEqual(["ChatEditProposalsChanged"]);
-    expect(attached(shared, ["ChatEditProposalsChanged", "WorkItemEditProposalsChanged"])).toEqual(
-      [],
-    );
-
-    removeConsumer();
-    expect(chat.invoke).toHaveBeenCalledWith("UnsubscribeFromChat", "c-1");
-    expect(attached(chat, ["ChatEditProposalsChanged"])).toEqual([]);
   });
 });

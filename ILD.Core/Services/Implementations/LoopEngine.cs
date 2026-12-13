@@ -345,7 +345,7 @@ public sealed partial class LoopEngine : ILoopEngine
         run.CompletedAt ??= DateTime.UtcNow;
         run.HumanFeedbackReason = reason;
         await loopRunStore.UpdateRunAsync(run);
-        await StaleHumanInputProposalsAsync(scope.ServiceProvider, run, runNodeId: null);
+        await StaleHumanInputRequestsAsync(scope.ServiceProvider, run, runNodeId: null);
         _progressBuffer.Clear(runId);
         if (scope.ServiceProvider.GetService<IEventLogService>() is { } eventLog)
             await TrySafe(runId, () => eventLog.AppendAsync(runId, EventType.LoopRunCancelled, reason));
@@ -688,7 +688,7 @@ public sealed partial class LoopEngine : ILoopEngine
             answeredBy?.Kind.ToString() ?? nameof(RemoteWorkItemActorKind.Human));
 
         await _notifier.RunStateChangedAsync(runId, LoopRunStatus.WaitingHuman, LoopRunStatus.Running);
-        await StaleHumanInputProposalsAsync(sp, run, runNodeId);
+        await StaleHumanInputRequestsAsync(sp, run, runNodeId);
         try
         {
             await sp.GetRequiredService<IWorkItemManager>().TransitionAsync(
@@ -706,26 +706,27 @@ public sealed partial class LoopEngine : ILoopEngine
     }
 
     /// <summary>
-    /// The pending suggestions for a question the run has left can no longer be
+    /// The pending answers to a question the run has left can no longer be
     /// delivered: those of the answered visit <paramref name="runNodeId"/>, or of
     /// every question of the run when it is null (cancelled, retried). Best
     /// effort: the move is committed, and an approval that finds one still
     /// pending is refused and marks it stale itself.
     /// </summary>
-    private async Task StaleHumanInputProposalsAsync(IServiceProvider sp, LoopRun run, Guid? runNodeId)
+    private async Task StaleHumanInputRequestsAsync(IServiceProvider sp, LoopRun run, Guid? runNodeId)
     {
         try
         {
-            if (sp.GetService<IHumanInputProposalStore>() is not { } proposals) return;
-            var staled = runNodeId is { } visit
-                ? await proposals.StalePendingForVisitAsync(visit, CancellationToken.None)
-                : await proposals.StalePendingForRunAsync(run.Id, CancellationToken.None);
-            if (staled > 0)
-                await _workItemNotifier.HumanInputProposalsChangedAsync(run.WorkItemId);
+            if (sp.GetService<IRequestEvents>() is not { } events) return;
+            await events.StaleAsync(
+                RequestKinds.AnswerRun, run.WorkItemId,
+                r => runNodeId is { } visit
+                    ? RequestPayloads.AnswerRun.Read(r.Payload).RunNodeId == visit
+                    : RequestPayloads.AnswerRun.Read(r.Payload).RunId == run.Id,
+                "The question this answered is no longer open.");
         }
         catch (Exception ex)
         {
-            _logger.LogWarning(ex, "Run {RunId} left a question unanswered, but its pending human input suggestions could not be marked stale", run.Id);
+            _logger.LogWarning(ex, "Run {RunId} left a question unanswered, but the pending answers to it could not be marked stale", run.Id);
         }
     }
 
@@ -859,7 +860,7 @@ public sealed partial class LoopEngine : ILoopEngine
             }
             await loopRunStore.UpdateRunAsync(run);
         }
-        await StaleHumanInputProposalsAsync(scope.ServiceProvider, run, runNodeId: null);
+        await StaleHumanInputRequestsAsync(scope.ServiceProvider, run, runNodeId: null);
         if (onAccepted is not null)
             await onAccepted(scope.ServiceProvider);
         try

@@ -55,12 +55,15 @@ public static class ServiceCollectionExtensions
         services.AddSingleton(TrustedProxies.Parse(Environment.GetEnvironmentVariable(TrustedProxies.EnvVar)));
         services.AddScoped<IWorkItemManager, WorkItemManager>();
         services.AddScoped<ILoopTemplateManager, LoopTemplateManager>();
-        services.AddScoped<IHumanInputProposalService, HumanInputProposalService>();
+        services.AddScoped<IHumanInputRequestService, HumanInputRequestService>();
         services.AddScoped<IIssueTracker, IssueTracker>();
         services.AddScoped<IIssueLinkService, IssueLinkService>();
         services.AddScoped<IRequestEvents, RequestEvents>();
         services.AddScoped<IRequestService, RequestService>();
+        services.AddScoped<IRequestAsker, RequestAsker>();
+        services.AddScoped<RequestViewer>();
         services.AddHostedService<RequestChangeRecorder>();
+        services.AddHostedService<EditRequestHandoverImporter>();
         services.AddScoped<IAgentSessionResolver, AgentSessionResolver>();
         services.AddScoped<IChatControlPolicy, ChatControlPolicy>();
         services.AddScoped<IChatFollowService, ChatFollowService>();
@@ -68,10 +71,10 @@ public static class ServiceCollectionExtensions
         services.AddHostedService<ChatWakeUpDispatcher>();
         services.AddScoped<IWorkControlPolicy, WorkControlPolicy>();
         services.AddScoped<IRunControl, RunControl>();
-        services.AddScoped<IGlobalVariableProposalService, GlobalVariableProposalService>();
+        services.AddScoped<IGlobalVariableRequestService, GlobalVariableRequestService>();
         services.AddScoped<ILoopTemplateLookup, LoopTemplateLookup>();
-        services.AddScoped<ILoopTemplateProposalService, LoopTemplateProposalService>();
-        services.AddScoped<IWorkItemEditProposalService, WorkItemEditProposalService>();
+        services.AddScoped<ILoopTemplateRequestService, LoopTemplateRequestService>();
+        services.AddScoped<IWorkItemEditRequestService, WorkItemEditRequestService>();
         services.AddSingleton<IRepositoryManager>(sp =>
         {
             var runner = sp.GetRequiredService<IProcessRunner>();

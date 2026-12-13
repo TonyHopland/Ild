@@ -219,18 +219,25 @@ export function useProposalReview({
 
   const cancelReplace = useCallback(() => setReplaceConfirm(null), []);
 
-  // The board's hub says when a template's proposals change, the reviewed one
+  // The board's hub says when a loop template request changes, the reviewed one
   // going stale included. Joined on every (re)connect, and the reviewed proposal
   // re-read then, since a hint sent while disconnected is lost.
   const { on: onBoard, off: offBoard } = board;
   useJoinThenRefresh(board, null, refreshReview);
 
   useEffect(() => {
-    const onChanged = (msg: TypedSignalRMessage<"LoopTemplateProposalsChanged">) => {
-      if (msg.payload.templateId === reviewRef.current?.templateId) refreshReview();
+    // A request hint does not say which template, so a review re-reads on any loop template request.
+    const onChanged = (
+      msg: TypedSignalRMessage<"RequestCreated"> | TypedSignalRMessage<"RequestDecided">,
+    ) => {
+      if (msg.payload.kind === "loopTemplate" && reviewRef.current) refreshReview();
     };
-    onBoard("LoopTemplateProposalsChanged", onChanged);
-    return () => offBoard("LoopTemplateProposalsChanged", onChanged);
+    onBoard("RequestCreated", onChanged);
+    onBoard("RequestDecided", onChanged);
+    return () => {
+      offBoard("RequestCreated", onChanged);
+      offBoard("RequestDecided", onChanged);
+    };
   }, [onBoard, offBoard, reviewRef, refreshReview]);
 
   return {

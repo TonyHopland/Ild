@@ -8,7 +8,7 @@ const needsYou: ProposalCountKind<number | null> = {
   key: "needs-you",
   read: async () => (await workItemService.getCounts({}))[WorkItemStatus.HumanFeedback] ?? 0,
   empty: null,
-  hint: "WorkItemStateChanged",
+  hints: ["WorkItemStateChanged"],
 };
 
 /**

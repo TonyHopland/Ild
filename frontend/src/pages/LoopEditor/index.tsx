@@ -598,7 +598,7 @@ export default function LoopEditor() {
           recoveryPolicy: pending.snapshot.recoveryPolicy,
           nodes: loopNodes,
           edges: loopEdges,
-          fromProposalId: pending.fromProposalId,
+          fromRequestId: pending.fromProposalId,
         });
       }
 

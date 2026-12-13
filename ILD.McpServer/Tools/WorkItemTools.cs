@@ -57,7 +57,7 @@ public sealed class WorkItemTools
     }
 
     [McpServerTool(Name = "update_workitem")]
-    [Description("Edit a work item THIS session created. In a loop run that means an item whose createdByLoopRunId matches the current run (the ILD_LOOP_RUN_ID env var); in a chat session it means an item whose createdByChatSessionId matches the current chat session (the ILD_CHAT_SESSION_ID env var). You CANNOT edit pre-existing items or items created by other runs or sessions; the server rejects those with 403 — use propose_workitem_edit to suggest an edit to one of those for a human to approve. Updates the title and description, and optionally replaces the tags (tags determine which loop template executes the item — each must match a loop template name). Dependencies are changed with add_workitem_dependency and remove_workitem_dependency.")]
+    [Description("Edit a work item THIS session created. In a loop run that means an item whose createdByLoopRunId matches the current run (the ILD_LOOP_RUN_ID env var); in a chat session it means an item whose createdByChatSessionId matches the current chat session (the ILD_CHAT_SESSION_ID env var). On an item this session did not create the edit is a request a human approves or rejects (the answer says request created, with its id), unless you are a loop run editing the item it works on and the item's Edit permission is Allow, when it applies at once. Updates the title and description, and optionally replaces the tags (tags determine which loop template executes the item — each must match a loop template name). Dependencies are changed with add_workitem_dependency and remove_workitem_dependency.")]
     public Task<string> UpdateWorkItem(
         [Description("Work item GUID. Must have been created by this session.")] string id,
         [Description("New title (1..512 chars).")] string title,
@@ -101,7 +101,7 @@ public sealed class WorkItemTools
             $"api/v1/agent/workitems/{Uri.EscapeDataString(workItemId)}/dependencies/{Uri.EscapeDataString(dependsOnWorkItemId)}");
 
     [McpServerTool(Name = "propose_workitem_edit")]
-    [Description("Propose an edit to ANY work item, including ones this session did not create. Nothing changes until a human approves the proposal; they may instead reject it, with a reason. Only the fields you pass are proposed — omit a field to leave it out of the proposal. If the item is edited before the human approves, the proposal goes stale and nothing is applied; propose again against the current values if the edit still makes sense. Returns the proposal id and its status (Pending). Use list_workitem_edit_proposals to see what became of it. A proposal can also add or remove dependencies of the item; one that changes them goes stale if the item's dependencies change before approval, and an approval whose addition would by then create a cycle is refused and stays pending. For items this session created, update_workitem, add_workitem_dependency and remove_workitem_dependency apply changes directly.")]
+    [Description("Propose an edit to ANY work item, including ones this session did not create. Nothing changes until a human approves the proposal; they may instead reject it, with a reason. Only the fields you pass are proposed — omit a field to leave it out of the proposal. If the item is edited before the human approves, the proposal goes stale and nothing is applied; propose again against the current values if the edit still makes sense. Returns the request id, its kind and its state (pending). Use list_workitem_edit_proposals to see what became of it. A proposal can also add or remove dependencies of the item; one that changes them goes stale if the item's dependencies change before approval, and an approval whose addition would by then create a cycle is refused and stays pending. For items this session created, update_workitem, add_workitem_dependency and remove_workitem_dependency apply changes directly.")]
     public Task<string> ProposeWorkItemEdit(
         [Description("Work item GUID. Any work item.")] string id,
         [Description("Proposed title (1..512 chars). Omit to leave the title out of the proposal.")]
@@ -126,12 +126,12 @@ public sealed class WorkItemTools
         string? rationale = null)
     {
         var body = new { title, description, tags, branchNameOverride, baseBranchOverride, useExistingBranch, addDependencies, removeDependencies, issueUrl, rationale };
-        return _ild.PostJsonAsync($"api/v1/agent/workitems/{Uri.EscapeDataString(id)}/edit-proposals", body);
+        return _ild.PostJsonAsync($"api/v1/agent/workitems/{Uri.EscapeDataString(id)}/edit-requests", body);
     }
 
     [McpServerTool(Name = "list_workitem_edit_proposals")]
-    [Description("List the edit proposals on a work item, newest first: each one's status (Pending, Approved, Rejected or Stale), the proposed and snapshot values, and a rejection's reason. Read-only — only a human can approve or reject a proposal.")]
+    [Description("List the edit requests THIS session made on a work item, newest first: each one's state (pending, approved, rejected, stale or withdrawn), the proposed and snapshot values, and a rejection's reason. Read-only — only a human can approve or reject a request.")]
     public Task<string> ListWorkItemEditProposals(
         [Description("Work item GUID.")] string id)
-        => _ild.GetRawAsync($"api/v1/agent/workitems/{Uri.EscapeDataString(id)}/edit-proposals");
+        => _ild.GetRawAsync($"api/v1/agent/requests?kind=workItemEdit&workItemId={Uri.EscapeDataString(id)}");
 }

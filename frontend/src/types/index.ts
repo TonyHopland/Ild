@@ -205,7 +205,12 @@ export interface WorkItemHistoryEntry {
   reason?: string | null;
 }
 
-export type WorkItemEditProposalStatus = "Pending" | "Approved" | "Rejected" | "Stale";
+export type WorkItemEditProposalStatus =
+  | "Pending"
+  | "Approved"
+  | "Rejected"
+  | "Stale"
+  | "Superseded";
 
 /** A work item an edit proposal names as a dependency; title is null once that item no longer exists. */
 export interface EditProposalDependency {
@@ -1098,8 +1103,28 @@ export interface AiRequest {
   id: string;
   kind: string;
   workItemId: string | null;
-  requester: { kind: "run" | "chat" | "grant"; id: string; detail: string | null };
-  payload: Record<string, string | number | boolean | null | undefined>;
+  requester: {
+    kind: "run" | "chat" | "grant";
+    id: string;
+    detail: string | null;
+    /** The work item of the requesting run. */
+    workItemId: string | null;
+    /** The run step that was running when it asked. */
+    runNodeId: string | null;
+    /** The sequence of the chat reply it follows. */
+    chatReplySequence: number | null;
+    /** The chat's owner. */
+    ownerName: string | null;
+    grantName: string | null;
+    /** Whether the person reading can open the requester. */
+    linkable: boolean;
+  };
+  /** What is to be done, by kind. The loop template's `document` only comes when one request is read. */
+  payload: Record<string, unknown>;
+  /** What it was asked against, by kind. */
+  snapshot: Record<string, unknown> | null;
+  /** What the server adds for showing it, by kind. */
+  details: Record<string, unknown> | null;
   state: AiRequestState;
   /** Stale because the requester asked again. */
   superseded: boolean;
@@ -1565,22 +1590,6 @@ export interface WorkItemStateChangedPayload {
   newStatus: WorkItemStatus;
 }
 
-export interface WorkItemEditProposalsChangedPayload {
-  workItemId: string;
-}
-
-export interface ChatEditProposalsChangedPayload {
-  chatSessionId: string;
-}
-
-export interface GlobalVariableProposalsChangedPayload {
-  name: string;
-}
-
-export interface HumanInputProposalsChangedPayload {
-  workItemId: string;
-}
-
 export interface RequestCreatedPayload {
   requestId: string;
   kind: string;
@@ -1592,18 +1601,6 @@ export interface RequestDecidedPayload {
   kind: string;
   workItemId: string | null;
   state: AiRequestState;
-}
-
-export interface ChatGlobalVariableProposalsChangedPayload {
-  chatSessionId: string;
-}
-
-export interface LoopTemplateProposalsChangedPayload {
-  templateId: string;
-}
-
-export interface ChatLoopTemplateProposalsChangedPayload {
-  chatSessionId: string;
 }
 
 export interface ChatUnreadChangedPayload {
@@ -2153,7 +2150,7 @@ export type ExternalGrantProposalKind =
   | "workItemEdit"
   | "globalVariable"
   | "loopTemplate"
-  | "humanInput"
+  | "answerRun"
   | "issueComment";
 
 export interface ExternalGrantProposal {

@@ -1,4 +1,4 @@
-import { boardHint, chatHint, useProposalList, type ProposalListKind } from "./useProposalList";
+import { anyOf, boardHint, useProposalList, type ProposalListKind } from "./useProposalList";
 import { loopTemplateProposalService } from "../services/auth";
 import type { LoopTemplateProposal } from "../types";
 
@@ -25,18 +25,21 @@ const loopTemplateProposals: ProposalListKind<Mode, LoopTemplateProposal> = {
           ? { templateId: id, status: "Pending" }
           : { chatSessionId: id },
     ),
-  hint: (mode, id) =>
-    mode === "chat"
-      ? chatHint("ChatLoopTemplateProposalsChanged", id)
-      : boardHint("LoopTemplateProposalsChanged", (p) => mode === "item" || p.templateId === id),
+  hint: () => {
+    const aboutLoopTemplates = (payload: { kind: string }) => payload.kind === "loopTemplate";
+    return anyOf([
+      boardHint("RequestCreated", aboutLoopTemplates),
+      boardHint("RequestDecided", aboutLoopTemplates),
+    ]);
+  },
 };
 
 /**
- * The loop template proposals one work item's loop runs made, those one chat
+ * The loop template requests one work item's loop runs made, those one chat
  * made, or those pending for one template, kept current by snapshot reads: on
  * every (re)connect once the hub group is joined, on a hint for this target, and
- * on `refresh`. Any proposal hint reaches a work item, since it does not say
- * which run made it.
+ * on `refresh`. Any such hint reaches every list, since it does not say which
+ * run or chat made it.
  */
 export function useLoopTemplateProposals(target: LoopTemplateProposalsTarget) {
   const [mode, id] = modeOf(target);

@@ -1,3 +1,5 @@
+using ILD.Data.Entities;
+
 namespace ILD.Data;
 
 public enum LoopTemplateVersionSaveOutcome
@@ -7,19 +9,32 @@ public enum LoopTemplateVersionSaveOutcome
 
     /// <summary>Another version was saved first; nothing was written.</summary>
     Conflict,
-
-    /// <summary>The proposal of its own Save was no longer pending; nothing was written.</summary>
-    ProposalNotPending,
 }
 
-/// <summary>A save of a loop template's next version, and what it did to the template's Loop Template Proposals.</summary>
+/// <summary>A save of a loop template's next version, and what it did to the template's requests (ADR-0048).</summary>
 /// <param name="VersionNumber">The version created; null unless saved.</param>
-/// <param name="ProposalApplied">Whether the proposal the save came from was marked Applied.</param>
-/// <param name="ProposalsChanged">How many proposals the save changed: applied, or made stale.</param>
-/// <param name="ChangedChatSessionIds">The chats whose proposals it changed.</param>
+/// <param name="Approved">The request the save came from, approved by it; null when none was named or it could no longer be.</param>
+/// <param name="Staled">The template's other pending requests the save made stale, to announce.</param>
 public sealed record LoopTemplateVersionSave(
     LoopTemplateVersionSaveOutcome Outcome,
     int? VersionNumber,
-    bool ProposalApplied,
-    int ProposalsChanged,
-    IReadOnlyList<Guid> ChangedChatSessionIds);
+    Request? Approved,
+    IReadOnlyList<Request> Staled);
+
+/// <summary>What approving a loop template request through a save came to, kept as the request's outcome.</summary>
+public static class LoopTemplateOutcome
+{
+    private const string Prefix = "version ";
+    private const string Edited = ", edited in the Loop Editor";
+
+    public static string Format(int version, bool editedBeforeSave) => $"{Prefix}{version}{(editedBeforeSave ? Edited : string.Empty)}";
+
+    /// <summary>The version a request was saved as and whether it was edited first; nulls for an outcome that is none of these.</summary>
+    public static (int? Version, bool EditedBeforeSave) Parse(string? outcome)
+    {
+        if (outcome is null || !outcome.StartsWith(Prefix, StringComparison.Ordinal)) return (null, false);
+        var edited = outcome.EndsWith(Edited, StringComparison.Ordinal);
+        var number = outcome[Prefix.Length..(edited ? outcome.Length - Edited.Length : outcome.Length)];
+        return (int.TryParse(number, out var version) ? version : null, edited);
+    }
+}

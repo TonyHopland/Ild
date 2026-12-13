@@ -1,5 +1,13 @@
 import { api } from "./api";
 import {
+  editProposalFromRequest,
+  globalVariableFromRequest,
+  humanInputFromRequest,
+  loopTemplateFromRequest,
+  requestService,
+  requestStateOf,
+} from "./requests";
+import {
   User,
   WorkItem,
   WorkItemEditProposal,
@@ -344,45 +352,38 @@ export const workItemService = {
   },
 
   listEditProposals: async (id: string): Promise<WorkItemEditProposal[]> => {
-    return api.get<WorkItemEditProposal[]>(`/workitems/${id}/edit-proposals`);
+    const requests = await requestService.list({ workItemId: id, kind: "workItemEdit" });
+    return requests.map(editProposalFromRequest);
   },
 
   /** What the item's loop runs proposed, on any item: the cards its Action tab decides. */
   listRequestedEditProposals: async (id: string): Promise<WorkItemEditProposal[]> => {
-    return api.get<WorkItemEditProposal[]>(`/workitems/${id}/requested-edit-proposals`);
+    const requests = await requestService.list({ requestedByWorkItemId: id, kind: "workItemEdit" });
+    return requests.map(editProposalFromRequest);
   },
 
   listEditProposalsFor: async (filter: {
     status?: WorkItemEditProposalStatus;
     chatSessionId?: string;
   }): Promise<WorkItemEditProposal[]> => {
-    const params = new URLSearchParams();
-    if (filter.status) params.set("status", filter.status);
-    if (filter.chatSessionId) params.set("chatSessionId", filter.chatSessionId);
-    const query = params.toString();
-    return api.get<WorkItemEditProposal[]>(`/workitems/edit-proposals${query ? `?${query}` : ""}`);
+    const requests = await requestService.list({
+      kind: "workItemEdit",
+      chatSessionId: filter.chatSessionId,
+      state: filter.status
+        ? requestStateOf(filter.status)
+        : filter.chatSessionId
+          ? undefined
+          : "pending",
+    });
+    return requests.map(editProposalFromRequest);
   },
 
-  approveEditProposal: async (
-    id: string,
-    proposalId: string,
-  ): Promise<{ proposal: WorkItemEditProposal; workItem: WorkItem }> => {
-    return api.post<{ proposal: WorkItemEditProposal; workItem: WorkItem }>(
-      `/workitems/${id}/edit-proposals/${proposalId}/approve`,
-      {},
-    );
-  },
+  /** Applies the edit if the item still holds what it was asked against. */
+  approveEditProposal: async (proposalId: string): Promise<AiRequest> =>
+    requestService.approve(proposalId),
 
-  rejectEditProposal: async (
-    id: string,
-    proposalId: string,
-    reason?: string,
-  ): Promise<WorkItemEditProposal> => {
-    return api.post<WorkItemEditProposal>(
-      `/workitems/${id}/edit-proposals/${proposalId}/reject`,
-      reason ? { reason } : {},
-    );
-  },
+  rejectEditProposal: async (proposalId: string, reason?: string): Promise<AiRequest> =>
+    requestService.reject(proposalId, reason),
 
   getTurnVariables: async (id: string): Promise<TurnVariableChange[]> => {
     return api.get<TurnVariableChange[]>(`/workitems/${id}/turn-variables`);
@@ -639,14 +640,14 @@ export const loopTemplateService = {
   },
 
   /**
-   * Saves the next version. Naming the proposal the loop was reviewed from marks
-   * it Applied when it still can be; `proposalApplied` says whether it was.
+   * Saves the next version. Naming the request the loop was reviewed from approves
+   * it when it still can be; `requestApplied` says whether it was.
    */
   update: async (
     id: string,
-    data: Partial<LoopTemplate> & { fromProposalId?: string | null },
-  ): Promise<{ id: string; version: number; proposalApplied: boolean }> => {
-    return api.put<{ id: string; version: number; proposalApplied: boolean }>(
+    data: Partial<LoopTemplate> & { fromRequestId?: string | null },
+  ): Promise<{ id: string; version: number; requestApplied: boolean }> => {
+    return api.put<{ id: string; version: number; requestApplied: boolean }>(
       `/looptemplates/${id}`,
       data,
     );
@@ -923,64 +924,43 @@ export const globalVariableService = {
     workItemId?: string;
     chatSessionId?: string;
   }): Promise<GlobalVariableProposal[]> => {
-    const params = new URLSearchParams();
-    if (filter.status) params.set("status", filter.status);
-    if (filter.workItemId) params.set("workItemId", filter.workItemId);
-    if (filter.chatSessionId) params.set("chatSessionId", filter.chatSessionId);
-    const query = params.toString();
-    return api.get<GlobalVariableProposal[]>(
-      `/global-variables/proposals${query ? `?${query}` : ""}`,
-    );
+    const requests = await requestService.list({
+      kind: "globalVariable",
+      workItemId: filter.workItemId,
+      chatSessionId: filter.chatSessionId,
+      state: filter.status ? requestStateOf(filter.status) : undefined,
+    });
+    return requests.map(globalVariableFromRequest);
   },
 
-  pendingProposalCount: async (): Promise<number> => {
-    return (await api.get<{ count: number }>("/global-variables/proposals/pending-count")).count;
-  },
+  pendingProposalCount: async (): Promise<number> =>
+    (await requestService.list({ kind: "globalVariable", state: "pending" })).length,
 
   /** Applies the suggested text exactly as it was made. */
-  approveProposal: async (
-    proposalId: string,
-  ): Promise<{ proposal: GlobalVariableProposal; variable: GlobalVariable | null }> => {
-    return api.post<{ proposal: GlobalVariableProposal; variable: GlobalVariable | null }>(
-      `/global-variables/proposals/${proposalId}/approve`,
-      {},
-    );
-  },
+  approveProposal: async (proposalId: string): Promise<AiRequest> =>
+    requestService.approve(proposalId),
 
-  rejectProposal: async (proposalId: string, reason?: string): Promise<GlobalVariableProposal> => {
-    return api.post<GlobalVariableProposal>(
-      `/global-variables/proposals/${proposalId}/reject`,
-      reason ? { reason } : {},
-    );
-  },
+  rejectProposal: async (proposalId: string, reason?: string): Promise<AiRequest> =>
+    requestService.reject(proposalId, reason),
 };
 
 export const humanInputProposalService = {
   /** Newest first. */
   list: async (workItemId: string): Promise<HumanInputProposal[]> => {
-    return api.get<HumanInputProposal[]>(
-      `/human-input-proposals?workItemId=${encodeURIComponent(workItemId)}`,
-    );
+    const requests = await requestService.list({ workItemId, kind: "answerRun" });
+    return requests.map(humanInputFromRequest);
   },
 
   /** Sends the suggested output and text exactly as they were made. */
-  approve: async (proposalId: string): Promise<{ proposal: HumanInputProposal }> => {
-    return api.post<{ proposal: HumanInputProposal }>(
-      `/human-input-proposals/${proposalId}/approve`,
-      {},
-    );
-  },
+  approve: async (requestId: string): Promise<AiRequest> => requestService.approve(requestId),
 
-  reject: async (proposalId: string, reason?: string): Promise<HumanInputProposal> => {
-    return api.post<HumanInputProposal>(
-      `/human-input-proposals/${proposalId}/reject`,
-      reason ? { reason } : {},
-    );
-  },
+  reject: async (requestId: string, reason?: string): Promise<AiRequest> =>
+    requestService.reject(requestId, reason),
 };
 
 /** The card still shows an issue comment as a proposal: a request of that kind, read back into its shape. */
 export function issueCommentFromRequest(request: AiRequest): IssueCommentProposal {
+  const payload = request.payload as { issueUrl?: string; body?: string };
   const superseded = request.superseded;
   const status: IssueCommentProposalStatus = superseded
     ? "Superseded"
@@ -994,8 +974,8 @@ export function issueCommentFromRequest(request: AiRequest): IssueCommentProposa
   return {
     id: request.id,
     workItemId: request.workItemId ?? "",
-    issueUrl: `${request.payload.issueUrl ?? ""}`,
-    body: `${request.payload.body ?? ""}`,
+    issueUrl: payload.issueUrl ?? "",
+    body: payload.body ?? "",
     status,
     rejectionReason: request.state === "rejected" ? request.reason : null,
     failureMessage: request.failureMessage ?? (status === "Stale" ? request.reason : null),
@@ -1036,41 +1016,35 @@ export const loopTemplateProposalService = {
     workItemId?: string;
     chatSessionId?: string;
   }): Promise<LoopTemplateProposal[]> => {
-    const params = new URLSearchParams();
-    if (filter.status) params.set("status", filter.status);
-    if (filter.templateId) params.set("templateId", filter.templateId);
-    if (filter.workItemId) params.set("workItemId", filter.workItemId);
-    if (filter.chatSessionId) params.set("chatSessionId", filter.chatSessionId);
-    const query = params.toString();
-    return api.get<LoopTemplateProposal[]>(`/loop-template-proposals${query ? `?${query}` : ""}`);
+    const scoped = filter.workItemId || filter.chatSessionId;
+    const requests = await requestService.list({
+      kind: "loopTemplate",
+      workItemId: filter.workItemId,
+      chatSessionId: filter.chatSessionId,
+      state: filter.status ? requestStateOf(filter.status) : scoped ? undefined : "pending",
+    });
+    return requests
+      .map(loopTemplateFromRequest)
+      .filter((proposal) => !filter.templateId || proposal.templateId === filter.templateId);
   },
 
   /** With the whole proposed document. */
-  get: async (proposalId: string): Promise<LoopTemplateProposal> => {
-    return api.get<LoopTemplateProposal>(`/loop-template-proposals/${proposalId}`);
-  },
+  get: async (requestId: string): Promise<LoopTemplateProposal> =>
+    loopTemplateFromRequest(await requestService.get(requestId)),
 
-  /** Pending proposals per template id; a template with none is absent. */
+  /** Pending requests per template id; a template with none is absent. */
   pendingCounts: async (): Promise<Record<string, number>> => {
-    return api.get<Record<string, number>>("/loop-template-proposals/pending-counts");
+    const counts: Record<string, number> = {};
+    for (const proposal of await loopTemplateProposalService.list({ status: "Pending" }))
+      counts[proposal.templateId] = (counts[proposal.templateId] ?? 0) + 1;
+    return counts;
   },
 
   /** Saves the proposed document exactly as it was proposed, as the next version. */
-  save: async (
-    proposalId: string,
-  ): Promise<{ proposal: LoopTemplateProposal; version: number }> => {
-    return api.post<{ proposal: LoopTemplateProposal; version: number }>(
-      `/loop-template-proposals/${proposalId}/save`,
-      {},
-    );
-  },
+  save: async (requestId: string): Promise<AiRequest> => requestService.approve(requestId),
 
-  reject: async (proposalId: string, reason?: string): Promise<LoopTemplateProposal> => {
-    return api.post<LoopTemplateProposal>(
-      `/loop-template-proposals/${proposalId}/reject`,
-      reason ? { reason } : {},
-    );
-  },
+  reject: async (requestId: string, reason?: string): Promise<AiRequest> =>
+    requestService.reject(requestId, reason),
 };
 
 export const remoteProviderService = {

@@ -22,6 +22,7 @@ import {
   stubFetch,
   type Call,
 } from "../../test-support";
+import { requestOfLoopTemplate } from "../../test-support.requests";
 import type { LoopTemplateProposal } from "../../types";
 import { WorkItemHubProvider } from "../../hooks/useWorkItemHub";
 
@@ -121,9 +122,8 @@ function proposalView(overrides: Partial<LoopTemplateProposal> = {}): LoopTempla
 let server: {
   templates: (typeof devLoop)[];
   proposal: LoopTemplateProposal;
-  /** What GET /loop-template-proposals lists, before its filters. */
+  /** What GET /requests?kind=loopTemplate lists, before its filters. */
   listed: LoopTemplateProposal[];
-  counts: Record<string, number>;
 };
 let calls: Call[] = [];
 /** How the stubbed fetch answers; a test may wrap it to hold one response. */
@@ -137,37 +137,32 @@ function answerAsServer({ method, path, query, body }: Call): Response {
     return reply(200, { valid: true, errors: [] });
   if (method === "PUT" && path.startsWith("/api/v1/looptemplates/")) {
     const id = path.slice(path.lastIndexOf("/") + 1);
-    const applied = body?.fromProposalId === "lp-1" && server.proposal.status === "Pending";
+    const applied = body?.fromRequestId === "lp-1" && server.proposal.status === "Pending";
     server.templates = server.templates.map((t) =>
       t.id === id ? { ...t, ...body, version: t.version + 1, id: t.id } : t,
     ) as (typeof devLoop)[];
     if (applied) server.proposal = { ...server.proposal, status: "Applied", appliedVersion: 4 };
-    return reply(200, { id, version: 4, proposalApplied: applied });
+    return reply(200, { id, version: 4, requestApplied: applied });
   }
-  if (method === "GET" && path === "/api/v1/loop-template-proposals/pending-counts")
-    return reply(200, server.counts);
-  if (method === "GET" && path === "/api/v1/loop-template-proposals/lp-1")
-    return reply(200, server.proposal);
-  if (method === "GET" && path === "/api/v1/loop-template-proposals") {
-    const status = query.get("status");
-    const templateId = query.get("templateId");
+  if (method === "GET" && path === "/api/v1/requests/lp-1")
+    return reply(200, requestOfLoopTemplate(server.proposal, true));
+  if (method === "GET" && path === "/api/v1/requests" && query.get("kind") === "loopTemplate") {
+    const state = query.get("state");
     return reply(
       200,
-      server.listed.filter(
-        (p) => (!status || p.status === status) && (!templateId || p.templateId === templateId),
-      ),
+      server.listed.map((p) => requestOfLoopTemplate(p)).filter((r) => !state || r.state === state),
     );
   }
-  if (method === "POST" && path === "/api/v1/loop-template-proposals/lp-1/reject") {
+  if (method === "POST" && path === "/api/v1/requests/lp-1/reject") {
     server.proposal = { ...server.proposal, status: "Rejected" };
-    return reply(200, server.proposal);
+    return reply(200, requestOfLoopTemplate(server.proposal));
   }
   if (method === "GET") return reply(200, []);
   return reply(404, { error: "not stubbed" });
 }
 
 beforeEach(() => {
-  server = { templates: [devLoop], proposal: proposalView(), listed: [], counts: {} };
+  server = { templates: [devLoop], proposal: proposalView(), listed: [] };
   answer = answerAsServer;
   calls = stubFetch((call) => answer(call));
 });
@@ -284,7 +279,7 @@ describe("reviewing a loop template proposal in the Loop Editor", () => {
     const put = await saveThroughTheReviewGate();
 
     expect(put.path).toBe("/api/v1/looptemplates/tpl-1");
-    expect(put.body?.fromProposalId).toBe("lp-1");
+    expect(put.body?.fromRequestId).toBe("lp-1");
     expect(savedLabels(put)).toEqual(["Initialize", "Run Linter", "Tidy Up"]);
     await waitFor(() => expect(screen.queryByRole("button", { name: "Discard" })).toBeNull());
   });
@@ -298,9 +293,7 @@ describe("reviewing a loop template proposal in the Loop Editor", () => {
     expect(onCanvas("Initialize")).toBe(true);
     expect(onCanvas("Tidy Up")).toBe(true);
     expect(screen.queryByRole("button", { name: "Discard" })).toBeNull();
-    expect(
-      calls.filter((c) => c.method !== "GET" && c.path.includes("loop-template-proposals")),
-    ).toEqual([]);
+    expect(calls.filter((c) => c.method !== "GET" && c.path.includes("/requests"))).toEqual([]);
     expect(calls.some((c) => c.method === "PUT")).toBe(false);
   });
 
@@ -313,9 +306,7 @@ describe("reviewing a loop template proposal in the Loop Editor", () => {
 
     await waitFor(() =>
       expect(
-        calls.some(
-          (c) => c.method === "POST" && c.path === "/api/v1/loop-template-proposals/lp-1/reject",
-        ),
+        calls.some((c) => c.method === "POST" && c.path === "/api/v1/requests/lp-1/reject"),
       ).toBe(true),
     );
     await waitFor(() => expect(onCanvas("Run Linter")).toBe(false));
@@ -380,7 +371,7 @@ describe("reviewing a loop template proposal in the Loop Editor", () => {
     await openReview();
 
     server.proposal = { ...server.proposal, status: "Stale", latestVersion: 4 };
-    emit("LoopTemplateProposalsChanged", { templateId: "tpl-1" });
+    emit("RequestCreated", { requestId: "r-1", kind: "loopTemplate", workItemId: null });
 
     await waitFor(() => expect(banner()?.textContent ?? "").toMatch(/stale/i));
     expect(within(banner()!).queryByRole("button", { name: "Reject" })).toBeNull();
@@ -405,7 +396,7 @@ describe("reviewing a loop template proposal in the Loop Editor", () => {
     await waitFor(() => expect(onCanvas("Run Strict Linter")).toBe(true));
     expect(banner()).not.toBeNull();
     const put = await saveThroughTheReviewGate();
-    expect(put.body?.fromProposalId).toBe("lp-1");
+    expect(put.body?.fromRequestId).toBe("lp-1");
     expect(savedLabels(put)).toEqual(["Initialize", "Run Strict Linter", "Tidy Up"]);
   });
 
@@ -427,7 +418,6 @@ describe("reviewing a loop template proposal in the Loop Editor", () => {
 describe("pending proposals in the template list", () => {
   test("a template shows a live count of its pending proposals, and the open one lists them with their source", async () => {
     server.templates = [devLoop, docsLoop];
-    server.counts = { "tpl-1": 5, "tpl-2": 0 };
     server.listed = [
       proposalView(),
       proposalView({
@@ -437,6 +427,7 @@ describe("pending proposals in the template list", () => {
         createdByLoopRunId: "run-gone",
         source: { kind: "deleted", workItemId: null, chatSessionId: null, linkable: false },
       }),
+      ...["lp-3", "lp-4", "lp-5"].map((id) => proposalView({ id, rationale: `Idea ${id}.` })),
     ];
     renderEditor("/loop-editor/tpl-1");
 
@@ -451,8 +442,8 @@ describe("pending proposals in the template list", () => {
       ),
     ).toBe(true);
 
-    server.counts = { "tpl-1": 4 };
-    emit("LoopTemplateProposalsChanged", { templateId: "tpl-1" });
+    server.listed = server.listed.slice(1);
+    emit("RequestCreated", { requestId: "r-1", kind: "loopTemplate", workItemId: null });
 
     await waitFor(() => expect(row("Dev Loop").textContent).toContain("4"));
     expect(row("Dev Loop").textContent).not.toContain("5");
@@ -463,7 +454,7 @@ describe("saving a listed proposal", () => {
   test("the open template then shows the version the proposal became, so a later save builds on it", async () => {
     server.listed = [proposalView()];
     answer = (call) => {
-      if (call.method === "POST" && call.path.endsWith("/lp-1/save")) {
+      if (call.method === "POST" && call.path.endsWith("/requests/lp-1/approve")) {
         server.templates = [
           {
             ...devLoop,
@@ -474,7 +465,7 @@ describe("saving a listed proposal", () => {
         ] as (typeof devLoop)[];
         server.listed = [];
         server.proposal = { ...server.proposal, status: "Applied", appliedVersion: 4 };
-        return reply(200, { proposal: server.proposal, version: 4 });
+        return reply(200, requestOfLoopTemplate(server.proposal));
       }
       return answerAsServer(call);
     };
@@ -511,7 +502,7 @@ describe("leaving a review while its proposal is re-read", () => {
       await waitFor(() => expect(held).toBe(true));
 
       if (action === "Discard") server.proposal = { ...server.proposal, status: "Stale" };
-      emit("LoopTemplateProposalsChanged", { templateId: "tpl-1" });
+      emit("RequestCreated", { requestId: "r-1", kind: "loopTemplate", workItemId: null });
       await waitFor(() => expect(banner()?.textContent ?? "").toMatch(/no longer pending|stale/i));
       await act(async () => release());
 
@@ -547,7 +538,7 @@ describe("a review opened while a save is in flight", () => {
     await act(async () => release());
 
     await screen.findByText("Saved!");
-    expect(calls.find((c) => c.method === "PUT")?.body?.fromProposalId ?? null).toBeNull();
+    expect(calls.find((c) => c.method === "PUT")?.body?.fromRequestId ?? null).toBeNull();
     expect(banner()).not.toBeNull();
     expect(onCanvas("Run Linter")).toBe(true);
   });
@@ -568,7 +559,7 @@ describe("a Review link to the template that is still open", () => {
 
     await waitFor(() => expect(banner()).not.toBeNull());
     expect(onCanvas("Run Linter")).toBe(true);
-    expect(calls.filter((c) => c.path === "/api/v1/loop-template-proposals/lp-1")).toHaveLength(1);
+    expect(calls.filter((c) => c.path === "/api/v1/requests/lp-1")).toHaveLength(1);
   });
 });
 
@@ -663,7 +654,7 @@ describe("closing a review", () => {
     expect(discard.compareDocumentPosition(reject) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 
     server.proposal = { ...server.proposal, status: "Stale", latestVersion: 4 };
-    emit("LoopTemplateProposalsChanged", { templateId: "tpl-1" });
+    emit("RequestCreated", { requestId: "r-1", kind: "loopTemplate", workItemId: null });
     await waitFor(() => expect(screen.queryByRole("button", { name: "Reject" })).toBeNull());
     expect(discardButton()).not.toBeNull();
 

@@ -1,7 +1,7 @@
 namespace ILD.Data.DTOs;
 
 /// <summary>
-/// Request body for <c>POST /api/v1/agent/workitems/{id}/issue-comment-proposals</c>: a suggested comment for the issue
+/// Request body for <c>POST /api/v1/agent/workitems/{id}/issue-comment-requests</c>: a suggested comment for the issue
 /// the work item is linked to. Suggesting posts nothing — a human approves or rejects each suggestion.
 /// </summary>
 public class AgentIssueCommentProposalRequest

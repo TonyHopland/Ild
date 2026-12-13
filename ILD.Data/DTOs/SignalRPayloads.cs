@@ -32,17 +32,9 @@ public record WorkItemBoardReorderedPayload(string WorkItemId);
 /// <summary>Work item <paramref name="WorkItemId"/> was deleted; <paramref name="AffectedIds"/> had it as a dependency or dependent.</summary>
 public record WorkItemDeletedPayload(string WorkItemId, IReadOnlyList<string> AffectedIds);
 
-public record WorkItemEditProposalsChangedPayload(string WorkItemId);
-
-public record GlobalVariableProposalsChangedPayload(string Name);
-
-public record HumanInputProposalsChangedPayload(string WorkItemId);
-
 public record RequestCreatedPayload(Guid RequestId, string Kind, string? WorkItemId);
 
 public record RequestDecidedPayload(Guid RequestId, string Kind, string? WorkItemId, string State);
-
-public record LoopTemplateProposalsChangedPayload(Guid TemplateId);
 
 public record NodeProgressPayload(Guid RunId, Guid NodeId, string Line, long Seq);
 
@@ -80,12 +72,6 @@ public record ChatPreparedPayload(Guid ChatSessionId);
 public record ChatPreparationFailedPayload(Guid ChatSessionId, string Error);
 
 public record ChatLoopUpdatePayload(Guid ChatSessionId, string Document);
-
-public record ChatEditProposalsChangedPayload(Guid ChatSessionId);
-
-public record ChatGlobalVariableProposalsChangedPayload(Guid ChatSessionId);
-
-public record ChatLoopTemplateProposalsChangedPayload(Guid ChatSessionId);
 
 public record ChatUnreadChangedPayload(Guid ChatSessionId);
 

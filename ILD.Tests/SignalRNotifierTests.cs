@@ -125,12 +125,6 @@ public class SignalRNotifierTests
                 Assert.Equal("Warning", payload.Level);
                 Assert.Equal("Run 7f21 stalled", payload.Message);
             }),
-        new("ChatEditProposalsChanged", ChatSessionId.ToString(), null,
-            OnChat(n => n.EditProposalsChangedAsync(ChatSessionId)),
-            p => Assert.Equal(ChatSessionId, AsJson(p).GetProperty("chatSessionId").GetGuid())),
-        new("ChatGlobalVariableProposalsChanged", ChatSessionId.ToString(), null,
-            OnChat(n => n.GlobalVariableProposalsChangedAsync(ChatSessionId)),
-            p => Assert.Equal(ChatSessionId, AsJson(p).GetProperty("chatSessionId").GetGuid())),
     }.ToDictionary(r => r.Event);
 
     public static IEnumerable<object[]> Events => Rows.Keys.Select(k => new object[] { k });

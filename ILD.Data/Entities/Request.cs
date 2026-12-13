@@ -13,6 +13,12 @@ public class Request
     public const int MaxReasonLength = 2000;
     public const int MaxFailureLength = 2000;
 
+    /// <summary>Most a requester may say of why it asks.</summary>
+    public const int MaxRationaleLength = 2000;
+
+    /// <summary>Most text an <see cref="RequestKinds.AnswerRun"/> request passes along with its output.</summary>
+    public const int MaxAnswerTextLength = 8192;
+
     /// <summary>The reason of a request its own requester replaced by asking again.</summary>
     public const string SupersededReason = "Superseded by a newer request.";
 
@@ -79,6 +85,12 @@ public class Request
 
     /// <summary>When the requester was told the decision.</summary>
     public DateTime? DecisionDeliveredAt { get; set; }
+
+    /// <summary>The step of the requesting run that was running when it asked; places the request's card in the work item's Action tab.</summary>
+    public Guid? RunNodeId { get; set; }
+
+    /// <summary>The sequence of the reply, in the requesting chat, that the request follows; places its card in the chat.</summary>
+    public int? ChatReplySequence { get; set; }
 }
 
 /// <summary>The stable identifiers of what can be asked (ADR-0048).</summary>
@@ -87,6 +99,16 @@ public static class RequestKinds
     public const string OpenPr = "openPr";
     public const string Merge = "merge";
     public const string IssueComment = "issueComment";
+
+    /// <summary>A person's answer to the question a run is parked on (human input), pinned to one visit of the node.</summary>
+    public const string AnswerRun = "answerRun";
+
+    public const string GlobalVariable = "globalVariable";
+
+    /// <summary>A change to a saved loop template; approved only by saving it in the Loop Editor.</summary>
+    public const string LoopTemplate = "loopTemplate";
+
+    public const string WorkItemEdit = "workItemEdit";
 }
 
 public static class RequesterKinds
@@ -114,4 +136,16 @@ public static class RequestStates
 public static class DeciderKinds
 {
     public const string Human = "human";
+}
+
+/// <summary>What a requester has at most one pending request for, per kind (<see cref="Request.TargetKey"/>).</summary>
+public static class RequestTargets
+{
+    public static string AnswerRun(string workItemId) => $"{RequestKinds.AnswerRun}:{workItemId}";
+
+    public static string GlobalVariable(string normalizedName) => $"{RequestKinds.GlobalVariable}:{normalizedName}";
+
+    public static string LoopTemplate(Guid templateId) => $"{RequestKinds.LoopTemplate}:{templateId}";
+
+    public static string WorkItemEdit(string workItemId) => $"{RequestKinds.WorkItemEdit}:{workItemId}";
 }

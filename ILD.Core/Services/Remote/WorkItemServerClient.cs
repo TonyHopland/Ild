@@ -69,32 +69,13 @@ public interface IWorkItemServerClient
     Task<bool> DeleteAttachmentAsync(WorkItemServerOptions opts, string workItemId, Guid attachmentId, WorkItemActor actor, CancellationToken ct = default);
 
     /// <summary>
-    /// Propose an edit to a work item. The server validates it and caps the
-    /// pending proposals per item, and a refusal comes back as an outcome
-    /// carrying its reason — see <see cref="EditProposalCreateResult"/>.
+    /// The edit requests the server still holds from the time it kept them as proposals (HTTP <c>/handover/edit-requests</c>),
+    /// to be imported as requests. Empty once every one was acknowledged.
     /// </summary>
-    Task<EditProposalCreateResult> CreateEditProposalAsync(WorkItemServerOptions opts, string workItemId, RemoteCreateEditProposalRequest req, WorkItemActor actor, CancellationToken ct = default);
+    Task<IReadOnlyList<RemoteEditRequestHandover>> ListEditRequestHandoverAsync(WorkItemServerOptions opts, CancellationToken ct = default);
 
-    /// <summary>The work item's proposals, newest first. Null when there is no such work item.</summary>
-    Task<IReadOnlyList<RemoteWorkItemEditProposal>?> ListEditProposalsAsync(WorkItemServerOptions opts, string workItemId, CancellationToken ct = default);
-
-    /// <summary>Proposals across work items, newest first.</summary>
-    Task<IReadOnlyList<RemoteWorkItemEditProposal>> QueryEditProposalsAsync(WorkItemServerOptions opts, RemoteEditProposalQuery query, CancellationToken ct = default);
-
-    /// <summary>
-    /// Apply a pending proposal if the item's editable fields still equal its
-    /// snapshot, atomically on the server; otherwise it goes Stale and nothing
-    /// is applied. A refusal is an outcome, not an exception.
-    /// </summary>
-    Task<EditProposalDecisionResult> ApproveEditProposalAsync(WorkItemServerOptions opts, string workItemId, Guid proposalId, WorkItemActor actor, CancellationToken ct = default);
-
-    Task<EditProposalDecisionResult> RejectEditProposalAsync(WorkItemServerOptions opts, string workItemId, Guid proposalId, string? reason, WorkItemActor actor, CancellationToken ct = default);
-
-    /// <summary>
-    /// Record that the proposing chat has been told these decisions. Ids of
-    /// proposals still pending are ignored.
-    /// </summary>
-    Task MarkEditProposalDecisionsDeliveredAsync(WorkItemServerOptions opts, IReadOnlyList<Guid> proposalIds, WorkItemActor actor, CancellationToken ct = default);
+    /// <summary>Tells the server these handed-over edit requests are imported, so it drops them. Ids it does not hold are ignored.</summary>
+    Task AcknowledgeEditRequestHandoverAsync(WorkItemServerOptions opts, IReadOnlyList<Guid> ids, WorkItemActor actor, CancellationToken ct = default);
 }
 
 public sealed class WorkItemServerClient : IWorkItemServerClient
@@ -185,7 +166,8 @@ public sealed class WorkItemServerClient : IWorkItemServerClient
         msg.Content = JsonContent.Create(req, options: JsonOpts);
         using var resp = await _http.SendAsync(msg, ct);
         if (resp.StatusCode == HttpStatusCode.NotFound) return null;
-        if (resp.StatusCode == HttpStatusCode.Conflict) throw new WorkItemIldConflictException(id);
+        if (resp.StatusCode == HttpStatusCode.Conflict)
+            throw req.Expected is not null ? new WorkItemEditConflictException(id) : new WorkItemIldConflictException(id);
         EnsureSuccess(resp, msg);
         return await resp.Content.ReadFromJsonAsync<RemoteWorkItem>(JsonOpts, ct);
     }
@@ -327,98 +309,21 @@ public sealed class WorkItemServerClient : IWorkItemServerClient
         return true;
     }
 
-    public async Task<EditProposalCreateResult> CreateEditProposalAsync(WorkItemServerOptions opts, string workItemId, RemoteCreateEditProposalRequest req, WorkItemActor actor, CancellationToken ct = default)
+    public async Task<IReadOnlyList<RemoteEditRequestHandover>> ListEditRequestHandoverAsync(WorkItemServerOptions opts, CancellationToken ct = default)
     {
-        var msg = Build(opts, HttpMethod.Post, EditProposalsPath(workItemId), actor);
-        msg.Content = JsonContent.Create(req, options: JsonOpts);
-        using var resp = await _http.SendAsync(msg, ct);
-        switch (resp.StatusCode)
-        {
-            case HttpStatusCode.NotFound:
-                return new EditProposalCreateResult(EditProposalCreateOutcome.NotFound, "No such work item.", null);
-            case HttpStatusCode.BadRequest:
-                return new EditProposalCreateResult(
-                    EditProposalCreateOutcome.Invalid, await ReadErrorAsync(resp, "The proposal was refused.", ct), null);
-            case HttpStatusCode.Conflict:
-                return new EditProposalCreateResult(
-                    EditProposalCreateOutcome.TooManyPending, await ReadErrorAsync(resp, "The work item has too many pending proposals.", ct), null);
-        }
-        EnsureSuccess(resp, msg);
-        return new EditProposalCreateResult(
-            EditProposalCreateOutcome.Created,
-            null,
-            await resp.Content.ReadFromJsonAsync<RemoteWorkItemEditProposal>(JsonOpts, ct));
-    }
-
-    public async Task<IReadOnlyList<RemoteWorkItemEditProposal>?> ListEditProposalsAsync(WorkItemServerOptions opts, string workItemId, CancellationToken ct = default)
-    {
-        var msg = Build(opts, HttpMethod.Get, EditProposalsPath(workItemId));
-        using var resp = await _http.SendAsync(msg, ct);
-        if (resp.StatusCode == HttpStatusCode.NotFound) return null;
-        EnsureSuccess(resp, msg);
-        return (await resp.Content.ReadFromJsonAsync<List<RemoteWorkItemEditProposal>>(JsonOpts, ct))!;
-    }
-
-    public async Task<IReadOnlyList<RemoteWorkItemEditProposal>> QueryEditProposalsAsync(WorkItemServerOptions opts, RemoteEditProposalQuery query, CancellationToken ct = default)
-    {
-        if (query.CreatedByLoopRunIds is { Count: 0 }) return [];
-        var qs = new List<string>();
-        if (query.Status is { } status) qs.Add($"status={(int)status}");
-        if (query.CreatedByChatSessionId is { } chat) qs.Add($"createdByChatSessionId={chat}");
-        if (query.CreatedByExternalGrantId is { } grant) qs.Add($"createdByExternalGrantId={grant}");
-        if (query.UndeliveredOnly) qs.Add("undelivered=true");
-        foreach (var run in query.CreatedByLoopRunIds ?? []) qs.Add($"createdByLoopRunId={run}");
-        var suffix = qs.Count == 0 ? string.Empty : "?" + string.Join('&', qs);
-
-        var msg = Build(opts, HttpMethod.Get, $"/edit-proposals{suffix}");
+        var msg = Build(opts, HttpMethod.Get, "/handover/edit-requests");
         using var resp = await _http.SendAsync(msg, ct);
         EnsureSuccess(resp, msg);
-        return (await resp.Content.ReadFromJsonAsync<List<RemoteWorkItemEditProposal>>(JsonOpts, ct))!;
+        return (await resp.Content.ReadFromJsonAsync<List<RemoteEditRequestHandover>>(JsonOpts, ct))!;
     }
 
-    public Task<EditProposalDecisionResult> ApproveEditProposalAsync(WorkItemServerOptions opts, string workItemId, Guid proposalId, WorkItemActor actor, CancellationToken ct = default)
-        => DecideEditProposalAsync(opts, workItemId, proposalId, "approve", body: null, actor, ct);
-
-    public Task<EditProposalDecisionResult> RejectEditProposalAsync(WorkItemServerOptions opts, string workItemId, Guid proposalId, string? reason, WorkItemActor actor, CancellationToken ct = default)
-        => DecideEditProposalAsync(opts, workItemId, proposalId, "reject", new { reason }, actor, ct);
-
-    /// <summary>
-    /// The server answers a refused decision with a 409 whose body says why and
-    /// carries the proposal as it stands, so the refusal travels back as an
-    /// outcome rather than as the exception an outage is.
-    /// </summary>
-    private async Task<EditProposalDecisionResult> DecideEditProposalAsync(
-        WorkItemServerOptions opts, string workItemId, Guid proposalId, string action, object? body, WorkItemActor actor, CancellationToken ct)
+    public async Task AcknowledgeEditRequestHandoverAsync(WorkItemServerOptions opts, IReadOnlyList<Guid> ids, WorkItemActor actor, CancellationToken ct = default)
     {
-        var msg = Build(opts, HttpMethod.Post, $"{EditProposalsPath(workItemId)}/{proposalId}/{action}", actor);
-        msg.Content = JsonContent.Create(body ?? new { }, options: JsonOpts);
-        using var resp = await _http.SendAsync(msg, ct);
-        if (resp.StatusCode == HttpStatusCode.NotFound)
-            return new EditProposalDecisionResult(EditProposalDecisionOutcome.NotFound, null, null);
-        if (resp.StatusCode != HttpStatusCode.Conflict)
-            EnsureSuccess(resp, msg);
-
-        var decision = (await resp.Content.ReadFromJsonAsync<EditProposalDecisionBody>(JsonOpts, ct))!;
-        return new EditProposalDecisionResult(decision.Outcome, decision.Proposal, decision.WorkItem);
-    }
-
-    private sealed class EditProposalDecisionBody
-    {
-        public EditProposalDecisionOutcome Outcome { get; set; }
-        public RemoteWorkItemEditProposal? Proposal { get; set; }
-        public RemoteWorkItem? WorkItem { get; set; }
-    }
-
-    public async Task MarkEditProposalDecisionsDeliveredAsync(WorkItemServerOptions opts, IReadOnlyList<Guid> proposalIds, WorkItemActor actor, CancellationToken ct = default)
-    {
-        var msg = Build(opts, HttpMethod.Post, "/edit-proposals/delivered", actor);
-        msg.Content = JsonContent.Create(new { ids = proposalIds }, options: JsonOpts);
+        var msg = Build(opts, HttpMethod.Post, "/handover/edit-requests/ack", actor);
+        msg.Content = JsonContent.Create(new { ids }, options: JsonOpts);
         using var resp = await _http.SendAsync(msg, ct);
         EnsureSuccess(resp, msg);
     }
-
-    private static string EditProposalsPath(string workItemId)
-        => $"/workitems/{Uri.EscapeDataString(workItemId)}/edit-proposals";
 
     /// <summary>The form field the server's attachment endpoint reads files from.</summary>
     private const string AttachmentFieldName = "files";

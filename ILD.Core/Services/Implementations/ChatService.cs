@@ -524,17 +524,8 @@ public sealed class ChatService : IChatService
         var (contextPreamble, additionalAllowedDirectories) =
             await BuildChatContextAsync(openWorkItemId, loopEditor, tools, session.ScratchPath);
 
-        // Decisions on this chat's edit proposals, global variable suggestions and
-        // loop template proposals ride the prompt until a turn that reached the
-        // agent acknowledges them below.
-        var decidedProposals = await ReadUndeliveredProposalDecisionsAsync(chatSessionId, ct);
-        var decidedSuggestions = await ReadUndeliveredSuggestionDecisionsAsync(chatSessionId, ct);
-        var decidedLoopProposals = await ReadUndeliveredLoopTemplateDecisionsAsync(chatSessionId, ct);
         var promptForAgent = string.Join("\n\n", new[]
         {
-            FormatProposalDecisions(decidedProposals),
-            decidedSuggestions.Format(),
-            decidedLoopProposals.Format(),
             session.AllowCreateWorkItems ? null : NoCreateWorkItemsNote,
             contextPreamble,
             userMessage,
@@ -622,16 +613,6 @@ public sealed class ChatService : IChatService
         if (loopEditor == LoopEditorContext.NeedsBriefing && boundThisTurn is not null)
             session.DeliveredBriefings = SessionBriefings.Record(
                 session.DeliveredBriefings, SessionBriefings.LoopAuthoring, boundThisTurn);
-
-        // Same rule for the proposal decisions: acknowledged only once they
-        // reached an agent, so a failed launch announces them again next turn.
-        if (decidedProposals.Count > 0 && boundThisTurn is not null)
-            await MarkProposalDecisionsDeliveredAsync(WorkItemActor.Chat(session.UserId, chatSessionId), decidedProposals);
-        if (boundThisTurn is not null)
-        {
-            await MarkDeliveredAsync(_db.GlobalVariableProposals, decidedSuggestions);
-            await MarkDeliveredAsync(_db.LoopTemplateProposals, decidedLoopProposals);
-        }
 
         // An interrupted turn's usage still counts: the provider billed what it ran.
         (TokenUsage, string)? spent = result is { Success: true, Usage: { HasData: true } usage } ? (usage, provider.Name) : null;
@@ -801,171 +782,6 @@ public sealed class ChatService : IChatService
         + "with the targeted loop tools; edits reach the live canvas immediately but are transient — "
         + "only the human can save. Call get_loop_authoring_guide for the loop model (ild-loop-template/v2, "
         + "with outputs declared in config.outputs), the field semantics and the save-time graph rules.";
-
-    /// <summary>
-    /// The decided edit proposals this chat made and has not been told about.
-    /// The WorkItem server being down or unconfigured costs the chat nothing but
-    /// the notice, which stays owed and is read again next turn.
-    /// </summary>
-    private async Task<IReadOnlyList<RemoteWorkItemEditProposal>> ReadUndeliveredProposalDecisionsAsync(
-        Guid chatSessionId, CancellationToken ct)
-    {
-        if (_workItems is null) return Array.Empty<RemoteWorkItemEditProposal>();
-        try
-        {
-            return await _workItems.QueryEditProposalsAsync(
-                new RemoteEditProposalQuery { CreatedByChatSessionId = chatSessionId, UndeliveredOnly = true }, ct);
-        }
-        catch (Exception ex) when (IsWorkItemServerUnavailable(ex, ct))
-        {
-            _log.LogWarning(ex, "Could not read edit proposal decisions for chat {ChatSessionId}", chatSessionId);
-            return Array.Empty<RemoteWorkItemEditProposal>();
-        }
-    }
-
-    /// <summary>
-    /// Best effort: an acknowledgement that does not land only means the same
-    /// notice is sent once more.
-    /// </summary>
-    private async Task MarkProposalDecisionsDeliveredAsync(WorkItemActor chat, IReadOnlyList<RemoteWorkItemEditProposal> delivered)
-    {
-        try
-        {
-            await _workItems!.MarkEditProposalDecisionsDeliveredAsync(chat,
-                delivered.Select(p => p.Id).ToList(), CancellationToken.None);
-        }
-        catch (Exception ex) when (IsWorkItemServerUnavailable(ex, CancellationToken.None))
-        {
-            _log.LogWarning(ex, "Could not acknowledge {Count} edit proposal decisions", delivered.Count);
-        }
-    }
-
-    /// <summary>
-    /// An unreachable server, one that refused the call, one that timed out, or
-    /// none configured at all — never the turn's own cancellation.
-    /// </summary>
-    private static bool IsWorkItemServerUnavailable(Exception ex, CancellationToken ct)
-        => ex is HttpRequestException or InvalidOperationException
-            || (ex is TaskCanceledException && !ct.IsCancellationRequested);
-
-    private static string? FormatProposalDecisions(IReadOnlyList<RemoteWorkItemEditProposal> decided)
-    {
-        if (decided.Count == 0) return null;
-        var lines = new List<string>
-        {
-            "[Edit proposal decisions]",
-            "A human decided these work item edit proposals you made in this chat since you last heard:",
-        };
-        foreach (var p in decided)
-        {
-            var outcome = p.Status switch
-            {
-                RemoteEditProposalStatus.Approved => "Approved; the proposed fields were applied.",
-                RemoteEditProposalStatus.Rejected => p.RejectionReason is { } reason
-                    ? $"Rejected. Reason: {OneLine(reason)}"
-                    : "Rejected, with no reason given.",
-                _ => "Stale; the work item changed before it was approved, so nothing was applied. "
-                    + "Propose again against its current values if the edit still makes sense.",
-            };
-            lines.Add($"- Proposal {p.Id} on work item {p.WorkItemId}: {outcome}");
-        }
-        return string.Join("\n", lines);
-    }
-
-    /// <summary>
-    /// The decided global variable suggestions this chat made and has not been
-    /// told about. A superseded one was replaced by the chat itself, not decided.
-    /// </summary>
-    private async Task<LocalDecisions> ReadUndeliveredSuggestionDecisionsAsync(Guid chatSessionId, CancellationToken ct)
-    {
-        var decided = await Undelivered(_db.GlobalVariableProposals, chatSessionId)
-            .Where(p => p.Status == GlobalVariableProposalStatus.Approved
-                || p.Status == GlobalVariableProposalStatus.Rejected
-                || p.Status == GlobalVariableProposalStatus.Stale)
-            .OrderBy(p => p.DecidedAt)
-            .ToListAsync(ct);
-        return new(
-            "[Global variable suggestion decisions]",
-            "A human decided these global variable suggestions you made in this chat since you last heard:",
-            decided.Select(p => new DecisionLine(p.Id, $"- Suggestion {p.Id} for {p.Name}: {OutcomeOf(p)}")).ToList());
-    }
-
-    private static string OutcomeOf(GlobalVariableProposal p) => p.Status switch
-    {
-        GlobalVariableProposalStatus.Approved => "Approved; the variable now holds your suggested text.",
-        GlobalVariableProposalStatus.Rejected => RejectedOutcome(p.RejectionReason),
-        _ => "Stale; the variable changed before it was approved, so nothing was applied. "
-            + "Read it again with get_global_variables and suggest again if the change still makes sense.",
-    };
-
-    /// <summary>
-    /// The loop template proposals of this chat a human saved or rejected that it
-    /// has not been told about. Stale and Superseded are no human's decision: a
-    /// proposal can go stale long after the chat ended, and must not bring it back.
-    /// </summary>
-    private async Task<LocalDecisions> ReadUndeliveredLoopTemplateDecisionsAsync(Guid chatSessionId, CancellationToken ct)
-    {
-        var decided = await (
-                from p in Undelivered(_db.LoopTemplateProposals, chatSessionId)
-                where p.Status == LoopTemplateProposalStatus.Applied || p.Status == LoopTemplateProposalStatus.Rejected
-                join t in _db.LoopTemplates.AsNoTracking() on p.LoopTemplateId equals t.Id into templates
-                from t in templates.DefaultIfEmpty()
-                orderby p.DecidedAt
-                select new DecidedLoopTemplateProposal(
-                    p.Id, t != null ? t.Name : null, p.Status, p.EditedBeforeSave, p.AppliedVersion, p.RejectionReason))
-            .ToListAsync(ct);
-        return new(
-            "[Loop template proposal decisions]",
-            "A human decided these loop template changes you proposed in this chat since you last heard:",
-            decided.Select(p => new DecisionLine(
-                p.Id, $"- Proposal {p.Id} for {p.TemplateName ?? "a template since deleted"}: {OutcomeOf(p)}")).ToList());
-    }
-
-    private static string OutcomeOf(DecidedLoopTemplateProposal p) => p.Status switch
-    {
-        LoopTemplateProposalStatus.Applied when p.EditedBeforeSave =>
-            $"Applied as version {p.AppliedVersion}, after the human edited it in the Loop Editor; read it with get_loop_template to see what was saved.",
-        LoopTemplateProposalStatus.Applied => $"Applied as version {p.AppliedVersion}, exactly as you proposed it.",
-        _ => RejectedOutcome(p.RejectionReason),
-    };
-
-    private sealed record DecidedLoopTemplateProposal(
-        Guid Id, string? TemplateName, LoopTemplateProposalStatus Status, bool EditedBeforeSave, int? AppliedVersion, string? RejectionReason);
-
-    private static IQueryable<TProposal> Undelivered<TProposal>(DbSet<TProposal> proposals, Guid chatSessionId)
-        where TProposal : class, IAgentProposal
-        => proposals.AsNoTracking().Where(p => p.CreatedByChatSessionId == chatSessionId && p.DecisionDeliveredAt == null);
-
-    private static string RejectedOutcome(string? reason)
-        => reason is { } given ? $"Rejected. Reason: {OneLine(given)}" : "Rejected, with no reason given.";
-
-    private static async Task MarkDeliveredAsync<TProposal>(DbSet<TProposal> proposals, LocalDecisions delivered)
-        where TProposal : class, IAgentProposal
-    {
-        if (delivered.Lines.Count == 0) return;
-        var ids = delivered.Lines.Select(l => l.ProposalId).ToList();
-        var now = DateTime.UtcNow;
-        await proposals
-            .Where(p => ids.Contains(p.Id) && p.DecisionDeliveredAt == null)
-            .ExecuteUpdateAsync(s => s.SetProperty(p => p.DecisionDeliveredAt, now), CancellationToken.None);
-    }
-
-    /// <summary>
-    /// Decisions on this chat's proposals of one kind kept in ILD's own database
-    /// (global variable suggestions, loop template proposals; edit proposals live
-    /// on the WorkItem server), a line each, as the prompt tells them.
-    /// </summary>
-    private sealed record LocalDecisions(string Header, string Intro, IReadOnlyList<DecisionLine> Lines)
-    {
-        public string? Format()
-            => Lines.Count == 0 ? null : string.Join("\n", new[] { Header, Intro }.Concat(Lines.Select(l => l.Text)));
-    }
-
-    private sealed record DecisionLine(Guid ProposalId, string Text);
-
-    /// <summary>A reason on one line, so each decision stays one line of the notice.</summary>
-    private static string OneLine(string text)
-        => string.Join(' ', text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
 
     public async Task<bool> DeleteAsync(string userId, Guid sessionId, CancellationToken ct = default)
     {

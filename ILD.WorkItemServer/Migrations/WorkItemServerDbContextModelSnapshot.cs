@@ -22,6 +22,60 @@ namespace ILD.WorkItemServer.Migrations
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
+            modelBuilder.Entity("ILD.WorkItemServer.Domain.EditRequestHandover", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<int?>("ChatReplySequence")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime?>("DecidedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime?>("DecisionDeliveredAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Payload")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("Reason")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)");
+
+                    b.Property<Guid>("RequesterId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("RequesterKind")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.Property<Guid?>("RunNodeId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Snapshot")
+                        .HasColumnType("text");
+
+                    b.Property<string>("State")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.Property<string>("WorkItemId")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("EditRequestHandover", (string)null);
+                });
+
             modelBuilder.Entity("ILD.WorkItemServer.Domain.WorkItem", b =>
                 {
                     b.Property<int>("InternalId")
@@ -162,122 +216,6 @@ namespace ILD.WorkItemServer.Migrations
                     b.ToTable("WorkItemAttachments");
                 });
 
-            modelBuilder.Entity("ILD.WorkItemServer.Domain.WorkItemEditProposal", b =>
-                {
-                    b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("uuid");
-
-                    b.Property<int?>("ChatReplySequence")
-                        .HasColumnType("integer");
-
-                    b.Property<DateTime>("CreatedAt")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<Guid?>("CreatedByChatSessionId")
-                        .HasColumnType("uuid");
-
-                    b.Property<Guid?>("CreatedByExternalGrantId")
-                        .HasColumnType("uuid");
-
-                    b.Property<Guid?>("CreatedByLoopRunId")
-                        .HasColumnType("uuid");
-
-                    b.Property<Guid?>("CreatedByRunNodeId")
-                        .HasColumnType("uuid");
-
-                    b.Property<DateTime?>("DecidedAt")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<DateTime?>("DecisionDeliveredAt")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<string>("ProposedAddDependenciesJson")
-                        .HasColumnType("text");
-
-                    b.Property<string>("ProposedBaseBranchOverride")
-                        .HasMaxLength(256)
-                        .HasColumnType("character varying(256)");
-
-                    b.Property<string>("ProposedBranchNameOverride")
-                        .HasMaxLength(256)
-                        .HasColumnType("character varying(256)");
-
-                    b.Property<string>("ProposedDescription")
-                        .HasColumnType("text");
-
-                    b.Property<string>("ProposedLinkedIssueUrl")
-                        .HasMaxLength(2048)
-                        .HasColumnType("character varying(2048)");
-
-                    b.Property<string>("ProposedRemoveDependenciesJson")
-                        .HasColumnType("text");
-
-                    b.Property<string>("ProposedTagsJson")
-                        .HasColumnType("text");
-
-                    b.Property<string>("ProposedTitle")
-                        .HasMaxLength(512)
-                        .HasColumnType("character varying(512)");
-
-                    b.Property<bool?>("ProposedUseExistingBranch")
-                        .HasColumnType("boolean");
-
-                    b.Property<string>("Rationale")
-                        .HasMaxLength(2000)
-                        .HasColumnType("character varying(2000)");
-
-                    b.Property<string>("RejectionReason")
-                        .HasMaxLength(2000)
-                        .HasColumnType("character varying(2000)");
-
-                    b.Property<string>("SnapshotBaseBranchOverride")
-                        .HasMaxLength(256)
-                        .HasColumnType("character varying(256)");
-
-                    b.Property<string>("SnapshotBranchNameOverride")
-                        .HasMaxLength(256)
-                        .HasColumnType("character varying(256)");
-
-                    b.Property<string>("SnapshotDependenciesJson")
-                        .HasColumnType("text");
-
-                    b.Property<string>("SnapshotDescription")
-                        .HasColumnType("text");
-
-                    b.Property<string>("SnapshotLinkedIssueUrl")
-                        .HasMaxLength(2048)
-                        .HasColumnType("character varying(2048)");
-
-                    b.Property<string>("SnapshotTagsJson")
-                        .IsRequired()
-                        .HasColumnType("text");
-
-                    b.Property<string>("SnapshotTitle")
-                        .IsRequired()
-                        .HasMaxLength(512)
-                        .HasColumnType("character varying(512)");
-
-                    b.Property<bool>("SnapshotUseExistingBranch")
-                        .HasColumnType("boolean");
-
-                    b.Property<int>("Status")
-                        .HasColumnType("integer");
-
-                    b.Property<int>("WorkItemId")
-                        .HasColumnType("integer");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("CreatedByChatSessionId");
-
-                    b.HasIndex("CreatedByExternalGrantId");
-
-                    b.HasIndex("WorkItemId", "Status");
-
-                    b.ToTable("WorkItemEditProposals");
-                });
-
             modelBuilder.Entity("ILD.WorkItemServer.Domain.WorkItemHistoryEntry", b =>
                 {
                     b.Property<long>("Id")
@@ -337,15 +275,6 @@ namespace ILD.WorkItemServer.Migrations
                 });
 
             modelBuilder.Entity("ILD.WorkItemServer.Domain.WorkItemAttachment", b =>
-                {
-                    b.HasOne("ILD.WorkItemServer.Domain.WorkItem", null)
-                        .WithMany()
-                        .HasForeignKey("WorkItemId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
-                });
-
-            modelBuilder.Entity("ILD.WorkItemServer.Domain.WorkItemEditProposal", b =>
                 {
                     b.HasOne("ILD.WorkItemServer.Domain.WorkItem", null)
                         .WithMany()
