@@ -334,11 +334,16 @@ function RunThread({
   };
 
   const { afterTurn, live, end } = placeActionRequests(runId, messages, requests);
+  // A suggested answer is for the question the run waits at; once it has left, there is nothing to answer.
+  const decidable = (request: AiRequest) =>
+    request.kind !== "answerRun" ||
+    (request.payload as { runNodeId?: string }).runNodeId === view.run?.waitingRunNodeId;
   const cards = (list: AiRequest[] = []) =>
     list.map((request) => (
       <RequestCard
         key={`request:${request.id}`}
         request={request}
+        decidable={decidable(request)}
         onSettled={refreshRequests}
         // Revealed once the turns it follows are in place, so none lands above it afterwards.
         reveal={

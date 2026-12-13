@@ -1,10 +1,10 @@
 import { describe, expect, test } from "vite-plus/test";
-import { editProposalFromRequest, loopTemplateFromRequest, requestStateOf } from "./requests";
+import { editChangesOf, loopTemplateFromRequest, requestStateOf } from "./requests";
 import { makeEditProposal, makeLoopTemplateProposal } from "../test-support";
 import { requestOfEdit, requestOfLoopTemplate } from "../test-support.requests";
 import type { AiRequest } from "../types";
 
-// What each kind of request is shown as in the cards that still take a proposal.
+// What a request is read back into, for the cards that show it as a loop template proposal or a set of edits.
 
 function request(overrides: Partial<AiRequest> = {}): AiRequest {
   return {
@@ -22,7 +22,9 @@ describe("the status a request is shown with", () => {
     ["withdrawn", false, "Stale"],
     ["stale", true, "Superseded"],
   ] as const)("%s (superseded %s) is %s", (state, superseded, status) => {
-    expect(editProposalFromRequest(request({ state, superseded })).status).toBe(status);
+    expect(loopTemplateFromRequest(request({ state, superseded })).status).toBe(
+      status === "Approved" ? "Applied" : status,
+    );
   });
 
   test("a loop template request that was approved is Applied, as its card names it", () => {
@@ -33,10 +35,10 @@ describe("the status a request is shown with", () => {
 
   test("only a rejected request carries its reason as a rejection reason", () => {
     const reason = "Too vague.";
-    expect(editProposalFromRequest(request({ state: "rejected", reason })).rejectionReason).toBe(
+    expect(loopTemplateFromRequest(request({ state: "rejected", reason })).rejectionReason).toBe(
       reason,
     );
-    expect(editProposalFromRequest(request({ state: "stale", reason })).rejectionReason).toBeNull();
+    expect(loopTemplateFromRequest(request({ state: "stale", reason })).rejectionReason).toBeNull();
   });
 
   test("a status filter by an old name asks for the state it came from", () => {
@@ -75,22 +77,15 @@ describe("a work item edit request", () => {
       requestedByWorkItemId: "wi-2",
     });
 
-    expect(editProposalFromRequest(requestOfEdit(proposal))).toMatchObject({
-      id: "p-9",
-      workItemId: "wi-3",
-      status: "Pending",
+    expect(editChangesOf(requestOfEdit(proposal))).toMatchObject({
       proposed: proposal.proposed,
       snapshot: proposal.snapshot,
       rationale: "Because.",
-      createdByLoopRunId: "run-1",
-      createdByChatSessionId: null,
-      createdByRunNodeId: "exec-1",
-      requestedByWorkItemId: "wi-2",
     });
   });
 
   test("leaves out what the request did not propose and has no titles for unknown dependencies", () => {
-    const shown = editProposalFromRequest(
+    const shown = editChangesOf(
       request({
         payload: { title: "Only this", addDependencies: ["wi-9"], rationale: null },
         details: {},
@@ -100,14 +95,6 @@ describe("a work item edit request", () => {
     expect(shown.proposed.description).toBeUndefined();
     expect(shown.proposed.removeDependencies).toBeNull();
     expect(shown.proposed.addDependencies).toEqual([{ id: "wi-9", title: null }]);
-  });
-
-  test("a chat's request names the chat and its reply", () => {
-    const shown = editProposalFromRequest(
-      requestOfEdit(makeEditProposal({ createdByChatSessionId: "chat-1", chatReplySequence: 4 })),
-    );
-    expect(shown.createdByChatSessionId).toBe("chat-1");
-    expect(shown.createdByLoopRunId).toBeNull();
   });
 });
 

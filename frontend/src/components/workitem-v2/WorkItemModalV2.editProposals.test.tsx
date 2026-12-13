@@ -8,7 +8,6 @@ import {
   RunConversationMessage,
   LoopRunStatus,
   WorkItem,
-  WorkItemEditProposal,
   WorkItemStatus,
 } from "../../types";
 import * as signalRHook from "../../hooks/useSignalR";
@@ -20,7 +19,7 @@ import {
 } from "../../test-support";
 import * as authServices from "../../services/auth";
 import { requestService, type RequestFilter } from "../../services/requests";
-import { requestOfEdit } from "../../test-support.requests";
+import { requestOfEdit, type WorkItemEditProposal } from "../../test-support.requests";
 import { WorkItemHubProvider } from "../../hooks/useWorkItemHub";
 
 beforeEach(stubRunChecks);

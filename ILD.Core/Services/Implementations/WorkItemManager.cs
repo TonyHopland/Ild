@@ -265,6 +265,9 @@ public class WorkItemManager : IWorkItemManager
         return remote == null ? null : await ViewOfAsync(opts, remote);
     }
 
+    public async Task<Guid?> GetRepositoryIdAsync(string workItemId)
+        => (await _server.GetAsync(await _options.ResolveForWorkItemAsync(workItemId), workItemId))?.RepositoryId;
+
     private async Task<WorkItemView> ViewOfAsync(WorkItemServerOptions opts, RemoteWorkItem remote)
         => await ViewOfAsync(opts, remote, await _loopRunStore.GetAllByWorkItemAsync(remote.Id),
             await _loopRunStore.GetWorkItemStatusReasonAsync(remote.Id),

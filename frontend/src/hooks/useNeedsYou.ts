@@ -11,7 +11,7 @@ export type NeedsYouEntry =
       type: "request";
       id: string;
       at: string;
-      /** Null for a request that concerns no repository (a global variable, a loop template). */
+      /** Null for a request that concerns no repository: a chat's or a grant's, which asks from no work item. */
       repositoryId: string | null;
       request: AiRequest;
     }
@@ -45,16 +45,22 @@ export function needsYouEntries(requests: AiRequest[], parked: WorkItem[]): Need
   return entries.sort((a, b) => compareCreatedAt(b.at, a.at) || (a.id < b.id ? -1 : 1));
 }
 
-// null until the server has answered, and after a read that fails, so the
-// badge shows no number rather than a guessed one.
-const needsYou: ProposalCountKind<NeedsYouEntry[] | null> = {
+/** What the Needs you list holds once read; "failed" when the server could not be read, null until it answers. */
+export type NeedsYou = NeedsYouEntry[] | "failed" | null;
+
+const needsYou: ProposalCountKind<NeedsYou> = {
   key: "needs-you",
   read: async () => {
-    const [requests, parked] = await Promise.all([
-      requestService.list({ state: "pending" }),
-      workItemService.getEveryInStatus(WorkItemStatus.HumanFeedback),
-    ]);
-    return needsYouEntries(requests, parked);
+    try {
+      const [requests, parked] = await Promise.all([
+        requestService.list({ state: "pending" }),
+        workItemService.getEveryInStatus(WorkItemStatus.HumanFeedback),
+      ]);
+      return needsYouEntries(requests, parked);
+    } catch (err) {
+      console.error(err);
+      return "failed";
+    }
   },
   empty: null,
   hints: ["RequestCreated", "RequestDecided", "WorkItemStateChanged"],
@@ -63,13 +69,13 @@ const needsYou: ProposalCountKind<NeedsYouEntry[] | null> = {
 /**
  * What waits for a person across the whole board, read on every (re)connect and again whenever a
  * request is made or decided or an item changes status, on the app's shared work-item hub.
- * Null until the server has answered.
  */
-export function useNeedsYou(): NeedsYouEntry[] | null {
+export function useNeedsYou(): NeedsYou {
   return usePendingProposalCount(needsYou);
 }
 
-/** How many entries the Needs you list holds: the one number the header and the tab bar show. */
+/** How many entries the Needs you list holds: the one number the header and the tab bar show; none until read, or when it cannot be. */
 export function useNeedsYouCount(): number | null {
-  return useNeedsYou()?.length ?? null;
+  const entries = useNeedsYou();
+  return Array.isArray(entries) ? entries.length : null;
 }

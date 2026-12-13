@@ -24,16 +24,20 @@ function mockHub() {
  * Serves what waits for a person: `requests` pending requests, and the work items parked in
  * Needs you (one per id in `parked`). Null fails every read.
  */
-function stubNeedsYou(server: { requests: number; parked: string[] } | null) {
+function stubNeedsYou(
+  server: { requests: number; parked: string[]; parkingRequestFor?: string[] } | null,
+) {
   stubFetch((call) => {
     if (server === null) return reply(404, { error: "not stubbed" });
     if (call.path === "/api/v1/requests")
-      return reply(
-        200,
-        Array.from({ length: server.requests }, (_, i) =>
+      return reply(200, [
+        ...Array.from({ length: server.requests }, (_, i) =>
           makeRequest({ id: `r-${i}`, workItemId: null }),
         ),
-      );
+        ...(server.parkingRequestFor ?? []).map((id) =>
+          makeRequest({ id: `pr-${id}`, kind: "openPr", workItemId: id }),
+        ),
+      ]);
     if (call.path === "/api/v1/workitems/page")
       return reply(200, {
         items: server.parked.map((id) => ({
@@ -88,14 +92,21 @@ describe("the phone tab bar", () => {
 
   test("Needs you carries every pending request and parked item once, follows changes, and shows nothing at zero", async () => {
     const emit = mockHub();
-    const server = { requests: 2, parked: ["w1", "w2"] };
+    // w1 is parked by its own open-pull-request request, so it counts once: 2 + that request + w2.
+    const server = { requests: 2, parked: ["w1", "w2"], parkingRequestFor: ["w1"] };
     stubNeedsYou(server);
     renderTabBar();
 
     const needsYou = () => tabBar().getByRole("link", { name: /Needs you/ });
     await waitFor(() => expect(needsYou().textContent).toBe("Needs you4 waiting for you"));
 
+    // An item leaving Needs you moves the count without any request changing.
+    server.parked = ["w1"];
+    await emit("WorkItemStateChanged", { workItemId: "w2" });
+    await waitFor(() => expect(needsYou().textContent).toBe("Needs you3 waiting for you"));
+
     server.requests = 0;
+    server.parkingRequestFor = [];
     server.parked = [];
     await emit("RequestDecided", {
       requestId: "r-0",

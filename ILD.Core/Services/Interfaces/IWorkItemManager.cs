@@ -20,6 +20,9 @@ public interface IWorkItemManager
     Task<bool> UpdateAsync(WorkItemActor actor, string workItemId, string title, string description, IEnumerable<string>? tags = null, RemoteAiProviderOverrideMode? aiProviderOverride = null, Guid? aiProviderOverrideId = null, string? branchNameOverride = null, string? baseBranchOverride = null, Guid? repositoryId = null, bool? useExistingBranch = null, string? issueUrl = null);
     Task<WorkItemView?> GetWorkItemAsync(string workItemId);
 
+    /// <summary>The repository of the item alone, read from the work item server without building the item's view; null when it has none or does not exist.</summary>
+    Task<Guid?> GetRepositoryIdAsync(string workItemId);
+
     /// <summary>Sets the item's permissions as <paramref name="actor"/> (a human). Null when the item does not exist; throws <see cref="WorkItemIldConflictException"/> when the item's block changed meanwhile.</summary>
     Task<RemoteWorkItemPermissions?> SetPermissionsAsync(WorkItemActor actor, string workItemId, RemoteWorkItemPermissions permissions);
 

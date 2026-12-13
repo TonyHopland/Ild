@@ -1,15 +1,83 @@
 // Requests as the server shows them, built from the proposal shapes the cards take, so a fake
 // server can answer `GET /api/v1/requests` for each kind with the fixtures the tests already have.
-import type {
-  AiRequest,
-  AiRequestState,
-  GlobalVariableProposal,
-  HumanInputProposal,
-  LoopTemplateProposal,
-  WorkItemEditProposal,
-} from "./types";
+import type { AiRequest, AiRequestState, LoopTemplateProposal, WorkItemEditChanges } from "./types";
 
 type ProposalStatus = "Pending" | "Approved" | "Applied" | "Rejected" | "Stale" | "Superseded";
+type FixtureStatus = Exclude<ProposalStatus, "Applied">;
+
+/** A work item edit proposal as the tests write it down; `requestOfEdit` turns it into the request the server shows. */
+export interface WorkItemEditProposal extends WorkItemEditChanges {
+  id: string;
+  workItemId: string;
+  status: FixtureStatus;
+  rejectionReason: string | null;
+  createdByLoopRunId: string | null;
+  createdByChatSessionId: string | null;
+  /** The loop run step that was running when it was proposed; places its card in the Action tab. */
+  createdByRunNodeId?: string | null;
+  /** The sequence of the chat reply its card follows. */
+  chatReplySequence?: number | null;
+  /** The work item whose loop run made it; null for a chat's, and once that run no longer exists. */
+  requestedByWorkItemId?: string | null;
+  createdAt: string;
+  decidedAt: string | null;
+}
+
+/** A suggested answer as the tests write it down; `requestOfHumanInput` turns it into the request the server shows. */
+export interface HumanInputProposal {
+  id: string;
+  workItemId: string;
+  runId: string;
+  runNodeId: string;
+  /** An outgoing edge name of the node: OnSuccess, OnFailure or a custom edge's name. */
+  output: string;
+  /** Sent with the output; empty when the agent had nothing to add. */
+  text: string;
+  rationale: string;
+  status: FixtureStatus;
+  rejectionReason: string | null;
+  decidedBy: string | null;
+  createdAt: string;
+  decidedAt: string | null;
+  createdByLoopRunId: string | null;
+  createdByChatSessionId: string | null;
+  createdByExternalGrantId?: string | null;
+}
+
+/** A global variable suggestion as the tests write it down; `requestOfGlobalVariable` turns it into the request the server shows. */
+export interface GlobalVariableProposal {
+  id: string;
+  name: string;
+  value: string;
+  rationale: string;
+  status: FixtureStatus;
+  rejectionReason: string | null;
+  createdAt: string;
+  decidedAt: string | null;
+  snapshotUpdatedAt: string | null;
+  currentValue: string | null;
+  variableExists: boolean;
+  createdByLoopRunId: string | null;
+  /** The loop run step that was running when it was made; places its card in the Action tab. */
+  createdByRunNodeId: string | null;
+  createdByChatSessionId: string | null;
+  createdByExternalGrantId?: string | null;
+  /** The sequence of the chat reply its card follows. */
+  chatReplySequence: number | null;
+  /**
+   * Where it came from while that still exists: a run (with its work item) or a
+   * chat; "deleted" once it does not. A chat is linkable only for its owner.
+   */
+  source: {
+    kind: "run" | "chat" | "external" | "deleted";
+    workItemId: string | null;
+    chatSessionId: string | null;
+    /** The external-agent grant, when kind is "external". */
+    grantId?: string | null;
+    grantName?: string | null;
+    linkable: boolean;
+  };
+}
 
 const stateOf = (status: ProposalStatus): AiRequestState =>
   status === "Pending"

@@ -102,3 +102,37 @@ describe("the Needs you page", () => {
     expect(screen.getByTestId("parked-entry")).toBeTruthy();
   });
 });
+
+describe("when something cannot be read", () => {
+  function renderFailing(failing: string) {
+    routeEveryHub(signalRHook, fakeHub());
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    stubFetch((call) =>
+      call.path === failing
+        ? reply(500, { error: "down" })
+        : call.path === "/api/v1/repositories"
+          ? reply(200, [])
+          : reply(200, call.path === "/api/v1/workitems/page" ? { items: [], total: 0 } : []),
+    );
+    render(
+      <MemoryRouter>
+        <NeedsYou />
+      </MemoryRouter>,
+      { wrapper: WorkItemHubProvider },
+    );
+  }
+
+  test("a failed read of what waits says so instead of loading for good", async () => {
+    renderFailing("/api/v1/requests");
+
+    expect((await screen.findByRole("alert")).textContent).toContain("could not be read");
+    expect(screen.queryByText("Loading...")).toBeNull();
+  });
+
+  test("a failed read of the repositories says the list cannot be narrowed", async () => {
+    renderFailing("/api/v1/repositories");
+
+    expect((await screen.findByRole("alert")).textContent).toContain("repositories");
+    expect(await screen.findByText("Nothing is waiting for you.")).toBeTruthy();
+  });
+});

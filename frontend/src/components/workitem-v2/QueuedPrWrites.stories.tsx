@@ -44,16 +44,13 @@ export const Allow: Story = {
   },
 };
 
-/** PR comments = Ask: a write waits for a person, and approving only releases it. */
+/** PR comments = Ask: a write waiting for a person is a request card in the thread, not queued here. */
 export const AwaitingApproval: Story = {
   args: {
     detail: detailOf([write({ requestId: "req-1", requestState: "pending" })]),
   },
   play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(canvas.getByText("Awaiting approval")).toBeVisible();
-    await expect(canvas.getByRole("button", { name: "Approve" })).toBeVisible();
-    await expect(canvas.getByRole("button", { name: "Reject" })).toBeVisible();
+    await expect(within(canvasElement).queryByRole("button")).toBeNull();
   },
 };
 

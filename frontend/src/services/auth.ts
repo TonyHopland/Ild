@@ -935,9 +935,6 @@ export const loopTemplateProposalService = {
     return counts;
   },
 
-  /** Saves the proposed document exactly as it was proposed, as the next version. */
-  save: async (requestId: string): Promise<AiRequest> => requestService.approve(requestId),
-
   reject: async (requestId: string, reason?: string): Promise<AiRequest> =>
     requestService.reject(requestId, reason),
 };

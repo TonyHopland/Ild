@@ -41,6 +41,8 @@ describe("a pending request", () => {
     expect(within(card()).getByRole("link", { name: "Run on #wi-1" }).getAttribute("href")).toBe(
       "/taskboard/wi-1",
     );
+    const when = within(card()).getByText((_, el) => el?.tagName === "TIME");
+    expect(when.getAttribute("datetime")).toBe("2026-09-26T10:00:00Z");
     expect(within(card()).getByText("The old title is vague.")).toBeTruthy();
     expect(within(card()).getByText("A sharper title")).toBeTruthy();
     expect(buttons()).toEqual(["Approve", "Reject"]);
@@ -74,6 +76,65 @@ describe("a pending request", () => {
       },
     });
     expect(screen.getByTestId("request-source").textContent).toContain("External agent “Codex”");
+  });
+
+  test("a chat the reader owns is linked and named by its title; a grant and a deleted run or chat have no link", () => {
+    const base = makeRequest();
+    renderCard({
+      ...base,
+      requester: {
+        ...base.requester,
+        kind: "chat",
+        id: "c-1",
+        detail: "Planning",
+        ownerName: "ada",
+        linkable: true,
+      },
+    });
+    expect(within(card()).getByRole("link", { name: "Chat “Planning”" }).getAttribute("href")).toBe(
+      "/chat/c-1",
+    );
+    cleanup();
+
+    renderCard({
+      ...base,
+      requester: { ...base.requester, kind: "chat", id: "c-2", ownerName: null, linkable: false },
+    });
+    expect(screen.getByTestId("request-source").textContent).toContain("A deleted chat");
+    cleanup();
+
+    renderCard({ ...base, requester: { ...base.requester, workItemId: null } });
+    expect(screen.getByTestId("request-source").textContent).toContain("A deleted run");
+    expect(within(screen.getByTestId("request-source")).queryAllByRole("link")).toHaveLength(1);
+    cleanup();
+
+    renderCard({
+      ...base,
+      requester: {
+        ...base.requester,
+        kind: "grant",
+        id: "g-1",
+        grantName: "Codex",
+        linkable: false,
+      },
+    });
+    expect(within(card()).queryByRole("link", { name: /Codex/ })).toBeNull();
+  });
+
+  test("a suggested answer for a question the run has left offers nothing to press", () => {
+    render(
+      <MemoryRouter>
+        <RequestCard
+          request={makeRequest({
+            kind: "answerRun",
+            payload: { output: "OnSuccess", text: "Go." },
+          })}
+          decidable={false}
+        />
+      </MemoryRouter>,
+    );
+
+    expect(buttons()).toEqual([]);
   });
 
   test("Approve decides through the requests API and tells the owner", async () => {
@@ -163,6 +224,7 @@ describe("a request that is no longer pending", () => {
 
     expect(within(card()).getByText("Withdrawn", { selector: ".proposal-status" })).toBeTruthy();
     expect(card().textContent).toContain("Withdrawn by whoever asked");
+    expect(buttons()).toEqual([]);
   });
 
   test("superseded says a newer request replaced it", () => {
@@ -172,6 +234,7 @@ describe("a request that is no longer pending", () => {
 
     expect(within(card()).getByText("Superseded", { selector: ".proposal-status" })).toBeTruthy();
     expect(card().textContent).toContain("A newer request from the same source replaced this one");
+    expect(buttons()).toEqual([]);
   });
 });
 
@@ -285,6 +348,98 @@ describe("what each kind puts in the card", () => {
     expect(within(card()).getByRole("link", { name: "Review" }).getAttribute("href")).toBe(
       "/loop-editor/t-1?proposal=r-1",
     );
+  });
+
+  test("a work item edit shows each field it changes against the item as it was", () => {
+    renderCard(
+      makeRequest({
+        payload: {
+          title: "Sharper",
+          description: "New text",
+          tags: ["b"],
+          branchNameOverride: "feature/x",
+          baseBranchOverride: "",
+          useExistingBranch: true,
+          linkedIssueUrl: "",
+          addDependencies: ["wi-5"],
+          removeDependencies: ["wi-6"],
+          rationale: "Because.",
+        },
+        snapshot: {
+          title: "Old",
+          description: "Old text",
+          tags: ["a"],
+          branchNameOverride: null,
+          baseBranchOverride: "develop",
+          useExistingBranch: false,
+          linkedIssueUrl: "https://example.test/i/1",
+          dependencies: ["wi-6"],
+        },
+        details: { dependencyTitles: { "wi-5": "Five", "wi-6": null } },
+      }),
+    );
+
+    const fields = within(card());
+    for (const label of [
+      "Title",
+      "Description",
+      "Tags",
+      "Custom branch",
+      "Base branch",
+      "Continue existing branch",
+      "Linked issue",
+      "Dependencies",
+    ])
+      expect(fields.getByText(label)).toBeTruthy();
+    expect(fields.getByText("Old")).toBeTruthy();
+    expect(fields.getByText("Sharper")).toBeTruthy();
+    expect(fields.getByText("feature/x")).toBeTruthy();
+    // A blank base-branch override and a blank issue link clear what was set.
+    expect(fields.getAllByText("cleared")).toHaveLength(2);
+    expect(fields.getByText("https://example.test/i/1")).toBeTruthy();
+    expect(card().textContent).toContain("Five");
+    expect(card().textContent).toContain("Add");
+    expect(card().textContent).toContain("Remove");
+  });
+
+  test("a global variable that does not exist yet is a new variable", () => {
+    const variable = (exists: boolean) =>
+      makeRequest({
+        kind: "globalVariable",
+        workItemId: null,
+        payload: { name: "STYLE", value: "Plain." },
+        snapshot: { exists, value: exists ? "Wordy." : null },
+      });
+
+    renderCard(variable(false));
+    expect(within(card()).getByText("New variable")).toBeTruthy();
+    cleanup();
+    renderCard(variable(true));
+    expect(within(card()).queryByText("New variable")).toBeNull();
+  });
+
+  test("an approved loop template says which version it became and whether it was edited, with no Review", () => {
+    const loopTemplate = (editedBeforeSave: boolean) =>
+      makeRequest({
+        kind: "loopTemplate",
+        workItemId: null,
+        state: "approved",
+        decidedBy: { kind: "human", name: "ada" },
+        payload: { loopTemplateId: "t-1", baseVersion: 3, rationale: "Faster." },
+        details: {
+          templateName: "Default",
+          templateExists: true,
+          appliedVersion: 4,
+          editedBeforeSave,
+        },
+      });
+
+    renderCard(loopTemplate(false));
+    expect(card().textContent).toContain("Saved as version 4, as is.");
+    expect(within(card()).queryByRole("link", { name: "Review" })).toBeNull();
+    cleanup();
+    renderCard(loopTemplate(true));
+    expect(card().textContent).toContain("Saved as version 4, with edits made in the Loop Editor.");
   });
 
   test("a kind without a view of its own still shows its plain fields", () => {

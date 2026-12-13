@@ -3,12 +3,10 @@ import { render, cleanup, act, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import WorkItemModalV2 from "./WorkItemModalV2";
 import {
-  GlobalVariableProposal,
   LoopRun,
   RunConversationMessage,
   LoopRunStatus,
   WorkItem,
-  WorkItemEditProposal,
   WorkItemStatus,
 } from "../../types";
 import * as signalRHook from "../../hooks/useSignalR";
@@ -23,7 +21,12 @@ import {
   routeEveryHub,
   stubRunChecks,
 } from "../../test-support";
-import { requestOfEdit, requestOfGlobalVariable } from "../../test-support.requests";
+import {
+  requestOfEdit,
+  requestOfGlobalVariable,
+  type GlobalVariableProposal,
+  type WorkItemEditProposal,
+} from "../../test-support.requests";
 import { WorkItemHubProvider } from "../../hooks/useWorkItemHub";
 
 beforeEach(stubRunChecks);

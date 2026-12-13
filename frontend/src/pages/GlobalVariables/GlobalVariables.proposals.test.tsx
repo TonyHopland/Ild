@@ -12,8 +12,7 @@ import {
   type Call,
   routeEveryHub,
 } from "../../test-support";
-import { requestOfGlobalVariable } from "../../test-support.requests";
-import type { GlobalVariableProposal } from "../../types";
+import { requestOfGlobalVariable, type GlobalVariableProposal } from "../../test-support.requests";
 import { WorkItemHubProvider } from "../../hooks/useWorkItemHub";
 
 afterEach(() => {

@@ -8,25 +8,20 @@ import { ROUTES } from "../../../utils/constants";
 import "../../../components/RequestCard.css";
 import "../../../components/LoopTemplateChanges.css";
 
-/** Where a proposal came from, linked while it still exists and is the viewer's to open. */
+/** Who asked, worded as the request cards word it, linked while it still exists and is the viewer's to open. */
 function LoopTemplateProposalSource({ proposal }: { proposal: LoopTemplateProposal }) {
   const { source } = proposal;
   if (source.kind === "run" && source.workItemId)
     return (
       <Link to={`${ROUTES.TASKBOARD}/${encodeURIComponent(source.workItemId)}`}>
-        Proposed by a run of work item #{source.workItemId}
+        Run on #{source.workItemId}
       </Link>
     );
   if (source.kind === "chat" && source.chatSessionId && source.linkable)
-    return (
-      <Link to={`${ROUTES.CHAT}/${encodeURIComponent(source.chatSessionId)}`}>
-        Proposed in a chat
-      </Link>
-    );
-  if (source.kind === "chat") return <>Proposed in another user's chat</>;
-  if (source.kind === "external")
-    return <>Proposed by external AI grant «{source.grantName ?? "unknown"}»</>;
-  return <>Source deleted</>;
+    return <Link to={`${ROUTES.CHAT}/${encodeURIComponent(source.chatSessionId)}`}>A chat</Link>;
+  if (source.kind === "chat") return <>Another user's chat</>;
+  if (source.kind === "external") return <>External agent “{source.grantName ?? "unknown"}”</>;
+  return <>A deleted run or chat</>;
 }
 
 interface ProposalReviewBannerProps {
@@ -61,7 +56,7 @@ export default function ProposalReviewBanner({
           until you save it.
         </span>
         <span className="proposal-source proposal-review-source">
-          <LoopTemplateProposalSource proposal={proposal} />
+          Asked by <LoopTemplateProposalSource proposal={proposal} />
         </span>
       </div>
       <p className="proposal-rationale">{proposal.rationale}</p>

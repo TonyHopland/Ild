@@ -6,7 +6,7 @@ import type {
   LoopTemplateChanges,
   LoopTemplateEdit,
   LoopTemplateProposal,
-  WorkItemEditProposal,
+  WorkItemEditChanges,
 } from "../types";
 
 /** The proposal status names the cards show, for the request states they come from. */
@@ -128,17 +128,14 @@ interface EditSnapshot {
   dependencies?: string[] | null;
 }
 
-/** A work item edit request, read back into the proposal its card shows. */
-export function editProposalFromRequest(request: AiRequest): WorkItemEditProposal {
+/** What a work item edit request proposes and the item it was proposed against, naming each dependency by the title the server gave. */
+export function editChangesOf(request: AiRequest): WorkItemEditChanges {
   const payload = request.payload as EditPayload;
   const snapshot = (request.snapshot ?? {}) as EditSnapshot;
   const titles = (request.details?.dependencyTitles ?? {}) as Record<string, string | null>;
   const named = (ids: string[] | null | undefined): EditProposalDependency[] | null =>
     ids ? ids.map((id) => ({ id, title: titles[id] ?? null })) : null;
   return {
-    id: request.id,
-    workItemId: request.workItemId ?? "",
-    status: statusOf(request),
     proposed: {
       title: payload.title,
       description: payload.description,
@@ -161,14 +158,6 @@ export function editProposalFromRequest(request: AiRequest): WorkItemEditProposa
       linkedIssueUrl: snapshot.linkedIssueUrl,
     },
     rationale: payload.rationale ?? null,
-    rejectionReason: rejectionOf(request),
-    createdByLoopRunId: fromRun(request),
-    createdByChatSessionId: fromChat(request),
-    createdByRunNodeId: request.requester.runNodeId,
-    chatReplySequence: request.requester.chatReplySequence,
-    requestedByWorkItemId: request.requester.workItemId,
-    createdAt: request.createdAt,
-    decidedAt: request.decidedAt,
   };
 }
 

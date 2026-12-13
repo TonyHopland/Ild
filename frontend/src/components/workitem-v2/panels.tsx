@@ -11,10 +11,8 @@ import {
   WorkItemPullRequest,
   WorkItemStatus,
   WorktreePreviewService,
-  PrQueuedWrite,
 } from "../../types";
 import { loopRunService, repositoryService } from "../../services/auth";
-import { requestService } from "../../services/requests";
 import { useStoredPreviewEnv } from "../../hooks/useStoredPreviewEnv";
 import { makeLoopTagMatcher, parseTags } from "../../utils/workItemJson";
 import { prStatusBadges } from "../../utils/prStatusBadges";
@@ -67,7 +65,10 @@ export function QueuedPrWrites({
 }) {
   const [dropping, setDropping] = useState<string | null>(null);
   const [dropError, setDropError] = useState<string | null>(null);
-  const queued = detail.currentRun?.prQueuedWrites ?? [];
+  // A write still awaiting a decision is a request, decided on its own card in the thread; the queue holds what will go out.
+  const queued = (detail.currentRun?.prQueuedWrites ?? []).filter(
+    (write) => !awaitsDecision(write),
+  );
   // The refusal outlives the list it came from: the usual reason a drop is
   // refused is that the round reached the PR node and sent everything, which
   // empties the queue. Returning early on that would swallow the one message
@@ -103,15 +104,6 @@ export function QueuedPrWrites({
       () => loopRunService.dropQueuedPrWrite(runId!, writeId),
       "Could not drop this. It may already have gone out on the pull request.",
     );
-  const decide = (write: PrQueuedWrite, approve: boolean) =>
-    act(
-      write.id,
-      () =>
-        approve
-          ? requestService.approve(write.requestId!)
-          : requestService.reject(write.requestId!),
-      "Could not record the decision. The request may already have been decided.",
-    );
 
   return (
     <div className="wiv2-pr-queue">
@@ -121,11 +113,8 @@ export function QueuedPrWrites({
             Waiting to go out on the pull request ({queued.length})
           </div>
           <div className="wiv2-pr-queue-hint">
-            {queued.some(awaitsDecision)
-              ? "This item asks before comments go out. Approving releases a write to the PR node's next visit; it is not sent at once. "
-              : "Sent when the PR node next runs. "}
-            Drop anything you do not want said — the thread stays open and the finding comes back on
-            the next review.
+            Sent when the PR node next runs. Drop anything you do not want said — the thread stays
+            open and the finding comes back on the next review.
           </div>
         </>
       )}
@@ -153,36 +142,14 @@ export function QueuedPrWrites({
               Approved, will be sent at the PR node's next visit
             </div>
           )}
-          {awaitsDecision(write) ? (
-            <>
-              <div className="wiv2-pr-queue-state">Awaiting approval</div>
-              <button
-                type="button"
-                className="wiv2-pr-queue-approve"
-                disabled={busy}
-                onClick={() => void decide(write, true)}
-              >
-                Approve
-              </button>
-              <button
-                type="button"
-                className="wiv2-pr-queue-drop"
-                disabled={busy}
-                onClick={() => void decide(write, false)}
-              >
-                Reject
-              </button>
-            </>
-          ) : (
-            <button
-              type="button"
-              className="wiv2-pr-queue-drop"
-              disabled={busy}
-              onClick={() => void drop(write.id)}
-            >
-              {dropping === write.id ? "Dropping…" : "Drop"}
-            </button>
-          )}
+          <button
+            type="button"
+            className="wiv2-pr-queue-drop"
+            disabled={busy}
+            onClick={() => void drop(write.id)}
+          >
+            {dropping === write.id ? "Dropping…" : "Drop"}
+          </button>
         </div>
       ))}
     </div>
@@ -442,8 +409,6 @@ export function FeedbackBanner({
     );
   }
 
-  // Opening the pull request is asked of a person as a request, which its own card in the thread decides.
-  if (feedback.reason === OPEN_PR_AWAITING_APPROVAL) return null;
   const isPr = feedback.reason === PR_AWAITING_MERGE;
   const answering = feedback.runId;
   const reply = detail.replyFor(answering);

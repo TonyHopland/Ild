@@ -15,12 +15,11 @@ import type {
   ChatPreparationFailedPayload,
   ChatTurnProgressPayload,
   ChatTurnStartedPayload,
-  GlobalVariableProposal,
   LoopTemplateProposal,
   WorkItem,
-  WorkItemEditProposal,
 } from "./types";
 import type { TypedSignalRMessage } from "./types/signalr";
+import type { GlobalVariableProposal, WorkItemEditProposal } from "./test-support.requests";
 
 /** Presses before the loop gives up and reports the caller's own assertion. */
 const MaxPresses = 40;

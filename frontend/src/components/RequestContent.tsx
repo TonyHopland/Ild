@@ -1,5 +1,5 @@
 import { Link } from "react-router";
-import { editProposalFromRequest, loopTemplateFromRequest } from "../services/requests";
+import { editChangesOf, loopTemplateFromRequest } from "../services/requests";
 import { ROUTES } from "../utils/constants";
 import { outputLabel } from "./feedbackAnswers";
 import { DescriptionDiff, TagsChange } from "./FieldChanges";
@@ -10,7 +10,7 @@ import type { AiRequest, EditProposalDependency, LoopTemplateProposal } from "..
 import "./LoopTemplateChanges.css";
 
 /** Where the Loop Editor opens a loop template request as its unsaved working copy. */
-export function reviewPath(request: Pick<AiRequest, "id">, templateId: string) {
+function reviewPath(request: Pick<AiRequest, "id">, templateId: string) {
   return `${ROUTES.LOOP_EDITOR}/${encodeURIComponent(templateId)}?proposal=${encodeURIComponent(request.id)}`;
 }
 
@@ -69,7 +69,7 @@ function DependencyChanges({
 }
 
 function EditContent({ request }: { request: AiRequest }) {
-  const { proposed, snapshot, rationale } = editProposalFromRequest(request);
+  const { proposed, snapshot, rationale } = editChangesOf(request);
   const addedDependencies = proposed.addDependencies ?? [];
   const removedDependencies = proposed.removeDependencies ?? [];
   return (

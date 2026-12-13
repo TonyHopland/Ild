@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test, vi } from "vite-plus/test";
 import { screen, fireEvent, waitFor, within, act } from "@testing-library/react";
-import type { AiRequest, ChatMessage, ChatSession, WorkItemEditProposal } from "../types";
+import type { AiRequest, ChatMessage, ChatSession } from "../types";
 import {
   documentOrder,
   emitHubEvent,
@@ -8,7 +8,7 @@ import {
   signalRHub,
   makeEditProposal,
 } from "../test-support";
-import { requestOfEdit } from "../test-support.requests";
+import { requestOfEdit, type WorkItemEditProposal } from "../test-support.requests";
 import {
   chatMessage,
   chatSession,

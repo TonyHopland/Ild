@@ -3,8 +3,7 @@ import { render, screen, fireEvent, cleanup, within, waitFor } from "@testing-li
 import { MemoryRouter } from "react-router";
 import * as authServices from "../../services/auth";
 import { requestService } from "../../services/requests";
-import { requestOfGlobalVariable } from "../../test-support.requests";
-import type { GlobalVariableProposal } from "../../types";
+import { requestOfGlobalVariable, type GlobalVariableProposal } from "../../test-support.requests";
 import GlobalVariables from "./index";
 import { WorkItemHubProvider } from "../../hooks/useWorkItemHub";
 

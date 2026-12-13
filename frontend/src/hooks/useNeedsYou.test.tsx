@@ -59,13 +59,20 @@ describe("what waits for a person", () => {
     ]);
   });
 
-  test("a request carries its repository, none for a global variable", () => {
+  test("a request carries the repository it concerns, none when it concerns no item", () => {
     const entries = needsYouEntries(
-      [makeRequest({ id: "gv", kind: "globalVariable", workItemId: null, repositoryId: null })],
-      [],
+      [
+        makeRequest({ id: "edit", workItemId: "wi-1", repositoryId: "repo-1" }),
+        makeRequest({ id: "chat", workItemId: null, repositoryId: null }),
+      ],
+      [parked("wi-9", "2026-10-01T10:00:00Z", "repo-2")],
     );
 
-    expect(entries[0].repositoryId).toBeNull();
+    expect(Object.fromEntries(entries.map((e) => [e.id, e.repositoryId]))).toEqual({
+      "request:edit": "repo-1",
+      "request:chat": null,
+      "parked:wi-9": "repo-2",
+    });
   });
 });
 

@@ -1,14 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vite-plus/test";
 import { render, screen, cleanup, waitFor } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router";
-import type {
-  AiProvider,
-  ChatMessage,
-  ChatSession,
-  GlobalVariableProposal,
-  User,
-  WorkItemEditProposal,
-} from "../../types";
+import type { AiProvider, ChatMessage, ChatSession, User } from "../../types";
 
 const { chatService, aiProviderService, authService } = vi.hoisted(() => ({
   chatService: {
@@ -58,7 +51,12 @@ import {
   stubFetch,
   makeEditProposal,
 } from "../../test-support";
-import { requestOfEdit, requestOfGlobalVariable } from "../../test-support.requests";
+import {
+  requestOfEdit,
+  requestOfGlobalVariable,
+  type GlobalVariableProposal,
+  type WorkItemEditProposal,
+} from "../../test-support.requests";
 import { WorkItemHubProvider } from "../../hooks/useWorkItemHub";
 
 const user: User = { id: "1", username: "test", createdAt: "" };

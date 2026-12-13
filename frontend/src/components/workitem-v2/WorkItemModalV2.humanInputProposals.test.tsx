@@ -3,11 +3,11 @@ import { render, cleanup, act, waitFor, within, fireEvent, screen } from "@testi
 import { MemoryRouter } from "react-router";
 import WorkItemModalV2 from "./WorkItemModalV2";
 import { LoopRun, LoopRunStatus, WorkItem, WorkItemStatus } from "../../types";
-import type { HumanInputProposal, RunConversationMessage } from "../../types";
+import type { RunConversationMessage } from "../../types";
 import * as signalRHook from "../../hooks/useSignalR";
 import * as authServices from "../../services/auth";
 import { fakeHub, reply, stubFetch, routeEveryHub, stubRunChecks } from "../../test-support";
-import { requestOfHumanInput } from "../../test-support.requests";
+import { requestOfHumanInput, type HumanInputProposal } from "../../test-support.requests";
 import { WorkItemHubProvider } from "../../hooks/useWorkItemHub";
 
 beforeEach(stubRunChecks);
@@ -185,6 +185,27 @@ describe("human input suggestions in the Action tab", () => {
     expect(cardOf("From a chat").textContent).toContain("No comment");
     expect(cardOf("From a chat").textContent).toContain("Rework");
     expect(within(action()).queryByText("No action required.")).toBeNull();
+  });
+
+  test("an answer to a question the run has left is shown, but only the one for the open question can be decided", async () => {
+    mockServices();
+    stubSuggestions({
+      list: [
+        suggestion("For the open question"),
+        suggestion("For a question already answered", { runNodeId: "exec-0" }),
+      ],
+    });
+
+    await openAction();
+
+    await waitFor(() => expect(action().textContent).toContain("For the open question"));
+    expect(
+      within(cardOf("For the open question")).getByRole("button", { name: "Approve" }),
+    ).toBeTruthy();
+    expect(cardOf("For a question already answered")).toBeTruthy();
+    expect(
+      within(cardOf("For a question already answered")).queryByRole("button", { name: "Approve" }),
+    ).toBeNull();
   });
 
   test("approving re-reads the list, and the card then shows it decided with nothing left to press", async () => {

@@ -4,6 +4,7 @@ import * as signalRHook from "./useSignalR";
 import { WorkItemHubProvider } from "./useWorkItemHub";
 import { useRequestNotifications } from "./useRequestNotifications";
 import { fakeHub, reply, routeEveryHub, stubFetch } from "../test-support";
+import { feedbackReasonLabel } from "../utils/labels";
 import { PreferenceKeys, clearPreferences, setPreference } from "../utils/userPreferences";
 
 const shown: [string, NotificationOptions | undefined][] = [];
@@ -53,7 +54,7 @@ describe("browser notifications for what waits for the user", () => {
 
     expect(shown).toHaveLength(1);
     expect(shown[0][0]).toBe("Needs you");
-    expect(shown[0][1]?.body).toContain("#wi-1");
+    expect(shown[0][1]?.body).toBe(`#wi-1: ${feedbackReasonLabel("Node Failed")}`);
   });
 
   test("an item parked by a request that parks it is told once, as the request", async () => {
@@ -68,6 +69,17 @@ describe("browser notifications for what waits for the user", () => {
 
     expect(shown).toHaveLength(1);
     expect(shown[0][1]?.body).toBe("Open the pull request on #wi-1");
+  });
+
+  test("a request heard after the item's feedback hint is still the only notice", async () => {
+    const hub = mount();
+
+    await hub.emit("HumanFeedbackRequired", { workItemId: "wi-1", reason: "PR Awaiting Approval" });
+    await vi.advanceTimersByTimeAsync(300);
+    await hub.emit("RequestCreated", { requestId: "r-1", kind: "openPr", workItemId: "wi-1" });
+    await vi.advanceTimersByTimeAsync(1500);
+
+    expect(shown.map(([, options]) => options?.body)).toEqual(["Open the pull request on #wi-1"]);
   });
 
   test("nothing is shown when notifications are off in settings", async () => {

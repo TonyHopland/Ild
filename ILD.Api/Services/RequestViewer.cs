@@ -54,19 +54,19 @@ public sealed class RequestViewer
     /// <summary>The repository of each work item the requests concern; an item that cannot be read has none.</summary>
     private async Task<Dictionary<string, Guid?>> RepositoriesAsync(IReadOnlyList<Request> requests)
     {
-        var repositories = new Dictionary<string, Guid?>();
-        foreach (var id in requests.Select(r => r.WorkItemId).OfType<string>().Distinct())
+        var ids = requests.Select(r => r.WorkItemId).OfType<string>().Distinct().ToList();
+        var found = await Task.WhenAll(ids.Select(async id =>
         {
             try
             {
-                repositories[id] = (await _workItems.GetWorkItemAsync(id))?.RepositoryId;
+                return await _workItems.GetRepositoryIdAsync(id);
             }
             catch (HttpRequestException)
             {
-                repositories[id] = null;
+                return null;
             }
-        }
-        return repositories;
+        }));
+        return ids.Zip(found).ToDictionary(pair => pair.First, pair => pair.Second);
     }
 
     private async Task<object?> DetailsAsync(Request request, CancellationToken ct)

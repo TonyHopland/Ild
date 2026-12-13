@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
 import { requestService } from "../services/requests";
 import { formatRelativeTime } from "../utils/relativeTime";
+import { ROUTES } from "../utils/constants";
 import { requesterOf, requestKindLabel } from "../utils/requests";
 import RequestDecision from "./RequestDecision";
 import { slotOf } from "./RequestContent";
@@ -16,6 +17,11 @@ interface RequestCardProps {
    * and whether the decision landed.
    */
   onSettled?: (refusal: string | null, decided: boolean) => void;
+  /**
+   * Whether a pending request can still be decided here; false shows it without buttons, as for a
+   * suggested answer to a question the run has since left, which could only be refused.
+   */
+  decidable?: boolean;
   /** Given while this card is the one a link points at: called with the card once it is shown. */
   reveal?: (card: HTMLElement) => void;
 }
@@ -29,7 +35,7 @@ const STATE_LABELS: Record<string, string> = {
 };
 
 /** The state as the card shows it: a request its requester replaced is Superseded, not just Stale. */
-export function displayStateOf(request: AiRequest): string {
+function displayStateOf(request: AiRequest): string {
   return request.superseded ? "superseded" : request.state;
 }
 
@@ -90,7 +96,12 @@ function FinalState({ request, outcome }: { request: AiRequest; outcome?: React.
  * decided how it ended and who decided. A request that could not be done yet stays pending with
  * the reason shown.
  */
-export default function RequestCard({ request, onSettled, reveal }: RequestCardProps) {
+export default function RequestCard({
+  request,
+  onSettled,
+  reveal,
+  decidable = true,
+}: RequestCardProps) {
   const state = displayStateOf(request);
   const slot = slotOf(request);
   const requester = requesterOf(request);
@@ -130,7 +141,7 @@ export default function RequestCard({ request, onSettled, reveal }: RequestCardP
         {request.workItemId && (
           <>
             {" · on "}
-            <Link to={`/taskboard/${encodeURIComponent(request.workItemId)}`}>
+            <Link to={`${ROUTES.TASKBOARD}/${encodeURIComponent(request.workItemId)}`}>
               #{request.workItemId}
             </Link>
           </>
@@ -147,7 +158,7 @@ export default function RequestCard({ request, onSettled, reveal }: RequestCardP
       )}
 
       <RequestDecision
-        pending={request.state === "pending"}
+        pending={request.state === "pending" && decidable}
         approve={() => requestService.approve(request.id)}
         reject={(reason) => requestService.reject(request.id, reason)}
         approveLabel={slot.approveLabel}

@@ -41,12 +41,13 @@ function ParkedEntry({ entry }: { entry: Extract<NeedsYouEntry, { type: "parked"
 /**
  * Everything waiting for a person, newest first: every pending request, shown as its card, and
  * every run parked for them. A repository narrows the list to what concerns it; a request that
- * concerns none (a global variable, a loop template) shows under All only.
+ * concerns none (a chat's or a grant's, which asks from no work item) shows under All only.
  */
 export default function NeedsYou() {
   const entries = useNeedsYou();
   const [repositories, setRepositories] = useState<Repository[]>([]);
   const [repositoriesLoaded, setRepositoriesLoaded] = useState(false);
+  const [repositoriesFailed, setRepositoriesFailed] = useState(false);
   const [repositoryId, setRepositoryId] = useState(ALL);
 
   useEffect(() => {
@@ -58,13 +59,15 @@ export default function NeedsYou() {
         setRepositories(list);
         setRepositoriesLoaded(true);
       })
-      .catch(() => {});
+      .catch(() => {
+        if (active) setRepositoriesFailed(true);
+      });
     return () => {
       active = false;
     };
   }, []);
 
-  const shown = (entries ?? []).filter(
+  const shown = (Array.isArray(entries) ? entries : []).filter(
     (e) => repositoryId === ALL || e.repositoryId === repositoryId,
   );
 
@@ -82,7 +85,16 @@ export default function NeedsYou() {
           ))}
         </select>
       </label>
-      {entries === null ? (
+      {repositoriesFailed && (
+        <p className="needs-you-error" role="alert">
+          The repositories could not be read, so the list cannot be narrowed by one.
+        </p>
+      )}
+      {entries === "failed" ? (
+        <p className="needs-you-error" role="alert">
+          What is waiting for you could not be read. It tries again when something changes.
+        </p>
+      ) : entries === null ? (
         <p>Loading...</p>
       ) : shown.length === 0 ? (
         <p className="needs-you-empty">Nothing is waiting for you.</p>
