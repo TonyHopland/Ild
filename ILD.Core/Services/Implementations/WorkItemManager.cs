@@ -212,7 +212,8 @@ public class WorkItemManager : IWorkItemManager
         string? baseBranchOverride = null,
         Guid? createdByExternalGrantId = null,
         bool useExistingBranch = false,
-        string? issueUrl = null)
+        string? issueUrl = null,
+        RemoteWorkItemPermissions? permissions = null)
     {
         var opts = await _options.ResolveForRepositoryAsync(repositoryId);
         var issueLink = await _issueLinks.ValidateNewAsync(repositoryId, issueUrl);
@@ -245,7 +246,7 @@ public class WorkItemManager : IWorkItemManager
             BaseBranchOverride = baseBranchOverride,
             UseExistingBranch = useExistingBranch,
             LinkedIssueUrl = issueLink,
-            Ild = new RemoteIldBlock { Version = 1, Permissions = await DefaultPermissionsAsync(repositoryId) },
+            Ild = new RemoteIldBlock { Version = 1, Permissions = permissions ?? await DefaultPermissionsAsync(repositoryId) },
         }, actor);
 
         // Broadcast the creation so connected clients (e.g. the Taskboard) add

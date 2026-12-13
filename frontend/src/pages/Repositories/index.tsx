@@ -5,6 +5,7 @@ import {
   Repository,
   RepositoryInput,
   RemoteProvider,
+  WorkItemPermissions,
   WorkItemStatus,
 } from "../../types";
 import { packageFeedService, repositoryService, remoteProviderService } from "../../services/auth";
@@ -12,6 +13,8 @@ import { useStoredPreviewEnv } from "../../hooks/useStoredPreviewEnv";
 import ConnectionTest from "../../components/ConnectionTest";
 import ProviderDialog from "./ProviderDialog";
 import PreviewDataDelete from "../../components/PreviewDataDelete";
+import PermissionsPanel from "../../components/workitem-v2/PermissionsPanel";
+import { DEFAULT_WORK_ITEM_PERMISSIONS } from "../../utils/permissions";
 
 export default function Repositories() {
   const [repositories, setRepositories] = useState<Repository[]>([]);
@@ -39,6 +42,11 @@ export default function Repositories() {
   const [selectedFeeds, setSelectedFeeds] = useState<string[]>([]);
   const [keepPreviewData, setKeepPreviewData] = useState(false);
   const [parallelism, setParallelism] = useState(0);
+  // The defaults the form shows, written with the repository's Save.
+  const [defaultPermissions, setDefaultPermissions] = useState<WorkItemPermissions>(
+    DEFAULT_WORK_ITEM_PERMISSIONS,
+  );
+  const [defaultPermissionsChanged, setDefaultPermissionsChanged] = useState(false);
   // The .env is masked out of the repository list, so the plaintext is fetched only
   // once an edit is open — never behind the page load — and only for the repository
   // being edited: a response for a previously-edited one is dropped.
@@ -83,6 +91,8 @@ export default function Repositories() {
     setSelectedFeeds(repo.packageFeeds?.map((f) => f.name) ?? []);
     setKeepPreviewData(repo.keepPreviewData ?? false);
     setParallelism(repo.parallelism ?? 0);
+    setDefaultPermissions(repo.defaultWorkItemPermissions ?? DEFAULT_WORK_ITEM_PERMISSIONS);
+    setDefaultPermissionsChanged(false);
     // Every form field starts from this repository, the .env included: a session
     // that was abandoned rather than saved must not carry into the new one.
     previewEnv.reset();
@@ -100,6 +110,8 @@ export default function Repositories() {
     setSelectedFeeds([]);
     setKeepPreviewData(false);
     setParallelism(0);
+    setDefaultPermissions(DEFAULT_WORK_ITEM_PERMISSIONS);
+    setDefaultPermissionsChanged(false);
     previewEnv.reset();
   };
 
@@ -141,10 +153,14 @@ export default function Repositories() {
     };
 
     try {
+      let saved: Repository;
       if (editingRepo) {
-        await repositoryService.update(editingRepo.id, data);
+        saved = await repositoryService.update(editingRepo.id, data);
       } else {
-        await repositoryService.create(data);
+        saved = await repositoryService.create(data);
+      }
+      if (defaultPermissionsChanged) {
+        await repositoryService.setDefaultPermissions(saved.id, defaultPermissions);
       }
       await previewEnv.commit();
       await loadData();
@@ -572,6 +588,20 @@ export default function Repositories() {
                   <option value={WorkItemStatus.Backlog}>Backlog</option>
                   <option value={WorkItemStatus.WorkQueue}>Work Queue</option>
                 </select>
+              </div>
+              <div className="form-group">
+                <span className="detail-label">Default permissions for new work items</span>
+                <PermissionsPanel
+                  value={defaultPermissions}
+                  onChange={(next) => {
+                    setDefaultPermissions(next);
+                    setDefaultPermissionsChanged(true);
+                  }}
+                />
+                <span className="repo-hint">
+                  What an AI may do on a new work item of this repository. Existing items keep
+                  theirs.
+                </span>
               </div>
             </div>
             <div className="modal-footer">

@@ -69,7 +69,7 @@ describe("startOfferOf: which start the footer offers", () => {
   });
 });
 
-describe("asksForManualMerge: ILD could not merge the AutoMerge pull request", () => {
+describe("asksForManualMerge: ILD could not merge the pull request", () => {
   type MergeRun = Pick<LoopRun, "status" | "prAutoMerge" | "prSnapshot">;
   const open = { state: "open", merged: false } as LoopRun["prSnapshot"];
   const failed: MergeRun = {

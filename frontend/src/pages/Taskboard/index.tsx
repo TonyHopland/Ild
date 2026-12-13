@@ -420,6 +420,8 @@ export default function Taskboard() {
 
   const repositoryOptions = [...repositories].sort((a, b) => a.name.localeCompare(b.name));
   const repositoryNameOf = (id: string) => repositoryName(id, repositories, repositoriesLoaded);
+  const repositoryDefaultsOf = (id: string) =>
+    repositories.find((r) => r.id === id)?.defaultWorkItemPermissions;
   // A selected tag keeps its chip after its last use is gone, so it can still be unselected.
   const tagChips = [
     ...tagOptions,
@@ -575,6 +577,7 @@ export default function Taskboard() {
                 onMoveWorkItem={handleMoveWorkItem}
                 loopTemplateNames={loopTemplateNames}
                 repositoryName={repositoryNameOf}
+                repositoryDefaults={repositoryDefaultsOf}
                 onLoadMore={() => loadMore(key)}
                 loadingMore={column.loadingMore}
                 alone={isMobile}

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test, vi } from "vite-plus/test";
-import { render, screen, fireEvent, cleanup, act, waitFor } from "@testing-library/react";
+import { render, screen, fireEvent, cleanup, act, waitFor, within } from "@testing-library/react";
 import EditPanel from "./EditPanel";
 import { WorkItem, WorkItemStatus, Repository } from "../../types";
 import * as authServices from "../../services/auth";
@@ -304,5 +304,132 @@ describe("EditPanel linked issue", () => {
     await waitFor(() => expect(onDone).toHaveBeenCalled());
     expect(update.mock.calls[0][1]).toMatchObject({ issueUrl: "" });
     expect(check).not.toHaveBeenCalled();
+  });
+});
+
+describe("EditPanel permissions on a new item", () => {
+  const strict = {
+    openPr: "ask",
+    merge: "ask",
+    prComments: "ask",
+    issueComments: "ask",
+    edit: "ask",
+  } as const;
+  const loose = {
+    openPr: "allow",
+    merge: "allow",
+    prComments: "allow",
+    issueComments: "allow",
+    edit: "allow",
+  } as const;
+
+  function detailWithDefaults(): WorkItemDetail {
+    const detail = makeDetail();
+    detail.repositories = [
+      { ...repo("repo-a", "alpha"), defaultWorkItemPermissions: strict },
+      { ...repo("repo-b", "beta"), defaultWorkItemPermissions: loose },
+    ];
+    return detail;
+  }
+
+  const checked = (group: string, state: string) =>
+    (
+      within(screen.getByRole("radiogroup", { name: group })).getByRole("radio", {
+        name: state,
+      }) as HTMLInputElement
+    ).checked;
+
+  test("an existing item's form does not show the panel", () => {
+    render(
+      <EditPanel
+        workItem={makeWorkItem()}
+        detail={detailWithDefaults()}
+        onSave={vi.fn()}
+        onDone={vi.fn()}
+      />,
+    );
+
+    expect(screen.queryByRole("radiogroup")).toBeNull();
+  });
+
+  test("is filled from the chosen repository and refilled when the repository changes", () => {
+    render(
+      <EditPanel workItem={null} detail={detailWithDefaults()} onSave={vi.fn()} onDone={vi.fn()} />,
+    );
+
+    fireEvent.change(screen.getByLabelText("Repository"), { target: { value: "repo-a" } });
+    expect(checked("Open PR", "Ask")).toBe(true);
+
+    fireEvent.change(screen.getByLabelText("Repository"), { target: { value: "repo-b" } });
+    expect(checked("Open PR", "Allow")).toBe(true);
+    expect(checked("Edit", "Allow")).toBe(true);
+  });
+
+  test("keeps a value the person changed when the repository changes", () => {
+    render(
+      <EditPanel workItem={null} detail={detailWithDefaults()} onSave={vi.fn()} onDone={vi.fn()} />,
+    );
+    fireEvent.change(screen.getByLabelText("Repository"), { target: { value: "repo-a" } });
+    fireEvent.click(
+      within(screen.getByRole("radiogroup", { name: "Merge" })).getByRole("radio", {
+        name: "Allow",
+      }),
+    );
+
+    fireEvent.change(screen.getByLabelText("Repository"), { target: { value: "repo-b" } });
+
+    expect(checked("Merge", "Allow")).toBe(true);
+    expect(checked("Open PR", "Ask")).toBe(true);
+  });
+
+  test("its values go in the create request", async () => {
+    vi.spyOn(authServices.workItemService, "checkBranchName").mockResolvedValue({
+      error: null,
+      warning: null,
+    });
+    const create = vi
+      .spyOn(authServices.workItemService, "create")
+      .mockResolvedValue(makeWorkItem());
+    const onDone = vi.fn();
+    render(
+      <EditPanel workItem={null} detail={detailWithDefaults()} onSave={vi.fn()} onDone={onDone} />,
+    );
+    fireEvent.change(screen.getByLabelText("Title"), { target: { value: "New" } });
+    fireEvent.change(screen.getByLabelText("Repository"), { target: { value: "repo-a" } });
+    fireEvent.click(
+      within(screen.getByRole("radiogroup", { name: "Merge" })).getByRole("radio", {
+        name: "Allow",
+      }),
+    );
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Create" }));
+    });
+
+    await waitFor(() => expect(onDone).toHaveBeenCalled());
+    expect(create.mock.calls[0][0]).toMatchObject({ permissions: { ...strict, merge: "allow" } });
+  });
+
+  test("a form whose permissions were left alone sends none, so the server applies the repository's", async () => {
+    vi.spyOn(authServices.workItemService, "checkBranchName").mockResolvedValue({
+      error: null,
+      warning: null,
+    });
+    const create = vi
+      .spyOn(authServices.workItemService, "create")
+      .mockResolvedValue(makeWorkItem());
+    const onDone = vi.fn();
+    render(
+      <EditPanel workItem={null} detail={detailWithDefaults()} onSave={vi.fn()} onDone={onDone} />,
+    );
+    fireEvent.change(screen.getByLabelText("Title"), { target: { value: "New" } });
+    fireEvent.change(screen.getByLabelText("Repository"), { target: { value: "repo-a" } });
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Create" }));
+    });
+
+    await waitFor(() => expect(onDone).toHaveBeenCalled());
+    expect(create.mock.calls[0][0]).not.toHaveProperty("permissions");
   });
 });

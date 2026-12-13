@@ -234,7 +234,7 @@ public class WorkItemsController : ControllerBase
     }
 
     [HttpPost]
-    public async Task<IActionResult> Create([FromBody] WorkItemCreateRequest request)
+    public async Task<IActionResult> Create([FromBody] WorkItemCreateBody request)
     {
         if (!ModelState.IsValid)
             return BadRequest(ModelState);
@@ -260,6 +260,14 @@ public class WorkItemsController : ControllerBase
         var branchNameOverride = BranchNameRules.Normalize(request.BranchNameOverride);
         var baseBranchOverride = BranchNameRules.Normalize(request.BaseBranchOverride);
 
+        RemoteWorkItemPermissions? permissions = null;
+        if (request.Permissions is not null)
+        {
+            permissions = request.Permissions.ToPermissions();
+            if (permissions is null)
+                return BadRequest(new { error = WorkItemPermissionsRequest.Incomplete });
+        }
+
         string id;
         try
         {
@@ -272,7 +280,8 @@ public class WorkItemsController : ControllerBase
                 branchNameOverride: branchNameOverride,
                 baseBranchOverride: baseBranchOverride,
                 useExistingBranch: request.UseExistingBranch == true,
-                issueUrl: request.IssueUrl);
+                issueUrl: request.IssueUrl,
+                permissions: permissions);
         }
         catch (IssueLinkRefusedException ex)
         {

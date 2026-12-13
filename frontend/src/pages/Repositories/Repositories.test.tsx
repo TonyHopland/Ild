@@ -78,6 +78,7 @@ describe("Repositories page", () => {
       const env = /\/repositories\/([^/]+)\/preview-env$/.exec(path);
       if (path.endsWith("/remoteproviders")) return reply(200, [provider]);
       if (path.endsWith("/repositories/inspect-remote")) return reply(200, server.inspection);
+      if (path.endsWith("/default-permissions") && method === "PUT") return reply(200, body);
       if (env && method === "GET")
         return typeof server.previewEnv === "string"
           ? reply(200, { previewEnv: server.previewEnv })
@@ -124,6 +125,65 @@ describe("Repositories page", () => {
     fireEvent.change(screen.getByLabelText("Clone URL"), { target: { value: cloneUrl } });
     fireEvent.change(screen.getByLabelText("Remote Provider"), { target: { value: "prov-1" } });
   }
+
+  describe("default permissions", () => {
+    const strict = {
+      openPr: "ask",
+      merge: "ask",
+      prComments: "ask",
+      issueComments: "ask",
+      edit: "ask",
+    };
+    const radio = (group: string, state: string) =>
+      within(screen.getByRole("radiogroup", { name: group })).getByRole("radio", { name: state });
+
+    test("the edit form shows the stored defaults and saves a change with the repository's Update", async () => {
+      const { calls } = serve({
+        repos: [storedRepo("repo-1", "alpha-app", { defaultWorkItemPermissions: strict })],
+      });
+      renderPageOnly();
+      await openEditorOf("alpha-app");
+      expect((radio("Open PR", "Ask") as HTMLInputElement).checked).toBe(true);
+      // There is no repository default to differ from on this page.
+      expect(screen.queryByText(/differs from repository default/)).toBeNull();
+
+      fireEvent.click(radio("Merge", "Allow"));
+      fireEvent.click(screen.getByText("Update"));
+      await waitFor(() => expect(screen.queryByText("Edit Repository")).toBeNull());
+
+      const put = requestsOf(calls, "PUT", "/repositories/repo-1/default-permissions");
+      expect(put).toHaveLength(1);
+      expect(put[0].body).toEqual({ ...strict, merge: "allow" });
+    });
+
+    test("leaves the defaults alone when they were not changed", async () => {
+      const { calls } = serve({
+        repos: [storedRepo("repo-1", "alpha-app", { defaultWorkItemPermissions: strict })],
+      });
+      renderPageOnly();
+      await openEditorOf("alpha-app");
+
+      fireEvent.click(screen.getByText("Update"));
+      await waitFor(() => expect(screen.queryByText("Edit Repository")).toBeNull());
+
+      expect(requestsOf(calls, "PUT", "/default-permissions")).toHaveLength(0);
+    });
+
+    test("a new repository's defaults are written to it once it is created", async () => {
+      const { calls } = serve();
+      renderPageOnly();
+      await openCreateForm();
+      fillIdentity("new-app", "https://git.example.com/new-app.git");
+
+      fireEvent.click(radio("Open PR", "Ask"));
+      fireEvent.click(screen.getByText("Create"));
+      await waitFor(() => expect(screen.queryByText("New Repository")).toBeNull());
+
+      const put = requestsOf(calls, "PUT", "/repositories/repo-new/default-permissions");
+      expect(put).toHaveLength(1);
+      expect(put[0].body).toMatchObject({ openPr: "ask", merge: "ask" });
+    });
+  });
 
   test("renders repository list with name, clone URL, provider, and gating setting", async () => {
     serve({

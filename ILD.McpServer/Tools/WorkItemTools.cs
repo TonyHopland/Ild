@@ -108,7 +108,7 @@ public sealed class WorkItemTools
         string? title = null,
         [Description("Proposed description (markdown). Omit to leave the description out of the proposal.")]
         string? description = null,
-        [Description("Proposed replacement list of tags. Tags that name a loop template select the loop that runs the item; other tags are labels loops may read (HIL, for one). Omit to leave tags out of the proposal.")]
+        [Description("Proposed replacement list of tags. Tags that name a loop template select the loop that runs the item; other tags are plain labels. Omit to leave tags out of the proposal.")]
         string[]? tags = null,
         [Description("Proposed custom branch name used verbatim by every run of the item. Must be a valid git branch name. Pass an empty string to propose going back to the generated per-run branch name; omit to leave it out of the proposal.")]
         string? branchNameOverride = null,

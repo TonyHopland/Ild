@@ -1,0 +1,63 @@
+import { useState } from "react";
+import type { ApiError, WorkItem, WorkItemPermissions } from "../../types";
+import { workItemService } from "../../services/auth";
+import { errorMessage } from "../../utils/errorMessage";
+import { DEFAULT_WORK_ITEM_PERMISSIONS } from "../../utils/permissions";
+import PermissionsPanel from "./PermissionsPanel";
+import type { WorkItemDetail } from "./useWorkItemDetail";
+
+/**
+ * The item's permissions in the dialog. Each change saves at once, all five
+ * values together, and stays possible while a run is going: the run reads them
+ * at the moment it acts.
+ */
+export default function ItemPermissionsPanel({
+  workItem,
+  detail,
+}: {
+  workItem: WorkItem;
+  detail: Pick<WorkItemDetail, "repositories" | "refetchWorkItem">;
+}) {
+  // What was chosen while its save is in flight, so the toggles answer at once.
+  const [pending, setPending] = useState<WorkItemPermissions | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const repository = detail.repositories.find((r) => r.id === workItem.repositoryId);
+  const value = pending ?? workItem.permissions ?? DEFAULT_WORK_ITEM_PERMISSIONS;
+  const defaults = repository?.defaultWorkItemPermissions ?? DEFAULT_WORK_ITEM_PERMISSIONS;
+
+  const change = async (next: WorkItemPermissions) => {
+    setPending(next);
+    setError(null);
+    try {
+      await workItemService.setPermissions(workItem.id, next);
+    } catch (e) {
+      setError(
+        (e as ApiError | null)?.status === 409
+          ? "The permissions changed meanwhile. They are read again; make the change again if you still want it."
+          : `Could not save the permissions: ${(e as ApiError | null)?.message ?? errorMessage(e, "unknown error")}`,
+      );
+    }
+    // Saved or not, what the server holds is what the panel shows next.
+    await detail.refetchWorkItem();
+    setPending(null);
+  };
+
+  return (
+    <section aria-labelledby={`wiv2-permissions-${workItem.id}`} className="wiv2-permissions">
+      <h3 id={`wiv2-permissions-${workItem.id}`} className="detail-label">
+        Permissions
+      </h3>
+      <PermissionsPanel
+        value={value}
+        defaults={defaults}
+        onChange={(next) => void change(next)}
+        disabled={pending !== null}
+      />
+      {error && (
+        <p className="permissions-error" role="alert">
+          {error}
+        </p>
+      )}
+    </section>
+  );
+}

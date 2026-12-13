@@ -20,12 +20,16 @@ import HaltSteerControls from "./HaltSteerControls";
 import { CheckRunCard, useRunChecks } from "./RunChecks";
 import Icon from "../Icon";
 import { asksForManualMerge } from "./offers";
+import FeedbackActions from "../FeedbackActions";
+import { DEFAULT_WORK_ITEM_PERMISSIONS, permissionStateLabel } from "../../utils/permissions";
 import { FeedbackBanner, PrView, QueuedPrWrites, feedbackFor } from "./panels";
 import { variablesSetByTurn } from "./turnVariables";
 import { useRunView } from "./useRunView";
 import type { WorkItemDetail } from "./useWorkItemDetail";
 
 type Side = "ai" | "human";
+
+const noop = () => {};
 
 function Bubble({
   side,
@@ -156,6 +160,7 @@ function PrDetails({
   const pending = run?.prQueuedWrites?.length ?? 0;
   const open = chosen ?? pending > 0;
   const autoMergeFailed = run ? asksForManualMerge(run) : false;
+  const permissions = workItem.permissions ?? DEFAULT_WORK_ITEM_PERMISSIONS;
   if (!hasPrDetails(workItem, detail, runId)) return null;
   return (
     <section ref={panelRef} className="wiv2-pr-details">
@@ -181,12 +186,26 @@ function PrDetails({
           </a>
         )}
       </div>
-      {autoMergeFailed && (
-        <p className="wiv2-pr-details-automerge-failed" role="alert">
-          Merge permission: ILD could not merge this PR ({run?.prAutoMergeError}). Please merge it
-          manually.
+      <div className="wiv2-pr-details-permissions">
+        <p>
+          Open PR: <strong>{permissionStateLabel(permissions.openPr)}</strong>
+          {" · "}
+          Merge: <strong>{permissionStateLabel(permissions.merge)}</strong>
         </p>
-      )}
+        {autoMergeFailed && (
+          <div className="wiv2-pr-details-automerge-failed" role="alert">
+            <p>Merge was Allow, but ILD could not merge: {run?.prAutoMergeError}</p>
+            <FeedbackActions
+              actions=""
+              isVisible={() => false}
+              onApprove={noop}
+              onReject={noop}
+              onEdge={noop}
+              onMerge={detail.handleMerge}
+            />
+          </div>
+        )}
+      </div>
       {open && (
         <div className="wiv2-pr-details-body">
           {snapshot ? (

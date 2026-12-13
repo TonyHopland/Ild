@@ -587,10 +587,22 @@
   border-radius: 999px;
 }
 
-.wiv2-pr-details-automerge-failed {
-  margin: 0;
+.wiv2-pr-details-permissions {
   padding: 0 0.8rem 0.5rem;
   font-size: 0.8rem;
+  color: var(--text-2);
+}
+
+.wiv2-pr-details-permissions p {
+  margin: 0;
+}
+
+.wiv2-pr-details-automerge-failed {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin-top: var(--space-1);
   color: var(--danger-text);
 }
 
@@ -2486,4 +2498,16 @@
 .wiv2-pr-queue-approve:disabled {
   opacity: 0.6;
   cursor: default;
+}
+
+/* ---------- permissions ---------- */
+
+.wiv2-permissions {
+  margin-top: var(--space-4);
+}
+
+.wiv2-permissions .detail-label {
+  display: block;
+  margin: 0 0 var(--space-2);
+  font-weight: 400;
 }

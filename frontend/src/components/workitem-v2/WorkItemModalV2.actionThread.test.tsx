@@ -952,7 +952,7 @@ describe("PR details", () => {
     expect(within(panel).getByRole("button", { name: /PR details/ })).toBeTruthy();
   });
 
-  test("says ILD could not merge an AutoMerge pull request, and asks for a manual merge, while the panel is shut", async () => {
+  test("says ILD could not merge the pull request, with a Merge button beside it, while the panel is shut", async () => {
     mockServices(
       makeRun({
         prSnapshot: snapshot(),
@@ -961,16 +961,55 @@ describe("PR details", () => {
         prAutoMergeError: "At least 1 approving review is required",
       }),
     );
-    const panel = await openActionTab(makeWorkItem({ prUrl: "https://git.example/pr/1" }));
+    const panel = await openActionTab(
+      makeWorkItem({
+        prUrl: "https://git.example/pr/1",
+        permissions: {
+          openPr: "allow",
+          merge: "allow",
+          prComments: "allow",
+          issueComments: "ask",
+          edit: "ask",
+        },
+      }),
+    );
 
     expect(
       within(panel)
         .getByRole("button", { name: /PR details/ })
         .getAttribute("aria-expanded"),
     ).toBe("false");
-    expect(panel.textContent).toContain(
-      "Merge permission: ILD could not merge this PR (At least 1 approving review is required). Please merge it manually.",
+    const failure = within(panel).getByRole("alert");
+    expect(failure.textContent).toContain(
+      "Merge was Allow, but ILD could not merge: At least 1 approving review is required",
     );
+    expect(within(failure).getByRole("button", { name: "Merge" })).toBeTruthy();
+    expect(
+      within(failure)
+        .getAllByRole("button")
+        .map((b) => b.textContent),
+    ).toEqual(["Merge"]);
+  });
+
+  test("always shows the item's Open PR and Merge states beside the pull request details", async () => {
+    mockServices(makeRun({ prSnapshot: snapshot(), prQueuedWrites: [] }));
+    const panel = await openActionTab(
+      makeWorkItem({
+        prUrl: "https://git.example/pr/1",
+        permissions: {
+          openPr: "ask",
+          merge: "allow",
+          prComments: "allow",
+          issueComments: "ask",
+          edit: "ask",
+        },
+      }),
+    );
+
+    expect(panel.querySelector(".wiv2-pr-details-permissions")?.textContent).toBe(
+      "Open PR: Ask · Merge: Allow",
+    );
+    expect(within(panel).queryByRole("alert")).toBeNull();
   });
 
   test("asks for no manual merge when the pull request has since been merged", async () => {
