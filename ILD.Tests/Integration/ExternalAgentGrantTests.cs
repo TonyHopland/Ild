@@ -348,7 +348,7 @@ public class ExternalAgentGrantTests(ExternalAgentGrantTests.Host host) : IClass
         var proposed = await SendAsync(grant, HttpMethod.Post, "/api/v1/agent/global-variables/requests",
             new { name = "tone", value = "kind", rationale = "why" });
         Assert.Equal(HttpStatusCode.Created, proposed.StatusCode);
-        var requests = await ReadAsync(await host.Operator.GetAsync("/api/v1/requests?state=pending&kind=globalVariable", Ct));
+        var requests = await ReadAsync(await host.Operator.GetAsync($"/api/v1/requests?state=pending&kind=globalVariable&grantId={grant.Id}", Ct));
 
         var requester = requests.EnumerateArray().Single().GetProperty("requester");
         Assert.Equal("grant", requester.GetProperty("kind").GetString());
