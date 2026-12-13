@@ -93,21 +93,12 @@ internal static class WorkItemMapper
         => JsonSerializer.Serialize(prs, JsonOpts);
 
     /// <summary>
-    /// The item's Ild block, or null when it has none. An unreadable value reads as none rather than taking the
-    /// item down with it, as with the PR list.
+    /// The item's Ild block, or null when it has none. A value that cannot be read is corrupt data and throws:
+    /// reading it as null would report "no permissions yet", the state in which ILD writes the repository defaults
+    /// over whatever the item had. The column is only written from a validated block.
     /// </summary>
     public static IldBlockDto? ReadIld(WorkItem w)
-    {
-        if (string.IsNullOrEmpty(w.IldJson)) return null;
-        try
-        {
-            return JsonSerializer.Deserialize<IldBlockDto>(w.IldJson, JsonOpts);
-        }
-        catch (JsonException)
-        {
-            return null;
-        }
-    }
+        => string.IsNullOrEmpty(w.IldJson) ? null : JsonSerializer.Deserialize<IldBlockDto>(w.IldJson, JsonOpts);
 
     /// <summary>The column value for a block, always in the form the typed DTO serializes to.</summary>
     public static string? SerializeIld(IldBlockDto? ild)
