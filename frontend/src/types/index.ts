@@ -1595,11 +1595,11 @@ export interface ActorPermissions {
   scope: ActorScope;
 }
 
-/**
- * How the chat settings offer a chat's scope and control: level 1 (own items), level 2 (its own and the ones on its
- * list) or level 3 (all). A UI preset of the actor permissions.
- */
-export type ChatControlLevel = "CreateAndPropose" | "OwnAndSelected" | "All";
+/** A grant's permissions with the ids on its selected list. Mirrors ILD.Data.DTOs.ActorPermissionsView. */
+export interface ActorPermissionsView {
+  permissions: ActorPermissions;
+  selectedWorkItemIds: string[];
+}
 
 /** One work item on a chat's controlled list; `gone` when it no longer exists. */
 export interface ChatControlledItem {
@@ -1657,7 +1657,7 @@ export interface ChatSendAccepted {
 export interface ChatSessionSummary {
   id: string;
   name: string | null;
-  /** Shown as a badge at level 2 and 3 (scope selected or all); absent means level 1. */
+  /** What the chat may do, for its badge. */
   permissions?: ActorPermissions;
   createdAt: string;
   updatedAt: string | null;
@@ -1665,7 +1665,7 @@ export interface ChatSessionSummary {
   hasUnread?: boolean;
   /** Starred by the user, so the list shows it on top. */
   isFavorite?: boolean;
-  /** Waiting on the user rather than merely unread. Nothing on the server sets it yet. */
+  /** Waiting on the user: it has a request nobody has decided. */
   needsYou?: boolean;
   /** Whether the server has a turn in flight for it. */
   isBusy?: boolean;
@@ -2012,9 +2012,6 @@ export interface MergePrResult {
   /** The output that carried the run: `edge`, or OnSuccess / OnFailure when that edge is not wired. */
   output?: string;
 }
-
-/** How the grant dialog offers a grant's rights: a UI preset of the actor permissions. */
-export type ExternalAgentGrantScope = "Full" | "ReadOnly" | "Control";
 
 export type ExternalAgentGrantStatus = "active" | "expired" | "revoked";
 

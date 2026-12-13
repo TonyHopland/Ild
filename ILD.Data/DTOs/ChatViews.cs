@@ -50,6 +50,7 @@ public sealed record ChatSessionView(
 /// that started it, if one did and still exists.
 /// <paramref name="IsBusy"/> is whether the turn runner has a turn in flight for
 /// it, filled in by the controller like <see cref="ChatSessionView.ActiveTurnId"/>.
+/// <paramref name="NeedsYou"/> is whether the chat has a request waiting for a person to decide.
 /// </summary>
 public sealed record ChatSessionSummaryView(
     Guid Id,
@@ -61,7 +62,8 @@ public sealed record ChatSessionSummaryView(
     Guid? ScheduleId = null,
     string? ScheduleName = null,
     bool IsBusy = false,
-    ActorPermissions? Permissions = null);
+    ActorPermissions? Permissions = null,
+    bool NeedsYou = false);
 
 /// <summary>
 /// The answer to a message that has been accepted: the turn it started. A client

@@ -118,7 +118,9 @@ public sealed class ChatService : IChatService
                 c.ScheduleId,
                 c.Schedule != null ? c.Schedule.Name : null,
                 IsBusy: false,
-                Permissions: c.Permissions))
+                Permissions: c.Permissions,
+                NeedsYou: _db.Requests.Any(r =>
+                    r.RequesterKind == RequesterKinds.Chat && r.RequesterId == c.Id && r.State == RequestStates.Pending)))
             .ToListAsync(ct);
     }
 

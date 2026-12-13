@@ -1,3 +1,4 @@
+import ActorPermissionsPanel from "../../components/permissions/ActorPermissionsPanel";
 import { SCHEDULE_PERMISSIONS } from "../../utils/actorPermissions";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Link } from "react-router";
@@ -445,6 +446,14 @@ function ScheduleForm({
                 ))}
               </div>
             )}
+          </div>
+          <div className="form-group">
+            <span className="chat-field-label">What each chat it starts may do</span>
+            <ActorPermissionsPanel
+              value={input.permissions ?? SCHEDULE_PERMISSIONS}
+              onChange={(permissions) => set({ permissions })}
+              selectedNote="Each chat starts with an empty list; add items in the chat's settings."
+            />
           </div>
           <label className="chat-schedule-check">
             <input

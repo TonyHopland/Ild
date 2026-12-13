@@ -1,4 +1,5 @@
-import type { ExternalAgentGrantScope } from "../types";
+import type { ActorPermissions } from "../types";
+import { ACTOR_PERMISSIONS, actorDetails } from "./actorPermissions";
 
 export const mcpUrl = (baseUrl: string) => `${baseUrl}/mcp`;
 
@@ -6,36 +7,17 @@ export const agentApiUrl = (baseUrl: string) => `${baseUrl}/api/v1/agent`;
 
 export const discoveryUrl = (baseUrl: string) => `${agentApiUrl(baseUrl)}/_about`;
 
-/** The levels a grant can have, in the order the operator is offered them, with what each allows. */
-export const GRANT_SCOPES: { value: ExternalAgentGrantScope; label: string; allows: string }[] = [
-  {
-    value: "ReadOnly",
-    label: "Read only",
-    allows:
-      "Can look at work items, repositories and loops, but not create work items or ask for changes.",
-  },
-  {
-    value: "Full",
-    label: "Read, create and ask",
-    allows:
-      "Can also create work items in the Backlog, edit its own, and ask for edits to others. It cannot start work.",
-  },
-  {
-    value: "Control",
-    label: "Control of work",
-    allows:
-      "Can also start, queue and reorder work items (within their status), answer their human-feedback questions, ask to merge the pull request of an item parked on its PR node (it merges at once only where the item's Merge permission is Allow, once CI has passed), and pause, resume or stop a run (a stop sends the item back to Backlog and removes the run's worktree), so it can drive work to done without you. Starting work spends AI provider money. Its answers never refill the AI step budget, so a run it keeps answering stops at the step limit, which only you can continue. Settings stay with you.",
-  },
-];
-
 /** What an AI session needs, in the words it can act on, to use the access it was handed. */
 export function buildAccessInstructions(access: {
   baseUrl: string;
   token: string;
   expiresAt: string;
-  scope: ExternalAgentGrantScope;
+  permissions: ActorPermissions;
 }): string {
-  const { baseUrl, token, expiresAt, scope } = access;
+  const { baseUrl, token, expiresAt, permissions } = access;
+  const everyOff = ACTOR_PERMISSIONS.every((p) => permissions[p.key] === "off");
+  const controls = permissions.controlRuns !== "off";
+  const answers = permissions.answerRuns !== "off";
   return [
     `You have temporary access to ILD, a coding-agent orchestrator, until ${new Date(expiresAt).toISOString()}.`,
     `Base URL: ${baseUrl}`,
@@ -44,11 +26,19 @@ export function buildAccessInstructions(access: {
     `MCP (Streamable HTTP): ${mcpUrl(baseUrl)} with the same Authorization header.`,
     `Docs: GET ${discoveryUrl(baseUrl)} describes the API and needs no token.`,
     "You are your own session: you may delete only the work items you created; every other change follows your permissions. Each tool does one thing whether the answer is done or asked: with your permission allowed it acts, with it set to ask it creates a request and answers that it is waiting for a person (follow it with list_requests or get_request), with it off it is refused with the reason. Call get_permissions (REST: GET permissions) to see yours, also for a given work item.",
-    scope === "ReadOnly"
+    `Your permissions when this access was issued (the operator may change them later): ${actorDetails(permissions).split("\n").join("; ")}.`,
+    everyOff
       ? "This access is read-only: you can read but not create work items or ask for changes."
-      : scope === "Control"
-        ? "You can read, create work items, and ask for changes. You can also start, queue or reorder work items (reordering keeps its status; the lowest priority runs first) and answer its human-feedback stops (give input, respond, reject, pick an edge). You can also ask to merge the pull request of a work item parked on its PR node (merge_pull_request): it merges at once only where the work item's Merge permission is Allow, once CI has passed with no changes requested or conflict, and otherwise creates a request the operator decides. You can also pause (pause_run), resume (resume_run) or stop (stop_run) the current run of any work item by its run id; use stop to undo a start: the item goes back to Backlog and the run's worktree, local branch and AI session data are removed (the remote branch and pull request stay). Your answers never refill the AI step budget: a run stopped at the AI step limit (Max AI Steps Reached) cannot be answered or resumed by you, only by the operator. Other status changes, apart from the move to Backlog that stop_run makes, stay with the operator."
-        : "You can read, create work items in the Backlog, and ask for changes with update_workitem, comment_on_issue, set_global_variable and change_loop_template. You cannot start work yourself; starting, queuing, reordering and answering are asked of the operator.",
+      : "You can read every work item and the backlog. What you may do beyond that follows your permissions: with one set to allow you act, with ask you create a request a person decides, with off you are refused.",
+    controls
+      ? "Control: you can start, queue or reorder work items (reordering keeps its status; the lowest priority runs first), and pause (pause_run), resume (resume_run) or stop (stop_run) the current run of a work item by its run id; stop undoes a start: the item goes back to Backlog and the run's worktree, local branch and AI session data are removed (the remote branch and pull request stay). Other status changes stay with the operator."
+      : "You cannot start, queue, reorder, pause, resume or stop work yourself; those are for the operator.",
+    permissions.actOnWorkItems !== "off"
+      ? "Merging: you can ask to merge the pull request of a work item parked on its PR node (merge_pull_request); it merges at once only where your Act on work items is Allow, the work item's Merge permission is Allow and CI has passed, and otherwise creates a request the operator decides."
+      : "You cannot merge pull requests yourself.",
+    answers
+      ? "Answering: you can answer human-feedback stops (give input, respond, reject, pick an edge). Your answers never refill the AI step budget: a run stopped at the AI step limit (Max AI Steps Reached) cannot be answered or resumed by you, only by the operator."
+      : "You cannot answer human-feedback stops yourself; answering is for the operator.",
     "To wait for work items to change instead of polling, use wait_for_workitem_changes (REST: GET workitems/changes).",
     "Never put the token in a URL.",
   ].join("\n");
