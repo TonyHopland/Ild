@@ -11,7 +11,7 @@ export type NeedsYouEntry =
       type: "request";
       id: string;
       at: string;
-      /** Null for a request that concerns no repository: a chat's or a grant's, which asks from no work item. */
+      /** Null when the request concerns no work item (a global variable or loop template change a chat or grant asked for). */
       repositoryId: string | null;
       request: AiRequest;
     }

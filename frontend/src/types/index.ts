@@ -1053,7 +1053,7 @@ export interface AiRequest {
   id: string;
   kind: string;
   workItemId: string | null;
-  /** The repository of the work item it concerns; null when it concerns none (a chat's or a grant's request names no item). */
+  /** The repository of the work item it concerns; null when it concerns no work item (a global variable or loop template change a chat or grant asked for). */
   repositoryId: string | null;
   requester: {
     kind: "run" | "chat" | "grant";

@@ -41,7 +41,7 @@ function ParkedEntry({ entry }: { entry: Extract<NeedsYouEntry, { type: "parked"
 /**
  * Everything waiting for a person, newest first: every pending request, shown as its card, and
  * every run parked for them. A repository narrows the list to what concerns it; a request that
- * concerns none (a chat's or a grant's, which asks from no work item) shows under All only.
+ * concerns no work item (a global variable or loop template change a chat or grant asked for) shows under All only.
  */
 export default function NeedsYou() {
   const entries = useNeedsYou();
