@@ -66,6 +66,7 @@ const FEEDBACK_REASON_DISPLAY: Record<string, { label: string; tone: Tone }> = {
   [FEEDBACK_REASON.DeadEnd]: { label: "Dead end", tone: "danger" },
   [FEEDBACK_REASON.OutOfMemory]: { label: "Out of memory", tone: "danger" },
   "PR Awaiting Merge": { label: "PR awaiting merge", tone: "info" },
+  "PR Awaiting Approval": { label: "PR awaiting approval", tone: "attention" },
   "Rebase Conflict": { label: "Rebase conflict", tone: "attention" },
   "Waiting for ILD": { label: "Waiting for ILD", tone: "info" },
 };

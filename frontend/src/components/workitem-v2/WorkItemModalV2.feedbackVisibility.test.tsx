@@ -761,3 +761,32 @@ describe("the feedback pane shows the check warnings before an approval", () => 
     expectButtons(["Approve", "Reject"]);
   });
 });
+
+describe("the ask to open a pull request", () => {
+  const ASK_REASON = "PR Awaiting Approval";
+
+  test("shows what would be opened with Approve and Reject only, whatever the PR node hides", async () => {
+    mockDialogServices();
+    stageParkedNode(pr(STORED_PR_OUTPUTS.map((output) => ({ ...output, visible: false }))));
+    vi.spyOn(authServices.loopRunService, "getEvents").mockResolvedValue({
+      entries: [
+        {
+          eventType: "HumanFeedbackRequested",
+          payload: "A pull request is ready to open.\n\n- **Title:** Add the thing",
+        },
+      ],
+      nextCursor: 1,
+      hasMore: false,
+    } as never);
+    await renderDialog(
+      makeParkedWorkItem({
+        humanFeedbackReason: ASK_REASON,
+        humanFeedbackActions: "OnSuccess,OnFailure",
+      }),
+    );
+
+    await waitFor(() => expect(pane().textContent).toMatch(/Add the thing/));
+    expect(pane().textContent).toMatch(/Open the pull request\?/);
+    expectButtons(["Approve", "Reject"]);
+  });
+});

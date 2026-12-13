@@ -31,7 +31,7 @@ import { feedbackReasonLabel, pillClass, type Tone } from "../../utils/labels";
 import { failureMessage } from "./RunDetailSections";
 import { CheckWarnings } from "./RunChecks";
 import { repositoryName } from "../../utils/repositoryName";
-import { PR_AWAITING_MERGE } from "./offers";
+import { OPEN_PR_AWAITING_APPROVAL, PR_AWAITING_MERGE } from "./offers";
 import { RestorePod } from "./RestorePodButton";
 import {
   NODE_FAILED,
@@ -160,7 +160,10 @@ export type Feedback =
   | { kind: "reason"; reason: string }
   | {
       kind: "answer";
-      reason: typeof HUMAN_INPUT_NEEDED | typeof PR_AWAITING_MERGE;
+      reason:
+        | typeof HUMAN_INPUT_NEEDED
+        | typeof PR_AWAITING_MERGE
+        | typeof OPEN_PR_AWAITING_APPROVAL;
       /** The run the answer goes to. */
       runId: string;
     };
@@ -192,7 +195,11 @@ export function feedbackFor(
   }
   const reason = workItem.humanFeedbackReason;
   if (!runId || !reason || workItem.currentLoopRunId !== runId) return null;
-  if (reason !== HUMAN_INPUT_NEEDED && reason !== PR_AWAITING_MERGE)
+  if (
+    reason !== HUMAN_INPUT_NEEDED &&
+    reason !== PR_AWAITING_MERGE &&
+    reason !== OPEN_PR_AWAITING_APPROVAL
+  )
     return { kind: "reason", reason };
   return run && !waitsForAnswer(run) ? null : { kind: "answer", reason, runId };
 }
@@ -380,6 +387,8 @@ export function FeedbackBanner({
   }
 
   const isPr = feedback.reason === PR_AWAITING_MERGE;
+  // Opening the pull request is asked of a person: only a yes or a no, whatever the PR node hides.
+  const asksToOpen = feedback.reason === OPEN_PR_AWAITING_APPROVAL;
   const answering = feedback.runId;
   const reply = detail.replyFor(answering);
   // Answers are offered once the run has been read to be waiting for one, and
@@ -388,7 +397,9 @@ export function FeedbackBanner({
 
   return (
     <div className="wiv2-feedback">
-      <div className="wiv2-feedback-title">{isPr ? "PR feedback" : "Needs you"}</div>
+      <div className="wiv2-feedback-title">
+        {asksToOpen ? "Open the pull request?" : isPr ? "PR feedback" : "Needs you"}
+      </div>
       {prompt && (
         <div className="feedback-scroll">
           <div className="markdown-container">
@@ -401,9 +412,11 @@ export function FeedbackBanner({
         input={{
           value: reply.input,
           onChange: (value) => detail.setReplyInput(answering, value),
-          placeholder: isPr
-            ? "Optional feedback for the next node..."
-            : "Optional input or context...",
+          placeholder: asksToOpen
+            ? "Optional reason, sent on if you reject..."
+            : isPr
+              ? "Optional feedback for the next node..."
+              : "Optional input or context...",
           rows: isPr ? 5 : 3,
         }}
         actions={workItem.humanFeedbackActions}
@@ -412,14 +425,16 @@ export function FeedbackBanner({
         onEdge={(name) => detail.handleEdge(answering, name)}
         onMerge={isPr ? detail.handleMerge : undefined}
         busy={reply.loading}
-        isVisible={outputs?.status === "ready" ? outputs.isVisible : () => false}
-        needsConfirm={outputs?.status === "ready" ? outputs.needsConfirm : undefined}
-        colorOf={outputs?.status === "ready" ? outputs.colorOf : undefined}
-        defaultOutput={outputs?.status === "ready" ? outputs.defaultOutput : null}
-        answersPending={outputs === null || outputs.status === "loading"}
+        isVisible={
+          asksToOpen ? () => true : outputs?.status === "ready" ? outputs.isVisible : () => false
+        }
+        needsConfirm={!asksToOpen && outputs?.status === "ready" ? outputs.needsConfirm : undefined}
+        colorOf={!asksToOpen && outputs?.status === "ready" ? outputs.colorOf : undefined}
+        defaultOutput={!asksToOpen && outputs?.status === "ready" ? outputs.defaultOutput : null}
+        answersPending={!asksToOpen && (outputs === null || outputs.status === "loading")}
         submitDefaultOnEnter={submitDefaultOnEnter}
       />
-      {detail.feedbackOutputs.status === "error" && (
+      {!asksToOpen && detail.feedbackOutputs.status === "error" && (
         <div className="preview-message preview-error">
           This node's outputs could not be loaded, so none are offered here. Reopen the work item to
           try again.
