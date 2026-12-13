@@ -41,7 +41,7 @@ public interface IRemoteProvider
 
     /// <summary>
     /// Cancel the auto-merge armed on a pull request. True when the provider no longer has it armed; false
-    /// (never throws) when no provider matches or the call fails.
+    /// when no provider matches or the call fails (a failure of the request is logged).
     /// </summary>
     Task<bool> DisablePullRequestAutoMergeAsync(string repoUrl, string prNumber);
     Task RegisterWebhookAsync(string repoUrl, string callbackUrl);

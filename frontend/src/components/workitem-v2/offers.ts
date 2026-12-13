@@ -29,7 +29,7 @@ export function startOfferOf(
 }
 
 /**
- * ILD tried to merge the AutoMerge pull request and could not, so a person is
+ * ILD tried to merge the pull request and could not, so a person is
  * asked to. Only while the run still waits on that merge: a pull request closed
  * since, or a run that has moved on, needs no one to merge it.
  */

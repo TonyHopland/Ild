@@ -299,9 +299,9 @@ public sealed class PrStatusPollService : IPrStatusPollService
     private enum AutoMergeOutcome { NotMerged, Merged, HeadMoved }
 
     /// <summary>
-    /// ILD's one merge attempt on a pull request whose Merge permission is Allow the provider will
-    /// not merge by itself (<see cref="PrAutoMerge.IldPending"/>), made once the
-    /// pull request may be merged and its work item still carries the tag.
+    /// ILD's one merge attempt on a pull request the provider will not merge by itself
+    /// (<see cref="PrAutoMerge.IldPending"/>), made once the pull request may be merged
+    /// and its work item's Merge permission is still Allow.
     /// Reports whether it merged, or that the head moved on before it could.
     ///
     /// The attempt is claimed on the row before the provider is called, so it

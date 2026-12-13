@@ -789,8 +789,10 @@ export interface LoopRun {
   /** What this round intends to write on the PR but has not written yet. */
   prQueuedWrites?: PrQueuedWrite[] | null;
   /**
-   * Who merges an AutoMerge PR: the provider (`Native`) or ILD, which makes one
-   * attempt once CI is green. Null when the work item was not tagged AutoMerge.
+   * Who merges the PR when the work item's Merge permission is Allow: the provider
+   * (`Native`) or ILD, which makes one attempt once CI is green. `Disarmed` means the
+   * provider's auto-merge was cancelled because Merge went back to Ask. Null when
+   * nothing was armed.
    */
   prAutoMerge?: "Native" | "IldPending" | "IldMerging" | "IldMerged" | "IldFailed" | "Disarmed" | null;
   /** Why ILD could not merge the PR, while `prAutoMerge` is `IldFailed`. */

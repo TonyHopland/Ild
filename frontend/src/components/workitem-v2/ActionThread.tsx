@@ -183,7 +183,7 @@ function PrDetails({
       </div>
       {autoMergeFailed && (
         <p className="wiv2-pr-details-automerge-failed" role="alert">
-          AutoMerge: ILD could not merge this PR ({run?.prAutoMergeError}). Please merge it
+          Merge permission: ILD could not merge this PR ({run?.prAutoMergeError}). Please merge it
           manually.
         </p>
       )}

@@ -372,11 +372,7 @@ public class WorkItemManager : IWorkItemManager
         var disarmed = false;
         if (repo is not null && !string.IsNullOrEmpty(prNumber))
         {
-            try { disarmed = await _remoteProvider.DisablePullRequestAutoMergeAsync(repo.CloneUrl, prNumber); }
-            catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
-            {
-                _logger.LogWarning(ex, "Could not cancel the auto-merge of {PrUrl} on work item {WorkItemId}", prUrl, workItemId);
-            }
+            disarmed = await _remoteProvider.DisablePullRequestAutoMergeAsync(repo.CloneUrl, prNumber);
         }
 
         if (disarmed)

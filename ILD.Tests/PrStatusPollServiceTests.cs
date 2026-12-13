@@ -408,8 +408,7 @@ public class PrStatusPollServiceTests
     [InlineData(null)]
     public async Task AutoMerge_fallback_never_merges_a_run_that_is_not_pending(PrAutoMerge? state)
     {
-        // Native: the provider merges, and ILD must not race it. Null: not an
-        // AutoMerge pull request, or a run from before the fallback existed.
+        // Native: the provider merges, and ILD must not race it. Null: Merge is Ask, or a run from before the fallback existed.
         using var h = AutoMergeHarness(Green(), state, LoopOutputs.OnCiPassed);
         h.Remote.Setup(r => r.MergePullRequestAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string?>())).ReturnsAsync(true);
 

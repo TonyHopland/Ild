@@ -969,7 +969,7 @@ describe("PR details", () => {
         .getAttribute("aria-expanded"),
     ).toBe("false");
     expect(panel.textContent).toContain(
-      "AutoMerge: ILD could not merge this PR (At least 1 approving review is required). Please merge it manually.",
+      "Merge permission: ILD could not merge this PR (At least 1 approving review is required). Please merge it manually.",
     );
   });
 
