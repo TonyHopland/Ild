@@ -1743,7 +1743,7 @@ public class AgentController : ControllerBase, IAsyncActionFilter
 
         var created = await requests.CreateAsync(NewRequestOf(
             RequestKinds.Merge, id, $"{RequestKinds.Merge}:{id}", proposer!,
-            new RequestPayloads.Merge(head.PrUrl!, head.HeadSha, deleteBranch).ToJson(), head.HeadSha), HttpContext.RequestAborted);
+            new RequestPayloads.Merge(head.PrUrl!, head.HeadSha, deleteBranch).ToJson(), new RequestPayloads.MergeSnapshot(head.HeadSha).ToJson()), HttpContext.RequestAborted);
         return created.Request is { } stored
             ? StatusCode(StatusCodes.Status202Accepted, new
             {

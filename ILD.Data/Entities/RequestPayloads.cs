@@ -30,6 +30,26 @@ public static class RequestPayloads
         public static Merge Read(string json) => JsonSerializer.Deserialize<Merge>(json, Json)!;
     }
 
+    /// <summary>The pull request's head commit when the merge was asked for.</summary>
+    public sealed record MergeSnapshot(string? HeadSha)
+    {
+        public string ToJson() => JsonSerializer.Serialize(this, Json);
+
+        /// <summary>The head a snapshot names; a row written before the snapshot was JSON holds the bare commit.</summary>
+        public static string? HeadOf(string? snapshot)
+        {
+            if (snapshot is null) return null;
+            try
+            {
+                return JsonSerializer.Deserialize<MergeSnapshot>(snapshot, Json)?.HeadSha;
+            }
+            catch (JsonException)
+            {
+                return snapshot;
+            }
+        }
+    }
+
     public sealed record OpenPr(Guid RunId, string Branch, string Target, string Title, string Body)
     {
         public string ToJson() => JsonSerializer.Serialize(this, Json);
