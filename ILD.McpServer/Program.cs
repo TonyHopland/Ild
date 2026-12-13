@@ -39,8 +39,6 @@ static async Task RunServerAsync(string[] args)
     builder.Services
         .AddMcpServer()
         .WithStdioServerTransport()
-        // Not WithToolsFromAssembly: the run-only tools (they read the agent's disk) go to a run alone, the tools only control of work may use are left out unless this is a chat turn started with them
-        // (ADR-0039, ADR-0042). The listing only; every call is checked against the chat's level when it is made.
         .WithRequestFilters(filters => filters.AddListToolsFilter(next => async (context, ct) =>
         {
             var listed = await next(context, ct);
@@ -48,6 +46,9 @@ static async Task RunServerAsync(string[] args)
                 || options.ChatControlGroups.Split(',').Contains(ILD.McpServer.ExternalAgentTools.GroupOf(t.Name))).ToList();
             return listed;
         }))
+        // Not WithToolsFromAssembly: the run-only tools (they read the agent's disk) go to a run alone, and the control and follow tools are left out
+        // unless this is a chat turn started with them (ADR-0039, ADR-0050). The filter above narrows them to the groups the turn lists. The listing
+        // only; every call is checked against the chat's permissions when it is made.
         .WithTools(toolTypes: options.LoopRunId is { Length: > 0 } && string.IsNullOrEmpty(options.ChatSessionId)
             ? ILD.McpServer.ExternalAgentTools.RunToolTypes
             : ILD.McpServer.ExternalAgentTools.ChatToolTypes(options.ChatControlTools));

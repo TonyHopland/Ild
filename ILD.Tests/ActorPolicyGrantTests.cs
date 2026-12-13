@@ -164,4 +164,16 @@ public sealed class ActorPolicyGrantTests : IDisposable
         Assert.Equal(["follow"], new ActorPermissions { Scope = ActorScope.Selected }.ToolGroups());
         Assert.Equal(["control", "answer", "merge"], ActorPermissions.ForNewChat().ToolGroups());
     }
+
+    [Fact]
+    public void The_tool_groups_an_actor_is_listed_are_the_ones_the_mcp_server_knows()
+    {
+        var every = new ActorPermissions
+        {
+            ActOnWorkItems = ActorPermissionState.Allow, ControlRuns = ActorPermissionState.Allow,
+            AnswerRuns = ActorPermissionState.Allow, Scope = ActorScope.All,
+        };
+
+        Assert.Equal(ILD.McpServer.ExternalAgentTools.AllGroups.Order(), every.ToolGroups().Order());
+    }
 }

@@ -486,4 +486,32 @@ public sealed class PrCommentsPermissionTests : IDisposable
         Assert.Empty(_written);
         Assert.Single(Queue);
     }
+
+    // ---- A grant's held write ----
+
+    [Fact]
+    public async Task A_grants_held_write_is_filed_under_that_grant_and_only_it_can_list_or_withdraw_it()
+    {
+        var grant = Guid.NewGuid();
+        var other = Guid.NewGuid();
+
+        var queued = await _agent.ReplyAsync("WI-1", "4049159495", "That compiles.", null, null, askFirst: true, callerGrantId: grant);
+
+        Assert.True(queued.Ok, queued.Message);
+        var write = Queue.Single();
+        Assert.Equal(grant, write.QueuedByGrantId);
+        Assert.Null(write.QueuedByRunId);
+        var request = await RequestOfAsync(write);
+        Assert.Equal((RequestKinds.PrComment, RequestStates.Pending, RequesterKinds.Grant, grant), (request.Kind, request.State, request.RequesterKind, request.RequesterId));
+
+        Assert.Equal(write.Id, Assert.Single((await _agent.ListQueuedAsync("WI-1", null, null, grant)).Writes).Id);
+        Assert.Empty((await _agent.ListQueuedAsync("WI-1", null, null, other)).Writes);
+        Assert.Empty((await _agent.ListQueuedAsync("WI-1", RunId, null)).Writes);
+
+        Assert.False((await _agent.WithdrawAsync("WI-1", write.Id, null, null, other)).Ok);
+        Assert.Single(Queue);
+        Assert.True((await _agent.WithdrawAsync("WI-1", write.Id, null, null, grant)).Ok);
+        Assert.Null(Row);
+        Assert.Equal(RequestStates.Withdrawn, (await _store.GetAsync(request.Id, Ct))!.State);
+    }
 }

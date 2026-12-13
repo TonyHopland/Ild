@@ -521,7 +521,6 @@ public sealed class ChatService : IChatService
             ChatSessionId: session.Id,
             AdditionalAllowedDirectories: additionalAllowedDirectories,
             NetworkMode: await _egressPolicy.LaunchModeAsync(ct),
-            ChatControlTools: toolGroups.Length > 0,
             ChatControlGroups: string.Join(',', toolGroups));
 
         NodeExecutionResult result;

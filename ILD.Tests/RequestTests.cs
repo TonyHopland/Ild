@@ -552,4 +552,30 @@ public sealed class RequestTests : IDisposable
         Assert.NotEqual(RequestDecisionOutcome.Approved, decision.Outcome);
         Assert.Contains("Not ready.", decision.Request?.Outcome ?? decision.Error ?? string.Empty);
     }
+
+    [Fact]
+    public async Task A_create_request_whose_dependency_cannot_be_added_still_finishes_with_the_item_created_once()
+    {
+        var repository = Guid.NewGuid();
+        var created = (await AskAsync(RequestKinds.CreateWorkItem,
+            new RequestPayloads.CreateWorkItem("Fix it", "Details", repository, null, ["WI-5", "WI-6", "WI-7"], null, null, false, null).ToJson(), RequesterKinds.Chat, Guid.NewGuid())).Request!;
+        _manager.Setup(m => m.CreateWorkItemAsync(It.IsAny<WorkItemActor>(), "Fix it", "Details", repository, null, true, It.IsAny<IEnumerable<string>?>(),
+            It.IsAny<Guid?>(), null, null, null, false, null, null)).ReturnsAsync("WI-9");
+        _manager.Setup(m => m.AddDependencyAsync(It.IsAny<WorkItemActor>(), "WI-9", "WI-5")).ReturnsAsync(false);
+        _manager.Setup(m => m.AddDependencyAsync(It.IsAny<WorkItemActor>(), "WI-9", "WI-6")).ThrowsAsync(new HttpRequestException("down"));
+        _manager.Setup(m => m.AddDependencyAsync(It.IsAny<WorkItemActor>(), "WI-9", "WI-7")).ReturnsAsync(true);
+
+        var decision = await _service.ApproveAsync(created.Id, TestActors.Human, Ct);
+        var again = await _service.ApproveAsync(created.Id, TestActors.Human, Ct);
+
+        Assert.Equal(RequestDecisionOutcome.Approved, decision.Outcome);
+        Assert.NotEqual(RequestStates.Pending, decision.Request!.State);
+        Assert.Contains("Created work item WI-9", decision.Request.Outcome);
+        Assert.Contains("WI-5", decision.Request.Outcome);
+        Assert.Contains("WI-6", decision.Request.Outcome);
+        Assert.DoesNotContain("WI-7", decision.Request.Outcome);
+        Assert.NotEqual(RequestDecisionOutcome.Approved, again.Outcome);
+        _manager.Verify(m => m.CreateWorkItemAsync(It.IsAny<WorkItemActor>(), "Fix it", "Details", repository, null, true, It.IsAny<IEnumerable<string>?>(),
+            It.IsAny<Guid?>(), null, null, null, false, null, null), Times.Once);
+    }
 }

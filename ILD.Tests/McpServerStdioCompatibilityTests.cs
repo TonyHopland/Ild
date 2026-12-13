@@ -103,9 +103,9 @@ public sealed class McpServerStdioCompatibilityTests : IDisposable
     }
 
     [Theory]
-    [InlineData(true, "1", true)]
+    [InlineData(true, "control,answer,merge,follow", true)]
     [InlineData(true, null, false)]
-    [InlineData(false, "1", false)]
+    [InlineData(false, "control,answer,merge,follow", false)]
     public async Task The_control_tools_are_listed_only_to_a_chat_turn_started_with_them(bool inChat, string? flag, bool listed)
     {
         var ct = _cts.Token;

@@ -350,7 +350,7 @@ public class WorktreePreviewServicePortReferenceTests : IDisposable
             listener.Start();
             return listener;
         }
-        catch (SocketException)
+        catch (SocketException ex) when (ex.SocketErrorCode == SocketError.AddressAlreadyInUse)
         {
             return null;
         }
@@ -371,7 +371,7 @@ public class WorktreePreviewServicePortReferenceTests : IDisposable
             listener.Stop();
             return true;
         }
-        catch (SocketException)
+        catch (SocketException ex) when (ex.SocketErrorCode == SocketError.AddressAlreadyInUse)
         {
             return false;
         }
