@@ -170,7 +170,7 @@ public sealed class WorkItemServerHistoryApiTests : IClassFixture<WorkItemServer
 
         var history = await HistoryAsync(id);
 
-        Assert.Equal(12 + 2 + 1 + 1 + 1, history.Length);
+        Assert.Equal(13 + 2 + 1 + 1 + 1, history.Length);
         var stamps = history.Select(e => e.GetProperty("timestamp").GetDateTime()).ToList();
         Assert.Equal(stamps.OrderByDescending(t => t), stamps);
         Assert.Equal(
@@ -205,7 +205,7 @@ public sealed class WorkItemServerHistoryApiTests : IClassFixture<WorkItemServer
         Assert.Equal("42", Str(status, "actorWorkItemId"));
 
         var created = history.Where(e => Str(e, "kind") == "Created").ToList();
-        Assert.Equal(12, created.Count);
+        Assert.Equal(13, created.Count);
         Assert.Single(created.Select(e => Str(e, "saveId")).Distinct());
         Assert.All(created, e => Assert.Null(Str(e, "oldValue")));
         Assert.All(created, e => Assert.Equal("alice", Str(e, "username")));
@@ -313,5 +313,30 @@ public sealed class WorkItemServerHistoryApiTests : IClassFixture<WorkItemServer
 
         Assert.True(await _client.DeleteAsync(_opts, dep.Id, actor: actor, ct: Ct));
         Assert.Equal("Approved title", (await _client.GetAsync(_opts, item.Id, Ct))!.Title);
+    }
+
+    [Fact]
+    public async Task A_permission_change_is_recorded_with_its_actor()
+    {
+        var id = await CreateItemAsync();
+        var ask = """{"version":1,"permissions":{"openPr":"ask","merge":"ask","prComments":"ask","issueComments":"ask","edit":"ask"}}""";
+        var allow = ask.Replace("\"openPr\":\"ask\"", "\"openPr\":\"allow\"");
+        var bob = Encode(new { username = "bob", kind = "Human" });
+
+        Assert.Equal(HttpStatusCode.OK, (await SendAsync(HttpMethod.Put, $"/workitems/{id}", new { ild = JsonDocument.Parse(ask).RootElement }, Alice)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await SendAsync(HttpMethod.Put, $"/workitems/{id}", new { ild = JsonDocument.Parse(allow).RootElement }, bob)).StatusCode);
+        // The same block again changes nothing, so it writes nothing.
+        Assert.Equal(HttpStatusCode.OK, (await SendAsync(HttpMethod.Put, $"/workitems/{id}", new { ild = JsonDocument.Parse(allow).RootElement }, bob)).StatusCode);
+
+        var entries = (await HistoryAsync(id)).Where(e => Str(e, "field") == "ild").ToArray();
+        Assert.Equal(3, entries.Length);
+        Assert.Equal("Created", Str(entries[2], "kind"));
+        Assert.Equal("bob", Str(entries[0], "username"));
+        Assert.Equal("Human", Str(entries[0], "actorKind"));
+        Assert.Equal("Changed", Str(entries[0], "kind"));
+        Assert.Contains("\"openPr\":\"allow\"", Str(entries[0], "newValue"));
+        Assert.Contains("\"openPr\":\"ask\"", Str(entries[0], "oldValue"));
+        Assert.Equal("alice", Str(entries[1], "username"));
+        Assert.Null(Str(entries[1], "oldValue"));
     }
 }

@@ -29,7 +29,7 @@ public sealed class WorkItemHistoryCaptureTests : IAsyncLifetime
     {
         "title", "description", "status", "tags", "dependencies", "repository",
         "aiProviderOverride", "aiProviderOverrideId", "branchNameOverride", "baseBranchOverride",
-        "useExistingBranch", "linkedIssueUrl",
+        "useExistingBranch", "linkedIssueUrl", "ild",
     };
 
     private static readonly WorkItemActor Alice = new("alice", WorkItemActorKind.Human, null, null);

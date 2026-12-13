@@ -279,4 +279,38 @@ public sealed class WorkItemServerClientTests : IClassFixture<WorkItemServerClie
         Assert.Contains($"{_opts.BaseUrl}/workitems", ex.Message);
         Assert.Contains("WORKITEM_API_KEYS", ex.Message);
     }
+
+    [Fact]
+    public async Task The_Ild_block_round_trips_through_create_get_and_update()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var created = await _client.CreateAsync(_opts, new RemoteCreateWorkItemRequest
+        {
+            Title = "with-permissions",
+            Ild = new RemoteIldBlock
+            {
+                Version = 1,
+                Permissions = new RemoteWorkItemPermissions
+                {
+                    OpenPr = RemoteWorkItemPermissionState.Allow,
+                    Merge = RemoteWorkItemPermissionState.Ask,
+                    PrComments = RemoteWorkItemPermissionState.Allow,
+                    IssueComments = RemoteWorkItemPermissionState.Ask,
+                    Edit = RemoteWorkItemPermissionState.Allow,
+                },
+            },
+        }, TestActors.Human, ct);
+
+        var fetched = (await _client.GetAsync(_opts, created.Id, ct))!.Ild!.Permissions!;
+        Assert.Equal(RemoteWorkItemPermissionState.Allow, fetched.OpenPr);
+        Assert.Equal(RemoteWorkItemPermissionState.Ask, fetched.Merge);
+        Assert.Equal(RemoteWorkItemPermissionState.Allow, fetched.Edit);
+
+        fetched.Merge = RemoteWorkItemPermissionState.Allow;
+        var updated = await _client.UpdateAsync(_opts, created.Id, new RemoteUpdateWorkItemRequest { Ild = new RemoteIldBlock { Version = 1, Permissions = fetched } }, TestActors.Human, ct);
+        Assert.Equal(RemoteWorkItemPermissionState.Allow, updated!.Ild!.Permissions!.Merge);
+
+        var plain = await _client.CreateAsync(_opts, new RemoteCreateWorkItemRequest { Title = "without" }, TestActors.Human, ct);
+        Assert.Null((await _client.GetAsync(_opts, plain.Id, ct))!.Ild);
+    }
 }

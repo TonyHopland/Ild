@@ -37,6 +37,12 @@ public sealed class FakeWorkItemServerClient : IWorkItemServerClient
         => _db.HistoryActor = new ILD.WorkItemServer.Domain.WorkItemActor(
             actor.Username, (WorkItemActorKind)(int)actor.Kind, actor.Detail, actor.WorkItemId);
 
+    private static readonly System.Text.Json.JsonSerializerOptions IldJson = new() { PropertyNamingPolicy = System.Text.Json.JsonNamingPolicy.CamelCase };
+
+    /// <summary>Moves an Ild block between the server's DTO and the client's mirror through JSON, the form both share on the wire.</summary>
+    private static T? Convert<T>(object? block) where T : class
+        => block == null ? null : System.Text.Json.JsonSerializer.Deserialize<T>(System.Text.Json.JsonSerializer.Serialize(block, IldJson), IldJson);
+
     private static RemoteWorkItem ToRemote(WorkItemDto dto) => new()
     {
         Id = dto.Id,
@@ -64,6 +70,7 @@ public sealed class FakeWorkItemServerClient : IWorkItemServerClient
         BaseBranchOverride = dto.BaseBranchOverride,
         UseExistingBranch = dto.UseExistingBranch,
         LinkedIssueUrl = dto.LinkedIssueUrl,
+        Ild = Convert<RemoteIldBlock>(dto.Ild),
         AiProviderOverride = (RemoteAiProviderOverrideMode)(int)dto.AiProviderOverride,
         AiProviderOverrideId = dto.AiProviderOverrideId,
         PendingEditProposalCount = dto.PendingEditProposalCount,
@@ -88,6 +95,7 @@ public sealed class FakeWorkItemServerClient : IWorkItemServerClient
             BaseBranchOverride = req.BaseBranchOverride,
             UseExistingBranch = req.UseExistingBranch,
             LinkedIssueUrl = req.LinkedIssueUrl,
+            Ild = Convert<IldBlockDto>(req.Ild),
         }, ct);
         return ToRemote(dto);
     }
@@ -124,6 +132,7 @@ public sealed class FakeWorkItemServerClient : IWorkItemServerClient
             BaseBranchOverride = req.BaseBranchOverride,
             UseExistingBranch = req.UseExistingBranch,
             LinkedIssueUrl = req.LinkedIssueUrl,
+            Ild = Convert<IldBlockDto>(req.Ild),
             RepositoryId = req.RepositoryId,
             Priority = req.Priority,
             AiProviderOverride = req.AiProviderOverride is { } mode ? (AiProviderOverrideMode)(int)mode : null,

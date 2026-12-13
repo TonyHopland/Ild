@@ -92,6 +92,43 @@ internal static class WorkItemMapper
     public static string SerializePullRequests(IReadOnlyList<WorkItemPullRequest> prs)
         => JsonSerializer.Serialize(prs, JsonOpts);
 
+    /// <summary>
+    /// The item's Ild block, or null when it has none. An unreadable value reads as none rather than taking the
+    /// item down with it, as with the PR list.
+    /// </summary>
+    public static IldBlockDto? ReadIld(WorkItem w)
+    {
+        if (string.IsNullOrEmpty(w.IldJson)) return null;
+        try
+        {
+            return JsonSerializer.Deserialize<IldBlockDto>(w.IldJson, JsonOpts);
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>The column value for a block, always in the form the typed DTO serializes to.</summary>
+    public static string? SerializeIld(IldBlockDto? ild)
+        => ild == null ? null : JsonSerializer.Serialize(ild, JsonOpts);
+
+    public static void WriteIld(WorkItem w, IldBlockDto? ild) => w.IldJson = SerializeIld(ild);
+
+    /// <summary>
+    /// Why a block cannot be stored, or null: its version is at least 1, and its permissions, when present, give
+    /// all five values (ADR-0049).
+    /// </summary>
+    public static string? ValidateIld(IldBlockDto? ild)
+    {
+        if (ild == null) return null;
+        if (ild.Version < 1) return "The Ild block's version must be at least 1.";
+        if (ild.Permissions is { } p
+            && (p.OpenPr == null || p.Merge == null || p.PrComments == null || p.IssueComments == null || p.Edit == null))
+            return "Permissions must give all of openPr, merge, prComments, issueComments and edit as \"ask\" or \"allow\".";
+        return null;
+    }
+
     public static WorkItemDto ToDto(WorkItem w) => new()
     {
         Id = w.Id,
@@ -116,6 +153,7 @@ internal static class WorkItemMapper
         BaseBranchOverride = w.BaseBranchOverride,
         UseExistingBranch = w.UseExistingBranch,
         LinkedIssueUrl = w.LinkedIssueUrl,
+        Ild = ReadIld(w),
     };
 
     /// <summary>

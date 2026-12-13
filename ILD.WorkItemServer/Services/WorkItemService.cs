@@ -100,6 +100,7 @@ public sealed class WorkItemService : IWorkItemService
         };
         WorkItemMapper.WriteTags(w, req.Tags ?? Array.Empty<string>());
         WorkItemMapper.WriteDependencies(w, req.Dependencies ?? Array.Empty<string>());
+        WorkItemMapper.WriteIld(w, req.Ild);
 
         await using var transaction = await _db.Database.BeginTransactionAsync(ct);
         w.Priority = await PriorityAboveEveryItemAsync(ct);
@@ -205,6 +206,8 @@ public sealed class WorkItemService : IWorkItemService
             w.UseExistingBranch = req.UseExistingBranch.Value;
         if (req.LinkedIssueUrl != null)
             w.LinkedIssueUrl = WorkItemMapper.NormalizeIssueUrl(req.LinkedIssueUrl);
+        if (req.Ild != null)
+            WorkItemMapper.WriteIld(w, req.Ild);
         // The flag only means something beside a name, so clearing the name clears it too.
         if (w.BranchNameOverride == null)
             w.UseExistingBranch = false;
