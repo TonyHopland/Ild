@@ -232,12 +232,9 @@ public class LoopTemplateStore : ILoopTemplateStore
     {
         var staled = await StalePendingAsync(templateId, now, ct);
         await tx.CommitAsync(ct);
-        if (applied is not null)
-        {
-            applied.State = RequestStates.Approved;
-            applied.DecidedAt = now;
-        }
-        return new(LoopTemplateVersionSaveOutcome.Saved, write.Version.VersionNumber, applied, staled);
+        // Read back as stored: the decision was written past the tracked object, and what is announced carries it.
+        var approved = applied is null ? null : await _db.Requests.AsNoTracking().FirstAsync(r => r.Id == applied.Id, ct);
+        return new(LoopTemplateVersionSaveOutcome.Saved, write.Version.VersionNumber, approved, staled);
     }
 
     /// <summary>

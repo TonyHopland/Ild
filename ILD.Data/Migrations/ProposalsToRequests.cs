@@ -19,7 +19,10 @@ public static class ProposalsToRequests
 
     private const string Reason = @"CASE WHEN p.""Status"" = 4 THEN 'Superseded by a newer request.' ELSE p.""RejectionReason"" END";
 
-    public const string Sql = @"
+    /// <summary>A timestamp as UTC text ending in Z: the offset a timestamptz is written with reads back as local time, which Npgsql will not compare against a timestamptz.</summary>
+    public static string Utc(string column) => $"to_char({column} AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"')";
+
+    public static readonly string Sql = @"
             " + Columns + @"
             SELECT p.""Id"", 'answerRun', p.""WorkItemId"", 'answerRun:' || p.""WorkItemId"",
                 jsonb_build_object('runId', p.""RunId"", 'runNodeId', p.""RunNodeId"", 'output', p.""Output"", 'text', p.""Text"", 'rationale', p.""Rationale"")::text, NULL,
@@ -34,12 +37,13 @@ public static class ProposalsToRequests
             " + Columns + @"
             SELECT p.""Id"", 'globalVariable', r.""WorkItemId"", 'globalVariable:' || p.""NormalizedName"",
                 jsonb_build_object('name', p.""Name"", 'value', p.""Value"", 'rationale', p.""Rationale"")::text,
-                jsonb_strip_nulls(jsonb_build_object('exists', p.""SnapshotUpdatedAt"" IS NOT NULL, 'updatedAt', p.""SnapshotUpdatedAt""))::text,
+                jsonb_strip_nulls(jsonb_build_object('exists', p.""SnapshotUpdatedAt"" IS NOT NULL, 'value', g.""Value"", 'updatedAt', " + Utc(@"p.""SnapshotUpdatedAt""") + @"))::text,
                 " + RequesterKind + @", " + Requester + @", NULL,
                 " + State + @",
                 NULL, NULL, p.""DecidedAt"", " + Reason + @", NULL, NULL, p.""CreatedAt"", p.""DecisionDeliveredAt"",
                 p.""CreatedByRunNodeId"", p.""ChatReplySequence""
             FROM ""GlobalVariableProposals"" p
+            LEFT JOIN ""GlobalVariables"" g ON g.""NormalizedName"" = p.""NormalizedName""
             LEFT JOIN ""LoopRuns"" r ON r.""Id"" = p.""CreatedByLoopRunId""
             WHERE " + Requester + @" IS NOT NULL;
 

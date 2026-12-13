@@ -69,11 +69,17 @@ public sealed class RequestStore : IRequestStore
     public Task<Request?> GetAsync(Guid id, CancellationToken ct)
         => _db.Requests.AsNoTracking().FirstOrDefaultAsync(r => r.Id == id, ct);
 
-    public async Task ImportAsync(IReadOnlyList<Request> requests, CancellationToken ct)
+    public async Task<IReadOnlyList<Guid>> ImportAsync(IReadOnlyList<Request> requests, CancellationToken ct)
     {
+        var stored = new List<Guid>();
         foreach (var request in requests)
         {
             if (await _db.Requests.AnyAsync(r => r.Id == request.Id, ct))
+            {
+                stored.Add(request.Id);
+                continue;
+            }
+            if (!await RequesterExistsAsync(request, ct))
                 continue;
 
             _db.Requests.Add(request);
@@ -88,8 +94,17 @@ public sealed class RequestStore : IRequestStore
                 request.DecidedAt ??= DateTime.UtcNow;
                 await _db.SaveChangesAsync(ct);
             }
+            stored.Add(request.Id);
         }
+        return stored;
     }
+
+    private Task<bool> RequesterExistsAsync(Request request, CancellationToken ct) => request.RequesterKind switch
+    {
+        RequesterKinds.Run => _db.LoopRuns.AnyAsync(r => r.Id == request.RequesterId, ct),
+        RequesterKinds.Chat => _db.ChatSessions.AnyAsync(c => c.Id == request.RequesterId, ct),
+        _ => _db.ExternalAgentGrants.AnyAsync(g => g.Id == request.RequesterId, ct),
+    };
 
     public async Task<IReadOnlyList<Request>> ListAsync(RequestQuery query, CancellationToken ct)
     {

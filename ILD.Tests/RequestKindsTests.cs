@@ -1,3 +1,4 @@
+using Microsoft.EntityFrameworkCore;
 using ILD.Core.Services.Implementations;
 using ILD.Data;
 using ILD.Tests.Fakes;
@@ -97,7 +98,7 @@ public sealed class RequestKindsTests : IDisposable
     }
 
     [Fact]
-    public async Task A_global_variable_written_since_the_request_makes_approving_it_stale_and_keeps_the_newer_value()
+    public async Task A_global_variable_written_on_the_page_stales_its_pending_requests_so_approving_one_is_refused()
     {
         var variable = await SeedVariableAsync("review_rules", "old");
         var request = await AskVariableAsync("review_rules", "new");
@@ -110,6 +111,24 @@ public sealed class RequestKindsTests : IDisposable
         var decision = await _service.ApproveAsync(request.Id, TestActors.Human, Ct);
 
         Assert.Equal(RequestDecisionOutcome.NotPending, decision.Outcome);
+        Assert.Equal("by a person", (await _variables.GetByNameAsync("REVIEW_RULES", Ct))!.Value);
+    }
+
+    [Fact]
+    public async Task A_global_variable_changed_behind_the_request_refuses_the_approval_with_the_request_stale_and_keeps_the_newer_value()
+    {
+        var variable = await SeedVariableAsync("review_rules", "old");
+        var request = await AskVariableAsync("review_rules", "new");
+        // Written past the store, as a write that landed between reading the request and acting on it: nothing staled the request.
+        await _db.Context.GlobalVariables.Where(g => g.Id == variable.Id)
+            .ExecuteUpdateAsync(s => s.SetProperty(g => g.Value, "by a person").SetProperty(g => g.UpdatedAt, DateTime.UtcNow), Ct);
+        Assert.Equal(RequestStates.Pending, (await StoredAsync(request.Id)).State);
+
+        var decision = await _service.ApproveAsync(request.Id, TestActors.Human, Ct);
+
+        Assert.Equal(RequestDecisionOutcome.Stale, decision.Outcome);
+        var stored = await StoredAsync(request.Id);
+        Assert.Equal((RequestStates.Stale, "The variable changed after this was asked for, so nothing was written."), (stored.State, stored.FailureMessage));
         Assert.Equal("by a person", (await _variables.GetByNameAsync("REVIEW_RULES", Ct))!.Value);
     }
 
@@ -129,11 +148,14 @@ public sealed class RequestKindsTests : IDisposable
     public async Task A_global_variable_request_for_a_name_created_since_goes_stale_on_approval()
     {
         var request = await AskVariableAsync("brand_new", "hello");
-        await _variables.WriteAsync("brand_new", "someone else", null, Ct);
+        // Created past the store, so nothing staled the request before the approval.
+        _db.Context.GlobalVariables.Add(new GlobalVariable { Id = Guid.NewGuid(), Name = "brand_new", NormalizedName = "BRAND_NEW", Value = "someone else", UpdatedAt = DateTime.UtcNow });
+        await _db.Context.SaveChangesAsync(Ct);
 
         var decision = await _service.ApproveAsync(request.Id, TestActors.Human, Ct);
 
-        Assert.NotEqual(RequestDecisionOutcome.Approved, decision.Outcome);
+        Assert.Equal(RequestDecisionOutcome.Stale, decision.Outcome);
+        Assert.Equal(RequestStates.Stale, (await StoredAsync(request.Id)).State);
         Assert.Equal("someone else", (await _variables.GetByNameAsync("BRAND_NEW", Ct))!.Value);
     }
 
@@ -291,6 +313,7 @@ public sealed class RequestKindsTests : IDisposable
 
         Assert.Equal((LoopTemplateVersionSaveOutcome.Saved, 2), (saved.Outcome, saved.VersionNumber));
         Assert.Equal(pending.Id, saved.Approved!.Id);
+        Assert.Equal((RequestStates.Approved, "ada", DeciderKinds.Human, "version 2"), (saved.Approved.State, saved.Approved.DecidedBy, saved.Approved.DecidedByKind, saved.Approved.Outcome));
         var approved = await StoredAsync(pending.Id);
         Assert.Equal((RequestStates.Approved, "ada", "version 2"), (approved.State, approved.DecidedBy, approved.Outcome));
         Assert.Equal(RequestStates.Stale, (await StoredAsync(other.Id)).State);
@@ -461,6 +484,7 @@ public sealed class RequestKindsTests : IDisposable
     public async Task A_work_item_edit_that_conflicts_with_what_the_item_holds_now_goes_stale_and_the_other_pending_edits_stay()
     {
         var request = await AskEditAsync();
+        var other = await AskEditAsync(new AgentProposer(null, Guid.NewGuid(), null));
         _manager.Setup(m => m.ApplyEditAsync(It.IsAny<WorkItemActor>(), Item, It.IsAny<RequestPayloads.WorkItemEdit>(), It.IsAny<RequestPayloads.WorkItemEditSnapshot>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new WorkItemEditResult(WorkItemEditOutcome.Conflict, "The work item changed after this was asked for, so nothing was applied."));
 
@@ -468,6 +492,7 @@ public sealed class RequestKindsTests : IDisposable
 
         Assert.Equal(RequestDecisionOutcome.Stale, decision.Outcome);
         Assert.Equal(RequestStates.Stale, (await StoredAsync(request.Id)).State);
+        Assert.Equal(RequestStates.Pending, (await StoredAsync(other.Id)).State);
     }
 
     [Fact]

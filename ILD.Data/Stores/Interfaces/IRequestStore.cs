@@ -20,8 +20,10 @@ public interface IRequestStore
     /// <summary>
     /// Stores requests that already existed elsewhere, under their own ids, and skips the ones stored already, so running
     /// it twice stores each once. One that would be a second pending request of its requester for the target is stored stale.
+    /// A request whose requester is not in this database came from another instance and is left alone. Answers the ids
+    /// that are stored here now, whether this call stored them or an earlier one did.
     /// </summary>
-    Task ImportAsync(IReadOnlyList<Request> requests, CancellationToken ct);
+    Task<IReadOnlyList<Guid>> ImportAsync(IReadOnlyList<Request> requests, CancellationToken ct);
 
     /// <summary>Newest first. A filter left null does not narrow the list.</summary>
     Task<IReadOnlyList<Request>> ListAsync(RequestQuery query, CancellationToken ct);

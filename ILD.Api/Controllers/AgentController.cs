@@ -222,7 +222,7 @@ public class AgentController : ControllerBase, IActionFilter
                 {
                     "GET workitems, GET workitems/{id}, GET workitems/summary",
                     "GET workitems/changes?ids=745,746&since=<cursor>&waitSeconds=<n> (waits for a change instead of polling; grants only)",
-                    "POST workitems (creates into the Backlog), PUT workitems/{id} and DELETE workitems/{id} (only items this grant created)",
+                    "POST workitems (creates into the Backlog), PUT workitems/{id} (directly on items this grant created, otherwise an edit request a human decides) and DELETE workitems/{id} (only items this grant created)",
                     "POST workitems/{id}/dependencies, DELETE workitems/{id}/dependencies/{dependsOnId} (only items this grant created)",
                     "POST workitems/{id}/edit-requests (ask for an edit to any item; a human decides), GET requests?kind= (what became of your own requests)",
                     "GET repositories, GET loop-templates, GET loop-runs, GET global-variables",

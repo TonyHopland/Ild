@@ -383,7 +383,7 @@ public sealed class IssueLinkTests : IDisposable
     /// <summary>Hands out the request as it was, then lets another approver claim it before the caller does.</summary>
     private sealed class ClaimedAfterRead(RequestStore inner, string rival) : IRequestStore
     {
-        public Task ImportAsync(IReadOnlyList<Request> requests, CancellationToken ct) => inner.ImportAsync(requests, ct);
+        public Task<IReadOnlyList<Guid>> ImportAsync(IReadOnlyList<Request> requests, CancellationToken ct) => inner.ImportAsync(requests, ct);
 
         public async Task<Request?> GetAsync(Guid id, CancellationToken ct)
         {

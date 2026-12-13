@@ -325,7 +325,6 @@ public sealed class WorkItemServerClient : IWorkItemServerClient
         EnsureSuccess(resp, msg);
     }
 
-    /// <summary>
     /// <summary>The form field the server's attachment endpoint reads files from.</summary>
     private const string AttachmentFieldName = "files";
 

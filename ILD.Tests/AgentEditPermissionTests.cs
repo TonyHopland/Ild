@@ -200,14 +200,4 @@ public sealed class AgentEditPermissionTests : IDisposable
         var payload = RequestPayloads.WorkItemEdit.Read(Assert.Single(await PendingEditsAsync(id)).Payload);
         Assert.Equal((null, "a new body"), (payload.Title, payload.Description));
     }
-
-    [Fact]
-    public async Task An_edit_nobody_may_make_any_more_is_not_refused_with_a_403()
-    {
-        var id = await HumanItemAsync(RemoteWorkItemPermissionState.Ask);
-
-        var result = Assert.IsAssignableFrom<ObjectResult>(await UpdateAsync(id));
-
-        Assert.NotEqual(403, result.StatusCode);
-    }
 }

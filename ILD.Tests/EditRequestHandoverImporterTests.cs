@@ -36,9 +36,20 @@ public sealed class EditRequestHandoverImporterTests : IDisposable
     private EditRequestHandoverImporter Importer()
         => new(_services.GetRequiredService<IServiceScopeFactory>(), TestActors.Instance, NullLogger<EditRequestHandoverImporter>.Instance);
 
-    private async Task<Guid> HandOverAsync(string state, Guid? requester = null, bool withSnapshot = true)
+    private async Task<Guid> HandOverAsync(
+        string state, Guid? requester = null, bool withSnapshot = true, DateTime? createdAt = null, bool ofThisInstance = true)
     {
         var id = Guid.NewGuid();
+        var asker = requester ?? Guid.NewGuid();
+        if (ofThisInstance && !await _db.Context.ExternalAgentGrants.AnyAsync(g => g.Id == asker, Ct))
+        {
+            _db.Context.ExternalAgentGrants.Add(new ExternalAgentGrant
+            {
+                Id = asker, Name = "ext", TokenHash = asker.ToString(), CreatedBy = "ada", CreatedAt = DateTime.UtcNow,
+                ExpiresAt = DateTime.UtcNow.AddDays(1), Scope = ExternalAgentGrantScope.Full,
+            });
+            await _db.Context.SaveChangesAsync(Ct);
+        }
         _db.Server.ServerDb.EditRequestHandovers.Add(new EditRequestHandover
         {
             Id = id,
@@ -46,11 +57,11 @@ public sealed class EditRequestHandoverImporterTests : IDisposable
             State = state,
             Payload = """{"title":"Better","rationale":"clearer"}""",
             Snapshot = withSnapshot ? """{"title":"Old","tags":[],"useExistingBranch":false}""" : null,
-            RequesterKind = "run",
-            RequesterId = requester ?? Guid.NewGuid(),
+            RequesterKind = "grant",
+            RequesterId = asker,
             RunNodeId = Guid.NewGuid(),
             Reason = state == "rejected" ? "Too vague." : null,
-            CreatedAt = new DateTime(2026, 12, 1, 10, 0, 0, DateTimeKind.Utc),
+            CreatedAt = createdAt ?? new DateTime(2026, 12, 1, 10, 0, 0, DateTimeKind.Utc),
             DecidedAt = state == "pending" ? null : new DateTime(2026, 12, 2, 10, 0, 0, DateTimeKind.Utc),
         });
         await _db.Server.ServerDb.SaveChangesAsync(Ct);
@@ -93,13 +104,14 @@ public sealed class EditRequestHandoverImporterTests : IDisposable
     [Fact]
     public async Task A_crash_between_storing_and_acknowledging_stores_nothing_twice_when_it_runs_again()
     {
-        var id = await HandOverAsync("pending");
+        var grant = Guid.NewGuid();
+        var id = await HandOverAsync("pending", grant);
         // The first run stored the request but never acknowledged it.
         await new RequestStore(_db.Context).ImportAsync(
             [new Request
             {
                 Id = id, Kind = RequestKinds.WorkItemEdit, WorkItemId = "WI-7", TargetKey = "workItemEdit:WI-7", Payload = "{}", State = RequestStates.Pending,
-                RequesterKind = RequesterKinds.Run, RequesterId = Guid.NewGuid(), CreatedAt = DateTime.UtcNow,
+                RequesterKind = RequesterKinds.Grant, RequesterId = grant, CreatedAt = DateTime.UtcNow,
             }], Ct);
 
         await Importer().ImportOnceAsync(Ct);
@@ -109,16 +121,28 @@ public sealed class EditRequestHandoverImporterTests : IDisposable
     }
 
     [Fact]
-    public async Task A_second_pending_edit_of_one_requester_for_one_item_is_kept_but_stale()
+    public async Task A_requesters_older_pending_edit_of_one_item_is_the_one_kept_stale()
     {
         var requester = Guid.NewGuid();
-        await HandOverAsync("pending", requester);
-        await HandOverAsync("pending", requester);
+        var older = await HandOverAsync("pending", requester, createdAt: new DateTime(2026, 12, 1, 10, 0, 0, DateTimeKind.Utc));
+        var newer = await HandOverAsync("pending", requester, createdAt: new DateTime(2026, 12, 1, 11, 0, 0, DateTimeKind.Utc));
 
         await Importer().ImportOnceAsync(Ct);
 
-        var states = await _db.Context.Requests.Select(r => r.State).ToListAsync(Ct);
-        Assert.Equal(new[] { RequestStates.Pending, RequestStates.Stale }.Order(), states.Order());
+        var states = await _db.Context.Requests.ToDictionaryAsync(r => r.Id, r => r.State, Ct);
+        Assert.Equal((RequestStates.Stale, RequestStates.Pending), (states[older], states[newer]));
+    }
+
+    [Fact]
+    public async Task An_edit_asked_by_another_instances_session_is_left_on_the_server_for_that_instance()
+    {
+        var ours = await HandOverAsync("pending");
+        var theirs = await HandOverAsync("pending", ofThisInstance: false);
+
+        await Importer().ImportOnceAsync(Ct);
+
+        Assert.Equal(ours, Assert.Single(_db.Context.Requests).Id);
+        Assert.Equal(theirs, Assert.Single(await _db.Server.ServerDb.EditRequestHandovers.ToListAsync(Ct)).Id);
     }
 
     [Fact]

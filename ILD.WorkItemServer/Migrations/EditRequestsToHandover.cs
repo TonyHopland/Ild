@@ -1,7 +1,7 @@
 namespace ILD.WorkItemServer.Migrations;
 
 /// <summary>
-/// What the EditRequestHandover migration copies from the old edit proposal table before dropping it (ADR-0048): every
+/// What the HandOverEditRequests migration copies from the old edit proposal table before dropping it (ADR-0048): every
 /// row, whatever its status, for Ild to take over as a request. The work item is named by its public id. A row none of
 /// whose creator columns is set has nobody to be told and is not copied.
 /// </summary>

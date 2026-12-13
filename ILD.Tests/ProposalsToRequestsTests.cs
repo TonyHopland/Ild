@@ -20,7 +20,7 @@ public sealed class ProposalsToRequestsTests : IDisposable
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     private static string ForSqlite(string sql)
-        => sql.Replace("jsonb_strip_nulls(", "(").Replace("jsonb_build_object", "json_object").Replace("::text", string.Empty).Replace("::jsonb", string.Empty);
+        => sql.Replace(ProposalsToRequests.Utc("p.\"SnapshotUpdatedAt\""), "p.\"SnapshotUpdatedAt\"").Replace("jsonb_strip_nulls(", "(").Replace("jsonb_build_object", "json_object").Replace("::text", string.Empty).Replace("::jsonb", string.Empty);
 
     private async Task CreateTablesAsync()
     {
@@ -65,6 +65,8 @@ public sealed class ProposalsToRequestsTests : IDisposable
         Guid answerPending = Guid.NewGuid(), answerApproved = Guid.NewGuid(), answerSuperseded = Guid.NewGuid();
         Guid variablePending = Guid.NewGuid(), variableRejected = Guid.NewGuid(), variableStale = Guid.NewGuid();
         Guid templateApplied = Guid.NewGuid(), templateEdited = Guid.NewGuid(), templateStale = Guid.NewGuid();
+        _db.Context.GlobalVariables.Add(new GlobalVariable { Name = "Tone", NormalizedName = "TONE", Value = "kind", UpdatedAt = At });
+        await _db.Context.SaveChangesAsync(Ct);
         await HumanInputAsync(answerPending, 0, run, null);
         await HumanInputAsync(answerApproved, 1, null, chat, decidedBy: "ada");
         await HumanInputAsync(answerSuperseded, 4, run, null);
@@ -94,6 +96,7 @@ public sealed class ProposalsToRequestsTests : IDisposable
         Assert.Equal((RequestKinds.GlobalVariable, "globalVariable:TONE", RequestStates.Pending, RequesterKinds.Grant, grant),
             (variable.Kind, variable.TargetKey, variable.State, variable.RequesterKind, variable.RequesterId));
         Assert.Contains("\"name\":\"Tone\"", variable.Payload.Replace(" ", string.Empty));
+        Assert.Contains("\"value\":\"kind\"", variable.Snapshot!.Replace(" ", string.Empty));
         Assert.Equal((RequestStates.Rejected, "Too vague."), (requests[variableRejected].State, requests[variableRejected].Reason));
         Assert.Equal(RequestStates.Stale, requests[variableStale].State);
 
@@ -141,5 +144,15 @@ public sealed class ProposalsToRequestsTests : IDisposable
         await _db.Context.Database.ExecuteSqlRawAsync(ForSqlite(ProposalsToRequests.Sql), Ct);
 
         Assert.Equal(kept, (await _db.Context.Requests.AsNoTracking().SingleAsync(Ct)).Id);
+    }
+
+    [Fact]
+    public void A_migrated_snapshot_time_is_UTC_text_that_reads_back_as_UTC_so_approving_can_compare_it()
+    {
+        Assert.Contains(ProposalsToRequests.Utc("p.\"SnapshotUpdatedAt\""), ProposalsToRequests.Sql);
+
+        var snapshot = RequestPayloads.GlobalVariableSnapshot.Read("""{"exists":true,"updatedAt":"2026-12-01T10:00:00.000000Z"}""");
+
+        Assert.Equal((At, DateTimeKind.Utc), (snapshot.UpdatedAt, snapshot.UpdatedAt!.Value.Kind));
     }
 }
