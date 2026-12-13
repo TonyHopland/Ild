@@ -313,4 +313,34 @@ public sealed class WorkItemServerClientTests : IClassFixture<WorkItemServerClie
         var plain = await _client.CreateAsync(_opts, new RemoteCreateWorkItemRequest { Title = "without" }, TestActors.Human, ct);
         Assert.Null((await _client.GetAsync(_opts, plain.Id, ct))!.Ild);
     }
+
+    [Fact]
+    public async Task A_compare_and_set_on_the_Ild_block_writes_when_it_matches_and_throws_a_typed_conflict_when_it_does_not()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        RemoteIldBlock Block(RemoteWorkItemPermissionState s) => new()
+        {
+            Version = 1,
+            Permissions = new RemoteWorkItemPermissions
+            {
+                OpenPr = s, Merge = s, PrComments = s, IssueComments = s, Edit = s,
+            },
+        };
+        var item = await _client.CreateAsync(_opts, new RemoteCreateWorkItemRequest { Title = "cas" }, TestActors.Human, ct);
+
+        var first = await _client.UpdateAsync(_opts, item.Id, new RemoteUpdateWorkItemRequest { Ild = Block(RemoteWorkItemPermissionState.Ask), ExpectNoIld = true }, TestActors.Human, ct);
+        Assert.Equal(RemoteWorkItemPermissionState.Ask, first!.Ild!.Permissions!.Merge);
+
+        var lost = await Assert.ThrowsAsync<WorkItemIldConflictException>(() => _client.UpdateAsync(_opts, item.Id,
+            new RemoteUpdateWorkItemRequest { Ild = Block(RemoteWorkItemPermissionState.Allow), ExpectNoIld = true }, TestActors.Human, ct));
+        Assert.Equal(item.Id, lost.WorkItemId);
+        Assert.Equal(RemoteWorkItemPermissionState.Ask, (await _client.GetAsync(_opts, item.Id, ct))!.Ild!.Permissions!.Merge);
+
+        var second = await _client.UpdateAsync(_opts, item.Id, new RemoteUpdateWorkItemRequest
+        {
+            Ild = Block(RemoteWorkItemPermissionState.Allow),
+            ExpectedIld = Block(RemoteWorkItemPermissionState.Ask),
+        }, TestActors.Human, ct);
+        Assert.Equal(RemoteWorkItemPermissionState.Allow, second!.Ild!.Permissions!.Merge);
+    }
 }

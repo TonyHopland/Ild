@@ -10,6 +10,10 @@ public interface IWorkItemService
     Task<WorkItemDto> CreateAsync(CreateWorkItemRequest req, CancellationToken ct = default);
     Task<WorkItemDto?> GetAsync(string id, CancellationToken ct = default);
     Task<IReadOnlyList<WorkItemDto>> ListAsync(WorkItemStatus? status, IReadOnlyList<string>? tags, CancellationToken ct = default);
+    /// <summary>
+    /// Updates the item; null when it does not exist. Throws <see cref="IldBlockConflictException"/>, having
+    /// changed nothing, when the request expects an Ild block the item does not have.
+    /// </summary>
     Task<WorkItemDto?> UpdateAsync(string id, UpdateWorkItemRequest req, CancellationToken ct = default);
     Task<bool> DeleteAsync(string id, CancellationToken ct = default);
 
@@ -176,6 +180,26 @@ public sealed class WorkItemService : IWorkItemService
 
     public async Task<WorkItemDto?> UpdateAsync(string id, UpdateWorkItemRequest req, CancellationToken ct = default)
     {
+        // A compare-and-set on the Ild block (ADR-0049): the row is written first, conditional on the stored
+        // block being the expected one, so the write lock is held from the check until the commit and nothing
+        // can change the block between them. Nothing else is written, nor any history, when it does not match.
+        await using var transaction = req.ExpectedIld != null || req.ExpectNoIld
+            ? await _db.Database.BeginTransactionAsync(ct)
+            : null;
+        if (transaction != null)
+        {
+            var expected = req.ExpectNoIld ? null : WorkItemMapper.SerializeIld(req.ExpectedIld);
+            var now = _clock.GetUtcNow().UtcDateTime;
+            var matched = await _db.WorkItems
+                .Where(x => x.Id == id && x.IldJson == expected)
+                .ExecuteUpdateAsync(s => s.SetProperty(x => x.UpdatedAt, now), ct);
+            if (matched == 0)
+            {
+                if (!await _db.WorkItems.AnyAsync(x => x.Id == id, ct)) return null;
+                throw new IldBlockConflictException(id);
+            }
+        }
+
         var w = await _db.WorkItems.FirstOrDefaultAsync(x => x.Id == id, ct);
         if (w == null) return null;
 
@@ -215,6 +239,7 @@ public sealed class WorkItemService : IWorkItemService
         if (req.RepositoryId != null) w.RepositoryId = req.RepositoryId;
         w.UpdatedAt = _clock.GetUtcNow().UtcDateTime;
         await _db.SaveChangesAsync(ct);
+        if (transaction != null) await transaction.CommitAsync(ct);
         return (await WithDetailsAsync(new[] { w }, ct))[0];
     }
 
@@ -749,3 +774,7 @@ public sealed class WorkItemService : IWorkItemService
         return history;
     }
 }
+
+/// <summary>An update expected the item's Ild block to be one thing and it was another, so nothing was written.</summary>
+public sealed class IldBlockConflictException(string workItemId)
+    : Exception($"Work item {workItemId} no longer has the Ild block the update expected.");

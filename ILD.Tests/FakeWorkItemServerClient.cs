@@ -123,21 +123,31 @@ public sealed class FakeWorkItemServerClient : IWorkItemServerClient
     public async Task<RemoteWorkItem?> UpdateAsync(WorkItemServerOptions opts, string id, RemoteUpdateWorkItemRequest req, WorkItemActor actor, CancellationToken ct = default)
     {
         ActAs(actor);
-        var dto = await _svc.UpdateAsync(id, new UpdateWorkItemRequest
+        WorkItemDto? dto;
+        try
         {
-            Title = req.Title,
-            Description = req.Description,
-            Tags = req.Tags?.ToList(),
-            BranchNameOverride = req.BranchNameOverride,
-            BaseBranchOverride = req.BaseBranchOverride,
-            UseExistingBranch = req.UseExistingBranch,
-            LinkedIssueUrl = req.LinkedIssueUrl,
-            Ild = Convert<IldBlockDto>(req.Ild),
-            RepositoryId = req.RepositoryId,
-            Priority = req.Priority,
-            AiProviderOverride = req.AiProviderOverride is { } mode ? (AiProviderOverrideMode)(int)mode : null,
-            AiProviderOverrideId = req.AiProviderOverrideId,
-        }, ct);
+            dto = await _svc.UpdateAsync(id, new UpdateWorkItemRequest
+            {
+                Title = req.Title,
+                Description = req.Description,
+                Tags = req.Tags?.ToList(),
+                BranchNameOverride = req.BranchNameOverride,
+                BaseBranchOverride = req.BaseBranchOverride,
+                UseExistingBranch = req.UseExistingBranch,
+                LinkedIssueUrl = req.LinkedIssueUrl,
+                Ild = Convert<IldBlockDto>(req.Ild),
+                ExpectedIld = Convert<IldBlockDto>(req.ExpectedIld),
+                ExpectNoIld = req.ExpectNoIld,
+                RepositoryId = req.RepositoryId,
+                Priority = req.Priority,
+                AiProviderOverride = req.AiProviderOverride is { } mode ? (AiProviderOverrideMode)(int)mode : null,
+                AiProviderOverrideId = req.AiProviderOverrideId,
+            }, ct);
+        }
+        catch (IldBlockConflictException)
+        {
+            throw new WorkItemIldConflictException(id);
+        }
         return dto == null ? null : ToRemote(dto);
     }
 

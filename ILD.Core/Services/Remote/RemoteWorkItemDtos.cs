@@ -224,6 +224,15 @@ public sealed class RemoteUpdateWorkItemRequest
     /// <summary>Replaces the item's whole Ild block; null leaves it untouched.</summary>
     public RemoteIldBlock? Ild { get; set; }
 
+    /// <summary>
+    /// Compare-and-set: the update is made only if the item's stored block is this one. When it is not, the client
+    /// throws <see cref="WorkItemIldConflictException"/> and nothing changed. Null makes the update unconditional.
+    /// </summary>
+    public RemoteIldBlock? ExpectedIld { get; set; }
+
+    /// <summary>Compare-and-set expecting the item to have no block yet. Not with <see cref="ExpectedIld"/>.</summary>
+    public bool ExpectNoIld { get; set; }
+
     /// <summary>Replaces the repository the item's next run works in; null leaves it untouched.</summary>
     public Guid? RepositoryId { get; set; }
 
@@ -489,4 +498,11 @@ public sealed class RemoteEditProposalQuery
 
     /// <summary>Only proposals made by one of these loop runs; null does not filter, and an empty list matches nothing.</summary>
     public IReadOnlyList<Guid>? CreatedByLoopRunIds { get; set; }
+}
+
+/// <summary>An update expected a different Ild block than the item holds (HTTP 409); nothing was written.</summary>
+public sealed class WorkItemIldConflictException(string workItemId)
+    : Exception($"Work item {workItemId} no longer has the Ild block the update expected.")
+{
+    public string WorkItemId { get; } = workItemId;
 }

@@ -169,6 +169,16 @@ public sealed class UpdateWorkItemRequest
     public IldBlockDto? Ild { get; set; }
 
     /// <summary>
+    /// Compare-and-set (ADR-0049): when given, the update is made only if the item's stored block is this one,
+    /// compared in its canonical form; otherwise it answers 409 and changes nothing, history included.
+    /// Omitted, the update is unconditional.
+    /// </summary>
+    public IldBlockDto? ExpectedIld { get; set; }
+
+    /// <summary>Compare-and-set as <see cref="ExpectedIld"/>, expecting the item to have no block. Not with <see cref="ExpectedIld"/>.</summary>
+    public bool ExpectNoIld { get; set; }
+
+    /// <summary>
     /// Replaces the repository the item's runs work in. Null leaves it
     /// untouched. Only the item's next run sees the change: a run already
     /// started keeps the repository it was created with.
