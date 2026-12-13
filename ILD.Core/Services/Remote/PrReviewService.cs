@@ -683,9 +683,19 @@ public sealed class PrReviewService : IPrReviewService, IPrWriteQueue
     private async Task<Guid?> AskAsync(LoopRun run, Caller caller, PrQueuedWrite placed)
     {
         var payload = new RequestPayloads.PrComment(run.Id, placed.Id, placed.Kind, placed.TargetId, placed.Body);
-        var created = await _asker!.AskAsync(
-            RequestKinds.PrComment, run.WorkItemId, RequestTargets.PrComment(run.Id, placed.Id), payload.ToJson(), null,
-            ProposerOf(run, caller), CancellationToken.None);
+        RequestCreateResult created;
+        try
+        {
+            created = await _asker!.AskAsync(
+                RequestKinds.PrComment, run.WorkItemId, RequestTargets.PrComment(run.Id, placed.Id), payload.ToJson(), null,
+                ProposerOf(run, caller), CancellationToken.None);
+        }
+        catch
+        {
+            // A write nobody asked about would sit held for ever; take it back out and let the failure through.
+            await _queue.RemoveAsync(run.Id, placed.Id, onlyHeldBy: PrQueuedWrite.RequestPending);
+            throw;
+        }
         if (created.Request is not { } request)
         {
             await _queue.RemoveAsync(run.Id, placed.Id, onlyHeldBy: PrQueuedWrite.RequestPending);

@@ -227,7 +227,7 @@ public class LoopRunsController : ControllerBase
             {
                 // Set when the work item asks before this goes out (prComments = ask): the request a person decides, and where it stands.
                 requestId = q.RequestId == PrQueuedWrite.RequestPending ? null : q.RequestId,
-                requestState = q.RequestId is { } held ? requestStates.GetValueOrDefault(held, RequestStates.Pending) : null,
+                requestState = q.RequestId is { } held && requestStates.TryGetValue(held, out var heldState) ? heldState : null,
                 id = q.Id,
                 kind = q.Kind,
                 targetId = q.TargetId,
@@ -300,7 +300,7 @@ public class LoopRunsController : ControllerBase
         catch (JsonException) { return null; }
     }
 
-    /// <summary>The state of the request each held write waits on; one that cannot be read counts as still pending, which keeps it from being offered as approved.</summary>
+    /// <summary>The state of the request each held write waits on. A write with no request yet, or whose request cannot be read, has none, so it is offered only for dropping.</summary>
     private async Task<Dictionary<Guid, string>> RequestStatesAsync(IReadOnlyList<PrQueuedWrite> writes)
     {
         var states = new Dictionary<Guid, string>();

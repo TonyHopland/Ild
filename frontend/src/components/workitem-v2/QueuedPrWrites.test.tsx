@@ -281,3 +281,30 @@ describe("when the item asks before pull-request comments go out", () => {
     );
   });
 });
+
+describe("a write whose request is still being made", () => {
+  test("has no request to decide, so it can only be dropped", () => {
+    render(
+      <QueuedPrWrites
+        workItem={workItem()}
+        detail={detail([queued({ requestId: null, requestState: null })])}
+      />,
+    );
+
+    expect(screen.queryByRole("button", { name: "Approve" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Reject" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Drop" })).toBeTruthy();
+  });
+
+  test("a pending state without a request id is not offered for a decision", () => {
+    render(
+      <QueuedPrWrites
+        workItem={workItem()}
+        detail={detail([queued({ requestId: null, requestState: "pending" })])}
+      />,
+    );
+
+    expect(screen.queryByRole("button", { name: "Approve" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Drop" })).toBeTruthy();
+  });
+});

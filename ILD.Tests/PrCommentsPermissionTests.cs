@@ -295,6 +295,37 @@ public sealed class PrCommentsPermissionTests : IDisposable
         => _requests.CreateAsync(new NewRequest(
             RequestKinds.IssueComment, "WI-1", $"filler:{n}", "{}", null, RequesterKinds.Run, Guid.NewGuid(), null), Ct);
 
+    [Fact]
+    public async Task A_write_left_without_a_request_after_a_failed_ask_is_asked_about_again_but_one_still_being_asked_is_left()
+    {
+        Permission(RemoteWorkItemPermissionState.Ask);
+        var stuck = new PrQueuedWrite("w1", PrQueuedWrite.Reply, "4049159495", "stuck", null, null,
+            DateTime.UtcNow.AddMinutes(-5), RequestId: PrQueuedWrite.RequestPending);
+        var asking = new PrQueuedWrite("w2", PrQueuedWrite.Reply, "4051372317", "asking", null, null,
+            DateTime.UtcNow, RequestId: PrQueuedWrite.RequestPending);
+        await PrRunSeed.SetQueueAsync(_db, RunId, PrCommentQueueJson.Serialize([stuck, asking]));
+
+        await _requests.HoldQueuedPrWritesAsync("WI-1", Ct);
+
+        var after = Queue;
+        Assert.Equal(RequestStates.Pending, (await RequestOfAsync(after.Single(q => q.Id == "w1"))).State);
+        Assert.Equal(PrQueuedWrite.RequestPending, after.Single(q => q.Id == "w2").RequestId);
+    }
+
+    [Fact]
+    public async Task A_failed_ask_leaves_no_write_behind()
+    {
+        Permission(RemoteWorkItemPermissionState.Ask);
+        var asker = new Mock<IRequestAsker>();
+        asker.Setup(a => a.AskAsync(It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<AgentProposer>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new InvalidOperationException("database down"));
+        var failing = new PrReviewService(_runs, _node.Remote.Object, requests: _requests, asker: asker.Object, workItems: _node.WorkItems.Object);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => failing.ReplyAsync("WI-1", "4049159495", "x", RunId));
+
+        Assert.Null(Row);
+    }
+
     // ---- an agent can still correct its own write ----
 
     [Theory]

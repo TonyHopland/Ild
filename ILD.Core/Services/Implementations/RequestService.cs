@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Microsoft.Extensions.Logging;
 using ILD.Core.Services.Remote;
 using ILD.Core.Services.Interfaces;
 using ILD.Data;
@@ -24,12 +25,14 @@ public sealed class RequestService : IRequestService
     private readonly ILoopRunStore _runs;
     private readonly PrWriteQueueEditor _queue;
     private readonly IEventLogService? _eventLog;
+    private readonly ILogger<RequestService>? _logger;
 
     public RequestService(
         IRequestStore requests, IRequestEvents events, IWorkItemManager workItems, IIssueTracker tracker,
         IGlobalVariableStore variables, ILoopTemplateManager templates, ILoopRunStore runs,
-        IRunNotifier? notifier = null, IEventLogService? eventLog = null)
+        IRunNotifier? notifier = null, IEventLogService? eventLog = null, ILogger<RequestService>? logger = null)
     {
+        _logger = logger;
         _queue = new PrWriteQueueEditor(runs, notifier);
         _eventLog = eventLog;
         _requests = requests;
@@ -311,6 +314,9 @@ public sealed class RequestService : IRequestService
         await _queue.RemoveAsync(payload.RunId, payload.WriteId, onlyHeldBy: request.Id);
     }
 
+    /// <summary>How long a write may wait at <see cref="PrQueuedWrite.RequestPending"/> before it counts as one whose request was never made.</summary>
+    private static readonly TimeSpan AskingTakes = TimeSpan.FromMinutes(1);
+
     public async Task HoldQueuedPrWritesAsync(string workItemId, CancellationToken ct)
     {
         if (await _runs.GetActiveByWorkItemAsync(workItemId) is not { } run)
@@ -327,7 +333,8 @@ public sealed class RequestService : IRequestService
         {
             asking.Clear();
             removed.Clear();
-            var unheld = queued.Where(q => !q.IsHeld).ToList();
+            // A write left at RequestPending long after it was queued lost its request when the asking failed; it is asked about again.
+            var unheld = queued.Where(q => !q.IsHeld || (q.RequestId == PrQueuedWrite.RequestPending && q.QueuedAt < DateTime.UtcNow - AskingTakes)).ToList();
             if (unheld.Count == 0)
                 return null;
             asking.AddRange(unheld.Take(room));
@@ -368,7 +375,7 @@ public sealed class RequestService : IRequestService
             await ApproveAsync(request.Id, decider, ReleasedByAllowOutcome, ct);
     }
 
-    /// <summary>Best-effort: a store that will not take the record costs the record, not the decision it describes.</summary>
+    /// <summary>Best-effort: an event log that will not take the record costs the record, not the decision it describes. The failure is logged.</summary>
     private async Task RecordAsync(Guid runId, EventType type, string data)
     {
         if (_eventLog is null)
@@ -377,7 +384,10 @@ public sealed class RequestService : IRequestService
         {
             await _eventLog.AppendAsync(runId, type, data);
         }
-        catch { }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger?.LogWarning(ex, "Could not record {EventType} for run {RunId}", type, runId);
+        }
     }
 
     private async Task<RequestDecision> RefusedAsync(Guid id, CancellationToken ct)

@@ -121,7 +121,7 @@ export function QueuedPrWrites({
             Waiting to go out on the pull request ({queued.length})
           </div>
           <div className="wiv2-pr-queue-hint">
-            {queued.some((w) => w.requestState === "pending")
+            {queued.some(awaitsDecision)
               ? "This item asks before comments go out. Approving releases a write to the PR node's next visit; it is not sent at once. "
               : "Sent when the PR node next runs. "}
             Drop anything you do not want said — the thread stays open and the finding comes back on
@@ -153,7 +153,7 @@ export function QueuedPrWrites({
               Approved, will be sent at the PR node's next visit
             </div>
           )}
-          {write.requestState === "pending" ? (
+          {awaitsDecision(write) ? (
             <>
               <div className="wiv2-pr-queue-state">Awaiting approval</div>
               <button
@@ -187,6 +187,14 @@ export function QueuedPrWrites({
       ))}
     </div>
   );
+}
+
+/** A write a person can approve or reject: its request exists and is pending. Anything else can only be dropped. */
+function awaitsDecision(write: {
+  requestId?: string | null;
+  requestState?: string | null;
+}): boolean {
+  return write.requestState === "pending" && !!write.requestId;
 }
 
 /**
