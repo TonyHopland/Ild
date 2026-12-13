@@ -3,7 +3,7 @@ import { render, screen, cleanup } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router";
 import type { AiProvider, ChatMessage, ChatSession, LoopTemplateProposal, User } from "../../types";
 
-const { chatService, aiProviderService, workItemService, authService } = vi.hoisted(() => ({
+const { chatService, aiProviderService, authService } = vi.hoisted(() => ({
   chatService: {
     listHistory: vi.fn(),
     getById: vi.fn(),
@@ -18,7 +18,6 @@ const { chatService, aiProviderService, workItemService, authService } = vi.hois
     setFavorite: vi.fn(() => Promise.resolve()),
   },
   aiProviderService: { getAll: vi.fn() },
-  workItemService: { listEditProposalsFor: vi.fn() },
   authService: {
     getUser: vi.fn(),
     getToken: vi.fn(() => "test-token"),
@@ -37,7 +36,6 @@ vi.mock("../../services/auth", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../services/auth")>()),
   chatService,
   aiProviderService,
-  workItemService,
   authService,
 }));
 vi.mock("../../utils/openLoopDocument", () => ({ getOpenLoopDocument: vi.fn(() => null) }));
@@ -130,12 +128,10 @@ beforeEach(() => {
   ]);
   chatService.getById.mockImplementation(() => Promise.resolve(structuredClone(chat)));
   aiProviderService.getAll.mockResolvedValue([provider]);
-  workItemService.listEditProposalsFor.mockResolvedValue([]);
   authService.getUser.mockReturnValue(user);
   authService.getMe.mockResolvedValue(user);
   stubFetch((call) => {
     if (call.path !== "/api/v1/requests") throw new Error("offline");
-    if (call.query.get("kind") !== "loopTemplate") return reply(200, []);
     askedFor.push(call.query.get("chatSessionId"));
     return reply(
       200,

@@ -4,13 +4,8 @@ import { createElement, type ReactElement } from "react";
 import { MemoryRouter } from "react-router";
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { beforeEach, vi, type MockInstance } from "vite-plus/test";
-import {
-  aiProviderService,
-  chatService,
-  globalVariableService,
-  loopTemplateProposalService,
-  workItemService,
-} from "./services/auth";
+import { aiProviderService, chatService } from "./services/auth";
+import { requestService } from "./services/requests";
 import type { ChatMessage, ChatSession, ChatSessionSummary } from "./types";
 import {
   deferred,
@@ -102,15 +97,10 @@ function spyOnChatServices() {
     aiProviderService: {
       getAll: vi.spyOn(aiProviderService, "getAll"),
     },
-    proposalServices: {
-      listVariableProposals: vi.spyOn(globalVariableService, "listProposals"),
-      listTemplateProposals: vi.spyOn(loopTemplateProposalService, "list"),
-    },
-    workItemService: {
-      listEditProposals: vi.spyOn(workItemService, "listEditProposals"),
-      listEditProposalsFor: vi.spyOn(workItemService, "listEditProposalsFor"),
-      approveEditProposal: vi.spyOn(workItemService, "approveEditProposal"),
-      rejectEditProposal: vi.spyOn(workItemService, "rejectEditProposal"),
+    requestService: {
+      list: vi.spyOn(requestService, "list"),
+      approve: vi.spyOn(requestService, "approve"),
+      reject: vi.spyOn(requestService, "reject"),
     },
   };
 }
@@ -131,10 +121,7 @@ export function stubChatServices() {
       fresh.chatService.listHistory,
       fresh.chatService.searchChats,
       fresh.aiProviderService.getAll,
-      fresh.proposalServices.listVariableProposals,
-      fresh.proposalServices.listTemplateProposals,
-      fresh.workItemService.listEditProposals,
-      fresh.workItemService.listEditProposalsFor,
+      fresh.requestService.list,
     ];
     for (const group of Object.keys(fresh) as (keyof typeof fresh)[]) {
       Object.assign(spies[group], fresh[group]);

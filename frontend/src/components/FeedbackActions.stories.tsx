@@ -17,8 +17,8 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-/** The ask to open a pull request (Open PR = Ask): only Approve and Reject, with an optional reason. */
-export const AskToOpenPullRequest: Story = {
+/** Only Approve and Reject, with an optional reason. */
+export const ApproveOrReject: Story = {
   args: {
     input: {
       value: "",

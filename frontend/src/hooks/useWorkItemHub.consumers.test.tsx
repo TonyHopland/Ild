@@ -3,7 +3,7 @@ import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import { useState, type ReactNode } from "react";
 import * as signalRHook from "./useSignalR";
 import { WorkItemHubProvider } from "./useWorkItemHub";
-import { useEditProposals } from "./useEditProposals";
+import { useRequests } from "./useRequests";
 import { useWorkItemDetail } from "../components/workitem-v2/useWorkItemDetail";
 import {
   aiProviderService,
@@ -12,6 +12,7 @@ import {
   repositoryService,
   workItemService,
 } from "../services/auth";
+import { requestService } from "../services/requests";
 import { fakeHub, reply, routeHubs, stubFetch, type FakeHub } from "../test-support";
 import { WorkItemStatus, type WorkItem, type WorktreePreview } from "../types";
 
@@ -135,12 +136,12 @@ describe("the work item detail on the shared work-item hub", () => {
   });
 });
 
-describe("edit proposals on the shared work-item hub", () => {
-  test("a work item's proposals join and read on the shared hub, on connect and reconnect and on a hint, and unmounting takes the listener off", async () => {
+describe("requests on the shared work-item hub", () => {
+  test("a work item's requests join and read on the shared hub, on connect and reconnect and on a hint, and unmounting takes the listener off", async () => {
     const { shared, chat, asked } = hubs("connecting");
-    const read = vi.spyOn(workItemService, "listEditProposals").mockResolvedValue([]);
+    const read = vi.spyOn(requestService, "list").mockResolvedValue([]);
 
-    const { rerender } = renderHook(() => useEditProposals({ workItemId: "wi-1" }), {
+    const { rerender } = renderHook(() => useRequests({ workItemId: "wi-1" }), {
       wrapper: hookWrapper,
     });
     expect(workItemAsks(asked)).toEqual(["/hubs/work-item"]);
@@ -176,11 +177,11 @@ describe("edit proposals on the shared work-item hub", () => {
     expect(attached(shared, ["RequestCreated", "RequestDecided"])).toEqual([]);
   });
 
-  test("a chat's proposals read on the shared hub too and ask for no chat group or connection", async () => {
+  test("a chat's requests read on the shared hub too and ask for no chat group or connection", async () => {
     const { shared, chat, asked } = hubs();
-    const read = vi.spyOn(workItemService, "listEditProposalsFor").mockResolvedValue([]);
+    const read = vi.spyOn(requestService, "list").mockResolvedValue([]);
 
-    renderHook(() => useEditProposals({ chatSessionId: "c-1" }), { wrapper: hookWrapper });
+    renderHook(() => useRequests({ chatSessionId: "c-1" }), { wrapper: hookWrapper });
     await waitFor(() => expect(read).toHaveBeenCalledWith({ chatSessionId: "c-1" }));
     expect(shared.invoke).toHaveBeenCalledWith("SubscribeToWorkItems");
     expect(chat.invoke).not.toHaveBeenCalled();

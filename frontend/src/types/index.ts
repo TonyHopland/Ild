@@ -155,14 +155,12 @@ export interface WorkItem {
   attachments?: WorkItemAttachment[] | null;
   /** Ids among the attachments that a run agent uploaded, so the list can tell them from a person's. */
   agentUploadedAttachmentIds?: string[] | null;
-  /** Agent-proposed edits to this item still waiting for a human decision. */
-  pendingEditProposalCount?: number;
+  /** Requests of every kind on this item still waiting for a person. */
+  pendingRequestCount?: number;
   /** The issue this work item is linked to, on its repository's provider. */
   issueUrl?: string | null;
   /** The item's permissions, or its repository's defaults until they are written. */
   permissions?: WorkItemPermissions;
-  /** Comment suggestions for the linked issue that wait for a person. */
-  pendingIssueCommentProposalCount?: number;
   /**
    * Set on a Ready item the latest scheduler pass held back because its
    * repository had reached its parallelism limit; null otherwise.
@@ -205,29 +203,9 @@ export interface WorkItemHistoryEntry {
   reason?: string | null;
 }
 
-export type WorkItemEditProposalStatus =
-  | "Pending"
-  | "Approved"
-  | "Rejected"
-  | "Stale"
-  | "Superseded";
-
-/** A work item an edit proposal names as a dependency; title is null once that item no longer exists. */
-export interface EditProposalDependency {
-  id: string;
-  title: string | null;
-}
-
-/**
- * An agent's proposed edit to a work item, applied only when a human approves it.
- * In `proposed`, null or absent means the field is not part of the proposal and a
- * blank override clears it. `snapshot` holds the item's values when it was proposed,
- * and its dependency set only when the proposal changes it.
- */
-export interface WorkItemEditProposal {
-  id: string;
-  workItemId: string;
-  status: WorkItemEditProposalStatus;
+/** What a work item edit request proposes, against the item as it was when proposed. */
+export interface WorkItemEditChanges {
+  /** Null or absent means the field is not part of the proposal; a blank override clears it. */
   proposed: {
     title?: string | null;
     description?: string | null;
@@ -240,6 +218,7 @@ export interface WorkItemEditProposal {
     /** The linked issue URL the proposal sets; empty proposes unlinking it. */
     linkedIssueUrl?: string | null;
   };
+  /** The item's values when it was proposed, and its dependency set only when the proposal changes it. */
   snapshot: {
     title: string | null;
     description: string | null;
@@ -252,17 +231,12 @@ export interface WorkItemEditProposal {
     linkedIssueUrl?: string | null;
   };
   rationale: string | null;
-  rejectionReason: string | null;
-  createdByLoopRunId: string | null;
-  createdByChatSessionId: string | null;
-  /** The loop run step that was running when it was proposed; places its card in the Action tab. */
-  createdByRunNodeId?: string | null;
-  /** The sequence of the chat reply its card follows. */
-  chatReplySequence?: number | null;
-  /** The work item whose loop run made it; null for a chat's, and once that run no longer exists. */
-  requestedByWorkItemId?: string | null;
-  createdAt: string;
-  decidedAt: string | null;
+}
+
+/** A work item an edit proposal names as a dependency; title is null once that item no longer exists. */
+export interface EditProposalDependency {
+  id: string;
+  title: string | null;
 }
 
 /** One file attached to a {@link WorkItem} — its metadata, never its bytes. */
@@ -1072,33 +1046,6 @@ export interface GlobalVariable {
   usedBy: { id: string; name: string }[];
 }
 
-export type HumanInputProposalStatus = "Pending" | "Approved" | "Rejected" | "Stale" | "Superseded";
-
-/**
- * An agent's suggested answer to the question a work item is parked on at a
- * Human or PR node: the output to take and the text to send with it, delivered only
- * when a human approves it. It answers the one visit `runNodeId` of run `runId`.
- */
-export interface HumanInputProposal {
-  id: string;
-  workItemId: string;
-  runId: string;
-  runNodeId: string;
-  /** An outgoing edge name of the node: OnSuccess, OnFailure or a custom edge's name. */
-  output: string;
-  /** Sent with the output; empty when the agent had nothing to add. */
-  text: string;
-  rationale: string;
-  status: HumanInputProposalStatus;
-  rejectionReason: string | null;
-  decidedBy: string | null;
-  createdAt: string;
-  decidedAt: string | null;
-  createdByLoopRunId: string | null;
-  createdByChatSessionId: string | null;
-  createdByExternalGrantId?: string | null;
-}
-
 export type AiRequestState = "pending" | "approved" | "rejected" | "stale" | "withdrawn";
 
 /** What an AI asked a person for, as the requests API shows it (ADR-0048). */
@@ -1106,6 +1053,8 @@ export interface AiRequest {
   id: string;
   kind: string;
   workItemId: string | null;
+  /** The repository of the work item it concerns; null when it concerns no work item (a global variable or loop template change a chat or grant asked for). */
+  repositoryId: string | null;
   requester: {
     kind: "run" | "chat" | "grant";
     id: string;
@@ -1138,83 +1087,6 @@ export interface AiRequest {
   outcome: string | null;
   failureMessage: string | null;
   createdAt: string;
-}
-
-export type IssueCommentProposalStatus =
-  | "Pending"
-  | "Approved"
-  | "Rejected"
-  | "Stale"
-  | "Superseded";
-
-/**
- * An agent's suggested comment for the issue a work item is linked to. Nothing is posted until a human
- * approves it; the body goes to the tracker exactly as written, under the provider's credentials.
- */
-export interface IssueCommentProposal {
-  id: string;
-  workItemId: string;
-  /** The issue it targets: the one the work item was linked to when it was proposed. */
-  issueUrl: string;
-  body: string;
-  status: IssueCommentProposalStatus;
-  rejectionReason: string | null;
-  /** Why an approval's post was refused, on the Stale proposal it gave back. */
-  failureMessage: string | null;
-  decidedBy: string | null;
-  /** The posted comment's address, once approved. */
-  postedCommentUrl: string | null;
-  createdAt: string;
-  decidedAt: string | null;
-  createdByLoopRunId: string | null;
-  createdByChatSessionId: string | null;
-  createdByExternalGrantId?: string | null;
-}
-
-export type GlobalVariableProposalStatus =
-  | "Pending"
-  | "Approved"
-  | "Rejected"
-  | "Stale"
-  | "Superseded";
-
-/**
- * An agent's suggested whole new value for a {@link GlobalVariable}, applied only
- * when a human approves it. `currentValue` is the variable as it is now, null when
- * there is none: the suggestion then creates it.
- */
-export interface GlobalVariableProposal {
-  id: string;
-  name: string;
-  value: string;
-  rationale: string;
-  status: GlobalVariableProposalStatus;
-  rejectionReason: string | null;
-  createdAt: string;
-  decidedAt: string | null;
-  snapshotUpdatedAt: string | null;
-  currentValue: string | null;
-  variableExists: boolean;
-  createdByLoopRunId: string | null;
-  /** The loop run step that was running when it was made; places its card in the Action tab. */
-  createdByRunNodeId: string | null;
-  createdByChatSessionId: string | null;
-  createdByExternalGrantId?: string | null;
-  /** The sequence of the chat reply its card follows. */
-  chatReplySequence: number | null;
-  /**
-   * Where it came from while that still exists: a run (with its work item) or a
-   * chat; "deleted" once it does not. A chat is linkable only for its owner.
-   */
-  source: {
-    kind: "run" | "chat" | "external" | "deleted";
-    workItemId: string | null;
-    chatSessionId: string | null;
-    /** The external-agent grant, when kind is "external". */
-    grantId?: string | null;
-    grantName?: string | null;
-    linkable: boolean;
-  };
 }
 
 export type LoopTemplateProposalStatus =

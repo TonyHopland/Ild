@@ -11,10 +11,8 @@ import {
   WorkItemPullRequest,
   WorkItemStatus,
   WorktreePreviewService,
-  PrQueuedWrite,
 } from "../../types";
 import { loopRunService, repositoryService } from "../../services/auth";
-import { requestService } from "../../services/requests";
 import { useStoredPreviewEnv } from "../../hooks/useStoredPreviewEnv";
 import { makeLoopTagMatcher, parseTags } from "../../utils/workItemJson";
 import { prStatusBadges } from "../../utils/prStatusBadges";
@@ -67,7 +65,10 @@ export function QueuedPrWrites({
 }) {
   const [dropping, setDropping] = useState<string | null>(null);
   const [dropError, setDropError] = useState<string | null>(null);
-  const queued = detail.currentRun?.prQueuedWrites ?? [];
+  // A write still awaiting a decision is a request, decided on its own card in the thread; the queue holds what will go out.
+  const queued = (detail.currentRun?.prQueuedWrites ?? []).filter(
+    (write) => !awaitsDecision(write),
+  );
   // The refusal outlives the list it came from: the usual reason a drop is
   // refused is that the round reached the PR node and sent everything, which
   // empties the queue. Returning early on that would swallow the one message
@@ -103,15 +104,6 @@ export function QueuedPrWrites({
       () => loopRunService.dropQueuedPrWrite(runId!, writeId),
       "Could not drop this. It may already have gone out on the pull request.",
     );
-  const decide = (write: PrQueuedWrite, approve: boolean) =>
-    act(
-      write.id,
-      () =>
-        approve
-          ? requestService.approve(write.requestId!)
-          : requestService.reject(write.requestId!),
-      "Could not record the decision. The request may already have been decided.",
-    );
 
   return (
     <div className="wiv2-pr-queue">
@@ -121,11 +113,8 @@ export function QueuedPrWrites({
             Waiting to go out on the pull request ({queued.length})
           </div>
           <div className="wiv2-pr-queue-hint">
-            {queued.some(awaitsDecision)
-              ? "This item asks before comments go out. Approving releases a write to the PR node's next visit; it is not sent at once. "
-              : "Sent when the PR node next runs. "}
-            Drop anything you do not want said — the thread stays open and the finding comes back on
-            the next review.
+            Sent when the PR node next runs. Drop anything you do not want said — the thread stays
+            open and the finding comes back on the next review.
           </div>
         </>
       )}
@@ -153,36 +142,14 @@ export function QueuedPrWrites({
               Approved, will be sent at the PR node's next visit
             </div>
           )}
-          {awaitsDecision(write) ? (
-            <>
-              <div className="wiv2-pr-queue-state">Awaiting approval</div>
-              <button
-                type="button"
-                className="wiv2-pr-queue-approve"
-                disabled={busy}
-                onClick={() => void decide(write, true)}
-              >
-                Approve
-              </button>
-              <button
-                type="button"
-                className="wiv2-pr-queue-drop"
-                disabled={busy}
-                onClick={() => void decide(write, false)}
-              >
-                Reject
-              </button>
-            </>
-          ) : (
-            <button
-              type="button"
-              className="wiv2-pr-queue-drop"
-              disabled={busy}
-              onClick={() => void drop(write.id)}
-            >
-              {dropping === write.id ? "Dropping…" : "Drop"}
-            </button>
-          )}
+          <button
+            type="button"
+            className="wiv2-pr-queue-drop"
+            disabled={busy}
+            onClick={() => void drop(write.id)}
+          >
+            {dropping === write.id ? "Dropping…" : "Drop"}
+          </button>
         </div>
       ))}
     </div>
@@ -443,8 +410,6 @@ export function FeedbackBanner({
   }
 
   const isPr = feedback.reason === PR_AWAITING_MERGE;
-  // Opening the pull request is asked of a person: only a yes or a no, whatever the PR node hides.
-  const asksToOpen = feedback.reason === OPEN_PR_AWAITING_APPROVAL;
   const answering = feedback.runId;
   const reply = detail.replyFor(answering);
   // Answers are offered once the run has been read to be waiting for one, and
@@ -453,9 +418,7 @@ export function FeedbackBanner({
 
   return (
     <div className="wiv2-feedback">
-      <div className="wiv2-feedback-title">
-        {asksToOpen ? "Open the pull request?" : isPr ? "PR feedback" : "Needs you"}
-      </div>
+      <div className="wiv2-feedback-title">{isPr ? "PR feedback" : "Needs you"}</div>
       {prompt && (
         <div className="feedback-scroll">
           <div className="markdown-container">
@@ -468,11 +431,9 @@ export function FeedbackBanner({
         input={{
           value: reply.input,
           onChange: (value) => detail.setReplyInput(answering, value),
-          placeholder: asksToOpen
-            ? "Optional reason, sent on if you reject..."
-            : isPr
-              ? "Optional feedback for the next node..."
-              : "Optional input or context...",
+          placeholder: isPr
+            ? "Optional feedback for the next node..."
+            : "Optional input or context...",
           rows: isPr ? 5 : 3,
         }}
         actions={workItem.humanFeedbackActions}
@@ -481,16 +442,14 @@ export function FeedbackBanner({
         onEdge={(name) => detail.handleEdge(answering, name)}
         onMerge={isPr ? detail.handleMerge : undefined}
         busy={reply.loading}
-        isVisible={
-          asksToOpen ? () => true : outputs?.status === "ready" ? outputs.isVisible : () => false
-        }
-        needsConfirm={!asksToOpen && outputs?.status === "ready" ? outputs.needsConfirm : undefined}
-        colorOf={!asksToOpen && outputs?.status === "ready" ? outputs.colorOf : undefined}
-        defaultOutput={!asksToOpen && outputs?.status === "ready" ? outputs.defaultOutput : null}
-        answersPending={!asksToOpen && (outputs === null || outputs.status === "loading")}
+        isVisible={outputs?.status === "ready" ? outputs.isVisible : () => false}
+        needsConfirm={outputs?.status === "ready" ? outputs.needsConfirm : undefined}
+        colorOf={outputs?.status === "ready" ? outputs.colorOf : undefined}
+        defaultOutput={outputs?.status === "ready" ? outputs.defaultOutput : null}
+        answersPending={outputs === null || outputs.status === "loading"}
         submitDefaultOnEnter={submitDefaultOnEnter}
       />
-      {!asksToOpen && detail.feedbackOutputs.status === "error" && (
+      {detail.feedbackOutputs.status === "error" && (
         <div className="preview-message preview-error">
           This node's outputs could not be loaded, so none are offered here. Reopen the work item to
           try again.

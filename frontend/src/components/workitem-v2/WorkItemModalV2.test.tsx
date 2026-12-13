@@ -16,6 +16,7 @@ import {
 } from "../../types";
 import * as signalRHook from "../../hooks/useSignalR";
 import * as authServices from "../../services/auth";
+import { requestService } from "../../services/requests";
 import { stageParkedNode } from "../../test-support.parkedNode";
 import { WorkItemHubProvider } from "../../hooks/useWorkItemHub";
 import { openAppLink, vscodeAttachUri } from "../../utils/vscodeAttachUri";
@@ -2398,8 +2399,7 @@ describe("WorkItemModalV2 creation", () => {
 describe("WorkItemModalV2 files tab", () => {
   test("the Files tab starts clean when the item moves to another worktree", async () => {
     mockServices();
-    vi.spyOn(authServices.workItemService, "listEditProposals").mockResolvedValue([]);
-    vi.spyOn(authServices.workItemService, "listRequestedEditProposals").mockResolvedValue([]);
+    vi.spyOn(requestService, "list").mockResolvedValue([]);
     const getFiles = vi.spyOn(authServices.workItemService, "getFiles").mockResolvedValue({
       worktreePath: "/tmp/wt/a",
       files: [{ path: "a.ts", changeStatus: "modified" }],

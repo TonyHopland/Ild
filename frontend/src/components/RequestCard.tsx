@@ -1,0 +1,173 @@
+import { useEffect, useRef, useState } from "react";
+import { Link } from "react-router";
+import { requestService } from "../services/requests";
+import { formatRelativeTime } from "../utils/relativeTime";
+import { ROUTES } from "../utils/constants";
+import { requesterOf, requestKindLabel } from "../utils/requests";
+import RequestDecision from "./RequestDecision";
+import { slotOf } from "./RequestContent";
+import type { AiRequest } from "../types";
+import "./RequestCard.css";
+
+interface RequestCardProps {
+  request: AiRequest;
+  /**
+   * Called once an approve or reject has settled, whatever its outcome, for an owner that re-reads;
+   * with the server's reason when it was refused (decided or gone stale first, or not doable yet)
+   * and whether the decision landed.
+   */
+  onSettled?: (refusal: string | null, decided: boolean) => void;
+  /**
+   * Whether a pending request can still be decided here; false shows it without buttons, as for a
+   * suggested answer to a question the run has since left, which could only be refused.
+   */
+  decidable?: boolean;
+  /** Given while this card is the one a link points at: called with the card once it is shown. */
+  reveal?: (card: HTMLElement) => void;
+}
+
+const STATE_LABELS: Record<string, string> = {
+  pending: "Pending",
+  approved: "Approved",
+  rejected: "Rejected",
+  stale: "Stale",
+  withdrawn: "Withdrawn",
+};
+
+/** The state as the card shows it: a request its requester replaced is Superseded, not just Stale. */
+function displayStateOf(request: AiRequest): string {
+  return request.superseded ? "superseded" : request.state;
+}
+
+function When({ at }: { at: string }) {
+  return (
+    <time dateTime={at} title={new Date(at).toLocaleString()}>
+      {formatRelativeTime(at, Date.now())}
+    </time>
+  );
+}
+
+/** How it ended, once it is no longer pending: who decided and why, or why it was not done. */
+function FinalState({ request, outcome }: { request: AiRequest; outcome?: React.ReactNode }) {
+  const who = request.decidedBy?.name;
+  switch (displayStateOf(request)) {
+    case "approved":
+      return (
+        <p className="proposal-reason">
+          Approved{who ? ` by ${who}` : ""}
+          {request.decidedAt && (
+            <>
+              {" "}
+              <When at={request.decidedAt} />
+            </>
+          )}
+          {outcome && <>. {outcome}</>}
+        </p>
+      );
+    case "rejected":
+      return (
+        <p className="proposal-reason">
+          Rejected{who ? ` by ${who}` : ""}
+          {request.reason ? `: ${request.reason}` : ""}
+        </p>
+      );
+    case "superseded":
+      return (
+        <p className="proposal-reason">
+          Not done. A newer request from the same source replaced this one.
+        </p>
+      );
+    case "stale":
+      return (
+        <p className="proposal-reason">
+          Not done. {request.failureMessage ?? request.reason ?? "It no longer applies."}
+        </p>
+      );
+    case "withdrawn":
+      return <p className="proposal-reason">Withdrawn by whoever asked. Nothing was done.</p>;
+    default:
+      return null;
+  }
+}
+
+/**
+ * One request an AI made and a person decides, whatever its kind: what is asked, who asked and
+ * when, the content the kind fills in, Approve and Reject with an optional reason, and once
+ * decided how it ended and who decided. A request that could not be done yet stays pending with
+ * the reason shown.
+ */
+export default function RequestCard({
+  request,
+  onSettled,
+  reveal,
+  decidable = true,
+}: RequestCardProps) {
+  const state = displayStateOf(request);
+  const slot = slotOf(request);
+  const requester = requesterOf(request);
+  // Why the last decision was refused; a request that went stale says so itself, one still pending needs this.
+  const [refusal, setRefusal] = useState<string | null>(null);
+
+  // Once each time a link starts pointing at this card, not on every render.
+  const cardRef = useRef<HTMLDivElement>(null);
+  const revealedRef = useRef(false);
+  useEffect(() => {
+    if (!reveal) {
+      revealedRef.current = false;
+      return;
+    }
+    if (revealedRef.current || !cardRef.current) return;
+    revealedRef.current = true;
+    reveal(cardRef.current);
+  }, [reveal]);
+
+  return (
+    <div
+      ref={cardRef}
+      className={`proposal-card proposal-card--${state}`}
+      data-testid="request-card"
+      data-request-kind={request.kind}
+    >
+      <div className="proposal-header">
+        <span className="proposal-heading">{requestKindLabel(request.kind)}</span>
+        <span className={`proposal-status proposal-status--${state}`}>
+          {request.superseded ? "Superseded" : (STATE_LABELS[request.state] ?? request.state)}
+        </span>
+      </div>
+
+      <p className="proposal-source" data-testid="request-source">
+        Asked by {requester.to ? <Link to={requester.to}>{requester.text}</Link> : requester.text}{" "}
+        <When at={request.createdAt} />
+        {request.workItemId && (
+          <>
+            {" · on "}
+            <Link to={`${ROUTES.TASKBOARD}/${encodeURIComponent(request.workItemId)}`}>
+              #{request.workItemId}
+            </Link>
+          </>
+        )}
+      </p>
+
+      {slot.content}
+
+      <FinalState request={request} outcome={slot.outcome} />
+      {state === "pending" && refusal && (
+        <p className="proposal-error" role="alert">
+          {refusal}
+        </p>
+      )}
+
+      <RequestDecision
+        pending={request.state === "pending" && decidable}
+        approve={() => requestService.approve(request.id)}
+        reject={(reason) => requestService.reject(request.id, reason)}
+        approveLabel={slot.approveLabel}
+        extraActions={slot.extraActions}
+        onSettled={(reason, decided) => {
+          setRefusal(reason);
+          onSettled?.(reason, decided);
+        }}
+      />
+    </div>
+  );
+}

@@ -223,7 +223,7 @@ describe("HistoryPanel", () => {
     // A record of changes, not a conversation: no chat bubbles, no proposal cards.
     expect(panel.querySelector('[class*="bubble"]')).toBeNull();
     expect(
-      panel.querySelector('[class*="proposal-card"], [data-testid="proposal-card"]'),
+      panel.querySelector('[class*="proposal-card"], [data-testid="request-card"]'),
     ).toBeNull();
   });
 

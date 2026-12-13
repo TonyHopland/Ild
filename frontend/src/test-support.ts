@@ -15,12 +15,11 @@ import type {
   ChatPreparationFailedPayload,
   ChatTurnProgressPayload,
   ChatTurnStartedPayload,
-  GlobalVariableProposal,
   LoopTemplateProposal,
   WorkItem,
-  WorkItemEditProposal,
 } from "./types";
 import type { TypedSignalRMessage } from "./types/signalr";
+import type { GlobalVariableProposal, WorkItemEditProposal } from "./test-support.requests";
 
 /** Presses before the loop gives up and reports the caller's own assertion. */
 const MaxPresses = 40;
@@ -462,10 +461,10 @@ export function makeEditProposal(
   };
 }
 
-/** The proposal card `element` is in; throws when it is in none. */
-export function proposalCardAround(element: Element): HTMLElement {
-  const card = element.closest<HTMLElement>('[data-testid="proposal-card"]');
-  if (card === null) throw new Error("The element is not inside a proposal card.");
+/** The request card `element` is in; throws when it is in none. */
+export function requestCardAround(element: Element): HTMLElement {
+  const card = element.closest<HTMLElement>('[data-testid="request-card"]');
+  if (card === null) throw new Error("The element is not inside a request card.");
   return card;
 }
 

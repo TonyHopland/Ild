@@ -51,7 +51,7 @@ public sealed class IssueLinkTests : IDisposable
         _links = new IssueLinkService(tracker, _requestStore, events);
         _manager = new WorkItemManager(
             new Mock<IRepositoryManager>().Object, _db.Providers, new Mock<IEventLogService>().Object, _db.LoopRuns,
-            _db.ServerClient, _db.ServerOptions, TestActors.Instance, runHost: LocalRunHost.Shared, issueLinks: _links,
+            _db.ServerClient, _db.ServerOptions, TestActors.Instance, runHost: LocalRunHost.Shared, issueLinks: _links, requests: _requestStore,
             notifier: _notifier.Object);
         _requests = new RequestService(
             _requestStore, events, _manager, tracker, new Mock<IGlobalVariableStore>().Object, new Mock<ILoopTemplateManager>().Object, _db.LoopRuns);
@@ -154,6 +154,16 @@ public sealed class IssueLinkTests : IDisposable
 
     // ---- edit requests that carry the link ----
 
+
+    [Fact]
+    public async Task A_work_item_counts_its_pending_requests_of_every_kind()
+    {
+        var id = await CreateAsync(Linked);
+        await AskAsync(id, "a comment", run: _runId);
+        await AskEditAsync(id, Other);
+
+        Assert.Equal(2, (await ReadAsync(id)).PendingRequestCount);
+    }
 
     private async Task<Request> AskEditAsync(string id, string? issueUrl, string? title = null)
     {
@@ -265,7 +275,7 @@ public sealed class IssueLinkTests : IDisposable
         Assert.Contains("Superseded", (await StoredAsync(first.Id)).Reason);
         Assert.Equal(RequestStates.Pending, (await StoredAsync(second.Id)).State);
         Assert.Equal(RequestStates.Pending, (await StoredAsync(fromAChat.Id)).State);
-        Assert.Equal(2, (await ReadAsync(id)).PendingIssueCommentProposalCount);
+        Assert.Equal(2, (await ReadAsync(id)).PendingRequestCount);
     }
 
     [Fact]
@@ -394,7 +404,7 @@ public sealed class IssueLinkTests : IDisposable
 
         public Task<RequestCreation> CreateAsync(Request request, CancellationToken ct) => inner.CreateAsync(request, ct);
         public Task<IReadOnlyList<Request>> ListAsync(RequestQuery query, CancellationToken ct) => inner.ListAsync(query, ct);
-        public Task<IReadOnlyDictionary<string, int>> PendingCountsAsync(IReadOnlyCollection<string> workItemIds, string kind, CancellationToken ct) => inner.PendingCountsAsync(workItemIds, kind, ct);
+        public Task<IReadOnlyDictionary<string, int>> PendingCountsAsync(IReadOnlyCollection<string> workItemIds, CancellationToken ct) => inner.PendingCountsAsync(workItemIds, ct);
         public Task<int> ClaimApprovalAsync(Guid id, string decidedBy, CancellationToken ct) => inner.ClaimApprovalAsync(id, decidedBy, ct);
         public Task<int> RecordOutcomeAsync(Guid id, string? outcome, CancellationToken ct) => inner.RecordOutcomeAsync(id, outcome, ct);
         public Task<int> RevertToStaleAsync(Guid id, string? failureMessage, CancellationToken ct) => inner.RevertToStaleAsync(id, failureMessage, ct);
@@ -495,7 +505,8 @@ public sealed class IssueLinkTests : IDisposable
         Assert.IsType<Microsoft.AspNetCore.Mvc.BadRequestObjectResult>(await controller.List(id, null, null, "Nonsense", null, null, Ct));
         var listed = Body(await controller.List(id, null, null, "pending", RequestKinds.IssueComment, null, Ct));
         Assert.Equal("text", Assert.Single(listed.EnumerateArray()).GetProperty("payload").GetProperty("body").GetString());
-        Assert.Single(Body(await controller.List(null, null, null, "pending", null, null, Ct)).EnumerateArray());
+        var pending = Assert.Single(Body(await controller.List(null, null, null, "pending", null, null, Ct)).EnumerateArray());
+        Assert.Equal(_repositoryId, pending.GetProperty("repositoryId").GetGuid());
 
         var approved = Body(await controller.Approve(request.Id, Ct));
         Assert.Equal("ada", approved.GetProperty("decidedBy").GetProperty("name").GetString());
@@ -544,7 +555,7 @@ public sealed class IssueLinkTests : IDisposable
 
         Assert.Equal(RequestDecisionOutcome.Approved, approval.Outcome);
         Assert.Equal(RequestStates.Stale, (await StoredAsync(comment.Id)).State);
-        Assert.Equal(0, (await ReadAsync(id)).PendingIssueCommentProposalCount);
+        Assert.Equal(0, (await ReadAsync(id)).PendingRequestCount);
         var next = await AskAsync(id, "about the new one", run: _runId);
         Assert.Equal(Other, RequestPayloads.IssueComment.Read(next.Payload).IssueUrl);
     }

@@ -58,28 +58,28 @@ function renderTaskboard() {
   );
 }
 
-describe("the board's pending edit proposal indicator", () => {
-  test("shows the pending count on the card and follows the item as proposals are decided", async () => {
+describe("the board's pending request indicator", () => {
+  test("shows the pending count on the card and follows the item as requests are decided", async () => {
     mockTaskboardServer([
-      makeItem({ pendingEditProposalCount: 2 }),
-      makeItem({ id: "wi-2", title: "Untouched item", pendingEditProposalCount: 0 }),
+      makeItem({ pendingRequestCount: 2 }),
+      makeItem({ id: "wi-2", title: "Untouched item", pendingRequestCount: 0 }),
     ]);
     const getById = vi
       .spyOn(authServices.workItemService, "getById")
-      .mockResolvedValue(makeItem({ pendingEditProposalCount: 0 }));
+      .mockResolvedValue(makeItem({ pendingRequestCount: 0 }));
 
     renderTaskboard();
 
-    expect(await screen.findByTitle("2 proposed edits")).toBeTruthy();
-    expect(screen.queryAllByTitle(/proposed edit/)).toHaveLength(1);
+    expect(await screen.findByTitle("2 requests waiting for you")).toBeTruthy();
+    expect(screen.queryAllByTitle(/requests? waiting/)).toHaveLength(1);
 
     await signalRHub.emit("RequestCreated", {
       requestId: "r-1",
-      kind: "workItemEdit",
+      kind: "merge",
       workItemId: "wi-1",
     });
 
-    await waitFor(() => expect(screen.queryByTitle(/proposed edit/)).toBeNull());
+    await waitFor(() => expect(screen.queryByTitle(/requests? waiting/)).toBeNull());
     expect(getById).toHaveBeenCalledWith("wi-1");
     expect(screen.getByText("Old backlog item")).toBeTruthy();
   });

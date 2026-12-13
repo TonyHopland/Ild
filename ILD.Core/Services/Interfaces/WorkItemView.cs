@@ -60,9 +60,6 @@ public sealed class WorkItemView
     /// <summary>The item's permissions (ADR-0047), or its repository's defaults until they are written. Set on every view the manager returns; null only on a view built by hand.</summary>
     public RemoteWorkItemPermissions? Permissions { get; set; }
 
-    /// <summary>How many issue comment proposals on this item still wait for a person.</summary>
-    public int PendingIssueCommentProposalCount { get; set; }
-
     /// <summary>
     /// The repository the item's next run is created on. Editable, and like the
     /// branch overrides never retroactive: see <see cref="RunRepositoryId"/>.
@@ -165,8 +162,8 @@ public sealed class WorkItemView
     /// <summary>The ids among <see cref="Attachments"/> a run agent uploaded (ADR-0044). Filled when one item is read, empty on lists.</summary>
     public IReadOnlyList<Guid> AgentUploadedAttachmentIds { get; set; } = Array.Empty<Guid>();
 
-    /// <summary>How many agent-proposed edits to this item wait for a human to approve or reject them.</summary>
-    public int PendingEditProposalCount { get; set; }
+    /// <summary>How many requests of any kind (ADR-0048) on this item still wait for a person.</summary>
+    public int PendingRequestCount { get; set; }
 
     /// <summary>
     /// Set on a Ready item the latest scheduler pass left in Ready because its

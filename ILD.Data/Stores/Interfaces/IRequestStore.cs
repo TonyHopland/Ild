@@ -28,7 +28,7 @@ public interface IRequestStore
     /// <summary>Newest first. A filter left null does not narrow the list.</summary>
     Task<IReadOnlyList<Request>> ListAsync(RequestQuery query, CancellationToken ct);
 
-    Task<IReadOnlyDictionary<string, int>> PendingCountsAsync(IReadOnlyCollection<string> workItemIds, string kind, CancellationToken ct);
+    Task<IReadOnlyDictionary<string, int>> PendingCountsAsync(IReadOnlyCollection<string> workItemIds, CancellationToken ct);
 
     /// <summary>Pending to approved for the human, once: the rows written (0 when it was no longer pending).</summary>
     Task<int> ClaimApprovalAsync(Guid id, string decidedBy, CancellationToken ct);

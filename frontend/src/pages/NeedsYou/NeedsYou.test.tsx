@@ -1,0 +1,138 @@
+import { afterEach, describe, expect, test, vi } from "vite-plus/test";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { MemoryRouter } from "react-router";
+import NeedsYou from "./index";
+import * as signalRHook from "../../hooks/useSignalR";
+import { WorkItemHubProvider } from "../../hooks/useWorkItemHub";
+import { fakeHub, reply, routeEveryHub, stubFetch } from "../../test-support";
+import { makeRequest } from "../../test-support.requests";
+import { WorkItemStatus, type WorkItem } from "../../types";
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+const parkedItem = (id: string, repositoryId: string): WorkItem =>
+  ({
+    id,
+    title: `Item ${id}`,
+    status: WorkItemStatus.HumanFeedback,
+    humanFeedbackReason: "Node Failed",
+    repositoryId,
+    createdAt: "2026-10-01T08:00:00Z",
+  }) as WorkItem;
+
+function renderPage() {
+  routeEveryHub(signalRHook, fakeHub());
+  stubFetch((call) => {
+    if (call.path === "/api/v1/requests")
+      return reply(200, [
+        makeRequest({
+          id: "edit",
+          workItemId: "wi-1",
+          repositoryId: "repo-1",
+          createdAt: "2026-10-01T12:00:00Z",
+        }),
+        makeRequest({
+          id: "gv",
+          kind: "globalVariable",
+          workItemId: null,
+          repositoryId: null,
+          payload: { name: "STYLE", value: "x" },
+          createdAt: "2026-10-01T11:00:00Z",
+        }),
+        makeRequest({
+          id: "pr",
+          kind: "openPr",
+          workItemId: "wi-2",
+          repositoryId: "repo-2",
+          createdAt: "2026-10-01T10:00:00Z",
+          payload: { branch: "b", target: "main", title: "T", body: "" },
+        }),
+      ]);
+    if (call.path === "/api/v1/workitems/page")
+      return reply(200, {
+        items: [parkedItem("wi-2", "repo-2"), parkedItem("wi-3", "repo-1")],
+        total: 2,
+      });
+    if (call.path === "/api/v1/repositories")
+      return reply(200, [
+        { id: "repo-1", name: "Alpha" },
+        { id: "repo-2", name: "Beta" },
+      ]);
+    return reply(404, { error: "not stubbed" });
+  });
+  render(
+    <MemoryRouter>
+      <NeedsYou />
+    </MemoryRouter>,
+    { wrapper: WorkItemHubProvider },
+  );
+}
+
+describe("the Needs you page", () => {
+  test("lists every pending request and every parked run once, newest first", async () => {
+    renderPage();
+
+    await screen.findAllByTestId("request-card");
+    const order = Array.from(
+      document.querySelectorAll('[data-testid="request-card"], [data-testid="parked-entry"]'),
+    ).map((el) => el.getAttribute("data-request-kind") ?? "parked");
+    // The open PR request parks wi-2, so only wi-3 is listed as parked.
+    expect(order).toEqual(["workItemEdit", "globalVariable", "openPr", "parked"]);
+    expect(screen.getAllByTestId("parked-entry")).toHaveLength(1);
+    expect(within(screen.getByTestId("parked-entry")).getByRole("link").textContent).toContain(
+      "#wi-3",
+    );
+  });
+
+  test("a repository narrows the list to what concerns it, and a request with none shows under All only", async () => {
+    renderPage();
+    await screen.findAllByTestId("request-card");
+    await screen.findByRole("option", { name: "Alpha" });
+
+    fireEvent.change(screen.getByLabelText(/Repository/), { target: { value: "repo-1" } });
+
+    await waitFor(() => expect(screen.queryAllByTestId("request-card")).toHaveLength(1));
+    expect(screen.getByTestId("request-card").getAttribute("data-request-kind")).toBe(
+      "workItemEdit",
+    );
+    expect(screen.getByTestId("parked-entry")).toBeTruthy();
+  });
+});
+
+describe("when something cannot be read", () => {
+  function renderFailing(failing: string) {
+    routeEveryHub(signalRHook, fakeHub());
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    stubFetch((call) =>
+      call.path === failing
+        ? reply(500, { error: "down" })
+        : call.path === "/api/v1/repositories"
+          ? reply(200, [])
+          : reply(200, call.path === "/api/v1/workitems/page" ? { items: [], total: 0 } : []),
+    );
+    render(
+      <MemoryRouter>
+        <NeedsYou />
+      </MemoryRouter>,
+      { wrapper: WorkItemHubProvider },
+    );
+  }
+
+  test("a failed read of what waits says so instead of loading for good", async () => {
+    renderFailing("/api/v1/requests");
+
+    expect((await screen.findByRole("alert")).textContent).toContain("could not be read");
+    expect(screen.queryByText("Loading...")).toBeNull();
+  });
+
+  test("a failed read of the repositories says the list cannot be narrowed", async () => {
+    renderFailing("/api/v1/repositories");
+
+    expect((await screen.findByRole("alert")).textContent).toContain("repositories");
+    expect(await screen.findByText("Nothing is waiting for you.")).toBeTruthy();
+  });
+});

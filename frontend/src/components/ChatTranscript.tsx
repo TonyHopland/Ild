@@ -1,13 +1,9 @@
 import type { ReactNode } from "react";
-import EditProposalCard from "./EditProposalCard";
-import GlobalVariableProposalCard from "./GlobalVariableProposalCard";
-import LoopTemplateProposalCard from "./LoopTemplateProposalCard";
 import MarkdownRenderer from "./MarkdownRenderer";
-import { placeChatProposals } from "./editProposalPlacement";
-import { useEditProposals } from "../hooks/useEditProposals";
-import { useGlobalVariableProposals } from "../hooks/useGlobalVariableProposals";
-import { useLoopTemplateProposals } from "../hooks/useLoopTemplateProposals";
-import type { ChatMessage, ChatSettingChange } from "../types";
+import RequestCard from "./RequestCard";
+import { placeChatRequests } from "./requestPlacement";
+import { useRequests } from "../hooks/useRequests";
+import type { AiRequest, ChatMessage, ChatSettingChange } from "../types";
 
 const ShortTime = ({ at }: { at: string }) => (
   <time dateTime={at} title={new Date(at).toLocaleString()}>
@@ -31,8 +27,7 @@ const settingChangeLine = (c: ChatSettingChange) => (
 const revealCard = (card: HTMLElement) => card.scrollIntoView?.({ block: "center" });
 
 /**
- * One chat's transcript with the edit proposals, global variable suggestions and
- * loop template proposals it made, each after the reply of the turn that made it,
+ * One chat's transcript with the requests it made, each after the reply of the turn that made it,
  * then the reply still streaming. Render it keyed by the chat's id.
  *
  * Everything is one keyed list, so a card that moves to a new slot (its reply
@@ -53,39 +48,17 @@ export default function ChatTranscript({
   /** The global variable suggestion a link points at, scrolled to once its card shows. */
   revealGlobalProposalId?: string | null;
 }) {
-  const { proposals, refresh } = useEditProposals({ chatSessionId });
-  const suggestions = useGlobalVariableProposals({ chatSessionId });
-  const loopProposals = useLoopTemplateProposals({ chatSessionId });
-  const { head, afterMessage, tail } = placeChatProposals(messages, [
-    ...(proposals ?? []).map((proposal) => ({
-      ...proposal,
-      card: (
-        <EditProposalCard key={`proposal:${proposal.id}`} proposal={proposal} onSettled={refresh} />
-      ),
-    })),
-    ...(suggestions.proposals ?? []).map((proposal) => ({
-      ...proposal,
-      card: (
-        <GlobalVariableProposalCard
-          key={`gvproposal:${proposal.id}`}
-          proposal={proposal}
-          onSettled={suggestions.refresh}
-          reveal={proposal.id === revealGlobalProposalId ? revealCard : undefined}
-        />
-      ),
-    })),
-    ...(loopProposals.proposals ?? []).map((proposal) => ({
-      ...proposal,
-      card: (
-        <LoopTemplateProposalCard
-          key={`ltproposal:${proposal.id}`}
-          proposal={proposal}
-          onSettled={loopProposals.refresh}
-        />
-      ),
-    })),
-  ]);
-  const cards = (list: { card: ReactNode }[] = []) => list.map((placed) => placed.card);
+  const { requests, refresh } = useRequests({ chatSessionId });
+  const { head, afterMessage, tail } = placeChatRequests(messages, requests ?? []);
+  const cards = (list: AiRequest[] = []) =>
+    list.map((request) => (
+      <RequestCard
+        key={`request:${request.id}`}
+        request={request}
+        onSettled={refresh}
+        reveal={request.id === revealGlobalProposalId ? revealCard : undefined}
+      />
+    ));
 
   const entries: ReactNode[] = [...cards(head)];
   const pendingChanges = [...settingChanges].sort((a, b) => Date.parse(a.at) - Date.parse(b.at));

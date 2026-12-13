@@ -1,18 +1,10 @@
 import { api } from "./api";
-import {
-  editProposalFromRequest,
-  globalVariableFromRequest,
-  humanInputFromRequest,
-  loopTemplateFromRequest,
-  requestService,
-  requestStateOf,
-} from "./requests";
+import { loopTemplateFromRequest, requestService, requestStateOf } from "./requests";
 import {
   User,
   WorkItem,
+  WorkItemStatus,
   WorkItemPermissions,
-  WorkItemEditProposal,
-  WorkItemEditProposalStatus,
   WorkItemHistoryEntry,
   WorkItemAttachment,
   AttachmentLimits,
@@ -26,11 +18,6 @@ import {
   RepositoryInput,
   PackageFeed,
   GlobalVariable,
-  GlobalVariableProposal,
-  GlobalVariableProposalStatus,
-  HumanInputProposal,
-  IssueCommentProposal,
-  IssueCommentProposalStatus,
   AiRequest,
   LoopTemplateProposal,
   LoopTemplateProposalStatus,
@@ -253,6 +240,12 @@ export const workItemService = {
   /** Every work item, newest first, read page by page past the server's per-request cap. */
   getEvery: async (): Promise<WorkItem[]> => readEveryPage((opts) => workItemService.getAll(opts)),
 
+  /** Every item in one status, read page by page. */
+  getEveryInStatus: async (status: WorkItemStatus): Promise<WorkItem[]> =>
+    readEveryPage(
+      async (opts) => (await workItemService.getPage({ statuses: [status], ...opts })).items,
+    ),
+
   /** One taskboard column: a window of the items in any of its statuses under the board filter. */
   getPage: async (query: WorkItemPageQuery): Promise<WorkItemPage> => {
     const params = listFilterParams(query);
@@ -363,40 +356,6 @@ export const workItemService = {
   getHistory: async (id: string): Promise<WorkItemHistoryEntry[]> => {
     return api.get<WorkItemHistoryEntry[]>(`/workitems/${id}/history`);
   },
-
-  listEditProposals: async (id: string): Promise<WorkItemEditProposal[]> => {
-    const requests = await requestService.list({ workItemId: id, kind: "workItemEdit" });
-    return requests.map(editProposalFromRequest);
-  },
-
-  /** What the item's loop runs proposed, on any item: the cards its Action tab decides. */
-  listRequestedEditProposals: async (id: string): Promise<WorkItemEditProposal[]> => {
-    const requests = await requestService.list({ requestedByWorkItemId: id, kind: "workItemEdit" });
-    return requests.map(editProposalFromRequest);
-  },
-
-  listEditProposalsFor: async (filter: {
-    status?: WorkItemEditProposalStatus;
-    chatSessionId?: string;
-  }): Promise<WorkItemEditProposal[]> => {
-    const requests = await requestService.list({
-      kind: "workItemEdit",
-      chatSessionId: filter.chatSessionId,
-      state: filter.status
-        ? requestStateOf(filter.status)
-        : filter.chatSessionId
-          ? undefined
-          : "pending",
-    });
-    return requests.map(editProposalFromRequest);
-  },
-
-  /** Applies the edit if the item still holds what it was asked against. */
-  approveEditProposal: async (proposalId: string): Promise<AiRequest> =>
-    requestService.approve(proposalId),
-
-  rejectEditProposal: async (proposalId: string, reason?: string): Promise<AiRequest> =>
-    requestService.reject(proposalId, reason),
 
   getTurnVariables: async (id: string): Promise<TurnVariableChange[]> => {
     return api.get<TurnVariableChange[]>(`/workitems/${id}/turn-variables`);
@@ -942,95 +901,6 @@ export const globalVariableService = {
   delete: async (id: string): Promise<void> => {
     return api.delete<void>(`/global-variables/${id}`);
   },
-
-  /** Newest first. */
-  listProposals: async (filter: {
-    status?: GlobalVariableProposalStatus;
-    workItemId?: string;
-    chatSessionId?: string;
-  }): Promise<GlobalVariableProposal[]> => {
-    const requests = await requestService.list({
-      kind: "globalVariable",
-      workItemId: filter.workItemId,
-      chatSessionId: filter.chatSessionId,
-      state: filter.status ? requestStateOf(filter.status) : undefined,
-    });
-    return requests.map(globalVariableFromRequest);
-  },
-
-  pendingProposalCount: async (): Promise<number> =>
-    (await requestService.list({ kind: "globalVariable", state: "pending" })).length,
-
-  /** Applies the suggested text exactly as it was made. */
-  approveProposal: async (proposalId: string): Promise<AiRequest> =>
-    requestService.approve(proposalId),
-
-  rejectProposal: async (proposalId: string, reason?: string): Promise<AiRequest> =>
-    requestService.reject(proposalId, reason),
-};
-
-export const humanInputProposalService = {
-  /** Newest first. */
-  list: async (workItemId: string): Promise<HumanInputProposal[]> => {
-    const requests = await requestService.list({ workItemId, kind: "answerRun" });
-    return requests.map(humanInputFromRequest);
-  },
-
-  /** Sends the suggested output and text exactly as they were made. */
-  approve: async (requestId: string): Promise<AiRequest> => requestService.approve(requestId),
-
-  reject: async (requestId: string, reason?: string): Promise<AiRequest> =>
-    requestService.reject(requestId, reason),
-};
-
-/** The card still shows an issue comment as a proposal: a request of that kind, read back into its shape. */
-export function issueCommentFromRequest(request: AiRequest): IssueCommentProposal {
-  const payload = request.payload as { issueUrl?: string; body?: string };
-  const superseded = request.superseded;
-  const status: IssueCommentProposalStatus = superseded
-    ? "Superseded"
-    : request.state === "approved"
-      ? "Approved"
-      : request.state === "rejected"
-        ? "Rejected"
-        : request.state === "pending"
-          ? "Pending"
-          : "Stale";
-  return {
-    id: request.id,
-    workItemId: request.workItemId ?? "",
-    issueUrl: payload.issueUrl ?? "",
-    body: payload.body ?? "",
-    status,
-    rejectionReason: request.state === "rejected" ? request.reason : null,
-    failureMessage: request.failureMessage ?? (status === "Stale" ? request.reason : null),
-    decidedBy: request.decidedBy?.name ?? null,
-    postedCommentUrl: request.outcome,
-    createdAt: request.createdAt,
-    decidedAt: request.decidedAt,
-    createdByLoopRunId: request.requester.kind === "run" ? request.requester.id : null,
-    createdByChatSessionId: request.requester.kind === "chat" ? request.requester.id : null,
-    createdByExternalGrantId: request.requester.kind === "grant" ? request.requester.id : null,
-  };
-}
-
-export const issueCommentProposalService = {
-  /** Newest first. */
-  list: async (workItemId: string): Promise<IssueCommentProposal[]> => {
-    const requests = await api.get<AiRequest[]>(
-      `/requests?workItemId=${encodeURIComponent(workItemId)}&kind=issueComment`,
-    );
-    return requests.map(issueCommentFromRequest);
-  },
-
-  /** Posts the comment to the tracker exactly as it was requested. */
-  approve: async (requestId: string): Promise<AiRequest> => {
-    return api.post<AiRequest>(`/requests/${requestId}/approve`, {});
-  },
-
-  reject: async (requestId: string, reason?: string): Promise<AiRequest> => {
-    return api.post<AiRequest>(`/requests/${requestId}/reject`, reason ? { reason } : {});
-  },
 };
 
 export const loopTemplateProposalService = {
@@ -1064,9 +934,6 @@ export const loopTemplateProposalService = {
       counts[proposal.templateId] = (counts[proposal.templateId] ?? 0) + 1;
     return counts;
   },
-
-  /** Saves the proposed document exactly as it was proposed, as the next version. */
-  save: async (requestId: string): Promise<AiRequest> => requestService.approve(requestId),
 
   reject: async (requestId: string, reason?: string): Promise<AiRequest> =>
     requestService.reject(requestId, reason),

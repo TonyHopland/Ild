@@ -1,5 +1,5 @@
-import LoopTemplateProposalCard from "../../../components/LoopTemplateProposalCard";
-import { useLoopTemplateProposals } from "../../../hooks/useLoopTemplateProposals";
+import RequestCard from "../../../components/RequestCard";
+import { useRequests } from "../../../hooks/useRequests";
 import type { LoopTemplate } from "../../../types";
 import type { LoopTemplateVersion } from "../types";
 
@@ -267,21 +267,24 @@ function PendingProposals({
   reviewedProposalId: string | null;
   onDecided: () => void;
 }) {
-  const { proposals, refresh } = useLoopTemplateProposals({ templateId });
-  const listed = (proposals ?? []).filter((proposal) => proposal.id !== reviewedProposalId);
+  const { requests, refresh } = useRequests({ kind: "loopTemplate", state: "pending" });
+  const listed = (requests ?? []).filter(
+    (request) =>
+      request.id !== reviewedProposalId &&
+      (request.payload as { loopTemplateId?: string }).loopTemplateId === templateId,
+  );
   if (listed.length === 0) return null;
   return (
     <section className="loop-proposals" aria-label="Pending proposals">
       <h3 className="loop-proposals-title">Pending proposals</h3>
-      {listed.map((proposal) => (
-        <LoopTemplateProposalCard
-          key={proposal.id}
-          proposal={proposal}
+      {listed.map((request) => (
+        <RequestCard
+          key={request.id}
+          request={request}
           onSettled={(_refusal, decided) => {
             refresh();
             if (decided) onDecided();
           }}
-          showSource
         />
       ))}
     </section>

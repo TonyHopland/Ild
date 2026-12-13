@@ -9,7 +9,6 @@ import { useWorkItemDetail } from "./useWorkItemDetail";
 import { PreviewPanel, MetaPanel, DescriptionPanel } from "./panels";
 import RunsPanel from "./RunsPanel";
 import ActionThread from "./ActionThread";
-import PendingEditProposals from "./PendingEditProposals";
 import EditPanel from "./EditPanel";
 import ItemPermissionsPanel from "./ItemPermissionsPanel";
 import FilesPanel, { workItemKey } from "./FilesPanel";
@@ -254,19 +253,8 @@ export default function WorkItemModalV2({
       : undefined,
     "NodeStarted",
   );
-  const openPrPrompt = useRenderedPrompt(
-    workItem?.status === WorkItemStatus.HumanFeedback &&
-      workItem?.humanFeedbackReason === OPEN_PR_AWAITING_APPROVAL
-      ? runId
-      : undefined,
-    "HumanFeedbackRequested",
-  );
   const feedbackPrompt =
-    workItem?.humanFeedbackReason === "PR Awaiting Merge"
-      ? prPrompt
-      : workItem?.humanFeedbackReason === OPEN_PR_AWAITING_APPROVAL
-        ? openPrPrompt
-        : humanPrompt;
+    workItem?.humanFeedbackReason === "PR Awaiting Merge" ? prPrompt : humanPrompt;
 
   const handleDeleteConfirm = async () => {
     if (!workItem) return;
@@ -342,6 +330,7 @@ export default function WorkItemModalV2({
   // waiting on a human. The Action tab flags this with the same ● indicator the
   // Preview tab uses for a running preview.
   const actionRequired = awaitingHumanAction(workItem);
+  const pendingRequests = workItem.pendingRequestCount ?? 0;
 
   // Files and Preview read the run's worktree; without one they stay in the
   // strip, disabled with a reason, instead of opening onto an empty panel.
@@ -357,7 +346,7 @@ export default function WorkItemModalV2({
   // A tab's dot says what is going on there; screen readers hear it in words.
   const tabs: { id: TabId; label: string; dot?: string | false; disabledReason?: string }[] = [
     { id: "overview", label: "Overview" },
-    { id: "action", label: "Action", dot: actionRequired && "needs you" },
+    { id: "action", label: "Action", dot: (actionRequired || pendingRequests > 0) && "needs you" },
     { id: "runs", label: `Runs${detail.runs.length > 0 ? ` (${detail.runs.length})` : ""}` },
     { id: "files", label: "Files", disabledReason: hasWorktree ? undefined : noWorktree },
     {
@@ -420,7 +409,6 @@ export default function WorkItemModalV2({
           <div className="wiv2-overview-main">
             <span className="detail-label">Description</span>
             <DescriptionPanel workItem={workItem} />
-            <PendingEditProposals workItemId={workItem.id} />
           </div>
           <aside className="wiv2-overview-aside">
             <MetaPanel workItem={workItem} detail={detail} />

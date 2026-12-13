@@ -1,8 +1,7 @@
 import { useCallback, useState, type CSSProperties } from "react";
 import { NavLink, useLocation } from "react-router";
 import { useAuth } from "../hooks/useAuth";
-import { useNeedsYouCount } from "../hooks/useNeedsYouCount";
-import { usePendingGlobalVariableProposalCount } from "../hooks/usePendingGlobalVariableProposalCount";
+import { useNeedsYouCount } from "../hooks/useNeedsYou";
 import { NAV_ITEMS, ROUTES } from "../utils/constants";
 import { useChatInbox } from "./ChatInbox";
 import Icon from "./Icon";
@@ -17,7 +16,6 @@ const MORE = NAV_ITEMS.filter((item) => !item.tab);
 /** The app menu as a sheet: the pages not on the tab bar, who is signed in, and Log out. */
 export function MenuSheet({ onClose }: { onClose: () => void }) {
   const { user, logout } = useAuth();
-  const pendingSuggestions = usePendingGlobalVariableProposalCount();
   return (
     <Sheet title="Menu" onClose={onClose}>
       <nav aria-label="More pages">
@@ -25,12 +23,6 @@ export function MenuSheet({ onClose }: { onClose: () => void }) {
           <NavLink key={item.path} to={item.path} className="sheet-row" onClick={onClose}>
             <Icon name={item.icon} size={18} />
             {item.label}
-            {item.path === ROUTES.SETTINGS && pendingSuggestions > 0 && (
-              <span className="sheet-row-badge">
-                {pendingSuggestions}
-                <span className="sr-only"> suggestions waiting</span>
-              </span>
-            )}
           </NavLink>
         ))}
       </nav>
@@ -79,7 +71,7 @@ export default function MobileTabBar() {
       >
         {TABS.map((tab) => {
           const count =
-            tab.path === ROUTES.TASKBOARD
+            tab.path === ROUTES.NEEDS_YOU
               ? needsYou
               : tab.path === ROUTES.CHAT
                 ? unreadCount
@@ -96,7 +88,7 @@ export default function MobileTabBar() {
                 <span className="tabbar-badge">
                   {count}
                   <span className="sr-only">
-                    {tab.path === ROUTES.TASKBOARD ? " need you" : " unread"}
+                    {tab.path === ROUTES.NEEDS_YOU ? " waiting for you" : " unread"}
                   </span>
                 </span>
               )}

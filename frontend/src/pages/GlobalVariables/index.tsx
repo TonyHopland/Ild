@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Link } from "react-router";
-import { ApiError, GlobalVariable, GlobalVariableProposal } from "../../types";
+import { ApiError, GlobalVariable, type AiRequest } from "../../types";
 import {
   GlobalVariableSettingKeys,
   globalVariableService,
@@ -9,8 +8,8 @@ import {
 import { useJoinThenRefresh } from "../../hooks/useJoinThenRefresh";
 import { useSharedWorkItemHub } from "../../hooks/useWorkItemHub";
 import type { TypedSignalRMessage } from "../../types/signalr";
-import GlobalVariableProposalCard from "../../components/GlobalVariableProposalCard";
-import { ROUTES } from "../../utils/constants";
+import RequestCard from "../../components/RequestCard";
+import { requestService } from "../../services/requests";
 import VariableDialog from "./VariableDialog";
 import VariableRow from "./VariableRow";
 
@@ -19,30 +18,10 @@ const DEFAULT_LIMIT = 4000;
 
 const sameName = (a: string, b: string) => a.toUpperCase() === b.toUpperCase();
 
-/**
- * Where a suggestion came from, linked to the card it shows as there. A source
- * that is gone, or another user's chat, is named without a link.
- */
-function SuggestionSource({ proposal }: { proposal: GlobalVariableProposal }) {
-  const { source } = proposal;
-  const link = `?globalProposal=${encodeURIComponent(proposal.id)}`;
-  if (source.kind === "run" && source.workItemId)
-    return (
-      <Link to={`${ROUTES.TASKBOARD}/${encodeURIComponent(source.workItemId)}${link}`}>
-        Suggested by a run of work item #{source.workItemId}
-      </Link>
-    );
-  if (source.kind === "chat" && source.chatSessionId && source.linkable)
-    return (
-      <Link to={`${ROUTES.CHAT}/${encodeURIComponent(source.chatSessionId)}${link}`}>
-        Suggested in a chat
-      </Link>
-    );
-  if (source.kind === "chat") return <>Suggested in another user&apos;s chat</>;
-  if (source.kind === "external")
-    return <>Suggested by external AI grant «{source.grantName ?? "unknown"}»</>;
-  return <>Source deleted</>;
-}
+/** The variable a request is about, and whether it exists. */
+const nameOf = (request: AiRequest) => String((request.payload as { name?: string }).name ?? "");
+const existsAt = (request: AiRequest) =>
+  (request.snapshot as { exists?: boolean } | null)?.exists === true;
 
 export default function GlobalVariables() {
   const [variables, setVariables] = useState<GlobalVariable[]>([]);
@@ -50,7 +29,7 @@ export default function GlobalVariables() {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [limit, setLimit] = useState(DEFAULT_LIMIT);
   const [dialog, setDialog] = useState<{ variable: GlobalVariable | null } | null>(null);
-  const [proposals, setProposals] = useState<GlobalVariableProposal[]>([]);
+  const [proposals, setProposals] = useState<AiRequest[]>([]);
   const [proposalsError, setProposalsError] = useState<string | null>(null);
   // Why the last decision made here was refused: its card leaves the list on the
   // re-read, so the reason is shown on the page instead.
@@ -63,7 +42,7 @@ export default function GlobalVariables() {
     const seq = ++loadSeq.current;
     const [list, pending] = await Promise.allSettled([
       globalVariableService.getAll(),
-      globalVariableService.listProposals({ status: "Pending" }),
+      requestService.list({ kind: "globalVariable", state: "pending" }),
     ]);
     if (seq !== loadSeq.current) return;
     if (list.status === "fulfilled") {
@@ -121,23 +100,22 @@ export default function GlobalVariables() {
     };
   }, []);
 
-  const listed = (p: GlobalVariableProposal) => variables.some((v) => sameName(p.name, v.name));
+  const listed = (p: AiRequest) => variables.some((v) => sameName(nameOf(p), v.name));
   // Grouped by what the server said of each, never by the variables list alone,
   // which may not have loaded.
-  const newVariableProposals = proposals.filter((p) => !p.variableExists && !listed(p));
-  const unlistedProposals = proposals.filter((p) => p.variableExists && !listed(p));
-  const suggestionCards = (list: GlobalVariableProposal[]) =>
+  const newVariableProposals = proposals.filter((p) => !existsAt(p) && !listed(p));
+  const unlistedProposals = proposals.filter((p) => existsAt(p) && !listed(p));
+  const suggestionCards = (list: AiRequest[]) =>
     list.length > 0 && (
       <div className="gv-suggestions">
         {list.map((p) => (
-          <GlobalVariableProposalCard
+          <RequestCard
             key={p.id}
-            proposal={p}
+            request={p}
             onSettled={(reason) => {
-              setRefusal(reason === null ? null : { name: p.name, reason });
+              setRefusal(reason === null ? null : { name: nameOf(p), reason });
               void load();
             }}
-            source={<SuggestionSource proposal={p} />}
           />
         ))}
       </div>
@@ -197,7 +175,7 @@ export default function GlobalVariables() {
           {variables.map((v) => (
             <div key={v.id} className="gv-entry">
               <VariableRow variable={v} onEdit={() => setDialog({ variable: v })} reload={load} />
-              {suggestionCards(proposals.filter((p) => sameName(p.name, v.name)))}
+              {suggestionCards(proposals.filter((p) => sameName(nameOf(p), v.name)))}
             </div>
           ))}
         </div>

@@ -119,11 +119,11 @@ public sealed class RequestStore : IRequestStore
     }
 
     public async Task<IReadOnlyDictionary<string, int>> PendingCountsAsync(
-        IReadOnlyCollection<string> workItemIds, string kind, CancellationToken ct)
+        IReadOnlyCollection<string> workItemIds, CancellationToken ct)
         => workItemIds.Count == 0
             ? new Dictionary<string, int>()
             : await _db.Requests.AsNoTracking()
-                .Where(r => r.Kind == kind && r.State == RequestStates.Pending && r.WorkItemId != null && workItemIds.Contains(r.WorkItemId))
+                .Where(r => r.State == RequestStates.Pending && r.WorkItemId != null && workItemIds.Contains(r.WorkItemId))
                 .GroupBy(r => r.WorkItemId!)
                 .Select(g => new { Id = g.Key, Count = g.Count() })
                 .ToDictionaryAsync(g => g.Id, g => g.Count, ct);

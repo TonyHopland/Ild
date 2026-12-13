@@ -34,6 +34,7 @@ describe("Header nav items", () => {
     const nav = within(screen.getByRole("navigation"));
     expect(nav.getAllByRole("link").map((l) => l.textContent)).toEqual([
       "Taskboard",
+      "Needs you",
       "Loop Editor",
       "Analytics",
       "Chat",

@@ -5,6 +5,7 @@ import Taskboard from "./index";
 import { WorkItem, WorkItemAttachment, WorkItemStatus } from "../../types";
 import * as signalRHook from "../../hooks/useSignalR";
 import * as authServices from "../../services/auth";
+import { requestService } from "../../services/requests";
 import { mockTaskboardServer, deferred } from "../../test-support";
 import { stageParkedNode } from "../../test-support.parkedNode";
 import { WorkItemHubProvider } from "../../hooks/useWorkItemHub";
@@ -287,8 +288,7 @@ describe("a dialog belongs to the work item it was opened for", () => {
     vi.spyOn(signalRHook, "useSignalR").mockImplementation(
       () => ({ ...hub, connectionState }) as unknown as ReturnType<typeof signalRHook.useSignalR>,
     );
-    vi.spyOn(authServices.workItemService, "listEditProposals").mockResolvedValue([]);
-    vi.spyOn(authServices.workItemService, "listRequestedEditProposals").mockResolvedValue([]);
+    vi.spyOn(requestService, "list").mockResolvedValue([]);
     vi.spyOn(authServices.workItemService, "humanFeedbackInput").mockImplementation(async () => {
       server.items[0] = { ...running };
     });

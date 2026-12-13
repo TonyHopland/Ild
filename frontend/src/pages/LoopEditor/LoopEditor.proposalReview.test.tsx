@@ -16,7 +16,7 @@ vi.mock("../../hooks/useSignalR", async () =>
 import LoopEditor from "./index";
 import {
   makeLoopTemplateProposal,
-  proposalCardAround,
+  requestCardAround,
   reply,
   signalRHub,
   stubFetch,
@@ -301,8 +301,8 @@ describe("reviewing a loop template proposal in the Loop Editor", () => {
     await openReview();
 
     fireEvent.click(within(banner()!).getByRole("button", { name: "Reject" }));
-    const confirm = screen.queryByRole("button", { name: /confirm/i });
-    if (confirm) fireEvent.click(confirm);
+    const dialog = screen.queryByRole("dialog", { name: /confirm/i });
+    if (dialog) fireEvent.click(within(dialog).getByRole("button", { name: "Reject" }));
 
     await waitFor(() =>
       expect(
@@ -435,7 +435,11 @@ describe("pending proposals in the template list", () => {
     expect(row("Docs Loop").textContent).not.toContain("0");
     await screen.findByText(RATIONALE);
     await screen.findByText("An older idea from a deleted run.");
-    expect(screen.getByText(/source deleted/i)).toBeTruthy();
+    expect(
+      screen
+        .getAllByTestId("request-source")
+        .some((el) => /A deleted run/.test(el.textContent ?? "")),
+    ).toBe(true);
     expect(
       Array.from(document.querySelectorAll("a")).some((a) =>
         (a.getAttribute("href") ?? "").includes("chat-9"),
@@ -471,7 +475,7 @@ describe("saving a listed proposal", () => {
     };
     renderEditor("/loop-editor/tpl-1");
     await waitFor(() => expect(onCanvas("Initialize")).toBe(true));
-    const listed = proposalCardAround(await screen.findByText(RATIONALE));
+    const listed = requestCardAround(await screen.findByText(RATIONALE));
 
     fireEvent.click(within(listed).getByRole("button", { name: "Approve and save" }));
 
@@ -497,8 +501,8 @@ describe("leaving a review while its proposal is re-read", () => {
       };
 
       fireEvent.click(within(banner()!).getByRole("button", { name: action }));
-      const confirm = screen.queryByRole("button", { name: /confirm/i });
-      if (confirm) fireEvent.click(confirm);
+      const dialog = screen.queryByRole("dialog", { name: /confirm/i });
+      if (dialog) fireEvent.click(within(dialog).getByRole("button", { name: "Reject" }));
       await waitFor(() => expect(held).toBe(true));
 
       if (action === "Discard") server.proposal = { ...server.proposal, status: "Stale" };
@@ -532,7 +536,7 @@ describe("a review opened while a save is in flight", () => {
     fireEvent.click(await screen.findByText("Save changes"));
     await waitFor(() => expect(held).toBe(true));
 
-    const listed = proposalCardAround(await screen.findByText(RATIONALE));
+    const listed = requestCardAround(await screen.findByText(RATIONALE));
     fireEvent.click(reviewControl(listed));
     await waitFor(() => expect(banner()).not.toBeNull());
     await act(async () => release());

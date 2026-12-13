@@ -12,8 +12,7 @@ import {
   type Call,
   routeEveryHub,
 } from "../../test-support";
-import { requestOfGlobalVariable } from "../../test-support.requests";
-import type { GlobalVariableProposal } from "../../types";
+import { requestOfGlobalVariable, type GlobalVariableProposal } from "../../test-support.requests";
 import { WorkItemHubProvider } from "../../hooks/useWorkItemHub";
 
 afterEach(() => {
@@ -150,7 +149,7 @@ describe("suggestions on the Global Variables page", () => {
     renderPage();
 
     const card = await cardOf("From an outside AI.");
-    expect(card.textContent).toContain("Suggested by external AI grant «Claude Code»");
+    expect(card.textContent).toContain("Asked by External agent “Claude Code”");
     expect(within(card).queryAllByRole("link")).toHaveLength(0);
   });
 
@@ -201,16 +200,16 @@ describe("suggestions on the Global Variables page", () => {
     expect(follows(editWriting, await cardOf("From someone else's chat."))).toBe(true);
 
     expect(fromRun.textContent).toContain("Suggested text from gp-run.");
-    expect(within(fromRun).getByRole("link").getAttribute("href")).toBe(
+    expect(within(fromRun).getAllByRole("link")[0].getAttribute("href")).toBe(
       "/taskboard/wi-7?globalProposal=gp-run",
     );
     expect(
       within(await cardOf("From my chat."))
-        .getByRole("link")
+        .getAllByRole("link")[0]
         .getAttribute("href"),
     ).toBe("/chat/c-1?globalProposal=gp-chat");
     const gone = await cardOf("From a deleted run.");
-    expect(gone.textContent).toMatch(/source deleted/i);
+    expect(gone.textContent).toMatch(/deleted run/i);
     expect(within(gone).queryAllByRole("link")).toHaveLength(0);
     expect(within(await cardOf("From someone else's chat.")).queryAllByRole("link")).toHaveLength(
       0,
@@ -219,7 +218,7 @@ describe("suggestions on the Global Variables page", () => {
     const fresh = await cardOf("Nothing says this yet.");
     expect(fresh.textContent).toMatch(/new variable/i);
     expect(fresh.textContent).toContain("commit_style");
-    expect(within(fresh).getByRole("link").getAttribute("href")).toBe(
+    expect(within(fresh).getAllByRole("link")[0].getAttribute("href")).toBe(
       "/taskboard/wi-8?globalProposal=gp-new",
     );
 

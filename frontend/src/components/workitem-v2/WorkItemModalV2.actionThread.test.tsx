@@ -17,6 +17,8 @@ import {
 } from "../../types";
 import * as signalRHook from "../../hooks/useSignalR";
 import * as authServices from "../../services/auth";
+import { requestService } from "../../services/requests";
+import { requestOfEdit } from "../../test-support.requests";
 import { stageParkedNode, parkedRun } from "../../test-support.parkedNode";
 import { WorkItemHubProvider } from "../../hooks/useWorkItemHub";
 import {
@@ -548,11 +550,13 @@ describe("the run the thread shows", () => {
         createdByRunNodeId: runNodeId,
         createdAt: "2026-09-24T10:00:00Z",
       });
-    vi.spyOn(authServices.workItemService, "listEditProposals").mockResolvedValue([]);
-    vi.spyOn(authServices.workItemService, "listRequestedEditProposals").mockResolvedValue([
-      card("From run A", "run-A", "exec-A1"),
-      card("From run B", "run-B", "exec-B1"),
-    ]);
+    vi.spyOn(requestService, "list").mockImplementation(async (filter) =>
+      filter.requestedByWorkItemId
+        ? [card("From run A", "run-A", "exec-A1"), card("From run B", "run-B", "exec-B1")].map(
+            requestOfEdit,
+          )
+        : [],
+    );
     const panel = await openActionTab(
       makeWorkItem({
         status: WorkItemStatus.HumanFeedback,

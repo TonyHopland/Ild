@@ -46,6 +46,8 @@ describe("the shared work-item hub", () => {
 
     // The scheduler's change and the Needs-you count's hint, both on the shared hub.
     expect(Object.keys(shared.handlers).sort()).toEqual([
+      "RequestCreated",
+      "RequestDecided",
       "SchedulerStateChanged",
       "WorkItemStateChanged",
     ]);
