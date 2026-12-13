@@ -981,9 +981,14 @@ describe("PR details", () => {
     ).toBe("false");
     const failure = within(panel).getByRole("alert");
     expect(failure.textContent).toContain(
-      "Merge is Allow, but ILD could not merge: At least 1 approving review is required",
+      "Merge was Allow, but ILD could not merge: At least 1 approving review is required",
     );
     expect(within(failure).getByRole("button", { name: "Merge" })).toBeTruthy();
+    expect(
+      within(failure)
+        .getAllByRole("button")
+        .map((b) => b.textContent),
+    ).toEqual(["Merge"]);
   });
 
   test("always shows the item's Open PR and Merge states beside the pull request details", async () => {

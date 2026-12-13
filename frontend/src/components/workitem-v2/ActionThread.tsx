@@ -194,12 +194,10 @@ function PrDetails({
         </p>
         {autoMergeFailed && (
           <div className="wiv2-pr-details-automerge-failed" role="alert">
-            <p>
-              Merge is {permissionStateLabel(permissions.merge)}, but ILD could not merge:{" "}
-              {run?.prAutoMergeError}
-            </p>
+            <p>Merge was Allow, but ILD could not merge: {run?.prAutoMergeError}</p>
             <FeedbackActions
               actions=""
+              isVisible={() => false}
               onApprove={noop}
               onReject={noop}
               onEdge={noop}
