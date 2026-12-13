@@ -10,6 +10,7 @@ import {
 import {
   User,
   WorkItem,
+  WorkItemPermissions,
   WorkItemEditProposal,
   WorkItemEditProposalStatus,
   WorkItemHistoryEntry,
@@ -313,6 +314,18 @@ export const workItemService = {
 
   update: async (id: string, data: Partial<WorkItem>): Promise<WorkItem> => {
     return api.put<WorkItem>(`/workitems/${id}`, data);
+  },
+
+  /** What an AI may do with the item without asking. Refused with 409 when they changed since they were read. */
+  getPermissions: async (id: string): Promise<WorkItemPermissions> => {
+    return api.get<WorkItemPermissions>(`/workitems/${id}/permissions`);
+  },
+
+  setPermissions: async (
+    id: string,
+    permissions: WorkItemPermissions,
+  ): Promise<WorkItemPermissions> => {
+    return api.put<WorkItemPermissions>(`/workitems/${id}/permissions`, permissions);
   },
 
   delete: async (id: string): Promise<void> => {
@@ -841,6 +854,18 @@ export const repositoryService = {
 
   update: async (id: string, data: RepositoryInput): Promise<Repository> => {
     return api.put<Repository>(`/repositories/${id}`, data);
+  },
+
+  getDefaultPermissions: async (id: string): Promise<WorkItemPermissions> => {
+    return api.get<WorkItemPermissions>(`/repositories/${id}/default-permissions`);
+  },
+
+  /** The permissions a new work item of the repository starts with; existing items keep theirs. */
+  setDefaultPermissions: async (
+    id: string,
+    permissions: WorkItemPermissions,
+  ): Promise<WorkItemPermissions> => {
+    return api.put<WorkItemPermissions>(`/repositories/${id}/default-permissions`, permissions);
   },
 
   // The custom .env is masked out of every other repository payload; this is the

@@ -1064,7 +1064,7 @@
         "default": null
       },
       "tags": {
-        "description": "Proposed replacement list of tags. Tags that name a loop template select the loop that runs the item; other tags are labels loops may read (HIL, for one). Omit to leave tags out of the proposal.",
+        "description": "Proposed replacement list of tags. Tags that name a loop template select the loop that runs the item; other tags are plain labels. Omit to leave tags out of the proposal.",
         "type": [
           "array",
           "null"

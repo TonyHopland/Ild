@@ -1,10 +1,18 @@
 import { useEffect, useState } from "react";
-import { WorkItem, WorkItemStatus, AiProviderOverrideMode, BranchNameCheck } from "../../types";
+import {
+  WorkItem,
+  WorkItemStatus,
+  AiProviderOverrideMode,
+  BranchNameCheck,
+  WorkItemPermissions,
+} from "../../types";
 import { workItemService } from "../../services/auth";
 import { parseTags } from "../../utils/workItemJson";
 import TagAutocomplete from "../TagAutocomplete";
 import AttachmentPicker from "./AttachmentPicker";
 import type { WorkItemDetail } from "./useWorkItemDetail";
+import PermissionsPanel from "./PermissionsPanel";
+import { DEFAULT_WORK_ITEM_PERMISSIONS } from "../../utils/permissions";
 import { WORK_ITEM_STATUS_ORDER, workItemStatusLabel } from "../../utils/labels";
 
 interface EditPanelProps {
@@ -60,6 +68,8 @@ export default function EditPanel({
   const [aiProviderOverrideId, setAiProviderOverrideId] = useState(baseAiProviderOverrideId);
   const [branchNameOverride, setBranchNameOverride] = useState(baseBranchNameOverride);
   const [branchNameCheck, setBranchNameCheck] = useState<BranchNameCheck | null>(null);
+  // What the person chose in the create form; until then the repository's defaults show.
+  const [chosenPermissions, setChosenPermissions] = useState<WorkItemPermissions | null>(null);
   const [baseBranchOverride, setBaseBranchOverride] = useState(baseBaseBranchOverride);
   const [useExistingBranch, setUseExistingBranch] = useState(baseUseExistingBranch);
   const [issueUrl, setIssueUrl] = useState(baseIssueUrl);
@@ -82,6 +92,10 @@ export default function EditPanel({
     baseBaseBranchOverride !== "" ||
     baseUseExistingBranch;
   const attachments = detail.editAttachments;
+  const repositoryDefaults =
+    detail.repositories.find((r) => r.id === repositoryId)?.defaultWorkItemPermissions ??
+    DEFAULT_WORK_ITEM_PERMISSIONS;
+  const creating = workItem === null;
 
   // Advice on the branch name, debounced while typing. Deliberately never gates
   // the submit button: a warning means the name is taken *right now*, and the
@@ -149,7 +163,8 @@ export default function EditPanel({
     baseBranchOverride !== baseBaseBranchOverride ||
     useExistingBranch !== baseUseExistingBranch ||
     issueUrl.trim() !== baseIssueUrl ||
-    attachments.staged.length > 0;
+    attachments.staged.length > 0 ||
+    chosenPermissions !== null;
 
   useEffect(() => {
     onDirtyChange?.(dirty);
@@ -194,6 +209,8 @@ export default function EditPanel({
       useExistingBranch: useExistingBranch && branchNameOverride.trim() !== "",
       // Sent only when changed: an empty string unlinks, and leaving it out leaves the link alone.
       ...(issueUrl.trim() !== baseIssueUrl ? { issueUrl: issueUrl.trim() } : {}),
+      // Only a new item takes them here: sent with it, so no run can start under other ones in between.
+      ...(creating && chosenPermissions ? { permissions: chosenPermissions } : {}),
     };
 
     try {
@@ -392,6 +409,18 @@ export default function EditPanel({
             "Agents can read this issue and suggest comments on it, which you approve before anything is posted. Clear it to unlink."}
         </small>
       </div>
+      {creating && (
+        <div className="form-group">
+          <span className="detail-label">What an AI may do without asking</span>
+          <PermissionsPanel
+            value={chosenPermissions ?? repositoryDefaults}
+            onChange={setChosenPermissions}
+          />
+          <small className="form-hint">
+            Filled from the repository's defaults. Change them any time on the work item.
+          </small>
+        </div>
+      )}
       {/* Rarely needed, so folded; open when the item already uses any of them. */}
       <details className="wiv2-edit-advanced" open={hasAdvanced}>
         <summary>Advanced: AI provider, branch, base branch</summary>

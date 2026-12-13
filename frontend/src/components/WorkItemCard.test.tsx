@@ -515,3 +515,50 @@ describe("WorkItemCard issue comment proposals", () => {
     expect(screen.queryByText(/proposed issue comment/)).toBeNull();
   });
 });
+
+describe("WorkItemCard permissions", () => {
+  const defaults = {
+    openPr: "allow",
+    merge: "ask",
+    prComments: "allow",
+    issueComments: "ask",
+    edit: "ask",
+  } as const;
+
+  test("names Merge and Open PR when the item's differ from the repository's", () => {
+    render(
+      <WorkItemCard
+        workItem={makeItem({ permissions: { ...defaults, merge: "allow", openPr: "ask" } })}
+        defaultPermissions={defaults}
+      />,
+    );
+
+    expect(screen.getByText("Merge: Allow")).toBeTruthy();
+    expect(screen.getByText("Open PR: Ask")).toBeTruthy();
+  });
+
+  test("shows nothing for an item on the defaults, or for a permission the card does not name", () => {
+    const { container, rerender } = render(
+      <WorkItemCard
+        workItem={makeItem({ permissions: { ...defaults } })}
+        defaultPermissions={defaults}
+      />,
+    );
+    expect(container.querySelector(".work-item-permissions")).toBeNull();
+
+    rerender(
+      <WorkItemCard
+        workItem={makeItem({ permissions: { ...defaults, edit: "allow" } })}
+        defaultPermissions={defaults}
+      />,
+    );
+    expect(container.querySelector(".work-item-permissions")).toBeNull();
+  });
+
+  test("shows nothing while the repository's defaults are not known", () => {
+    const { container } = render(
+      <WorkItemCard workItem={makeItem({ permissions: { ...defaults, merge: "allow" } })} />,
+    );
+    expect(container.querySelector(".work-item-permissions")).toBeNull();
+  });
+});

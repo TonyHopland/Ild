@@ -19,7 +19,7 @@ public class AgentWorkItemEditProposalRequest
 
     /// <summary>
     /// Replacement list of tags. Not checked against loop template names: loop
-    /// logic reads other tags too (HIL, for one).
+    /// logic may read other tags too.
     /// </summary>
     public List<string>? Tags { get; set; }
 

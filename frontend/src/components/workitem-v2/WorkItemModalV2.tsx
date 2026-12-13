@@ -11,6 +11,7 @@ import RunsPanel from "./RunsPanel";
 import ActionThread from "./ActionThread";
 import PendingEditProposals from "./PendingEditProposals";
 import EditPanel from "./EditPanel";
+import ItemPermissionsPanel from "./ItemPermissionsPanel";
 import FilesPanel, { workItemKey } from "./FilesPanel";
 import HistoryPanel from "./HistoryPanel";
 import Icon from "../Icon";
@@ -423,6 +424,7 @@ export default function WorkItemModalV2({
           </div>
           <aside className="wiv2-overview-aside">
             <MetaPanel workItem={workItem} detail={detail} />
+            <ItemPermissionsPanel workItem={workItem} detail={detail} />
           </aside>
         </div>
       </section>
