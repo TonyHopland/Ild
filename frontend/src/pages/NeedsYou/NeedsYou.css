@@ -1,0 +1,14 @@
+.needs-you-filter {
+  display: inline-block;
+  margin-bottom: 1rem;
+  font-size: 0.875rem;
+  color: #a0a0b0;
+}
+
+.needs-you-list {
+  max-width: 48rem;
+}
+
+.needs-you-empty {
+  color: #a0a0b0;
+}

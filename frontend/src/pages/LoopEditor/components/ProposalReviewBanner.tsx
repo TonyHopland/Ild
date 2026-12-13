@@ -1,11 +1,31 @@
 import LoopTemplateChangeList from "../../../components/LoopTemplateChangeList";
 import LoopTemplateEditList from "../../../components/LoopTemplateEditList";
-import { LoopTemplateProposalSource } from "../../../components/LoopTemplateProposalCard";
-import ProposalDecision from "../../../components/ProposalDecision";
+import { Link } from "react-router";
+import RequestDecision from "../../../components/RequestDecision";
 import { loopTemplateProposalService } from "../../../services/auth";
 import type { LoopTemplateProposal } from "../../../types";
-import "../../../components/ProposalCard.css";
-import "../../../components/LoopTemplateProposalCard.css";
+import { ROUTES } from "../../../utils/constants";
+import "../../../components/RequestCard.css";
+import "../../../components/LoopTemplateChanges.css";
+
+/** Where a proposal came from, linked while it still exists and is the viewer's to open. */
+function LoopTemplateProposalSource({ proposal }: { proposal: LoopTemplateProposal }) {
+  const { source } = proposal;
+  if (source.kind === "run" && source.workItemId)
+    return (
+      <Link to={`${ROUTES.TASKBOARD}/${encodeURIComponent(source.workItemId)}`}>
+        Proposed by a run of work item #{source.workItemId}
+      </Link>
+    );
+  if (source.kind === "chat" && source.chatSessionId && source.linkable)
+    return (
+      <Link to={`${ROUTES.CHAT}/${encodeURIComponent(source.chatSessionId)}`}>Proposed in a chat</Link>
+    );
+  if (source.kind === "chat") return <>Proposed in another user's chat</>;
+  if (source.kind === "external")
+    return <>Proposed by external AI grant «{source.grantName ?? "unknown"}»</>;
+  return <>Source deleted</>;
+}
 
 interface ProposalReviewBannerProps {
   proposal: LoopTemplateProposal;
@@ -53,7 +73,7 @@ export default function ProposalReviewBanner({
       <LoopTemplateChangeList changes={proposal.changes} />
       <LoopTemplateEditList proposal={proposal} />
       <div className="proposal-review-actions">
-        <ProposalDecision
+        <RequestDecision
           pending={pending}
           extraActions={
             <button type="button" className="btn btn-secondary btn-sm" onClick={onDiscard}>

@@ -155,14 +155,12 @@ export interface WorkItem {
   attachments?: WorkItemAttachment[] | null;
   /** Ids among the attachments that a run agent uploaded, so the list can tell them from a person's. */
   agentUploadedAttachmentIds?: string[] | null;
-  /** Agent-proposed edits to this item still waiting for a human decision. */
-  pendingEditProposalCount?: number;
+  /** Requests of every kind on this item still waiting for a person. */
+  pendingRequestCount?: number;
   /** The issue this work item is linked to, on its repository's provider. */
   issueUrl?: string | null;
   /** The item's permissions, or its repository's defaults until they are written. */
   permissions?: WorkItemPermissions;
-  /** Comment suggestions for the linked issue that wait for a person. */
-  pendingIssueCommentProposalCount?: number;
   /**
    * Set on a Ready item the latest scheduler pass held back because its
    * repository had reached its parallelism limit; null otherwise.
@@ -1106,6 +1104,8 @@ export interface AiRequest {
   id: string;
   kind: string;
   workItemId: string | null;
+  /** The repository of the work item it concerns; null when it has none (a global variable or a loop template). */
+  repositoryId: string | null;
   requester: {
     kind: "run" | "chat" | "grant";
     id: string;

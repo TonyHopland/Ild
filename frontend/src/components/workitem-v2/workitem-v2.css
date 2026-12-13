@@ -686,48 +686,6 @@
   max-width: 78ch;
 }
 
-/* ---------- pending edit proposals (decided where they were asked for) ---------- */
-
-.wiv2-pending-proposals {
-  margin-top: 1rem;
-}
-
-.wiv2-pending-proposals h3 {
-  margin: 0 0 0.35rem;
-  font-weight: normal;
-}
-
-.wiv2-proposals-banner {
-  padding: 0.4rem 0.6rem;
-  margin-bottom: 0.5rem;
-  border-left: 3px solid #d97706;
-  background: #22223a;
-  border-radius: 0.25rem;
-  font-size: 0.85rem;
-  color: #e0e0e0;
-}
-
-.wiv2-proposals-badge {
-  margin-left: 0.4rem;
-  padding: 0 0.45rem;
-  border-radius: 999px;
-  background: #d97706;
-  color: #fff;
-  font-size: 0.75rem;
-}
-
-.wiv2-proposals-history summary {
-  cursor: pointer;
-  margin: 0.5rem 0;
-  color: #a0a0b0;
-}
-
-.wiv2-proposal-stale {
-  margin: 0.5rem 0 0.25rem;
-  color: #d97706;
-  font-size: 0.85rem;
-}
-
 /* ---------- metadata ---------- */
 
 .wiv2-meta {

@@ -113,11 +113,8 @@ export default function WorkItemCard({
   // lands in Done. The count, not just a marker: a retried item opens one PR per
   // run (ADR-0008) and the board should say how many there were (WI-203).
   const prCount = workItem.pullRequests?.length ?? 0;
-  const proposalCount = workItem.pendingEditProposalCount ?? 0;
-  const proposalLabel = proposalCount === 1 ? "1 proposed edit" : `${proposalCount} proposed edits`;
-  const commentCount = workItem.pendingIssueCommentProposalCount ?? 0;
-  const commentLabel =
-    commentCount === 1 ? "1 proposed issue comment" : `${commentCount} proposed issue comments`;
+  const requestCount = workItem.pendingRequestCount ?? 0;
+  const requestLabel = requestCount === 1 ? "1 request" : `${requestCount} requests`;
   // Only a departure from the repository's default, so a board of ordinary items stays plain.
   const permissionLabels = defaultPermissions
     ? (
@@ -209,14 +206,9 @@ export default function WorkItemCard({
           {prCount === 1 ? "1 PR" : `${prCount} PRs`}
         </div>
       )}
-      {proposalCount > 0 && (
-        <div className="work-item-edit-proposals" title={proposalLabel}>
-          {proposalLabel}
-        </div>
-      )}
-      {commentCount > 0 && (
-        <div className="work-item-edit-proposals" title={commentLabel}>
-          {commentLabel}
+      {requestCount > 0 && (
+        <div className="work-item-requests" title={`${requestLabel} waiting for you`}>
+          {requestLabel}
         </div>
       )}
       {showRunningMeta && (
@@ -378,7 +370,7 @@ export default function WorkItemCard({
           background-color: #2d2a1a;
         }
 
-        .work-item-edit-proposals {
+        .work-item-requests {
           display: inline-block;
           font-size: 0.675rem;
           padding: 0.1rem 0.4rem;
@@ -388,7 +380,7 @@ export default function WorkItemCard({
           color: #fbbf24;
         }
 
-        .work-item-pr-history + .work-item-edit-proposals {
+        .work-item-pr-history + .work-item-requests {
           margin-left: 0.25rem;
         }
 

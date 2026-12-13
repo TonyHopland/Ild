@@ -3,8 +3,6 @@ import type {
   AiRequest,
   AiRequestState,
   EditProposalDependency,
-  GlobalVariableProposal,
-  HumanInputProposal,
   LoopTemplateChanges,
   LoopTemplateEdit,
   LoopTemplateProposal,
@@ -14,13 +12,13 @@ import type {
 /** The proposal status names the cards show, for the request states they come from. */
 type ProposalStatusName = "Pending" | "Approved" | "Rejected" | "Stale" | "Superseded";
 
-/** What a list of requests is read for; a list needs a work item, a chat, a grant, a requesting item or `pending`. */
+/** What a list of requests is read for; a list needs a work item, a chat, a requesting item or `state: "pending"`. */
 export interface RequestFilter {
   workItemId?: string;
   chatSessionId?: string;
   requestedByWorkItemId?: string;
   state?: AiRequestState;
-  kind: string;
+  kind?: string;
 }
 
 /** The old status names a caller may still filter by, as the request state they ask for. */
@@ -41,7 +39,8 @@ export function requestStateOf(status: string): AiRequestState {
 export const requestService = {
   /** Newest first. */
   list: async (filter: RequestFilter): Promise<AiRequest[]> => {
-    const params = new URLSearchParams({ kind: filter.kind });
+    const params = new URLSearchParams();
+    if (filter.kind) params.set("kind", filter.kind);
     if (filter.workItemId) params.set("workItemId", filter.workItemId);
     if (filter.chatSessionId) params.set("chatSessionId", filter.chatSessionId);
     if (filter.requestedByWorkItemId)
@@ -170,61 +169,6 @@ export function editProposalFromRequest(request: AiRequest): WorkItemEditProposa
     requestedByWorkItemId: request.requester.workItemId,
     createdAt: request.createdAt,
     decidedAt: request.decidedAt,
-  };
-}
-
-/** A human input request (an answer for a parked run), read back into the proposal its card shows. */
-export function humanInputFromRequest(request: AiRequest): HumanInputProposal {
-  const payload = request.payload as {
-    runId?: string;
-    runNodeId?: string;
-    output?: string;
-    text?: string;
-    rationale?: string;
-  };
-  return {
-    id: request.id,
-    workItemId: request.workItemId ?? "",
-    runId: payload.runId ?? "",
-    runNodeId: payload.runNodeId ?? "",
-    output: payload.output ?? "",
-    text: payload.text ?? "",
-    rationale: payload.rationale ?? "",
-    status: statusOf(request),
-    rejectionReason: rejectionOf(request),
-    decidedBy: request.decidedBy?.name ?? null,
-    createdAt: request.createdAt,
-    decidedAt: request.decidedAt,
-    createdByLoopRunId: fromRun(request),
-    createdByChatSessionId: fromChat(request),
-    createdByExternalGrantId: fromGrant(request),
-  };
-}
-
-/** A global variable request, read back into the proposal its card shows. */
-export function globalVariableFromRequest(request: AiRequest): GlobalVariableProposal {
-  const payload = request.payload as { name?: string; value?: string; rationale?: string };
-  const snapshot = (request.snapshot ?? {}) as { exists?: boolean; value?: string | null };
-  const exists = snapshot.exists === true;
-  return {
-    id: request.id,
-    name: payload.name ?? "",
-    value: payload.value ?? "",
-    rationale: payload.rationale ?? "",
-    status: statusOf(request),
-    rejectionReason: rejectionOf(request),
-    createdAt: request.createdAt,
-    decidedAt: request.decidedAt,
-    // The variable as it was when asked: a request goes stale if it changed, so this is its current value while pending.
-    snapshotUpdatedAt: exists ? request.createdAt : null,
-    currentValue: exists ? (snapshot.value ?? "") : null,
-    variableExists: exists,
-    createdByLoopRunId: fromRun(request),
-    createdByRunNodeId: request.requester.runNodeId,
-    createdByChatSessionId: fromChat(request),
-    createdByExternalGrantId: fromGrant(request),
-    chatReplySequence: request.requester.chatReplySequence,
-    source: sourceOf(request),
   };
 }
 

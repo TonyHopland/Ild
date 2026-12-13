@@ -74,6 +74,7 @@ function base(
 ): AiRequest {
   return {
     id: proposal.id,
+    repositoryId: null,
     state: stateOf(proposal.status),
     superseded: proposal.status === "Superseded",
     decidedBy: null,
@@ -160,4 +161,37 @@ export function requestOfLoopTemplate(p: LoopTemplateProposal, withDocument = fa
       editedBeforeSave: p.editedBeforeSave,
     },
   });
+}
+
+/** A pending request from a run on work item `wi-1`, of the kind and with the parts a test gives. */
+export function makeRequest(overrides: Partial<AiRequest> = {}): AiRequest {
+  return {
+    id: "r-1",
+    kind: "workItemEdit",
+    workItemId: "wi-1",
+    repositoryId: null,
+    requester: {
+      kind: "run",
+      id: "run-1",
+      detail: null,
+      workItemId: "wi-1",
+      runNodeId: null,
+      chatReplySequence: null,
+      ownerName: null,
+      grantName: null,
+      linkable: true,
+    },
+    payload: { title: "A sharper title" },
+    snapshot: { title: "A title" },
+    details: null,
+    state: "pending",
+    superseded: false,
+    decidedBy: null,
+    decidedAt: null,
+    reason: null,
+    outcome: null,
+    failureMessage: null,
+    createdAt: "2026-09-26T10:00:00Z",
+    ...overrides,
+  };
 }

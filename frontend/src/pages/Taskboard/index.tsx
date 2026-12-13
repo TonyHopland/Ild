@@ -9,7 +9,6 @@ import Icon from "../../components/Icon";
 import Sheet from "../../components/Sheet";
 import { useIsMobile } from "../../hooks/useIsMobile";
 import { useFoldedColumns } from "../../hooks/useFoldedColumns";
-import { PreferenceKeys, getPreference } from "../../utils/userPreferences";
 import ErrorBanner from "../../components/ErrorBanner";
 import { useSharedWorkItemHub } from "../../hooks/useWorkItemHub";
 import { useSchedulerState } from "../../hooks/useSchedulerState";
@@ -167,17 +166,6 @@ export default function Taskboard() {
       }
       syncWorkItem(workItemId, { itemChanged: true });
       delayedTimers.push(setTimeout(() => syncWorkItem(workItemId, { itemChanged: false }), 500));
-
-      const notificationsEnabled = getPreference(PreferenceKeys.NotificationsEnabled) !== "false";
-      if (
-        notificationsEnabled &&
-        typeof Notification !== "undefined" &&
-        Notification.permission === "granted"
-      ) {
-        new Notification("Work Item Needs Attention", {
-          body: reason,
-        });
-      }
     };
 
     const onWorkItemStateChanged = async (message: TypedSignalRMessage<"WorkItemStateChanged">) => {
@@ -227,12 +215,12 @@ export default function Taskboard() {
       }
     };
 
-    // An edit request made or decided changes the item's pending count, and its fields when approved.
-    const onEditRequestChanged = (
+    // A request of any kind made or decided changes the item's pending count, and its fields when an edit is approved.
+    const onRequestChanged = (
       message: TypedSignalRMessage<"RequestCreated"> | TypedSignalRMessage<"RequestDecided">,
     ) => {
-      const { kind, workItemId } = message.payload;
-      if (kind === "workItemEdit" && workItemId) syncWorkItem(workItemId, { itemChanged: false });
+      const { workItemId } = message.payload;
+      if (workItemId) syncWorkItem(workItemId, { itemChanged: false });
     };
 
     on("HumanFeedbackRequired", onHumanFeedback);
@@ -242,8 +230,8 @@ export default function Taskboard() {
     on("WorkItemPrStatusChanged", resyncCard);
     on("WorkItemBoardReordered", onBoardReordered);
     on("WorkItemDeleted", onWorkItemDeleted);
-    on("RequestCreated", onEditRequestChanged);
-    on("RequestDecided", onEditRequestChanged);
+    on("RequestCreated", onRequestChanged);
+    on("RequestDecided", onRequestChanged);
 
     return () => {
       off("HumanFeedbackRequired", onHumanFeedback);
@@ -253,8 +241,8 @@ export default function Taskboard() {
       off("WorkItemPrStatusChanged", resyncCard);
       off("WorkItemBoardReordered", onBoardReordered);
       off("WorkItemDeleted", onWorkItemDeleted);
-      off("RequestCreated", onEditRequestChanged);
-      off("RequestDecided", onEditRequestChanged);
+      off("RequestCreated", onRequestChanged);
+      off("RequestDecided", onRequestChanged);
       for (const t of delayedTimers) clearTimeout(t);
     };
   }, [on, off]);
