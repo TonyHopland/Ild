@@ -13,6 +13,9 @@ public class Request
     public const int MaxReasonLength = 2000;
     public const int MaxFailureLength = 2000;
 
+    /// <summary>The reason of a request its own requester replaced by asking again.</summary>
+    public const string SupersededReason = "Superseded by a newer request.";
+
     [Key]
     public Guid Id { get; set; }
 
@@ -33,7 +36,7 @@ public class Request
     [Required]
     public string Payload { get; set; } = "{}";
 
-    /// <summary>What the ask was made against, as JSON, to tell whether it moved on before it was decided.</summary>
+    /// <summary>What the ask was made against, as the kind records it (a merge: the head commit), to tell whether it moved on before it was decided.</summary>
     public string? Snapshot { get; set; }
 
     /// <summary>One of <see cref="RequesterKinds"/>.</summary>

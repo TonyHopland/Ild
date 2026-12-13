@@ -73,6 +73,7 @@ function comment(body: string, overrides: Partial<AiRequest> = {}): AiRequest {
     requester: { kind: "chat", id: "chat-1", detail: null },
     payload: { issueUrl: "https://github.example.test/o/r/issues/7", body },
     state: "pending",
+    superseded: false,
     decidedBy: null,
     decidedAt: null,
     reason: null,

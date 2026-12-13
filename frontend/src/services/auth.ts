@@ -981,7 +981,7 @@ export const humanInputProposalService = {
 
 /** The card still shows an issue comment as a proposal: a request of that kind, read back into its shape. */
 export function issueCommentFromRequest(request: AiRequest): IssueCommentProposal {
-  const superseded = request.state === "stale" && request.reason?.startsWith("Superseded");
+  const superseded = request.superseded;
   const status: IssueCommentProposalStatus = superseded
     ? "Superseded"
     : request.state === "approved"

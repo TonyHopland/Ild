@@ -72,6 +72,9 @@ public interface IRequestEvents
 {
     Task CreatedAsync(Request request);
 
+    /// <summary>The hub only: the requester replaced it by asking again, so it is not told it was stale.</summary>
+    Task SupersededAsync(Request request);
+
     /// <summary>The hub, the change feed that wakes a grant's wait, and a chat's wake-up when a chat asked and it was decided or went stale.</summary>
     Task DecidedAsync(Request request);
 

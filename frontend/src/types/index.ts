@@ -1101,6 +1101,8 @@ export interface AiRequest {
   requester: { kind: "run" | "chat" | "grant"; id: string; detail: string | null };
   payload: Record<string, string | number | boolean | null | undefined>;
   state: AiRequestState;
+  /** Stale because the requester asked again. */
+  superseded: boolean;
   decidedBy: { kind: string; name: string } | null;
   decidedAt: string | null;
   /** Why a person rejected it, or why it went stale. */

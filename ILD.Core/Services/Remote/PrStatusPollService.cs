@@ -263,11 +263,6 @@ public sealed class PrStatusPollService : IPrStatusPollService
         await _engine.SignalNodeResultAsync(run.Id, runNode.Id, signal, byPerson);
     }
 
-    /// <summary>
-    /// Where a pull request stands for a following chat, announced once per head commit and standing: CI failed, CI passed and a grant may merge, CI passed and something
-    /// still refuses the merge, or CI passed with mergeability not yet known (a state that is never announced, so the chat is
-    /// not woken only to be told to wait). Null while CI has no final result.
-    /// </summary>
     /// <summary>A merge request is only for the pull request as it was asked about: it goes stale once that is closed or merged, or its head moves on.</summary>
     private async Task StaleMergeRequestsAsync(string workItemId, RemotePrSnapshot snapshot)
     {
@@ -281,6 +276,11 @@ public sealed class PrStatusPollService : IPrStatusPollService
                 "The pull request's head moved past the commit that was asked to be merged.");
     }
 
+    /// <summary>
+    /// Where a pull request stands for a following chat, announced once per head commit and standing: CI failed, CI passed and a grant may merge, CI passed and something
+    /// still refuses the merge, or CI passed with mergeability not yet known (a state that is never announced, so the chat is
+    /// not woken only to be told to wait). Null while CI has no final result.
+    /// </summary>
     private static string? ChecksStanding(RemotePrSnapshot snapshot)
     {
         if (snapshot.Ci == RemotePrCiStatus.Failed) return "failed";

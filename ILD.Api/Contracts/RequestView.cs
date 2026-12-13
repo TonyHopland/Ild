@@ -14,6 +14,7 @@ public static class RequestView
         requester = new { kind = r.RequesterKind, id = r.RequesterId, detail = r.RequesterDetail },
         payload = ParsePayload(r.Payload),
         state = r.State,
+        superseded = r.State == RequestStates.Stale && r.Reason == Request.SupersededReason,
         decidedBy = r.DecidedBy is null ? null : new { kind = r.DecidedByKind, name = r.DecidedBy },
         decidedAt = r.DecidedAt,
         reason = r.Reason,

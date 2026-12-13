@@ -9,7 +9,7 @@ public sealed class RequestStore : IRequestStore
     /// <summary>Enough for a few requests from one requester arriving at once; each round lets one through.</summary>
     private const int MaxCreateAttempts = 3;
 
-    private const string Superseded = "Superseded by a newer request.";
+    
 
     private readonly AppDbContext _db;
 
@@ -43,7 +43,7 @@ public sealed class RequestStore : IRequestStore
                 .Where(r => earlierIds.Contains(r.Id) && r.State == RequestStates.Pending)
                 .ExecuteUpdateAsync(s => s
                     .SetProperty(r => r.State, RequestStates.Stale)
-                    .SetProperty(r => r.Reason, Superseded)
+                    .SetProperty(r => r.Reason, Request.SupersededReason)
                     .SetProperty(r => r.DecidedAt, now), ct);
 
             _db.Requests.Add(request);
@@ -54,7 +54,7 @@ public sealed class RequestStore : IRequestStore
                 foreach (var r in earlier)
                 {
                     r.State = RequestStates.Stale;
-                    r.Reason = Superseded;
+                    r.Reason = Request.SupersededReason;
                     r.DecidedAt = now;
                 }
                 return new RequestCreation(request, earlier);
@@ -117,25 +117,35 @@ public sealed class RequestStore : IRequestStore
 
     public async Task<int> RevertToPendingAsync(Guid id, string? reason, CancellationToken ct)
     {
-        try
+        var current = await _db.Requests.AsNoTracking().FirstOrDefaultAsync(r => r.Id == id && r.State == RequestStates.Approved, ct);
+        if (current is null) return 0;
+
+        var askedAgain = await _db.Requests.AnyAsync(r => r.Id != id && r.State == RequestStates.Pending
+            && r.RequesterKind == current.RequesterKind && r.RequesterId == current.RequesterId && r.TargetKey == current.TargetKey, ct);
+        if (!askedAgain)
         {
-            return await _db.Requests
-                .Where(r => r.Id == id && r.State == RequestStates.Approved)
-                .ExecuteUpdateAsync(s => s
-                    .SetProperty(r => r.State, RequestStates.Pending)
-                    .SetProperty(r => r.DecidedByKind, (string?)null)
-                    .SetProperty(r => r.DecidedBy, (string?)null)
-                    .SetProperty(r => r.DecidedAt, (DateTime?)null)
-                    .SetProperty(r => r.Reason, reason), ct);
+            try
+            {
+                return await _db.Requests
+                    .Where(r => r.Id == id && r.State == RequestStates.Approved)
+                    .ExecuteUpdateAsync(s => s
+                        .SetProperty(r => r.State, RequestStates.Pending)
+                        .SetProperty(r => r.DecidedByKind, (string?)null)
+                        .SetProperty(r => r.DecidedBy, (string?)null)
+                        .SetProperty(r => r.DecidedAt, (DateTime?)null)
+                        .SetProperty(r => r.Reason, reason), ct);
+            }
+            catch (Exception ex) when (DbErrors.IsUniqueViolation(ex))
+            {
+                // The requester asked again between the check and the write.
+            }
         }
-        catch (DbUpdateException ex) when (DbErrors.IsUniqueViolation(ex))
-        {
-            return await _db.Requests
-                .Where(r => r.Id == id && r.State == RequestStates.Approved)
-                .ExecuteUpdateAsync(s => s
-                    .SetProperty(r => r.State, RequestStates.Stale)
-                    .SetProperty(r => r.Reason, Superseded), ct);
-        }
+
+        return await _db.Requests
+            .Where(r => r.Id == id && r.State == RequestStates.Approved)
+            .ExecuteUpdateAsync(s => s
+                .SetProperty(r => r.State, RequestStates.Stale)
+                .SetProperty(r => r.Reason, Request.SupersededReason), ct);
     }
 
     public Task<int> RejectAsync(Guid id, string? reason, string decidedBy, CancellationToken ct)

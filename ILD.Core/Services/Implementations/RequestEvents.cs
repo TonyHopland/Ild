@@ -20,6 +20,9 @@ public sealed class RequestEvents : IRequestEvents
     public Task CreatedAsync(Request request)
         => _notifier.RequestCreatedAsync(request.Id, request.Kind, request.WorkItemId);
 
+    public Task SupersededAsync(Request request)
+        => _notifier.RequestDecidedAsync(request.Id, request.Kind, request.WorkItemId, request.State);
+
     public async Task DecidedAsync(Request request)
     {
         await _notifier.RequestDecidedAsync(request.Id, request.Kind, request.WorkItemId, request.State);

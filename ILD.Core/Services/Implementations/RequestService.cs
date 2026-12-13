@@ -40,7 +40,7 @@ public sealed class RequestService : IRequestService
             RequesterDetail = request.RequesterDetail,
         }, ct);
         foreach (var superseded in created.Superseded)
-            await _events.DecidedAsync(superseded);
+            await _events.SupersededAsync(superseded);
         if (created.Request is { } stored)
             await _events.CreatedAsync(stored);
         return new RequestCreateResult(created.Request);

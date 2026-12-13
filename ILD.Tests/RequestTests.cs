@@ -336,6 +336,36 @@ public sealed class RequestTests : IDisposable
     }
 
     [Fact]
+    public async Task A_chat_that_asks_again_is_not_told_its_earlier_request_went_stale()
+    {
+        var chat = Guid.NewGuid();
+        var first = (await AskAsync(RequestKinds.Merge, "{}", RequesterKinds.Chat, chat)).Request!;
+
+        await AskAsync(RequestKinds.Merge, "{}", RequesterKinds.Chat, chat);
+
+        Assert.Equal(RequestStates.Stale, (await StoredAsync(first.Id)).State);
+        Assert.Empty(_published);
+        _notifier.Verify(n => n.RequestDecidedAsync(first.Id, RequestKinds.Merge, Item, RequestStates.Stale), Times.Once);
+    }
+
+    [Fact]
+    public async Task A_merge_whose_gate_is_not_met_after_the_chat_asked_again_goes_stale_instead_of_back_to_pending()
+    {
+        var chat = Guid.NewGuid();
+        var first = (await AskAsync(RequestKinds.Merge, new RequestPayloads.Merge("https://example.test/pr/1", "abc", true).ToJson(), RequesterKinds.Chat, chat)).Request!;
+        _manager.Setup(m => m.MergePullRequestAsync(TestActors.Human, Item, true, "abc")).Returns(async () =>
+        {
+            await AskAsync(RequestKinds.Merge, "{}", RequesterKinds.Chat, chat);
+            return new MergePullRequestResult(false, "CI has not finished on the pull request.", false, null);
+        });
+
+        var decision = await _service.ApproveAsync(first.Id, TestActors.Human, Ct);
+
+        Assert.Equal(RequestDecisionOutcome.Stale, decision.Outcome);
+        Assert.Single(await _store.ListAsync(new RequestQuery(Item, State: RequestStates.Pending), Ct));
+    }
+
+    [Fact]
     public async Task A_pending_merge_request_goes_stale_when_the_pull_request_is_merged_some_other_way()
     {
         var created = await AskMergeAsync();
