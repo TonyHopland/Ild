@@ -24,7 +24,7 @@ public class WorkItemEditProposalToolsTests
         }, """{"id":"p-1","status":"Pending"}""");
 
         Assert.Equal(HttpMethod.Post, request.Method);
-        Assert.Equal($"{McpToolInvoker.BaseAddress}api/v1/agent/workitems/wi-42/edit-proposals", request.RequestUri!.ToString());
+        Assert.Equal($"{McpToolInvoker.BaseAddress}api/v1/agent/workitems/wi-42/edit-requests", request.RequestUri!.ToString());
         var json = JsonDocument.Parse(body!).RootElement;
         Assert.Equal("A sharper description.", json.GetProperty("description").GetString());
         Assert.Equal("", json.GetProperty("baseBranchOverride").GetString());
@@ -109,7 +109,7 @@ public class WorkItemEditProposalToolsTests
             new Dictionary<string, object?> { ["id"] = "wi-42" }, listed);
 
         Assert.Equal(HttpMethod.Get, request.Method);
-        Assert.Equal($"{McpToolInvoker.BaseAddress}api/v1/agent/workitems/wi-42/edit-proposals", request.RequestUri!.ToString());
+        Assert.Equal($"{McpToolInvoker.BaseAddress}api/v1/agent/requests?kind=workItemEdit&workItemId=wi-42", request.RequestUri!.ToString());
         Assert.Contains("Too vague.", result);
     }
 }

@@ -42,25 +42,6 @@ public interface IChatNotifier
     Task LoopUpdateRequestedAsync(Guid chatSessionId, string document);
 
     /// <summary>
-    /// An edit proposal this chat made was created or decided, so the chat's
-    /// inline proposal cards re-read them. A hint only: it carries no state.
-    /// </summary>
-    Task EditProposalsChangedAsync(Guid chatSessionId);
-
-    /// <summary>
-    /// A global variable suggestion this chat made was created or decided, or
-    /// went stale, so the chat's inline suggestion cards re-read them. A hint only.
-    /// </summary>
-    Task GlobalVariableProposalsChangedAsync(Guid chatSessionId);
-
-    /// <summary>
-    /// A loop template proposal this chat made was created, saved, rejected or
-    /// went stale, so the chat's inline proposal cards re-read them. A hint only:
-    /// it never starts a turn or reaches the agent.
-    /// </summary>
-    Task LoopTemplateProposalsChangedAsync(Guid chatSessionId);
-
-    /// <summary>
     /// Whether the chat is unread may have changed — a reply was stored, the read
     /// marker rose, or the chat was deleted — so the owner's bubbles re-read their
     /// history. Goes to the owner's inbox rather than the chat's group, since a

@@ -1,18 +1,40 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using ILD.Data.Entities;
 
 namespace ILD.Api.Contracts;
 
+/// <summary>Where a request came from while that still exists, for the person reading it.</summary>
+/// <param name="WorkItemId">The work item of the requesting run.</param>
+/// <param name="OwnerName">The user who owns the requesting chat.</param>
+/// <param name="GrantName">The name of the requesting grant.</param>
+/// <param name="Linkable">Whether the reader can open the requester: a run, or a chat of their own.</param>
+public sealed record RequesterInfo(string? WorkItemId, string? OwnerName, string? GrantName, bool Linkable);
+
 /// <summary>A request as the operator API and the agent read routes show it.</summary>
 public static class RequestView
 {
-    public static object Of(Request r) => new
+    /// <param name="includeDocument">A loop template request's whole proposed document, which lists leave out.</param>
+    public static object Of(Request r, RequesterInfo? requester = null, object? details = null, bool includeDocument = false) => new
     {
         id = r.Id,
         kind = r.Kind,
         workItemId = r.WorkItemId,
-        requester = new { kind = r.RequesterKind, id = r.RequesterId, detail = r.RequesterDetail },
-        payload = ParsePayload(r.Payload),
+        requester = new
+        {
+            kind = r.RequesterKind,
+            id = r.RequesterId,
+            detail = r.RequesterDetail,
+            workItemId = requester?.WorkItemId,
+            runNodeId = r.RunNodeId,
+            chatReplySequence = r.ChatReplySequence,
+            ownerName = requester?.OwnerName,
+            grantName = requester?.GrantName,
+            linkable = requester?.Linkable ?? false,
+        },
+        payload = ParsePayload(r, includeDocument),
+        snapshot = r.Snapshot is null ? (JsonElement?)null : Parse(r.Snapshot),
+        details,
         state = r.State,
         superseded = r.State == RequestStates.Stale && r.Reason == Request.SupersededReason,
         decidedBy = r.DecidedBy is null ? null : new { kind = r.DecidedByKind, name = r.DecidedBy },
@@ -23,9 +45,19 @@ public static class RequestView
         createdAt = r.CreatedAt,
     };
 
-    private static JsonElement ParsePayload(string payload)
+    private static JsonElement ParsePayload(Request r, bool includeDocument)
     {
-        using var document = JsonDocument.Parse(payload);
+        if (includeDocument || r.Kind != RequestKinds.LoopTemplate)
+            return Parse(r.Payload);
+
+        var payload = JsonNode.Parse(r.Payload)!.AsObject();
+        payload.Remove("document");
+        return JsonSerializer.SerializeToElement(payload);
+    }
+
+    private static JsonElement Parse(string json)
+    {
+        using var document = JsonDocument.Parse(json);
         return document.RootElement.Clone();
     }
 }

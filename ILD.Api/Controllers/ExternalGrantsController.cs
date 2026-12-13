@@ -22,21 +22,15 @@ public class ExternalGrantsController : ControllerBase
 
     private readonly IExternalAgentGrantService _grants;
     private readonly IWorkItemManager _workItems;
-    private readonly IGlobalVariableProposalStore _globalProposals;
-    private readonly ILoopTemplateProposalStore _templateProposals;
     private readonly AppDbContext _db;
 
     public ExternalGrantsController(
         IExternalAgentGrantService grants,
         IWorkItemManager workItems,
-        IGlobalVariableProposalStore globalProposals,
-        ILoopTemplateProposalStore templateProposals,
         AppDbContext db)
     {
         _grants = grants;
         _workItems = workItems;
-        _globalProposals = globalProposals;
-        _templateProposals = templateProposals;
         _db = db;
     }
 
@@ -156,72 +150,38 @@ public class ExternalGrantsController : ControllerBase
     /// </summary>
     private async Task<IReadOnlyList<object>> PendingProposalsAsync(Guid grantId, CancellationToken ct)
     {
-        var proposals = new List<(DateTime CreatedAt, object Item)>();
+        var pending = await _db.Requests.AsNoTracking()
+            .Where(r => r.RequesterKind == RequesterKinds.Grant && r.RequesterId == grantId && r.State == RequestStates.Pending)
+            .OrderByDescending(r => r.CreatedAt)
+            .ToListAsync(ct);
 
-        foreach (var p in await _workItems.QueryEditProposalsAsync(
-                     new RemoteEditProposalQuery { CreatedByExternalGrantId = grantId, Status = RemoteEditProposalStatus.Pending }, ct))
-            proposals.Add((p.CreatedAt, new
-            {
-                kind = "workItemEdit",
-                id = p.Id,
-                target = p.WorkItemId,
-                summary = p.Proposed.Title ?? $"Edit of work item {p.WorkItemId}",
-                rationale = p.Rationale,
-                createdAt = p.CreatedAt,
-            }));
-
-        foreach (var e in await _globalProposals.ListAsync(
-                     new GlobalVariableProposalQuery(Status: GlobalVariableProposalStatus.Pending, CreatedByExternalGrantId: grantId), ct))
-            proposals.Add((e.Proposal.CreatedAt, new
-            {
-                kind = "globalVariable",
-                id = e.Proposal.Id,
-                target = e.Proposal.Name,
-                summary = $"New value for the global variable {e.Proposal.Name}",
-                rationale = e.Proposal.Rationale,
-                createdAt = e.Proposal.CreatedAt,
-            }));
-
-        foreach (var e in await _templateProposals.ListAsync(
-                     new LoopTemplateProposalQuery(Status: LoopTemplateProposalStatus.Pending, CreatedByExternalGrantId: grantId), ct))
-            proposals.Add((e.Proposal.CreatedAt, new
-            {
-                kind = "loopTemplate",
-                id = e.Proposal.Id,
-                target = e.Proposal.LoopTemplateId,
-                summary = $"Change to the loop template {e.Template?.Name ?? e.Proposal.LoopTemplateId.ToString()}",
-                rationale = e.Proposal.Rationale,
-                createdAt = e.Proposal.CreatedAt,
-            }));
-
-        foreach (var p in await _db.HumanInputProposals.AsNoTracking()
-                     .Where(p => p.CreatedByExternalGrantId == grantId && p.Status == HumanInputProposalStatus.Pending)
-                     .ToListAsync(ct))
-            proposals.Add((p.CreatedAt, new
-            {
-                kind = "humanInput",
-                id = p.Id,
-                target = p.WorkItemId,
-                summary = $"Answer {p.Output} for work item {p.WorkItemId}",
-                rationale = p.Rationale,
-                createdAt = p.CreatedAt,
-            }));
-
-        foreach (var r in await _db.Requests.AsNoTracking()
-                     .Where(r => r.RequesterKind == RequesterKinds.Grant && r.RequesterId == grantId && r.State == RequestStates.Pending)
-                     .ToListAsync(ct))
-            proposals.Add((r.CreatedAt, new
-            {
-                kind = r.Kind,
-                id = r.Id,
-                target = r.WorkItemId,
-                summary = r.Kind == RequestKinds.IssueComment
-                    ? $"Comment on the issue of work item {r.WorkItemId}"
-                    : $"{r.Kind} request for work item {r.WorkItemId}",
-                rationale = (string?)null,
-                createdAt = r.CreatedAt,
-            }));
-
-        return proposals.OrderByDescending(p => p.CreatedAt).Select(p => p.Item).ToList();
+        return pending.Select(r => (object)new
+        {
+            kind = r.Kind,
+            id = r.Id,
+            target = r.WorkItemId,
+            summary = SummaryOf(r),
+            rationale = RationaleOf(r),
+            createdAt = r.CreatedAt,
+        }).ToList();
     }
+
+    private static string SummaryOf(Request r) => r.Kind switch
+    {
+        RequestKinds.IssueComment => $"Comment on the issue of work item {r.WorkItemId}",
+        RequestKinds.AnswerRun => $"Answer for work item {r.WorkItemId}",
+        RequestKinds.GlobalVariable => $"New value for the global variable {RequestPayloads.GlobalVariable.Read(r.Payload).Name}",
+        RequestKinds.LoopTemplate => $"Change to the loop template {RequestPayloads.LoopTemplate.Read(r.Payload).LoopTemplateId}",
+        RequestKinds.WorkItemEdit => RequestPayloads.WorkItemEdit.Read(r.Payload).Title ?? $"Edit of work item {r.WorkItemId}",
+        _ => $"{r.Kind} request for work item {r.WorkItemId}",
+    };
+
+    private static string? RationaleOf(Request r) => r.Kind switch
+    {
+        RequestKinds.AnswerRun => RequestPayloads.AnswerRun.Read(r.Payload).Rationale,
+        RequestKinds.GlobalVariable => RequestPayloads.GlobalVariable.Read(r.Payload).Rationale,
+        RequestKinds.LoopTemplate => RequestPayloads.LoopTemplate.Read(r.Payload).Rationale,
+        RequestKinds.WorkItemEdit => RequestPayloads.WorkItemEdit.Read(r.Payload).Rationale,
+        _ => null,
+    };
 }

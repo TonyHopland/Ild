@@ -29,7 +29,7 @@ public sealed class AgentIssueEndpointsTests : IDisposable
     private readonly WorkItemManager _manager;
     private readonly RequestService _requests;
     private readonly RequestStore _requestStore;
-    private readonly WorkItemEditProposalService _editProposals;
+    private readonly WorkItemEditRequestService _editRequests;
     private readonly IssueTracker _tracker;
     private readonly IAgentSessionResolver _sessions;
     private readonly Guid _repositoryId = Guid.NewGuid();
@@ -61,9 +61,10 @@ public sealed class AgentIssueEndpointsTests : IDisposable
             new Mock<IRepositoryManager>().Object, _db.Providers, new Mock<IEventLogService>().Object, _db.LoopRuns,
             _db.ServerClient, _db.ServerOptions, TestActors.Instance, runHost: LocalRunHost.Shared, issueLinks: links,
             notifier: notifier);
-        _requests = new RequestService(_requestStore, events, _manager, _tracker);
+        _requests = new RequestService(
+            _requestStore, events, _manager, _tracker, new Mock<IGlobalVariableStore>().Object, new Mock<ILoopTemplateManager>().Object, _db.LoopRuns);
         _sessions = AgentSessions.Resolver(_db, _manager);
-        _editProposals = new WorkItemEditProposalService(_manager, _sessions, new Mock<IChatNotifier>().Object, links);
+        _editRequests = new WorkItemEditRequestService(_manager, new RequestAsker(_requests, _sessions, _db.LoopRuns), links);
 
         var control = new Mock<IChatControlPolicy>();
         control.Setup(c => c.MayCreateWorkItemsAsync(It.IsAny<AgentCaller>())).ReturnsAsync(true);
@@ -243,16 +244,16 @@ public sealed class AgentIssueEndpointsTests : IDisposable
         Assert.Contains("not on GitHub", ErrorOf(created));
 
         var own = await RunOwnedItemAsync();
-        var updated = await As(_runId).UpdateWorkItem(own, new AgentWorkItemUpdateRequest { Title = "Mine", IssueUrl = url });
+        var updated = await As(_runId).UpdateWorkItem(own, new AgentWorkItemUpdateRequest { Title = "Mine", IssueUrl = url }, _editRequests, Ct);
         Assert.Equal(400, Assert.IsAssignableFrom<ObjectResult>(updated).StatusCode);
         Assert.Contains("not on GitHub", ErrorOf(updated));
 
         var other = await MakeItemAsync();
-        var proposed = await As(_runId).ProposeWorkItemEdit(other, new AgentWorkItemEditProposalRequest { IssueUrl = url }, _editProposals, Ct);
+        var proposed = await As(_runId).RequestWorkItemEdit(other, new AgentWorkItemEditProposalRequest { IssueUrl = url }, _editRequests, Ct);
         Assert.Equal(400, Assert.IsAssignableFrom<ObjectResult>(proposed).StatusCode);
         Assert.Contains("not on GitHub", ErrorOf(proposed));
         Assert.Null((await _manager.GetWorkItemAsync(own))!.IssueUrl);
-        Assert.Empty(await _manager.ListEditProposalsAsync(other, Ct) ?? []);
+        Assert.Empty(await _requestStore.ListAsync(new RequestQuery(other, Kind: RequestKinds.WorkItemEdit), Ct));
     }
 
     [Fact]
@@ -260,10 +261,10 @@ public sealed class AgentIssueEndpointsTests : IDisposable
     {
         var id = await RunOwnedItemAsync(Issue);
 
-        Assert.IsType<OkObjectResult>(await As(_runId).UpdateWorkItem(id, new AgentWorkItemUpdateRequest { Title = "Renamed" }));
+        Assert.IsType<OkObjectResult>(await As(_runId).UpdateWorkItem(id, new AgentWorkItemUpdateRequest { Title = "Renamed" }, _editRequests, Ct));
         Assert.Equal(Issue, (await _manager.GetWorkItemAsync(id))!.IssueUrl);
 
-        Assert.IsType<OkObjectResult>(await As(_runId).UpdateWorkItem(id, new AgentWorkItemUpdateRequest { Title = "Renamed", IssueUrl = "" }));
+        Assert.IsType<OkObjectResult>(await As(_runId).UpdateWorkItem(id, new AgentWorkItemUpdateRequest { Title = "Renamed", IssueUrl = "" }, _editRequests, Ct));
         Assert.Null((await _manager.GetWorkItemAsync(id))!.IssueUrl);
     }
 
@@ -272,10 +273,10 @@ public sealed class AgentIssueEndpointsTests : IDisposable
     {
         var id = await MakeItemAsync();
 
-        var result = await As(_runId).ProposeWorkItemEdit(id, new AgentWorkItemEditProposalRequest { IssueUrl = Issue }, _editProposals, Ct);
+        var result = await As(_runId).RequestWorkItemEdit(id, new AgentWorkItemEditProposalRequest { IssueUrl = Issue }, _editRequests, Ct);
 
         Assert.Equal(201, Assert.IsAssignableFrom<ObjectResult>(result).StatusCode);
         Assert.Null((await _manager.GetWorkItemAsync(id))!.IssueUrl);
-        Assert.Single(await _manager.ListEditProposalsAsync(id, Ct) ?? []);
+        Assert.Single(await _requestStore.ListAsync(new RequestQuery(id, Kind: RequestKinds.WorkItemEdit), Ct));
     }
 }

@@ -17,6 +17,12 @@ public interface IRequestStore
 
     Task<Request?> GetAsync(Guid id, CancellationToken ct);
 
+    /// <summary>
+    /// Stores requests that already existed elsewhere, under their own ids, and skips the ones stored already, so running
+    /// it twice stores each once. One that would be a second pending request of its requester for the target is stored stale.
+    /// </summary>
+    Task ImportAsync(IReadOnlyList<Request> requests, CancellationToken ct);
+
     /// <summary>Newest first. A filter left null does not narrow the list.</summary>
     Task<IReadOnlyList<Request>> ListAsync(RequestQuery query, CancellationToken ct);
 
@@ -56,7 +62,8 @@ public sealed record RequestQuery(
     string? RequesterKind = null,
     Guid? RequesterId = null,
     string? State = null,
-    string? Kind = null);
+    string? Kind = null,
+    IReadOnlyCollection<Guid>? RequesterIds = null);
 
 /// <param name="Request">The stored request; null when the work item already had too many pending.</param>
 /// <param name="Superseded">The requester's earlier pending requests this one replaced.</param>

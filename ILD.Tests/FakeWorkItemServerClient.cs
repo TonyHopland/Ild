@@ -1,3 +1,4 @@
+using Microsoft.EntityFrameworkCore;
 using ILD.Core.Services.Remote;
 using ILD.WorkItemServer.Domain;
 using ILD.WorkItemServer.Dtos;
@@ -19,15 +20,13 @@ public sealed class FakeWorkItemServerClient : IWorkItemServerClient
 {
     private readonly IWorkItemService _svc;
     private readonly IWorkItemAttachmentService _attachments;
-    private readonly IWorkItemEditProposalService _proposals;
     private readonly WorkItemServerDbContext _db;
 
-    public FakeWorkItemServerClient(WorkItemServerDbContext db, IWorkItemService svc, IWorkItemAttachmentService attachments, IWorkItemEditProposalService proposals)
+    public FakeWorkItemServerClient(WorkItemServerDbContext db, IWorkItemService svc, IWorkItemAttachmentService attachments)
     {
         _db = db;
         _svc = svc;
         _attachments = attachments;
-        _proposals = proposals;
     }
 
     private static ILD.WorkItemServer.Domain.WorkItemStatus Map(RemoteWorkItemStatus s) => (ILD.WorkItemServer.Domain.WorkItemStatus)(int)s;
@@ -73,7 +72,6 @@ public sealed class FakeWorkItemServerClient : IWorkItemServerClient
         Ild = Convert<RemoteIldBlock>(dto.Ild),
         AiProviderOverride = (RemoteAiProviderOverrideMode)(int)dto.AiProviderOverride,
         AiProviderOverrideId = dto.AiProviderOverrideId,
-        PendingEditProposalCount = dto.PendingEditProposalCount,
     };
 
     public async Task<RemoteWorkItem> CreateAsync(WorkItemServerOptions opts, RemoteCreateWorkItemRequest req, WorkItemActor actor, CancellationToken ct = default)
@@ -142,11 +140,29 @@ public sealed class FakeWorkItemServerClient : IWorkItemServerClient
                 Priority = req.Priority,
                 AiProviderOverride = req.AiProviderOverride is { } mode ? (AiProviderOverrideMode)(int)mode : null,
                 AiProviderOverrideId = req.AiProviderOverrideId,
+                Reason = req.Reason,
+                AddDependencies = req.AddDependencies,
+                RemoveDependencies = req.RemoveDependencies,
+                Expected = req.Expected is not { } expected ? null : new ExpectedWorkItemDto
+                {
+                    Title = expected.Title,
+                    Description = expected.Description,
+                    Tags = expected.Tags,
+                    BranchNameOverride = expected.BranchNameOverride,
+                    BaseBranchOverride = expected.BaseBranchOverride,
+                    UseExistingBranch = expected.UseExistingBranch,
+                    LinkedIssueUrl = expected.LinkedIssueUrl,
+                    Dependencies = expected.Dependencies,
+                },
             }, ct);
         }
         catch (IldBlockConflictException)
         {
             throw new WorkItemIldConflictException(id);
+        }
+        catch (WorkItemFieldsConflictException)
+        {
+            throw new WorkItemEditConflictException(id);
         }
         return dto == null ? null : ToRemote(dto);
     }
@@ -282,111 +298,37 @@ public sealed class FakeWorkItemServerClient : IWorkItemServerClient
         => new(dto.Id, dto.FileName, dto.ContentType, dto.SizeBytes, dto.CreatedAt);
 
 
-    /// <summary>
-    /// Mirrors the HTTP client's mapping of the server's answers: 404 for an
-    /// unknown item, 400 for an invalid proposal and 409 past the pending cap,
-    /// each carrying the server's reason.
-    /// </summary>
-    public async Task<ILD.Core.Services.Remote.EditProposalCreateResult> CreateEditProposalAsync(WorkItemServerOptions opts, string workItemId, RemoteCreateEditProposalRequest req, WorkItemActor actor, CancellationToken ct = default)
+    /// <summary>Set to make the handover answer fail as an unreachable server does.</summary>
+    public bool HandoverUnreachable { get; set; }
+
+    public async Task<IReadOnlyList<RemoteEditRequestHandover>> ListEditRequestHandoverAsync(WorkItemServerOptions opts, CancellationToken ct = default)
     {
-        ActAs(actor);
-        var result = await _proposals.CreateAsync(workItemId, new CreateEditProposalRequest
+        if (HandoverUnreachable) throw new HttpRequestException("WorkItemServer unreachable");
+        var rows = await _db.EditRequestHandovers.AsNoTracking().OrderBy(h => h.CreatedAt).ToListAsync(ct);
+        return rows.Select(h => new RemoteEditRequestHandover
         {
-            Title = req.Title,
-            Description = req.Description,
-            Tags = req.Tags?.ToList(),
-            BranchNameOverride = req.BranchNameOverride,
-            BaseBranchOverride = req.BaseBranchOverride,
-            UseExistingBranch = req.UseExistingBranch,
-            LinkedIssueUrl = req.LinkedIssueUrl,
-            AddDependencies = req.AddDependencies?.ToList(),
-            RemoveDependencies = req.RemoveDependencies?.ToList(),
-            Rationale = req.Rationale,
-            CreatedByLoopRunId = req.CreatedByLoopRunId,
-            CreatedByChatSessionId = req.CreatedByChatSessionId,
-            CreatedByExternalGrantId = req.CreatedByExternalGrantId,
-            CreatedByRunNodeId = req.CreatedByRunNodeId,
-            ChatReplySequence = req.ChatReplySequence,
-        }, ct);
-        return new ILD.Core.Services.Remote.EditProposalCreateResult(
-            (ILD.Core.Services.Remote.EditProposalCreateOutcome)(int)result.Outcome,
-            result.Error,
-            result.Proposal is null ? null : ToRemote(result.Proposal));
+            Id = h.Id,
+            WorkItemId = h.WorkItemId,
+            State = h.State,
+            Payload = System.Text.Json.JsonDocument.Parse(h.Payload).RootElement.Clone(),
+            Snapshot = h.Snapshot is null ? default : System.Text.Json.JsonDocument.Parse(h.Snapshot).RootElement.Clone(),
+            RequesterKind = h.RequesterKind,
+            RequesterId = h.RequesterId,
+            RunNodeId = h.RunNodeId,
+            ChatReplySequence = h.ChatReplySequence,
+            Reason = h.Reason,
+            CreatedAt = h.CreatedAt,
+            DecidedAt = h.DecidedAt,
+            DecisionDeliveredAt = h.DecisionDeliveredAt,
+        }).ToList();
     }
 
-    public async Task<IReadOnlyList<RemoteWorkItemEditProposal>?> ListEditProposalsAsync(WorkItemServerOptions opts, string workItemId, CancellationToken ct = default)
-        => (await _proposals.ListForItemAsync(workItemId, ct))?.Select(ToRemote).ToList();
-
-    public async Task<IReadOnlyList<RemoteWorkItemEditProposal>> QueryEditProposalsAsync(WorkItemServerOptions opts, RemoteEditProposalQuery query, CancellationToken ct = default)
-        => (await _proposals.ListAsync(
-                query.Status is { } status ? (WorkItemEditProposalStatus)(int)status : null,
-                query.CreatedByChatSessionId,
-                query.CreatedByExternalGrantId,
-                query.UndeliveredOnly,
-                query.CreatedByLoopRunIds,
-                ct))
-            .Select(ToRemote).ToList();
-
-    public async Task<ILD.Core.Services.Remote.EditProposalDecisionResult> ApproveEditProposalAsync(WorkItemServerOptions opts, string workItemId, Guid proposalId, WorkItemActor actor, CancellationToken ct = default)
+    public async Task AcknowledgeEditRequestHandoverAsync(WorkItemServerOptions opts, IReadOnlyList<Guid> ids, WorkItemActor actor, CancellationToken ct = default)
     {
-        ActAs(actor);
-        return ToRemote(await _proposals.ApproveAsync(workItemId, proposalId, ct));
+        if (HandoverUnreachable) throw new HttpRequestException("WorkItemServer unreachable");
+        var list = ids.ToList();
+        await _db.EditRequestHandovers.Where(h => list.Contains(h.Id)).ExecuteDeleteAsync(ct);
     }
-
-    /// <summary>The server refuses an over-long reason with a 400, which the HTTP client throws on.</summary>
-    public async Task<ILD.Core.Services.Remote.EditProposalDecisionResult> RejectEditProposalAsync(WorkItemServerOptions opts, string workItemId, Guid proposalId, string? reason, WorkItemActor actor, CancellationToken ct = default)
-    {
-        ActAs(actor);
-        if (reason?.Trim().Length > WorkItemEditProposalService.MaxRejectionReasonLength)
-            throw new HttpRequestException("The reject was refused: 400 Bad Request.", null, System.Net.HttpStatusCode.BadRequest);
-        return ToRemote(await _proposals.RejectAsync(workItemId, proposalId, reason, ct));
-    }
-
-    public Task MarkEditProposalDecisionsDeliveredAsync(WorkItemServerOptions opts, IReadOnlyList<Guid> proposalIds, WorkItemActor actor, CancellationToken ct = default)
-    {
-        ActAs(actor);
-        return _proposals.MarkDecisionsDeliveredAsync(proposalIds, ct);
-    }
-
-    private static ILD.Core.Services.Remote.EditProposalDecisionResult ToRemote(ILD.WorkItemServer.Services.EditProposalDecisionResult result)
-        => new(
-            (ILD.Core.Services.Remote.EditProposalDecisionOutcome)(int)result.Outcome,
-            result.Proposal is null ? null : ToRemote(result.Proposal),
-            result.WorkItem is null ? null : ToRemote(result.WorkItem));
-
-    private static RemoteWorkItemEditProposal ToRemote(WorkItemEditProposalDto dto) => new()
-    {
-        Id = dto.Id,
-        WorkItemId = dto.WorkItemId,
-        Status = (RemoteEditProposalStatus)(int)dto.Status,
-        Proposed = ToRemote(dto.Proposed),
-        Snapshot = ToRemote(dto.Snapshot),
-        Rationale = dto.Rationale,
-        CreatedByLoopRunId = dto.CreatedByLoopRunId,
-        CreatedByChatSessionId = dto.CreatedByChatSessionId,
-        CreatedByExternalGrantId = dto.CreatedByExternalGrantId,
-        CreatedByRunNodeId = dto.CreatedByRunNodeId,
-        ChatReplySequence = dto.ChatReplySequence,
-        RejectionReason = dto.RejectionReason,
-        CreatedAt = dto.CreatedAt,
-        DecidedAt = dto.DecidedAt,
-    };
-
-    private static RemoteEditProposalFields ToRemote(EditProposalFieldsDto dto) => new()
-    {
-        Title = dto.Title,
-        Description = dto.Description,
-        Tags = dto.Tags,
-        BranchNameOverride = dto.BranchNameOverride,
-        BaseBranchOverride = dto.BaseBranchOverride,
-        UseExistingBranch = dto.UseExistingBranch,
-        LinkedIssueUrl = dto.LinkedIssueUrl,
-        AddDependencies = dto.AddDependencies?.Select(ToRemote).ToList(),
-        RemoveDependencies = dto.RemoveDependencies?.Select(ToRemote).ToList(),
-        Dependencies = dto.Dependencies,
-    };
-
-    private static RemoteEditProposalDependency ToRemote(EditProposalDependencyDto dto) => new() { Id = dto.Id, Title = dto.Title };
 
     public async Task<RemotePollResponse> PollAsync(WorkItemServerOptions opts, IReadOnlyList<string> activeIds, WorkItemActor actor, CancellationToken ct = default)
     {

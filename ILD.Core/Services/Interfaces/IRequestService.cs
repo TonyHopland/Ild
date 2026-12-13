@@ -37,7 +37,9 @@ public sealed record NewRequest(
     string? Snapshot,
     string RequesterKind,
     Guid RequesterId,
-    string? RequesterDetail);
+    string? RequesterDetail,
+    Guid? RunNodeId = null,
+    int? ChatReplySequence = null);
 
 /// <param name="Request">The stored request; null when the work item already has too many pending.</param>
 public sealed record RequestCreateResult(Request? Request);

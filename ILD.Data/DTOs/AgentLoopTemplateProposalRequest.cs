@@ -4,7 +4,7 @@ using ILD.Data.Entities;
 namespace ILD.Data.DTOs;
 
 /// <summary>
-/// Request body for <c>POST /api/v1/agent/loop-templates/proposals</c>: a whole
+/// Request body for <c>POST /api/v1/agent/loop-templates/requests</c>: a whole
 /// new <c>ild-loop-template/v2</c> document for a saved loop template, or an
 /// Edit List to make one from, against the version the agent read. Proposing saves nothing — a human saves
 /// or rejects each proposal.
@@ -24,6 +24,6 @@ public class AgentLoopTemplateProposalRequest
     public List<LoopTemplateEdit?>? Edits { get; set; }
 
     /// <summary>Why the agent proposes it, shown to the human deciding.</summary>
-    [StringLength(LoopTemplateProposal.MaxRationaleLength)]
+    [StringLength(Request.MaxRationaleLength)]
     public string? Rationale { get; set; }
 }

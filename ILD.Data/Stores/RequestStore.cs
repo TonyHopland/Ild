@@ -9,7 +9,6 @@ public sealed class RequestStore : IRequestStore
     /// <summary>Enough for a few requests from one requester arriving at once; each round lets one through.</summary>
     private const int MaxCreateAttempts = 3;
 
-    
 
     private readonly AppDbContext _db;
 
@@ -70,12 +69,35 @@ public sealed class RequestStore : IRequestStore
     public Task<Request?> GetAsync(Guid id, CancellationToken ct)
         => _db.Requests.AsNoTracking().FirstOrDefaultAsync(r => r.Id == id, ct);
 
+    public async Task ImportAsync(IReadOnlyList<Request> requests, CancellationToken ct)
+    {
+        foreach (var request in requests)
+        {
+            if (await _db.Requests.AnyAsync(r => r.Id == request.Id, ct))
+                continue;
+
+            _db.Requests.Add(request);
+            try
+            {
+                await _db.SaveChangesAsync(ct);
+            }
+            catch (DbUpdateException ex) when (DbErrors.IsUniqueViolation(ex))
+            {
+                request.State = RequestStates.Stale;
+                request.Reason = Request.SupersededReason;
+                request.DecidedAt ??= DateTime.UtcNow;
+                await _db.SaveChangesAsync(ct);
+            }
+        }
+    }
+
     public async Task<IReadOnlyList<Request>> ListAsync(RequestQuery query, CancellationToken ct)
     {
         var requests = _db.Requests.AsNoTracking();
         if (query.WorkItemId is { } workItemId) requests = requests.Where(r => r.WorkItemId == workItemId);
         if (query.RequesterKind is { } requesterKind) requests = requests.Where(r => r.RequesterKind == requesterKind);
         if (query.RequesterId is { } requesterId) requests = requests.Where(r => r.RequesterId == requesterId);
+        if (query.RequesterIds is { } requesterIds) requests = requests.Where(r => requesterIds.Contains(r.RequesterId));
         if (query.State is { } state) requests = requests.Where(r => r.State == state);
         if (query.Kind is { } kind) requests = requests.Where(r => r.Kind == kind);
         return await requests.OrderByDescending(r => r.CreatedAt).ThenByDescending(r => r.Id).ToListAsync(ct);

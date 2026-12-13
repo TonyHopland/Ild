@@ -126,12 +126,12 @@ public sealed class WorkItemTools
         string? rationale = null)
     {
         var body = new { title, description, tags, branchNameOverride, baseBranchOverride, useExistingBranch, addDependencies, removeDependencies, issueUrl, rationale };
-        return _ild.PostJsonAsync($"api/v1/agent/workitems/{Uri.EscapeDataString(id)}/edit-proposals", body);
+        return _ild.PostJsonAsync($"api/v1/agent/workitems/{Uri.EscapeDataString(id)}/edit-requests", body);
     }
 
     [McpServerTool(Name = "list_workitem_edit_proposals")]
-    [Description("List the edit proposals on a work item, newest first: each one's status (Pending, Approved, Rejected or Stale), the proposed and snapshot values, and a rejection's reason. Read-only — only a human can approve or reject a proposal.")]
+    [Description("List the edit requests THIS session made on a work item, newest first: each one's state (pending, approved, rejected, stale or withdrawn), the proposed and snapshot values, and a rejection's reason. Read-only — only a human can approve or reject a request.")]
     public Task<string> ListWorkItemEditProposals(
         [Description("Work item GUID.")] string id)
-        => _ild.GetRawAsync($"api/v1/agent/workitems/{Uri.EscapeDataString(id)}/edit-proposals");
+        => _ild.GetRawAsync($"api/v1/agent/requests?kind=workItemEdit&workItemId={Uri.EscapeDataString(id)}");
 }

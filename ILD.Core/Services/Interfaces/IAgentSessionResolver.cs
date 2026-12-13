@@ -48,35 +48,7 @@ public sealed record ProposerResolution(ProposerOutcome Outcome, AgentProposer? 
 /// What every proposal carries about where it came from: its session, the step the run was at and the chat reply it follows.
 /// </summary>
 public sealed record ProposalStamp(
-    Guid? RunId, Guid? ChatSessionId, Guid? GrantId, Guid? RunNodeId, int? ChatReplySequence)
-{
-    public void ApplyTo(GlobalVariableProposal proposal)
-    {
-        proposal.CreatedByLoopRunId = RunId;
-        proposal.CreatedByChatSessionId = ChatSessionId;
-        proposal.CreatedByExternalGrantId = GrantId;
-        proposal.CreatedByRunNodeId = RunNodeId;
-        proposal.ChatReplySequence = ChatReplySequence;
-    }
-
-    public void ApplyTo(LoopTemplateProposal proposal)
-    {
-        proposal.CreatedByLoopRunId = RunId;
-        proposal.CreatedByChatSessionId = ChatSessionId;
-        proposal.CreatedByExternalGrantId = GrantId;
-        proposal.CreatedByRunNodeId = RunNodeId;
-        proposal.ChatReplySequence = ChatReplySequence;
-    }
-
-    public void ApplyTo(RemoteCreateEditProposalRequest request)
-    {
-        request.CreatedByLoopRunId = RunId;
-        request.CreatedByChatSessionId = ChatSessionId;
-        request.CreatedByExternalGrantId = GrantId;
-        request.CreatedByRunNodeId = RunNodeId;
-        request.ChatReplySequence = ChatReplySequence;
-    }
-}
+    Guid? RunId, Guid? ChatSessionId, Guid? GrantId, Guid? RunNodeId, int? ChatReplySequence);
 
 /// <summary>
 /// Who the caller of the agent API is, what it owns and what it may reach.

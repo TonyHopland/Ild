@@ -21,7 +21,7 @@ public sealed class WorkItemServerDbContext : DbContext
 
     public DbSet<WorkItemAttachment> WorkItemAttachments => Set<WorkItemAttachment>();
 
-    public DbSet<WorkItemEditProposal> WorkItemEditProposals => Set<WorkItemEditProposal>();
+    public DbSet<EditRequestHandover> EditRequestHandovers => Set<EditRequestHandover>();
 
     public DbSet<WorkItemHistoryEntry> WorkItemHistoryEntries => Set<WorkItemHistoryEntry>();
 
@@ -211,20 +211,12 @@ public sealed class WorkItemServerDbContext : DbContext
                 .OnDelete(DeleteBehavior.Cascade);
         });
 
-        modelBuilder.Entity<WorkItemEditProposal>(b =>
+        modelBuilder.Entity<EditRequestHandover>(b =>
         {
-            b.HasKey(p => p.Id);
-            b.HasIndex(p => new { p.WorkItemId, p.Status });
-            b.HasIndex(p => p.CreatedByChatSessionId);
-            b.HasIndex(p => p.CreatedByExternalGrantId);
-            b.Property(p => p.Status).HasConversion<int>();
-            b.Property(p => p.ProposedDescription).HasColumnType("text");
-            b.Property(p => p.SnapshotDescription).HasColumnType("text");
-            // Deleting a work item never loads its proposals either.
-            b.HasOne<WorkItem>()
-                .WithMany()
-                .HasForeignKey(p => p.WorkItemId)
-                .OnDelete(DeleteBehavior.Cascade);
+            b.ToTable("EditRequestHandover");
+            b.HasKey(h => h.Id);
+            b.Property(h => h.Payload).HasColumnType("text");
+            b.Property(h => h.Snapshot).HasColumnType("text");
         });
 
         modelBuilder.Entity<WorkItemHistoryEntry>(b =>

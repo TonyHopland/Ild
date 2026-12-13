@@ -33,7 +33,7 @@ public class GlobalVariableProposalToolsTests
         }, """{"id":"gp-1","name":"review_rules","status":"Pending"}""");
 
         Assert.Equal(HttpMethod.Post, request.Method);
-        Assert.Equal($"{McpToolInvoker.BaseAddress}api/v1/agent/global-variables/proposals", request.RequestUri!.ToString());
+        Assert.Equal($"{McpToolInvoker.BaseAddress}api/v1/agent/global-variables/requests", request.RequestUri!.ToString());
         var json = JsonDocument.Parse(body!).RootElement;
         Assert.Equal("review_rules", json.GetProperty("name").GetString());
         Assert.Equal("Keep it short.\nName the file.", json.GetProperty("value").GetString());
@@ -48,7 +48,7 @@ public class GlobalVariableProposalToolsTests
             """[{"id":"gp-1","status":"Rejected","rejectionReason":"Too vague."}]""");
 
         Assert.Equal(HttpMethod.Get, request.Method);
-        Assert.Equal($"{McpToolInvoker.BaseAddress}api/v1/agent/global-variables/proposals", request.RequestUri!.ToString());
+        Assert.Equal($"{McpToolInvoker.BaseAddress}api/v1/agent/requests?kind=globalVariable", request.RequestUri!.ToString());
         Assert.Contains("Too vague.", result);
     }
 

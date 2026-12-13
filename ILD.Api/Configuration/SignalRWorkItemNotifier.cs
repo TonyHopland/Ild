@@ -45,22 +45,6 @@ public class SignalRWorkItemNotifier : IWorkItemNotifier
         => _hub.Clients.Group(WorkItemGroup)
             .SendAsync("WorkItemBoardReordered", new WorkItemBoardReorderedPayload(workItemId));
 
-    public Task WorkItemEditProposalsChangedAsync(string workItemId)
-        => _hub.Clients.Group(WorkItemGroup)
-            .SendAsync("WorkItemEditProposalsChanged", new WorkItemEditProposalsChangedPayload(workItemId));
-
-    public Task GlobalVariableProposalsChangedAsync(string name)
-        => _hub.Clients.Group(WorkItemGroup)
-            .SendAsync("GlobalVariableProposalsChanged", new GlobalVariableProposalsChangedPayload(name));
-
-    public Task LoopTemplateProposalsChangedAsync(Guid templateId)
-        => _hub.Clients.Group(WorkItemGroup)
-            .SendAsync("LoopTemplateProposalsChanged", new LoopTemplateProposalsChangedPayload(templateId));
-
-    public Task HumanInputProposalsChangedAsync(string workItemId)
-        => _hub.Clients.Group(WorkItemGroup)
-            .SendAsync("HumanInputProposalsChanged", new HumanInputProposalsChangedPayload(workItemId));
-
     public Task RequestCreatedAsync(Guid requestId, string kind, string? workItemId)
         => _hub.Clients.Group(WorkItemGroup)
             .SendAsync("RequestCreated", new RequestCreatedPayload(requestId, kind, workItemId));

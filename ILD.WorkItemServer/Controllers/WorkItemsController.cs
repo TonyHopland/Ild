@@ -64,7 +64,7 @@ public sealed class WorkItemsController : ControllerBase
             var dto = await _svc.UpdateAsync(id, req, ct);
             return dto == null ? NotFound() : Ok(dto);
         }
-        catch (IldBlockConflictException ex)
+        catch (Exception ex) when (ex is IldBlockConflictException or WorkItemFieldsConflictException)
         {
             return Conflict(new { error = ex.Message });
         }

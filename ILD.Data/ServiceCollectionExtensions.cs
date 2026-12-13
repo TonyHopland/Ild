@@ -28,9 +28,6 @@ public static class ServiceCollectionExtensions
         services.AddScoped<INetworkForwardStore, Stores.NetworkForwardStore>();
         services.AddScoped<IPackageFeedStore, Stores.PackageFeedStore>();
         services.AddScoped<IGlobalVariableStore, Stores.GlobalVariableStore>();
-        services.AddScoped<IGlobalVariableProposalStore, Stores.GlobalVariableProposalStore>();
-        services.AddScoped<ILoopTemplateProposalStore, Stores.LoopTemplateProposalStore>();
-        services.AddScoped<IHumanInputProposalStore, Stores.HumanInputProposalStore>();
         services.AddScoped<IRequestStore, Stores.RequestStore>();
         services.AddScoped<IAgentAttachmentStore, Stores.AgentAttachmentStore>();
         services.AddScoped<ICheckExecutionStore, Stores.CheckExecutionStore>();

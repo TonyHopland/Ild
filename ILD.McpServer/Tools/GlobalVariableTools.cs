@@ -27,10 +27,10 @@ public sealed class GlobalVariableTools
         [Description("Variable name: a letter, then letters/digits/underscores (e.g. review_rules). Matched ignoring case.")] string name,
         [Description("The complete new text of the variable. May be empty.")] string value,
         [Description("Why the variable should say this (up to 2000 chars), shown to the human deciding.")] string rationale)
-        => _ild.PostJsonAsync("api/v1/agent/global-variables/proposals", new { name, value, rationale });
+        => _ild.PostJsonAsync("api/v1/agent/global-variables/requests", new { name, value, rationale });
 
     [McpServerTool(Name = "list_global_variable_proposals")]
-    [Description("List the global variable suggestions THIS session made, newest first: each one's name, suggested value, rationale, status (Pending, Approved, Rejected, Stale or Superseded) and a rejection's reason. Read-only — only a human can approve or reject a suggestion.")]
+    [Description("List the global variable suggestions THIS session made, newest first: each one's name, suggested value, rationale, state (pending, approved, rejected, stale or withdrawn) and a rejection's reason. Read-only — only a human can approve or reject a suggestion.")]
     public Task<string> ListGlobalVariableProposals()
-        => _ild.GetRawAsync("api/v1/agent/global-variables/proposals");
+        => _ild.GetRawAsync("api/v1/agent/requests?kind=globalVariable");
 }

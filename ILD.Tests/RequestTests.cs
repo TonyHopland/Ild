@@ -35,7 +35,8 @@ public sealed class RequestTests : IDisposable
         _feed.Setup(f => f.PublishAsync(It.IsAny<WorkItemChange>())).Callback<WorkItemChange>(_published.Add).Returns(Task.CompletedTask);
         _store = new RequestStore(_db.Context);
         _events = new RequestEvents(_store, _notifier.Object, _feed.Object);
-        _service = new RequestService(_store, _events, _manager.Object, _tracker.Object);
+        _service = new RequestService(
+            _store, _events, _manager.Object, _tracker.Object, new Mock<IGlobalVariableStore>().Object, new Mock<ILoopTemplateManager>().Object, new Mock<ILoopRunStore>().Object);
     }
 
     public void Dispose() => _db.Dispose();

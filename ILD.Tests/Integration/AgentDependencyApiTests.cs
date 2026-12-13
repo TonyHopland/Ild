@@ -332,7 +332,7 @@ public class AgentDependencyApiTests : IClassFixture<AgentDependencyApiTests.Hos
     // -- Proposed changes on any item --------------------------------------------
 
     private static Task<HttpResponseMessage> ProposeAsync(HttpClient agent, string itemId, object body)
-        => agent.PostAsJsonAsync($"/api/v1/agent/workitems/{itemId}/edit-proposals", body, Ct);
+        => agent.PostAsJsonAsync($"/api/v1/agent/workitems/{itemId}/edit-requests", body, Ct);
 
     private static async Task<string> ProposeOkAsync(HttpClient agent, string itemId, object body)
     {
@@ -343,7 +343,7 @@ public class AgentDependencyApiTests : IClassFixture<AgentDependencyApiTests.Hos
 
     private static async Task<JsonElement[]> ListAsHumanAsync(Host host, string itemId)
     {
-        var resp = await host.Human.GetAsync($"/api/v1/workitems/{itemId}/edit-proposals", Ct);
+        var resp = await host.Human.GetAsync($"/api/v1/requests?workItemId={itemId}&kind=workItemEdit", Ct);
         Assert.Equal(HttpStatusCode.OK, resp.StatusCode);
         return (await ReadJsonAsync(resp)).EnumerateArray().ToArray();
     }
@@ -352,15 +352,19 @@ public class AgentDependencyApiTests : IClassFixture<AgentDependencyApiTests.Hos
         => Assert.Single(await ListAsHumanAsync(host, itemId), p => p.GetProperty("id").GetString() == proposalId);
 
     private static async Task<string> ProposalStatusAsync(Host host, string itemId, string proposalId)
-        => (await ReadProposalAsync(host, itemId, proposalId)).GetProperty("status").GetString()!;
+        => (await ReadProposalAsync(host, itemId, proposalId)).GetProperty("state").GetString()!;
 
     private static Task<HttpResponseMessage> ApproveAsync(Host host, string itemId, string proposalId)
-        => host.Human.PostAsync($"/api/v1/workitems/{itemId}/edit-proposals/{proposalId}/approve", null, Ct);
+        => host.Human.PostAsync($"/api/v1/requests/{proposalId}/approve", null, Ct);
 
-    private static (string Id, string? Title)[] NamedItems(JsonElement fields, string property)
-        => fields.GetProperty(property).EnumerateArray()
-            .Select(d => (d.GetProperty("id").GetString()!, IsNullOrAbsent(d, "title") ? null : d.GetProperty("title").GetString()))
+    /// <summary>The dependencies a request adds or removes, with the titles the view reads for them; null for an item that is gone.</summary>
+    private static (string Id, string? Title)[] NamedItems(JsonElement request, string property)
+    {
+        var titles = request.GetProperty("details").GetProperty("dependencyTitles");
+        return request.GetProperty("payload").GetProperty(property).EnumerateArray()
+            .Select(d => (d.GetString()!, titles.TryGetProperty(d.GetString()!, out var title) && title.ValueKind == JsonValueKind.String ? title.GetString() : null))
             .ToArray();
+    }
 
     private static string[] Ids(JsonElement array)
         => array.EnumerateArray().Select(e => e.GetString()!).ToArray();
@@ -374,7 +378,7 @@ public class AgentDependencyApiTests : IClassFixture<AgentDependencyApiTests.Hos
         var added = await CreateHumanItemAsync(host, "Chat tab");
         await HumanAddsAsync(host, itemId, dropped);
         var agent = host.Agent(runId: await SeedRunAsync(host.Factory));
-        var otherPending = await ProposeOkAsync(agent, itemId, new { title = "Another proposal" });
+        var otherPending = await ProposeOkAsync(host.Agent(runId: await SeedRunAsync(host.Factory)), itemId, new { title = "Another proposal" });
 
         var proposalId = await ProposeOkAsync(agent, itemId, new
         {
@@ -387,25 +391,28 @@ public class AgentDependencyApiTests : IClassFixture<AgentDependencyApiTests.Hos
         Assert.Equal(2, (await GetItemAsync(host, itemId)).GetProperty("pendingEditProposalCount").GetInt32());
 
         var asHuman = await ReadProposalAsync(host, itemId, proposalId);
-        var agentList = await agent.GetAsync($"/api/v1/agent/workitems/{itemId}/edit-proposals", Ct);
+        var agentList = await agent.GetAsync($"/api/v1/agent/requests?kind=workItemEdit&workItemId={itemId}", Ct);
         Assert.Equal(HttpStatusCode.OK, agentList.StatusCode);
         var asAgent = Assert.Single((await ReadJsonAsync(agentList)).EnumerateArray(), p => p.GetProperty("id").GetString() == proposalId);
+        // The person's read names the dependencies; the agent's own read carries their ids.
+        Assert.Equal(new[] { (added, (string?)"Chat tab") }, NamedItems(asHuman, "addDependencies"));
+        Assert.Equal(new[] { (dropped, (string?)"Dropped dependency") }, NamedItems(asHuman, "removeDependencies"));
         foreach (var read in new[] { asHuman, asAgent })
         {
-            Assert.Equal(new[] { (added, (string?)"Chat tab") }, NamedItems(read.GetProperty("proposed"), "addDependencies"));
-            Assert.Equal(new[] { (dropped, (string?)"Dropped dependency") }, NamedItems(read.GetProperty("proposed"), "removeDependencies"));
+            Assert.Equal(new[] { added }, Ids(read.GetProperty("payload").GetProperty("addDependencies")));
+            Assert.Equal(new[] { dropped }, Ids(read.GetProperty("payload").GetProperty("removeDependencies")));
             Assert.Equal(new[] { dropped }, Ids(read.GetProperty("snapshot").GetProperty("dependencies")));
         }
 
         var resp = await ApproveAsync(host, itemId, proposalId);
 
         Assert.Equal(HttpStatusCode.OK, resp.StatusCode);
-        var decided = (await ReadJsonAsync(resp)).GetProperty("proposal");
-        Assert.Equal("Approved", decided.GetProperty("status").GetString());
-        Assert.Equal(new[] { (added, (string?)"Chat tab") }, NamedItems(decided.GetProperty("proposed"), "addDependencies"));
+        var decided = await ReadJsonAsync(resp);
+        Assert.Equal("approved", decided.GetProperty("state").GetString());
+        Assert.Equal(new[] { (added, (string?)"Chat tab") }, NamedItems(decided, "addDependencies"));
         Assert.Equal(new[] { added }, await host.StoredDependenciesAsync(itemId));
         Assert.Equal("Human's item", (await GetItemAsync(host, itemId)).GetProperty("title").GetString());
-        Assert.Equal("Stale", await ProposalStatusAsync(host, itemId, otherPending));
+        Assert.Equal("stale", await ProposalStatusAsync(host, itemId, otherPending));
     }
 
     [Fact]
@@ -423,9 +430,9 @@ public class AgentDependencyApiTests : IClassFixture<AgentDependencyApiTests.Hos
         var resp = await ApproveAsync(host, itemId, proposalId);
 
         Assert.Equal(HttpStatusCode.Conflict, resp.StatusCode);
-        Assert.Equal("Stale", (await ReadJsonAsync(resp)).GetProperty("proposal").GetProperty("status").GetString());
+        Assert.Equal("stale", (await ReadJsonAsync(resp)).GetProperty("request").GetProperty("state").GetString());
         Assert.Equal(new[] { dropped, humanAdded }.Order(), (await host.StoredDependenciesAsync(itemId)).Order());
-        Assert.Equal("Stale", await ProposalStatusAsync(host, itemId, proposalId));
+        Assert.Equal("stale", await ProposalStatusAsync(host, itemId, proposalId));
     }
 
     [Fact]
@@ -457,11 +464,11 @@ public class AgentDependencyApiTests : IClassFixture<AgentDependencyApiTests.Hos
 
         var refused = await ApproveAsync(host, itemId, proposalId);
 
-        Assert.Equal(HttpStatusCode.UnprocessableEntity, refused.StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, refused.StatusCode);
         var body = await ReadJsonAsync(refused);
         Assert.Contains("cycle", body.GetProperty("error").GetString(), StringComparison.OrdinalIgnoreCase);
-        Assert.Equal("Pending", body.GetProperty("proposal").GetProperty("status").GetString());
-        Assert.Equal("Pending", await ProposalStatusAsync(host, itemId, proposalId));
+        Assert.Equal("pending", body.GetProperty("request").GetProperty("state").GetString());
+        Assert.Equal("pending", await ProposalStatusAsync(host, itemId, proposalId));
         Assert.Empty(await host.StoredDependenciesAsync(itemId));
 
         var humanAdded = await CreateHumanItemAsync(host, "Added by a human");
@@ -470,7 +477,7 @@ public class AgentDependencyApiTests : IClassFixture<AgentDependencyApiTests.Hos
         var stale = await ApproveAsync(host, itemId, proposalId);
 
         Assert.Equal(HttpStatusCode.Conflict, stale.StatusCode);
-        Assert.Equal("Stale", await ProposalStatusAsync(host, itemId, proposalId));
+        Assert.Equal("stale", await ProposalStatusAsync(host, itemId, proposalId));
         Assert.Equal(new[] { humanAdded }, await host.StoredDependenciesAsync(itemId));
     }
 
@@ -485,16 +492,16 @@ public class AgentDependencyApiTests : IClassFixture<AgentDependencyApiTests.Hos
             new { addDependencies = new[] { kept, deleted } });
         (await host.Human.DeleteAsync($"/api/v1/workitems/{deleted}", Ct)).EnsureSuccessStatusCode();
 
-        var proposed = (await ReadProposalAsync(host, itemId, proposalId)).GetProperty("proposed");
-        Assert.Equal(new[] { (kept, (string?)"Kept item"), (deleted, (string?)null) }, NamedItems(proposed, "addDependencies"));
+        var proposedRead = await ReadProposalAsync(host, itemId, proposalId);
+        Assert.Equal(new[] { (kept, (string?)"Kept item"), (deleted, (string?)null) }, NamedItems(proposedRead, "addDependencies"));
 
         var resp = await ApproveAsync(host, itemId, proposalId);
 
-        Assert.Equal(HttpStatusCode.UnprocessableEntity, resp.StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, resp.StatusCode);
         var body = await ReadJsonAsync(resp);
         Assert.Contains(deleted, body.GetProperty("error").GetString());
-        Assert.Equal("Pending", body.GetProperty("proposal").GetProperty("status").GetString());
-        Assert.Equal("Pending", await ProposalStatusAsync(host, itemId, proposalId));
+        Assert.Equal("pending", body.GetProperty("request").GetProperty("state").GetString());
+        Assert.Equal("pending", await ProposalStatusAsync(host, itemId, proposalId));
         Assert.Empty(await host.StoredDependenciesAsync(itemId));
     }
 

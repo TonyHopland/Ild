@@ -29,12 +29,12 @@ public sealed class LoopTemplateProposalTools
         [Description("Why the loop should change this way (up to 2000 chars), shown to the human deciding.")] string rationale,
         [Description("The edits to make, in order, to the latest version (an Edit List). Use this for most changes; omit document.")] LoopTemplateEdit[]? edits = null,
         [Description("The complete proposed ild-loop-template/v2 document, as JSON text, for a rewrite only; omit edits.")] string? document = null)
-        => _ild.PostJsonAsync("api/v1/agent/loop-templates/proposals", new { nameOrId, baseVersion, document, edits, rationale });
+        => _ild.PostJsonAsync("api/v1/agent/loop-templates/requests", new { nameOrId, baseVersion, document, edits, rationale });
 
     [McpServerTool(Name = "list_loop_template_proposals")]
-    [Description("List the loop template proposals THIS session made, newest first: each one's template, base version, rationale, how many edits an Edit List proposal had (editCount; null for a whole document), status (Pending, Applied, Rejected, Stale or Superseded), whether an Applied one was saved as proposed or edited first (editedBeforeSave) and the version it became (appliedVersion), and a rejection's reason. Stale means the template got a newer version first and nothing was saved. Read-only — only a human can save or reject a proposal.")]
+    [Description("List the loop template proposals THIS session made, newest first: each one's template, base version, rationale, state (pending, approved, rejected, stale or withdrawn), the version an approved one became (outcome, which says when it was edited before saving), and a rejection's reason. Stale means the template got a newer version first and nothing was saved. Read-only — only a human can save or reject a proposal.")]
     public Task<string> ListLoopTemplateProposals()
-        => _ild.GetRawAsync("api/v1/agent/loop-templates/proposals");
+        => _ild.GetRawAsync("api/v1/agent/requests?kind=loopTemplate");
 }
 
 /// <summary>

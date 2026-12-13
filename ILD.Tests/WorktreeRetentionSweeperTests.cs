@@ -213,32 +213,6 @@ public class WorktreeRetentionSweeperTests
     }
 
     [Fact]
-    public async Task Sweep_keeps_run_row_when_its_pending_proposals_cannot_be_withdrawn_so_next_sweep_retries()
-    {
-        using var db = new TestDb();
-        var (version, _) = SeedTemplate(db);
-        var workItemId = Guid.NewGuid().ToString();
-        var run = SeedRun(db, version.Id, workItemId, LoopRunStatus.Completed,
-            completedAt: DateTime.UtcNow.AddDays(-40),
-            worktree: "/tmp/wt/proposer", branch: "ild/wi-x-run-proposer");
-
-        var workItems = WorkItemsReturning(workItemId, RemoteWorkItemStatus.Done);
-        workItems.Setup(x => x.WithdrawPendingProposalsOfRunAsync(It.IsAny<WorkItemActor>(), run.Id, It.IsAny<CancellationToken>()))
-            .ThrowsAsync(new HttpRequestException("Connection refused (workitem-server:8081)"));
-
-        await BuildSweeper(db, workItems.Object, ReclaimerReturning(true).Object, retentionDays: 30).SweepOnceAsync(CancellationToken.None);
-
-        Assert.NotNull(await db.LoopRuns.GetByIdAsync(run.Id));
-
-        workItems.Setup(x => x.WithdrawPendingProposalsOfRunAsync(It.IsAny<WorkItemActor>(), run.Id, It.IsAny<CancellationToken>()))
-            .Returns(Task.CompletedTask);
-        await BuildSweeper(db, workItems.Object, ReclaimerReturning(true).Object, retentionDays: 30).SweepOnceAsync(CancellationToken.None);
-
-        Assert.Null(await db.LoopRuns.GetByIdAsync(run.Id));
-        workItems.Verify(x => x.WithdrawPendingProposalsOfRunAsync(It.IsAny<WorkItemActor>(), run.Id, It.IsAny<CancellationToken>()), Times.Exactly(2));
-    }
-
-    [Fact]
     public async Task Sweep_rereads_each_run_from_the_database_so_a_pin_made_mid_pass_holds()
     {
         using var db = new TestDb();

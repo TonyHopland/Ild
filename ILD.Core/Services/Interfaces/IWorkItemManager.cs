@@ -1,4 +1,5 @@
 using ILD.Core.Services.Remote;
+using ILD.Data.Entities;
 
 namespace ILD.Core.Services.Interfaces;
 
@@ -276,75 +277,42 @@ public interface IWorkItemManager
     Task<bool> DeleteAttachmentAsync(WorkItemActor actor, string workItemId, Guid attachmentId, CancellationToken ct = default);
 
     /// <summary>
-    /// Propose an edit to any work item (a Work Item Edit Proposal). Nothing on
-    /// the item changes until a human approves it. The WorkItem server has the
-    /// last word on the proposal's limits, so a refusal is an outcome carrying
-    /// its reason.
-    /// </summary>
-    Task<EditProposalCreateResult> ProposeEditAsync(WorkItemActor actor, string workItemId, RemoteCreateEditProposalRequest request, CancellationToken ct = default);
-
-    /// <summary>The work item's edit proposals, newest first. Null when there is no such work item.</summary>
-    Task<IReadOnlyList<RemoteWorkItemEditProposal>?> ListEditProposalsAsync(string workItemId, CancellationToken ct = default);
-
-    /// <summary>Edit proposals across work items, newest first.</summary>
-    Task<IReadOnlyList<RemoteWorkItemEditProposal>> QueryEditProposalsAsync(RemoteEditProposalQuery query, CancellationToken ct = default);
-
-    /// <summary>
-    /// The edit proposals the work item's loop runs made, on any work item itself
-    /// included, newest first. The work item asked for them, so their decisions
-    /// are made from its Action tab.
-    /// </summary>
-    Task<IReadOnlyList<RemoteWorkItemEditProposal>> ListRequestedEditProposalsAsync(string workItemId, CancellationToken ct = default);
-
-    /// <summary>
     /// Delete the run row, as <see cref="ILD.Data.Stores.Interfaces.ILoopRunStore.DeleteAsync"/> does, and
-    /// mark the pending human input suggestions for its questions Stale. False when the run is not deleted.
+    /// make the pending answers to its questions stale. False when the run is not deleted.
     /// </summary>
     Task<bool> DeleteRunAsync(Guid runId);
 
     /// <summary>
-    /// Reject the loop run's still-pending edit proposals because the run is being
-    /// deleted; decided ones stay as they are. Nothing to do when no WorkItem
-    /// server is configured. Throws <see cref="HttpRequestException"/> when the
-    /// server cannot be reached, and the caller then keeps the run so it can retry.
+    /// Withdraw the loop run's still-pending edit requests because the run is being deleted; decided ones stay as
+    /// they are.
     /// </summary>
-    Task WithdrawPendingProposalsOfRunAsync(WorkItemActor actor, Guid runId, CancellationToken ct = default);
+    Task WithdrawPendingRequestsOfRunAsync(Guid runId, CancellationToken ct = default);
 
     /// <summary>
-    /// A human's approve: applies exactly the proposed fields if the item's
-    /// editable fields (and, for a proposal that changes them, its dependencies)
-    /// still equal the proposal's snapshot, atomically on the WorkItem server;
-    /// otherwise the proposal goes Stale and nothing changes. A proposal whose
-    /// item still matches but whose additions would now close a cycle or name a
-    /// missing item is <see cref="EditProposalDecisionOutcome.Refused"/>: nothing
-    /// changes and it stays Pending.
-    /// <para>
-    /// History records the applied change as <paramref name="approver"/>'s, naming
-    /// the proposal and who proposed it, and the work item of a proposing loop run.
-    /// </para>
+    /// Applies a work item edit request exactly as asked if the item's fields (and, for an edit that changes them, its
+    /// dependencies) still equal <paramref name="expected"/>, atomically on the WorkItem server; otherwise nothing changes and
+    /// the outcome is <see cref="WorkItemEditOutcome.Conflict"/>. An edit whose item still matches but whose additions
+    /// would now close a cycle, name a missing item or link an issue the provider refuses is
+    /// <see cref="WorkItemEditOutcome.Refused"/>: nothing changes. History records the change as <paramref name="actor"/>'s.
     /// </summary>
-    Task<EditProposalApproval> ApproveEditProposalAsync(WorkItemActor approver, string workItemId, Guid proposalId, CancellationToken ct = default);
-
-    Task<EditProposalDecisionResult> RejectEditProposalAsync(WorkItemActor actor, string workItemId, Guid proposalId, string? reason, CancellationToken ct = default);
-
-    /// <summary>Record that the proposing chat has been told these decisions.</summary>
-    Task MarkEditProposalDecisionsDeliveredAsync(WorkItemActor actor, IReadOnlyList<Guid> proposalIds, CancellationToken ct = default);
+    Task<WorkItemEditResult> ApplyEditAsync(
+        WorkItemActor actor, string workItemId, RequestPayloads.WorkItemEdit edit, RequestPayloads.WorkItemEditSnapshot expected,
+        CancellationToken ct = default);
 }
 
-/// <summary>
-/// Outcome of <see cref="IWorkItemManager.ApproveEditProposalAsync"/>. An applied
-/// approve carries the updated item as a work item read shows it, built from what
-/// the approve itself returned: the edit has landed by then, so no further read of
-/// the WorkItem server may turn it into a reported failure.
-/// </summary>
-/// <param name="Proposal">The proposal as it now stands; null only for <see cref="EditProposalDecisionOutcome.NotFound"/>.</param>
-/// <param name="WorkItem">The updated item, for <see cref="EditProposalDecisionOutcome.Applied"/> only.</param>
-/// <param name="Error">Why it was refused, for <see cref="EditProposalDecisionOutcome.Refused"/> only.</param>
-public sealed record EditProposalApproval(
-    EditProposalDecisionOutcome Outcome,
-    RemoteWorkItemEditProposal? Proposal,
-    WorkItemView? WorkItem,
-    string? Error = null);
+public enum WorkItemEditOutcome
+{
+    Applied,
+
+    /// <summary>The item changed since the request was made, or no longer exists; nothing was applied.</summary>
+    Conflict,
+
+    /// <summary>The item matches but a part of the edit cannot be done now; nothing was applied and the request may be tried again.</summary>
+    Refused,
+}
+
+/// <param name="Error">Why nothing was applied.</param>
+public sealed record WorkItemEditResult(WorkItemEditOutcome Outcome, string? Error = null);
 
 /// <summary>
 /// Outcome of a <see cref="IWorkItemManager.MergePullRequestAsync"/> call.

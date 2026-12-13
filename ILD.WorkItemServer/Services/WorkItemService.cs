@@ -124,9 +124,8 @@ public sealed class WorkItemService : IWorkItemService
     }
 
     /// <summary>
-    /// The items as a read answers them: two extra projected queries for any
-    /// number of items, for the attachment metadata (never the bytes) and the
-    /// pending edit proposal counts. Deliberately not used by
+    /// The items as a read answers them: one extra projected query for any
+    /// number of items, for the attachment metadata (never the bytes). Deliberately not used by
     /// <see cref="PollAsync"/>, whose heartbeat carries every active and ready
     /// item and must stay bodiless.
     /// </summary>
@@ -134,13 +133,7 @@ public sealed class WorkItemService : IWorkItemService
     {
         var keys = items.Select(w => w.InternalId).ToList();
         var attachments = await AttachmentMetadata.ReadAsync(_db, keys, ct);
-        var pendingProposals = await PendingEditProposalCounts.ReadAsync(_db, keys, ct);
-        return items.Select(w =>
-        {
-            var dto = WorkItemMapper.ToDto(w, attachments[w.InternalId].ToList());
-            dto.PendingEditProposalCount = pendingProposals.GetValueOrDefault(w.InternalId);
-            return dto;
-        }).ToList();
+        return items.Select(w => WorkItemMapper.ToDto(w, attachments[w.InternalId].ToList())).ToList();
     }
 
     public async Task<IReadOnlyList<WorkItemDto>> ListAsync(WorkItemStatus? status, IReadOnlyList<string>? tags, CancellationToken ct = default)
@@ -183,7 +176,9 @@ public sealed class WorkItemService : IWorkItemService
         // A compare-and-set on the Ild block (ADR-0049): the row is written first, conditional on the stored
         // block being the expected one, so the write lock is held from the check until the commit and nothing
         // can change the block between them. Nothing else is written, nor any history, when it does not match.
-        await using var transaction = req.ExpectedIld != null || req.ExpectNoIld
+        // The same holds for the editable fields the request expects: they are compared in memory under that lock.
+        var conditional = req.ExpectedIld != null || req.ExpectNoIld;
+        await using var transaction = conditional || req.Expected != null
             ? await _db.Database.BeginTransactionAsync(ct)
             : null;
         if (transaction != null)
@@ -191,7 +186,7 @@ public sealed class WorkItemService : IWorkItemService
             var expected = req.ExpectNoIld ? null : WorkItemMapper.SerializeIld(req.ExpectedIld);
             var now = _clock.GetUtcNow().UtcDateTime;
             var matched = await _db.WorkItems
-                .Where(x => x.Id == id && x.IldJson == expected)
+                .Where(x => x.Id == id && (!conditional || x.IldJson == expected))
                 .ExecuteUpdateAsync(s => s.SetProperty(x => x.UpdatedAt, now), ct);
             if (matched == 0)
             {
@@ -202,6 +197,8 @@ public sealed class WorkItemService : IWorkItemService
 
         var w = await _db.WorkItems.FirstOrDefaultAsync(x => x.Id == id, ct);
         if (w == null) return null;
+        if (req.Expected != null && !Holds(w, req.Expected))
+            throw new WorkItemFieldsConflictException(id);
 
         if (req.Title != null) w.Title = req.Title;
         if (req.Description != null) w.Description = req.Description;
@@ -237,10 +234,28 @@ public sealed class WorkItemService : IWorkItemService
             w.UseExistingBranch = false;
         // Not retroactive either: a run pins the repository it was created on.
         if (req.RepositoryId != null) w.RepositoryId = req.RepositoryId;
+        if (req.AddDependencies != null || req.RemoveDependencies != null)
+        {
+            var dependencies = WorkItemMapper.ReadDependencies(w).Where(d => req.RemoveDependencies?.Contains(d) != true).ToList();
+            dependencies.AddRange((req.AddDependencies ?? []).Where(d => !dependencies.Contains(d)).Distinct());
+            WorkItemMapper.WriteDependencies(w, dependencies);
+        }
+        if (req.Reason != null) _db.SetHistoryReason(w, req.Reason);
         w.UpdatedAt = _clock.GetUtcNow().UtcDateTime;
         await _db.SaveChangesAsync(ct);
         if (transaction != null) await transaction.CommitAsync(ct);
         return (await WithDetailsAsync(new[] { w }, ct))[0];
+    }
+
+    /// <summary>Whether the item still has what an update expects it to: strings as a read shows them (blank is none), the dependencies as a set.</summary>
+    private static bool Holds(WorkItem w, ExpectedWorkItemDto expected)
+    {
+        static bool Same(string? a, string? b) => string.IsNullOrEmpty(a) ? string.IsNullOrEmpty(b) : a == b;
+        return Same(w.Title, expected.Title) && Same(w.Description, expected.Description)
+            && WorkItemMapper.ReadTags(w).SequenceEqual(expected.Tags ?? [])
+            && Same(w.BranchNameOverride, expected.BranchNameOverride) && Same(w.BaseBranchOverride, expected.BaseBranchOverride)
+            && w.UseExistingBranch == expected.UseExistingBranch && Same(w.LinkedIssueUrl, expected.LinkedIssueUrl)
+            && (expected.Dependencies == null || WorkItemMapper.ReadDependencies(w).ToHashSet().SetEquals(expected.Dependencies));
     }
 
     public async Task<bool> DeleteAsync(string id, CancellationToken ct = default)
@@ -774,6 +789,10 @@ public sealed class WorkItemService : IWorkItemService
         return history;
     }
 }
+
+/// <summary>An update expected the item's editable fields to be what they were and one was not, so nothing was written.</summary>
+public sealed class WorkItemFieldsConflictException(string workItemId)
+    : Exception($"Work item {workItemId} no longer has the values the update expected.");
 
 /// <summary>An update expected the item's Ild block to be one thing and it was another, so nothing was written.</summary>
 public sealed class IldBlockConflictException(string workItemId)

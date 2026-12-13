@@ -52,7 +52,7 @@ public sealed class IssueTools
         [Description("The work item whose linked issue to comment on.")] string workItemId,
         [Description("The comment text (markdown, up to 8192 chars), posted exactly as written.")] string body)
         => _ild.PostJsonAsync(
-            $"api/v1/agent/workitems/{Uri.EscapeDataString(workItemId)}/issue-comment-proposals",
+            $"api/v1/agent/workitems/{Uri.EscapeDataString(workItemId)}/issue-comment-requests",
             new { body });
 
     [McpServerTool(Name = "list_requests")]

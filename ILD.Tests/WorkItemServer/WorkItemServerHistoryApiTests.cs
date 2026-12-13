@@ -113,7 +113,7 @@ public sealed class WorkItemServerHistoryApiTests : IClassFixture<WorkItemServer
         { "POST", "/workitems/{id}/dependencies" },
         { "DELETE", "/workitems/{id}/dependencies/{dep}" },
         { "POST", "/workitems/{id}/pull-requests" },
-        { "POST", "/workitems/{id}/edit-proposals" },
+        { "PUT", "/workitems/{id}" },
         { "GET", "/workitems/poll?activeIds={id}" },
     };
 
@@ -131,7 +131,7 @@ public sealed class WorkItemServerHistoryApiTests : IClassFixture<WorkItemServer
             "/workitems/{id}/transition" => new { targetStatus = (int)ILD.WorkItemServer.Domain.WorkItemStatus.WorkQueue },
             "/workitems/{id}/dependencies" => new { dependencyId = dep },
             "/workitems/{id}/pull-requests" => new { url = "https://forge.example/acme/widgets/pulls/3" },
-            "/workitems/{id}/edit-proposals" => new { title = "Proposed", rationale = "clearer" },
+            "/workitems/{id}" => new { title = "Changed" },
             _ => null,
         };
 
@@ -301,18 +301,8 @@ public sealed class WorkItemServerHistoryApiTests : IClassFixture<WorkItemServer
         Assert.Equal(AttachmentUploadOutcome.Created, upload.Outcome);
         Assert.True(await _client.DeleteAttachmentAsync(_opts, item.Id, Assert.Single(upload.Created).Id, actor: actor, ct: Ct));
 
-        var approved = await _client.CreateEditProposalAsync(_opts, item.Id, new RemoteCreateEditProposalRequest { Title = "Approved title" }, actor: actor, ct: Ct);
-        var rejected = await _client.CreateEditProposalAsync(_opts, dep.Id, new RemoteCreateEditProposalRequest { Title = "Rejected title" }, actor: actor, ct: Ct);
-        Assert.Equal(EditProposalCreateOutcome.Created, approved.Outcome);
-        Assert.Equal(EditProposalCreateOutcome.Created, rejected.Outcome);
-        Assert.Equal(EditProposalDecisionOutcome.Applied,
-            (await _client.ApproveEditProposalAsync(_opts, item.Id, approved.Proposal!.Id, actor: actor, ct: Ct)).Outcome);
-        Assert.Equal(EditProposalDecisionOutcome.Rejected,
-            (await _client.RejectEditProposalAsync(_opts, dep.Id, rejected.Proposal!.Id, "not now", actor: actor, ct: Ct)).Outcome);
-        await _client.MarkEditProposalDecisionsDeliveredAsync(_opts, new[] { approved.Proposal.Id, rejected.Proposal.Id }, actor: actor, ct: Ct);
-
         Assert.True(await _client.DeleteAsync(_opts, dep.Id, actor: actor, ct: Ct));
-        Assert.Equal("Approved title", (await _client.GetAsync(_opts, item.Id, Ct))!.Title);
+        Assert.Equal("Item", (await _client.GetAsync(_opts, item.Id, Ct))!.Title);
     }
 
     [Fact]

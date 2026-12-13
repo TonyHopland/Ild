@@ -23,6 +23,6 @@ public sealed class HumanInputProposalTools
         [Description("The input or context to send with the output (up to 8192 chars). May be empty.")] string text,
         [Description("Why this is the answer (up to 2000 chars), shown to the human deciding.")] string rationale)
         => _ild.PostJsonAsync(
-            $"api/v1/agent/workitems/{Uri.EscapeDataString(workItemId)}/human-input-proposals",
+            $"api/v1/agent/workitems/{Uri.EscapeDataString(workItemId)}/human-input-requests",
             new { output, text, rationale });
 }
