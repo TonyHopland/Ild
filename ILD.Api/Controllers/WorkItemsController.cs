@@ -726,13 +726,31 @@ public class WorkItemsController : ControllerBase
                 return BadRequest(new { error = WorkItemPermissionsRequest.Incomplete });
             try
             {
-                return await _workItemManager.SetPermissionsAsync(user, id, requested) is { } set ? Ok(set) : NotFound();
+                var before = (await _workItemManager.GetWorkItemAsync(id))?.Permissions?.PrComments;
+                if (await _workItemManager.SetPermissionsAsync(user, id, requested) is not { } set)
+                    return NotFound();
+                await ApplyPrCommentsChangeAsync(id, before, set.PrComments, user);
+                return Ok(set);
             }
             catch (WorkItemIldConflictException)
             {
                 return Conflict(new { error = "The work item's permissions changed meanwhile. Read them again." });
             }
         });
+
+    /// <summary>
+    /// A change of the PR comments permission applies to the writes already queued as they stand: to Ask they become requests,
+    /// to Allow the pending requests are released. Done here and not in the manager, which the request service depends on.
+    /// </summary>
+    private async Task ApplyPrCommentsChangeAsync(string id, RemoteWorkItemPermissionState? before, RemoteWorkItemPermissionState now, WorkItemActor user)
+    {
+        if (_requests is null || before == now)
+            return;
+        if (now == RemoteWorkItemPermissionState.Ask)
+            await _requests.HoldQueuedPrWritesAsync(id, CancellationToken.None);
+        else
+            await _requests.ReleasePendingPrWritesAsync(id, user, CancellationToken.None);
+    }
 
     [HttpGet("{id}/history")]
     public Task<IActionResult> GetHistory(string id, CancellationToken cancellationToken)

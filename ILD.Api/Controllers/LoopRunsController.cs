@@ -10,6 +10,7 @@ using ILD.Core.Services.RunHosts.Container;
 using ILD.Core.Services.RunHosts.Isolated;
 using ILD.Core.Services.Remote;
 using ILD.Data.DTOs;
+using ILD.Data.Entities;
 using ILD.Data.Enums;
 using ILD.Data.Stores;
 using ILD.Data.Stores.Interfaces;
@@ -34,6 +35,7 @@ public class LoopRunsController : ControllerBase
     private readonly IGlobalVariableStore _globals;
     private readonly ISchedulerSettingsService _settings;
     private readonly ClaudeProjectFolders _claudeProjects;
+    private readonly IRequestStore? _requests;
 
     public LoopRunsController(
         ILoopEngine loopEngine,
@@ -48,8 +50,10 @@ public class LoopRunsController : ControllerBase
         ILoopTemplateStore templates,
         IGlobalVariableStore globals,
         ISchedulerSettingsService settings,
-        ClaudeProjectFolders claudeProjects)
+        ClaudeProjectFolders claudeProjects,
+        IRequestStore? requests = null)
     {
+        _requests = requests;
         _loopEngine = loopEngine;
         _eventLogService = eventLogService;
         _loopRunStore = loopRunStore;
@@ -180,6 +184,9 @@ public class LoopRunsController : ControllerBase
         var currentSessionIds = sessionBindings
             .Select(b => $"{b.AdapterName}\n{b.SessionId}")
             .ToHashSet(StringComparer.Ordinal);
+        var queuedWrites = PrCommentQueueJson.TryParse(run.PrCommentQueue);
+        var requestStates = await RequestStatesAsync(queuedWrites);
+
         var totals = RunCostTotals.From(runNodes);
 
         return Ok(new
@@ -216,8 +223,11 @@ public class LoopRunsController : ControllerBase
             // written yet. Visible from the moment an agent queues it until the
             // PR node drains it, which is the window a person has to drop any of
             // it — so it is sent whatever the run's status.
-            prQueuedWrites = PrCommentQueueJson.TryParse(run.PrCommentQueue).Select(q => new
+            prQueuedWrites = queuedWrites.Select(q => new
             {
+                // Set when the work item asks before this goes out (prComments = ask): the request a person decides, and where it stands.
+                requestId = q.RequestId == PrQueuedWrite.RequestPending ? null : q.RequestId,
+                requestState = q.RequestId is { } held ? requestStates.GetValueOrDefault(held, RequestStates.Pending) : null,
                 id = q.Id,
                 kind = q.Kind,
                 targetId = q.TargetId,
@@ -290,6 +300,18 @@ public class LoopRunsController : ControllerBase
         catch (JsonException) { return null; }
     }
 
+    /// <summary>The state of the request each held write waits on; one that cannot be read counts as still pending, which keeps it from being offered as approved.</summary>
+    private async Task<Dictionary<Guid, string>> RequestStatesAsync(IReadOnlyList<PrQueuedWrite> writes)
+    {
+        var states = new Dictionary<Guid, string>();
+        if (_requests is null)
+            return states;
+        foreach (var id in writes.Select(w => w.RequestId).OfType<Guid>().Where(id => id != PrQueuedWrite.RequestPending))
+            if (await _requests.GetAsync(id, HttpContext.RequestAborted) is { } request)
+                states[id] = request.State;
+        return states;
+    }
+
     /// <summary>
     /// Drop one of the pull-request writes this round intends to make, before
     /// the PR node makes it. Nothing is lost by dropping: the thread stays open
@@ -302,7 +324,8 @@ public class LoopRunsController : ControllerBase
         if (!Guid.TryParse(id, out var guid))
             return BadRequest(new { error = "Invalid GUID" });
 
-        return await queue.DropQueuedAsync(guid, writeId)
+        var decider = User.Identity?.Name is { Length: > 0 } name ? WorkItemActor.Human(name) : null;
+        return await queue.DropQueuedAsync(guid, writeId, decider)
             ? Ok(new { dropped = writeId })
             : NotFound(new { error = $"No queued pull-request write '{writeId}' on this run." });
     }

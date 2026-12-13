@@ -16,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A work item's Open PR permission set to Ask makes the run stop before it pushes or opens a pull request and show you its branch, target, title and description; approving opens it and rejecting follows `on_rejected` with your reason, so the `Develop` loop no longer needs a `HIL` branch.**
 - **Everything an agent asks you for is one request: a comment on the linked issue under Ask, a merge by a chat or grant under Ask, and the pull request a run wants to open. You approve or reject each, and the agent is told what you decided; an Issue comments permission of Allow posts at once.**
 - **AIs edit an item they created, or a run the item it works on when its Edit permission is Allow, directly; any other edit waits for you.**
+- **A work item's PR comments permission set to Ask makes each reply, resolve or comment an AI queues a request you approve or reject; approving releases it to the PR node's next visit rather than sending it at once, a rejected one is never sent, and changing the permission applies to what is already queued.**
 
 ## [0.30.0] - 2026-12-12
 

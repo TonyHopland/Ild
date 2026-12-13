@@ -829,6 +829,9 @@ export interface PrQueuedWrite {
   path?: string | null;
   line?: number | null;
   queuedAt: string;
+  /** Set when the work item asks before this goes out: the request a person decides. */
+  requestId?: string | null;
+  requestState?: "pending" | "approved" | "rejected" | "stale" | "withdrawn" | null;
 }
 
 /** Aggregate CI verdict for a PR's head commit (mirrors RemotePrCiStatus). */

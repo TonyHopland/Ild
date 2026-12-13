@@ -109,6 +109,9 @@ public static class RequestKinds
     public const string LoopTemplate = "loopTemplate";
 
     public const string WorkItemEdit = "workItemEdit";
+
+    /// <summary>One queued pull-request write (reply, resolve or comment) under <c>prComments = ask</c>; approving releases it to the PR node's next drain.</summary>
+    public const string PrComment = "prComment";
 }
 
 public static class RequesterKinds
@@ -148,4 +151,7 @@ public static class RequestTargets
     public static string LoopTemplate(Guid templateId) => $"{RequestKinds.LoopTemplate}:{templateId}";
 
     public static string WorkItemEdit(string workItemId) => $"{RequestKinds.WorkItemEdit}:{workItemId}";
+
+    /// <summary>One per queued write, so the writes of a run do not replace each other's requests.</summary>
+    public static string PrComment(Guid runId, string writeId) => $"{RequestKinds.PrComment}:{runId}:{writeId}";
 }

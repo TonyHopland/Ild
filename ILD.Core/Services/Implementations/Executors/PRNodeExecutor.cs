@@ -431,7 +431,7 @@ public sealed class PRNodeExecutor : INodeExecutor
     /// review raising the finding again.
     /// </summary>
     private static async Task<IReadOnlyList<PrQueuedWrite>> ClaimQueuedWritesAsync(
-        ILoopRunStore runs, LoopRun run)
+        ILoopRunStore runs, IRequestStore? requests, LoopRun run, bool asks)
     {
         for (var attempt = 0; attempt < QueueClaimAttempts; attempt++)
         {
@@ -440,11 +440,33 @@ public sealed class PRNodeExecutor : INodeExecutor
             if (queued.Count == 0)
                 return queued;
 
-            if (await runs.TrySetPrCommentQueueAsync(run.Id, current, null))
-                return queued;
+            // What stays is left exactly as it is, in the same compare-and-set that takes the rest.
+            var sendable = new List<PrQueuedWrite>();
+            var held = new List<PrQueuedWrite>();
+            foreach (var write in queued)
+                (await IsSendableAsync(write, requests, asks) ? sendable : held).Add(write);
+            if (sendable.Count == 0)
+                return sendable;
+
+            if (await runs.TrySetPrCommentQueueAsync(run.Id, current, held.Count == 0 ? null : PrCommentQueueJson.Serialize(held)))
+                return sendable;
         }
 
         return Array.Empty<PrQueuedWrite>();
+    }
+
+    /// <summary>
+    /// A write goes out when its request was approved, or, with no request, when the work item does not ask. A write whose
+    /// request is pending, rejected or stale never goes out, and neither does one with no request while the item asks:
+    /// that is a write queued before the permission changed, which is asked about instead.
+    /// </summary>
+    private static async Task<bool> IsSendableAsync(PrQueuedWrite write, IRequestStore? requests, bool asks)
+    {
+        if (write.RequestId is not { } requestId)
+            return !asks;
+        return requestId != PrQueuedWrite.RequestPending
+            && requests is not null
+            && (await requests.GetAsync(requestId, CancellationToken.None))?.State == RequestStates.Approved;
     }
 
     /// <summary>
@@ -536,7 +558,15 @@ public sealed class PRNodeExecutor : INodeExecutor
         if (sp.GetService<ILoopRunStore>() is not { } runs)
             return;
 
-        var queued = await ClaimQueuedWritesAsync(runs, ctx.Run);
+        // Read again here, not taken from the start of the node: the permission may have changed since.
+        var asks = (await sp.GetRequiredService<IWorkItemManager>().GetWorkItemAsync(ctx.Run.WorkItemId))?.Permissions?.PrComments
+            == RemoteWorkItemPermissionState.Ask;
+        var queued = await ClaimQueuedWritesAsync(runs, sp.GetService<IRequestStore>(), ctx.Run, asks);
+
+        // Writes left behind with no request (queued before the permission changed) are asked about, not sent.
+        if (asks && sp.GetService<IRequestService>() is { } requestService)
+            await requestService.HoldQueuedPrWritesAsync(ctx.Run.WorkItemId, CancellationToken.None);
+
         if (queued.Count == 0)
             return;
 

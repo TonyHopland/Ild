@@ -2,6 +2,7 @@ import { afterEach, describe, expect, test, vi } from "vite-plus/test";
 import { render, screen, fireEvent, cleanup, waitFor } from "@testing-library/react";
 import { QueuedPrWrites } from "./panels";
 import { loopRunService } from "../../services/auth";
+import { requestService } from "../../services/requests";
 import { WorkItem, WorkItemStatus, PrQueuedWrite } from "../../types";
 import type { WorkItemDetail } from "./useWorkItemDetail";
 
@@ -200,5 +201,83 @@ describe("what the round is about to say on the pull request", () => {
 
     await waitFor(() => expect(drop).toHaveBeenCalledWith("run-1", "wc"));
     await waitFor(() => expect(refresh).toHaveBeenCalled());
+  });
+});
+
+describe("when the item asks before pull-request comments go out", () => {
+  test("a pending write waits for approval and offers Approve and Reject, not Drop", () => {
+    render(
+      <QueuedPrWrites
+        workItem={workItem()}
+        detail={detail([queued({ requestId: "req-1", requestState: "pending" })])}
+      />,
+    );
+
+    expect(screen.getByText("Awaiting approval")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Approve" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Reject" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Drop" })).toBeNull();
+    expect(screen.getByText(/not sent at once/)).toBeTruthy();
+  });
+
+  test("approving decides the request, then re-reads the run", async () => {
+    const approve = vi.spyOn(requestService, "approve").mockResolvedValue({} as never);
+    const refresh = vi.fn().mockResolvedValue(undefined);
+    render(
+      <QueuedPrWrites
+        workItem={workItem()}
+        detail={detail([queued({ requestId: "req-1", requestState: "pending" })], refresh)}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Approve" }));
+
+    await waitFor(() => expect(approve).toHaveBeenCalledWith("req-1"));
+    await waitFor(() => expect(refresh).toHaveBeenCalled());
+  });
+
+  test("rejecting decides the request and does not drop the write itself", async () => {
+    const reject = vi.spyOn(requestService, "reject").mockResolvedValue({} as never);
+    const drop = vi.spyOn(loopRunService, "dropQueuedPrWrite").mockResolvedValue(undefined);
+    render(
+      <QueuedPrWrites
+        workItem={workItem()}
+        detail={detail([queued({ requestId: "req-1", requestState: "pending" })])}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Reject" }));
+
+    await waitFor(() => expect(reject).toHaveBeenCalledWith("req-1"));
+    expect(drop).not.toHaveBeenCalled();
+  });
+
+  test("an approved write says it goes out at the next visit and can still be dropped", () => {
+    render(
+      <QueuedPrWrites
+        workItem={workItem()}
+        detail={detail([queued({ requestId: "req-1", requestState: "approved" })])}
+      />,
+    );
+
+    expect(screen.getByText("Approved, will be sent at the PR node's next visit")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Approve" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Drop" })).toBeTruthy();
+  });
+
+  test("a refused decision says so", async () => {
+    vi.spyOn(requestService, "approve").mockRejectedValue({ message: "Already decided." });
+    render(
+      <QueuedPrWrites
+        workItem={workItem()}
+        detail={detail([queued({ requestId: "req-1", requestState: "pending" })])}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Approve" }));
+
+    await waitFor(() =>
+      expect(screen.getByRole("alert").textContent).toContain("Already decided."),
+    );
   });
 });

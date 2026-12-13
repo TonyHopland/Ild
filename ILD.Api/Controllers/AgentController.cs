@@ -1178,6 +1178,7 @@ public class AgentController : ControllerBase, IActionFilter
                 kind = w.Kind,
                 targetId = w.TargetId,
                 itemId = w.ItemId,
+                requestId = w.RequestId == PrQueuedWrite.RequestPending ? null : w.RequestId,
                 body = w.Body,
                 path = w.Path,
                 line = w.Line,

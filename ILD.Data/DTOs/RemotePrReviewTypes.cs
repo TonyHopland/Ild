@@ -155,7 +155,8 @@ public record PrQueuedWrite(
     string? ItemId = null,
     Guid? QueuedByRunId = null,
     Guid? QueuedByChatSessionId = null,
-    string? ItemKind = null
+    string? ItemKind = null,
+    Guid? RequestId = null
 )
 {
     public const string Reply = "reply";
@@ -167,6 +168,15 @@ public record PrQueuedWrite(
     /// only thread a forge offers there.
     /// </summary>
     public const string Comment = "comment";
+
+    /// <summary>
+    /// Stands in for <see cref="RequestId"/> while the request a write waits on is being made, so the write is held from
+    /// the moment it is queued. No request has this id, so nothing sends it.
+    /// </summary>
+    public static readonly Guid RequestPending = Guid.Empty;
+
+    /// <summary>Whether the write waits on a decision (<c>prComments = ask</c>) and not only on the PR node's next visit.</summary>
+    public bool IsHeld => RequestId is not null;
 
     /// <summary>Cap on one run's queue, so a looping agent cannot grow the column without bound.</summary>
     public const int MaxQueued = 100;
