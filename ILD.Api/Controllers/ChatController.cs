@@ -1,4 +1,6 @@
+using ILD.Api.Contracts;
 using ILD.Data.DTOs;
+using ILD.Data.Entities;
 using ILD.Data.Enums;
 using ILD.Core.Services.Implementations;
 using ILD.Core.Services.Interfaces;
@@ -62,8 +64,7 @@ public class ChatController : ControllerBase
         try
         {
             var session = await _chat.StartAsync(
-                userId, providerId, request.Tools, request.ControlLevel ?? ChatControlLevel.CreateAndPropose, request.ControlledWorkItemIds,
-                request.AllowCreateWorkItems ?? true, ct);
+                userId, providerId, request.Tools, (request.Permissions ?? new ActorPermissionsPatch()).AppliedTo(ActorPermissions.ForNewChat()), request.ControlledWorkItemIds, ct);
             return Ok(session with { Preparing = _preparations.IsPreparing(session.Id), PreparationError = _preparations.FailureOf(session.Id) });
         }
         catch (InvalidOperationException ex)
@@ -143,8 +144,8 @@ public class ChatController : ControllerBase
     }
 
     /// <summary>
-    /// Change a chat's tool groups, control level, controlled list or whether it may create work items. Operator-only like every route here: the
-    /// fallback policy turns an agent token away, so an agent cannot change what its own chat may do (ADR-0042).
+    /// Change a chat's tool groups, permissions, scope or selected list. Operator-only like every route here: the
+    /// fallback policy turns an agent token away, so an agent cannot change what its own chat may do (ADR-0050).
     /// </summary>
     [HttpPut("{id:guid}/settings")]
     public async Task<IActionResult> UpdateSettings(Guid id, [FromBody] UpdateChatSettingsRequest request, CancellationToken ct)
@@ -154,8 +155,39 @@ public class ChatController : ControllerBase
         try
         {
             var update = new ChatSettingsUpdate(
-                request.ControlLevel, request.Tools, request.AddWorkItemIds, request.RemoveWorkItemIds, request.AllowCreateWorkItems);
+                request.Permissions, request.Tools, request.AddWorkItemIds, request.RemoveWorkItemIds);
             return await _chat.UpdateSettingsAsync(userId, id, update, ct) ? NoContent() : NotFound();
+        }
+        catch (InvalidOperationException ex)
+        {
+            return BadRequest(new { error = ex.Message });
+        }
+        catch (HttpRequestException ex)
+        {
+            return WorkItemServerUnreachable(ex);
+        }
+    }
+
+    [HttpGet("{id:guid}/permissions")]
+    public async Task<IActionResult> GetPermissions(Guid id, CancellationToken ct)
+    {
+        if (!TryResolveUser(out var userId, out var error)) return error;
+        return await _chat.GetPermissionsAsync(userId, id, ct) is { } view ? Ok(view) : NotFound();
+    }
+
+    /// <summary>
+    /// Change what a chat may do and on which work items (ADR-0050). Operator-only like every route here, so an agent cannot widen its
+    /// own chat. The change is written with its line in the chat's setting log and holds from the chat's next call.
+    /// </summary>
+    [HttpPut("{id:guid}/permissions")]
+    public async Task<IActionResult> UpdatePermissions(Guid id, [FromBody] ActorPermissionsRequest request, CancellationToken ct)
+    {
+        if (!TryResolveUser(out var userId, out var error)) return error;
+
+        try
+        {
+            var update = new ChatSettingsUpdate(request.ToPatch(), AddWorkItemIds: request.AddWorkItemIds, RemoveWorkItemIds: request.RemoveWorkItemIds);
+            return await _chat.UpdateSettingsAsync(userId, id, update, ct) && await _chat.GetPermissionsAsync(userId, id, ct) is { } view ? Ok(view) : NotFound();
         }
         catch (InvalidOperationException ex)
         {
@@ -169,7 +201,7 @@ public class ChatController : ControllerBase
 
     /// <summary>
     /// Make the chat follow a work item (ADR-0043): it is woken when the item changes (ADR-0043 says which changes). Only an
-    /// item the chat's control level covers can be followed.
+    /// item inside the scope of a chat whose scope is not own can be followed.
     /// </summary>
     [HttpPost("{id:guid}/follows")]
     public async Task<IActionResult> Follow(Guid id, [FromBody] FollowWorkItemRequest request, [FromServices] IChatFollowService follows, CancellationToken ct)
@@ -283,20 +315,17 @@ public sealed class StartChatRequest
     public string AiProviderId { get; set; } = string.Empty;
     public string[]? Tools { get; set; }
 
-    /// <summary>The control level to start at; omitted means create and propose.</summary>
-    public ChatControlLevel? ControlLevel { get; set; }
+    /// <summary>Changes to what a new chat starts with (own scope, acting and creating allowed, everything else ask); omitted starts with that.</summary>
+    public ActorPermissionsPatch? Permissions { get; set; }
 
-    /// <summary>The work items to put on the chat's controlled list.</summary>
+    /// <summary>The work items to put on the chat's selected list.</summary>
     public string[]? ControlledWorkItemIds { get; set; }
-
-    /// <summary>Whether the chat may create work items; omitted means it may.</summary>
-    public bool? AllowCreateWorkItems { get; set; }
 }
 
 public sealed class UpdateChatSettingsRequest
 {
-    /// <summary>The new control level; omitted leaves it.</summary>
-    public ChatControlLevel? ControlLevel { get; set; }
+    /// <summary>The changes to the chat's permissions and scope; omitted leaves them.</summary>
+    public ActorPermissionsPatch? Permissions { get; set; }
 
     /// <summary>The new tool groups; omitted leaves them.</summary>
     public string[]? Tools { get; set; }
@@ -304,9 +333,6 @@ public sealed class UpdateChatSettingsRequest
     public string[]? AddWorkItemIds { get; set; }
 
     public string[]? RemoveWorkItemIds { get; set; }
-
-    /// <summary>Whether the chat may create work items; omitted leaves it.</summary>
-    public bool? AllowCreateWorkItems { get; set; }
 }
 
 public sealed class FollowWorkItemRequest

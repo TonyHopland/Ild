@@ -25,7 +25,7 @@ public sealed record RunControlOutcome(RunControlResult Result, string? Error = 
 }
 
 /// <summary>
-/// What an actor who may control a work item does to its run. Who may is <see cref="IWorkControlPolicy"/>'s to say and is
+/// What an actor who may control a work item does to its run. Who may is <see cref="IActorPolicy"/>'s to say and is
 /// decided before these are called.
 /// </summary>
 public interface IRunControl

@@ -92,7 +92,7 @@ namespace ILD.Api.Controllers;
 // An opt-out from the user-only fallback policy: this is the whole surface
 // agents may reach: ILD's own, and external-agent grants. The UI calls it too, hence agent *or* user.
 [Authorize(Policy = IldAuthentication.AgentSurfacePolicy)]
-public class AgentController : ControllerBase, IActionFilter
+public class AgentController : ControllerBase, IAsyncActionFilter
 {
     // What the MCP server used to send. The caller's run or chat comes from its token; a header that names another is refused.
     private const string RunIdHeader = "X-ILD-Run-Id";
@@ -101,24 +101,19 @@ public class AgentController : ControllerBase, IActionFilter
     /// <summary>
     /// An agent's token names its run or chat, so a header naming a different one (or a run header from a chat, or the
     /// reverse) is a forgery attempt and is refused. A header that agrees changes nothing, and a user's are ignored.
+    /// A grant with every permission off writes nothing: any call but a read is refused before it reaches a route.
     /// </summary>
     [NonAction]
-    public void OnActionExecuting(ActionExecutingContext context)
+    public async Task OnActionExecutionAsync(ActionExecutingContext context, ActionExecutionDelegate next)
     {
         if (User.IsInRole(IldAuthentication.ExternalAgentRole))
-        {
-            context.Result = RefuseGrantSessionHeaders() ?? RefuseGrantWrite();
-            return;
-        }
-        if (!User.IsInRole(IldAuthentication.AgentRole))
-            return;
-        if (HeaderDisagrees(RunIdHeader, AgentTokenSource.Run) || HeaderDisagrees(ChatSessionIdHeader, AgentTokenSource.Chat))
+            context.Result = RefuseGrantSessionHeaders() ?? await RefuseWriteOfGrantWithEverythingOffAsync();
+        else if (User.IsInRole(IldAuthentication.AgentRole)
+            && (HeaderDisagrees(RunIdHeader, AgentTokenSource.Run) || HeaderDisagrees(ChatSessionIdHeader, AgentTokenSource.Chat)))
             context.Result = StatusCode(403, new { error = "The run or chat id sent does not belong to this agent token." });
-    }
 
-    [NonAction]
-    public void OnActionExecuted(ActionExecutedContext context)
-    {
+        if (context.Result is null)
+            await next();
     }
 
     /// <summary>A grant is its own session: a header naming a run or a chat is refused, never honoured.</summary>
@@ -127,10 +122,10 @@ public class AgentController : ControllerBase, IActionFilter
             ? StatusCode(403, new { error = "An external-agent grant is its own session and cannot act as a run or a chat; remove the X-ILD-Run-Id and X-ILD-Chat-Session-Id headers." })
             : null;
 
-    private IActionResult? RefuseGrantWrite()
-        => User.FindFirstValue(IldAuthentication.GrantScopeClaim) == nameof(ExternalAgentGrantScope.ReadOnly)
-           && !HttpMethods.IsGet(Request.Method) && !HttpMethods.IsHead(Request.Method)
-            ? StatusCode(403, new { error = "This grant is read-only: it can read but not create work items, make proposals or control work." })
+    private async Task<IActionResult?> RefuseWriteOfGrantWithEverythingOffAsync()
+        => !HttpMethods.IsGet(Request.Method) && !HttpMethods.IsHead(Request.Method)
+           && await _actors.PermissionsOfAsync(Caller) is { WritesNothing: true }
+            ? StatusCode(403, new { error = "This grant has every permission off: it can read but not act, create, change or ask for anything." })
             : null;
 
     private bool HasHeader(string header)
@@ -149,7 +144,7 @@ public class AgentController : ControllerBase, IActionFilter
     private readonly IChatLoopScratchpad _loopScratchpad;
     private readonly IChatNotifier _chatNotifier;
     private readonly IAgentSessionResolver _sessions;
-    private readonly IWorkControlPolicy _workControl;
+    private readonly IActorPolicy _actors;
 
     public AgentController(
         IWorkItemManager workItems,
@@ -160,7 +155,7 @@ public class AgentController : ControllerBase, IActionFilter
         IChatLoopScratchpad loopScratchpad,
         IChatNotifier chatNotifier,
         IAgentSessionResolver sessions,
-        IWorkControlPolicy workControl)
+        IActorPolicy actors)
     {
         _workItems = workItems;
         _templates = templates;
@@ -170,7 +165,7 @@ public class AgentController : ControllerBase, IActionFilter
         _loopScratchpad = loopScratchpad;
         _chatNotifier = chatNotifier;
         _sessions = sessions;
-        _workControl = workControl;
+        _actors = actors;
     }
 
     /// <summary>
@@ -437,7 +432,7 @@ public class AgentController : ControllerBase, IActionFilter
         [FromQuery] bool includeConversation = false,
         [FromQuery] bool includeHistory = false)
     {
-        if (includeConversation && await CallerMayReadAsync(id) is { } forbidden)
+        if (includeConversation && await CallerMayTouchAsync(id) is { } forbidden)
             return forbidden;
 
         var wi = await _workItems.GetWorkItemAsync(id);
@@ -732,9 +727,9 @@ public class AgentController : ControllerBase, IActionFilter
 
     private async Task<IActionResult> ReadWorktreeAsync(string id, Func<Task<WorktreeReadResult>> read)
     {
-        if (User.IsInRole(IldAuthentication.ExternalAgentRole) && !Caller.HasControlGrant)
+        if (User.IsInRole(IldAuthentication.ExternalAgentRole))
             return StatusCode(403, new { error = "An external-agent grant cannot read a worktree." });
-        if (await CallerMayReadAsync(id) is { } forbidden)
+        if (await CallerMayTouchAsync(id) is { } forbidden)
             return forbidden;
 
         var result = await read();
@@ -952,7 +947,7 @@ public class AgentController : ControllerBase, IActionFilter
         [FromQuery] int context = PrCiLogService.DefaultContext,
         [FromQuery] int aroundLine = 0)
     {
-        if (await CallerMayReadAsync(id) is { } forbidden)
+        if (await CallerMayTouchAsync(id) is { } forbidden)
             return forbidden;
 
         if (string.IsNullOrWhiteSpace(checkId))
@@ -1010,7 +1005,7 @@ public class AgentController : ControllerBase, IActionFilter
         [FromServices] IPrReviewService reviews,
         [FromQuery] string? sinceCommit = null)
     {
-        if (await CallerMayReadAsync(id) is { } forbidden)
+        if (await CallerMayTouchAsync(id) is { } forbidden)
             return forbidden;
 
         var workItem = await _workItems.GetWorkItemAsync(id);
@@ -1064,7 +1059,8 @@ public class AgentController : ControllerBase, IActionFilter
         [FromServices] IPrReviewService reviews,
         [FromBody] AgentPrReviewReplyRequest request)
     {
-        if (await CallerMayTouchAsync(id) is { } forbidden)
+        var (forbidden, askFirst) = await PrWriteGateAsync(id);
+        if (forbidden is not null)
             return forbidden;
 
         if (string.IsNullOrWhiteSpace(request?.CommentId) || string.IsNullOrWhiteSpace(request.Body))
@@ -1074,7 +1070,7 @@ public class AgentController : ControllerBase, IActionFilter
         if (workItem == null)
             return NotFound();
 
-        var result = await reviews.ReplyAsync(id, request.CommentId, request.Body, Caller.RunId, Caller.ChatSessionId);
+        var result = await reviews.ReplyAsync(id, request.CommentId, request.Body, Caller.RunId, Caller.ChatSessionId, askFirst);
         return Ok(new { ok = result.Ok, commentId = result.Id, writeId = result.Id, message = result.Message });
     }
 
@@ -1085,7 +1081,8 @@ public class AgentController : ControllerBase, IActionFilter
         [FromServices] IPrReviewService reviews,
         [FromBody] AgentPrReviewResolveRequest request)
     {
-        if (await CallerMayTouchAsync(id) is { } forbidden)
+        var (forbidden, askFirst) = await PrWriteGateAsync(id);
+        if (forbidden is not null)
             return forbidden;
 
         if (string.IsNullOrWhiteSpace(request?.ThreadId))
@@ -1095,7 +1092,7 @@ public class AgentController : ControllerBase, IActionFilter
         if (workItem == null)
             return NotFound();
 
-        var result = await reviews.ResolveAsync(id, request.ThreadId, Caller.RunId, Caller.ChatSessionId);
+        var result = await reviews.ResolveAsync(id, request.ThreadId, Caller.RunId, Caller.ChatSessionId, askFirst);
         return Ok(new { ok = result.Ok, threadId = request.ThreadId, writeId = result.Id, message = result.Message });
     }
 
@@ -1112,7 +1109,8 @@ public class AgentController : ControllerBase, IActionFilter
         [FromServices] IPrReviewService reviews,
         [FromBody] AgentPrCommentRequest request)
     {
-        if (await CallerMayTouchAsync(id) is { } forbidden)
+        var (forbidden, askFirst) = await PrWriteGateAsync(id);
+        if (forbidden is not null)
             return forbidden;
 
         if (string.IsNullOrWhiteSpace(request?.Body))
@@ -1122,7 +1120,7 @@ public class AgentController : ControllerBase, IActionFilter
         if (workItem == null)
             return NotFound();
 
-        var result = await reviews.CommentAsync(id, request.Body, Caller.RunId, Caller.ChatSessionId);
+        var result = await reviews.CommentAsync(id, request.Body, Caller.RunId, Caller.ChatSessionId, askFirst);
         return Ok(new { ok = result.Ok, writeId = result.Id, message = result.Message });
     }
 
@@ -1139,7 +1137,8 @@ public class AgentController : ControllerBase, IActionFilter
         [FromServices] IPrReviewService reviews,
         [FromBody] AgentPrReviewCloseRequest request)
     {
-        if (await CallerMayTouchAsync(id) is { } forbidden)
+        var (forbidden, askFirst) = await PrWriteGateAsync(id);
+        if (forbidden is not null)
             return forbidden;
 
         if (string.IsNullOrWhiteSpace(request?.CommentId))
@@ -1149,7 +1148,7 @@ public class AgentController : ControllerBase, IActionFilter
         if (workItem == null)
             return NotFound();
 
-        var result = await reviews.CloseAsync(id, request.CommentId, request.Resolve, Caller.RunId, Caller.ChatSessionId);
+        var result = await reviews.CloseAsync(id, request.CommentId, request.Resolve, Caller.RunId, Caller.ChatSessionId, askFirst);
         return Ok(new { ok = result.Ok, commentId = request.CommentId, writeId = result.Id, message = result.Message });
     }
 
@@ -1456,7 +1455,7 @@ public class AgentController : ControllerBase, IActionFilter
         if (fullText && (Caller.IsExternalAgent || Caller.ChatSessionId is not null))
         {
             var run = await _runs.GetByIdAsync(runId);
-            var (actor, refusal) = run is null ? (null, null) : await ControlActorAsync(run.WorkItemId);
+            var (actor, refusal) = run is null ? (null, null) : await ControlActorAsync(run.WorkItemId, ActorAction.ControlRuns);
             if (refusal is ObjectResult { StatusCode: StatusCodes.Status503ServiceUnavailable })
                 return refusal;
             fullText = actor is not null;
@@ -1546,36 +1545,85 @@ public class AgentController : ControllerBase, IActionFilter
         return Ok(new { name, value = request.Value ?? string.Empty });
     }
 
-    // -- Control of work (ADR-0037, amended by ADR-0039) -------------------------
+    // -- Control of work (ADR-0037, ADR-0039, ADR-0050) --------------------------
     //
-    // A grant at the Control level drives the work it is handed: it starts any
-    // work item, moves one into the work queue, reorders one within its status, and answers a human-feedback
-    // stop, merges the pull request of an item parked on its PR node, and pauses, resumes or stops its run. A chat does the same at the control level the operator set for it
-    // (ADR-0042), read at every call. Run agents and the other grant levels are refused. A stop is the operator's Abandon and so
-    // moves the item to Backlog; no other transition and not link-pr is reachable: they stay with the operator.
+    // A chat or a grant drives the work it is handed as far as its actor permissions say, read at every call: it starts a
+    // work item, moves one into the work queue, reorders one within its status, answers a human-feedback stop, merges the
+    // pull request of an item parked on its PR node, and pauses, resumes or stops its run. Off refuses, Ask makes a request
+    // a person decides, Allow acts inside the actor's scope and asks outside it. Run agents are refused. A stop is the operator's
+    // Abandon and so moves the item to Backlog; no other transition and not link-pr is reachable: they stay with the operator.
 
-    private async Task<(WorkItemActor? Actor, IActionResult? Error)> ControlActorAsync(string workItemId)
+    private const string NoControlForCaller = "Only an external-agent grant or a chat can start work items, queue them, reorder them, answer human feedback, merge a pull request, or pause, resume and stop a run.";
+
+    private async Task<(WorkItemActor? Actor, IActionResult? Error)> ControlActorAsync(
+        string workItemId, ActorAction action, Func<AgentProposer, Task<IActionResult>>? ask = null)
     {
-        WorkControlDecision decision;
+        ActorDecision decision;
         try
         {
-            decision = await _workControl.AuthorizeAsync(Caller, workItemId);
+            decision = await _actors.DecideAsync(Caller, action, workItemId);
         }
         catch (HttpRequestException ex)
         {
             return (null, WorkItemServerUnreachable(ex));
         }
-        return decision.Actor is { } actor
-            ? (actor, null)
-            : (null, StatusCode(decision.StatusCode, new { error = decision.Error }));
+        return await ControlActorAsync(decision, ask);
     }
+
+    private async Task<(WorkItemActor? Actor, IActionResult? Error)> ControlActorAsync(ActorDecision decision, Func<AgentProposer, Task<IActionResult>>? ask)
+    {
+        switch (decision)
+        {
+            case { Kind: ActorDecisionKind.Act, Actor: { } actor }:
+                return (actor, null);
+            case { Kind: ActorDecisionKind.Request } when ask is not null:
+                var (proposer, sessionError) = await ResolveProposingSessionAsync();
+                return (null, sessionError ?? await ask(proposer!));
+            case { Kind: ActorDecisionKind.Request }:
+                return (null, StatusCode(403, new { error = "This needs a person's approval, which this route cannot ask for." }));
+            case { Kind: ActorDecisionKind.NotAnActor }:
+                return (null, StatusCode(403, new { error = NoControlForCaller }));
+            default:
+                return (null, StatusCode(decision.StatusCode, new { error = decision.Error }));
+        }
+    }
+
+    private async Task<(ActorDecision? Decision, IActionResult? Unreachable)> DecideAsync(ActorAction action, string workItemId)
+    {
+        try
+        {
+            return (await _actors.DecideAsync(Caller, action, workItemId), null);
+        }
+        catch (HttpRequestException ex)
+        {
+            return (null, WorkItemServerUnreachable(ex));
+        }
+    }
+
+    /// <summary>The act becomes a request a person approves; nothing is done yet.</summary>
+    private async Task<IActionResult> RequestControlAsync(
+        AgentProposer proposer, string workItemId, string action, Guid? runId = null, string? aboveId = null, string? belowId = null)
+    {
+        var created = await HttpContext.RequestServices.GetRequiredService<IRequestService>().CreateAsync(NewRequestOf(
+            RequestKinds.ControlRun, workItemId, RequestTargets.ControlRun(workItemId, action), proposer,
+            new RequestPayloads.ControlRun(action, runId, aboveId, belowId).ToJson(), snapshot: null), HttpContext.RequestAborted);
+        return created.Request is { } stored
+            ? StatusCode(StatusCodes.Status202Accepted, new
+            {
+                requestId = stored.Id,
+                state = stored.State,
+                note = $"request created: nothing was done, a person approves or rejects the {action}.",
+            })
+            : TooManyRequests(workItemId);
+    }
+
 
     /// <summary>Start a Ready item now, as <c>POST /api/v1/workitems/{id}/start</c> does for the operator.</summary>
     [HttpPost("workitems/{id}/start")]
     public async Task<IActionResult> StartWorkItem(
         string id, [FromServices] IRunControl runControl, CancellationToken cancellationToken)
     {
-        var (actor, error) = await ControlActorAsync(id);
+        var (actor, error) = await ControlActorAsync(id, ActorAction.ControlRuns, proposer => RequestControlAsync(proposer, id, RequestPayloads.ControlRunActions.Start));
         if (actor is null)
             return error!;
 
@@ -1599,15 +1647,24 @@ public class AgentController : ControllerBase, IActionFilter
     public async Task<IActionResult> MergePullRequest(
         string id, [FromServices] IRequestService requests, [FromBody] AgentMergePullRequestRequest? request = null)
     {
-        var (actor, error) = await ControlActorAsync(id);
+        var (actor, error) = await ControlActorAsync(id, ActorAction.Merge, async _ =>
+        {
+            try
+            {
+                return await _workItems.GetWorkItemAsync(id) is { } item
+                    ? await RequestMergeAsync(item, request?.DeleteBranch ?? true, requests)
+                    : NotFound();
+            }
+            catch (HttpRequestException ex)
+            {
+                return WorkItemServerUnreachable(ex);
+            }
+        });
         if (actor is null)
             return error!;
 
         try
         {
-            if (await _workItems.GetWorkItemAsync(id) is { Permissions.Merge: RemoteWorkItemPermissionState.Ask } asked)
-                return await RequestMergeAsync(asked, request?.DeleteBranch ?? true, requests);
-
             var result = await _workItems.MergeGreenPullRequestAsync(actor, id, request?.DeleteBranch ?? true);
             if (result is null) return NotFound();
             // A merge the forge reported as failed can still have happened: the fresh read then shows the pull request merged and the run goes on along on_merged.
@@ -1670,7 +1727,7 @@ public class AgentController : ControllerBase, IActionFilter
     [HttpPost("workitems/{id}/queue")]
     public async Task<IActionResult> QueueWorkItem(string id)
     {
-        var (actor, error) = await ControlActorAsync(id);
+        var (actor, error) = await ControlActorAsync(id, ActorAction.ControlRuns, proposer => RequestControlAsync(proposer, id, RequestPayloads.ControlRunActions.Queue));
         if (actor is null)
             return error!;
 
@@ -1693,17 +1750,27 @@ public class AgentController : ControllerBase, IActionFilter
     [HttpPost("workitems/{id}/reorder")]
     public async Task<IActionResult> ReorderWorkItem(string id, [FromBody] AgentWorkItemReorderRequest request)
     {
-        var (actor, error) = await ControlActorAsync(id);
-        if (actor is null)
-            return error!;
+        var (decision, unreachable) = await DecideAsync(ActorAction.ControlRuns, id);
+        if (decision is null)
+            return unreachable!;
 
-        // The neighbours fix where the item lands, so a chat must control them too.
+        // The neighbours fix where the item lands, so the actor's scope must cover them too, or the reorder is asked for.
         foreach (var neighbour in new[] { request.AboveId, request.BelowId })
         {
             if (string.IsNullOrEmpty(neighbour)) continue;
-            if ((await ControlActorAsync(neighbour)).Error is { } neighbourError)
-                return neighbourError;
+            var (neighbourDecision, neighbourUnreachable) = await DecideAsync(ActorAction.ControlRuns, neighbour);
+            if (neighbourDecision is null)
+                return neighbourUnreachable!;
+            if (neighbourDecision.Kind is ActorDecisionKind.Refuse or ActorDecisionKind.NotAnActor)
+                return (await ControlActorAsync(neighbourDecision, null)).Error!;
+            if (neighbourDecision.Kind == ActorDecisionKind.Request && decision.Kind == ActorDecisionKind.Act)
+                decision = decision with { Kind = ActorDecisionKind.Request };
         }
+
+        var (actor, error) = await ControlActorAsync(decision, proposer => RequestControlAsync(
+            proposer, id, RequestPayloads.ControlRunActions.Reorder, aboveId: request.AboveId, belowId: request.BelowId));
+        if (actor is null)
+            return error!;
 
         try
         {
@@ -1724,12 +1791,12 @@ public class AgentController : ControllerBase, IActionFilter
     /// <summary>Pause the item's current run, as the operator's Pause does. The run's events say who.</summary>
     [HttpPost("workitems/{id}/runs/pause")]
     public Task<IActionResult> PauseRun(string id, [FromBody] AgentRunRequest request, [FromServices] IRunControl runControl)
-        => ControlRunAsync(id, request, (actor, runId) => runControl.PauseAsync(actor, id, runId));
+        => ControlRunAsync(id, RequestPayloads.ControlRunActions.Pause, request, (actor, runId) => runControl.PauseAsync(actor, id, runId));
 
     /// <summary>Resume the item's paused run, as the operator's Resume does. The run's events say who.</summary>
     [HttpPost("workitems/{id}/runs/resume")]
     public Task<IActionResult> ResumeRun(string id, [FromBody] AgentRunRequest request, [FromServices] IRunControl runControl)
-        => ControlRunAsync(id, request, (actor, runId) => runControl.ResumeAsync(actor, id, runId));
+        => ControlRunAsync(id, RequestPayloads.ControlRunActions.Resume, request, (actor, runId) => runControl.ResumeAsync(actor, id, runId));
 
     /// <summary>
     /// Stop the item's current run the way the operator's Abandon does: the item goes back to Backlog (in its history under the
@@ -1738,12 +1805,14 @@ public class AgentController : ControllerBase, IActionFilter
     /// </summary>
     [HttpPost("workitems/{id}/runs/stop")]
     public Task<IActionResult> StopRun(string id, [FromBody] AgentRunRequest request, [FromServices] IRunControl runControl)
-        => ControlRunAsync(id, request, (actor, runId) => runControl.StopAsync(actor, id, runId));
+        => ControlRunAsync(id, RequestPayloads.ControlRunActions.Stop, request, (actor, runId) => runControl.StopAsync(actor, id, runId));
 
     /// <summary>Apply <paramref name="act"/> to the run the request names, and return the item read back.</summary>
-    private async Task<IActionResult> ControlRunAsync(string id, AgentRunRequest? request, Func<WorkItemActor, Guid, Task<RunControlOutcome>> act)
+    private async Task<IActionResult> ControlRunAsync(string id, string action, AgentRunRequest? request, Func<WorkItemActor, Guid, Task<RunControlOutcome>> act)
     {
-        var (actor, error) = await ControlActorAsync(id);
+        var (actor, error) = await ControlActorAsync(id, ActorAction.ControlRuns, proposer => request?.RunId is not { } asked || asked == Guid.Empty
+            ? Task.FromResult<IActionResult>(BadRequest(new { error = "The request must name the run (runId)." }))
+            : RequestControlAsync(proposer, id, action, runId: asked));
         if (actor is null)
             return error!;
         if (request?.RunId is not { } runId || runId == Guid.Empty)
@@ -1764,7 +1833,7 @@ public class AgentController : ControllerBase, IActionFilter
     [HttpPost("workitems/{id}/human-feedback/input")]
     public async Task<IActionResult> HumanFeedbackInput(string id, [FromBody] HumanFeedbackInputRequest request)
     {
-        var (actor, error) = await ControlActorAsync(id);
+        var (actor, error) = await ControlActorAsync(id, ActorAction.AnswerRun, proposer => AnswerAsRequestAsync(id, "OnSuccess", request.Input, proposer));
         if (actor is null)
             return error!;
         if (!ModelState.IsValid)
@@ -1777,7 +1846,7 @@ public class AgentController : ControllerBase, IActionFilter
     [HttpPost("workitems/{id}/human-feedback/respond")]
     public async Task<IActionResult> HumanFeedbackRespond(string id, [FromBody] HumanFeedbackInputRequest request)
     {
-        var (actor, error) = await ControlActorAsync(id);
+        var (actor, error) = await ControlActorAsync(id, ActorAction.AnswerRun, proposer => AnswerAsRequestAsync(id, "OnSuccess", request.Input, proposer));
         if (actor is null)
             return error!;
         if (!ModelState.IsValid)
@@ -1790,7 +1859,7 @@ public class AgentController : ControllerBase, IActionFilter
     [HttpPost("workitems/{id}/human-feedback/reject")]
     public async Task<IActionResult> HumanFeedbackReject(string id, [FromBody] HumanFeedbackRejectRequest request)
     {
-        var (actor, error) = await ControlActorAsync(id);
+        var (actor, error) = await ControlActorAsync(id, ActorAction.AnswerRun, proposer => AnswerAsRequestAsync(id, "OnFailure", request.Input, proposer));
         if (actor is null)
             return error!;
         if (request.Input is { Length: > 8192 })
@@ -1803,7 +1872,7 @@ public class AgentController : ControllerBase, IActionFilter
     [HttpPost("workitems/{id}/human-feedback/edge")]
     public async Task<IActionResult> HumanFeedbackEdge(string id, [FromBody] HumanFeedbackEdgeRequest request)
     {
-        var (actor, error) = await ControlActorAsync(id);
+        var (actor, error) = await ControlActorAsync(id, ActorAction.AnswerRun, proposer => AnswerAsRequestAsync(id, request.Name ?? string.Empty, request.Input, proposer));
         if (actor is null)
             return error!;
         if (!ModelState.IsValid)
@@ -1813,6 +1882,16 @@ public class AgentController : ControllerBase, IActionFilter
 
         return await RunControlHttpResult.AnswerAsync(request.RunId,
             runId => _workItems.SubmitHumanFeedbackEdgeAsync(id, runId, request.Name, request.Input ?? string.Empty, actor));
+    }
+
+    /// <summary>An answer that needs a person's approval is the human input request a person decides, along the output the route stands for.</summary>
+    private Task<IActionResult> AnswerAsRequestAsync(string id, string output, string? input, AgentProposer proposer)
+    {
+        var text = AppDbContext.WithoutNul(input ?? string.Empty);
+        return text.Length > Data.Entities.Request.MaxAnswerTextLength
+            ? Task.FromResult<IActionResult>(BadRequest(new { error = $"The text is {text.Length:N0} / {Data.Entities.Request.MaxAnswerTextLength:N0} characters; shorten it." }))
+            : AskHumanInputAsync(id, output, text, "Answered through the control route of an actor whose answers need approval.", proposer,
+                HttpContext.RequestServices.GetRequiredService<IHumanInputRequestService>(), HttpContext.RequestAborted);
     }
 
     // -- Loop Editor context (ADR-0011) ----------------------------------------
@@ -2017,15 +2096,15 @@ public class AgentController : ControllerBase, IActionFilter
     }
 
     [HttpPost("workitems")]
-    public async Task<IActionResult> CreateWorkItem([FromBody] AgentWorkItemCreateRequest request, [FromServices] IChatControlPolicy chatControl)
+    public async Task<IActionResult> CreateWorkItem([FromBody] AgentWorkItemCreateRequest request, [FromServices] IRequestService requests)
     {
         if (!ModelState.IsValid)
             return BadRequest(ModelState);
 
-        // The operator may turn creating off for a chat at any level (ADR-0042). Read from the chat's row on
-        // every call, so a change holds at once, also for a turn already running.
-        if (!await chatControl.MayCreateWorkItemsAsync(Caller))
-            return StatusCode(403, new { error = "This chat may not create work items. The operator can allow it in the chat's settings." });
+        // Read from the actor's row on every call, so a change holds at once, also for a turn already running.
+        var decision = await _actors.DecideAsync(Caller, ActorAction.CreateWorkItem);
+        if (decision.Kind == ActorDecisionKind.Refuse)
+            return StatusCode(decision.StatusCode, new { error = decision.Error });
 
         // We require a real repository here. The WorkItem entity has a
         // [Required] FK to Repository, so passing null/empty would surface
@@ -2072,6 +2151,27 @@ public class AgentController : ControllerBase, IActionFilter
                     return BadRequest(new { error = $"Dependency not found: {dep}" });
                 dependencyIds.Add(dep);
             }
+        }
+
+        if (decision.Kind == ActorDecisionKind.Request)
+        {
+            var (proposer, sessionError) = await ResolveProposingSessionAsync();
+            if (sessionError is not null)
+                return sessionError;
+            var asked = await requests.CreateAsync(NewRequestOf(
+                RequestKinds.CreateWorkItem, null, RequestTargets.CreateWorkItem(Guid.NewGuid()), proposer!,
+                new RequestPayloads.CreateWorkItem(
+                    request.Title, request.Description ?? string.Empty, repositoryId, request.Tags, dependencyIds,
+                    branchNameOverride, baseBranchOverride, request.UseExistingBranch == true, request.IssueUrl).ToJson(), snapshot: null),
+                HttpContext.RequestAborted);
+            return asked.Request is { } stored
+                ? StatusCode(StatusCodes.Status202Accepted, new
+                {
+                    requestId = stored.Id,
+                    state = stored.State,
+                    note = "request created: no work item was created, a person approves or rejects it.",
+                })
+                : StatusCode(StatusCodes.Status429TooManyRequests, new { error = $"{Data.Entities.Request.MaxWorkItemRequests} requests are already waiting for a person; wait for them to be decided." });
         }
 
         if (await _sessions.ActorAsync(Caller) is not { } actor)
@@ -2133,9 +2233,15 @@ public class AgentController : ControllerBase, IActionFilter
                 request.BranchNameOverride, request.BaseBranchOverride, request.UseExistingBranch, wi.BranchNameOverride) is { } branchError)
             return BadRequest(new { error = branchError });
 
-        // An AI edits what it created itself. A run edits its own item as the item's Edit permission says. Anything else
-        // it asks for, until scope arrives (ADR-0047).
-        if (!_sessions.Owns(Caller, wi) && !await RunMayEditItsOwnAsync(wi))
+        // A chat or a grant follows its actor permissions and scope (ADR-0050); a run edits what it created, and its own item as
+        // the item's Edit permission says. Anything else it asks for.
+        var decision = await _actors.DecideAsync(Caller, ActorAction.Edit, wi);
+        if (decision.Kind == ActorDecisionKind.Refuse)
+            return StatusCode(decision.StatusCode, new { error = decision.Error });
+        var asks = decision.Kind == ActorDecisionKind.NotAnActor
+            ? !_sessions.Owns(Caller, wi) && !await RunMayEditItsOwnAsync(wi)
+            : decision.Kind == ActorDecisionKind.Request;
+        if (asks)
             return await AskForEditAsync(wi, request, requests, cancellationToken);
 
         if (await _sessions.ActorAsync(Caller) is not { } actor)
@@ -2226,6 +2332,8 @@ public class AgentController : ControllerBase, IActionFilter
         if (wi == null) return NotFound();
         if (!_sessions.Owns(Caller, wi))
             return StatusCode(403, new { error = "You can only delete work items your own session created." });
+        if (await RefuseActThatCannotBeAskedForAsync(wi, "deleting a work item") is { } refused)
+            return refused;
 
         if (await _sessions.ActorAsync(Caller) is not { } actor)
             return Unauthorized();
@@ -2255,6 +2363,8 @@ public class AgentController : ControllerBase, IActionFilter
             if (wi == null) return NotFound();
             if (!_sessions.Owns(Caller, wi))
                 return StatusCode(403, new { error = "You can only change the dependencies of work items your own session created. To ask for this change, use propose_workitem_edit with addDependencies or removeDependencies: a human approves or rejects it." });
+            if (await RefuseActThatCannotBeAskedForAsync(wi, "changing its dependencies") is { } refused)
+                return refused;
 
             var dependsOn = rawDependsOn?.Trim() ?? string.Empty;
             if (dependsOn.Length == 0)
@@ -2300,6 +2410,25 @@ public class AgentController : ControllerBase, IActionFilter
         }
     }
 
+    /// <summary>A chat or a grant whose permission for <paramref name="action"/> is off may not even ask: 403 and no request.</summary>
+    private async Task<IActionResult?> RefuseWhenOffAsync(ActorAction action, WorkItemView? workItem = null)
+    {
+        var decision = await _actors.DecideAsync(Caller, action, workItem);
+        return decision.Kind == ActorDecisionKind.Refuse ? StatusCode(decision.StatusCode, new { error = decision.Error }) : null;
+    }
+
+    /// <summary>An act on an item the actor created that has no request to ask for it: refused when acting is off, and when it asks first.</summary>
+    private async Task<IActionResult?> RefuseActThatCannotBeAskedForAsync(WorkItemView workItem, string what)
+    {
+        var decision = await _actors.DecideAsync(Caller, ActorAction.Edit, workItem);
+        return decision.Kind switch
+        {
+            ActorDecisionKind.Refuse => StatusCode(decision.StatusCode, new { error = decision.Error }),
+            ActorDecisionKind.Request => StatusCode(403, new { error = $"This actor asks before it acts on work items, and {what} cannot be asked for. Use an edit request for what can be." }),
+            _ => null,
+        };
+    }
+
     private static object DependencyChange(
         string id, string dependsOn, bool changed, string message, IReadOnlyList<WorkItemView> dependencies) => new
     {
@@ -2324,6 +2453,9 @@ public class AgentController : ControllerBase, IActionFilter
     {
         if (!ModelState.IsValid)
             return BadRequest(ModelState);
+
+        if (await _workItems.GetWorkItemAsync(id) is { } edited && await RefuseWhenOffAsync(ActorAction.Edit, edited) is { } refusedEdit)
+            return refusedEdit;
 
         var (proposer, sessionError) = await ResolveProposingSessionAsync();
         if (sessionError is not null)
@@ -2381,6 +2513,9 @@ public class AgentController : ControllerBase, IActionFilter
         if (!ModelState.IsValid)
             return BadRequest(ModelState);
 
+        if (await RefuseWhenOffAsync(ActorAction.ChangeGlobalVariable) is { } refusedVariable)
+            return refusedVariable;
+
         var (proposer, sessionError) = await ResolveProposingSessionAsync();
         if (sessionError is not null)
             return sessionError;
@@ -2406,6 +2541,9 @@ public class AgentController : ControllerBase, IActionFilter
         [FromServices] IHumanInputRequestService requests,
         CancellationToken cancellationToken)
     {
+        if (await RefuseWhenOffAsync(ActorAction.AnswerRun) is { } refusedAnswer)
+            return refusedAnswer;
+
         var (proposer, sessionError) = await ResolveProposingSessionAsync();
         if (sessionError is not null)
             return sessionError;
@@ -2423,7 +2561,13 @@ public class AgentController : ControllerBase, IActionFilter
         if (rationale.Length > Data.Entities.Request.MaxRationaleLength)
             return BadRequest(new { error = $"The rationale is {rationale.Length:N0} / {Data.Entities.Request.MaxRationaleLength:N0} characters; shorten it." });
 
-        var result = await requests.AskAsync(id, output, text, rationale, proposer!, cancellationToken);
+        return await AskHumanInputAsync(id, output, text, rationale, proposer!, requests, cancellationToken);
+    }
+
+    private async Task<IActionResult> AskHumanInputAsync(
+        string id, string output, string text, string rationale, AgentProposer proposer, IHumanInputRequestService requests, CancellationToken cancellationToken)
+    {
+        var result = await requests.AskAsync(id, output, text, rationale, proposer, cancellationToken);
         return result.Outcome switch
         {
             HumanInputRequestOutcome.Created => StatusCode(StatusCodes.Status201Created, CreatedRequest(result.Request!)),
@@ -2458,7 +2602,7 @@ public class AgentController : ControllerBase, IActionFilter
         if (!string.IsNullOrWhiteSpace(workItemId))
         {
             if (await _workItems.GetWorkItemAsync(workItemId) is not { } workItem) return NotFound();
-            if (await CallerMayReadAsync(workItemId) is { } unreachable) return unreachable;
+            if (await CallerMayTouchAsync(workItemId) is { } unreachable) return unreachable;
             if (workItem.IssueUrl is not { } linked)
                 return Conflict(new { error = $"Work item {workItemId} has no linked issue. Pass an issueUrl and a repositoryId to read an issue that is not linked." });
             (repository, url) = (workItem.RepositoryId, linked);
@@ -2549,10 +2693,15 @@ public class AgentController : ControllerBase, IActionFilter
         if (sessionError is not null)
             return sessionError;
 
-        if (await CallerMayReadAsync(id) is { } unreachable)
+        var known = await _workItems.GetWorkItemAsync(id);
+        var decision = known is null ? ActorDecision.NotAnActor : await _actors.DecideAsync(Caller, ActorAction.IssueComment, known);
+        if (decision.Kind == ActorDecisionKind.Refuse)
+            return StatusCode(decision.StatusCode, new { error = decision.Error });
+        // A chat or a grant is held to its scope by its decision; a run reaches only its own item.
+        if (decision.Kind == ActorDecisionKind.NotAnActor && await CallerMayTouchAsync(id) is { } unreachable)
             return unreachable;
 
-        // A loop run speaks only for the issue of the work item it is running; a chat or a grant, for any it can read.
+        // A loop run speaks only for the issue of the work item it is running; a chat or a grant, for any, as its scope says.
         if (proposer!.RunId is { } runId && !await _sessions.RunWorksOnAsync(runId, id))
             return StatusCode(403, new { error = "A loop run may comment only on the issue of its own work item." });
 
@@ -2568,7 +2717,8 @@ public class AgentController : ControllerBase, IActionFilter
         if (workItem.IssueUrl is not { } issueUrl)
             return Conflict(new { error = $"Work item {id} has no linked issue, so there is nothing to comment on." });
 
-        if (workItem.Permissions?.IssueComments == RemoteWorkItemPermissionState.Allow)
+        var post = decision.Kind == ActorDecisionKind.NotAnActor ? workItem.Permissions?.IssueComments == RemoteWorkItemPermissionState.Allow : decision.Kind == ActorDecisionKind.Act;
+        if (post)
         {
             var posted = await tracker.CommentAsync(workItem.RepositoryId, issueUrl, body, cancellationToken);
             return posted.Ok
@@ -2593,7 +2743,7 @@ public class AgentController : ControllerBase, IActionFilter
 
     private const int MaxIssueCommentLength = 8192;
 
-    private static NewRequest NewRequestOf(string kind, string workItemId, string targetKey, AgentProposer proposer, string payload, string? snapshot)
+    private static NewRequest NewRequestOf(string kind, string? workItemId, string targetKey, AgentProposer proposer, string payload, string? snapshot)
     {
         var (requesterKind, requesterId) = RequesterOf(proposer);
         return new NewRequest(kind, workItemId, targetKey, payload, snapshot, requesterKind, requesterId, $"{requesterKind} {requesterId}");
@@ -2675,6 +2825,9 @@ public class AgentController : ControllerBase, IActionFilter
         if (!ModelState.IsValid)
             return BadRequest(ModelState);
 
+        if (await RefuseWhenOffAsync(ActorAction.ChangeLoopTemplate) is { } refusedTemplate)
+            return refusedTemplate;
+
         var (proposer, sessionError) = await ResolveProposingSessionAsync();
         if (sessionError is not null)
             return sessionError;
@@ -2712,7 +2865,6 @@ public class AgentController : ControllerBase, IActionFilter
         IsExternalAgent: User.IsInRole(IldAuthentication.ExternalAgentRole),
         SessionSource: User.FindFirstValue(IldAuthentication.SessionSourceClaim),
         SessionId: Guid.TryParse(User.FindFirstValue(IldAuthentication.SessionIdClaim), out var sessionId) ? sessionId : null,
-        GrantScope: User.FindFirstValue(IldAuthentication.GrantScopeClaim),
         UserName: User.Identity?.Name);
 
     private async Task<(AgentProposer? Proposer, IActionResult? Error)> ResolveProposingSessionAsync()
@@ -2726,13 +2878,25 @@ public class AgentController : ControllerBase, IActionFilter
         };
     }
 
+    /// <summary>
+    /// Whether a pull-request write may be queued: not when acting is off for a chat or a grant, and held for a person's approval
+    /// when the actor asks first or the item is outside its scope. A run reaches only its own item.
+    /// </summary>
+    private async Task<(IActionResult? Refusal, bool AskFirst)> PrWriteGateAsync(string workItemId)
+    {
+        var item = await _workItems.GetWorkItemAsync(workItemId);
+        var decision = item is null ? ActorDecision.NotAnActor : await _actors.DecideAsync(Caller, ActorAction.PrComment, item);
+        return decision.Kind switch
+        {
+            ActorDecisionKind.Refuse => (StatusCode(decision.StatusCode, new { error = decision.Error }), false),
+            ActorDecisionKind.NotAnActor => (await CallerMayTouchAsync(workItemId), false),
+            ActorDecisionKind.Request => (null, true),
+            _ => (null, false),
+        };
+    }
+
     private async Task<IActionResult?> CallerMayTouchAsync(string workItemId)
         => await _sessions.ReachRefusalAsync(Caller, workItemId) is { } refusal
-            ? StatusCode(403, new { error = refusal })
-            : null;
-
-    private async Task<IActionResult?> CallerMayReadAsync(string workItemId)
-        => await _sessions.ReadReachRefusalAsync(Caller, workItemId) is { } refusal
             ? StatusCode(403, new { error = refusal })
             : null;
 

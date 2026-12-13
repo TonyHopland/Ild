@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using ILD.Api.Contracts;
 using ILD.Core.Services.Interfaces;
 using ILD.Core.Services.Remote;
 using ILD.Data.Entities;
@@ -42,7 +43,8 @@ public class ExternalGrantsController : ControllerBase
         /// <summary>How long the grant lasts, in minutes; at most <see cref="IExternalAgentGrantService.MaxLifetime"/>.</summary>
         public int LifetimeMinutes { get; set; }
 
-        public ExternalAgentGrantScope Scope { get; set; } = ExternalAgentGrantScope.Full;
+        /// <summary>What the grant may do; a new grant with none given has everything off.</summary>
+        public ActorPermissions? Permissions { get; set; }
     }
 
     /// <summary>The token is in the response of this call and of no other, ever.</summary>
@@ -65,7 +67,7 @@ public class ExternalGrantsController : ControllerBase
         if (User.Identity?.Name is not { Length: > 0 } createdBy)
             return Unauthorized();
 
-        var issued = await _grants.CreateAsync(name, lifetime, request.Scope, createdBy, ct);
+        var issued = await _grants.CreateAsync(name, lifetime, request.Permissions ?? ActorPermissions.AllOff(), createdBy, ct);
         return CreatedAtAction(nameof(Get), new { id = issued.Grant.Id }, new { grant = View(issued.Grant), token = issued.Token });
     }
 
@@ -95,10 +97,11 @@ public class ExternalGrantsController : ControllerBase
 
         public int LifetimeMinutes { get; set; }
 
-        public ExternalAgentGrantScope Scope { get; set; } = ExternalAgentGrantScope.Full;
+        /// <summary>What the grant may do from now on; null leaves its permissions as they are.</summary>
+        public ActorPermissions? Permissions { get; set; }
     }
 
-    /// <summary>Replaces the grant's token, scope and lifetime. The new token is in the response of this call and of no other.</summary>
+    /// <summary>Replaces the grant's token and lifetime, and its permissions when given. The new token is in the response of this call and of no other.</summary>
     [HttpPost("{id:guid}/renew")]
     public async Task<IActionResult> Renew(Guid id, [FromBody] RenewGrantRequest request, CancellationToken ct)
     {
@@ -113,9 +116,39 @@ public class ExternalGrantsController : ControllerBase
         if (User.Identity?.Name is not { Length: > 0 } renewedBy)
             return Unauthorized();
 
-        if (await _grants.RenewAsync(id, lifetime, request.Scope, name, renewedBy, ct) is not { } issued)
+        if (await _grants.RenewAsync(id, lifetime, request.Permissions, name, renewedBy, ct) is not { } issued)
             return NotFound(new { error = "No grant has this id." });
         return Ok(new { grant = View(issued.Grant), token = issued.Token });
+    }
+
+    [HttpGet("{id:guid}/permissions")]
+    public async Task<IActionResult> GetPermissions(Guid id, CancellationToken ct)
+        => await _grants.GetPermissionsAsync(id, ct) is { } view ? Ok(view) : NotFound();
+
+    /// <summary>
+    /// Change what a grant may do and on which work items (ADR-0050). Operator-only, so a grant token cannot widen itself. The change is
+    /// written with its entry in the grant's audit trail and holds from the grant's next call.
+    /// </summary>
+    [HttpPut("{id:guid}/permissions")]
+    public async Task<IActionResult> UpdatePermissions(Guid id, [FromBody] ActorPermissionsRequest request, CancellationToken ct)
+    {
+        if (User.Identity?.Name is not { Length: > 0 } changedBy)
+            return Unauthorized();
+
+        try
+        {
+            return await _grants.ChangePermissionsAsync(id, request.ToPatch(), request.AddWorkItemIds, request.RemoveWorkItemIds, changedBy, ct) is { } view
+                ? Ok(view)
+                : NotFound(new { error = "No grant has this id." });
+        }
+        catch (InvalidOperationException ex)
+        {
+            return BadRequest(new { error = ex.Message });
+        }
+        catch (HttpRequestException ex)
+        {
+            return StatusCode(503, new { error = "WorkItemServer unreachable", detail = ex.Message });
+        }
     }
 
     [HttpPost("{id:guid}/revoke")]
@@ -133,7 +166,7 @@ public class ExternalGrantsController : ControllerBase
         {
             id = grant.Id,
             name = grant.Name,
-            scope = grant.Scope,
+            permissions = grant.Permissions,
             createdBy = grant.CreatedBy,
             createdAt = grant.CreatedAt,
             expiresAt = grant.ExpiresAt,

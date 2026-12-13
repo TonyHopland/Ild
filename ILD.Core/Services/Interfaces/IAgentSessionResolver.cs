@@ -12,7 +12,6 @@ public sealed record AgentCaller(
     bool IsExternalAgent,
     string? SessionSource,
     Guid? SessionId,
-    string? GrantScope,
     string? UserName)
 {
     public Guid? RunId => SessionClaim(AgentTokenSource.Run);
@@ -20,8 +19,6 @@ public sealed record AgentCaller(
     public Guid? ChatSessionId => SessionClaim(AgentTokenSource.Chat);
 
     public Guid? GrantId => SessionClaim(AgentTokenSource.Grant);
-
-    public bool HasControlGrant => IsExternalAgent && GrantScope == nameof(ExternalAgentGrantScope.Control);
 
     /// <summary>The id the token names for <paramref name="source"/>, or null when its session is of another kind.</summary>
     public Guid? SessionClaim(AgentTokenSource source)
@@ -69,18 +66,11 @@ public interface IAgentSessionResolver
     bool Owns(AgentCaller caller, WorkItemView workItem);
 
     /// <summary>
-    /// Null when the caller may act on the work item's worktree, preview, pull request, conversation or attachments,
+    /// Null when the caller may reach the work item's preview, pull request, conversation or attachments, or act on its pull request,
     /// else why not. A run reaches only its own run's work item and the items that run created, a grant only the items
     /// it created; a chat, driven by the operator, and a user reach any. An unknown item passes, for the route to answer 404.
     /// </summary>
     Task<string?> ReachRefusalAsync(AgentCaller caller, string workItemId);
-
-    /// <summary>
-    /// As <see cref="ReachRefusalAsync"/>, for the read-only routes a grant with control of work may use on any item it
-    /// may answer: the worktree, the conversation, the pull request review and the CI log. Every other caller and grant
-    /// level keeps the rules of <see cref="ReachRefusalAsync"/>.
-    /// </summary>
-    Task<string?> ReadReachRefusalAsync(AgentCaller caller, string workItemId);
 
     /// <summary>
     /// The session a proposal is stamped with, required to exist: the decision is fed back to that session, so a

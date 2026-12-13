@@ -65,11 +65,10 @@ public static class ServiceCollectionExtensions
         services.AddHostedService<RequestChangeRecorder>();
         services.AddHostedService<EditRequestHandoverImporter>();
         services.AddScoped<IAgentSessionResolver, AgentSessionResolver>();
-        services.AddScoped<IChatControlPolicy, ChatControlPolicy>();
         services.AddScoped<IChatFollowService, ChatFollowService>();
         services.AddHostedService<ChatFollowRecorder>();
         services.AddHostedService<ChatWakeUpDispatcher>();
-        services.AddScoped<IWorkControlPolicy, WorkControlPolicy>();
+        services.AddScoped<IActorPolicy, ActorPolicy>();
         services.AddScoped<IRunControl, RunControl>();
         services.AddScoped<IGlobalVariableRequestService, GlobalVariableRequestService>();
         services.AddScoped<ILoopTemplateLookup, LoopTemplateLookup>();

@@ -42,6 +42,39 @@ public static class RequestPayloads
         public static AnswerRun Read(string json) => JsonSerializer.Deserialize<AnswerRun>(json, Json)!;
     }
 
+    /// <summary>A work item to create into the Backlog, as the actor asked for it.</summary>
+    public sealed record CreateWorkItem(
+        string Title,
+        string Description,
+        Guid RepositoryId,
+        List<string>? Tags,
+        List<string>? Dependencies,
+        string? BranchNameOverride,
+        string? BaseBranchOverride,
+        bool UseExistingBranch,
+        string? IssueUrl)
+    {
+        public string ToJson() => JsonSerializer.Serialize(this, Json);
+        public static CreateWorkItem Read(string json) => JsonSerializer.Deserialize<CreateWorkItem>(json, Json)!;
+    }
+
+    public static class ControlRunActions
+    {
+        public const string Start = "start";
+        public const string Queue = "queue";
+        public const string Reorder = "reorder";
+        public const string Pause = "pause";
+        public const string Resume = "resume";
+        public const string Stop = "stop";
+    }
+
+    /// <summary>One act on the work item's run: <paramref name="RunId"/> for pause, resume and stop, the neighbours for a reorder.</summary>
+    public sealed record ControlRun(string Action, Guid? RunId, string? AboveId, string? BelowId)
+    {
+        public string ToJson() => JsonSerializer.Serialize(this, Json);
+        public static ControlRun Read(string json) => JsonSerializer.Deserialize<ControlRun>(json, Json)!;
+    }
+
     /// <summary>The whole new value of a variable; a name no variable has asks to create it.</summary>
     public sealed record GlobalVariable(string Name, string Value, string Rationale)
     {

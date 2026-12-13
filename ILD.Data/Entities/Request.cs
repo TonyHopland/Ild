@@ -110,6 +110,12 @@ public static class RequestKinds
 
     public const string WorkItemEdit = "workItemEdit";
 
+    /// <summary>A work item an actor with <c>createWorkItems = ask</c> wants made; approving creates it, stamped as the actor's own.</summary>
+    public const string CreateWorkItem = "createWorkItem";
+
+    /// <summary>One act on a run (start, queue, reorder, pause, resume or stop) that an actor with <c>controlRuns = ask</c>, or outside its scope, wants done.</summary>
+    public const string ControlRun = "controlRun";
+
     /// <summary>One queued pull-request write (reply, resolve or comment) under <c>prComments = ask</c>; approving releases it to the PR node's next drain.</summary>
     public const string PrComment = "prComment";
 }
@@ -151,6 +157,12 @@ public static class RequestTargets
     public static string LoopTemplate(Guid templateId) => $"{RequestKinds.LoopTemplate}:{templateId}";
 
     public static string WorkItemEdit(string workItemId) => $"{RequestKinds.WorkItemEdit}:{workItemId}";
+
+    /// <summary>One per call, so the work items one actor asks to create do not replace each other.</summary>
+    public static string CreateWorkItem(Guid requestKey) => $"{RequestKinds.CreateWorkItem}:{requestKey}";
+
+    /// <summary>One per act on one item, so asking again for the same act replaces the earlier ask.</summary>
+    public static string ControlRun(string workItemId, string action) => $"{RequestKinds.ControlRun}:{workItemId}:{action}";
 
     /// <summary>One per queued write, so the writes of a run do not replace each other's requests.</summary>
     public static string PrComment(Guid runId, string writeId) => $"{RequestKinds.PrComment}:{runId}:{writeId}";

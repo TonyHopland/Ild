@@ -25,13 +25,13 @@ public interface IPrReviewService
 {
     Task<RemotePrReviewLedger> ReadAsync(string workItemId, string? sinceCommit, Guid? callerRunId);
 
-    /// <summary>Answer an item; the caller's pending answer to the same item is replaced, not joined.</summary>
+    /// <summary>Answer an item; the caller's pending answer to the same item is replaced, not joined. <paramref name="askFirst"/> holds the write for a person's approval whatever the work item's <c>prComments</c> says, as an actor that asks first needs.</summary>
     Task<RemotePrWriteResult> ReplyAsync(
-        string workItemId, string commentId, string body, Guid? callerRunId, Guid? callerChatSessionId = null);
+        string workItemId, string commentId, string body, Guid? callerRunId, Guid? callerChatSessionId = null, bool askFirst = false);
 
     /// <summary>Resolve a thread; one the caller already has waiting to be resolved queues nothing more.</summary>
     Task<RemotePrWriteResult> ResolveAsync(
-        string workItemId, string threadId, Guid? callerRunId, Guid? callerChatSessionId = null);
+        string workItemId, string threadId, Guid? callerRunId, Guid? callerChatSessionId = null, bool askFirst = false);
 
     /// <summary>
     /// The round's own account of itself, rather than an answer to something a
@@ -39,11 +39,11 @@ public interface IPrReviewService
     /// guess when a round had anything to add; the round knows.
     /// </summary>
     Task<RemotePrWriteResult> CommentAsync(
-        string workItemId, string body, Guid? callerRunId, Guid? callerChatSessionId = null);
+        string workItemId, string body, Guid? callerRunId, Guid? callerChatSessionId = null, bool askFirst = false);
 
     /// <summary>An item the round read and deliberately left alone.</summary>
     Task<RemotePrWriteResult> CloseAsync(
-        string workItemId, string commentId, bool resolve, Guid? callerRunId, Guid? callerChatSessionId = null);
+        string workItemId, string commentId, bool resolve, Guid? callerRunId, Guid? callerChatSessionId = null, bool askFirst = false);
 
     /// <summary>Take back a write the caller queued, before the PR node sends it.</summary>
     Task<RemotePrWriteResult> WithdrawAsync(
@@ -185,7 +185,7 @@ public sealed class PrReviewService : IPrReviewService, IPrWriteQueue
     }
 
     public async Task<RemotePrWriteResult> ReplyAsync(
-        string workItemId, string commentId, string body, Guid? callerRunId, Guid? callerChatSessionId = null)
+        string workItemId, string commentId, string body, Guid? callerRunId, Guid? callerChatSessionId = null, bool askFirst = false)
     {
         var target = await WriteTargetAsync(workItemId);
         if (target is null)
@@ -216,7 +216,7 @@ public sealed class PrReviewService : IPrReviewService, IPrWriteQueue
             : new PrQueuedWrite(NewIntentId(), PrQueuedWrite.Comment, commentId, InReplyTo(comment, body), comment.Path, comment.Line, DateTime.UtcNow,
                 PrCommentLedger.Fingerprint(comment.Path, comment.Line, comment.Body));
 
-        var placed = await PlaceAsync(target.Run, Caller.Of(callerRunId, callerChatSessionId), (comment.Kind, commentId), write);
+        var placed = await PlaceAsync(target.Run, Caller.Of(callerRunId, callerChatSessionId), askFirst, (comment.Kind, commentId), write);
         if (placed.Refusal is not null)
             return placed.Refusal;
 
@@ -229,7 +229,7 @@ public sealed class PrReviewService : IPrReviewService, IPrWriteQueue
     }
 
     public async Task<RemotePrWriteResult> ResolveAsync(
-        string workItemId, string threadId, Guid? callerRunId, Guid? callerChatSessionId = null)
+        string workItemId, string threadId, Guid? callerRunId, Guid? callerChatSessionId = null, bool askFirst = false)
     {
         var target = await WriteTargetAsync(workItemId);
         if (target is null)
@@ -253,7 +253,7 @@ public sealed class PrReviewService : IPrReviewService, IPrWriteQueue
 
         // Tied to no item: a reply and a resolve of the same thread are the
         // documented flow, not a correction, so neither replaces the other.
-        var placed = await PlaceAsync(target.Run, Caller.Of(callerRunId, callerChatSessionId), null,
+        var placed = await PlaceAsync(target.Run, Caller.Of(callerRunId, callerChatSessionId), askFirst, null,
             new PrQueuedWrite(NewIntentId(), PrQueuedWrite.Resolve, threadId, null, thread.Path, thread.Line, DateTime.UtcNow,
                 PrCommentLedger.Fingerprint(thread.Path, thread.Line, thread.Body)));
         if (placed.Refusal is not null)
@@ -292,7 +292,7 @@ public sealed class PrReviewService : IPrReviewService, IPrWriteQueue
     /// reviewers asked about rather than a notice per round.
     /// </summary>
     public async Task<RemotePrWriteResult> CommentAsync(
-        string workItemId, string body, Guid? callerRunId, Guid? callerChatSessionId = null)
+        string workItemId, string body, Guid? callerRunId, Guid? callerChatSessionId = null, bool askFirst = false)
     {
         if (string.IsNullOrWhiteSpace(body))
             return new RemotePrWriteResult(false, null, "A pull-request comment needs something to say.");
@@ -304,7 +304,7 @@ public sealed class PrReviewService : IPrReviewService, IPrWriteQueue
         // No target and no source finding: it answers the round, not an item, so
         // dropping it puts nothing back — and a round may have several of these
         // to say, so none replaces another.
-        var placed = await PlaceAsync(target.Run, Caller.Of(callerRunId, callerChatSessionId), null,
+        var placed = await PlaceAsync(target.Run, Caller.Of(callerRunId, callerChatSessionId), askFirst, null,
             new PrQueuedWrite(NewIntentId(), PrQueuedWrite.Comment, string.Empty, body, null, null, DateTime.UtcNow));
         if (placed.RequestId is { } commentRequest)
             return new RemotePrWriteResult(true, placed.Id, RequestNote(commentRequest, replaced: false));
@@ -333,7 +333,7 @@ public sealed class PrReviewService : IPrReviewService, IPrWriteQueue
     /// within reach: the item was considered, which is what closing records.
     /// </summary>
     public async Task<RemotePrWriteResult> CloseAsync(
-        string workItemId, string commentId, bool resolve, Guid? callerRunId, Guid? callerChatSessionId = null)
+        string workItemId, string commentId, bool resolve, Guid? callerRunId, Guid? callerChatSessionId = null, bool askFirst = false)
     {
         var target = await WriteTargetAsync(workItemId);
         if (target is null)
@@ -368,7 +368,7 @@ public sealed class PrReviewService : IPrReviewService, IPrWriteQueue
         // Written before it, a queue that then refused — full, or moved under us
         // — would leave an event saying the thread was closed when nothing was
         // ever queued to close it.
-        var placed = await PlaceAsync(target.Run, Caller.Of(callerRunId, callerChatSessionId), (item.Kind, commentId), closing);
+        var placed = await PlaceAsync(target.Run, Caller.Of(callerRunId, callerChatSessionId), askFirst, (item.Kind, commentId), closing);
         if (placed.Refusal is not null)
             return placed.Refusal;
 
@@ -588,7 +588,7 @@ public sealed class PrReviewService : IPrReviewService, IPrWriteQueue
     /// and one the PR node claimed meanwhile would be written back.
     /// </summary>
     private async Task<Placement> PlaceAsync(
-        LoopRun run, Caller caller, (string Kind, string Id)? item, PrQueuedWrite? write)
+        LoopRun run, Caller caller, bool askFirst, (string Kind, string Id)? item, PrQueuedWrite? write)
     {
         var intent = write is null
             ? null
@@ -598,7 +598,7 @@ public sealed class PrReviewService : IPrReviewService, IPrWriteQueue
                 QueuedByRunId = caller.RunId, QueuedByChatSessionId = caller.ChatSessionId,
             };
         // Decided before the write is queued, so a write under Ask is held from the moment it exists.
-        var hold = write is not null && await AsksAsync(run.WorkItemId);
+        var hold = write is not null && (askFirst || await AsksAsync(run.WorkItemId));
         if (hold)
             intent = intent! with { RequestId = PrQueuedWrite.RequestPending };
         PrQueuedWrite? previous = null, waiting = null, placed = null;

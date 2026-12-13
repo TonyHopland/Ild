@@ -68,7 +68,7 @@ public class ChatControlRoutesTests(ChatControlRoutesTests.Host host) : IClassFi
         };
         db.ChatSessions.Add(chat);
         foreach (var item in controlled)
-            db.ChatControlledWorkItems.Add(new ChatControlledWorkItem { Id = Guid.NewGuid(), ChatSessionId = chat.Id, WorkItemId = item, AddedAt = DateTime.UtcNow });
+            db.ActorSelectedWorkItems.Add(new ActorSelectedWorkItem { Id = Guid.NewGuid(), ChatSessionId = chat.Id, WorkItemId = item, AddedAt = DateTime.UtcNow });
         await db.SaveChangesAsync(Ct);
         return chat.Id;
     }
@@ -83,7 +83,7 @@ public class ChatControlRoutesTests(ChatControlRoutesTests.Host host) : IClassFi
     private async Task UnlistAsync(Guid chat)
     {
         using var scope = host.Factory.Services.CreateScope();
-        await scope.ServiceProvider.GetRequiredService<AppDbContext>().ChatControlledWorkItems
+        await scope.ServiceProvider.GetRequiredService<AppDbContext>().ActorSelectedWorkItems
             .Where(i => i.ChatSessionId == chat).ExecuteDeleteAsync(Ct);
     }
 

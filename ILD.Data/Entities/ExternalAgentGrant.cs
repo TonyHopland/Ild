@@ -2,24 +2,6 @@ using System.ComponentModel.DataAnnotations;
 
 namespace ILD.Data.Entities;
 
-public enum ExternalAgentGrantScope
-{
-    /// <summary>
-    /// Agent-level rights, no run control: reads, work items of its own, and proposals. Stored as 0 so existing
-    /// grants keep it; the UI calls it "Read, create and propose".
-    /// </summary>
-    Full = 0,
-
-    /// <summary>Reads only. Creating work items and making proposals are refused.</summary>
-    ReadOnly = 1,
-
-    /// <summary>
-    /// Everything <see cref="Full"/> offers, and control of the work it is handed (ADR-0039): start any work item,
-    /// queue it and answer a human-feedback stop.
-    /// </summary>
-    Control = 2,
-}
-
 /// <summary>
 /// Temporary access an operator hands an AI session running outside ILD (ADR-0037). The grant is
 /// its own agent session: what it creates is stamped with <see cref="Id"/>, and what it proposes
@@ -47,7 +29,8 @@ public class ExternalAgentGrant
 
     public DateTime ExpiresAt { get; set; }
 
-    public ExternalAgentGrantScope Scope { get; set; }
+    /// <summary>What the grant may do and on which work items (ADR-0050). Everything is off until the operator picks.</summary>
+    public ActorPermissions Permissions { get; set; } = ActorPermissions.AllOff();
 
     public DateTime? LastUsedAt { get; set; }
 

@@ -40,7 +40,7 @@ public class AppDbContext : DbContext
     public DbSet<AppSetting> AppSettings => Set<AppSetting>();
     public DbSet<ChatSession> ChatSessions => Set<ChatSession>();
     public DbSet<ChatMessage> ChatMessages => Set<ChatMessage>();
-    public DbSet<ChatControlledWorkItem> ChatControlledWorkItems => Set<ChatControlledWorkItem>();
+    public DbSet<ActorSelectedWorkItem> ActorSelectedWorkItems => Set<ActorSelectedWorkItem>();
     public DbSet<ChatFollowedWorkItem> ChatFollowedWorkItems => Set<ChatFollowedWorkItem>();
     public DbSet<AgentAttachment> AgentAttachments => Set<AgentAttachment>();
     public DbSet<ChatWakeUp> ChatWakeUps => Set<ChatWakeUp>();
@@ -169,6 +169,30 @@ public class AppDbContext : DbContext
             .HasDefaultValue(fallback)
             .HasSentinel((WorkItemPermissionState)(-1));
 
+    private static void ActorPermissionColumns<TOwner>(Microsoft.EntityFrameworkCore.Metadata.Builders.OwnedNavigationBuilder<TOwner, ActorPermissions> p)
+        where TOwner : class
+    {
+        ActorStateColumn(p.Property(x => x.ActOnWorkItems));
+        ActorStateColumn(p.Property(x => x.CreateWorkItems));
+        ActorStateColumn(p.Property(x => x.ControlRuns));
+        ActorStateColumn(p.Property(x => x.AnswerRuns));
+        ActorStateColumn(p.Property(x => x.ChangeGlobalVariables));
+        ActorStateColumn(p.Property(x => x.ChangeLoopTemplates));
+        p.Property(x => x.Scope)
+            .HasConversion(v => v.ToString().ToLowerInvariant(), v => Enum.Parse<ActorScope>(v, true))
+            .HasMaxLength(8)
+            .HasDefaultValue(ActorScope.Own)
+            .HasSentinel((ActorScope)(-1));
+    }
+
+    // The default fills rows from before the column; no value of the enum is the sentinel, so an explicit state is always written.
+    private static void ActorStateColumn(Microsoft.EntityFrameworkCore.Metadata.Builders.PropertyBuilder<ActorPermissionState> property)
+        => property
+            .HasConversion(v => v.ToString().ToLowerInvariant(), v => Enum.Parse<ActorPermissionState>(v, true))
+            .HasMaxLength(8)
+            .HasDefaultValue(ActorPermissionState.Off)
+            .HasSentinel((ActorPermissionState)(-1));
+
     private void ConfigureEnumConversions(ModelBuilder modelBuilder)
     {
         // ADR-0047: stored as the lowercase words, as in JSON. The migration gives existing rows the table's defaults.
@@ -181,6 +205,12 @@ public class AppDbContext : DbContext
             PermissionColumn(p.Property(x => x.Edit), WorkItemPermissionState.Ask);
         });
         modelBuilder.Entity<Repository>().Navigation(r => r.DefaultWorkItemPermissions).IsRequired();
+        modelBuilder.Entity<ChatSession>().OwnsOne(c => c.Permissions, ActorPermissionColumns);
+        modelBuilder.Entity<ChatSession>().Navigation(c => c.Permissions).IsRequired();
+        modelBuilder.Entity<ExternalAgentGrant>().OwnsOne(g => g.Permissions, ActorPermissionColumns);
+        modelBuilder.Entity<ExternalAgentGrant>().Navigation(g => g.Permissions).IsRequired();
+        modelBuilder.Entity<ChatSchedule>().OwnsOne(s => s.Permissions, ActorPermissionColumns);
+        modelBuilder.Entity<ChatSchedule>().Navigation(s => s.Permissions).IsRequired();
         // AI cost is money: fix the precision so Postgres stores a numeric(18,6)
         // rather than defaulting to a lossy/ambiguous column.
         modelBuilder.Entity<LoopRunNode>()
@@ -324,9 +354,6 @@ public class AppDbContext : DbContext
             // UserId is a non-unique lookup for the history list, not a one-per-user
             // constraint.
             e.HasIndex(c => c.UserId);
-            e.Property(c => c.ControlLevel).HasDefaultValue(ChatControlLevel.CreateAndPropose);
-            // The sentinel is true, so EF writes an explicit false rather than leaving it to the database default.
-            e.Property(c => c.AllowCreateWorkItems).HasDefaultValue(true).HasSentinel(true);
         });
 
         modelBuilder.Entity<ChatMessage>(e =>
@@ -334,10 +361,12 @@ public class AppDbContext : DbContext
             e.HasIndex(m => new { m.ChatSessionId, m.Sequence });
         });
 
-        modelBuilder.Entity<ChatControlledWorkItem>(e =>
+        modelBuilder.Entity<ActorSelectedWorkItem>(e =>
         {
             e.HasIndex(i => new { i.ChatSessionId, i.WorkItemId }).IsUnique();
+            e.HasIndex(i => new { i.ExternalAgentGrantId, i.WorkItemId }).IsUnique();
             e.HasOne<ChatSession>().WithMany().HasForeignKey(i => i.ChatSessionId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<ExternalAgentGrant>().WithMany().HasForeignKey(i => i.ExternalAgentGrantId).OnDelete(DeleteBehavior.Cascade);
         });
 
         modelBuilder.Entity<AgentAttachment>(e => e.HasIndex(a => a.WorkItemId));

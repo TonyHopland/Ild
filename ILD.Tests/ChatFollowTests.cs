@@ -465,7 +465,7 @@ public sealed class ChatFollowTests : IDisposable
         await Follows().FollowAsync(chat, "WI-2", Ct);
         var workItems = WorkItems();
         workItems.Setup(w => w.GetWorkItemAsync("WI-1")).ThrowsAsync(new TaskCanceledException("timeout"));
-        await _db.Context.ChatControlledWorkItems.Where(i => i.WorkItemId == "WI-2").ExecuteDeleteAsync(Ct);
+        await _db.Context.ActorSelectedWorkItems.Where(i => i.WorkItemId == "WI-2").ExecuteDeleteAsync(Ct);
         var service = new ChatFollowService(_db.Context, workItems.Object, new ChatControlPolicy(_db.Context), _notifier.Object, NullLogger<ChatFollowService>.Instance);
         _notifier.Invocations.Clear();
 

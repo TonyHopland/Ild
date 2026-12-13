@@ -2,7 +2,8 @@ using System.Net;
 using ILD.Api.Authentication;
 using ILD.Api.Middleware;
 using ILD.Api.Services;
-using ILD.Data.Entities;
+using ILD.Core.Services.Interfaces;
+using ILD.Data.Enums;
 using ILD.McpServer;
 using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.Hosting.Server.Features;
@@ -48,7 +49,7 @@ public static class ExternalAgentMcp
             .WithRequestFilters(filters => filters.AddListToolsFilter(next => async (context, ct) =>
             {
                 var listed = await next(context, ct);
-                if (context.User?.FindFirst(IldAuthentication.GrantScopeClaim)?.Value != nameof(ExternalAgentGrantScope.Control))
+                if (!await GrantMayControlAsync(context))
                     listed.Tools = listed.Tools.Where(t => !ExternalAgentTools.ControlToolNames.Contains(t.Name)).ToList();
                 foreach (var tool in listed.Tools)
                 {
@@ -73,6 +74,17 @@ public static class ExternalAgentMcp
             })
             .RequireAuthorization(IldAuthentication.AgentSurfacePolicy);
         return endpoints.MapMcp(Path).RequireAuthorization(IldAuthentication.AgentSurfacePolicy);
+    }
+
+    /// <summary>Whether the grant holds any permission to control or answer runs, read from its row so a change shows in the next listing.</summary>
+    private static async Task<bool> GrantMayControlAsync(ModelContextProtocol.Server.RequestContext<ModelContextProtocol.Protocol.ListToolsRequestParams> context)
+    {
+        if (!Guid.TryParse(context.User?.FindFirst(IldAuthentication.SessionIdClaim)?.Value, out var grantId)
+            || context.Services?.GetService<IActorPolicy>() is not { } policy)
+            return false;
+        var caller = new AgentCaller(IsAgent: false, IsExternalAgent: true, SessionSource: "grant", SessionId: grantId, UserName: null);
+        return await policy.PermissionsOfAsync(caller) is { } permissions
+            && (permissions.ControlRuns != ActorPermissionState.Off || permissions.AnswerRuns != ActorPermissionState.Off);
     }
 
     private static System.Text.Json.JsonElement WithoutProperties(System.Text.Json.JsonElement schema, IReadOnlyList<string> names)

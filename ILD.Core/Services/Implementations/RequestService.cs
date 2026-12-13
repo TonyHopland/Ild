@@ -26,13 +26,15 @@ public sealed class RequestService : IRequestService
     private readonly PrWriteQueueEditor _queue;
     private readonly IEventLogService? _eventLog;
     private readonly ILogger<RequestService>? _logger;
+    private readonly IServiceProvider? _services;
 
     public RequestService(
         IRequestStore requests, IRequestEvents events, IWorkItemManager workItems, IIssueTracker tracker,
         IGlobalVariableStore variables, ILoopTemplateManager templates, ILoopRunStore runs,
-        IRunNotifier? notifier = null, IEventLogService? eventLog = null, ILogger<RequestService>? logger = null)
+        IRunNotifier? notifier = null, IEventLogService? eventLog = null, ILogger<RequestService>? logger = null, IServiceProvider? services = null)
     {
         _logger = logger;
+        _services = services;
         _queue = new PrWriteQueueEditor(runs, notifier);
         _eventLog = eventLog;
         _requests = requests;
@@ -155,6 +157,8 @@ public sealed class RequestService : IRequestService
             RequestKinds.GlobalVariable => await ChangeGlobalVariableAsync(request),
             RequestKinds.LoopTemplate => await SaveLoopTemplateAsync(request),
             RequestKinds.WorkItemEdit => await EditWorkItemAsync(request, decider),
+            RequestKinds.CreateWorkItem => await CreateWorkItemAsync(request, decider),
+            RequestKinds.ControlRun => await ControlRunAsync(request, decider),
             _ => new Applied($"Nothing can do requests of kind '{request.Kind}'."),
         };
 
@@ -286,6 +290,74 @@ public sealed class RequestService : IRequestService
         // Every other pending edit of the item was made against the fields just replaced.
         await _events.StaleAsync(RequestKinds.WorkItemEdit, request.WorkItemId, _ => true, "The work item changed.");
         return new(null);
+    }
+
+    /// <summary>Creates the work item into the Backlog, stamped as the asking chat's or grant's own, so it is inside that actor's scope from then on.</summary>
+    private async Task<Applied> CreateWorkItemAsync(Request request, WorkItemActor decider)
+    {
+        var payload = RequestPayloads.CreateWorkItem.Read(request.Payload);
+        var actor = decider with { Detail = $"create request {request.Id} by {request.RequesterKind} {request.RequesterId}" };
+        try
+        {
+            var id = await _workItems.CreateWorkItemAsync(
+                actor, payload.Title, payload.Description, payload.RepositoryId, createdByLoopRunId: null, forceBacklog: true, tags: payload.Tags,
+                createdByChatSessionId: request.RequesterKind == RequesterKinds.Chat ? request.RequesterId : null,
+                branchNameOverride: payload.BranchNameOverride, baseBranchOverride: payload.BaseBranchOverride,
+                createdByExternalGrantId: request.RequesterKind == RequesterKinds.Grant ? request.RequesterId : null,
+                useExistingBranch: payload.UseExistingBranch, issueUrl: payload.IssueUrl);
+            foreach (var dependency in payload.Dependencies ?? [])
+                await _workItems.AddDependencyAsync(actor, id, dependency);
+            return new(null, $"Created work item {id}");
+        }
+        catch (InvalidOperationException ex)
+        {
+            return new(ex.Message);
+        }
+        catch (HttpRequestException)
+        {
+            return new("The WorkItem server cannot be reached; nothing was created. Try again.", KeepPending: true);
+        }
+    }
+
+    /// <summary>Does the one act on the run the request names, as the person who approved it.</summary>
+    private async Task<Applied> ControlRunAsync(Request request, WorkItemActor decider)
+    {
+        var payload = RequestPayloads.ControlRun.Read(request.Payload);
+        if (request.WorkItemId is not { } workItemId)
+            return new("The work item no longer exists.");
+        var actor = decider with { Detail = $"{payload.Action} request {request.Id} by {request.RequesterKind} {request.RequesterId}" };
+        var runControl = _services?.GetService(typeof(IRunControl)) as IRunControl;
+        try
+        {
+            RunControlOutcome? outcome = payload.Action switch
+            {
+                RequestPayloads.ControlRunActions.Start when runControl is not null => await runControl.StartAsync(actor, workItemId),
+                RequestPayloads.ControlRunActions.Pause when runControl is not null && payload.RunId is { } run => await runControl.PauseAsync(actor, workItemId, run),
+                RequestPayloads.ControlRunActions.Resume when runControl is not null && payload.RunId is { } run => await runControl.ResumeAsync(actor, workItemId, run),
+                RequestPayloads.ControlRunActions.Stop when runControl is not null && payload.RunId is { } run => await runControl.StopAsync(actor, workItemId, run),
+                RequestPayloads.ControlRunActions.Queue => await _workItems.MoveAsync(actor, workItemId, RemoteWorkItemStatus.WorkQueue)
+                    ? RunControlOutcome.Done
+                    : RunControlOutcome.Refused("The work item cannot be moved into the work queue from where it is."),
+                RequestPayloads.ControlRunActions.Reorder => await _workItems.ReorderAsync(actor, workItemId, payload.AboveId, payload.BelowId) switch
+                {
+                    ReorderOutcome.NotFound => RunControlOutcome.WorkItemNotFound,
+                    ReorderOutcome.Moved => RunControlOutcome.Done,
+                    _ => RunControlOutcome.Refused("The work item cannot be placed there."),
+                },
+                _ => null,
+            };
+            return outcome switch
+            {
+                null => new($"Nothing can do '{payload.Action}' as asked."),
+                { Result: RunControlResult.Done } => new(null, payload.Action),
+                { Result: RunControlResult.WorkItemNotFound } => new("The work item no longer exists."),
+                var refused => new(refused.Error ?? $"The {payload.Action} was refused."),
+            };
+        }
+        catch (HttpRequestException)
+        {
+            return new("The WorkItem server cannot be reached; nothing was changed. Try again.", KeepPending: true);
+        }
     }
 
     private const string ReleasedOutcome = "Released: goes out at the PR node's next visit.";

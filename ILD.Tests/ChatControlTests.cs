@@ -71,7 +71,7 @@ public sealed class ChatControlTests : IDisposable
     private List<string> StoredList(Guid id)
     {
         using var ctx = _db.Fresh();
-        return ctx.ChatControlledWorkItems.Where(i => i.ChatSessionId == id).Select(i => i.WorkItemId).OrderBy(i => i).ToList();
+        return ctx.ActorSelectedWorkItems.Where(i => i.ChatSessionId == id).Select(i => i.WorkItemId).OrderBy(i => i).ToList();
     }
 
     [Theory]
@@ -170,7 +170,7 @@ public sealed class ChatControlTests : IDisposable
     public async Task An_item_that_no_longer_exists_stays_on_the_list_shown_as_gone_and_can_be_removed()
     {
         var id = await StartAsync(ChatControlLevel.OwnAndSelected, ["WI-1"]);
-        _db.Context.ChatControlledWorkItems.Add(new ChatControlledWorkItem
+        _db.Context.ActorSelectedWorkItems.Add(new ActorSelectedWorkItem
         {
             Id = Guid.NewGuid(), ChatSessionId = id, WorkItemId = "WI-404", AddedAt = DateTime.UtcNow.AddMinutes(1),
         });
@@ -260,7 +260,7 @@ public sealed class ChatControlTests : IDisposable
         Assert.True(await svc.DeleteAsync("alice", id, Ct));
 
         using var ctx = _db.Fresh();
-        Assert.Empty(ctx.ChatControlledWorkItems);
+        Assert.Empty(ctx.ActorSelectedWorkItems);
         Assert.Empty(ctx.ChatSettingChanges);
     }
 

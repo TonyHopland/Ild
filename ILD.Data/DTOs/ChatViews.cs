@@ -1,4 +1,4 @@
-using ILD.Data.Enums;
+using ILD.Data.Entities;
 
 namespace ILD.Data.DTOs;
 
@@ -37,11 +37,10 @@ public sealed record ChatSessionView(
     Guid? ActiveTurnId = null,
     bool Preparing = false,
     string? PreparationError = null,
-    ChatControlLevel ControlLevel = ChatControlLevel.CreateAndPropose,
     IReadOnlyList<ChatControlledItemView>? ControlledItems = null,
     IReadOnlyList<ChatSettingChangeView>? SettingChanges = null,
     IReadOnlyList<ChatControlledItemView>? FollowedItems = null,
-    bool AllowCreateWorkItems = true);
+    ActorPermissions? Permissions = null);
 
 /// <summary>
 /// A lightweight history-list row (ADR-0013): no transcript, just what the chat
@@ -62,7 +61,7 @@ public sealed record ChatSessionSummaryView(
     Guid? ScheduleId = null,
     string? ScheduleName = null,
     bool IsBusy = false,
-    ChatControlLevel ControlLevel = ChatControlLevel.CreateAndPropose);
+    ActorPermissions? Permissions = null);
 
 /// <summary>
 /// The answer to a message that has been accepted: the turn it started. A client
