@@ -302,6 +302,99 @@ public sealed class WorkItemPermissionsTests : IDisposable
         Assert.Equal(WorkItemPermissionState.Ask, fresh.Repositories.Single().DefaultWorkItemPermissions.Merge);
     }
 
+    // ── Races and an unreachable server ─────────────────────────────────
+
+    private WorkItemManager ManagerOver(Mock<IWorkItemServerClient> server)
+        => new(new Mock<IRepositoryManager>().Object, _db.Providers, new Mock<IEventLogService>().Object, _db.LoopRuns,
+            server.Object, _db.ServerOptions, TestActors.Instance, runHost: LocalRunHost.Shared, issueLinks: NoIssueLinks.Instance);
+
+    private static RemoteWorkItem ItemWithoutBlock(string id, Guid repositoryId, params string[] tags)
+        => new() { Id = id, Title = "old", Tags = tags, RepositoryId = repositoryId, Status = RemoteWorkItemStatus.Backlog };
+
+    [Fact]
+    public async Task A_first_sight_write_that_loses_the_race_uses_the_block_the_winner_wrote()
+    {
+        var winner = new RemoteIldBlock { Version = 1, Permissions = AllAllow() };
+        var server = new Mock<IWorkItemServerClient>();
+        var reads = 0;
+        server.Setup(s => s.GetAsync(It.IsAny<WorkItemServerOptions>(), "w", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(() => ++reads == 1 ? ItemWithoutBlock("w", _repository.Id) : new RemoteWorkItem { Id = "w", Ild = winner });
+        server.Setup(s => s.UpdateAsync(It.IsAny<WorkItemServerOptions>(), "w", It.IsAny<RemoteUpdateWorkItemRequest>(), It.IsAny<WorkItemActor>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new WorkItemIldConflictException("w"));
+
+        var view = await ManagerOver(server).GetWorkItemAsync("w");
+
+        AssertSame(AllAllow(), view!.Permissions);
+        server.Verify(s => s.UpdateAsync(It.IsAny<WorkItemServerOptions>(), "w", It.Is<RemoteUpdateWorkItemRequest>(r => r.ExpectNoIld), It.IsAny<WorkItemActor>(), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task A_first_sight_write_that_loses_the_race_and_cannot_re_read_leaves_the_item_reading_as_defaults()
+    {
+        var reads = 0;
+        var server = new Mock<IWorkItemServerClient>();
+        server.Setup(s => s.GetAsync(It.IsAny<WorkItemServerOptions>(), "w", It.IsAny<CancellationToken>()))
+            .Returns(() => ++reads == 1 ? Task.FromResult<RemoteWorkItem?>(ItemWithoutBlock("w", _repository.Id)) : throw new HttpRequestException("down"));
+        server.Setup(s => s.UpdateAsync(It.IsAny<WorkItemServerOptions>(), "w", It.IsAny<RemoteUpdateWorkItemRequest>(), It.IsAny<WorkItemActor>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new WorkItemIldConflictException("w"));
+
+        AssertDefaults((await ManagerOver(server).GetWorkItemAsync("w"))!.Permissions);
+    }
+
+    [Fact]
+    public async Task An_item_whose_defaults_could_not_be_written_still_reads_as_the_defaults_with_the_tag_rules()
+    {
+        var server = new Mock<IWorkItemServerClient>();
+        server.Setup(s => s.GetAsync(It.IsAny<WorkItemServerOptions>(), "w", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(ItemWithoutBlock("w", _repository.Id, "AutoMerge"));
+        server.Setup(s => s.UpdateAsync(It.IsAny<WorkItemServerOptions>(), "w", It.IsAny<RemoteUpdateWorkItemRequest>(), It.IsAny<WorkItemActor>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new HttpRequestException("down"));
+        var manager = ManagerOver(server);
+
+        var view = (await manager.GetWorkItemAsync("w"))!;
+        Assert.Equal(RemoteWorkItemPermissionState.Allow, view.Permissions!.Merge);
+        Assert.Equal(RemoteWorkItemPermissionState.Allow, view.Permissions.OpenPr);
+
+        var humans = TestActors.SignedIn(new WorkItemsController(
+            manager, new Mock<ILoopEngine>().Object, new Mock<IWorkItemPreview>().Object, new Mock<IRepositoryManager>().Object,
+            _db.LoopRuns, _db.Providers, new Mock<IBranchNameOverrideService>().Object,
+            ILD.Core.Services.Attachments.AttachmentLimits.FromEnvironment(), NullLogger<WorkItemsController>.Instance));
+        Assert.IsType<OkObjectResult>(await humans.GetPermissions("w"));
+    }
+
+    [Fact]
+    public async Task A_person_whose_write_loses_the_race_gets_409_and_nothing_is_announced()
+    {
+        var server = new Mock<IWorkItemServerClient>();
+        server.Setup(s => s.GetAsync(It.IsAny<WorkItemServerOptions>(), "w", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(ItemWithoutBlock("w", _repository.Id));
+        server.Setup(s => s.UpdateAsync(It.IsAny<WorkItemServerOptions>(), "w", It.IsAny<RemoteUpdateWorkItemRequest>(), It.IsAny<WorkItemActor>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new WorkItemIldConflictException("w"));
+        var notifier = new Mock<IWorkItemNotifier>();
+        var manager = new WorkItemManager(new Mock<IRepositoryManager>().Object, _db.Providers, new Mock<IEventLogService>().Object, _db.LoopRuns,
+            server.Object, _db.ServerOptions, TestActors.Instance, runHost: LocalRunHost.Shared, issueLinks: NoIssueLinks.Instance, notifier: notifier.Object);
+        var humans = TestActors.SignedIn(new WorkItemsController(
+            manager, new Mock<ILoopEngine>().Object, new Mock<IWorkItemPreview>().Object, new Mock<IRepositoryManager>().Object,
+            _db.LoopRuns, _db.Providers, new Mock<IBranchNameOverrideService>().Object,
+            ILD.Core.Services.Attachments.AttachmentLimits.FromEnvironment(), NullLogger<WorkItemsController>.Instance));
+
+        Assert.IsType<ConflictObjectResult>(await humans.SetPermissions("w", Request(AllAllowJson)));
+        notifier.Verify(n => n.WorkItemStateChangedAsync(It.IsAny<string>(), It.IsAny<RemoteWorkItemStatus>(), It.IsAny<RemoteWorkItemStatus>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task Changing_an_items_permissions_is_announced_to_connected_clients()
+    {
+        var id = await _manager.CreateWorkItemAsync(TestActors.Human, "mine", "", _repository.Id);
+        var notifier = new Mock<IWorkItemNotifier>();
+        var manager = new WorkItemManager(new Mock<IRepositoryManager>().Object, _db.Providers, new Mock<IEventLogService>().Object, _db.LoopRuns,
+            _db.ServerClient, _db.ServerOptions, TestActors.Instance, runHost: LocalRunHost.Shared, issueLinks: NoIssueLinks.Instance, notifier: notifier.Object);
+
+        await manager.SetPermissionsAsync(TestActors.Human, id, AllAllow());
+
+        notifier.Verify(n => n.WorkItemStateChangedAsync(id, It.IsAny<RemoteWorkItemStatus>(), It.IsAny<RemoteWorkItemStatus>()), Times.Once);
+    }
+
     // ── Agents ──────────────────────────────────────────────────────────
 
     private AgentController Agent()
@@ -354,7 +447,7 @@ public sealed class WorkItemPermissionsTests : IDisposable
     }
 
     [Fact]
-    public async Task An_agent_that_proposes_an_edit_with_permissions_changes_nothing_even_once_a_person_applies_it()
+    public async Task An_agent_that_proposes_an_edit_with_permissions_changes_nothing_even_once_a_person_approves_it()
     {
         var id = await _manager.CreateWorkItemAsync(TestActors.Human, "theirs", "", _repository.Id);
         var request = JsonSerializer.Deserialize<AgentWorkItemEditProposalRequest>($$"""{"title":"better",{{Smuggled}} }""", Web)!;
@@ -364,8 +457,11 @@ public sealed class WorkItemPermissionsTests : IDisposable
         await Agent().ProposeWorkItemEdit(id, request, proposals, Ct);
         AssertDefaults((await ServerItemAsync(id)).Ild!.Permissions);
 
-        // What approving a proposal does: an ordinary update by a person, which carries no Ild block.
-        await _manager.UpdateAsync(TestActors.Human, id, "better", "");
+        var opts = await _db.ServerOptions.ResolveForRepositoryAsync(_repository.Id, Ct);
+        var pending = Assert.Single((await _db.ServerClient.ListEditProposalsAsync(opts, id, Ct))!);
+        await _db.ServerClient.ApproveEditProposalAsync(opts, id, pending.Id, TestActors.Human, Ct);
+
+        Assert.Equal("better", (await ServerItemAsync(id)).Title);
         AssertDefaults((await ServerItemAsync(id)).Ild!.Permissions);
     }
 

@@ -16,6 +16,4 @@ public class WorkItemPermissions
 
     /// <summary>The defaults of a repository nobody changed, and of an item with no repository.</summary>
     public static WorkItemPermissions Defaults() => new();
-
-    public WorkItemPermissions Copy() => (WorkItemPermissions)MemberwiseClone();
 }

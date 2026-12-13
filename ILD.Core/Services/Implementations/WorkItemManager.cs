@@ -275,6 +275,8 @@ public class WorkItemManager : IWorkItemManager
         var currentRun = CurrentRun(runs);
         var view = BuildView(remote, currentRun, runs, _previewService.IsPreviewRunning(currentRun?.WorktreePath ?? string.Empty), _previewService.PreviewState(currentRun?.WorktreePath ?? string.Empty), statusReason);
         view.PendingIssueCommentProposalCount = pendingIssueComments;
+        // Still none when the write failed: the item reads as its repository's defaults until it is written (ADR-0047).
+        view.Permissions ??= await InitialPermissionsAsync(remote);
         if (_agentAttachments is not null && view.Attachments.Count > 0)
             view.AgentUploadedAttachmentIds = (await _agentAttachments.AgentUploadedAmongAsync(remote.Id, view.Attachments.Select(a => a.Id).ToList())).ToList();
         return view;
@@ -285,6 +287,15 @@ public class WorkItemManager : IWorkItemManager
     {
         var repo = repositoryId is { } id ? await _providerStore.GetRepositoryByIdAsync(id) : null;
         return WorkItemPermissionMapping.ToRemote(repo?.DefaultWorkItemPermissions ?? WorkItemPermissions.Defaults());
+    }
+
+    /// <summary>What an item with no permissions gets: its repository's defaults with the old tags carried over (<c>AutoMerge</c> gives Merge = Allow, <c>HIL</c> gives Open PR = Ask).</summary>
+    private async Task<RemoteWorkItemPermissions> InitialPermissionsAsync(RemoteWorkItem remote)
+    {
+        var permissions = await DefaultPermissionsAsync(remote.RepositoryId);
+        if (remote.Tags.Contains("AutoMerge", StringComparer.OrdinalIgnoreCase)) permissions.Merge = RemoteWorkItemPermissionState.Allow;
+        if (remote.Tags.Contains("HIL", StringComparer.OrdinalIgnoreCase)) permissions.OpenPr = RemoteWorkItemPermissionState.Ask;
+        return permissions;
     }
 
     /// <summary>
@@ -298,9 +309,7 @@ public class WorkItemManager : IWorkItemManager
     {
         if (remote.Ild?.Permissions != null) return;
 
-        var permissions = await DefaultPermissionsAsync(remote.RepositoryId);
-        if (remote.Tags.Contains("AutoMerge", StringComparer.OrdinalIgnoreCase)) permissions.Merge = RemoteWorkItemPermissionState.Allow;
-        if (remote.Tags.Contains("HIL", StringComparer.OrdinalIgnoreCase)) permissions.OpenPr = RemoteWorkItemPermissionState.Ask;
+        var permissions = await InitialPermissionsAsync(remote);
 
         var existing = remote.Ild;
         try
@@ -319,7 +328,8 @@ public class WorkItemManager : IWorkItemManager
         }
         catch (WorkItemIldConflictException)
         {
-            remote.Ild = (await _server.GetAsync(opts, remote.Id))?.Ild ?? remote.Ild;
+            try { remote.Ild = (await _server.GetAsync(opts, remote.Id))?.Ild ?? remote.Ild; }
+            catch (HttpRequestException) { /* Left as it was; the next read tries again. */ }
         }
         catch (HttpRequestException) { /* Left without; the next read tries again. */ }
         catch (InvalidOperationException) { /* No remote — local only. */ }
@@ -338,7 +348,9 @@ public class WorkItemManager : IWorkItemManager
             ExpectedIld = existing,
             ExpectNoIld = existing == null,
         }, actor);
-        return written == null ? null : written.Ild?.Permissions;
+        if (written == null) return null;
+        await _notifier.WorkItemStateChangedAsync(written.Id, written.Status, written.Status);
+        return written.Ild?.Permissions;
     }
 
     public async Task<IReadOnlyList<WorkItemView>> ListAsync(
