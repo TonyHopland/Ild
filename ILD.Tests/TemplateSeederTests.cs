@@ -41,12 +41,10 @@ public class TemplateSeederTests
         var sendBackBrief = graph.Nodes.Single(n => n.Label == "Send Back Brief");
         var retroBrief = graph.Nodes.Single(n => n.Label == "Retro Brief");
 
-        // A work item tagged HIL goes through Approve PR before the pull request opens.
-        var hil = graph.Nodes.Single(n => n.Label == "HIL?");
-        var approve = graph.Nodes.Single(n => n.Label == "Approve PR");
-        Assert.Contains(graph.Edges, e => e.SourceNodeId == hil.Id && e.TargetNodeId == approve.Id && e.Name == "hil");
-        Assert.Contains(graph.Edges, e => e.SourceNodeId == hil.Id && e.TargetNodeId == pr.Id && e.Name == "no_hil");
-        Assert.Contains(graph.Edges, e => e.SourceNodeId == approve.Id && e.TargetNodeId == pr.Id && e.Name == "approve");
+        // The summary goes straight to the pull request: whether a person approves it first is the Open PR permission.
+        var summarySaved = graph.Nodes.Single(n => n.Label == "Summary Saved?");
+        Assert.Contains(graph.Edges, e => e.SourceNodeId == summarySaved.Id && e.TargetNodeId == pr.Id && e.Name == "saved");
+        Assert.DoesNotContain(graph.Nodes, n => n.Label is "HIL?" or "Approve PR");
 
         // The human's send_back button reaches the developer, saving what they sent for the reviewer on the way.
         var saveSendBack = graph.Nodes.Single(n => n.Label == "Save Send Back");
