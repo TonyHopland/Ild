@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Text.Json.Serialization;
 using ILD.WorkItemServer.Domain;
 
@@ -46,11 +47,45 @@ public sealed class WorkItemDto
     /// <summary>The issue the item is linked to, or null.</summary>
     public string? LinkedIssueUrl { get; set; }
 
+    /// <summary>The item's Ild block (ADR-0049). Null when it has none, which is not the same as any permission value.</summary>
+    public IldBlockDto? Ild { get; set; }
+
     /// <summary>
     /// How many edit proposals on this item still wait for a human. Zero on the
     /// poll response, which stays bodiless.
     /// </summary>
     public int PendingEditProposalCount { get; set; }
+}
+
+/// <summary>
+/// The Ild block of a work item (ADR-0049). A reader ignores keys it does not know and a writer keeps them, so
+/// <see cref="Extra"/> carries the ones this version does not define through a read and a write unchanged.
+/// </summary>
+public sealed class IldBlockDto
+{
+    public int Version { get; set; }
+
+    /// <summary>Null when the block carries no permissions yet.</summary>
+    public WorkItemPermissionsDto? Permissions { get; set; }
+
+    [JsonExtensionData]
+    public Dictionary<string, JsonElement>? Extra { get; set; }
+}
+
+/// <summary>
+/// The five work item permissions (ADR-0047). A block holds all of them or none, so each is nullable here
+/// only to let a request that leaves one out be told apart and refused.
+/// </summary>
+public sealed class WorkItemPermissionsDto
+{
+    public WorkItemPermissionState? OpenPr { get; set; }
+    public WorkItemPermissionState? Merge { get; set; }
+    public WorkItemPermissionState? PrComments { get; set; }
+    public WorkItemPermissionState? IssueComments { get; set; }
+    public WorkItemPermissionState? Edit { get; set; }
+
+    [JsonExtensionData]
+    public Dictionary<string, JsonElement>? Extra { get; set; }
 }
 
 public sealed class WorkItemAttachmentDto
@@ -92,6 +127,9 @@ public sealed class CreateWorkItemRequest
 
     /// <summary>The issue the new item is linked to. Blank/null leaves it unlinked.</summary>
     public string? LinkedIssueUrl { get; set; }
+
+    /// <summary>The new item's Ild block. Null leaves it without one.</summary>
+    public IldBlockDto? Ild { get; set; }
 }
 
 public sealed class UpdateWorkItemRequest
@@ -126,6 +164,19 @@ public sealed class UpdateWorkItemRequest
 
     /// <summary>Replaces the issue the item is linked to under the same null-means-unchanged / blank-means-clear convention as <see cref="BranchNameOverride"/>.</summary>
     public string? LinkedIssueUrl { get; set; }
+
+    /// <summary>Replaces the item's whole Ild block. Null leaves it untouched; a block cannot be removed once set.</summary>
+    public IldBlockDto? Ild { get; set; }
+
+    /// <summary>
+    /// Compare-and-set (ADR-0049): when given, the update is made only if the item's stored block is this one,
+    /// compared in its canonical form; otherwise it answers 409 and changes nothing, history included.
+    /// Omitted, the update is unconditional.
+    /// </summary>
+    public IldBlockDto? ExpectedIld { get; set; }
+
+    /// <summary>Compare-and-set as <see cref="ExpectedIld"/>, expecting the item to have no block. Not with <see cref="ExpectedIld"/>.</summary>
+    public bool ExpectNoIld { get; set; }
 
     /// <summary>
     /// Replaces the repository the item's runs work in. Null leaves it

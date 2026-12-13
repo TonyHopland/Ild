@@ -76,6 +76,9 @@ namespace ILD.WorkItemServer.Migrations
                         .HasMaxLength(64)
                         .HasColumnType("character varying(64)");
 
+                    b.Property<string>("IldJson")
+                        .HasColumnType("text");
+
                     b.Property<DateTime?>("LastHeartbeatAt")
                         .HasColumnType("timestamp with time zone");
 

@@ -24,6 +24,7 @@ public static class WorkItemHistoryFields
     public const string BaseBranchOverride = "baseBranchOverride";
     public const string UseExistingBranch = "useExistingBranch";
     public const string LinkedIssueUrl = "linkedIssueUrl";
+    public const string Ild = "ild";
 
     /// <summary>An event, not a field: a PR linked to the item. Its value is the PR's URL.</summary>
     public const string PullRequestLinked = "pullRequest.linked";
@@ -53,6 +54,7 @@ public static class WorkItemHistoryFields
         (BaseBranchOverride, nameof(WorkItem.BaseBranchOverride)),
         (UseExistingBranch, nameof(WorkItem.UseExistingBranch)),
         (LinkedIssueUrl, nameof(WorkItem.LinkedIssueUrl)),
+        (Ild, nameof(WorkItem.IldJson)),
     };
 
     /// <summary>Every tracked field of an item's values, encoded.</summary>

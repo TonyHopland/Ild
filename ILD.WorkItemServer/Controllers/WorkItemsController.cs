@@ -46,6 +46,8 @@ public sealed class WorkItemsController : ControllerBase
     {
         if (string.IsNullOrWhiteSpace(req.Title))
             return BadRequest("Title is required");
+        if (WorkItemMapper.ValidateIld(req.Ild) is { } ildError)
+            return BadRequest(new { error = ildError });
         var dto = await _svc.CreateAsync(req, ct);
         return CreatedAtAction(nameof(Get), new { id = dto.Id }, dto);
     }
@@ -53,8 +55,19 @@ public sealed class WorkItemsController : ControllerBase
     [HttpPut("{id}")]
     public async Task<ActionResult<WorkItemDto>> Update(string id, [FromBody] UpdateWorkItemRequest req, CancellationToken ct)
     {
-        var dto = await _svc.UpdateAsync(id, req, ct);
-        return dto == null ? NotFound() : Ok(dto);
+        if (WorkItemMapper.ValidateIld(req.Ild) is { } ildError)
+            return BadRequest(new { error = ildError });
+        if (req.ExpectedIld != null && req.ExpectNoIld)
+            return BadRequest(new { error = "Give an expected Ild block or expect none, not both." });
+        try
+        {
+            var dto = await _svc.UpdateAsync(id, req, ct);
+            return dto == null ? NotFound() : Ok(dto);
+        }
+        catch (IldBlockConflictException ex)
+        {
+            return Conflict(new { error = ex.Message });
+        }
     }
 
     [HttpDelete("{id}")]

@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Text.Json.Serialization;
 
 namespace ILD.Core.Services.Remote;
@@ -30,6 +31,44 @@ public enum RemoteAiProviderOverrideMode
     None = 0,
     OverrideDefault = 1,
     OverrideAll = 2,
+}
+
+/// <summary>Mirrors the server's WorkItemPermissionState; serialized as <c>"ask"</c> or <c>"allow"</c>.</summary>
+[JsonConverter(typeof(RemoteWorkItemPermissionStateConverter))]
+public enum RemoteWorkItemPermissionState
+{
+    Ask = 0,
+    Allow = 1,
+}
+
+public sealed class RemoteWorkItemPermissionStateConverter : JsonStringEnumConverter<RemoteWorkItemPermissionState>
+{
+    public RemoteWorkItemPermissionStateConverter() : base(JsonNamingPolicy.CamelCase, allowIntegerValues: false) { }
+}
+
+/// <summary>Mirrors the server's IldBlockDto; keys this version does not know are kept in <see cref="Extra"/> and sent back.</summary>
+public sealed class RemoteIldBlock
+{
+    public int Version { get; set; }
+
+    /// <summary>Null when the block carries no permissions yet.</summary>
+    public RemoteWorkItemPermissions? Permissions { get; set; }
+
+    [JsonExtensionData]
+    public Dictionary<string, JsonElement>? Extra { get; set; }
+}
+
+/// <summary>The five work item permissions (ADR-0047); a block holds all of them or none.</summary>
+public sealed class RemoteWorkItemPermissions
+{
+    public RemoteWorkItemPermissionState OpenPr { get; set; }
+    public RemoteWorkItemPermissionState Merge { get; set; }
+    public RemoteWorkItemPermissionState PrComments { get; set; }
+    public RemoteWorkItemPermissionState IssueComments { get; set; }
+    public RemoteWorkItemPermissionState Edit { get; set; }
+
+    [JsonExtensionData]
+    public Dictionary<string, JsonElement>? Extra { get; set; }
 }
 
 /// <summary>
@@ -119,6 +158,9 @@ public sealed class RemoteWorkItem
     /// <summary>The issue this work item is linked to, on the provider of its repository, or null (ADR-0046).</summary>
     public string? LinkedIssueUrl { get; set; }
 
+    /// <summary>The item's Ild block (ADR-0049); null when it has none, so no permissions yet.</summary>
+    public RemoteIldBlock? Ild { get; set; }
+
     /// <summary>How many edit proposals on this item still wait for a human. Zero on a poll.</summary>
     public int PendingEditProposalCount { get; set; }
 }
@@ -147,6 +189,9 @@ public sealed class RemoteCreateWorkItemRequest
 
     /// <summary>The issue the new item is linked to, already validated against its repository's provider; blank/null = none.</summary>
     public string? LinkedIssueUrl { get; set; }
+
+    /// <summary>The new item's Ild block; null leaves it without one.</summary>
+    public RemoteIldBlock? Ild { get; set; }
 }
 
 public sealed class RemoteUpdateWorkItemRequest
@@ -175,6 +220,18 @@ public sealed class RemoteUpdateWorkItemRequest
 
     /// <summary>Replaces the linked issue, already validated; null leaves it untouched, blank removes it.</summary>
     public string? LinkedIssueUrl { get; set; }
+
+    /// <summary>Replaces the item's whole Ild block; null leaves it untouched.</summary>
+    public RemoteIldBlock? Ild { get; set; }
+
+    /// <summary>
+    /// Compare-and-set: the update is made only if the item's stored block is this one. When it is not, the client
+    /// throws <see cref="WorkItemIldConflictException"/> and nothing changed. Null makes the update unconditional.
+    /// </summary>
+    public RemoteIldBlock? ExpectedIld { get; set; }
+
+    /// <summary>Compare-and-set expecting the item to have no block yet. Not with <see cref="ExpectedIld"/>.</summary>
+    public bool ExpectNoIld { get; set; }
 
     /// <summary>Replaces the repository the item's next run works in; null leaves it untouched.</summary>
     public Guid? RepositoryId { get; set; }
@@ -441,4 +498,11 @@ public sealed class RemoteEditProposalQuery
 
     /// <summary>Only proposals made by one of these loop runs; null does not filter, and an empty list matches nothing.</summary>
     public IReadOnlyList<Guid>? CreatedByLoopRunIds { get; set; }
+}
+
+/// <summary>An update expected a different Ild block than the item holds (HTTP 409); nothing was written.</summary>
+public sealed class WorkItemIldConflictException(string workItemId)
+    : Exception($"Work item {workItemId} no longer has the Ild block the update expected.")
+{
+    public string WorkItemId { get; } = workItemId;
 }

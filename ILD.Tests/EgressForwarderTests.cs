@@ -153,8 +153,12 @@ public sealed class EgressForwarderTests : IAsyncLifetime
             LocalPort = localPort ?? FreePort(),
         };
         await _db.NetworkForwards.AddForwardAsync(forward);
-        await _forwarder!.ReconcileAsync(default);
-        Assert.Contains(forward.LocalPort, _forwarder.ListeningPorts);
+        // A port closed an instant ago (a withdrawn forward declared again) may still be held by the
+        // kernel while the closed listener's pending accept unwinds, on a loaded machine for longer than
+        // usual. The forwarder retries such a bind on its own, so the test gives it the same chances.
+        for (var attempt = 0; attempt < 50 && !await _forwarder!.ReconcileAsync(default); attempt++)
+            await Task.Delay(100);
+        Assert.Contains(forward.LocalPort, _forwarder!.ListeningPorts);
         return forward;
     }
 

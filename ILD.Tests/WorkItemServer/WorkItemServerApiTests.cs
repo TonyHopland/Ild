@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Reflection;
+using System.Text.Json;
 using ILD.WorkItemServer;
 using ILD.WorkItemServer.Dtos;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -96,5 +97,176 @@ public sealed class WorkItemServerApiTests : IClassFixture<WorkItemServerApiTest
         // told that stops asking, and the PR link it was reporting is lost.
         Assert.Equal(HttpStatusCode.NotFound, missing.StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, bad.StatusCode);
+    }
+
+    private const string AllAsk = """{"version":1,"permissions":{"openPr":"ask","merge":"ask","prComments":"ask","issueComments":"ask","edit":"ask"}}""";
+    private const string Mixed = """{"version":1,"permissions":{"openPr":"allow","merge":"ask","prComments":"allow","issueComments":"ask","edit":"allow"}}""";
+
+    private static StringContent Json(string body) => new(body, System.Text.Encoding.UTF8, "application/json");
+
+    private async Task<JsonElement> CreateWithAsync(HttpClient c, string? ildJson)
+    {
+        var body = ildJson == null ? """{"title":"permissions"}""" : $$"""{"title":"permissions","ild":{{ildJson}}}""";
+        var create = await c.PostAsync("/workitems", Json(body), TestContext.Current.CancellationToken);
+        Assert.Equal(HttpStatusCode.Created, create.StatusCode);
+        return await create.Content.ReadFromJsonAsync<JsonElement>(TestContext.Current.CancellationToken);
+    }
+
+    private static async Task<JsonElement> GetAsync(HttpClient c, string id)
+        => await c.GetFromJsonAsync<JsonElement>($"/workitems/{id}", TestContext.Current.CancellationToken);
+
+    [Fact]
+    public async Task Permissions_round_trip_through_create_and_update()
+    {
+        var c = AuthedClient();
+        var created = await CreateWithAsync(c, Mixed);
+        var id = created.GetProperty("id").GetString()!;
+
+        var ild = (await GetAsync(c, id)).GetProperty("ild");
+        Assert.Equal(1, ild.GetProperty("version").GetInt32());
+        var p = ild.GetProperty("permissions");
+        Assert.Equal("allow", p.GetProperty("openPr").GetString());
+        Assert.Equal("ask", p.GetProperty("merge").GetString());
+        Assert.Equal("allow", p.GetProperty("prComments").GetString());
+        Assert.Equal("ask", p.GetProperty("issueComments").GetString());
+        Assert.Equal("allow", p.GetProperty("edit").GetString());
+
+        var update = await c.PutAsync($"/workitems/{id}", Json($$"""{"ild":{{AllAsk}}}"""), TestContext.Current.CancellationToken);
+        Assert.Equal(HttpStatusCode.OK, update.StatusCode);
+        var after = (await GetAsync(c, id)).GetProperty("ild").GetProperty("permissions");
+        Assert.All(new[] { "openPr", "merge", "prComments", "issueComments", "edit" }, k => Assert.Equal("ask", after.GetProperty(k).GetString()));
+    }
+
+    [Fact]
+    public async Task An_item_without_permissions_reports_them_as_not_set()
+    {
+        var c = AuthedClient();
+        var created = await CreateWithAsync(c, null);
+
+        var fetched = await GetAsync(c, created.GetProperty("id").GetString()!);
+        Assert.Equal(JsonValueKind.Null, fetched.GetProperty("ild").ValueKind);
+    }
+
+    [Fact]
+    public async Task A_block_without_permissions_is_kept_as_such()
+    {
+        var c = AuthedClient();
+        var created = await CreateWithAsync(c, """{"version":1}""");
+
+        var ild = (await GetAsync(c, created.GetProperty("id").GetString()!)).GetProperty("ild");
+        Assert.Equal(1, ild.GetProperty("version").GetInt32());
+        Assert.Equal(JsonValueKind.Null, ild.GetProperty("permissions").ValueKind);
+    }
+
+    [Fact]
+    public async Task An_update_without_a_block_keeps_the_stored_one()
+    {
+        var c = AuthedClient();
+        var id = (await CreateWithAsync(c, Mixed)).GetProperty("id").GetString()!;
+
+        var update = await c.PutAsync($"/workitems/{id}", Json("""{"title":"renamed"}"""), TestContext.Current.CancellationToken);
+        Assert.Equal(HttpStatusCode.OK, update.StatusCode);
+
+        var p = (await GetAsync(c, id)).GetProperty("ild").GetProperty("permissions");
+        Assert.Equal("allow", p.GetProperty("openPr").GetString());
+    }
+
+    [Theory]
+    [InlineData("""{"version":1,"permissions":{"openPr":"ask","merge":"ask"}}""")]
+    [InlineData("""{"version":1,"permissions":{"openPr":"ask","merge":"ask","prComments":"ask","issueComments":"ask","edit":null}}""")]
+    [InlineData("""{"version":1,"permissions":{"openPr":"off","merge":"ask","prComments":"ask","issueComments":"ask","edit":"ask"}}""")]
+    [InlineData("""{"version":1,"permissions":{"openPr":1,"merge":"ask","prComments":"ask","issueComments":"ask","edit":"ask"}}""")]
+    [InlineData("""{"version":0,"permissions":{"openPr":"ask","merge":"ask","prComments":"ask","issueComments":"ask","edit":"ask"}}""")]
+    public async Task A_block_that_breaks_a_rule_is_refused_and_changes_nothing(string ild)
+    {
+        var c = AuthedClient();
+        var id = (await CreateWithAsync(c, Mixed)).GetProperty("id").GetString()!;
+
+        var create = await c.PostAsync("/workitems", Json($$"""{"title":"refused","ild":{{ild}}}"""), TestContext.Current.CancellationToken);
+        var update = await c.PutAsync($"/workitems/{id}", Json($$"""{"ild":{{ild}}}"""), TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.BadRequest, create.StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, update.StatusCode);
+        var p = (await GetAsync(c, id)).GetProperty("ild").GetProperty("permissions");
+        Assert.Equal("allow", p.GetProperty("openPr").GetString());
+    }
+
+    [Fact]
+    public async Task Keys_the_server_does_not_know_survive_a_round_trip()
+    {
+        var c = AuthedClient();
+        var ild = """{"version":2,"future":{"a":[1,2]},"permissions":{"openPr":"ask","merge":"ask","prComments":"ask","issueComments":"ask","edit":"ask","deploy":"allow"}}""";
+        var id = (await CreateWithAsync(c, ild)).GetProperty("id").GetString()!;
+
+        var fetched = (await GetAsync(c, id)).GetProperty("ild");
+        Assert.Equal(2, fetched.GetProperty("version").GetInt32());
+        Assert.Equal(2, fetched.GetProperty("future").GetProperty("a")[1].GetInt32());
+        Assert.Equal("allow", fetched.GetProperty("permissions").GetProperty("deploy").GetString());
+    }
+
+    private static async Task<HttpResponseMessage> PutAsync(HttpClient c, string id, string body)
+        => await c.PutAsync($"/workitems/{id}", Json(body), TestContext.Current.CancellationToken);
+
+    private static async Task<int> IldHistoryCountAsync(HttpClient c, string id)
+        => (await c.GetFromJsonAsync<JsonElement>($"/workitems/{id}/history", TestContext.Current.CancellationToken))
+            .EnumerateArray().Count(e => e.GetProperty("field").GetString() == "ild");
+
+    [Fact]
+    public async Task An_update_expecting_the_stored_block_writes()
+    {
+        var c = AuthedClient();
+        var id = (await CreateWithAsync(c, Mixed)).GetProperty("id").GetString()!;
+
+        var resp = await PutAsync(c, id, $$"""{"ild":{{AllAsk}},"expectedIld":{{Mixed}}}""");
+
+        Assert.Equal(HttpStatusCode.OK, resp.StatusCode);
+        Assert.Equal("ask", (await GetAsync(c, id)).GetProperty("ild").GetProperty("permissions").GetProperty("openPr").GetString());
+    }
+
+    [Fact]
+    public async Task An_update_expecting_another_block_is_a_409_and_changes_nothing()
+    {
+        var c = AuthedClient();
+        var id = (await CreateWithAsync(c, Mixed)).GetProperty("id").GetString()!;
+        var history = await IldHistoryCountAsync(c, id);
+
+        var resp = await PutAsync(c, id, $$$"""{"title":"renamed","ild":{"version":1,"permissions":{"openPr":"allow","merge":"allow","prComments":"allow","issueComments":"allow","edit":"allow"}},"expectedIld":{{{AllAsk}}}}""");
+
+        Assert.Equal(HttpStatusCode.Conflict, resp.StatusCode);
+        var item = await GetAsync(c, id);
+        Assert.Equal("permissions", item.GetProperty("title").GetString());
+        Assert.Equal("ask", item.GetProperty("ild").GetProperty("permissions").GetProperty("merge").GetString());
+        Assert.Equal(history, await IldHistoryCountAsync(c, id));
+    }
+
+    [Fact]
+    public async Task Expecting_no_block_succeeds_on_an_item_without_one_and_conflicts_on_one_with_one()
+    {
+        var c = AuthedClient();
+        var bare = (await CreateWithAsync(c, null)).GetProperty("id").GetString()!;
+        var withBlock = (await CreateWithAsync(c, Mixed)).GetProperty("id").GetString()!;
+
+        var written = await PutAsync(c, bare, $$"""{"ild":{{AllAsk}},"expectNoIld":true}""");
+        var refused = await PutAsync(c, withBlock, $$"""{"ild":{{AllAsk}},"expectNoIld":true}""");
+        var again = await PutAsync(c, bare, $$"""{"ild":{{Mixed}},"expectNoIld":true}""");
+
+        Assert.Equal(HttpStatusCode.OK, written.StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, refused.StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, again.StatusCode);
+        Assert.Equal("allow", (await GetAsync(c, withBlock)).GetProperty("ild").GetProperty("permissions").GetProperty("openPr").GetString());
+        Assert.Equal("ask", (await GetAsync(c, bare)).GetProperty("ild").GetProperty("permissions").GetProperty("openPr").GetString());
+    }
+
+    [Fact]
+    public async Task Expecting_a_block_and_expecting_none_together_is_a_400_and_a_missing_item_is_a_404()
+    {
+        var c = AuthedClient();
+        var id = (await CreateWithAsync(c, null)).GetProperty("id").GetString()!;
+
+        var both = await PutAsync(c, id, $$"""{"expectedIld":{{AllAsk}},"expectNoIld":true}""");
+        var missing = await PutAsync(c, "WI-nope", """{"expectNoIld":true}""");
+
+        Assert.Equal(HttpStatusCode.BadRequest, both.StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, missing.StatusCode);
     }
 }

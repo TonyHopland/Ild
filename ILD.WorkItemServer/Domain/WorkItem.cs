@@ -129,4 +129,11 @@ public class WorkItem
     /// </summary>
     [MaxLength(2048)]
     public string? LinkedIssueUrl { get; set; }
+
+    /// <summary>
+    /// The item's Ild block as stored JSON (ADR-0049): a version and the work item permissions. Null means the item
+    /// has no block, so no permissions yet, which is distinct from every permission value. Always written through
+    /// <c>WorkItemMapper.WriteIld</c> so one block has one stored form and history records no change that is not one.
+    /// </summary>
+    public string? IldJson { get; set; }
 }
