@@ -794,7 +794,14 @@ export interface LoopRun {
    * provider's auto-merge was cancelled because Merge went back to Ask. Null when
    * nothing was armed.
    */
-  prAutoMerge?: "Native" | "IldPending" | "IldMerging" | "IldMerged" | "IldFailed" | "Disarmed" | null;
+  prAutoMerge?:
+    | "Native"
+    | "IldPending"
+    | "IldMerging"
+    | "IldMerged"
+    | "IldFailed"
+    | "Disarmed"
+    | null;
   /** Why ILD could not merge the PR, while `prAutoMerge` is `IldFailed`. */
   prAutoMergeError?: string | null;
 }
