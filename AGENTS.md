@@ -35,8 +35,8 @@ release. Add a tool name to select part of the graph. For example, run
 `vp` is a **global** CLI — invoke it directly. Do NOT reach into `node_modules`
 (`node_modules/.bin/vite-plus`, `node_modules/vite-plus/dist/cli.js`) and do NOT
 use `pnpm vite-plus`/`npm test`/`npx vitest` — those paths do not exist or are
-not wired up here and will only waste time. In an ILD run, use the `frontend` and
-`dotnet` checks (`run_checks`), which install what they need.
+not wired up here and will only waste time. In an ILD run, use the `frontend`,
+`lint` and `dotnet` checks (`run_checks`), which install what they need; `lint` is `vp check`.
 
 ```bash
 cd frontend && vp test                 # watch mode

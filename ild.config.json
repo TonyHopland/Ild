@@ -129,6 +129,20 @@
         "path": "frontend/storybook-results.xml"
       }
     },
+    "lint": {
+      "cwd": "frontend",
+      "command": "pnpm install --frozen-lockfile --prefer-offline --ignore-scripts && ../node_modules/.bin/vp check",
+      "paths": [
+        "frontend/**",
+        "package.json",
+        "pnpm-lock.yaml",
+        "pnpm-workspace.yaml",
+        "vite.config.ts"
+      ],
+      "aliases": [
+        "vp check"
+      ]
+    },
     "dotnet": {
       "cwd": ".",
       "command": "dotnet test --project ILD.Tests/ILD.Tests.csproj --results-directory ILD.Tests/TestResults --report-xunit-trx --report-xunit-trx-filename ild-check.trx",
