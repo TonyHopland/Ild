@@ -242,6 +242,7 @@ public class WorkItemManager : IWorkItemManager
             BaseBranchOverride = baseBranchOverride,
             UseExistingBranch = useExistingBranch,
             LinkedIssueUrl = issueLink,
+            Ild = new RemoteIldBlock { Version = 1, Permissions = await DefaultPermissionsAsync(repositoryId) },
         }, actor);
 
         // Broadcast the creation so connected clients (e.g. the Taskboard) add
@@ -269,6 +270,7 @@ public class WorkItemManager : IWorkItemManager
     private async Task<WorkItemView> ViewOfAsync(
         WorkItemServerOptions opts, RemoteWorkItem remote, IReadOnlyList<LoopRun> runs, WorkItemStatusReason? statusReason, int pendingIssueComments)
     {
+        await EnsurePermissionsAsync(opts, remote);
         await RecordUnreportedPullRequestsAsync(opts, remote, runs);
         var currentRun = CurrentRun(runs);
         var view = BuildView(remote, currentRun, runs, _previewService.IsPreviewRunning(currentRun?.WorktreePath ?? string.Empty), _previewService.PreviewState(currentRun?.WorktreePath ?? string.Empty), statusReason);
@@ -276,6 +278,67 @@ public class WorkItemManager : IWorkItemManager
         if (_agentAttachments is not null && view.Attachments.Count > 0)
             view.AgentUploadedAttachmentIds = (await _agentAttachments.AgentUploadedAmongAsync(remote.Id, view.Attachments.Select(a => a.Id).ToList())).ToList();
         return view;
+    }
+
+    /// <summary>The permissions a new item of <paramref name="repositoryId"/> starts with: the repository's defaults, or the table's when it has none (ADR-0047).</summary>
+    private async Task<RemoteWorkItemPermissions> DefaultPermissionsAsync(Guid? repositoryId)
+    {
+        var repo = repositoryId is { } id ? await _providerStore.GetRepositoryByIdAsync(id) : null;
+        return WorkItemPermissionMapping.ToRemote(repo?.DefaultWorkItemPermissions ?? WorkItemPermissions.Defaults());
+    }
+
+    /// <summary>
+    /// Writes the repository's defaults to an item that carries no permissions yet, with the
+    /// old tags carried over once: <c>AutoMerge</c> gives Merge = Allow, <c>HIL</c> gives
+    /// Open PR = Ask. The tags stay. Best-effort like <see cref="RecordUnreportedPullRequestsAsync"/>:
+    /// a failed write leaves the item as it was and the next read tries again. A lost
+    /// compare-and-set means someone wrote first, so their block is the one used.
+    /// </summary>
+    private async Task EnsurePermissionsAsync(WorkItemServerOptions opts, RemoteWorkItem remote)
+    {
+        if (remote.Ild?.Permissions != null) return;
+
+        var permissions = await DefaultPermissionsAsync(remote.RepositoryId);
+        if (remote.Tags.Contains("AutoMerge", StringComparer.OrdinalIgnoreCase)) permissions.Merge = RemoteWorkItemPermissionState.Allow;
+        if (remote.Tags.Contains("HIL", StringComparer.OrdinalIgnoreCase)) permissions.OpenPr = RemoteWorkItemPermissionState.Ask;
+
+        var existing = remote.Ild;
+        try
+        {
+            var written = await _server.UpdateAsync(opts, remote.Id, new RemoteUpdateWorkItemRequest
+            {
+                Ild = new RemoteIldBlock { Version = existing?.Version ?? 1, Permissions = permissions, Extra = existing?.Extra },
+                ExpectedIld = existing,
+                ExpectNoIld = existing == null,
+            }, WorkItemActor.System(_instance.Username, "default permissions"));
+            if (written != null)
+            {
+                remote.Ild = written.Ild;
+                remote.UpdatedAt = written.UpdatedAt;
+            }
+        }
+        catch (WorkItemIldConflictException)
+        {
+            remote.Ild = (await _server.GetAsync(opts, remote.Id))?.Ild ?? remote.Ild;
+        }
+        catch (HttpRequestException) { /* Left without; the next read tries again. */ }
+        catch (InvalidOperationException) { /* No remote — local only. */ }
+    }
+
+    public async Task<RemoteWorkItemPermissions?> SetPermissionsAsync(WorkItemActor actor, string workItemId, RemoteWorkItemPermissions permissions)
+    {
+        var opts = await _options.ResolveForWorkItemAsync(workItemId);
+        var remote = await _server.GetAsync(opts, workItemId);
+        if (remote == null) return null;
+
+        var existing = remote.Ild;
+        var written = await _server.UpdateAsync(opts, workItemId, new RemoteUpdateWorkItemRequest
+        {
+            Ild = new RemoteIldBlock { Version = existing?.Version ?? 1, Permissions = permissions, Extra = existing?.Extra },
+            ExpectedIld = existing,
+            ExpectNoIld = existing == null,
+        }, actor);
+        return written == null ? null : written.Ild?.Permissions;
     }
 
     public async Task<IReadOnlyList<WorkItemView>> ListAsync(
@@ -549,6 +612,7 @@ public class WorkItemManager : IWorkItemManager
             BaseBranchOverride = remote.BaseBranchOverride,
             UseExistingBranch = remote.UseExistingBranch,
             IssueUrl = remote.LinkedIssueUrl,
+            Permissions = remote.Ild?.Permissions,
             RepositoryId = remote.RepositoryId,
             RunRepositoryId = run?.RepositoryId,
             CreatedByLoopRunId = run?.CreatedByLoopRunId ?? remote.CreatedByLoopRunId,

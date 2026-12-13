@@ -36,6 +36,17 @@ export enum AiProviderOverrideMode {
   OverrideAll = "OverrideAll",
 }
 
+export type WorkItemPermissionState = "ask" | "allow";
+
+/** The five work item permissions (ADR-0047). */
+export interface WorkItemPermissions {
+  openPr: WorkItemPermissionState;
+  merge: WorkItemPermissionState;
+  prComments: WorkItemPermissionState;
+  issueComments: WorkItemPermissionState;
+  edit: WorkItemPermissionState;
+}
+
 export interface WorkItem {
   id: string;
   title: string;
@@ -148,6 +159,8 @@ export interface WorkItem {
   pendingEditProposalCount?: number;
   /** The issue this work item is linked to, on its repository's provider. */
   issueUrl?: string | null;
+  /** What the item may do without asking; null until ILD has written them. */
+  permissions?: WorkItemPermissions | null;
   /** Comment suggestions for the linked issue that wait for a person. */
   pendingIssueCommentProposalCount?: number;
   /**
@@ -1004,6 +1017,8 @@ export interface Repository {
   keepPreviewData?: boolean;
   /** How many of its work items run at once; 0 = unlimited. */
   parallelism?: number;
+  /** What a new work item of this repository starts with. */
+  defaultWorkItemPermissions?: WorkItemPermissions;
   createdAt: string;
   updatedAt?: string | null;
 }

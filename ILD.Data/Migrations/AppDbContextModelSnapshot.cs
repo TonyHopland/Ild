@@ -2576,6 +2576,57 @@ namespace ILD.Data.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
 
+                    b.OwnsOne("ILD.Data.Entities.WorkItemPermissions", "DefaultWorkItemPermissions", b1 =>
+                        {
+                            b1.Property<Guid>("RepositoryId")
+                                .HasColumnType("uuid");
+
+                            b1.Property<string>("Edit")
+                                .IsRequired()
+                                .ValueGeneratedOnAdd()
+                                .HasMaxLength(8)
+                                .HasColumnType("character varying(8)")
+                                .HasDefaultValue("ask");
+
+                            b1.Property<string>("IssueComments")
+                                .IsRequired()
+                                .ValueGeneratedOnAdd()
+                                .HasMaxLength(8)
+                                .HasColumnType("character varying(8)")
+                                .HasDefaultValue("ask");
+
+                            b1.Property<string>("Merge")
+                                .IsRequired()
+                                .ValueGeneratedOnAdd()
+                                .HasMaxLength(8)
+                                .HasColumnType("character varying(8)")
+                                .HasDefaultValue("ask");
+
+                            b1.Property<string>("OpenPr")
+                                .IsRequired()
+                                .ValueGeneratedOnAdd()
+                                .HasMaxLength(8)
+                                .HasColumnType("character varying(8)")
+                                .HasDefaultValue("allow");
+
+                            b1.Property<string>("PrComments")
+                                .IsRequired()
+                                .ValueGeneratedOnAdd()
+                                .HasMaxLength(8)
+                                .HasColumnType("character varying(8)")
+                                .HasDefaultValue("allow");
+
+                            b1.HasKey("RepositoryId");
+
+                            b1.ToTable("Repositories");
+
+                            b1.WithOwner()
+                                .HasForeignKey("RepositoryId");
+                        });
+
+                    b.Navigation("DefaultWorkItemPermissions")
+                        .IsRequired();
+
                     b.Navigation("RemoteProvider");
                 });
 

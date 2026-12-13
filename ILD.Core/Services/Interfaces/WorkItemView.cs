@@ -57,6 +57,9 @@ public sealed class WorkItemView
     /// </summary>
     public string? IssueUrl { get; set; }
 
+    /// <summary>The permissions of this item (ADR-0047), or null while ILD has not yet been able to write them.</summary>
+    public RemoteWorkItemPermissions? Permissions { get; set; }
+
     /// <summary>How many issue comment proposals on this item still wait for a person.</summary>
     public int PendingIssueCommentProposalCount { get; set; }
 

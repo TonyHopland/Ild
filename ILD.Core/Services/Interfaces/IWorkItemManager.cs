@@ -19,6 +19,9 @@ public interface IWorkItemManager
     Task<bool> UpdateAsync(WorkItemActor actor, string workItemId, string title, string description, IEnumerable<string>? tags = null, RemoteAiProviderOverrideMode? aiProviderOverride = null, Guid? aiProviderOverrideId = null, string? branchNameOverride = null, string? baseBranchOverride = null, Guid? repositoryId = null, bool? useExistingBranch = null, string? issueUrl = null);
     Task<WorkItemView?> GetWorkItemAsync(string workItemId);
 
+    /// <summary>Sets the item's permissions as <paramref name="actor"/> (a human). Null when the item does not exist; throws <see cref="WorkItemIldConflictException"/> when the item's block changed meanwhile.</summary>
+    Task<RemoteWorkItemPermissions?> SetPermissionsAsync(WorkItemActor actor, string workItemId, RemoteWorkItemPermissions permissions);
+
     /// <summary>
     /// Move a card to a drop spot on the board, given the cards directly above
     /// and below it in its column. With a card above, the item lands directly

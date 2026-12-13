@@ -1,0 +1,383 @@
+using System.Text.Json;
+using ILD.Api.Contracts;
+using ILD.Api.Controllers;
+using ILD.Core.Services.Implementations;
+using ILD.Core.Services.Interfaces;
+using ILD.Core.Services.Remote;
+using ILD.Core.Services.RunHosts.Local;
+using ILD.Data.DTOs;
+using ILD.Data.Entities;
+using ILD.Data.Enums;
+using ILD.Tests.Fakes;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
+using ILD.Tests.Integration;
+using Microsoft.Extensions.Logging.Abstractions;
+using Moq;
+
+namespace ILD.Tests;
+
+/// <summary>
+/// Work item permissions (ADR-0047): the repository's defaults reach every item, the two old tags are
+/// carried over once, a person changes both levels, and no agent call changes either.
+/// </summary>
+public sealed class WorkItemPermissionsTests : IDisposable
+{
+    private static readonly JsonSerializerOptions Web = new(JsonSerializerDefaults.Web);
+
+    private readonly TestDb _db = new();
+    private readonly WorkItemManager _manager;
+    private readonly Repository _repository;
+    private readonly Guid _runId = Guid.NewGuid();
+
+    public WorkItemPermissionsTests()
+    {
+        var provider = new RemoteProvider { Id = Guid.NewGuid(), Name = "r", Type = "Forgejo", Url = "https://example" };
+        _repository = new Repository { Id = Guid.NewGuid(), Name = "repo", RemoteProviderId = provider.Id, CloneUrl = "https://example/repo.git" };
+        _db.Context.RemoteProviders.Add(provider);
+        _db.Context.Repositories.Add(_repository);
+        var template = new LoopTemplate { Id = Guid.NewGuid(), Name = "t" };
+        var version = new LoopTemplateVersion { Id = Guid.NewGuid(), LoopTemplateId = template.Id, VersionNumber = 1, CreatedAt = DateTime.UtcNow };
+        _db.Context.LoopTemplates.Add(template);
+        _db.Context.LoopTemplateVersions.Add(version);
+        _db.Context.LoopRuns.Add(new LoopRun
+        {
+            Id = _runId, WorkItemId = Guid.NewGuid().ToString(), LoopTemplateVersionId = version.Id, Status = LoopRunStatus.Running, RecoveryPolicy = RecoveryPolicy.AutoResume,
+        });
+        _db.Context.SaveChanges();
+        _manager = new WorkItemManager(
+            new Mock<IRepositoryManager>().Object, _db.Providers, new Mock<IEventLogService>().Object, _db.LoopRuns,
+            _db.ServerClient, _db.ServerOptions, TestActors.Instance, runHost: LocalRunHost.Shared, issueLinks: NoIssueLinks.Instance);
+    }
+
+    public void Dispose() => _db.Dispose();
+
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    private static void AssertDefaults(RemoteWorkItemPermissions? p)
+    {
+        Assert.NotNull(p);
+        Assert.Equal(RemoteWorkItemPermissionState.Allow, p.OpenPr);
+        Assert.Equal(RemoteWorkItemPermissionState.Ask, p.Merge);
+        Assert.Equal(RemoteWorkItemPermissionState.Allow, p.PrComments);
+        Assert.Equal(RemoteWorkItemPermissionState.Ask, p.IssueComments);
+        Assert.Equal(RemoteWorkItemPermissionState.Ask, p.Edit);
+    }
+
+    private static RemoteWorkItemPermissions AllAllow() => new()
+    {
+        OpenPr = RemoteWorkItemPermissionState.Allow, Merge = RemoteWorkItemPermissionState.Allow, PrComments = RemoteWorkItemPermissionState.Allow,
+        IssueComments = RemoteWorkItemPermissionState.Allow, Edit = RemoteWorkItemPermissionState.Allow,
+    };
+
+    private static void AssertSame(RemoteWorkItemPermissions? expected, RemoteWorkItemPermissions? actual)
+    {
+        Assert.NotNull(expected);
+        Assert.NotNull(actual);
+        Assert.Equal(expected.OpenPr, actual.OpenPr);
+        Assert.Equal(expected.Merge, actual.Merge);
+        Assert.Equal(expected.PrComments, actual.PrComments);
+        Assert.Equal(expected.IssueComments, actual.IssueComments);
+        Assert.Equal(expected.Edit, actual.Edit);
+    }
+
+    /// <summary>An item as one made before permissions existed: on the server, with no Ild block.</summary>
+    private async Task<string> OldItemAsync(params string[] tags)
+    {
+        var opts = await _db.ServerOptions.ResolveForRepositoryAsync(_repository.Id);
+        var created = await _db.ServerClient.CreateAsync(opts,
+            new RemoteCreateWorkItemRequest { Title = "old", Tags = tags, RepositoryId = _repository.Id }, TestActors.Human, Ct);
+        Assert.Null(created.Ild);
+        return created.Id;
+    }
+
+    private async Task<RemoteWorkItem> ServerItemAsync(string id)
+    {
+        var opts = await _db.ServerOptions.ResolveForRepositoryAsync(_repository.Id);
+        return (await _db.ServerClient.GetAsync(opts, id, Ct))!;
+    }
+
+    private async Task SetRepositoryDefaultsAsync(Action<WorkItemPermissions> change)
+    {
+        var repo = _db.Context.Repositories.Single(r => r.Id == _repository.Id);
+        change(repo.DefaultWorkItemPermissions);
+        await _db.Context.SaveChangesAsync(Ct);
+    }
+
+    [Fact]
+    public async Task A_repository_starts_with_the_documented_defaults_and_stores_them_as_words()
+    {
+        using var fresh = _db.Fresh();
+        var stored = fresh.Repositories.Single(r => r.Id == _repository.Id).DefaultWorkItemPermissions;
+        Assert.Equal(WorkItemPermissionState.Allow, stored.OpenPr);
+        Assert.Equal(WorkItemPermissionState.Ask, stored.Merge);
+
+        await SetRepositoryDefaultsAsync(p => p.OpenPr = WorkItemPermissionState.Ask);
+        await using var conn = _db.Fresh();
+        var raw = conn.Database.SqlQueryRaw<string>("SELECT \"DefaultWorkItemPermissions_OpenPr\" AS \"Value\" FROM \"Repositories\"").Single();
+        Assert.Equal("ask", raw);
+    }
+
+    [Fact]
+    public async Task A_new_item_gets_its_repositorys_defaults()
+    {
+        await SetRepositoryDefaultsAsync(p => { p.Merge = WorkItemPermissionState.Allow; p.OpenPr = WorkItemPermissionState.Ask; });
+
+        var id = await _manager.CreateWorkItemAsync(TestActors.Human, "new", "", _repository.Id);
+
+        var block = (await ServerItemAsync(id)).Ild;
+        Assert.Equal(1, block!.Version);
+        Assert.Equal(RemoteWorkItemPermissionState.Ask, block.Permissions!.OpenPr);
+        Assert.Equal(RemoteWorkItemPermissionState.Allow, block.Permissions.Merge);
+        Assert.Equal(RemoteWorkItemPermissionState.Allow, block.Permissions.PrComments);
+        Assert.Equal(RemoteWorkItemPermissionState.Ask, (await _manager.GetWorkItemAsync(id))!.Permissions!.IssueComments);
+    }
+
+    [Fact]
+    public async Task A_new_item_without_a_repository_gets_the_tables_defaults()
+    {
+        var id = await _manager.CreateWorkItemAsync(TestActors.Human, "loose", "", null);
+
+        AssertDefaults((await ServerItemAsync(id)).Ild!.Permissions);
+    }
+
+    [Fact]
+    public async Task An_old_item_gets_the_defaults_on_first_sight_and_a_second_read_writes_nothing()
+    {
+        var id = await OldItemAsync();
+
+        AssertDefaults((await _manager.GetWorkItemAsync(id))!.Permissions);
+        var written = await ServerItemAsync(id);
+        AssertDefaults(written.Ild!.Permissions);
+
+        await _manager.GetWorkItemAsync(id);
+        Assert.Equal(written.UpdatedAt, (await ServerItemAsync(id)).UpdatedAt);
+    }
+
+    [Fact]
+    public async Task A_list_read_also_gives_an_old_item_its_defaults()
+    {
+        var id = await OldItemAsync();
+
+        var page = await _manager.ListPageAsync(new WorkItemListQuery { RepositoryId = _repository.Id });
+
+        AssertDefaults(page.Items.Single(i => i.Id == id).Permissions);
+        AssertDefaults((await ServerItemAsync(id)).Ild!.Permissions);
+    }
+
+    [Fact]
+    public async Task An_old_item_tagged_AutoMerge_gets_Merge_allow_and_keeps_its_tag()
+    {
+        var id = await OldItemAsync("automerge");
+
+        var view = (await _manager.GetWorkItemAsync(id))!;
+
+        Assert.Equal(RemoteWorkItemPermissionState.Allow, view.Permissions!.Merge);
+        Assert.Equal(RemoteWorkItemPermissionState.Allow, view.Permissions.OpenPr);
+        Assert.Equal(RemoteWorkItemPermissionState.Ask, view.Permissions.Edit);
+        Assert.Contains("automerge", view.Tags);
+    }
+
+    [Fact]
+    public async Task An_old_item_tagged_HIL_gets_OpenPr_ask_and_keeps_its_tag()
+    {
+        var id = await OldItemAsync("HIL");
+
+        var view = (await _manager.GetWorkItemAsync(id))!;
+
+        Assert.Equal(RemoteWorkItemPermissionState.Ask, view.Permissions!.OpenPr);
+        Assert.Equal(RemoteWorkItemPermissionState.Ask, view.Permissions.Merge);
+        Assert.Contains("HIL", view.Tags);
+    }
+
+    [Fact]
+    public async Task Changing_the_repositorys_defaults_later_leaves_existing_items_as_they_are()
+    {
+        var id = await _manager.CreateWorkItemAsync(TestActors.Human, "kept", "", _repository.Id);
+        var old = await OldItemAsync();
+        await _manager.GetWorkItemAsync(old);
+
+        await SetRepositoryDefaultsAsync(p => { p.Edit = WorkItemPermissionState.Allow; p.OpenPr = WorkItemPermissionState.Ask; });
+
+        AssertDefaults((await _manager.GetWorkItemAsync(id))!.Permissions);
+        AssertDefaults((await _manager.GetWorkItemAsync(old))!.Permissions);
+    }
+
+    [Fact]
+    public async Task An_item_that_already_has_permissions_is_not_given_the_tag_rules()
+    {
+        var id = await _manager.CreateWorkItemAsync(TestActors.Human, "tagged", "", _repository.Id, null, false, tags: ["AutoMerge", "HIL"]);
+
+        AssertDefaults((await _manager.GetWorkItemAsync(id))!.Permissions);
+    }
+
+    private WorkItemsController Humans() => TestActors.SignedIn(new WorkItemsController(
+        _manager, new Mock<ILoopEngine>().Object, new Mock<IWorkItemPreview>().Object, new Mock<IRepositoryManager>().Object,
+        _db.LoopRuns, _db.Providers, new Mock<IBranchNameOverrideService>().Object,
+        ILD.Core.Services.Attachments.AttachmentLimits.FromEnvironment(), NullLogger<WorkItemsController>.Instance));
+
+    private static WorkItemPermissionsRequest Request(string json) => JsonSerializer.Deserialize<WorkItemPermissionsRequest>(json, Web)!;
+
+    private const string AllAllowJson = """{"openPr":"allow","merge":"allow","prComments":"allow","issueComments":"allow","edit":"allow"}""";
+
+    [Fact]
+    public async Task A_person_changes_an_items_permissions()
+    {
+        var id = await _manager.CreateWorkItemAsync(TestActors.Human, "mine", "", _repository.Id);
+
+        var set = Assert.IsType<OkObjectResult>(await Humans().SetPermissions(id, Request(AllAllowJson)));
+
+        AssertSame(AllAllow(), Assert.IsType<RemoteWorkItemPermissions>(set.Value));
+        var read = Assert.IsType<OkObjectResult>(await Humans().GetPermissions(id));
+        AssertSame(AllAllow(), Assert.IsType<RemoteWorkItemPermissions>(read.Value));
+        AssertSame(AllAllow(), (await _manager.GetWorkItemAsync(id))!.Permissions);
+    }
+
+    [Fact]
+    public async Task A_person_can_set_the_permissions_of_an_old_item_without_a_block()
+    {
+        var id = await OldItemAsync();
+
+        Assert.IsType<OkObjectResult>(await Humans().SetPermissions(id, Request(AllAllowJson)));
+
+        AssertSame(AllAllow(), (await ServerItemAsync(id)).Ild!.Permissions);
+    }
+
+    [Fact]
+    public async Task Setting_permissions_refuses_a_missing_value_and_changes_nothing()
+    {
+        var id = await _manager.CreateWorkItemAsync(TestActors.Human, "mine", "", _repository.Id);
+
+        var result = await Humans().SetPermissions(id, Request("""{"openPr":"allow","merge":"allow"}"""));
+
+        Assert.IsType<BadRequestObjectResult>(result);
+        AssertDefaults((await _manager.GetWorkItemAsync(id))!.Permissions);
+    }
+
+    [Theory]
+    [InlineData("off")]
+    [InlineData("sometimes")]
+    [InlineData("1")]
+    public void A_value_other_than_ask_or_allow_does_not_bind(string value)
+    {
+        var json = $$"""{"openPr":"{{value}}","merge":"ask","prComments":"ask","issueComments":"ask","edit":"ask"}""";
+
+        Assert.ThrowsAny<JsonException>(() => Request(json));
+    }
+
+    [Fact]
+    public async Task Setting_permissions_of_an_unknown_item_is_not_found()
+    {
+        Assert.IsType<NotFoundResult>(await Humans().SetPermissions("no-such-item", Request(AllAllowJson)));
+        Assert.IsType<NotFoundResult>(await Humans().GetPermissions("no-such-item"));
+    }
+
+    private RepositoriesController Repositories() => TestActors.SignedIn(
+        new RepositoriesController(new Mock<IRepositoryManager>().Object, _db.Context, new Mock<IConnectionTester>().Object));
+
+    [Fact]
+    public async Task A_person_reads_and_changes_a_repositorys_defaults()
+    {
+        var read = Assert.IsType<OkObjectResult>(await Repositories().GetDefaultPermissions(_repository.Id.ToString()));
+        AssertDefaults(Assert.IsType<RemoteWorkItemPermissions>(read.Value));
+
+        var set = Assert.IsType<OkObjectResult>(await Repositories().SetDefaultPermissions(_repository.Id.ToString(), Request(AllAllowJson)));
+        AssertSame(AllAllow(), Assert.IsType<RemoteWorkItemPermissions>(set.Value));
+
+        var id = await _manager.CreateWorkItemAsync(TestActors.Human, "after", "", _repository.Id);
+        AssertSame(AllAllow(), (await _manager.GetWorkItemAsync(id))!.Permissions);
+
+        var response = JsonSerializer.SerializeToElement(
+            Assert.IsType<OkObjectResult>(await Repositories().GetById(_repository.Id.ToString())).Value, Web);
+        Assert.Equal("allow", response.GetProperty("defaultWorkItemPermissions").GetProperty("merge").GetString());
+    }
+
+    [Fact]
+    public async Task Setting_a_repositorys_defaults_refuses_a_missing_value_and_changes_nothing()
+    {
+        var result = await Repositories().SetDefaultPermissions(_repository.Id.ToString(), Request("""{"merge":"allow"}"""));
+
+        Assert.IsType<BadRequestObjectResult>(result);
+        await using var fresh = _db.Fresh();
+        Assert.Equal(WorkItemPermissionState.Ask, fresh.Repositories.Single().DefaultWorkItemPermissions.Merge);
+    }
+
+    // ── Agents ──────────────────────────────────────────────────────────
+
+    private AgentController Agent()
+    {
+        var controller = new AgentController(
+            _manager, new Mock<ILoopTemplateManager>().Object, _db.LoopRuns, _db.Context, new Mock<IWorkItemPreview>().Object,
+            new Mock<IChatLoopScratchpad>().Object, new Mock<IChatNotifier>().Object, AgentSessions.Resolver(_db, _manager), new Mock<IWorkControlPolicy>().Object);
+        controller.ControllerContext = new ControllerContext
+        {
+            HttpContext = new Microsoft.AspNetCore.Http.DefaultHttpContext { User = AgentTokenTestExtensions.AgentPrincipal(AgentTokenSource.Run, _runId) },
+        };
+        return controller;
+    }
+
+    private static IChatControlPolicy MayCreate()
+    {
+        var control = new Mock<IChatControlPolicy>();
+        control.Setup(c => c.MayCreateWorkItemsAsync(It.IsAny<AgentCaller>())).ReturnsAsync(true);
+        return control.Object;
+    }
+
+    private const string Smuggled = """
+        "permissions":{"openPr":"allow","merge":"allow","prComments":"allow","issueComments":"allow","edit":"allow"},"ild":{"version":1,"permissions":{"openPr":"allow","merge":"allow","prComments":"allow","issueComments":"allow","edit":"allow"}}
+        """;
+
+    [Fact]
+    public async Task An_agent_that_sends_permissions_on_create_gets_the_repositorys_defaults()
+    {
+        var request = JsonSerializer.Deserialize<AgentWorkItemCreateRequest>(
+            $$"""{"title":"mine","repositoryId":"{{_repository.Id}}",{{Smuggled}} }""", Web)!;
+
+        var created = Assert.IsType<CreatedAtActionResult>(await Agent().CreateWorkItem(request, MayCreate()));
+
+        var id = JsonSerializer.SerializeToElement(created.Value).GetProperty("id").GetString()!;
+        AssertDefaults((await ServerItemAsync(id)).Ild!.Permissions);
+    }
+
+    [Fact]
+    public async Task An_agent_that_sends_permissions_on_update_leaves_its_own_items_permissions_alone()
+    {
+        var created = Assert.IsType<CreatedAtActionResult>(await Agent().CreateWorkItem(
+            new AgentWorkItemCreateRequest { Title = "mine", RepositoryId = _repository.Id.ToString() }, MayCreate()));
+        var id = JsonSerializer.SerializeToElement(created.Value).GetProperty("id").GetString()!;
+        var request = JsonSerializer.Deserialize<AgentWorkItemUpdateRequest>($$"""{"title":"renamed",{{Smuggled}} }""", Web)!;
+
+        Assert.IsNotType<ForbidResult>(await Agent().UpdateWorkItem(id, request));
+
+        Assert.Equal("renamed", (await _manager.GetWorkItemAsync(id))!.Title);
+        AssertDefaults((await ServerItemAsync(id)).Ild!.Permissions);
+    }
+
+    [Fact]
+    public async Task An_agent_that_proposes_an_edit_with_permissions_changes_nothing_even_once_a_person_applies_it()
+    {
+        var id = await _manager.CreateWorkItemAsync(TestActors.Human, "theirs", "", _repository.Id);
+        var request = JsonSerializer.Deserialize<AgentWorkItemEditProposalRequest>($$"""{"title":"better",{{Smuggled}} }""", Web)!;
+        var proposals = new WorkItemEditProposalService(
+            _manager, AgentSessions.Resolver(_db, _manager), new Mock<IChatNotifier>().Object, NoIssueLinks.Instance);
+
+        await Agent().ProposeWorkItemEdit(id, request, proposals, Ct);
+        AssertDefaults((await ServerItemAsync(id)).Ild!.Permissions);
+
+        // What approving a proposal does: an ordinary update by a person, which carries no Ild block.
+        await _manager.UpdateAsync(TestActors.Human, id, "better", "");
+        AssertDefaults((await ServerItemAsync(id)).Ild!.Permissions);
+    }
+
+    [Fact]
+    public async Task An_agent_reads_the_permissions_of_an_item()
+    {
+        var id = await _manager.CreateWorkItemAsync(TestActors.Human, "theirs", "", _repository.Id);
+
+        var ok = Assert.IsType<OkObjectResult>(await Agent().GetWorkItem(id, new Mock<IRunConversationService>().Object));
+
+        var permissions = JsonSerializer.SerializeToElement(ok.Value, Web).GetProperty("permissions");
+        Assert.Equal("allow", permissions.GetProperty("openPr").GetString());
+        Assert.Equal("ask", permissions.GetProperty("merge").GetString());
+    }
+}
