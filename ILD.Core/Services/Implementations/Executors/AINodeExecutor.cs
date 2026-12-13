@@ -33,6 +33,9 @@ public sealed class AINodeExecutor : INodeExecutor
             yield break;
         }
 
+        // The agent is told its permissions at every start of the node, ahead of the prompt, so a change the operator made holds from the next one (ADR-0050).
+        string WithPermissions(string prompt) => $"{PermissionsPrompt.ForRun(wi.Permissions)}\n\n{prompt}";
+
         // The resolution is shared with RemoteWorkItemCoordinator's resume gate,
         // which must peek capacity on the same provider this executor claims a
         // slot against.
@@ -203,7 +206,7 @@ public sealed class AINodeExecutor : INodeExecutor
             var agentTokens = sp.GetService<IAgentTokenService>();
             agentToken = agentTokens is null ? null : await agentTokens.IssueAsync(AgentTokenSource.Run, runId, ct: ctx.CancellationToken);
             var agentCtx = new AgentExecutionContext(
-                provider, rendered, runContext, 0, ctx.CancellationToken,
+                provider, WithPermissions(rendered), runContext, 0, ctx.CancellationToken,
                 ctx.ProgressCallback, cfg.ToolAllowlist,
                 SessionId: incomingSessionId, IncomingSessionId: incomingSessionId,
                 ManageSession: manageSession,
@@ -224,7 +227,7 @@ public sealed class AINodeExecutor : INodeExecutor
                 var fresh = rendering is null
                     ? cfg.Prompt ?? string.Empty
                     : await rendering.RenderAsync(cfg.Prompt ?? string.Empty, ctx.Run.Id, wi, ctx.Run.PreviousNodeOutput);
-                result = await adapter.ExecuteAsync(agentCtx with { Prompt = fresh, SessionId = null, IncomingSessionId = null });
+                result = await adapter.ExecuteAsync(agentCtx with { Prompt = WithPermissions(fresh), SessionId = null, IncomingSessionId = null });
             }
         }
         catch (Exception ex)

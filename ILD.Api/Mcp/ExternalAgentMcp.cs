@@ -14,7 +14,7 @@ namespace ILD.Api.Mcp;
 /// The Streamable-HTTP MCP endpoint external agents use (ADR-0037). It serves the same tool classes
 /// ILD's own agents get over stdio, minus those that need a run or a chat. A tool call reaches the
 /// agent API by looping back to this process with the caller's own bearer token, so every rule the REST
-/// surface enforces — ownership, read-only grants, proposals, rate limit, audit — applies unchanged.
+/// surface enforces — ownership, read-only grants, requests, rate limit, audit — applies unchanged.
 /// The transport is stateless: each request authenticates on its own, so a revoked grant stops at once.
 /// </summary>
 public static class ExternalAgentMcp
@@ -41,6 +41,7 @@ public static class ExternalAgentMcp
             return new IldClient(http, new IldClientOptions(apiUrl, token, LoopRunId: null, ConcealApiUrl: true));
         });
 
+        // A tool is listed only while the permission that decides it is not off, read from the grant's row at each listing (ADR-0050).
         services.AddMcpServer(options =>
             {
                 options.ServerInfo = new() { Name = "ild", Version = typeof(ExternalAgentMcp).Assembly.GetName().Version?.ToString() ?? "0" };
@@ -50,7 +51,7 @@ public static class ExternalAgentMcp
             {
                 var listed = await next(context, ct);
                 var groups = (await GrantPermissionsAsync(context))?.ToolGroups() ?? [];
-                listed.Tools = listed.Tools.Where(t => !ExternalAgentTools.ControlToolNames.Contains(t.Name) || groups.Contains(ExternalAgentTools.GroupOf(t.Name))).ToList();
+                listed.Tools = listed.Tools.Where(t => ExternalAgentTools.IsListed(t.Name, groups)).ToList();
                 foreach (var tool in listed.Tools)
                 {
                     if (ExternalAgentTools.HiddenParameters.TryGetValue(tool.Name, out var hidden))
@@ -59,7 +60,7 @@ public static class ExternalAgentMcp
                 return listed;
             }))
             // Named: the unnamed call binds the generic WithTools<T>(target) overload, which registers no tool at all.
-            .WithTools(toolTypes: [.. ExternalAgentTools.ToolTypes, .. ExternalAgentTools.ControlToolTypes]);
+            .WithTools(toolTypes: ExternalAgentTools.ToolTypes);
         return services;
     }
 

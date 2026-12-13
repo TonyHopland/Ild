@@ -470,7 +470,7 @@ public sealed class ChatScheduleService
         return string.Join("\n",
             "[Scheduled job]",
             $"This turn was started by the schedule \"{schedule.Name}\", not by a person, and nothing is open in the UI.",
-            "A scheduled job only checks: it changes no code and no loop template. It files a work item for anything that needs changing, or proposes a loop template change with propose_loop_template_change for a person to save or reject.",
+            "A scheduled job only checks: it changes no code. What it may do about a finding follows its permissions (get_permissions tells you): create_workitem files a work item for anything that needs changing, change_loop_template asks for a loop template change, and a call that needs a person's approval becomes a request.",
             $"This firing: {When(firedAt, zone)}",
             $"Previous firing: {(previous is { } at ? When(at, zone) : "none")}",
             $"Repositories it may use: {repositories}");

@@ -482,7 +482,7 @@ public sealed class ChatService : IChatService
 
         var promptForAgent = string.Join("\n\n", new[]
         {
-            session.Permissions.CreateWorkItems == ActorPermissionState.Off ? NoCreateWorkItemsNote : null,
+            PermissionsPrompt.ForActor(session.Permissions),
             contextPreamble,
             userMessage,
         }.Where(part => part is not null));
@@ -521,7 +521,7 @@ public sealed class ChatService : IChatService
             ChatSessionId: session.Id,
             AdditionalAllowedDirectories: additionalAllowedDirectories,
             NetworkMode: await _egressPolicy.LaunchModeAsync(ct),
-            ChatControlGroups: string.Join(',', toolGroups));
+            ToolGroups: string.Join(',', toolGroups));
 
         NodeExecutionResult result;
         IssuedAgentToken? agentToken = null;
@@ -696,14 +696,6 @@ public sealed class ChatService : IChatService
         /// <summary>Open, and this agent session does not hold the guide yet: full brief.</summary>
         NeedsBriefing,
     }
-
-    /// <summary>
-    /// Told on every turn while creating work items is off for the chat (ADR-0050),
-    /// so the agent proposes instead of trying a create that the server refuses with 403.
-    /// </summary>
-    private const string NoCreateWorkItemsNote =
-        "The operator has not allowed this chat to create work items, so create_workitem will be refused. "
-        + "Propose edits to existing work items instead, or ask the operator to allow creating work items in the chat's settings.";
 
     /// <summary>
     /// The full loop-editor brief, delivered on the turn that first opens the Loop

@@ -16,7 +16,7 @@ namespace ILD.Core.Services.Implementations.Adapters;
 public static class IldMcpServer
 {
     /// <summary>Set for a chat turn that lists control or follow tools: <c>1</c> for all of them, or the comma-separated groups it lists (ADR-0050).</summary>
-    public const string ChatControlToolsVariable = "ILD_CHAT_CONTROL_TOOLS";
+    public const string ToolGroupsVariable = "ILD_TOOL_GROUPS";
 
     private const string DllName = "ild-mcp-server.dll";
     private const string ConfigDirectorySegment = "ild-mcp-config";
@@ -144,8 +144,8 @@ public static class IldMcpServer
         if (chatSessionId is { } chatId)
         {
             env["ILD_CHAT_SESSION_ID"] = chatId.ToString();
-            if (environment.Get(ChatControlToolsVariable) is { Length: > 0 } groups)
-                env[ChatControlToolsVariable] = groups;
+            if (environment.Get(ToolGroupsVariable) is { Length: > 0 } groups)
+                env[ToolGroupsVariable] = groups;
         }
         else if (runContext != null)
         {

@@ -3,14 +3,11 @@ using System.ComponentModel.DataAnnotations;
 namespace ILD.Data.DTOs;
 
 /// <summary>
-/// Request body for the agent-scoped propose-edit endpoint
-/// (<c>POST /api/v1/agent/workitems/{id}/edit-requests</c>). Every field is
-/// optional and only the ones sent are proposed: a field left out (or null) is
-/// not a change, and an empty branch override is a proposal to clear it. At
-/// least one of the five fields or the two dependency lists must be sent.
-/// Proposing applies nothing — a human approves or rejects each proposal.
+/// What an actor asks to change on a work item: every field is optional and only the ones sent are a change (a field left
+/// out, or null, is not one, and an empty branch override clears it). It is what a call that becomes a request holds, and what
+/// the <c>workItemEdit</c> request stores; <c>PUT /api/v1/agent/workitems/{id}</c> and the dependency routes make it.
 /// </summary>
-public class AgentWorkItemEditProposalRequest
+public class AgentWorkItemEditRequest
 {
     [StringLength(512)]
     public string? Title { get; set; }
@@ -30,7 +27,7 @@ public class AgentWorkItemEditProposalRequest
     public string? BaseBranchOverride { get; set; }
 
     /// <summary>
-    /// Null = not proposed.
+    /// Null = not changed.
     /// </summary>
     public bool? UseExistingBranch { get; set; }
 
@@ -42,12 +39,12 @@ public class AgentWorkItemEditProposalRequest
 
     /// <summary>
     /// The issue URL the item should be linked to, on the provider of its repository. Omit (null) to leave the link
-    /// out of the proposal; an empty string proposes removing it.
+    /// out of the change; an empty string removes it.
     /// </summary>
     [StringLength(2048)]
     public string? IssueUrl { get; set; }
 
-    /// <summary>Why the agent proposes it, shown to the human deciding.</summary>
+    /// <summary>Why the agent asks for it, shown to the human deciding.</summary>
     [StringLength(2000)]
     public string? Rationale { get; set; }
 }

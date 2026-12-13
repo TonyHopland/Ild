@@ -69,6 +69,7 @@ public static class ServiceCollectionExtensions
         services.AddHostedService<ChatFollowRecorder>();
         services.AddHostedService<ChatWakeUpDispatcher>();
         services.AddScoped<IActorPolicy, ActorPolicy>();
+        services.AddScoped<IPermissionsDescriber, PermissionsDescriber>();
         services.AddScoped<IRunControl, RunControl>();
         services.AddScoped<IGlobalVariableRequestService, GlobalVariableRequestService>();
         services.AddScoped<ILoopTemplateLookup, LoopTemplateLookup>();
