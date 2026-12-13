@@ -268,19 +268,17 @@ public class WorkItemManager : IWorkItemManager
     private async Task<WorkItemView> ViewOfAsync(WorkItemServerOptions opts, RemoteWorkItem remote)
         => await ViewOfAsync(opts, remote, await _loopRunStore.GetAllByWorkItemAsync(remote.Id),
             await _loopRunStore.GetWorkItemStatusReasonAsync(remote.Id),
-            (await _issueLinks.PendingCommentsAsync([remote.Id])).GetValueOrDefault(remote.Id),
-            (await PendingEditsAsync([remote.Id])).GetValueOrDefault(remote.Id));
+            (await PendingRequestsAsync([remote.Id])).GetValueOrDefault(remote.Id));
 
     /// <summary>A work item the server has just returned, joined with its runs and status reason.</summary>
     private async Task<WorkItemView> ViewOfAsync(
-        WorkItemServerOptions opts, RemoteWorkItem remote, IReadOnlyList<LoopRun> runs, WorkItemStatusReason? statusReason, int pendingIssueComments, int pendingEdits)
+        WorkItemServerOptions opts, RemoteWorkItem remote, IReadOnlyList<LoopRun> runs, WorkItemStatusReason? statusReason, int pendingRequests)
     {
         await EnsurePermissionsAsync(opts, remote);
         await RecordUnreportedPullRequestsAsync(opts, remote, runs);
         var currentRun = CurrentRun(runs);
         var view = BuildView(remote, currentRun, runs, _previewService.IsPreviewRunning(currentRun?.WorktreePath ?? string.Empty), _previewService.PreviewState(currentRun?.WorktreePath ?? string.Empty), statusReason);
-        view.PendingIssueCommentProposalCount = pendingIssueComments;
-        view.PendingEditProposalCount = pendingEdits;
+        view.PendingRequestCount = pendingRequests;
         // Still none when the write failed: the item reads as its repository's defaults until it is written (ADR-0047).
         view.Permissions ??= await InitialPermissionsAsync(remote);
         if (_agentAttachments is not null && view.Attachments.Count > 0)
@@ -434,12 +432,11 @@ public class WorkItemManager : IWorkItemManager
         var pageIds = page.Select(w => w.Id).ToList();
         var runsByWorkItem = candidateRuns ?? await RunsByWorkItemAsync(pageIds);
         var statusReasons = await _loopRunStore.GetWorkItemStatusReasonsAsync(pageIds);
-        var pendingIssueComments = await _issueLinks.PendingCommentsAsync(pageIds);
-        var pendingEdits = await PendingEditsAsync(pageIds);
+        var pendingRequests = await PendingRequestsAsync(pageIds);
         var views = new List<WorkItemView>(page.Count);
         foreach (var remote in page)
             views.Add(await ViewOfAsync(opts, remote, runsByWorkItem.GetValueOrDefault(remote.Id) ?? [],
-                statusReasons.GetValueOrDefault(remote.Id), pendingIssueComments.GetValueOrDefault(remote.Id), pendingEdits.GetValueOrDefault(remote.Id)));
+                statusReasons.GetValueOrDefault(remote.Id), pendingRequests.GetValueOrDefault(remote.Id)));
         return new WorkItemPage(views, matching.Count);
     }
 
@@ -2021,10 +2018,10 @@ public class WorkItemManager : IWorkItemManager
     // Edit requests
     // ──────────────────────────────────────────────────────────────────
 
-    private Task<IReadOnlyDictionary<string, int>> PendingEditsAsync(IReadOnlyCollection<string> workItemIds)
+    private Task<IReadOnlyDictionary<string, int>> PendingRequestsAsync(IReadOnlyCollection<string> workItemIds)
         => _requests is null
             ? Task.FromResult<IReadOnlyDictionary<string, int>>(new Dictionary<string, int>())
-            : _requests.PendingCountsAsync(workItemIds, RequestKinds.WorkItemEdit, CancellationToken.None);
+            : _requests.PendingCountsAsync(workItemIds, CancellationToken.None);
 
     public async Task<WorkItemEditResult> ApplyEditAsync(
         WorkItemActor actor, string workItemId, RequestPayloads.WorkItemEdit edit, RequestPayloads.WorkItemEditSnapshot expected,

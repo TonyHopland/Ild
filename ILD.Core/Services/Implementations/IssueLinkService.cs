@@ -17,9 +17,6 @@ public sealed class IssueLinkService : IIssueLinkService
         _events = events;
     }
 
-    public Task<IReadOnlyDictionary<string, int>> PendingCommentsAsync(IReadOnlyCollection<string> workItemIds, CancellationToken ct = default)
-        => _requests.PendingCountsAsync(workItemIds, RequestKinds.IssueComment, ct);
-
     public async Task<string?> ValidateNewAsync(Guid? repositoryId, string? issueUrl, CancellationToken ct = default)
         => string.IsNullOrWhiteSpace(issueUrl) ? null : await RequireValidAsync(repositoryId, issueUrl, ct);
 

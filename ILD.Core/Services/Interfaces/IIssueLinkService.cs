@@ -16,9 +16,6 @@ public sealed record ProposedIssueLink(string? Url, string? Error);
 /// </summary>
 public interface IIssueLinkService
 {
-    /// <summary>How many issue comment proposals on each of these work items still wait for a person; an item with none is absent.</summary>
-    Task<IReadOnlyDictionary<string, int>> PendingCommentsAsync(IReadOnlyCollection<string> workItemIds, CancellationToken ct = default);
-
     /// <summary>The canonical address for a new work item's link, or null when none is given. Refuses with <see cref="IssueLinkRefusedException"/>.</summary>
     Task<string?> ValidateNewAsync(Guid? repositoryId, string? issueUrl, CancellationToken ct = default);
 

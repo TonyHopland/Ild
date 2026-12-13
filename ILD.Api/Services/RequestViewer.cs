@@ -35,6 +35,7 @@ public sealed class RequestViewer
         var chats = await _db.ChatSessions.AsNoTracking().Where(c => chatIds.Contains(c.Id)).ToDictionaryAsync(c => c.Id, c => c.UserId, ct);
         var grants = await _db.ExternalAgentGrants.AsNoTracking().Where(g => grantIds.Contains(g.Id)).ToDictionaryAsync(g => g.Id, g => g.Name, ct);
 
+        var repositories = await RepositoriesAsync(requests);
         var views = new List<object>(requests.Count);
         foreach (var request in requests)
         {
@@ -44,9 +45,28 @@ public sealed class RequestViewer
                 RequesterKinds.Chat => new RequesterInfo(null, chats.GetValueOrDefault(request.RequesterId), null, chats.GetValueOrDefault(request.RequesterId) == reader && reader is not null),
                 _ => new RequesterInfo(null, null, grants.GetValueOrDefault(request.RequesterId), false),
             };
-            views.Add(RequestView.Of(request, requester, await DetailsAsync(request, ct), includeDocument));
+            views.Add(RequestView.Of(request, requester, await DetailsAsync(request, ct), includeDocument,
+                request.WorkItemId is { } workItemId ? repositories.GetValueOrDefault(workItemId) : null));
         }
         return views;
+    }
+
+    /// <summary>The repository of each work item the requests concern; an item that cannot be read has none.</summary>
+    private async Task<Dictionary<string, Guid?>> RepositoriesAsync(IReadOnlyList<Request> requests)
+    {
+        var repositories = new Dictionary<string, Guid?>();
+        foreach (var id in requests.Select(r => r.WorkItemId).OfType<string>().Distinct())
+        {
+            try
+            {
+                repositories[id] = (await _workItems.GetWorkItemAsync(id))?.RepositoryId;
+            }
+            catch (HttpRequestException)
+            {
+                repositories[id] = null;
+            }
+        }
+        return repositories;
     }
 
     private async Task<object?> DetailsAsync(Request request, CancellationToken ct)
