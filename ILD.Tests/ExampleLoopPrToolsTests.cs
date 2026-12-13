@@ -84,7 +84,7 @@ public class ExampleLoopPrToolsTests
         Assert.Equal("Human", person.GetProperty("type").GetString());
         var save = Next(person, "Answer");
         Assert.Equal("{{Node.Input}}", Assigned(save, "pr_description"));
-        Assert.Equal("HIL?", Next(save, "OnSuccess").GetProperty("label").GetString());
+        Assert.Equal("Pull Request", Next(save, "OnSuccess").GetProperty("label").GetString());
     }
 
     [Theory]

@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A `storybook` preview profile that serves the frontend's components on their own, and a `storybook` check that runs their stories in a real browser.**
 - **Link a work item to an issue on its repository's provider, so agents can read it and propose comments that you approve before they are posted.**
 - **A work item's Merge permission, not the `AutoMerge` tag, decides whether its pull request merges without you, and merging by hand now refuses a draft, red, conflicted or change-requested pull request with the reason.**
+- **A work item's Open PR permission set to Ask makes the run stop before it pushes or opens a pull request and show you its branch, target, title and description; approving opens it and rejecting follows `on_rejected` with your reason, so the `Develop` loop no longer needs a `HIL` branch.**
 
 ## [0.30.0] - 2026-12-12
 
