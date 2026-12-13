@@ -2,6 +2,8 @@ import { afterEach, describe, expect, test, vi } from "vite-plus/test";
 import { render, screen, fireEvent, cleanup, within, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import * as authServices from "../../services/auth";
+import { requestService } from "../../services/requests";
+import { requestOfGlobalVariable } from "../../test-support.requests";
 import type { GlobalVariableProposal } from "../../types";
 import GlobalVariables from "./index";
 import { WorkItemHubProvider } from "../../hooks/useWorkItemHub";
@@ -77,10 +79,10 @@ describe("Global Variables page, refused suggestion decisions", () => {
       value: "4000",
     });
     vi.spyOn(authServices.globalVariableService, "getAll").mockResolvedValue([rules]);
-    vi.spyOn(authServices.globalVariableService, "listProposals")
-      .mockResolvedValueOnce([suggestion()])
+    vi.spyOn(requestService, "list")
+      .mockResolvedValueOnce([requestOfGlobalVariable(suggestion())])
       .mockResolvedValue([]);
-    vi.spyOn(authServices.globalVariableService, "approveProposal").mockRejectedValue(
+    vi.spyOn(requestService, "approve").mockRejectedValue(
       Object.assign(new Error("The variable changed after this suggestion was made."), {
         status: 409,
       }),
@@ -106,16 +108,18 @@ describe("Global Variables page, refused suggestion decisions", () => {
       value: "4000",
     });
     vi.spyOn(authServices.globalVariableService, "getAll").mockRejectedValue(new Error("down"));
-    vi.spyOn(authServices.globalVariableService, "listProposals").mockResolvedValue([
-      suggestion(),
-      suggestion({
-        id: "gp-2",
-        name: "commit_style",
-        rationale: "Nothing says this yet.",
-        snapshotUpdatedAt: null,
-        currentValue: null,
-        variableExists: false,
-      }),
+    vi.spyOn(requestService, "list").mockResolvedValue([
+      requestOfGlobalVariable(suggestion()),
+      requestOfGlobalVariable(
+        suggestion({
+          id: "gp-2",
+          name: "commit_style",
+          rationale: "Nothing says this yet.",
+          snapshotUpdatedAt: null,
+          currentValue: null,
+          variableExists: false,
+        }),
+      ),
     ]);
     render(
       <MemoryRouter>

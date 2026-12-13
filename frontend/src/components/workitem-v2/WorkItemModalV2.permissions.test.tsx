@@ -5,6 +5,7 @@ import WorkItemModalV2 from "./WorkItemModalV2";
 import { WorkItem, WorkItemStatus, type Repository, type WorkItemPermissions } from "../../types";
 import * as signalRHook from "../../hooks/useSignalR";
 import * as authServices from "../../services/auth";
+import { requestService } from "../../services/requests";
 import { fakeHub, routeEveryHub, stubRunChecks } from "../../test-support";
 import { WorkItemHubProvider } from "../../hooks/useWorkItemHub";
 
@@ -65,8 +66,7 @@ function mockServices() {
   vi.spyOn(authServices.workItemService, "getDependencies").mockResolvedValue([]);
   vi.spyOn(authServices.workItemService, "getAll").mockResolvedValue([]);
   vi.spyOn(authServices.workItemService, "getTurnVariables").mockResolvedValue([]);
-  vi.spyOn(authServices.workItemService, "listEditProposals").mockResolvedValue([]);
-  vi.spyOn(authServices.workItemService, "listRequestedEditProposals").mockResolvedValue([]);
+  vi.spyOn(requestService, "list").mockResolvedValue([]);
 }
 
 function renderModal(workItem: WorkItem, onSave = vi.fn()) {

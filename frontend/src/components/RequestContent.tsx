@@ -186,7 +186,11 @@ function LoopTemplateContent({ proposal }: { proposal: LoopTemplateProposal }) {
   return (
     <>
       <p className="request-subject">
-        {proposal.templateName ? <strong>{proposal.templateName}</strong> : "Template since deleted"}
+        {proposal.templateName ? (
+          <strong>{proposal.templateName}</strong>
+        ) : (
+          "Template since deleted"
+        )}
         , made against version {proposal.baseVersion}
       </p>
       <Rationale text={proposal.rationale} />
@@ -281,7 +285,11 @@ const PR_WRITE_LABELS: Record<string, string> = {
 };
 
 function PrCommentContent({ request }: { request: AiRequest }) {
-  const payload = request.payload as { kind?: string; target?: string | null; body?: string | null };
+  const payload = request.payload as {
+    kind?: string;
+    target?: string | null;
+    body?: string | null;
+  };
   return (
     <>
       <p className="request-subject">
@@ -296,7 +304,8 @@ function PrCommentContent({ request }: { request: AiRequest }) {
 /** A kind without a view of its own: what it says of itself, and its plain fields. */
 function GenericContent({ request }: { request: AiRequest }) {
   const fields = Object.entries(request.payload).filter(
-    ([name, value]) => name !== "rationale" && ["string", "number", "boolean"].includes(typeof value),
+    ([name, value]) =>
+      name !== "rationale" && ["string", "number", "boolean"].includes(typeof value),
   );
   return (
     <>

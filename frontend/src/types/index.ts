@@ -1140,37 +1140,6 @@ export interface AiRequest {
   createdAt: string;
 }
 
-export type IssueCommentProposalStatus =
-  | "Pending"
-  | "Approved"
-  | "Rejected"
-  | "Stale"
-  | "Superseded";
-
-/**
- * An agent's suggested comment for the issue a work item is linked to. Nothing is posted until a human
- * approves it; the body goes to the tracker exactly as written, under the provider's credentials.
- */
-export interface IssueCommentProposal {
-  id: string;
-  workItemId: string;
-  /** The issue it targets: the one the work item was linked to when it was proposed. */
-  issueUrl: string;
-  body: string;
-  status: IssueCommentProposalStatus;
-  rejectionReason: string | null;
-  /** Why an approval's post was refused, on the Stale proposal it gave back. */
-  failureMessage: string | null;
-  decidedBy: string | null;
-  /** The posted comment's address, once approved. */
-  postedCommentUrl: string | null;
-  createdAt: string;
-  decidedAt: string | null;
-  createdByLoopRunId: string | null;
-  createdByChatSessionId: string | null;
-  createdByExternalGrantId?: string | null;
-}
-
 export type GlobalVariableProposalStatus =
   | "Pending"
   | "Approved"

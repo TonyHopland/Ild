@@ -125,8 +125,7 @@ export default function RequestCard({ request, onSettled, reveal }: RequestCardP
       </div>
 
       <p className="proposal-source" data-testid="request-source">
-        Asked by{" "}
-        {requester.to ? <Link to={requester.to}>{requester.text}</Link> : requester.text}{" "}
+        Asked by {requester.to ? <Link to={requester.to}>{requester.text}</Link> : requester.text}{" "}
         <When at={request.createdAt} />
         {request.workItemId && (
           <>

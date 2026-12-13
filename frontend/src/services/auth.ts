@@ -1,9 +1,5 @@
 import { api } from "./api";
-import {
-  loopTemplateFromRequest,
-  requestService,
-  requestStateOf,
-} from "./requests";
+import { loopTemplateFromRequest, requestService, requestStateOf } from "./requests";
 import {
   User,
   WorkItem,
@@ -246,7 +242,9 @@ export const workItemService = {
 
   /** Every item in one status, read page by page. */
   getEveryInStatus: async (status: WorkItemStatus): Promise<WorkItem[]> =>
-    readEveryPage(async (opts) => (await workItemService.getPage({ statuses: [status], ...opts })).items),
+    readEveryPage(
+      async (opts) => (await workItemService.getPage({ statuses: [status], ...opts })).items,
+    ),
 
   /** One taskboard column: a window of the items in any of its statuses under the board filter. */
   getPage: async (query: WorkItemPageQuery): Promise<WorkItemPage> => {

@@ -102,10 +102,7 @@
         "pnpm-workspace.yaml",
         "vite.config.ts"
       ],
-      "aliases": [
-        "vp test --run",
-        "vp test --run --project jsdom --project node"
-      ],
+      "aliases": ["vp test --run", "vp test --run --project jsdom --project node"],
       "report": {
         "format": "junit",
         "path": "frontend/test-results.xml"
@@ -121,9 +118,7 @@
         "pnpm-workspace.yaml",
         "vite.config.ts"
       ],
-      "aliases": [
-        "vp test --run --project storybook"
-      ],
+      "aliases": ["vp test --run --project storybook"],
       "report": {
         "format": "junit",
         "path": "frontend/storybook-results.xml"
@@ -139,19 +134,12 @@
         "pnpm-workspace.yaml",
         "vite.config.ts"
       ],
-      "aliases": [
-        "vp check"
-      ]
+      "aliases": ["vp check"]
     },
     "dotnet": {
       "cwd": ".",
       "command": "dotnet test --project ILD.Tests/ILD.Tests.csproj --results-directory ILD.Tests/TestResults --report-xunit-trx --report-xunit-trx-filename ild-check.trx",
-      "paths": [
-        "ILD.*/**",
-        "Directory.Build.props",
-        "global.json",
-        "ILD.sln"
-      ],
+      "paths": ["ILD.*/**", "Directory.Build.props", "global.json", "ILD.sln"],
       "aliases": [
         "dotnet test --project ILD.Tests/ILD.Tests.csproj",
         "dotnet test ILD.Tests/ILD.Tests.csproj"

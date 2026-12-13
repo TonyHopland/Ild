@@ -81,10 +81,10 @@ memory or its private files by virtue of being the same user.
   per-node timeouts would leave an orphaned agent writing the worktree while the
   engine moved on to commit/cleanup. Each
   agent launch is wrapped as `setpriv --reuid=agent --regid=agent --init-groups
---inh-caps=-all --ambient-caps=-all -- <cmd>`, which switches uid/gid, loads the
+  --inh-caps=-all --ambient-caps=-all -- <cmd>`, which switches uid/gid, loads the
   shared group, and clears the inheritable + ambient capability sets — enough that
   the agent binary's post-exec permitted set (`(inheritable & file-caps) |
-ambient`) is empty (a non-root→non-root setuid does not auto-clear caps, so this
+  ambient`) is empty (a non-root→non-root setuid does not auto-clear caps, so this
   is explicit; the bounding set is left alone because dropping it would need
   `CAP_SETPCAP`, which the orchestrator deliberately does not hold). This
   is chosen over a setuid-root `sudo`/`gosu` helper so that it survives
@@ -196,7 +196,7 @@ ambient`) is empty (a non-root→non-root setuid does not auto-clear caps, so th
   since 2.35.2
   git refuses to operate on a repository whose owner's uid differs from
   `geteuid()`, regardless of group and mode. Without `git config --system --add
-safe.directory '*'` in the image, every git command the agent runs (the review
+  safe.directory '*'` in the image, every git command the agent runs (the review
   prompts use `git log`/`diff`/`status`, and it commits its own work) dies with
   "detected dubious ownership". It has to be system-level — git ignores the
   setting from repository config, and the agent's `.gitconfig` is a symlink onto

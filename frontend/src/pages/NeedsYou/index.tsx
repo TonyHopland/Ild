@@ -19,10 +19,15 @@ function ParkedEntry({ entry }: { entry: Extract<NeedsYouEntry, { type: "parked"
   return (
     <div className="proposal-card needs-you-parked" data-testid="parked-entry">
       <div className="proposal-header">
-        <Link className="proposal-heading" to={`${ROUTES.TASKBOARD}/${encodeURIComponent(item.id)}`}>
+        <Link
+          className="proposal-heading"
+          to={`${ROUTES.TASKBOARD}/${encodeURIComponent(item.id)}`}
+        >
           #{item.id} {item.title}
         </Link>
-        <span className="proposal-status">{reason ? feedbackReasonLabel(reason) : "Needs you"}</span>
+        <span className="proposal-status">
+          {reason ? feedbackReasonLabel(reason) : "Needs you"}
+        </span>
       </div>
       <p className="proposal-source">
         <time dateTime={entry.at} title={new Date(entry.at).toLocaleString()}>
@@ -59,7 +64,9 @@ export default function NeedsYou() {
     };
   }, []);
 
-  const shown = (entries ?? []).filter((e) => repositoryId === ALL || e.repositoryId === repositoryId);
+  const shown = (entries ?? []).filter(
+    (e) => repositoryId === ALL || e.repositoryId === repositoryId,
+  );
 
   return (
     <div className="page-container needs-you">

@@ -23,7 +23,7 @@ import {
   routeEveryHub,
   stubRunChecks,
 } from "../../test-support";
-import { requestOfGlobalVariable } from "../../test-support.requests";
+import { requestOfEdit, requestOfGlobalVariable } from "../../test-support.requests";
 import { WorkItemHubProvider } from "../../hooks/useWorkItemHub";
 
 beforeEach(stubRunChecks);
@@ -140,6 +140,9 @@ function suggestion(
  * Answers the suggestions listing per work item with `answer`, which may hold
  * its answer back; everything else the dialog fetches past the mocked services fails.
  */
+/** The edit proposals the item's runs made, as the requests list answers them. */
+let servedEdits: WorkItemEditProposal[] = [];
+
 function stubSuggestions(
   answer: (
     workItemId: string | null,
@@ -149,7 +152,8 @@ function stubSuggestions(
   stubFetch(async (call) => {
     if (call.method !== "GET" || call.path !== "/api/v1/requests")
       return reply(404, { error: "not stubbed" });
-    if (call.query.get("kind") !== "globalVariable") return reply(200, []);
+    // What the item's runs asked for on other items: its edit proposals.
+    if (call.query.get("requestedByWorkItemId")) return reply(200, servedEdits.map(requestOfEdit));
     const workItemId = call.query.get("workItemId");
     asked.push(workItemId);
     return reply(200, (await answer(workItemId)).map(requestOfGlobalVariable));
@@ -183,8 +187,7 @@ function mockServices(
     entries: [],
     nextCursor: 0,
   } as unknown as Awaited<ReturnType<typeof authServices.loopRunService.getEvents>>);
-  vi.spyOn(authServices.workItemService, "listEditProposals").mockResolvedValue([]);
-  vi.spyOn(authServices.workItemService, "listRequestedEditProposals").mockResolvedValue(edits);
+  servedEdits = edits;
   vi.spyOn(authServices.settingsService, "getAttachmentLimits").mockResolvedValue({
     maxBytesPerFile: 25 * MB,
     maxFilesPerRequest: 10,

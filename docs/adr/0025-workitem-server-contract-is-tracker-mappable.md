@@ -2,7 +2,6 @@
 
 > **Superseded in part by [ADR-0049](0049-the-ild-block-carries-item-facts-in-the-workitem-server-contract.md) (2026-12-12):** item facts that are Ild's own go in the versioned Ild block of the contract; only session facts stay on the Ild instance.
 
-
 `ILD.WorkItemServer` is a self-contained server with its own database, and it stays one ([ADR-0001](./0001-standalone-workitem-server.md)). Its API, though, is a **contract**, and the built-in server is only one implementation of it. Another may implement it as a thin adapter over an external planning tool, such as GitHub Issues or Azure DevOps Boards. We design the contract as if that is the norm. Every field or endpoint has to map onto such a tool: one the tool has no native concept for is expensive or impossible for an adapter to provide. So the contract stays small, and Ild-specific data lives on the Ild instance.
 
 ## What the contract may carry

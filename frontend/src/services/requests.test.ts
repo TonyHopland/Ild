@@ -1,23 +1,8 @@
 import { describe, expect, test } from "vite-plus/test";
-import {
-  editProposalFromRequest,
-  globalVariableFromRequest,
-  humanInputFromRequest,
-  loopTemplateFromRequest,
-  requestStateOf,
-} from "./requests";
-import {
-  makeEditProposal,
-  makeGlobalVariableProposal,
-  makeLoopTemplateProposal,
-} from "../test-support";
-import {
-  requestOfEdit,
-  requestOfGlobalVariable,
-  requestOfHumanInput,
-  requestOfLoopTemplate,
-} from "../test-support.requests";
-import type { AiRequest, HumanInputProposal } from "../types";
+import { editProposalFromRequest, loopTemplateFromRequest, requestStateOf } from "./requests";
+import { makeEditProposal, makeLoopTemplateProposal } from "../test-support";
+import { requestOfEdit, requestOfLoopTemplate } from "../test-support.requests";
+import type { AiRequest } from "../types";
 
 // What each kind of request is shown as in the cards that still take a proposal.
 
@@ -38,8 +23,6 @@ describe("the status a request is shown with", () => {
     ["stale", true, "Superseded"],
   ] as const)("%s (superseded %s) is %s", (state, superseded, status) => {
     expect(editProposalFromRequest(request({ state, superseded })).status).toBe(status);
-    expect(humanInputFromRequest(request({ state, superseded })).status).toBe(status);
-    expect(globalVariableFromRequest(request({ state, superseded })).status).toBe(status);
   });
 
   test("a loop template request that was approved is Applied, as its card names it", () => {
@@ -125,100 +108,6 @@ describe("a work item edit request", () => {
     );
     expect(shown.createdByChatSessionId).toBe("chat-1");
     expect(shown.createdByLoopRunId).toBeNull();
-  });
-});
-
-describe("a human input request", () => {
-  const proposal: HumanInputProposal = {
-    id: "hp-1",
-    workItemId: "wi-1",
-    runId: "run-1",
-    runNodeId: "exec-1",
-    output: "OnSuccess",
-    text: "Ship it.",
-    rationale: "Tests pass.",
-    status: "Pending",
-    rejectionReason: null,
-    decidedBy: null,
-    createdAt: "2026-10-01T10:00:00Z",
-    decidedAt: null,
-    createdByLoopRunId: null,
-    createdByChatSessionId: "chat-1",
-  };
-
-  test("round-trips the suggestion pinned to its run and visit", () => {
-    expect(humanInputFromRequest(requestOfHumanInput(proposal))).toMatchObject(proposal);
-  });
-
-  test("shows who decided and why it was rejected", () => {
-    const shown = humanInputFromRequest({
-      ...requestOfHumanInput({ ...proposal, status: "Rejected", rejectionReason: "No." }),
-      decidedBy: { kind: "human", name: "ada" },
-    });
-    expect(shown).toMatchObject({ status: "Rejected", rejectionReason: "No.", decidedBy: "ada" });
-  });
-});
-
-describe("a global variable request", () => {
-  test("takes the variable as it was asked against for its current value", () => {
-    const shown = globalVariableFromRequest(requestOfGlobalVariable(makeGlobalVariableProposal()));
-    expect(shown).toMatchObject({
-      name: "review_rules",
-      currentValue: "Keep reviews short.\nName the file.",
-      variableExists: true,
-      createdByLoopRunId: "run-1",
-      createdByRunNodeId: "exec-1",
-      source: { kind: "run", workItemId: "wi-1", linkable: true },
-    });
-  });
-
-  test("one for a variable that did not exist is a new variable", () => {
-    const shown = globalVariableFromRequest(
-      requestOfGlobalVariable(
-        makeGlobalVariableProposal({
-          currentValue: null,
-          variableExists: false,
-          snapshotUpdatedAt: null,
-        }),
-      ),
-    );
-    expect(shown).toMatchObject({
-      currentValue: null,
-      variableExists: false,
-      snapshotUpdatedAt: null,
-    });
-  });
-
-  test.each([
-    [
-      "a chat that is still there",
-      { createdByLoopRunId: null, createdByChatSessionId: "chat-1" },
-      { kind: "chat", workItemId: null, chatSessionId: "chat-1", linkable: false },
-      "chat",
-    ],
-    [
-      "a grant",
-      { createdByLoopRunId: null, createdByExternalGrantId: "g-1" },
-      {
-        kind: "external",
-        workItemId: null,
-        chatSessionId: null,
-        linkable: false,
-        grantName: "Claude",
-      },
-      "external",
-    ],
-    [
-      "a run that is gone",
-      { createdByLoopRunId: "run-9" },
-      { kind: "deleted", workItemId: null, chatSessionId: null, linkable: false },
-      "deleted",
-    ],
-  ] as const)("its source is %s", (_name, origin, source, kind) => {
-    const shown = globalVariableFromRequest(
-      requestOfGlobalVariable(makeGlobalVariableProposal({ ...origin, source })),
-    );
-    expect(shown.source.kind).toBe(kind);
   });
 });
 

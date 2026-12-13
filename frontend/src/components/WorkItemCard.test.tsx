@@ -499,20 +499,20 @@ describe("a Work queue column card's accessible name", () => {
   );
 });
 
-describe("WorkItemCard issue comment proposals", () => {
+describe("WorkItemCard pending requests", () => {
   test.each([
-    [1, "1 proposed issue comment"],
-    [3, "3 proposed issue comments"],
+    [1, "1 request"],
+    [3, "3 requests"],
   ])("%i pending shows %s", (count, label) => {
-    render(<WorkItemCard workItem={makeItem({ pendingIssueCommentProposalCount: count })} />);
+    render(<WorkItemCard workItem={makeItem({ pendingRequestCount: count })} />);
 
     expect(screen.getByText(label)).toBeTruthy();
   });
 
   test("none pending shows no badge", () => {
-    render(<WorkItemCard workItem={makeItem({ pendingIssueCommentProposalCount: 0 })} />);
+    render(<WorkItemCard workItem={makeItem({ pendingRequestCount: 0 })} />);
 
-    expect(screen.queryByText(/proposed issue comment/)).toBeNull();
+    expect(screen.queryByText(/requests?$/)).toBeNull();
   });
 });
 

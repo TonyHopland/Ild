@@ -2,7 +2,6 @@
 
 > **Superseded in part by [ADR-0048](0048-every-ask-is-one-request.md) and [ADR-0049](0049-the-ild-block-carries-item-facts-in-the-workitem-server-contract.md) (2026-12-12):** comments are posted or requested by `issueComments` (`propose_issue_comment` goes away), and the Ild-specific fact moves to the Ild block split.
 
-
 Amends [ADR-0025](0025-workitem-server-contract-is-tracker-mappable.md): the linked issue is stored with the work item.
 
 A work item often starts from an issue in the tracker of its repository's provider. Agents need to read that issue and sometimes to answer on it, but a comment posted under the provider's credentials speaks for a person.

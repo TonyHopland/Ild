@@ -453,9 +453,7 @@ export function FeedbackBanner({
 
   return (
     <div className="wiv2-feedback">
-      <div className="wiv2-feedback-title">
-        {isPr ? "PR feedback" : "Needs you"}
-      </div>
+      <div className="wiv2-feedback-title">{isPr ? "PR feedback" : "Needs you"}</div>
       {prompt && (
         <div className="feedback-scroll">
           <div className="markdown-container">

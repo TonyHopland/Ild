@@ -6,14 +6,7 @@ import { LoopRun, LoopRunStatus, WorkItem, WorkItemStatus } from "../../types";
 import type { HumanInputProposal, RunConversationMessage } from "../../types";
 import * as signalRHook from "../../hooks/useSignalR";
 import * as authServices from "../../services/auth";
-import {
-  documentOrder,
-  fakeHub,
-  reply,
-  stubFetch,
-  routeEveryHub,
-  stubRunChecks,
-} from "../../test-support";
+import { fakeHub, reply, stubFetch, routeEveryHub, stubRunChecks } from "../../test-support";
 import { requestOfHumanInput } from "../../test-support.requests";
 import { WorkItemHubProvider } from "../../hooks/useWorkItemHub";
 
@@ -110,26 +103,16 @@ function stubSuggestions(
     if (call.method === "GET" && call.path === LIST)
       return reply(
         200,
-        call.query.get("kind") === "answerRun" ? served.list.map(requestOfHumanInput) : [],
+        call.query.get("workItemId") === "wi-1" ? served.list.map(requestOfHumanInput) : [],
       );
     if (call.method === "POST" && call.path.startsWith(`${LIST}/`)) return decide(call.path);
     return reply(404, { error: "not stubbed" });
   });
   const reads = () =>
     calls.filter(
-      (c) => c.method === "GET" && c.path === LIST && c.query.get("kind") === "answerRun",
+      (c) => c.method === "GET" && c.path === LIST && c.query.get("workItemId") === "wi-1",
     );
   return { calls, reads };
-}
-
-/** A turn of run-1's conversation, made at `timestamp`. */
-function turn(
-  id: number,
-  role: "ai" | "human",
-  text: string,
-  timestamp: string,
-): RunConversationMessage {
-  return { id, runId: "run-1", runNodeId: "exec-1", role, name: "Coder", text, timestamp };
 }
 
 function mockServices(turns: RunConversationMessage[] = []) {
@@ -154,8 +137,6 @@ function mockServices(turns: RunConversationMessage[] = []) {
     entries: [],
     nextCursor: 0,
   } as unknown as Awaited<ReturnType<typeof authServices.loopRunService.getEvents>>);
-  vi.spyOn(authServices.workItemService, "listEditProposals").mockResolvedValue([]);
-  vi.spyOn(authServices.workItemService, "listRequestedEditProposals").mockResolvedValue([]);
   vi.spyOn(authServices.settingsService, "getAttachmentLimits").mockResolvedValue({
     maxBytesPerFile: 25 * MB,
     maxFilesPerRequest: 10,
@@ -180,7 +161,7 @@ const cardOf = (rationale: string) =>
   within(action()).getByText(rationale).closest(".proposal-card") as HTMLElement;
 
 describe("human input suggestions in the Action tab", () => {
-  test("shows the suggestions for the displayed run, whichever source made them, and nothing says no action is required", async () => {
+  test("shows the answers for the item, whichever source or run made them, and nothing says no action is required", async () => {
     mockServices();
     const { reads } = stubSuggestions({
       list: [
@@ -200,7 +181,7 @@ describe("human input suggestions in the Action tab", () => {
     await waitFor(() => expect(action().textContent).toContain("From a loop run"));
     expect(reads()[0].query.get("workItemId")).toBe("wi-1");
     expect(action().textContent).toContain("From a chat");
-    expect(action().textContent).not.toContain("About an earlier run");
+    expect(action().textContent).toContain("About an earlier run");
     expect(cardOf("From a chat").textContent).toContain("No comment");
     expect(cardOf("From a chat").textContent).toContain("Rework");
     expect(within(action()).queryByText("No action required.")).toBeNull();
@@ -243,73 +224,6 @@ describe("human input suggestions in the Action tab", () => {
     await waitFor(() => expect(cardOf("Green checks").textContent).toContain("Stale"));
     expect(action().textContent).not.toContain("The request failed");
     expect(action().textContent).not.toContain("no longer open");
-  });
-
-  test("renders the head, per-turn and open slots of the placement in thread order", async () => {
-    mockServices([
-      turn(1, "ai", "First question", "2026-10-01T09:00:00Z"),
-      turn(2, "human", "First answer", "2026-10-01T11:00:00Z"),
-      turn(3, "ai", "Second question", "2026-10-01T12:00:00Z"),
-    ]);
-    stubSuggestions({
-      list: [
-        suggestion("Before all", {
-          status: "Stale",
-          runNodeId: "exec-0",
-          createdAt: "2026-10-01T08:00:00Z",
-        }),
-        suggestion("About the first", {
-          status: "Stale",
-          runNodeId: "exec-0",
-          createdAt: "2026-10-01T10:00:00Z",
-        }),
-        suggestion("About the second", { createdAt: "2026-10-01T11:30:00Z" }),
-      ],
-    });
-
-    await openAction();
-
-    await waitFor(() => expect(action().textContent).toContain("About the second"));
-    const order = documentOrder(
-      [
-        "Before all",
-        "First question",
-        "About the first",
-        "First answer",
-        "Second question",
-        "About the second",
-      ],
-      action(),
-    );
-    expect(order).toEqual([
-      "Before all",
-      "First question",
-      "About the first",
-      "First answer",
-      "Second question",
-      "About the second",
-    ]);
-  });
-
-  test("a pending suggestion for a question the run is no longer waiting on offers no decision", async () => {
-    mockServices();
-    stubSuggestions({
-      list: [
-        suggestion("Current question"),
-        suggestion("Earlier question", { runNodeId: "exec-0" }),
-      ],
-    });
-
-    await openAction();
-
-    await waitFor(() => expect(action().textContent).toContain("Earlier question"));
-    expect(
-      within(cardOf("Current question")).getByRole("button", { name: "Approve" }),
-    ).toBeTruthy();
-    expect(
-      within(cardOf("Earlier question")).queryByRole("button", { name: "Approve" }),
-    ).toBeNull();
-    expect(within(cardOf("Earlier question")).queryByRole("button", { name: "Reject" })).toBeNull();
   });
 
   test("a hint for this work item re-reads the list and brings in a new card; a hint for another does not", async () => {

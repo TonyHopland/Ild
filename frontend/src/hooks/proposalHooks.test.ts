@@ -1,32 +1,17 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, test, vi, type MockInstance } from "vite-plus/test";
 import { renderHook, act, waitFor } from "@testing-library/react";
-import { useGlobalVariableProposals } from "./useGlobalVariableProposals";
-import { useLoopTemplateProposals } from "./useLoopTemplateProposals";
-import { usePendingGlobalVariableProposalCount } from "./usePendingGlobalVariableProposalCount";
 import { usePendingLoopTemplateProposalCounts } from "./usePendingLoopTemplateProposalCounts";
 import * as signalRHook from "./useSignalR";
 import { WorkItemHubProvider } from "./useWorkItemHub";
-import { useEditProposals } from "./useEditProposals";
-import {
-  globalVariableService,
-  loopTemplateProposalService,
-  workItemService,
-} from "../services/auth";
-import {
-  deferred,
-  fakeHub,
-  makeEditProposal,
-  makeGlobalVariableProposal,
-  makeLoopTemplateProposal,
-  routeHubs,
-  type Deferred,
-} from "../test-support";
-import type { GlobalVariableProposal, LoopTemplateProposal, WorkItemEditProposal } from "../types";
+import { useRequests } from "./useRequests";
+import { loopTemplateProposalService } from "../services/auth";
+import { requestService } from "../services/requests";
+import { deferred, fakeHub, routeHubs, type Deferred } from "../test-support";
+import { makeRequest } from "../test-support.requests";
+import type { AiRequest } from "../types";
 
-// The list hooks of the proposal kinds (work item edits, global variable
-// suggestions, loop template proposals) and the pending-count hooks of the two
-// local ones keep one set of rules: join
+// The request list hook and the pending-count hook of loop template proposals keep one set of rules: join
 // the hub group before every snapshot read, on connect and reconnect; re-read
 // on a hint for the target; never show a late answer for an older read or an
 // earlier target; for counts, the latest read wins and a failed one shows none.
@@ -42,64 +27,27 @@ function heldReads<T>() {
   return { reads, read };
 }
 
-type Proposal = WorkItemEditProposal | GlobalVariableProposal | LoopTemplateProposal;
 type Target = { workItemId: string } | { chatSessionId: string };
-type ListFilter = { workItemId?: string; chatSessionId?: string };
-
-interface ListKind {
-  name: string;
-  use: (target: Target) => { proposals: Proposal[] | undefined; refresh: () => void };
-  spyList: () => MockInstance<(filter: ListFilter) => Promise<Proposal[]>>;
-  /** A proposal of this kind with id `id`. */
-  make: (id: string) => Proposal;
-  /** What a hint for this kind and a work item carries. */
-  itemPayload: RequestPayload;
-}
-
 type RequestPayload = { requestId: string; kind: string; workItemId: string | null };
 
-const listKinds: ListKind[] = [
-  {
-    name: "work item edit proposals",
-    use: (target) => useEditProposals(target),
-    // One read per target kind; both land in the one mock the table checks.
-    spyList: () => {
-      const list = vi.fn<(filter: ListFilter) => Promise<Proposal[]>>();
-      vi.spyOn(workItemService, "listEditProposals").mockImplementation(
-        async (workItemId) => (await list({ workItemId })) as WorkItemEditProposal[],
-      );
-      vi.spyOn(workItemService, "listEditProposalsFor").mockImplementation(
-        async (filter) => (await list(filter)) as WorkItemEditProposal[],
-      );
-      return list;
-    },
-    make: (id) => makeEditProposal({ id }),
-    itemPayload: { requestId: "r-1", kind: "workItemEdit", workItemId: "wi-1" },
+const kind = {
+  use: (target: Target) => {
+    const { requests, refresh } = useRequests(target);
+    return { proposals: requests, refresh };
   },
-  {
-    name: "global variable suggestions",
-    use: (target) => useGlobalVariableProposals(target),
-    spyList: () => vi.spyOn(globalVariableService, "listProposals"),
-    make: (id) => makeGlobalVariableProposal({ id }),
-    itemPayload: { requestId: "r-1", kind: "globalVariable", workItemId: null },
-  },
-  {
-    name: "loop template proposals",
-    use: (target) => useLoopTemplateProposals(target),
-    spyList: () => vi.spyOn(loopTemplateProposalService, "list"),
-    make: (id) => makeLoopTemplateProposal({ id }),
-    itemPayload: { requestId: "r-1", kind: "loopTemplate", workItemId: null },
-  },
-];
+  spyList: () => vi.spyOn(requestService, "list"),
+  make: (id: string) => makeRequest({ id }),
+  itemPayload: { requestId: "r-1", kind: "workItemEdit", workItemId: "wi-1" } as RequestPayload,
+};
+type Proposal = AiRequest;
 
-const lt = (id: string) => makeLoopTemplateProposal({ id });
-const ids = (list: Proposal[] | undefined) => list?.map((p) => p.id);
+const ids = (list: { id: string }[] | undefined) => list?.map((p) => p.id);
 
 afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe.each(listKinds)("the list of $name", (kind) => {
+describe("the list of requests", () => {
   test("for a work item: joins the board before every read, on connect and on reconnect, and a hint re-reads", async () => {
     const board = fakeHub("connecting");
     routeHubs(signalRHook, { "/hubs/work-item": board, "/hubs/chat": fakeHub("connected") });
@@ -157,7 +105,7 @@ describe.each(listKinds)("the list of $name", (kind) => {
     expect(result.current.proposals).toBeUndefined();
   });
 
-  test("for a chat: reads by its id once the board is joined, joins no chat group, and re-reads on a hint of its kind only", async () => {
+  test("for a chat: reads by its id once the board is joined, joins no chat group, and re-reads on a request decision", async () => {
     const board = fakeHub("connected");
     const chatHub = fakeHub("connected");
     routeHubs(signalRHook, { "/hubs/work-item": board, "/hubs/chat": chatHub });
@@ -176,10 +124,7 @@ describe.each(listKinds)("the list of $name", (kind) => {
     expect(list).toHaveBeenCalledWith({ chatSessionId: "chat-1" });
     expect(chatHub.invoke).not.toHaveBeenCalledWith("SubscribeToChat", expect.anything());
 
-    const readsBefore = list.mock.calls.length;
     onServer = [kind.make("p-1"), kind.make("p-2")];
-    await board.emit("RequestCreated", { ...kind.itemPayload, kind: "issueComment" });
-    expect(list).toHaveBeenCalledTimes(readsBefore);
     await board.emit("RequestDecided", { ...kind.itemPayload, state: "approved" });
     await waitFor(() => expect(ids(result.current.proposals)).toEqual(["p-1", "p-2"]));
   });
@@ -227,40 +172,6 @@ describe.each(listKinds)("the list of $name", (kind) => {
   });
 });
 
-describe("the pending loop template proposals of one template", () => {
-  test("listen on the provider's hub, asking for no connection of their own, and re-read on a loop template request hint", async () => {
-    const shared = fakeHub("connected");
-    const asked = routeHubs(signalRHook, { "/hubs/work-item": shared });
-    let onServer = [lt("p-1")];
-    const list = vi
-      .spyOn(loopTemplateProposalService, "list")
-      .mockImplementation(async () => onServer);
-
-    const { result } = renderHook(() => useLoopTemplateProposals({ templateId: "tpl-1" }), {
-      wrapper: WorkItemHubProvider,
-    });
-    await waitFor(() => expect(ids(result.current.proposals)).toEqual(["p-1"]));
-    expect(list).toHaveBeenCalledWith({ templateId: "tpl-1", status: "Pending" });
-    expect(shared.invoke).toHaveBeenCalledWith("SubscribeToWorkItems");
-    expect(asked.filter((url) => url !== null)).toEqual(["/hubs/work-item"]);
-
-    const readsBefore = list.mock.calls.length;
-    onServer = [lt("p-1"), lt("p-2")];
-    await shared.emit("RequestCreated", {
-      requestId: "r-1",
-      kind: "globalVariable",
-      workItemId: null,
-    });
-    expect(list).toHaveBeenCalledTimes(readsBefore);
-    await shared.emit("RequestCreated", {
-      requestId: "r-1",
-      kind: "loopTemplate",
-      workItemId: null,
-    });
-    await waitFor(() => expect(ids(result.current.proposals)).toEqual(["p-1", "p-2"]));
-  });
-});
-
 type Count = number | Record<string, number>;
 
 interface CountKind<T extends Count> {
@@ -272,16 +183,6 @@ interface CountKind<T extends Count> {
   more: T;
   none: T;
 }
-
-const globalVariableCounts: CountKind<number> = {
-  name: "global variable suggestions",
-  use: () => usePendingGlobalVariableProposalCount(),
-  spyRead: () => vi.spyOn(globalVariableService, "pendingProposalCount"),
-  hintPayload: { requestId: "r-1", kind: "globalVariable", workItemId: null },
-  some: 2,
-  more: 5,
-  none: 0,
-};
 
 const loopTemplateCounts: CountKind<Record<string, number>> = {
   name: "loop template proposals",
@@ -357,7 +258,6 @@ function describePendingCount<T extends Count>(kind: CountKind<T>) {
   });
 }
 
-describePendingCount(globalVariableCounts);
 describePendingCount(loopTemplateCounts);
 
 describe("the pending loop template proposal counts", () => {

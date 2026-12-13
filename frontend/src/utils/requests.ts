@@ -35,7 +35,8 @@ export interface RequesterName {
 
 export function requesterOf(request: AiRequest): RequesterName {
   const { requester } = request;
-  const link = request.kind === "globalVariable" ? `?globalProposal=${encodeURIComponent(request.id)}` : "";
+  const link =
+    request.kind === "globalVariable" ? `?globalProposal=${encodeURIComponent(request.id)}` : "";
   switch (requester.kind) {
     case "run":
       return requester.workItemId
@@ -55,10 +56,4 @@ export function requesterOf(request: AiRequest): RequesterName {
     default:
       return { text: `External agent “${requester.grantName ?? "unknown"}”`, to: null };
   }
-}
-
-/** The work item a request concerns, or where its run asked from: the one its card belongs to. */
-export function requestTitle(request: AiRequest): string {
-  const label = requestKindLabel(request.kind);
-  return request.workItemId ? `${label} on #${request.workItemId}` : label;
 }

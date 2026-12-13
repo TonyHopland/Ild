@@ -4,7 +4,7 @@ import { MemoryRouter, Route, Routes } from "react-router";
 import type { AiProvider, ChatSessionSummary, User } from "../../types";
 import { signalRHub } from "../../test-support";
 
-const { chatService, aiProviderService, workItemService } = vi.hoisted(() => ({
+const { chatService, aiProviderService } = vi.hoisted(() => ({
   chatService: {
     listHistory: vi.fn(),
     getById: vi.fn(),
@@ -19,7 +19,6 @@ const { chatService, aiProviderService, workItemService } = vi.hoisted(() => ({
     setFavorite: vi.fn(() => Promise.resolve()),
   },
   aiProviderService: { getAll: vi.fn() },
-  workItemService: { listEditProposalsFor: vi.fn(() => Promise.resolve([])) },
 }));
 
 vi.mock("../../hooks/useSignalR", async () =>
@@ -29,7 +28,6 @@ vi.mock("../../services/auth", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../services/auth")>()),
   chatService,
   aiProviderService,
-  workItemService,
 }));
 vi.mock("../../utils/openLoopDocument", () => ({ getOpenLoopDocument: vi.fn() }));
 

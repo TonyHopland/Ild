@@ -74,18 +74,16 @@ function mockDialogServices(item: WorkItem) {
   vi.spyOn(authServices.workItemService, "getRuns").mockResolvedValue([]);
   vi.spyOn(authServices.workItemService, "getDependencies").mockResolvedValue([]);
   vi.spyOn(authServices.workItemService, "getTurnVariables").mockResolvedValue([]);
-  vi.spyOn(authServices.workItemService, "listEditProposals").mockResolvedValue([]);
-  vi.spyOn(authServices.workItemService, "listRequestedEditProposals").mockResolvedValue([]);
   vi.spyOn(authServices.settingsService, "getAttachmentLimits").mockResolvedValue({
     maxBytesPerFile: 25 * MB,
     maxFilesPerRequest: 10,
     maxTotalBytesPerWorkItem: 250 * MB,
   });
   stubFetch((call) =>
-    call.path === "/api/v1/requests" && call.query.get("workItemId") === item.id
+    call.path === "/api/v1/requests"
       ? reply(
           200,
-          call.query.get("kind") === "globalVariable"
+          call.query.get("workItemId") === item.id
             ? [
                 suggestion("gp-other", "Another suggestion"),
                 suggestion("gp-7", "The linked suggestion"),

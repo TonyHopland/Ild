@@ -108,7 +108,6 @@ function stubProposals(answer: (workItemId: string | null) => LoopTemplatePropos
   stubFetch((call) => {
     if (call.method !== "GET" || call.path !== "/api/v1/requests")
       return reply(404, { error: "not stubbed" });
-    if (call.query.get("kind") !== "loopTemplate") return reply(200, []);
     const workItemId = call.query.get("workItemId");
     asked.push(workItemId);
     return reply(
@@ -141,8 +140,6 @@ function mockServices(run: LoopRun | null = null, messages: RunConversationMessa
     entries: [],
     nextCursor: 0,
   } as unknown as Awaited<ReturnType<typeof authServices.loopRunService.getEvents>>);
-  vi.spyOn(authServices.workItemService, "listEditProposals").mockResolvedValue([]);
-  vi.spyOn(authServices.workItemService, "listRequestedEditProposals").mockResolvedValue([]);
   vi.spyOn(authServices.settingsService, "getAttachmentLimits").mockResolvedValue({
     maxBytesPerFile: 25 * MB,
     maxFilesPerRequest: 10,

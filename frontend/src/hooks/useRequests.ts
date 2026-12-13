@@ -6,7 +6,7 @@ const requests: ProposalListKind<"list", AiRequest> = {
   key: "requests",
   // The filter travels as the list's id, so a filter written inline keeps one subscription and read.
   read: (_mode, filter) => requestService.list(JSON.parse(filter) as RequestFilter),
-  // A hint names the item a request concerns, not the run or chat that asked, so only a list of
+  // A hint names the item a request concerns (none for some kinds), not the run or chat that asked, so only a list of
   // one item's requests can tell which hints are its own.
   hint: (_mode, filter) => {
     const { workItemId, requestedByWorkItemId, chatSessionId } = JSON.parse(
@@ -14,7 +14,7 @@ const requests: ProposalListKind<"list", AiRequest> = {
     ) as RequestFilter;
     const onlyThisItem = Boolean(workItemId) && !requestedByWorkItemId && !chatSessionId;
     const aboutThisList = (payload: { workItemId: string | null }) =>
-      !onlyThisItem || payload.workItemId === workItemId;
+      !onlyThisItem || payload.workItemId === null || payload.workItemId === workItemId;
     return anyOf([
       boardHint("RequestCreated", aboutThisList),
       boardHint("RequestDecided", aboutThisList),

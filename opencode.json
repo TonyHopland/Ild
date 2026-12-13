@@ -22,7 +22,8 @@
         "npx",
         "-y",
         "chrome-devtools-mcp@latest",
-        "--headless", "--isolated",
+        "--headless",
+        "--isolated",
         "--chrome-arg=--no-sandbox",
         "--chrome-arg=--disable-setuid-sandbox"
       ]

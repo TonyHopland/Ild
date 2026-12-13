@@ -4,10 +4,11 @@ import type { AiRequest, ChatMessage, ChatSession, WorkItemEditProposal } from "
 import {
   documentOrder,
   emitHubEvent,
-  proposalCardAround,
+  requestCardAround,
   signalRHub,
   makeEditProposal,
 } from "../test-support";
+import { requestOfEdit } from "../test-support.requests";
 import {
   chatMessage,
   chatSession,
@@ -20,7 +21,11 @@ vi.mock("../utils/openLoopDocument", () => ({ getOpenLoopDocument: vi.fn() }));
 vi.mock("../services/chatSessionStore", () => ({ setCurrentChatSessionId: vi.fn() }));
 
 const services = stubChatServices();
-const { workItemService } = services;
+const { requestService } = services;
+
+/** What the server answers the chat's request list with: these edit proposals, as requests. */
+const serveRequests = (proposals: WorkItemEditProposal[]) =>
+  requestService.list.mockResolvedValue(proposals.map(requestOfEdit));
 
 function session(): ChatSession {
   return chatSession({
@@ -75,8 +80,8 @@ afterEach(() => {
 
 describe("ChatBubble edit proposals", () => {
   test("the chat that made a proposal shows it in its transcript with a working Approve", async () => {
-    workItemService.listEditProposalsFor.mockResolvedValue([proposal()]);
-    workItemService.approveEditProposal.mockResolvedValue({} as AiRequest);
+    serveRequests([proposal()]);
+    requestService.approve.mockResolvedValue({} as AiRequest);
 
     await openResumed(session());
 
@@ -85,14 +90,14 @@ describe("ChatBubble edit proposals", () => {
     ) as HTMLElement;
     await waitFor(() => expect(transcript.textContent).toContain("Agent's sharper title"));
     expect(transcript.textContent).toContain("Old title");
-    expect(workItemService.listEditProposalsFor).toHaveBeenCalledWith(
+    expect(requestService.list).toHaveBeenCalledWith(
       expect.objectContaining({ chatSessionId: "s1" }),
     );
     expect(signalRHub.invoke).toHaveBeenCalledWith("SubscribeToChat", "s1");
 
     fireEvent.click(within(transcript).getByRole("button", { name: "Approve" }));
 
-    await waitFor(() => expect(workItemService.approveEditProposal).toHaveBeenCalledWith("p-1"));
+    await waitFor(() => expect(requestService.approve).toHaveBeenCalledWith("p-1"));
   });
 
   test("each card sits after the reply of the turn that made it, and a decision does not move it", async () => {
@@ -109,13 +114,13 @@ describe("ChatBubble edit proposals", () => {
       card("p-z", "Title Z", 1, "2026-09-26T09:00:00Z"),
       card("p-n1", "Title N1", null, "2026-09-26T08:00:00Z"),
     ];
-    workItemService.listEditProposalsFor.mockResolvedValueOnce(listed);
-    workItemService.listEditProposalsFor.mockResolvedValue(
+    requestService.list.mockResolvedValueOnce(listed.map(requestOfEdit));
+    serveRequests(
       listed.map((p) =>
         p === pendingA ? { ...p, status: "Approved", decidedAt: "2026-09-26T12:00:00Z" } : p,
       ),
     );
-    workItemService.approveEditProposal.mockResolvedValue({} as AiRequest);
+    requestService.approve.mockResolvedValue({} as AiRequest);
 
     await openResumed({
       ...session(),
@@ -147,12 +152,12 @@ describe("ChatBubble edit proposals", () => {
     ];
     expect(documentOrder(expected)).toEqual(expected);
 
-    const cardA = proposalCardAround(screen.getByText("Title A"));
+    const cardA = requestCardAround(screen.getByText("Title A"));
     fireEvent.click(within(cardA).getByRole("button", { name: "Approve" }));
 
     await waitFor(() =>
       expect(
-        within(proposalCardAround(screen.getByText("Title A"))).queryByRole("button", {
+        within(requestCardAround(screen.getByText("Title A"))).queryByRole("button", {
           name: "Approve",
         }),
       ).toBeNull(),
@@ -161,7 +166,7 @@ describe("ChatBubble edit proposals", () => {
   });
 
   test("a card made by the turn in flight follows its reply as it streams and once it lands", async () => {
-    workItemService.listEditProposalsFor.mockResolvedValue([
+    serveRequests([
       card("p-old", "Earlier title", 1, "2026-09-26T09:00:00Z"),
       card("p-now", "Sharper title", 3, "2026-09-26T10:00:00Z"),
     ]);
@@ -231,9 +236,7 @@ describe("ChatBubble edit proposals", () => {
   });
 
   test("a card keeps a reason being typed when its reply lands and it moves under it", async () => {
-    workItemService.listEditProposalsFor.mockResolvedValue([
-      card("p-now", "Sharper title", 1, "2026-09-26T10:00:00Z"),
-    ]);
+    serveRequests([card("p-now", "Sharper title", 1, "2026-09-26T10:00:00Z")]);
     await openResumed({
       ...session(),
       messages: [message(0, "user", "Rename wi-9")],

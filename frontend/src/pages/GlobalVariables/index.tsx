@@ -20,7 +20,8 @@ const sameName = (a: string, b: string) => a.toUpperCase() === b.toUpperCase();
 
 /** The variable a request is about, and whether it exists. */
 const nameOf = (request: AiRequest) => String((request.payload as { name?: string }).name ?? "");
-const existsAt = (request: AiRequest) => (request.snapshot as { exists?: boolean } | null)?.exists === true;
+const existsAt = (request: AiRequest) =>
+  (request.snapshot as { exists?: boolean } | null)?.exists === true;
 
 export default function GlobalVariables() {
   const [variables, setVariables] = useState<GlobalVariable[]>([]);

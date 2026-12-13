@@ -462,10 +462,10 @@ export function makeEditProposal(
   };
 }
 
-/** The proposal card `element` is in; throws when it is in none. */
-export function proposalCardAround(element: Element): HTMLElement {
-  const card = element.closest<HTMLElement>('[data-testid="proposal-card"]');
-  if (card === null) throw new Error("The element is not inside a proposal card.");
+/** The request card `element` is in; throws when it is in none. */
+export function requestCardAround(element: Element): HTMLElement {
+  const card = element.closest<HTMLElement>('[data-testid="request-card"]');
+  if (card === null) throw new Error("The element is not inside a request card.");
   return card;
 }
 

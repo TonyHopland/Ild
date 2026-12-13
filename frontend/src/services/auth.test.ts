@@ -237,65 +237,6 @@ describe("workItemService taskboard listing URL contract", () => {
   });
 });
 
-describe("workItemService edit request URL contract", () => {
-  const requested = () => {
-    const [url, init] = fetchSpy.mock.calls[0];
-    return { parsed: new URL(url as string, "http://ild"), init };
-  };
-
-  test("listEditProposals reads the item's edit requests", async () => {
-    fetchSpy.mockImplementation(async () => okJsonResponse([]));
-    await workItemService.listEditProposals("wi-1");
-    const { parsed, init } = requested();
-    expect(parsed.pathname).toBe("/api/v1/requests");
-    expect(parsed.searchParams.get("workItemId")).toBe("wi-1");
-    expect(parsed.searchParams.get("kind")).toBe("workItemEdit");
-    expect(init?.method).toBe("GET");
-  });
-
-  test("listRequestedEditProposals reads the edit requests the item's runs made", async () => {
-    fetchSpy.mockImplementation(async () => okJsonResponse([]));
-    await workItemService.listRequestedEditProposals("wi-1");
-    const { parsed } = requested();
-    expect(parsed.searchParams.get("requestedByWorkItemId")).toBe("wi-1");
-    expect(parsed.searchParams.get("kind")).toBe("workItemEdit");
-    expect(parsed.searchParams.has("workItemId")).toBe(false);
-  });
-
-  test("listEditProposalsFor filters by state and chat session in the query", async () => {
-    fetchSpy.mockImplementation(async () => okJsonResponse([]));
-    await workItemService.listEditProposalsFor({ status: "Pending", chatSessionId: "chat-1" });
-    const { parsed, init } = requested();
-    expect(parsed.pathname).toBe("/api/v1/requests");
-    expect(parsed.searchParams.get("state")).toBe("pending");
-    expect(parsed.searchParams.get("chatSessionId")).toBe("chat-1");
-    expect(init?.method).toBe("GET");
-  });
-
-  test("listEditProposalsFor with no filter reads the pending ones", async () => {
-    fetchSpy.mockImplementation(async () => okJsonResponse([]));
-    await workItemService.listEditProposalsFor({});
-    expect(requested().parsed.searchParams.get("state")).toBe("pending");
-  });
-
-  test("approveEditProposal POSTs to /api/v1/requests/:id/approve", async () => {
-    fetchSpy.mockImplementation(async () => okJsonResponse({}));
-    await workItemService.approveEditProposal("p-1");
-    const { parsed, init } = requested();
-    expect(parsed.pathname).toBe("/api/v1/requests/p-1/approve");
-    expect(init?.method).toBe("POST");
-  });
-
-  test("rejectEditProposal POSTs the reason to /api/v1/requests/:id/reject", async () => {
-    fetchSpy.mockResolvedValue(okJsonResponse({}));
-    await workItemService.rejectEditProposal("p-1", "Too vague.");
-    const { parsed, init } = requested();
-    expect(parsed.pathname).toBe("/api/v1/requests/p-1/reject");
-    expect(init?.method).toBe("POST");
-    expect(JSON.parse(init?.body as string)).toEqual({ reason: "Too vague." });
-  });
-});
-
 describe("authService.onTokenChange", () => {
   afterEach(() => {
     localStorage.clear();

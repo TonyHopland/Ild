@@ -253,7 +253,8 @@ export default function WorkItemModalV2({
       : undefined,
     "NodeStarted",
   );
-  const feedbackPrompt = workItem?.humanFeedbackReason === "PR Awaiting Merge" ? prPrompt : humanPrompt;
+  const feedbackPrompt =
+    workItem?.humanFeedbackReason === "PR Awaiting Merge" ? prPrompt : humanPrompt;
 
   const handleDeleteConfirm = async () => {
     if (!workItem) return;

@@ -19,7 +19,9 @@ function LoopTemplateProposalSource({ proposal }: { proposal: LoopTemplatePropos
     );
   if (source.kind === "chat" && source.chatSessionId && source.linkable)
     return (
-      <Link to={`${ROUTES.CHAT}/${encodeURIComponent(source.chatSessionId)}`}>Proposed in a chat</Link>
+      <Link to={`${ROUTES.CHAT}/${encodeURIComponent(source.chatSessionId)}`}>
+        Proposed in a chat
+      </Link>
     );
   if (source.kind === "chat") return <>Proposed in another user's chat</>;
   if (source.kind === "external")

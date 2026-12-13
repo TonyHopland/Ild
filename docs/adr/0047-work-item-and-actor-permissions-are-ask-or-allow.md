@@ -6,7 +6,7 @@ The same kind of decision ("may the AI do this without a person?") was made in m
 
 ## Decision
 
-- **Two states, plus Off.** A permission is **Ask** (the AI requests, a human approves or rejects) or **Allow** (the AI acts without approval). A permission held by a chat or a grant (an *actor permission*) can also be **Off**: the AI can neither do nor ask.
+- **Two states, plus Off.** A permission is **Ask** (the AI requests, a human approves or rejects) or **Allow** (the AI acts without approval). A permission held by a chat or a grant (an _actor permission_) can also be **Off**: the AI can neither do nor ask.
 - **Each permission lives in exactly one place.** Work item permissions live on the work item; actor permissions on the chat or grant. The lists do not overlap, so there is no precedence rule. A work item permission says whether an act on the item needs approval; the actor permission `actOnWorkItems` says whether that actor may act on work items at all.
 - **Stable identifiers.** Used verbatim in code, the API and the database (camelCase in JSON, the same words as strings in storage):
   - States: `off`, `ask`, `allow`. Work item permissions never take `off`.
@@ -15,13 +15,13 @@ The same kind of decision ("may the AI do this without a person?") was made in m
   - Scope: `own`, `selected`, `all`.
 - **Work item permissions** apply to whichever AI acts on the item: a run, a chat or a grant.
 
-| Permission | Ask | Allow | Default | Replaces |
-|---|---|---|---|---|
-| `openPr` | the run parks until a human approves opening it | the run opens the pull request | `allow` | the `HIL` tag with a Human node before the PR node |
-| `merge` | a human approves the merge | merges when the merge gate passes | `ask` | the `AutoMerge` tag |
-| `prComments` | each reply, resolve or comment is approved | queued and sent unless a human drops it (today's queue) | `allow` | the veto-only queue as the only mode |
-| `issueComments` | each comment is approved | posted | `ask` | issue comment proposals as the only mode |
-| `edit` | an edit by an AI that did not create the item is approved | applied | `ask` | edit proposals as the only mode |
+| Permission      | Ask                                                       | Allow                                                   | Default | Replaces                                           |
+| --------------- | --------------------------------------------------------- | ------------------------------------------------------- | ------- | -------------------------------------------------- |
+| `openPr`        | the run parks until a human approves opening it           | the run opens the pull request                          | `allow` | the `HIL` tag with a Human node before the PR node |
+| `merge`         | a human approves the merge                                | merges when the merge gate passes                       | `ask`   | the `AutoMerge` tag                                |
+| `prComments`    | each reply, resolve or comment is approved                | queued and sent unless a human drops it (today's queue) | `allow` | the veto-only queue as the only mode               |
+| `issueComments` | each comment is approved                                  | posted                                                  | `ask`   | issue comment proposals as the only mode           |
+| `edit`          | an edit by an AI that did not create the item is approved | applied                                                 | `ask`   | edit proposals as the only mode                    |
 
 - **Actor permissions** (held by a chat or an external-agent grant; `off`, `ask` or `allow`): `actOnWorkItems` (every act a work item permission covers: edit, pull request comments, issue comments, merge), `createWorkItems`, `controlRuns` (start, queue, reorder, pause, resume, stop), `answerRuns` (answer a waiting run), `changeGlobalVariables`, `changeLoopTemplates`.
 - **Scope** is a separate actor setting: `own` (items the actor created), `selected` (today's controlled list, plus its own), or `all`. Inside its scope an actor follows the item's permissions. Outside its scope it can only ask: whatever the item says, the call creates a request. An actor edits items it created itself without asking, as today (ADR-0022), unless its `actOnWorkItems` is `off`.

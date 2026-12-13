@@ -84,6 +84,7 @@ function comment(body: string, overrides: Partial<AiRequest> = {}): AiRequest {
     id: `ic-${body}`,
     kind: "issueComment",
     workItemId: "wi-1",
+    repositoryId: null,
     requester: requester("chat", "chat-1"),
     payload: { issueUrl: "https://github.example.test/o/r/issues/7", body },
     snapshot: null,
@@ -120,8 +121,6 @@ function mockServices() {
     entries: [],
     nextCursor: 0,
   } as unknown as Awaited<ReturnType<typeof authServices.loopRunService.getEvents>>);
-  vi.spyOn(authServices.workItemService, "listEditProposals").mockResolvedValue([]);
-  vi.spyOn(authServices.workItemService, "listRequestedEditProposals").mockResolvedValue([]);
   vi.spyOn(authServices.settingsService, "getAttachmentLimits").mockResolvedValue({
     maxBytesPerFile: 25 * MB,
     maxFilesPerRequest: 10,
@@ -159,7 +158,7 @@ describe("issue comment suggestions in the Action tab of a work item whose runs 
     const action = () => document.getElementById("wiv2-panel-action") as HTMLElement;
     await waitFor(() => expect(action().textContent).toContain("From a chat"));
     expect(action().textContent).toContain("From an earlier run");
-    expect(action().textContent).toContain("Posted by ada");
+    expect(action().textContent).toContain("Approved by ada");
     expect(within(action()).queryByText("No action required.")).toBeNull();
 
     fireEvent.click(within(action()).getByRole("button", { name: "Approve" }));
