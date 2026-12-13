@@ -26,7 +26,7 @@ import {
 } from "../../utils/labels";
 import { repositoryName } from "../../utils/repositoryName";
 import { openAppLink, vscodeAttachUri } from "../../utils/vscodeAttachUri";
-import { repositoryHoldOf, startOfferOf } from "./offers";
+import { OPEN_PR_AWAITING_APPROVAL, repositoryHoldOf, startOfferOf } from "./offers";
 
 type TabId = "overview" | "action" | "runs" | "files" | "preview" | "container" | "history";
 
@@ -253,8 +253,19 @@ export default function WorkItemModalV2({
       : undefined,
     "NodeStarted",
   );
+  const openPrPrompt = useRenderedPrompt(
+    workItem?.status === WorkItemStatus.HumanFeedback &&
+      workItem?.humanFeedbackReason === OPEN_PR_AWAITING_APPROVAL
+      ? runId
+      : undefined,
+    "HumanFeedbackRequested",
+  );
   const feedbackPrompt =
-    workItem?.humanFeedbackReason === "PR Awaiting Merge" ? prPrompt : humanPrompt;
+    workItem?.humanFeedbackReason === "PR Awaiting Merge"
+      ? prPrompt
+      : workItem?.humanFeedbackReason === OPEN_PR_AWAITING_APPROVAL
+        ? openPrPrompt
+        : humanPrompt;
 
   const handleDeleteConfirm = async () => {
     if (!workItem) return;
@@ -367,7 +378,8 @@ export default function WorkItemModalV2({
     workItem.status === WorkItemStatus.HumanFeedback &&
     (currentRunFinished ||
       (workItem.humanFeedbackReason !== "Human Input Needed" &&
-        workItem.humanFeedbackReason !== "PR Awaiting Merge"));
+        workItem.humanFeedbackReason !== "PR Awaiting Merge" &&
+        workItem.humanFeedbackReason !== OPEN_PR_AWAITING_APPROVAL));
   // The footer's cleanup acts on the current run, so it waits for any other
   // action on that run, wherever in the dialog that was started.
   const currentRunBlocked = detail.runLock.pendingOf(workItem.currentLoopRunId) !== null;

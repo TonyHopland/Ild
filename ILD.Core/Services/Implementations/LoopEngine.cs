@@ -1377,7 +1377,8 @@ public sealed partial class LoopEngine : ILoopEngine
                         var outEdges = await loopRunStore.GetEdgesForNodeIdsAsync(new[] { node.Id });
                         // Custom edges surface by their name (the Human node's button
                         // labels); default/fallback edges surface by their role name.
-                        var actions = string.Join(",", ParkedNode.Outputs(node.Id, outEdges));
+                        var offered = wa.Actions is { Length: > 0 } fixedActions ? fixedActions.Split(',') : ParkedNode.Outputs(node.Id, outEdges);
+                        var actions = string.Join(",", offered);
                         // The item waits on a person before the run will take an
                         // answer, so an answer's move back to Running always lands
                         // after this one.
@@ -1390,7 +1391,7 @@ public sealed partial class LoopEngine : ILoopEngine
                         await _notifier.NodeStateChangedAsync(run.Id, node.Id, LoopRunNodeStatus.Running, LoopRunNodeStatus.WaitingHuman);
                         await _notifier.RunStateChangedAsync(run.Id, oldStatus, LoopRunStatus.WaitingHuman);
                         QueueChange(new WorkItemChange(run.WorkItemId, run.Id, WorkItemChangeKind.Parked, wa.Reason,
-                            node.Label, node.NodeType.ToString(), wa.Output, ParkedNode.Outputs(node.Id, outEdges)));
+                            node.Label, node.NodeType.ToString(), wa.Output, offered));
                         return ParkResult.Stop;
                     }
                     case NodeOutcome.WaitingIld wi:
@@ -1525,6 +1526,12 @@ public sealed partial class LoopEngine : ILoopEngine
             if (run.Status != entryStatus) return false;
             run.Status = LoopRunStatus.WaitingHuman;
             run.HumanFeedbackReason = wa.Reason;
+            // The answer this visit was entered with is spent: a node that parks again
+            // (the PR node, after being told to open its pull request) must not hand it
+            // to the next answer's visit as if it were that one's.
+            run.ExternalActionResult = null;
+            run.ExternalActionResultType = ExternalActionResultType.Success;
+            run.ExternalActionEdgeName = null;
             // Parking does not refill the AI traversal budget: only a person's answer does (ADR-0018),
             // so a chat or a grant answering stops unattended still reaches the limit.
             // Reset the PR heartbeat baseline so the poller treats a state already

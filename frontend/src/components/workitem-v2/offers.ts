@@ -7,6 +7,9 @@ import { LoopRun, LoopRunStatus, WorkItem, WorkItemStatus } from "../../types";
 /** Why an item waits on a person to merge its pull request. */
 export const PR_AWAITING_MERGE = "PR Awaiting Merge";
 
+/** Why an item waits on a person to say whether its pull request is opened (Open PR = Ask). */
+export const OPEN_PR_AWAITING_APPROVAL = "PR Awaiting Approval";
+
 /** The repository limit holding a Ready item back, or null when it is not held. */
 export function repositoryHoldOf(
   workItem: Pick<WorkItem, "status" | "repositoryParallelismHold">,

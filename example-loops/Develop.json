@@ -1,7 +1,7 @@
 {
   "$schema": "ild-loop-template/v2",
   "name": "Develop",
-  "description": "Plan -> Develop -> Check -> Review -> Summarize -> PR -> Retro -> Done. The planner settles what it can before an agent's question reaches a human, and a run stops to ask a human only when it must.",
+  "description": "Plan -> Develop -> Check -> Review -> Summarize -> PR -> Retro -> Done. The planner settles what it can before an agent's question reaches a human, and a run stops to ask a human only when it must. Whether a person approves the pull request before it is opened is the work item's Open PR permission, not a step of the loop: under Ask the run stops at the PR node, and rejecting there sends the reason along on_rejected.",
   "recoveryPolicy": "AutoResume",
   "nodes": [
     {
@@ -42,36 +42,6 @@
           }
         ],
         "aiProviderTag": "Reviewer"
-      }
-    },
-    {
-      "id": "17252f7c-dddb-4799-973d-980b7320f405",
-      "type": "Condition",
-      "label": "HIL?",
-      "config": {
-        "__pos": {
-          "x": 2340,
-          "y": 520
-        },
-        "cases": [
-          {
-            "variant": "HasTag",
-            "tag": "HIL",
-            "edgeName": "hil"
-          }
-        ],
-        "defaultEdge": "no_hil",
-        "outputs": [
-          {
-            "name": "OnFailure"
-          },
-          {
-            "name": "hil"
-          },
-          {
-            "name": "no_hil"
-          }
-        ]
       }
     },
     {
@@ -431,36 +401,6 @@
       }
     },
     {
-      "id": "a7498c50-e6a5-4648-ace5-4e72615f45e4",
-      "type": "Human",
-      "label": "Approve PR",
-      "config": {
-        "__pos": {
-          "x": 2614,
-          "y": 520
-        },
-        "inputLabel": "What to change (only used when you send it back)",
-        "prompt": "Approve to open or update the pull request with this description, or send it back to the developer with what to change.\n\n{{Var.pr_description}}",
-        "outputs": [
-          {
-            "name": "OnSuccess"
-          },
-          {
-            "name": "OnFailure"
-          },
-          {
-            "name": "approve",
-            "default": true,
-            "color": "#16a34a"
-          },
-          {
-            "name": "send_back",
-            "color": "#b45309"
-          }
-        ]
-      }
-    },
-    {
       "id": "a7bf26e8-b795-4fb8-8cac-ce5e76d053f2",
       "type": "Prompt",
       "label": "Summarize Brief",
@@ -497,7 +437,7 @@
             "name": "OnFailure"
           }
         ],
-        "prompt": "The human looked at the change (its pull request, or the description it is about to be opened with) and sent it back to you:\n\n{{Node.Input}}\n\nThis is a decision and overrides the plan. Make the changes they ask for (if a pull request exists, read any comments they left on it with get_pr_review), add or update tests and run them, commit, and end with READY_FOR_REVIEW or NEEDS_HUMAN."
+        "prompt": "The human looked at the change (its pull request) and sent it back to you:\n\n{{Node.Input}}\n\nThis is a decision and overrides the plan. Make the changes they ask for (if a pull request exists, read any comments they left on it with get_pr_review), add or update tests and run them, commit, and end with READY_FOR_REVIEW or NEEDS_HUMAN."
       }
     },
     {
@@ -613,7 +553,7 @@
             "name": "OnFailure"
           }
         ],
-        "prompt": "New pull request activity:\n\n{{Node.Input}}\n\nHandle it as your instructions describe (get_pr_review for review items, get_ci_log for CI failures), commit your fixes, queue a reply for each comment, and end with READY_FOR_REVIEW or NEEDS_HUMAN."
+        "prompt": "New pull request activity:\n\n{{Node.Input}}\n\nIf there is no pull request yet, a person declined to open it: {{Node.Input}} is their reason, so make the changes it asks for and the run will ask again. Otherwise handle the activity as your instructions describe (get_pr_review for review items, get_ci_log for CI failures). Commit your fixes, queue a reply for each comment, and end with READY_FOR_REVIEW or NEEDS_HUMAN."
       }
     },
     {
@@ -1187,13 +1127,6 @@
       "name": "needs_human"
     },
     {
-      "id": "898becb7-b6a7-47ba-a0b1-1038da5bf025",
-      "sourceNodeId": "a7498c50-e6a5-4648-ace5-4e72615f45e4",
-      "targetNodeId": "0c58e668-61d0-4cda-8a1c-33aa7114b9f0",
-      "edgeType": "Custom",
-      "name": "send_back"
-    },
-    {
       "id": "8a42eb59-90b0-4051-94fd-6e1acce76b93",
       "sourceNodeId": "495ee1bc-45df-409a-82d0-f32619ded984",
       "targetNodeId": "5d7cb700-8a2e-4edd-9470-68568c5506e9",
@@ -1213,13 +1146,6 @@
       "targetNodeId": "89eebcdc-007a-4a92-a73b-24aa303642ff",
       "edgeType": "Custom",
       "name": "on_abandoned"
-    },
-    {
-      "id": "a3b29c87-d501-4746-9c97-28dbcffdbebf",
-      "sourceNodeId": "17252f7c-dddb-4799-973d-980b7320f405",
-      "targetNodeId": "df3effdd-ccbe-4923-aed1-279654babc98",
-      "edgeType": "Custom",
-      "name": "no_hil"
     },
     {
       "id": "a3d0e7df-3329-47c1-ad44-5554aaa938fa",
@@ -1255,13 +1181,6 @@
       "targetNodeId": "e3b6f1ec-a0d8-49a4-a79b-ca43dc024a1e",
       "edgeType": "OnSuccess",
       "name": null
-    },
-    {
-      "id": "b073180e-9834-4f40-bbdb-7adf52e894b1",
-      "sourceNodeId": "17252f7c-dddb-4799-973d-980b7320f405",
-      "targetNodeId": "a7498c50-e6a5-4648-ace5-4e72615f45e4",
-      "edgeType": "Custom",
-      "name": "hil"
     },
     {
       "id": "b4720398-5b5a-456f-b064-6cc79436c0ea",
@@ -1334,13 +1253,6 @@
       "name": "on_merge_conflict"
     },
     {
-      "id": "e707ff4a-b7bf-4c37-89b4-b6536121eb6a",
-      "sourceNodeId": "a7498c50-e6a5-4648-ace5-4e72615f45e4",
-      "targetNodeId": "df3effdd-ccbe-4923-aed1-279654babc98",
-      "edgeType": "Custom",
-      "name": "approve"
-    },
-    {
       "id": "e780d40e-b854-48e2-a34c-7d67955c8641",
       "sourceNodeId": "4eea8224-0283-4f88-9ede-32157b2a7f9f",
       "targetNodeId": "e3b6f1ec-a0d8-49a4-a79b-ca43dc024a1e",
@@ -1383,13 +1295,6 @@
       "name": null
     },
     {
-      "id": "86eedcbd-2e65-4b31-a2a5-5a9799289888",
-      "sourceNodeId": "506ba549-95e9-4931-b308-0a6e86938994",
-      "targetNodeId": "17252f7c-dddb-4799-973d-980b7320f405",
-      "edgeType": "Custom",
-      "name": "saved"
-    },
-    {
       "id": "0f83876d-2204-46d6-8591-8b26c882303a",
       "sourceNodeId": "506ba549-95e9-4931-b308-0a6e86938994",
       "targetNodeId": "3d6f0f0e-5b1e-4f3a-9a52-6c2b1f7e4a10",
@@ -1423,13 +1328,6 @@
       "targetNodeId": "e7d2b9a4-3c58-4e1f-b6a7-0f4c8d2e9a63",
       "edgeType": "Custom",
       "name": "Answer"
-    },
-    {
-      "id": "f2c8a6e0-4b97-4d13-8f5c-3a1e7b9d0c26",
-      "sourceNodeId": "e7d2b9a4-3c58-4e1f-b6a7-0f4c8d2e9a63",
-      "targetNodeId": "17252f7c-dddb-4799-973d-980b7320f405",
-      "edgeType": "OnSuccess",
-      "name": null
     },
     {
       "id": "e388a9eb-1958-4ef2-bf2f-2a133d87b66d",
@@ -1554,6 +1452,20 @@
       "id": "3adcd26a-d74d-41f9-af4c-18554ad97231",
       "sourceNodeId": "172c2455-91f2-4f0a-a737-1fef23292a45",
       "targetNodeId": "00acb725-35e2-4b25-ad81-7e7c74c72881",
+      "edgeType": "OnSuccess",
+      "name": null
+    },
+    {
+      "id": "15db3af5-95dd-44ff-b33f-2836dd40c2d8",
+      "sourceNodeId": "506ba549-95e9-4931-b308-0a6e86938994",
+      "targetNodeId": "df3effdd-ccbe-4923-aed1-279654babc98",
+      "edgeType": "Custom",
+      "name": "saved"
+    },
+    {
+      "id": "ed0eaf99-30d9-4148-9a39-a5fbca7b7fee",
+      "sourceNodeId": "e7d2b9a4-3c58-4e1f-b6a7-0f4c8d2e9a63",
+      "targetNodeId": "df3effdd-ccbe-4923-aed1-279654babc98",
       "edgeType": "OnSuccess",
       "name": null
     }

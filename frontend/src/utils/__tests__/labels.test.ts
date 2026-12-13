@@ -35,6 +35,7 @@ describe("labels", () => {
     expect(feedbackReasonTone("Node Failed")).toBe("danger");
     expect(feedbackReasonLabel("Out of Memory")).toBe("Out of memory");
     expect(feedbackReasonTone("PR Awaiting Merge")).toBe("info");
+    expect(feedbackReasonLabel("PR Awaiting Approval")).toBe("PR awaiting approval");
     expect(feedbackReasonLabel("Something New")).toBe("Something New");
   });
 
