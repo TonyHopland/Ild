@@ -1,0 +1,126 @@
+using ILD.Core.Services.Implementations.Executors;
+using ILD.Core.Services.Interfaces;
+using ILD.Core.Services.Remote;
+using ILD.Data;
+using ILD.Data.DTOs;
+using ILD.Data.Entities;
+using ILD.Data.Enums;
+using ILD.Tests.Fakes;
+using Moq;
+
+namespace ILD.Tests;
+
+/// <summary>Open PR = Ask: the run parks before anything is pushed, and opens the pull request only once a person agrees.</summary>
+public class PRNodeExecutorOpenPrAskTests : IDisposable
+{
+    private readonly string _worktree = Path.Combine(Path.GetTempPath(), "ild-pr-ask-" + Guid.NewGuid().ToString("N"));
+
+    public void Dispose()
+    {
+        try { Directory.Delete(_worktree, recursive: true); } catch { /* best effort */ }
+    }
+
+    private PrNodeBuilder Builder(RemoteWorkItemPermissionState openPr)
+    {
+        Directory.CreateDirectory(_worktree);
+        var b = new PrNodeBuilder();
+        b.WorkItem.Permissions = new RemoteWorkItemPermissions { OpenPr = openPr };
+        b.Run.WorktreePath = _worktree;
+        b.Run.BaseBranchOverride = "release/1.0";
+        b.Node.Config = """{"prDescriptionTemplate":"About {{WorkItem.Title}}"}""";
+        var rendering = new Mock<IPromptRenderingService>();
+        rendering.Setup(r => r.RenderAsync(It.IsAny<string>(), It.IsAny<Guid>(), It.IsAny<WorkItemView>(), It.IsAny<string?>()))
+            .ReturnsAsync((string t, Guid _, WorkItemView _, string? _) => t.Replace("{{WorkItem.Title}}", "T"));
+        b.Rendering = rendering.Object;
+        b.RepositoryManager.Setup(m => m.HasUncommittedChangesAsync(_worktree)).ReturnsAsync(false);
+        b.RepositoryManager.Setup(m => m.GetCommitsAheadCountAsync(_worktree, It.IsAny<string>())).ReturnsAsync(1);
+        b.RepositoryManager.Setup(m => m.PushAsync(_worktree, It.IsAny<string>(), It.IsAny<CancellationToken>(), It.IsAny<GitAuthOptions?>()))
+            .ReturnsAsync((true, (string?)null));
+        b.Remote.Setup(r => r.CreatePullRequestAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>()))
+            .ReturnsAsync(new RemotePrResult(null, "https://example.com/o/r/pull/42", RemotePrStatus.Open, null));
+        return b;
+    }
+
+    private static void VerifyNothingLeft(PrNodeBuilder b)
+    {
+        b.RepositoryManager.Verify(m => m.PushAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>(), It.IsAny<GitAuthOptions?>()), Times.Never);
+        b.RepositoryManager.Verify(m => m.CommitAsync(It.IsAny<string>(), It.IsAny<string>()), Times.Never);
+        b.Remote.Verify(r => r.CreatePullRequestAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task Ask_parks_before_the_push_and_shows_what_would_be_opened()
+    {
+        var b = Builder(RemoteWorkItemPermissionState.Ask);
+
+        var outcomes = await b.RunAsync();
+
+        VerifyNothingLeft(b);
+        Assert.IsType<NodeOutcome.NodeStarting>(outcomes.First());
+        var park = outcomes.OfType<NodeOutcome.WaitingAction>().Single();
+        Assert.Equal(HumanFeedbackReasons.OpenPrAwaitingApproval, park.Reason);
+        Assert.Equal("OnSuccess,OnFailure", park.Actions);
+        Assert.Contains("**Target branch:** `release/1.0`", park.Output);
+        Assert.Contains("`ild/wi-WI-1-run-", park.Output);
+        Assert.Contains("**Title:** T", park.Output);
+        Assert.Contains("About T", park.Output);
+        Assert.DoesNotContain(outcomes, o => o is NodeOutcome.PrCreated);
+    }
+
+    [Fact]
+    public async Task Approval_pushes_and_opens_the_pull_request_without_a_second_start_then_parks_for_merge()
+    {
+        var b = Builder(RemoteWorkItemPermissionState.Ask);
+        b.Run.ExternalActionResult = "go";
+        b.Run.ExternalActionResultType = ExternalActionResultType.Success;
+
+        var outcomes = await b.RunAsync();
+
+        Assert.DoesNotContain(outcomes, o => o is NodeOutcome.NodeStarting);
+        Assert.Contains(outcomes, o => o is NodeOutcome.PrCreated { PrUrl: "https://example.com/o/r/pull/42" });
+        b.RepositoryManager.Verify(m => m.PushAsync(_worktree, It.IsAny<string>(), It.IsAny<CancellationToken>(), It.IsAny<GitAuthOptions?>()), Times.Once);
+        b.Remote.Verify(r => r.CreatePullRequestAsync(
+            b.Repository.CloneUrl, It.IsAny<string>(), "release/1.0", "T", "About T"), Times.Once);
+        Assert.Equal(HumanFeedbackReasons.PrAwaitingMerge, outcomes.OfType<NodeOutcome.WaitingAction>().Single().Reason);
+    }
+
+    [Fact]
+    public async Task Rejection_follows_on_rejected_with_the_reason_and_pushes_nothing()
+    {
+        var b = Builder(RemoteWorkItemPermissionState.Ask);
+        b.Run.ExternalActionResult = "Wait for the design review";
+        b.Run.ExternalActionResultType = ExternalActionResultType.Reject;
+
+        var outcomes = await b.RunAsync();
+
+        VerifyNothingLeft(b);
+        var rejected = Assert.IsType<NodeOutcome.Success>(Assert.Single(outcomes));
+        Assert.Equal(EdgeType.Custom, rejected.Edge);
+        Assert.Equal(LoopOutputs.OnRejected, rejected.EdgeName);
+        Assert.Contains("Wait for the design review", rejected.Output);
+    }
+
+    [Fact]
+    public async Task Allow_opens_the_pull_request_without_asking()
+    {
+        var b = Builder(RemoteWorkItemPermissionState.Allow);
+
+        var outcomes = await b.RunAsync();
+
+        Assert.Contains(outcomes, o => o is NodeOutcome.PrCreated);
+        Assert.Equal(HumanFeedbackReasons.PrAwaitingMerge, outcomes.OfType<NodeOutcome.WaitingAction>().Single().Reason);
+    }
+
+    [Fact]
+    public async Task A_second_visit_with_a_pull_request_never_asks()
+    {
+        var b = Builder(RemoteWorkItemPermissionState.Ask);
+        b.Run.PrUrl = "https://example.com/o/r/pull/7";
+
+        var outcomes = await b.RunAsync();
+
+        Assert.Equal(HumanFeedbackReasons.PrAwaitingMerge, outcomes.OfType<NodeOutcome.WaitingAction>().Single().Reason);
+        Assert.False(OpenPrAsk.Applies(b.Run, b.WorkItem));
+        b.Remote.Verify(r => r.CreatePullRequestAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>()), Times.Never);
+    }
+}

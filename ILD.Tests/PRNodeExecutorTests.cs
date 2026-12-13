@@ -247,7 +247,7 @@ public class PRNodeExecutorTests
     public async Task When_creating_PR_and_Merge_is_Allow_enables_auto_merge()
     {
         var b = new PrNodeBuilder();
-        b.WorkItem.Permissions = new RemoteWorkItemPermissions { Merge = RemoteWorkItemPermissionState.Allow };
+        b.WorkItem.Permissions = new RemoteWorkItemPermissions { OpenPr = RemoteWorkItemPermissionState.Allow, Merge = RemoteWorkItemPermissionState.Allow };
         b.Remote.Setup(r => r.CreatePullRequestAsync(b.Repository.CloneUrl, It.IsAny<string>(), "main", "T", It.IsAny<string>()))
             .ReturnsAsync(new RemotePrResult(null, "https://example.com/o/r/pull/42", RemotePrStatus.Open, null));
         b.Remote.Setup(r => r.EnablePullRequestAutoMergeAsync(b.Repository.CloneUrl, "42")).ReturnsAsync(true);
@@ -280,7 +280,7 @@ public class PRNodeExecutorTests
     {
         var b = new PrNodeBuilder();
         b.WorkItem.Tags = new[] { "AutoMerge" };
-        b.WorkItem.Permissions = permissionsUnwritten ? null : new RemoteWorkItemPermissions { Merge = RemoteWorkItemPermissionState.Ask };
+        b.WorkItem.Permissions = permissionsUnwritten ? null : new RemoteWorkItemPermissions { OpenPr = RemoteWorkItemPermissionState.Allow, Merge = RemoteWorkItemPermissionState.Ask };
         ExpectCreatedPr(b.Remote, "https://example.com/o/r/pull/7");
 
         await b.RunAsync();
@@ -296,7 +296,7 @@ public class PRNodeExecutorTests
         RemoteWorkItemPermissionState merge, Action<Mock<IRemoteProvider>> nativeAutoMerge)
     {
         var b = new PrNodeBuilder();
-        b.WorkItem.Permissions = new RemoteWorkItemPermissions { Merge = merge };
+        b.WorkItem.Permissions = new RemoteWorkItemPermissions { OpenPr = RemoteWorkItemPermissionState.Allow, Merge = merge };
         ExpectCreatedPr(b.Remote);
         nativeAutoMerge(b.Remote);
         var runs = new Mock<ILoopRunStore>();

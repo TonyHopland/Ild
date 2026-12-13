@@ -1541,6 +1541,28 @@ public class WorkItemManagerTests
     }
 
     [Fact]
+    public async Task The_ask_to_open_a_pull_request_takes_only_a_persons_approval_or_rejection()
+    {
+        var (mgr, db, repoId, _, _) = SetupWithEngine(out var engine);
+        using var _ = db;
+        var (id, runId, runNodeId) = await SeedWaitingOnHumanAsync(mgr, db, repoId);
+        db.Context.LoopRuns.Single(r => r.Id == runId).HumanFeedbackReason = HumanFeedbackReasons.OpenPrAwaitingApproval;
+        await db.Context.SaveChangesAsync(TestContext.Current.CancellationToken);
+
+        // A chat or a grant may ask, never answer; and nothing but yes or no is an answer.
+        await Assert.ThrowsAsync<HumanFeedbackRefusedException>(
+            () => mgr.SubmitHumanFeedbackInputAsync(id, runId, "ok", WorkItemActor.Chat("alice", Guid.NewGuid())));
+        await Assert.ThrowsAsync<HumanFeedbackRefusedException>(
+            () => mgr.RejectHumanFeedbackAsync(id, runId, "no", WorkItemActor.External("admin", "driver", Guid.NewGuid())));
+        await Assert.ThrowsAsync<HumanFeedbackRefusedException>(
+            () => mgr.SubmitHumanFeedbackRespondAsync(id, runId, "what about"));
+        engine.Verify(eng => eng.DeliverHumanFeedbackAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<NodeSignal>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<WorkItemActor?>()), Times.Never);
+
+        Assert.True(await mgr.SubmitHumanFeedbackInputAsync(id, runId, "go ahead"));
+        engine.Verify(eng => eng.DeliverHumanFeedbackAsync(runId, runNodeId, NodeSignal.Success("go ahead"), "go ahead", null, It.IsAny<WorkItemActor?>()), Times.Once);
+    }
+
+    [Fact]
     public async Task DeleteAsync_removes_workitem_with_no_dependencies()
     {
         var (mgr, db, repoId, _, _) = Setup();

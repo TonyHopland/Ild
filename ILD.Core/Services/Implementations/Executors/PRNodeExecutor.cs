@@ -1,3 +1,4 @@
+using ILD.Data;
 using ILD.Data.DTOs;
 using ILD.Data.Entities;
 using ILD.Data.Enums;
@@ -49,23 +50,50 @@ public sealed class PRNodeExecutor : INodeExecutor
             yield break;
         }
 
+        var branch = ctx.Run.BranchName ?? RunWorktreeNaming.BranchFor(wi.Id, ctx.Run.Id);
+        // The PR targets the branch the run was built from, not the repository
+        // default: an item that continues or hotfixes a branch is asking for its
+        // work to go back to that branch, and the "no commits ahead" guard below
+        // is only meaningful against the ref the worktree was rebased onto.
+        var target = RunBaseBranch.Resolve(ctx.Run, repo);
+
         // Re-entry path: signal arrived. Skip NodeStarting to avoid creating
         // a second LoopRunNode — the existing WaitingHuman node covers this visit.
+        var answeredOpenPrAsk = false;
         if (ctx.Run.ExternalActionResult is not null)
         {
-            // A signal with no text of its own (a human firing the edge from the
-            // feedback UI) would hand the next node an empty
-            // {{Node.Input}} — an agent wired to on_ci_failed would be
-            // told nothing at all. Describe the edge from the last polled
-            // snapshot instead, which is the same detail the heartbeat would
-            // have sent had it got there first.
-            var result = string.IsNullOrWhiteSpace(ctx.Run.ExternalActionResult)
-                ? PrNodeEdges.Describe(ctx.Run.ExternalActionEdgeName, PrSnapshotJson.TryParse(ctx.Run.PrSnapshot),
-                    workItemId: ctx.Run.WorkItemId)
-                : ctx.Run.ExternalActionResult;
-            yield return NodeOutcome.FromExternalAction(
-                result, ctx.Run.ExternalActionResultType, ctx.Run.ExternalActionEdgeName, "PR rejected");
-            yield break;
+            // No pull request yet: the signal answers the ask to open one. A no
+            // leaves through on_rejected, as a review asking for changes does,
+            // with the reason as its feedback; a yes carries on to open it.
+            if (string.IsNullOrEmpty(ctx.Run.PrUrl))
+            {
+                if (ctx.Run.ExternalActionResultType == ExternalActionResultType.Reject)
+                {
+                    var reason = string.IsNullOrWhiteSpace(ctx.Run.ExternalActionResult)
+                        ? "No reason was given."
+                        : ctx.Run.ExternalActionResult;
+                    yield return new NodeOutcome.Success(EdgeType.Custom,
+                        $"A person declined to open the pull request: {reason}", LoopOutputs.OnRejected);
+                    yield break;
+                }
+                answeredOpenPrAsk = true;
+            }
+            else
+            {
+                // A signal with no text of its own (a human firing the edge from the
+                // feedback UI) would hand the next node an empty
+                // {{Node.Input}} — an agent wired to on_ci_failed would be
+                // told nothing at all. Describe the edge from the last polled
+                // snapshot instead, which is the same detail the heartbeat would
+                // have sent had it got there first.
+                var result = string.IsNullOrWhiteSpace(ctx.Run.ExternalActionResult)
+                    ? PrNodeEdges.Describe(ctx.Run.ExternalActionEdgeName, PrSnapshotJson.TryParse(ctx.Run.PrSnapshot),
+                        workItemId: ctx.Run.WorkItemId)
+                    : ctx.Run.ExternalActionResult;
+                yield return NodeOutcome.FromExternalAction(
+                    result, ctx.Run.ExternalActionResultType, ctx.Run.ExternalActionEdgeName, "PR rejected");
+                yield break;
+            }
         }
 
         var rendering = sp.GetService<IPromptRenderingService>();
@@ -83,16 +111,39 @@ public sealed class PRNodeExecutor : INodeExecutor
             yield break;
         }
 
-        yield return new NodeOutcome.NodeStarting(renderedPrompt);
+        // The description is rendered ahead of the push so that a person asked
+        // to open the pull request sees what would be sent, and so that a
+        // template that cannot be rendered fails before anything leaves.
+        var body = wi.Description ?? string.Empty;
+        if (string.IsNullOrEmpty(ctx.Run.PrUrl)
+            && !string.IsNullOrEmpty(cfg.PrDescriptionTemplate) && rendering is not null)
+        {
+            try { body = await rendering.RenderAsync(cfg.PrDescriptionTemplate, ctx.Run.Id, wi, ctx.Run.PreviousNodeOutput); }
+            catch (Exception ex) when (UsesGlobals(cfg.PrDescriptionTemplate)) { renderError = ex.Message; }
+            catch { }
+        }
+        if (renderError is not null)
+        {
+            yield return new NodeOutcome.Fail(EdgeType.OnFailure, $"Could not render the PR description: {renderError}");
+            yield break;
+        }
+
+        if (!answeredOpenPrAsk)
+            yield return new NodeOutcome.NodeStarting(renderedPrompt);
+
+        if (!answeredOpenPrAsk && OpenPrAsk.Applies(ctx.Run, wi))
+        {
+            // Before the commit, the push and the pull request: until a person
+            // says yes nothing of this run has left for the remote.
+            yield return new NodeOutcome.WaitingAction(
+                HumanFeedbackReasons.OpenPrAwaitingApproval,
+                new OpenPrPreview(branch, target, wi.Title, body).ToMarkdown(),
+                $"{nameof(EdgeType.OnSuccess)},{nameof(EdgeType.OnFailure)}");
+            yield break;
+        }
 
         var remoteProvider = await providerStore.GetRemoteProviderByIdAsync(repo.RemoteProviderId);
         var gitAuth = new GitAuthOptions(repo.CloneUrl, remoteProvider?.ApiKey, remoteProvider?.Type);
-        var branch = ctx.Run.BranchName ?? RunWorktreeNaming.BranchFor(wi.Id, ctx.Run.Id);
-        // The PR targets the branch the run was built from, not the repository
-        // default: an item that continues or hotfixes a branch is asking for its
-        // work to go back to that branch, and the "no commits ahead" guard below
-        // is only meaningful against the ref the worktree was rebased onto.
-        var target = RunBaseBranch.Resolve(ctx.Run, repo);
         var repoManager = sp.GetRequiredService<IRepositoryManager>();
 
         if (!string.IsNullOrEmpty(ctx.Run.WorktreePath) && await sp.GetRunFiles().DirectoryExistsAsync(ctx.Run.WorktreePath, ctx.CancellationToken))
@@ -173,18 +224,6 @@ public sealed class PRNodeExecutor : INodeExecutor
         if (string.IsNullOrEmpty(prUrl))
         {
             var remote = sp.GetRequiredService<IRemoteProvider>();
-            string body = wi.Description ?? string.Empty;
-            if (!string.IsNullOrEmpty(cfg.PrDescriptionTemplate) && rendering is not null)
-            {
-                try { body = await rendering.RenderAsync(cfg.PrDescriptionTemplate, ctx.Run.Id, wi, ctx.Run.PreviousNodeOutput); }
-                catch (Exception ex) when (UsesGlobals(cfg.PrDescriptionTemplate)) { renderError = ex.Message; }
-                catch { }
-            }
-            if (renderError is not null)
-            {
-                yield return new NodeOutcome.Fail(EdgeType.OnFailure, $"Could not render the PR description: {renderError}");
-                yield break;
-            }
             RemotePrResult? prResult = null;
             string? err = null;
             // Before the call, so the window it opens cannot start after a

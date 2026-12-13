@@ -1699,6 +1699,14 @@ public class WorkItemManager : IWorkItemManager
             throw new HumanFeedbackRefusedException(active.HaltReason == HaltReason.MaxAiTraversals && answeredBy is { Kind: RemoteWorkItemActorKind.Chat or RemoteWorkItemActorKind.ExternalAgent }
                 ? StepLimitReason(active)
                 : "The run is halted, not waiting for an answer; resume it instead.");
+        if (active.HumanFeedbackReason == HumanFeedbackReasons.OpenPrAwaitingApproval)
+        {
+            // Only a person decides whether a pull request is opened (ADR-0048): a chat or a grant may ask, never answer.
+            if (answeredBy is { Kind: not RemoteWorkItemActorKind.Human })
+                throw new HumanFeedbackRefusedException("Only a person can decide whether the pull request is opened.");
+            if (answer.EdgeName is not null)
+                throw new HumanFeedbackRefusedException("The pull request can only be approved or rejected.");
+        }
         var waiting = ParkedNode.WaitingVisit(await _loopRunStore.GetRunNodesAsync(runId), active.CurrentNodeId)
             ?? throw new HumanFeedbackRefusedException("The run has no question waiting for an answer.");
         if (expectedRunNodeId is { } expected && waiting.Id != expected)
