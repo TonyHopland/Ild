@@ -1,5 +1,8 @@
 # ADR-0027: Global variables are human-owned; agents only suggest whole-value changes
 
+> **Superseded in part by [ADR-0048](0048-every-ask-is-one-request.md) and [ADR-0050](0050-chats-and-grants-share-one-actor-model-and-the-agent-is-told-its-permissions.md) (2026-12-12):** a variable change is a request of kind `globalVariable` under `changeGlobalVariables = ask`; `propose_global_variable_change` goes away.
+
+
 A **Global Variable** feeds every loop prompt on the instance, so an agent that could write one would change what every later run is told, with nobody asked. Agents (loop runs and chat sessions) therefore never write a global variable. They read them with `get_global_variables` and **suggest** a new value with `propose_global_variable_change`; the suggestion, a **Global Variable Proposal**, applies nothing until a human approves it, and only the human surface can approve or reject one. This follows [ADR-0022](./0022-agent-edits-are-human-approved-proposals.md), with three differences that come from what a global variable is.
 
 - **A suggestion is the whole new value.** There is no append or patch: the human approves exactly the text they see, diffed against the current value, and cannot edit it first. A suggestion may name a variable that does not exist, which suggests creating it; no suggestion can delete one.

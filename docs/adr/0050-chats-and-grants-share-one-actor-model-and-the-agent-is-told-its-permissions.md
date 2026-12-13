@@ -1,0 +1,32 @@
+# ADR-0050: Chats and grants share one actor model, and the agent is told its permissions
+
+Supersedes [ADR-0042](0042-a-chat-has-a-control-level-the-operator-sets.md) (control level, controlled list, and "the level stays out of the agent API"), [ADR-0037](0037-external-agents-use-expiring-revocable-grants.md) (grant scopes) and [ADR-0039](0039-a-grant-can-be-given-control-of-work.md) (Control scope). Model: [ADR-0047](0047-work-item-and-actor-permissions-are-ask-or-allow.md).
+
+A chat has a control level and a controlled list; a grant has the scopes Read only, Full and Control. They answer the same question differently. ADR-0042 also kept the level out of the agent API, so a chat did not know why a call was refused.
+
+## Decision
+
+- **One actor model.** A chat and a grant each hold the five actor permissions of ADR-0047 (`off`, `ask`, `allow`) and a scope (`own`, `selected`, `all`). The controlled list of ADR-0042 is the list of `selected`, with the same rows and the same single indexed lookup, for chats and for grants. The levels 1/2/3 and the scopes Read only / Full / Control go away; a read-only grant is a grant with every actor permission `off`. Following items (ADR-0043) is allowed to a chat whose scope is not `own`, as at level 2 and 3 today.
+- **Read at every check, never carried in the token**, as ADR-0042 decided: the check reads the actor row afresh. Changes are written in one transaction with their transcript line (chats) or audit entry (grants), and apply from the next call.
+- **Decision order of a call.** (1) Actor permission for the action `off` → refused, no request. (2) The item is outside the actor's scope → request (when the actor permission is `ask` or `allow`). (3) Inside scope: the item's permission (ADR-0047) decides: `allow` acts, `ask` requests. Actor permissions `ask` produce a request for the actor-level action (create, control, answer, variable, template) even in scope; `allow` acts.
+- **The agent is told.** The prompt of a chat turn and of a run carries a short block listing each permission and its state (for a run: the five item permissions of its item; for a chat or grant: the five actor permissions, its scope and, when known, the item permissions of the item in question). A tool `get_permissions` (optional `workItemId`) returns the same, on every adapter and for grants through MCP. The block is rendered from the rows at the start of the turn; the tool reads them fresh.
+- **Humans see and set them** in the chat settings and the grant dialog; changing them mid-chat is visible in the transcript as today.
+
+## Settled points
+
+- Old values map as in [ADR-0047](0047-work-item-and-actor-permissions-are-ask-or-allow.md) "Settled points"; the migration is one-off and the old columns are dropped after it.
+- **Scope gates actions, never reads; reads stay exactly as today.** Every grant reads the backlog and work items, a read-only one included. A grant reaches a work item's preview, pull request and attachments only for items it created, whatever its scope, and never reads a worktree (ADR-0038). A chat reads any item, worktree included. Scope decides only whether an action follows the item's permissions (inside) or can only create a request (outside).
+- A grant's own items are those it created. Its expiry and revocation are unchanged (ADR-0037).
+- Defaults for a new chat: scope `own`, `createWorkItems` per the existing `AllowCreateWorkItems` default, every other actor permission `ask`. For a new grant: scope `own`, every actor permission `off` until the operator picks.
+- `answerRuns` covers answering the Human node and the halt controls (continue, with guidance, abandon) of a waiting run.
+- The prompt block is short (one line per permission) and does not carry other items' permissions.
+
+## Considered options
+
+- **Keep the levels as named presets of the model.** Rejected: two vocabularies for one thing; the UI may still offer presets that set the fields.
+- **Keep the level out of the agent API.** Rejected: an agent that does not know its limits asks for what it cannot have and a human cannot tell why.
+
+## Consequences
+
+- The grant dialog and chat settings become one component of the same fields.
+- Existing grants map as in ADR-0047, with one deliberate change of capability on the day of migration: a `Control` grant's direct merge (ADR-0039) now follows the item's `merge` permission, like every other actor's: `allow` merges behind the gate, `ask` (the default) creates a merge request. The migration does not write `merge = allow` for grants; an operator who wants the old behaviour sets it on the items. Nothing else changes.

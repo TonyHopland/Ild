@@ -1,5 +1,8 @@
 # ADR-0037: External agents authenticate with expiring, revocable grants
 
+> **Amended by [ADR-0050](0050-chats-and-grants-share-one-actor-model-and-the-agent-is-told-its-permissions.md) (2026-12-12):** the scopes Read only / Full / Control are replaced by the actor permissions and scope of [ADR-0047](0047-work-item-and-actor-permissions-are-ask-or-allow.md). Expiry and revocation stand.
+
+
 An AI session running outside ILD (Claude, ChatGPT or Codex somewhere else that can reach ILD's address) sometimes needs to use ILD's agent API or MCP tools. The operator gives it an **external-agent grant**: a name, a lifetime of at most seven days, and a token shown once. The token is accepted on `/api/v1/agent/*` and on the Streamable-HTTP MCP endpoint `/mcp`, and nowhere else.
 
 The only way to do this before was a process-wide agent token handed out by hand. ILD no longer has one: it issues each run and chat its own token. Such a token would again be shared, not revocable per use, unattributable and non-expiring, and would let its holder name any run or chat in a header.
