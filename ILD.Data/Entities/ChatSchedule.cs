@@ -43,6 +43,9 @@ public class ChatSchedule : IHasUpdatedAt
 
     public bool Enabled { get; set; }
 
+    /// <summary>What each chat the schedule starts may do (ADR-0050). Everything is off until the schedule says otherwise.</summary>
+    public ActorPermissions Permissions { get; set; } = ActorPermissions.AllOff();
+
     public ChatScheduleRepositoryScope RepositoryScope { get; set; }
 
     /// <summary>Comma-separated repository ids, for <see cref="ChatScheduleRepositoryScope.Selected"/> only.</summary>

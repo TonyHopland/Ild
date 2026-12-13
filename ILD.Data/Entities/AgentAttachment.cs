@@ -13,7 +13,7 @@ public class AgentAttachment
     public Guid AttachmentId { get; set; }
 
     [Required]
-    [MaxLength(ChatControlledWorkItem.MaxWorkItemIdLength)]
+    [MaxLength(ActorSelectedWorkItem.MaxWorkItemIdLength)]
     public string WorkItemId { get; set; } = string.Empty;
 
     public Guid LoopRunId { get; set; }

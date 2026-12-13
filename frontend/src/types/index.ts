@@ -1580,9 +1580,24 @@ export interface ChatMessage {
   createdAt: string;
 }
 
+export type ActorPermissionState = "off" | "ask" | "allow";
+
+export type ActorScope = "own" | "selected" | "all";
+
+/** The six actor permissions and the scope a chat, a grant or a schedule holds. Mirrors ILD.Data.Entities.ActorPermissions. */
+export interface ActorPermissions {
+  actOnWorkItems: ActorPermissionState;
+  createWorkItems: ActorPermissionState;
+  controlRuns: ActorPermissionState;
+  answerRuns: ActorPermissionState;
+  changeGlobalVariables: ActorPermissionState;
+  changeLoopTemplates: ActorPermissionState;
+  scope: ActorScope;
+}
+
 /**
- * Which work items a chat may fully control: level 1, level 2 (its own and the ones on its list) or
- * level 3 (all). Mirrors ILD.Data.Enums.ChatControlLevel.
+ * How the chat settings offer a chat's scope and control: level 1 (own items), level 2 (its own and the ones on its
+ * list) or level 3 (all). A UI preset of the actor permissions.
  */
 export type ChatControlLevel = "CreateAndPropose" | "OwnAndSelected" | "All";
 
@@ -1618,9 +1633,8 @@ export interface ChatSession {
   preparing?: boolean;
   /** Why preparing the container failed, or null/absent when it has not. */
   preparationError?: string | null;
-  controlLevel?: ChatControlLevel;
-  /** Whether the chat may create work items; absent means it may. */
-  allowCreateWorkItems?: boolean;
+  /** What the chat may do and on which work items; absent reads as a new chat's. */
+  permissions?: ActorPermissions;
   /** The chat's controlled list, with what each item is now. */
   controlledItems?: ChatControlledItem[];
   /** The work items the chat follows: it is woken when their run parks, completes or fails, their status changes to anything but Running or Human Feedback, or they are deleted. */
@@ -1643,8 +1657,8 @@ export interface ChatSendAccepted {
 export interface ChatSessionSummary {
   id: string;
   name: string | null;
-  /** Shown as a badge at level 2 and 3; absent means level 1. */
-  controlLevel?: ChatControlLevel;
+  /** Shown as a badge at level 2 and 3 (scope selected or all); absent means level 1. */
+  permissions?: ActorPermissions;
   createdAt: string;
   updatedAt: string | null;
   /** Whether it holds a reply the user has not read. */
@@ -1680,6 +1694,8 @@ export interface ChatScheduleInput {
    * picks another provider; off, every firing starts a new chat.
    */
   continueSession: boolean;
+  /** What each chat the schedule starts may do; left out, a saved schedule keeps its own. */
+  permissions?: ActorPermissions;
 }
 
 /** One firing of a schedule. Mirrors ILD.Data.DTOs.ChatScheduleFiringView. */
@@ -1997,6 +2013,7 @@ export interface MergePrResult {
   output?: string;
 }
 
+/** How the grant dialog offers a grant's rights: a UI preset of the actor permissions. */
 export type ExternalAgentGrantScope = "Full" | "ReadOnly" | "Control";
 
 export type ExternalAgentGrantStatus = "active" | "expired" | "revoked";
@@ -2005,7 +2022,7 @@ export type ExternalAgentGrantStatus = "active" | "expired" | "revoked";
 export interface ExternalAgentGrant {
   id: string;
   name: string;
-  scope: ExternalAgentGrantScope;
+  permissions: ActorPermissions;
   createdBy: string;
   createdAt: string;
   expiresAt: string;

@@ -76,7 +76,7 @@ public class WorkItemChangesApiTests(WorkItemChangesApiTests.Host host) : IClass
     private async Task<Issued> CreateGrantAsync(string scope = "Control", ApiFactory? factory = null)
     {
         var operatorClient = factory is null ? host.Operator : await factory.CreateAuthenticatedClientAsync();
-        var response = await operatorClient.PostAsJsonAsync("/api/v1/external-grants", new { name = "waiter", lifetimeMinutes = 60, scope }, Ct);
+        var response = await operatorClient.PostAsJsonAsync("/api/v1/external-grants", new { name = "waiter", lifetimeMinutes = 60, permissions = GrantPresets.Of(scope) }, Ct);
         Assert.Equal(HttpStatusCode.Created, response.StatusCode);
         var json = await ReadAsync(response);
         return new Issued(json.GetProperty("grant").GetProperty("id").GetGuid(), json.GetProperty("token").GetString()!);

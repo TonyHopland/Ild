@@ -1,3 +1,4 @@
+import { SCHEDULE_PERMISSIONS } from "../../utils/actorPermissions";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Link } from "react-router";
 import { AiProviderTagField } from "../../components/AiProviderTagField";
@@ -40,6 +41,7 @@ const toInput = (schedule: ChatSchedule): ChatScheduleInput => ({
   repositoryScope: schedule.repositoryScope,
   repositoryIds: schedule.repositoryIds,
   continueSession: schedule.continueSession,
+  permissions: schedule.permissions,
 });
 
 function repositoriesText(schedule: ChatSchedule, repositories: Repository[] | null): string {
@@ -283,6 +285,7 @@ function ScheduleForm({
           repositoryScope: "All",
           repositoryIds: [],
           continueSession: true,
+          permissions: SCHEDULE_PERMISSIONS,
         },
   );
   const nameRef = useRef<HTMLInputElement>(null);

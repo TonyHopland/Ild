@@ -107,7 +107,6 @@ public sealed class IldAuthenticationHandler : AuthenticationHandler<Authenticat
             new(ClaimTypes.Name, grant.Name),
             new(IldAuthentication.SessionSourceClaim, AgentTokenSource.Grant.ToString().ToLowerInvariant()),
             new(IldAuthentication.SessionIdClaim, grant.Id.ToString()),
-            new(IldAuthentication.GrantScopeClaim, grant.Scope.ToString()),
         };
         var identity = new ClaimsIdentity(claims, Scheme.Name, ClaimTypes.Name, ClaimTypes.Role);
         return AuthenticateResult.Success(new AuthenticationTicket(new ClaimsPrincipal(identity), Scheme.Name));

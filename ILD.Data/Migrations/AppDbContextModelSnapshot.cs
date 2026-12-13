@@ -22,6 +22,37 @@ namespace ILD.Data.Migrations
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
+            modelBuilder.Entity("ILD.Data.Entities.ActorSelectedWorkItem", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("AddedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("ChatSessionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("ExternalAgentGrantId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("WorkItemId")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ChatSessionId", "WorkItemId")
+                        .IsUnique();
+
+                    b.HasIndex("ExternalAgentGrantId", "WorkItemId")
+                        .IsUnique();
+
+                    b.ToTable("ActorSelectedWorkItems");
+                });
+
             modelBuilder.Entity("ILD.Data.Entities.AdapterSessionSnapshot", b =>
                 {
                     b.Property<Guid>("Id")
@@ -331,31 +362,6 @@ namespace ILD.Data.Migrations
                     b.ToTable("ChatAnalyticsBuckets");
                 });
 
-            modelBuilder.Entity("ILD.Data.Entities.ChatControlledWorkItem", b =>
-                {
-                    b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("uuid");
-
-                    b.Property<DateTime>("AddedAt")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<Guid>("ChatSessionId")
-                        .HasColumnType("uuid");
-
-                    b.Property<string>("WorkItemId")
-                        .IsRequired()
-                        .HasMaxLength(64)
-                        .HasColumnType("character varying(64)");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("ChatSessionId", "WorkItemId")
-                        .IsUnique();
-
-                    b.ToTable("ChatControlledWorkItems");
-                });
-
             modelBuilder.Entity("ILD.Data.Entities.ChatFollowedWorkItem", b =>
                 {
                     b.Property<Guid>("Id")
@@ -551,16 +557,6 @@ namespace ILD.Data.Migrations
 
                     b.Property<Guid>("AiProviderId")
                         .HasColumnType("uuid");
-
-                    b.Property<bool>("AllowCreateWorkItems")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("boolean")
-                        .HasDefaultValue(true);
-
-                    b.Property<int>("ControlLevel")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("integer")
-                        .HasDefaultValue(1);
 
                     b.Property<DateTime>("CreatedAt")
                         .ValueGeneratedOnAdd()
@@ -917,9 +913,6 @@ namespace ILD.Data.Migrations
 
                     b.Property<DateTime?>("RevokedAt")
                         .HasColumnType("timestamp with time zone");
-
-                    b.Property<int>("Scope")
-                        .HasColumnType("integer");
 
                     b.Property<string>("TokenHash")
                         .IsRequired()
@@ -2056,6 +2049,19 @@ namespace ILD.Data.Migrations
                     b.ToTable("WorkItemStatusReasons");
                 });
 
+            modelBuilder.Entity("ILD.Data.Entities.ActorSelectedWorkItem", b =>
+                {
+                    b.HasOne("ILD.Data.Entities.ChatSession", null)
+                        .WithMany()
+                        .HasForeignKey("ChatSessionId")
+                        .OnDelete(DeleteBehavior.Cascade);
+
+                    b.HasOne("ILD.Data.Entities.ExternalAgentGrant", null)
+                        .WithMany()
+                        .HasForeignKey("ExternalAgentGrantId")
+                        .OnDelete(DeleteBehavior.Cascade);
+                });
+
             modelBuilder.Entity("ILD.Data.Entities.AdapterSessionSnapshot", b =>
                 {
                     b.HasOne("ILD.Data.Entities.ChatSession", "ChatSession")
@@ -2093,15 +2099,6 @@ namespace ILD.Data.Migrations
                     b.Navigation("AiProvider");
                 });
 
-            modelBuilder.Entity("ILD.Data.Entities.ChatControlledWorkItem", b =>
-                {
-                    b.HasOne("ILD.Data.Entities.ChatSession", null)
-                        .WithMany()
-                        .HasForeignKey("ChatSessionId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
-                });
-
             modelBuilder.Entity("ILD.Data.Entities.ChatFollowedWorkItem", b =>
                 {
                     b.HasOne("ILD.Data.Entities.ChatSession", null)
@@ -2120,6 +2117,74 @@ namespace ILD.Data.Migrations
                         .IsRequired();
 
                     b.Navigation("ChatSession");
+                });
+
+            modelBuilder.Entity("ILD.Data.Entities.ChatSchedule", b =>
+                {
+                    b.OwnsOne("ILD.Data.Entities.ActorPermissions", "Permissions", b1 =>
+                        {
+                            b1.Property<Guid>("ChatScheduleId")
+                                .HasColumnType("uuid");
+
+                            b1.Property<string>("ActOnWorkItems")
+                                .IsRequired()
+                                .ValueGeneratedOnAdd()
+                                .HasMaxLength(8)
+                                .HasColumnType("character varying(8)")
+                                .HasDefaultValue("off");
+
+                            b1.Property<string>("AnswerRuns")
+                                .IsRequired()
+                                .ValueGeneratedOnAdd()
+                                .HasMaxLength(8)
+                                .HasColumnType("character varying(8)")
+                                .HasDefaultValue("off");
+
+                            b1.Property<string>("ChangeGlobalVariables")
+                                .IsRequired()
+                                .ValueGeneratedOnAdd()
+                                .HasMaxLength(8)
+                                .HasColumnType("character varying(8)")
+                                .HasDefaultValue("off");
+
+                            b1.Property<string>("ChangeLoopTemplates")
+                                .IsRequired()
+                                .ValueGeneratedOnAdd()
+                                .HasMaxLength(8)
+                                .HasColumnType("character varying(8)")
+                                .HasDefaultValue("off");
+
+                            b1.Property<string>("ControlRuns")
+                                .IsRequired()
+                                .ValueGeneratedOnAdd()
+                                .HasMaxLength(8)
+                                .HasColumnType("character varying(8)")
+                                .HasDefaultValue("off");
+
+                            b1.Property<string>("CreateWorkItems")
+                                .IsRequired()
+                                .ValueGeneratedOnAdd()
+                                .HasMaxLength(8)
+                                .HasColumnType("character varying(8)")
+                                .HasDefaultValue("off");
+
+                            b1.Property<string>("Scope")
+                                .IsRequired()
+                                .ValueGeneratedOnAdd()
+                                .HasMaxLength(8)
+                                .HasColumnType("character varying(8)")
+                                .HasDefaultValue("own");
+
+                            b1.HasKey("ChatScheduleId");
+
+                            b1.ToTable("ChatSchedules");
+
+                            b1.WithOwner()
+                                .HasForeignKey("ChatScheduleId");
+                        });
+
+                    b.Navigation("Permissions")
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("ILD.Data.Entities.ChatScheduleFiring", b =>
@@ -2144,6 +2209,71 @@ namespace ILD.Data.Migrations
                         .WithMany()
                         .HasForeignKey("ScheduleId")
                         .OnDelete(DeleteBehavior.SetNull);
+
+                    b.OwnsOne("ILD.Data.Entities.ActorPermissions", "Permissions", b1 =>
+                        {
+                            b1.Property<Guid>("ChatSessionId")
+                                .HasColumnType("uuid");
+
+                            b1.Property<string>("ActOnWorkItems")
+                                .IsRequired()
+                                .ValueGeneratedOnAdd()
+                                .HasMaxLength(8)
+                                .HasColumnType("character varying(8)")
+                                .HasDefaultValue("off");
+
+                            b1.Property<string>("AnswerRuns")
+                                .IsRequired()
+                                .ValueGeneratedOnAdd()
+                                .HasMaxLength(8)
+                                .HasColumnType("character varying(8)")
+                                .HasDefaultValue("off");
+
+                            b1.Property<string>("ChangeGlobalVariables")
+                                .IsRequired()
+                                .ValueGeneratedOnAdd()
+                                .HasMaxLength(8)
+                                .HasColumnType("character varying(8)")
+                                .HasDefaultValue("off");
+
+                            b1.Property<string>("ChangeLoopTemplates")
+                                .IsRequired()
+                                .ValueGeneratedOnAdd()
+                                .HasMaxLength(8)
+                                .HasColumnType("character varying(8)")
+                                .HasDefaultValue("off");
+
+                            b1.Property<string>("ControlRuns")
+                                .IsRequired()
+                                .ValueGeneratedOnAdd()
+                                .HasMaxLength(8)
+                                .HasColumnType("character varying(8)")
+                                .HasDefaultValue("off");
+
+                            b1.Property<string>("CreateWorkItems")
+                                .IsRequired()
+                                .ValueGeneratedOnAdd()
+                                .HasMaxLength(8)
+                                .HasColumnType("character varying(8)")
+                                .HasDefaultValue("off");
+
+                            b1.Property<string>("Scope")
+                                .IsRequired()
+                                .ValueGeneratedOnAdd()
+                                .HasMaxLength(8)
+                                .HasColumnType("character varying(8)")
+                                .HasDefaultValue("own");
+
+                            b1.HasKey("ChatSessionId");
+
+                            b1.ToTable("ChatSessions");
+
+                            b1.WithOwner()
+                                .HasForeignKey("ChatSessionId");
+                        });
+
+                    b.Navigation("Permissions")
+                        .IsRequired();
 
                     b.Navigation("Schedule");
                 });
@@ -2196,6 +2326,74 @@ namespace ILD.Data.Migrations
                         .OnDelete(DeleteBehavior.Cascade);
 
                     b.Navigation("LoopRun");
+                });
+
+            modelBuilder.Entity("ILD.Data.Entities.ExternalAgentGrant", b =>
+                {
+                    b.OwnsOne("ILD.Data.Entities.ActorPermissions", "Permissions", b1 =>
+                        {
+                            b1.Property<Guid>("ExternalAgentGrantId")
+                                .HasColumnType("uuid");
+
+                            b1.Property<string>("ActOnWorkItems")
+                                .IsRequired()
+                                .ValueGeneratedOnAdd()
+                                .HasMaxLength(8)
+                                .HasColumnType("character varying(8)")
+                                .HasDefaultValue("off");
+
+                            b1.Property<string>("AnswerRuns")
+                                .IsRequired()
+                                .ValueGeneratedOnAdd()
+                                .HasMaxLength(8)
+                                .HasColumnType("character varying(8)")
+                                .HasDefaultValue("off");
+
+                            b1.Property<string>("ChangeGlobalVariables")
+                                .IsRequired()
+                                .ValueGeneratedOnAdd()
+                                .HasMaxLength(8)
+                                .HasColumnType("character varying(8)")
+                                .HasDefaultValue("off");
+
+                            b1.Property<string>("ChangeLoopTemplates")
+                                .IsRequired()
+                                .ValueGeneratedOnAdd()
+                                .HasMaxLength(8)
+                                .HasColumnType("character varying(8)")
+                                .HasDefaultValue("off");
+
+                            b1.Property<string>("ControlRuns")
+                                .IsRequired()
+                                .ValueGeneratedOnAdd()
+                                .HasMaxLength(8)
+                                .HasColumnType("character varying(8)")
+                                .HasDefaultValue("off");
+
+                            b1.Property<string>("CreateWorkItems")
+                                .IsRequired()
+                                .ValueGeneratedOnAdd()
+                                .HasMaxLength(8)
+                                .HasColumnType("character varying(8)")
+                                .HasDefaultValue("off");
+
+                            b1.Property<string>("Scope")
+                                .IsRequired()
+                                .ValueGeneratedOnAdd()
+                                .HasMaxLength(8)
+                                .HasColumnType("character varying(8)")
+                                .HasDefaultValue("own");
+
+                            b1.HasKey("ExternalAgentGrantId");
+
+                            b1.ToTable("ExternalAgentGrants");
+
+                            b1.WithOwner()
+                                .HasForeignKey("ExternalAgentGrantId");
+                        });
+
+                    b.Navigation("Permissions")
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("ILD.Data.Entities.ExternalAgentGrantActivity", b =>

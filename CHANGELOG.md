@@ -18,6 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **AIs edit an item they created, or a run the item it works on when its Edit permission is Allow, directly; any other edit waits for you.**
 - **A work item's PR comments permission set to Ask makes each reply, resolve or comment an AI queues a request you approve or reject; approving releases it to the PR node's next visit rather than sending it at once, a rejected one is never sent, and changing the permission applies to what is already queued.**
 - **Work item and repository permissions can be set in a Permissions panel.**
+- **Chats and external-agent grants hold the same six permissions and a scope, each Off, Ask or Allow; a former Control grant no longer reads other items' conversation, preview, pull request, attachments or worktree.**
 - **A Needs you page lists every request waiting for you and every run parked for you, newest first and by repository, with one count in the header and on the phone tab bar; every request looks the same wherever it appears, and a browser notification arrives for each new one wherever the app is open.**
 
 ## [0.30.0] - 2026-12-12

@@ -157,8 +157,9 @@ public class WorktreePreviewServicePortReferenceTests : IDisposable
 
         // Hold that port so the second start is forced to draw a different one —
         // otherwise the ephemeral allocator could hand back the same number and this
-        // would pass without ever exercising the bug.
-        using var holdFirstPort = Listen(firstDepPort);
+        // would pass without ever exercising the bug. A test running beside this one may
+        // have taken the freed port first, which holds it just as well.
+        using var holdFirstPort = TryListen(firstDepPort);
 
         // Clear the first run's record so what is read back can only be the second run's.
         File.Delete(ObservedDepUrlPath);
@@ -341,11 +342,18 @@ public class WorktreePreviewServicePortReferenceTests : IDisposable
         return (await File.ReadAllTextAsync(ObservedDepUrlPath)).Trim();
     }
 
-    private static TcpListener Listen(int port)
+    private static TcpListener? TryListen(int port)
     {
         var listener = new TcpListener(IPAddress.Loopback, port);
-        listener.Start();
-        return listener;
+        try
+        {
+            listener.Start();
+            return listener;
+        }
+        catch (SocketException ex) when (ex.SocketErrorCode == SocketError.AddressAlreadyInUse)
+        {
+            return null;
+        }
     }
 
     /// <summary>
@@ -363,7 +371,7 @@ public class WorktreePreviewServicePortReferenceTests : IDisposable
             listener.Stop();
             return true;
         }
-        catch (SocketException)
+        catch (SocketException ex) when (ex.SocketErrorCode == SocketError.AddressAlreadyInUse)
         {
             return false;
         }

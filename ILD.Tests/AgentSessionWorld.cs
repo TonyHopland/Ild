@@ -24,15 +24,15 @@ internal sealed class AgentSessionWorld : IDisposable
 
     public static AgentCaller Chat(Guid id) => Caller(AgentTokenSource.Chat, id);
 
-    public static AgentCaller Grant(Guid id, ExternalAgentGrantScope scope = ExternalAgentGrantScope.Full)
-        => new(false, true, "grant", id, scope.ToString(), null);
+    public static AgentCaller Grant(Guid id)
+        => new(false, true, "grant", id, null);
 
-    public static AgentCaller Human(string name = "tester") => new(false, false, null, null, null, name);
+    public static AgentCaller Human(string name = "tester") => new(false, false, null, null, name);
 
-    public static AgentCaller AgentWithoutSession() => new(true, false, null, null, null, null);
+    public static AgentCaller AgentWithoutSession() => new(true, false, null, null, null);
 
     private static AgentCaller Caller(AgentTokenSource source, Guid id)
-        => new(true, false, source.ToString().ToLowerInvariant(), id, null, null);
+        => new(true, false, source.ToString().ToLowerInvariant(), id, null);
 
     public WorkItemView WorkItem(string id, Guid? run = null, Guid? chat = null, Guid? grant = null)
     {

@@ -36,9 +36,6 @@ public static class IldAuthentication
     /// <summary>The claim carrying the id of the run or chat the agent token was issued for.</summary>
     public const string SessionIdClaim = "ild:session-id";
 
-    /// <summary>The claim carrying the scope of a grant: <c>Full</c> or <c>ReadOnly</c>.</summary>
-    public const string GrantScopeClaim = "ild:grant-scope";
-
     /// <summary>
     /// Any authenticated caller, agent included. The opt-out from the user-only
     /// fallback: the agent API surface, plus the webhook routes whose external

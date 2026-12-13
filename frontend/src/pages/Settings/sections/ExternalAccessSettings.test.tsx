@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { MemoryRouter } from "react-router";
 import ExternalAccessSettings from "./ExternalAccessSettings";
 import { externalGrantService } from "../../../services/externalGrants";
+import { grantPermissionsFor } from "../../../utils/actorPermissions";
 import type { ExternalAgentGrant, ExternalAgentGrantDetail } from "../../../types";
 
 const inOneHour = () => new Date(Date.now() + 60 * 60_000).toISOString();
@@ -10,7 +11,7 @@ const inOneHour = () => new Date(Date.now() + 60 * 60_000).toISOString();
 const grant = (overrides: Partial<ExternalAgentGrant> = {}): ExternalAgentGrant => ({
   id: "g1",
   name: "Claude Code",
-  scope: "Full",
+  permissions: grantPermissionsFor("Full"),
   createdBy: "admin",
   createdAt: new Date().toISOString(),
   expiresAt: inOneHour(),
@@ -50,7 +51,7 @@ describe("Share access with an AI", () => {
     fireEvent.click(screen.getByRole("button", { name: "Create access" }));
 
     await screen.findByText("Access for Claude Code");
-    expect(create).toHaveBeenCalledWith("Claude Code", 1440, "Full");
+    expect(create).toHaveBeenCalledWith("Claude Code", 1440, grantPermissionsFor("Full"));
     expect(screen.getByText("ildg_abc123")).toBeTruthy();
     expect(screen.getByText(`${window.location.origin}/mcp`)).toBeTruthy();
     const instructions = screen.getByLabelText("Instructions for the AI") as HTMLTextAreaElement;
@@ -61,25 +62,32 @@ describe("Share access with an AI", () => {
   });
 
   test("offers control of work, says what it allows before it is picked, and creates with it", async () => {
-    const create = vi
-      .spyOn(externalGrantService, "create")
-      .mockResolvedValue({ grant: grant({ name: "Driver", scope: "Control" }), token: "ildg_ctl" });
+    const create = vi.spyOn(externalGrantService, "create").mockResolvedValue({
+      grant: grant({ name: "Driver", permissions: grantPermissionsFor("Control") }),
+      token: "ildg_ctl",
+    });
     renderPage();
 
-    expect(screen.queryByText(/answer its human-feedback questions/)).toBeNull();
+    expect(screen.queryByText(/answer their human-feedback questions/)).toBeNull();
     expect(screen.getByRole("option", { name: "Control of work" })).toBeTruthy();
     fireEvent.change(screen.getByLabelText("Rights"), { target: { value: "Control" } });
-    expect(screen.getByText(/answer its human-feedback questions/)).toBeTruthy();
+    expect(screen.getByText(/answer their human-feedback questions/)).toBeTruthy();
     expect(screen.getByText(/spends AI provider money/)).toBeTruthy();
 
     fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Driver" } });
     fireEvent.click(screen.getByRole("button", { name: "Create access" }));
     await screen.findByText("Access for Driver");
-    expect(create).toHaveBeenCalledWith("Driver", expect.any(Number), "Control");
+    expect(create).toHaveBeenCalledWith(
+      "Driver",
+      expect.any(Number),
+      grantPermissionsFor("Control"),
+    );
   });
 
   test("badges a Control grant on its row", async () => {
-    vi.spyOn(externalGrantService, "list").mockResolvedValue([grant({ scope: "Control" })]);
+    vi.spyOn(externalGrantService, "list").mockResolvedValue([
+      grant({ permissions: grantPermissionsFor("Control") }),
+    ]);
     renderPage();
 
     expect(await screen.findByText("control of work")).toBeTruthy();
@@ -185,11 +193,15 @@ describe("Share access with an AI", () => {
     const list = vi
       .spyOn(externalGrantService, "list")
       .mockResolvedValueOnce([
-        grant({ status: "revoked", revokedAt: new Date().toISOString(), scope: "Full" }),
+        grant({
+          status: "revoked",
+          revokedAt: new Date().toISOString(),
+          permissions: grantPermissionsFor("Full"),
+        }),
       ])
-      .mockResolvedValue([grant({ scope: "ReadOnly" })]);
+      .mockResolvedValue([grant({ permissions: grantPermissionsFor("ReadOnly") })]);
     const renew = vi.spyOn(externalGrantService, "renew").mockResolvedValue({
-      grant: grant({ scope: "ReadOnly" }),
+      grant: grant({ permissions: grantPermissionsFor("ReadOnly") }),
       token: "ildg_renewed",
     });
     renderPage();
@@ -203,7 +215,10 @@ describe("Share access with an AI", () => {
     fireEvent.click(within(dialog).getByRole("button", { name: "Renew and show new token" }));
 
     await screen.findByText("ildg_renewed");
-    expect(renew).toHaveBeenCalledWith("g1", { lifetimeMinutes: 10080, scope: "ReadOnly" });
+    expect(renew).toHaveBeenCalledWith("g1", {
+      lifetimeMinutes: 10080,
+      permissions: grantPermissionsFor("ReadOnly"),
+    });
     expect(screen.queryByRole("dialog")).toBeNull();
     await waitFor(() => expect(list).toHaveBeenCalledTimes(2));
     await waitFor(() => expect(screen.getByText("active")).toBeTruthy());

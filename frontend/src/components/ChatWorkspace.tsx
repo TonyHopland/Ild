@@ -26,6 +26,7 @@ import ChatTranscript from "./ChatTranscript";
 import { getOpenLoopDocument } from "../utils/openLoopDocument";
 import { byTranscriptOrder } from "../utils/transcriptOrder";
 import { setCurrentChatSessionId } from "../services/chatSessionStore";
+import { chatAllowsCreate, chatLevelOf, chatPermissionsFor } from "../utils/actorPermissions";
 import "./ChatBubble.css";
 
 // Stands in for the turn a message has just started, between posting it and the
@@ -507,8 +508,7 @@ export default function ChatWorkspace({
         ? {
             ...prev,
             tools: view.tools,
-            controlLevel: view.controlLevel,
-            allowCreateWorkItems: view.allowCreateWorkItems,
+            permissions: view.permissions,
             controlledItems: view.controlledItems,
             followedItems: view.followedItems,
             settingChanges: view.settingChanges,
@@ -786,9 +786,8 @@ export default function ChatWorkspace({
       const created = await chatService.start(
         providerId,
         Array.from(tools),
-        startLevel,
+        chatPermissionsFor(startLevel, startAllowCreate),
         startLevel === "OwnAndSelected" ? startItems.map((i) => i.workItemId) : [],
-        startAllowCreate,
       );
       // The chat exists now whatever became of this view, and the list outlives the
       // view. Starting a chat sends no inbox hint, and a chat with nothing in it yet
@@ -1070,7 +1069,7 @@ export default function ChatWorkspace({
   const title = session ? (history.find((c) => c.id === session.id)?.name ?? session.name) : null;
   // The open chat's own read when it has one, so a change shows before the list has been read again.
   const controlLevel = session
-    ? (session.controlLevel ?? history.find((c) => c.id === session.id)?.controlLevel ?? null)
+    ? chatLevelOf(session.permissions ?? history.find((c) => c.id === session.id)?.permissions)
     : null;
 
   const sidebar = sidebarShown && (
@@ -1118,14 +1117,20 @@ export default function ChatWorkspace({
           midChat
           disabled={settingsBusy.has(session.id)}
           tools={new Set(session.tools)}
-          level={session.controlLevel ?? "CreateAndPropose"}
-          allowCreate={session.allowCreateWorkItems ?? true}
+          level={chatLevelOf(session.permissions)}
+          allowCreate={chatAllowsCreate(session.permissions)}
           items={session.controlledItems ?? []}
           onToggleTool={(key) =>
             void changeSettings({ tools: Array.from(toggledTools(new Set(session.tools), key)) })
           }
-          onLevel={(level) => void changeSettings({ controlLevel: level })}
-          onAllowCreate={(allow) => void changeSettings({ allowCreateWorkItems: allow })}
+          onLevel={(level) =>
+            void changeSettings({
+              permissions: chatPermissionsFor(level, chatAllowsCreate(session.permissions)),
+            })
+          }
+          onAllowCreate={(allow) =>
+            void changeSettings({ permissions: { createWorkItems: allow ? "allow" : "off" } })
+          }
           onAdd={(item) => void changeSettings({ addWorkItemIds: [item.id] })}
           onRemove={(id) => void changeSettings({ removeWorkItemIds: [id] })}
           followed={session.followedItems ?? []}

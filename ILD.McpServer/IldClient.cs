@@ -5,8 +5,14 @@ using ModelContextProtocol;
 namespace ILD.McpServer;
 
 /// <summary>Where the server calls the ILD API, with which token, and for which run or chat.</summary>
-public sealed record IldClientOptions(string ApiUrl, string ApiToken, string? LoopRunId, string? ChatSessionId = null, string? WorkItemId = null, bool ConcealApiUrl = false, bool ChatControlTools = false)
+public sealed record IldClientOptions(string ApiUrl, string ApiToken, string? LoopRunId, string? ChatSessionId = null, string? WorkItemId = null, bool ConcealApiUrl = false)
 {
+    /// <summary>The comma-separated groups of control and follow tools a chat turn lists (<see cref="ExternalAgentTools.AllGroups"/>); empty when it lists none.</summary>
+    public string ChatControlGroups { get; init; } = string.Empty;
+
+    /// <summary>Whether the chat turn lists any control or follow tool.</summary>
+    public bool ChatControlTools => ChatControlGroups.Length > 0;
+
     /// <summary>Names a JSON object holding the settings, for an agent CLI that cannot set a server's environment.</summary>
     public const string EnvFileVariable = "ILD_MCP_ENV_FILE";
 
@@ -33,13 +39,22 @@ public sealed record IldClientOptions(string ApiUrl, string ApiToken, string? Lo
     }
 
     private static IldClientOptions FromSettings(Func<string, string?> get)
-        => new(
+    {
+        var groups = string.IsNullOrEmpty(get("ILD_CHAT_SESSION_ID")) ? [] : GroupsOf(get("ILD_CHAT_CONTROL_TOOLS"));
+        return new(
             get("ILD_API_URL") ?? DefaultApiUrl,
             get("ILD_API_TOKEN") ?? "",
             get("ILD_LOOP_RUN_ID"),
             get("ILD_CHAT_SESSION_ID"),
-            get("ILD_WORK_ITEM_ID"),
-            ChatControlTools: get("ILD_CHAT_CONTROL_TOOLS") == "1" && !string.IsNullOrEmpty(get("ILD_CHAT_SESSION_ID")));
+            get("ILD_WORK_ITEM_ID"))
+        {
+            ChatControlGroups = string.Join(',', groups),
+        };
+    }
+
+    /// <summary>The comma-separated group names, of which only the known ones count.</summary>
+    private static HashSet<string> GroupsOf(string? value)
+        => [.. (value ?? string.Empty).Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Where(ExternalAgentTools.AllGroups.Contains)];
 
     private static Dictionary<string, string>? ReadSettingsFile(string path, out string problem)
     {

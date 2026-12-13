@@ -1,3 +1,4 @@
+using ILD.Data.Entities;
 using ILD.Data.DTOs;
 using ILD.Data.Enums;
 
@@ -58,8 +59,8 @@ public interface IChatService
     Task<bool> SetFavoriteAsync(string userId, Guid sessionId, bool favorite, CancellationToken ct = default);
 
     /// <summary>
-    /// Start a new chat session for the user. The provider is fixed for its life; the tools, the
-    /// control level and the controlled list can be changed with <see cref="UpdateSettingsAsync"/>. A user may hold many retained chats (ADR-0013), so this no longer
+    /// Start a new chat session for the user, with the permissions of a new chat. The provider is fixed for its life; the tools, the
+    /// permissions and the selected list can be changed with <see cref="UpdateSettingsAsync"/>. A user may hold many retained chats (ADR-0013), so this no longer
     /// rejects a second session. Throws <see cref="InvalidOperationException"/>
     /// when the provider is unknown or no adapter handles the provider type.
     /// Null <paramref name="tools"/> means the provider's default tools.
@@ -67,20 +68,23 @@ public interface IChatService
     Task<ChatSessionView> StartAsync(string userId, Guid aiProviderId, IReadOnlyList<string>? tools, CancellationToken ct = default);
 
     /// <summary>
-    /// As above, at <paramref name="controlLevel"/>, with <paramref name="controlledWorkItemIds"/> on the
-    /// controlled list, and allowed to create work items when <paramref name="allowCreateWorkItems"/>.
-    /// Throws <see cref="InvalidOperationException"/> for an unknown level or a work item that does not exist.
+    /// As above, with <paramref name="permissions"/> and <paramref name="selectedWorkItemIds"/> on the
+    /// selected list.
+    /// Throws <see cref="InvalidOperationException"/> for a work item that does not exist.
     /// </summary>
-    Task<ChatSessionView> StartAsync(string userId, Guid aiProviderId, IReadOnlyList<string>? tools, ChatControlLevel controlLevel, IReadOnlyList<string>? controlledWorkItemIds, bool allowCreateWorkItems, CancellationToken ct = default);
+    Task<ChatSessionView> StartAsync(string userId, Guid aiProviderId, IReadOnlyList<string>? tools, ActorPermissions permissions, IReadOnlyList<string>? selectedWorkItemIds, CancellationToken ct = default);
 
     /// <summary>
-    /// Change one of the user's chat's settings mid-chat; a null part is left alone. The level, the list and whether the chat
-    /// may create work items are written straight to the chat's rows and hold from the next check, also for a turn already running; a change of
+    /// Change one of the user's chat's settings mid-chat; a null part is left alone. The permissions, the scope and the selected list
+    /// are written straight to the chat's rows and hold from the next check, also for a turn already running; a change of
     /// tools holds from the next turn. Each change is recorded as a line in the transcript, and the owner's inbox is
     /// hinted. Returns false when the chat is not the user's or does not exist; throws
-    /// <see cref="InvalidOperationException"/> for an unknown level or a work item to add that does not exist.
+    /// <see cref="InvalidOperationException"/> for an unknown state or scope or a work item to add that does not exist.
     /// </summary>
     Task<bool> UpdateSettingsAsync(string userId, Guid sessionId, ChatSettingsUpdate update, CancellationToken ct = default);
+
+    /// <summary>The chat's permissions, scope and selected list, or null when it is not the user's or does not exist.</summary>
+    Task<ActorPermissionsView?> GetPermissionsAsync(string userId, Guid sessionId, CancellationToken ct = default);
 
     /// <summary>
     /// Run one turn: append the user message, invoke the bound adapter session
@@ -143,11 +147,10 @@ public interface IChatService
 }
 
 /// <summary>
-/// A change to a chat's settings. A null part is left alone; the work items to add and remove edit the controlled list.
+/// A change to a chat's settings. A null part is left alone; the work items to add and remove edit the selected list.
 /// </summary>
 public sealed record ChatSettingsUpdate(
-    ChatControlLevel? Level = null,
+    ActorPermissionsPatch? Permissions = null,
     IReadOnlyList<string>? Tools = null,
     IReadOnlyList<string>? AddWorkItemIds = null,
-    IReadOnlyList<string>? RemoveWorkItemIds = null,
-    bool? AllowCreateWorkItems = null);
+    IReadOnlyList<string>? RemoveWorkItemIds = null);

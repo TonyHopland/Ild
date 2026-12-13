@@ -188,8 +188,8 @@ function WorkItemPicker({
 }
 
 /**
- * The chat's settings: tool groups, control level, whether it may create work items and, at level 2,
- * the controlled list. Shown on the start form and, with the changes applied one by one, in the open chat.
+ * The chat's settings: tool groups, the control level preset, whether it may create work items and, at the selected level,
+ * the selected list. Shown on the start form and, with the changes applied one by one, in the open chat.
  */
 export default function ChatSettings({
   tools,

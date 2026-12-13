@@ -59,7 +59,7 @@ public class AgentPrReviewApiTests
         }
 
         public Task<RemotePrWriteResult> ReplyAsync(
-            string workItemId, string commentId, string body, Guid? callerRunId, Guid? callerChatSessionId = null)
+            string workItemId, string commentId, string body, Guid? callerRunId, Guid? callerChatSessionId = null, bool askFirst = false, Guid? callerGrantId = null)
         {
             WorkItemId = workItemId;
             CommentId = commentId;
@@ -70,7 +70,7 @@ public class AgentPrReviewApiTests
         }
 
         public Task<RemotePrWriteResult> ResolveAsync(
-            string workItemId, string threadId, Guid? callerRunId, Guid? callerChatSessionId = null)
+            string workItemId, string threadId, Guid? callerRunId, Guid? callerChatSessionId = null, bool askFirst = false, Guid? callerGrantId = null)
         {
             WorkItemId = workItemId;
             ThreadId = threadId;
@@ -80,7 +80,7 @@ public class AgentPrReviewApiTests
         }
 
         public Task<RemotePrWriteResult> CommentAsync(
-            string workItemId, string body, Guid? callerRunId, Guid? callerChatSessionId = null)
+            string workItemId, string body, Guid? callerRunId, Guid? callerChatSessionId = null, bool askFirst = false, Guid? callerGrantId = null)
         {
             WorkItemId = workItemId;
             Body = body;
@@ -92,7 +92,7 @@ public class AgentPrReviewApiTests
         public bool Resolved { get; private set; }
 
         public Task<RemotePrWriteResult> CloseAsync(
-            string workItemId, string commentId, bool resolve, Guid? callerRunId, Guid? callerChatSessionId = null)
+            string workItemId, string commentId, bool resolve, Guid? callerRunId, Guid? callerChatSessionId = null, bool askFirst = false, Guid? callerGrantId = null)
         {
             WorkItemId = workItemId;
             CommentId = commentId;
@@ -103,7 +103,7 @@ public class AgentPrReviewApiTests
         }
 
         public Task<RemotePrWriteResult> WithdrawAsync(
-            string workItemId, string writeId, Guid? callerRunId, Guid? callerChatSessionId)
+            string workItemId, string writeId, Guid? callerRunId, Guid? callerChatSessionId, Guid? callerGrantId = null)
         {
             WorkItemId = workItemId;
             WriteId = writeId;
@@ -113,7 +113,7 @@ public class AgentPrReviewApiTests
             return Task.FromResult(Withdrawn);
         }
 
-        public Task<PrQueuedWritesView> ListQueuedAsync(string workItemId, Guid? callerRunId, Guid? callerChatSessionId)
+        public Task<PrQueuedWritesView> ListQueuedAsync(string workItemId, Guid? callerRunId, Guid? callerChatSessionId, Guid? callerGrantId = null)
         {
             WorkItemId = workItemId;
             CallerRunId = callerRunId;
@@ -412,6 +412,16 @@ public class AgentPrReviewApiTests
         var client = await factory.CreateAuthenticatedClientAsync();
         var workItemId = await SeedWorkItemAsync(factory, client);
         var chat = Guid.NewGuid();
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            db.ChatSessions.Add(new ChatSession
+            {
+                Id = chat, UserId = "alice", AiProviderId = Guid.NewGuid(), ProviderType = "claude-code",
+                ToolAllowlistCsv = "ild", ScratchPath = "/tmp/ild-test-pr-review", CreatedAt = DateTime.UtcNow,
+            });
+            await db.SaveChangesAsync(TestContext.Current.CancellationToken);
+        }
 
         var request = new HttpRequestMessage(HttpMethod.Post, $"/api/v1/agent/workitems/{workItemId}/pr-review/reply")
         {

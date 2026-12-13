@@ -1,3 +1,4 @@
+using ILD.Data.Entities;
 using ILD.Data.Enums;
 
 namespace ILD.Data.DTOs;
@@ -23,6 +24,9 @@ public sealed class ChatScheduleRequest
     public List<Guid>? RepositoryIds { get; set; }
 
     public bool ContinueSession { get; set; }
+
+    /// <summary>What each chat the schedule starts may do; null leaves a schedule's as it is, and a new one starts with everything off.</summary>
+    public ActorPermissions? Permissions { get; set; }
 }
 
 /// <summary>
@@ -43,7 +47,8 @@ public sealed record ChatScheduleView(
     bool ContinueSession,
     DateTime? NextFireAt,
     ChatScheduleFiringView? LastFiring,
-    Guid? LatestChatSessionId);
+    Guid? LatestChatSessionId,
+    ActorPermissions? Permissions = null);
 
 /// <summary>One firing; <paramref name="Reason"/> says why it was skipped or failed.</summary>
 public sealed record ChatScheduleFiringView(

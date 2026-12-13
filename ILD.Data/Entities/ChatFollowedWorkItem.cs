@@ -17,7 +17,7 @@ public class ChatFollowedWorkItem
     public Guid ChatSessionId { get; set; }
 
     [Required]
-    [MaxLength(ChatControlledWorkItem.MaxWorkItemIdLength)]
+    [MaxLength(ActorSelectedWorkItem.MaxWorkItemIdLength)]
     public string WorkItemId { get; set; } = string.Empty;
 
     public DateTime FollowedAt { get; set; }

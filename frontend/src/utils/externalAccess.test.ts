@@ -28,9 +28,9 @@ describe("buildAccessInstructions", () => {
 
   test("says a Control grant can start and reorder work and a Full one cannot", () => {
     expect(buildAccessInstructions({ ...access, scope: "Control" })).toContain(
-      "start, queue or reorder any work item",
+      "start, queue or reorder work items",
     );
-    expect(buildAccessInstructions(access)).toContain("cannot start work");
+    expect(buildAccessInstructions(access)).toContain("cannot start work yourself");
   });
 
   test("says a Control grant's answers never refill the AI step budget", () => {
@@ -44,11 +44,9 @@ describe("buildAccessInstructions", () => {
       expect(buildAccessInstructions({ ...access, scope })).toContain("wait_for_workitem_changes");
   });
 
-  test("says a Control grant can read the worktree, review and CI of any item", () => {
-    const control = buildAccessInstructions({ ...access, scope: "Control" });
-    expect(control).toContain("get_worktree_diff");
-    expect(control).toContain("pr.failedChecks");
-    expect(buildAccessInstructions(access)).not.toContain("get_worktree_diff");
+  test("never offers any grant a worktree read", () => {
+    for (const scope of ["ReadOnly", "Full", "Control"] as const)
+      expect(buildAccessInstructions({ ...access, scope })).not.toContain("get_worktree_diff");
   });
 });
 

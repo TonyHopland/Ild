@@ -228,7 +228,7 @@ public class AgentAttachmentApiTests(SharedApiFactory factory) : IClassFixture<S
         var id = await RunCreatedItemAsync(runToken);
         var otherRunToken = RunToken(await SeedRunAsync());
         var chatToken = factory.Services.IssueAgentToken(AgentTokenSource.Chat, Guid.NewGuid());
-        var grant = await human.PostAsJsonAsync("/api/v1/external-grants", new { name = "attach", lifetimeMinutes = 60, scope = "Full" }, Ct);
+        var grant = await human.PostAsJsonAsync("/api/v1/external-grants", new { name = "attach", lifetimeMinutes = 60, permissions = GrantPresets.Of("Full") }, Ct);
         var grantToken = JsonDocument.Parse(await grant.Content.ReadAsStringAsync(Ct)).RootElement.GetProperty("token").GetString()!;
 
         foreach (var token in new[] { otherRunToken, chatToken, grantToken })

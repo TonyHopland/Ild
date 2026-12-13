@@ -49,12 +49,14 @@ public sealed class RequestTests : IDisposable
     private Task<RequestCreateResult> AskOpenPrAsync(Guid run)
         => AskAsync(RequestKinds.OpenPr, new RequestPayloads.OpenPr(run, "b", "main", "t", "d").ToJson(), requester: run);
 
-    private async Task<Guid> SeedGrantAsync()
+    private async Task<Guid> SeedGrantAsync(ActorScope scope = ActorScope.Own)
     {
+        var permissions = AgentSessions.FullGrant();
+        permissions.Scope = scope;
         var grant = new ExternalAgentGrant
         {
             Id = Guid.NewGuid(), Name = "ext", TokenHash = Guid.NewGuid().ToString(), CreatedBy = "ada", CreatedAt = DateTime.UtcNow,
-            ExpiresAt = DateTime.UtcNow.AddDays(1), Scope = ExternalAgentGrantScope.Full,
+            ExpiresAt = DateTime.UtcNow.AddDays(1), Permissions = permissions,
         };
         _db.Context.ExternalAgentGrants.Add(grant);
         await _db.Context.SaveChangesAsync(Ct);
@@ -383,11 +385,9 @@ public sealed class RequestTests : IDisposable
     private AgentController AgentAs(AgentTokenSource source, Guid id)
     {
         var sessions = AgentSessions.Resolver(_db, _manager.Object);
-        var control = new Mock<IWorkControlPolicy>();
-        control.Setup(c => c.AuthorizeAsync(It.IsAny<AgentCaller>(), It.IsAny<string>())).ReturnsAsync(WorkControlDecision.Allow(TestActors.Human));
         var controller = new AgentController(
             _manager.Object, new Mock<ILoopTemplateManager>().Object, _db.LoopRuns, _db.Context, new Mock<IWorkItemPreview>().Object,
-            new Mock<IChatLoopScratchpad>().Object, new Mock<IChatNotifier>().Object, sessions, control.Object);
+            new Mock<IChatLoopScratchpad>().Object, new Mock<IChatNotifier>().Object, sessions, AgentSessions.Actors(_db, _manager.Object));
         controller.ControllerContext = new ControllerContext
         {
             HttpContext = new Microsoft.AspNetCore.Http.DefaultHttpContext { User = AgentTokenTestExtensions.AgentPrincipal(source, id) },
@@ -430,15 +430,16 @@ public sealed class RequestTests : IDisposable
     public async Task A_merge_call_under_Ask_creates_a_request_pinned_to_the_head_and_merges_nothing()
     {
         var run = await SeedRunAsync();
+        var grant = await SeedGrantAsync(ActorScope.All);
         ItemWith(WorkItemPermissionState.Ask, WorkItemPermissionState.Ask, run);
         _manager.Setup(m => m.ReadPullRequestHeadAsync(Item)).ReturnsAsync(new PullRequestHeadRead("https://example.test/pr/1", "abc", null));
-        var result = await AgentAs(AgentTokenSource.Run, run).MergePullRequest(Item, _service);
+        var result = await AgentAs(AgentTokenSource.Grant, grant).MergePullRequest(Item, _service);
 
         var accepted = Assert.IsAssignableFrom<ObjectResult>(result);
         Assert.Equal(202, accepted.StatusCode);
         Assert.Contains("request created", Json(accepted.Value).GetProperty("note").GetString());
         var stored = Assert.Single(await _store.ListAsync(new RequestQuery(Item, Kind: RequestKinds.Merge), Ct));
-        Assert.Equal(("abc", RequesterKinds.Run, run), (stored.Snapshot, stored.RequesterKind, stored.RequesterId));
+        Assert.Equal(("abc", RequesterKinds.Grant, grant), (stored.Snapshot, stored.RequesterKind, stored.RequesterId));
         Assert.Equal("abc", RequestPayloads.Merge.Read(stored.Payload).HeadSha);
         _manager.Verify(m => m.MergeGreenPullRequestAsync(It.IsAny<WorkItemActor>(), It.IsAny<string>(), It.IsAny<bool>()), Times.Never);
     }
@@ -447,10 +448,11 @@ public sealed class RequestTests : IDisposable
     public async Task A_merge_call_under_Allow_merges_at_once_and_creates_no_request()
     {
         var run = await SeedRunAsync();
+        var grant = await SeedGrantAsync(ActorScope.All);
         ItemWith(WorkItemPermissionState.Allow, WorkItemPermissionState.Ask, run);
         _manager.Setup(m => m.MergeGreenPullRequestAsync(It.IsAny<WorkItemActor>(), Item, true)).ReturnsAsync(new MergePullRequestResult(true, null, true, null));
 
-        var result = await AgentAs(AgentTokenSource.Run, run).MergePullRequest(Item, _service);
+        var result = await AgentAs(AgentTokenSource.Grant, grant).MergePullRequest(Item, _service);
 
         Assert.IsType<OkObjectResult>(result);
         Assert.Empty(await _store.ListAsync(new RequestQuery(Item), Ct));
@@ -460,9 +462,10 @@ public sealed class RequestTests : IDisposable
     public async Task A_merge_call_under_Ask_keeps_the_refusal_of_a_run_that_is_not_parked_on_its_pull_request()
     {
         var run = await SeedRunAsync(HumanFeedbackReasons.OpenPrAwaitingApproval);
+        var grant = await SeedGrantAsync(ActorScope.All);
         ItemWith(WorkItemPermissionState.Ask, WorkItemPermissionState.Ask, run);
 
-        var result = await AgentAs(AgentTokenSource.Run, run).MergePullRequest(Item, _service);
+        var result = await AgentAs(AgentTokenSource.Grant, grant).MergePullRequest(Item, _service);
 
         Assert.Equal(409, Assert.IsAssignableFrom<ObjectResult>(result).StatusCode);
         Assert.Empty(await _store.ListAsync(new RequestQuery(Item), Ct));
@@ -486,5 +489,93 @@ public sealed class RequestTests : IDisposable
         Assert.Equal(201, asked.StatusCode);
         Assert.Single(await _store.ListAsync(new RequestQuery(Item, State: RequestStates.Pending), Ct));
         _tracker.Verify(t => t.CommentAsync(It.IsAny<Guid?>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    // ---- the two kinds an actor's Ask makes: create a work item, control a run ----
+
+    [Fact]
+    public async Task Approving_a_create_request_creates_the_work_item_in_the_backlog_for_the_one_who_asked()
+    {
+        var repository = Guid.NewGuid();
+        var chat = Guid.NewGuid();
+        var created = (await AskAsync(RequestKinds.CreateWorkItem,
+            new RequestPayloads.CreateWorkItem("Fix it", "Details", repository, ["bug"], null, null, null, false, null).ToJson(), RequesterKinds.Chat, chat, workItem: Item)).Request!;
+        _manager.Setup(m => m.CreateWorkItemAsync(It.IsAny<WorkItemActor>(), "Fix it", "Details", repository, null, true, It.IsAny<IEnumerable<string>?>(),
+            chat, null, null, null, false, null, null)).ReturnsAsync("WI-9");
+
+        var decision = await _service.ApproveAsync(created.Id, TestActors.Human, Ct);
+
+        Assert.Equal(RequestDecisionOutcome.Approved, decision.Outcome);
+        Assert.Equal("Created work item WI-9", decision.Request!.Outcome);
+    }
+
+    [Fact]
+    public async Task Approving_a_queue_request_moves_the_work_item_into_the_queue_as_the_person()
+    {
+        var created = (await AskAsync(RequestKinds.ControlRun, new RequestPayloads.ControlRun(RequestPayloads.ControlRunActions.Queue, null, null, null).ToJson(), RequesterKinds.Grant)).Request!;
+        _manager.Setup(m => m.MoveAsync(It.IsAny<WorkItemActor>(), Item, RemoteWorkItemStatus.WorkQueue)).ReturnsAsync(true);
+
+        var decision = await _service.ApproveAsync(created.Id, TestActors.Human, Ct);
+
+        Assert.Equal(RequestDecisionOutcome.Approved, decision.Outcome);
+        _manager.Verify(m => m.MoveAsync(It.Is<WorkItemActor>(a => a.Username == TestActors.Human.Username), Item, RemoteWorkItemStatus.WorkQueue), Times.Once);
+    }
+
+    [Fact]
+    public async Task Approving_a_start_request_starts_the_work_item_through_run_control()
+    {
+        var runControl = new Mock<IRunControl>();
+        runControl.Setup(r => r.StartAsync(It.IsAny<WorkItemActor>(), Item, It.IsAny<CancellationToken>())).ReturnsAsync(RunControlOutcome.Done);
+        var services = new ServiceCollection().AddSingleton(runControl.Object).BuildServiceProvider();
+        var service = new RequestService(
+            _store, _events, _manager.Object, _tracker.Object, new Mock<IGlobalVariableStore>().Object, new Mock<ILoopTemplateManager>().Object, new Mock<ILoopRunStore>().Object, services: services);
+        var created = (await AskAsync(RequestKinds.ControlRun, new RequestPayloads.ControlRun(RequestPayloads.ControlRunActions.Start, null, null, null).ToJson(), RequesterKinds.Chat)).Request!;
+
+        var decision = await service.ApproveAsync(created.Id, TestActors.Human, Ct);
+
+        Assert.Equal(RequestDecisionOutcome.Approved, decision.Outcome);
+        runControl.Verify(r => r.StartAsync(It.IsAny<WorkItemActor>(), Item, It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task A_control_request_the_run_refuses_is_not_approved_and_says_why()
+    {
+        var runControl = new Mock<IRunControl>();
+        runControl.Setup(r => r.StartAsync(It.IsAny<WorkItemActor>(), Item, It.IsAny<CancellationToken>())).ReturnsAsync(RunControlOutcome.Refused("Not ready."));
+        var services = new ServiceCollection().AddSingleton(runControl.Object).BuildServiceProvider();
+        var service = new RequestService(
+            _store, _events, _manager.Object, _tracker.Object, new Mock<IGlobalVariableStore>().Object, new Mock<ILoopTemplateManager>().Object, new Mock<ILoopRunStore>().Object, services: services);
+        var created = (await AskAsync(RequestKinds.ControlRun, new RequestPayloads.ControlRun(RequestPayloads.ControlRunActions.Start, null, null, null).ToJson(), RequesterKinds.Chat)).Request!;
+
+        var decision = await service.ApproveAsync(created.Id, TestActors.Human, Ct);
+
+        Assert.NotEqual(RequestDecisionOutcome.Approved, decision.Outcome);
+        Assert.Contains("Not ready.", decision.Request?.Outcome ?? decision.Error ?? string.Empty);
+    }
+
+    [Fact]
+    public async Task A_create_request_whose_dependency_cannot_be_added_still_finishes_with_the_item_created_once()
+    {
+        var repository = Guid.NewGuid();
+        var created = (await AskAsync(RequestKinds.CreateWorkItem,
+            new RequestPayloads.CreateWorkItem("Fix it", "Details", repository, null, ["WI-5", "WI-6", "WI-7"], null, null, false, null).ToJson(), RequesterKinds.Chat, Guid.NewGuid())).Request!;
+        _manager.Setup(m => m.CreateWorkItemAsync(It.IsAny<WorkItemActor>(), "Fix it", "Details", repository, null, true, It.IsAny<IEnumerable<string>?>(),
+            It.IsAny<Guid?>(), null, null, null, false, null, null)).ReturnsAsync("WI-9");
+        _manager.Setup(m => m.AddDependencyAsync(It.IsAny<WorkItemActor>(), "WI-9", "WI-5")).ReturnsAsync(false);
+        _manager.Setup(m => m.AddDependencyAsync(It.IsAny<WorkItemActor>(), "WI-9", "WI-6")).ThrowsAsync(new HttpRequestException("down"));
+        _manager.Setup(m => m.AddDependencyAsync(It.IsAny<WorkItemActor>(), "WI-9", "WI-7")).ReturnsAsync(true);
+
+        var decision = await _service.ApproveAsync(created.Id, TestActors.Human, Ct);
+        var again = await _service.ApproveAsync(created.Id, TestActors.Human, Ct);
+
+        Assert.Equal(RequestDecisionOutcome.Approved, decision.Outcome);
+        Assert.NotEqual(RequestStates.Pending, decision.Request!.State);
+        Assert.Contains("Created work item WI-9", decision.Request.Outcome);
+        Assert.Contains("WI-5", decision.Request.Outcome);
+        Assert.Contains("WI-6", decision.Request.Outcome);
+        Assert.DoesNotContain("WI-7", decision.Request.Outcome);
+        Assert.NotEqual(RequestDecisionOutcome.Approved, again.Outcome);
+        _manager.Verify(m => m.CreateWorkItemAsync(It.IsAny<WorkItemActor>(), "Fix it", "Details", repository, null, true, It.IsAny<IEnumerable<string>?>(),
+            It.IsAny<Guid?>(), null, null, null, false, null, null), Times.Once);
     }
 }

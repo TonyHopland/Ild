@@ -1,0 +1,127 @@
+using ILD.Core.Services.Interfaces;
+using ILD.Core.Services.Remote;
+using ILD.Data;
+using ILD.Data.Entities;
+using ILD.Data.Enums;
+using Microsoft.EntityFrameworkCore;
+
+namespace ILD.Core.Services.Implementations;
+
+/// <inheritdoc />
+public sealed class ActorPolicy : IActorPolicy
+{
+    private readonly AppDbContext _db;
+    private readonly IAgentSessionResolver _sessions;
+    private readonly IWorkItemManager _workItems;
+
+    public ActorPolicy(AppDbContext db, IAgentSessionResolver sessions, IWorkItemManager workItems)
+    {
+        _db = db;
+        _sessions = sessions;
+        _workItems = workItems;
+    }
+
+    public async Task<ActorDecision> DecideAsync(AgentCaller caller, ActorAction action, string workItemId)
+        => await _workItems.GetWorkItemAsync(workItemId) is { } item
+            ? await DecideAsync(caller, action, item)
+            : caller.ChatSessionId is null && caller.GrantId is null
+                ? ActorDecision.NotAnActor
+                : ActorDecision.Refuse(404, $"Work item not found: {workItemId}");
+
+    public async Task<ActorDecision> DecideAsync(AgentCaller caller, ActorAction action, WorkItemView? item = null)
+    {
+        if (await PermissionsOfAsync(caller) is not { } permissions)
+            return caller.ChatSessionId is null && caller.GrantId is null
+                ? ActorDecision.NotAnActor
+                : ActorDecision.Refuse(403, caller.GrantId is null ? "This chat no longer exists." : "This grant no longer exists.");
+
+        var state = StateOf(permissions, action);
+        if (state == ActorPermissionState.Off)
+            return ActorDecision.Refuse(403, OffMessage(action));
+
+        var actor = IsControl(action) ? await ControlActorAsync(caller) : null;
+        if (item is null)
+            return state == ActorPermissionState.Ask ? Decision(ActorDecisionKind.Request, actor) : Decision(ActorDecisionKind.Act, actor);
+
+        if (state == ActorPermissionState.Ask || !await InScopeAsync(caller, permissions, item))
+            return Decision(ActorDecisionKind.Request, actor);
+
+        return Decision(ItemAllows(action, item, caller) ? ActorDecisionKind.Act : ActorDecisionKind.Request, actor);
+    }
+
+    public async Task<ActorPermissions?> PermissionsOfAsync(AgentCaller caller)
+    {
+        // Read afresh each time and never tracked, so an operator's change is seen by the very next check.
+        if (caller.ChatSessionId is { } chat)
+            return await _db.ChatSessions.AsNoTracking().Where(c => c.Id == chat).Select(c => c.Permissions).FirstOrDefaultAsync();
+        if (caller.GrantId is { } grant)
+            return await _db.ExternalAgentGrants.AsNoTracking().Where(g => g.Id == grant).Select(g => g.Permissions).FirstOrDefaultAsync();
+        return null;
+    }
+
+    public async Task<bool> InScopeAsync(AgentCaller caller, ActorPermissions permissions, WorkItemView item)
+    {
+        if (permissions.Scope == ActorScope.All)
+            return true;
+        if (_sessions.Owns(caller, item))
+            return true;
+        if (permissions.Scope != ActorScope.Selected)
+            return false;
+        if (caller.ChatSessionId is { } chat)
+            return await _db.ActorSelectedWorkItems.AsNoTracking().AnyAsync(i => i.ChatSessionId == chat && i.WorkItemId == item.Id);
+        return caller.GrantId is { } grant
+            && await _db.ActorSelectedWorkItems.AsNoTracking().AnyAsync(i => i.ExternalAgentGrantId == grant && i.WorkItemId == item.Id);
+    }
+
+    private static ActorPermissionState StateOf(ActorPermissions permissions, ActorAction action) => action switch
+    {
+        ActorAction.CreateWorkItem => permissions.CreateWorkItems,
+        ActorAction.ControlRuns => permissions.ControlRuns,
+        ActorAction.AnswerRun => permissions.AnswerRuns,
+        ActorAction.ChangeGlobalVariable => permissions.ChangeGlobalVariables,
+        ActorAction.ChangeLoopTemplate => permissions.ChangeLoopTemplates,
+        _ => permissions.ActOnWorkItems,
+    };
+
+    private static bool IsControl(ActorAction action) => action is ActorAction.ControlRuns or ActorAction.AnswerRun or ActorAction.Merge;
+
+    /// <summary>
+    /// Whether the item's own permission lets the actor act without asking: an edit of an item the actor created always does
+    /// (ADR-0022); a missing permission block reads as the defaults of ADR-0047. Actions with no item permission act.
+    /// </summary>
+    private bool ItemAllows(ActorAction action, WorkItemView item, AgentCaller caller)
+    {
+        var permissions = item.Permissions;
+        var state = action switch
+        {
+            ActorAction.Edit => _sessions.Owns(caller, item) ? RemoteWorkItemPermissionState.Allow : permissions?.Edit ?? RemoteWorkItemPermissionState.Ask,
+            ActorAction.Merge => permissions?.Merge ?? RemoteWorkItemPermissionState.Ask,
+            ActorAction.PrComment => permissions?.PrComments ?? RemoteWorkItemPermissionState.Allow,
+            ActorAction.IssueComment => permissions?.IssueComments ?? RemoteWorkItemPermissionState.Ask,
+            _ => RemoteWorkItemPermissionState.Allow,
+        };
+        return state == RemoteWorkItemPermissionState.Allow;
+    }
+
+    private async Task<WorkItemActor?> ControlActorAsync(AgentCaller caller)
+    {
+        if (caller.ChatSessionId is { } chat)
+        {
+            var row = await _db.ChatSessions.AsNoTracking().Where(c => c.Id == chat).Select(c => new { c.UserId, c.Name }).FirstOrDefaultAsync();
+            return row is null ? null : WorkItemActor.ChatControl(row.UserId, row.Name, chat);
+        }
+        return await _sessions.ActorAsync(caller) is { Kind: RemoteWorkItemActorKind.ExternalAgent } grant ? grant : null;
+    }
+
+    private static ActorDecision Decision(ActorDecisionKind kind, WorkItemActor? actor) => new(kind, Actor: actor);
+
+    private static string OffMessage(ActorAction action) => action switch
+    {
+        ActorAction.CreateWorkItem => "Creating work items is off for this actor. The operator can change it in its settings.",
+        ActorAction.ControlRuns => "Controlling runs (start, queue, reorder, pause, resume, stop) is off for this actor. The operator can change it in its settings.",
+        ActorAction.AnswerRun => "Answering a waiting run is off for this actor. The operator can change it in its settings.",
+        ActorAction.ChangeGlobalVariable => "Changing global variables is off for this actor. The operator can change it in its settings.",
+        ActorAction.ChangeLoopTemplate => "Changing loop templates is off for this actor. The operator can change it in its settings.",
+        _ => "Acting on work items is off for this actor, so it can neither act nor ask. The operator can change it in its settings.",
+    };
+}

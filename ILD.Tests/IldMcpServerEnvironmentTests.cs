@@ -51,18 +51,20 @@ public sealed class IldMcpServerEnvironmentTests : IDisposable
     }
 
     [Theory]
-    [InlineData(true, true)]
-    [InlineData(false, false)]
-    public void Only_a_chat_turn_started_with_control_tools_tells_the_server_to_list_them(bool controlTools, bool told)
+    [InlineData("control,follow", true)]
+    [InlineData("", false)]
+    [InlineData(null, false)]
+    public void Only_a_chat_turn_started_with_control_tools_tells_the_server_to_list_them(string? groups, bool told)
     {
-        var inner = new TestProcessEnvironment { { "ILD_CHAT_CONTROL_TOOLS", "1" } };
+        var inner = new TestProcessEnvironment { { "ILD_CHAT_CONTROL_TOOLS", "stale" } };
         var host = new Moq.Mock<ILD.Core.Services.RunHosts.IRunHost>().Object;
-        var environment = new RunFacingEnvironment(inner, host, "/tmp", "launch-token", controlTools);
+        var environment = new RunFacingEnvironment(inner, host, "/tmp", "launch-token", groups);
 
         var chat = IldMcpServer.BuildEnvironment(Run(Guid.NewGuid()), Guid.NewGuid(), environment);
         var run = IldMcpServer.BuildEnvironment(Run(Guid.NewGuid()), environment: environment);
 
         Assert.Equal(told, chat.ContainsKey("ILD_CHAT_CONTROL_TOOLS"));
+        if (told) Assert.Equal(groups, chat["ILD_CHAT_CONTROL_TOOLS"]);
         Assert.False(run.ContainsKey("ILD_CHAT_CONTROL_TOOLS"));
     }
 
