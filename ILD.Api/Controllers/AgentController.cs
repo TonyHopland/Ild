@@ -1567,7 +1567,7 @@ public class AgentController : ControllerBase, IAsyncActionFilter
     // A chat or a grant drives the work it is handed as far as its actor permissions say, read at every call: it starts a
     // work item, moves one into the work queue, reorders one within its status, answers a human-feedback stop, merges the
     // pull request of an item parked on its PR node, and pauses, resumes or stops its run. Off refuses, Ask makes a request
-    // a person decides, Allow acts inside the actor's scope and asks outside it. Run agents are refused. A stop is the operator's
+    // a person decides, Allow acts inside the actor's scope and asks outside it. A run may answer a human-feedback stop, and its answer is always a request a person decides; it cannot start, queue, reorder, merge or control runs. A stop is the operator's
     // Abandon and so moves the item to Backlog; no other transition and not link-pr is reachable: they stay with the operator.
 
     private const string NoControlForCaller = "Only an external-agent grant, a chat or a run can answer human feedback; only a grant or a chat can start work items, queue them, reorder them, merge a pull request, or pause, resume and stop a run.";
@@ -1868,7 +1868,7 @@ public class AgentController : ControllerBase, IAsyncActionFilter
     [HttpPost("workitems/{id}/human-feedback/input")]
     public async Task<IActionResult> HumanFeedbackInput(string id, [FromBody] HumanFeedbackInputRequest request)
     {
-        var (actor, error) = await AnswerActorAsync(id, proposer => AnswerAsRequestAsync(id, "OnSuccess", request.Input, proposer));
+        var (actor, error) = await AnswerActorAsync(id, proposer => AnswerAsRequestAsync(id, "OnSuccess", request.Input, request.Rationale, proposer));
         if (actor is null)
             return error!;
         if (!ModelState.IsValid)
@@ -1881,7 +1881,7 @@ public class AgentController : ControllerBase, IAsyncActionFilter
     [HttpPost("workitems/{id}/human-feedback/respond")]
     public async Task<IActionResult> HumanFeedbackRespond(string id, [FromBody] HumanFeedbackInputRequest request)
     {
-        var (actor, error) = await AnswerActorAsync(id, proposer => AnswerAsRequestAsync(id, "OnSuccess", request.Input, proposer));
+        var (actor, error) = await AnswerActorAsync(id, proposer => AnswerAsRequestAsync(id, "OnSuccess", request.Input, request.Rationale, proposer));
         if (actor is null)
             return error!;
         if (!ModelState.IsValid)
@@ -1894,7 +1894,7 @@ public class AgentController : ControllerBase, IAsyncActionFilter
     [HttpPost("workitems/{id}/human-feedback/reject")]
     public async Task<IActionResult> HumanFeedbackReject(string id, [FromBody] HumanFeedbackRejectRequest request)
     {
-        var (actor, error) = await AnswerActorAsync(id, proposer => AnswerAsRequestAsync(id, "OnFailure", request.Input, proposer));
+        var (actor, error) = await AnswerActorAsync(id, proposer => AnswerAsRequestAsync(id, "OnFailure", request.Input, request.Rationale, proposer));
         if (actor is null)
             return error!;
         if (request.Input is { Length: > 8192 })
@@ -1907,7 +1907,7 @@ public class AgentController : ControllerBase, IAsyncActionFilter
     [HttpPost("workitems/{id}/human-feedback/edge")]
     public async Task<IActionResult> HumanFeedbackEdge(string id, [FromBody] HumanFeedbackEdgeRequest request)
     {
-        var (actor, error) = await AnswerActorAsync(id, proposer => AnswerAsRequestAsync(id, request.Name ?? string.Empty, request.Input, proposer));
+        var (actor, error) = await AnswerActorAsync(id, proposer => AnswerAsRequestAsync(id, request.Name ?? string.Empty, request.Input, request.Rationale, proposer));
         if (actor is null)
             return error!;
         if (!ModelState.IsValid)
@@ -1920,14 +1920,20 @@ public class AgentController : ControllerBase, IAsyncActionFilter
     }
 
     /// <summary>An answer that needs a person's approval is the human input request a person decides, along the output the route stands for.</summary>
-    private Task<IActionResult> AnswerAsRequestAsync(string id, string output, string? input, AgentProposer proposer)
+    private Task<IActionResult> AnswerAsRequestAsync(string id, string output, string? input, string? rationale, AgentProposer proposer)
     {
         var text = AppDbContext.WithoutNul(input ?? string.Empty);
         return text.Length > Data.Entities.Request.MaxAnswerTextLength
             ? Task.FromResult<IActionResult>(BadRequest(new { error = $"The text is {text.Length:N0} / {Data.Entities.Request.MaxAnswerTextLength:N0} characters; shorten it." }))
-            : AskHumanInputAsync(id, output, text, "Answered with the human feedback tools while answers need a person's approval.", proposer,
+            : AskHumanInputAsync(id, output, text, RationaleOf(rationale), proposer,
                 HttpContext.RequestServices.GetRequiredService<IHumanInputRequestService>(), HttpContext.RequestAborted);
     }
+
+    /// <summary>The reason an agent gave for its answer, or a plain note when it gave none.</summary>
+    private static string RationaleOf(string? rationale)
+        => AppDbContext.WithoutNul(rationale ?? string.Empty).Trim() is { Length: > 0 } given
+            ? given
+            : "Answered with the human feedback tools while answers need a person's approval.";
 
     // -- Loop Editor context (ADR-0011) ----------------------------------------
     //

@@ -219,6 +219,18 @@ public sealed class OneToolPerActionTests : IDisposable
     }
 
     [Fact]
+    public async Task The_rationale_an_answer_carries_is_the_one_the_person_deciding_reads_and_a_plain_note_stands_in_when_there_is_none()
+    {
+        var agent = await AsGrantAsync(ActorPermissionState.Ask);
+
+        await agent.HumanFeedbackInput(Item, new HumanFeedbackInputRequest { RunId = Guid.NewGuid(), Input = "yes", Rationale = "The spec says so." });
+        await agent.HumanFeedbackInput(Item, new HumanFeedbackInputRequest { RunId = Guid.NewGuid(), Input = "yes" });
+
+        _answers.Verify(a => a.AskAsync(Item, "OnSuccess", "yes", "The spec says so.", It.IsAny<AgentProposer>(), It.IsAny<CancellationToken>()), Times.Once);
+        _answers.Verify(a => a.AskAsync(Item, "OnSuccess", "yes", It.Is<string>(r => r.Contains("human feedback tools")), It.IsAny<AgentProposer>(), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
     public async Task Answering_a_waiting_run_under_Allow_delivers_the_answer_and_creates_no_request()
     {
         var result = await (await AsGrantAsync(ActorPermissionState.Allow)).HumanFeedbackInput(Item, Answer());

@@ -12,6 +12,8 @@ namespace ILD.McpServer.Tools;
 [McpServerToolType]
 public sealed class HumanFeedbackTools
 {
+    private const string RationaleText = "Why you answer this way (up to 2000 chars), shown to the person who decides when your answer becomes a request. Optional; give it whenever the answer may be a request.";
+
     private readonly IldClient _ild;
 
     public HumanFeedbackTools(IldClient ild) { _ild = ild; }
@@ -25,8 +27,9 @@ public sealed class HumanFeedbackTools
     public Task<string> HumanFeedbackInput(
         [Description("The work item waiting for an answer.")] string workItemId,
         [Description("The run the item is parked on.")] string runId,
-        [Description("Optional text for the next step (up to 8192 chars).")] string? input = null)
-        => _ild.PostJsonAsync(Route(workItemId, "human-feedback/input"), new { runId, input });
+        [Description("Optional text for the next step (up to 8192 chars).")] string? input = null,
+        [Description(RationaleText)] string? rationale = null)
+        => _ild.PostJsonAsync(Route(workItemId, "human-feedback/input"), new { runId, input, rationale });
 
     [McpServerTool(Name = "human_feedback_respond")]
     [ToolPermission(ToolPermissions.Answer)]
@@ -34,8 +37,9 @@ public sealed class HumanFeedbackTools
     public Task<string> HumanFeedbackRespond(
         [Description("The work item waiting for an answer.")] string workItemId,
         [Description("The run the item is parked on.")] string runId,
-        [Description("What to tell the agent (up to 8192 chars).")] string input)
-        => _ild.PostJsonAsync(Route(workItemId, "human-feedback/respond"), new { runId, input });
+        [Description("What to tell the agent (up to 8192 chars).")] string input,
+        [Description(RationaleText)] string? rationale = null)
+        => _ild.PostJsonAsync(Route(workItemId, "human-feedback/respond"), new { runId, input, rationale });
 
     [McpServerTool(Name = "human_feedback_reject")]
     [ToolPermission(ToolPermissions.Answer)]
@@ -43,8 +47,9 @@ public sealed class HumanFeedbackTools
     public Task<string> HumanFeedbackReject(
         [Description("The work item waiting for an answer.")] string workItemId,
         [Description("The run the item is parked on.")] string runId,
-        [Description("Optional reason (up to 8192 chars).")] string? input = null)
-        => _ild.PostJsonAsync(Route(workItemId, "human-feedback/reject"), new { runId, input });
+        [Description("Optional reason (up to 8192 chars).")] string? input = null,
+        [Description(RationaleText)] string? rationale = null)
+        => _ild.PostJsonAsync(Route(workItemId, "human-feedback/reject"), new { runId, input, rationale });
 
     [McpServerTool(Name = "human_feedback_edge")]
     [ToolPermission(ToolPermissions.Answer)]
@@ -53,6 +58,7 @@ public sealed class HumanFeedbackTools
         [Description("The work item waiting for an answer.")] string workItemId,
         [Description("The run the item is parked on.")] string runId,
         [Description("The name of the output to take.")] string name,
-        [Description("Optional text for the output's successor (up to 8192 chars).")] string? input = null)
-        => _ild.PostJsonAsync(Route(workItemId, "human-feedback/edge"), new { runId, name, input });
+        [Description("Optional text for the output's successor (up to 8192 chars).")] string? input = null,
+        [Description(RationaleText)] string? rationale = null)
+        => _ild.PostJsonAsync(Route(workItemId, "human-feedback/edge"), new { runId, name, input, rationale });
 }

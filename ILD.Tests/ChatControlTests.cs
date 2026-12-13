@@ -35,7 +35,7 @@ public sealed class ChatControlTests : IDisposable
     {
         var workItems = new Mock<IWorkItemManager>();
         workItems.Setup(w => w.GetWorkItemAsync(It.IsAny<string>()))
-            .ReturnsAsync((string id) => readFails is null ? (ExistingItems.Contains(id) ? new WorkItemView { Id = id, Title = $"Title {id}" } : null) : throw readFails);
+            .ReturnsAsync((string id) => readFails is null ? (ExistingItems.Contains(id) ? new WorkItemView { Id = id, Title = $"Title {id}", Permissions = new ILD.Core.Services.Remote.RemoteWorkItemPermissions { OpenPr = ILD.Core.Services.Remote.RemoteWorkItemPermissionState.Allow, Merge = ILD.Core.Services.Remote.RemoteWorkItemPermissionState.Ask, PrComments = ILD.Core.Services.Remote.RemoteWorkItemPermissionState.Allow, IssueComments = ILD.Core.Services.Remote.RemoteWorkItemPermissionState.Allow, Edit = ILD.Core.Services.Remote.RemoteWorkItemPermissionState.Ask } } : null) : throw readFails);
         var registry = Mock.Of<IAgentAdapterRegistry>(r =>
             r.ResolveForProvider(It.IsAny<AiProvider>()) == (Func<IAgentAdapter>)(() => adapter!)).WithDeclaredTraits();
         return new ChatService(context ?? _db.Context, _db.Providers, registry, _notifier.Object,
@@ -330,6 +330,22 @@ public sealed class ChatControlTests : IDisposable
         Assert.Contains("- Creating work items: allow", adapter.Prompts[1]);
         Assert.DoesNotContain("Creating work items: off", adapter.Prompts[1]);
         Assert.DoesNotContain("not allowed this chat to create work items", adapter.Prompts[0]);
+    }
+
+    [Fact]
+    public async Task The_block_names_the_permissions_of_the_open_work_item_when_there_is_one_and_only_then()
+    {
+        var id = await StartAsync(With(p => p.ActOnWorkItems = ActorPermissionState.Allow));
+        var adapter = new RecordingChatAdapter();
+
+        await NewService(_db.Fresh(), adapter).ExecuteTurnAsync(id, Guid.NewGuid(), "closed", openWorkItemId: null, openLoopDocument: null, CancellationToken.None);
+        await NewService(_db.Fresh(), adapter).ExecuteTurnAsync(id, Guid.NewGuid(), "open", "WI-1", openLoopDocument: null, CancellationToken.None);
+
+        Assert.DoesNotContain("Open work item", adapter.Prompts[0]);
+        Assert.StartsWith("Your permissions", adapter.Prompts[1]);
+        Assert.Contains("- Open work item WI-1's own: open PR allow, merge ask, PR comments allow, issue comments allow, edit ask.", adapter.Prompts[1]);
+        Assert.Contains("[Chat Context]", adapter.Prompts[1]);
+        Assert.EndsWith("open", adapter.Prompts[1]);
     }
 
     // ── the policy ───────────────────────────────────────────────────────────

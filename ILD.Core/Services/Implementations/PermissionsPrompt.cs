@@ -1,3 +1,4 @@
+using ILD.Core.Services.Interfaces;
 using System.Text;
 using ILD.Core.Services.Remote;
 using ILD.Data.Entities;
@@ -14,8 +15,8 @@ public static class PermissionsPrompt
 {
     private const string Meaning = "allow: you do it. ask: your call creates a request a person decides; nothing has happened yet, and that is not an error. off: refused, do not try it.";
 
-    /// <summary>The block for a chat: the six actor permissions and the scope.</summary>
-    public static string ForActor(ActorPermissions permissions)
+    /// <summary>The block for a chat: the six actor permissions and the scope, and the permissions of the work item it has open, when it has one.</summary>
+    public static string ForActor(ActorPermissions permissions, WorkItemView? openItem = null)
     {
         var block = new StringBuilder("Your permissions (set by the operator; a change holds from your next call):\n");
         block.Append("- Acting on work items (edit, comment, merge): ").AppendLine(Actor(permissions.ActOnWorkItems));
@@ -30,6 +31,8 @@ public static class PermissionsPrompt
             ActorScope.Selected => "the work items you created and the ones the operator selected; elsewhere a call that would act creates a request",
             _ => "the work items you created; elsewhere a call that would act creates a request",
         });
+        if (openItem?.Permissions is { } item)
+            block.Append("- Open work item ").Append(openItem.Id).Append("'s own: ").AppendLine(ItemStates(item));
         block.Append(Meaning).Append(" get_permissions reads this again; list_requests shows what became of your requests.");
         return block.ToString();
     }
@@ -53,6 +56,9 @@ public static class PermissionsPrompt
         ActorPermissionState.Ask => "ask",
         _ => "off",
     };
+
+    private static string ItemStates(RemoteWorkItemPermissions p)
+        => $"open PR {Item(p.OpenPr)}, merge {Item(p.Merge)}, PR comments {Item(p.PrComments)}, issue comments {Item(p.IssueComments)}, edit {Item(p.Edit)}.";
 
     private static string Item(RemoteWorkItemPermissionState state) => state == RemoteWorkItemPermissionState.Allow ? "allow" : "ask";
 }

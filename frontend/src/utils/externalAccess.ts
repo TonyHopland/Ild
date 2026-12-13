@@ -43,7 +43,7 @@ export function buildAccessInstructions(access: {
     `REST: ${agentApiUrl(baseUrl)}/... with the header "Authorization: Bearer ${token}".`,
     `MCP (Streamable HTTP): ${mcpUrl(baseUrl)} with the same Authorization header.`,
     `Docs: GET ${discoveryUrl(baseUrl)} describes the API and needs no token.`,
-    "You are your own session: you may edit or delete only the work items you created. Each tool does one thing whether the answer is done or asked: with your permission allowed it acts, with it set to ask it creates a request and answers that it is waiting for a person (follow it with list_requests or get_request), with it off it is refused with the reason. Call get_permissions (REST: GET permissions) to see yours, also for a given work item.",
+    "You are your own session: you may delete only the work items you created; every other change follows your permissions. Each tool does one thing whether the answer is done or asked: with your permission allowed it acts, with it set to ask it creates a request and answers that it is waiting for a person (follow it with list_requests or get_request), with it off it is refused with the reason. Call get_permissions (REST: GET permissions) to see yours, also for a given work item.",
     scope === "ReadOnly"
       ? "This access is read-only: you can read but not create work items or ask for changes."
       : scope === "Control"

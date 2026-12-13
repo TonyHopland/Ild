@@ -15,7 +15,7 @@ namespace ILD.Core.Services.Implementations.Adapters;
 /// </summary>
 public static class IldMcpServer
 {
-    /// <summary>Set for a chat turn that lists control or follow tools: <c>1</c> for all of them, or the comma-separated groups it lists (ADR-0050).</summary>
+    /// <summary>Set for a chat turn: the comma-separated tool groups whose permission is not off (act, create, control, answer, variables, templates, follow) so the server lists only those tools (ADR-0050).</summary>
     public const string ToolGroupsVariable = "ILD_TOOL_GROUPS";
 
     private const string DllName = "ild-mcp-server.dll";

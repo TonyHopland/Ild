@@ -46,7 +46,8 @@ public sealed class GlobalVariableRequestService : IGlobalVariableRequestService
         if (change is not { } checkedChange)
             return refused!;
 
-        // Written only while the variable is as it was read, so a write made in between is never overwritten.
+        // Written only if the variable is still as it was read a moment ago, so two changes made at the same moment cannot both
+        // win silently; a change made after the agent last read the variable is not detected, and the last change stands.
         var current = await _variables.GetByNameAsync(checkedChange.Normalized, ct);
         var write = await _variables.WriteAsync(checkedChange.Name, checkedChange.Value, current?.UpdatedAt, ct);
         if (!write.Written)

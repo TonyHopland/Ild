@@ -480,9 +480,16 @@ public sealed class ChatService : IChatService
         var (contextPreamble, additionalAllowedDirectories) =
             await BuildChatContextAsync(openWorkItemId, loopEditor, tools, session.ScratchPath);
 
+        WorkItemView? openItem = null;
+        if (!string.IsNullOrWhiteSpace(openWorkItemId) && _workItems is not null)
+        {
+            try { openItem = await _workItems.GetWorkItemAsync(openWorkItemId); }
+            catch (HttpRequestException ex) { _log.LogWarning(ex, "The open work item {WorkItemId} could not be read for the permissions block", openWorkItemId); }
+        }
+
         var promptForAgent = string.Join("\n\n", new[]
         {
-            PermissionsPrompt.ForActor(session.Permissions),
+            PermissionsPrompt.ForActor(session.Permissions, openItem),
             contextPreamble,
             userMessage,
         }.Where(part => part is not null));

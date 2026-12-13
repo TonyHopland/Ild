@@ -1048,6 +1048,10 @@ public class AddDependencyRequest
 
 public class HumanFeedbackInputRequest
 {
+    /// <summary>Why an agent answers this way (up to 2000 chars), shown to the person deciding when the answer becomes a request. Agents only.</summary>
+    [System.ComponentModel.DataAnnotations.StringLength(ILD.Data.Entities.Request.MaxRationaleLength)]
+    public string? Rationale { get; set; }
+
     /// <summary>The run the person is answering: the run the UI shows.</summary>
     public Guid? RunId { get; set; }
 
@@ -1063,6 +1067,10 @@ public class HumanFeedbackInputRequest
 
 public class HumanFeedbackEdgeRequest
 {
+    /// <summary>Why an agent answers this way (up to 2000 chars), shown to the person deciding when the answer becomes a request. Agents only.</summary>
+    [System.ComponentModel.DataAnnotations.StringLength(ILD.Data.Entities.Request.MaxRationaleLength)]
+    public string? Rationale { get; set; }
+
     /// <summary>The run the person is answering: the run the UI shows.</summary>
     public Guid? RunId { get; set; }
 
@@ -1094,6 +1102,10 @@ public class MergePrRequest
 
 public class HumanFeedbackRejectRequest
 {
+    /// <summary>Why an agent answers this way (up to 2000 chars), shown to the person deciding when the answer becomes a request. Agents only.</summary>
+    [System.ComponentModel.DataAnnotations.StringLength(ILD.Data.Entities.Request.MaxRationaleLength)]
+    public string? Rationale { get; set; }
+
     /// <summary>The run the person is answering: the run the UI shows.</summary>
     public Guid? RunId { get; set; }
 

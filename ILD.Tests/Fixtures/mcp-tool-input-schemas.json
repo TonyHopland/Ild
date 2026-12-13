@@ -833,6 +833,14 @@
           "null"
         ],
         "default": null
+      },
+      "rationale": {
+        "description": "Why you answer this way (up to 2000 chars), shown to the person who decides when your answer becomes a request. Optional; give it whenever the answer may be a request.",
+        "type": [
+          "string",
+          "null"
+        ],
+        "default": null
       }
     },
     "required": [
@@ -854,6 +862,14 @@
       },
       "input": {
         "description": "Optional text for the next step (up to 8192 chars).",
+        "type": [
+          "string",
+          "null"
+        ],
+        "default": null
+      },
+      "rationale": {
+        "description": "Why you answer this way (up to 2000 chars), shown to the person who decides when your answer becomes a request. Optional; give it whenever the answer may be a request.",
         "type": [
           "string",
           "null"
@@ -884,6 +900,14 @@
           "null"
         ],
         "default": null
+      },
+      "rationale": {
+        "description": "Why you answer this way (up to 2000 chars), shown to the person who decides when your answer becomes a request. Optional; give it whenever the answer may be a request.",
+        "type": [
+          "string",
+          "null"
+        ],
+        "default": null
       }
     },
     "required": [
@@ -905,6 +929,14 @@
       "input": {
         "description": "What to tell the agent (up to 8192 chars).",
         "type": "string"
+      },
+      "rationale": {
+        "description": "Why you answer this way (up to 2000 chars), shown to the person who decides when your answer becomes a request. Optional; give it whenever the answer may be a request.",
+        "type": [
+          "string",
+          "null"
+        ],
+        "default": null
       }
     },
     "required": [
