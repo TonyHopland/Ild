@@ -1,8 +1,9 @@
 import { api } from "./api";
 import type {
+  ActorPermissions,
+  ActorPermissionsView,
   ExternalAgentGrant,
   ExternalAgentGrantDetail,
-  ExternalAgentGrantScope,
   IssuedExternalAgentGrant,
 } from "../types";
 
@@ -11,13 +12,21 @@ export const externalGrantService = {
 
   get: (id: string) => api.get<ExternalAgentGrantDetail>(`/external-grants/${id}`),
 
-  create: (name: string, lifetimeMinutes: number, scope: ExternalAgentGrantScope) =>
-    api.post<IssuedExternalAgentGrant>("/external-grants", { name, lifetimeMinutes, scope }),
+  create: (name: string, lifetimeMinutes: number, permissions: ActorPermissions) =>
+    api.post<IssuedExternalAgentGrant>("/external-grants", { name, lifetimeMinutes, permissions }),
 
   renew: (
     id: string,
-    body: { lifetimeMinutes: number; scope: ExternalAgentGrantScope; name?: string },
+    body: { lifetimeMinutes: number; permissions?: ActorPermissions; name?: string },
   ) => api.post<IssuedExternalAgentGrant>(`/external-grants/${id}/renew`, body),
+
+  getPermissions: (id: string) =>
+    api.get<ActorPermissionsView>(`/external-grants/${id}/permissions`),
+
+  updatePermissions: (
+    id: string,
+    change: Partial<ActorPermissions> & { addWorkItemIds?: string[]; removeWorkItemIds?: string[] },
+  ) => api.put<ActorPermissionsView>(`/external-grants/${id}/permissions`, change),
 
   revoke: (id: string) => api.post<void>(`/external-grants/${id}/revoke`, {}),
 

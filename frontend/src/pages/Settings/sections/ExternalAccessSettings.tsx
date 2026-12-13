@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router";
 import { ROUTES } from "../../../utils/constants";
 import { externalGrantService } from "../../../services/externalGrants";
+import { grantPermissionsFor, grantScopeOf } from "../../../utils/actorPermissions";
 import type {
   ExternalAgentGrant,
   ExternalAgentGrantDetail,
@@ -87,7 +88,7 @@ function IssuedAccess({
     baseUrl,
     token,
     expiresAt: grant.expiresAt,
-    scope: grant.scope,
+    scope: grantScopeOf(grant.permissions),
   });
   return (
     <section className="settings-card" aria-label="New access">
@@ -178,7 +179,7 @@ function RenewDialog({
   onCancel: () => void;
 }) {
   const [lifetime, setLifetime] = useState<number>(LIFETIMES[1].minutes);
-  const [scope, setScope] = useState<ExternalAgentGrantScope>(grant.scope);
+  const [scope, setScope] = useState<ExternalAgentGrantScope>(grantScopeOf(grant.permissions));
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -292,8 +293,12 @@ function GrantRow({
         <div>
           <span className="settings-row-label">{grant.name}</span>
           <span className={`settings-badge external-grant-${grant.status}`}>{grant.status}</span>
-          {grant.scope === "ReadOnly" && <span className="settings-badge">read-only</span>}
-          {grant.scope === "Control" && <span className="settings-badge">control of work</span>}
+          {grantScopeOf(grant.permissions) === "ReadOnly" && (
+            <span className="settings-badge">read-only</span>
+          )}
+          {grantScopeOf(grant.permissions) === "Control" && (
+            <span className="settings-badge">control of work</span>
+          )}
           <div className="settings-row-help">
             {live
               ? formatTimeLeft(grant.expiresAt, now)
@@ -376,7 +381,9 @@ export default function ExternalAccessSettings() {
   const create = async () => {
     setCreating(true);
     try {
-      setIssued(await externalGrantService.create(name.trim(), lifetime, scope));
+      setIssued(
+        await externalGrantService.create(name.trim(), lifetime, grantPermissionsFor(scope)),
+      );
       setName("");
       setError(null);
       await refresh();
@@ -392,7 +399,10 @@ export default function ExternalAccessSettings() {
     setRenewBusy(true);
     try {
       setIssued(
-        await externalGrantService.renew(renewing.id, { lifetimeMinutes, scope: newScope }),
+        await externalGrantService.renew(renewing.id, {
+          lifetimeMinutes,
+          permissions: grantPermissionsFor(newScope),
+        }),
       );
       setRenewing(null);
       setError(null);

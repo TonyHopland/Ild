@@ -28,7 +28,8 @@ import {
   ChatSession,
   ChatSendAccepted,
   ChatSessionSummary,
-  ChatControlLevel,
+  ActorPermissions,
+  ActorPermissionsView,
   ChatSchedule,
   ChatScheduleFiring,
   ChatScheduleInput,
@@ -999,11 +1000,10 @@ export const aiProviderService = {
 
 /** A change to a chat's settings; an omitted part is left alone. */
 export interface ChatSettingsChange {
-  controlLevel?: ChatControlLevel;
+  permissions?: Partial<ActorPermissions>;
   tools?: string[];
   addWorkItemIds?: string[];
   removeWorkItemIds?: string[];
-  allowCreateWorkItems?: boolean;
 }
 
 export const chatService = {
@@ -1020,27 +1020,36 @@ export const chatService = {
   start: async (
     aiProviderId: string,
     tools: string[],
-    controlLevel?: ChatControlLevel,
+    permissions?: ActorPermissions,
     controlledWorkItemIds?: string[],
-    allowCreateWorkItems?: boolean,
   ): Promise<ChatSession> => {
     return api.post<ChatSession>("/chat", {
       aiProviderId,
       tools,
-      controlLevel,
+      permissions,
       controlledWorkItemIds,
-      allowCreateWorkItems,
     });
   },
 
   /**
-   * Change the chat's tool groups, control level, controlled list or whether it may create work items;
+   * Change the chat's tool groups, permissions, scope or selected list;
    * an omitted part is left alone.
-   * Only the operator can: the route is not open to an agent. A level or list change holds at once,
+   * Only the operator can: the route is not open to an agent. A permission or list change holds at once,
    * a tool change from the next turn.
    */
   updateSettings: async (id: string, change: ChatSettingsChange): Promise<void> => {
     await api.put<void>(`/chat/${id}/settings`, change);
+  },
+
+  getPermissions: async (id: string): Promise<ActorPermissionsView> => {
+    return api.get<ActorPermissionsView>(`/chat/${id}/permissions`);
+  },
+
+  updatePermissions: async (
+    id: string,
+    change: Partial<ActorPermissions> & { addWorkItemIds?: string[]; removeWorkItemIds?: string[] },
+  ): Promise<ActorPermissionsView> => {
+    return api.put<ActorPermissionsView>(`/chat/${id}/permissions`, change);
   },
 
   /** Make the chat follow a work item its control level covers; it is woken when its run parks, completes or fails, its status changes to anything but Running or Human Feedback, or it is deleted. */

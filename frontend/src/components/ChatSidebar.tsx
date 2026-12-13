@@ -6,6 +6,7 @@ import { formatRelativeTime } from "../utils/relativeTime";
 import Icon from "./Icon";
 import { ControlBadge } from "./ChatSettings";
 import { RenameForm, UnreadDot, useTitleEdit, type RenameChat } from "./ChatRename";
+import { chatLevelOf } from "../utils/actorPermissions";
 import {
   DEFAULT_SIDEBAR_WIDTH,
   MIN_SIDEBAR_WIDTH,
@@ -120,7 +121,7 @@ function ChatSessionRow({
         <span className="chat-history-date" title={new Date(lastActivity).toLocaleString()}>
           {formatRelativeTime(lastActivity, now)}
         </span>
-        <ControlBadge level={chat.controlLevel} />
+        <ControlBadge level={chatLevelOf(chat.permissions)} />
       </span>
     </>
   );

@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, test, vi } from "vite-plus/test";
 import { screen, fireEvent, waitFor, within } from "@testing-library/react";
 import { workItemService } from "../services/auth";
-import { WorkItemStatus, type ChatSession, type WorkItem } from "../types";
+import { WorkItemStatus, type ChatControlLevel, type ChatSession, type WorkItem } from "../types";
+import { chatPermissionsFor } from "../utils/actorPermissions";
 import { deferred, emitHubEvent, openChatList, signalRHub } from "../test-support";
 import {
   chatMessage,
@@ -36,20 +37,29 @@ const header = () => panel().querySelector<HTMLElement>(".chat-panel-heading")!;
 const workItem = (id: string, title: string): WorkItem =>
   ({ id, title, status: WorkItemStatus.Ready }) as WorkItem;
 
-function openChatAt(level: ChatSession["controlLevel"], extra: Partial<ChatSession> = {}) {
-  server.chats = [chatSummary("a", "Alpha", { controlLevel: level })];
-  server.sessions.a = chatSession({ id: "a", name: "Alpha", controlLevel: level, ...extra });
+function openChatAt(level: ChatControlLevel, extra: Partial<ChatSession> = {}) {
+  server.chats = [chatSummary("a", "Alpha", { permissions: chatPermissionsFor(level, true) })];
+  server.sessions.a = chatSession({
+    id: "a",
+    name: "Alpha",
+    permissions: chatPermissionsFor(level, true),
+    ...extra,
+  });
 }
 
 describe("chat control level", () => {
   test("a chat at level 2 or 3 shows its level in the header and in the list, and a chat at level 1 none", async () => {
     server.chats = [
-      chatSummary("a", "Alpha", { controlLevel: "OwnAndSelected" }),
-      chatSummary("b", "Beta", { controlLevel: "All" }),
-      chatSummary("c", "Gamma", { controlLevel: "CreateAndPropose" }),
+      chatSummary("a", "Alpha", { permissions: chatPermissionsFor("OwnAndSelected", true) }),
+      chatSummary("b", "Beta", { permissions: chatPermissionsFor("All", true) }),
+      chatSummary("c", "Gamma", { permissions: chatPermissionsFor("CreateAndPropose", true) }),
       chatSummary("d", "Delta"),
     ];
-    server.sessions.a = chatSession({ id: "a", name: "Alpha", controlLevel: "OwnAndSelected" });
+    server.sessions.a = chatSession({
+      id: "a",
+      name: "Alpha",
+      permissions: chatPermissionsFor("OwnAndSelected", true),
+    });
     await renderChatBubble();
     await openChatPanel();
     await openChatList();
@@ -79,13 +89,16 @@ describe("chat control level", () => {
     await resumeChat("Alpha");
     expect(within(header()).queryByText("Control: All")).toBeNull();
 
-    server.update("a", { controlLevel: "All" });
-    server.sessions.a = { ...server.sessions.a, controlLevel: "All" };
+    server.update("a", { permissions: chatPermissionsFor("All", true) });
+    server.sessions.a = { ...server.sessions.a, permissions: chatPermissionsFor("All", true) };
     emitHubEvent("ChatSettingsChanged", { chatSessionId: "a" });
     await waitFor(() => expect(within(header()).getByText("Control: All")).toBeTruthy());
 
-    server.update("a", { controlLevel: "CreateAndPropose" });
-    server.sessions.a = { ...server.sessions.a, controlLevel: "CreateAndPropose" };
+    server.update("a", { permissions: chatPermissionsFor("CreateAndPropose", true) });
+    server.sessions.a = {
+      ...server.sessions.a,
+      permissions: chatPermissionsFor("CreateAndPropose", true),
+    };
     emitHubEvent("ChatSettingsChanged", { chatSessionId: "a" });
     await waitFor(() => expect(within(header()).queryByText("Control: All")).toBeNull());
   });
@@ -114,9 +127,8 @@ describe("chat control level", () => {
       expect(chatService.start).toHaveBeenCalledWith(
         "p1",
         ["ild"],
-        "OwnAndSelected",
+        chatPermissionsFor("OwnAndSelected", true),
         ["WI-7"],
-        true,
       ),
     );
   });
@@ -192,11 +204,13 @@ describe("chat control level", () => {
       });
       server.sessions.a = {
         ...session,
-        controlLevel: change.controlLevel ?? session.controlLevel,
+        permissions: change.permissions
+          ? { ...session.permissions!, ...change.permissions }
+          : session.permissions,
         tools: change.tools ?? session.tools,
         settingChanges: [
           ...(session.settingChanges ?? []),
-          ...(change.controlLevel
+          ...(change.permissions
             ? [line("Control level", "Create and propose", "All")]
             : [line("Tools", "ild", "ild, read")]),
         ],
@@ -210,7 +224,9 @@ describe("chat control level", () => {
     expect(within(panel()).queryByText(/Control level:/)).toBeNull();
     fireEvent.click(within(panel()).getByLabelText(/Full control: all/));
     await within(panel()).findByText(/Control level: Create and propose → All/);
-    expect(chatService.updateSettings).toHaveBeenCalledWith("a", { controlLevel: "All" });
+    expect(chatService.updateSettings).toHaveBeenCalledWith("a", {
+      permissions: chatPermissionsFor("All", true),
+    });
 
     await waitFor(() =>
       expect((within(panel()).getByLabelText("Read") as HTMLInputElement).disabled).toBe(false),
@@ -237,16 +253,21 @@ describe("chat control level", () => {
     fireEvent.click(screen.getByRole("button", { name: "Start chat" }));
 
     await waitFor(() =>
-      expect(chatService.start).toHaveBeenCalledWith("p1", ["ild"], "All", [], false),
+      expect(chatService.start).toHaveBeenCalledWith(
+        "p1",
+        ["ild"],
+        chatPermissionsFor("All", false),
+        [],
+      ),
     );
   });
 
   test("turning creating work items off and on in the open chat is sent and shown", async () => {
-    openChatAt("All", { allowCreateWorkItems: true });
+    openChatAt("All");
     chatService.updateSettings.mockImplementation((_id, change) => {
       server.sessions.a = {
         ...server.sessions.a,
-        allowCreateWorkItems: change.allowCreateWorkItems ?? server.sessions.a.allowCreateWorkItems,
+        permissions: { ...server.sessions.a.permissions!, ...change.permissions },
       };
       return Promise.resolve();
     });
@@ -258,12 +279,16 @@ describe("chat control level", () => {
     expect(allow().checked).toBe(true);
 
     fireEvent.click(allow());
-    expect(chatService.updateSettings).toHaveBeenCalledWith("a", { allowCreateWorkItems: false });
+    expect(chatService.updateSettings).toHaveBeenCalledWith("a", {
+      permissions: { createWorkItems: "off" },
+    });
     await waitFor(() => expect(allow().checked).toBe(false));
     await waitFor(() => expect(allow().disabled).toBe(false));
 
     fireEvent.click(allow());
-    expect(chatService.updateSettings).toHaveBeenCalledWith("a", { allowCreateWorkItems: true });
+    expect(chatService.updateSettings).toHaveBeenCalledWith("a", {
+      permissions: { createWorkItems: "allow" },
+    });
     await waitFor(() => expect(allow().checked).toBe(true));
   });
 
