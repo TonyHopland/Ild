@@ -73,6 +73,17 @@ public class WorkItemPageApiTests
                 RepositoryId = repositoryId,
                 CreatedByLoopRunId = createdByLoopRunId,
                 Dependencies = dependencies,
+                // Seen by ILD already: an item without permissions is written them on its first read, which a page of 500 would do one request at a time.
+                Ild = new IldBlockDto
+                {
+                    Version = 1,
+                    Permissions = new WorkItemPermissionsDto
+                    {
+                        OpenPr = ILD.WorkItemServer.Domain.WorkItemPermissionState.Allow, Merge = ILD.WorkItemServer.Domain.WorkItemPermissionState.Ask,
+                        PrComments = ILD.WorkItemServer.Domain.WorkItemPermissionState.Allow, IssueComments = ILD.WorkItemServer.Domain.WorkItemPermissionState.Ask,
+                        Edit = ILD.WorkItemServer.Domain.WorkItemPermissionState.Ask,
+                    },
+                },
             }, TestContext.Current.CancellationToken);
 
             var entity = await Server.ServerDb.WorkItems.FirstAsync(w => w.Id == dto.Id, TestContext.Current.CancellationToken);
