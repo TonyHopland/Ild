@@ -235,22 +235,19 @@ public interface IWorkItemManager
 
     /// <summary>
     /// Merge the pull request linked to the work item's current run on the
-    /// remote provider and, when <paramref name="deleteBranch"/> is set, delete
-    /// the source branch afterwards (best effort). On a successful merge the
-    /// loop is advanced along the <c>OnSuccess</c> edge — the same continuation
-    /// the Approve action uses. A failed merge leaves the work item parked and
-    /// does not advance the loop. Returns <c>null</c> when the work item or its
-    /// current run cannot be found.
+    /// remote provider as <paramref name="mergedBy"/>, through the same gate as every merge
+    /// (<see cref="Remote.PrMergeGate"/>), pinned to the head commit that was read; a refusal is returned with its
+    /// reason and nothing is merged. When <paramref name="deleteBranch"/> is set, delete the source branch afterwards
+    /// (best effort). On a successful merge the loop is advanced along the <c>OnMerged</c> edge and the merge is
+    /// recorded under <paramref name="mergedBy"/>. A merge the forge refuses after the gate passed may move the run along
+    /// the edge for why. Returns <c>null</c> when the work item or its current run cannot be found.
     /// </summary>
-    Task<MergePullRequestResult?> MergePullRequestAsync(string workItemId, bool deleteBranch);
+    Task<MergePullRequestResult?> MergePullRequestAsync(WorkItemActor mergedBy, string workItemId, bool deleteBranch);
 
     /// <summary>
-    /// Merge on behalf of a grant with control of work. Unlike the operator's merge, the run and pull request
-    /// are checked first: when the run is not parked on its PR node, CI has not passed, or the pull request has
-    /// changes requested or a conflict, nothing is merged and the reason is returned with no edge fired. If the
-    /// checks pass and the forge still refuses, the operator's refusal handling applies: the run may move along
-    /// <c>on_merge_conflict</c>, <c>on_ci_failed</c> or <c>on_merged</c> (<see cref="MergePullRequestResult.FiredEdge"/>).
-    /// A merge is recorded under <paramref name="mergedBy"/>. Null when the work item does not exist.
+    /// Merge on behalf of a grant with control of work. Unlike the operator's merge, the run must also be parked on its PR node;
+    /// otherwise it is the same gate and the same handling of a forge refusal (<see cref="MergePullRequestResult.FiredEdge"/>).
+    /// Null when the work item does not exist.
     /// </summary>
     Task<MergePullRequestResult?> MergeGreenPullRequestAsync(WorkItemActor mergedBy, string workItemId, bool deleteBranch);
     Task<bool> DeleteAsync(WorkItemActor actor, string workItemId);

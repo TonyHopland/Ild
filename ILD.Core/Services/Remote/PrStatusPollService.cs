@@ -30,7 +30,7 @@ public interface IPrStatusPollService
 /// is applied, which is why the comment webhook only wakes this pass rather than
 /// firing an edge of its own.
 ///
-/// It is also where ILD merges an AutoMerge pull request whose provider could
+/// It is also where ILD merges a pull request whose Merge permission is Allow and whose provider could
 /// not turn its own auto-merge on: once, on the first tick the pull request may
 /// be merged, ahead of every edge. See <see cref="TryAutoMergeAsync"/>.
 /// </summary>
@@ -267,7 +267,7 @@ public sealed class PrStatusPollService : IPrStatusPollService
     {
         if (snapshot.Ci == RemotePrCiStatus.Failed) return "failed";
         if (snapshot.Ci != RemotePrCiStatus.Passed) return null;
-        return PrMergeGate.GrantRefusal(snapshot) switch
+        return PrMergeGate.Refusal(snapshot) switch
         {
             null => "mergeable",
             PrMergeGate.MergeabilityUnknown => "unknown",
@@ -292,16 +292,16 @@ public sealed class PrStatusPollService : IPrStatusPollService
                 HeadSha: snapshot.HeadSha,
                 Ci: snapshot.Ci,
                 FailedChecks: passed ? null : PrNodeEdges.DescribeFailedChecks(snapshot, run.WorkItemId),
-                MergeRefusal: passed ? PrMergeGate.GrantRefusal(snapshot) : null));
+                MergeRefusal: passed ? PrMergeGate.Refusal(snapshot) : null));
     }
 
     /// <summary>What <see cref="TryAutoMergeAsync"/> did: merged, found the head moved on, or did not merge.</summary>
     private enum AutoMergeOutcome { NotMerged, Merged, HeadMoved }
 
     /// <summary>
-    /// ILD's one merge attempt on an AutoMerge pull request the provider will
-    /// not merge by itself (<see cref="PrAutoMerge.IldPending"/>), made once the
-    /// pull request may be merged and its work item still carries the tag.
+    /// ILD's one merge attempt on a pull request the provider will not merge by itself
+    /// (<see cref="PrAutoMerge.IldPending"/>), made once the pull request may be merged
+    /// and its work item's Merge permission is still Allow.
     /// Reports whether it merged, or that the head moved on before it could.
     ///
     /// The attempt is claimed on the row before the provider is called, so it
@@ -326,12 +326,12 @@ public sealed class PrStatusPollService : IPrStatusPollService
         }
         catch (Exception ex)
         {
-            _log.LogWarning(ex, "AutoMerge: could not read work item {WorkItemId} for run {RunId}; trying again next tick",
+            _log.LogWarning(ex, "Merge permission: could not read work item {WorkItemId} for run {RunId}; trying again next tick",
                 run.WorkItemId, run.Id);
             return AutoMergeOutcome.NotMerged;
         }
         if (workItem is null
-            || !workItem.Tags.Any(t => string.Equals(t, PRNodeExecutor.AutoMergeTag, StringComparison.OrdinalIgnoreCase)))
+            || workItem.Permissions?.Merge != RemoteWorkItemPermissionState.Allow)
             return AutoMergeOutcome.NotMerged;
 
         if (!await _runs.TrySetPrAutoMergeAsync(run.Id, PrAutoMerge.IldPending, PrAutoMerge.IldMerging))
@@ -348,7 +348,7 @@ public sealed class PrStatusPollService : IPrStatusPollService
             // Nothing was merged and the commit that was checked is no longer the head: not a failed
             // attempt. Hand it back so a later tick checks the new head's CI.
             _log.LogInformation(
-                "AutoMerge: head of {PrUrl} moved from {Expected} to {Current} before the merge; waiting for CI on the new head",
+                "Merge permission: head of {PrUrl} moved from {Expected} to {Current} before the merge; waiting for CI on the new head",
                 run.PrUrl, moved.Expected, moved.Current ?? "an unknown commit");
             await TrySetAutoMergeAsync(run.Id, PrAutoMerge.IldPending, null);
             return AutoMergeOutcome.HeadMoved;
@@ -362,13 +362,13 @@ public sealed class PrStatusPollService : IPrStatusPollService
         {
             await TrySetAutoMergeAsync(run.Id, PrAutoMerge.IldFailed, failure);
             await _eventLog.TryAppendAsync(run.Id, EventType.PrMergeFailed,
-                $"AutoMerge: ILD could not merge this PR ({failure}). Please merge it manually.", _log);
+                $"Merge permission: ILD could not merge this PR ({failure}). Please merge it manually.", _log);
             await _notifier.PrSnapshotChangedAsync(run.Id);
             return AutoMergeOutcome.NotMerged;
         }
 
         await TrySetAutoMergeAsync(run.Id, PrAutoMerge.IldMerged, null);
-        await _eventLog.TryAppendAsync(run.Id, EventType.PrMerged, $"PR {run.PrUrl} merged by ILD (AutoMerge)", _log);
+        await _eventLog.TryAppendAsync(run.Id, EventType.PrMerged, $"PR {run.PrUrl} merged by ILD (Merge permission)", _log);
         await _notifier.PrSnapshotChangedAsync(run.Id);
 
         var branch = run.BranchName ?? workItem.BranchName ?? RunWorktreeNaming.BranchFor(workItem.Id, run.Id);
@@ -389,7 +389,7 @@ public sealed class PrStatusPollService : IPrStatusPollService
         }
         catch (Exception ex)
         {
-            _log.LogWarning(ex, "AutoMerge: could not record {Outcome} on run {RunId}", outcome, runId);
+            _log.LogWarning(ex, "Merge permission: could not record {Outcome} on run {RunId}", outcome, runId);
         }
     }
 

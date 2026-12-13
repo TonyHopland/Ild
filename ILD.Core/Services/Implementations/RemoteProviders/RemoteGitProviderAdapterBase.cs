@@ -1301,6 +1301,9 @@ public abstract partial class RemoteGitProviderAdapterBase : IRemoteGitProviderA
     /// merge.
     /// </summary>
     public abstract Task<bool> EnablePullRequestAutoMergeAsync(HttpClient http, ResolvedRemoteRepository repo, string prNumber);
+
+    /// <summary>Cancel the auto-merge <see cref="EnablePullRequestAutoMergeAsync"/> armed. True when the provider no longer has it armed.</summary>
+    public abstract Task<bool> DisablePullRequestAutoMergeAsync(HttpClient http, ResolvedRemoteRepository repo, string prNumber);
     public abstract Task RegisterWebhookAsync(HttpClient http, ResolvedRemoteRepository repo, string callbackUrl);
     public abstract Task<bool> DeleteBranchAsync(HttpClient http, ResolvedRemoteRepository repo, string branchName);
     public abstract WebhookPayload? ParseWebhookPayload(string body, IReadOnlyDictionary<string, string> headers);

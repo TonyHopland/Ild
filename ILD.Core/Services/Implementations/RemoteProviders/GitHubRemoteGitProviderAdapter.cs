@@ -60,6 +60,30 @@ public sealed class GitHubRemoteGitProviderAdapter : RemoteGitProviderAdapterBas
             || errors.GetArrayLength() == 0;
     }
 
+    public override async Task<bool> DisablePullRequestAutoMergeAsync(HttpClient http, ResolvedRemoteRepository repo, string prNumber)
+    {
+        ApplyHeaders(http, repo.Provider);
+
+        using var prResp = await http.GetAsync($"{repo.ApiBase}/repos/{repo.Owner}/{repo.Repo}/pulls/{prNumber}");
+        if (!prResp.IsSuccessStatusCode)
+            return false;
+        using var prDoc = JsonDocument.Parse(await prResp.Content.ReadAsStringAsync());
+        if (!prDoc.RootElement.TryGetProperty("node_id", out var nodeId) || nodeId.ValueKind != JsonValueKind.String)
+            return false;
+
+        const string mutation = "mutation($pr: ID!) { disablePullRequestAutoMerge(input: { pullRequestId: $pr }) { clientMutationId } }";
+        using var resp = await http.PostAsJsonAsync(
+            GraphQlEndpoint(repo.ApiBase),
+            new { query = mutation, variables = new { pr = nodeId.GetString() } });
+        if (!resp.IsSuccessStatusCode)
+            return false;
+
+        using var doc = JsonDocument.Parse(await resp.Content.ReadAsStringAsync());
+        return !doc.RootElement.TryGetProperty("errors", out var errors)
+            || errors.ValueKind != JsonValueKind.Array
+            || errors.GetArrayLength() == 0;
+    }
+
     public override async Task RegisterWebhookAsync(HttpClient http, ResolvedRemoteRepository repo, string callbackUrl)
     {
         ApplyHeaders(http, repo.Provider);

@@ -6,7 +6,7 @@ namespace ILD.Core.Services.Remote;
 
 /// <summary>
 /// The source branch of a pull request that has just been merged, by a person
-/// or by ILD's AutoMerge.
+/// or by ILD, as the Merge permission allows.
 /// </summary>
 public static class MergedBranch
 {

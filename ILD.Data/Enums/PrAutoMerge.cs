@@ -1,7 +1,7 @@
 namespace ILD.Data.Enums;
 
 /// <summary>
-/// Who merges an AutoMerge pull request. The PR node records
+/// Who merges a pull request the Merge permission lets ILD merge. The PR node records
 /// <see cref="Native"/> or <see cref="IldPending"/> when it opens the PR; the
 /// PR heartbeat moves a pending one through its single merge attempt.
 /// </summary>
@@ -20,4 +20,7 @@ public enum PrAutoMerge
 
     /// <summary>ILD's attempt failed; a human has to merge. Never retried.</summary>
     IldFailed,
+
+    /// <summary>The provider's auto-merge was armed and has been cancelled because Merge went from Allow to Ask.</summary>
+    Disarmed,
 }

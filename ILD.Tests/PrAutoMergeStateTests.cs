@@ -227,7 +227,7 @@ public class PrAutoMergeStateTests
         var board = new Mock<IWorkItemNotifier>();
         var workItems = new Mock<IWorkItemManager>();
         workItems.Setup(m => m.GetWorkItemAsync("wi-1"))
-            .ReturnsAsync(new WorkItemView { Id = "wi-1", Title = "T", Tags = new[] { "AutoMerge" } });
+            .ReturnsAsync(new WorkItemView { Id = "wi-1", Title = "T", Permissions = new RemoteWorkItemPermissions { Merge = RemoteWorkItemPermissionState.Allow } });
         return new Pass(remote, engine, notifier, board, () => new PrStatusPollService(
             new LoopRunStore(db.Fresh()), remote.Object, engine.Object, notifier.Object,
             NullLogger<PrStatusPollService>.Instance, workItems.Object, Mock.Of<IEventLogService>(), board.Object)
@@ -345,7 +345,7 @@ public class PrAutoMergeStateTests
             .ThrowsAsync(new RemoteHeadMovedException("head-1", "head-2"));
         var workItems = new Mock<IWorkItemManager>();
         workItems.Setup(m => m.GetWorkItemAsync("wi-1"))
-            .ReturnsAsync(new WorkItemView { Id = "wi-1", Title = "T", Tags = new[] { "AutoMerge" } });
+            .ReturnsAsync(new WorkItemView { Id = "wi-1", Title = "T", Permissions = new RemoteWorkItemPermissions { Merge = RemoteWorkItemPermissionState.Allow } });
 
         await new PrStatusPollService(
             new LoopRunStore(db.Fresh()), remote.Object, Mock.Of<ILoopEngine>(), Mock.Of<IRunNotifier>(),
@@ -368,7 +368,7 @@ public class PrAutoMergeStateTests
         remote.Setup(r => r.MergePullRequestAsync(It.IsAny<string>(), "7", It.IsAny<string?>())).ReturnsAsync(false);
         var workItems = new Mock<IWorkItemManager>();
         workItems.Setup(m => m.GetWorkItemAsync("wi-1"))
-            .ReturnsAsync(new WorkItemView { Id = "wi-1", Title = "T", Tags = new[] { "AutoMerge" } });
+            .ReturnsAsync(new WorkItemView { Id = "wi-1", Title = "T", Permissions = new RemoteWorkItemPermissions { Merge = RemoteWorkItemPermissionState.Allow } });
         var engine = new Mock<ILoopEngine>();
 
         // Each pass on its own store and service, as each heartbeat scope — and a restart — gets.

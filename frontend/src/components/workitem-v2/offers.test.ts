@@ -98,7 +98,7 @@ describe("asksForManualMerge: ILD could not merge the AutoMerge pull request", (
     ["ILD has not tried yet", { prAutoMerge: "IldPending" }],
     ["the provider merges it", { prAutoMerge: "Native" }],
     ["ILD merged it", { prAutoMerge: "IldMerged" }],
-    ["it is not an AutoMerge pull request", { prAutoMerge: null }],
+    ["nothing was armed", { prAutoMerge: null }],
     ["the run has moved on", { status: LoopRunStatus.Running }],
   ])("asks for no manual merge when %s", (_, change) => {
     expect(asksForManualMerge({ ...failed, ...change })).toBe(false);

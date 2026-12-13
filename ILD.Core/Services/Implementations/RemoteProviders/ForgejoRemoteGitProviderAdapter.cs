@@ -80,6 +80,14 @@ public sealed class ForgejoRemoteGitProviderAdapter : RemoteGitProviderAdapterBa
         return resp.IsSuccessStatusCode;
     }
 
+    public override async Task<bool> DisablePullRequestAutoMergeAsync(HttpClient http, ResolvedRemoteRepository repo, string prNumber)
+    {
+        ApplyHeaders(http, repo.Provider);
+        // Cancels the merge scheduled for when the checks succeed.
+        using var resp = await http.DeleteAsync($"{repo.ApiBase}/repos/{repo.Owner}/{repo.Repo}/pulls/{prNumber}/merge");
+        return resp.IsSuccessStatusCode;
+    }
+
     public override async Task RegisterWebhookAsync(HttpClient http, ResolvedRemoteRepository repo, string callbackUrl)
     {
         ApplyHeaders(http, repo.Provider);

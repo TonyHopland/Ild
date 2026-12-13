@@ -74,6 +74,18 @@ public class RemoteProviderService : IRemoteProvider
         catch { return false; }
     }
 
+    public async Task<bool> DisablePullRequestAutoMergeAsync(string repoUrl, string prNumber)
+    {
+        var resolved = await ResolveAsync(repoUrl);
+        if (resolved == null) return false;
+        try { return await resolved.Adapter.DisablePullRequestAutoMergeAsync(_http, resolved, prNumber); }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or System.Text.Json.JsonException)
+        {
+            _log?.LogWarning(ex, "Cancelling the auto-merge of pull request {PrNumber} failed on {RepoUrl}", prNumber, RepositoryManager.WithoutUserInfo(repoUrl));
+            return false;
+        }
+    }
+
     public async Task RegisterWebhookAsync(string repoUrl, string callbackUrl)
     {
         var resolved = await ResolveAsync(repoUrl);
