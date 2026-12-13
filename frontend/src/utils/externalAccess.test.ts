@@ -80,6 +80,22 @@ describe("buildAccessInstructions", () => {
     expect(answerOnly).toContain("AI step limit");
   });
 
+  test("describes merging from Act on work items, not from Control runs", () => {
+    const controlOnly = buildAccessInstructions({
+      ...access,
+      permissions: { ...GRANT_PERMISSIONS, controlRuns: "allow" },
+    });
+    expect(controlOnly).toContain("cannot merge pull requests");
+    expect(controlOnly).not.toContain("merge_pull_request");
+
+    const actOnly = buildAccessInstructions({
+      ...access,
+      permissions: { ...GRANT_PERMISSIONS, actOnWorkItems: "allow" },
+    });
+    expect(actOnly).toContain("merge_pull_request");
+    expect(actOnly).not.toContain("cannot merge pull requests");
+  });
+
   test("tells every grant how a tool answers and where to read its permissions", () => {
     for (const permissions of [GRANT_PERMISSIONS, createsOnly, drivesWork]) {
       const text = buildAccessInstructions({ ...access, permissions });

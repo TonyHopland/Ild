@@ -495,7 +495,6 @@ export default function ExternalAccessSettings() {
       setName("");
       setError(null);
       await refresh();
-      let listSaved = true;
       if (permissions.scope === "selected" && selectedItems.length > 0) {
         try {
           await externalGrantService.setPermissions(
@@ -504,16 +503,13 @@ export default function ExternalAccessSettings() {
             selectedItems.map((i) => i.workItemId),
           );
         } catch (err) {
-          listSaved = false;
           setError(
-            errorMessage(err, "The access was created, but its selected list was not saved."),
+            `The access was created, but its selected list was not saved (${errorMessage(err, "unknown error")}). Add the items in the grant's details.`,
           );
         }
       }
-      if (listSaved) {
-        setPermissions(GRANT_PERMISSIONS);
-        setSelectedItems([]);
-      }
+      setPermissions(GRANT_PERMISSIONS);
+      setSelectedItems([]);
     } catch (err) {
       setError(errorMessage(err, "Failed to create the access."));
     } finally {

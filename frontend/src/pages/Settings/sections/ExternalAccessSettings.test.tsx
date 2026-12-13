@@ -173,7 +173,7 @@ describe("Share access with an AI", () => {
     expect(setPermissions).toHaveBeenCalledWith("g9", {}, ["WI-7"]);
   });
 
-  test("says so, and keeps the picked list, when the new grant's selected list could not be saved", async () => {
+  test("says the list was not saved, with the reason, and clears the form, when the new grant's selected list could not be saved", async () => {
     vi.spyOn(workItemService, "getPage").mockResolvedValue({
       items: [{ id: "WI-7", title: "Fix login", status: WorkItemStatus.Ready } as WorkItem],
       total: 1,
@@ -194,8 +194,12 @@ describe("Share access with an AI", () => {
     fireEvent.click(screen.getByRole("button", { name: "Create access" }));
 
     await screen.findByText("Access for Lister");
-    expect(await screen.findByText("list refused")).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Remove WI-7 from the list" })).toBeTruthy();
+    expect(
+      await screen.findByText(
+        "The access was created, but its selected list was not saved (list refused). Add the items in the grant's details.",
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Remove WI-7 from the list" })).toBeNull();
   });
 
   test("says in a few words what a grant may do on its row", async () => {

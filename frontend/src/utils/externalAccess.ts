@@ -31,8 +31,11 @@ export function buildAccessInstructions(access: {
       ? "This access is read-only: you can read but not create work items or ask for changes."
       : "You can read every work item and the backlog. What you may do beyond that follows your permissions: with one set to allow you act, with ask you create a request a person decides, with off you are refused.",
     controls
-      ? "Control: you can start, queue or reorder work items (reordering keeps its status; the lowest priority runs first), ask to merge the pull request of a work item parked on its PR node (merge_pull_request, which merges at once only where the work item's Merge permission is Allow, once CI has passed), and pause (pause_run), resume (resume_run) or stop (stop_run) the current run of a work item by its run id; stop undoes a start: the item goes back to Backlog and the run's worktree, local branch and AI session data are removed (the remote branch and pull request stay). Other status changes stay with the operator."
+      ? "Control: you can start, queue or reorder work items (reordering keeps its status; the lowest priority runs first), and pause (pause_run), resume (resume_run) or stop (stop_run) the current run of a work item by its run id; stop undoes a start: the item goes back to Backlog and the run's worktree, local branch and AI session data are removed (the remote branch and pull request stay). Other status changes stay with the operator."
       : "You cannot start, queue, reorder, pause, resume or stop work yourself; those are for the operator.",
+    permissions.actOnWorkItems !== "off"
+      ? "Merging: you can ask to merge the pull request of a work item parked on its PR node (merge_pull_request); it merges at once only where your Act on work items is Allow, the work item's Merge permission is Allow and CI has passed, and otherwise creates a request the operator decides."
+      : "You cannot merge pull requests yourself.",
     answers
       ? "Answering: you can answer human-feedback stops (give input, respond, reject, pick an edge). Your answers never refill the AI step budget: a run stopped at the AI step limit (Max AI Steps Reached) cannot be answered or resumed by you, only by the operator."
       : "You cannot answer human-feedback stops yourself; answering is for the operator.",
