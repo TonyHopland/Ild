@@ -56,7 +56,7 @@ describe("GlobalVariableProposalCard", () => {
     await waitFor(() => expect(onSettled).toHaveBeenCalled());
     expect(calls).toHaveLength(1);
     expect(calls[0].method).toBe("POST");
-    expect(calls[0].path).toBe("/api/v1/global-variables/proposals/gp-1/approve");
+    expect(calls[0].path).toBe("/api/v1/requests/gp-1/approve");
     expect(calls[0].body === undefined || !("value" in (calls[0].body as object))).toBe(true);
   });
 
@@ -87,7 +87,7 @@ describe("GlobalVariableProposalCard", () => {
     expect(calls).toHaveLength(1);
     expect(calls[0]).toMatchObject({
       method: "POST",
-      path: "/api/v1/global-variables/proposals/gp-1/reject",
+      path: "/api/v1/requests/gp-1/reject",
       body: { reason: "Too vague." },
     });
   });

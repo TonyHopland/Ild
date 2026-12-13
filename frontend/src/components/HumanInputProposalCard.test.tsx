@@ -78,7 +78,7 @@ describe("HumanInputProposalCard", () => {
     await waitFor(() => expect(onSettled).toHaveBeenCalled());
     expect(calls).toHaveLength(1);
     expect(calls[0].method).toBe("POST");
-    expect(calls[0].path).toBe("/api/v1/human-input-proposals/hp-1/approve");
+    expect(calls[0].path).toBe("/api/v1/requests/hp-1/approve");
   });
 
   test("an approve refused as stale reports it settled without showing an error", async () => {
@@ -111,7 +111,7 @@ describe("HumanInputProposalCard", () => {
     expect(calls).toHaveLength(1);
     expect(calls[0]).toMatchObject({
       method: "POST",
-      path: "/api/v1/human-input-proposals/hp-1/reject",
+      path: "/api/v1/requests/hp-1/reject",
       body: { reason: "Squash is not wanted." },
     });
   });

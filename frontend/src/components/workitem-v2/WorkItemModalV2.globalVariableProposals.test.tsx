@@ -3,6 +3,7 @@ import { render, cleanup, act, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import WorkItemModalV2 from "./WorkItemModalV2";
 import {
+  GlobalVariableProposal,
   LoopRun,
   RunConversationMessage,
   LoopRunStatus,
@@ -22,6 +23,7 @@ import {
   routeEveryHub,
   stubRunChecks,
 } from "../../test-support";
+import { requestOfGlobalVariable } from "../../test-support.requests";
 import { WorkItemHubProvider } from "../../hooks/useWorkItemHub";
 
 beforeEach(stubRunChecks);
@@ -138,14 +140,19 @@ function suggestion(
  * Answers the suggestions listing per work item with `answer`, which may hold
  * its answer back; everything else the dialog fetches past the mocked services fails.
  */
-function stubSuggestions(answer: (workItemId: string | null) => Promise<unknown[]> | unknown[]) {
+function stubSuggestions(
+  answer: (
+    workItemId: string | null,
+  ) => Promise<GlobalVariableProposal[]> | GlobalVariableProposal[],
+) {
   const asked: (string | null)[] = [];
   stubFetch(async (call) => {
-    if (call.method !== "GET" || call.path !== "/api/v1/global-variables/proposals")
+    if (call.method !== "GET" || call.path !== "/api/v1/requests")
       return reply(404, { error: "not stubbed" });
+    if (call.query.get("kind") !== "globalVariable") return reply(200, []);
     const workItemId = call.query.get("workItemId");
     asked.push(workItemId);
-    return reply(200, await answer(workItemId));
+    return reply(200, (await answer(workItemId)).map(requestOfGlobalVariable));
   });
   return asked;
 }
@@ -235,7 +242,7 @@ describe("global variable suggestions in the Action tab", () => {
 
   test("a hint that suggestions changed brings in a new card without a reload", async () => {
     const hint = mockServices();
-    let served: unknown[] = [];
+    let served: GlobalVariableProposal[] = [];
     stubSuggestions(() => served);
     render(dialog(makeWorkItem()), { wrapper: WorkItemHubProvider });
     await act(async () => {
@@ -244,17 +251,17 @@ describe("global variable suggestions in the Action tab", () => {
     expect(action().textContent).not.toContain("Made just now");
 
     served = [suggestion("Made just now", null, "2026-09-26T10:00:00Z")];
-    await hint("GlobalVariableProposalsChanged", { name: "review_rules" });
+    await hint("RequestCreated", { requestId: "r-1", kind: "globalVariable", workItemId: null });
 
     await waitFor(() => expect(action().textContent).toContain("Made just now"));
   });
 
   test("after switching items, a late answer for the old item never shows its cards", async () => {
     mockServices();
-    let answerFirstItem: (cards: unknown[]) => void = () => {};
+    let answerFirstItem: (cards: GlobalVariableProposal[]) => void = () => {};
     const asked = stubSuggestions((workItemId) =>
       workItemId === "wi-1"
-        ? new Promise<unknown[]>((resolve) => {
+        ? new Promise<GlobalVariableProposal[]>((resolve) => {
             answerFirstItem = resolve;
           })
         : [suggestion("Second item's suggestion", null, "2026-09-26T10:00:00Z", "wi-2")],

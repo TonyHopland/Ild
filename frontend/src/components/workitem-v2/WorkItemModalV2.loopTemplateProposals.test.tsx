@@ -3,6 +3,7 @@ import { render, cleanup, act, waitFor, within, fireEvent, screen } from "@testi
 import { MemoryRouter } from "react-router";
 import WorkItemModalV2 from "./WorkItemModalV2";
 import {
+  LoopTemplateProposal,
   LoopRun,
   RunConversationMessage,
   LoopRunStatus,
@@ -20,6 +21,7 @@ import {
   routeEveryHub,
   stubRunChecks,
 } from "../../test-support";
+import { requestOfLoopTemplate } from "../../test-support.requests";
 import { WorkItemHubProvider } from "../../hooks/useWorkItemHub";
 
 beforeEach(stubRunChecks);
@@ -101,14 +103,18 @@ function proposal(rationale: string, runNodeId: string | null, createdAt: string
  * Answers the loop template proposal listing per work item with `answer`;
  * everything else the dialog fetches past the mocked services fails.
  */
-function stubProposals(answer: (workItemId: string | null) => unknown[]) {
+function stubProposals(answer: (workItemId: string | null) => LoopTemplateProposal[]) {
   const asked: (string | null)[] = [];
   stubFetch((call) => {
-    if (call.method !== "GET" || call.path !== "/api/v1/loop-template-proposals")
+    if (call.method !== "GET" || call.path !== "/api/v1/requests")
       return reply(404, { error: "not stubbed" });
+    if (call.query.get("kind") !== "loopTemplate") return reply(200, []);
     const workItemId = call.query.get("workItemId");
     asked.push(workItemId);
-    return reply(200, answer(workItemId));
+    return reply(
+      200,
+      answer(workItemId).map((p) => requestOfLoopTemplate(p)),
+    );
   });
   return asked;
 }
@@ -182,7 +188,7 @@ describe("loop template proposals in the Action tab", () => {
 
   test("a hint that loop template proposals changed brings in a new card without a reload", async () => {
     const hint = mockServices();
-    let served: unknown[] = [];
+    let served: LoopTemplateProposal[] = [];
     stubProposals(() => served);
     render(dialog(makeWorkItem()), { wrapper: WorkItemHubProvider });
     await act(async () => {
@@ -191,7 +197,7 @@ describe("loop template proposals in the Action tab", () => {
     expect(action().textContent).not.toContain("Made just now");
 
     served = [proposal("Made just now", null, "2026-09-26T10:00:00Z")];
-    await hint("LoopTemplateProposalsChanged", { templateId: "tpl-1" });
+    await hint("RequestCreated", { requestId: "r-1", kind: "loopTemplate", workItemId: null });
 
     await waitFor(() => expect(action().textContent).toContain("Made just now"));
   });

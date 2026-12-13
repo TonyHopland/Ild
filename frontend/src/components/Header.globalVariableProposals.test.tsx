@@ -22,8 +22,14 @@ function mockHub() {
 /** Serves the pending-suggestion count the server holds now; every other request fails. */
 function stubCount(server: { count: number | null }) {
   stubFetch((call) =>
-    call.path === "/api/v1/global-variables/proposals/pending-count" && server.count !== null
-      ? reply(200, { count: server.count })
+    call.path === "/api/v1/requests" &&
+    call.query.get("kind") === "globalVariable" &&
+    call.query.get("state") === "pending" &&
+    server.count !== null
+      ? reply(
+          200,
+          Array.from({ length: server.count }, (_, i) => ({ id: `r-${i}` })),
+        )
       : reply(404, { error: "not stubbed" }),
   );
 }
@@ -61,11 +67,11 @@ describe("the Settings menu entry", () => {
     await waitFor(() => expect(globalVariablesLink().textContent).toMatch(/\b3\b/));
 
     server.count = 4;
-    await hint("GlobalVariableProposalsChanged", { name: "review_rules" });
+    await hint("RequestCreated", { requestId: "r-1", kind: "globalVariable", workItemId: null });
     await waitFor(() => expect(globalVariablesLink().textContent).toMatch(/\b4\b/));
 
     server.count = 0;
-    await hint("GlobalVariableProposalsChanged", { name: "review_rules" });
+    await hint("RequestCreated", { requestId: "r-1", kind: "globalVariable", workItemId: null });
     await waitFor(() => expect(globalVariablesLink().textContent).toBe("Settings"));
   });
 });

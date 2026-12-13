@@ -1,12 +1,18 @@
-import { boardHint, useProposalList, type ProposalListKind } from "./useProposalList";
+import { anyOf, boardHint, useProposalList, type ProposalListKind } from "./useProposalList";
 import { humanInputProposalService } from "../services/auth";
 import type { HumanInputProposal } from "../types";
 
 const humanInputProposals: ProposalListKind<"item", HumanInputProposal> = {
   key: "human-input",
   read: (_mode, workItemId) => humanInputProposalService.list(workItemId),
-  hint: (_mode, workItemId) =>
-    boardHint("HumanInputProposalsChanged", (payload) => payload.workItemId === workItemId),
+  hint: (_mode, workItemId) => {
+    const aboutThisItem = (payload: { kind: string; workItemId: string | null }) =>
+      payload.kind === "answerRun" && payload.workItemId === workItemId;
+    return anyOf([
+      boardHint("RequestCreated", aboutThisItem),
+      boardHint("RequestDecided", aboutThisItem),
+    ]);
+  },
 };
 
 /**

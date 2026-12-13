@@ -8,6 +8,7 @@ import {
 } from "../../services/auth";
 import { useJoinThenRefresh } from "../../hooks/useJoinThenRefresh";
 import { useSharedWorkItemHub } from "../../hooks/useWorkItemHub";
+import type { TypedSignalRMessage } from "../../types/signalr";
 import GlobalVariableProposalCard from "../../components/GlobalVariableProposalCard";
 import { ROUTES } from "../../utils/constants";
 import VariableDialog from "./VariableDialog";
@@ -92,9 +93,17 @@ export default function GlobalVariables() {
   useJoinThenRefresh(hub, null, load);
 
   useEffect(() => {
-    const onChanged = () => void load();
-    on("GlobalVariableProposalsChanged", onChanged);
-    return () => off("GlobalVariableProposalsChanged", onChanged);
+    const onChanged = (
+      message: TypedSignalRMessage<"RequestCreated"> | TypedSignalRMessage<"RequestDecided">,
+    ) => {
+      if (message.payload.kind === "globalVariable") void load();
+    };
+    on("RequestCreated", onChanged);
+    on("RequestDecided", onChanged);
+    return () => {
+      off("RequestCreated", onChanged);
+      off("RequestDecided", onChanged);
+    };
   }, [on, off, load]);
 
   useEffect(() => {

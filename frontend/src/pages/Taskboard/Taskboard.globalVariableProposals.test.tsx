@@ -13,6 +13,7 @@ import {
   stubFetch,
   routeEveryHub,
 } from "../../test-support";
+import { requestOfGlobalVariable } from "../../test-support.requests";
 import { WorkItemHubProvider } from "../../hooks/useWorkItemHub";
 
 afterEach(() => {
@@ -81,11 +82,16 @@ function mockDialogServices(item: WorkItem) {
     maxTotalBytesPerWorkItem: 250 * MB,
   });
   stubFetch((call) =>
-    call.path === "/api/v1/global-variables/proposals" && call.query.get("workItemId") === item.id
-      ? reply(200, [
-          suggestion("gp-other", "Another suggestion"),
-          suggestion("gp-7", "The linked suggestion"),
-        ])
+    call.path === "/api/v1/requests" && call.query.get("workItemId") === item.id
+      ? reply(
+          200,
+          call.query.get("kind") === "globalVariable"
+            ? [
+                suggestion("gp-other", "Another suggestion"),
+                suggestion("gp-7", "The linked suggestion"),
+              ].map(requestOfGlobalVariable)
+            : [],
+        )
       : reply(404, { error: "not stubbed" }),
   );
 }

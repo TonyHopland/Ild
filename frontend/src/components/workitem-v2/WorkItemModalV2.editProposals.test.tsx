@@ -3,6 +3,7 @@ import { render, fireEvent, cleanup, act, waitFor, within, screen } from "@testi
 import { MemoryRouter } from "react-router";
 import WorkItemModalV2 from "./WorkItemModalV2";
 import {
+  AiRequest,
   LoopRun,
   RunConversationMessage,
   LoopRunStatus,
@@ -158,7 +159,8 @@ function mockServices(run: LoopRun | null = null, messages: RunConversationMessa
   });
   const hint = (workItemId: string) =>
     act(() => {
-      for (const h of hub["WorkItemEditProposalsChanged"] ?? []) h({ payload: { workItemId } });
+      for (const h of hub["RequestCreated"] ?? [])
+        h({ payload: { requestId: "r-1", kind: "workItemEdit", workItemId } });
     });
   const logged = (id: number) =>
     act(async () => {
@@ -295,10 +297,7 @@ describe("edit proposals in the detail view", () => {
       ]);
     const approve = vi
       .spyOn(authServices.workItemService, "approveEditProposal")
-      .mockResolvedValue({
-        proposal: { ...first, status: "Approved", decidedAt: "2026-09-26T11:00:00Z" },
-        workItem: makeWorkItem({ title: "Agent's sharper title", pendingEditProposalCount: 0 }),
-      });
+      .mockResolvedValue({} as AiRequest);
     await renderDialog(makeWorkItem({ status: WorkItemStatus.Done, latestLoopRunId: "run-1" }));
     const expected = [
       "First turn.",
@@ -319,7 +318,7 @@ describe("edit proposals in the detail view", () => {
         within(cardOf("Agent's sharper title")).queryByRole("button", { name: "Approve" }),
       ).toBeNull(),
     );
-    expect(approve).toHaveBeenCalledWith("wi-1", first.id);
+    expect(approve).toHaveBeenCalledWith(first.id);
     expect(list).toHaveBeenCalledWith("wi-1");
     expect(list.mock.calls.length).toBeGreaterThanOrEqual(2);
     expect(cardOf("Agent's sharper title").textContent).toContain("Approved");
@@ -372,12 +371,10 @@ describe("edit proposals in the detail view", () => {
       );
     const { rerender } = await renderDialog(makeWorkItem({ status: WorkItemStatus.Done }));
     await waitFor(() => expect(list).toHaveBeenCalledWith("wi-1"));
-    const readsBefore = list.mock.calls.length;
 
+    // A request names the item it edits, not the one whose run asked, so any edit request is a hint.
     served["wi-1"] = [makeProposal("First item's card", null)];
     hint("wi-other");
-    expect(list.mock.calls.length).toBe(readsBefore);
-    hint("wi-1");
 
     await waitFor(() => expect(action().textContent).toContain("First item's card"));
 
@@ -446,14 +443,7 @@ describe("edit proposals in the detail view", () => {
       .spyOn(authServices.workItemService, "approveEditProposal")
       .mockImplementation(async () => {
         decided = true;
-        return {
-          proposal: current(),
-          workItem: makeWorkItem({
-            id: "wi-2",
-            title: "A's title for B",
-            pendingEditProposalCount: 0,
-          }),
-        };
+        return {} as AiRequest;
       });
 
     const { rerender } = await renderDialog(
@@ -477,7 +467,7 @@ describe("edit proposals in the detail view", () => {
     fireEvent.click(within(cardOf("A's title for B")).getByRole("button", { name: "Approve" }));
 
     await waitFor(() => expect(cardOf("A's title for B").textContent).toContain("Approved"));
-    expect(approve).toHaveBeenCalledWith("wi-2", "p-ab");
+    expect(approve).toHaveBeenCalledWith("p-ab");
     expect(requested.mock.calls.filter(([id]) => id === "wi-1").length).toBeGreaterThan(
       readsBefore,
     );
@@ -551,17 +541,14 @@ describe("proposed edits on the Overview", () => {
       .mockResolvedValue([{ ...fromItemA, status: "Approved", decidedAt: "2026-09-26T11:00:00Z" }]);
     const approve = vi
       .spyOn(authServices.workItemService, "approveEditProposal")
-      .mockResolvedValue({
-        proposal: { ...fromItemA, status: "Approved" },
-        workItem: makeWorkItem({ id: "wi-2" }),
-      });
+      .mockResolvedValue({} as AiRequest);
     await renderDialog(makeWorkItem({ id: "wi-2", status: WorkItemStatus.Done }));
     await waitFor(() => expect(cards()).toHaveLength(1));
 
     fireEvent.click(within(cards()[0]).getByRole("button", { name: "Approve" }));
 
     await waitFor(() => expect(banner()).toBeNull());
-    expect(approve).toHaveBeenCalledWith("wi-2", "p-a");
+    expect(approve).toHaveBeenCalledWith("p-a");
     expect(list.mock.calls.length).toBeGreaterThanOrEqual(2);
     expect(within(overview()).getByText("History (1)")).toBeTruthy();
   });
@@ -591,7 +578,7 @@ describe("proposed edits on the Overview", () => {
     });
     fireEvent.click(within(overview()).getByRole("button", { name: /^(Confirm|Reject)/ }));
 
-    await waitFor(() => expect(reject).toHaveBeenCalledWith("wi-2", "p-a", "Not this title"));
+    await waitFor(() => expect(reject).toHaveBeenCalledWith("p-a", "Not this title"));
     await waitFor(() => expect(overview().textContent).toContain("Reason: Not this title"));
     expect(banner()).toBeNull();
     expect(within(overview()).getByText("History (1)")).toBeTruthy();

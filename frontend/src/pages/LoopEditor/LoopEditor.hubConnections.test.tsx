@@ -83,11 +83,7 @@ beforeEach(() => {
     asked.push(path);
     return reply(
       200,
-      path === "/api/v1/looptemplates"
-        ? [template]
-        : path.endsWith("/pending-counts") || path.endsWith("/node-outputs")
-          ? {}
-          : [],
+      path === "/api/v1/looptemplates" ? [template] : path.endsWith("/node-outputs") ? {} : [],
     );
   });
 });
@@ -121,14 +117,7 @@ describe("the Loop Editor's hub connections", () => {
       </MemoryRouter>,
     );
 
-    await waitFor(() =>
-      expect(asked).toEqual(
-        expect.arrayContaining([
-          "/api/v1/loop-template-proposals/pending-counts",
-          "/api/v1/loop-template-proposals",
-        ]),
-      ),
-    );
+    await waitFor(() => expect(asked).toEqual(expect.arrayContaining(["/api/v1/requests"])));
     expect(builtFor.filter((url) => url === "/hubs/work-item")).toHaveLength(1);
   });
 });

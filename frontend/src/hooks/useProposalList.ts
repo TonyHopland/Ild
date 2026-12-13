@@ -1,18 +1,16 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useJoinThenRefresh } from "./useJoinThenRefresh";
 import { useLatest } from "./useLatest";
-import { useSignalR, type SignalRConnection } from "./useSignalR";
+import type { SignalRConnection } from "./useSignalR";
 import { useSharedWorkItemHub } from "./useWorkItemHub";
-import type { SignalREventName, SignalREventPayloads, TypedSignalRMessage } from "../types/signalr";
+import type { SignalREventName, TypedSignalRMessage } from "../types/signalr";
 
 /**
- * Where a target's proposals are hinted to have changed: to one chat's group on
- * the chat hub, or to the board on the work-item hub when `chatSessionId` is
- * null. `listen` calls `changed` on each hint about the target, and returns how
- * to stop.
+ * Where a target's requests are hinted to have changed: to the board on the
+ * work-item hub. `listen` calls `changed` on each hint about the target, and
+ * returns how to stop.
  */
 export interface ProposalHint {
-  chatSessionId: string | null;
   listen: (hub: Pick<SignalRConnection, "on" | "off">, changed: () => void) => () => void;
 }
 
@@ -22,7 +20,6 @@ export function boardHint<E extends SignalREventName>(
   matches: (payload: TypedSignalRMessage<E>["payload"]) => boolean = () => true,
 ): ProposalHint {
   return {
-    chatSessionId: null,
     listen: (hub, changed) => {
       const onHint = (msg: TypedSignalRMessage<E>) => {
         if (matches(msg.payload)) changed();
@@ -33,20 +30,12 @@ export function boardHint<E extends SignalREventName>(
   };
 }
 
-type ChatHintEvent = {
-  [E in SignalREventName]: SignalREventPayloads[E] extends { chatSessionId: string } ? E : never;
-}[SignalREventName];
-
-/** A hint sent to the group of chat `chatSessionId` on the chat hub, about that chat. */
-export function chatHint<E extends ChatHintEvent>(event: E, chatSessionId: string): ProposalHint {
+/** One hint that fires on any of `hints`. */
+export function anyOf(hints: ProposalHint[]): ProposalHint {
   return {
-    chatSessionId,
     listen: (hub, changed) => {
-      const onHint = (msg: TypedSignalRMessage<E>) => {
-        if (msg.payload.chatSessionId === chatSessionId) changed();
-      };
-      hub.on(event, onHint);
-      return () => hub.off(event, onHint);
+      const stops = hints.map((hint) => hint.listen(hub, changed));
+      return () => stops.forEach((stop) => stop());
     },
   };
 }
@@ -76,9 +65,8 @@ interface Target {
 /**
  * The proposals of one kind for one target, kept current by snapshot reads: on
  * every (re)connect once the hub group is joined, on a hint for this target, and
- * on `refresh`. Only the latest read for the current target is shown. A board
- * hint is heard on the app's shared work-item hub; a chat hint on a chat hub
- * connection of the list's own.
+ * on `refresh`. Only the latest read for the current target is shown. Hints are
+ * heard on the app's shared work-item hub.
  */
 export function useProposalList<M extends string, T>(
   kind: ProposalListKind<M, T>,
@@ -87,10 +75,7 @@ export function useProposalList<M extends string, T>(
 ) {
   const targetKey = `${kind.key}:${mode}:${id}`;
   const kindRef = useLatest(kind);
-  const { chatSessionId } = kind.hint(mode, id);
-  const shared = useSharedWorkItemHub();
-  const chat = useSignalR(chatSessionId !== null ? "/hubs/chat" : null);
-  const connection = chatSessionId !== null ? chat : shared;
+  const connection = useSharedWorkItemHub();
   const { on, off } = connection;
 
   const [view, setView] = useState<ProposalsView<T> | null>(null);
@@ -121,7 +106,7 @@ export function useProposalList<M extends string, T>(
     })();
   }, [kindRef, targetKey, mode, id]);
 
-  useJoinThenRefresh(connection, chatSessionId, refresh);
+  useJoinThenRefresh(connection, null, refresh);
 
   useEffect(
     () => kindRef.current.hint(mode, id).listen({ on, off }, refresh),

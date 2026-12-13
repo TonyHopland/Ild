@@ -211,7 +211,7 @@ describe("Taskboard live updates", () => {
     server.items[0] = { ...server.items[0], title: "a, next step" };
     await emit("WorkItemRunProgressed", { workItemId: "a" });
     await emit("PreviewStateChanged", { workItemId: "a" });
-    await emit("WorkItemEditProposalsChanged", { workItemId: "a" });
+    await emit("RequestCreated", { requestId: "r-1", kind: "workItemEdit", workItemId: "a" });
 
     await waitFor(() =>
       expect(screen.getByRole("button", { name: /^a, next step,/ })).toBeTruthy(),

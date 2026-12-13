@@ -52,11 +52,11 @@ interface ListKind {
   spyList: () => MockInstance<(filter: ListFilter) => Promise<Proposal[]>>;
   /** A proposal of this kind with id `id`. */
   make: (id: string) => Proposal;
-  itemHint: string;
-  chatHint: string;
-  /** What a work item's hint carries. */
-  itemPayload: unknown;
+  /** What a hint for this kind and a work item carries. */
+  itemPayload: RequestPayload;
 }
+
+type RequestPayload = { requestId: string; kind: string; workItemId: string | null };
 
 const listKinds: ListKind[] = [
   {
@@ -74,27 +74,21 @@ const listKinds: ListKind[] = [
       return list;
     },
     make: (id) => makeEditProposal({ id }),
-    itemHint: "WorkItemEditProposalsChanged",
-    chatHint: "ChatEditProposalsChanged",
-    itemPayload: { workItemId: "wi-1" },
+    itemPayload: { requestId: "r-1", kind: "workItemEdit", workItemId: "wi-1" },
   },
   {
     name: "global variable suggestions",
     use: (target) => useGlobalVariableProposals(target),
     spyList: () => vi.spyOn(globalVariableService, "listProposals"),
     make: (id) => makeGlobalVariableProposal({ id }),
-    itemHint: "GlobalVariableProposalsChanged",
-    chatHint: "ChatGlobalVariableProposalsChanged",
-    itemPayload: {},
+    itemPayload: { requestId: "r-1", kind: "globalVariable", workItemId: null },
   },
   {
     name: "loop template proposals",
     use: (target) => useLoopTemplateProposals(target),
     spyList: () => vi.spyOn(loopTemplateProposalService, "list"),
     make: (id) => makeLoopTemplateProposal({ id }),
-    itemHint: "LoopTemplateProposalsChanged",
-    chatHint: "ChatLoopTemplateProposalsChanged",
-    itemPayload: { templateId: "tpl-any" },
+    itemPayload: { requestId: "r-1", kind: "loopTemplate", workItemId: null },
   },
 ];
 
@@ -128,7 +122,7 @@ describe.each(listKinds)("the list of $name", (kind) => {
     expect(list).toHaveBeenCalledWith({ workItemId: "wi-1" });
 
     onServer = [kind.make("p-1"), kind.make("p-2")];
-    await board.emit(kind.itemHint, kind.itemPayload);
+    await board.emit("RequestCreated", kind.itemPayload);
     await waitFor(() => expect(ids(result.current.proposals)).toEqual(["p-1", "p-2"]));
 
     const rejoin = deferred<void>();
@@ -163,34 +157,31 @@ describe.each(listKinds)("the list of $name", (kind) => {
     expect(result.current.proposals).toBeUndefined();
   });
 
-  test("for a chat: joins its group by id before the read, re-reads on its own hints only, and leaves on unmount", async () => {
+  test("for a chat: reads by its id once the board is joined, joins no chat group, and re-reads on a hint of its kind only", async () => {
+    const board = fakeHub("connected");
     const chatHub = fakeHub("connected");
-    routeHubs(signalRHook, { "/hubs/work-item": fakeHub("connected"), "/hubs/chat": chatHub });
+    routeHubs(signalRHook, { "/hubs/work-item": board, "/hubs/chat": chatHub });
     const join = deferred<void>();
-    chatHub.invoke.mockImplementation((method: unknown) =>
-      method === "SubscribeToChat" ? join.promise : Promise.resolve(),
-    );
+    board.invoke.mockImplementation(() => join.promise);
     let onServer: Proposal[] = [kind.make("p-1")];
     const list = kind.spyList().mockImplementation(async () => onServer);
 
-    const { result, unmount } = renderHook(() => kind.use({ chatSessionId: "chat-1" }), {
+    const { result } = renderHook(() => kind.use({ chatSessionId: "chat-1" }), {
       wrapper: WorkItemHubProvider,
     });
-    await waitFor(() => expect(chatHub.invoke).toHaveBeenCalledWith("SubscribeToChat", "chat-1"));
+    await waitFor(() => expect(board.invoke).toHaveBeenCalledWith("SubscribeToWorkItems"));
     expect(list).not.toHaveBeenCalled();
     await act(async () => join.resolve());
     await waitFor(() => expect(ids(result.current.proposals)).toEqual(["p-1"]));
     expect(list).toHaveBeenCalledWith({ chatSessionId: "chat-1" });
+    expect(chatHub.invoke).not.toHaveBeenCalledWith("SubscribeToChat", expect.anything());
 
     const readsBefore = list.mock.calls.length;
     onServer = [kind.make("p-1"), kind.make("p-2")];
-    await chatHub.emit(kind.chatHint, { chatSessionId: "chat-other" });
+    await board.emit("RequestCreated", { ...kind.itemPayload, kind: "issueComment" });
     expect(list).toHaveBeenCalledTimes(readsBefore);
-    await chatHub.emit(kind.chatHint, { chatSessionId: "chat-1" });
+    await board.emit("RequestDecided", { ...kind.itemPayload, state: "approved" });
     await waitFor(() => expect(ids(result.current.proposals)).toEqual(["p-1", "p-2"]));
-
-    unmount();
-    expect(chatHub.invoke).toHaveBeenCalledWith("UnsubscribeFromChat", "chat-1");
   });
 
   test("a late answer to an older read never replaces a newer one", async () => {
@@ -203,7 +194,7 @@ describe.each(listKinds)("the list of $name", (kind) => {
       wrapper: WorkItemHubProvider,
     });
     await waitFor(() => expect(reads.length).toBe(1));
-    await board.emit(kind.itemHint, kind.itemPayload);
+    await board.emit("RequestCreated", kind.itemPayload);
     await waitFor(() => expect(reads.length).toBe(2));
 
     await act(async () => reads[1].resolve([kind.make("p-new")]));
@@ -234,38 +225,10 @@ describe.each(listKinds)("the list of $name", (kind) => {
     await act(async () => forFirst.resolve([kind.make("p-1")]));
     expect(ids(result.current.proposals)).toEqual(["p-2"]);
   });
-
-  test("a join for the previous chat that lands late neither reads nor displaces the next chat's read", async () => {
-    const chatHub = fakeHub("connected");
-    routeHubs(signalRHook, { "/hubs/work-item": fakeHub("connected"), "/hubs/chat": chatHub });
-    const firstJoin = deferred();
-    chatHub.invoke.mockImplementation((method: unknown, chatId: unknown) =>
-      method === "SubscribeToChat" && chatId === "chat-1" ? firstJoin.promise : Promise.resolve(),
-    );
-    const secondRead = deferred<Proposal[]>();
-    const list = kind
-      .spyList()
-      .mockImplementation(async (filter) =>
-        filter.chatSessionId === "chat-2" ? secondRead.promise : [kind.make("p-1")],
-      );
-
-    const { result, rerender } = renderHook(
-      ({ chatSessionId }: { chatSessionId: string }) => kind.use({ chatSessionId }),
-      { initialProps: { chatSessionId: "chat-1" }, wrapper: WorkItemHubProvider },
-    );
-    rerender({ chatSessionId: "chat-2" });
-    await waitFor(() => expect(list).toHaveBeenCalledWith({ chatSessionId: "chat-2" }));
-
-    await act(async () => firstJoin.resolve());
-    expect(list).not.toHaveBeenCalledWith({ chatSessionId: "chat-1" });
-
-    await act(async () => secondRead.resolve([kind.make("p-2")]));
-    expect(ids(result.current.proposals)).toEqual(["p-2"]);
-  });
 });
 
 describe("the pending loop template proposals of one template", () => {
-  test("listen on the provider's hub, asking for no connection of their own, and re-read on that template's hints only", async () => {
+  test("listen on the provider's hub, asking for no connection of their own, and re-read on a loop template request hint", async () => {
     const shared = fakeHub("connected");
     const asked = routeHubs(signalRHook, { "/hubs/work-item": shared });
     let onServer = [lt("p-1")];
@@ -283,9 +246,17 @@ describe("the pending loop template proposals of one template", () => {
 
     const readsBefore = list.mock.calls.length;
     onServer = [lt("p-1"), lt("p-2")];
-    await shared.emit("LoopTemplateProposalsChanged", { templateId: "tpl-other" });
+    await shared.emit("RequestCreated", {
+      requestId: "r-1",
+      kind: "globalVariable",
+      workItemId: null,
+    });
     expect(list).toHaveBeenCalledTimes(readsBefore);
-    await shared.emit("LoopTemplateProposalsChanged", { templateId: "tpl-1" });
+    await shared.emit("RequestCreated", {
+      requestId: "r-1",
+      kind: "loopTemplate",
+      workItemId: null,
+    });
     await waitFor(() => expect(ids(result.current.proposals)).toEqual(["p-1", "p-2"]));
   });
 });
@@ -296,8 +267,7 @@ interface CountKind<T extends Count> {
   name: string;
   use: () => T;
   spyRead: () => MockInstance<() => Promise<T>>;
-  hint: string;
-  hintPayload: unknown;
+  hintPayload: RequestPayload;
   some: T;
   more: T;
   none: T;
@@ -307,8 +277,7 @@ const globalVariableCounts: CountKind<number> = {
   name: "global variable suggestions",
   use: () => usePendingGlobalVariableProposalCount(),
   spyRead: () => vi.spyOn(globalVariableService, "pendingProposalCount"),
-  hint: "GlobalVariableProposalsChanged",
-  hintPayload: {},
+  hintPayload: { requestId: "r-1", kind: "globalVariable", workItemId: null },
   some: 2,
   more: 5,
   none: 0,
@@ -318,8 +287,7 @@ const loopTemplateCounts: CountKind<Record<string, number>> = {
   name: "loop template proposals",
   use: () => usePendingLoopTemplateProposalCounts(),
   spyRead: () => vi.spyOn(loopTemplateProposalService, "pendingCounts"),
-  hint: "LoopTemplateProposalsChanged",
-  hintPayload: { templateId: "tpl-1" },
+  hintPayload: { requestId: "r-1", kind: "loopTemplate", workItemId: null },
   some: { "tpl-1": 2 },
   more: { "tpl-1": 5, "tpl-2": 1 },
   none: {},
@@ -343,7 +311,7 @@ function describePendingCount<T extends Count>(kind: CountKind<T>) {
       await waitFor(() => expect(result.current).toEqual(kind.some));
 
       onServer = kind.more;
-      await board.emit(kind.hint, kind.hintPayload);
+      await board.emit("RequestCreated", kind.hintPayload);
       await waitFor(() => expect(result.current).toEqual(kind.more));
 
       const rejoin = deferred<void>();
@@ -373,15 +341,15 @@ function describePendingCount<T extends Count>(kind: CountKind<T>) {
       await act(async () => reads[0].resolve(kind.some));
       await waitFor(() => expect(result.current).toEqual(kind.some));
 
-      await board.emit(kind.hint, kind.hintPayload);
-      await board.emit(kind.hint, kind.hintPayload);
+      await board.emit("RequestCreated", kind.hintPayload);
+      await board.emit("RequestCreated", kind.hintPayload);
       await waitFor(() => expect(reads.length).toBe(3));
       await act(async () => reads[2].resolve(kind.more));
       await waitFor(() => expect(result.current).toEqual(kind.more));
       await act(async () => reads[1].resolve(kind.some));
       expect(result.current).toEqual(kind.more);
 
-      await board.emit(kind.hint, kind.hintPayload);
+      await board.emit("RequestCreated", kind.hintPayload);
       await waitFor(() => expect(reads.length).toBe(4));
       await act(async () => reads[3].reject(new Error("read failed")));
       await waitFor(() => expect(result.current).toEqual(kind.none));
@@ -407,7 +375,12 @@ describe("the pending loop template proposal counts", () => {
     expect(asked.filter((url) => url !== null)).toEqual(["/hubs/work-item"]);
 
     onServer = { "tpl-1": 3 };
-    await shared.emit("LoopTemplateProposalsChanged", { templateId: "tpl-1" });
+    await shared.emit("RequestDecided", {
+      requestId: "r-1",
+      kind: "loopTemplate",
+      workItemId: null,
+      state: "approved",
+    });
     await waitFor(() => expect(result.current).toEqual({ "tpl-1": 3 }));
   });
 });

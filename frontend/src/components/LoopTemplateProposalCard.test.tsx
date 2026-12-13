@@ -124,7 +124,7 @@ describe("LoopTemplateProposalCard", () => {
     await waitFor(() => expect(onSettled).toHaveBeenCalled());
     expect(calls).toHaveLength(1);
     expect(calls[0].method).toBe("POST");
-    expect(calls[0].path).toBe("/api/v1/loop-template-proposals/lp-1/save");
+    expect(calls[0].path).toBe("/api/v1/requests/lp-1/approve");
   });
 
   test("a save refused because the template moved on still reports it settled, so the owner re-reads", async () => {
@@ -154,7 +154,7 @@ describe("LoopTemplateProposalCard", () => {
     expect(calls).toHaveLength(1);
     expect(calls[0]).toMatchObject({
       method: "POST",
-      path: "/api/v1/loop-template-proposals/lp-1/reject",
+      path: "/api/v1/requests/lp-1/reject",
       body: { reason: "Keep one build job." },
     });
   });

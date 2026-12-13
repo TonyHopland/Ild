@@ -34,7 +34,7 @@ const REFRESH_MS = 15_000;
 function proposalLink(proposal: ExternalGrantProposal): string {
   switch (proposal.kind) {
     case "workItemEdit":
-    case "humanInput":
+    case "answerRun":
     case "issueComment":
       return `/taskboard/${encodeURIComponent(proposal.target)}`;
     case "loopTemplate":

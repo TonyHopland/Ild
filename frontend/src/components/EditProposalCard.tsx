@@ -180,10 +180,8 @@ export default function EditProposalCard({ proposal, onSettled }: EditProposalCa
 
       <ProposalDecision
         pending={proposal.status === "Pending"}
-        approve={() => workItemService.approveEditProposal(proposal.workItemId, proposal.id)}
-        reject={(reason) =>
-          workItemService.rejectEditProposal(proposal.workItemId, proposal.id, reason)
-        }
+        approve={() => workItemService.approveEditProposal(proposal.id)}
+        reject={(reason) => workItemService.rejectEditProposal(proposal.id, reason)}
         onSettled={onSettled}
       />
     </div>

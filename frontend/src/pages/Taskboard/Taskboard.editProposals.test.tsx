@@ -73,7 +73,11 @@ describe("the board's pending edit proposal indicator", () => {
     expect(await screen.findByTitle("2 proposed edits")).toBeTruthy();
     expect(screen.queryAllByTitle(/proposed edit/)).toHaveLength(1);
 
-    await signalRHub.emit("WorkItemEditProposalsChanged", { workItemId: "wi-1" });
+    await signalRHub.emit("RequestCreated", {
+      requestId: "r-1",
+      kind: "workItemEdit",
+      workItemId: "wi-1",
+    });
 
     await waitFor(() => expect(screen.queryByTitle(/proposed edit/)).toBeNull());
     expect(getById).toHaveBeenCalledWith("wi-1");

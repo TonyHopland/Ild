@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test, vi } from "vite-plus/test";
 import { render, screen, fireEvent, cleanup, act, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import EditProposalCard from "./EditProposalCard";
-import type { WorkItemEditProposal } from "../types";
+import type { AiRequest, WorkItemEditProposal } from "../types";
 import * as authServices from "../services/auth";
 import { deferred, makeEditProposal } from "../test-support";
 
@@ -119,7 +119,7 @@ describe("EditProposalCard", () => {
 
     fireEvent.click(approveButton());
 
-    expect(approve).toHaveBeenCalledWith("wi-1", "p-1");
+    expect(approve).toHaveBeenCalledWith("p-1");
     // One decision at a time: both buttons wait for the answer.
     expect((approveButton() as HTMLButtonElement).disabled).toBe(true);
     expect((rejectButton() as HTMLButtonElement).disabled).toBe(true);
@@ -148,7 +148,7 @@ describe("EditProposalCard", () => {
   test("rejecting sends the optional reason for this proposal, then reports it settled", async () => {
     const reject = vi
       .spyOn(authServices.workItemService, "rejectEditProposal")
-      .mockResolvedValue(makeProposal({ status: "Rejected", rejectionReason: "Too vague." }));
+      .mockResolvedValue({} as AiRequest);
     const approve = vi.spyOn(authServices.workItemService, "approveEditProposal");
     const onSettled = vi.fn();
     render(<EditProposalCard proposal={makeProposal()} onSettled={onSettled} />);
@@ -160,7 +160,7 @@ describe("EditProposalCard", () => {
     fireEvent.click(screen.getByRole("button", { name: "Confirm reject" }));
 
     await waitFor(() => expect(onSettled).toHaveBeenCalled());
-    expect(reject).toHaveBeenCalledWith("wi-1", "p-1", "Too vague.");
+    expect(reject).toHaveBeenCalledWith("p-1", "Too vague.");
     expect(approve).not.toHaveBeenCalled();
   });
 

@@ -14,6 +14,7 @@ import {
   routeEveryHub,
   stubRunChecks,
 } from "../../test-support";
+import { requestOfHumanInput } from "../../test-support.requests";
 import { WorkItemHubProvider } from "../../hooks/useWorkItemHub";
 
 beforeEach(stubRunChecks);
@@ -26,7 +27,7 @@ afterEach(() => {
 });
 
 const MB = 1024 * 1024;
-const LIST = "/api/v1/human-input-proposals";
+const LIST = "/api/v1/requests";
 
 function makeWorkItem(overrides: Partial<WorkItem> = {}): WorkItem {
   return {
@@ -106,11 +107,18 @@ function stubSuggestions(
   decide: (path: string) => Response = () => reply(200, {}),
 ) {
   const calls = stubFetch((call) => {
-    if (call.method === "GET" && call.path === LIST) return reply(200, served.list);
+    if (call.method === "GET" && call.path === LIST)
+      return reply(
+        200,
+        call.query.get("kind") === "answerRun" ? served.list.map(requestOfHumanInput) : [],
+      );
     if (call.method === "POST" && call.path.startsWith(`${LIST}/`)) return decide(call.path);
     return reply(404, { error: "not stubbed" });
   });
-  const reads = () => calls.filter((c) => c.method === "GET" && c.path === LIST);
+  const reads = () =>
+    calls.filter(
+      (c) => c.method === "GET" && c.path === LIST && c.query.get("kind") === "answerRun",
+    );
   return { calls, reads };
 }
 
@@ -314,14 +322,14 @@ describe("human input suggestions in the Action tab", () => {
     });
     const before = reads().length;
 
-    await hint("HumanInputProposalsChanged", { workItemId: "wi-other" });
+    await hint("RequestCreated", { requestId: "r-1", kind: "answerRun", workItemId: "wi-other" });
     await act(async () => {
       await new Promise((resolve) => setTimeout(resolve, 0));
     });
     expect(reads()).toHaveLength(before);
 
     served.list = [suggestion("Made just now")];
-    await hint("HumanInputProposalsChanged", { workItemId: "wi-1" });
+    await hint("RequestCreated", { requestId: "r-1", kind: "answerRun", workItemId: "wi-1" });
 
     await waitFor(() => expect(action().textContent).toContain("Made just now"));
     expect(reads().length).toBeGreaterThan(before);

@@ -65,13 +65,29 @@ function finishedRun(): LoopRun {
   } as unknown as LoopRun;
 }
 
+function requester(kind: "run" | "chat", id: string): AiRequest["requester"] {
+  return {
+    kind,
+    id,
+    detail: null,
+    workItemId: null,
+    runNodeId: null,
+    chatReplySequence: null,
+    ownerName: null,
+    grantName: null,
+    linkable: false,
+  };
+}
+
 function comment(body: string, overrides: Partial<AiRequest> = {}): AiRequest {
   return {
     id: `ic-${body}`,
     kind: "issueComment",
     workItemId: "wi-1",
-    requester: { kind: "chat", id: "chat-1", detail: null },
+    requester: requester("chat", "chat-1"),
     payload: { issueUrl: "https://github.example.test/o/r/issues/7", body },
+    snapshot: null,
+    details: null,
     state: "pending",
     superseded: false,
     decidedBy: null,
@@ -124,7 +140,7 @@ describe("issue comment suggestions in the Action tab of a work item whose runs 
             state: "approved",
             decidedBy: { kind: "human", name: "ada" },
             outcome: "https://github.example.test/o/r/issues/7#issuecomment-1",
-            requester: { kind: "run", id: "run-0", detail: null },
+            requester: requester("run", "run-0"),
           }),
         ]);
       if (call.method === "POST" && call.path === `${LIST}/ic-From a chat/approve`)
