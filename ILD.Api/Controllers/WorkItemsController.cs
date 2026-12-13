@@ -1041,7 +1041,9 @@ public class WorkItemsController : ControllerBase
     [HttpPost("{id}/pr/merge")]
     public async Task<IActionResult> MergePr(string id, [FromBody] MergePrRequest? request = null)
     {
-        var result = await _workItemManager.MergePullRequestAsync(id, request?.DeleteBranch ?? true);
+        if (SignedInUser is not { } user)
+            return Unauthorized();
+        var result = await _workItemManager.MergePullRequestAsync(user, id, request?.DeleteBranch ?? true);
         if (result == null) return NotFound();
         // Refused, but the pull request's state still decided the run's next step.
         if (!result.Merged && result.FiredEdge is { } edge)

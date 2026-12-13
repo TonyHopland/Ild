@@ -223,6 +223,17 @@ public sealed partial class AzureDevOpsRemoteGitProviderAdapter : RemoteGitProvi
         return resp.IsSuccessStatusCode;
     }
 
+    /// <summary>Azure DevOps clears auto-complete when the PR is patched with an empty identity.</summary>
+    public override async Task<bool> DisablePullRequestAutoMergeAsync(HttpClient http, ResolvedRemoteRepository repo, string prNumber)
+    {
+        ApplyHeaders(http, repo.Provider);
+
+        using var resp = await http.PatchAsJsonAsync(
+            Versioned(PrApi(repo, prNumber)),
+            new { autoCompleteSetBy = new { id = "00000000-0000-0000-0000-000000000000" } });
+        return resp.IsSuccessStatusCode;
+    }
+
     public override async Task<RemotePrWriteResult> CreatePullRequestCommentAsync(
         HttpClient http, ResolvedRemoteRepository repo, string prNumber, string body)
     {

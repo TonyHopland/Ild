@@ -12,6 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **The Preview tab lets you pick which preview profile to start when a repository defines more than one.**
 - **A `storybook` preview profile that serves the frontend's components on their own, and a `storybook` check that runs their stories in a real browser.**
 - **Link a work item to an issue on its repository's provider, so agents can read it and propose comments that you approve before they are posted.**
+- **A work item's Merge permission, not the `AutoMerge` tag, decides whether its pull request merges without you, and merging by hand now refuses a draft, red, conflicted or change-requested pull request with the reason.**
 
 ## [0.30.0] - 2026-12-12
 

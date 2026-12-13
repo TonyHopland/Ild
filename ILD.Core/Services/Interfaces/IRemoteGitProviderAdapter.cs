@@ -19,6 +19,9 @@ public interface IRemoteGitProviderAdapter
     Task<RemotePrResult?> FindOpenPullRequestAsync(HttpClient http, ResolvedRemoteRepository repo, string sourceBranch);
     Task<bool> MergePullRequestAsync(HttpClient http, ResolvedRemoteRepository repo, string prNumber, string? expectedHeadSha = null);
     Task<bool> EnablePullRequestAutoMergeAsync(HttpClient http, ResolvedRemoteRepository repo, string prNumber);
+
+    /// <summary>Cancel the auto-merge armed by <see cref="EnablePullRequestAutoMergeAsync"/>. True when the provider no longer has it armed.</summary>
+    Task<bool> DisablePullRequestAutoMergeAsync(HttpClient http, ResolvedRemoteRepository repo, string prNumber);
     Task RegisterWebhookAsync(HttpClient http, ResolvedRemoteRepository repo, string callbackUrl);
     Task UnregisterWebhookAsync(HttpClient http, ResolvedRemoteRepository repo, string callbackUrl);
     Task<RemotePrStatus> GetPullRequestStatusAsync(HttpClient http, ResolvedRemoteRepository repo, string prNumber);

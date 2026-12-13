@@ -1638,6 +1638,7 @@ public class WorkItemManagerTests
     {
         var remote = new Mock<IRemoteProvider>();
         remote.Setup(r => r.MergePullRequestAsync(MergeRepoCloneUrl, "42", It.IsAny<string?>())).ReturnsAsync(true);
+        ExpectGateThenSnapshot(remote, "42");
         remote.Setup(r => r.DeleteBranchAsync(MergeRepoCloneUrl, "ild/wi-x-run-1")).ReturnsAsync(true);
         var (mgr, db, repoId, _, _) = SetupCore(out var engine, remote);
         using var _ = db;
@@ -1645,7 +1646,7 @@ public class WorkItemManagerTests
         var (id, runId, runNodeId) = SeedPrAwaitingMerge(
             mgr, db, repoId, "https://example/repo/pulls/42", "ild/wi-x-run-1", wiredEdges: LoopOutputs.OnMerged);
 
-        var result = await mgr.MergePullRequestAsync(id, deleteBranch: true);
+        var result = await mgr.MergePullRequestAsync(TestActors.Human, id, deleteBranch: true);
 
         Assert.NotNull(result);
         Assert.True(result!.Merged);
@@ -1661,13 +1662,14 @@ public class WorkItemManagerTests
     {
         var remote = new Mock<IRemoteProvider>();
         remote.Setup(r => r.MergePullRequestAsync(MergeRepoCloneUrl, "7", It.IsAny<string?>())).ReturnsAsync(true);
+        ExpectGateThenSnapshot(remote, "7");
         var (mgr, db, repoId, _, _) = SetupCore(out var engine, remote);
         using var _ = db;
 
         var (id, runId, runNodeId) = SeedPrAwaitingMerge(
             mgr, db, repoId, "https://example/repo/pulls/7", "ild/wi-x-run-2", wiredEdges: LoopOutputs.OnMerged);
 
-        var result = await mgr.MergePullRequestAsync(id, deleteBranch: false);
+        var result = await mgr.MergePullRequestAsync(TestActors.Human, id, deleteBranch: false);
 
         Assert.True(result!.Merged);
         Assert.False(result.BranchDeleted);
@@ -1682,6 +1684,7 @@ public class WorkItemManagerTests
         // created on: re-pointing the item only affects its next run.
         var remote = new Mock<IRemoteProvider>();
         remote.Setup(r => r.MergePullRequestAsync(It.IsAny<string>(), "42", It.IsAny<string?>())).ReturnsAsync(true);
+        ExpectGateThenSnapshot(remote, "42");
         var (mgr, db, repoId, _, _) = SetupCore(out var engine, remote);
         using var _ = db;
         var otherRepo = new Repository
@@ -1699,7 +1702,7 @@ public class WorkItemManagerTests
         Assert.True(await mgr.UpdateAsync(TestActors.Human, id, "merge me", "", repositoryId: otherRepo.Id));
         Assert.Equal(otherRepo.Id, (await mgr.GetWorkItemAsync(id))!.RepositoryId);
 
-        var result = await mgr.MergePullRequestAsync(id, deleteBranch: false);
+        var result = await mgr.MergePullRequestAsync(TestActors.Human, id, deleteBranch: false);
 
         Assert.True(result!.Merged);
         remote.Verify(r => r.MergePullRequestAsync(MergeRepoCloneUrl, "42", It.IsAny<string?>()), Times.Once);
@@ -1711,13 +1714,14 @@ public class WorkItemManagerTests
     {
         var remote = new Mock<IRemoteProvider>();
         remote.Setup(r => r.MergePullRequestAsync(MergeRepoCloneUrl, "9", It.IsAny<string?>())).ReturnsAsync(false);
+        ExpectGateThenSnapshot(remote, "9");
         var (mgr, db, repoId, _, _) = SetupCore(out var engine, remote);
         using var _ = db;
 
         var (id, _, _) = SeedPrAwaitingMerge(
             mgr, db, repoId, "https://example/repo/pulls/9", "ild/wi-x-run-3");
 
-        var result = await mgr.MergePullRequestAsync(id, deleteBranch: true);
+        var result = await mgr.MergePullRequestAsync(TestActors.Human, id, deleteBranch: true);
 
         Assert.NotNull(result);
         Assert.False(result!.Merged);
@@ -1768,14 +1772,14 @@ public class WorkItemManagerTests
         var merged = edge == LoopOutputs.OnMerged;
         var remote = new Mock<IRemoteProvider>();
         remote.Setup(r => r.MergePullRequestAsync(MergeRepoCloneUrl, "31", It.IsAny<string?>())).ReturnsAsync(merged);
-        remote.Setup(r => r.GetPullRequestSnapshotAsync(MergeRepoCloneUrl, "31")).ReturnsAsync(snapshot);
+        ExpectGateThenSnapshot(remote, "31", snapshot);
         var (mgr, db, repoId, _, _) = SetupCore(out var engine, remote);
         using var _ = db;
         // Another edge is wired, so only the chosen one is missing.
         var (id, runId, runNodeId) = SeedPrAwaitingMerge(mgr, db, repoId, "https://example/repo/pulls/31", "ild/wi-x-run-31",
             wiredEdges: LoopOutputs.OnApproved);
 
-        var result = await mgr.MergePullRequestAsync(id, deleteBranch: false);
+        var result = await mgr.MergePullRequestAsync(TestActors.Human, id, deleteBranch: false);
 
         Assert.Equal(merged, result!.Merged);
         if (!merged) Assert.Equal(output, result.FiredOutput);
@@ -1792,22 +1796,31 @@ public class WorkItemManagerTests
     {
         var remote = new Mock<IRemoteProvider>();
         remote.Setup(r => r.MergePullRequestAsync(MergeRepoCloneUrl, "32", It.IsAny<string?>())).ReturnsAsync(false);
-        remote.Setup(r => r.GetPullRequestSnapshotAsync(MergeRepoCloneUrl, "32")).ReturnsAsync(MergeSnapshot(state: "closed", merged: true));
+        ExpectGateThenSnapshot(remote, "32", MergeSnapshot(state: "closed", merged: true));
         var (mgr, db, repoId, _, eventLog) = SetupCore(out var engine1, remote);
         using var _ = db;
         var (id, _, _) = SeedPrAwaitingMerge(mgr, db, repoId, "https://example/repo/pulls/32", "ild/wi-x-run-32", wiredEdges: LoopOutputs.OnMerged);
 
-        await mgr.MergePullRequestAsync(id, deleteBranch: false);
+        await mgr.MergePullRequestAsync(TestActors.Human, id, deleteBranch: false);
 
         eventLog.Verify(e => e.AppendAsync(It.IsAny<Guid>(), EventType.PrMergeFailed, It.IsAny<string>(),
             It.IsAny<Guid?>(), It.IsAny<Guid?>(), It.IsAny<string?>()), Times.Never);
     }
 
+    /// <summary>
+    /// The pull request as the operator's merge meets it: green on the gate's read, then <paramref name="afterMerge"/>
+    /// (green again when not given) on the read that follows the merge.
+    /// </summary>
+    private static void ExpectGateThenSnapshot(Mock<IRemoteProvider> remote, string prNumber, RemotePrSnapshot? afterMerge = null)
+        => remote.SetupSequence(r => r.GetPullRequestSnapshotAsync(MergeRepoCloneUrl, prNumber))
+            .ReturnsAsync(MergeSnapshot())
+            .ReturnsAsync(afterMerge ?? MergeSnapshot());
+
     private static RemotePrSnapshot MergeSnapshot(
         string state = "open", bool merged = false, bool? mergeable = true, RemotePrCiStatus ci = RemotePrCiStatus.Passed,
         bool approved = false, bool changesRequested = false)
-        => new("t", "b", state, merged, mergeable, mergeable == false ? "dirty" : "clean", ci, Array.Empty<RemotePrCheck>(),
-            approved, changesRequested, Array.Empty<RemotePrConversationEntry>(), DateTime.UtcNow);
+        => new RemotePrSnapshot("t", "b", state, merged, mergeable, mergeable == false ? "dirty" : "clean", ci, Array.Empty<RemotePrCheck>(),
+            approved, changesRequested, Array.Empty<RemotePrConversationEntry>(), DateTime.UtcNow) with { HeadSha = "head-1" };
 
     private static readonly WorkItemActor GrantActor = WorkItemActor.External("instance-user", "Claude", Guid.NewGuid());
 
@@ -1881,7 +1894,7 @@ public class WorkItemManagerTests
             "unknown" => MergeSnapshot(mergeable: null),
             _ => MergeSnapshot(),
         };
-        if (problem != "nohead") snapshot = snapshot with { HeadSha = "abc123" };
+        snapshot = snapshot with { HeadSha = problem == "nohead" ? null : "abc123" };
         var remote = new Mock<IRemoteProvider>();
         remote.Setup(r => r.GetPullRequestSnapshotAsync(MergeRepoCloneUrl, "52")).ReturnsAsync(snapshot);
         var (mgr, db, repoId, _, _) = SetupCore(out var engine, remote);
@@ -1898,6 +1911,81 @@ public class WorkItemManagerTests
             It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<WorkItemActor?>()), Times.Never);
         var run = await db.Context.LoopRuns.AsNoTracking().SingleAsync(r => r.Id == runId, TestContext.Current.CancellationToken);
         Assert.Equal(LoopRunStatus.WaitingHuman, run.Status);
+    }
+
+    [Theory]
+    [MemberData(nameof(GrantRefusals))]
+    public async Task OperatorMerge_refuses_a_pull_request_that_is_not_green_with_the_reason_and_never_merges(string problem)
+    {
+        var snapshot = problem switch
+        {
+            "pending" => MergeSnapshot(ci: RemotePrCiStatus.Pending),
+            "failed" => MergeSnapshot(ci: RemotePrCiStatus.Failed),
+            "none" => MergeSnapshot(ci: RemotePrCiStatus.None),
+            "changes" => MergeSnapshot(changesRequested: true),
+            "conflict" => MergeSnapshot(mergeable: false),
+            "draft" => MergeSnapshot() with { Draft = true },
+            "closed" => MergeSnapshot(state: "closed"),
+            "blocked" => MergeSnapshot() with { MergeBlocked = true },
+            "unknown" => MergeSnapshot(mergeable: null),
+            _ => MergeSnapshot() with { HeadSha = null },
+        };
+        var remote = new Mock<IRemoteProvider>();
+        remote.Setup(r => r.GetPullRequestSnapshotAsync(MergeRepoCloneUrl, "60")).ReturnsAsync(snapshot);
+        var (mgr, db, repoId, _, _) = SetupCore(out var engine, remote);
+        using var _ = db;
+        var (id, runId, _) = SeedPrAwaitingMerge(mgr, db, repoId, "https://example/repo/pulls/60", "ild/wi-x-run-60", wiredEdges: LoopOutputs.OnMerged);
+
+        var result = await mgr.MergePullRequestAsync(TestActors.Human, id, deleteBranch: true);
+
+        Assert.False(result!.Merged);
+        Assert.Equal(PrMergeGate.Refusal(snapshot), result.Error);
+        Assert.Null(result.FiredEdge);
+        remote.Verify(r => r.MergePullRequestAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string?>()), Times.Never);
+        engine.Verify(eng => eng.DeliverHumanFeedbackAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<NodeSignal>(),
+            It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<WorkItemActor?>()), Times.Never);
+        var run = await db.Context.LoopRuns.AsNoTracking().SingleAsync(r => r.Id == runId, TestContext.Current.CancellationToken);
+        Assert.Equal(LoopRunStatus.WaitingHuman, run.Status);
+    }
+
+    [Fact]
+    public async Task OperatorMerge_pins_the_head_it_read_and_records_the_merge_under_the_person()
+    {
+        var remote = new Mock<IRemoteProvider>();
+        remote.Setup(r => r.MergePullRequestAsync(MergeRepoCloneUrl, "61", "head-1")).ReturnsAsync(true);
+        ExpectGateThenSnapshot(remote, "61", MergeSnapshot(state: "closed", merged: true));
+        using var server = new FakeWorkItemServerHarness();
+        var (mgr, db, repoId, _, _) = SetupCore(out var engine, remote, server);
+        using var _ = db;
+        var (id, runId, runNodeId) = SeedPrAwaitingMerge(mgr, db, repoId, "https://example/repo/pulls/61", "ild/wi-x-run-61", wiredEdges: LoopOutputs.OnMerged);
+
+        var result = await mgr.MergePullRequestAsync(TestActors.Human, id, deleteBranch: false);
+
+        Assert.True(result!.Merged);
+        remote.Verify(r => r.MergePullRequestAsync(MergeRepoCloneUrl, "61", "head-1"), Times.Once);
+        var merged = Assert.Single(await mgr.GetHistoryAsync(id, TestContext.Current.CancellationToken) ?? [], h => h.Field == "pullRequest.merged");
+        Assert.Equal(RemoteWorkItemActorKind.Human, merged.ActorKind);
+        Assert.Equal(TestActors.Human.Username, merged.Username);
+        engine.Verify(eng => eng.DeliverHumanFeedbackAsync(runId, runNodeId, It.Is<NodeSignal>(s => s.EdgeName == LoopOutputs.OnMerged),
+            It.IsAny<string>(), LoopOutputs.OnMerged, TestActors.Human), Times.Once);
+    }
+
+    [Fact]
+    public async Task OperatorMerge_reports_a_head_that_moved_as_a_refusal()
+    {
+        var remote = new Mock<IRemoteProvider>();
+        remote.Setup(r => r.GetPullRequestSnapshotAsync(MergeRepoCloneUrl, "62")).ReturnsAsync(MergeSnapshot());
+        remote.Setup(r => r.MergePullRequestAsync(MergeRepoCloneUrl, "62", "head-1")).ThrowsAsync(new RemoteHeadMovedException("head-1", "def456"));
+        var (mgr, db, repoId, _, _) = SetupCore(out var engine, remote);
+        using var _ = db;
+        var (id, _, _) = SeedPrAwaitingMerge(mgr, db, repoId, "https://example/repo/pulls/62", "ild/wi-x-run-62", wiredEdges: LoopOutputs.OnMerged);
+
+        var result = await mgr.MergePullRequestAsync(TestActors.Human, id, deleteBranch: true);
+
+        Assert.False(result!.Merged);
+        Assert.Contains("head moved", result.Error);
+        engine.Verify(eng => eng.DeliverHumanFeedbackAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<NodeSignal>(),
+            It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<WorkItemActor?>()), Times.Never);
     }
 
     [Fact]
@@ -1948,12 +2036,12 @@ public class WorkItemManagerTests
         };
         var remote = new Mock<IRemoteProvider>();
         remote.Setup(r => r.MergePullRequestAsync(MergeRepoCloneUrl, "21", It.IsAny<string?>())).ReturnsAsync(false);
-        remote.Setup(r => r.GetPullRequestSnapshotAsync(MergeRepoCloneUrl, "21")).ReturnsAsync(snapshot);
+        ExpectGateThenSnapshot(remote, "21", snapshot);
         var (mgr, db, repoId, _, _) = SetupCore(out var engine, remote);
         using var _ = db;
         var (id, runId, runNodeId) = SeedPrAwaitingMerge(mgr, db, repoId, "https://example/repo/pulls/21", "ild/wi-x-run-21", wiredEdges: edge);
 
-        var result = await mgr.MergePullRequestAsync(id, deleteBranch: true);
+        var result = await mgr.MergePullRequestAsync(TestActors.Human, id, deleteBranch: true);
 
         Assert.False(result!.Merged);
         Assert.Equal(edge, result.FiredEdge);
@@ -1968,35 +2056,33 @@ public class WorkItemManagerTests
         var snapshot = MergeSnapshot(state: "closed", merged: true);
         var remote = new Mock<IRemoteProvider>();
         remote.Setup(r => r.MergePullRequestAsync(MergeRepoCloneUrl, "22", It.IsAny<string?>())).ReturnsAsync(true);
-        remote.Setup(r => r.GetPullRequestSnapshotAsync(MergeRepoCloneUrl, "22")).ReturnsAsync(snapshot);
+        ExpectGateThenSnapshot(remote, "22", snapshot);
         var (mgr, db, repoId, _, _) = SetupCore(out var engine0, remote);
         using var _ = db;
         var (_, runId, _) = SeedPrAwaitingMerge(mgr, db, repoId, "https://example/repo/pulls/22", "ild/wi-x-run-22");
 
-        await mgr.MergePullRequestAsync((await db.Context.LoopRuns.SingleAsync(r => r.Id == runId, TestContext.Current.CancellationToken)).WorkItemId, deleteBranch: false);
+        await mgr.MergePullRequestAsync(TestActors.Human, (await db.Context.LoopRuns.SingleAsync(r => r.Id == runId, TestContext.Current.CancellationToken)).WorkItemId, deleteBranch: false);
 
         var run = await db.Context.LoopRuns.AsNoTracking().SingleAsync(r => r.Id == runId, TestContext.Current.CancellationToken);
         Assert.Contains(LoopOutputs.OnMerged, PrNodeEdges.ParseStates(run.PrPolledEdgeStates));
         Assert.NotNull(PrSnapshotJson.TryParse(run.PrSnapshot));
     }
 
-    [Theory]
-    [InlineData(RemotePrCiStatus.Pending, false, "checks")]
-    [InlineData(RemotePrCiStatus.Passed, false, "approved")]
-    public async Task MergePullRequest_refused_for_other_reasons_fires_nothing_and_says_why(RemotePrCiStatus ci, bool approved, string fragment)
+    [Fact]
+    public async Task MergePullRequest_the_forge_refusing_a_pull_request_that_passed_the_gate_fires_nothing_and_says_why()
     {
         var remote = new Mock<IRemoteProvider>();
         remote.Setup(r => r.MergePullRequestAsync(MergeRepoCloneUrl, "23", It.IsAny<string?>())).ReturnsAsync(false);
-        remote.Setup(r => r.GetPullRequestSnapshotAsync(MergeRepoCloneUrl, "23")).ReturnsAsync(MergeSnapshot(ci: ci, approved: approved));
+        ExpectGateThenSnapshot(remote, "23", MergeSnapshot(ci: RemotePrCiStatus.Pending));
         var (mgr, db, repoId, _, _) = SetupCore(out var engine, remote);
         using var _ = db;
         var (id, runId, _) = SeedPrAwaitingMerge(mgr, db, repoId, "https://example/repo/pulls/23", "ild/wi-x-run-23");
 
-        var result = await mgr.MergePullRequestAsync(id, deleteBranch: true);
+        var result = await mgr.MergePullRequestAsync(TestActors.Human, id, deleteBranch: true);
 
         Assert.False(result!.Merged);
         Assert.Null(result.FiredEdge);
-        Assert.Contains(fragment, result.Error);
+        Assert.Contains("checks", result.Error);
         engine.Verify(eng => eng.DeliverHumanFeedbackAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<NodeSignal>(),
             It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<WorkItemActor?>()), Times.Never);
         Assert.Equal(LoopRunStatus.WaitingHuman, db.Context.LoopRuns.AsNoTracking().Single(r => r.Id == runId).Status);
@@ -2006,13 +2092,12 @@ public class WorkItemManagerTests
     public async Task MergePullRequest_refused_with_changes_requested_suggests_on_rejected_only_when_wired()
     {
         var remote = new Mock<IRemoteProvider>();
-        remote.Setup(r => r.MergePullRequestAsync(MergeRepoCloneUrl, "24", It.IsAny<string?>())).ReturnsAsync(false);
         remote.Setup(r => r.GetPullRequestSnapshotAsync(MergeRepoCloneUrl, "24")).ReturnsAsync(MergeSnapshot(changesRequested: true));
         var (mgr, db, repoId, _, _) = SetupCore(out var engine, remote);
         using var _ = db;
         var (id, runId, _) = SeedPrAwaitingMerge(mgr, db, repoId, "https://example/repo/pulls/24", "ild/wi-x-run-24");
 
-        var unwired = await mgr.MergePullRequestAsync(id, deleteBranch: true);
+        var unwired = await mgr.MergePullRequestAsync(TestActors.Human, id, deleteBranch: true);
         Assert.Null(unwired!.SuggestedEdge);
 
         var prNodeId = db.Context.LoopRuns.Single(r => r.Id == runId).CurrentNodeId!.Value;
@@ -2026,7 +2111,7 @@ public class WorkItemManagerTests
         });
         await db.Context.SaveChangesAsync(TestContext.Current.CancellationToken);
 
-        var wired = await mgr.MergePullRequestAsync(id, deleteBranch: true);
+        var wired = await mgr.MergePullRequestAsync(TestActors.Human, id, deleteBranch: true);
 
         Assert.False(wired!.Merged);
         Assert.Equal(LoopOutputs.OnRejected, wired.SuggestedEdge);
@@ -2040,6 +2125,7 @@ public class WorkItemManagerTests
     {
         var remote = new Mock<IRemoteProvider>();
         remote.Setup(r => r.MergePullRequestAsync(MergeRepoCloneUrl, "11", It.IsAny<string?>())).ReturnsAsync(true);
+        ExpectGateThenSnapshot(remote, "11");
         remote.Setup(r => r.DeleteBranchAsync(MergeRepoCloneUrl, "ild/wi-x-run-4")).ReturnsAsync(false);
         var (mgr, db, repoId, _, _) = SetupCore(out var engine, remote);
         using var _ = db;
@@ -2047,7 +2133,7 @@ public class WorkItemManagerTests
         var (id, runId, runNodeId) = SeedPrAwaitingMerge(
             mgr, db, repoId, "https://example/repo/pulls/11", "ild/wi-x-run-4", wiredEdges: LoopOutputs.OnMerged);
 
-        var result = await mgr.MergePullRequestAsync(id, deleteBranch: true);
+        var result = await mgr.MergePullRequestAsync(TestActors.Human, id, deleteBranch: true);
 
         Assert.True(result!.Merged);
         Assert.False(result.BranchDeleted);
@@ -2061,13 +2147,14 @@ public class WorkItemManagerTests
     {
         var remote = new Mock<IRemoteProvider>();
         remote.Setup(r => r.MergePullRequestAsync(MergeRepoCloneUrl, "13", It.IsAny<string?>())).ReturnsAsync(true);
+        ExpectGateThenSnapshot(remote, "13");
         var (mgr, db, repoId, _, _) = SetupCore(out var engine, remote);
         using var _ = db;
 
         var (id, _, _) = SeedPrAwaitingMerge(
             mgr, db, repoId, "https://example/repo/pulls/13", "ild/wi-x-run-5", LoopRunStatus.Running);
 
-        var result = await mgr.MergePullRequestAsync(id, deleteBranch: false);
+        var result = await mgr.MergePullRequestAsync(TestActors.Human, id, deleteBranch: false);
 
         Assert.NotNull(result);
         Assert.True(result!.Merged);
@@ -2083,7 +2170,7 @@ public class WorkItemManagerTests
         var (mgr, db, _, _, _) = SetupCore(out var engine, remote);
         using var dispose = db;
 
-        Assert.Null(await mgr.MergePullRequestAsync(Guid.NewGuid().ToString(), deleteBranch: true));
+        Assert.Null(await mgr.MergePullRequestAsync(TestActors.Human, Guid.NewGuid().ToString(), deleteBranch: true));
         engine.Verify(eng => eng.DeliverHumanFeedbackAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<NodeSignal>(),
             It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<WorkItemActor?>()), Times.Never);
     }

@@ -244,10 +244,10 @@ public class PRNodeExecutorTests
     }
 
     [Fact]
-    public async Task When_creating_PR_and_AutoMerge_tag_present_enables_auto_merge()
+    public async Task When_creating_PR_and_Merge_is_Allow_enables_auto_merge()
     {
         var b = new PrNodeBuilder();
-        b.WorkItem.Tags = new[] { "AutoMerge" };
+        b.WorkItem.Permissions = new RemoteWorkItemPermissions { Merge = RemoteWorkItemPermissionState.Allow };
         b.Remote.Setup(r => r.CreatePullRequestAsync(b.Repository.CloneUrl, It.IsAny<string>(), "main", "T", It.IsAny<string>()))
             .ReturnsAsync(new RemotePrResult(null, "https://example.com/o/r/pull/42", RemotePrStatus.Open, null));
         b.Remote.Setup(r => r.EnablePullRequestAutoMergeAsync(b.Repository.CloneUrl, "42")).ReturnsAsync(true);
@@ -262,7 +262,7 @@ public class PRNodeExecutorTests
     }
 
     [Fact]
-    public async Task When_creating_PR_without_AutoMerge_tag_does_not_enable_auto_merge()
+    public async Task When_creating_PR_and_Merge_is_Ask_does_not_enable_auto_merge()
     {
         var b = new PrNodeBuilder();
         ExpectCreatedPr(b.Remote);
@@ -273,28 +273,30 @@ public class PRNodeExecutorTests
         b.Remote.Verify(r => r.EnablePullRequestAutoMergeAsync(It.IsAny<string>(), It.IsAny<string>()), Times.Never);
     }
 
-    [Fact]
-    public async Task AutoMerge_tag_is_matched_case_insensitively()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task The_AutoMerge_tag_alone_does_not_enable_auto_merge(bool permissionsUnwritten)
     {
         var b = new PrNodeBuilder();
-        b.WorkItem.Tags = new[] { "automerge" };
+        b.WorkItem.Tags = new[] { "AutoMerge" };
+        b.WorkItem.Permissions = permissionsUnwritten ? null : new RemoteWorkItemPermissions { Merge = RemoteWorkItemPermissionState.Ask };
         ExpectCreatedPr(b.Remote, "https://example.com/o/r/pull/7");
-        b.Remote.Setup(r => r.EnablePullRequestAutoMergeAsync(b.Repository.CloneUrl, "7")).ReturnsAsync(true);
 
         await b.RunAsync();
 
-        b.Remote.Verify(r => r.EnablePullRequestAutoMergeAsync(b.Repository.CloneUrl, "7"), Times.Once);
+        b.Remote.Verify(r => r.EnablePullRequestAutoMergeAsync(It.IsAny<string>(), It.IsAny<string>()), Times.Never);
     }
 
     /// <summary>
-    /// The PR node for an AutoMerge item with a store to record on, and the
+    /// The PR node for an item with a store to record on, and the
     /// provider's answer to turning native auto-merge on.
     /// </summary>
     private static (PrNodeBuilder Node, Mock<ILoopRunStore> Runs) AutoMergeNode(
-        string[] tags, Action<Mock<IRemoteProvider>> nativeAutoMerge)
+        RemoteWorkItemPermissionState merge, Action<Mock<IRemoteProvider>> nativeAutoMerge)
     {
         var b = new PrNodeBuilder();
-        b.WorkItem.Tags = tags;
+        b.WorkItem.Permissions = new RemoteWorkItemPermissions { Merge = merge };
         ExpectCreatedPr(b.Remote);
         nativeAutoMerge(b.Remote);
         var runs = new Mock<ILoopRunStore>();
@@ -308,9 +310,9 @@ public class PRNodeExecutorTests
     [InlineData("enabled", PrAutoMerge.Native)]
     [InlineData("unsupported", PrAutoMerge.IldPending)]
     [InlineData("throws", PrAutoMerge.IldPending)]
-    public async Task An_AutoMerge_PR_records_whether_the_provider_or_ILD_will_merge_it(string native, PrAutoMerge expected)
+    public async Task A_PR_with_Merge_Allow_records_whether_the_provider_or_ILD_will_merge_it(string native, PrAutoMerge expected)
     {
-        var (b, runs) = AutoMergeNode(new[] { "autoMERGE" }, r =>
+        var (b, runs) = AutoMergeNode(RemoteWorkItemPermissionState.Allow, r =>
         {
             var call = r.Setup(x => x.EnablePullRequestAutoMergeAsync("https://example.com/o/r.git", "42"));
             if (native == "throws")
@@ -331,9 +333,9 @@ public class PRNodeExecutorTests
     }
 
     [Fact]
-    public async Task A_PR_without_the_AutoMerge_tag_records_no_auto_merge_state()
+    public async Task A_PR_with_Merge_Ask_records_no_auto_merge_state()
     {
-        var (b, runs) = AutoMergeNode(new[] { "backend" }, _ => { });
+        var (b, runs) = AutoMergeNode(RemoteWorkItemPermissionState.Ask, _ => { });
 
         var outcomes = await b.RunAsync();
 
@@ -342,9 +344,9 @@ public class PRNodeExecutorTests
     }
 
     [Fact]
-    public async Task Revisiting_the_PR_node_of_an_AutoMerge_item_leaves_its_auto_merge_state_alone()
+    public async Task Revisiting_the_PR_node_of_a_Merge_Allow_item_leaves_its_auto_merge_state_alone()
     {
-        var (b, runs) = AutoMergeNode(new[] { "AutoMerge" }, r =>
+        var (b, runs) = AutoMergeNode(RemoteWorkItemPermissionState.Allow, r =>
             r.Setup(x => x.EnablePullRequestAutoMergeAsync(It.IsAny<string>(), It.IsAny<string>())).ReturnsAsync(false));
         b.Run.PrUrl = "https://example.com/o/r/pull/42";
         b.Run.PrAutoMerge = PrAutoMerge.IldFailed;

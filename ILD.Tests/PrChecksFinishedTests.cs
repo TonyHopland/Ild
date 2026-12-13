@@ -92,7 +92,7 @@ public class PrChecksFinishedTests
                 .Returns(Task.CompletedTask);
             _remote.Setup(r => r.MergePullRequestAsync(RepoUrl, "7", It.IsAny<string?>())).ReturnsAsync(true);
             _workItems.Setup(w => w.GetWorkItemAsync("wi-1")).ReturnsAsync(
-                new WorkItemView { Id = "wi-1", Tags = new[] { PRNodeExecutor.AutoMergeTag } });
+                new WorkItemView { Id = "wi-1", Permissions = new RemoteWorkItemPermissions { Merge = RemoteWorkItemPermissionState.Allow } });
         }
 
         public async Task PollAsync(RemotePrSnapshot snapshot)

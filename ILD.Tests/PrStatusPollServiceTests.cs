@@ -359,7 +359,7 @@ public class PrStatusPollServiceTests
         {
             Id = "wi-1",
             Title = "T",
-            Tags = new[] { "automerge" },
+            Permissions = new RemoteWorkItemPermissions { Merge = RemoteWorkItemPermissionState.Allow },
             BranchName = "ild/wi-1-feature",
         });
         return h;
@@ -429,6 +429,8 @@ public class PrStatusPollServiceTests
     [InlineData("dirty")]
     [InlineData("mergeability unknown")]
     [InlineData("blocked")]
+    [InlineData("changes requested")]
+    [InlineData("no head commit")]
     public async Task AutoMerge_fallback_waits_on_a_pull_request_it_may_not_merge_yet_and_merges_once_it_may(string why)
     {
         var green = Green();
@@ -443,6 +445,8 @@ public class PrStatusPollServiceTests
             "mergeability unknown" => green with { Mergeable = null },
             // A missing required review or branch protection, as GitHub and Azure DevOps report it.
             "blocked" => green with { MergeBlocked = true },
+            "changes requested" => green with { ChangesRequested = true },
+            "no head commit" => green with { HeadSha = null },
             _ => throw new ArgumentOutOfRangeException(nameof(why)),
         };
         using var h = AutoMergeHarness(notYet, PrAutoMerge.IldPending);
@@ -461,18 +465,22 @@ public class PrStatusPollServiceTests
     }
 
     [Theory]
-    [InlineData("tag removed")]
+    [InlineData("permission is Ask")]
     [InlineData("work item gone")]
     [InlineData("work item unreadable")]
-    public async Task AutoMerge_fallback_reads_the_tag_live_and_makes_no_attempt_without_it(string why)
+    public async Task AutoMerge_fallback_reads_the_permission_live_and_makes_no_attempt_without_it(string why)
     {
         using var h = AutoMergeHarness(Green(), PrAutoMerge.IldPending);
         h.Remote.Setup(r => r.MergePullRequestAsync(It.IsAny<string>(), "7", It.IsAny<string?>())).ReturnsAsync(true);
         switch (why)
         {
-            case "tag removed":
-                h.WorkItems.Setup(m => m.GetWorkItemAsync("wi-1"))
-                    .ReturnsAsync(new WorkItemView { Id = "wi-1", Title = "T", Tags = new[] { "backend" } });
+            case "permission is Ask":
+                // The tag alone is nothing: the permission decides.
+                h.WorkItems.Setup(m => m.GetWorkItemAsync("wi-1")).ReturnsAsync(new WorkItemView
+                {
+                    Id = "wi-1", Title = "T", Tags = new[] { "AutoMerge" },
+                    Permissions = new RemoteWorkItemPermissions { Merge = RemoteWorkItemPermissionState.Ask },
+                });
                 break;
             case "work item gone":
                 h.WorkItems.Setup(m => m.GetWorkItemAsync("wi-1")).ReturnsAsync((WorkItemView?)null);
@@ -489,11 +497,11 @@ public class PrStatusPollServiceTests
         // The rest of the tick is untouched.
         h.Runs.Verify(s => s.TryRecordPrPollAsync(h.Run.Id, It.IsAny<Guid>(), It.Is<string?>(x => x != null), It.IsAny<string?>()), Times.Once);
 
-        if (why == "tag removed")
+        if (why == "permission is Ask")
             return;
         // Nothing was attempted, so a later tick that can read the item still merges.
         h.WorkItems.Setup(m => m.GetWorkItemAsync("wi-1"))
-            .ReturnsAsync(new WorkItemView { Id = "wi-1", Title = "T", Tags = new[] { "AutoMerge" } });
+            .ReturnsAsync(new WorkItemView { Id = "wi-1", Title = "T", Permissions = new RemoteWorkItemPermissions { Merge = RemoteWorkItemPermissionState.Allow } });
         await h.Build().PollOnceAsync(TestContext.Current.CancellationToken);
         h.Remote.Verify(r => r.MergePullRequestAsync(It.IsAny<string>(), "7", It.IsAny<string?>()), Times.Once);
     }
@@ -549,7 +557,7 @@ public class PrStatusPollServiceTests
         h.Engine.VerifyNoOtherCalls();
         // A human is asked, in the log and in the UI.
         Assert.NotNull(logged);
-        Assert.Contains($"AutoMerge: ILD could not merge this PR ({h.Run.PrAutoMergeError}). Please merge it manually.", logged);
+        Assert.Contains($"Merge permission: ILD could not merge this PR ({h.Run.PrAutoMergeError}). Please merge it manually.", logged);
         Assert.True(failedWhenPushed);
 
         // Green again next tick, and on a fresh service: no second attempt.
@@ -734,7 +742,7 @@ public class PrStatusPollServiceTests
         h.Remote.Setup(r => r.GetPullRequestSnapshotAsync("https://github.com/team/other", "9")).ReturnsAsync(Green());
         h.Remote.Setup(r => r.MergePullRequestAsync(It.IsAny<string>(), "9", It.IsAny<string?>())).ReturnsAsync(true);
         h.WorkItems.Setup(m => m.GetWorkItemAsync("wi-2"))
-            .ReturnsAsync(new WorkItemView { Id = "wi-2", Title = "T2", Tags = new[] { "AutoMerge" } });
+            .ReturnsAsync(new WorkItemView { Id = "wi-2", Title = "T2", Permissions = new RemoteWorkItemPermissions { Merge = RemoteWorkItemPermissionState.Allow } });
 
         await h.Build().PollOnceAsync(TestContext.Current.CancellationToken);
 

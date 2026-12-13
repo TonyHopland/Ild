@@ -74,6 +74,14 @@ public class RemoteProviderService : IRemoteProvider
         catch { return false; }
     }
 
+    public async Task<bool> DisablePullRequestAutoMergeAsync(string repoUrl, string prNumber)
+    {
+        var resolved = await ResolveAsync(repoUrl);
+        if (resolved == null) return false;
+        try { return await resolved.Adapter.DisablePullRequestAutoMergeAsync(_http, resolved, prNumber); }
+        catch { return false; }
+    }
+
     public async Task RegisterWebhookAsync(string repoUrl, string callbackUrl)
     {
         var resolved = await ResolveAsync(repoUrl);

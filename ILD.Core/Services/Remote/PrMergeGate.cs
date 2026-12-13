@@ -3,8 +3,8 @@ using ILD.Data.DTOs;
 namespace ILD.Core.Services.Remote;
 
 /// <summary>
-/// The base gate for ILD merging a pull request itself: open, green and free to merge, naming the reason when it is not.
-/// AutoMerge uses it as it is. <see cref="GrantRefusal"/> adds the two a grant with control of work meets.
+/// The one gate every merge of a pull request goes through, the operator's, a grant's and the automatic one: open, green,
+/// free to merge and pinnable to a head commit, naming the reason when it is not.
 /// </summary>
 public static class PrMergeGate
 {
@@ -12,12 +12,13 @@ public static class PrMergeGate
     public const string MergeabilityUnknown = "The provider has not yet worked out whether the pull request can be merged.";
 
     /// <summary>
-    /// Why the pull request may not be merged, or null when it may: open, not a draft, no conflict,
-    /// every check finished and none failed (and at least one exists), and nothing the provider reports
-    /// as still standing in the way, such as a required review.
+    /// Why the pull request may not be merged, or null when it may: no reviewer requested changes, open, not a draft,
+    /// no conflict, every check finished and none failed (and at least one exists), nothing the provider reports
+    /// as still standing in the way, such as a required review, and a head commit to pin the merge to.
     /// </summary>
     public static string? Refusal(RemotePrSnapshot snapshot)
     {
+        if (snapshot.ChangesRequested) return "A reviewer requested changes on the pull request.";
         if (snapshot.Merged) return "The pull request is already merged.";
         if (!string.Equals(snapshot.State, "open", StringComparison.OrdinalIgnoreCase))
             return "The pull request is closed.";
@@ -34,17 +35,9 @@ public static class PrMergeGate
         if (snapshot.Mergeable is null || string.Equals(snapshot.MergeableState, "unknown", StringComparison.OrdinalIgnoreCase))
             return MergeabilityUnknown;
         if (snapshot.MergeBlocked) return "The provider reports the merge is blocked (a required review or policy is outstanding, or the branch is behind its base).";
+        if (string.IsNullOrEmpty(snapshot.HeadSha)) return "The provider did not say which commit CI ran on, so the merge cannot be pinned to it.";
         return null;
     }
-
-    /// <summary>
-    /// <see cref="Refusal"/> plus what a grant with control of work adds: changes requested, and a snapshot that names no
-    /// head commit to pin the merge to. What <c>merge_pull_request</c> answers for a grant.
-    /// </summary>
-    public static string? GrantRefusal(RemotePrSnapshot snapshot)
-        => snapshot.ChangesRequested ? "A reviewer requested changes on the pull request."
-            : Refusal(snapshot)
-                ?? (string.IsNullOrEmpty(snapshot.HeadSha) ? "The provider did not say which commit CI ran on, so the merge cannot be pinned to it." : null);
 
     public static bool MayMerge(RemotePrSnapshot snapshot) => Refusal(snapshot) is null;
 }

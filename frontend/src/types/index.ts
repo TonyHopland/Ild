@@ -792,8 +792,8 @@ export interface LoopRun {
    * Who merges an AutoMerge PR: the provider (`Native`) or ILD, which makes one
    * attempt once CI is green. Null when the work item was not tagged AutoMerge.
    */
-  prAutoMerge?: "Native" | "IldPending" | "IldMerging" | "IldMerged" | "IldFailed" | null;
-  /** Why ILD could not merge an AutoMerge PR, while `prAutoMerge` is `IldFailed`. */
+  prAutoMerge?: "Native" | "IldPending" | "IldMerging" | "IldMerged" | "IldFailed" | "Disarmed" | null;
+  /** Why ILD could not merge the PR, while `prAutoMerge` is `IldFailed`. */
   prAutoMergeError?: string | null;
 }
 

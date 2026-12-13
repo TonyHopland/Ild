@@ -38,6 +38,12 @@ public interface IRemoteProvider
     /// or the repository/provider does not support auto-merge.
     /// </summary>
     Task<bool> EnablePullRequestAutoMergeAsync(string repoUrl, string prNumber);
+
+    /// <summary>
+    /// Cancel the auto-merge armed on a pull request. True when the provider no longer has it armed; false
+    /// (never throws) when no provider matches or the call fails.
+    /// </summary>
+    Task<bool> DisablePullRequestAutoMergeAsync(string repoUrl, string prNumber);
     Task RegisterWebhookAsync(string repoUrl, string callbackUrl);
     Task UnregisterWebhookAsync(string repoUrl, string callbackUrl);
     Task<RemotePrStatus> GetPullRequestStatusAsync(string repoUrl, string prNumber);

@@ -102,7 +102,7 @@ public class AppDbContext : DbContext
         modelBuilder.Entity<LoopRun>()
             .Property(r => r.PrCommentLedger)
             .Metadata.SetAfterSaveBehavior(PropertySaveBehavior.Ignore);
-        // Who merges an AutoMerge pull request is claimed the same way: the
+        // Who merges a pull request is claimed the same way: the
         // heartbeat takes its one merge attempt by compare-and-set, and a stale
         // instance saved afterwards must not hand the attempt back.
         modelBuilder.Entity<LoopRun>()
