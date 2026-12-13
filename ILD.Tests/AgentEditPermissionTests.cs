@@ -70,7 +70,7 @@ public sealed class AgentEditPermissionTests : IDisposable
     {
         var controller = new AgentController(
             _manager, new Mock<ILoopTemplateManager>().Object, _db.LoopRuns, _db.Context, new Mock<IWorkItemPreview>().Object,
-            new Mock<IChatLoopScratchpad>().Object, new Mock<IChatNotifier>().Object, _sessions, new Mock<IWorkControlPolicy>().Object);
+            new Mock<IChatLoopScratchpad>().Object, new Mock<IChatNotifier>().Object, _sessions, AgentSessions.Actors(_db, _manager));
         controller.ControllerContext = new ControllerContext
         {
             HttpContext = new Microsoft.AspNetCore.Http.DefaultHttpContext { User = AgentTokenTestExtensions.AgentPrincipal(AgentTokenSource.Run, _runId) },
@@ -108,7 +108,7 @@ public sealed class AgentEditPermissionTests : IDisposable
     {
         var created = Assert.IsType<CreatedAtActionResult>(await Agent().CreateWorkItem(
             new AgentWorkItemCreateRequest { Title = "Mine", RepositoryId = _repository.Id.ToString() },
-            Mock.Of<IChatControlPolicy>(c => c.MayCreateWorkItemsAsync(It.IsAny<AgentCaller>()) == Task.FromResult(true))));
+            Mock.Of<IRequestService>()));
         var id = Json(created.Value).GetProperty("id").GetString()!;
         await _manager.SetPermissionsAsync(TestActors.Human, id, new RemoteWorkItemPermissions
         {

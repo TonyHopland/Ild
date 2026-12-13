@@ -49,7 +49,7 @@ public class ExternalAgentMcpTests(ExternalAgentMcpTests.Host host) : IClassFixt
 
     private async Task<(Guid Id, string Token)> CreateGrantAsync(string scope = "Full")
     {
-        var response = await host.Operator.PostAsJsonAsync("/api/v1/external-grants", new { name = "mcp-client", lifetimeMinutes = 60, scope }, Ct);
+        var response = await host.Operator.PostAsJsonAsync("/api/v1/external-grants", new { name = "mcp-client", lifetimeMinutes = 60, permissions = GrantPresets.Of(scope) }, Ct);
         var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync(Ct)).RootElement;
         return (json.GetProperty("grant").GetProperty("id").GetGuid(), json.GetProperty("token").GetString()!);
     }
@@ -88,7 +88,7 @@ public class ExternalAgentMcpTests(ExternalAgentMcpTests.Host host) : IClassFixt
     public async Task A_renewed_token_works_on_the_endpoint_and_the_old_one_is_refused()
     {
         var (id, oldToken) = await CreateGrantAsync();
-        var response = await host.Operator.PostAsJsonAsync($"/api/v1/external-grants/{id}/renew", new { lifetimeMinutes = 60, scope = "Full" }, Ct);
+        var response = await host.Operator.PostAsJsonAsync($"/api/v1/external-grants/{id}/renew", new { lifetimeMinutes = 60, permissions = GrantPresets.Of("Full") }, Ct);
         var newToken = JsonDocument.Parse(await response.Content.ReadAsStringAsync(Ct)).RootElement.GetProperty("token").GetString()!;
 
         var old = host.Factory.CreateClient();
@@ -315,6 +315,6 @@ public class ExternalAgentMcpTests(ExternalAgentMcpTests.Host host) : IClassFixt
         }, cancellationToken: Ct);
 
         Assert.True(result.IsError);
-        Assert.Contains("read-only", TextOf(result));
+        Assert.Contains("every permission off", TextOf(result));
     }
 }

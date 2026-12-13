@@ -52,7 +52,7 @@ public class ExternalAgentGrantTests(ExternalAgentGrantTests.Host host) : IClass
 
     private async Task<Issued> CreateGrantAsync(string name = "claude-session", int lifetimeMinutes = 60, string scope = "Full")
     {
-        var response = await host.Operator.PostAsJsonAsync("/api/v1/external-grants", new { name, lifetimeMinutes, scope }, Ct);
+        var response = await host.Operator.PostAsJsonAsync("/api/v1/external-grants", new { name, lifetimeMinutes, permissions = GrantPresets.Of(scope) }, Ct);
         Assert.Equal(HttpStatusCode.Created, response.StatusCode);
         var json = await ReadAsync(response);
         return new Issued(json.GetProperty("grant").GetProperty("id").GetGuid(), json.GetProperty("token").GetString()!);
@@ -394,30 +394,10 @@ public class ExternalAgentGrantTests(ExternalAgentGrantTests.Host host) : IClass
     private static readonly string[] WorktreeReadRoutes = ["status", "diff", "file?path=a.txt", "search?pattern=a", "log", "commits/abcdef1"];
 
     [Fact]
-    public async Task A_Control_grant_reads_what_it_steers_on_an_item_it_did_not_create_and_the_read_is_audited()
-    {
-        var grant = await CreateGrantAsync("reviewer", scope: "Control");
-        var item = await CreateOperatorItemAsync();
-
-        foreach (var route in WorktreeReadRoutes)
-        {
-            var status = (await SendAsync(grant, HttpMethod.Get, $"/api/v1/agent/workitems/{item}/worktree/{route}")).StatusCode;
-            Assert.NotEqual(HttpStatusCode.Forbidden, status);
-        }
-        Assert.Equal(HttpStatusCode.OK, (await SendAsync(grant, HttpMethod.Get, $"/api/v1/agent/workitems/{item}?includeConversation=true")).StatusCode);
-        Assert.NotEqual(HttpStatusCode.Forbidden, (await SendAsync(grant, HttpMethod.Get, $"/api/v1/agent/workitems/{item}/pr-review")).StatusCode);
-        Assert.NotEqual(HttpStatusCode.Forbidden, (await SendAsync(grant, HttpMethod.Get, $"/api/v1/agent/workitems/{item}/ci-log?checkId=1")).StatusCode);
-
-        var detail = await ReadAsync(await host.Operator.GetAsync($"/api/v1/external-grants/{grant.Id}", Ct));
-        var paths = detail.GetProperty("activity").EnumerateArray().Select(a => a.GetProperty("path").GetString()).ToList();
-        Assert.Contains(paths, p => p!.EndsWith($"/workitems/{item}/pr-review"));
-    }
-
-    [Fact]
     public async Task The_ci_log_route_refuses_an_invalid_search_pattern_with_400_and_the_reason()
     {
-        var grant = await CreateGrantAsync("reviewer", scope: "Control");
-        var item = await CreateOperatorItemAsync();
+        var grant = await CreateGrantAsync("reviewer");
+        var item = await CreateItemAsync(grant);
 
         var response = await SendAsync(grant, HttpMethod.Get, $"/api/v1/agent/workitems/{item}/ci-log?checkId=1&pattern=(unclosed&regex=true");
 
@@ -428,8 +408,8 @@ public class ExternalAgentGrantTests(ExternalAgentGrantTests.Host host) : IClass
     [Fact]
     public async Task The_ci_log_route_refuses_an_empty_search_pattern_instead_of_reading_the_tail()
     {
-        var grant = await CreateGrantAsync("reviewer", scope: "Control");
-        var item = await CreateOperatorItemAsync();
+        var grant = await CreateGrantAsync("reviewer");
+        var item = await CreateItemAsync(grant);
 
         var response = await SendAsync(grant, HttpMethod.Get, $"/api/v1/agent/workitems/{item}/ci-log?checkId=1&pattern=");
 
@@ -439,7 +419,8 @@ public class ExternalAgentGrantTests(ExternalAgentGrantTests.Host host) : IClass
     [Theory]
     [InlineData("Full")]
     [InlineData("ReadOnly")]
-    public async Task A_grant_below_Control_cannot_read_what_a_Control_grant_reads_on_an_item_it_did_not_create(string scope)
+    [InlineData("Control")]
+    public async Task A_grant_of_any_scope_reads_no_worktree_and_no_conversation_preview_or_pull_request_of_an_item_it_did_not_create(string scope)
     {
         var grant = await CreateGrantAsync(scope: scope);
         var item = await CreateOperatorItemAsync();
@@ -452,9 +433,9 @@ public class ExternalAgentGrantTests(ExternalAgentGrantTests.Host host) : IClass
     }
 
     [Fact]
-    public async Task A_Control_grant_still_cannot_write_to_the_review_or_preview_of_an_item_it_did_not_create()
+    public async Task A_grant_with_every_permission_off_cannot_write_to_the_review_or_preview_of_an_item_it_did_not_create()
     {
-        var grant = await CreateGrantAsync(scope: "Control");
+        var grant = await CreateGrantAsync(scope: "ReadOnly");
         var item = await CreateOperatorItemAsync();
 
         foreach (var route in new[] { "reply", "resolve", "comment", "close" })
@@ -500,13 +481,17 @@ public class ExternalAgentGrantTests(ExternalAgentGrantTests.Host host) : IClass
     [Theory]
     [InlineData("ReadOnly")]
     [InlineData("Full")]
-    public async Task A_grant_below_Control_is_refused_on_every_control_route(string scope)
+    public async Task A_grant_that_may_not_control_runs_is_refused_on_every_control_route(string scope)
     {
         var grant = await CreateGrantAsync(scope: scope);
         var id = await CreateOperatorItemAsync();
 
         foreach (var (method, suffix, body) in ControlRoutes)
-            Assert.Equal(HttpStatusCode.Forbidden, (await SendAsync(grant, method, $"/api/v1/agent/workitems/{id}/{suffix}", body)).StatusCode);
+            {
+            // A merge follows acting on work items, not controlling runs: a Full grant asks to merge, and the item has no pull request to ask about.
+            var expected = suffix == "pr/merge" && scope == "Full" ? HttpStatusCode.Conflict : HttpStatusCode.Forbidden;
+            Assert.Equal(expected, (await SendAsync(grant, method, $"/api/v1/agent/workitems/{id}/{suffix}", body)).StatusCode);
+        }
     }
 
     [Fact]
@@ -989,7 +974,7 @@ public class ExternalAgentGrantTests(ExternalAgentGrantTests.Host host) : IClass
 
     private async Task<Issued> RenewedAsync(Issued grant, int lifetimeMinutes = 120, string scope = "Full", string? name = null)
     {
-        var response = await RenewAsync(grant.Id, new { name, lifetimeMinutes, scope });
+        var response = await RenewAsync(grant.Id, new { name, lifetimeMinutes, permissions = GrantPresets.Of(scope) });
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var json = await ReadAsync(response);
         return new Issued(json.GetProperty("grant").GetProperty("id").GetGuid(), json.GetProperty("token").GetString()!);
@@ -1045,7 +1030,9 @@ public class ExternalAgentGrantTests(ExternalAgentGrantTests.Host host) : IClass
         var renewed = await RenewedAsync(grant, 600, "ReadOnly", " new-name ");
 
         var view = (await ReadAsync(await host.Operator.GetAsync($"/api/v1/external-grants/{grant.Id}", Ct))).GetProperty("grant");
-        Assert.Equal("ReadOnly", view.GetProperty("scope").GetString());
+        var permissions = view.GetProperty("permissions");
+        Assert.Equal("off", permissions.GetProperty("actOnWorkItems").GetString());
+        Assert.Equal("off", permissions.GetProperty("createWorkItems").GetString());
         Assert.Equal("new-name", view.GetProperty("name").GetString());
         var left = view.GetProperty("expiresAt").GetDateTime() - DateTime.UtcNow;
         Assert.InRange(left, TimeSpan.FromMinutes(595), TimeSpan.FromMinutes(601));
@@ -1118,7 +1105,7 @@ public class ExternalAgentGrantTests(ExternalAgentGrantTests.Host host) : IClass
     {
         var grant = await CreateGrantAsync();
 
-        var response = await RenewAsync(grant.Id, new { lifetimeMinutes = minutes, scope = "Full" });
+        var response = await RenewAsync(grant.Id, new { lifetimeMinutes = minutes, permissions = GrantPresets.Of("Full") });
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await SendAsync(grant, HttpMethod.Get, "/api/v1/agent/repositories")).StatusCode);
@@ -1126,13 +1113,13 @@ public class ExternalAgentGrantTests(ExternalAgentGrantTests.Host host) : IClass
 
     [Fact]
     public async Task Renewing_an_unknown_grant_is_a_404()
-        => Assert.Equal(HttpStatusCode.NotFound, (await RenewAsync(Guid.NewGuid(), new { lifetimeMinutes = 60, scope = "Full" })).StatusCode);
+        => Assert.Equal(HttpStatusCode.NotFound, (await RenewAsync(Guid.NewGuid(), new { lifetimeMinutes = 60, permissions = GrantPresets.Of("Full") })).StatusCode);
 
     [Fact]
     public async Task A_grant_token_and_an_anonymous_caller_cannot_renew()
     {
         var grant = await CreateGrantAsync();
-        var body = new { lifetimeMinutes = 60, scope = "Full" };
+        var body = new { lifetimeMinutes = 60, permissions = GrantPresets.Of("Full") };
 
         Assert.Equal(HttpStatusCode.Forbidden, (await SendAsync(grant, HttpMethod.Post, $"/api/v1/external-grants/{grant.Id}/renew", body)).StatusCode);
         var anonymous = await host.Factory.CreateClient().PostAsJsonAsync($"/api/v1/external-grants/{grant.Id}/renew", body, Ct);

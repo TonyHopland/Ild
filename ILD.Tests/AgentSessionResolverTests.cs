@@ -30,20 +30,10 @@ public sealed class AgentSessionResolverTests : IDisposable
     [Fact]
     public void A_user_has_no_session_whatever_its_claims_say()
     {
-        var user = new AgentCaller(false, false, "run", Guid.NewGuid(), null, "tester");
+        var user = new AgentCaller(false, false, "run", Guid.NewGuid(), "tester");
 
         Assert.Null(user.RunId);
         Assert.Null(user.SessionClaim(AgentTokenSource.Run));
-    }
-
-    [Theory]
-    [InlineData(ExternalAgentGrantScope.Control, true)]
-    [InlineData(ExternalAgentGrantScope.Full, false)]
-    [InlineData(ExternalAgentGrantScope.ReadOnly, false)]
-    public void Only_a_grant_at_the_control_level_controls_work(ExternalAgentGrantScope scope, bool expected)
-    {
-        Assert.Equal(expected, AgentSessionWorld.Grant(Guid.NewGuid(), scope).HasControlGrant);
-        Assert.False(new AgentCaller(true, false, null, null, nameof(ExternalAgentGrantScope.Control), null).HasControlGrant);
     }
 
     // -- Who a change is for ----------------------------------------------------------
@@ -163,26 +153,6 @@ public sealed class AgentSessionResolverTests : IDisposable
         Assert.Equal(
             "A grant reaches only the work items it created for this route.",
             await _world.Resolver.ReachRefusalAsync(AgentSessionWorld.Grant(grant), "WI-pre-existing"));
-    }
-
-    [Fact]
-    public async Task A_Control_grant_reads_any_item_and_the_other_levels_read_only_their_own()
-    {
-        var grant = Guid.NewGuid();
-        _world.WorkItem("WI-made", grant: grant);
-        _world.WorkItem("WI-other", grant: Guid.NewGuid());
-        _world.WorkItem("WI-pre-existing");
-
-        foreach (var id in new[] { "WI-made", "WI-other", "WI-pre-existing" })
-            Assert.Null(await _world.Resolver.ReadReachRefusalAsync(AgentSessionWorld.Grant(grant, ExternalAgentGrantScope.Control), id));
-
-        foreach (var scope in new[] { ExternalAgentGrantScope.Full, ExternalAgentGrantScope.ReadOnly })
-        {
-            var caller = AgentSessionWorld.Grant(grant, scope);
-            Assert.Null(await _world.Resolver.ReadReachRefusalAsync(caller, "WI-made"));
-            Assert.NotNull(await _world.Resolver.ReadReachRefusalAsync(caller, "WI-other"));
-            Assert.NotNull(await _world.Resolver.ReadReachRefusalAsync(caller, "WI-pre-existing"));
-        }
     }
 
     [Fact]

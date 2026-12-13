@@ -42,7 +42,7 @@ public sealed class ChatControlOutageTests(ChatControlOutageTests.Host host) : I
         var chat = new ChatSession
         {
             Id = Guid.NewGuid(), UserId = host.Factory.AdminUsername, Name = "Release chat", AiProviderId = Guid.NewGuid(), ProviderType = "claude-code",
-            ToolAllowlistCsv = "ild", ScratchPath = "/tmp/ild-test-chat-outage", CreatedAt = DateTime.UtcNow, ControlLevel = ChatControlLevel.OwnAndSelected,
+            ToolAllowlistCsv = "ild", ScratchPath = "/tmp/ild-test-chat-outage", CreatedAt = DateTime.UtcNow, Permissions = ActorPermissions.ForNewChat(),
         };
         db.ChatSessions.Add(chat);
         await db.SaveChangesAsync(Ct);

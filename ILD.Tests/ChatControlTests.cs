@@ -3,6 +3,8 @@ using ILD.Core.Services.Implementations.Adapters;
 using ILD.Core.Services.Interfaces;
 using ILD.Core.Services.RunHosts.Local;
 using ILD.Data.Entities;
+using ILD.Core.Services.Remote;
+using ILD.Data.DTOs;
 using ILD.Data.Enums;
 using ILD.Tests.Fakes;
 using Microsoft.EntityFrameworkCore;
@@ -11,9 +13,9 @@ using Moq;
 namespace ILD.Tests;
 
 /// <summary>
-/// A chat's control level and controlled list (ADR-0042): starting at a level, changing it
+/// A chat's permissions, scope and selected list (ADR-0050): starting with them, changing them
 /// and the list and the tool groups mid-chat, the transcript lines each change leaves, and the
-/// one policy that answers whether a chat may control a work item.
+/// one policy that answers whether a chat may do a thing.
 /// </summary>
 public sealed class ChatControlTests : IDisposable
 {
@@ -55,11 +57,18 @@ public sealed class ChatControlTests : IDisposable
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    private async Task<Guid> StartAsync(
-        ChatControlLevel level = ChatControlLevel.CreateAndPropose, string[]? list = null, string[]? tools = null, bool allowCreate = true)
+
+    private async Task<Guid> StartAsync(ActorPermissions? permissions = null, string[]? list = null, string[]? tools = null)
     {
         var provider = await SeedProviderAsync();
-        return (await NewService().StartAsync("alice", provider.Id, tools ?? ["read", "ild"], level, list, allowCreate, Ct)).Id;
+        return (await NewService().StartAsync("alice", provider.Id, tools ?? ["read", "ild"], permissions ?? ActorPermissions.ForNewChat(), list, Ct)).Id;
+    }
+
+    private static ActorPermissions With(Action<ActorPermissions> change)
+    {
+        var permissions = ActorPermissions.ForNewChat();
+        change(permissions);
+        return permissions;
     }
 
     private ChatSession Stored(Guid id)
@@ -74,75 +83,85 @@ public sealed class ChatControlTests : IDisposable
         return ctx.ActorSelectedWorkItems.Where(i => i.ChatSessionId == id).Select(i => i.WorkItemId).OrderBy(i => i).ToList();
     }
 
-    [Theory]
-    [InlineData(ChatControlLevel.CreateAndPropose)]
-    [InlineData(ChatControlLevel.OwnAndSelected)]
-    [InlineData(ChatControlLevel.All)]
-    public async Task A_chat_can_be_started_at_any_level(ChatControlLevel level)
-    {
-        var id = await StartAsync(level);
-
-        Assert.Equal(level, Stored(id).ControlLevel);
-        var view = await NewService().GetByIdAsync("alice", id, Ct);
-        Assert.Equal(level, view!.ControlLevel);
-    }
-
     [Fact]
-    public async Task A_chat_started_without_a_level_is_at_level_one()
+    public async Task A_chat_started_without_permissions_gets_the_new_chat_defaults()
     {
         var provider = await SeedProviderAsync();
 
         var view = await NewService().StartAsync("alice", provider.Id, ["read"], Ct);
 
-        Assert.Equal(ChatControlLevel.CreateAndPropose, Stored(view.Id).ControlLevel);
+        Assert.True(Stored(view.Id).Permissions.SameAs(ActorPermissions.ForNewChat()));
+        Assert.True(view.Permissions!.SameAs(ActorPermissions.ForNewChat()));
+    }
+
+    [Theory]
+    [InlineData(ActorScope.Own)]
+    [InlineData(ActorScope.Selected)]
+    [InlineData(ActorScope.All)]
+    public async Task A_chat_can_be_started_with_any_scope(ActorScope scope)
+    {
+        var id = await StartAsync(With(p => p.Scope = scope));
+
+        Assert.Equal(scope, Stored(id).Permissions.Scope);
+        Assert.Equal(scope, (await NewService().GetByIdAsync("alice", id, Ct))!.Permissions!.Scope);
     }
 
     [Fact]
     public async Task The_list_given_at_start_is_trimmed_and_without_repeats()
     {
-        var id = await StartAsync(ChatControlLevel.OwnAndSelected, [" WI-2 ", "WI-1", "WI-2", ""]);
+        var id = await StartAsync(With(p => p.Scope = ActorScope.Selected), [" WI-2 ", "WI-1", "WI-2", ""]);
 
         Assert.Equal(["WI-1", "WI-2"], StoredList(id));
     }
 
     [Fact]
-    public async Task Starting_with_a_work_item_that_does_not_exist_or_an_unknown_level_is_refused()
+    public async Task Starting_with_a_work_item_that_does_not_exist_is_refused()
     {
         var provider = await SeedProviderAsync();
         var svc = NewService();
 
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            svc.StartAsync("alice", provider.Id, null, ChatControlLevel.OwnAndSelected, ["WI-404"], allowCreateWorkItems: true, Ct));
-        await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            svc.StartAsync("alice", provider.Id, null, (ChatControlLevel)9, null, allowCreateWorkItems: true, Ct));
+            svc.StartAsync("alice", provider.Id, null, With(p => p.Scope = ActorScope.Selected), ["WI-404"], Ct));
         Assert.Empty(_db.Context.ChatSessions);
     }
 
     [Fact]
-    public async Task Changing_the_level_is_stored_recorded_and_announced()
+    public async Task Changing_a_permission_is_stored_recorded_and_announced()
     {
         var id = await StartAsync();
 
-        Assert.True(await NewService().UpdateSettingsAsync("alice", id, new ChatSettingsUpdate(Level: ChatControlLevel.All), Ct));
+        Assert.True(await NewService().UpdateSettingsAsync("alice", id,
+            new ChatSettingsUpdate(new ActorPermissionsPatch(ControlRuns: ActorPermissionState.Allow)), Ct));
 
-        Assert.Equal(ChatControlLevel.All, Stored(id).ControlLevel);
+        Assert.Equal(ActorPermissionState.Allow, Stored(id).Permissions.ControlRuns);
         using var ctx = _db.Fresh();
         var change = Assert.Single(ctx.ChatSettingChanges.Where(c => c.ChatSessionId == id));
-        Assert.Equal("Control level", change.Setting);
-        Assert.Equal("Create and propose", change.OldValue);
-        Assert.Equal("All", change.NewValue);
+        Assert.Equal(("Control runs", "Ask", "Allow"), (change.Setting, change.OldValue, change.NewValue));
         _notifier.Verify(n => n.SettingsChangedAsync("alice", id), Times.Once);
         var view = await NewService().GetByIdAsync("alice", id, Ct);
-        Assert.Equal("Control level", Assert.Single(view!.SettingChanges!).Setting);
+        Assert.Equal("Control runs", Assert.Single(view!.SettingChanges!).Setting);
+    }
+
+    [Fact]
+    public async Task Changing_the_scope_is_recorded()
+    {
+        var id = await StartAsync();
+
+        await NewService().UpdateSettingsAsync("alice", id, new ChatSettingsUpdate(new ActorPermissionsPatch(Scope: ActorScope.All)), Ct);
+
+        Assert.Equal(ActorScope.All, Stored(id).Permissions.Scope);
+        using var ctx = _db.Fresh();
+        var change = Assert.Single(ctx.ChatSettingChanges);
+        Assert.Equal(("Scope", "Own", "All"), (change.Setting, change.OldValue, change.NewValue));
     }
 
     [Fact]
     public async Task Saying_what_it_already_is_changes_and_records_nothing()
     {
-        var id = await StartAsync(ChatControlLevel.OwnAndSelected, ["WI-1"], ["read", "ild"]);
+        var id = await StartAsync(With(p => p.Scope = ActorScope.Selected), ["WI-1"], ["read", "ild"]);
 
         await NewService().UpdateSettingsAsync("alice", id,
-            new ChatSettingsUpdate(ChatControlLevel.OwnAndSelected, ["ild", "read"], ["WI-1"], ["WI-3"]), Ct);
+            new ChatSettingsUpdate(new ActorPermissionsPatch(ControlRuns: ActorPermissionState.Ask, Scope: ActorScope.Selected), ["ild", "read"], ["WI-1"], ["WI-3"]), Ct);
 
         using var ctx = _db.Fresh();
         Assert.Empty(ctx.ChatSettingChanges);
@@ -152,7 +171,7 @@ public sealed class ChatControlTests : IDisposable
     [Fact]
     public async Task Items_are_added_to_and_removed_from_the_list_and_the_change_records_the_whole_list()
     {
-        var id = await StartAsync(ChatControlLevel.OwnAndSelected, ["WI-1"]);
+        var id = await StartAsync(With(p => p.Scope = ActorScope.Selected), ["WI-1"]);
         var svc = NewService();
 
         await svc.UpdateSettingsAsync("alice", id, new ChatSettingsUpdate(AddWorkItemIds: ["WI-2", "WI-1"]), Ct);
@@ -169,7 +188,7 @@ public sealed class ChatControlTests : IDisposable
     [Fact]
     public async Task An_item_that_no_longer_exists_stays_on_the_list_shown_as_gone_and_can_be_removed()
     {
-        var id = await StartAsync(ChatControlLevel.OwnAndSelected, ["WI-1"]);
+        var id = await StartAsync(With(p => p.Scope = ActorScope.Selected), ["WI-1"]);
         _db.Context.ActorSelectedWorkItems.Add(new ActorSelectedWorkItem
         {
             Id = Guid.NewGuid(), ChatSessionId = id, WorkItemId = "WI-404", AddedAt = DateTime.UtcNow.AddMinutes(1),
@@ -190,7 +209,7 @@ public sealed class ChatControlTests : IDisposable
     [InlineData(true)]
     public async Task A_chat_opens_with_its_list_when_the_work_item_server_is_down_or_too_slow(bool timesOut)
     {
-        var id = await StartAsync(ChatControlLevel.OwnAndSelected, ["WI-1"]);
+        var id = await StartAsync(With(p => p.Scope = ActorScope.Selected), ["WI-1"]);
         Exception failure = timesOut ? new TaskCanceledException("timed out") : new HttpRequestException("down");
 
         var item = Assert.Single((await NewService(readFails: failure).GetByIdAsync("alice", id, Ct))!.ControlledItems!);
@@ -201,7 +220,7 @@ public sealed class ChatControlTests : IDisposable
     [Fact]
     public async Task Adding_a_work_item_that_does_not_exist_is_refused()
     {
-        var id = await StartAsync(ChatControlLevel.OwnAndSelected);
+        var id = await StartAsync(With(p => p.Scope = ActorScope.Selected));
 
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
             NewService().UpdateSettingsAsync("alice", id, new ChatSettingsUpdate(AddWorkItemIds: ["WI-404"]), Ct));
@@ -226,10 +245,11 @@ public sealed class ChatControlTests : IDisposable
     {
         var id = await StartAsync();
         var svc = NewService();
+        var update = new ChatSettingsUpdate(new ActorPermissionsPatch(Scope: ActorScope.All));
 
-        Assert.False(await svc.UpdateSettingsAsync("bob", id, new ChatSettingsUpdate(Level: ChatControlLevel.All), Ct));
-        Assert.False(await svc.UpdateSettingsAsync("alice", Guid.NewGuid(), new ChatSettingsUpdate(Level: ChatControlLevel.All), Ct));
-        Assert.Equal(ChatControlLevel.CreateAndPropose, Stored(id).ControlLevel);
+        Assert.False(await svc.UpdateSettingsAsync("bob", id, update, Ct));
+        Assert.False(await svc.UpdateSettingsAsync("alice", Guid.NewGuid(), update, Ct));
+        Assert.Equal(ActorScope.Own, Stored(id).Permissions.Scope);
     }
 
     [Fact]
@@ -241,21 +261,22 @@ public sealed class ChatControlTests : IDisposable
         using var requestContext = _db.Fresh();
 
         await NewService(requestContext).UpdateSettingsAsync("alice", id,
-            new ChatSettingsUpdate(ChatControlLevel.All, ["read"]), Ct);
+            new ChatSettingsUpdate(new ActorPermissionsPatch(ControlRuns: ActorPermissionState.Allow, Scope: ActorScope.All), ["read"]), Ct);
         turnCopy.UpdatedAt = DateTime.UtcNow;
         await _db.Context.SaveChangesAsync(Ct);
 
         var stored = Stored(id);
-        Assert.Equal(ChatControlLevel.All, stored.ControlLevel);
+        Assert.Equal(ActorPermissionState.Allow, stored.Permissions.ControlRuns);
+        Assert.Equal(ActorScope.All, stored.Permissions.Scope);
         Assert.Equal("read", stored.ToolAllowlistCsv);
     }
 
     [Fact]
     public async Task Deleting_the_chat_removes_its_list_and_its_setting_lines()
     {
-        var id = await StartAsync(ChatControlLevel.OwnAndSelected, ["WI-1"]);
+        var id = await StartAsync(With(p => p.Scope = ActorScope.Selected), ["WI-1"]);
         var svc = NewService();
-        await svc.UpdateSettingsAsync("alice", id, new ChatSettingsUpdate(Level: ChatControlLevel.All), Ct);
+        await svc.UpdateSettingsAsync("alice", id, new ChatSettingsUpdate(new ActorPermissionsPatch(Scope: ActorScope.All)), Ct);
 
         Assert.True(await svc.DeleteAsync("alice", id, Ct));
 
@@ -265,186 +286,181 @@ public sealed class ChatControlTests : IDisposable
     }
 
     [Fact]
-    public async Task The_history_row_carries_the_level()
+    public async Task The_history_row_carries_the_permissions()
     {
-        await StartAsync(ChatControlLevel.All);
+        await StartAsync(With(p => p.Scope = ActorScope.All));
 
         var row = Assert.Single(await NewService().ListForUserAsync("alice", Ct));
 
-        Assert.Equal(ChatControlLevel.All, row.ControlLevel);
+        Assert.Equal(ActorScope.All, row.Permissions!.Scope);
     }
 
     [Fact]
-    public void Existing_chats_migrate_to_level_one_and_keep_their_tool_groups()
+    public async Task The_operator_reads_a_chats_permissions_with_its_selected_list()
     {
-        var up = new ILD.Data.Migrations.AddChatControlLevel().UpOperations;
+        var id = await StartAsync(With(p => p.Scope = ActorScope.Selected), ["WI-2", "WI-1"]);
 
-        var column = Assert.Single(up.OfType<Microsoft.EntityFrameworkCore.Migrations.Operations.AddColumnOperation>(),
-            o => o.Table == "ChatSessions");
-        Assert.Equal("ControlLevel", column.Name);
-        Assert.Equal((int)ChatControlLevel.CreateAndPropose, column.DefaultValue);
-        Assert.DoesNotContain(up, o => o is Microsoft.EntityFrameworkCore.Migrations.Operations.AlterColumnOperation
-            or Microsoft.EntityFrameworkCore.Migrations.Operations.DropColumnOperation
-            or Microsoft.EntityFrameworkCore.Migrations.Operations.UpdateDataOperation);
+        var view = await NewService().GetPermissionsAsync("alice", id, Ct);
+
+        Assert.Equal(ActorScope.Selected, view!.Permissions.Scope);
+        Assert.Equal(["WI-1", "WI-2"], view.SelectedWorkItemIds.OrderBy(i => i));
+        Assert.Null(await NewService().GetPermissionsAsync("bob", id, Ct));
     }
 
-    // ── allow creating work items ────────────────────────────────────────────
-
-    [Fact]
-    public async Task A_chat_may_create_work_items_unless_started_without()
-    {
-        var provider = await SeedProviderAsync();
-        var plain = await NewService().StartAsync("alice", provider.Id, ["ild"], Ct);
-        var on = await StartAsync(ChatControlLevel.All);
-        var off = await StartAsync(ChatControlLevel.All, allowCreate: false);
-
-        Assert.True(Stored(plain.Id).AllowCreateWorkItems);
-        Assert.True(Stored(on).AllowCreateWorkItems);
-        Assert.False(Stored(off).AllowCreateWorkItems);
-        Assert.True(plain.AllowCreateWorkItems);
-        Assert.False((await NewService().GetByIdAsync("alice", off, Ct))!.AllowCreateWorkItems);
-    }
-
-    [Fact]
-    public async Task Turning_creating_off_and_on_is_stored_recorded_and_announced()
-    {
-        var id = await StartAsync(ChatControlLevel.OwnAndSelected);
-        var svc = NewService();
-
-        Assert.True(await svc.UpdateSettingsAsync("alice", id, new ChatSettingsUpdate(AllowCreateWorkItems: false), Ct));
-        Assert.False(Stored(id).AllowCreateWorkItems);
-        Assert.Equal(ChatControlLevel.OwnAndSelected, Stored(id).ControlLevel);
-        // Saying what it already is records nothing more.
-        await svc.UpdateSettingsAsync("alice", id, new ChatSettingsUpdate(AllowCreateWorkItems: false), Ct);
-        Assert.True(await svc.UpdateSettingsAsync("alice", id, new ChatSettingsUpdate(AllowCreateWorkItems: true), Ct));
-
-        Assert.True(Stored(id).AllowCreateWorkItems);
-        using var ctx = _db.Fresh();
-        var changes = ctx.ChatSettingChanges.Where(c => c.ChatSessionId == id).AsEnumerable().OrderBy(c => c.At).ToList();
-        Assert.Equal(2, changes.Count);
-        Assert.Equal(("Create work items", "Allowed", "Not allowed"), (changes[0].Setting, changes[0].OldValue, changes[0].NewValue));
-        Assert.Equal(("Create work items", "Not allowed", "Allowed"), (changes[1].Setting, changes[1].OldValue, changes[1].NewValue));
-        _notifier.Verify(n => n.SettingsChangedAsync("alice", id), Times.Exactly(2));
-    }
-
-    [Fact]
-    public async Task Only_the_owner_can_turn_creating_off()
-    {
-        var id = await StartAsync();
-
-        Assert.False(await NewService().UpdateSettingsAsync("bob", id, new ChatSettingsUpdate(AllowCreateWorkItems: false), Ct));
-
-        Assert.True(Stored(id).AllowCreateWorkItems);
-        using var ctx = _db.Fresh();
-        Assert.Empty(ctx.ChatSettingChanges);
-    }
+    // ── creating work items ──────────────────────────────────────────────────
 
     [Fact]
     public async Task The_agent_is_told_on_each_turn_that_creating_is_off_and_not_once_it_is_on()
     {
-        var id = await StartAsync(ChatControlLevel.All, allowCreate: false);
+        var id = await StartAsync(With(p => p.CreateWorkItems = ActorPermissionState.Off));
         var adapter = new RecordingChatAdapter();
 
         await NewService(_db.Fresh(), adapter).ExecuteTurnAsync(id, Guid.NewGuid(), "first", CancellationToken.None);
-        await NewService(_db.Fresh()).UpdateSettingsAsync("alice", id, new ChatSettingsUpdate(AllowCreateWorkItems: true), Ct);
+        await NewService(_db.Fresh()).UpdateSettingsAsync("alice", id,
+            new ChatSettingsUpdate(new ActorPermissionsPatch(CreateWorkItems: ActorPermissionState.Allow)), Ct);
         await NewService(_db.Fresh(), adapter).ExecuteTurnAsync(id, Guid.NewGuid(), "second", CancellationToken.None);
 
         Assert.Contains("not allowed this chat to create work items", adapter.Prompts[0]);
         Assert.DoesNotContain("create work items", adapter.Prompts[1]);
     }
 
-    [Fact]
-    public void Existing_chats_migrate_allowed_to_create_work_items()
-    {
-        var up = new ILD.Data.Migrations.AddChatAllowCreateWorkItems().UpOperations;
-
-        var column = Assert.Single(up.OfType<Microsoft.EntityFrameworkCore.Migrations.Operations.AddColumnOperation>());
-        Assert.Equal(("ChatSessions", "AllowCreateWorkItems", false), (column.Table, column.Name, column.IsNullable));
-        Assert.Equal(true, column.DefaultValue);
-        Assert.Single(up);
-    }
-
-    [Fact]
-    public async Task The_policy_lets_a_chat_create_only_while_its_setting_allows_it()
-    {
-        var id = await StartAsync(ChatControlLevel.All);
-        var policy = new ChatControlPolicy(_db.Context);
-        var svc = NewService(_db.Fresh());
-
-        Assert.True(await policy.MayCreateWorkItemsAsync(ChatCaller(id)));
-        await svc.UpdateSettingsAsync("alice", id, new ChatSettingsUpdate(AllowCreateWorkItems: false), Ct);
-        Assert.False(await policy.MayCreateWorkItemsAsync(ChatCaller(id)));
-        await svc.UpdateSettingsAsync("alice", id, new ChatSettingsUpdate(AllowCreateWorkItems: true), Ct);
-        Assert.True(await policy.MayCreateWorkItemsAsync(ChatCaller(id)));
-    }
-
-    [Fact]
-    public async Task The_create_setting_limits_only_chats()
-    {
-        var policy = new ChatControlPolicy(_db.Context);
-
-        Assert.False(await policy.MayCreateWorkItemsAsync(ChatCaller(Guid.NewGuid())));
-        Assert.True(await policy.MayCreateWorkItemsAsync(new AgentCaller(true, false, "run", Guid.NewGuid(), null, null)));
-        Assert.True(await policy.MayCreateWorkItemsAsync(new AgentCaller(true, true, "grant", Guid.NewGuid(), "workitems", null)));
-        Assert.True(await policy.MayCreateWorkItemsAsync(new AgentCaller(false, false, null, null, null, "alice")));
-    }
-
     // ── the policy ───────────────────────────────────────────────────────────
 
-    private static AgentCaller ChatCaller(Guid id) => new(true, false, "chat", id, null, null);
+    private static AgentCaller ChatCaller(Guid id) => new(true, false, "chat", id, null);
+
+    private ActorPolicy Policy(AppDbContext? context = null)
+    {
+        var workItems = Mock.Of<IWorkItemManager>();
+        var ctx = context ?? _db.Context;
+        return new ActorPolicy(ctx, new AgentSessionResolver(ctx, _db.LoopRuns, workItems, TestActors.Instance), workItems);
+    }
+
+    public static TheoryData<ActorAction, ActorPermissionState, ActorDecisionKind> NonItemActions()
+    {
+        var data = new TheoryData<ActorAction, ActorPermissionState, ActorDecisionKind>();
+        foreach (var action in new[] { ActorAction.CreateWorkItem, ActorAction.ControlRuns, ActorAction.AnswerRun, ActorAction.ChangeGlobalVariable, ActorAction.ChangeLoopTemplate })
+        {
+            data.Add(action, ActorPermissionState.Off, ActorDecisionKind.Refuse);
+            data.Add(action, ActorPermissionState.Ask, ActorDecisionKind.Request);
+            data.Add(action, ActorPermissionState.Allow, ActorDecisionKind.Act);
+        }
+        return data;
+    }
+
+    private static void Set(ActorPermissions permissions, ActorAction action, ActorPermissionState state)
+    {
+        switch (action)
+        {
+            case ActorAction.CreateWorkItem: permissions.CreateWorkItems = state; break;
+            case ActorAction.ControlRuns: permissions.ControlRuns = state; break;
+            case ActorAction.AnswerRun: permissions.AnswerRuns = state; break;
+            case ActorAction.ChangeGlobalVariable: permissions.ChangeGlobalVariables = state; break;
+            case ActorAction.ChangeLoopTemplate: permissions.ChangeLoopTemplates = state; break;
+            default: permissions.ActOnWorkItems = state; break;
+        }
+    }
 
     [Theory]
-    [InlineData(ChatControlLevel.CreateAndPropose, "own", false)]
-    [InlineData(ChatControlLevel.CreateAndPropose, "listed", false)]
-    [InlineData(ChatControlLevel.CreateAndPropose, "other", false)]
-    [InlineData(ChatControlLevel.OwnAndSelected, "own", true)]
-    [InlineData(ChatControlLevel.OwnAndSelected, "listed", true)]
-    [InlineData(ChatControlLevel.OwnAndSelected, "other", false)]
-    [InlineData(ChatControlLevel.OwnAndSelected, "another-chats", false)]
-    [InlineData(ChatControlLevel.OwnAndSelected, "a-runs", false)]
-    [InlineData(ChatControlLevel.All, "own", true)]
-    [InlineData(ChatControlLevel.All, "listed", true)]
-    [InlineData(ChatControlLevel.All, "other", true)]
-    public async Task The_policy_follows_the_level_and_whether_the_item_is_own_or_listed(ChatControlLevel level, string kind, bool expected)
+    [MemberData(nameof(NonItemActions))]
+    public async Task A_chat_refuses_asks_or_acts_by_the_state_of_each_permission(ActorAction action, ActorPermissionState state, ActorDecisionKind expected)
     {
-        var id = await StartAsync(level, ["WI-1"]);
+        var id = await StartAsync(With(p => Set(p, action, state)));
+
+        var decision = await Policy().DecideAsync(ChatCaller(id), action, new WorkItemView { Id = "WI-2", CreatedByChatSessionId = id });
+
+        Assert.Equal(expected, decision.Kind);
+    }
+
+    [Theory]
+    [InlineData(ActorPermissionState.Off, ActorDecisionKind.Refuse)]
+    [InlineData(ActorPermissionState.Ask, ActorDecisionKind.Request)]
+    [InlineData(ActorPermissionState.Allow, ActorDecisionKind.Act)]
+    public async Task Act_on_work_items_decides_an_edit_of_a_work_item_the_chat_made(ActorPermissionState state, ActorDecisionKind expected)
+    {
+        var id = await StartAsync(With(p => p.ActOnWorkItems = state));
+
+        var decision = await Policy().DecideAsync(ChatCaller(id), ActorAction.Edit, new WorkItemView { Id = "WI-2", CreatedByChatSessionId = id });
+
+        Assert.Equal(expected, decision.Kind);
+    }
+
+    [Theory]
+    [InlineData("own", ActorScope.Own, ActorDecisionKind.Act)]
+    [InlineData("listed", ActorScope.Own, ActorDecisionKind.Request)]
+    [InlineData("other", ActorScope.Own, ActorDecisionKind.Request)]
+    [InlineData("own", ActorScope.Selected, ActorDecisionKind.Act)]
+    [InlineData("listed", ActorScope.Selected, ActorDecisionKind.Act)]
+    [InlineData("other", ActorScope.Selected, ActorDecisionKind.Request)]
+    [InlineData("another-chats", ActorScope.Selected, ActorDecisionKind.Request)]
+    [InlineData("a-runs", ActorScope.Selected, ActorDecisionKind.Request)]
+    [InlineData("own", ActorScope.All, ActorDecisionKind.Act)]
+    [InlineData("listed", ActorScope.All, ActorDecisionKind.Act)]
+    [InlineData("other", ActorScope.All, ActorDecisionKind.Act)]
+    public async Task Inside_the_scope_the_items_permission_applies_and_outside_it_the_act_becomes_a_request(string kind, ActorScope scope, ActorDecisionKind expected)
+    {
+        var id = await StartAsync(With(p => p.Scope = scope), ["WI-1"]);
         var item = kind switch
         {
             "own" => new WorkItemView { Id = "WI-2", CreatedByChatSessionId = id },
-            "listed" => new WorkItemView { Id = "WI-1" },
-            "another-chats" => new WorkItemView { Id = "WI-2", CreatedByChatSessionId = Guid.NewGuid() },
-            "a-runs" => new WorkItemView { Id = "WI-2", CreatedByLoopRunId = Guid.NewGuid() },
-            _ => new WorkItemView { Id = "WI-2" },
+            "listed" => new WorkItemView { Id = "WI-1", Permissions = Allowing() },
+            "another-chats" => new WorkItemView { Id = "WI-2", CreatedByChatSessionId = Guid.NewGuid(), Permissions = Allowing() },
+            "a-runs" => new WorkItemView { Id = "WI-2", CreatedByLoopRunId = Guid.NewGuid(), Permissions = Allowing() },
+            _ => new WorkItemView { Id = "WI-3", Permissions = Allowing() },
         };
 
-        Assert.Equal(expected, await new ChatControlPolicy(_db.Context).MayControlAsync(ChatCaller(id), item));
+        Assert.Equal(expected, (await Policy().DecideAsync(ChatCaller(id), ActorAction.Edit, item)).Kind);
+    }
+
+    private static RemoteWorkItemPermissions Allowing() => new()
+    {
+        Edit = RemoteWorkItemPermissionState.Allow, Merge = RemoteWorkItemPermissionState.Allow,
+        PrComments = RemoteWorkItemPermissionState.Allow, IssueComments = RemoteWorkItemPermissionState.Allow,
+    };
+
+    [Fact]
+    public async Task Inside_the_scope_an_item_that_asks_makes_the_chat_ask()
+    {
+        var id = await StartAsync(With(p => p.Scope = ActorScope.All));
+        var item = new WorkItemView { Id = "WI-2", Permissions = new RemoteWorkItemPermissions { Edit = RemoteWorkItemPermissionState.Ask } };
+
+        Assert.Equal(ActorDecisionKind.Request, (await Policy().DecideAsync(ChatCaller(id), ActorAction.Edit, item)).Kind);
     }
 
     [Fact]
     public async Task A_change_between_two_checks_takes_effect_at_the_second()
     {
-        var id = await StartAsync(ChatControlLevel.OwnAndSelected, ["WI-1"]);
-        var policy = new ChatControlPolicy(_db.Context);
-        var item = new WorkItemView { Id = "WI-1" };
+        var id = await StartAsync(With(p => p.Scope = ActorScope.Selected), ["WI-1"]);
+        var policy = Policy();
+        var item = new WorkItemView { Id = "WI-1", Permissions = Allowing() };
         var svc = NewService(_db.Fresh());
 
-        Assert.True(await policy.MayControlAsync(ChatCaller(id), item));
+        Assert.Equal(ActorDecisionKind.Act, (await policy.DecideAsync(ChatCaller(id), ActorAction.Edit, item)).Kind);
         await svc.UpdateSettingsAsync("alice", id, new ChatSettingsUpdate(RemoveWorkItemIds: ["WI-1"]), Ct);
-        Assert.False(await policy.MayControlAsync(ChatCaller(id), item));
-        await svc.UpdateSettingsAsync("alice", id, new ChatSettingsUpdate(Level: ChatControlLevel.All), Ct);
-        Assert.True(await policy.MayControlAsync(ChatCaller(id), item));
-        await svc.UpdateSettingsAsync("alice", id, new ChatSettingsUpdate(Level: ChatControlLevel.CreateAndPropose), Ct);
-        Assert.False(await policy.MayControlAsync(ChatCaller(id), item));
+        Assert.Equal(ActorDecisionKind.Request, (await policy.DecideAsync(ChatCaller(id), ActorAction.Edit, item)).Kind);
+        await svc.UpdateSettingsAsync("alice", id, new ChatSettingsUpdate(new ActorPermissionsPatch(Scope: ActorScope.All)), Ct);
+        Assert.Equal(ActorDecisionKind.Act, (await policy.DecideAsync(ChatCaller(id), ActorAction.Edit, item)).Kind);
+        await svc.UpdateSettingsAsync("alice", id, new ChatSettingsUpdate(new ActorPermissionsPatch(ActOnWorkItems: ActorPermissionState.Off)), Ct);
+        Assert.Equal(ActorDecisionKind.Refuse, (await policy.DecideAsync(ChatCaller(id), ActorAction.Edit, item)).Kind);
     }
 
     [Fact]
-    public async Task Only_a_chat_that_exists_can_control_anything()
+    public async Task A_chat_with_every_permission_off_neither_acts_nor_asks()
     {
-        var policy = new ChatControlPolicy(_db.Context);
+        var id = await StartAsync(ActorPermissions.AllOff());
+        var item = new WorkItemView { Id = "WI-1", CreatedByChatSessionId = id };
+
+        foreach (var action in Enum.GetValues<ActorAction>())
+            Assert.Equal(ActorDecisionKind.Refuse, (await Policy().DecideAsync(ChatCaller(id), action, item)).Kind);
+    }
+
+    [Fact]
+    public async Task Only_a_chat_or_a_grant_that_exists_is_an_actor()
+    {
+        var policy = Policy();
         var item = new WorkItemView { Id = "WI-1" };
 
-        Assert.False(await policy.MayControlAsync(ChatCaller(Guid.NewGuid()), item));
-        Assert.False(await policy.MayControlAsync(new AgentCaller(true, false, "run", Guid.NewGuid(), null, null), item));
-        Assert.False(await policy.MayControlAsync(new AgentCaller(false, false, null, null, null, "alice"), item));
+        Assert.Equal(ActorDecisionKind.Refuse, (await policy.DecideAsync(ChatCaller(Guid.NewGuid()), ActorAction.Edit, item)).Kind);
+        Assert.Equal(ActorDecisionKind.NotAnActor, (await policy.DecideAsync(new AgentCaller(true, false, "run", Guid.NewGuid(), null), ActorAction.Edit, item)).Kind);
+        Assert.Equal(ActorDecisionKind.NotAnActor, (await policy.DecideAsync(new AgentCaller(false, false, null, null, "alice"), ActorAction.Edit, item)).Kind);
     }
 }

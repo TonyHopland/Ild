@@ -49,12 +49,14 @@ public sealed class RequestTests : IDisposable
     private Task<RequestCreateResult> AskOpenPrAsync(Guid run)
         => AskAsync(RequestKinds.OpenPr, new RequestPayloads.OpenPr(run, "b", "main", "t", "d").ToJson(), requester: run);
 
-    private async Task<Guid> SeedGrantAsync()
+    private async Task<Guid> SeedGrantAsync(ActorScope scope = ActorScope.Own)
     {
+        var permissions = AgentSessions.FullGrant();
+        permissions.Scope = scope;
         var grant = new ExternalAgentGrant
         {
             Id = Guid.NewGuid(), Name = "ext", TokenHash = Guid.NewGuid().ToString(), CreatedBy = "ada", CreatedAt = DateTime.UtcNow,
-            ExpiresAt = DateTime.UtcNow.AddDays(1), Scope = ExternalAgentGrantScope.Full,
+            ExpiresAt = DateTime.UtcNow.AddDays(1), Permissions = permissions,
         };
         _db.Context.ExternalAgentGrants.Add(grant);
         await _db.Context.SaveChangesAsync(Ct);
@@ -383,11 +385,9 @@ public sealed class RequestTests : IDisposable
     private AgentController AgentAs(AgentTokenSource source, Guid id)
     {
         var sessions = AgentSessions.Resolver(_db, _manager.Object);
-        var control = new Mock<IWorkControlPolicy>();
-        control.Setup(c => c.AuthorizeAsync(It.IsAny<AgentCaller>(), It.IsAny<string>())).ReturnsAsync(WorkControlDecision.Allow(TestActors.Human));
         var controller = new AgentController(
             _manager.Object, new Mock<ILoopTemplateManager>().Object, _db.LoopRuns, _db.Context, new Mock<IWorkItemPreview>().Object,
-            new Mock<IChatLoopScratchpad>().Object, new Mock<IChatNotifier>().Object, sessions, control.Object);
+            new Mock<IChatLoopScratchpad>().Object, new Mock<IChatNotifier>().Object, sessions, AgentSessions.Actors(_db, _manager.Object));
         controller.ControllerContext = new ControllerContext
         {
             HttpContext = new Microsoft.AspNetCore.Http.DefaultHttpContext { User = AgentTokenTestExtensions.AgentPrincipal(source, id) },
@@ -430,15 +430,16 @@ public sealed class RequestTests : IDisposable
     public async Task A_merge_call_under_Ask_creates_a_request_pinned_to_the_head_and_merges_nothing()
     {
         var run = await SeedRunAsync();
+        var grant = await SeedGrantAsync(ActorScope.All);
         ItemWith(WorkItemPermissionState.Ask, WorkItemPermissionState.Ask, run);
         _manager.Setup(m => m.ReadPullRequestHeadAsync(Item)).ReturnsAsync(new PullRequestHeadRead("https://example.test/pr/1", "abc", null));
-        var result = await AgentAs(AgentTokenSource.Run, run).MergePullRequest(Item, _service);
+        var result = await AgentAs(AgentTokenSource.Grant, grant).MergePullRequest(Item, _service);
 
         var accepted = Assert.IsAssignableFrom<ObjectResult>(result);
         Assert.Equal(202, accepted.StatusCode);
         Assert.Contains("request created", Json(accepted.Value).GetProperty("note").GetString());
         var stored = Assert.Single(await _store.ListAsync(new RequestQuery(Item, Kind: RequestKinds.Merge), Ct));
-        Assert.Equal(("abc", RequesterKinds.Run, run), (stored.Snapshot, stored.RequesterKind, stored.RequesterId));
+        Assert.Equal(("abc", RequesterKinds.Grant, grant), (stored.Snapshot, stored.RequesterKind, stored.RequesterId));
         Assert.Equal("abc", RequestPayloads.Merge.Read(stored.Payload).HeadSha);
         _manager.Verify(m => m.MergeGreenPullRequestAsync(It.IsAny<WorkItemActor>(), It.IsAny<string>(), It.IsAny<bool>()), Times.Never);
     }
@@ -447,10 +448,11 @@ public sealed class RequestTests : IDisposable
     public async Task A_merge_call_under_Allow_merges_at_once_and_creates_no_request()
     {
         var run = await SeedRunAsync();
+        var grant = await SeedGrantAsync(ActorScope.All);
         ItemWith(WorkItemPermissionState.Allow, WorkItemPermissionState.Ask, run);
         _manager.Setup(m => m.MergeGreenPullRequestAsync(It.IsAny<WorkItemActor>(), Item, true)).ReturnsAsync(new MergePullRequestResult(true, null, true, null));
 
-        var result = await AgentAs(AgentTokenSource.Run, run).MergePullRequest(Item, _service);
+        var result = await AgentAs(AgentTokenSource.Grant, grant).MergePullRequest(Item, _service);
 
         Assert.IsType<OkObjectResult>(result);
         Assert.Empty(await _store.ListAsync(new RequestQuery(Item), Ct));
@@ -460,9 +462,10 @@ public sealed class RequestTests : IDisposable
     public async Task A_merge_call_under_Ask_keeps_the_refusal_of_a_run_that_is_not_parked_on_its_pull_request()
     {
         var run = await SeedRunAsync(HumanFeedbackReasons.OpenPrAwaitingApproval);
+        var grant = await SeedGrantAsync(ActorScope.All);
         ItemWith(WorkItemPermissionState.Ask, WorkItemPermissionState.Ask, run);
 
-        var result = await AgentAs(AgentTokenSource.Run, run).MergePullRequest(Item, _service);
+        var result = await AgentAs(AgentTokenSource.Grant, grant).MergePullRequest(Item, _service);
 
         Assert.Equal(409, Assert.IsAssignableFrom<ObjectResult>(result).StatusCode);
         Assert.Empty(await _store.ListAsync(new RequestQuery(Item), Ct));

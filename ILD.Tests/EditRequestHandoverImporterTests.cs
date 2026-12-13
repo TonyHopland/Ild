@@ -46,7 +46,7 @@ public sealed class EditRequestHandoverImporterTests : IDisposable
             _db.Context.ExternalAgentGrants.Add(new ExternalAgentGrant
             {
                 Id = asker, Name = "ext", TokenHash = asker.ToString(), CreatedBy = "ada", CreatedAt = DateTime.UtcNow,
-                ExpiresAt = DateTime.UtcNow.AddDays(1), Scope = ExternalAgentGrantScope.Full,
+                ExpiresAt = DateTime.UtcNow.AddDays(1), Permissions = AgentSessions.FullGrant(),
             });
             await _db.Context.SaveChangesAsync(Ct);
         }

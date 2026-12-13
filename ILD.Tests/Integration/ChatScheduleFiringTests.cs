@@ -69,7 +69,8 @@ public sealed class ChatScheduleFiringTests
         var chat = await host.ChatAsync(chatId);
         Assert.Equal(AllToolGroups.ToHashSet(), chat.GetProperty("tools").EnumerateArray().Select(t => t.GetString()!).ToHashSet());
         var userMessage = chat.GetProperty("messages").EnumerateArray().Single(m => m.GetProperty("role").GetString() == "user");
-        Assert.Equal(turn.Prompt, userMessage.GetProperty("content").GetString());
+        Assert.EndsWith(userMessage.GetProperty("content").GetString()!, turn.Prompt);
+        Assert.Contains("not allowed this chat to create work items", turn.Prompt);
     }
 
     [Fact]

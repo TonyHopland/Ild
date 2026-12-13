@@ -28,7 +28,7 @@ public class AgentRepositoryListingTests
             new Mock<IChatLoopScratchpad>().Object,
             new Mock<IChatNotifier>().Object,
             AgentSessions.Resolver(db, workItems),
-            new Mock<IWorkControlPolicy>().Object);
+            AgentSessions.Actors(db, workItems));
 
         var result = Assert.IsType<OkObjectResult>(await controller.ListRepositories());
         var json = JsonSerializer.Serialize(result.Value);

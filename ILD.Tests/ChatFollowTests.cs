@@ -46,7 +46,7 @@ public sealed class ChatFollowTests : IDisposable
     private ChatFollowService Follows(AppDbContext? context = null)
     {
         var ctx = context ?? _db.Context;
-        return new ChatFollowService(ctx, WorkItems().Object, new ChatControlPolicy(ctx), _notifier.Object, NullLogger<ChatFollowService>.Instance);
+        return new ChatFollowService(ctx, WorkItems().Object, Policy(ctx), _notifier.Object, NullLogger<ChatFollowService>.Instance);
     }
 
     private ChatService Chats(AppDbContext? context = null)
@@ -59,7 +59,20 @@ public sealed class ChatFollowTests : IDisposable
             claudeProjects: TestClaudeProjectFolders.Instance, runHost: LocalRunHost.Shared, workItems: WorkItems().Object, follows: Follows(ctx));
     }
 
-    private async Task<Guid> SeedChatAsync(ChatControlLevel level, params string[] listed)
+    private static ActorPermissions With(ActorScope scope)
+    {
+        var permissions = ActorPermissions.ForNewChat();
+        permissions.Scope = scope;
+        return permissions;
+    }
+
+    private ActorPolicy Policy(AppDbContext ctx)
+    {
+        var workItems = WorkItems().Object;
+        return new ActorPolicy(ctx, new AgentSessionResolver(ctx, _db.LoopRuns, workItems, TestActors.Instance), workItems);
+    }
+
+    private async Task<Guid> SeedChatAsync(ActorScope scope, params string[] listed)
     {
         var provider = new AiProvider
         {
@@ -69,7 +82,7 @@ public sealed class ChatFollowTests : IDisposable
         _db.Context.AiProviders.Add(provider);
         await _db.Context.SaveChangesAsync(Ct);
         foreach (var id in listed) Item(id);
-        return (await Chats().StartAsync("alice", provider.Id, ["ild"], level, listed, allowCreateWorkItems: true, Ct)).Id;
+        return (await Chats().StartAsync("alice", provider.Id, ["ild"], With(scope), listed, Ct)).Id;
     }
 
     private List<string> Followed(Guid chat)
@@ -92,8 +105,8 @@ public sealed class ChatFollowTests : IDisposable
     [Fact]
     public async Task A_chat_is_told_how_its_request_came_out_even_when_it_follows_nothing_and_no_other_chat_is()
     {
-        var chat = await SeedChatAsync(ChatControlLevel.All);
-        var bystander = await SeedChatAsync(ChatControlLevel.All);
+        var chat = await SeedChatAsync(ActorScope.All);
+        var bystander = await SeedChatAsync(ActorScope.All);
         var request = Guid.NewGuid();
 
         await Follows().RecordAsync(new WorkItemChange(
@@ -113,7 +126,7 @@ public sealed class ChatFollowTests : IDisposable
     [InlineData("stale", "is stale and nothing was done")]
     public async Task A_wake_up_for_an_approved_or_stale_request_says_so(string state, string expected)
     {
-        var chat = await SeedChatAsync(ChatControlLevel.All);
+        var chat = await SeedChatAsync(ActorScope.All);
 
         await Follows().RecordAsync(new WorkItemChange(
             "WI-1", null, WorkItemChangeKind.RequestDecided, "The link changed.",
@@ -127,7 +140,7 @@ public sealed class ChatFollowTests : IDisposable
     [Fact]
     public async Task A_chat_at_level_3_follows_any_item_and_following_twice_is_one_follow()
     {
-        var chat = await SeedChatAsync(ChatControlLevel.All);
+        var chat = await SeedChatAsync(ActorScope.All);
         Item("WI-1");
 
         Assert.True((await Follows().FollowAsync(chat, "WI-1", Ct)).Followed);
@@ -139,9 +152,9 @@ public sealed class ChatFollowTests : IDisposable
     }
 
     [Fact]
-    public async Task A_chat_at_level_1_follows_nothing()
+    public async Task A_chat_with_its_scope_on_own_follows_nothing()
     {
-        var chat = await SeedChatAsync(ChatControlLevel.CreateAndPropose);
+        var chat = await SeedChatAsync(ActorScope.Own);
         Item("WI-1");
 
         var result = await Follows().FollowAsync(chat, "WI-1", Ct);
@@ -151,9 +164,9 @@ public sealed class ChatFollowTests : IDisposable
     }
 
     [Fact]
-    public async Task A_chat_at_level_2_follows_its_own_and_its_listed_items_only()
+    public async Task A_chat_with_its_scope_on_selected_follows_its_own_and_its_listed_items_only()
     {
-        var chat = await SeedChatAsync(ChatControlLevel.OwnAndSelected, "WI-listed");
+        var chat = await SeedChatAsync(ActorScope.Selected, "WI-listed");
         Item("WI-own", createdByChat: chat);
         Item("WI-other");
 
@@ -167,7 +180,7 @@ public sealed class ChatFollowTests : IDisposable
     [Fact]
     public async Task An_item_that_is_done_or_unknown_cannot_be_followed()
     {
-        var chat = await SeedChatAsync(ChatControlLevel.All);
+        var chat = await SeedChatAsync(ActorScope.All);
         Item("WI-done", RemoteWorkItemStatus.Done);
 
         Assert.Equal(ChatFollowOutcome.ItemDone, (await Follows().FollowAsync(chat, "WI-done", Ct)).Outcome);
@@ -183,8 +196,8 @@ public sealed class ChatFollowTests : IDisposable
     [InlineData(WorkItemChangeKind.Failed)]
     public async Task A_park_or_a_failure_of_a_followed_item_queues_a_wake_up_for_each_follower(WorkItemChangeKind kind)
     {
-        var chat = await SeedChatAsync(ChatControlLevel.All);
-        var other = await SeedChatAsync(ChatControlLevel.All);
+        var chat = await SeedChatAsync(ActorScope.All);
+        var other = await SeedChatAsync(ActorScope.All);
         Item("WI-1");
         Item("WI-2");
         await Follows().FollowAsync(chat, "WI-1", Ct);
@@ -205,7 +218,7 @@ public sealed class ChatFollowTests : IDisposable
     [Fact]
     public async Task A_finished_ci_run_wakes_a_follower_and_keeps_the_follow()
     {
-        var chat = await SeedChatAsync(ChatControlLevel.All);
+        var chat = await SeedChatAsync(ActorScope.All);
         Item("WI-1");
         await Follows().FollowAsync(chat, "WI-1", Ct);
 
@@ -217,11 +230,11 @@ public sealed class ChatFollowTests : IDisposable
     }
 
     /// <summary>The real policy, which deletes the chat it was first asked about when it is asked about a second one.</summary>
-    private sealed class DeletingFirstAskedPolicy(TestDb db) : IChatControlPolicy
+    private sealed class DeletingFirstAskedPolicy(TestDb db, IActorPolicy inner) : IActorPolicy
     {
         private Guid? _first;
 
-        public async Task<bool> MayControlAsync(AgentCaller caller, WorkItemView workItem)
+        public async Task<bool> InScopeAsync(AgentCaller caller, ActorPermissions permissions, WorkItemView item)
         {
             if (_first is null) _first = caller.ChatSessionId;
             else
@@ -229,21 +242,25 @@ public sealed class ChatFollowTests : IDisposable
                 await using var ctx = db.Fresh();
                 await ctx.ChatSessions.Where(c => c.Id == _first).ExecuteDeleteAsync();
             }
-            return await new ChatControlPolicy(db.Context).MayControlAsync(caller, workItem);
+            return await inner.InScopeAsync(caller, permissions, item);
         }
 
-        public Task<bool> MayCreateWorkItemsAsync(AgentCaller caller) => Task.FromResult(true);
+        public Task<ActorPermissions?> PermissionsOfAsync(AgentCaller caller) => inner.PermissionsOfAsync(caller);
+
+        public Task<ActorDecision> DecideAsync(AgentCaller caller, ActorAction action, WorkItemView? item = null) => inner.DecideAsync(caller, action, item);
+
+        public Task<ActorDecision> DecideAsync(AgentCaller caller, ActorAction action, string workItemId) => inner.DecideAsync(caller, action, workItemId);
     }
 
     [Fact]
     public async Task A_follower_deleted_while_its_wake_up_is_being_queued_costs_the_other_followers_nothing()
     {
-        var first = await SeedChatAsync(ChatControlLevel.All);
-        var second = await SeedChatAsync(ChatControlLevel.All);
+        var first = await SeedChatAsync(ActorScope.All);
+        var second = await SeedChatAsync(ActorScope.All);
         Item("WI-1");
         await Follows().FollowAsync(first, "WI-1", Ct);
         await Follows().FollowAsync(second, "WI-1", Ct);
-        var service = new ChatFollowService(_db.Context, WorkItems().Object, new DeletingFirstAskedPolicy(_db), _notifier.Object, NullLogger<ChatFollowService>.Instance);
+        var service = new ChatFollowService(_db.Context, WorkItems().Object, new DeletingFirstAskedPolicy(_db, Policy(_db.Context)), _notifier.Object, NullLogger<ChatFollowService>.Instance);
 
         await service.RecordAsync(Parked("WI-1"), Ct);
 
@@ -255,7 +272,7 @@ public sealed class ChatFollowTests : IDisposable
     [Fact]
     public async Task A_completion_queues_the_final_wake_up_and_ends_the_follow()
     {
-        var chat = await SeedChatAsync(ChatControlLevel.All);
+        var chat = await SeedChatAsync(ActorScope.All);
         Item("WI-1");
         await Follows().FollowAsync(chat, "WI-1", Ct);
 
@@ -268,7 +285,7 @@ public sealed class ChatFollowTests : IDisposable
     [Fact]
     public async Task A_move_to_Done_made_with_a_run_that_had_already_ended_ends_the_follow_and_tells_the_chat()
     {
-        var chat = await SeedChatAsync(ChatControlLevel.All);
+        var chat = await SeedChatAsync(ActorScope.All);
         Item("WI-1");
         await Follows().FollowAsync(chat, "WI-1", Ct);
 
@@ -276,7 +293,7 @@ public sealed class ChatFollowTests : IDisposable
 
         Assert.Equal("StatusChanged", Assert.Single(WakeUps()).Kind);
 
-        var other = await SeedChatAsync(ChatControlLevel.All);
+        var other = await SeedChatAsync(ActorScope.All);
         await Follows().FollowAsync(other, "WI-1", Ct);
         await Follows().RecordAsync(new WorkItemChange("WI-1", null, WorkItemChangeKind.StatusChanged, Status: RemoteWorkItemStatus.Done), Ct);
 
@@ -288,7 +305,7 @@ public sealed class ChatFollowTests : IDisposable
     [Fact]
     public async Task A_completion_followed_by_the_move_to_Done_tells_the_chat_once()
     {
-        var chat = await SeedChatAsync(ChatControlLevel.All);
+        var chat = await SeedChatAsync(ActorScope.All);
         Item("WI-1");
         await Follows().FollowAsync(chat, "WI-1", Ct);
         var run = Guid.NewGuid();
@@ -302,8 +319,8 @@ public sealed class ChatFollowTests : IDisposable
     [Fact]
     public async Task A_chat_is_not_woken_by_a_change_it_made_itself_but_another_follower_is()
     {
-        var actor = await SeedChatAsync(ChatControlLevel.All);
-        var bystander = await SeedChatAsync(ChatControlLevel.All);
+        var actor = await SeedChatAsync(ActorScope.All);
+        var bystander = await SeedChatAsync(ActorScope.All);
         Item("WI-1");
         await Follows().FollowAsync(actor, "WI-1", Ct);
         await Follows().FollowAsync(bystander, "WI-1", Ct);
@@ -317,13 +334,13 @@ public sealed class ChatFollowTests : IDisposable
     [Fact]
     public async Task A_follow_made_as_the_item_reaches_Done_or_is_deleted_is_ended()
     {
-        var chat = await SeedChatAsync(ChatControlLevel.All);
+        var chat = await SeedChatAsync(ActorScope.All);
         Item("WI-1");
         var workItems = WorkItems();
         workItems.SetupSequence(w => w.GetWorkItemAsync("WI-1"))
             .ReturnsAsync(_items["WI-1"])
             .ReturnsAsync(new WorkItemView { Id = "WI-1", Title = "Title WI-1", Status = RemoteWorkItemStatus.Done });
-        var service = new ChatFollowService(_db.Context, workItems.Object, new ChatControlPolicy(_db.Context), _notifier.Object, NullLogger<ChatFollowService>.Instance);
+        var service = new ChatFollowService(_db.Context, workItems.Object, Policy(_db.Context), _notifier.Object, NullLogger<ChatFollowService>.Instance);
 
         var result = await service.FollowAsync(chat, "WI-1", Ct);
 
@@ -334,7 +351,7 @@ public sealed class ChatFollowTests : IDisposable
     [Fact]
     public async Task A_status_change_wakes_the_chat_unless_the_run_already_tells_it()
     {
-        var chat = await SeedChatAsync(ChatControlLevel.All);
+        var chat = await SeedChatAsync(ActorScope.All);
         Item("WI-1");
         await Follows().FollowAsync(chat, "WI-1", Ct);
 
@@ -351,7 +368,7 @@ public sealed class ChatFollowTests : IDisposable
     [Fact]
     public async Task The_feed_hands_a_published_change_to_the_recorder_which_queues_it()
     {
-        var chat = await SeedChatAsync(ChatControlLevel.All);
+        var chat = await SeedChatAsync(ActorScope.All);
         Item("WI-1");
         await Follows().FollowAsync(chat, "WI-1", Ct);
         var services = new ServiceCollection().AddScoped<IChatFollowService>(_ => Follows()).BuildServiceProvider();
@@ -370,31 +387,31 @@ public sealed class ChatFollowTests : IDisposable
     // ---- When a follow ends -------------------------------------------------------------------------------------------------
 
     [Fact]
-    public async Task Lowering_the_level_ends_the_follows_it_no_longer_covers_with_the_wake_ups_not_yet_delivered()
+    public async Task Narrowing_the_scope_ends_the_follows_it_no_longer_covers_with_the_wake_ups_not_yet_delivered()
     {
-        var chat = await SeedChatAsync(ChatControlLevel.All);
+        var chat = await SeedChatAsync(ActorScope.All);
         Item("WI-1");
         await Follows().FollowAsync(chat, "WI-1", Ct);
         await Follows().RecordAsync(Parked("WI-1"), Ct);
         Assert.Single(WakeUps());
 
-        await Chats().UpdateSettingsAsync("alice", chat, new ChatSettingsUpdate(ChatControlLevel.CreateAndPropose, null, null, null), Ct);
+        await Chats().UpdateSettingsAsync("alice", chat, new ChatSettingsUpdate(new ActorPermissionsPatch(Scope: ActorScope.Own)), Ct);
 
         Assert.Empty(Followed(chat));
         Assert.Empty(WakeUps());
     }
 
     [Fact]
-    public async Task Lowering_to_level_2_keeps_the_follows_of_items_still_covered_and_removing_an_item_from_the_list_ends_its_follow()
+    public async Task Narrowing_to_selected_keeps_the_follows_of_items_still_covered_and_removing_an_item_from_the_list_ends_its_follow()
     {
-        var chat = await SeedChatAsync(ChatControlLevel.All);
+        var chat = await SeedChatAsync(ActorScope.All);
         Item("WI-listed");
         Item("WI-other");
         await Follows().FollowAsync(chat, "WI-listed", Ct);
         await Follows().FollowAsync(chat, "WI-other", Ct);
         await Chats().UpdateSettingsAsync("alice", chat, new ChatSettingsUpdate(null, null, ["WI-listed"], null), Ct);
 
-        await Chats().UpdateSettingsAsync("alice", chat, new ChatSettingsUpdate(ChatControlLevel.OwnAndSelected, null, null, null), Ct);
+        await Chats().UpdateSettingsAsync("alice", chat, new ChatSettingsUpdate(new ActorPermissionsPatch(Scope: ActorScope.Selected)), Ct);
         Assert.Equal(["WI-listed"], Followed(chat));
 
         await Chats().UpdateSettingsAsync("alice", chat, new ChatSettingsUpdate(null, null, null, ["WI-listed"]), Ct);
@@ -402,13 +419,13 @@ public sealed class ChatFollowTests : IDisposable
     }
 
     [Fact]
-    public async Task A_change_after_the_level_was_lowered_ends_the_follow_instead_of_waking_the_chat()
+    public async Task A_change_after_the_scope_was_narrowed_ends_the_follow_instead_of_waking_the_chat()
     {
-        var chat = await SeedChatAsync(ChatControlLevel.All);
+        var chat = await SeedChatAsync(ActorScope.All);
         Item("WI-1");
         await Follows().FollowAsync(chat, "WI-1", Ct);
         await _db.Context.ChatSessions.Where(c => c.Id == chat)
-            .ExecuteUpdateAsync(s => s.SetProperty(c => c.ControlLevel, ChatControlLevel.CreateAndPropose), Ct);
+            .ExecuteUpdateAsync(s => s.SetProperty(c => c.Permissions.Scope, ActorScope.Own), Ct);
 
         await Follows().RecordAsync(Parked("WI-1"), Ct);
 
@@ -419,8 +436,8 @@ public sealed class ChatFollowTests : IDisposable
     [Fact]
     public async Task Unfollowing_ends_the_follow_and_drops_what_was_queued_and_deleting_the_chat_removes_both()
     {
-        var chat = await SeedChatAsync(ChatControlLevel.All);
-        var doomed = await SeedChatAsync(ChatControlLevel.All);
+        var chat = await SeedChatAsync(ActorScope.All);
+        var doomed = await SeedChatAsync(ActorScope.All);
         Item("WI-1");
         await Follows().FollowAsync(chat, "WI-1", Ct);
         await Follows().FollowAsync(doomed, "WI-1", Ct);
@@ -440,13 +457,13 @@ public sealed class ChatFollowTests : IDisposable
     [Fact]
     public async Task A_deleted_item_wakes_its_followers_but_the_actor_and_ends_the_follows_without_reading_it()
     {
-        var actor = await SeedChatAsync(ChatControlLevel.All);
-        var chat = await SeedChatAsync(ChatControlLevel.All);
+        var actor = await SeedChatAsync(ActorScope.All);
+        var chat = await SeedChatAsync(ActorScope.All);
         Item("WI-1");
         await Follows().FollowAsync(actor, "WI-1", Ct);
         await Follows().FollowAsync(chat, "WI-1", Ct);
         var unread = new Mock<IWorkItemManager>(MockBehavior.Strict);
-        var service = new ChatFollowService(_db.Context, unread.Object, new ChatControlPolicy(_db.Context), _notifier.Object, NullLogger<ChatFollowService>.Instance);
+        var service = new ChatFollowService(_db.Context, unread.Object, Policy(_db.Context), _notifier.Object, NullLogger<ChatFollowService>.Instance);
 
         await service.RecordAsync(new WorkItemChange("WI-1", null, WorkItemChangeKind.Deleted, "Work item deleted", ActorChatSessionId: actor), Ct);
 
@@ -460,13 +477,13 @@ public sealed class ChatFollowTests : IDisposable
     [Fact]
     public async Task A_timeout_reading_an_item_keeps_its_follow_and_an_item_taken_off_the_list_loses_its_follow()
     {
-        var chat = await SeedChatAsync(ChatControlLevel.OwnAndSelected, "WI-1", "WI-2");
+        var chat = await SeedChatAsync(ActorScope.Selected, "WI-1", "WI-2");
         await Follows().FollowAsync(chat, "WI-1", Ct);
         await Follows().FollowAsync(chat, "WI-2", Ct);
         var workItems = WorkItems();
         workItems.Setup(w => w.GetWorkItemAsync("WI-1")).ThrowsAsync(new TaskCanceledException("timeout"));
         await _db.Context.ActorSelectedWorkItems.Where(i => i.WorkItemId == "WI-2").ExecuteDeleteAsync(Ct);
-        var service = new ChatFollowService(_db.Context, workItems.Object, new ChatControlPolicy(_db.Context), _notifier.Object, NullLogger<ChatFollowService>.Instance);
+        var service = new ChatFollowService(_db.Context, workItems.Object, Policy(_db.Context), _notifier.Object, NullLogger<ChatFollowService>.Instance);
         _notifier.Invocations.Clear();
 
         Assert.Equal(1, await service.DropUncoveredAsync(chat, Ct));
@@ -476,16 +493,16 @@ public sealed class ChatFollowTests : IDisposable
     }
 
     [Fact]
-    public async Task A_drop_to_level_1_removes_every_follow_without_reading_the_items()
+    public async Task A_drop_to_own_removes_every_follow_without_reading_the_items()
     {
-        var chat = await SeedChatAsync(ChatControlLevel.All);
+        var chat = await SeedChatAsync(ActorScope.All);
         Item("WI-1");
         Item("WI-2");
         await Follows().FollowAsync(chat, "WI-1", Ct);
         await Follows().FollowAsync(chat, "WI-2", Ct);
-        await _db.Context.ChatSessions.Where(c => c.Id == chat).ExecuteUpdateAsync(s => s.SetProperty(c => c.ControlLevel, ChatControlLevel.CreateAndPropose), Ct);
+        await _db.Context.ChatSessions.Where(c => c.Id == chat).ExecuteUpdateAsync(s => s.SetProperty(c => c.Permissions.Scope, ActorScope.Own), Ct);
         var workItems = new Mock<IWorkItemManager>(MockBehavior.Strict);
-        var service = new ChatFollowService(_db.Context, workItems.Object, new ChatControlPolicy(_db.Context), _notifier.Object, NullLogger<ChatFollowService>.Instance);
+        var service = new ChatFollowService(_db.Context, workItems.Object, Policy(_db.Context), _notifier.Object, NullLogger<ChatFollowService>.Instance);
 
         Assert.Equal(2, await service.DropUncoveredAsync(chat, Ct));
 
@@ -552,7 +569,7 @@ public sealed class ChatFollowTests : IDisposable
     [Fact]
     public async Task Wake_ups_go_back_to_pending_when_the_turn_fails_to_start()
     {
-        var chat = await SeedChatAsync(ChatControlLevel.All);
+        var chat = await SeedChatAsync(ActorScope.All);
         await QueueAsync(chat, Parked("WI-1"));
         var runner = new FakeRunner { FailsAfterStarting = true };
 
@@ -564,7 +581,7 @@ public sealed class ChatFollowTests : IDisposable
     [Fact]
     public async Task An_idle_chat_gets_every_pending_wake_up_in_one_turn_oldest_first()
     {
-        var chat = await SeedChatAsync(ChatControlLevel.All);
+        var chat = await SeedChatAsync(ActorScope.All);
         await QueueAsync(chat, Parked("WI-1", node: "First stop"), new("WI-2", Guid.NewGuid(), WorkItemChangeKind.Completed, "Run completed"), Parked("WI-3", node: "Third stop"));
         var runner = new FakeRunner();
 
@@ -583,7 +600,7 @@ public sealed class ChatFollowTests : IDisposable
     [Fact]
     public async Task A_busy_chat_keeps_its_wake_ups_and_gets_them_when_it_is_idle()
     {
-        var chat = await SeedChatAsync(ChatControlLevel.All);
+        var chat = await SeedChatAsync(ActorScope.All);
         await QueueAsync(chat, Parked("WI-1"));
         var runner = new FakeRunner { Busy = true };
         var dispatcher = Dispatcher(runner);
@@ -606,7 +623,7 @@ public sealed class ChatFollowTests : IDisposable
     [Fact]
     public async Task Wake_ups_queued_before_a_restart_are_delivered_by_a_new_dispatcher()
     {
-        var chat = await SeedChatAsync(ChatControlLevel.All);
+        var chat = await SeedChatAsync(ActorScope.All);
         await QueueAsync(chat, Parked("WI-1"));
         // The first process dies before it ever delivers; a fresh one reads the same database.
         Assert.Equal(0, await Dispatcher(new FakeRunner { Busy = true }).DeliverPendingAsync(Ct));
@@ -621,7 +638,7 @@ public sealed class ChatFollowTests : IDisposable
     [Fact]
     public async Task A_turn_that_ended_without_saving_its_event_puts_its_wake_ups_back()
     {
-        var chat = await SeedChatAsync(ChatControlLevel.All);
+        var chat = await SeedChatAsync(ActorScope.All);
         await QueueAsync(chat, Parked("WI-1"));
 
         await Dispatcher(new FakeRunner { EndsAfter = (_, _) => Task.CompletedTask }).DeliverPendingAsync(Ct);
@@ -632,7 +649,7 @@ public sealed class ChatFollowTests : IDisposable
     [Fact]
     public async Task A_turn_that_saved_its_event_keeps_its_wake_ups_delivered()
     {
-        var chat = await SeedChatAsync(ChatControlLevel.All);
+        var chat = await SeedChatAsync(ActorScope.All);
         await QueueAsync(chat, Parked("WI-1"));
         var runner = new FakeRunner
         {
@@ -652,7 +669,7 @@ public sealed class ChatFollowTests : IDisposable
     [Fact]
     public async Task An_event_another_turn_saved_after_this_one_started_does_not_count_as_this_turns()
     {
-        var chat = await SeedChatAsync(ChatControlLevel.All);
+        var chat = await SeedChatAsync(ActorScope.All);
         await QueueAsync(chat, Parked("WI-1"));
         var runner = new FakeRunner
         {
@@ -672,7 +689,7 @@ public sealed class ChatFollowTests : IDisposable
     [Fact]
     public async Task A_wake_up_stamped_by_a_process_that_died_before_saving_is_pending_again_at_the_next_start()
     {
-        var chat = await SeedChatAsync(ChatControlLevel.All);
+        var chat = await SeedChatAsync(ActorScope.All);
         await QueueAsync(chat, Parked("WI-1"));
         await _db.Context.ChatWakeUps.ExecuteUpdateAsync(s => s.SetProperty(w => w.DeliveredTurnId, Guid.NewGuid()).SetProperty(w => w.DeliveredAt, DateTime.UtcNow), Ct);
         var runner = new FakeRunner();
@@ -688,7 +705,7 @@ public sealed class ChatFollowTests : IDisposable
     [Fact]
     public async Task A_park_reaches_a_chat_that_follows_it_through_the_recorder_and_the_dispatcher_without_anyone_calling_in()
     {
-        var chat = await SeedChatAsync(ChatControlLevel.All);
+        var chat = await SeedChatAsync(ActorScope.All);
         Item("WI-1");
         await Follows().FollowAsync(chat, "WI-1", Ct);
         var feed = new WorkItemChangeFeed();
@@ -727,12 +744,12 @@ public sealed class ChatFollowTests : IDisposable
     [Fact]
     public async Task A_work_item_that_cannot_be_read_still_gets_its_wake_up_queued()
     {
-        var chat = await SeedChatAsync(ChatControlLevel.All);
+        var chat = await SeedChatAsync(ActorScope.All);
         Item("WI-1");
         await Follows().FollowAsync(chat, "WI-1", Ct);
         var workItems = new Mock<IWorkItemManager>();
         workItems.Setup(w => w.GetWorkItemAsync(It.IsAny<string>())).ThrowsAsync(new HttpRequestException("server down"));
-        var service = new ChatFollowService(_db.Context, workItems.Object, new ChatControlPolicy(_db.Context), _notifier.Object, NullLogger<ChatFollowService>.Instance);
+        var service = new ChatFollowService(_db.Context, workItems.Object, Policy(_db.Context), _notifier.Object, NullLogger<ChatFollowService>.Instance);
 
         await service.RecordAsync(Parked("WI-1"), Ct);
 
@@ -743,8 +760,8 @@ public sealed class ChatFollowTests : IDisposable
     [Fact]
     public async Task Each_chat_gets_its_own_turn()
     {
-        var one = await SeedChatAsync(ChatControlLevel.All);
-        var two = await SeedChatAsync(ChatControlLevel.All);
+        var one = await SeedChatAsync(ActorScope.All);
+        var two = await SeedChatAsync(ActorScope.All);
         await QueueAsync(one, Parked("WI-1"));
         await QueueAsync(two, Parked("WI-2"));
         var runner = new FakeRunner();

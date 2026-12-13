@@ -1753,6 +1753,8 @@ public class AgentController : ControllerBase, IAsyncActionFilter
         var (decision, unreachable) = await DecideAsync(ActorAction.ControlRuns, id);
         if (decision is null)
             return unreachable!;
+        if (decision.Kind is ActorDecisionKind.Refuse or ActorDecisionKind.NotAnActor)
+            return (await ControlActorAsync(decision, null)).Error!;
 
         // The neighbours fix where the item lands, so the actor's scope must cover them too, or the reorder is asked for.
         foreach (var neighbour in new[] { request.AboveId, request.BelowId })
@@ -1761,6 +1763,8 @@ public class AgentController : ControllerBase, IAsyncActionFilter
             var (neighbourDecision, neighbourUnreachable) = await DecideAsync(ActorAction.ControlRuns, neighbour);
             if (neighbourDecision is null)
                 return neighbourUnreachable!;
+            if (neighbourDecision is { Kind: ActorDecisionKind.Refuse, StatusCode: StatusCodes.Status404NotFound })
+                continue;
             if (neighbourDecision.Kind is ActorDecisionKind.Refuse or ActorDecisionKind.NotAnActor)
                 return (await ControlActorAsync(neighbourDecision, null)).Error!;
             if (neighbourDecision.Kind == ActorDecisionKind.Request && decision.Kind == ActorDecisionKind.Act)
