@@ -1,5 +1,6 @@
 using ILD.Core.Services.Interfaces;
 using ILD.Data.Enums;
+using Moq;
 
 namespace ILD.Tests;
 
@@ -12,6 +13,7 @@ public class LoopEngineOpenPrAskTests
         h.AddNode("pr", NodeType.PR);
         h.AddNode("fix", NodeType.AI);
         h.AddEdge("pr", "fix", EdgeType.Custom, "on_rejected");
+        h.AddEdge("pr", "fix", EdgeType.Custom, "send_back");
         var pr = new ScriptedExecutor(NodeType.PR);
         pr.Then(new NodeOutcome.NodeStarting("open"),
             new NodeOutcome.WaitingAction(HumanFeedbackReasons.OpenPrAwaitingApproval, "preview", "OnSuccess,OnFailure"));
@@ -32,6 +34,11 @@ public class LoopEngineOpenPrAskTests
         Assert.Equal(HumanFeedbackReasons.OpenPrAwaitingApproval, run.HumanFeedbackReason);
         var visit = Assert.Single(h.ReloadRunNodes());
         Assert.Equal("preview", visit.Output);
+        // The PR node's own outputs (send_back, on_rejected) are not answers to this question.
+        h.WorkItemsMock.Verify(m => m.TransitionAsync(
+            It.IsAny<ILD.Core.Services.Remote.WorkItemActor>(), It.IsAny<string>(),
+            ILD.Core.Services.Remote.RemoteWorkItemStatus.HumanFeedback,
+            It.IsAny<string?>(), "OnSuccess,OnFailure", It.IsAny<Guid?>(), HumanFeedbackReasons.OpenPrAwaitingApproval), Times.Once);
     }
 
     [Fact]

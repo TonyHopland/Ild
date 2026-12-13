@@ -69,7 +69,9 @@ public sealed class PRNodeExecutor : INodeExecutor
             {
                 if (ctx.Run.ExternalActionResultType == ExternalActionResultType.Reject)
                 {
+                    // A reject with no reason arrives as the signal's own error text.
                     var reason = string.IsNullOrWhiteSpace(ctx.Run.ExternalActionResult)
+                        || ctx.Run.ExternalActionResult == NodeSignal.RejectedByUser
                         ? "No reason was given."
                         : ctx.Run.ExternalActionResult;
                     yield return new NodeOutcome.Success(EdgeType.Custom,

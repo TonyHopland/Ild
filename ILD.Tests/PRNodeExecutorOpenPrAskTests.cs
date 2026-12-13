@@ -100,6 +100,21 @@ public class PRNodeExecutorOpenPrAskTests : IDisposable
         Assert.Contains("Wait for the design review", rejected.Output);
     }
 
+    [Theory]
+    [InlineData("")]
+    [InlineData(NodeSignal.RejectedByUser)]
+    public async Task Rejection_without_a_reason_says_so(string signalled)
+    {
+        var b = Builder(RemoteWorkItemPermissionState.Ask);
+        b.Run.ExternalActionResult = signalled;
+        b.Run.ExternalActionResultType = ExternalActionResultType.Reject;
+
+        var outcomes = await b.RunAsync();
+
+        var rejected = Assert.IsType<NodeOutcome.Success>(Assert.Single(outcomes));
+        Assert.Equal("A person declined to open the pull request: No reason was given.", rejected.Output);
+    }
+
     [Fact]
     public async Task Allow_opens_the_pull_request_without_asking()
     {

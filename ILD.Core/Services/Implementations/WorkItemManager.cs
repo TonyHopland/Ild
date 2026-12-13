@@ -1669,7 +1669,7 @@ public class WorkItemManager : IWorkItemManager
         public static HumanAnswer Approval(string input) => new(NodeSignal.Success(input), input, null);
 
         public static HumanAnswer Rejection(string? input) => new(
-            NodeSignal.Reject("Rejected by user", input),
+            NodeSignal.Reject(NodeSignal.RejectedByUser, input),
             string.IsNullOrEmpty(input) ? "rejected by user" : $"rejected by user: {input}",
             null);
 
