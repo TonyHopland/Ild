@@ -1277,14 +1277,18 @@ public class WorkItemManager : IWorkItemManager
         var ids = remotes.Select(w => w.Id).ToList();
         var runsByWorkItem = await RunsByWorkItemAsync(ids);
         var statusReasons = await _loopRunStore.GetWorkItemStatusReasonsAsync(ids);
-        return remotes.Select(remote =>
+        var views = new List<WorkItemView>(remotes.Count);
+        foreach (var remote in remotes)
         {
             var runs = runsByWorkItem.GetValueOrDefault(remote.Id) ?? [];
             var currentRun = runs.FirstOrDefault(r => r.Status == LoopRunStatus.Running) ?? LatestRun(runs);
-            return BuildView(remote, currentRun, runs, _previewService.IsPreviewRunning(currentRun?.WorktreePath ?? string.Empty),
+            var view = BuildView(remote, currentRun, runs, _previewService.IsPreviewRunning(currentRun?.WorktreePath ?? string.Empty),
                 _previewService.PreviewState(currentRun?.WorktreePath ?? string.Empty),
                 statusReasons.GetValueOrDefault(remote.Id));
-        }).ToList();
+            view.Permissions ??= await InitialPermissionsAsync(remote);
+            views.Add(view);
+        }
+        return views;
     }
 
     public async Task<bool> IsReadyAsync(string workItemId)

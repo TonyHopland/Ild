@@ -159,8 +159,8 @@ export interface WorkItem {
   pendingEditProposalCount?: number;
   /** The issue this work item is linked to, on its repository's provider. */
   issueUrl?: string | null;
-  /** What the item may do without asking; null until ILD has written them. */
-  permissions?: WorkItemPermissions | null;
+  /** The item's permissions, or its repository's defaults until they are written. */
+  permissions?: WorkItemPermissions;
   /** Comment suggestions for the linked issue that wait for a person. */
   pendingIssueCommentProposalCount?: number;
   /**

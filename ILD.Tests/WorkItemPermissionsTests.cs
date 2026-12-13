@@ -395,6 +395,19 @@ public sealed class WorkItemPermissionsTests : IDisposable
         notifier.Verify(n => n.WorkItemStateChangedAsync(id, It.IsAny<RemoteWorkItemStatus>(), It.IsAny<RemoteWorkItemStatus>()), Times.Once);
     }
 
+    [Fact]
+    public async Task The_dependency_lists_carry_permissions_too()
+    {
+        var dependency = await OldItemAsync("HIL");
+        var id = await _manager.CreateWorkItemAsync(TestActors.Human, "needs", "", _repository.Id);
+        Assert.True(await _manager.AddDependencyAsync(TestActors.Human, id, dependency));
+
+        var listed = Assert.Single(await _manager.GetDependenciesAsync(id));
+
+        Assert.Equal(RemoteWorkItemPermissionState.Ask, listed.Permissions!.OpenPr);
+        Assert.Equal(RemoteWorkItemPermissionState.Allow, Assert.Single(await _manager.GetDependentsAsync(dependency)).Permissions!.OpenPr);
+    }
+
     // ── Agents ──────────────────────────────────────────────────────────
 
     private AgentController Agent()

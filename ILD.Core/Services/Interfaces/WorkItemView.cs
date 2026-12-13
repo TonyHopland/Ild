@@ -57,7 +57,7 @@ public sealed class WorkItemView
     /// </summary>
     public string? IssueUrl { get; set; }
 
-    /// <summary>The permissions of this item (ADR-0047), or null while ILD has not yet been able to write them.</summary>
+    /// <summary>The item's permissions (ADR-0047), or its repository's defaults until they are written. Set on every view the manager returns; null only on a view built by hand.</summary>
     public RemoteWorkItemPermissions? Permissions { get; set; }
 
     /// <summary>How many issue comment proposals on this item still wait for a person.</summary>
