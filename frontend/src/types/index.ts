@@ -1595,12 +1595,6 @@ export interface ActorPermissions {
   scope: ActorScope;
 }
 
-/** An actor's permissions with the work items on its selected list. */
-export interface ActorPermissionsView {
-  permissions: ActorPermissions;
-  selectedWorkItemIds: string[];
-}
-
 /**
  * How the chat settings offer a chat's scope and control: level 1 (own items), level 2 (its own and the ones on its
  * list) or level 3 (all). A UI preset of the actor permissions.

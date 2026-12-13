@@ -401,7 +401,10 @@ export default function ExternalAccessSettings() {
       setIssued(
         await externalGrantService.renew(renewing.id, {
           lifetimeMinutes,
-          permissions: grantPermissionsFor(newScope),
+          permissions:
+            newScope === grantScopeOf(renewing.permissions)
+              ? undefined
+              : grantPermissionsFor(newScope),
         }),
       );
       setRenewing(null);

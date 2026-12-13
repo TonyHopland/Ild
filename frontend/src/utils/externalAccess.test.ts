@@ -28,9 +28,9 @@ describe("buildAccessInstructions", () => {
 
   test("says a Control grant can start and reorder work and a Full one cannot", () => {
     expect(buildAccessInstructions({ ...access, scope: "Control" })).toContain(
-      "start, queue or reorder any work item",
+      "start, queue or reorder work items",
     );
-    expect(buildAccessInstructions(access)).toContain("cannot start work");
+    expect(buildAccessInstructions(access)).toContain("cannot start work yourself");
   });
 
   test("says a Control grant's answers never refill the AI step budget", () => {

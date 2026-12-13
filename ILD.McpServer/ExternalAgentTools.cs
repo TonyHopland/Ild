@@ -54,6 +54,21 @@ public static class ExternalAgentTools
     /// <summary>The names of the tools in <see cref="ControlToolTypes"/>.</summary>
     public static IReadOnlySet<string> ControlToolNames { get; } = NamesOf(ControlToolTypes);
 
+    public const string ControlGroup = "control";
+    public const string AnswerGroup = "answer";
+    public const string MergeGroup = "merge";
+    public const string FollowGroup = "follow";
+
+    /// <summary>The groups a chat may be listed control tools of, each decided by one permission or by the scope (ADR-0050).</summary>
+    public static IReadOnlySet<string> AllGroups { get; } = new HashSet<string>([ControlGroup, AnswerGroup, MergeGroup, FollowGroup], StringComparer.Ordinal);
+
+    /// <summary>The group a control or follow tool belongs to: the permission or scope that decides whether it is listed.</summary>
+    public static string GroupOf(string toolName)
+        => toolName == "merge_pull_request" ? MergeGroup
+            : toolName.StartsWith("human_feedback_", StringComparison.Ordinal) ? AnswerGroup
+            : ChatControlOnlyToolNames.Contains(toolName) ? FollowGroup
+            : ControlGroup;
+
     private static HashSet<string> NamesOf(IEnumerable<Type> toolClasses) => toolClasses
         .SelectMany(t => t.GetMethods())
         .Select(m => m.GetCustomAttribute<McpServerToolAttribute>()?.Name)

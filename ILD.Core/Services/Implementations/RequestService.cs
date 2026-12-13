@@ -305,9 +305,9 @@ public sealed class RequestService : IRequestService
                 branchNameOverride: payload.BranchNameOverride, baseBranchOverride: payload.BaseBranchOverride,
                 createdByExternalGrantId: request.RequesterKind == RequesterKinds.Grant ? request.RequesterId : null,
                 useExistingBranch: payload.UseExistingBranch, issueUrl: payload.IssueUrl);
-            foreach (var dependency in payload.Dependencies ?? [])
-                await _workItems.AddDependencyAsync(actor, id, dependency);
-            return new(null, $"Created work item {id}");
+            var created = $"Created work item {id}";
+            var notAdded = await AddDependenciesAsync(actor, id, payload.Dependencies ?? []);
+            return new(null, notAdded.Count == 0 ? created : $"{created}; these dependencies were not added: {string.Join(", ", notAdded)}");
         }
         catch (InvalidOperationException ex)
         {
@@ -317,6 +317,25 @@ public sealed class RequestService : IRequestService
         {
             return new("The WorkItem server cannot be reached; nothing was created. Try again.", KeepPending: true);
         }
+    }
+
+    /// <summary>The work item exists by now, so a dependency that cannot be added is reported in the outcome and never makes the request ask to be approved again.</summary>
+    private async Task<List<string>> AddDependenciesAsync(WorkItemActor actor, string id, IEnumerable<string> dependencies)
+    {
+        var notAdded = new List<string>();
+        foreach (var dependency in dependencies)
+        {
+            try
+            {
+                if (!await _workItems.AddDependencyAsync(actor, id, dependency))
+                    notAdded.Add(dependency);
+            }
+            catch (Exception ex) when (ex is InvalidOperationException or HttpRequestException)
+            {
+                notAdded.Add(dependency);
+            }
+        }
+        return notAdded;
     }
 
     /// <summary>Does the one act on the run the request names, as the person who approved it.</summary>
@@ -428,6 +447,7 @@ public sealed class RequestService : IRequestService
         {
             var (requesterKind, requesterId) = write.QueuedByRunId is { } byRun ? (RequesterKinds.Run, byRun)
                 : write.QueuedByChatSessionId is { } byChat ? (RequesterKinds.Chat, byChat)
+                : write.QueuedByGrantId is { } byGrant ? (RequesterKinds.Grant, byGrant)
                 : (RequesterKinds.Run, run.Id);
             var payload = new RequestPayloads.PrComment(run.Id, write.Id, write.Kind, write.TargetId, write.Body);
             var created = await CreateAsync(new NewRequest(

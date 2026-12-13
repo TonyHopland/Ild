@@ -78,7 +78,7 @@ public sealed class ActorPermissionsMigrationTests : IDisposable
     }
 
     [Theory]
-    [InlineData(0, ActorPermissionState.Allow, ActorPermissionState.Off, ActorPermissionState.Ask, ActorScope.Own)]
+    [InlineData(0, ActorPermissionState.Allow, ActorPermissionState.Ask, ActorPermissionState.Ask, ActorScope.Own)]
     [InlineData(1, ActorPermissionState.Off, ActorPermissionState.Off, ActorPermissionState.Off, ActorScope.Own)]
     [InlineData(2, ActorPermissionState.Allow, ActorPermissionState.Allow, ActorPermissionState.Ask, ActorScope.All)]
     public async Task A_grant_keeps_what_its_scope_allowed(int oldScope, ActorPermissionState act, ActorPermissionState control, ActorPermissionState variables, ActorScope scope)

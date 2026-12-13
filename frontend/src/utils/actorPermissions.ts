@@ -61,12 +61,12 @@ export const SCHEDULE_PERMISSIONS: ActorPermissions = {
 export function grantPermissionsFor(scope: ExternalAgentGrantScope): ActorPermissions {
   if (scope === "ReadOnly") return permissions("off", "off", "off", "own");
   if (scope === "Control") return permissions("allow", "allow", "ask", "all");
-  return permissions("allow", "off", "ask", "own");
+  return permissions("allow", "ask", "ask", "own");
 }
 
 export function grantScopeOf(held: ActorPermissions | undefined): ExternalAgentGrantScope {
   if (!held) return "Full";
   const states = Object.values({ ...held, scope: "off" });
   if (states.every((s) => s === "off")) return "ReadOnly";
-  return held.controlRuns !== "off" || held.answerRuns !== "off" ? "Control" : "Full";
+  return held.controlRuns === "allow" || held.answerRuns === "allow" ? "Control" : "Full";
 }

@@ -4,7 +4,7 @@ using ModelContextProtocol.Server;
 namespace ILD.McpServer.Tools;
 
 /// <summary>
-/// The tools with which a chat at control level 2 or 3 follows work items (ADR-0043): it is woken, as a turn of its own, when a followed
+/// The tools with which a chat whose scope is not own follows work items (ADR-0043): it is woken, as a turn of its own, when a followed
 /// item's run parks, completes or fails, its status changes to anything but Running or Human Feedback, or it is deleted.
 ///
 /// Drift warning: these shapes must stay in lockstep with the agent-API endpoints (<c>AgentController</c>, <c>chat/follows</c>) they call.

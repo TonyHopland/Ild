@@ -176,30 +176,6 @@ public class ChatController : ControllerBase
     }
 
     /// <summary>
-    /// Change what a chat may do and on which work items (ADR-0050). Operator-only like every route here, so an agent cannot widen its
-    /// own chat. The change is written with its line in the chat's setting log and holds from the chat's next call.
-    /// </summary>
-    [HttpPut("{id:guid}/permissions")]
-    public async Task<IActionResult> UpdatePermissions(Guid id, [FromBody] ActorPermissionsRequest request, CancellationToken ct)
-    {
-        if (!TryResolveUser(out var userId, out var error)) return error;
-
-        try
-        {
-            var update = new ChatSettingsUpdate(request.ToPatch(), AddWorkItemIds: request.AddWorkItemIds, RemoveWorkItemIds: request.RemoveWorkItemIds);
-            return await _chat.UpdateSettingsAsync(userId, id, update, ct) && await _chat.GetPermissionsAsync(userId, id, ct) is { } view ? Ok(view) : NotFound();
-        }
-        catch (InvalidOperationException ex)
-        {
-            return BadRequest(new { error = ex.Message });
-        }
-        catch (HttpRequestException ex)
-        {
-            return WorkItemServerUnreachable(ex);
-        }
-    }
-
-    /// <summary>
     /// Make the chat follow a work item (ADR-0043): it is woken when the item changes (ADR-0043 says which changes). Only an
     /// item inside the scope of a chat whose scope is not own can be followed.
     /// </summary>

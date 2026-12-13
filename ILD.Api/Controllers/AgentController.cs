@@ -223,11 +223,11 @@ public class AgentController : ControllerBase, IAsyncActionFilter
                     "GET repositories, GET loop-templates, GET loop-runs, GET global-variables",
                     "POST global-variables/requests, POST loop-templates/requests, POST workitems/{id}/human-input-requests (a human decides)",
                     "GET loop-runs/{id}[?fullText=true] (a run's path, feedback and pull request; fullText=true returns feedback texts uncut; the pull request carries ci, headSha and failedChecks with their checkId)",
-                    "Only items this grant created (no grant reads a worktree): GET workitems/{id}?includeConversation=true, GET workitems/{id}/pr-review, GET workitems/{id}/ci-log?checkId=[&pattern=&regex=&context=|&aroundLine=], GET workitems/{id}/worktree/status, /diff, /file, /search, /log, /commits/{sha}",
-                    "Control runs permission: POST workitems/{id}/start (starts a Ready item, any item), POST workitems/{id}/queue (moves an item into the work queue), POST workitems/{id}/reorder (places an item above or below another; any item, same status)",
-                    "Answer runs permission: POST workitems/{id}/human-feedback/input, /respond, /reject, /edge (answer a human-feedback stop; body {runId, input}, /edge also {name}; any item; your answers never refill the run's AI step budget, so a run only you answer parks on \"Max AI Steps Reached\" at the limit, a stop only the operator can continue)",
-                    "Act on work items permission, and the item's own merge permission: POST workitems/{id}/pr/merge (merges the pull request of an item parked on its PR node; optional body {deleteBranch}, default true; any item; refused with 409 and the reason unless CI passed, with no changes requested or conflict; returns {workItem, branchDeleted, warning})",
-                    "Control runs permission: POST workitems/{id}/runs/pause, /runs/resume, /runs/stop (body {runId}, the item's current run; any item; returns the work item; 409 when runId is not the current run, the run has ended, it is already paused, or (resume) is not paused or waits for a human answer, or the run reached the AI step limit). Stop is the operator's Abandon: the item goes back to Backlog, the run ends but is kept, its worktree, local branch and AI session data are removed unless the run is pinned, and the remote branch and pull request stay",
+                    "Only items this grant created, and no grant reads a worktree: GET workitems/{id}?includeConversation=true, GET workitems/{id}/pr-review, GET workitems/{id}/ci-log?checkId=[&pattern=&regex=&context=|&aroundLine=]",
+                    "Control runs permission: POST workitems/{id}/start (starts a Ready item), POST workitems/{id}/queue (moves an item into the work queue), POST workitems/{id}/reorder (places an item above or below another; same status)",
+                    "Answer runs permission: POST workitems/{id}/human-feedback/input, /respond, /reject, /edge (answer a human-feedback stop; body {runId, input}, /edge also {name}; your answers never refill the run's AI step budget, so a run only you answer parks on \"Max AI Steps Reached\" at the limit, a stop only the operator can continue)",
+                    "Act on work items permission, and the item's own merge permission: POST workitems/{id}/pr/merge (merges the pull request of an item parked on its PR node; optional body {deleteBranch}, default true; refused with 409 and the reason unless CI passed, with no changes requested or conflict; returns {workItem, branchDeleted, warning})",
+                    "Control runs permission: POST workitems/{id}/runs/pause, /runs/resume, /runs/stop (body {runId}, the item's current run; returns the work item; 409 when runId is not the current run, the run has ended, it is already paused, or (resume) is not paused or waits for a human answer, or the run reached the AI step limit). Stop is the operator's Abandon: the item goes back to Backlog, the run ends but is kept, its worktree, local branch and AI session data are removed unless the run is pinned, and the remote branch and pull request stay",
                 },
             },
             requestFields = new
@@ -249,7 +249,7 @@ public class AgentController : ControllerBase, IAsyncActionFilter
             {
                 "You are your own session: you edit and delete only the work items you created. Everything else is changed by asking, and a human approves or rejects each request.",
                 "You have no loop run or chat: loop variables, the current loop and chat clones are not available. Transitions other than into the work queue, the move to Backlog that stopping a run makes, and linking a pull request stay with the operator.",
-                "The operator gives you six permissions, each off, ask or allow: act on work items, create work items, control runs, answer runs, change global variables and change loop templates, and a scope of own, selected or all work items. Off refuses with 403 and asks for nothing. Ask makes your call a request a person decides (202 or 201 with the request id). Allow acts at once. A work item outside your scope is asked for instead of acted on. A change holds from your next call. Reads of other items' conversation, pull request review, CI log, preview and worktree stay with the operator: you read those of the items you created.",
+                "The operator gives you six permissions, each off, ask or allow: act on work items, create work items, control runs, answer runs, change global variables and change loop templates, and a scope of own, selected or all work items. Off refuses with 403 and asks for nothing. Ask makes your call a request a person decides (202 or 201 with the request id). Allow acts at once. A work item outside your scope is asked for instead of acted on. A change holds from your next call. Reads of other items' conversation, pull request review, CI log and preview stay with the operator: you read those of the items you created, and no grant reads a worktree.",
                 "Order: priority is the item's place in the board order and the lowest priority runs first; the scheduler starts the top-most Ready item. GET workitems?orderBy=priority returns items in that run order. Queueing keeps an item's place and a new item lands above every other one, so items queued in creation order run newest first; use reorder to set the order.",
                 "A grant allowed to control runs, answer and merge acts on any work item inside its scope, and its starts, queue moves, answers, merges and stops appear in the item's history under this grant's name. A reorder is not a history entry; it is only audited in the grant's activity. A pause or resume is not in the item's history either: it is an event of the run, under the grant's name, and in the grant's activity.",
                 "Every request is audited under the grant, and each grant has a request budget per minute (429 when it is spent).",
@@ -692,8 +692,8 @@ public class AgentController : ControllerBase, IAsyncActionFilter
     }
 
     // Read-only views of a work item's worktree, uncommitted changes included. A fixed set of git commands and one
-    // bounded file read, run through IWorktreeInspector (ADR-0038). A grant reads a worktree only for the items it
-    // created, unless it holds Control, which reads any item's worktree (ADR-0039).
+    // bounded file read, run through IWorktreeInspector (ADR-0038). No grant reads a worktree (ADR-0050): its routes refuse a
+    // grant, and a chat or the operator reads any item's.
 
     [HttpGet("workitems/{id}/worktree/status")]
     public Task<IActionResult> GetWorktreeStatus(string id, [FromServices] IWorktreeInspector inspector, CancellationToken ct)
@@ -754,7 +754,7 @@ public class AgentController : ControllerBase, IAsyncActionFilter
 
     /// <summary>
     /// Follow a work item: the chat is woken, as a turn of its own, when the item changes (ADR-0043 says which changes). Only an item
-    /// the chat's control level covers can be followed; the follow ends when the item is done or the level stops covering it.
+    /// the chat's scope covers can be followed; the follow ends when the item is done or the scope stops covering it.
     /// </summary>
     [HttpPost("chat/follows")]
     public async Task<IActionResult> FollowWorkItem([FromBody] FollowWorkItemRequest request, [FromServices] IChatFollowService follows, CancellationToken cancellationToken)
@@ -1070,7 +1070,7 @@ public class AgentController : ControllerBase, IAsyncActionFilter
         if (workItem == null)
             return NotFound();
 
-        var result = await reviews.ReplyAsync(id, request.CommentId, request.Body, Caller.RunId, Caller.ChatSessionId, askFirst);
+        var result = await reviews.ReplyAsync(id, request.CommentId, request.Body, Caller.RunId, Caller.ChatSessionId, askFirst, Caller.GrantId);
         return Ok(new { ok = result.Ok, commentId = result.Id, writeId = result.Id, message = result.Message });
     }
 
@@ -1092,7 +1092,7 @@ public class AgentController : ControllerBase, IAsyncActionFilter
         if (workItem == null)
             return NotFound();
 
-        var result = await reviews.ResolveAsync(id, request.ThreadId, Caller.RunId, Caller.ChatSessionId, askFirst);
+        var result = await reviews.ResolveAsync(id, request.ThreadId, Caller.RunId, Caller.ChatSessionId, askFirst, Caller.GrantId);
         return Ok(new { ok = result.Ok, threadId = request.ThreadId, writeId = result.Id, message = result.Message });
     }
 
@@ -1120,7 +1120,7 @@ public class AgentController : ControllerBase, IAsyncActionFilter
         if (workItem == null)
             return NotFound();
 
-        var result = await reviews.CommentAsync(id, request.Body, Caller.RunId, Caller.ChatSessionId, askFirst);
+        var result = await reviews.CommentAsync(id, request.Body, Caller.RunId, Caller.ChatSessionId, askFirst, Caller.GrantId);
         return Ok(new { ok = result.Ok, writeId = result.Id, message = result.Message });
     }
 
@@ -1148,7 +1148,7 @@ public class AgentController : ControllerBase, IAsyncActionFilter
         if (workItem == null)
             return NotFound();
 
-        var result = await reviews.CloseAsync(id, request.CommentId, request.Resolve, Caller.RunId, Caller.ChatSessionId, askFirst);
+        var result = await reviews.CloseAsync(id, request.CommentId, request.Resolve, Caller.RunId, Caller.ChatSessionId, askFirst, Caller.GrantId);
         return Ok(new { ok = result.Ok, commentId = request.CommentId, writeId = result.Id, message = result.Message });
     }
 
@@ -1167,7 +1167,7 @@ public class AgentController : ControllerBase, IAsyncActionFilter
         if (workItem == null)
             return NotFound();
 
-        var view = await reviews.ListQueuedAsync(id, Caller.RunId, Caller.ChatSessionId);
+        var view = await reviews.ListQueuedAsync(id, Caller.RunId, Caller.ChatSessionId, Caller.GrantId);
         return Ok(new
         {
             message = view.Message,
@@ -1202,7 +1202,7 @@ public class AgentController : ControllerBase, IAsyncActionFilter
         if (workItem == null)
             return NotFound();
 
-        var result = await reviews.WithdrawAsync(id, writeId, Caller.RunId, Caller.ChatSessionId);
+        var result = await reviews.WithdrawAsync(id, writeId, Caller.RunId, Caller.ChatSessionId, Caller.GrantId);
         return Ok(new { ok = result.Ok, writeId, message = result.Message });
     }
 

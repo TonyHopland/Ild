@@ -66,12 +66,14 @@ public sealed class ExternalAgentGrantService(AppDbContext db, IWorkItemManager?
             grant.Name = trimmed;
         grant.TokenHash = SessionTokenHasher.Hash(token);
         grant.ExpiresAt = now + lifetime;
+        var changes = permissions is null ? [] : ActorPermissionChanges.Between(grant.Permissions, permissions);
         if (permissions is not null)
             grant.Permissions.CopyFrom(permissions);
         grant.RevokedAt = null;
 
         var summary = $"renewed by {renewedBy}: expires {grant.ExpiresAt:O}"
-            + (previous == ExternalAgentGrantStatus.Active ? "" : $", reactivated from {previous.ToString().ToLowerInvariant()}");
+            + (previous == ExternalAgentGrantStatus.Active ? "" : $", reactivated from {previous.ToString().ToLowerInvariant()}")
+            + (changes.Count == 0 ? "" : $", permissions: {string.Join("; ", changes.Select(c => $"{c.Setting} {c.OldValue} -> {c.NewValue}"))}");
         db.ExternalAgentGrantActivities.Add(new ExternalAgentGrantActivity
         {
             Id = Guid.NewGuid(),

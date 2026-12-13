@@ -42,6 +42,20 @@ public class ActorPermissions
         Scope = ActorScope.Own,
     };
 
+    /// <summary>
+    /// The groups of control and follow tools an actor with these permissions is listed, by the names ILD.McpServer's ExternalAgentTools
+    /// gives them: each is on while the permission or scope that decides its calls is not off.
+    /// </summary>
+    public string[] ToolGroups()
+    {
+        var groups = new List<string>();
+        if (ControlRuns != ActorPermissionState.Off) groups.Add("control");
+        if (AnswerRuns != ActorPermissionState.Off) groups.Add("answer");
+        if (ActOnWorkItems != ActorPermissionState.Off) groups.Add("merge");
+        if (Scope != ActorScope.Own) groups.Add("follow");
+        return [.. groups];
+    }
+
     public ActorPermissions Copy() => (ActorPermissions)MemberwiseClone();
 
     public void CopyFrom(ActorPermissions other)

@@ -29,7 +29,6 @@ import {
   ChatSendAccepted,
   ChatSessionSummary,
   ActorPermissions,
-  ActorPermissionsView,
   ChatSchedule,
   ChatScheduleFiring,
   ChatScheduleInput,
@@ -1039,17 +1038,6 @@ export const chatService = {
    */
   updateSettings: async (id: string, change: ChatSettingsChange): Promise<void> => {
     await api.put<void>(`/chat/${id}/settings`, change);
-  },
-
-  getPermissions: async (id: string): Promise<ActorPermissionsView> => {
-    return api.get<ActorPermissionsView>(`/chat/${id}/permissions`);
-  },
-
-  updatePermissions: async (
-    id: string,
-    change: Partial<ActorPermissions> & { addWorkItemIds?: string[]; removeWorkItemIds?: string[] },
-  ): Promise<ActorPermissionsView> => {
-    return api.put<ActorPermissionsView>(`/chat/${id}/permissions`, change);
   },
 
   /** Make the chat follow a work item its control level covers; it is woken when its run parks, completes or fails, its status changes to anything but Running or Human Feedback, or it is deleted. */

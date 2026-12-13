@@ -500,6 +500,7 @@ public sealed class ChatService : IChatService
         var streamed = new System.Text.StringBuilder();
         string? capturedSessionId = null;
 
+        var toolGroups = session.Permissions.ToolGroups();
         var agentCtx = new AgentExecutionContext(
             provider,
             promptForAgent,
@@ -520,7 +521,8 @@ public sealed class ChatService : IChatService
             ChatSessionId: session.Id,
             AdditionalAllowedDirectories: additionalAllowedDirectories,
             NetworkMode: await _egressPolicy.LaunchModeAsync(ct),
-            ChatControlTools: session.Permissions.ControlRuns != ActorPermissionState.Off || session.Permissions.AnswerRuns != ActorPermissionState.Off);
+            ChatControlTools: toolGroups.Length > 0,
+            ChatControlGroups: string.Join(',', toolGroups));
 
         NodeExecutionResult result;
         IssuedAgentToken? agentToken = null;

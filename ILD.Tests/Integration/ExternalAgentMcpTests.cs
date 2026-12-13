@@ -168,7 +168,7 @@ public class ExternalAgentMcpTests(ExternalAgentMcpTests.Host host) : IClassFixt
     [InlineData("Full", false)]
     [InlineData("ReadOnly", false)]
     [InlineData("Control", true)]
-    public async Task The_control_tools_are_listed_to_a_Control_grant_only(string scope, bool offered)
+    public async Task The_control_tools_are_listed_by_the_permission_that_decides_each(string scope, bool offered)
     {
         var (_, token) = await CreateGrantAsync(scope);
         await using var client = await ConnectAsync(token);
@@ -176,7 +176,7 @@ public class ExternalAgentMcpTests(ExternalAgentMcpTests.Host host) : IClassFixt
         var names = (await client.ListToolsAsync(cancellationToken: Ct)).Select(t => t.Name).ToHashSet();
 
         foreach (var tool in ControlTools)
-            Assert.Equal(offered, names.Contains(tool));
+            Assert.Equal(offered || (scope == "Full" && tool == "merge_pull_request"), names.Contains(tool));
         Assert.Contains("create_workitem", names);
     }
 

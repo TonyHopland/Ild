@@ -211,7 +211,7 @@ describe("chat control level", () => {
         settingChanges: [
           ...(session.settingChanges ?? []),
           ...(change.permissions
-            ? [line("Control level", "Create and propose", "All")]
+            ? [line("Scope", "Own", "All")]
             : [line("Tools", "ild", "ild, read")]),
         ],
       };
@@ -221,9 +221,9 @@ describe("chat control level", () => {
     await openChatPanel();
     await resumeChat("Alpha");
 
-    expect(within(panel()).queryByText(/Control level:/)).toBeNull();
+    expect(within(panel()).queryByText(/Scope:/)).toBeNull();
     fireEvent.click(within(panel()).getByLabelText(/Full control: all/));
-    await within(panel()).findByText(/Control level: Create and propose → All/);
+    await within(panel()).findByText(/Scope: Own → All/);
     expect(chatService.updateSettings).toHaveBeenCalledWith("a", {
       permissions: chatPermissionsFor("All", true),
     });

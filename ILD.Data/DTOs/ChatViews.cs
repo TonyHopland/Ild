@@ -12,7 +12,7 @@ public sealed record ChatMessageView(
     DateTime CreatedAt);
 
 /// <summary>
-/// One work item on a chat's controlled list, with what the picker shows of it; <paramref name="Gone"/>
+/// One work item on a chat's selected list, with what the picker shows of it; <paramref name="Gone"/>
 /// when the work item no longer exists, in which case the title and status are null.
 /// </summary>
 public sealed record ChatControlledItemView(string WorkItemId, string? Title, string? Status, bool Gone);

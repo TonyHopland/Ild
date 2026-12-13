@@ -538,7 +538,7 @@ public sealed class RequestTests : IDisposable
     }
 
     [Fact]
-    public async Task A_control_request_the_run_refuses_is_approved_with_the_reason_as_its_outcome()
+    public async Task A_control_request_the_run_refuses_is_not_approved_and_says_why()
     {
         var runControl = new Mock<IRunControl>();
         runControl.Setup(r => r.StartAsync(It.IsAny<WorkItemActor>(), Item, It.IsAny<CancellationToken>())).ReturnsAsync(RunControlOutcome.Refused("Not ready."));

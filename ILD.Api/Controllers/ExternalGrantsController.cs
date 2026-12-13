@@ -1,3 +1,4 @@
+using ILD.Data.DTOs;
 using System.ComponentModel.DataAnnotations;
 using ILD.Api.Contracts;
 using ILD.Core.Services.Interfaces;
@@ -137,7 +138,7 @@ public class ExternalGrantsController : ControllerBase
 
         try
         {
-            return await _grants.ChangePermissionsAsync(id, request.ToPatch(), request.AddWorkItemIds, request.RemoveWorkItemIds, changedBy, ct) is { } view
+            return await _grants.ChangePermissionsAsync(id, request.Permissions ?? new ActorPermissionsPatch(), request.AddWorkItemIds, request.RemoveWorkItemIds, changedBy, ct) is { } view
                 ? Ok(view)
                 : NotFound(new { error = "No grant has this id." });
         }

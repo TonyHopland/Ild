@@ -12,7 +12,7 @@ public enum ActorAction
     ChangeGlobalVariable,
     ChangeLoopTemplate,
 
-    /// <summary>The next four are acts on a work item: <c>actOnWorkItems</c> and the item's permission of the same name decide.</summary>
+    // The next four are acts on a work item: actOnWorkItems and the item's own permission decide.
     Edit,
     PrComment,
     IssueComment,

@@ -59,7 +59,7 @@ public class ChatSession : IHasUpdatedAt
     /// </summary>
     public ActorPermissions Permissions { get; set; } = ActorPermissions.ForNewChat();
 
-
+    /// <summary>The durable scratch directory the agent runs in (acts as the synthesized worktree).</summary>
     [Required]
     [MaxLength(1024)]
     public string ScratchPath { get; set; } = string.Empty;

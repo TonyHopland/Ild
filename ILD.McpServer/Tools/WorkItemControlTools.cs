@@ -5,7 +5,7 @@ namespace ILD.McpServer.Tools;
 
 /// <summary>
 /// The tools of an external-agent grant with control of work (ADR-0039): start a work item, queue it, reorder it, merge its pull request, pause, resume or stop its run and answer a
-/// human-feedback stop. They are offered to such a grant and to a chat at control level 2 or 3 (ADR-0042); the agent API refuses everyone else, and a chat at level 2 on any item beyond its own and its list.
+/// human-feedback stop. They are offered to such a grant and to a chat while the permission that decides each tool is not off (ADR-0050); the agent API acts, asks or refuses each call by that permission and the actor's scope.
 /// </summary>
 [McpServerToolType]
 [GrantControl]

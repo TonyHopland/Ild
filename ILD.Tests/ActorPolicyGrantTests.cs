@@ -146,11 +146,22 @@ public sealed class ActorPolicyGrantTests : IDisposable
     }
 
     [Fact]
-    public async Task A_revoked_and_deleted_grant_is_refused()
+    public async Task A_deleted_grant_is_refused()
     {
         var grant = await GrantAsync(p => p.CreateWorkItems = ActorPermissionState.Allow);
         await _db.Context.ExternalAgentGrants.Where(g => g.Id == grant.GrantId).ExecuteDeleteAsync(Ct);
 
         Assert.Equal(ActorDecisionKind.Refuse, (await Policy().DecideAsync(grant, ActorAction.CreateWorkItem)).Kind);
+    }
+
+    [Fact]
+    public void Each_control_tool_group_follows_the_permission_or_scope_that_decides_it()
+    {
+        Assert.Empty(ActorPermissions.AllOff().ToolGroups());
+        Assert.Equal(["merge"], new ActorPermissions { ActOnWorkItems = ActorPermissionState.Ask }.ToolGroups());
+        Assert.Equal(["control"], new ActorPermissions { ControlRuns = ActorPermissionState.Allow }.ToolGroups());
+        Assert.Equal(["answer"], new ActorPermissions { AnswerRuns = ActorPermissionState.Ask }.ToolGroups());
+        Assert.Equal(["follow"], new ActorPermissions { Scope = ActorScope.Selected }.ToolGroups());
+        Assert.Equal(["control", "answer", "merge"], ActorPermissions.ForNewChat().ToolGroups());
     }
 }

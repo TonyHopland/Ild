@@ -496,9 +496,9 @@ public class ChatControlRoutesTests(ChatControlRoutesTests.Host host) : IClassFi
         var token = TokenFor(chat);
         Assert.Equal(HttpStatusCode.Forbidden, (await CreateAsAgentAsync(token, "before")).StatusCode);
 
-        var put = await host.Operator.PutAsJsonAsync($"/api/v1/chat/{chat}/permissions", new { createWorkItems = "allow", controlRuns = "off" }, Ct);
+        var put = await host.Operator.PutAsJsonAsync($"/api/v1/chat/{chat}/settings", new { permissions = new { createWorkItems = "allow", controlRuns = "off" } }, Ct);
 
-        Assert.Equal(HttpStatusCode.OK, put.StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, put.StatusCode);
         var view = await ReadAsync(await host.Operator.GetAsync($"/api/v1/chat/{chat}/permissions", Ct));
         Assert.Equal("allow", view.GetProperty("permissions").GetProperty("createWorkItems").GetString());
         Assert.Equal("off", view.GetProperty("permissions").GetProperty("controlRuns").GetString());
@@ -515,7 +515,7 @@ public class ChatControlRoutesTests(ChatControlRoutesTests.Host host) : IClassFi
         var chat = await SeedChatAsync(ActorScope.Own);
 
         Assert.Equal(HttpStatusCode.NotFound, (await host.Operator.GetAsync($"/api/v1/chat/{chat}/permissions", Ct)).StatusCode);
-        Assert.Equal(HttpStatusCode.NotFound, (await host.Operator.PutAsJsonAsync($"/api/v1/chat/{chat}/permissions", new { scope = "all" }, Ct)).StatusCode);
-        Assert.Equal(HttpStatusCode.Forbidden, (await SendAsync(TokenFor(chat), HttpMethod.Put, $"/api/v1/chat/{chat}/permissions", new { scope = "all" })).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await host.Operator.PutAsJsonAsync($"/api/v1/chat/{chat}/settings", new { permissions = new { scope = "all" } }, Ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await SendAsync(TokenFor(chat), HttpMethod.Put, $"/api/v1/chat/{chat}/settings", new { permissions = new { scope = "all" } })).StatusCode);
     }
 }
