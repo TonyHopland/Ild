@@ -30,3 +30,4 @@ A chat has a control level and a controlled list; a grant has the scopes Read on
 
 - The grant dialog and chat settings become one component of the same fields.
 - Existing grants map as in ADR-0047, with one deliberate change of capability on the day of migration: a `Control` grant's direct merge (ADR-0039) now follows the item's `merge` permission, like every other actor's: `allow` merges behind the gate, `ask` (the default) creates a merge request. The migration does not write `merge = allow` for grants; an operator who wants the old behaviour sets it on the items. Nothing else changes.
+- A former `Control` grant loses its wider reads on migration: another item's conversation, preview, pull request review and attachments and every worktree are read by a grant for its own items only (ADR-0050, reads), so `all` widens what it may act on and ask for, never what it reads.

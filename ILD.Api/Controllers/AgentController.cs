@@ -81,11 +81,11 @@ namespace ILD.Api.Controllers;
 /// Crucially, this controller deliberately does NOT expose transitions
 /// (other than into the work queue) or link-pr. Agents are not
 /// allowed to move work items out of Backlog; that gate is human-only,
-/// with two exceptions that drive work: an external-agent grant at the Control level (ADR-0039) and a chat at control
-/// level 2 or 3 (ADR-0042) may start work items, queue them, reorder them within their status, answer human feedback,
-/// merge a pull request, and pause, resume or stop a run (stop is the operator's Abandon, which moves the item to
-/// Backlog). A chat at level 2 reaches only the items it created and the ones on its list; run agents never do. Neither a
-/// chat nor a grant may answer or resume a run halted on the AI step limit (ADR-0018).
+/// with one exception that drives work: an external-agent grant or a chat whose control, answer or act permission is allow
+/// (ADR-0050) may start work items, queue them, reorder them within their status, answer human feedback, merge a pull request,
+/// and pause, resume or stop a run (stop is the operator's Abandon, which moves the item to Backlog). With the permission on
+/// ask the call becomes a request a person decides; off refuses it; outside its scope an act is asked for. Run agents never
+/// do any of it. Neither a chat nor a grant may answer or resume a run halted on the AI step limit (ADR-0018).
 /// </summary>
 [ApiController]
 [Route("api/v1/agent")]
@@ -223,11 +223,11 @@ public class AgentController : ControllerBase, IAsyncActionFilter
                     "GET repositories, GET loop-templates, GET loop-runs, GET global-variables",
                     "POST global-variables/requests, POST loop-templates/requests, POST workitems/{id}/human-input-requests (a human decides)",
                     "GET loop-runs/{id}[?fullText=true] (a run's path, feedback and pull request; fullText=true returns feedback texts uncut; the pull request carries ci, headSha and failedChecks with their checkId)",
-                    "Control level reads any item; other levels only items this grant created (the worktree reads are refused below Control): GET workitems/{id}?includeConversation=true, GET workitems/{id}/pr-review, GET workitems/{id}/ci-log?checkId=[&pattern=&regex=&context=|&aroundLine=], GET workitems/{id}/worktree/status, /diff, /file, /search, /log, /commits/{sha}",
-                    "Control level only: POST workitems/{id}/start (starts a Ready item, any item), POST workitems/{id}/queue (moves an item into the work queue), POST workitems/{id}/reorder (places an item above or below another; any item, same status)",
-                    "Control level only: POST workitems/{id}/human-feedback/input, /respond, /reject, /edge (answer a human-feedback stop; body {runId, input}, /edge also {name}; any item; your answers never refill the run's AI step budget, so a run only you answer parks on \"Max AI Steps Reached\" at the limit, a stop only the operator can continue)",
-                    "Control level only: POST workitems/{id}/pr/merge (merges the pull request of an item parked on its PR node; optional body {deleteBranch}, default true; any item; refused with 409 and the reason unless CI passed, with no changes requested or conflict; returns {workItem, branchDeleted, warning})",
-                    "Control level only: POST workitems/{id}/runs/pause, /runs/resume, /runs/stop (body {runId}, the item's current run; any item; returns the work item; 409 when runId is not the current run, the run has ended, it is already paused, or (resume) is not paused or waits for a human answer, or the run reached the AI step limit). Stop is the operator's Abandon: the item goes back to Backlog, the run ends but is kept, its worktree, local branch and AI session data are removed unless the run is pinned, and the remote branch and pull request stay",
+                    "Only items this grant created (no grant reads a worktree): GET workitems/{id}?includeConversation=true, GET workitems/{id}/pr-review, GET workitems/{id}/ci-log?checkId=[&pattern=&regex=&context=|&aroundLine=], GET workitems/{id}/worktree/status, /diff, /file, /search, /log, /commits/{sha}",
+                    "Control runs permission: POST workitems/{id}/start (starts a Ready item, any item), POST workitems/{id}/queue (moves an item into the work queue), POST workitems/{id}/reorder (places an item above or below another; any item, same status)",
+                    "Answer runs permission: POST workitems/{id}/human-feedback/input, /respond, /reject, /edge (answer a human-feedback stop; body {runId, input}, /edge also {name}; any item; your answers never refill the run's AI step budget, so a run only you answer parks on \"Max AI Steps Reached\" at the limit, a stop only the operator can continue)",
+                    "Act on work items permission, and the item's own merge permission: POST workitems/{id}/pr/merge (merges the pull request of an item parked on its PR node; optional body {deleteBranch}, default true; any item; refused with 409 and the reason unless CI passed, with no changes requested or conflict; returns {workItem, branchDeleted, warning})",
+                    "Control runs permission: POST workitems/{id}/runs/pause, /runs/resume, /runs/stop (body {runId}, the item's current run; any item; returns the work item; 409 when runId is not the current run, the run has ended, it is already paused, or (resume) is not paused or waits for a human answer, or the run reached the AI step limit). Stop is the operator's Abandon: the item goes back to Backlog, the run ends but is kept, its worktree, local branch and AI session data are removed unless the run is pinned, and the remote branch and pull request stay",
                 },
             },
             requestFields = new
@@ -249,9 +249,9 @@ public class AgentController : ControllerBase, IAsyncActionFilter
             {
                 "You are your own session: you edit and delete only the work items you created. Everything else is changed by asking, and a human approves or rejects each request.",
                 "You have no loop run or chat: loop variables, the current loop and chat clones are not available. Transitions other than into the work queue, the move to Backlog that stopping a run makes, and linking a pull request stay with the operator.",
-                "There are three levels. Read only: reads, nothing else. Read, create and propose: also creates and edits work items of your own and proposes. Control of work: also starts any work item, queues it, reorders it, answers human-feedback stops and merges a green pull request, and pauses, resumes and stops a run, so you can drive an item from Backlog to done. It also reads, for any item, what it steers: the worktree, the latest run's conversation, the pull request review and the CI log. A request above your level answers 403.",
+                "The operator gives you six permissions, each off, ask or allow: act on work items, create work items, control runs, answer runs, change global variables and change loop templates, and a scope of own, selected or all work items. Off refuses with 403 and asks for nothing. Ask makes your call a request a person decides (202 or 201 with the request id). Allow acts at once. A work item outside your scope is asked for instead of acted on. A change holds from your next call. Reads of other items' conversation, pull request review, CI log, preview and worktree stay with the operator: you read those of the items you created.",
                 "Order: priority is the item's place in the board order and the lowest priority runs first; the scheduler starts the top-most Ready item. GET workitems?orderBy=priority returns items in that run order. Queueing keeps an item's place and a new item lands above every other one, so items queued in creation order run newest first; use reorder to set the order.",
-                "A grant that can start, queue, reorder, answer, merge and stop acts on any work item, not only its own, and its starts, queue moves, answers, merges and stops appear in the item's history under this grant's name. A reorder is not a history entry; it is only audited in the grant's activity. A pause or resume is not in the item's history either: it is an event of the run, under the grant's name, and in the grant's activity.",
+                "A grant allowed to control runs, answer and merge acts on any work item inside its scope, and its starts, queue moves, answers, merges and stops appear in the item's history under this grant's name. A reorder is not a history entry; it is only audited in the grant's activity. A pause or resume is not in the item's history either: it is an event of the run, under the grant's name, and in the grant's activity.",
                 "Every request is audited under the grant, and each grant has a request budget per minute (429 when it is spent).",
             },
         });

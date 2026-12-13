@@ -486,4 +486,36 @@ public class ChatControlRoutesTests(ChatControlRoutesTests.Host host) : IClassFi
         Assert.Equal(HttpStatusCode.NoContent, (await host.Operator.DeleteAsync($"/api/v1/chat/{chat}/follows/{listed}", Ct)).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await host.Operator.DeleteAsync($"/api/v1/chat/{chat}/follows/{listed}", Ct)).StatusCode);
     }
+
+    // ── the operator's permissions API ───────────────────────────────────────
+
+    [Fact]
+    public async Task A_permission_change_is_read_back_written_to_the_setting_log_and_holds_for_the_same_token()
+    {
+        var chat = await SeedChatNotAllowedToCreateAsync(ActorScope.Own);
+        var token = TokenFor(chat);
+        Assert.Equal(HttpStatusCode.Forbidden, (await CreateAsAgentAsync(token, "before")).StatusCode);
+
+        var put = await host.Operator.PutAsJsonAsync($"/api/v1/chat/{chat}/permissions", new { createWorkItems = "allow", controlRuns = "off" }, Ct);
+
+        Assert.Equal(HttpStatusCode.OK, put.StatusCode);
+        var view = await ReadAsync(await host.Operator.GetAsync($"/api/v1/chat/{chat}/permissions", Ct));
+        Assert.Equal("allow", view.GetProperty("permissions").GetProperty("createWorkItems").GetString());
+        Assert.Equal("off", view.GetProperty("permissions").GetProperty("controlRuns").GetString());
+        Assert.Equal(HttpStatusCode.Created, (await CreateAsAgentAsync(token, $"after {Guid.NewGuid():N}")).StatusCode);
+        using var scope = host.Factory.Services.CreateScope();
+        var lines = await scope.ServiceProvider.GetRequiredService<AppDbContext>().ChatSettingChanges.Where(c => c.ChatSessionId == chat).Select(c => c.Setting).ToListAsync(Ct);
+        Assert.Contains("Create work items", lines);
+        Assert.Contains("Control runs", lines);
+    }
+
+    [Fact]
+    public async Task Only_the_owner_reads_or_changes_a_chats_permissions()
+    {
+        var chat = await SeedChatAsync(ActorScope.Own);
+
+        Assert.Equal(HttpStatusCode.NotFound, (await host.Operator.GetAsync($"/api/v1/chat/{chat}/permissions", Ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await host.Operator.PutAsJsonAsync($"/api/v1/chat/{chat}/permissions", new { scope = "all" }, Ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await SendAsync(TokenFor(chat), HttpMethod.Put, $"/api/v1/chat/{chat}/permissions", new { scope = "all" })).StatusCode);
+    }
 }

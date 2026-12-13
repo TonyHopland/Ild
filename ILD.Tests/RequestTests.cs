@@ -490,4 +490,66 @@ public sealed class RequestTests : IDisposable
         Assert.Single(await _store.ListAsync(new RequestQuery(Item, State: RequestStates.Pending), Ct));
         _tracker.Verify(t => t.CommentAsync(It.IsAny<Guid?>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Once);
     }
+
+    // ---- the two kinds an actor's Ask makes: create a work item, control a run ----
+
+    [Fact]
+    public async Task Approving_a_create_request_creates_the_work_item_in_the_backlog_for_the_one_who_asked()
+    {
+        var repository = Guid.NewGuid();
+        var chat = Guid.NewGuid();
+        var created = (await AskAsync(RequestKinds.CreateWorkItem,
+            new RequestPayloads.CreateWorkItem("Fix it", "Details", repository, ["bug"], null, null, null, false, null).ToJson(), RequesterKinds.Chat, chat, workItem: Item)).Request!;
+        _manager.Setup(m => m.CreateWorkItemAsync(It.IsAny<WorkItemActor>(), "Fix it", "Details", repository, null, true, It.IsAny<IEnumerable<string>?>(),
+            chat, null, null, null, false, null, null)).ReturnsAsync("WI-9");
+
+        var decision = await _service.ApproveAsync(created.Id, TestActors.Human, Ct);
+
+        Assert.Equal(RequestDecisionOutcome.Approved, decision.Outcome);
+        Assert.Equal("Created work item WI-9", decision.Request!.Outcome);
+    }
+
+    [Fact]
+    public async Task Approving_a_queue_request_moves_the_work_item_into_the_queue_as_the_person()
+    {
+        var created = (await AskAsync(RequestKinds.ControlRun, new RequestPayloads.ControlRun(RequestPayloads.ControlRunActions.Queue, null, null, null).ToJson(), RequesterKinds.Grant)).Request!;
+        _manager.Setup(m => m.MoveAsync(It.IsAny<WorkItemActor>(), Item, RemoteWorkItemStatus.WorkQueue)).ReturnsAsync(true);
+
+        var decision = await _service.ApproveAsync(created.Id, TestActors.Human, Ct);
+
+        Assert.Equal(RequestDecisionOutcome.Approved, decision.Outcome);
+        _manager.Verify(m => m.MoveAsync(It.Is<WorkItemActor>(a => a.Username == TestActors.Human.Username), Item, RemoteWorkItemStatus.WorkQueue), Times.Once);
+    }
+
+    [Fact]
+    public async Task Approving_a_start_request_starts_the_work_item_through_run_control()
+    {
+        var runControl = new Mock<IRunControl>();
+        runControl.Setup(r => r.StartAsync(It.IsAny<WorkItemActor>(), Item, It.IsAny<CancellationToken>())).ReturnsAsync(RunControlOutcome.Done);
+        var services = new ServiceCollection().AddSingleton(runControl.Object).BuildServiceProvider();
+        var service = new RequestService(
+            _store, _events, _manager.Object, _tracker.Object, new Mock<IGlobalVariableStore>().Object, new Mock<ILoopTemplateManager>().Object, new Mock<ILoopRunStore>().Object, services: services);
+        var created = (await AskAsync(RequestKinds.ControlRun, new RequestPayloads.ControlRun(RequestPayloads.ControlRunActions.Start, null, null, null).ToJson(), RequesterKinds.Chat)).Request!;
+
+        var decision = await service.ApproveAsync(created.Id, TestActors.Human, Ct);
+
+        Assert.Equal(RequestDecisionOutcome.Approved, decision.Outcome);
+        runControl.Verify(r => r.StartAsync(It.IsAny<WorkItemActor>(), Item, It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task A_control_request_the_run_refuses_is_approved_with_the_reason_as_its_outcome()
+    {
+        var runControl = new Mock<IRunControl>();
+        runControl.Setup(r => r.StartAsync(It.IsAny<WorkItemActor>(), Item, It.IsAny<CancellationToken>())).ReturnsAsync(RunControlOutcome.Refused("Not ready."));
+        var services = new ServiceCollection().AddSingleton(runControl.Object).BuildServiceProvider();
+        var service = new RequestService(
+            _store, _events, _manager.Object, _tracker.Object, new Mock<IGlobalVariableStore>().Object, new Mock<ILoopTemplateManager>().Object, new Mock<ILoopRunStore>().Object, services: services);
+        var created = (await AskAsync(RequestKinds.ControlRun, new RequestPayloads.ControlRun(RequestPayloads.ControlRunActions.Start, null, null, null).ToJson(), RequesterKinds.Chat)).Request!;
+
+        var decision = await service.ApproveAsync(created.Id, TestActors.Human, Ct);
+
+        Assert.NotEqual(RequestDecisionOutcome.Approved, decision.Outcome);
+        Assert.Contains("Not ready.", decision.Request?.Outcome ?? decision.Error ?? string.Empty);
+    }
 }
