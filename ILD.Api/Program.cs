@@ -135,6 +135,8 @@ try
         {
             o.JsonSerializerOptions.ReferenceHandler = System.Text.Json.Serialization.ReferenceHandler.IgnoreCycles;
             o.JsonSerializerOptions.PropertyNamingPolicy = System.Text.Json.JsonNamingPolicy.CamelCase;
+            // Before the general enum converter: a converter listed here outranks the one named on the enum, and a permission state is "ask" or "allow".
+            o.JsonSerializerOptions.Converters.Add(new ILD.Core.Services.Remote.RemoteWorkItemPermissionStateConverter());
             o.JsonSerializerOptions.Converters.Add(new System.Text.Json.Serialization.JsonStringEnumConverter());
         });
 
