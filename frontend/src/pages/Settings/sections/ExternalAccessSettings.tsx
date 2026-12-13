@@ -153,7 +153,7 @@ function GrantPermissionsForm({
   selectedNote?: string;
 }) {
   return (
-    <div className="external-grant-permissions">
+    <div>
       <div className="external-access-actions" role="group" aria-label="Presets">
         {GRANT_PRESETS.map((preset) => (
           <button
@@ -493,6 +493,9 @@ export default function ExternalAccessSettings() {
       const created = await externalGrantService.create(name.trim(), lifetime, permissions);
       setIssued(created);
       setName("");
+      setError(null);
+      await refresh();
+      let listSaved = true;
       if (permissions.scope === "selected" && selectedItems.length > 0) {
         try {
           await externalGrantService.setPermissions(
@@ -501,15 +504,16 @@ export default function ExternalAccessSettings() {
             selectedItems.map((i) => i.workItemId),
           );
         } catch (err) {
+          listSaved = false;
           setError(
             errorMessage(err, "The access was created, but its selected list was not saved."),
           );
         }
       }
-      setPermissions(GRANT_PERMISSIONS);
-      setSelectedItems([]);
-      setError(null);
-      await refresh();
+      if (listSaved) {
+        setPermissions(GRANT_PERMISSIONS);
+        setSelectedItems([]);
+      }
     } catch (err) {
       setError(errorMessage(err, "Failed to create the access."));
     } finally {

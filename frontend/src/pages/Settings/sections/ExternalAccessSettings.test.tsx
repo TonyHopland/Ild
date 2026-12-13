@@ -173,6 +173,31 @@ describe("Share access with an AI", () => {
     expect(setPermissions).toHaveBeenCalledWith("g9", {}, ["WI-7"]);
   });
 
+  test("says so, and keeps the picked list, when the new grant's selected list could not be saved", async () => {
+    vi.spyOn(workItemService, "getPage").mockResolvedValue({
+      items: [{ id: "WI-7", title: "Fix login", status: WorkItemStatus.Ready } as WorkItem],
+      total: 1,
+    });
+    vi.spyOn(externalGrantService, "create").mockResolvedValue({
+      grant: grant({ id: "g9", name: "Lister" }),
+      token: "ildg_list",
+    });
+    vi.spyOn(externalGrantService, "setPermissions").mockRejectedValue(new Error("list refused"));
+    renderPage();
+
+    fireEvent.click(within(group("Scope")).getByLabelText("Selected"));
+    fireEvent.change(screen.getByLabelText("Search work items to add"), {
+      target: { value: "login" },
+    });
+    fireEvent.click(await screen.findByRole("button", { name: /WI-7/ }));
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Lister" } });
+    fireEvent.click(screen.getByRole("button", { name: "Create access" }));
+
+    await screen.findByText("Access for Lister");
+    expect(await screen.findByText("list refused")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Remove WI-7 from the list" })).toBeTruthy();
+  });
+
   test("says in a few words what a grant may do on its row", async () => {
     vi.spyOn(externalGrantService, "list").mockResolvedValue([
       grant({ permissions: drivesWork }),

@@ -16,7 +16,8 @@ export function buildAccessInstructions(access: {
 }): string {
   const { baseUrl, token, expiresAt, permissions } = access;
   const everyOff = ACTOR_PERMISSIONS.every((p) => permissions[p.key] === "off");
-  const controls = permissions.controlRuns !== "off" || permissions.answerRuns !== "off";
+  const controls = permissions.controlRuns !== "off";
+  const answers = permissions.answerRuns !== "off";
   return [
     `You have temporary access to ILD, a coding-agent orchestrator, until ${new Date(expiresAt).toISOString()}.`,
     `Base URL: ${baseUrl}`,
@@ -30,8 +31,11 @@ export function buildAccessInstructions(access: {
       ? "This access is read-only: you can read but not create work items or ask for changes."
       : "You can read every work item and the backlog. What you may do beyond that follows your permissions: with one set to allow you act, with ask you create a request a person decides, with off you are refused.",
     controls
-      ? "Control: you can start, queue or reorder work items (reordering keeps its status; the lowest priority runs first), answer human-feedback stops (give input, respond, reject, pick an edge), ask to merge the pull request of a work item parked on its PR node (merge_pull_request, which merges at once only where the work item's Merge permission is Allow, once CI has passed), and pause (pause_run), resume (resume_run) or stop (stop_run) the current run of a work item by its run id; stop undoes a start: the item goes back to Backlog and the run's worktree, local branch and AI session data are removed (the remote branch and pull request stay). Your answers never refill the AI step budget: a run stopped at the AI step limit (Max AI Steps Reached) cannot be answered or resumed by you, only by the operator. Other status changes stay with the operator."
-      : "You cannot start work yourself; starting, queuing, reordering and answering are for the operator.",
+      ? "Control: you can start, queue or reorder work items (reordering keeps its status; the lowest priority runs first), ask to merge the pull request of a work item parked on its PR node (merge_pull_request, which merges at once only where the work item's Merge permission is Allow, once CI has passed), and pause (pause_run), resume (resume_run) or stop (stop_run) the current run of a work item by its run id; stop undoes a start: the item goes back to Backlog and the run's worktree, local branch and AI session data are removed (the remote branch and pull request stay). Other status changes stay with the operator."
+      : "You cannot start, queue, reorder, pause, resume or stop work yourself; those are for the operator.",
+    answers
+      ? "Answering: you can answer human-feedback stops (give input, respond, reject, pick an edge). Your answers never refill the AI step budget: a run stopped at the AI step limit (Max AI Steps Reached) cannot be answered or resumed by you, only by the operator."
+      : "You cannot answer human-feedback stops yourself; answering is for the operator.",
     "To wait for work items to change instead of polling, use wait_for_workitem_changes (REST: GET workitems/changes).",
     "Never put the token in a URL.",
   ].join("\n");

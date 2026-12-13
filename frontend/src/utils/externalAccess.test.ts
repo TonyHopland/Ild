@@ -52,13 +52,32 @@ describe("buildAccessInstructions", () => {
     expect(buildAccessInstructions({ ...access, permissions: drivesWork })).toContain(
       "start, queue or reorder work items",
     );
-    expect(buildAccessInstructions(access)).toContain("cannot start work yourself");
+    expect(buildAccessInstructions(access)).toContain("cannot start, queue, reorder");
   });
 
   test("says the answers of a grant that controls runs never refill the AI step budget", () => {
     const control = buildAccessInstructions({ ...access, permissions: drivesWork });
     expect(control).toContain("AI step limit");
     expect(buildAccessInstructions(access)).not.toContain("AI step limit");
+  });
+
+  test("describes control and answering separately, each from its own permission", () => {
+    const controlOnly = buildAccessInstructions({
+      ...access,
+      permissions: { ...GRANT_PERMISSIONS, controlRuns: "allow" },
+    });
+    expect(controlOnly).toContain("start, queue or reorder work items");
+    expect(controlOnly).toContain("cannot answer human-feedback stops");
+    expect(controlOnly).not.toContain("AI step limit");
+
+    const answerOnly = buildAccessInstructions({
+      ...access,
+      permissions: { ...GRANT_PERMISSIONS, answerRuns: "allow" },
+    });
+    expect(answerOnly).toContain("cannot start, queue, reorder");
+    expect(answerOnly).not.toContain("start, queue or reorder work items");
+    expect(answerOnly).toContain("answer human-feedback stops (give input");
+    expect(answerOnly).toContain("AI step limit");
   });
 
   test("tells every grant how a tool answers and where to read its permissions", () => {

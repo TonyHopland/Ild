@@ -108,11 +108,8 @@ export const GRANT_PERMISSIONS: ActorPermissions = permissions("off", "off", "of
 
 /** The presets the grant form offers; each only fills in the panel. */
 export const GRANT_PRESETS: { label: string; permissions: ActorPermissions }[] = [
-  { label: "Read only", permissions: permissions("off", "off", "off", "own") },
-  {
-    label: "Drive work",
-    permissions: { ...permissions("allow", "allow", "ask", "own") },
-  },
+  { label: "Read only", permissions: GRANT_PERMISSIONS },
+  { label: "Drive work", permissions: permissions("allow", "allow", "ask", "own") },
 ];
 
 const SCOPE_WORDS: Record<ActorScope, string> = {
