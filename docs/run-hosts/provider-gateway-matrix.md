@@ -8,16 +8,16 @@ Everything below was run live in the agent pod on 2026-11-06. No ILD code change
 
 **There is no blocker.** Every adapter and login type has a working path. None needs the read-only-copy fallback to function, but two rows need a gateway that does more than swap a header (see "What the gateway has to be").
 
-| Provider (CLI version)         | Login                | Result                                                                           | How the CLI is pointed at the gateway                                                                                                                     |
-| ------------------------------ | -------------------- | -------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Claude Code 2.1.318            | Subscription (OAuth) | **Gateway works**                                                                | `ANTHROPIC_BASE_URL` + placeholder `CLAUDE_CODE_OAUTH_TOKEN`                                                                                              |
-| Claude Code 2.1.318            | API key              | **Gateway works**                                                                | `ANTHROPIC_BASE_URL` + placeholder `ANTHROPIC_API_KEY`                                                                                                    |
-| Codex 0.167.0                  | ChatGPT subscription | **Gateway works**, with a custom `model_providers` entry                         | `-c chatgpt_base_url=…` + `-c model_providers.<id>={…}` + placeholder `auth.json`                                                                         |
-| Codex 0.167.0                  | API key              | **Gateway works**                                                                | `model_providers.<id>` with `base_url` + `env_key`, placeholder `OPENAI_API_KEY`                                                                          |
-| Copilot 1.0.105                | GitHub login         | **Gateway works**, but HTTPS-only and the gateway must rewrite one JSON response | `GH_HOST=<ILD's run-facing host:HTTPS port>` + placeholder `COPILOT_GITHUB_TOKEN` + `NODE_EXTRA_CA_CERTS` (a copy of the certificate staged into the run) |
-| OpenCode 1.19.5                | Base URL + key       | **Gateway works**                                                                | `provider.<id>.options.baseURL` / `apiKey` (what the adapter already writes)                                                                              |
-| Pi 1.5.0                       | Base URL + key       | **Gateway works**                                                                | `models.json` `baseUrl` / `apiKey` (what the adapter already writes)                                                                                      |
-| Antigravity CLI (`agy`) 1.5.16 | Gemini API key       | **Gateway works** (checked against a fake upstream, see its row)                 | `AGY_LLM_GATEWAY_URL` + placeholder `AGY_LLM_GATEWAY_API_KEY`                                                                                             |
+| Provider (CLI version) | Login | Result | How the CLI is pointed at the gateway |
+|---|---|---|---|
+| Claude Code 2.1.318 | Subscription (OAuth) | **Gateway works** | `ANTHROPIC_BASE_URL` + placeholder `CLAUDE_CODE_OAUTH_TOKEN` |
+| Claude Code 2.1.318 | API key | **Gateway works** | `ANTHROPIC_BASE_URL` + placeholder `ANTHROPIC_API_KEY` |
+| Codex 0.167.0 | ChatGPT subscription | **Gateway works**, with a custom `model_providers` entry | `-c chatgpt_base_url=…` + `-c model_providers.<id>={…}` + placeholder `auth.json` |
+| Codex 0.167.0 | API key | **Gateway works** | `model_providers.<id>` with `base_url` + `env_key`, placeholder `OPENAI_API_KEY` |
+| Copilot 1.0.105 | GitHub login | **Gateway works**, but HTTPS-only and the gateway must rewrite one JSON response | `GH_HOST=<ILD's run-facing host:HTTPS port>` + placeholder `COPILOT_GITHUB_TOKEN` + `NODE_EXTRA_CA_CERTS` (a copy of the certificate staged into the run) |
+| OpenCode 1.19.5 | Base URL + key | **Gateway works** | `provider.<id>.options.baseURL` / `apiKey` (what the adapter already writes) |
+| Pi 1.5.0 | Base URL + key | **Gateway works** | `models.json` `baseUrl` / `apiKey` (what the adapter already writes) |
+| Antigravity CLI (`agy`) 1.5.16 | Gemini API key | **Gateway works** (checked against a fake upstream, see its row) | `AGY_LLM_GATEWAY_URL` + placeholder `AGY_LLM_GATEWAY_API_KEY` |
 
 What the adapters expose today: `ClaudeCodeAdapter`, `CodexAdapter` and `CopilotAdapter` are subscription-only and ignore `AiProvider.BaseUrl` and `ApiKey`. The two "API key" rows for Claude and Codex show what the CLIs can do, not what ILD configures now. OpenCode and Pi already take a base URL and key from the provider.
 
@@ -32,7 +32,7 @@ What the adapters expose today: `ClaudeCodeAdapter`, `CodexAdapter` and `Copilot
 ## Method
 
 - **Relay**: about 100 lines of Node on `127.0.0.1`. It logs method, path, which auth header arrived and whether it held the placeholder, request flags (`stream`, tool count), response status, content type and chunk count. It then replaces the placeholder with the real value in `Authorization`, `x-api-key` or `api-key`, forwards upstream through the pod egress proxy and streams the response back. Tokens are redacted from every log line.
-- **Real credentials**: only the _access_ token of the shared Claude, Codex and Copilot logins was used, read by the relay. Refresh tokens were never sent or used. Each CLI ran with a scratch `HOME` and `CLAUDE_CONFIG_DIR` / `CODEX_HOME` / `COPILOT_HOME` / `PI_CODING_AGENT_DIR` that held only placeholders. The shared `.agent-config` was not written.
+- **Real credentials**: only the *access* token of the shared Claude, Codex and Copilot logins was used, read by the relay. Refresh tokens were never sent or used. Each CLI ran with a scratch `HOME` and `CLAUDE_CONFIG_DIR` / `CODEX_HOME` / `COPILOT_HOME` / `PI_CODING_AGENT_DIR` that held only placeholders. The shared `.agent-config` was not written.
 - **Keyed API rows** (no real Anthropic or OpenAI key exists for agents): a fake upstream accepted only one made-up key (`401` otherwise) and proxied to LM Studio (`qwen3.8-27b`). The chain was CLI → relay (swap) → fake upstream (checks the key) → LM Studio. The Claude API-key row used the real subscription token as the "real" credential: the relay swapped the `x-api-key` placeholder for `Authorization: Bearer` plus `anthropic-beta: oauth-2025-04-20` to reach `api.anthropic.com`. That proves the swap and streaming, not Anthropic's key-auth server.
 - **Stray hosts**: the CLI's `HTTPS_PROXY` pointed at a logging shim that records `CONNECT` targets and chains to the pod proxy. Then `HTTPS_PROXY` was pointed at a dead port to prove the run works with every direct host blocked.
 - **Each row**: one plain prompt, then an agent turn that reads `note.txt`, runs `echo gateway-ok > out.txt` and reports. The file was checked afterwards.
@@ -103,7 +103,7 @@ CLI output: `PONG`, then the tool turn ran `cat note.txt` and `echo gateway-ok >
 
 Caveats:
 
-- `chatgpt_base_url` alone is not enough. The model list and responses use the _provider's_ `base_url`: with only `chatgpt_base_url`, `GET https://chatgpt.com/backend-api/codex/models` went **direct** with the placeholder and got `401 Could not parse your authentication token`. The custom `model_providers` entry with `requires_openai_auth=true` makes Codex reuse the ChatGPT login against the gateway.
+- `chatgpt_base_url` alone is not enough. The model list and responses use the *provider's* `base_url`: with only `chatgpt_base_url`, `GET https://chatgpt.com/backend-api/codex/models` went **direct** with the placeholder and got `401 Could not parse your authentication token`. The custom `model_providers` entry with `requires_openai_auth=true` makes Codex reuse the ChatGPT login against the gateway.
 - **WebSocket**: with the built-in provider (`-c openai_base_url=…/codex` instead of the custom entry) Codex issued `GET /codex/responses` as a WebSocket upgrade. The plain relay hung until Codex printed "Falling back from WebSockets to HTTPS transport". Use `supports_websockets=false`, or make the gateway proxy upgrades.
 - **Refresh**: the access token lasts about 10 days and Codex tries to refresh once `last_refresh` is old (the 2026-10-01 test below triggered it; the exact threshold was not measured). With a placeholder `auth.json` whose `last_refresh` was backdated to 2026-10-01, the CLI tried `CONNECT auth.openai.com:443` **directly** four times, logged `Failed to refresh token: Your access token could not be refreshed`, and **still completed the turn** through the gateway. The binary also names `CODEX_REFRESH_TOKEN_URL_OVERRIDE`, which would let the gateway handle refresh. I did not exercise it.
 - **Extra hosts, no credential**: `ab.chatgpt.com` (feature flags) and `*.oaiusercontent.com` (plugin assets). Both can be blocked.
@@ -173,7 +173,7 @@ relay:    POST /v1/chat/completions  Bearer <PLACEHOLDER>  stream=true  tools=10
 upstream: keyOk=true on all three
 ```
 
-CLI output: `tool_use read` (`note.txt`), `tool_use bash` (`echo gateway-ok4 > out.txt`), final `text` `note.txt said: …`; `out.txt` held `gateway-ok4`. A raw non-streaming `POST /v1/chat/completions` (`stream:false`) through the relay also returned `200`.
+CLI output: `tool_use read` (`note.txt`), `tool_use bash` (`echo gateway-ok4 > out.txt`), final `text` ``note.txt said: …``; `out.txt` held `gateway-ok4`. A raw non-streaming `POST /v1/chat/completions` (`stream:false`) through the relay also returned `200`.
 
 Caveat: hosts seen with the proxy logger were `models.opencode.ai` (model catalog, no credential) and `registry.npmjs.org` (a fresh scratch home installs `@ai-sdk/openai-compatible` on first use). A run host needs the package preinstalled or the registry allowed. There is no refresh because there is no OAuth.
 
@@ -225,13 +225,13 @@ POST /gateway/google/v1beta/models/<model>:streamGenerateContent?alt=sse   Beare
 
 No row requires it to work, so each login's gateway path is the recommended one. Where a copy is wanted anyway (for example a CLI that stays unconfigured), these are the findings that bear on it:
 
-| Login               | Copy contents                                             | Concern                                                                                                                                                                                                                                        |
-| ------------------- | --------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Claude subscription | `CLAUDE_CODE_OAUTH_TOKEN` = current **access** token only | Safe: no refresh token leaves ILD, and the env form never refreshes (verified). Expires within hours, so the copy must be re-minted per run, or use a `setup-token` token.                                                                     |
-| Claude subscription | `.credentials.json` with the refresh token                | Risky: the CLI refreshes direct to `platform.claude.com` when expired and would rotate the refresh token without being able to write it back. Not tested live because it could invalidate the shared login. Avoid.                             |
-| Codex ChatGPT       | `auth.json` with the refresh token                        | Same rotation risk once `last_refresh` is old. A run copy with a fresh `last_refresh` and no useful refresh token behaves like the placeholder case above (refresh fails, the turn continues until the access token expires at about 10 days). |
-| Copilot             | `COPILOT_GITHUB_TOKEN` = the `gho_` token                 | No refresh. The token is long-lived and fully readable by the agent.                                                                                                                                                                           |
-| OpenCode, Pi        | provider `ApiKey`                                         | Static key; only the gateway keeps it out of the run.                                                                                                                                                                                          |
+| Login | Copy contents | Concern |
+|---|---|---|
+| Claude subscription | `CLAUDE_CODE_OAUTH_TOKEN` = current **access** token only | Safe: no refresh token leaves ILD, and the env form never refreshes (verified). Expires within hours, so the copy must be re-minted per run, or use a `setup-token` token. |
+| Claude subscription | `.credentials.json` with the refresh token | Risky: the CLI refreshes direct to `platform.claude.com` when expired and would rotate the refresh token without being able to write it back. Not tested live because it could invalidate the shared login. Avoid. |
+| Codex ChatGPT | `auth.json` with the refresh token | Same rotation risk once `last_refresh` is old. A run copy with a fresh `last_refresh` and no useful refresh token behaves like the placeholder case above (refresh fails, the turn continues until the access token expires at about 10 days). |
+| Copilot | `COPILOT_GITHUB_TOKEN` = the `gho_` token | No refresh. The token is long-lived and fully readable by the agent. |
+| OpenCode, Pi | provider `ApiKey` | Static key; only the gateway keeps it out of the run. |
 
 ## Reproducing
 

@@ -2,6 +2,7 @@
 
 > **Amended by [ADR-0048](0048-every-ask-is-one-request.md) (2026-12-12):** under `prComments = ask` the queued pull request writes become requests; the queue stays only for `allow`. Opening a PR is gated by `openPr` ([ADR-0047](0047-work-item-and-actor-permissions-are-ask-or-allow.md)).
 
+
 Creating a pull request, pushing the branch, waiting for merge/rejection webhooks, and routing on the outcome are modelled as a first-class **PR node** in the loop graph rather than baked into the engine as automatic end-of-run behavior. Making it explicit lets a template decide _whether_, _where_, and _how many times_ PR interaction happens — some work items never open a PR, others loop through review repeatedly — and keeps the engine agnostic about git-hosting concerns. A reader expecting the engine to "just open a PR when the run finishes" should know this was rejected in favour of graph control.
 
 ## Consequences

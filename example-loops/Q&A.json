@@ -23,7 +23,11 @@
       "config": {
         "prompt": "{{Node.Input}}",
         "useSession": true,
-        "toolAllowlist": ["read", "execute", "ild"],
+        "toolAllowlist": [
+          "read",
+          "execute",
+          "ild"
+        ],
         "sessionPlaceholder": "Q&A",
         "__pos": {
           "x": -270.5,

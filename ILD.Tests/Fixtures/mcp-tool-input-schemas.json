@@ -11,7 +11,10 @@
         "type": "string"
       }
     },
-    "required": ["workItemId", "dependsOnWorkItemId"]
+    "required": [
+      "workItemId",
+      "dependsOnWorkItemId"
+    ]
   },
   "clone_repository": {
     "type": "object",
@@ -22,11 +25,16 @@
       },
       "branch": {
         "description": "Branch to clone or switch to. Omit for the repository's default branch.",
-        "type": ["string", "null"],
+        "type": [
+          "string",
+          "null"
+        ],
         "default": null
       }
     },
-    "required": ["repositoryId"]
+    "required": [
+      "repositoryId"
+    ]
   },
   "close_pr_review_item": {
     "type": "object",
@@ -45,7 +53,10 @@
         "default": false
       }
     },
-    "required": ["workItemId", "commentId"]
+    "required": [
+      "workItemId",
+      "commentId"
+    ]
   },
   "comment_on_pr": {
     "type": "object",
@@ -59,7 +70,10 @@
         "type": "string"
       }
     },
-    "required": ["workItemId", "body"]
+    "required": [
+      "workItemId",
+      "body"
+    ]
   },
   "create_workitem": {
     "type": "object",
@@ -79,47 +93,77 @@
       },
       "dependencies": {
         "description": "Optional list of WorkItem GUIDs this item depends on.",
-        "type": ["array", "null"],
+        "type": [
+          "array",
+          "null"
+        ],
         "items": {
-          "type": ["string", "null"]
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "default": null
       },
       "createdByLoopRunId": {
         "description": "Optional originating LoopRun GUID. Defaults to the ILD_LOOP_RUN_ID env var.",
-        "type": ["string", "null"],
+        "type": [
+          "string",
+          "null"
+        ],
         "default": null
       },
       "tags": {
         "description": "Optional list of tags. Each tag determines which loop template executes the work item — a tag must match a loop template name on the ILD instance.",
-        "type": ["array", "null"],
+        "type": [
+          "array",
+          "null"
+        ],
         "items": {
-          "type": ["string", "null"]
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "default": null
       },
       "branchNameOverride": {
         "description": "Optional custom branch name used verbatim by every run of the item, instead of the generated ild/wi-<id>-run-<n> name. Must be a valid git branch name. Omit for the default.",
-        "type": ["string", "null"],
+        "type": [
+          "string",
+          "null"
+        ],
         "default": null
       },
       "baseBranchOverride": {
         "description": "Optional branch every run of the item starts from and opens its PR against, instead of the repository's default branch. Must exist on the remote when the run starts. Omit for the default.",
-        "type": ["string", "null"],
+        "type": [
+          "string",
+          "null"
+        ],
         "default": null
       },
       "useExistingBranch": {
         "description": "Optional. true makes the item continue a branch that ALREADY exists on origin: every run checks out branchNameOverride (required with this) at its latest commit, commits on top of it and pushes to that same branch, fast-forward only. ILD never force-pushes or deletes a remote branch. A run fails with a clear error if the branch is not on origin. Without it, a branchNameOverride that already exists on origin is refused as a name clash. baseBranchOverride (or the repository default) is only the branch the PR targets: the run is never rebased onto it. If a PR is already open for the branch it is reused. Omit for false.",
-        "type": ["boolean", "null"],
+        "type": [
+          "boolean",
+          "null"
+        ],
         "default": null
       },
       "issueUrl": {
         "description": "Optional web address of an issue to link the new item to. It must be an issue on the remote provider of the item's repository (the same host and, on Azure DevOps, organisation); the issue may be in another repository or project of that provider. Anything else is refused. Read the issue first with get_issue. Omit for no link.",
-        "type": ["string", "null"],
+        "type": [
+          "string",
+          "null"
+        ],
         "default": null
       }
     },
-    "required": ["title", "repositoryId"]
+    "required": [
+      "title",
+      "repositoryId"
+    ]
   },
   "delete_workitem": {
     "type": "object",
@@ -129,7 +173,9 @@
         "type": "string"
       }
     },
-    "required": ["id"]
+    "required": [
+      "id"
+    ]
   },
   "delete_workitem_attachment": {
     "type": "object",
@@ -143,7 +189,10 @@
         "type": "string"
       }
     },
-    "required": ["workItemId", "attachmentId"]
+    "required": [
+      "workItemId",
+      "attachmentId"
+    ]
   },
   "edit_loop_file": {
     "type": "object",
@@ -157,7 +206,10 @@
         "type": "string"
       }
     },
-    "required": ["oldString", "newString"]
+    "required": [
+      "oldString",
+      "newString"
+    ]
   },
   "edit_loop_node_field": {
     "type": "object",
@@ -179,14 +231,22 @@
         "type": "string"
       }
     },
-    "required": ["nodeId", "field", "oldString", "newString"]
+    "required": [
+      "nodeId",
+      "field",
+      "oldString",
+      "newString"
+    ]
   },
   "get_backlog_summary": {
     "type": "object",
     "properties": {
       "repositoryId": {
         "description": "Optional repository GUID to scope the summary to.",
-        "type": ["string", "null"],
+        "type": [
+          "string",
+          "null"
+        ],
         "default": null
       }
     }
@@ -214,7 +274,10 @@
       },
       "pattern": {
         "description": "Search the whole log instead of reading the tail: lines matching this text (at most 500 characters), case-insensitive, each with context and its line/offset. Use when the error is not at the end.",
-        "type": ["string", "null"],
+        "type": [
+          "string",
+          "null"
+        ],
         "default": null
       },
       "regex": {
@@ -233,7 +296,10 @@
         "default": 0
       }
     },
-    "required": ["workItemId", "checkId"]
+    "required": [
+      "workItemId",
+      "checkId"
+    ]
   },
   "get_current_loop": {
     "type": "object",
@@ -248,17 +314,26 @@
     "properties": {
       "workItemId": {
         "description": "A work item GUID whose linked issue to read. Leave empty when passing issueUrl.",
-        "type": ["string", "null"],
+        "type": [
+          "string",
+          "null"
+        ],
         "default": null
       },
       "issueUrl": {
         "description": "The issue's web address. Needs repositoryId. Leave empty when passing workItemId.",
-        "type": ["string", "null"],
+        "type": [
+          "string",
+          "null"
+        ],
         "default": null
       },
       "repositoryId": {
         "description": "The repository GUID whose provider holds the issue (from list_repositories). Needed with issueUrl.",
-        "type": ["string", "null"],
+        "type": [
+          "string",
+          "null"
+        ],
         "default": null
       }
     }
@@ -279,7 +354,9 @@
         "type": "string"
       }
     },
-    "required": ["nodeId"]
+    "required": [
+      "nodeId"
+    ]
   },
   "get_loop_run": {
     "type": "object",
@@ -294,7 +371,9 @@
         "default": false
       }
     },
-    "required": ["runId"]
+    "required": [
+      "runId"
+    ]
   },
   "get_loop_template": {
     "type": "object",
@@ -305,11 +384,16 @@
       },
       "version": {
         "description": "Optional version number; default the latest.",
-        "type": ["integer", "null"],
+        "type": [
+          "integer",
+          "null"
+        ],
         "default": null
       }
     },
-    "required": ["nameOrId"]
+    "required": [
+      "nameOrId"
+    ]
   },
   "get_loop_variables": {
     "type": "object",
@@ -324,18 +408,26 @@
       },
       "sinceCommit": {
         "description": "Optional commit sha you have already dealt with; items written against it are left out.",
-        "type": ["string", "null"],
+        "type": [
+          "string",
+          "null"
+        ],
         "default": null
       }
     },
-    "required": ["workItemId"]
+    "required": [
+      "workItemId"
+    ]
   },
   "get_preview": {
     "type": "object",
     "properties": {
       "workItemId": {
         "description": "Work item GUID. Defaults to this run's work item.",
-        "type": ["string", "null"],
+        "type": [
+          "string",
+          "null"
+        ],
         "default": null
       }
     }
@@ -353,11 +445,16 @@
       },
       "workItemId": {
         "description": "Work item GUID. Defaults to this run's work item.",
-        "type": ["string", "null"],
+        "type": [
+          "string",
+          "null"
+        ],
         "default": null
       }
     },
-    "required": ["service"]
+    "required": [
+      "service"
+    ]
   },
   "get_preview_service_config": {
     "type": "object",
@@ -368,33 +465,50 @@
       },
       "workItemId": {
         "description": "Work item GUID. Defaults to this run's work item.",
-        "type": ["string", "null"],
+        "type": [
+          "string",
+          "null"
+        ],
         "default": null
       }
     },
-    "required": ["service"]
+    "required": [
+      "service"
+    ]
   },
   "get_template_analytics": {
     "type": "object",
     "properties": {
       "from": {
         "description": "Optional first day, yyyy-MM-dd (UTC, inclusive), on the run's start day.",
-        "type": ["string", "null"],
+        "type": [
+          "string",
+          "null"
+        ],
         "default": null
       },
       "to": {
         "description": "Optional last day, yyyy-MM-dd (UTC, inclusive), on the run's start day.",
-        "type": ["string", "null"],
+        "type": [
+          "string",
+          "null"
+        ],
         "default": null
       },
       "provider": {
         "description": "Optional agent provider name (the run's primary AI provider, case-insensitive).",
-        "type": ["string", "null"],
+        "type": [
+          "string",
+          "null"
+        ],
         "default": null
       },
       "templateId": {
         "description": "Optional loop template GUID to report on alone.",
-        "type": ["string", "null"],
+        "type": [
+          "string",
+          "null"
+        ],
         "default": null
       }
     }
@@ -417,7 +531,9 @@
         "default": false
       }
     },
-    "required": ["id"]
+    "required": [
+      "id"
+    ]
   },
   "get_workitem_attachment": {
     "type": "object",
@@ -431,7 +547,10 @@
         "type": "string"
       }
     },
-    "required": ["workItemId", "attachmentId"]
+    "required": [
+      "workItemId",
+      "attachmentId"
+    ]
   },
   "get_worktree_commit": {
     "type": "object",
@@ -445,7 +564,10 @@
         "type": "string"
       }
     },
-    "required": ["workItemId", "sha"]
+    "required": [
+      "workItemId",
+      "sha"
+    ]
   },
   "get_worktree_diff": {
     "type": "object",
@@ -456,7 +578,10 @@
       },
       "path": {
         "description": "Optional path relative to the worktree root, to diff one file or folder.",
-        "type": ["string", "null"],
+        "type": [
+          "string",
+          "null"
+        ],
         "default": null
       },
       "statOnly": {
@@ -465,7 +590,9 @@
         "default": false
       }
     },
-    "required": ["workItemId"]
+    "required": [
+      "workItemId"
+    ]
   },
   "get_worktree_log": {
     "type": "object",
@@ -480,7 +607,9 @@
         "default": 20
       }
     },
-    "required": ["workItemId"]
+    "required": [
+      "workItemId"
+    ]
   },
   "get_worktree_status": {
     "type": "object",
@@ -490,7 +619,9 @@
         "type": "string"
       }
     },
-    "required": ["workItemId"]
+    "required": [
+      "workItemId"
+    ]
   },
   "list_global_variable_proposals": {
     "type": "object",
@@ -505,7 +636,10 @@
       },
       "scope": {
         "description": "Optional other tracker on the same provider: owner/repo on GitHub and Forgejo, a project name on Azure DevOps.",
-        "type": ["string", "null"],
+        "type": [
+          "string",
+          "null"
+        ],
         "default": null
       },
       "state": {
@@ -515,15 +649,24 @@
       },
       "labels": {
         "description": "Optional labels (Azure DevOps: tags); an issue must carry all of them.",
-        "type": ["array", "null"],
+        "type": [
+          "array",
+          "null"
+        ],
         "items": {
-          "type": ["string", "null"]
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "default": null
       },
       "text": {
         "description": "Optional text to search for in the issues.",
-        "type": ["string", "null"],
+        "type": [
+          "string",
+          "null"
+        ],
         "default": null
       },
       "page": {
@@ -537,29 +680,43 @@
         "default": 30
       }
     },
-    "required": ["repositoryId"]
+    "required": [
+      "repositoryId"
+    ]
   },
   "list_loop_runs": {
     "type": "object",
     "properties": {
       "workItemId": {
         "description": "Optional WorkItem GUID to scope by.",
-        "type": ["string", "null"],
+        "type": [
+          "string",
+          "null"
+        ],
         "default": null
       },
       "from": {
         "description": "Optional first day, yyyy-MM-dd (UTC, inclusive), on the run's start day.",
-        "type": ["string", "null"],
+        "type": [
+          "string",
+          "null"
+        ],
         "default": null
       },
       "to": {
         "description": "Optional last day, yyyy-MM-dd (UTC, inclusive), on the run's start day.",
-        "type": ["string", "null"],
+        "type": [
+          "string",
+          "null"
+        ],
         "default": null
       },
       "templateId": {
         "description": "Optional loop template GUID to scope by (any of its versions).",
-        "type": ["string", "null"],
+        "type": [
+          "string",
+          "null"
+        ],
         "default": null
       },
       "skip": {
@@ -606,7 +763,9 @@
         "type": "string"
       }
     },
-    "required": ["workItemId"]
+    "required": [
+      "workItemId"
+    ]
   },
   "list_repositories": {
     "type": "object",
@@ -631,37 +790,57 @@
         "type": "string"
       }
     },
-    "required": ["id"]
+    "required": [
+      "id"
+    ]
   },
   "list_workitems": {
     "type": "object",
     "properties": {
       "status": {
         "description": "Optional status filter: Backlog, WorkQueue, Ready, Running, HumanFeedback, Done.",
-        "type": ["string", "null"],
+        "type": [
+          "string",
+          "null"
+        ],
         "default": null
       },
       "repositoryId": {
         "description": "Optional repository GUID to filter by.",
-        "type": ["string", "null"],
+        "type": [
+          "string",
+          "null"
+        ],
         "default": null
       },
       "createdByLoopRunId": {
         "description": "Optional originating LoopRun GUID to filter by.",
-        "type": ["string", "null"],
+        "type": [
+          "string",
+          "null"
+        ],
         "default": null
       },
       "tags": {
         "description": "Optional tags to filter by; an item matches if it carries any of them.",
-        "type": ["array", "null"],
+        "type": [
+          "array",
+          "null"
+        ],
         "items": {
-          "type": ["string", "null"]
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "default": null
       },
       "orderBy": {
         "description": "Sort order: updatedAt (default), createdAt, or priority (board order: the item the board shows first, and starts first when Ready, comes first). Timestamp orders are most-recent first.",
-        "type": ["string", "null"],
+        "type": [
+          "string",
+          "null"
+        ],
         "default": null
       },
       "actionableOnly": {
@@ -702,7 +881,11 @@
         "type": "string"
       }
     },
-    "required": ["name", "value", "rationale"]
+    "required": [
+      "name",
+      "value",
+      "rationale"
+    ]
   },
   "propose_human_input": {
     "type": "object",
@@ -724,19 +907,30 @@
         "type": "string"
       }
     },
-    "required": ["workItemId", "output", "text", "rationale"]
+    "required": [
+      "workItemId",
+      "output",
+      "text",
+      "rationale"
+    ]
   },
   "list_requests": {
     "type": "object",
     "properties": {
       "workItemId": {
         "description": "Only the requests about this work item.",
-        "type": ["string", "null"],
+        "type": [
+          "string",
+          "null"
+        ],
         "default": null
       },
       "state": {
         "description": "Only requests in this state: pending, approved, rejected, stale or withdrawn.",
-        "type": ["string", "null"],
+        "type": [
+          "string",
+          "null"
+        ],
         "default": null
       }
     }
@@ -753,7 +947,10 @@
         "type": "string"
       }
     },
-    "required": ["workItemId", "body"]
+    "required": [
+      "workItemId",
+      "body"
+    ]
   },
   "propose_loop_template_change": {
     "type": "object",
@@ -772,33 +969,57 @@
       },
       "edits": {
         "description": "The edits to make, in order, to the latest version (an Edit List). Use this for most changes; omit document.",
-        "type": ["array", "null"],
+        "type": [
+          "array",
+          "null"
+        ],
         "items": {
-          "type": ["object", "null"],
+          "type": [
+            "object",
+            "null"
+          ],
           "properties": {
             "op": {
               "description": "editNodeField, setNodeField or editFile.",
-              "type": ["string", "null"]
+              "type": [
+                "string",
+                "null"
+              ]
             },
             "nodeId": {
               "description": "The node's id (editNodeField, setNodeField).",
-              "type": ["string", "null"]
+              "type": [
+                "string",
+                "null"
+              ]
             },
             "field": {
               "description": "The config field, e.g. prompt or outputs (editNodeField, setNodeField).",
-              "type": ["string", "null"]
+              "type": [
+                "string",
+                "null"
+              ]
             },
             "oldString": {
               "description": "The exact text to replace; must match exactly once (editNodeField: in the field's decoded text; editFile: in the document JSON as get_loop_template returned it).",
-              "type": ["string", "null"]
+              "type": [
+                "string",
+                "null"
+              ]
             },
             "newString": {
               "description": "The replacement text (editNodeField, editFile).",
-              "type": ["string", "null"]
+              "type": [
+                "string",
+                "null"
+              ]
             },
             "value": {
               "description": "The field's whole new value as text; a JSON array as text for outputs, matchRules, cases, toolAllowlist and assignments (setNodeField).",
-              "type": ["string", "null"]
+              "type": [
+                "string",
+                "null"
+              ]
             }
           }
         },
@@ -806,11 +1027,18 @@
       },
       "document": {
         "description": "The complete proposed ild-loop-template/v2 document, as JSON text, for a rewrite only; omit edits.",
-        "type": ["string", "null"],
+        "type": [
+          "string",
+          "null"
+        ],
         "default": null
       }
     },
-    "required": ["nameOrId", "baseVersion", "rationale"]
+    "required": [
+      "nameOrId",
+      "baseVersion",
+      "rationale"
+    ]
   },
   "propose_workitem_edit": {
     "type": "object",
@@ -821,65 +1049,106 @@
       },
       "title": {
         "description": "Proposed title (1..512 chars). Omit to leave the title out of the proposal.",
-        "type": ["string", "null"],
+        "type": [
+          "string",
+          "null"
+        ],
         "default": null
       },
       "description": {
         "description": "Proposed description (markdown). Omit to leave the description out of the proposal.",
-        "type": ["string", "null"],
+        "type": [
+          "string",
+          "null"
+        ],
         "default": null
       },
       "tags": {
         "description": "Proposed replacement list of tags. Tags that name a loop template select the loop that runs the item; other tags are plain labels. Omit to leave tags out of the proposal.",
-        "type": ["array", "null"],
+        "type": [
+          "array",
+          "null"
+        ],
         "items": {
-          "type": ["string", "null"]
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "default": null
       },
       "branchNameOverride": {
         "description": "Proposed custom branch name used verbatim by every run of the item. Must be a valid git branch name. Pass an empty string to propose going back to the generated per-run branch name; omit to leave it out of the proposal.",
-        "type": ["string", "null"],
+        "type": [
+          "string",
+          "null"
+        ],
         "default": null
       },
       "baseBranchOverride": {
         "description": "Proposed base branch the item's runs start from and open PRs against. Pass an empty string to propose going back to the repository's default branch; omit to leave it out of the proposal.",
-        "type": ["string", "null"],
+        "type": [
+          "string",
+          "null"
+        ],
         "default": null
       },
       "useExistingBranch": {
         "description": "Proposed true or false for continuing a branch that ALREADY exists on origin: with true, runs check out the item's branchNameOverride (required, here or already on the item) at its latest commit, commit on top and push to it, fast-forward only — no force-push or deletion; a missing branch fails the run clearly. baseBranchOverride is only the PR target. Omit to leave it out of the proposal.",
-        "type": ["boolean", "null"],
+        "type": [
+          "boolean",
+          "null"
+        ],
         "default": null
       },
       "addDependencies": {
         "description": "Proposed work item GUIDs for the item to start depending on. Each must exist, not already be a dependency, and not create a cycle. Omit to add none.",
-        "type": ["array", "null"],
+        "type": [
+          "array",
+          "null"
+        ],
         "items": {
-          "type": ["string", "null"]
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "default": null
       },
       "removeDependencies": {
         "description": "Proposed work item GUIDs for the item to stop depending on. Each must be a current dependency. Omit to remove none.",
-        "type": ["array", "null"],
+        "type": [
+          "array",
+          "null"
+        ],
         "items": {
-          "type": ["string", "null"]
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "default": null
       },
       "issueUrl": {
         "description": "Proposed web address of the issue the item is linked to, on the remote provider of its repository. Pass an empty string to propose removing the link; omit to leave it out of the proposal. The proposal goes stale if the link is changed before approval.",
-        "type": ["string", "null"],
+        "type": [
+          "string",
+          "null"
+        ],
         "default": null
       },
       "rationale": {
         "description": "Optional short reason for the edit (up to 2000 chars), shown to the human deciding.",
-        "type": ["string", "null"],
+        "type": [
+          "string",
+          "null"
+        ],
         "default": null
       }
     },
-    "required": ["id"]
+    "required": [
+      "id"
+    ]
   },
   "pull_branch": {
     "type": "object",
@@ -889,7 +1158,9 @@
         "type": "string"
       }
     },
-    "required": ["workItemId"]
+    "required": [
+      "workItemId"
+    ]
   },
   "read_worktree_file": {
     "type": "object",
@@ -903,7 +1174,10 @@
         "type": "string"
       }
     },
-    "required": ["workItemId", "path"]
+    "required": [
+      "workItemId",
+      "path"
+    ]
   },
   "remove_workitem_dependency": {
     "type": "object",
@@ -917,7 +1191,10 @@
         "type": "string"
       }
     },
-    "required": ["workItemId", "dependsOnWorkItemId"]
+    "required": [
+      "workItemId",
+      "dependsOnWorkItemId"
+    ]
   },
   "reply_to_pr_review_comment": {
     "type": "object",
@@ -935,7 +1212,11 @@
         "type": "string"
       }
     },
-    "required": ["workItemId", "commentId", "body"]
+    "required": [
+      "workItemId",
+      "commentId",
+      "body"
+    ]
   },
   "resolve_pr_review_thread": {
     "type": "object",
@@ -949,7 +1230,10 @@
         "type": "string"
       }
     },
-    "required": ["workItemId", "threadId"]
+    "required": [
+      "workItemId",
+      "threadId"
+    ]
   },
   "search_worktree": {
     "type": "object",
@@ -969,11 +1253,17 @@
       },
       "path": {
         "description": "Optional path relative to the worktree root to search only there.",
-        "type": ["string", "null"],
+        "type": [
+          "string",
+          "null"
+        ],
         "default": null
       }
     },
-    "required": ["workItemId", "pattern"]
+    "required": [
+      "workItemId",
+      "pattern"
+    ]
   },
   "set_loop_node_field": {
     "type": "object",
@@ -991,7 +1281,11 @@
         "type": "string"
       }
     },
-    "required": ["nodeId", "field", "value"]
+    "required": [
+      "nodeId",
+      "field",
+      "value"
+    ]
   },
   "set_loop_variable": {
     "type": "object",
@@ -1005,14 +1299,20 @@
         "type": "string"
       }
     },
-    "required": ["name", "value"]
+    "required": [
+      "name",
+      "value"
+    ]
   },
   "start_preview": {
     "type": "object",
     "properties": {
       "profileName": {
         "description": "Optional profile name; defaults to the config's default profile.",
-        "type": ["string", "null"],
+        "type": [
+          "string",
+          "null"
+        ],
         "default": null
       },
       "skipInstall": {
@@ -1027,7 +1327,10 @@
       },
       "workItemId": {
         "description": "Work item GUID. Defaults to this run's work item.",
-        "type": ["string", "null"],
+        "type": [
+          "string",
+          "null"
+        ],
         "default": null
       }
     }
@@ -1041,7 +1344,10 @@
       },
       "profileName": {
         "description": "Optional profile name; defaults to the config's default profile.",
-        "type": ["string", "null"],
+        "type": [
+          "string",
+          "null"
+        ],
         "default": null
       },
       "skipInstall": {
@@ -1051,18 +1357,26 @@
       },
       "workItemId": {
         "description": "Work item GUID. Defaults to this run's work item.",
-        "type": ["string", "null"],
+        "type": [
+          "string",
+          "null"
+        ],
         "default": null
       }
     },
-    "required": ["service"]
+    "required": [
+      "service"
+    ]
   },
   "stop_preview": {
     "type": "object",
     "properties": {
       "workItemId": {
         "description": "Work item GUID. Defaults to this run's work item.",
-        "type": ["string", "null"],
+        "type": [
+          "string",
+          "null"
+        ],
         "default": null
       }
     }
@@ -1076,11 +1390,16 @@
       },
       "workItemId": {
         "description": "Work item GUID. Defaults to this run's work item.",
-        "type": ["string", "null"],
+        "type": [
+          "string",
+          "null"
+        ],
         "default": null
       }
     },
-    "required": ["service"]
+    "required": [
+      "service"
+    ]
   },
   "update_current_loop": {
     "type": "object",
@@ -1090,7 +1409,9 @@
         "type": "string"
       }
     },
-    "required": ["document"]
+    "required": [
+      "document"
+    ]
   },
   "update_preview_service_config": {
     "type": "object",
@@ -1105,11 +1426,17 @@
       },
       "workItemId": {
         "description": "Work item GUID. Defaults to this run's work item.",
-        "type": ["string", "null"],
+        "type": [
+          "string",
+          "null"
+        ],
         "default": null
       }
     },
-    "required": ["service", "config"]
+    "required": [
+      "service",
+      "config"
+    ]
   },
   "update_workitem": {
     "type": "object",
@@ -1129,34 +1456,55 @@
       },
       "tags": {
         "description": "Optional replacement list of tags. Omit to leave tags unchanged.",
-        "type": ["array", "null"],
+        "type": [
+          "array",
+          "null"
+        ],
         "items": {
-          "type": ["string", "null"]
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "default": null
       },
       "branchNameOverride": {
         "description": "Optional replacement custom branch name. Omit to leave it unchanged; pass an empty string to go back to the generated per-run branch name. Only the item's next run is affected.",
-        "type": ["string", "null"],
+        "type": [
+          "string",
+          "null"
+        ],
         "default": null
       },
       "baseBranchOverride": {
         "description": "Optional replacement base branch the item's runs start from and open PRs against. Omit to leave it unchanged; pass an empty string to go back to the repository's default branch. Only the item's next run is affected.",
-        "type": ["string", "null"],
+        "type": [
+          "string",
+          "null"
+        ],
         "default": null
       },
       "useExistingBranch": {
         "description": "Optional. Omit to leave unchanged. true makes the item continue the branch that ALREADY exists on origin named by branchNameOverride (this call's or the item's current one; required): runs check it out at its latest commit, commit on top and push to it, fast-forward only — no force-push, no deletion, and a missing branch fails the run clearly. false goes back to a fresh branch (a name that exists on origin is then refused as a clash). baseBranchOverride is only the PR target. An already-open PR for the branch is reused. Only the item's next run is affected.",
-        "type": ["boolean", "null"],
+        "type": [
+          "boolean",
+          "null"
+        ],
         "default": null
       },
       "issueUrl": {
         "description": "Optional web address of the issue the item is linked to, on the remote provider of its repository. Omit to leave the link unchanged; pass an empty string to remove it. A URL on another provider is refused.",
-        "type": ["string", "null"],
+        "type": [
+          "string",
+          "null"
+        ],
         "default": null
       }
     },
-    "required": ["id", "title"]
+    "required": [
+      "id",
+      "title"
+    ]
   },
   "withdraw_pr_write": {
     "type": "object",
@@ -1170,7 +1518,10 @@
         "type": "string"
       }
     },
-    "required": ["workItemId", "writeId"]
+    "required": [
+      "workItemId",
+      "writeId"
+    ]
   },
   "upload_workitem_attachment": {
     "type": "object",
@@ -1184,16 +1535,25 @@
         "type": "string"
       }
     },
-    "required": ["workItemId", "path"]
+    "required": [
+      "workItemId",
+      "path"
+    ]
   },
   "run_checks": {
     "type": "object",
     "properties": {
       "checks": {
         "description": "Names of the checks to run, as defined in ild.config.json. Default: every check.",
-        "type": ["array", "null"],
+        "type": [
+          "array",
+          "null"
+        ],
         "items": {
-          "type": ["string", "null"]
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "default": null
       },
@@ -1204,12 +1564,18 @@
       },
       "waitSeconds": {
         "description": "How long to wait, 0 to 300 seconds. Default 50. The wait ending early is not a failure: see allDone.",
-        "type": ["integer", "null"],
+        "type": [
+          "integer",
+          "null"
+        ],
         "default": null
       },
       "repeat": {
         "description": "Run this many more attempts at the same tree after the first (0 to 20), for a flaky test. Default 0.",
-        "type": ["integer", "null"],
+        "type": [
+          "integer",
+          "null"
+        ],
         "default": null
       }
     }
@@ -1226,16 +1592,24 @@
       },
       "cursor": {
         "description": "The cursor of the last answer; leave out the first time.",
-        "type": ["string", "null"],
+        "type": [
+          "string",
+          "null"
+        ],
         "default": null
       },
       "waitSeconds": {
         "description": "How long to wait for one to finish, 0 to 300. Default 50.",
-        "type": ["integer", "null"],
+        "type": [
+          "integer",
+          "null"
+        ],
         "default": null
       }
     },
-    "required": ["executionIds"]
+    "required": [
+      "executionIds"
+    ]
   },
   "get_check_log": {
     "type": "object",
@@ -1246,21 +1620,32 @@
       },
       "tail": {
         "description": "Return the last N lines (1 to 1000). Not with offset or limit.",
-        "type": ["integer", "null"],
+        "type": [
+          "integer",
+          "null"
+        ],
         "default": null
       },
       "offset": {
         "description": "The line number to start at, from 1, to read a page.",
-        "type": ["integer", "null"],
+        "type": [
+          "integer",
+          "null"
+        ],
         "default": null
       },
       "limit": {
         "description": "How many lines to return from offset (1 to 1000, default 200).",
-        "type": ["integer", "null"],
+        "type": [
+          "integer",
+          "null"
+        ],
         "default": null
       }
     },
-    "required": ["executionId"]
+    "required": [
+      "executionId"
+    ]
   },
   "search_check_log": {
     "type": "object",
@@ -1275,16 +1660,25 @@
       },
       "context": {
         "description": "Lines of context before and after each match, 0 to 20. Default 3.",
-        "type": ["integer", "null"],
+        "type": [
+          "integer",
+          "null"
+        ],
         "default": null
       },
       "maxMatches": {
         "description": "The most matches to return, 1 to 200. Default 50.",
-        "type": ["integer", "null"],
+        "type": [
+          "integer",
+          "null"
+        ],
         "default": null
       }
     },
-    "required": ["executionId", "pattern"]
+    "required": [
+      "executionId",
+      "pattern"
+    ]
   },
   "compare_checks": {
     "type": "object",
@@ -1302,14 +1696,21 @@
         "type": "string"
       }
     },
-    "required": ["check", "from", "to"]
+    "required": [
+      "check",
+      "from",
+      "to"
+    ]
   },
   "list_tested_checks": {
     "type": "object",
     "properties": {
       "check": {
         "description": "Only this check. Default: every check.",
-        "type": ["string", "null"],
+        "type": [
+          "string",
+          "null"
+        ],
         "default": null
       }
     }

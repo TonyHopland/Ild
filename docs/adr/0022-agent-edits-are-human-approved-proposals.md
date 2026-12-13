@@ -2,6 +2,7 @@
 
 > **Superseded in part by [ADR-0047](0047-work-item-and-actor-permissions-are-ask-or-allow.md) and [ADR-0048](0048-every-ask-is-one-request.md) (2026-12-12):** edit proposals become requests of kind `workItemEdit` under `edit = ask`, stored on Ild, applied by a conditional update; `edit = allow` lets an agent edit any item in scope. The rule that an actor always edits what it created stays.
 
+
 Agents (loop runs and chat sessions) may edit or delete only the work items their own session created: `update_workitem` and `delete_workitem` answer 403 for anything else, so a human stays in control of the backlog. That rule stays. What changes is that an agent may now **propose** an edit to any work item — its title, description, tags and branch overrides — through `propose_workitem_edit`. A proposal applies nothing. It waits, as a **Work Item Edit Proposal**, until a human approves or rejects it, and only the human surface can do either: the agent surface has no route that decides one. Status transitions and deletes cannot be proposed.
 
 Proposals live on the WorkItem Server beside the items they edit ([ADR-0001](./0001-standalone-workitem-server.md)), with a snapshot of the five editable fields taken when the proposal is made. Approving is one atomic compare-and-apply on the server: the item is written only if those fields still equal the snapshot, in the same statement that writes it, and every other pending proposal on the item goes **Stale** in the same transaction. A proposal whose item a human edited since goes Stale instead of overwriting the edit.

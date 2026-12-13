@@ -69,7 +69,10 @@
         },
         "prompt": "{{Node.Input}}",
         "aiProviderTag": "Reviewer",
-        "toolAllowlist": ["read", "execute"],
+        "toolAllowlist": [
+          "read",
+          "execute"
+        ],
         "matchRules": [],
         "outputs": [
           {
@@ -114,7 +117,12 @@
         "aiProviderTag": "Developer",
         "useSession": true,
         "sessionPlaceholder": "prototyper",
-        "toolAllowlist": ["read", "write", "execute", "ild"],
+        "toolAllowlist": [
+          "read",
+          "write",
+          "execute",
+          "ild"
+        ],
         "matchRules": [],
         "outputs": [
           {
@@ -338,7 +346,11 @@
         "aiProviderTag": "Planner",
         "useSession": true,
         "sessionPlaceholder": "planner",
-        "toolAllowlist": ["read", "execute", "ild"],
+        "toolAllowlist": [
+          "read",
+          "execute",
+          "ild"
+        ],
         "matchRules": [
           {
             "pattern": "(?m)^[*`\\s]*PLAN_READY([^\\w]|$)",

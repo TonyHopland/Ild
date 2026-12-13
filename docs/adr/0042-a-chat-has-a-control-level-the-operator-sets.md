@@ -2,6 +2,7 @@
 
 > **Superseded by [ADR-0050](0050-chats-and-grants-share-one-actor-model-and-the-agent-is-told-its-permissions.md) (2026-12-12):** the control level becomes actor permissions and scope; the controlled list stays as the list of scope `selected`; and the agent is now told its permissions, which reverses the rule that the level stays out of the agent API.
 
+
 A chat could only create work items and propose edits. The operator wants a built-in chat to be able to follow a work item through its run without a human, with permissions set per chat and changed mid-chat. This record covers the level, its storage and its editing. What a level allows is set out in the amendments below, and wake-ups are [ADR-0043](0043-chats-are-woken-by-the-items-they-follow.md).
 
 ## Decision
