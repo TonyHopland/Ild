@@ -1176,89 +1176,6 @@ namespace ILD.Data.Migrations
                     b.ToTable("HumanInputProposals");
                 });
 
-            modelBuilder.Entity("ILD.Data.Entities.IssueCommentProposal", b =>
-                {
-                    b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("uuid");
-
-                    b.Property<string>("Body")
-                        .IsRequired()
-                        .HasMaxLength(8192)
-                        .HasColumnType("character varying(8192)");
-
-                    b.Property<DateTime>("CreatedAt")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<Guid?>("CreatedByChatSessionId")
-                        .HasColumnType("uuid");
-
-                    b.Property<Guid?>("CreatedByExternalGrantId")
-                        .HasColumnType("uuid");
-
-                    b.Property<Guid?>("CreatedByLoopRunId")
-                        .HasColumnType("uuid");
-
-                    b.Property<DateTime?>("DecidedAt")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<string>("DecidedBy")
-                        .HasMaxLength(256)
-                        .HasColumnType("character varying(256)");
-
-                    b.Property<DateTime?>("DecisionDeliveredAt")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<string>("FailureMessage")
-                        .HasMaxLength(2000)
-                        .HasColumnType("character varying(2000)");
-
-                    b.Property<string>("IssueUrl")
-                        .IsRequired()
-                        .HasMaxLength(2048)
-                        .HasColumnType("character varying(2048)");
-
-                    b.Property<string>("PostedCommentUrl")
-                        .HasMaxLength(2048)
-                        .HasColumnType("character varying(2048)");
-
-                    b.Property<string>("RejectionReason")
-                        .HasMaxLength(2000)
-                        .HasColumnType("character varying(2000)");
-
-                    b.Property<int>("Status")
-                        .HasColumnType("integer");
-
-                    b.Property<string>("WorkItemId")
-                        .IsRequired()
-                        .HasMaxLength(128)
-                        .HasColumnType("character varying(128)");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("CreatedByChatSessionId");
-
-                    b.HasIndex("CreatedByExternalGrantId");
-
-                    b.HasIndex("CreatedByLoopRunId");
-
-                    b.HasIndex("WorkItemId");
-
-                    b.HasIndex(new[] { "CreatedByChatSessionId", "WorkItemId" }, "IX_IssueCommentProposals_ChatSession_Pending")
-                        .IsUnique()
-                        .HasFilter("\"Status\" = 0");
-
-                    b.HasIndex(new[] { "CreatedByExternalGrantId", "WorkItemId" }, "IX_IssueCommentProposals_Grant_Pending")
-                        .IsUnique()
-                        .HasFilter("\"Status\" = 0");
-
-                    b.HasIndex(new[] { "CreatedByLoopRunId", "WorkItemId" }, "IX_IssueCommentProposals_LoopRun_Pending")
-                        .IsUnique()
-                        .HasFilter("\"Status\" = 0");
-
-                    b.ToTable("IssueCommentProposals");
-                });
-
             modelBuilder.Entity("ILD.Data.Entities.LoopNode", b =>
                 {
                     b.Property<Guid>("Id")
@@ -2174,6 +2091,94 @@ namespace ILD.Data.Migrations
                     b.HasKey("RepositoryId", "NormalizedName");
 
                     b.ToTable("RepositoryPackageFeeds");
+                });
+
+            modelBuilder.Entity("ILD.Data.Entities.Request", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime?>("DecidedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("DecidedBy")
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)");
+
+                    b.Property<string>("DecidedByKind")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.Property<DateTime?>("DecisionDeliveredAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("FailureMessage")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<string>("Outcome")
+                        .HasMaxLength(2048)
+                        .HasColumnType("character varying(2048)");
+
+                    b.Property<string>("Payload")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("Reason")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)");
+
+                    b.Property<string>("RequesterDetail")
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)");
+
+                    b.Property<Guid>("RequesterId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("RequesterKind")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.Property<string>("Snapshot")
+                        .HasColumnType("text");
+
+                    b.Property<string>("State")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.Property<string>("TargetKey")
+                        .IsRequired()
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)");
+
+                    b.Property<string>("WorkItemId")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("State");
+
+                    b.HasIndex("WorkItemId");
+
+                    b.HasIndex("RequesterKind", "RequesterId");
+
+                    b.HasIndex(new[] { "RequesterKind", "RequesterId", "TargetKey" }, "IX_Requests_Requester_Target_Pending")
+                        .IsUnique()
+                        .HasFilter("\"State\" = 'pending'");
+
+                    b.ToTable("Requests");
                 });
 
             modelBuilder.Entity("ILD.Data.Entities.User", b =>

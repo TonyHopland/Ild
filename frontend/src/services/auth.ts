@@ -21,6 +21,8 @@ import {
   GlobalVariableProposalStatus,
   HumanInputProposal,
   IssueCommentProposal,
+  IssueCommentProposalStatus,
+  AiRequest,
   LoopTemplateProposal,
   LoopTemplateProposalStatus,
   RemoteProvider,
@@ -977,27 +979,52 @@ export const humanInputProposalService = {
   },
 };
 
+/** The card still shows an issue comment as a proposal: a request of that kind, read back into its shape. */
+export function issueCommentFromRequest(request: AiRequest): IssueCommentProposal {
+  const superseded = request.state === "stale" && request.reason?.startsWith("Superseded");
+  const status: IssueCommentProposalStatus = superseded
+    ? "Superseded"
+    : request.state === "approved"
+      ? "Approved"
+      : request.state === "rejected"
+        ? "Rejected"
+        : request.state === "pending"
+          ? "Pending"
+          : "Stale";
+  return {
+    id: request.id,
+    workItemId: request.workItemId ?? "",
+    issueUrl: `${request.payload.issueUrl ?? ""}`,
+    body: `${request.payload.body ?? ""}`,
+    status,
+    rejectionReason: request.state === "rejected" ? request.reason : null,
+    failureMessage: request.failureMessage ?? (status === "Stale" ? request.reason : null),
+    decidedBy: request.decidedBy?.name ?? null,
+    postedCommentUrl: request.outcome,
+    createdAt: request.createdAt,
+    decidedAt: request.decidedAt,
+    createdByLoopRunId: request.requester.kind === "run" ? request.requester.id : null,
+    createdByChatSessionId: request.requester.kind === "chat" ? request.requester.id : null,
+    createdByExternalGrantId: request.requester.kind === "grant" ? request.requester.id : null,
+  };
+}
+
 export const issueCommentProposalService = {
   /** Newest first. */
   list: async (workItemId: string): Promise<IssueCommentProposal[]> => {
-    return api.get<IssueCommentProposal[]>(
-      `/issue-comment-proposals?workItemId=${encodeURIComponent(workItemId)}`,
+    const requests = await api.get<AiRequest[]>(
+      `/requests?workItemId=${encodeURIComponent(workItemId)}&kind=issueComment`,
     );
+    return requests.map(issueCommentFromRequest);
   },
 
-  /** Posts the comment to the tracker exactly as it was proposed. */
-  approve: async (proposalId: string): Promise<{ proposal: IssueCommentProposal }> => {
-    return api.post<{ proposal: IssueCommentProposal }>(
-      `/issue-comment-proposals/${proposalId}/approve`,
-      {},
-    );
+  /** Posts the comment to the tracker exactly as it was requested. */
+  approve: async (requestId: string): Promise<AiRequest> => {
+    return api.post<AiRequest>(`/requests/${requestId}/approve`, {});
   },
 
-  reject: async (proposalId: string, reason?: string): Promise<IssueCommentProposal> => {
-    return api.post<IssueCommentProposal>(
-      `/issue-comment-proposals/${proposalId}/reject`,
-      reason ? { reason } : {},
-    );
+  reject: async (requestId: string, reason?: string): Promise<AiRequest> => {
+    return api.post<AiRequest>(`/requests/${requestId}/reject`, reason ? { reason } : {});
   },
 };
 

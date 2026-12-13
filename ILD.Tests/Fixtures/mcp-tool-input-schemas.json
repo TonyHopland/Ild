@@ -914,6 +914,27 @@
       "rationale"
     ]
   },
+  "list_requests": {
+    "type": "object",
+    "properties": {
+      "workItemId": {
+        "description": "Only the requests about this work item.",
+        "type": [
+          "string",
+          "null"
+        ],
+        "default": null
+      },
+      "state": {
+        "description": "Only requests in this state: pending, approved, rejected, stale or withdrawn.",
+        "type": [
+          "string",
+          "null"
+        ],
+        "default": null
+      }
+    }
+  },
   "propose_issue_comment": {
     "type": "object",
     "properties": {
@@ -922,7 +943,7 @@
         "type": "string"
       },
       "body": {
-        "description": "The comment text (markdown, up to 8192 chars), posted exactly as written once approved.",
+        "description": "The comment text (markdown, up to 8192 chars), posted exactly as written.",
         "type": "string"
       }
     },

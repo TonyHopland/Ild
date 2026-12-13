@@ -21,5 +21,5 @@ internal sealed class NoIssueLinks : IIssueLinkService
 
     public Task<string?> CheckApprovalAsync(Guid? repositoryId, string proposedUrl, CancellationToken ct = default) => Task.FromResult<string?>(null);
 
-    public Task StaleCommentProposalsAsync(string workItemId, string? currentUrl, CancellationToken ct = default) => Task.CompletedTask;
+    public Task StaleCommentRequestsAsync(string workItemId, string? currentUrl, CancellationToken ct = default) => Task.CompletedTask;
 }

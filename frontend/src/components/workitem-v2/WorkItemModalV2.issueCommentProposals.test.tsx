@@ -3,7 +3,7 @@ import { render, cleanup, waitFor, within, fireEvent, screen } from "@testing-li
 import { MemoryRouter } from "react-router";
 import WorkItemModalV2 from "./WorkItemModalV2";
 import { LoopRun, LoopRunStatus, WorkItem, WorkItemStatus } from "../../types";
-import type { IssueCommentProposal } from "../../types";
+import type { AiRequest } from "../../types";
 import * as signalRHook from "../../hooks/useSignalR";
 import * as authServices from "../../services/auth";
 import { fakeHub, reply, stubFetch, routeEveryHub, stubRunChecks } from "../../test-support";
@@ -19,7 +19,7 @@ afterEach(() => {
 });
 
 const MB = 1024 * 1024;
-const LIST = "/api/v1/issue-comment-proposals";
+const LIST = "/api/v1/requests";
 
 function makeWorkItem(): WorkItem {
   return {
@@ -65,24 +65,20 @@ function finishedRun(): LoopRun {
   } as unknown as LoopRun;
 }
 
-function comment(
-  body: string,
-  overrides: Partial<IssueCommentProposal> = {},
-): IssueCommentProposal {
+function comment(body: string, overrides: Partial<AiRequest> = {}): AiRequest {
   return {
     id: `ic-${body}`,
+    kind: "issueComment",
     workItemId: "wi-1",
-    issueUrl: "https://github.example.test/o/r/issues/7",
-    body,
-    status: "Pending",
-    rejectionReason: null,
-    failureMessage: null,
+    requester: { kind: "chat", id: "chat-1", detail: null },
+    payload: { issueUrl: "https://github.example.test/o/r/issues/7", body },
+    state: "pending",
     decidedBy: null,
-    postedCommentUrl: null,
-    createdAt: "2026-10-01T10:00:00Z",
     decidedAt: null,
-    createdByLoopRunId: null,
-    createdByChatSessionId: "chat-1",
+    reason: null,
+    outcome: null,
+    failureMessage: null,
+    createdAt: "2026-10-01T10:00:00Z",
     ...overrides,
   };
 }
@@ -124,11 +120,10 @@ describe("issue comment suggestions in the Action tab of a work item whose runs 
         return reply(200, [
           comment("From a chat"),
           comment("From an earlier run", {
-            status: "Approved",
-            decidedBy: "ada",
-            postedCommentUrl: "https://github.example.test/o/r/issues/7#issuecomment-1",
-            createdByLoopRunId: "run-0",
-            createdByChatSessionId: null,
+            state: "approved",
+            decidedBy: { kind: "human", name: "ada" },
+            outcome: "https://github.example.test/o/r/issues/7#issuecomment-1",
+            requester: { kind: "run", id: "run-0", detail: null },
           }),
         ]);
       if (call.method === "POST" && call.path === `${LIST}/ic-From a chat/approve`)

@@ -414,7 +414,8 @@ public class AgentController : ControllerBase, IActionFilter
 
         try
         {
-            var result = await watcher.WaitAsync(watched, since, TimeSpan.FromSeconds(waitSeconds), HttpContext.RequestAborted);
+            var grantId = Guid.TryParse(User.FindFirstValue(IldAuthentication.SessionIdClaim), out var grant) ? grant : Guid.Empty;
+            var result = await watcher.WaitAsync(watched, grantId, since, TimeSpan.FromSeconds(waitSeconds), HttpContext.RequestAborted);
             return Ok(new { cursor = result.Cursor, changed = result.Changed });
         }
         catch (InvalidWatchCursorException ex)
@@ -1592,7 +1593,8 @@ public class AgentController : ControllerBase, IActionFilter
     /// has no changes requested or conflict. The merge is in the item's history under the grant's name.
     /// </summary>
     [HttpPost("workitems/{id}/pr/merge")]
-    public async Task<IActionResult> MergePullRequest(string id, [FromBody] AgentMergePullRequestRequest? request = null)
+    public async Task<IActionResult> MergePullRequest(
+        string id, [FromServices] IRequestService requests, [FromBody] AgentMergePullRequestRequest? request = null)
     {
         var (actor, error) = await ControlActorAsync(id);
         if (actor is null)
@@ -1600,6 +1602,9 @@ public class AgentController : ControllerBase, IActionFilter
 
         try
         {
+            if (await _workItems.GetWorkItemAsync(id) is { Permissions.Merge: RemoteWorkItemPermissionState.Ask } asked)
+                return await RequestMergeAsync(asked, request?.DeleteBranch ?? true, requests);
+
             var result = await _workItems.MergeGreenPullRequestAsync(actor, id, request?.DeleteBranch ?? true);
             if (result is null) return NotFound();
             // A merge the forge reported as failed can still have happened: the fresh read then shows the pull request merged and the run goes on along on_merged.
@@ -1626,6 +1631,36 @@ public class AgentController : ControllerBase, IActionFilter
         {
             return WorkItemServerUnreachable(ex);
         }
+    }
+
+    /// <summary>Merge = Ask: the call becomes a request pinned to the pull request's head commit now, which a person approves or rejects.</summary>
+    private async Task<IActionResult> RequestMergeAsync(WorkItemView item, bool deleteBranch, IRequestService requests)
+    {
+        var (proposer, sessionError) = await ResolveProposingSessionAsync();
+        if (sessionError is not null)
+            return sessionError;
+
+        var id = item.Id;
+        var run = item.CurrentLoopRunId is { } runId ? await _runs.GetByIdAsync(runId) : null;
+        if (run is not { Status: LoopRunStatus.WaitingHuman, IsHalted: false }
+            || !string.Equals(run.HumanFeedbackReason, HumanFeedbackReasons.PrAwaitingMerge, StringComparison.Ordinal))
+            return Conflict(new { error = "The run is not parked on its pull request node, so there is nothing to merge." });
+
+        var head = await _workItems.ReadPullRequestHeadAsync(id);
+        if (head is null) return NotFound();
+        if (head.Error is not null) return Conflict(new { error = head.Error });
+
+        var created = await requests.CreateAsync(NewRequestOf(
+            RequestKinds.Merge, id, $"{RequestKinds.Merge}:{id}", proposer!,
+            new RequestPayloads.Merge(head.PrUrl!, head.HeadSha, deleteBranch).ToJson(), head.HeadSha), HttpContext.RequestAborted);
+        return created.Request is { } stored
+            ? StatusCode(StatusCodes.Status202Accepted, new
+            {
+                requestId = stored.Id,
+                state = stored.State,
+                note = "request created: the pull request was not merged, a person approves or rejects the merge.",
+            })
+            : TooManyRequests(id);
     }
 
     /// <summary>Move an item into the work queue, where the scheduler picks it up. No other status can be reached from here.</summary>
@@ -2407,7 +2442,7 @@ public class AgentController : ControllerBase, IActionFilter
     // -- Issues (ADR-0046) ----------------------------------------------------
     //
     // Agents read the issue a work item is linked to, list a repository's issues, and suggest a comment for the
-    // linked one. Posting is human-only and lives on IssueCommentProposalsController; nothing here writes to a tracker.
+    // linked one. A comment is posted at once under Allow, and is a request a person decides under Ask.
 
     [HttpGet("issue")]
     public async Task<IActionResult> GetIssue(
@@ -2500,11 +2535,16 @@ public class AgentController : ControllerBase, IActionFilter
         });
     }
 
+    /// <summary>
+    /// Comment on the issue the work item is linked to. Under Allow the comment is posted at once; under Ask it becomes a
+    /// request a person approves or rejects (ADR-0047, ADR-0048).
+    /// </summary>
     [HttpPost("workitems/{id}/issue-comment-proposals")]
-    public async Task<IActionResult> ProposeIssueComment(
+    public async Task<IActionResult> CommentOnIssue(
         string id,
         [FromBody] AgentIssueCommentProposalRequest request,
-        [FromServices] IIssueCommentProposalService proposals,
+        [FromServices] IRequestService requests,
+        [FromServices] IIssueTracker tracker,
         CancellationToken cancellationToken)
     {
         var (proposer, sessionError) = await ResolveProposingSessionAsync();
@@ -2516,30 +2556,111 @@ public class AgentController : ControllerBase, IActionFilter
 
         // A loop run speaks only for the issue of the work item it is running; a chat or a grant, for any it can read.
         if (proposer!.RunId is { } runId && !await _sessions.RunWorksOnAsync(runId, id))
-            return StatusCode(403, new { error = "A loop run may propose a comment only for the issue of its own work item." });
+            return StatusCode(403, new { error = "A loop run may comment only on the issue of its own work item." });
 
         // Checked as it will be stored: the save drops NUL characters.
         var body = AppDbContext.WithoutNul(request.Body ?? string.Empty).Trim();
         if (body.Length == 0)
             return BadRequest(new { error = "Give the comment's text." });
-        if (body.Length > IssueCommentProposal.MaxBodyLength)
-            return BadRequest(new { error = $"The comment is {body.Length:N0} / {IssueCommentProposal.MaxBodyLength:N0} characters; shorten it and propose it again." });
+        if (body.Length > MaxIssueCommentLength)
+            return BadRequest(new { error = $"The comment is {body.Length:N0} / {MaxIssueCommentLength:N0} characters; shorten it and send it again." });
 
-        var result = await proposals.ProposeAsync(id, body, proposer.RunId, proposer.ChatSessionId, proposer.GrantId, cancellationToken);
+        if (await _workItems.GetWorkItemAsync(id) is not { } workItem)
+            return NotFound();
+        if (workItem.IssueUrl is not { } issueUrl)
+            return Conflict(new { error = $"Work item {id} has no linked issue, so there is nothing to comment on." });
+
+        if (workItem.Permissions?.IssueComments == RemoteWorkItemPermissionState.Allow)
+        {
+            var posted = await tracker.CommentAsync(workItem.RepositoryId, issueUrl, body, cancellationToken);
+            return posted.Ok
+                ? Ok(new { posted = true, workItemId = id, issueUrl, url = posted.Url })
+                : UnprocessableEntity(new { error = posted.Message ?? "The provider refused the comment." });
+        }
+
+        var created = await requests.CreateAsync(NewRequestOf(
+            RequestKinds.IssueComment, id, $"{RequestKinds.IssueComment}:{id}", proposer,
+            new RequestPayloads.IssueComment(issueUrl, body).ToJson(), snapshot: null), cancellationToken);
+        return created.Request is { } stored
+            ? StatusCode(StatusCodes.Status201Created, new
+            {
+                id = stored.Id,
+                workItemId = id,
+                issueUrl,
+                state = stored.State,
+                note = "request created: nothing was posted, a person approves or rejects this comment.",
+            })
+            : TooManyRequests(id);
+    }
+
+    private const int MaxIssueCommentLength = 8192;
+
+    private static NewRequest NewRequestOf(string kind, string workItemId, string targetKey, AgentProposer proposer, string payload, string? snapshot)
+    {
+        var (requesterKind, requesterId) = RequesterOf(proposer);
+        return new NewRequest(kind, workItemId, targetKey, payload, snapshot, requesterKind, requesterId, $"{requesterKind} {requesterId}");
+    }
+
+    private ObjectResult TooManyRequests(string workItemId)
+        => StatusCode(StatusCodes.Status429TooManyRequests, new
+        {
+            error = $"Work item {workItemId} already has {Data.Entities.Request.MaxWorkItemRequests} requests waiting for a person; wait for them to be decided.",
+        });
+
+    // -- Requests (ADR-0048) -----------------------------------------------------
+    //
+    // What a run, a chat or a grant asked, and how it came out. Each caller reads only its own.
+
+    [HttpGet("requests")]
+    public async Task<IActionResult> ListOwnRequests(
+        [FromServices] IRequestStore requests, [FromQuery] string? workItemId = null, [FromQuery] string? state = null,
+        CancellationToken cancellationToken = default)
+    {
+        var (proposer, sessionError) = await ResolveProposingSessionAsync();
+        if (sessionError is not null)
+            return sessionError;
+
+        var (kind, requesterId) = RequesterOf(proposer!);
+        return Ok((await requests.ListAsync(new RequestQuery(workItemId, kind, requesterId, state), cancellationToken)).Select(RequestView.Of));
+    }
+
+    [HttpGet("requests/{requestId:guid}")]
+    public async Task<IActionResult> GetOwnRequest(
+        Guid requestId, [FromServices] IRequestStore requests, CancellationToken cancellationToken)
+    {
+        var (proposer, sessionError) = await ResolveProposingSessionAsync();
+        if (sessionError is not null)
+            return sessionError;
+
+        var (kind, requesterId) = RequesterOf(proposer!);
+        return await requests.GetAsync(requestId, cancellationToken) is { } found && found.RequesterKind == kind && found.RequesterId == requesterId
+            ? Ok(RequestView.Of(found))
+            : NotFound();
+    }
+
+    /// <summary>The requester takes back its own pending request. Deciding is for people.</summary>
+    [HttpPost("requests/{requestId:guid}/withdraw")]
+    public async Task<IActionResult> WithdrawOwnRequest(
+        Guid requestId, [FromServices] IRequestService requests, CancellationToken cancellationToken)
+    {
+        var (proposer, sessionError) = await ResolveProposingSessionAsync();
+        if (sessionError is not null)
+            return sessionError;
+
+        var (kind, requesterId) = RequesterOf(proposer!);
+        var result = await requests.WithdrawAsync(requestId, kind, requesterId, cancellationToken);
         return result.Outcome switch
         {
-            IssueCommentProposalOutcome.Created => StatusCode(StatusCodes.Status201Created, new
-            {
-                id = result.Proposal!.Id,
-                workItemId = result.Proposal.WorkItemId,
-                issueUrl = result.Proposal.IssueUrl,
-                status = result.Proposal.Status.ToString(),
-                note = "Nothing was posted: a person approves or rejects this comment.",
-            }),
-            IssueCommentProposalOutcome.NotFound => NotFound(),
-            _ => Conflict(new { error = $"Work item {id} has no linked issue, so there is nothing to comment on." }),
+            RequestDecisionOutcome.Withdrawn => Ok(RequestView.Of(result.Request!)),
+            RequestDecisionOutcome.NotFound => NotFound(),
+            _ => Conflict(new { error = "Only your own pending request can be withdrawn." }),
         };
     }
+
+    private static (string Kind, Guid Id) RequesterOf(AgentProposer proposer)
+        => proposer.RunId is { } run ? (RequesterKinds.Run, run)
+            : proposer.ChatSessionId is { } chat ? (RequesterKinds.Chat, chat)
+            : (RequesterKinds.Grant, proposer.GrantId!.Value);
 
     // -- Loop Template Proposals (ADR-0028) ----------------------------------
     //

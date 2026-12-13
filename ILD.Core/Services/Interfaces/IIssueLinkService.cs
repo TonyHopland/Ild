@@ -40,8 +40,8 @@ public interface IIssueLinkService
     Task<string?> CheckApprovalAsync(Guid? repositoryId, string proposedUrl, CancellationToken ct = default);
 
     /// <summary>
-    /// Makes stale every pending issue comment proposal of the work item that does not target <paramref name="currentUrl"/>
+    /// Makes stale every pending issue comment request of the work item that does not target <paramref name="currentUrl"/>
     /// (null: the work item has no link, or is gone).
     /// </summary>
-    Task StaleCommentProposalsAsync(string workItemId, string? currentUrl, CancellationToken ct = default);
+    Task StaleCommentRequestsAsync(string workItemId, string? currentUrl, CancellationToken ct = default);
 }

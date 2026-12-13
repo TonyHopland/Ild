@@ -135,11 +135,18 @@ public sealed class PRNodeExecutor : INodeExecutor
 
         if (!answeredOpenPrAsk && OpenPrAsk.Applies(ctx.Run, wi))
         {
+            var preview = new OpenPrPreview(branch, target, wi.Title, body);
+            if (sp.GetService<IRequestService>() is { } requests)
+                await requests.CreateAsync(new NewRequest(
+                    RequestKinds.OpenPr, wi.Id, $"{RequestKinds.OpenPr}:{wi.Id}",
+                    new RequestPayloads.OpenPr(ctx.Run.Id, branch, target, wi.Title, body).ToJson(), null,
+                    RequesterKinds.Run, ctx.Run.Id, $"{ctx.Node.Label} (run {ctx.Run.Id})"), ctx.CancellationToken);
+
             // Before the commit, the push and the pull request: until a person
             // says yes nothing of this run has left for the remote.
             yield return new NodeOutcome.WaitingAction(
                 HumanFeedbackReasons.OpenPrAwaitingApproval,
-                new OpenPrPreview(branch, target, wi.Title, body).ToMarkdown(),
+                preview.ToMarkdown(),
                 $"{nameof(EdgeType.OnSuccess)},{nameof(EdgeType.OnFailure)}");
             yield break;
         }

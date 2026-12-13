@@ -1,0 +1,63 @@
+using ILD.Data.Entities;
+
+namespace ILD.Data.Stores.Interfaces;
+
+/// <summary>
+/// Requests (ADR-0048): what an AI asks and a human decides. The store only moves a request between states,
+/// each move a compare-and-set against the state it expects, so exactly one decision lands. Doing what was asked
+/// is the request service's job.
+/// </summary>
+public interface IRequestStore
+{
+    /// <summary>
+    /// Store a new pending request. The requester's earlier pending request for the same target goes stale in the
+    /// same transaction. Nothing is stored when the work item already has <see cref="Request.MaxWorkItemRequests"/> pending ones.
+    /// </summary>
+    Task<RequestCreation> CreateAsync(Request request, CancellationToken ct);
+
+    Task<Request?> GetAsync(Guid id, CancellationToken ct);
+
+    /// <summary>Newest first. A filter left null does not narrow the list.</summary>
+    Task<IReadOnlyList<Request>> ListAsync(RequestQuery query, CancellationToken ct);
+
+    Task<IReadOnlyDictionary<string, int>> PendingCountsAsync(IReadOnlyCollection<string> workItemIds, string kind, CancellationToken ct);
+
+    /// <summary>Pending to approved for the human, once: the rows written (0 when it was no longer pending).</summary>
+    Task<int> ClaimApprovalAsync(Guid id, string decidedBy, CancellationToken ct);
+
+    /// <summary>Records what the approved request came to. The rows written.</summary>
+    Task<int> RecordOutcomeAsync(Guid id, string? outcome, CancellationToken ct);
+
+    /// <summary>Approved to stale, for an approval whose action failed, keeping why. The rows written.</summary>
+    Task<int> RevertToStaleAsync(Guid id, string? failureMessage, CancellationToken ct);
+
+    /// <summary>Approved back to pending with <paramref name="reason"/>, for an action whose gate is not met yet. Stale instead when the requester asked again meanwhile. The rows written.</summary>
+    Task<int> RevertToPendingAsync(Guid id, string? reason, CancellationToken ct);
+
+    /// <summary>Pending to rejected, keeping the trimmed reason (null when empty). The rows written.</summary>
+    Task<int> RejectAsync(Guid id, string? reason, string decidedBy, CancellationToken ct);
+
+    /// <summary>Pending to withdrawn, by the requester that made it. The rows written.</summary>
+    Task<int> WithdrawAsync(Guid id, string requesterKind, Guid requesterId, CancellationToken ct);
+
+    /// <summary>
+    /// Every pending request of <paramref name="kind"/> that <paramref name="movedOn"/> says no longer holds goes stale
+    /// with <paramref name="reason"/>. When <paramref name="workItemId"/> is null, every work item's are read.
+    /// </summary>
+    Task<IReadOnlyList<Request>> StalePendingAsync(
+        string kind, string? workItemId, Func<Request, bool> movedOn, string reason, CancellationToken ct);
+
+    /// <summary>Marks the decision as told to its requester. The rows written.</summary>
+    Task<int> MarkDeliveredAsync(Guid id, CancellationToken ct);
+}
+
+public sealed record RequestQuery(
+    string? WorkItemId = null,
+    string? RequesterKind = null,
+    Guid? RequesterId = null,
+    string? State = null,
+    string? Kind = null);
+
+/// <param name="Request">The stored request; null when the work item already had too many pending.</param>
+/// <param name="Superseded">The requester's earlier pending requests this one replaced.</param>
+public sealed record RequestCreation(Request? Request, IReadOnlyList<Request> Superseded);

@@ -1,4 +1,5 @@
 using ILD.Data;
+using ILD.Core.Services.Implementations;
 using ILD.Core.Services.Interfaces;
 using ILD.Core.Services.Remote;
 using ILD.Data.DTOs;
@@ -89,6 +90,31 @@ public class PrStatusPollServiceTests
             NullLogger<PrStatusPollService>.Instance, WorkItems.Object, EventLog.Object, Board.Object);
 
         public void Dispose() => Db.Dispose();
+    }
+
+    [Theory]
+    [InlineData("open", false, "pinned", false)]
+    [InlineData("open", false, "moved", true)]
+    [InlineData("closed", false, "pinned", true)]
+    [InlineData("closed", true, "pinned", true)]
+    public async Task A_pending_merge_request_goes_stale_when_the_pull_request_closes_merges_or_its_head_moves(
+        string state, bool merged, string head, bool stale)
+    {
+        using var h = new Harness(Snapshot(state: state, merged: merged, ci: RemotePrCiStatus.Pending, headSha: head), baseline: null);
+        var requests = new RequestStore(h.Db.Context);
+        var created = await requests.CreateAsync(new Request
+        {
+            Kind = RequestKinds.Merge, WorkItemId = h.Run.WorkItemId, TargetKey = "merge:wi-1", Payload = "{}", Snapshot = "pinned",
+            RequesterKind = RequesterKinds.Chat, RequesterId = Guid.NewGuid(),
+        }, TestContext.Current.CancellationToken);
+        var events = new RequestEvents(requests, h.Board.Object);
+
+        await new PrStatusPollService(
+            h.Runs.Object, h.Remote.Object, h.Engine.Object, h.Notifier.Object, NullLogger<PrStatusPollService>.Instance,
+            h.WorkItems.Object, h.EventLog.Object, h.Board.Object, requestEvents: events).PollOnceAsync(TestContext.Current.CancellationToken);
+
+        var after = (await requests.GetAsync(created.Request!.Id, TestContext.Current.CancellationToken))!;
+        Assert.Equal(stale ? RequestStates.Stale : RequestStates.Pending, after.State);
     }
 
     [Fact]

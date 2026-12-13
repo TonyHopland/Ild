@@ -38,7 +38,9 @@ public record GlobalVariableProposalsChangedPayload(string Name);
 
 public record HumanInputProposalsChangedPayload(string WorkItemId);
 
-public record IssueCommentProposalsChangedPayload(string WorkItemId);
+public record RequestCreatedPayload(Guid RequestId, string Kind, string? WorkItemId);
+
+public record RequestDecidedPayload(Guid RequestId, string Kind, string? WorkItemId, string State);
 
 public record LoopTemplateProposalsChangedPayload(Guid TemplateId);
 

@@ -49,6 +49,37 @@ public class PRNodeExecutorOpenPrAskTests : IDisposable
     }
 
     [Fact]
+    public async Task Ask_asks_a_person_through_a_request_naming_the_run_and_what_would_be_opened()
+    {
+        var b = Builder(RemoteWorkItemPermissionState.Ask);
+        var requests = new Mock<IRequestService>();
+        NewRequest? made = null;
+        requests.Setup(r => r.CreateAsync(It.IsAny<NewRequest>(), It.IsAny<CancellationToken>()))
+            .Callback<NewRequest, CancellationToken>((n, _) => made = n)
+            .ReturnsAsync(new RequestCreateResult(new Request()));
+        b.Requests = requests.Object;
+
+        await b.RunAsync();
+
+        Assert.NotNull(made);
+        Assert.Equal((RequestKinds.OpenPr, "WI-1", RequesterKinds.Run, b.Run.Id), (made.Kind, made.WorkItemId, made.RequesterKind, made.RequesterId));
+        var payload = System.Text.Json.JsonDocument.Parse(made.Payload).RootElement;
+        Assert.Equal(("release/1.0", "T"), (payload.GetProperty("target").GetString(), payload.GetProperty("title").GetString()));
+    }
+
+    [Fact]
+    public async Task Allow_asks_nobody()
+    {
+        var b = Builder(RemoteWorkItemPermissionState.Allow);
+        var requests = new Mock<IRequestService>();
+        b.Requests = requests.Object;
+
+        await b.RunAsync();
+
+        requests.Verify(r => r.CreateAsync(It.IsAny<NewRequest>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
     public async Task Ask_parks_before_the_push_and_shows_what_would_be_opened()
     {
         var b = Builder(RemoteWorkItemPermissionState.Ask);
