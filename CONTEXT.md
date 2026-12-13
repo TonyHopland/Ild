@@ -204,7 +204,7 @@ A standalone interactive conversation with a configured AiProvider, opened from 
 _Avoid_: chat thread, conversation, chat run
 
 **Permission**:
-What an AI may do, held in exactly one place and in one of the states **Ask**, **Allow** or (actor permissions only) **Off** (ADR-0047). *Work item permissions* live on the item in its **Ild block**: `openPr`, `merge`, `prComments`, `issueComments`, `edit`. *Actor permissions* live on a chat or an external-agent grant: `createWorkItems`, `controlRuns`, `answerRuns`, `changeGlobalVariables`, `changeLoopTemplates`. Only a human changes a permission; no agent route or tool does.
+What an AI may do, held in exactly one place and in one of the states **Ask**, **Allow** or (actor permissions only) **Off** (ADR-0047). *Work item permissions* live on the item in its **Ild block**: `openPr`, `merge`, `prComments`, `issueComments`, `edit`. *Actor permissions* live on a chat or an external-agent grant: `actOnWorkItems` (whether the actor may act on work items at all), `createWorkItems`, `controlRuns`, `answerRuns`, `changeGlobalVariables`, `changeLoopTemplates`. Only a human changes a permission; no agent route or tool does.
 _Avoid_: control level, grant scope, tag (as a permission)
 
 **Ask**:
@@ -214,10 +214,10 @@ A **Permission** state (`ask`): the AI's call creates a **Request** and a human 
 A **Permission** state (`allow`): the AI's call happens without approval. Defaults: `openPr` and `prComments` Allow, `merge`, `issueComments` and `edit` Ask, taken from the repository's defaults when an item first gets its permissions.
 
 **Off**:
-An actor **Permission** state (`off`): the AI can neither do the action nor ask. A read-only grant is one with every actor permission Off.
+An actor **Permission** state (`off`): the AI can neither do the action nor ask. A read-only grant is one with every actor permission Off: it writes nothing and asks for nothing.
 
 **Request**:
-The one entity every **Ask** produces (ADR-0048): kind, requester, payload, state (`pending`, `approved`, `rejected`, `stale`), and who decided. Only a human decides. The requester is told the outcome. Replaces the five proposal kinds, the "may this PR be opened" question, the merge approval and, under `prComments = ask`, the queued PR writes.
+The one entity every **Ask** produces (ADR-0048): kind, requester, payload, state (`pending`, `approved`, `rejected`, `stale`, `withdrawn`), and who decided. Only a human decides. The requester is told the outcome. Replaces the five proposal kinds, the "may this PR be opened" question, the merge approval and, under `prComments = ask`, the queued PR writes.
 _Avoid_: proposal, suggestion, approval
 
 **Scope**:

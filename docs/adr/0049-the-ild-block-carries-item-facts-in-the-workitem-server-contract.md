@@ -16,7 +16,7 @@ Work item permissions are facts about the item: they have to be read with it, ch
 
 ## Settled points
 
-- `permissions` holds all five keys or none; a partial block from a client is refused.
+- `permissions` holds every key its block version defines or none; a block that lacks one of them is refused. A later version may add a key, and a block written before it reads that permission as the repository default.
 - Default write on discovery is a conditional write (expected block absent), so a race with a person's write loses cleanly.
 - A repository change does not rewrite items; an item moved to another repository keeps its block.
 - Deleting an item deletes its block; history keeps the changes.

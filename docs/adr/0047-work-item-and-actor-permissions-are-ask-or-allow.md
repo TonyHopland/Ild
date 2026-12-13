@@ -7,11 +7,11 @@ The same kind of decision ("may the AI do this without a person?") was made in m
 ## Decision
 
 - **Two states, plus Off.** A permission is **Ask** (the AI requests, a human approves or rejects) or **Allow** (the AI acts without approval). A permission held by a chat or a grant (an *actor permission*) can also be **Off**: the AI can neither do nor ask.
-- **Each permission lives in exactly one place.** Work item permissions live on the work item; actor permissions on the chat or grant. The lists do not overlap, so there is no precedence rule.
+- **Each permission lives in exactly one place.** Work item permissions live on the work item; actor permissions on the chat or grant. The lists do not overlap, so there is no precedence rule. A work item permission says whether an act on the item needs approval; the actor permission `actOnWorkItems` says whether that actor may act on work items at all.
 - **Stable identifiers.** Used verbatim in code, the API and the database (camelCase in JSON, the same words as strings in storage):
   - States: `off`, `ask`, `allow`. Work item permissions never take `off`.
   - Work item permissions: `openPr`, `merge`, `prComments`, `issueComments`, `edit`.
-  - Actor permissions: `createWorkItems`, `controlRuns`, `answerRuns`, `changeGlobalVariables`, `changeLoopTemplates`.
+  - Actor permissions: `actOnWorkItems`, `createWorkItems`, `controlRuns`, `answerRuns`, `changeGlobalVariables`, `changeLoopTemplates`.
   - Scope: `own`, `selected`, `all`.
 - **Work item permissions** apply to whichever AI acts on the item: a run, a chat or a grant.
 
@@ -23,8 +23,9 @@ The same kind of decision ("may the AI do this without a person?") was made in m
 | `issueComments` | each comment is approved | posted | `ask` | issue comment proposals as the only mode |
 | `edit` | an edit by an AI that did not create the item is approved | applied | `ask` | edit proposals as the only mode |
 
-- **Actor permissions** (held by a chat or an external-agent grant; `off`, `ask` or `allow`): `createWorkItems`, `controlRuns` (start, queue, reorder, pause, resume, stop), `answerRuns` (answer a waiting run), `changeGlobalVariables`, `changeLoopTemplates`.
-- **Scope** is a separate actor setting: `own` (items the actor created), `selected` (today's controlled list, plus its own), or `all`. Inside its scope an actor follows the item's permissions. Outside its scope it can only ask: whatever the item says, the call creates a request. An actor always edits items it created itself, as today (ADR-0022).
+- **Actor permissions** (held by a chat or an external-agent grant; `off`, `ask` or `allow`): `actOnWorkItems` (every act a work item permission covers: edit, pull request comments, issue comments, merge), `createWorkItems`, `controlRuns` (start, queue, reorder, pause, resume, stop), `answerRuns` (answer a waiting run), `changeGlobalVariables`, `changeLoopTemplates`.
+- **Scope** is a separate actor setting: `own` (items the actor created), `selected` (today's controlled list, plus its own), or `all`. Inside its scope an actor follows the item's permissions. Outside its scope it can only ask: whatever the item says, the call creates a request. An actor edits items it created itself without asking, as today (ADR-0022), unless its `actOnWorkItems` is `off`.
+- **`actOnWorkItems`** gates every act on a work item. `off`: the call is refused and no request is made, in or out of scope, so an actor with every permission `off` writes nothing. `ask`: every such call creates a request, also inside scope and whatever the item says. `allow`: the scope rule above applies.
 - **Defaults.** Each repository holds default work item permissions (the defaults in the table until changed), stored in ILD.Data. A new item, or one first seen by ILD that carries none, gets its repository's defaults written to it. After that the item changes on its own; changing the repository's defaults does not touch existing items. An item without a repository uses the table's defaults.
 - **Only a human changes permissions.** No agent route or tool sets any permission, on any item, including one the agent creates; a tag no longer grants anything. A run is bound only by its own work item's permissions. What a run may do outside its item (create work items into the Backlog, ask) is unchanged.
 - **One merge gate.** The operator's merge, an actor's merge and the automatic merge (`merge = allow`) all use the same checks: pull request open, not draft, no conflict, CI passed, no changes requested, head pinned to the commit that was checked. Under `merge = ask` approving runs the same gate; a failed gate leaves the request Pending with the reason shown.
@@ -35,18 +36,18 @@ The same kind of decision ("may the AI do this without a person?") was made in m
 Later work items follow these and do not decide them again.
 
 - **Old tags.** On migration an item tagged `AutoMerge` gets `merge = allow`; an item tagged `HIL` gets `openPr = ask`. The tags then grant nothing and remain ordinary labels. Template resolution from tags ([ADR-0005](0005-template-resolved-per-run-from-tags.md)) is unchanged.
-- **Old chat settings.** Level 1 (`CreateAndPropose`) → scope `own`, `createWorkItems` from `AllowCreateWorkItems` (true → `allow`, false → `off`), everything else `ask`. Level 2 → scope `selected`; level 3 → scope `all`; both with `controlRuns` and `answerRuns` = `allow`. At every level `createWorkItems` follows `AllowCreateWorkItems`; the other permissions not named are `ask`.
-- **Old grant scopes.** Read only → every actor permission `off`, scope `own`. Full → scope `own`, `createWorkItems` = `allow`, the rest `ask`. Control → scope `all`, `createWorkItems` `allow`, `controlRuns` and `answerRuns` = `allow`, the rest `ask`.
+- **Old chat settings.** Every level gets `actOnWorkItems` = `allow`. Level 1 (`CreateAndPropose`) → scope `own`, `createWorkItems` from `AllowCreateWorkItems` (true → `allow`, false → `off`), everything else `ask`. Level 2 → scope `selected`; level 3 → scope `all`; both with `controlRuns` and `answerRuns` = `allow`. At every level `createWorkItems` follows `AllowCreateWorkItems`; the other permissions not named are `ask`.
+- **Old grant scopes.** Read only → every actor permission `off`, scope `own`. Full → scope `own`, `actOnWorkItems` and `createWorkItems` = `allow`, the rest `ask`. Control → scope `all`, `actOnWorkItems` and `createWorkItems` = `allow`, `controlRuns` and `answerRuns` = `allow`, the rest `ask`.
 - **Outside scope.** An actor outside its scope can only create a request, whatever the item's permission is. Actor permission `off` wins over everything: no call and no request.
 - **Run vs. actor.** A loop run is not an actor with a scope; it acts on its own item under that item's permissions, and on others only as today (create into the Backlog, ask).
-- **Asking to open a pull request.** Under `openPr = ask` the PR node parks the run in `WaitingHuman` with a pending request and the run does not count toward the step cap, like any human wait. Approve opens the pull request and continues; reject halts the run with the reason, the controls of ADR-0018 apply.
+- **Asking to open a pull request.** Under `openPr = ask` the PR node parks the run in `WaitingHuman` with a pending request and the run does not count toward the step cap, like any human wait. Approve opens the pull request and continues; reject fires the PR node's `on_rejected` output with the reason as its feedback, as a review that asks for changes does.
 - **Defaults on discovery.** An item an external tracker reports for the first time gets the repository defaults written on the first read ILD makes of it.
 
 ## Considered options
 
 - **Keep the tags and add Ask/Allow beside them.** Rejected: it is the overlap that caused the problem, and an agent could still write a tag.
 - **One global policy.** Rejected: an operator wants `merge = allow` on a trivial item and `ask` on a risky one.
-- **A precedence rule between item and actor.** Rejected: with each permission in one place there is nothing to order. Scope is the only thing an actor adds.
+- **A precedence rule between item and actor.** Rejected: with each permission in one place there is nothing to order. An actor adds only its scope and whether it may act on work items at all.
 
 ## Consequences
 
