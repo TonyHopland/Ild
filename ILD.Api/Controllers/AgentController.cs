@@ -462,6 +462,7 @@ public class AgentController : ControllerBase, IActionFilter
             // which re-pointing the item for its next run does not move.
             runRepositoryId = wi.RunRepositoryId == Guid.Empty ? null : wi.RunRepositoryId,
             issueUrl = wi.IssueUrl,
+            permissions = wi.Permissions,
                 loopTemplateVersionId = (Guid?)null,
             createdByLoopRunId = wi.CreatedByLoopRunId,
             createdByChatSessionId = wi.CreatedByChatSessionId,

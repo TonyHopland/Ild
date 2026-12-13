@@ -163,8 +163,27 @@ public class AppDbContext : DbContext
         });
     }
 
+    private static void PermissionColumn(Microsoft.EntityFrameworkCore.Metadata.Builders.PropertyBuilder<WorkItemPermissionState> property, WorkItemPermissionState fallback)
+        => property
+            .HasConversion(v => v == WorkItemPermissionState.Allow ? "allow" : "ask", v => v == "allow" ? WorkItemPermissionState.Allow : WorkItemPermissionState.Ask)
+            .HasMaxLength(8)
+            // The default fills rows from before the column. No value of the enum is the sentinel, so an
+            // explicit Ask or Allow is always written, never left to the default.
+            .HasDefaultValue(fallback)
+            .HasSentinel((WorkItemPermissionState)(-1));
+
     private void ConfigureEnumConversions(ModelBuilder modelBuilder)
     {
+        // ADR-0047: stored as the lowercase words, as in JSON. The migration gives existing rows the table's defaults.
+        modelBuilder.Entity<Repository>().OwnsOne(r => r.DefaultWorkItemPermissions, p =>
+        {
+            PermissionColumn(p.Property(x => x.OpenPr), WorkItemPermissionState.Allow);
+            PermissionColumn(p.Property(x => x.Merge), WorkItemPermissionState.Ask);
+            PermissionColumn(p.Property(x => x.PrComments), WorkItemPermissionState.Allow);
+            PermissionColumn(p.Property(x => x.IssueComments), WorkItemPermissionState.Ask);
+            PermissionColumn(p.Property(x => x.Edit), WorkItemPermissionState.Ask);
+        });
+        modelBuilder.Entity<Repository>().Navigation(r => r.DefaultWorkItemPermissions).IsRequired();
         // AI cost is money: fix the precision so Postgres stores a numeric(18,6)
         // rather than defaulting to a lossy/ambiguous column.
         modelBuilder.Entity<LoopRunNode>()

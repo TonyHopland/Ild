@@ -54,6 +54,12 @@ public class Repository : IHasUpdatedAt
 
     public WorkItemStatus DefaultIntakeStatus { get; set; }
 
+    /// <summary>
+    /// The permissions a new work item of this repository starts with, and an item
+    /// first seen without any gets (ADR-0047). Changing them leaves existing items as they are.
+    /// </summary>
+    public WorkItemPermissions DefaultWorkItemPermissions { get; set; } = WorkItemPermissions.Defaults();
+
     public DateTime CreatedAt { get; set; }
 
     public DateTime? UpdatedAt { get; set; }

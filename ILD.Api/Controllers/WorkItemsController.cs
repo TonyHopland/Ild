@@ -689,6 +689,31 @@ public class WorkItemsController : ControllerBase
     /// </summary>
     private WorkItemActor? SignedInUser => User.Identity?.Name is { Length: > 0 } name ? WorkItemActor.Human(name) : null;
 
+    /// <summary>What the item may do without asking (ADR-0047). Only a person reads or sets it here; no agent route does.</summary>
+    [HttpGet("{id}/permissions")]
+    public async Task<IActionResult> GetPermissions(string id)
+        => await _workItemManager.GetWorkItemAsync(id) is { } workItem && workItem.Permissions is { } permissions
+            ? Ok(permissions)
+            : NotFound();
+
+    [HttpPut("{id}/permissions")]
+    public Task<IActionResult> SetPermissions(string id, [FromBody] WorkItemPermissionsRequest request)
+        => ForwardToWorkItemServerAsync(async () =>
+        {
+            if (SignedInUser is not { } user)
+                return Unauthorized();
+            if (request.ToPermissions() is not { } requested)
+                return BadRequest(new { error = WorkItemPermissionsRequest.Incomplete });
+            try
+            {
+                return await _workItemManager.SetPermissionsAsync(user, id, requested) is { } set ? Ok(set) : NotFound();
+            }
+            catch (WorkItemIldConflictException)
+            {
+                return Conflict(new { error = "The work item's permissions changed meanwhile. Read them again." });
+            }
+        });
+
     [HttpGet("{id}/history")]
     public Task<IActionResult> GetHistory(string id, CancellationToken cancellationToken)
         => ForwardToWorkItemServerAsync(async () =>
