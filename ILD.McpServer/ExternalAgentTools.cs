@@ -3,7 +3,7 @@ using ModelContextProtocol.Server;
 
 namespace ILD.McpServer;
 
-/// <summary>The tool classes an external-agent grant is served over HTTP: every one that does not need a run or a chat.</summary>
+/// <summary>The tool classes each kind of caller is served, and which of their tools are listed (ADR-0050).</summary>
 public static class ExternalAgentTools
 {
     /// <summary>Parameters of served tools that name a run or a chat, which a grant has neither of.</summary>
@@ -15,59 +15,44 @@ public static class ExternalAgentTools
         .OrderBy(t => t.FullName, StringComparer.Ordinal)
         .ToList();
 
-    /// <summary>What every grant is offered.</summary>
+    /// <summary>What a grant is offered over HTTP: every class that does not need a run or a chat.</summary>
     public static IReadOnlyList<Type> ToolTypes { get; } = ToolClasses
-        .Where(t => t.GetCustomAttribute<RunOrChatScopedAttribute>() is null && t.GetCustomAttribute<GrantControlAttribute>() is null && t.GetCustomAttribute<RunOnlyAttribute>() is null)
+        .Where(t => t.GetCustomAttribute<RunOrChatScopedAttribute>() is null && t.GetCustomAttribute<RunOnlyAttribute>() is null)
         .ToList();
 
-    /// <summary>What a grant with control of work is offered on top of <see cref="ToolTypes"/>.</summary>
-    public static IReadOnlyList<Type> ControlToolTypes { get; } = ToolClasses
-        .Where(t => t.GetCustomAttribute<GrantControlAttribute>() is not null)
-        .ToList();
-
-    /// <summary>What ILD's own run and chat agents get over stdio: everything except the control, grant-only, chat-control-only and run-only tools.</summary>
+    /// <summary>What both a run and a chat get over stdio: everything except the classes only an actor, only a grant or only a run is served.</summary>
     public static IReadOnlyList<Type> RunAndChatToolTypes { get; } = ToolClasses
-        .Where(t => t.GetCustomAttribute<GrantControlAttribute>() is null && t.GetCustomAttribute<GrantOnlyAttribute>() is null && t.GetCustomAttribute<ChatControlOnlyAttribute>() is null && t.GetCustomAttribute<RunOnlyAttribute>() is null)
+        .Where(t => t.GetCustomAttribute<ActorOnlyAttribute>() is null && t.GetCustomAttribute<GrantOnlyAttribute>() is null && t.GetCustomAttribute<RunOnlyAttribute>() is null)
         .ToList();
 
     /// <summary>What a run is served over stdio: <see cref="RunAndChatToolTypes"/> and the tools that read the run's own disk.</summary>
     public static IReadOnlyList<Type> RunToolTypes { get; } = [.. RunAndChatToolTypes, .. ToolClasses.Where(t => t.GetCustomAttribute<RunOnlyAttribute>() is not null)];
 
-    /// <summary>What a chat is served over stdio: <see cref="RunAndChatToolTypes"/>, and the control tools when its turn was started with them (ILD_CHAT_CONTROL_TOOLS).</summary>
-    public static IReadOnlyList<Type> ChatToolTypes(bool controlTools)
-        => controlTools ? [.. RunAndChatToolTypes, .. ControlToolTypes, .. ChatControlOnlyToolTypes] : RunAndChatToolTypes;
-
-    /// <summary>The classes only a chat started with the control tools is served: those that act on the chat itself (ADR-0043).</summary>
-    public static IReadOnlyList<Type> ChatControlOnlyToolTypes { get; } = ToolClasses
-        .Where(t => t.GetCustomAttribute<ChatControlOnlyAttribute>() is not null)
-        .ToList();
+    /// <summary>What a chat is served over stdio: <see cref="RunAndChatToolTypes"/> and the classes of an actor's tools. Which of their tools are listed follows the chat's permissions.</summary>
+    public static IReadOnlyList<Type> ChatToolTypes { get; } = [.. RunAndChatToolTypes, .. ToolClasses.Where(t => t.GetCustomAttribute<ActorOnlyAttribute>() is not null)];
 
     /// <summary>The names of the tools in the grant-only classes, which ILD's own run and chat agents are not served.</summary>
     public static IReadOnlySet<string> GrantOnlyToolNames { get; } = NamesOf(ToolClasses.Where(t => t.GetCustomAttribute<GrantOnlyAttribute>() is not null));
 
-    /// <summary>The names of the tools in <see cref="ChatControlOnlyToolTypes"/>.</summary>
-    public static IReadOnlySet<string> ChatControlOnlyToolNames { get; } = NamesOf(ChatControlOnlyToolTypes);
-
     /// <summary>The names of the tools only a run is served.</summary>
     public static IReadOnlySet<string> RunOnlyToolNames { get; } = NamesOf(ToolClasses.Where(t => t.GetCustomAttribute<RunOnlyAttribute>() is not null));
 
-    /// <summary>The names of the tools in <see cref="ControlToolTypes"/>.</summary>
-    public static IReadOnlySet<string> ControlToolNames { get; } = NamesOf(ControlToolTypes);
+    /// <summary>The permission that decides each tool whose calls one decides (<see cref="ToolPermissionAttribute"/>), by tool name.</summary>
+    public static IReadOnlyDictionary<string, string> PermissionOf { get; } = ToolClasses
+        .SelectMany(t => t.GetMethods())
+        .Select(m => (Name: m.GetCustomAttribute<McpServerToolAttribute>()?.Name, Permission: m.GetCustomAttribute<ToolPermissionAttribute>()?.Permission))
+        .Where(m => m.Name is not null && m.Permission is not null)
+        .ToDictionary(m => m.Name!, m => m.Permission!, StringComparer.Ordinal);
 
-    public const string ControlGroup = "control";
-    public const string AnswerGroup = "answer";
-    public const string MergeGroup = "merge";
-    public const string FollowGroup = "follow";
+    /// <summary>The permissions and scope a chat or a grant may be listed tools of.</summary>
+    public static IReadOnlySet<string> AllGroups { get; } = PermissionOf.Values.ToHashSet(StringComparer.Ordinal);
 
-    /// <summary>The groups a chat may be listed control tools of, each decided by one permission or by the scope (ADR-0050).</summary>
-    public static IReadOnlySet<string> AllGroups { get; } = new HashSet<string>([ControlGroup, AnswerGroup, MergeGroup, FollowGroup], StringComparer.Ordinal);
-
-    /// <summary>The group a control or follow tool belongs to: the permission or scope that decides whether it is listed.</summary>
-    public static string GroupOf(string toolName)
-        => toolName == "merge_pull_request" ? MergeGroup
-            : toolName.StartsWith("human_feedback_", StringComparison.Ordinal) ? AnswerGroup
-            : ChatControlOnlyToolNames.Contains(toolName) ? FollowGroup
-            : ControlGroup;
+    /// <summary>
+    /// Whether the tool is listed to an actor whose permissions that are not off are <paramref name="groups"/>: a tool no permission decides
+    /// always is, one a permission decides only while that permission is not off, since every call would be refused. The API checks every call.
+    /// </summary>
+    public static bool IsListed(string toolName, IEnumerable<string> groups)
+        => !PermissionOf.TryGetValue(toolName, out var permission) || groups.Contains(permission);
 
     private static HashSet<string> NamesOf(IEnumerable<Type> toolClasses) => toolClasses
         .SelectMany(t => t.GetMethods())

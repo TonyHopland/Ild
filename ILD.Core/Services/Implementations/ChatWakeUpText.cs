@@ -21,7 +21,7 @@ public static class ChatWakeUpText
         text.Append(wakeUps.Count == 1
             ? "A work item you follow changed."
             : $"{wakeUps.Count} changes to work items you follow, oldest first.");
-        text.Append(" You may review and answer it with your tools, as your permissions allow.");
+        text.Append(" You may review and answer it with your tools, as your permissions allow (get_permissions tells you); an answer that needs a person's approval becomes a request and says it is waiting.");
         foreach (var wakeUp in wakeUps.OrderBy(w => w.CreatedAt))
         {
             text.Append("\n\n");

@@ -43,15 +43,18 @@ public class ActorPermissions
     };
 
     /// <summary>
-    /// The groups of control and follow tools an actor with these permissions is listed, by the names ILD.McpServer's ExternalAgentTools
-    /// gives them: each is on while the permission or scope that decides its calls is not off.
+    /// The tool groups an actor with these permissions is listed, by the names ILD.McpServer's ToolPermissions gives them: each is on while
+    /// the permission or scope that decides its calls is not off, since a tool whose every call would be refused is not listed.
     /// </summary>
     public string[] ToolGroups()
     {
         var groups = new List<string>();
+        if (ActOnWorkItems != ActorPermissionState.Off) groups.Add("act");
+        if (CreateWorkItems != ActorPermissionState.Off) groups.Add("create");
         if (ControlRuns != ActorPermissionState.Off) groups.Add("control");
         if (AnswerRuns != ActorPermissionState.Off) groups.Add("answer");
-        if (ActOnWorkItems != ActorPermissionState.Off) groups.Add("merge");
+        if (ChangeGlobalVariables != ActorPermissionState.Off) groups.Add("variables");
+        if (ChangeLoopTemplates != ActorPermissionState.Off) groups.Add("templates");
         if (Scope != ActorScope.Own) groups.Add("follow");
         return [.. groups];
     }

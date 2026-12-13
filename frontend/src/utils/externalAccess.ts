@@ -11,13 +11,14 @@ export const GRANT_SCOPES: { value: ExternalAgentGrantScope; label: string; allo
   {
     value: "ReadOnly",
     label: "Read only",
-    allows: "Can look at work items, repositories and loops, but not create work items or propose.",
+    allows:
+      "Can look at work items, repositories and loops, but not create work items or ask for changes.",
   },
   {
     value: "Full",
-    label: "Read, create and propose",
+    label: "Read, create and ask",
     allows:
-      "Can also create work items in the Backlog, edit its own, and propose edits to others. It cannot start work.",
+      "Can also create work items in the Backlog, edit its own, and ask for edits to others. It cannot start work.",
   },
   {
     value: "Control",
@@ -42,12 +43,12 @@ export function buildAccessInstructions(access: {
     `REST: ${agentApiUrl(baseUrl)}/... with the header "Authorization: Bearer ${token}".`,
     `MCP (Streamable HTTP): ${mcpUrl(baseUrl)} with the same Authorization header.`,
     `Docs: GET ${discoveryUrl(baseUrl)} describes the API and needs no token.`,
-    "You are your own session: you may edit or delete only the work items you created. Propose edits to anything else; a human approves or rejects each proposal.",
+    "You are your own session: you may delete only the work items you created; every other change follows your permissions. Each tool does one thing whether the answer is done or asked: with your permission allowed it acts, with it set to ask it creates a request and answers that it is waiting for a person (follow it with list_requests or get_request), with it off it is refused with the reason. Call get_permissions (REST: GET permissions) to see yours, also for a given work item.",
     scope === "ReadOnly"
-      ? "This access is read-only: you can read but not create work items or make proposals."
+      ? "This access is read-only: you can read but not create work items or ask for changes."
       : scope === "Control"
-        ? "You can read, create work items, and make proposals. You can also start, queue or reorder work items (reordering keeps its status; the lowest priority runs first) and answer its human-feedback stops (give input, respond, reject, pick an edge). You can also ask to merge the pull request of a work item parked on its PR node (merge_pull_request): it merges at once only where the work item's Merge permission is Allow, once CI has passed with no changes requested or conflict, and otherwise waits for the operator. You can also pause (pause_run), resume (resume_run) or stop (stop_run) the current run of any work item by its run id; use stop to undo a start: the item goes back to Backlog and the run's worktree, local branch and AI session data are removed (the remote branch and pull request stay). Your answers never refill the AI step budget: a run stopped at the AI step limit (Max AI Steps Reached) cannot be answered or resumed by you, only by the operator. Other status changes, apart from the move to Backlog that stop_run makes, stay with the operator."
-        : "You can read, create work items in the Backlog, and make proposals. You cannot start work yourself; starting, queuing, reordering and answering are asked of the operator.",
+        ? "You can read, create work items, and ask for changes. You can also start, queue or reorder work items (reordering keeps its status; the lowest priority runs first) and answer its human-feedback stops (give input, respond, reject, pick an edge). You can also ask to merge the pull request of a work item parked on its PR node (merge_pull_request): it merges at once only where the work item's Merge permission is Allow, once CI has passed with no changes requested or conflict, and otherwise creates a request the operator decides. You can also pause (pause_run), resume (resume_run) or stop (stop_run) the current run of any work item by its run id; use stop to undo a start: the item goes back to Backlog and the run's worktree, local branch and AI session data are removed (the remote branch and pull request stay). Your answers never refill the AI step budget: a run stopped at the AI step limit (Max AI Steps Reached) cannot be answered or resumed by you, only by the operator. Other status changes, apart from the move to Backlog that stop_run makes, stay with the operator."
+        : "You can read, create work items in the Backlog, and ask for changes with update_workitem, comment_on_issue, set_global_variable and change_loop_template. You cannot start work yourself; starting, queuing, reordering and answering are asked of the operator.",
     "To wait for work items to change instead of polling, use wait_for_workitem_changes (REST: GET workitems/changes).",
     "Never put the token in a URL.",
   ].join("\n");

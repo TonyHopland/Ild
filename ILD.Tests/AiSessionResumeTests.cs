@@ -130,7 +130,7 @@ public class AiSessionResumeTests
 
         Assert.Equal("sess-9", agent.Captured!.SessionId);
         Assert.Equal("sess-9", agent.Captured.IncomingSessionId);
-        Assert.Equal(note, agent.Captured.Prompt);
+        Assert.Equal(note, RunPromptBlock.Strip(agent.Captured.Prompt));
     }
 
     [Fact]
@@ -145,7 +145,7 @@ public class AiSessionResumeTests
         Assert.Equal(2, agent.Calls.Count);
         Assert.Equal("sess-old", agent.Calls[0].SessionId);
         Assert.Null(agent.Calls[1].SessionId);
-        Assert.Equal("original prompt", agent.Calls[1].Prompt);
+        Assert.Equal("original prompt", RunPromptBlock.Strip(agent.Calls[1].Prompt));
         var fellBack = Assert.Single(outcomes.OfType<NodeOutcome.ResumeFellBack>());
         Assert.Contains("No conversation found", fellBack.Reason);
         Assert.IsType<NodeOutcome.Success>(outcomes[^1]);

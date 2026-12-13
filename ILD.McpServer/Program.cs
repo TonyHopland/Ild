@@ -36,22 +36,22 @@ static async Task RunServerAsync(string[] args)
             c.DefaultRequestHeaders.Add("Authorization", "Bearer " + opts.ApiToken);
     });
 
+    var inRun = options.LoopRunId is { Length: > 0 } && string.IsNullOrEmpty(options.ChatSessionId);
+    var groups = options.ToolGroups.Split(',', StringSplitOptions.RemoveEmptyEntries);
     builder.Services
         .AddMcpServer()
         .WithStdioServerTransport()
+        // A run is listed its tools whatever the operator set. A chat is listed a tool only while the permission that decides it is not off,
+        // since every call would be refused; the list only, every call is checked against the chat's permissions when it is made (ADR-0050).
         .WithRequestFilters(filters => filters.AddListToolsFilter(next => async (context, ct) =>
         {
             var listed = await next(context, ct);
-            listed.Tools = listed.Tools.Where(t => !ILD.McpServer.ExternalAgentTools.ChatControlOnlyToolNames.Contains(t.Name) && !ILD.McpServer.ExternalAgentTools.ControlToolNames.Contains(t.Name)
-                || options.ChatControlGroups.Split(',').Contains(ILD.McpServer.ExternalAgentTools.GroupOf(t.Name))).ToList();
+            if (!inRun)
+                listed.Tools = listed.Tools.Where(t => ILD.McpServer.ExternalAgentTools.IsListed(t.Name, groups)).ToList();
             return listed;
         }))
-        // Not WithToolsFromAssembly: the run-only tools (they read the agent's disk) go to a run alone, and the control and follow tools are left out
-        // unless this is a chat turn started with them (ADR-0039, ADR-0050). The filter above narrows them to the groups the turn lists. The listing
-        // only; every call is checked against the chat's permissions when it is made.
-        .WithTools(toolTypes: options.LoopRunId is { Length: > 0 } && string.IsNullOrEmpty(options.ChatSessionId)
-            ? ILD.McpServer.ExternalAgentTools.RunToolTypes
-            : ILD.McpServer.ExternalAgentTools.ChatToolTypes(options.ChatControlTools));
+        // Not WithToolsFromAssembly: the run-only tools (they read the agent's disk) go to a run alone, and the actor's tools to a chat alone.
+        .WithTools(toolTypes: inRun ? ILD.McpServer.ExternalAgentTools.RunToolTypes : ILD.McpServer.ExternalAgentTools.ChatToolTypes);
 
     await builder.Build().RunAsync();
 }

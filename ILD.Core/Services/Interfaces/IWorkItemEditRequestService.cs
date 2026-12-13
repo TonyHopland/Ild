@@ -10,7 +10,7 @@ namespace ILD.Core.Services.Interfaces;
 /// </summary>
 public interface IWorkItemEditRequestService
 {
-    Task<WorkItemEditRequestResult> AskAsync(string workItemId, AgentWorkItemEditProposalRequest edit, AgentProposer proposer, CancellationToken ct);
+    Task<WorkItemEditRequestResult> AskAsync(string workItemId, AgentWorkItemEditRequest edit, AgentProposer proposer, CancellationToken ct);
 }
 
 public enum WorkItemEditRequestOutcome

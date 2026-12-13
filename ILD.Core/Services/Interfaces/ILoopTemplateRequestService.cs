@@ -4,19 +4,28 @@ using ILD.Data.Entities;
 namespace ILD.Core.Services.Interfaces;
 
 /// <summary>
-/// The rules of a loop template request (ADR-0028, ADR-0048) as an agent makes it: a whole document, or an Edit List
-/// applied to the latest version, checked as a save would check it. A person saves or rejects it elsewhere.
+/// The rules of a change to a loop template (ADR-0028, ADR-0048) as an agent makes it: a whole document, or an Edit List
+/// applied to the latest version, checked as a save would check it. Under Allow it is saved as the next version; under Ask a
+/// person saves or rejects the request elsewhere.
 /// </summary>
 public interface ILoopTemplateRequestService
 {
-    Task<LoopTemplateRequestResult> AskAsync(AgentLoopTemplateProposalRequest request, AgentProposer proposer, CancellationToken ct);
+    /// <summary>Asks for the change: stores a request a person decides.</summary>
+    Task<LoopTemplateRequestResult> AskAsync(AgentLoopTemplateRequest request, AgentProposer proposer, CancellationToken ct);
+
+    /// <summary>Saves the change as the template's next version, and makes its pending requests stale.</summary>
+    Task<LoopTemplateRequestResult> ChangeAsync(AgentLoopTemplateRequest request, CancellationToken ct);
 }
 
 public enum LoopTemplateRequestOutcome
 {
+    /// <summary>A request was stored, waiting for a person.</summary>
     Created,
 
-    /// <summary>The request breaks a rule; the result's error says which.</summary>
+    /// <summary>The change was saved as the template's next version.</summary>
+    Changed,
+
+    /// <summary>The change breaks a rule; the result's error says which.</summary>
     Invalid,
 
     TemplateNotFound,
@@ -32,9 +41,10 @@ public enum LoopTemplateRequestOutcome
 }
 
 /// <param name="EditIndex">The Edit List entry that failed to apply, when that is why it was refused.</param>
-/// <param name="ValidationErrors">Every rule the proposed graph breaks, when that is why it was refused.</param>
+/// <param name="ValidationErrors">Every rule the changed graph breaks, when that is why it was refused.</param>
 /// <param name="Candidates">The templates sharing the name; set when it was ambiguous.</param>
 /// <param name="LatestVersion">The template's latest version; set when the base version was not it.</param>
+/// <param name="Version">The version a saved change became.</param>
 public sealed record LoopTemplateRequestResult(
     LoopTemplateRequestOutcome Outcome,
     Request? Request = null,
@@ -43,4 +53,5 @@ public sealed record LoopTemplateRequestResult(
     int? EditIndex = null,
     IReadOnlyList<string>? ValidationErrors = null,
     IReadOnlyList<LoopTemplate>? Candidates = null,
-    int? LatestVersion = null);
+    int? LatestVersion = null,
+    int? Version = null);

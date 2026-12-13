@@ -65,7 +65,7 @@ public sealed class McpServerStdioCompatibilityTests : IDisposable
 
         var tools = await ListToolsAsync(ct);
         Assert.Equal(
-            McpToolInvoker.Names().Except(ILD.McpServer.ExternalAgentTools.ControlToolNames).Except(ILD.McpServer.ExternalAgentTools.ChatControlOnlyToolNames).Except(ILD.McpServer.ExternalAgentTools.GrantOnlyToolNames).OrderBy(n => n, StringComparer.Ordinal),
+            ILD.McpServer.ExternalAgentTools.RunToolTypes.SelectMany(t => McpToolInvoker.Names(t)).OrderBy(n => n, StringComparer.Ordinal),
             tools.Keys.OrderBy(n => n, StringComparer.Ordinal));
 
         var expected = JsonNode.Parse(RepositoryFiles.ReadAllText(
@@ -103,16 +103,21 @@ public sealed class McpServerStdioCompatibilityTests : IDisposable
     }
 
     [Theory]
-    [InlineData(true, "control,answer,merge,follow", true)]
-    [InlineData(true, null, false)]
-    [InlineData(false, "control,answer,merge,follow", false)]
-    public async Task The_control_tools_are_listed_only_to_a_chat_turn_started_with_them(bool inChat, string? flag, bool listed)
+    [InlineData("chat", "act,create,control,answer,variables,templates,follow", "create_workitem,update_workitem,comment_on_issue,set_global_variable,change_loop_template,start_workitem,merge_pull_request,human_feedback_input,follow_workitem,get_permissions", "")]
+    [InlineData("chat", null, "get_permissions,list_requests,get_request,list_workitems", "create_workitem,update_workitem,comment_on_issue,set_global_variable,change_loop_template,start_workitem,merge_pull_request,human_feedback_input,follow_workitem")]
+    [InlineData("chat", "control", "start_workitem,stop_run,get_permissions", "create_workitem,merge_pull_request,human_feedback_input,follow_workitem,set_global_variable")]
+    [InlineData("chat", "act,create", "create_workitem,update_workitem,merge_pull_request,comment_on_pr", "start_workitem,human_feedback_input,set_global_variable,change_loop_template,follow_workitem")]
+    [InlineData("none", "act,create,control,answer,variables,templates,follow", "get_permissions", "create_workitem,start_workitem,follow_workitem")]
+    [InlineData("run", null, "create_workitem,update_workitem,comment_on_issue,set_global_variable,change_loop_template,human_feedback_input,human_feedback_edge,get_permissions", "start_workitem,merge_pull_request,follow_workitem")]
+    public async Task A_tool_is_listed_to_a_chat_only_while_the_permission_that_decides_it_is_not_off_and_to_a_run_always(
+        string caller, string? groups, string listed, string notListed)
     {
         var ct = _cts.Token;
         StartServer(psi =>
         {
-            if (inChat) psi.Environment["ILD_CHAT_SESSION_ID"] = Guid.NewGuid().ToString();
-            if (flag is not null) psi.Environment["ILD_CHAT_CONTROL_TOOLS"] = flag;
+            if (caller == "chat") psi.Environment["ILD_CHAT_SESSION_ID"] = Guid.NewGuid().ToString();
+            if (caller == "run") psi.Environment["ILD_LOOP_RUN_ID"] = Guid.NewGuid().ToString();
+            if (groups is not null) psi.Environment["ILD_TOOL_GROUPS"] = groups;
         });
         await RequestAsync("initialize", new JsonObject
         {
@@ -124,10 +129,12 @@ public sealed class McpServerStdioCompatibilityTests : IDisposable
 
         var names = (await ListToolsAsync(ct)).Keys.ToHashSet(StringComparer.Ordinal);
 
-        Assert.Equal(listed, ILD.McpServer.ExternalAgentTools.ControlToolNames.All(names.Contains));
-        Assert.Equal(!listed, ILD.McpServer.ExternalAgentTools.ControlToolNames.All(n => !names.Contains(n)));
+        Assert.True(names.IsSupersetOf(listed.Split(',')), $"listed: {string.Join(',', names)}");
+        Assert.Empty(names.Intersect(notListed.Split(',', StringSplitOptions.RemoveEmptyEntries)));
         Assert.DoesNotContain(names, ILD.McpServer.ExternalAgentTools.GrantOnlyToolNames.Contains);
-        Assert.DoesNotContain(names, ILD.McpServer.ExternalAgentTools.RunOnlyToolNames.Contains);
+        Assert.DoesNotContain(names, n => n.StartsWith("propose_", StringComparison.Ordinal));
+        if (caller != "run")
+            Assert.DoesNotContain(names, ILD.McpServer.ExternalAgentTools.RunOnlyToolNames.Contains);
     }
 
     [Fact]

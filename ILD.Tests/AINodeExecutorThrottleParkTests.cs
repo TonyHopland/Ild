@@ -234,7 +234,7 @@ public class AINodeExecutorThrottleParkTests
         await RunAsync(sp, run);
 
         var call = Assert.Single(adapter.Calls);
-        Assert.Equal("do the work", call.Prompt);
+        Assert.Equal("do the work", RunPromptBlock.Strip(call.Prompt));
         Assert.Null(call.SessionId);
         Assert.Null(db.Fresh().LoopRuns.First(r => r.Id == run.Id).SteeringNote);
     }
@@ -251,7 +251,7 @@ public class AINodeExecutorThrottleParkTests
 
         // Appended after rendering: the note is the human's own words, not a
         // template field (ADR-0011).
-        Assert.Equal("do the work\n\nuse {{the}} smaller model", Assert.Single(adapter.Calls).Prompt);
+        Assert.Equal("do the work\n\nuse {{the}} smaller model", RunPromptBlock.Strip(Assert.Single(adapter.Calls).Prompt));
     }
 
     [Fact]
@@ -301,7 +301,7 @@ public class AINodeExecutorThrottleParkTests
 
         var call = Assert.Single(adapter.Calls);
         Assert.Equal("sess-auto-1", call.SessionId);
-        Assert.Equal(ThrottledRunResumeSweeper.AutomaticResumeNote, call.Prompt);
+        Assert.Equal(ThrottledRunResumeSweeper.AutomaticResumeNote, RunPromptBlock.Strip(call.Prompt));
     }
 
     [Fact]

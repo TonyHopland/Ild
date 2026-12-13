@@ -7,7 +7,7 @@ namespace ILD.McpServer.Tools;
 /// <summary>
 /// MCP tools for the issues of a work item's provider (ADR-0046). Reading and listing go through the repository's
 /// remote provider with credentials the agent never holds. The only way to write is to comment on the
-/// issue a work item is linked to, which a person approves in the work item's Action tab unless the item allows it.
+/// issue a work item is linked to, which a person approves in the work item's Action tab unless the permissions allow it.
 ///
 /// Drift warning: this shape must stay in lockstep with the agent-API endpoints (<c>AgentController</c>) it calls.
 /// </summary>
@@ -46,21 +46,15 @@ public sealed class IssueTools
         return _ild.GetRawAsync($"api/v1/agent/issues{qs}");
     }
 
-    [McpServerTool(Name = "propose_issue_comment")]
-    [Description("Comment on the issue a work item is linked to. What happens depends on the work item's Issue comments permission: under Allow the comment is posted at once and the answer carries its url; under Ask the answer says `request created` with the request id and NOTHING is posted until a person approves it in the work item's Action tab, exactly as written, or rejects it. Follow a request with list_requests: it says approved, rejected or stale, and why. An approved comment appears as an ordinary comment the next time get_issue is read. Refused with a message when the work item has no linked issue; a loop run may comment only on its own work item. A new request for the same work item replaces this session's earlier pending one, and a pending request goes stale if the link is removed or changed to another issue.")]
-    public Task<string> ProposeIssueComment(
+    [McpServerTool(Name = "comment_on_issue")]
+    [ToolPermission(ToolPermissions.Act)]
+    [Description("Comment on the issue a work item is linked to. What the call comes to depends on your permissions and the work item's Issue comments permission (get_permissions tells you, for a work item): when they allow it the comment is posted at once and the answer carries its url; otherwise the answer says `request created` with the request id and NOTHING is posted until a person approves it in the work item's Action tab, exactly as written, or rejects it; when acting is off for you it is refused with the reason and no request is made. Follow a request with list_requests or get_request: it says approved, rejected or stale, and why. An approved comment appears as an ordinary comment the next time get_issue is read. Refused with a message when the work item has no linked issue; a loop run may comment only on its own work item. A new request for the same work item replaces this session's earlier pending one, and a pending request goes stale if the link is removed or changed to another issue.")]
+    public Task<string> CommentOnIssue(
         [Description("The work item whose linked issue to comment on.")] string workItemId,
         [Description("The comment text (markdown, up to 8192 chars), posted exactly as written.")] string body)
         => _ild.PostJsonAsync(
-            $"api/v1/agent/workitems/{Uri.EscapeDataString(workItemId)}/issue-comment-requests",
+            $"api/v1/agent/workitems/{Uri.EscapeDataString(workItemId)}/issue-comments",
             new { body });
-
-    [McpServerTool(Name = "list_requests")]
-    [Description("List what this session asked a person for (a comment under Ask, a merge, a pull request to open) and how each came out: state is pending, approved, rejected, stale (it moved on, was replaced or its action failed; failureMessage and reason say why) or withdrawn, with who decided, when, the reason a person gave and the outcome. Only your own requests are listed. Newest first.")]
-    public Task<string> ListRequests(
-        [Description("Only the requests about this work item.")] string? workItemId = null,
-        [Description("Only requests in this state: pending, approved, rejected, stale or withdrawn.")] string? state = null)
-        => _ild.GetRawAsync("api/v1/agent/requests" + Query(("workItemId", workItemId), ("state", state)));
 
     private static string Query(params (string Name, string? Value)[] parameters)
     {

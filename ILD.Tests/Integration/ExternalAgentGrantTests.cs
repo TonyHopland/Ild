@@ -303,7 +303,7 @@ public class ExternalAgentGrantTests(ExternalAgentGrantTests.Host host) : IClass
         var grant = await CreateGrantAsync("proposer");
         var item = await CreateOperatorItemAsync();
 
-        var proposed = await SendAsync(grant, HttpMethod.Post, $"/api/v1/agent/workitems/{item}/edit-requests",
+        var proposed = await SendAsync(grant, HttpMethod.Put, $"/api/v1/agent/workitems/{item}",
             new { description = "better description", rationale = "clearer" });
         Assert.Equal(HttpStatusCode.Created, proposed.StatusCode);
         var proposalId = (await ReadAsync(proposed)).GetProperty("id").GetString()!;
@@ -329,7 +329,7 @@ public class ExternalAgentGrantTests(ExternalAgentGrantTests.Host host) : IClass
         var grant = await CreateGrantAsync("globals");
         var other = await CreateGrantAsync("other-globals");
 
-        var proposed = await SendAsync(grant, HttpMethod.Post, "/api/v1/agent/global-variables/requests",
+        var proposed = await SendAsync(grant, HttpMethod.Put, "/api/v1/agent/global-variables/review_rules",
             new { name = "review_rules", value = "be kind", rationale = "tone" });
         Assert.Equal(HttpStatusCode.Created, proposed.StatusCode);
 
@@ -345,7 +345,7 @@ public class ExternalAgentGrantTests(ExternalAgentGrantTests.Host host) : IClass
     public async Task The_pages_where_proposals_are_decided_name_the_grant_that_made_them()
     {
         var grant = await CreateGrantAsync("outside-ai");
-        var proposed = await SendAsync(grant, HttpMethod.Post, "/api/v1/agent/global-variables/requests",
+        var proposed = await SendAsync(grant, HttpMethod.Put, "/api/v1/agent/global-variables/tone",
             new { name = "tone", value = "kind", rationale = "why" });
         Assert.Equal(HttpStatusCode.Created, proposed.StatusCode);
         var requests = await ReadAsync(await host.Operator.GetAsync($"/api/v1/requests?state=pending&kind=globalVariable&grantId={grant.Id}", Ct));
@@ -366,7 +366,7 @@ public class ExternalAgentGrantTests(ExternalAgentGrantTests.Host host) : IClass
         Assert.Equal(HttpStatusCode.OK, (await SendAsync(grant, HttpMethod.Get, $"/api/v1/agent/workitems/{item}")).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await SendAsync(grant, HttpMethod.Post, "/api/v1/agent/workitems",
             new { title = "x", repositoryId = host.RepositoryId.ToString() })).StatusCode);
-        Assert.Equal(HttpStatusCode.Forbidden, (await SendAsync(grant, HttpMethod.Post, $"/api/v1/agent/workitems/{item}/edit-requests",
+        Assert.Equal(HttpStatusCode.Forbidden, (await SendAsync(grant, HttpMethod.Put, $"/api/v1/agent/workitems/{item}",
             new { description = "y", rationale = "z" })).StatusCode);
     }
 
@@ -931,12 +931,12 @@ public class ExternalAgentGrantTests(ExternalAgentGrantTests.Host host) : IClass
     public async Task A_proposal_on_an_item_that_was_then_deleted_does_not_linger_on_the_grants_page()
     {
         var grant = await CreateGrantAsync("deleter");
-        var item = await CreateItemAsync(grant);
-        var proposed = await SendAsync(grant, HttpMethod.Post, $"/api/v1/agent/workitems/{item}/edit-requests",
+        var item = await CreateOperatorItemAsync();
+        var proposed = await SendAsync(grant, HttpMethod.Put, $"/api/v1/agent/workitems/{item}",
             new { description = "x", rationale = "y" });
         Assert.Equal(HttpStatusCode.Created, proposed.StatusCode);
 
-        Assert.Equal(HttpStatusCode.NoContent, (await SendAsync(grant, HttpMethod.Delete, $"/api/v1/agent/workitems/{item}")).StatusCode);
+        (await host.Operator.DeleteAsync($"/api/v1/workitems/{item}", Ct)).EnsureSuccessStatusCode();
 
         var detail = await ReadAsync(await host.Operator.GetAsync($"/api/v1/external-grants/{grant.Id}", Ct));
         Assert.Empty(detail.GetProperty("pendingProposals").EnumerateArray());
@@ -1003,7 +1003,7 @@ public class ExternalAgentGrantTests(ExternalAgentGrantTests.Host host) : IClass
 
         Assert.Equal(HttpStatusCode.OK, (await SendAsync(renewed, HttpMethod.Put, $"/api/v1/agent/workitems/{item}", new { title = "edited", description = "" })).StatusCode);
         Assert.Equal(HttpStatusCode.Created, (await SendAsync(renewed, HttpMethod.Put, $"/api/v1/agent/workitems/{other}", new { title = "nope", description = "" })).StatusCode);
-        var proposal = await SendAsync(renewed, HttpMethod.Post, $"/api/v1/agent/workitems/{other}/edit-requests", new { description = "better", rationale = "clearer" });
+        var proposal = await SendAsync(renewed, HttpMethod.Put, $"/api/v1/agent/workitems/{other}", new { description = "better", rationale = "clearer" });
         Assert.Equal(HttpStatusCode.Created, proposal.StatusCode);
     }
 

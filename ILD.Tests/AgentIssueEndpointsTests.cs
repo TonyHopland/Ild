@@ -133,7 +133,7 @@ public sealed class AgentIssueEndpointsTests : IDisposable
         var id = await MakeItemAsync();
         await PointRunAtAsync(_runId, id);
 
-        var result = await As(_runId).CommentOnIssue(id, new AgentIssueCommentProposalRequest { Body = "hello" }, _requests, _tracker, Ct);
+        var result = await As(_runId).CommentOnIssue(id, new AgentIssueCommentRequest { Body = "hello" }, _requests, _tracker, Ct);
 
         Assert.Equal(409, Assert.IsAssignableFrom<ObjectResult>(result).StatusCode);
         Assert.Contains("no linked issue", ErrorOf(result));
@@ -148,8 +148,8 @@ public sealed class AgentIssueEndpointsTests : IDisposable
         await PointRunAtAsync(_runId, own);
         var calls = _http.Calls.Count;
 
-        var refused = await As(_runId).CommentOnIssue(someoneElses, new AgentIssueCommentProposalRequest { Body = "hello" }, _requests, _tracker, Ct);
-        var accepted = await As(_runId).CommentOnIssue(own, new AgentIssueCommentProposalRequest { Body = "hello" }, _requests, _tracker, Ct);
+        var refused = await As(_runId).CommentOnIssue(someoneElses, new AgentIssueCommentRequest { Body = "hello" }, _requests, _tracker, Ct);
+        var accepted = await As(_runId).CommentOnIssue(own, new AgentIssueCommentRequest { Body = "hello" }, _requests, _tracker, Ct);
 
         Assert.Equal(403, Assert.IsAssignableFrom<ObjectResult>(refused).StatusCode);
         Assert.Contains("another run", ErrorOf(refused));
@@ -192,7 +192,7 @@ public sealed class AgentIssueEndpointsTests : IDisposable
             "ILD", System.Security.Claims.ClaimTypes.Name, System.Security.Claims.ClaimTypes.Role));
 
         var read = await controller.GetIssue(_tracker, workItemId: id, cancellationToken: Ct);
-        var proposed = await controller.CommentOnIssue(id, new AgentIssueCommentProposalRequest { Body = "hello" }, _requests, _tracker, Ct);
+        var proposed = await controller.CommentOnIssue(id, new AgentIssueCommentRequest { Body = "hello" }, _requests, _tracker, Ct);
 
         Assert.Equal(403, Assert.IsAssignableFrom<ObjectResult>(read).StatusCode);
         // Outside its scope the comment is not posted: it is asked for, and a person decides.
@@ -230,7 +230,7 @@ public sealed class AgentIssueEndpointsTests : IDisposable
     [Theory]
     [InlineData("https://gitlab.test/o/tracker/issues/12")]
     [InlineData("https://github.com/o/tracker/pull/12")]
-    public async Task A_link_outside_the_repositorys_provider_is_refused_by_create_update_and_propose_edit(string url)
+    public async Task A_link_outside_the_repositorys_provider_is_refused_by_create_update_and_an_update_that_asks(string url)
     {
         var created = await As(_runId).CreateWorkItem(
             new AgentWorkItemCreateRequest { Title = "Mine", RepositoryId = _repositoryId.ToString(), IssueUrl = url }, Mock.Of<IRequestService>());
@@ -243,7 +243,7 @@ public sealed class AgentIssueEndpointsTests : IDisposable
         Assert.Contains("not on GitHub", ErrorOf(updated));
 
         var other = await MakeItemAsync();
-        var proposed = await As(_runId).RequestWorkItemEdit(other, new AgentWorkItemEditProposalRequest { IssueUrl = url }, _editRequests, Ct);
+        var proposed = await As(_runId).UpdateWorkItem(other, new AgentWorkItemUpdateRequest { IssueUrl = url }, _editRequests, Ct);
         Assert.Equal(400, Assert.IsAssignableFrom<ObjectResult>(proposed).StatusCode);
         Assert.Contains("not on GitHub", ErrorOf(proposed));
         Assert.Null((await _manager.GetWorkItemAsync(own))!.IssueUrl);
@@ -263,11 +263,11 @@ public sealed class AgentIssueEndpointsTests : IDisposable
     }
 
     [Fact]
-    public async Task propose_workitem_edit_with_an_issue_url_waits_for_a_human_and_leaves_the_link_alone()
+    public async Task An_update_with_an_issue_url_on_another_item_waits_for_a_human_and_leaves_the_link_alone()
     {
         var id = await MakeItemAsync();
 
-        var result = await As(_runId).RequestWorkItemEdit(id, new AgentWorkItemEditProposalRequest { IssueUrl = Issue }, _editRequests, Ct);
+        var result = await As(_runId).UpdateWorkItem(id, new AgentWorkItemUpdateRequest { IssueUrl = Issue }, _editRequests, Ct);
 
         Assert.Equal(201, Assert.IsAssignableFrom<ObjectResult>(result).StatusCode);
         Assert.Null((await _manager.GetWorkItemAsync(id))!.IssueUrl);

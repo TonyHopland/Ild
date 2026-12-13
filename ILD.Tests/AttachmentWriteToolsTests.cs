@@ -136,10 +136,8 @@ public sealed class AttachmentWriteToolsTests : IDisposable
 
         Assert.Contains(type, ExternalAgentTools.RunToolTypes);
         Assert.DoesNotContain(type, ExternalAgentTools.RunAndChatToolTypes);
-        Assert.DoesNotContain(type, ExternalAgentTools.ChatToolTypes(controlTools: false));
-        Assert.DoesNotContain(type, ExternalAgentTools.ChatToolTypes(controlTools: true));
+        Assert.DoesNotContain(type, ExternalAgentTools.ChatToolTypes);
         Assert.DoesNotContain(type, ExternalAgentTools.ToolTypes);
-        Assert.DoesNotContain(type, ExternalAgentTools.ControlToolTypes);
         Assert.Contains(typeof(AttachmentTools), ExternalAgentTools.ToolTypes);
     }
 }

@@ -39,6 +39,15 @@ describe("buildAccessInstructions", () => {
     expect(buildAccessInstructions(access)).not.toContain("AI step limit");
   });
 
+  test("tells every grant how a tool answers and where to read its permissions", () => {
+    for (const scope of ["ReadOnly", "Full", "Control"] as const) {
+      const text = buildAccessInstructions({ ...access, scope });
+      expect(text).toContain("get_permissions");
+      expect(text).toContain("creates a request and answers that it is waiting");
+      expect(text).not.toContain("propos");
+    }
+  });
+
   test("tells every grant how to wait for a change", () => {
     for (const scope of ["ReadOnly", "Full", "Control"] as const)
       expect(buildAccessInstructions({ ...access, scope })).toContain("wait_for_workitem_changes");

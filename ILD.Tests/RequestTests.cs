@@ -480,12 +480,12 @@ public sealed class RequestTests : IDisposable
         var agent = AgentAs(AgentTokenSource.Run, run);
 
         ItemWith(WorkItemPermissionState.Ask, WorkItemPermissionState.Allow, run);
-        var allowed = Assert.IsType<OkObjectResult>(await agent.CommentOnIssue(Item, new AgentIssueCommentProposalRequest { Body = "hello" }, _service, _tracker.Object, Ct));
+        var allowed = Assert.IsType<OkObjectResult>(await agent.CommentOnIssue(Item, new AgentIssueCommentRequest { Body = "hello" }, _service, _tracker.Object, Ct));
         Assert.Equal("https://example.test/c/9", Json(allowed.Value).GetProperty("url").GetString());
         Assert.Empty(await _store.ListAsync(new RequestQuery(Item), Ct));
 
         ItemWith(WorkItemPermissionState.Ask, WorkItemPermissionState.Ask, run);
-        var asked = Assert.IsAssignableFrom<ObjectResult>(await agent.CommentOnIssue(Item, new AgentIssueCommentProposalRequest { Body = "hello" }, _service, _tracker.Object, Ct));
+        var asked = Assert.IsAssignableFrom<ObjectResult>(await agent.CommentOnIssue(Item, new AgentIssueCommentRequest { Body = "hello" }, _service, _tracker.Object, Ct));
         Assert.Equal(201, asked.StatusCode);
         Assert.Single(await _store.ListAsync(new RequestQuery(Item, State: RequestStates.Pending), Ct));
         _tracker.Verify(t => t.CommentAsync(It.IsAny<Guid?>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Once);

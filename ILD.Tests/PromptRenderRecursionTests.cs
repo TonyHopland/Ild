@@ -1,3 +1,4 @@
+using ILD.Tests.Fakes;
 using ILD.Core.Services.RunHosts.Local;
 using ILD.Core.Services.Implementations;
 using ILD.Core.Services.Implementations.Adapters;
@@ -166,7 +167,7 @@ public class PromptRenderRecursionTests
         // Whatever the node executor resolved is what the agent must receive:
         // no layer downstream of the single render pass may touch the prompt.
         Assert.Equal(adapter.LastContext!.Prompt, sent);
-        return sent;
+        return RunPromptBlock.Strip(sent);
     }
 
     [Fact]
