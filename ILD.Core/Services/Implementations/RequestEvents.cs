@@ -39,9 +39,11 @@ public sealed class RequestEvents : IRequestEvents
             RequestChatSessionId: request.RequesterKind == RequesterKinds.Chat ? request.RequesterId : null));
     }
 
-    public async Task StaleAsync(string kind, string? workItemId, Func<Request, bool> movedOn, string reason, CancellationToken ct = default)
+    public async Task<IReadOnlyList<Request>> StaleAsync(string kind, string? workItemId, Func<Request, bool> movedOn, string reason, CancellationToken ct = default)
     {
-        foreach (var request in await _requests.StalePendingAsync(kind, workItemId, movedOn, reason, ct))
+        var staled = await _requests.StalePendingAsync(kind, workItemId, movedOn, reason, ct);
+        foreach (var request in staled)
             await DecidedAsync(request);
+        return staled;
     }
 }

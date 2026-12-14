@@ -505,6 +505,33 @@ public sealed class RequestTests : IDisposable
         Assert.Equal((RequestStates.Stale, RequestStates.Stale), ((await StoredAsync(comment.Id)).State, (await StoredAsync(merge.Id)).State));
     }
 
+    [Fact]
+    public async Task A_run_held_by_the_capacity_gate_keeps_its_open_pr_comment_and_merge_requests_and_a_stop_stales_them_and_drops_the_held_write()
+    {
+        var parked = await ParkedOnTheAskAsync();
+        var run = await _db.Context.LoopRuns.SingleAsync(r => r.Id == parked.Run, Ct);
+        run.PrUrl = "https://example.test/pr/1";
+        await _db.Context.SaveChangesAsync(Ct);
+        var open = parked.Asked;
+        var comment = (await AskAsync(RequestKinds.PrComment, new RequestPayloads.PrComment(run.Id, "w1", PrQueuedWrite.Reply, "1", "x").ToJson(), RequesterKinds.Run, run.Id)).Request!;
+        var merge = await AskMergeAsync();
+        await _db.LoopRuns.TrySetPrCommentQueueAsync(run.Id, null, PrCommentQueueJson.Serialize([
+            new PrQueuedWrite("w1", PrQueuedWrite.Reply, "1", "x", null, null, DateTime.UtcNow, SourceHash: "h", RequestId: comment.Id)]));
+        var services = new ServiceCollection().AddSingleton<IRequestEvents>(_events).AddSingleton<ILoopRunStore>(_db.LoopRuns).BuildServiceProvider();
+        var feed = new WorkItemChangeFeed();
+        await new RequestChangeRecorder(feed, services.GetRequiredService<IServiceScopeFactory>()).StartAsync(Ct);
+
+        await feed.PublishAsync(new WorkItemChange(Item, run.Id, WorkItemChangeKind.StatusChanged, "Waiting for AI capacity", Status: RemoteWorkItemStatus.WaitingForIld));
+
+        foreach (var r in new[] { open, comment, merge }) Assert.Equal(RequestStates.Pending, (await StoredAsync(r.Id)).State);
+        Assert.Single(PrCommentQueueJson.TryParse(await _db.LoopRuns.GetPrCommentQueueAsync(run.Id)));
+
+        await feed.PublishAsync(new WorkItemChange(Item, run.Id, WorkItemChangeKind.StatusChanged, "Run cancelled: stopped"));
+
+        foreach (var r in new[] { open, comment, merge }) Assert.Equal(RequestStates.Stale, (await StoredAsync(r.Id)).State);
+        Assert.Empty(PrCommentQueueJson.TryParse(await _db.LoopRuns.GetPrCommentQueueAsync(run.Id)));
+    }
+
     // ---- merge ----
 
     private async Task<Request> AskMergeAsync(string head = "abc")

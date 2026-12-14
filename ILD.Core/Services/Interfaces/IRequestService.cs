@@ -97,7 +97,7 @@ public interface IRequestEvents
 
     /// <summary>
     /// Every pending request of <paramref name="kind"/> (of <paramref name="workItemId"/> when given) that
-    /// <paramref name="movedOn"/> says no longer holds goes stale with <paramref name="reason"/>, and its requester is told.
+    /// <paramref name="movedOn"/> says no longer holds goes stale with <paramref name="reason"/>, and its requester is told. The requests that went stale are returned.
     /// </summary>
-    Task StaleAsync(string kind, string? workItemId, Func<Request, bool> movedOn, string reason, CancellationToken ct = default);
+    Task<IReadOnlyList<Request>> StaleAsync(string kind, string? workItemId, Func<Request, bool> movedOn, string reason, CancellationToken ct = default);
 }

@@ -45,10 +45,20 @@ public sealed class RequestChangeRecorder : IHostedService
             RequestKinds.OpenPr, change.WorkItemId,
             r => change.RunId is not { } runId || r.RequesterId == runId,
             "The run ended before the pull request was opened.");
-        await events.StaleAsync(
+        var comments = await events.StaleAsync(
             RequestKinds.PrComment, change.WorkItemId,
             r => change.RunId is not { } runId || RequestPayloads.PrComment.Read(r.Payload).RunId == runId,
             "The run ended, so the write will not be sent.");
+        // A held write whose request went stale is dropped, with its finding put back: nothing else would send or clear it.
+        if (comments.Count > 0)
+        {
+            var queue = new PrWriteQueueEditor(scope.ServiceProvider.GetRequiredService<ILoopRunStore>(), scope.ServiceProvider.GetService<IRunNotifier>());
+            foreach (var request in comments)
+            {
+                var payload = RequestPayloads.PrComment.Read(request.Payload);
+                await queue.RemoveAsync(payload.RunId, payload.WriteId, onlyHeldBy: request.Id);
+            }
+        }
         var endedPr = change.RunId is { } ended
             ? (await scope.ServiceProvider.GetRequiredService<ILoopRunStore>().GetByIdAsync(ended))?.PrUrl
             : null;
@@ -61,7 +71,8 @@ public sealed class RequestChangeRecorder : IHostedService
     private static bool EndsRun(WorkItemChange change) => change switch
     {
         { Kind: WorkItemChangeKind.Completed or WorkItemChangeKind.Failed or WorkItemChangeKind.Deleted } => true,
-        { Kind: WorkItemChangeKind.StatusChanged, Status: not (RemoteWorkItemStatus.Running or RemoteWorkItemStatus.HumanFeedback) } => true,
+        // A stop carries no status. A move to WaitingForIld is the capacity gate holding a node: the run still visits, so its requests stand.
+        { Kind: WorkItemChangeKind.StatusChanged, Status: null or RemoteWorkItemStatus.Backlog or RemoteWorkItemStatus.WorkQueue or RemoteWorkItemStatus.Ready or RemoteWorkItemStatus.Done } => true,
         _ => false,
     };
 }
