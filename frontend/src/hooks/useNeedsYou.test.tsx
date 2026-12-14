@@ -61,14 +61,23 @@ describe("what waits for a person", () => {
 
   test("a pending merge request explains the item only while it waits to be merged", () => {
     const merge = makeRequest({ id: "merge", kind: "merge", workItemId: "wi-1" });
-    const awaitingMerge = { ...parked("wi-1"), humanFeedbackReason: "PR Awaiting Merge" } as WorkItem;
-    const askingAPerson = { ...parked("wi-1"), humanFeedbackReason: "Human Input Needed" } as WorkItem;
+    const awaitingMerge = {
+      ...parked("wi-1"),
+      humanFeedbackReason: "PR Awaiting Merge",
+    } as WorkItem;
+    const askingAPerson = {
+      ...parked("wi-1"),
+      humanFeedbackReason: "Human Input Needed",
+    } as WorkItem;
 
-    expect(needsYouEntries([merge], [awaitingMerge]).map((e) => e.id)).toEqual(["request:merge"]);
-    expect(needsYouEntries([merge], [askingAPerson]).map((e) => e.id).sort()).toEqual([
-      "parked:wi-1",
+    expect(needsYouEntries([merge], [awaitingMerge]).map((e) => e.id)).toEqual([
       "request:merge",
     ]);
+    expect(
+      needsYouEntries([merge], [askingAPerson])
+        .map((e) => e.id)
+        .sort(),
+    ).toEqual(["parked:wi-1", "request:merge"]);
   });
 
   test("a request carries the repository it concerns, none when it concerns no item", () => {

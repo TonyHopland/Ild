@@ -46,7 +46,9 @@ function refusalOf(err: unknown): string | null {
 
 /** Whether a refusal left the request pending, so it can be decided again. */
 function leftPending(err: unknown): boolean {
-  const body = (err as Partial<ApiError> | null)?.details as { request?: { state?: string } } | undefined;
+  const body = (err as Partial<ApiError> | null)?.details as
+    | { request?: { state?: string } }
+    | undefined;
   return isRefusal(err) && body?.request?.state === "pending";
 }
 

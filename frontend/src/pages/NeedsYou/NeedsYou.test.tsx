@@ -150,7 +150,10 @@ describe("a merge request on the Needs you page", () => {
       call.path === "/api/v1/requests"
         ? reply(200, [merge])
         : call.path === "/api/v1/workitems/page"
-          ? reply(200, { items: [{ ...parkedItem("wi-1", "repo-1"), humanFeedbackReason: "PR Awaiting Merge" }], total: 1 })
+          ? reply(200, {
+              items: [{ ...parkedItem("wi-1", "repo-1"), humanFeedbackReason: "PR Awaiting Merge" }],
+              total: 1,
+            })
           : reply(200, []),
     );
     render(
