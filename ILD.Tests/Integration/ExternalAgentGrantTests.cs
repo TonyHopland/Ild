@@ -324,6 +324,37 @@ public class ExternalAgentGrantTests(ExternalAgentGrantTests.Host host) : IClass
     }
 
     [Fact]
+    public async Task A_pending_proposal_names_what_it_is_about_the_loop_template_when_it_has_no_work_item_and_every_kind_has_a_target_or_none()
+    {
+        var grant = await CreateGrantAsync("many-kinds");
+        var item = await CreateOperatorItemAsync();
+        var templateId = Guid.NewGuid();
+        using (var scope = host.Factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            db.Requests.AddRange(
+                new Request
+                {
+                    Id = Guid.NewGuid(), Kind = RequestKinds.LoopTemplate, WorkItemId = null, TargetKey = templateId.ToString(),
+                    Payload = new RequestPayloads.LoopTemplate(templateId, 1, "{}", null, "why").ToJson(),
+                    RequesterKind = RequesterKinds.Grant, RequesterId = grant.Id, State = RequestStates.Pending, CreatedAt = DateTime.UtcNow,
+                },
+                new Request
+                {
+                    Id = Guid.NewGuid(), Kind = RequestKinds.Merge, WorkItemId = item, TargetKey = $"{RequestKinds.Merge}:{item}",
+                    RequesterKind = RequesterKinds.Grant, RequesterId = grant.Id, State = RequestStates.Pending, CreatedAt = DateTime.UtcNow.AddMinutes(-1),
+                });
+            await db.SaveChangesAsync(Ct);
+        }
+
+        var detail = await ReadAsync(await host.Operator.GetAsync($"/api/v1/external-grants/{grant.Id}", Ct));
+
+        var proposals = detail.GetProperty("pendingProposals").EnumerateArray().ToDictionary(p => p.GetProperty("kind").GetString()!);
+        Assert.Equal(templateId.ToString(), proposals["loopTemplate"].GetProperty("target").GetString());
+        Assert.Equal(item, proposals["merge"].GetProperty("target").GetString());
+    }
+
+    [Fact]
     public async Task A_grant_may_propose_a_global_variable_change_and_read_back_only_its_own()
     {
         var grant = await CreateGrantAsync("globals");

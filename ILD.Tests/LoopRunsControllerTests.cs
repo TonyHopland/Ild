@@ -342,7 +342,7 @@ public class LoopRunsControllerTests
     }
 
     [Fact]
-    public async Task A_queued_write_with_no_request_yet_is_reported_without_a_request_state_so_it_can_only_be_dropped()
+    public async Task A_queued_write_with_no_request_yet_is_reported_held_without_a_request_state()
     {
         var pending = Guid.NewGuid();
         var run = new LoopRun
@@ -376,6 +376,8 @@ public class LoopRunsControllerTests
         Assert.All([writes[0], writes[3]], w => Assert.Null(Field(w, "requestId")));
         Assert.Equal(pending, Field(writes[1], "requestId"));
         Assert.Equal(RequestStates.Pending, Field(writes[1], "requestState"));
+        Assert.All([writes[0], writes[1], writes[2]], w => Assert.Equal(true, Field(w, "held")));
+        Assert.Equal(false, Field(writes[3], "held"));
     }
 
     [Fact]
