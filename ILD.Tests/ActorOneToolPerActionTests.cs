@@ -107,11 +107,11 @@ public sealed class ActorOneToolPerActionTests : IDisposable
     private Task<IReadOnlyList<Request>> PendingAsync(string kind)
         => _store.ListAsync(new RequestQuery(Item, Kind: kind, State: RequestStates.Pending), Ct);
 
-    private async Task AssertAskedAsync(IActionResult result, string kind, int status = 201)
+    private async Task AssertAskedAsync(IActionResult result, string kind, int status = 202)
     {
         Assert.Equal(status, StatusOf(result));
         var pending = Assert.Single(await PendingAsync(kind));
-        Assert.Equal(pending.Id, Json(result).GetProperty(status == 201 ? "id" : "requestId").GetGuid());
+        Assert.Equal(pending.Id, Json(result).GetProperty("requestId").GetGuid());
     }
 
     private async Task AssertNothingStoredAsync() => Assert.Empty(await _store.ListAsync(new RequestQuery(Item), Ct));

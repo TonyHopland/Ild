@@ -29,7 +29,7 @@ public class PackageFeedsApiTests
     private static HttpClient AgentClient(ApiFactory factory)
     {
         var client = factory.CreateClient();
-        var token = factory.Services.IssueAgentToken();
+        var token = factory.Services.IssueAgentToken(AgentTokenSource.Chat, factory.Services.SeedActingChat());
         client.DefaultRequestHeaders.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", token);
         return client;
     }

@@ -241,7 +241,7 @@ public class AgentController : ControllerBase, IAsyncActionFilter
             {
                 "You are your own session. One tool does one thing, whatever the answer is: with the permission allowed it acts, with it set to ask it creates a request a person decides and answers that it is waiting, with it off it is refused with the reason. Call GET permissions (the get_permissions tool) to see which, for you and for a work item.",
                 "You have no loop run or chat: loop variables, the current loop and chat clones are not available. Transitions other than into the work queue, the move to Backlog that stopping a run makes, and linking a pull request stay with the operator.",
-                "The operator gives you six permissions, each off, ask or allow: act on work items, create work items, control runs, answer runs, change global variables and change loop templates, and a scope of own, selected or all work items. Off refuses with 403 and asks for nothing. Ask makes your call a request a person decides and answers 202 or 201 with the request id; follow it with GET requests/{id}. Allow acts at once. A tool is listed only while its permission is not off. A work item outside your scope is asked for instead of acted on. A change holds from your next call. Your scope also decides what you read beyond the backlog and work items, which every grant reads: another item's conversation, preview, pull request review, CI log and attachments are read for the items you created and the items in your scope, and an item's worktree for the items in your scope when it is selected or all, never when it is own.",
+                "The operator gives you six permissions, each off, ask or allow: act on work items, create work items, control runs, answer runs, change global variables and change loop templates, and a scope of own, selected or all work items. Off refuses with 403 and asks for nothing. Ask makes your call a request a person decides and answers 202 with { requestId }; follow it with GET requests/{id}. Allow acts at once. A tool is listed only while its permission is not off. A work item outside your scope is asked for instead of acted on. A change holds from your next call. Your scope also decides what you read beyond the backlog and work items, which every grant reads: another item's conversation, preview, pull request review, CI log and attachments are read for the items you created and the items in your scope, and an item's worktree for the items in your scope when it is selected or all, never when it is own.",
                 "Order: priority is the item's place in the board order and the lowest priority runs first; the scheduler starts the top-most Ready item. GET workitems?orderBy=priority returns items in that run order. Queueing keeps an item's place and a new item lands above every other one, so items queued in creation order run newest first; use reorder to set the order.",
                 "A grant allowed to control runs, answer and merge acts on any work item inside its scope, and its starts, queue moves, answers, merges and stops appear in the item's history under this grant's name. A reorder is not a history entry; it is only audited in the grant's activity. A pause or resume is not in the item's history either: it is an event of the run, under the grant's name, and in the grant's activity.",
                 "Every request is audited under the grant, and each grant has a request budget per minute (429 when it is spent).",
@@ -2364,7 +2364,7 @@ public class AgentController : ControllerBase, IAsyncActionFilter
 
         return result.Outcome switch
         {
-            WorkItemEditRequestOutcome.Created => StatusCode(StatusCodes.Status201Created, CreatedRequest(result.Request!)),
+            WorkItemEditRequestOutcome.Created => StatusCode(StatusCodes.Status202Accepted, CreatedRequest(result.Request!)),
             WorkItemEditRequestOutcome.NotFound => NotFound(),
             WorkItemEditRequestOutcome.TooManyPending => Conflict(new { error = result.Error }),
             _ => BadRequest(new { error = result.Error }),
@@ -2493,7 +2493,7 @@ public class AgentController : ControllerBase, IAsyncActionFilter
 
     private static object CreatedRequest(Data.Entities.Request created) => new
     {
-        id = created.Id,
+        requestId = created.Id,
         kind = created.Kind,
         workItemId = created.WorkItemId,
         state = created.State,
@@ -2557,7 +2557,7 @@ public class AgentController : ControllerBase, IAsyncActionFilter
         var result = await requests.AskAsync(request, proposer!, cancellationToken);
         return result.Outcome switch
         {
-            GlobalVariableRequestOutcome.Created => StatusCode(StatusCodes.Status201Created, CreatedRequest(result.Request!)),
+            GlobalVariableRequestOutcome.Created => StatusCode(StatusCodes.Status202Accepted, CreatedRequest(result.Request!)),
             GlobalVariableRequestOutcome.TooManyPending => Conflict(new { error = Data.Entities.Request.MaxWorkItemRequests + " requests are already waiting; wait for them to be decided." }),
             _ => BadRequest(new { error = result.Error }),
         };
@@ -2574,7 +2574,7 @@ public class AgentController : ControllerBase, IAsyncActionFilter
         var result = await requests.AskAsync(id, output, text, rationale, proposer, cancellationToken);
         return result.Outcome switch
         {
-            HumanInputRequestOutcome.Created => StatusCode(StatusCodes.Status201Created, CreatedRequest(result.Request!)),
+            HumanInputRequestOutcome.Created => StatusCode(StatusCodes.Status202Accepted, CreatedRequest(result.Request!)),
             HumanInputRequestOutcome.NotFound => NotFound(),
             HumanInputRequestOutcome.TooManyPending => Conflict(new { error = Data.Entities.Request.MaxWorkItemRequests + " requests are already waiting; wait for them to be decided." }),
             HumanInputRequestOutcome.NotParked => Conflict(new { error = "This work item is not waiting for human input at a Human or PR node." }),
@@ -2734,9 +2734,9 @@ public class AgentController : ControllerBase, IAsyncActionFilter
             RequestKinds.IssueComment, id, $"{RequestKinds.IssueComment}:{id}",
             new RequestPayloads.IssueComment(issueUrl, body).ToJson(), snapshot: null, proposer, cancellationToken);
         return created.Request is { } stored
-            ? StatusCode(StatusCodes.Status201Created, new
+            ? StatusCode(StatusCodes.Status202Accepted, new
             {
-                id = stored.Id,
+                requestId = stored.Id,
                 workItemId = id,
                 issueUrl,
                 state = stored.State,
@@ -2844,9 +2844,9 @@ public class AgentController : ControllerBase, IAsyncActionFilter
         switch (result.Outcome)
         {
             case LoopTemplateRequestOutcome.Created:
-                return StatusCode(StatusCodes.Status201Created, new
+                return StatusCode(StatusCodes.Status202Accepted, new
                 {
-                    id = result.Request!.Id,
+                    requestId = result.Request!.Id,
                     kind = result.Request.Kind,
                     templateId = result.TemplateId,
                     state = result.Request.State,

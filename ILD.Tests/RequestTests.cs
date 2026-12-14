@@ -777,7 +777,7 @@ public sealed class RequestTests : IDisposable
 
         ItemWith(WorkItemPermissionState.Ask, WorkItemPermissionState.Ask, run);
         var asked = Assert.IsAssignableFrom<ObjectResult>(await agent.CommentOnIssue(Item, new AgentIssueCommentRequest { Body = "hello" }, Asker, _tracker.Object, Ct));
-        Assert.Equal(201, asked.StatusCode);
+        Assert.Equal(202, asked.StatusCode);
         Assert.Single(await _store.ListAsync(new RequestQuery(Item, State: RequestStates.Pending), Ct));
         _tracker.Verify(t => t.CommentAsync(It.IsAny<Guid?>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Once);
     }

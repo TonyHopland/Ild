@@ -259,8 +259,8 @@ public class ExternalAgentGrantTests(ExternalAgentGrantTests.Host host) : IClass
         var othersItem = await CreateItemAsync(other, "theirs");
 
         Assert.Equal(HttpStatusCode.OK, (await SendAsync(grant, HttpMethod.Put, $"/api/v1/agent/workitems/{own}", new { title = "mine, edited", description = "" })).StatusCode);
-        Assert.Equal(HttpStatusCode.Created, (await SendAsync(grant, HttpMethod.Put, $"/api/v1/agent/workitems/{operatorItem}", new { title = "x", description = "" })).StatusCode);
-        Assert.Equal(HttpStatusCode.Created, (await SendAsync(grant, HttpMethod.Put, $"/api/v1/agent/workitems/{othersItem}", new { title = "x", description = "" })).StatusCode);
+        Assert.Equal(HttpStatusCode.Accepted, (await SendAsync(grant, HttpMethod.Put, $"/api/v1/agent/workitems/{operatorItem}", new { title = "x", description = "" })).StatusCode);
+        Assert.Equal(HttpStatusCode.Accepted, (await SendAsync(grant, HttpMethod.Put, $"/api/v1/agent/workitems/{othersItem}", new { title = "x", description = "" })).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await SendAsync(grant, HttpMethod.Delete, $"/api/v1/agent/workitems/{operatorItem}")).StatusCode);
         Assert.Equal(HttpStatusCode.NoContent, (await SendAsync(grant, HttpMethod.Delete, $"/api/v1/agent/workitems/{own}")).StatusCode);
 
@@ -305,8 +305,8 @@ public class ExternalAgentGrantTests(ExternalAgentGrantTests.Host host) : IClass
 
         var proposed = await SendAsync(grant, HttpMethod.Put, $"/api/v1/agent/workitems/{item}",
             new { description = "better description", rationale = "clearer" });
-        Assert.Equal(HttpStatusCode.Created, proposed.StatusCode);
-        var proposalId = (await ReadAsync(proposed)).GetProperty("id").GetString()!;
+        Assert.Equal(HttpStatusCode.Accepted, proposed.StatusCode);
+        var proposalId = (await ReadAsync(proposed)).GetProperty("requestId").GetString()!;
 
         var detail = await ReadAsync(await host.Operator.GetAsync($"/api/v1/external-grants/{grant.Id}", Ct));
         var pending = Assert.Single(detail.GetProperty("pendingRequests").EnumerateArray());
@@ -362,7 +362,7 @@ public class ExternalAgentGrantTests(ExternalAgentGrantTests.Host host) : IClass
 
         var proposed = await SendAsync(grant, HttpMethod.Put, "/api/v1/agent/global-variables/review_rules",
             new { name = "review_rules", value = "be kind", rationale = "tone" });
-        Assert.Equal(HttpStatusCode.Created, proposed.StatusCode);
+        Assert.Equal(HttpStatusCode.Accepted, proposed.StatusCode);
 
         var own = await ReadAsync(await SendAsync(grant, HttpMethod.Get, "/api/v1/agent/requests?kind=globalVariable"));
         var others = await ReadAsync(await SendAsync(other, HttpMethod.Get, "/api/v1/agent/requests?kind=globalVariable"));
@@ -378,7 +378,7 @@ public class ExternalAgentGrantTests(ExternalAgentGrantTests.Host host) : IClass
         var grant = await CreateGrantAsync("outside-ai");
         var proposed = await SendAsync(grant, HttpMethod.Put, "/api/v1/agent/global-variables/tone",
             new { name = "tone", value = "kind", rationale = "why" });
-        Assert.Equal(HttpStatusCode.Created, proposed.StatusCode);
+        Assert.Equal(HttpStatusCode.Accepted, proposed.StatusCode);
         var requests = await ReadAsync(await host.Operator.GetAsync($"/api/v1/requests?state=pending&kind=globalVariable&grantId={grant.Id}", Ct));
 
         var requester = requests.EnumerateArray().Single().GetProperty("requester");
@@ -738,7 +738,7 @@ public class ExternalAgentGrantTests(ExternalAgentGrantTests.Host host) : IClass
         Assert.Equal(HttpStatusCode.Forbidden, (await SendAsync(grant, HttpMethod.Post, $"/api/v1/workitems/{id}/transition", new { targetStatus = "Done" })).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await SendAsync(grant, HttpMethod.Post, $"/api/v1/workitems/{id}/pr/merge", new { })).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await SendAsync(grant, HttpMethod.Post, $"/api/v1/workitems/{id}/human-feedback/input", new { runId = Guid.NewGuid() })).StatusCode);
-        Assert.Equal(HttpStatusCode.Created, (await SendAsync(grant, HttpMethod.Put, $"/api/v1/agent/workitems/{id}", new { title = "x", description = "" })).StatusCode);
+        Assert.Equal(HttpStatusCode.Accepted, (await SendAsync(grant, HttpMethod.Put, $"/api/v1/agent/workitems/{id}", new { title = "x", description = "" })).StatusCode);
     }
 
     private async Task<Guid> SeedRunAsync(string workItemId, LoopRunStatus status = LoopRunStatus.Running, bool paused = false, HaltReason? halt = null, int aiTraversals = 0)
@@ -1043,7 +1043,7 @@ public class ExternalAgentGrantTests(ExternalAgentGrantTests.Host host) : IClass
         var item = await CreateOperatorItemAsync();
         var proposed = await SendAsync(grant, HttpMethod.Put, $"/api/v1/agent/workitems/{item}",
             new { description = "x", rationale = "y" });
-        Assert.Equal(HttpStatusCode.Created, proposed.StatusCode);
+        Assert.Equal(HttpStatusCode.Accepted, proposed.StatusCode);
 
         (await host.Operator.DeleteAsync($"/api/v1/workitems/{item}", Ct)).EnsureSuccessStatusCode();
 
@@ -1111,9 +1111,9 @@ public class ExternalAgentGrantTests(ExternalAgentGrantTests.Host host) : IClass
         Assert.NotEqual(JsonValueKind.Null, after.GetProperty("lastUsedAt").ValueKind);
 
         Assert.Equal(HttpStatusCode.OK, (await SendAsync(renewed, HttpMethod.Put, $"/api/v1/agent/workitems/{item}", new { title = "edited", description = "" })).StatusCode);
-        Assert.Equal(HttpStatusCode.Created, (await SendAsync(renewed, HttpMethod.Put, $"/api/v1/agent/workitems/{other}", new { title = "nope", description = "" })).StatusCode);
+        Assert.Equal(HttpStatusCode.Accepted, (await SendAsync(renewed, HttpMethod.Put, $"/api/v1/agent/workitems/{other}", new { title = "nope", description = "" })).StatusCode);
         var proposal = await SendAsync(renewed, HttpMethod.Put, $"/api/v1/agent/workitems/{other}", new { description = "better", rationale = "clearer" });
-        Assert.Equal(HttpStatusCode.Created, proposal.StatusCode);
+        Assert.Equal(HttpStatusCode.Accepted, proposal.StatusCode);
     }
 
     [Fact]

@@ -142,11 +142,11 @@ public sealed class AgentEditPermissionTests : IDisposable
 
         var result = Assert.IsType<ObjectResult>(await UpdateAsync(id));
 
-        Assert.Equal(201, result.StatusCode);
+        Assert.Equal(202, result.StatusCode);
         var body = Json(result.Value);
         Assert.Contains("request created", body.GetProperty("note").GetString());
         var pending = Assert.Single(await PendingEditsAsync(id));
-        Assert.Equal(pending.Id, body.GetProperty("id").GetGuid());
+        Assert.Equal(pending.Id, body.GetProperty("requestId").GetGuid());
         Assert.Equal(("Renamed", RequesterKinds.Run, _runId), (RequestPayloads.WorkItemEdit.Read(pending.Payload).Title, pending.RequesterKind, pending.RequesterId));
         Assert.Equal("Theirs", (await _manager.GetWorkItemAsync(id))!.Title);
     }
@@ -174,7 +174,7 @@ public sealed class AgentEditPermissionTests : IDisposable
 
         var result = Assert.IsType<ObjectResult>(await UpdateAsync(id));
 
-        Assert.Equal(201, result.StatusCode);
+        Assert.Equal(202, result.StatusCode);
         Assert.Single(await PendingEditsAsync(id));
         Assert.Equal("Theirs", (await _manager.GetWorkItemAsync(id))!.Title);
     }

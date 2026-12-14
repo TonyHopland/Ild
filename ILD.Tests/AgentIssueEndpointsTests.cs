@@ -154,7 +154,7 @@ public sealed class AgentIssueEndpointsTests : IDisposable
 
         Assert.Equal(403, Assert.IsAssignableFrom<ObjectResult>(refused).StatusCode);
         Assert.Contains("another run", ErrorOf(refused));
-        Assert.Equal(201, Assert.IsAssignableFrom<ObjectResult>(accepted).StatusCode);
+        Assert.Equal(202, Assert.IsAssignableFrom<ObjectResult>(accepted).StatusCode);
         Assert.Contains("nothing was posted", Json(((ObjectResult)accepted).Value).GetProperty("note").GetString());
         Assert.Empty(await _requestStore.ListAsync(new RequestQuery(someoneElses), Ct));
         Assert.Equal(calls, _http.Calls.Count);
@@ -197,7 +197,7 @@ public sealed class AgentIssueEndpointsTests : IDisposable
 
         Assert.Equal(403, Assert.IsAssignableFrom<ObjectResult>(read).StatusCode);
         // Outside its scope the comment is not posted: it is asked for, and a person decides.
-        Assert.Equal(201, Assert.IsAssignableFrom<ObjectResult>(proposed).StatusCode);
+        Assert.Equal(202, Assert.IsAssignableFrom<ObjectResult>(proposed).StatusCode);
         Assert.Single(await _requestStore.ListAsync(new RequestQuery(id), Ct));
     }
 
@@ -270,7 +270,7 @@ public sealed class AgentIssueEndpointsTests : IDisposable
 
         var result = await As(_runId).UpdateWorkItem(id, new AgentWorkItemUpdateRequest { IssueUrl = Issue }, _editRequests, Ct);
 
-        Assert.Equal(201, Assert.IsAssignableFrom<ObjectResult>(result).StatusCode);
+        Assert.Equal(202, Assert.IsAssignableFrom<ObjectResult>(result).StatusCode);
         Assert.Null((await _manager.GetWorkItemAsync(id))!.IssueUrl);
         Assert.Single(await _requestStore.ListAsync(new RequestQuery(id, Kind: RequestKinds.WorkItemEdit), Ct));
     }

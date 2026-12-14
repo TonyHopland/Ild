@@ -88,8 +88,8 @@ public class LoopTemplateRequestApiTests(SharedApiFactory factory) : IClassFixtu
     private static async Task<Guid> AskOkAsync(Setup s, int baseVersion, string buildCommand)
     {
         var resp = await AskAsync(s, baseVersion, buildCommand);
-        Assert.True(resp.StatusCode == HttpStatusCode.Created, $"{(int)resp.StatusCode} {await resp.Content.ReadAsStringAsync(Ct)}");
-        return (await ReadAsync(resp)).GetProperty("id").GetGuid();
+        Assert.True(resp.StatusCode == HttpStatusCode.Accepted, $"{(int)resp.StatusCode} {await resp.Content.ReadAsStringAsync(Ct)}");
+        return (await ReadAsync(resp)).GetProperty("requestId").GetGuid();
     }
 
     private static async Task<JsonElement> RequestAsync(Setup s, Guid id)

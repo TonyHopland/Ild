@@ -215,8 +215,8 @@ public class AgentDependencyApiTests : IClassFixture<AgentDependencyApiTests.Hos
 
         // A call that names no session has no one to ask for; every other caller asks, and nothing changes until a person approves.
         var asks = situation != NotOwned.NoSessionHeader;
-        Assert.Equal(asks ? HttpStatusCode.Created : HttpStatusCode.Forbidden, add.StatusCode);
-        Assert.Equal(asks ? HttpStatusCode.Created : HttpStatusCode.Forbidden, remove.StatusCode);
+        Assert.Equal(asks ? HttpStatusCode.Accepted : HttpStatusCode.Forbidden, add.StatusCode);
+        Assert.Equal(asks ? HttpStatusCode.Accepted : HttpStatusCode.Forbidden, remove.StatusCode);
         Assert.Equal(asks, (await ListAsHumanAsync(host, itemId)).Length > 0);
         Assert.Equal(new[] { existingDep }, await host.StoredDependenciesAsync(itemId));
         Assert.Empty(await host.StoredDependenciesAsync(candidate));
@@ -353,8 +353,8 @@ public class AgentDependencyApiTests : IClassFixture<AgentDependencyApiTests.Hos
     private static async Task<string> ProposeOkAsync(HttpClient agent, string itemId, object body)
     {
         var resp = await ProposeAsync(agent, itemId, body);
-        Assert.Equal(HttpStatusCode.Created, resp.StatusCode);
-        return (await ReadJsonAsync(resp)).GetProperty("id").GetString()!;
+        Assert.Equal(HttpStatusCode.Accepted, resp.StatusCode);
+        return (await ReadJsonAsync(resp)).GetProperty("requestId").GetString()!;
     }
 
     private static async Task<JsonElement[]> ListAsHumanAsync(Host host, string itemId)

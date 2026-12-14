@@ -123,7 +123,7 @@ public sealed class OneToolPerActionTests : IDisposable
     {
         var result = await (await AsGrantAsync(ActorPermissionState.Ask)).SetGlobalVariable("tone", NewValue, _variables.Object, Ct);
 
-        Assert.Equal(201, StatusOf(result));
+        Assert.Equal(202, StatusOf(result));
         Assert.Equal(RequestKinds.GlobalVariable, Json(result).GetProperty("kind").GetString());
         Assert.Contains("a person approves or rejects", Json(result).GetProperty("note").GetString());
         _variables.Verify(v => v.AskAsync(It.Is<AgentGlobalVariableRequest>(r => r.Name == "tone"), It.IsAny<AgentProposer>(), It.IsAny<CancellationToken>()), Times.Once);
@@ -146,7 +146,7 @@ public sealed class OneToolPerActionTests : IDisposable
     {
         var result = await (await AsRunAsync()).SetGlobalVariable("tone", NewValue, _variables.Object, Ct);
 
-        Assert.Equal(201, StatusOf(result));
+        Assert.Equal(202, StatusOf(result));
         _variables.Verify(v => v.ChangeAsync(It.IsAny<AgentGlobalVariableRequest>(), It.IsAny<AgentProposer?>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
@@ -168,7 +168,7 @@ public sealed class OneToolPerActionTests : IDisposable
     {
         var result = await (await AsGrantAsync(ActorPermissionState.Ask)).ChangeLoopTemplate("Release", TemplateChange(), _templates.Object, Ct);
 
-        Assert.Equal(201, StatusOf(result));
+        Assert.Equal(202, StatusOf(result));
         Assert.Contains("nothing was saved", Json(result).GetProperty("note").GetString());
         _templates.Verify(t => t.AskAsync(It.Is<AgentLoopTemplateRequest>(r => r.NameOrId == "Release"), It.IsAny<AgentProposer>(), It.IsAny<CancellationToken>()), Times.Once);
         _templates.Verify(t => t.ChangeAsync(It.IsAny<AgentLoopTemplateRequest>(), It.IsAny<AgentProposer?>(), It.IsAny<CancellationToken>()), Times.Never);
@@ -190,7 +190,7 @@ public sealed class OneToolPerActionTests : IDisposable
     {
         var result = await (await AsRunAsync()).ChangeLoopTemplate("Release", TemplateChange(), _templates.Object, Ct);
 
-        Assert.Equal(201, StatusOf(result));
+        Assert.Equal(202, StatusOf(result));
         _templates.Verify(t => t.ChangeAsync(It.IsAny<AgentLoopTemplateRequest>(), It.IsAny<AgentProposer?>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
@@ -213,7 +213,7 @@ public sealed class OneToolPerActionTests : IDisposable
     {
         var result = await (await AsGrantAsync(ActorPermissionState.Ask)).HumanFeedbackInput(Item, Answer());
 
-        Assert.Equal(201, StatusOf(result));
+        Assert.Equal(202, StatusOf(result));
         _answers.Verify(a => a.AskAsync(Item, "OnSuccess", "yes", It.IsAny<string>(), It.IsAny<AgentProposer>(), It.IsAny<CancellationToken>()), Times.Once);
         _manager.Verify(m => m.SubmitHumanFeedbackInputAsync(It.IsAny<string>(), It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<WorkItemActor>()), Times.Never);
     }
@@ -245,7 +245,7 @@ public sealed class OneToolPerActionTests : IDisposable
     {
         var result = await (await AsRunAsync()).HumanFeedbackInput(Item, Answer());
 
-        Assert.Equal(201, StatusOf(result));
+        Assert.Equal(202, StatusOf(result));
         _manager.Verify(m => m.SubmitHumanFeedbackInputAsync(It.IsAny<string>(), It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<WorkItemActor>()), Times.Never);
     }
 }

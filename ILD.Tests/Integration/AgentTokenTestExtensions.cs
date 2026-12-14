@@ -1,5 +1,6 @@
 using ILD.Core.Services.Interfaces;
 using ILD.Data.Entities;
+using ILD.Data.Enums;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace ILD.Tests.Integration;
@@ -16,6 +17,22 @@ public static class AgentTokenTestExtensions
             ],
             "ILD", System.Security.Claims.ClaimTypes.Name, System.Security.Claims.ClaimTypes.Role));
 
+
+    /// <summary>A stored chat that may act on work items, in scope all: the agent behind a token for it reaches every item's act routes.</summary>
+    public static Guid SeedActingChat(this IServiceProvider services)
+    {
+        using var scope = services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var session = new ChatSession
+        {
+            Id = Guid.NewGuid(), UserId = "acting-tester", AiProviderId = Guid.NewGuid(), ProviderType = "claude-code", ToolAllowlistCsv = "ild",
+            ScratchPath = "/tmp/ild-test-chat-session", CreatedAt = DateTime.UtcNow,
+            Permissions = new ActorPermissions { ActOnWorkItems = ActorPermissionState.Allow, Scope = ActorScope.All },
+        };
+        db.ChatSessions.Add(session);
+        db.SaveChanges();
+        return session.Id;
+    }
     /// <summary>Makes the request come from the run's agent: its own token, in place of whatever the client signed in with.</summary>
     public static void ActAsRun(this HttpRequestMessage request, IServiceProvider services, Guid runId)
         => request.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", services.IssueAgentToken(AgentTokenSource.Run, runId));
