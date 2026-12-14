@@ -370,7 +370,7 @@ function GrantRow({
   // Why loading failed: the poll clears it when a load succeeds.
   const [error, setError] = useState<string | null>(null);
   // Why a save failed: kept until dismissed or the same switch is saved, so the poll and a save of another switch leave it.
-  const [saveError, setSaveError] = useState<{ message: string; keys: string[] } | null>(null);
+  const [saveErrors, setSaveErrors] = useState<Readonly<Record<string, string>>>({});
   const [held, setHeld] = useState<Held>();
 
   /** Reads what the grant holds; the items keep what is known of them and the rest are looked up. */
@@ -429,23 +429,26 @@ function GrantRow({
         confirmed.current = view;
         if (!queued.current) readHeld(view);
         const saved = keysOfChange(current);
-        setSaveError((held) => (held && held.keys.some((k) => saved.includes(k)) ? null : held));
+        setSaveErrors((held) => {
+          const next = { ...held };
+          for (const key of saved) delete next[key];
+          return next;
+        });
         onChanged();
       } catch (err) {
         const keys = keysOfChange(current);
-        setSaveError({
-          message: errorMessage(err, "Failed to change the grant's permissions."),
-          keys,
-        });
+        const failed = errorMessage(err, "Failed to change the grant's permissions.");
+        setSaveErrors((held) => ({ ...held, ...Object.fromEntries(keys.map((k) => [k, failed])) }));
         queued.current = null;
         try {
           readHeld(await externalGrantService.getPermissions(grant.id));
         } catch {
           if (confirmed.current) readHeld(confirmed.current);
-          setSaveError({
-            message: `${errorMessage(err, "Failed to change the grant's permissions.")} The grant could not be read back, so the last saved settings are shown.`,
-            keys,
-          });
+          const message = `${failed} The grant could not be read back, so the last saved settings are shown.`;
+          setSaveErrors((held) => ({
+            ...held,
+            ...Object.fromEntries(keys.map((k) => [k, message])),
+          }));
         }
       }
     }
@@ -528,10 +531,10 @@ function GrantRow({
         </div>
       </div>
       {open && error && <div className="settings-error">{error}</div>}
-      {open && saveError && (
+      {open && Object.keys(saveErrors).length > 0 && (
         <div className="settings-error" role="alert">
-          {saveError.message}{" "}
-          <button type="button" className="btn btn-sm btn-ghost" onClick={() => setSaveError(null)}>
+          {[...new Set(Object.values(saveErrors))].join(" ")}{" "}
+          <button type="button" className="btn btn-sm btn-ghost" onClick={() => setSaveErrors({})}>
             Dismiss
           </button>
         </div>

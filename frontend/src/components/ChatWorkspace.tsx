@@ -77,12 +77,6 @@ export function ChatPanelStage({
   );
 }
 
-/**
- * The open chat: its transcript and the message being typed. Keyed by the chat, so
- * a draft belongs to the chat it was typed in and goes when the user leaves it. It
- * stays mounted, showing nothing, while the chat list covers a narrow panel, so a
- * resize across the breakpoint keeps the draft.
- */
 /** The switches a settings change touches: each permission it names, and "settings" for the tools and lists. */
 function keysOf(change: ChatSettingsChange): string[] {
   const keys = Object.keys(change.permissions ?? {});
@@ -98,6 +92,12 @@ function without(errors: Readonly<Record<string, string>>, keys: string[]) {
   return next;
 }
 
+/**
+ * The open chat: its transcript and the message being typed. Keyed by the chat, so
+ * a draft belongs to the chat it was typed in and goes when the user leaves it. It
+ * stays mounted, showing nothing, while the chat list covers a narrow panel, so a
+ * resize across the breakpoint keeps the draft.
+ */
 function ChatConversation({
   chatSessionId,
   covered,

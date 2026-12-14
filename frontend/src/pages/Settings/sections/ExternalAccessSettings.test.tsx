@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vite-plus/test";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import ExternalAccessSettings from "./ExternalAccessSettings";
 import { externalGrantService } from "../../../services/externalGrants";
@@ -353,6 +353,75 @@ describe("Share access with an AI", () => {
     await screen.findByText("refused");
     await waitFor(() => expect(getPermissions).toHaveBeenCalled());
     await waitFor(() => expect(screen.queryByText("Add a report")).toBeNull());
+  });
+
+  describe("a failed save's message", () => {
+    const view = (permissions: ActorPermissions) => ({ permissions, selectedWorkItemIds: [] });
+
+    async function openWithSaves(saves: string[]) {
+      vi.spyOn(externalGrantService, "list").mockResolvedValue([grant()]);
+      const get = vi.spyOn(externalGrantService, "get").mockResolvedValue({
+        grant: grant(),
+        pendingRequests: [],
+        activity: [],
+      });
+      vi.spyOn(externalGrantService, "getPermissions").mockResolvedValue(view(createsAndAsks));
+      const setPermissions = vi.spyOn(externalGrantService, "setPermissions");
+      for (const save of saves) {
+        if (save !== "ok") setPermissions.mockRejectedValueOnce(new Error(save));
+        else setPermissions.mockResolvedValueOnce(view(createsAndAsks));
+      }
+      renderPage();
+      await screen.findByText("Claude Code");
+      fireEvent.click(screen.getByRole("button", { name: "Details" }));
+      await screen.findByRole("heading", { name: "Permissions", level: 4 });
+      return { get };
+    }
+
+    const choose = async (group: string, label: string, calls: number) => {
+      fireEvent.click(within(detailGroup(group)).getByLabelText(label));
+      await waitFor(() => expect(externalGrantService.setPermissions).toHaveBeenCalledTimes(calls));
+    };
+
+    test("stays across a poll that succeeds and a save of another switch, and goes on Dismiss", async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      try {
+        const { get } = await openWithSaves(["refused", "ok"]);
+        await choose("Manage runs", "Allow", 1);
+        expect(await screen.findByText(/refused/)).toBeTruthy();
+
+        const polls = get.mock.calls.length;
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(15_000);
+        });
+        expect(get.mock.calls.length).toBeGreaterThan(polls);
+        expect(screen.getByText(/refused/)).toBeTruthy();
+
+        await choose("Create new work items", "Off", 2);
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(100);
+        });
+        expect(screen.getByText(/refused/)).toBeTruthy();
+
+        fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+        expect(screen.queryByText(/refused/)).toBeNull();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    test("keeps one message per switch: a second failure does not replace the first, and a save of a switch clears only its own", async () => {
+      await openWithSaves(["manage refused", "create refused", "ok"]);
+      await choose("Manage runs", "Allow", 1);
+      await screen.findByText(/manage refused/);
+      await choose("Create new work items", "Off", 2);
+      await screen.findByText(/create refused/);
+      expect(screen.getByText(/manage refused/)).toBeTruthy();
+
+      await choose("Manage runs", "Ask", 3);
+      await waitFor(() => expect(screen.queryByText(/manage refused/)).toBeNull());
+      expect(screen.getByText(/create refused/)).toBeTruthy();
+    });
   });
 
   test("a choice made while a change saves is kept, sent after it, and focus stays", async () => {
