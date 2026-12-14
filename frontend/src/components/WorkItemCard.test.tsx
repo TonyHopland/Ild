@@ -533,7 +533,7 @@ describe("WorkItemCard permissions", () => {
       />,
     );
 
-    expect(screen.getByText("Merge: Allow")).toBeTruthy();
+    expect(screen.getByText("Merge PR: Allow")).toBeTruthy();
     expect(screen.getByText("Open PR: Ask")).toBeTruthy();
   });
 

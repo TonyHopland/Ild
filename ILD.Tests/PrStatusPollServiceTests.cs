@@ -451,15 +451,44 @@ public class PrStatusPollServiceTests
         Assert.Equal(LoopRunStatus.WaitingHuman, h.Run.Status);
     }
 
+    [Fact]
+    public async Task An_open_pull_request_with_Merge_on_Allow_and_no_arming_state_is_armed_by_the_poll()
+    {
+        using var h = AutoMergeHarness(Green(), null, LoopOutputs.OnCiPassed);
+        ClaimsAgainst(h.Runs, h.Run);
+        h.Remote.Setup(r => r.EnablePullRequestAutoMergeAsync(It.IsAny<string>(), It.IsAny<string>())).ReturnsAsync(true);
+
+        await h.Build().PollOnceAsync(TestContext.Current.CancellationToken);
+
+        Assert.Equal(PrAutoMerge.Native, h.Run.PrAutoMerge);
+        h.Remote.Verify(r => r.EnablePullRequestAutoMergeAsync(It.IsAny<string>(), It.IsAny<string>()), Times.Once);
+        VerifyMergeCalls(h, Times.Never());
+    }
+
+    [Fact]
+    public async Task An_open_pull_request_with_Merge_on_Ask_and_no_arming_state_stays_unarmed()
+    {
+        using var h = AutoMergeHarness(Green(), null, LoopOutputs.OnCiPassed);
+        ClaimsAgainst(h.Runs, h.Run);
+        h.WorkItems.Setup(m => m.GetWorkItemAsync("wi-1")).ReturnsAsync(new WorkItemView
+        {
+            Id = "wi-1", Title = "T", Permissions = new RemoteWorkItemPermissions { Merge = RemoteWorkItemPermissionState.Ask },
+        });
+
+        await h.Build().PollOnceAsync(TestContext.Current.CancellationToken);
+
+        Assert.Null(h.Run.PrAutoMerge);
+        h.Remote.Verify(r => r.EnablePullRequestAutoMergeAsync(It.IsAny<string>(), It.IsAny<string>()), Times.Never);
+    }
+
     [Theory]
     [InlineData(PrAutoMerge.Native)]
     [InlineData(PrAutoMerge.IldMerging)]
     [InlineData(PrAutoMerge.IldMerged)]
     [InlineData(PrAutoMerge.IldFailed)]
-    [InlineData(null)]
     public async Task AutoMerge_fallback_never_merges_a_run_that_is_not_pending(PrAutoMerge? state)
     {
-        // Native: the provider merges, and ILD must not race it. Null: Merge is Ask, or a run from before the fallback existed.
+        // Native: the provider merges, and ILD must not race it.
         using var h = AutoMergeHarness(Green(), state, LoopOutputs.OnCiPassed);
         h.Remote.Setup(r => r.MergePullRequestAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string?>())).ReturnsAsync(true);
 

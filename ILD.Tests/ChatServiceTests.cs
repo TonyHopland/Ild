@@ -1713,6 +1713,24 @@ public sealed class ChatServiceTests : IDisposable
         }
     }
 
+    [Fact]
+    public async Task A_schedule_created_without_permissions_gets_the_chat_defaults_and_one_created_with_them_keeps_them()
+    {
+        var service = NewRecovery(_db.Context, Mock.Of<IChatNotifier>(), Mock.Of<IChatScheduleNotifier>());
+        var request = new ChatScheduleRequest { Name = "Nightly", Prompt = "Look around", CronExpression = "0 3 * * *", TimeZone = "UTC", RepositoryScope = ChatScheduleRepositoryScope.None };
+
+        var plain = await service.CreateAsync("alice", request, TestContext.Current.CancellationToken);
+        request.Permissions = ActorPermissions.AllOff();
+        var explicitOff = await service.CreateAsync("alice", request, TestContext.Current.CancellationToken);
+
+        Assert.NotNull(plain.Value);
+        var defaults = _db.Context.ChatSchedules.AsNoTracking().Single(s => s.Id == plain.Value!.Id).Permissions;
+        Assert.Equal((ActorPermissionState.Allow, ActorPermissionState.Allow, ActorPermissionState.Ask, ActorScope.Own),
+            (defaults.CreateWorkItems, defaults.EditWorkItems, defaults.ManageRuns, defaults.Scope));
+        var off = _db.Context.ChatSchedules.AsNoTracking().Single(s => s.Id == explicitOff.Value!.Id).Permissions;
+        Assert.Equal((ActorPermissionState.Off, ActorPermissionState.Off, ActorPermissionState.Off), (off.CreateWorkItems, off.EditWorkItems, off.ManageRuns));
+    }
+
     private ChatScheduleService NewRecovery(AppDbContext db, IChatNotifier chatNotifier, IChatScheduleNotifier scheduleNotifier)
         => new(db, _db.Providers, Mock.Of<IChatService>(), Mock.Of<IChatTurnRunner>(), chatNotifier, scheduleNotifier,
             Mock.Of<ISchedulerSettingsService>(), new ChatScheduleLocks(), Mock.Of<IServiceScopeFactory>(),

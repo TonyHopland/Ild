@@ -46,6 +46,29 @@ public sealed class RemoteWorkItemPermissionStateConverter : JsonStringEnumConve
     public RemoteWorkItemPermissionStateConverter() : base(JsonNamingPolicy.CamelCase, allowIntegerValues: false) { }
 }
 
+/// <summary>Reads a permission written as null (a block stored before the permission existed) as the permission's default.</summary>
+public abstract class RemoteNullAsDefaultPermissionConverter(RemoteWorkItemPermissionState fallback) : JsonConverter<RemoteWorkItemPermissionState>
+{
+    public override bool HandleNull => true;
+
+    public override RemoteWorkItemPermissionState Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+    {
+        if (reader.TokenType == JsonTokenType.Null) return fallback;
+        if (reader.TokenType == JsonTokenType.String
+            && Enum.TryParse<RemoteWorkItemPermissionState>(reader.GetString(), ignoreCase: true, out var state)
+            && Enum.IsDefined(state))
+            return state;
+        throw new JsonException("A permission must be \"ask\" or \"allow\".");
+    }
+
+    public override void Write(Utf8JsonWriter writer, RemoteWorkItemPermissionState value, JsonSerializerOptions options)
+        => writer.WriteStringValue(value == RemoteWorkItemPermissionState.Allow ? "allow" : "ask");
+}
+
+public sealed class RemoteNullAsAllowConverter() : RemoteNullAsDefaultPermissionConverter(RemoteWorkItemPermissionState.Allow);
+
+public sealed class RemoteNullAsAskConverter() : RemoteNullAsDefaultPermissionConverter(RemoteWorkItemPermissionState.Ask);
+
 /// <summary>Mirrors the server's IldBlockDto; keys this version does not know are kept in <see cref="Extra"/> and sent back.</summary>
 public sealed class RemoteIldBlock
 {
@@ -64,10 +87,15 @@ public sealed class RemoteIldBlock
 /// <summary>The five work item permissions (ADR-0047); a block holds all of them or none.</summary>
 public sealed class RemoteWorkItemPermissions
 {
+    [JsonConverter(typeof(RemoteNullAsAllowConverter))]
     public RemoteWorkItemPermissionState OpenPr { get; set; }
+    [JsonConverter(typeof(RemoteNullAsAskConverter))]
     public RemoteWorkItemPermissionState Merge { get; set; }
+    [JsonConverter(typeof(RemoteNullAsAllowConverter))]
     public RemoteWorkItemPermissionState PrComments { get; set; }
+    [JsonConverter(typeof(RemoteNullAsAskConverter))]
     public RemoteWorkItemPermissionState IssueComments { get; set; }
+    [JsonConverter(typeof(RemoteNullAsAllowConverter))]
     public RemoteWorkItemPermissionState CreateWorkItems { get; set; } = RemoteWorkItemPermissionState.Allow;
 
     /// <summary>What an item with no permission block reads as (ADR-0047): the one table every reader of a missing block uses.</summary>

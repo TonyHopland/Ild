@@ -146,7 +146,7 @@ public class AgentDependencyApiTests : IClassFixture<AgentDependencyApiTests.Hos
     {
         var host = _host;
         var agent = caller == Caller.LoopRun
-            ? host.Agent(runId: await SeedRunAsync(host.Factory))
+            ? host.Agent(runId: await SeedRunAsync(host))
             : host.Agent(chatSessionId: await SeedChatSessionAsync(host.Factory));
         var itemId = await CreateAgentItemAsync(host, agent, "Agent's item");
         var otherId = await CreateHumanItemAsync(host, "Chat tab");
@@ -182,8 +182,8 @@ public class AgentDependencyApiTests : IClassFixture<AgentDependencyApiTests.Hos
         var host = _host;
         var existingDep = await CreateHumanItemAsync(host, "Existing dependency");
         var candidate = await CreateHumanItemAsync(host, "Candidate");
-        var runA = await SeedRunAsync(host.Factory);
-        var runB = await SeedRunAsync(host.Factory);
+        var runA = await SeedRunAsync(host);
+        var runB = await SeedRunAsync(host);
         var chatA = await SeedChatSessionAsync(host.Factory);
         var chatB = await SeedChatSessionAsync(host.Factory);
 
@@ -226,7 +226,7 @@ public class AgentDependencyApiTests : IClassFixture<AgentDependencyApiTests.Hos
     public async Task An_unknown_item_is_404_for_both_tools()
     {
         var host = _host;
-        var agent = host.Agent(runId: await SeedRunAsync(host.Factory));
+        var agent = host.Agent(runId: await SeedRunAsync(host));
         var otherId = await CreateHumanItemAsync(host, "Other");
         var unknown = Guid.NewGuid().ToString();
 
@@ -245,7 +245,7 @@ public class AgentDependencyApiTests : IClassFixture<AgentDependencyApiTests.Hos
     public async Task A_bad_other_item_is_a_400_that_changes_nothing(BadTarget target, bool adding)
     {
         var host = _host;
-        var agent = host.Agent(runId: await SeedRunAsync(host.Factory));
+        var agent = host.Agent(runId: await SeedRunAsync(host));
         var existingDep = await CreateHumanItemAsync(host, "Existing dependency");
         var itemId = await CreateAgentItemAsync(host, agent, "Agent's item", existingDep);
         var dependsOn = target switch
@@ -267,7 +267,7 @@ public class AgentDependencyApiTests : IClassFixture<AgentDependencyApiTests.Hos
     public async Task Adding_an_edge_that_would_close_a_cycle_is_a_400_that_says_so(bool transitive)
     {
         var host = _host;
-        var agent = host.Agent(runId: await SeedRunAsync(host.Factory));
+        var agent = host.Agent(runId: await SeedRunAsync(host));
         var itemId = await CreateAgentItemAsync(host, agent, "Agent's item");
         var waitsOnItem = await CreateHumanItemAsync(host, "Waits on the agent's item");
         await HumanAddsAsync(host, waitsOnItem, itemId);
@@ -309,7 +309,7 @@ public class AgentDependencyApiTests : IClassFixture<AgentDependencyApiTests.Hos
     public async Task Removing_the_last_unfinished_dependency_promotes_a_work_queue_item_the_same_as_the_human_route()
     {
         var host = _host;
-        var agent = host.Agent(runId: await SeedRunAsync(host.Factory));
+        var agent = host.Agent(runId: await SeedRunAsync(host));
         var blocker = await CreateHumanItemAsync(host, "Unfinished blocker");
         var agentsItem = await CreateAgentItemAsync(host, agent, "Agent's item", blocker);
         var humansItem = await CreateHumanItemAsync(host, "Human's item");
@@ -393,8 +393,8 @@ public class AgentDependencyApiTests : IClassFixture<AgentDependencyApiTests.Hos
         var dropped = await CreateHumanItemAsync(host, "Dropped dependency");
         var added = await CreateHumanItemAsync(host, "Chat tab");
         await HumanAddsAsync(host, itemId, dropped);
-        var agent = host.Agent(runId: await SeedRunAsync(host.Factory));
-        var otherPending = await ProposeOkAsync(host.Agent(runId: await SeedRunAsync(host.Factory)), itemId, new { title = "Another proposal" });
+        var agent = host.Agent(runId: await SeedRunAsync(host));
+        var otherPending = await ProposeOkAsync(host.Agent(runId: await SeedRunAsync(host)), itemId, new { title = "Another proposal" });
 
         var proposalId = await ProposeOkAsync(agent, itemId, new
         {
@@ -436,7 +436,7 @@ public class AgentDependencyApiTests : IClassFixture<AgentDependencyApiTests.Hos
         var dropped = await CreateHumanItemAsync(host, "Dropped dependency");
         var humanAdded = await CreateHumanItemAsync(host, "Added by a human");
         await HumanAddsAsync(host, itemId, dropped);
-        var proposalId = await ProposeOkAsync(host.Agent(runId: await SeedRunAsync(host.Factory)), itemId,
+        var proposalId = await ProposeOkAsync(host.Agent(runId: await SeedRunAsync(host)), itemId,
             new { removeDependencies = new[] { dropped } });
         await HumanAddsAsync(host, itemId, humanAdded);
 
@@ -454,7 +454,7 @@ public class AgentDependencyApiTests : IClassFixture<AgentDependencyApiTests.Hos
         var host = _host;
         var itemId = await CreateHumanItemAsync(host, "Human's item");
         var humanAdded = await CreateHumanItemAsync(host, "Added by a human");
-        var proposalId = await ProposeOkAsync(host.Agent(runId: await SeedRunAsync(host.Factory)), itemId,
+        var proposalId = await ProposeOkAsync(host.Agent(runId: await SeedRunAsync(host)), itemId,
             new { title = "Sharper title" });
         await HumanAddsAsync(host, itemId, humanAdded);
 
@@ -471,7 +471,7 @@ public class AgentDependencyApiTests : IClassFixture<AgentDependencyApiTests.Hos
         var host = _host;
         var itemId = await CreateHumanItemAsync(host, "Human's item");
         var added = await CreateHumanItemAsync(host, "Proposed dependency");
-        var proposalId = await ProposeOkAsync(host.Agent(runId: await SeedRunAsync(host.Factory)), itemId,
+        var proposalId = await ProposeOkAsync(host.Agent(runId: await SeedRunAsync(host)), itemId,
             new { addDependencies = new[] { added } });
         await HumanAddsAsync(host, added, itemId);
 
@@ -500,7 +500,7 @@ public class AgentDependencyApiTests : IClassFixture<AgentDependencyApiTests.Hos
         var host = _host;
         var itemId = await CreateHumanItemAsync(host, "Human's item");
         var deleted = await CreateHumanItemAsync(host, "Soon deleted");
-        var proposalId = await ProposeOkAsync(host.Agent(runId: await SeedRunAsync(host.Factory)), itemId,
+        var proposalId = await ProposeOkAsync(host.Agent(runId: await SeedRunAsync(host)), itemId,
             new { addDependencies = new[] { deleted } });
         (await host.Human.DeleteAsync($"/api/v1/workitems/{deleted}", Ct)).EnsureSuccessStatusCode();
 
@@ -558,7 +558,7 @@ public class AgentDependencyApiTests : IClassFixture<AgentDependencyApiTests.Hos
         };
 
         // A valid title alongside, so the dependency lists are the only thing to refuse.
-        var resp = await ProposeAsync(host.Agent(runId: await SeedRunAsync(host.Factory)), itemId,
+        var resp = await ProposeAsync(host.Agent(runId: await SeedRunAsync(host)), itemId,
             new { title = "A valid title", addDependencies = lists.Add, removeDependencies = lists.Remove });
 
         // An edge that is already there, or was never there, is no change at all: nothing is asked for.
@@ -587,7 +587,7 @@ public class AgentDependencyApiTests : IClassFixture<AgentDependencyApiTests.Hos
         await HumanAddsAsync(host, editedByHuman, blocker);
         await ToWorkQueueAsync(host, proposedOn);
         await ToWorkQueueAsync(host, editedByHuman);
-        var proposalId = await ProposeOkAsync(host.Agent(runId: await SeedRunAsync(host.Factory)), proposedOn,
+        var proposalId = await ProposeOkAsync(host.Agent(runId: await SeedRunAsync(host)), proposedOn,
             new { removeDependencies = new[] { blocker } });
 
         Assert.Equal(HttpStatusCode.OK, (await ApproveAsync(host, proposedOn, proposalId)).StatusCode);
@@ -623,8 +623,11 @@ public class AgentDependencyApiTests : IClassFixture<AgentDependencyApiTests.Hos
         return session.Id;
     }
 
-    private static async Task<Guid> SeedRunAsync(ApiFactory factory)
+    private static async Task<Guid> SeedRunAsync(Host host)
     {
+        // A run works on an item that exists: a run whose item cannot be read asks before it creates.
+        var ownItem = await CreateHumanItemAsync(host, "The run's own item");
+        var factory = host.Factory;
         using var scope = factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         var template = new LoopTemplate { Id = Guid.NewGuid(), Name = $"dependencies-{Guid.NewGuid():N}" };
@@ -640,7 +643,7 @@ public class AgentDependencyApiTests : IClassFixture<AgentDependencyApiTests.Hos
         var run = new LoopRun
         {
             Id = Guid.NewGuid(),
-            WorkItemId = Guid.NewGuid().ToString(),
+            WorkItemId = ownItem,
             LoopTemplateVersionId = version.Id,
             Status = LoopRunStatus.Running,
             RecoveryPolicy = RecoveryPolicy.AutoResume,

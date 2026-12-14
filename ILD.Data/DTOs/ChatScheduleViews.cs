@@ -25,7 +25,7 @@ public sealed class ChatScheduleRequest
 
     public bool ContinueSession { get; set; }
 
-    /// <summary>What each chat the schedule starts may do; null leaves a schedule's as it is, and a new one starts with everything off.</summary>
+    /// <summary>What each chat the schedule starts may do; null leaves a schedule's as it is, and a new one starts as a new chat does.</summary>
     public ActorPermissions? Permissions { get; set; }
 }
 

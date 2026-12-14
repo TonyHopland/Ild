@@ -204,18 +204,22 @@ public sealed class WorkItemService : IWorkItemService
             : null;
         if (transaction != null)
         {
-            var expected = req.ExpectNoIld ? null : WorkItemMapper.SerializeIld(req.ExpectedIld);
+            // The row is written first so the write lock is held from here to the commit; the block is then
+            // compared by what it means (the version, the permissions after defaults, the extra members), as a
+            // block stored in another shape (an old block, other key order or spacing) never equals re-serialized text.
             var now = _clock.GetUtcNow().UtcDateTime;
-            var matched = await _db.WorkItems
-                .Where(x => x.Id == id && (!conditional || x.IldJson == expected))
+            var touched = await _db.WorkItems
+                .Where(x => x.Id == id)
                 .ExecuteUpdateAsync(s => s.SetProperty(x => x.UpdatedAt, now), ct);
-            if (matched == 0)
+            if (touched == 0) return null;
+            if (conditional)
             {
-                if (!await _db.WorkItems.AnyAsync(x => x.Id == id, ct)) return null;
-                throw new IldBlockConflictException(id);
+                var stored = await _db.WorkItems.AsNoTracking().Where(x => x.Id == id).Select(x => x.IldJson).FirstAsync(ct);
+                var current = WorkItemMapper.ReadIld(new WorkItem { IldJson = stored });
+                var expected = req.ExpectNoIld ? null : WorkItemMapper.ReadingDefaults(req.ExpectedIld);
+                if (!WorkItemMapper.SameIld(current, expected)) throw new IldBlockConflictException(id);
             }
         }
-
         var w = await _db.WorkItems.FirstOrDefaultAsync(x => x.Id == id, ct);
         if (w == null) return null;
         if (req.Ild != null && WorkItemMapper.ValidateIldReplacement(WorkItemMapper.ReadIld(w), req.Ild) is { } replaceError)

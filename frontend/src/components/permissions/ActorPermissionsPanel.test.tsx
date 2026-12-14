@@ -135,8 +135,8 @@ describe("PermissionsBadge", () => {
     [{ ...CHAT_PERMISSIONS, editWorkItems: "ask" }, "Asks to edit own · asks to manage runs"],
     [{ ...CHAT_PERMISSIONS, manageRuns: "off" }, "Edits own"],
     [{ ...CHAT_PERMISSIONS, editWorkItems: "off", manageRuns: "allow" }, "Manages runs"],
-    [{ ...GRANT_PERMISSIONS, createWorkItems: "allow" }, "Does not act"],
-    [GRANT_PERMISSIONS, "Read only"],
+    [{ ...GRANT_PERMISSIONS, createWorkItems: "allow" }, "Creates work items"],
+    [GRANT_PERMISSIONS, "Reads · asks for settings changes"],
   ] as [ActorPermissions, string][])("%j reads %s", (permissions, text) => {
     expect(actorSummary(permissions)).toBe(text);
     render(<PermissionsBadge permissions={permissions} />);

@@ -37,6 +37,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Edit is no longer a work item setting, and a run can be set to ask before it creates follow-up work items.**
 - **Manage runs joins control, answer and acting for chats, schedules and grants, and takes the strictest of the three old values.**
 - **A chat or grant that could change global variables or loop templates directly now asks you every time.**
+- **A chat, schedule or grant with scope selected or all and Edit on Allow now edits those items at once, where the item's Edit switch used to make it ask.**
+- **Going back to an earlier version is not supported once items hold the new permissions block.**
 - **An old Control grant or chat now asks before it merges unless the work item's Merge is Allow, and the `AutoMerge` and `HIL` tags grant nothing on new items.**
 - **An unmodified `Develop` loop is updated to the one that no longer asks twice; if you changed yours, delete its "HIL?" and "Approve PR" steps yourself, or a work item with Open PR set to Ask is asked twice.**
 

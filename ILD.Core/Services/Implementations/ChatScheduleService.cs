@@ -124,6 +124,8 @@ public sealed class ChatScheduleService
 
         var now = UtcNow;
         var schedule = new ChatSchedule { Id = Guid.NewGuid(), UserId = userId, CreatedAt = now };
+        // A schedule created without permissions starts as a new chat does (ADR-0051); the request overrides them.
+        schedule.Permissions.CopyFrom(ActorPermissions.ForNewChat());
         Apply(schedule, valid);
         schedule.NextFireAt = valid.Enabled ? valid.Cron.Next(now, valid.Zone) : null;
         _db.ChatSchedules.Add(schedule);

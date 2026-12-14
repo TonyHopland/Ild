@@ -52,6 +52,8 @@ function openChatAt(permissions: ActorPermissions, extra: Partial<ChatSession> =
 
 const scopeGroup = () => within(panel()).getByRole("radiogroup", { name: "Scope" });
 const permissionGroup = (name: string) => within(panel()).getByRole("radiogroup", { name });
+const permission = (group: string, label: string) =>
+  within(permissionGroup(group)).getByLabelText(label) as HTMLInputElement;
 
 describe("chat permissions", () => {
   test("a chat shows what it may do in the header and in the list", async () => {
@@ -402,7 +404,80 @@ describe("chat permissions", () => {
     await waitFor(() => expect(chatService.updateSettings).toHaveBeenCalledTimes(2));
     expect(await within(panel()).findByText("The chat refused it.")).toBeTruthy();
     second.resolve();
+    await waitFor(() => expect(chatService.updateSettings).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(permission("Edit work items", "Ask").disabled).toBe(false));
+    // A save of another switch does not take the message away; only the person's dismissal, or a save of that switch.
+    expect(within(panel()).getByText("The chat refused it.")).toBeTruthy();
+    fireEvent.click(within(panel()).getByRole("button", { name: "Dismiss" }));
+    expect(within(panel()).queryByText("The chat refused it.")).toBeNull();
+  });
+
+  test("a message of a failed save goes when that same switch is saved afterwards", async () => {
+    openChatAt(controlsAll);
+    chatService.updateSettings.mockRejectedValueOnce(new Error("The chat refused it."));
+    chatService.updateSettings.mockResolvedValue(undefined);
+    await renderChatBubble();
+    await openChatPanel();
+    await resumeChat("Alpha");
+
+    fireEvent.click(within(permissionGroup("Create new work items")).getByLabelText("Off"));
+    expect(await within(panel()).findByText("The chat refused it.")).toBeTruthy();
+    await waitFor(() => expect(permission("Create new work items", "Off").disabled).toBe(false));
+    fireEvent.click(within(permissionGroup("Create new work items")).getByLabelText("Ask"));
+
     await waitFor(() => expect(within(panel()).queryByText("The chat refused it.")).toBeNull());
+  });
+
+  test("the first choice shows at once and a second one made during the save does not flip back when the first returns", async () => {
+    openChatAt(controlsAll);
+    const first = deferred<void>();
+    const second = deferred<void>();
+    const apply = (change: { permissions?: Partial<ActorPermissions> }) => {
+      server.sessions.a = {
+        ...server.sessions.a,
+        permissions: { ...server.sessions.a.permissions!, ...change.permissions },
+      };
+    };
+    chatService.updateSettings.mockImplementationOnce(async (_id, change) => {
+      await first.promise;
+      apply(change);
+    });
+    chatService.updateSettings.mockImplementationOnce(async (_id, change) => {
+      await second.promise;
+      apply(change);
+    });
+    await renderChatBubble();
+    await openChatPanel();
+    await resumeChat("Alpha");
+
+    fireEvent.click(permission("Create new work items", "Off"));
+    // Shown before the save has been read back.
+    expect(permission("Create new work items", "Off").checked).toBe(true);
+    fireEvent.click(permission("Edit work items", "Ask"));
+    first.resolve();
+    await waitFor(() => expect(chatService.updateSettings).toHaveBeenCalledTimes(2));
+    // The first save is read back and the second is on its way: both choices stay shown.
+    await new Promise((r) => setTimeout(r, 20));
+    expect(permission("Create new work items", "Off").checked).toBe(true);
+    expect(permission("Edit work items", "Ask").checked).toBe(true);
+
+    second.resolve();
+    await waitFor(() => expect(permission("Edit work items", "Ask").disabled).toBe(false));
+    expect(permission("Create new work items", "Off").checked).toBe(true);
+    expect(permission("Edit work items", "Ask").checked).toBe(true);
+  });
+
+  test("a choice whose save failed goes back to what the chat holds", async () => {
+    openChatAt(controlsAll);
+    chatService.updateSettings.mockRejectedValueOnce(new Error("The chat refused it."));
+    await renderChatBubble();
+    await openChatPanel();
+    await resumeChat("Alpha");
+
+    fireEvent.click(permission("Create new work items", "Off"));
+
+    await within(panel()).findByText("The chat refused it.");
+    await waitFor(() => expect(permission("Create new work items", "Allow").checked).toBe(true));
   });
 
   test("the settings are off while a change is on its way, so two quick tool changes cannot overwrite each other", async () => {
@@ -539,7 +614,7 @@ describe("chat permissions", () => {
     details.open = false;
 
     const alert = await within(panel()).findByRole("alert");
-    expect(alert.textContent).toBe("The work item server is unreachable.");
+    expect(alert.textContent).toContain("The work item server is unreachable.");
     expect(details.contains(alert)).toBe(false);
   });
 

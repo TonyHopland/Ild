@@ -208,12 +208,12 @@ public sealed class ActorPolicyGrantTests : IDisposable
     [InlineData(ActorScope.Own)]
     [InlineData(ActorScope.Selected)]
     [InlineData(ActorScope.All)]
-    public async Task Manage_runs_off_refuses_the_acts_no_request_can_stand_in_for_whatever_the_scope(ActorScope scope)
+    public async Task Manage_runs_off_refuses_the_acts_no_request_can_stand_in_for_but_not_taking_back_its_own_write_whatever_the_scope(ActorScope scope)
     {
         var grant = await GrantAsync(p => { p.ManageRuns = ActorPermissionState.Off; p.Scope = scope; });
 
         Assert.Equal(ActorDecisionKind.Refuse, (await Policy().DecideDirectAsync(grant, "WI-1")).Kind);
-        Assert.Equal(ActorDecisionKind.Refuse, (await Policy().DecideDirectAsync(grant, "WI-1", takingBackOwnWrite: true)).Kind);
+        Assert.Equal(ActorDecisionKind.Act, (await Policy().DecideDirectAsync(grant, "WI-1", takingBackOwnWrite: true)).Kind);
     }
 
     [Fact]

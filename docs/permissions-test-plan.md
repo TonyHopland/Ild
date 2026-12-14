@@ -44,7 +44,7 @@ Scope, for a chat and a grant, with the permission set to Allow:
 
 Further checks:
 
-- A new chat has scope own, create and edit Allow, manage runs Ask. A new grant has scope own and every permission Off: it writes nothing and asks for nothing. A schedule's chat holds the schedule's permissions.
+- A new chat has scope own, create and edit Allow, manage runs Ask. A new grant has scope own and every permission Off: it writes nothing, and a settings change is still a request. A schedule's chat holds the schedule's permissions.
 - Change a permission mid-chat: the transcript shows one line with old value, new value and time, and a turn already running obeys it at its next call. A chat cannot change its own permissions (no route or tool does).
 - A grant: revoke it or let it expire; its pending requests stay pending and are decided on **Needs you**, not from the grant's page, which lists them. Renew it: the permissions chosen again apply.
 - **Merge = Ask** (the item's permission, with a chat or grant acting inside its scope): a `merge` request appears and nothing merges. **Approve** merges; a red, draft or conflicted pull request is refused with the reason and the request stays pending. Merge = Allow on an item arms auto-merge on every visit of the PR node while the pull request is open, also one opened before the permission changed.
