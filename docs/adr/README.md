@@ -51,6 +51,7 @@ Short records of architectural decisions that are **hard to reverse, surprising 
 | [0048](./0048-every-ask-is-one-request.md) | Every Ask is one request, decided by a human |
 | [0049](./0049-the-ild-block-carries-item-facts-in-the-workitem-server-contract.md) | Item facts that are Ild's own travel in a versioned Ild block of the WorkItem Server contract |
 | [0050](./0050-chats-and-grants-share-one-actor-model-and-the-agent-is-told-its-permissions.md) | Chats and grants share one actor model, and the agent is told its permissions |
+| [0051](./0051-three-actor-switches-and-settings-always-ask.md) | Three actor switches, five item switches, and settings always ask |
 
 New ADRs use the next sequential number; see the format in `.agents/skills/grill-with-docs/ADR-FORMAT.md`.
 

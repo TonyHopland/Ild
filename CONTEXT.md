@@ -200,7 +200,7 @@ A standalone interactive conversation with a configured AiProvider, opened from 
 _Avoid_: chat thread, conversation, chat run
 
 **Permission**:
-What an AI may do, held in exactly one place and in one of the states **Ask**, **Allow** or (actor permissions only) **Off** (ADR-0047). *Work item permissions* live on the item in its **Ild block**: `openPr`, `merge`, `prComments`, `issueComments`, `edit`. *Actor permissions* live on a chat or an external-agent grant: `actOnWorkItems` (whether the actor may act on work items at all), `createWorkItems`, `controlRuns`, `answerRuns`, `changeGlobalVariables`, `changeLoopTemplates`. Only a human changes a permission; no agent route or tool does.
+What an AI may do, held in exactly one place and in one of the states **Ask**, **Allow** or (actor permissions only) **Off** (ADR-0047). *Work item permissions* live on the item in its **Ild block**: `openPr`, `merge`, `prComments`, `issueComments`, `createWorkItems` (whether a run asks before it creates follow-up items). *Actor permissions* live on a chat or an external-agent grant: `createWorkItems`, `editWorkItems`, `manageRuns`. Changing a global variable or a loop template is always a request from a chat or a grant. Only a human changes a permission; no agent route or tool does.
 _Avoid_: tag (as a permission)
 
 **Ask**:

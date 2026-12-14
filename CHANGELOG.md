@@ -12,7 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **The Preview tab lets you pick which preview profile to start when a repository defines more than one.**
 - **A `storybook` preview profile that serves the frontend's components on their own, and a `storybook` check that runs their stories in a real browser.**
 - **Link a work item to an issue on its repository's provider, so agents can read it and comment on it.**
-- **What an AI may do is a permission, Off, Ask or Allow, instead of the `AutoMerge` and `HIL` tags, a chat's control level and a grant's scope.** Work items carry five (Open PR, Merge, PR comments, Issue comments, Edit); chats, chat schedules and grants carry six and a scope of own, selected or all items.
+- **What an AI may do is a permission, Off, Ask or Allow, instead of the `AutoMerge` and `HIL` tags, a chat's control level and a grant's scope.** Work items carry five (Open PR, Merge PR, Comment on PR, Comment on issue, Create follow-up work items); chats, chat schedules and grants carry three (Create new work items, Edit work items, Manage runs) and a scope of own, selected or all items.
 - **Set permissions in one Permissions panel for work items, repositories, chats, schedules and shared grants.**
 - **Everything an AI asks you for is one request that you approve or reject, and the AI is told what you decided.**
 - **A Needs you page lists every request and every run waiting for you, with a count in the header and a browser notification for each new one.**
@@ -35,6 +35,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Upgrade notes
 
 - **Existing chats, grants, schedules, pending proposals and `AutoMerge` and `HIL` tags are carried over to the new permissions and requests.**
+- **Edit is no longer a work item setting, and a run can be set to ask before it creates follow-up work items.**
+- **Manage runs joins control, answer and acting for chats, schedules and grants, and takes the strictest of the three old values.**
+- **A chat or grant that could change global variables or loop templates directly now asks you every time.**
 - **An old Control grant or chat now asks before it merges unless the work item's Merge is Allow, and the `AutoMerge` and `HIL` tags grant nothing on new items.**
 - **An unmodified `Develop` loop is updated to the one that no longer asks twice; if you changed yours, delete its "HIL?" and "Approve PR" steps yourself, or a work item with Open PR set to Ask is asked twice.**
 
