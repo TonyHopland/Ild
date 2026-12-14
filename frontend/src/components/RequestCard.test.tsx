@@ -4,6 +4,7 @@ import { MemoryRouter } from "react-router";
 import RequestCard from "./RequestCard";
 import { requestService } from "../services/requests";
 import { makeRequest } from "../test-support.requests";
+import { repositoryService } from "../services/auth";
 import type { AiRequest } from "../types";
 
 afterEach(() => {
@@ -444,11 +445,55 @@ describe("what each kind puts in the card", () => {
 
   test("a kind without a view of its own still shows its plain fields", () => {
     renderCard(
-      makeRequest({ kind: "controlRun", payload: { action: "halt", rationale: "It loops." } }),
+      makeRequest({ kind: "somethingNew", payload: { action: "halt", rationale: "It loops." } }),
     );
 
-    expect(within(card()).getByText("Control a run")).toBeTruthy();
+    expect(within(card()).getByText("somethingNew")).toBeTruthy();
     expect(within(card()).getByText("It loops.")).toBeTruthy();
     expect(within(card()).getByText("halt")).toBeTruthy();
+  });
+});
+
+describe("a request to create a work item or control a run", () => {
+  test("shows the repository by name, the tags, the dependencies and the branch, not raw ids", async () => {
+    vi.spyOn(repositoryService, "getEvery").mockResolvedValue([
+      { id: "repo-1", name: "ild-core" } as never,
+    ]);
+    renderCard(
+      makeRequest({
+        kind: "createWorkItem",
+        payload: {
+          title: "Add a report",
+          description: "Weekly numbers",
+          repositoryId: "repo-1",
+          tags: ["Backend", "HIL"],
+          dependencies: ["wi-4"],
+          branchNameOverride: "feature/report",
+          baseBranchOverride: "main",
+          useExistingBranch: false,
+          rationale: "Asked for it.",
+        },
+      }),
+    );
+
+    await within(card()).findByText("In ild-core");
+    expect(within(card()).getByText("Add a report")).toBeTruthy();
+    expect(within(card()).getByText("Backend")).toBeTruthy();
+    expect(within(card()).getByText("HIL")).toBeTruthy();
+    expect(within(card()).getByText("#wi-4")).toBeTruthy();
+    expect(within(card()).getByText("feature/report")).toBeTruthy();
+    expect(card().textContent).not.toContain("repo-1");
+    expect(card().textContent).not.toContain("branchNameOverride");
+  });
+
+  test("says what a run control does in words, and where a reorder puts the item", () => {
+    renderCard(makeRequest({ kind: "controlRun", payload: { action: "pause" } }));
+    expect(within(card()).getByText("Pause the run")).toBeTruthy();
+    cleanup();
+
+    renderCard(
+      makeRequest({ kind: "controlRun", payload: { action: "reorder", belowId: "wi-9" } }),
+    );
+    expect(within(card()).getByText("Move the work item above #wi-9")).toBeTruthy();
   });
 });

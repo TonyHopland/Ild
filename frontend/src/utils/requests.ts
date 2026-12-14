@@ -20,7 +20,7 @@ export function requestKindLabel(kind: string): string {
 }
 
 /** The request kinds whose approval lets a run that is parked for a person go on. */
-const RUN_PARKING_KINDS: readonly string[] = ["openPr", "answerRun"];
+const RUN_PARKING_KINDS: readonly string[] = ["openPr", "answerRun", "merge"];
 
 /** Whether a request is one that parks its work item in Needs you while it is pending. */
 export function parksItem(request: Pick<AiRequest, "kind" | "workItemId">): boolean {

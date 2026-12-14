@@ -135,6 +135,68 @@ describe("a pending merge on the Needs you page", () => {
   });
 });
 
+describe("a merge request on the Needs you page", () => {
+  const merge = makeRequest({
+    id: "m",
+    kind: "merge",
+    workItemId: "wi-1",
+    repositoryId: "repo-1",
+    payload: { prUrl: "https://forge.test/o/r/pull/3", headSha: "abcdef0123456789" },
+  });
+
+  test("and the item it parks are listed and counted once", async () => {
+    routeEveryHub(signalRHook, fakeHub());
+    stubFetch((call) =>
+      call.path === "/api/v1/requests"
+        ? reply(200, [merge])
+        : call.path === "/api/v1/workitems/page"
+          ? reply(200, { items: [parkedItem("wi-1", "repo-1")], total: 1 })
+          : reply(200, []),
+    );
+    render(
+      <MemoryRouter>
+        <NeedsYou />
+      </MemoryRouter>,
+      { wrapper: WorkItemHubProvider },
+    );
+
+    await screen.findByTestId("request-card");
+    expect(screen.queryAllByTestId("parked-entry")).toHaveLength(0);
+  });
+
+  test("that is refused as it leaves the list says why", async () => {
+    const hub = fakeHub();
+    routeEveryHub(signalRHook, hub);
+    let pending = [merge];
+    stubFetch((call) => {
+      if (call.path === "/api/v1/requests/m/approve") {
+        pending = [];
+        return reply(409, { error: "The branch moved on, so the merge was not done." });
+      }
+      return call.path === "/api/v1/requests"
+        ? reply(200, pending)
+        : call.path === "/api/v1/workitems/page"
+          ? reply(200, { items: [], total: 0 })
+          : reply(200, []);
+    });
+    render(
+      <MemoryRouter>
+        <NeedsYou />
+      </MemoryRouter>,
+      { wrapper: WorkItemHubProvider },
+    );
+
+    fireEvent.click(await screen.findByRole("button", { name: "Approve" }));
+    await waitFor(() => expect(pending).toEqual([]));
+    await hub.emit("RequestDecided", {});
+
+    await waitFor(() => expect(screen.queryAllByTestId("request-card")).toHaveLength(0));
+    expect((await screen.findByRole("alert")).textContent).toContain(
+      "Merge the pull request: The branch moved on, so the merge was not done.",
+    );
+  });
+});
+
 describe("when something cannot be read", () => {
   function renderFailing(failing: string) {
     routeEveryHub(signalRHook, fakeHub());

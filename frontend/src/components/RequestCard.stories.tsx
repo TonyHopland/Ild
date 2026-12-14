@@ -103,6 +103,34 @@ export const OpenPullRequest: Story = {
   },
 };
 
+export const CreateWorkItem: Story = {
+  args: {
+    request: makeRequest({
+      kind: "createWorkItem",
+      payload: {
+        title: "Add a report",
+        description: "Weekly numbers for the team.",
+        repositoryId: "repo-1",
+        tags: ["Backend"],
+        dependencies: ["wi-4"],
+        branchNameOverride: "feature/report",
+        baseBranchOverride: "main",
+        useExistingBranch: false,
+        rationale: "The team asked for it.",
+      },
+    }),
+  },
+};
+
+export const ControlRun: Story = {
+  args: {
+    request: makeRequest({
+      kind: "controlRun",
+      payload: { action: "reorder", belowId: "wi-9", rationale: "This one is urgent." },
+    }),
+  },
+};
+
 export const FromAGrant: Story = {
   args: {
     request: makeRequest({

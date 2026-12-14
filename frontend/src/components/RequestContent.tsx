@@ -1,12 +1,15 @@
+import { useEffect, useState } from "react";
 import { Link } from "react-router";
 import { editChangesOf, loopTemplateFromRequest } from "../services/requests";
 import { ROUTES } from "../utils/constants";
+import { repositoryName } from "../utils/repositoryName";
+import { repositoryService } from "../services/auth";
 import { outputLabel } from "./feedbackAnswers";
 import { DescriptionDiff, TagsChange } from "./FieldChanges";
 import LoopTemplateChangeList from "./LoopTemplateChangeList";
 import LoopTemplateEditList from "./LoopTemplateEditList";
 import MarkdownRenderer from "./MarkdownRenderer";
-import type { AiRequest, EditProposalDependency, LoopTemplateProposal } from "../types";
+import type { AiRequest, EditProposalDependency, LoopTemplateProposal, Repository } from "../types";
 import "./LoopTemplateChanges.css";
 
 /** Where the Loop Editor opens a loop template request as its unsaved working copy. */
@@ -324,6 +327,117 @@ function GenericContent({ request }: { request: AiRequest }) {
   );
 }
 
+function Chips({ label, values }: { label: string; values: string[] | null | undefined }) {
+  if (!values || values.length === 0) return null;
+  return (
+    <p className="request-chips">
+      {label}:{" "}
+      {values.map((v) => (
+        <span key={v} className="dependency-tag">
+          {v}
+        </span>
+      ))}
+    </p>
+  );
+}
+
+function CreateWorkItemContent({ request }: { request: AiRequest }) {
+  const payload = request.payload as {
+    title?: string;
+    description?: string;
+    repositoryId?: string;
+    tags?: string[] | null;
+    dependencies?: string[] | null;
+    branchNameOverride?: string | null;
+    baseBranchOverride?: string | null;
+    useExistingBranch?: boolean;
+    issueUrl?: string | null;
+    rationale?: string;
+  };
+  const [repositories, setRepositories] = useState<Repository[]>([]);
+  const [loaded, setLoaded] = useState(false);
+  useEffect(() => {
+    let active = true;
+    repositoryService
+      .getEvery()
+      .then((list) => active && setRepositories(list))
+      .catch(() => undefined)
+      .finally(() => active && setLoaded(true));
+    return () => {
+      active = false;
+    };
+  }, []);
+  const repository = payload.repositoryId
+    ? repositoryName(payload.repositoryId, repositories, loaded)
+    : null;
+  return (
+    <>
+      <Rationale text={payload.rationale} />
+      <p>
+        <strong>{payload.title}</strong>
+      </p>
+      {repository && <p className="request-subject">In {repository}</p>}
+      {payload.description ? (
+        <MarkdownRenderer content={payload.description} />
+      ) : (
+        <Empty>No description</Empty>
+      )}
+      <Chips label="Tags" values={payload.tags} />
+      <Chips label="Depends on" values={payload.dependencies?.map((d) => `#${d}`)} />
+      {payload.branchNameOverride && (
+        <p>
+          {payload.useExistingBranch ? "Works on the existing branch " : "On the new branch "}
+          <code>{payload.branchNameOverride}</code>
+          {payload.baseBranchOverride && (
+            <>
+              {" from "}
+              <code>{payload.baseBranchOverride}</code>
+            </>
+          )}
+        </p>
+      )}
+      {payload.issueUrl && (
+        <p>
+          Linked issue: <ExternalLink href={payload.issueUrl} />
+        </p>
+      )}
+    </>
+  );
+}
+
+const CONTROL_RUN_LABELS: Record<string, string> = {
+  start: "Start the run",
+  queue: "Put the work item in the queue",
+  pause: "Pause the run",
+  resume: "Resume the run",
+  stop: "Stop the run",
+};
+
+function ControlRunContent({ request }: { request: AiRequest }) {
+  const payload = request.payload as {
+    action?: string;
+    aboveId?: string | null;
+    belowId?: string | null;
+    rationale?: string;
+  };
+  const action = payload.action ?? "";
+  const place = payload.aboveId
+    ? `below #${payload.aboveId}`
+    : payload.belowId
+      ? `above #${payload.belowId}`
+      : "in the queue";
+  return (
+    <>
+      <Rationale text={payload.rationale} />
+      <p className="request-subject">
+        {action === "reorder"
+          ? `Move the work item ${place}`
+          : (CONTROL_RUN_LABELS[action] ?? action)}
+      </p>
+    </>
+  );
+}
+
 /** The slot a request's kind fills in its card: what it asks, in the kind's own terms. */
 export function slotOf(request: AiRequest): RequestSlot {
   switch (request.kind) {
@@ -368,6 +482,10 @@ export function slotOf(request: AiRequest): RequestSlot {
       return { content: <MergeContent request={request} /> };
     case "prComment":
       return { content: <PrCommentContent request={request} /> };
+    case "createWorkItem":
+      return { content: <CreateWorkItemContent request={request} /> };
+    case "controlRun":
+      return { content: <ControlRunContent request={request} /> };
     default:
       return { content: <GenericContent request={request} /> };
   }
