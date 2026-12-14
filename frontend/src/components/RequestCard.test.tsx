@@ -179,7 +179,11 @@ describe("a pending request", () => {
     expect((await screen.findByRole("alert")).textContent).toBe(
       "Not done yet: the checks have not passed.",
     );
-    expect(onSettled).toHaveBeenCalledWith("Not done yet: the checks have not passed.", false, true);
+    expect(onSettled).toHaveBeenCalledWith(
+      "Not done yet: the checks have not passed.",
+      false,
+      true,
+    );
     expect(buttons()).toEqual(["Approve", "Reject"]);
   });
 });
