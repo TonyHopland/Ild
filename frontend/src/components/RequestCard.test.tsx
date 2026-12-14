@@ -144,7 +144,7 @@ describe("a pending request", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Approve" }));
 
-    await waitFor(() => expect(onSettled).toHaveBeenCalledWith(null, true));
+    await waitFor(() => expect(onSettled).toHaveBeenCalledWith(null, true, false));
     expect(approve).toHaveBeenCalledWith("r-1");
   });
 
@@ -160,7 +160,7 @@ describe("a pending request", () => {
     });
     fireEvent.click(within(confirm).getByRole("button", { name: "Reject" }));
 
-    await waitFor(() => expect(onSettled).toHaveBeenCalledWith(null, true));
+    await waitFor(() => expect(onSettled).toHaveBeenCalledWith(null, true, false));
     expect(reject).toHaveBeenCalledWith("r-1", "Not now");
   });
 
@@ -168,6 +168,7 @@ describe("a pending request", () => {
     vi.spyOn(requestService, "approve").mockRejectedValue({
       status: 409,
       message: "Not done yet: the checks have not passed.",
+      details: { request: { state: "pending" } },
     });
     const onSettled = renderCard(
       makeRequest({ kind: "merge", payload: { prUrl: "https://x/pr/1" } }),
@@ -178,7 +179,7 @@ describe("a pending request", () => {
     expect((await screen.findByRole("alert")).textContent).toBe(
       "Not done yet: the checks have not passed.",
     );
-    expect(onSettled).toHaveBeenCalledWith("Not done yet: the checks have not passed.", false);
+    expect(onSettled).toHaveBeenCalledWith("Not done yet: the checks have not passed.", false, true);
     expect(buttons()).toEqual(["Approve", "Reject"]);
   });
 });
