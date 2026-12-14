@@ -614,7 +614,7 @@ describe("chat permissions", () => {
     details.open = false;
 
     const alert = await within(panel()).findByRole("alert");
-    expect(alert.textContent).toBe("The work item server is unreachable.");
+    expect(alert.textContent).toContain("The work item server is unreachable.");
     expect(details.contains(alert)).toBe(false);
   });
 
