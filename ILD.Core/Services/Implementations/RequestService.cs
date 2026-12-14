@@ -50,19 +50,7 @@ public sealed class RequestService : IRequestService
 
     public async Task<RequestCreateResult> CreateAsync(NewRequest request, CancellationToken ct)
     {
-        var created = await _requests.CreateAsync(new Request
-        {
-            Kind = request.Kind,
-            WorkItemId = request.WorkItemId,
-            TargetKey = request.TargetKey,
-            Payload = request.Payload,
-            Snapshot = request.Snapshot,
-            RequesterKind = request.RequesterKind,
-            RequesterId = request.RequesterId,
-            RequesterDetail = request.RequesterDetail,
-            RunNodeId = request.RunNodeId,
-            ChatReplySequence = request.ChatReplySequence,
-        }, ct);
+        var created = await _requests.CreateAsync(EntityOf(request), ct);
         foreach (var superseded in created.Superseded)
             await _events.SupersededAsync(superseded);
         if (created.Request is { } stored)
@@ -71,20 +59,25 @@ public sealed class RequestService : IRequestService
     }
 
     public Task<Request> RecordApprovedAsync(NewRequest request, string outcome, CancellationToken ct)
-        => _requests.RecordApprovedAsync(new Request
-        {
-            Kind = request.Kind,
-            WorkItemId = request.WorkItemId,
-            TargetKey = request.TargetKey,
-            Payload = request.Payload,
-            Snapshot = request.Snapshot,
-            RequesterKind = request.RequesterKind,
-            RequesterId = request.RequesterId,
-            RequesterDetail = request.RequesterDetail,
+    {
+        var approved = EntityOf(request);
+        approved.Outcome = outcome;
+        return _requests.RecordApprovedAsync(approved, ct);
+    }
+
+private static Request EntityOf(NewRequest request) => new()
+{
+        Kind = request.Kind,
+        WorkItemId = request.WorkItemId,
+        TargetKey = request.TargetKey,
+        Payload = request.Payload,
+        Snapshot = request.Snapshot,
+        RequesterKind = request.RequesterKind,
+        RequesterId = request.RequesterId,
+        RequesterDetail = request.RequesterDetail,
             RunNodeId = request.RunNodeId,
             ChatReplySequence = request.ChatReplySequence,
-            Outcome = outcome,
-        }, ct);
+    };
 
     public Task<RequestDecision> ApproveAsync(Guid id, WorkItemActor decider, CancellationToken ct)
         => ApproveCoreAsync(id, decider, null, null, ct);

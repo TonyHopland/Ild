@@ -81,9 +81,10 @@ public sealed class LoopTemplateRequestService : ILoopTemplateRequestService
         foreach (var staled in saved.Staled)
             await _events.DecidedAsync(staled);
         if (saved.Outcome == LoopTemplateVersionSaveOutcome.Saved)
+        {
             await RecordDirectChangeAsync(change, saved.VersionNumber!.Value, changedBy, ct);
-        if (saved.Outcome == LoopTemplateVersionSaveOutcome.Saved)
             _logger?.LogInformation("Loop template {Template} saved as version {Version} by {ChangedBy}: {Rationale}", change.Template.Name, saved.VersionNumber, changedBy?.Describe() ?? "an unknown session", change.Rationale);
+        }
         return saved.Outcome switch
         {
             LoopTemplateVersionSaveOutcome.Saved => new(LoopTemplateRequestOutcome.Changed, TemplateId: change.Template.Id, Version: saved.VersionNumber),
@@ -103,7 +104,7 @@ public sealed class LoopTemplateRequestService : ILoopTemplateRequestService
                 RequestKinds.LoopTemplate, null, RequestTargets.LoopTemplate(change.Template.Id),
                 new RequestPayloads.LoopTemplate(change.Template.Id, change.BaseVersion, change.Document, change.Edits, change.Rationale).ToJson(),
                 new RequestPayloads.LoopTemplateSnapshot(change.BaseVersion).ToJson(),
-                requester, LoopTemplateOutcome.Format(version, editedBeforeSave: false), ct);
+                requester, LoopTemplateOutcome.FormatDirect(version), ct);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {

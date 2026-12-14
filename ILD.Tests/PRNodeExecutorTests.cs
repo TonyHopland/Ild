@@ -371,6 +371,21 @@ public class PRNodeExecutorTests
     }
 
     [Fact]
+    public async Task A_PR_whose_Merge_permission_cannot_be_read_again_still_parks_on_the_merge_wait_without_arming()
+    {
+        var (b, runs) = AutoMergeNode(RemoteWorkItemPermissionState.Allow, r =>
+            r.Setup(x => x.EnablePullRequestAutoMergeAsync(It.IsAny<string>(), It.IsAny<string>())).ReturnsAsync(true));
+        b.WorkItems.SetupSequence(m => m.GetWorkItemAsync(It.IsAny<string>())).ReturnsAsync(b.WorkItem).ThrowsAsync(new HttpRequestException("down"));
+
+        var outcomes = await b.RunAsync();
+
+        Assert.Contains(outcomes, o => o is NodeOutcome.PrCreated);
+        Assert.Equal(HumanFeedbackReasons.PrAwaitingMerge, outcomes.OfType<NodeOutcome.WaitingAction>().Single().Reason);
+        b.Remote.Verify(r => r.EnablePullRequestAutoMergeAsync(It.IsAny<string>(), It.IsAny<string>()), Times.Never);
+        runs.Verify(s => s.TrySetPrAutoMergeAsync(It.IsAny<Guid>(), It.IsAny<PrAutoMerge?>(), It.IsAny<PrAutoMerge>(), It.IsAny<string?>()), Times.Never);
+    }
+
+    [Fact]
     public async Task A_PR_with_Merge_Ask_records_no_auto_merge_state()
     {
         var (b, runs) = AutoMergeNode(RemoteWorkItemPermissionState.Ask, _ => { });

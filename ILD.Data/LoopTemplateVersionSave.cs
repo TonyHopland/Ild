@@ -26,13 +26,18 @@ public static class LoopTemplateOutcome
 {
     private const string Prefix = "version ";
     private const string Edited = ", edited in the Loop Editor";
+    private const string Direct = ", changed directly (Allow)";
 
     public static string Format(int version, bool editedBeforeSave) => $"{Prefix}{version}{(editedBeforeSave ? Edited : string.Empty)}";
+
+    /// <summary>The outcome of a change made without asking, under Allow: nobody approved it.</summary>
+    public static string FormatDirect(int version) => $"{Prefix}{version}{Direct}";
 
     /// <summary>The version a request was saved as and whether it was edited first; nulls for an outcome that is none of these.</summary>
     public static (int? Version, bool EditedBeforeSave) Parse(string? outcome)
     {
         if (outcome is null || !outcome.StartsWith(Prefix, StringComparison.Ordinal)) return (null, false);
+        if (outcome.EndsWith(Direct, StringComparison.Ordinal)) outcome = outcome[..^Direct.Length];
         var edited = outcome.EndsWith(Edited, StringComparison.Ordinal);
         var number = outcome[Prefix.Length..(edited ? outcome.Length - Edited.Length : outcome.Length)];
         return (int.TryParse(number, out var version) ? version : null, edited);

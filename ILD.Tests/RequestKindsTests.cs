@@ -440,7 +440,8 @@ public sealed class RequestKindsTests : IDisposable
 
         var kept = Assert.Single(await _store.ListAsync(new RequestQuery(Kind: RequestKinds.LoopTemplate), Ct));
         Assert.Equal((RequestStates.Approved, RequesterKinds.Grant, _grant.GrantId), (kept.State, kept.RequesterKind, kept.RequesterId));
-        Assert.Equal(LoopTemplateOutcome.Format(4, editedBeforeSave: false), kept.Outcome);
+        Assert.Equal("version 4, changed directly (Allow)", kept.Outcome);
+        Assert.Equal((4, false), LoopTemplateOutcome.Parse(kept.Outcome));
         Assert.Equal(TemplateAsk(3).Rationale, RequestPayloads.LoopTemplate.Read(kept.Payload).Rationale);
         Assert.Empty(await _store.ListAsync(new RequestQuery(State: RequestStates.Pending), Ct));
     }
