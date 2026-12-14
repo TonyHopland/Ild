@@ -82,7 +82,7 @@ export default function ChatSettings({
       <ActorPermissionsPanel
         value={permissions}
         onChange={onPermissions}
-        busy={disabled}
+        busy={disabled && !midChat}
         items={items}
         onAddItem={onAdd}
         onRemoveItem={onRemove}

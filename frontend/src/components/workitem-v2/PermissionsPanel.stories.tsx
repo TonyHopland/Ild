@@ -35,7 +35,7 @@ export const AllDefaults: Story = {
 
 /** Two values differ from the repository: each says so and can be reset, and so can all at once. */
 export const SomeDiffer: Story = {
-  args: { value: { ...defaults, merge: "allow", edit: "allow" } },
+  args: { value: { ...defaults, merge: "allow", createWorkItems: "allow" } },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await expect(canvas.getAllByText(/differs from repository default/)).toHaveLength(2);

@@ -62,7 +62,7 @@ export const GrantAllOff: Story = { args: { value: GRANT_PERMISSIONS } };
 
 export const SelectedWithItems: Story = {
   args: {
-    value: { ...CHAT_PERMISSIONS, controlRuns: "allow", scope: "selected" },
+    value: { ...CHAT_PERMISSIONS, manageRuns: "allow", scope: "selected" },
     items: selectedItems,
   },
 };
@@ -89,13 +89,13 @@ export const ChoosingScopeAndStates: Story = {
   play: async ({ canvasElement, args }) => {
     const canvas = within(canvasElement);
     await expect(canvas.queryByRole("searchbox")).toBeNull();
-    const control = within(canvas.getByRole("radiogroup", { name: "Control runs" }));
+    const control = within(canvas.getByRole("radiogroup", { name: "Manage runs" }));
     await userEvent.click(control.getByLabelText("Allow"));
     await expect(args.onChange).toHaveBeenLastCalledWith({
       ...CHAT_PERMISSIONS,
-      controlRuns: "allow",
+      manageRuns: "allow",
     });
-    await expect(canvas.getByText(/Starts, queues, reorders/)).toBeTruthy();
+    await expect(canvas.getByText(/Starting spends AI provider money/)).toBeTruthy();
     await userEvent.click(
       within(canvas.getByRole("radiogroup", { name: "Scope" })).getByLabelText("Selected"),
     );

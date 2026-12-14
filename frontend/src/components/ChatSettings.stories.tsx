@@ -33,7 +33,7 @@ const meta = {
   decorators: [(Story) => <div style={{ width: 420 }}>{Story()}</div>],
   args: {
     tools: DEFAULT_TOOLS(),
-    permissions: { ...CHAT_PERMISSIONS, controlRuns: "allow", scope: "selected" },
+    permissions: { ...CHAT_PERMISSIONS, manageRuns: "allow", scope: "selected" },
     items: [],
     midChat: true,
     followed: [],

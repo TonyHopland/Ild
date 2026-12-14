@@ -39,9 +39,11 @@ describe("ActorPermissionsPanel", () => {
     expect(screen.getByText("Cannot create work items.")).toBeTruthy();
     cleanup();
     render(<ActorPermissionsPanel value={CHAT_PERMISSIONS} onChange={vi.fn()} />);
-    expect(screen.getByText("Creates work items.")).toBeTruthy();
+    expect(screen.getByText("Creates new work items in the Backlog.")).toBeTruthy();
     expect(
-      screen.getByText("Each start, queue, reorder, pause, resume or stop is a request."),
+      screen.getByText(
+        "Each of these is a request a person decides, except pulling the branch and the preview, which it does inside its scope.",
+      ),
     ).toBeTruthy();
   });
 
@@ -111,15 +113,12 @@ describe("the grant presets", () => {
     expect(readOnly.permissions).toEqual(GRANT_PERMISSIONS);
   });
 
-  test("Drive work allows acting, creating, controlling and answering and asks for variables and templates", () => {
+  test("Drive work allows creating, editing and managing runs", () => {
     expect(drivesWork.label).toBe("Drive work");
     expect(drivesWork.permissions).toEqual({
-      actOnWorkItems: "allow",
       createWorkItems: "allow",
-      controlRuns: "allow",
-      answerRuns: "allow",
-      changeGlobalVariables: "ask",
-      changeLoopTemplates: "ask",
+      editWorkItems: "allow",
+      manageRuns: "allow",
       scope: "own",
     });
   });
@@ -127,15 +126,15 @@ describe("the grant presets", () => {
 
 describe("PermissionsBadge", () => {
   test.each([
-    [CHAT_PERMISSIONS, "Acts on own · asks to control"],
+    [CHAT_PERMISSIONS, "Edits own · asks to manage runs"],
     [
-      { ...CHAT_PERMISSIONS, controlRuns: "allow", scope: "selected" },
-      "Acts on own and selected · controls",
+      { ...CHAT_PERMISSIONS, manageRuns: "allow", scope: "selected" },
+      "Edits own and selected · manages runs",
     ],
-    [{ ...CHAT_PERMISSIONS, controlRuns: "allow", scope: "all" }, "Acts on all · controls"],
-    [{ ...CHAT_PERMISSIONS, actOnWorkItems: "ask" }, "Asks to act on own · asks to control"],
-    [SCHEDULE_PERMISSIONS, "Acts on own"],
-    [{ ...CHAT_PERMISSIONS, actOnWorkItems: "off", controlRuns: "allow" }, "Controls"],
+    [{ ...CHAT_PERMISSIONS, manageRuns: "allow", scope: "all" }, "Edits all · manages runs"],
+    [{ ...CHAT_PERMISSIONS, editWorkItems: "ask" }, "Asks to edit own · asks to manage runs"],
+    [{ ...CHAT_PERMISSIONS, manageRuns: "off" }, "Edits own"],
+    [{ ...CHAT_PERMISSIONS, editWorkItems: "off", manageRuns: "allow" }, "Manages runs"],
     [{ ...GRANT_PERMISSIONS, createWorkItems: "allow" }, "Does not act"],
     [GRANT_PERMISSIONS, "Read only"],
   ] as [ActorPermissions, string][])("%j reads %s", (permissions, text) => {
@@ -147,7 +146,7 @@ describe("PermissionsBadge", () => {
 
   test("the title lists every permission and the scope", () => {
     render(<PermissionsBadge permissions={{ ...CHAT_PERMISSIONS, scope: "all" }} />);
-    const title = screen.getByText(/^Acts on all/).getAttribute("title")!;
+    const title = screen.getByText(/^Edits all/).getAttribute("title")!;
     for (const permission of ACTOR_PERMISSIONS) expect(title).toContain(`${permission.label}: `);
     expect(title).toContain("Scope: All");
   });
@@ -155,5 +154,13 @@ describe("PermissionsBadge", () => {
   test("a chat without permissions shows no badge", () => {
     const { container } = render(<PermissionsBadge permissions={undefined} />);
     expect(container.firstChild).toBeNull();
+  });
+});
+
+describe("the fixed lines", () => {
+  test("the panel says what no switch changes", () => {
+    render(<ActorPermissionsPanel value={CHAT_PERMISSIONS} onChange={vi.fn()} />);
+    expect(screen.getByText("Outside its scope it can only ask.")).toBeTruthy();
+    expect(screen.getByText("Changing variables and loop templates always asks you.")).toBeTruthy();
   });
 });

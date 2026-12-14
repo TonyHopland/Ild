@@ -17,9 +17,9 @@ const readOnly = GRANT_PRESETS[0].permissions;
 const drivesWork = GRANT_PRESETS[1].permissions;
 const createsAndAsks: ActorPermissions = {
   ...GRANT_PERMISSIONS,
-  actOnWorkItems: "allow",
   createWorkItems: "allow",
-  controlRuns: "ask",
+  editWorkItems: "allow",
+  manageRuns: "ask",
 };
 
 const group = (name: string) => screen.getByRole("radiogroup", { name });
@@ -93,13 +93,12 @@ describe("Share access with an AI", () => {
     });
     renderPage();
 
-    for (const name of ["Act on work items", "Create work items", "Control runs", "Answer runs"])
+    for (const name of ["Create new work items", "Edit work items", "Manage runs"])
       expect((within(group(name)).getByLabelText("Off") as HTMLInputElement).checked).toBe(true);
     expect((within(group("Scope")).getByLabelText("Own") as HTMLInputElement).checked).toBe(true);
     expect(screen.queryByLabelText("Search work items to add")).toBeNull();
 
-    pick("Control runs", "Ask");
-    pick("Change templates", "Allow");
+    pick("Manage runs", "Ask");
     fireEvent.click(within(group("Scope")).getByLabelText("All"));
     fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Picker" } });
     fireEvent.click(screen.getByRole("button", { name: "Create access" }));
@@ -107,8 +106,7 @@ describe("Share access with an AI", () => {
     await screen.findByText("Access for Picker");
     expect(create).toHaveBeenCalledWith("Picker", expect.any(Number), {
       ...GRANT_PERMISSIONS,
-      controlRuns: "ask",
-      changeLoopTemplates: "allow",
+      manageRuns: "ask",
       scope: "all",
     });
   });
@@ -125,17 +123,15 @@ describe("Share access with an AI", () => {
         .find((r) => (r as HTMLInputElement).checked)!.parentElement!.textContent;
 
     fireEvent.click(screen.getByRole("button", { name: "Drive work" }));
-    expect(checked("Act on work items")).toBe("Allow");
-    expect(checked("Control runs")).toBe("Allow");
-    expect(checked("Answer runs")).toBe("Allow");
-    expect(checked("Change variables")).toBe("Ask");
-    expect(checked("Change templates")).toBe("Ask");
+    expect(checked("Create new work items")).toBe("Allow");
+    expect(checked("Edit work items")).toBe("Allow");
+    expect(checked("Manage runs")).toBe("Allow");
     expect(checked("Scope")).toBe("Own");
-    expect(screen.getByText(/Starts, queues, reorders/)).toBeTruthy();
+    expect(screen.getByText(/Starting spends AI provider money/)).toBeTruthy();
 
-    pick("Control runs", "Ask");
+    pick("Manage runs", "Ask");
     fireEvent.click(screen.getByRole("button", { name: "Read only" }));
-    for (const name of ["Act on work items", "Control runs", "Change variables"])
+    for (const name of ["Create new work items", "Edit work items", "Manage runs"])
       expect(checked(name)).toBe("Off");
 
     fireEvent.click(screen.getByRole("button", { name: "Drive work" }));
@@ -209,7 +205,7 @@ describe("Share access with an AI", () => {
     ]);
     renderPage();
 
-    expect(await screen.findByText("Acts on own · controls")).toBeTruthy();
+    expect(await screen.findByText("Edits own · manages runs")).toBeTruthy();
     expect(screen.getByText("Read only", { selector: ".settings-badge" })).toBeTruthy();
   });
 
@@ -292,7 +288,7 @@ describe("Share access with an AI", () => {
       selectedWorkItemIds: ["WI-3"],
     });
     const setPermissions = vi.spyOn(externalGrantService, "setPermissions").mockResolvedValue({
-      permissions: { ...createsAndAsks, controlRuns: "allow", scope: "selected" },
+      permissions: { ...createsAndAsks, manageRuns: "allow", scope: "selected" },
       selectedWorkItemIds: ["WI-3"],
     });
     renderPage();
@@ -301,16 +297,16 @@ describe("Share access with an AI", () => {
     fireEvent.click(screen.getByRole("button", { name: "Details" }));
     await screen.findByRole("button", { name: "Remove WI-3 from the list" });
     expect(
-      (within(detailGroup("Control runs")).getByLabelText("Ask") as HTMLInputElement).checked,
+      (within(detailGroup("Manage runs")).getByLabelText("Ask") as HTMLInputElement).checked,
     ).toBe(true);
 
-    fireEvent.click(within(detailGroup("Control runs")).getByLabelText("Allow"));
+    fireEvent.click(within(detailGroup("Manage runs")).getByLabelText("Allow"));
     await waitFor(() =>
-      expect(setPermissions).toHaveBeenCalledWith("g1", { controlRuns: "allow" }, [], []),
+      expect(setPermissions).toHaveBeenCalledWith("g1", { manageRuns: "allow" }, [], []),
     );
     await waitFor(() =>
       expect(
-        (within(detailGroup("Control runs")).getByLabelText("Allow") as HTMLInputElement).checked,
+        (within(detailGroup("Manage runs")).getByLabelText("Allow") as HTMLInputElement).checked,
       ).toBe(true),
     );
 
@@ -381,17 +377,46 @@ describe("Share access with an AI", () => {
     fireEvent.click(screen.getByRole("button", { name: "Details" }));
     await screen.findByRole("heading", { name: "Permissions", level: 4 });
 
-    const allow = within(detailGroup("Control runs")).getByLabelText("Allow") as HTMLInputElement;
+    const allow = within(detailGroup("Manage runs")).getByLabelText("Allow") as HTMLInputElement;
     allow.focus();
     fireEvent.click(allow);
-    fireEvent.click(within(detailGroup("Control runs")).getByLabelText("Ask"));
+    fireEvent.click(within(detailGroup("Manage runs")).getByLabelText("Ask"));
 
     expect(allow.disabled).toBe(false);
     expect(document.activeElement).toBe(allow);
     expect(setPermissions).toHaveBeenCalledTimes(1);
-    finish({ permissions: { ...createsAndAsks, controlRuns: "allow" }, selectedWorkItemIds: [] });
+    finish({ permissions: { ...createsAndAsks, manageRuns: "allow" }, selectedWorkItemIds: [] });
     await waitFor(() => expect(setPermissions).toHaveBeenCalledTimes(2));
-    expect(setPermissions).toHaveBeenLastCalledWith("g1", { controlRuns: "ask" }, [], []);
+    expect(setPermissions).toHaveBeenLastCalledWith("g1", { manageRuns: "ask" }, [], []);
+  });
+
+  test("when the save and the read back both fail, the choice is rolled back and the message says so", async () => {
+    vi.spyOn(externalGrantService, "list").mockResolvedValue([grant()]);
+    vi.spyOn(externalGrantService, "get").mockResolvedValue({
+      grant: grant(),
+      pendingRequests: [],
+      activity: [],
+    });
+    vi.spyOn(externalGrantService, "getPermissions")
+      .mockResolvedValueOnce({ permissions: createsAndAsks, selectedWorkItemIds: [] })
+      .mockRejectedValue(new Error("down"));
+    vi.spyOn(externalGrantService, "setPermissions").mockRejectedValue(new Error("refused"));
+    renderPage();
+    await screen.findByText("Claude Code");
+    fireEvent.click(screen.getByRole("button", { name: "Details" }));
+    await screen.findByRole("heading", { name: "Permissions", level: 4 });
+
+    fireEvent.click(within(detailGroup("Manage runs")).getByLabelText("Allow"));
+
+    expect(
+      await screen.findByText(/could not be read back, so the last saved settings/),
+    ).toBeTruthy();
+    expect(
+      (within(detailGroup("Manage runs")).getByLabelText("Ask") as HTMLInputElement).checked,
+    ).toBe(true);
+    expect(
+      (within(detailGroup("Manage runs")).getByLabelText("Allow") as HTMLInputElement).checked,
+    ).toBe(false);
   });
 
   test("reads a grant's permissions again once it is renewed", async () => {
@@ -417,7 +442,7 @@ describe("Share access with an AI", () => {
     fireEvent.click(screen.getByRole("button", { name: "Details" }));
     await waitFor(() =>
       expect(
-        (within(detailGroup("Control runs")).getByLabelText("Ask") as HTMLInputElement).checked,
+        (within(detailGroup("Manage runs")).getByLabelText("Ask") as HTMLInputElement).checked,
       ).toBe(true),
     );
 
@@ -429,7 +454,7 @@ describe("Share access with an AI", () => {
     await waitFor(() => expect(getPermissions).toHaveBeenCalledTimes(2));
     await waitFor(() =>
       expect(
-        (within(detailGroup("Control runs")).getByLabelText("Off") as HTMLInputElement).checked,
+        (within(detailGroup("Manage runs")).getByLabelText("Off") as HTMLInputElement).checked,
       ).toBe(true),
     );
   });
@@ -453,7 +478,7 @@ describe("Share access with an AI", () => {
     fireEvent.click(screen.getByRole("button", { name: "Details" }));
     await waitFor(() =>
       expect(
-        (within(detailGroup("Control runs")).getByLabelText("Allow") as HTMLInputElement).disabled,
+        (within(detailGroup("Manage runs")).getByLabelText("Allow") as HTMLInputElement).disabled,
       ).toBe(true),
     );
   });

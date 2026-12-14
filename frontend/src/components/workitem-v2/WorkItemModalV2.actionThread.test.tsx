@@ -974,7 +974,7 @@ describe("PR details", () => {
           merge: "allow",
           prComments: "allow",
           issueComments: "ask",
-          edit: "ask",
+          createWorkItems: "ask",
         },
       }),
     );
@@ -1013,7 +1013,7 @@ describe("PR details", () => {
           merge: "ask",
           prComments: "allow",
           issueComments: "ask",
-          edit: "ask",
+          createWorkItems: "ask",
         },
       }),
     );
@@ -1033,7 +1033,7 @@ describe("PR details", () => {
           merge: "allow",
           prComments: "allow",
           issueComments: "ask",
-          edit: "ask",
+          createWorkItems: "ask",
         },
       }),
     );
@@ -1447,7 +1447,7 @@ describe("test runs in the thread", () => {
           merge: "allow",
           prComments: "allow",
           issueComments: "ask",
-          edit: "ask",
+          createWorkItems: "ask",
         },
       } as unknown as Repository,
     ]);

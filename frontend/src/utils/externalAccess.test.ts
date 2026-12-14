@@ -4,12 +4,9 @@ import { GRANT_PERMISSIONS } from "./actorPermissions";
 import { buildAccessInstructions, formatTimeLeft, mcpUrl } from "./externalAccess";
 
 const drivesWork: ActorPermissions = {
-  actOnWorkItems: "allow",
   createWorkItems: "allow",
-  controlRuns: "allow",
-  answerRuns: "allow",
-  changeGlobalVariables: "ask",
-  changeLoopTemplates: "ask",
+  editWorkItems: "allow",
+  manageRuns: "allow",
   scope: "own",
 };
 const createsOnly: ActorPermissions = { ...GRANT_PERMISSIONS, createWorkItems: "allow" };
@@ -36,8 +33,8 @@ describe("buildAccessInstructions", () => {
 
   test("lists every permission and the scope the grant holds", () => {
     const text = buildAccessInstructions({ ...access, permissions: drivesWork });
-    expect(text).toContain("Control runs: Allow");
-    expect(text).toContain("Change variables: Ask");
+    expect(text).toContain("Manage runs: Allow");
+    expect(text).toContain("Edit work items: Allow");
     expect(text).toContain("Scope: Own");
   });
 
@@ -48,52 +45,44 @@ describe("buildAccessInstructions", () => {
     expect(buildAccessInstructions(access)).not.toContain("read-only");
   });
 
-  test("says a grant that controls runs can start and reorder work and one that does not cannot", () => {
+  test("says a grant that manages runs can start and reorder work and one that does not cannot", () => {
     expect(buildAccessInstructions({ ...access, permissions: drivesWork })).toContain(
       "start, queue or reorder work items",
     );
     expect(buildAccessInstructions(access)).toContain("cannot start, queue, reorder");
   });
 
-  test("says the answers of a grant that controls runs never refill the AI step budget", () => {
+  test("says the answers of a grant that manages runs never refill the AI step budget", () => {
     const control = buildAccessInstructions({ ...access, permissions: drivesWork });
     expect(control).toContain("AI step limit");
     expect(buildAccessInstructions(access)).not.toContain("AI step limit");
   });
 
-  test("describes control and answering separately, each from its own permission", () => {
-    const controlOnly = buildAccessInstructions({
+  test("describes control, merging and answering together, from Manage runs alone", () => {
+    const manages = buildAccessInstructions({
       ...access,
-      permissions: { ...GRANT_PERMISSIONS, controlRuns: "allow" },
+      permissions: { ...GRANT_PERMISSIONS, manageRuns: "allow" },
     });
-    expect(controlOnly).toContain("start, queue or reorder work items");
-    expect(controlOnly).toContain("cannot answer human-feedback stops");
-    expect(controlOnly).not.toContain("AI step limit");
+    expect(manages).toContain("start, queue or reorder work items");
+    expect(manages).toContain("merge_pull_request");
+    expect(manages).toContain("answer human-feedback stops (give input");
+    expect(manages).toContain("AI step limit");
 
-    const answerOnly = buildAccessInstructions({
+    const editOnly = buildAccessInstructions({
       ...access,
-      permissions: { ...GRANT_PERMISSIONS, answerRuns: "allow" },
+      permissions: { ...GRANT_PERMISSIONS, editWorkItems: "allow" },
     });
-    expect(answerOnly).toContain("cannot start, queue, reorder");
-    expect(answerOnly).not.toContain("start, queue or reorder work items");
-    expect(answerOnly).toContain("answer human-feedback stops (give input");
-    expect(answerOnly).toContain("AI step limit");
+    expect(editOnly).toContain(
+      "cannot start, queue, reorder, pause, resume, stop, merge or answer",
+    );
+    expect(editOnly).not.toContain("merge_pull_request");
+    expect(editOnly).not.toContain("AI step limit");
   });
 
-  test("describes merging from Act on work items, not from Control runs", () => {
-    const controlOnly = buildAccessInstructions({
-      ...access,
-      permissions: { ...GRANT_PERMISSIONS, controlRuns: "allow" },
-    });
-    expect(controlOnly).toContain("cannot merge pull requests");
-    expect(controlOnly).not.toContain("merge_pull_request");
-
-    const actOnly = buildAccessInstructions({
-      ...access,
-      permissions: { ...GRANT_PERMISSIONS, actOnWorkItems: "allow" },
-    });
-    expect(actOnly).toContain("merge_pull_request");
-    expect(actOnly).not.toContain("cannot merge pull requests");
+  test("says a variable or template change is always a request", () => {
+    expect(buildAccessInstructions(access)).toContain(
+      "Changing a global variable or a loop template is always a request",
+    );
   });
 
   test("tells every grant how a tool answers and where to read its permissions", () => {
