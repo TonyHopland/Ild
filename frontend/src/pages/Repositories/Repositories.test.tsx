@@ -63,6 +63,8 @@ describe("Repositories page", () => {
     previewEnv: Response | string;
     inspection: { name: string | null; defaultBranch: string | null };
     failSave: boolean;
+    /** The next create is refused once. */
+    failCreateOnce?: boolean;
   }
 
   /** A server holding `server.repos`, applying each create, update and delete to them. */
@@ -97,6 +99,10 @@ describe("Repositories page", () => {
         return reply(204);
       }
       if (path.endsWith("/repositories") && method === "POST") {
+        if (server.failCreateOnce) {
+          server.failCreateOnce = false;
+          return reply(500, { error: "disk full" });
+        }
         const created = { ...repo("repo-new", String(body?.name)), ...body };
         server.repos = [...server.repos, created];
         return reply(201, created);
@@ -211,6 +217,29 @@ describe("Repositories page", () => {
       expect(alert.textContent).toContain("disk full");
       expect(screen.getByText("Edit Repository")).toBeTruthy();
       expect((radio("Merge", "Allow") as HTMLInputElement).checked).toBe(true);
+    });
+
+    test("a create the server refuses keeps the form and its error, and saving again creates one repository", async () => {
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      const { server, calls } = serve({ failCreateOnce: true });
+      renderPageOnly();
+      await openCreateForm();
+      fillIdentity("new-app", "https://git.example.com/new-app.git");
+      fireEvent.click(radio("Open PR", "Ask"));
+
+      fireEvent.click(screen.getByText("Create"));
+
+      const alert = await screen.findByRole("alert");
+      expect(alert.textContent).toContain("disk full");
+      expect(screen.getByText("New Repository")).toBeTruthy();
+      expect((radio("Open PR", "Ask") as HTMLInputElement).checked).toBe(true);
+      expect(server.repos).toHaveLength(0);
+
+      fireEvent.click(screen.getByText("Create"));
+      await waitFor(() => expect(screen.queryByText("New Repository")).toBeNull());
+
+      expect(server.repos).toHaveLength(1);
+      expect(requestsOf(calls, "POST", "/repositories")).toHaveLength(2);
     });
   });
 

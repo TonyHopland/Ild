@@ -68,7 +68,6 @@ export default function EditPanel({
   const [aiProviderOverrideId, setAiProviderOverrideId] = useState(baseAiProviderOverrideId);
   const [branchNameOverride, setBranchNameOverride] = useState(baseBranchNameOverride);
   const [branchNameCheck, setBranchNameCheck] = useState<BranchNameCheck | null>(null);
-  // What the person chose in the create form; until then the repository's defaults show.
   // Only what the person changed; the rest follows the repository chosen.
   const [changedPermissions, setChangedPermissions] = useState<Partial<WorkItemPermissions>>({});
   const [baseBranchOverride, setBaseBranchOverride] = useState(baseBaseBranchOverride);

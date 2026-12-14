@@ -144,30 +144,29 @@ export function QueuedPrWrites({
               Approved, will be sent at the PR node's next visit
             </div>
           )}
-          {waitsForRequest(write) ? (
+          {waitsForRequest(write) && (
             <div className="wiv2-pr-queue-state">Waiting for a request</div>
-          ) : (
-            <button
-              type="button"
-              className="wiv2-pr-queue-drop"
-              disabled={busy}
-              onClick={() => void drop(write.id)}
-            >
-              {busyAction === write.id ? "Dropping…" : "Drop"}
-            </button>
           )}
+          <button
+            type="button"
+            className="wiv2-pr-queue-drop"
+            disabled={busy}
+            onClick={() => void drop(write.id)}
+          >
+            {busyAction === write.id ? "Dropping…" : "Drop"}
+          </button>
         </div>
       ))}
     </div>
   );
 }
 
-/** A write held for a request the PR node has not made yet: there is nothing to decide or drop until it does. */
+/** A write held for a request the PR node has not made yet: there is nothing to decide until it does, but it can be dropped. */
 function waitsForRequest(write: { held?: boolean; requestId?: string | null }): boolean {
   return !!write.held && !write.requestId;
 }
 
-/** A write a person can approve or reject: its request exists and is pending. Anything else can only be dropped. */
+/** A write a person can approve or reject: its request exists and is pending. Every write can be dropped. */
 function awaitsDecision(write: {
   requestId?: string | null;
   requestState?: string | null;

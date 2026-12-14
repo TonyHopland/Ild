@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Text.Json;
 using ILD.Core.Services.Remote;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -60,7 +61,7 @@ public sealed class WorkItemDefaultsWriter(IWorkItemServerClient server, ILogger
                     await server.WriteIldDefaultsAsync(group.Key, group.Select(b => b.Item).ToList(), group.First().Actor, ct);
                     foreach (var id in ids) _retryAfter.TryRemove(id, out _);
                 }
-                catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException or TaskCanceledException && !ct.IsCancellationRequested)
+                catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException or JsonException or TaskCanceledException && !ct.IsCancellationRequested)
                 {
                     logger.LogWarning(ex, "Could not write the default permissions of {Count} work items; they read as the defaults and are tried again in {Backoff}", ids.Count, Backoff);
                     var after = _clock.GetUtcNow().UtcDateTime + Backoff;

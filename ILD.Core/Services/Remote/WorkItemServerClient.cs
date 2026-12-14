@@ -184,7 +184,8 @@ public sealed class WorkItemServerClient : IWorkItemServerClient
         msg.Content = JsonContent.Create(defaults, options: JsonOpts);
         using var resp = await _http.SendAsync(msg, ct);
         EnsureSuccess(resp, msg);
-        return (await resp.Content.ReadFromJsonAsync<RemoteIldDefaultsResponse>(JsonOpts, ct))!.Written;
+        return (await resp.Content.ReadFromJsonAsync<RemoteIldDefaultsResponse>(JsonOpts, ct))?.Written
+            ?? throw new InvalidOperationException("The WorkItem Server answered the default permissions with nothing.");
     }
 
     public async Task<bool> DeleteAsync(WorkItemServerOptions opts, string id, WorkItemActor actor, CancellationToken ct = default)

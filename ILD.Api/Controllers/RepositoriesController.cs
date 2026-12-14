@@ -237,31 +237,6 @@ public class RepositoriesController : ControllerBase
         return Ok(await ResponseAsync(repo));
     }
 
-    // What a new work item of this repository starts with (ADR-0047). Changing it
-    // leaves existing items as they are.
-
-    [HttpGet("{id}/default-permissions")]
-    public async Task<IActionResult> GetDefaultPermissions(string id)
-    {
-        if (!Guid.TryParse(id, out var guid)) return BadRequest();
-        var repo = await _db.Repositories.AsNoTracking().FirstOrDefaultAsync(r => r.Id == guid);
-        return repo == null ? NotFound() : Ok(WorkItemPermissionMapping.ToRemote(repo.DefaultWorkItemPermissions));
-    }
-
-    [HttpPut("{id}/default-permissions")]
-    public async Task<IActionResult> SetDefaultPermissions(string id, [FromBody] WorkItemPermissionsRequest request)
-    {
-        if (!Guid.TryParse(id, out var guid)) return BadRequest();
-        if (request.ToPermissions() is not { } requested)
-            return BadRequest(new { error = WorkItemPermissionsRequest.Incomplete });
-        var repo = await _db.Repositories.FirstOrDefaultAsync(r => r.Id == guid);
-        if (repo == null) return NotFound();
-        repo.DefaultWorkItemPermissions = WorkItemPermissionMapping.ToEntity(requested);
-        repo.UpdatedAt = DateTime.UtcNow;
-        await _db.SaveChangesAsync();
-        return Ok(WorkItemPermissionMapping.ToRemote(repo.DefaultWorkItemPermissions));
-    }
-
     [HttpDelete("{id}")]
     public async Task<IActionResult> Delete(string id)
     {

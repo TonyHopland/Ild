@@ -302,7 +302,7 @@ public class LoopRunsController : ControllerBase
         catch (JsonException) { return null; }
     }
 
-    /// <summary>The state of the request each held write waits on. A write with no request yet, or whose request cannot be read, has none, so it is offered only for dropping.</summary>
+    /// <summary>The state of the request each held write waits on. A write with no request yet, or whose request cannot be read, has none; it is reported held and can only be dropped, not decided.</summary>
     private async Task<Dictionary<Guid, string>> RequestStatesAsync(IReadOnlyList<PrQueuedWrite> writes)
     {
         var states = new Dictionary<Guid, string>();

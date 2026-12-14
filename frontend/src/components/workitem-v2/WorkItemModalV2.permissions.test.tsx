@@ -184,6 +184,22 @@ describe("the Permissions panel in the work item dialog", () => {
     expect(alert.textContent).toContain("could not be read again");
   });
 
+  test("a failed save keeps its own message when the re-read fails too", async () => {
+    mockServices();
+    vi.spyOn(authServices.workItemService, "setPermissions").mockRejectedValue({
+      status: 500,
+      message: "boom",
+    });
+    vi.spyOn(authServices.workItemService, "getById").mockRejectedValue({ status: 500 });
+    renderModal(makeWorkItem(defaults));
+
+    fireEvent.click(within(group("Edit")).getByRole("radio", { name: "Allow" }));
+
+    const alert = await screen.findByRole("alert");
+    await waitFor(() => expect(alert.textContent).toContain("could not be read again"));
+    expect(alert.textContent).toContain("Could not save the permissions: boom");
+  });
+
   test("an item without permissions shows its repository's defaults", async () => {
     mockServices();
     const strict = { ...defaults, openPr: "ask", issueComments: "ask" } as const;

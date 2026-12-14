@@ -1370,7 +1370,7 @@ public class WorkItemManager : IWorkItemManager
             var view = BuildView(remote, currentRun, runs, _previewService.IsPreviewRunning(currentRun?.WorktreePath ?? string.Empty),
                 _previewService.PreviewState(currentRun?.WorktreePath ?? string.Empty),
                 statusReasons.GetValueOrDefault(remote.Id));
-            view.Permissions ??= await ReadAsDefaultsAsync(remote, defaults);
+            view.Permissions ??= await InitialPermissionsAsync(remote, defaults);
             views.Add(view);
         }
         return views;

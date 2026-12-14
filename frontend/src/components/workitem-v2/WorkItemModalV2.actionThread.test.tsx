@@ -1464,6 +1464,8 @@ describe("test runs in the thread", () => {
     mockServices(makeRun({ prSnapshot: snapshot(), prQueuedWrites: [], prAutoMerge: "Disarmed" }));
     const panel = await openActionTab(makeWorkItem({ prUrl: "https://git.example/pr/1" }));
 
-    expect(within(panel).getByText("Auto-merge cancelled: Merge went back to Ask.")).toBeTruthy();
+    expect(
+      within(panel).getByText("Auto-merge was cancelled when Merge was set to Ask."),
+    ).toBeTruthy();
   });
 });

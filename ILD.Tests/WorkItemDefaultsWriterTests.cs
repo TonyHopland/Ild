@@ -45,6 +45,21 @@ public sealed class WorkItemDefaultsWriterTests
     }
 
     [Fact]
+    public async Task An_answer_that_is_not_JSON_or_is_empty_is_a_logged_failure_and_does_not_leave_the_writer()
+    {
+        foreach (Exception fails in new Exception[] { new System.Text.Json.JsonException("bad"), new InvalidOperationException("empty") })
+        {
+            var logger = new Mock<ILogger<WorkItemDefaultsWriter>>();
+            var writer = new WorkItemDefaultsWriter(Server(fails).Object, logger.Object);
+
+            writer.Enqueue(Opts, Actor, Items(0, 2));
+            await writer.FlushAsync(Ct);
+
+            logger.Verify(l => l.Log(LogLevel.Warning, It.IsAny<EventId>(), It.IsAny<It.IsAnyType>(), fails, It.IsAny<Func<It.IsAnyType, Exception?, string>>()), Times.Once);
+        }
+    }
+
+    [Fact]
     public async Task A_failed_write_is_logged_and_not_tried_again_until_the_backoff_has_passed()
     {
         var server = Server(new HttpRequestException("down"));

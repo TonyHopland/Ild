@@ -8,11 +8,7 @@ import { DEFAULT_WORK_ITEM_PERMISSIONS } from "../../utils/permissions";
 const defaults = DEFAULT_WORK_ITEM_PERMISSIONS;
 
 /** Holds the value the way a form does, so a click changes what the panel shows. */
-function Hosted(props: {
-  value: WorkItemPermissions;
-  defaults?: WorkItemPermissions;
-  disabled?: boolean;
-}) {
+function Hosted(props: { value: WorkItemPermissions; defaults?: WorkItemPermissions }) {
   const [value, setValue] = useState(props.value);
   return <PermissionsPanel {...props} value={value} onChange={setValue} />;
 }
@@ -20,7 +16,7 @@ function Hosted(props: {
 const meta = {
   title: "WorkItem/PermissionsPanel",
   component: PermissionsPanel,
-  render: (args) => <Hosted value={args.value} defaults={args.defaults} disabled={args.disabled} />,
+  render: (args) => <Hosted value={args.value} defaults={args.defaults} />,
   args: { value: defaults, defaults, onChange: () => {} },
 } satisfies Meta<typeof PermissionsPanel>;
 
@@ -60,16 +56,6 @@ export const RepositorySettings: Story = {
   args: { defaults: undefined },
   play: async ({ canvasElement }) => {
     await expect(within(canvasElement).queryByRole("button", { name: /Reset/ })).toBeNull();
-  },
-};
-
-/** While a change is being saved nothing can be pressed. */
-export const DisabledWhileSaving: Story = {
-  args: { value: { ...defaults, merge: "allow" }, disabled: true },
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    for (const radio of canvas.getAllByRole("radio")) await expect(radio).toBeDisabled();
-    await expect(canvas.getByRole("button", { name: "Reset all" })).toBeDisabled();
   },
 };
 

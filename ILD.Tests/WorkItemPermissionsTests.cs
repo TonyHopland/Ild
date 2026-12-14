@@ -343,36 +343,6 @@ public sealed class WorkItemPermissionsTests : IDisposable
         Assert.IsType<NotFoundResult>(await Humans().GetPermissions("no-such-item"));
     }
 
-    private RepositoriesController Repositories() => TestActors.SignedIn(
-        new RepositoriesController(new Mock<IRepositoryManager>().Object, _db.Context, new Mock<IConnectionTester>().Object));
-
-    [Fact]
-    public async Task A_person_reads_and_changes_a_repositorys_defaults()
-    {
-        var read = Assert.IsType<OkObjectResult>(await Repositories().GetDefaultPermissions(_repository.Id.ToString()));
-        AssertDefaults(Assert.IsType<RemoteWorkItemPermissions>(read.Value));
-
-        var set = Assert.IsType<OkObjectResult>(await Repositories().SetDefaultPermissions(_repository.Id.ToString(), Request(AllAllowJson)));
-        AssertSame(AllAllow(), Assert.IsType<RemoteWorkItemPermissions>(set.Value));
-
-        var id = await _manager.CreateWorkItemAsync(TestActors.Human, "after", "", _repository.Id);
-        AssertSame(AllAllow(), (await _manager.GetWorkItemAsync(id))!.Permissions);
-
-        var response = JsonSerializer.SerializeToElement(
-            Assert.IsType<OkObjectResult>(await Repositories().GetById(_repository.Id.ToString())).Value, Web);
-        Assert.Equal("allow", response.GetProperty("defaultWorkItemPermissions").GetProperty("merge").GetString());
-    }
-
-    [Fact]
-    public async Task Setting_a_repositorys_defaults_refuses_a_missing_value_and_changes_nothing()
-    {
-        var result = await Repositories().SetDefaultPermissions(_repository.Id.ToString(), Request("""{"merge":"allow"}"""));
-
-        Assert.IsType<BadRequestObjectResult>(result);
-        await using var fresh = _db.Fresh();
-        Assert.Equal(WorkItemPermissionState.Ask, fresh.Repositories.Single().DefaultWorkItemPermissions.Merge);
-    }
-
     // ── Races and an unreachable server ─────────────────────────────────
 
     private WorkItemManager ManagerWith(Mock<IWorkItemServerClient> server, IWorkItemDefaultsWriter writer)

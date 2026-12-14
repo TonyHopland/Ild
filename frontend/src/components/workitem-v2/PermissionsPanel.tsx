@@ -15,7 +15,6 @@ interface PermissionsPanelProps {
   /** The repository's defaults. When given, a value that differs is marked and can be reset. */
   defaults?: WorkItemPermissions;
   onChange: (value: WorkItemPermissions) => void;
-  disabled?: boolean;
   /**
    * A save is in flight: a choice is ignored and marked aria-disabled, but nothing is
    * disabled, so keyboard focus stays where it is.
@@ -32,7 +31,6 @@ export default function PermissionsPanel({
   value,
   defaults,
   onChange,
-  disabled = false,
   busy = false,
 }: PermissionsPanelProps) {
   const change = (next: WorkItemPermissions) => {
@@ -69,7 +67,6 @@ export default function PermissionsPanel({
                   name={`${id}-${permission.key}`}
                   value={option}
                   checked={state === option}
-                  disabled={disabled}
                   aria-disabled={busy || undefined}
                   onChange={() => change({ ...value, [permission.key]: option })}
                 />
@@ -87,7 +84,6 @@ export default function PermissionsPanel({
             <button
               type="button"
               className="btn btn-sm btn-secondary"
-              disabled={disabled}
               aria-label={`Reset ${permission.label} to ${permissionStateLabel(defaultState)}`}
               aria-disabled={busy || undefined}
               onClick={() => change({ ...value, [permission.key]: defaultState })}
@@ -107,7 +103,6 @@ export default function PermissionsPanel({
         <button
           type="button"
           className="btn btn-sm btn-secondary permissions-reset-all"
-          disabled={disabled}
           aria-disabled={busy || undefined}
           onClick={() => change({ ...defaults })}
         >

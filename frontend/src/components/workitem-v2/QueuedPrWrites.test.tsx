@@ -232,12 +232,12 @@ describe("when the item asks before pull-request comments go out", () => {
   });
 });
 
-describe("a write whose request is still being made", () => {
-  test("has no request to decide, so it can only be dropped", () => {
+describe("a write held for a request that is not made yet", () => {
+  test("has no request to decide, so it can only be dropped, and says it waits", () => {
     render(
       <QueuedPrWrites
         workItem={workItem()}
-        detail={detail([queued({ requestId: null, requestState: null })])}
+        detail={detail([queued({ held: true, requestId: null, requestState: null })])}
       />,
     );
 
@@ -250,14 +250,14 @@ describe("a write whose request is still being made", () => {
     render(
       <QueuedPrWrites
         workItem={workItem()}
-        detail={detail([queued({ requestId: null, requestState: "pending" })])}
+        detail={detail([queued({ held: true, requestId: null, requestState: "pending" })])}
       />,
     );
 
     expect(screen.getByRole("button", { name: "Drop" })).toBeTruthy();
   });
 
-  test("a write held for a request that does not exist yet waits for it, with no Drop and no promise of sending", () => {
+  test("a write held for a request that does not exist yet says it waits, can still be dropped, and promises no sending", () => {
     render(
       <QueuedPrWrites
         workItem={workItem()}
@@ -266,11 +266,11 @@ describe("a write whose request is still being made", () => {
     );
 
     expect(screen.getByText("Waiting for a request")).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "Drop" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Drop" })).toBeTruthy();
     expect(screen.queryByText(/Sent when the PR node next runs/)).toBeNull();
   });
 
-  test("a held write beside a plain one drops only the plain one", () => {
+  test("a held write beside a plain one: both can be dropped, and only the plain one is promised to go out", () => {
     render(
       <QueuedPrWrites
         workItem={workItem()}
@@ -281,7 +281,7 @@ describe("a write whose request is still being made", () => {
       />,
     );
 
-    expect(screen.getAllByRole("button", { name: "Drop" })).toHaveLength(1);
+    expect(screen.getAllByRole("button", { name: "Drop" })).toHaveLength(2);
     expect(screen.getByText(/Sent when the PR node next runs/)).toBeTruthy();
   });
 });

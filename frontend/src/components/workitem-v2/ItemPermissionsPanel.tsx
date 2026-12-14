@@ -28,22 +28,24 @@ export default function ItemPermissionsPanel({
   const change = async (next: WorkItemPermissions) => {
     setPending(next);
     setError(null);
+    let saveError: string | null = null;
     try {
       await workItemService.setPermissions(workItem.id, next);
     } catch (e) {
-      setError(
+      saveError =
         (e as ApiError | null)?.status === 409
           ? "The permissions changed meanwhile. They are read again; make the change again if you still want it."
-          : `Could not save the permissions: ${(e as ApiError | null)?.message ?? errorMessage(e, "unknown error")}`,
-      );
+          : `Could not save the permissions: ${(e as ApiError | null)?.message ?? errorMessage(e, "unknown error")}`;
+      setError(saveError);
     }
     // Saved or not, what the server holds is what the panel shows next.
     const reread = await detail.refetchWorkItem();
     // Unread, the panel would show the old value as if it were the server's.
-    if (!reread)
-      setError(
-        "The permissions could not be read again, so what is shown may be out of date. Reload the item.",
-      );
+    if (!reread) {
+      const unread =
+        "The permissions could not be read again, so what is shown may be out of date. Reload the item.";
+      setError(saveError ? `${saveError} ${unread}` : unread);
+    }
     setPending(null);
   };
 

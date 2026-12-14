@@ -213,9 +213,7 @@ function PrDetails({
           Merge: <strong>{permissionStateLabel(permissions.merge)}</strong>
         </p>
         {run?.prAutoMerge === "Disarmed" && (
-          <p className="wiv2-pr-details-automerge-cancelled">
-            Auto-merge cancelled: Merge went back to Ask.
-          </p>
+          <p>Auto-merge was cancelled when Merge was set to Ask.</p>
         )}
         {run?.prAutoMerge === "Native" && run.prAutoMergeError && (
           <div className="wiv2-pr-details-automerge-failed" role="alert">
