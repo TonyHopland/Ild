@@ -355,6 +355,46 @@ public sealed class RequestTests : IDisposable
     }
 
     [Fact]
+    public async Task A_timeout_on_approving_an_open_pr_request_is_an_outage_and_leaves_it_pending()
+    {
+        var parked = await ParkedOnTheAskAsync();
+        _manager.Setup(m => m.SubmitHumanFeedbackAnswerAsync(Item, parked.Run, parked.Visit, "OnSuccess", string.Empty, TestActors.Human))
+            .ThrowsAsync(new TaskCanceledException("The request was canceled due to the configured HttpClient.Timeout"));
+
+        var decision = await _service.ApproveAsync(parked.Asked.Id, TestActors.Human, Ct);
+
+        Assert.Equal(RequestDecisionOutcome.StillPending, decision.Outcome);
+        Assert.Contains("cannot be reached", decision.Error);
+        Assert.Equal(RequestStates.Pending, (await StoredAsync(parked.Asked.Id)).State);
+    }
+
+    [Fact]
+    public async Task A_timeout_on_rejecting_an_open_pr_request_puts_it_back_to_pending_even_when_the_caller_has_gone_away()
+    {
+        var parked = await ParkedOnTheAskAsync();
+        using var gone = new CancellationTokenSource();
+        _manager.Setup(m => m.SubmitHumanFeedbackAnswerAsync(Item, parked.Run, parked.Visit, "OnFailure", "no", It.IsAny<WorkItemActor?>()))
+            .Returns(() => { gone.Cancel(); throw new TaskCanceledException("timeout"); });
+
+        var decision = await _service.RejectAsync(parked.Asked.Id, "no", TestActors.Human, gone.Token);
+
+        Assert.Equal(RequestDecisionOutcome.StillPending, decision.Outcome);
+        Assert.Equal(RequestStates.Pending, (await StoredAsync(parked.Asked.Id)).State);
+    }
+
+    [Fact]
+    public async Task Rejecting_an_open_pr_request_made_with_no_visit_tells_the_run()
+    {
+        var created = (await AskOpenPrAsync(Guid.NewGuid())).Request!;
+        _manager.Setup(m => m.RejectHumanFeedbackAsync(Item, created.RequesterId, "later", TestActors.Human)).ReturnsAsync(true);
+
+        var decision = await _service.RejectAsync(created.Id, "later", TestActors.Human, Ct);
+
+        Assert.Equal(RequestDecisionOutcome.Rejected, decision.Outcome);
+        _manager.Verify(m => m.RejectHumanFeedbackAsync(Item, created.RequesterId, "later", TestActors.Human), Times.Once);
+    }
+
+    [Fact]
     public async Task A_rejection_of_an_open_pr_request_whose_run_moved_on_stays_rejected()
     {
         var parked = await ParkedOnTheAskAsync();

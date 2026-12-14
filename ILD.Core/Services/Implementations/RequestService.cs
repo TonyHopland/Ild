@@ -129,7 +129,8 @@ public sealed class RequestService : IRequestService
         if (await _requests.RejectAsync(id, reason, decider.Username, ct) == 0)
             return await RefusedAsync(id, ct);
 
-        var rejected = (await _requests.GetAsync(id, ct))!;
+        // The no is written: what follows does not stop for a caller that went away.
+        var rejected = (await _requests.GetAsync(id, CancellationToken.None))!;
         if (request.Kind == RequestKinds.OpenPr && await RejectOpenPrAsync(request, rejected.Reason, decider) is { } undelivered)
         {
             await _requests.ReopenRejectedAsync(id, undelivered, CancellationToken.None);
@@ -213,7 +214,7 @@ public sealed class RequestService : IRequestService
                 ? new(null)
                 : new("The work item no longer exists.");
         }
-        catch (HttpRequestException)
+        catch (Exception ex) when (IsOutage(ex))
         {
             return new(WorkItemServerUnreachable, KeepPending: true);
         }
@@ -229,22 +230,30 @@ public sealed class RequestService : IRequestService
     /// </summary>
     private async Task<string?> RejectOpenPrAsync(Request request, string? reason, WorkItemActor decider)
     {
-        if (request.WorkItemId is null || request.RunNodeId is not { } visit) return null;
+        if (request.WorkItemId is null) return null;
         try
         {
-            await _workItems.SubmitHumanFeedbackAnswerAsync(
-                request.WorkItemId, request.RequesterId, visit, nameof(EdgeType.OnFailure), reason ?? string.Empty, decider);
+            // An ask made with no visit recorded is answered for the run as a whole, as the Action tab does.
+            if (request.RunNodeId is { } visit)
+                await _workItems.SubmitHumanFeedbackAnswerAsync(
+                    request.WorkItemId, request.RequesterId, visit, nameof(EdgeType.OnFailure), reason ?? string.Empty, decider);
+            else
+                await _workItems.RejectHumanFeedbackAsync(request.WorkItemId, request.RequesterId, reason, decider);
             return null;
         }
         catch (Exception ex) when (ex is HumanFeedbackRefusedException or RunClosedException)
         {
             return null;
         }
-        catch (HttpRequestException)
+        catch (Exception ex) when (IsOutage(ex))
         {
             return WorkItemServerUnreachable;
         }
     }
+
+    /// <summary>A failed call or a timeout of the WorkItem server is an outage, not a decision. The caller's token is not passed to these calls, so a cancellation here is the client's timeout.</summary>
+    private static bool IsOutage(Exception ex)
+        => ex is HttpRequestException or TaskCanceledException;
 
     private async Task<Applied> MergeAsync(Request request, WorkItemActor decider)
     {
