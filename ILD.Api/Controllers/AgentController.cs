@@ -178,7 +178,6 @@ public class AgentController : ControllerBase, IAsyncActionFilter
         return (workItem, null);
     }
 
-
     // Single-line description preview length for the lightweight list (~160
     // chars per the triage design): enough to recognise an item, far short of
     // its full body.
@@ -698,7 +697,7 @@ public class AgentController : ControllerBase, IAsyncActionFilter
     [HttpPost("workitems/{id}/pull-branch")]
     public async Task<IActionResult> PullBranch(string id, CancellationToken cancellationToken)
     {
-        if (await CallerMayTouchAsync(id) is { } forbidden)
+        if (await CallerMayActAsync(id) is { } forbidden)
             return forbidden;
 
         var (_, error) = await GetPreviewableWorkItemAsync(id);
@@ -880,7 +879,7 @@ public class AgentController : ControllerBase, IAsyncActionFilter
     [HttpPost("workitems/{id}/preview/start")]
     public async Task<IActionResult> StartPreview(string id, [FromBody] WorktreePreviewStartRequest? request)
     {
-        if (await CallerMayTouchAsync(id) is { } forbidden)
+        if (await CallerMayActAsync(id) is { } forbidden)
             return forbidden;
 
         return await ForCallerAsync(id, _preview.StartAsync(id, request, HttpContext.RequestAborted));
@@ -889,7 +888,7 @@ public class AgentController : ControllerBase, IAsyncActionFilter
     [HttpPost("workitems/{id}/preview/stop")]
     public async Task<IActionResult> StopPreview(string id)
     {
-        if (await CallerMayTouchAsync(id) is { } forbidden)
+        if (await CallerMayActAsync(id) is { } forbidden)
             return forbidden;
 
         return await ForCallerAsync(id, _preview.StopAsync(id));
@@ -898,7 +897,7 @@ public class AgentController : ControllerBase, IAsyncActionFilter
     [HttpPost("workitems/{id}/preview/services/{service}/start")]
     public async Task<IActionResult> StartPreviewService(string id, string service, [FromBody] WorktreePreviewStartRequest? request)
     {
-        if (await CallerMayTouchAsync(id) is { } forbidden)
+        if (await CallerMayActAsync(id) is { } forbidden)
             return forbidden;
 
         return await ForCallerAsync(id, _preview.StartServiceAsync(id, service, request, startDependencies: false, HttpContext.RequestAborted));
@@ -907,7 +906,7 @@ public class AgentController : ControllerBase, IAsyncActionFilter
     [HttpPost("workitems/{id}/preview/services/{service}/stop")]
     public async Task<IActionResult> StopPreviewService(string id, string service)
     {
-        if (await CallerMayTouchAsync(id) is { } forbidden)
+        if (await CallerMayActAsync(id) is { } forbidden)
             return forbidden;
 
         return await ForCallerAsync(id, _preview.StopServiceAsync(id, service));
@@ -925,7 +924,7 @@ public class AgentController : ControllerBase, IAsyncActionFilter
     [HttpPut("workitems/{id}/preview/services/{service}/config")]
     public async Task<IActionResult> UpdatePreviewServiceConfig(string id, string service, [FromBody] WorktreePreviewServiceConfigUpdateRequest? request)
     {
-        if (await CallerMayTouchAsync(id) is { } forbidden)
+        if (await CallerMayActAsync(id) is { } forbidden)
             return forbidden;
 
         return (await _preview.UpdateServiceConfigAsync(id, service, request)).ToActionResult();
@@ -1210,7 +1209,7 @@ public class AgentController : ControllerBase, IAsyncActionFilter
     public async Task<IActionResult> WithdrawQueuedPrWrite(
         string id, string writeId, [FromServices] IPrReviewService reviews)
     {
-        if (await CallerMayTouchAsync(id) is { } forbidden)
+        if (await CallerMayActAsync(id) is { } forbidden)
             return forbidden;
 
         var workItem = await _workItems.GetWorkItemAsync(id);
@@ -1394,6 +1393,13 @@ public class AgentController : ControllerBase, IAsyncActionFilter
         if (skip < 0) skip = 0;
         if (take <= 0) take = 100;
         if (take > 500) take = 500;
+        if (!string.IsNullOrEmpty(workItemId))
+        {
+            if (await CallerMayReadAsync(workItemId) is { } forbidden)
+                return forbidden;
+        }
+        else if (Caller.GrantId is not null && await _actors.PermissionsOfAsync(Caller) is not { Scope: ActorScope.All })
+            return StatusCode(403, new { error = "A grant whose scope is not all lists the runs of one work item: give workItemId." });
         if (ParseRunFilters(from, to, templateId, out var fromDate, out var toDate, out var templateGuid) is { } invalid)
             return invalid;
 
@@ -1467,14 +1473,9 @@ public class AgentController : ControllerBase, IAsyncActionFilter
         if (!Guid.TryParse(id, out var runId))
             return BadRequest(new { error = $"Invalid run id '{id}'; expected a GUID." });
 
-        if (fullText && (Caller.IsExternalAgent || Caller.ChatSessionId is not null))
-        {
-            var run = await _runs.GetByIdAsync(runId);
-            var (actor, refusal) = run is null ? (null, null) : await ControlActorAsync(run.WorkItemId, ActorAction.ControlRuns);
-            if (refusal is ObjectResult { StatusCode: StatusCodes.Status503ServiceUnavailable })
-                return refusal;
-            fullText = actor is not null;
-        }
+        var run = await _runs.GetByIdAsync(runId);
+        if (run is not null && await CallerMayReadAsync(run.WorkItemId) is { } forbidden)
+            return forbidden;
 
         var digest = await digests.GetAsync(runId, fullText, cancellationToken);
         return digest == null ? NotFound(new { error = $"Loop run not found: {runId}" }) : Ok(digest);
@@ -1645,7 +1646,6 @@ public class AgentController : ControllerBase, IAsyncActionFilter
             })
             : TooManyRequests(workItemId);
     }
-
 
     /// <summary>Start a Ready item now, as <c>POST /api/v1/workitems/{id}/start</c> does for the operator.</summary>
     [HttpPost("workitems/{id}/start")]
@@ -2907,6 +2907,25 @@ public class AgentController : ControllerBase, IAsyncActionFilter
         => await _sessions.ReachRefusalAsync(Caller, workItemId) is { } refusal
             ? StatusCode(403, new { error = refusal })
             : null;
+
+    /// <summary>
+    /// Whether the caller may do something to a work item that no request can stand in for, such as start its preview or pull its
+    /// branch (ADR-0050): a chat or a grant needs Act on work items not off and the item inside its scope; a run reaches its own item.
+    /// </summary>
+    private async Task<IActionResult?> CallerMayActAsync(string workItemId)
+    {
+        if (Caller.ChatSessionId is null && Caller.GrantId is null)
+            return await CallerMayTouchAsync(workItemId);
+        if (await _actors.PermissionsOfAsync(Caller) is not { } permissions)
+            return StatusCode(403, new { error = Caller.GrantId is null ? "This chat no longer exists." : "This grant no longer exists." });
+        if (permissions.ActOnWorkItems == ActorPermissionState.Off)
+            return StatusCode(403, new { error = "Acting on work items is off for this actor. The operator can change it in its settings." });
+        if (await _workItems.GetWorkItemAsync(workItemId) is not { } item)
+            return NotFound();
+        return await _actors.InScopeAsync(Caller, permissions, item)
+            ? null
+            : StatusCode(403, new { error = "This work item is outside the scope of this actor. The operator can widen its scope." });
+    }
 
     private static ObjectResult WorkItemServerUnreachable(HttpRequestException ex)
         => new(new { error = "WorkItemServer unreachable", detail = ex.Message }) { StatusCode = 503 };
