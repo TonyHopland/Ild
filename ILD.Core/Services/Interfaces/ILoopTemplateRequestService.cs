@@ -11,10 +11,10 @@ namespace ILD.Core.Services.Interfaces;
 public interface ILoopTemplateRequestService
 {
     /// <summary>Asks for the change: stores a request a person decides.</summary>
-    Task<LoopTemplateRequestResult> AskAsync(AgentLoopTemplateRequest request, AgentProposer proposer, CancellationToken ct);
+    Task<LoopTemplateRequestResult> AskAsync(AgentLoopTemplateRequest request, AgentRequester proposer, CancellationToken ct);
 
     /// <summary>Saves the change as the template's next version, and makes its pending requests stale. Who made it and why is logged.</summary>
-    Task<LoopTemplateRequestResult> ChangeAsync(AgentLoopTemplateRequest request, AgentProposer? changedBy, CancellationToken ct);
+    Task<LoopTemplateRequestResult> ChangeAsync(AgentLoopTemplateRequest request, AgentRequester? changedBy, CancellationToken ct);
 }
 
 public enum LoopTemplateRequestOutcome

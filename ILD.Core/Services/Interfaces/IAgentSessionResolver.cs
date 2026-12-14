@@ -25,30 +25,30 @@ public sealed record AgentCaller(
         => (IsAgent || IsExternalAgent) && SessionSource == source.ToString().ToLowerInvariant() ? SessionId : null;
 }
 
-/// <summary>The session a proposal comes from: the run, the chat or the grant, never more than one.</summary>
-public sealed record AgentProposer(Guid? RunId, Guid? ChatSessionId, Guid? GrantId)
+/// <summary>The session a request comes from: the run, the chat or the grant, never more than one.</summary>
+public sealed record AgentRequester(Guid? RunId, Guid? ChatSessionId, Guid? GrantId)
 {
     /// <summary>Who this is, for a record of what it did: the kind of session and its id.</summary>
     public string Describe() => RunId is { } run ? $"run {run}" : ChatSessionId is { } chat ? $"chat {chat}" : GrantId is { } grant ? $"grant {grant}" : "an unknown session";
 }
 
-public enum ProposerOutcome
+public enum RequesterOutcome
 {
     Resolved,
 
     /// <summary>The token names a session that does not exist.</summary>
     Unknown,
 
-    /// <summary>The caller has no session to propose as.</summary>
+    /// <summary>The caller has no session to ask as.</summary>
     NoSession,
 }
 
-public sealed record ProposerResolution(ProposerOutcome Outcome, AgentProposer? Proposer, string? Error);
+public sealed record RequesterResolution(RequesterOutcome Outcome, AgentRequester? Requester, string? Error);
 
 /// <summary>
-/// What every proposal carries about where it came from: its session, the step the run was at and the chat reply it follows.
+/// What every request carries about where it came from: its session, the step the run was at and the chat reply it follows.
 /// </summary>
-public sealed record ProposalStamp(
+public sealed record RequestStamp(
     Guid? RunId, Guid? ChatSessionId, Guid? GrantId, Guid? RunNodeId, int? ChatReplySequence);
 
 /// <summary>
@@ -80,9 +80,9 @@ public interface IAgentSessionResolver
     /// The session a proposal is stamped with, required to exist: the decision is fed back to that session, so a
     /// proposal from nowhere would have nowhere to go. The run wins over a chat, and a chat over a grant.
     /// </summary>
-    Task<ProposerResolution> ResolveProposerAsync(AgentCaller caller);
+    Task<RequesterResolution> ResolveRequesterAsync(AgentCaller caller);
 
-    Task<ProposalStamp> StampAsync(AgentProposer proposer);
+    Task<RequestStamp> StampAsync(AgentRequester proposer);
 
     Task<bool> RunExistsAsync(Guid runId);
 

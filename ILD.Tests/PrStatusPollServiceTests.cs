@@ -118,24 +118,6 @@ public class PrStatusPollServiceTests
     }
 
     [Fact]
-    public async Task A_merge_request_from_before_snapshots_were_json_still_goes_stale_when_the_head_moves()
-    {
-        using var h = new Harness(Snapshot(ci: RemotePrCiStatus.Pending, headSha: "moved"), baseline: null);
-        var requests = new RequestStore(h.Db.Context);
-        var created = await requests.CreateAsync(new Request
-        {
-            Kind = RequestKinds.Merge, WorkItemId = h.Run.WorkItemId, TargetKey = "merge:wi-1", Payload = "{}", Snapshot = "0123abc",
-            RequesterKind = RequesterKinds.Chat, RequesterId = Guid.NewGuid(),
-        }, TestContext.Current.CancellationToken);
-
-        await new PrStatusPollService(
-            h.Runs.Object, h.Remote.Object, h.Engine.Object, h.Notifier.Object, NullLogger<PrStatusPollService>.Instance,
-            h.WorkItems.Object, h.EventLog.Object, h.Board.Object, requestEvents: new RequestEvents(requests, h.Board.Object)).PollOnceAsync(TestContext.Current.CancellationToken);
-
-        Assert.Equal(RequestStates.Stale, (await requests.GetAsync(created.Request!.Id, TestContext.Current.CancellationToken))!.State);
-    }
-
-    [Fact]
     public async Task A_moved_head_leaves_pr_comment_requests_pending()
     {
         using var h = new Harness(Snapshot(ci: RemotePrCiStatus.Pending, headSha: "moved"), baseline: null);

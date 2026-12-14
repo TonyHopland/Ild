@@ -10,5 +10,5 @@ public interface IRequestAsker
 {
     /// <param name="workItemId">What the request concerns; a run's request with none is filed under the work item the run works on.</param>
     Task<RequestCreateResult> AskAsync(
-        string kind, string? workItemId, string targetKey, string payload, string? snapshot, AgentProposer proposer, CancellationToken ct);
+        string kind, string? workItemId, string targetKey, string payload, string? snapshot, AgentRequester proposer, CancellationToken ct);
 }

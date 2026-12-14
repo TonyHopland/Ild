@@ -112,13 +112,13 @@ public sealed class ActorPolicy : IActorPolicy
     /// </summary>
     private bool ItemAllows(ActorAction action, WorkItemView item, AgentCaller caller)
     {
-        var permissions = item.Permissions;
+        var permissions = item.Permissions ?? RemoteWorkItemPermissions.ReadAsDefaults();
         var state = action switch
         {
-            ActorAction.Edit => _sessions.Owns(caller, item) ? RemoteWorkItemPermissionState.Allow : permissions?.Edit ?? RemoteWorkItemPermissionState.Ask,
-            ActorAction.Merge => permissions?.Merge ?? RemoteWorkItemPermissionState.Ask,
-            ActorAction.PrComment => permissions?.PrComments ?? RemoteWorkItemPermissionState.Allow,
-            ActorAction.IssueComment => permissions?.IssueComments ?? RemoteWorkItemPermissionState.Ask,
+            ActorAction.Edit => _sessions.Owns(caller, item) ? RemoteWorkItemPermissionState.Allow : permissions.Edit,
+            ActorAction.Merge => permissions.Merge,
+            ActorAction.PrComment => permissions.PrComments,
+            ActorAction.IssueComment => permissions.IssueComments,
             _ => RemoteWorkItemPermissionState.Allow,
         };
         return state == RemoteWorkItemPermissionState.Allow;

@@ -13,7 +13,7 @@ public interface IHumanInputRequestService
     /// and <paramref name="output"/> is one of the parked node's outputs.
     /// </summary>
     Task<HumanInputRequestResult> AskAsync(
-        string workItemId, string output, string text, string rationale, AgentProposer proposer, CancellationToken ct);
+        string workItemId, string output, string text, string rationale, AgentRequester proposer, CancellationToken ct);
 }
 
 public enum HumanInputRequestOutcome

@@ -18,7 +18,7 @@ public sealed class RequestAsker : IRequestAsker
     }
 
     public async Task<RequestCreateResult> AskAsync(
-        string kind, string? workItemId, string targetKey, string payload, string? snapshot, AgentProposer proposer, CancellationToken ct)
+        string kind, string? workItemId, string targetKey, string payload, string? snapshot, AgentRequester proposer, CancellationToken ct)
     {
         var stamp = await _sessions.StampAsync(proposer);
         var (requesterKind, requesterId) = RequesterOf(proposer);
@@ -29,7 +29,7 @@ public sealed class RequestAsker : IRequestAsker
             stamp.RunNodeId, stamp.ChatReplySequence), ct);
     }
 
-    public static (string Kind, Guid Id) RequesterOf(AgentProposer proposer)
+    public static (string Kind, Guid Id) RequesterOf(AgentRequester proposer)
         => proposer.RunId is { } run ? (RequesterKinds.Run, run)
             : proposer.ChatSessionId is { } chat ? (RequesterKinds.Chat, chat)
             : (RequesterKinds.Grant, proposer.GrantId!.Value);

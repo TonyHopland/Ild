@@ -35,19 +35,9 @@ public static class RequestPayloads
     {
         public string ToJson() => JsonSerializer.Serialize(this, Json);
 
-        /// <summary>The head a snapshot names; a row written before the snapshot was JSON holds the bare commit.</summary>
+        /// <summary>The head a snapshot names.</summary>
         public static string? HeadOf(string? snapshot)
-        {
-            if (snapshot is null) return null;
-            try
-            {
-                return JsonSerializer.Deserialize<MergeSnapshot>(snapshot, Json)?.HeadSha;
-            }
-            catch (JsonException)
-            {
-                return snapshot;
-            }
-        }
+            => snapshot is null ? null : JsonSerializer.Deserialize<MergeSnapshot>(snapshot, Json)?.HeadSha;
     }
 
     public sealed record OpenPr(Guid RunId, string Branch, string Target, string Title, string Body)

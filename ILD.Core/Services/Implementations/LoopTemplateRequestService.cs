@@ -43,7 +43,7 @@ public sealed class LoopTemplateRequestService : ILoopTemplateRequestService
     }
 
     public async Task<LoopTemplateRequestResult> AskAsync(
-        AgentLoopTemplateRequest request, AgentProposer proposer, CancellationToken ct)
+        AgentLoopTemplateRequest request, AgentRequester proposer, CancellationToken ct)
     {
         var (prepared, refused) = await PrepareAsync(request);
         if (prepared is not { } change)
@@ -67,7 +67,7 @@ public sealed class LoopTemplateRequestService : ILoopTemplateRequestService
         return new(LoopTemplateRequestOutcome.Created, stored, change.Template.Id);
     }
 
-    public async Task<LoopTemplateRequestResult> ChangeAsync(AgentLoopTemplateRequest request, AgentProposer? changedBy, CancellationToken ct)
+    public async Task<LoopTemplateRequestResult> ChangeAsync(AgentLoopTemplateRequest request, AgentRequester? changedBy, CancellationToken ct)
     {
         var (prepared, refused) = await PrepareAsync(request);
         if (prepared is not { } change)

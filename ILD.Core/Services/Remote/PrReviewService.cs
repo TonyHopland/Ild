@@ -672,10 +672,10 @@ public sealed class PrReviewService : IPrReviewService, IPrWriteQueue
         => _asker is not null && _workItems is not null
             && (await _workItems.GetWorkItemAsync(workItemId))?.Permissions?.PrComments == RemoteWorkItemPermissionState.Ask;
 
-    private static AgentProposer ProposerOf(LoopRun run, Caller caller)
+    private static AgentRequester ProposerOf(LoopRun run, Caller caller)
         => caller.RunId is null && caller.ChatSessionId is null && caller.GrantId is null
-            ? new AgentProposer(run.Id, null, null)
-            : new AgentProposer(caller.RunId, caller.ChatSessionId, caller.GrantId);
+            ? new AgentRequester(run.Id, null, null)
+            : new AgentRequester(caller.RunId, caller.ChatSessionId, caller.GrantId);
 
     /// <summary>
     /// Makes the request the queued write waits on and records it on the write. Null when nothing was asked: the work item

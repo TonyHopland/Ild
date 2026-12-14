@@ -28,7 +28,7 @@ public sealed class GlobalVariableRequestService : IGlobalVariableRequestService
     }
 
     public async Task<GlobalVariableRequestResult> AskAsync(
-        AgentGlobalVariableRequest request, AgentProposer proposer, CancellationToken ct)
+        AgentGlobalVariableRequest request, AgentRequester proposer, CancellationToken ct)
     {
         var (change, refused) = await CheckAsync(request, ct);
         if (change is not { } checkedChange)
@@ -45,7 +45,7 @@ public sealed class GlobalVariableRequestService : IGlobalVariableRequestService
             : new(GlobalVariableRequestOutcome.TooManyPending);
     }
 
-    public async Task<GlobalVariableRequestResult> ChangeAsync(AgentGlobalVariableRequest request, AgentProposer? changedBy, CancellationToken ct)
+    public async Task<GlobalVariableRequestResult> ChangeAsync(AgentGlobalVariableRequest request, AgentRequester? changedBy, CancellationToken ct)
     {
         var (change, refused) = await CheckAsync(request, ct);
         if (change is not { } checkedChange)
