@@ -1,9 +1,9 @@
-import { usePendingProposalCount, type ProposalCountKind } from "./usePendingProposalCount";
+import { usePendingRequestCount, type RequestCountKind } from "./usePendingRequestCount";
 import { loopTemplateProposalService } from "../services/auth";
 
 const NONE: Record<string, number> = {};
 
-const pendingLoopTemplateProposals: ProposalCountKind<Record<string, number>> = {
+const pendingLoopTemplateProposals: RequestCountKind<Record<string, number>> = {
   key: "loop-template",
   read: async () => (await loopTemplateProposalService.pendingCounts()) ?? NONE,
   empty: NONE,
@@ -17,5 +17,5 @@ const pendingLoopTemplateProposals: ProposalCountKind<Record<string, number>> = 
  * them. Only the latest read counts; one that fails shows no counts rather than old ones.
  */
 export function usePendingLoopTemplateProposalCounts(): Record<string, number> {
-  return usePendingProposalCount(pendingLoopTemplateProposals);
+  return usePendingRequestCount(pendingLoopTemplateProposals);
 }

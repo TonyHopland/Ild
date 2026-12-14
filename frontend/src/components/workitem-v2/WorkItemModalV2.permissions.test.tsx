@@ -193,6 +193,29 @@ describe("the Permissions panel in the work item dialog", () => {
     expect(set).toHaveBeenCalledTimes(1);
   });
 
+  test("a choice made while the item is read again after a failed save does not clear the message", async () => {
+    mockServices();
+    const rereading = deferred<WorkItem>();
+    const set = vi
+      .spyOn(authServices.workItemService, "setPermissions")
+      .mockRejectedValue({ status: 500, message: "down" });
+    vi.spyOn(authServices.workItemService, "getById").mockReturnValue(rereading.promise);
+    renderModal(makeWorkItem(defaults));
+
+    fireEvent.click(within(group("Edit")).getByRole("radio", { name: "Allow" }));
+    await screen.findByText(/Could not save the permissions: down/);
+    fireEvent.click(within(group("Merge")).getByRole("radio", { name: "Allow" }));
+    rereading.resolve(makeWorkItem(defaults));
+
+    await waitFor(() =>
+      expect(
+        (within(group("Merge")).getByRole("radio", { name: "Ask" }) as HTMLInputElement).checked,
+      ).toBe(true),
+    );
+    expect(screen.getByRole("alert").textContent).toContain("Could not save the permissions: down");
+    expect(set).toHaveBeenCalledTimes(1);
+  });
+
   test("says so when the item cannot be read again after a save, instead of showing the old value", async () => {
     mockServices();
     vi.spyOn(authServices.workItemService, "setPermissions").mockResolvedValue({

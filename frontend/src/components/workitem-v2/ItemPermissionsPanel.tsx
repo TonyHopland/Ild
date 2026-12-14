@@ -32,7 +32,6 @@ export default function ItemPermissionsPanel({
 
   const change = async (next: WorkItemPermissions) => {
     setPending(next);
-    setError(null);
     if (saving.current) {
       queued.current = next;
       return;
@@ -43,6 +42,8 @@ export default function ItemPermissionsPanel({
       let saveError: string | null = null;
       try {
         await workItemService.setPermissions(workItem.id, current);
+        // A failure stays on screen, through any choice made meanwhile, until a save succeeds.
+        setError(null);
       } catch (e) {
         saveError =
           (e as ApiError | null)?.status === 409

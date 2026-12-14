@@ -104,7 +104,7 @@ describe("a link to a suggestion made by a work item's run", () => {
     });
     try {
       render(
-        <MemoryRouter initialEntries={["/taskboard/wi-1?globalProposal=gp-7"]}>
+        <MemoryRouter initialEntries={["/taskboard/wi-1?globalRequest=gp-7"]}>
           <Routes>
             <Route path="/taskboard" element={<Taskboard />} />
             <Route path="/taskboard/:workItemId" element={<Taskboard />} />

@@ -61,8 +61,6 @@ In **Repositories**, open a repository's default permissions.
 
 ## 4. Data migration checks (operator)
 
-Not run in the loop that prepared this branch: there was no PostgreSQL there. Run it on a copy of a database at the state of main.
-
 ### 4.1 Restore a main database
 
 ```bash

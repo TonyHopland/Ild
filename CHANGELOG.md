@@ -24,6 +24,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **A work item's Open PR permission set to Ask stops the run before it opens the pull request, so the `Develop` loop no longer needs a `HIL` step.**
 
+### Fixed
+
+- **A timeout reaching the WorkItem server while you approve a request of any kind leaves it pending so you can decide again, instead of marking it stale.**
+- **Rejecting a leftover request to open a pull request no longer answers a different question the run is waiting on.**
+- **Needs you no longer shows an old refusal after a later decision went through, and still lists a run waiting for a person while a merge request for its item is pending.**
+- **Switching Merge to Ask while a pull request is being pushed stops auto-merge from being armed, and a failed save in an item's Permissions panel keeps its message.**
+- **A global variable or loop template changed directly under Allow is kept as an approved request that says who changed it and why.**
+
 ### Upgrade notes
 
 - **Existing chats, grants, schedules, pending proposals and `AutoMerge` and `HIL` tags are carried over to the new permissions and requests.**

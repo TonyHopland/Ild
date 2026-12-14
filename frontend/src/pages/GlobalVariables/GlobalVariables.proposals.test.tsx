@@ -201,13 +201,13 @@ describe("suggestions on the Global Variables page", () => {
 
     expect(fromRun.textContent).toContain("Suggested text from gp-run.");
     expect(within(fromRun).getAllByRole("link")[0].getAttribute("href")).toBe(
-      "/taskboard/wi-7?globalProposal=gp-run",
+      "/taskboard/wi-7?globalRequest=gp-run",
     );
     expect(
       within(await cardOf("From my chat."))
         .getAllByRole("link")[0]
         .getAttribute("href"),
-    ).toBe("/chat/c-1?globalProposal=gp-chat");
+    ).toBe("/chat/c-1?globalRequest=gp-chat");
     const gone = await cardOf("From a deleted run.");
     expect(gone.textContent).toMatch(/deleted run/i);
     expect(within(gone).queryAllByRole("link")).toHaveLength(0);
@@ -219,7 +219,7 @@ describe("suggestions on the Global Variables page", () => {
     expect(fresh.textContent).toMatch(/new variable/i);
     expect(fresh.textContent).toContain("commit_style");
     expect(within(fresh).getAllByRole("link")[0].getAttribute("href")).toBe(
-      "/taskboard/wi-8?globalProposal=gp-new",
+      "/taskboard/wi-8?globalRequest=gp-new",
     );
 
     expect(screen.queryByText("Already approved.", { exact: false })).toBeNull();
