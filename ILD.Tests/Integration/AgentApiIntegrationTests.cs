@@ -122,7 +122,7 @@ public class AgentApiIntegrationTests(SharedApiFactory factory) : IClassFixture<
     }
 
     [Fact]
-    public async Task UpdateWorkItem_is_forbidden_for_item_created_by_a_different_run()
+    public async Task UpdateWorkItem_only_asks_for_an_item_created_by_a_different_run()
     {
         var client = await factory.CreateAuthenticatedClientAsync();
         var repoId = await SeedRepositoryAsync(factory, intake: WorkItemStatus.Backlog);
@@ -137,7 +137,8 @@ public class AgentApiIntegrationTests(SharedApiFactory factory) : IClassFixture<
         };
         put.ActAsRun(factory.Services, otherRun);
         var resp = await client.SendAsync(put, TestContext.Current.CancellationToken);
-        Assert.Equal(HttpStatusCode.Forbidden, resp.StatusCode);
+        // An edit of an item the run did not create is a request for a person to decide, never a change.
+        Assert.Equal(HttpStatusCode.Accepted, resp.StatusCode);
 
         // The item is untouched.
         var detail = await client.GetFromJsonAsync<JsonElement>($"/api/v1/agent/workitems/{itemId}", TestContext.Current.CancellationToken);
@@ -1102,7 +1103,7 @@ var startResp = await client.PostAsync("/api/v1/agent/workitems/" + Guid.NewGuid
         await using var ownHost = new ApiFactory();
         var client = await ownHost.CreateAuthenticatedClientAsync();
         var repoId = await SeedRepositoryAsync(ownHost, intake: WorkItemStatus.Backlog);
-        var runId = Guid.NewGuid();
+        var runId = await SeedRunAsync(ownHost);
         var older = await CreateAsync(client, "older", runId, repoId, services: ownHost.Services);
         var newer = await CreateAsync(client, "newer", runId, repoId, services: ownHost.Services);
         // Renaming the older item makes it the most recently updated.
