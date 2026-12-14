@@ -18,13 +18,13 @@ public static class ActorPermissionChanges
         Add("Change global variables", before.ChangeGlobalVariables, after.ChangeGlobalVariables);
         Add("Change loop templates", before.ChangeLoopTemplates, after.ChangeLoopTemplates);
         if (before.Scope != after.Scope)
-            changes.Add(new("Scope", before.Scope.ToString(), after.Scope.ToString()));
+            changes.Add(new("Scope", before.Scope.ToString().ToLowerInvariant(), after.Scope.ToString().ToLowerInvariant()));
         return changes;
 
         void Add(string setting, ActorPermissionState was, ActorPermissionState now)
         {
             if (was != now)
-                changes.Add(new(setting, was.ToString(), now.ToString()));
+                changes.Add(new(setting, was.ToString().ToLowerInvariant(), now.ToString().ToLowerInvariant()));
         }
     }
 }

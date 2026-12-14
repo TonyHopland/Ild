@@ -118,6 +118,16 @@ public sealed class PermissionsDescriberTests : IDisposable
     }
 
     [Fact]
+    public async Task Describing_a_work_item_the_caller_holds_does_not_fetch_it_again()
+    {
+        var caller = await GrantAsync(new ActorPermissions { ActOnWorkItems = ActorPermissionState.Allow, Scope = ActorScope.Selected });
+
+        await Describer().DescribeAsync(caller, ItemOf(), Ct);
+
+        _manager.Verify(m => m.GetWorkItemAsync(It.IsAny<string>()), Times.Never);
+    }
+
+    [Fact]
     public async Task A_grant_whose_acting_is_off_is_refused_every_action_on_a_work_item()
     {
         var caller = await GrantAsync(ActorPermissions.AllOff());

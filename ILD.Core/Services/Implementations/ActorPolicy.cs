@@ -73,13 +73,19 @@ public sealed class ActorPolicy : IActorPolicy
             && await _db.ActorSelectedWorkItems.AsNoTracking().AnyAsync(i => i.ExternalAgentGrantId == grant && i.WorkItemId == item.Id);
     }
 
-    public async Task<string?> ReadRefusalAsync(AgentCaller caller, ActorRead read, string workItemId)
+    public Task<string?> ReadRefusalAsync(AgentCaller caller, ActorRead read, string workItemId)
+        => ReadRefusalCoreAsync(caller, read, workItemId, null);
+
+    public Task<string?> ReadRefusalAsync(AgentCaller caller, ActorRead read, WorkItemView item)
+        => ReadRefusalCoreAsync(caller, read, item.Id, item);
+
+    private async Task<string?> ReadRefusalCoreAsync(AgentCaller caller, ActorRead read, string workItemId, WorkItemView? known)
     {
         if (caller.GrantId is null)
             return caller.ChatSessionId is not null ? null : await _sessions.ReachRefusalAsync(caller, workItemId);
         if (await PermissionsOfAsync(caller) is not { } permissions)
             return "This grant no longer exists.";
-        if (await _workItems.GetWorkItemAsync(workItemId) is not { } item)
+        if ((known ?? await _workItems.GetWorkItemAsync(workItemId)) is not { } item)
             return null;
         if (read == ActorRead.Worktree && permissions.Scope == ActorScope.Own)
             return "A grant with scope own does not read a worktree. The operator can widen its scope.";

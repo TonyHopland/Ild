@@ -136,7 +136,7 @@ public sealed class ChatControlTests : IDisposable
         Assert.Equal(ActorPermissionState.Allow, Stored(id).Permissions.ControlRuns);
         using var ctx = _db.Fresh();
         var change = Assert.Single(ctx.ChatSettingChanges.Where(c => c.ChatSessionId == id));
-        Assert.Equal(("Control runs", "Ask", "Allow"), (change.Setting, change.OldValue, change.NewValue));
+        Assert.Equal(("Control runs", "ask", "allow"), (change.Setting, change.OldValue, change.NewValue));
         _notifier.Verify(n => n.SettingsChangedAsync("alice", id), Times.Once);
         var view = await NewService().GetByIdAsync("alice", id, Ct);
         Assert.Equal("Control runs", Assert.Single(view!.SettingChanges!).Setting);
@@ -172,7 +172,7 @@ public sealed class ChatControlTests : IDisposable
         Assert.Equal(ActorScope.All, Stored(id).Permissions.Scope);
         using var ctx = _db.Fresh();
         var change = Assert.Single(ctx.ChatSettingChanges);
-        Assert.Equal(("Scope", "Own", "All"), (change.Setting, change.OldValue, change.NewValue));
+        Assert.Equal(("Scope", "own", "all"), (change.Setting, change.OldValue, change.NewValue));
     }
 
     [Fact]
