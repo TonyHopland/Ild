@@ -5,7 +5,11 @@ import ActorPermissionsPanel from "./ActorPermissionsPanel";
 import { workItemService } from "../../services/auth";
 import type { ActorPermissions, ChatListedItem, WorkItem } from "../../types";
 import { WorkItemStatus } from "../../types";
-import { CHAT_PERMISSIONS, GRANT_PERMISSIONS } from "../../utils/actorPermissions";
+import {
+  ACTOR_FIXED_LINES,
+  CHAT_PERMISSIONS,
+  GRANT_PERMISSIONS,
+} from "../../utils/actorPermissions";
 import "../ChatBubble.css";
 
 const selectedItems: ChatListedItem[] = Array.from({ length: 4 }, (_, i) => ({
@@ -82,6 +86,13 @@ export const Disabled: Story = { args: { disabled: true } };
 export const Narrow: Story = {
   args: { value: { ...CHAT_PERMISSIONS, scope: "selected" }, items: selectedItems },
   decorators: [(Story) => <div style={{ width: 260 }}>{Story()}</div>],
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    for (const line of ACTOR_FIXED_LINES) {
+      const text = canvas.getByText(line);
+      await expect(text.scrollWidth).toBeLessThanOrEqual(text.clientWidth);
+    }
+  },
 };
 
 /** The picker shows only for Selected, and a choice changes the line saying what it means. */

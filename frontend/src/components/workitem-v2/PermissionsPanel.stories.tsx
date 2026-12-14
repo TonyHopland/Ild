@@ -35,15 +35,17 @@ export const AllDefaults: Story = {
 
 /** Two values differ from the repository: each says so and can be reset, and so can all at once. */
 export const SomeDiffer: Story = {
-  args: { value: { ...defaults, merge: "allow", createWorkItems: "allow" } },
+  args: { value: { ...defaults, merge: "allow", createWorkItems: "ask" } },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await expect(canvas.getAllByText(/differs from repository default/)).toHaveLength(2);
 
-    await userEvent.click(canvas.getByRole("button", { name: "Reset Merge to Ask" }));
+    await userEvent.click(canvas.getByRole("button", { name: "Reset Merge PR to Ask" }));
     await expect(canvas.getAllByText(/differs from repository default/)).toHaveLength(1);
     await expect(
-      within(canvas.getByRole("radiogroup", { name: "Merge" })).getByRole("radio", { name: "Ask" }),
+      within(canvas.getByRole("radiogroup", { name: "Merge PR" })).getByRole("radio", {
+        name: "Ask",
+      }),
     ).toBeChecked();
 
     await userEvent.click(canvas.getByRole("button", { name: "Reset all" }));
@@ -87,7 +89,9 @@ export const Saving: Story = {
   ),
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    const allow = within(canvas.getByRole("radiogroup", { name: "Edit" })).getByRole("radio", {
+    const allow = within(
+      canvas.getByRole("radiogroup", { name: "Create follow-up work items" }),
+    ).getByRole("radio", {
       name: "Allow",
     });
     allow.focus();
