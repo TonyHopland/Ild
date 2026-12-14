@@ -54,10 +54,7 @@ public sealed class RequestChangeRecorder : IHostedService
         {
             var queue = new PrWriteQueueEditor(scope.ServiceProvider.GetRequiredService<ILoopRunStore>(), scope.ServiceProvider.GetService<IRunNotifier>());
             foreach (var request in comments)
-            {
-                var payload = RequestPayloads.PrComment.Read(request.Payload);
-                await queue.RemoveAsync(payload.RunId, payload.WriteId, onlyHeldBy: request.Id);
-            }
+                await queue.RemoveHeldByAsync(request);
         }
         var endedPr = change.RunId is { } ended
             ? (await scope.ServiceProvider.GetRequiredService<ILoopRunStore>().GetByIdAsync(ended))?.PrUrl

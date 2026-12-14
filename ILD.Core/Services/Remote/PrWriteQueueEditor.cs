@@ -1,5 +1,6 @@
 using ILD.Core.Services.Interfaces;
 using ILD.Data.DTOs;
+using ILD.Data.Entities;
 using ILD.Data.Stores.Interfaces;
 
 namespace ILD.Core.Services.Remote;
@@ -54,6 +55,17 @@ public sealed class PrWriteQueueEditor
         }
 
         return false;
+    }
+
+    /// <summary>
+    /// A request for a pull-request write that will not be approved or whose run ended takes its write out of the queue and puts its
+    /// finding back, as dropping it does. Only a write that still waits on that request goes; any other kind of request is left alone.
+    /// </summary>
+    public Task<bool> RemoveHeldByAsync(Request request)
+    {
+        if (request.Kind != RequestKinds.PrComment) return Task.FromResult(false);
+        var payload = RequestPayloads.PrComment.Read(request.Payload);
+        return RemoveAsync(payload.RunId, payload.WriteId, onlyHeldBy: request.Id);
     }
 
     /// <summary>

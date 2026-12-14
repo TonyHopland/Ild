@@ -99,7 +99,7 @@ public sealed class RequestService : IRequestService
         catch
         {
             await _requests.RevertToStaleAsync(id, Unexpected, CancellationToken.None);
-            await ReleaseHeldPrCommentAsync(request);
+            await _queue.RemoveHeldByAsync(request);
             await _events.DecidedAsync((await _requests.GetAsync(id, CancellationToken.None))!);
             throw;
         }
@@ -111,7 +111,7 @@ public sealed class RequestService : IRequestService
         else
         {
             await _requests.RevertToStaleAsync(id, applied.Error, CancellationToken.None);
-            await ReleaseHeldPrCommentAsync(request);
+            await _queue.RemoveHeldByAsync(request);
         }
 
         var after = (await _requests.GetAsync(id, CancellationToken.None))!;
@@ -142,7 +142,7 @@ public sealed class RequestService : IRequestService
             return new(reopened.State == RequestStates.Pending ? RequestDecisionOutcome.StillPending : RequestDecisionOutcome.Stale, reopened, undelivered);
         }
 
-        await ReleaseHeldPrCommentAsync(request);
+        await _queue.RemoveHeldByAsync(request);
         await _events.DecidedAsync(rejected);
         return new(RequestDecisionOutcome.Rejected, rejected);
     }
@@ -159,7 +159,7 @@ public sealed class RequestService : IRequestService
         if (await _requests.WithdrawAsync(id, requesterKind, requesterId, ct) == 0)
             return await RefusedAsync(id, ct);
         var withdrawn = (await _requests.GetAsync(id, ct))!;
-        await ReleaseHeldPrCommentAsync(withdrawn);
+        await _queue.RemoveHeldByAsync(withdrawn);
         await _events.DecidedAsync(withdrawn);
         return new(RequestDecisionOutcome.Withdrawn, withdrawn);
     }
@@ -450,14 +450,6 @@ public sealed class RequestService : IRequestService
         return held
             ? new(null, releasedBy ?? ReleasedOutcome)
             : new("The write is no longer queued, so there is nothing to release.");
-    }
-
-    /// <summary>A request that will not be approved takes its write out of the queue and puts its finding back, as dropping it does; the requester is told by the decision.</summary>
-    private async Task ReleaseHeldPrCommentAsync(Request request)
-    {
-        if (request.Kind != RequestKinds.PrComment) return;
-        var payload = RequestPayloads.PrComment.Read(request.Payload);
-        await _queue.RemoveAsync(payload.RunId, payload.WriteId, onlyHeldBy: request.Id);
     }
 
     /// <summary>How long a write may wait at <see cref="PrQueuedWrite.RequestPending"/> before it counts as one whose request was never made.</summary>
