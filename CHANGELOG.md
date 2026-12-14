@@ -30,6 +30,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Rejecting a leftover request to open a pull request no longer answers a different question the run is waiting on.**
 - **Needs you no longer shows an old refusal after a later decision went through, and still lists a run waiting for a person while a merge request for its item is pending.**
 - **Switching Merge to Ask while a pull request is being pushed stops auto-merge from being armed, and a failed save in an item's Permissions panel keeps its message.**
+- **Switching Merge to Ask while ILD is turning on auto-merge always ends with auto-merge off.**
+- **A permission change in a chat is no longer lost when you change another chat's while both are saving, and a failed save shows the saved value and its message.**
+- **Approving a create request again after a timeout no longer creates a second work item.**
+- **An edit request is no longer counted as applied because someone else made the same change.**
 
 ### Upgrade notes
 
