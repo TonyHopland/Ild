@@ -484,7 +484,7 @@ public sealed class RequestKindsTests : IDisposable
         var request = await AskEditAsync();
         var snapshot = RequestPayloads.WorkItemEditSnapshot.Read(request.Snapshot!);
         Assert.Equal(("Old", $"workItemEdit:{Item}"), (snapshot.Title, request.TargetKey));
-        _manager.Setup(m => m.ApplyEditAsync(It.IsAny<WorkItemActor>(), Item, It.IsAny<RequestPayloads.WorkItemEdit>(), It.IsAny<RequestPayloads.WorkItemEditSnapshot>(), It.IsAny<CancellationToken>()))
+        _manager.Setup(m => m.ApplyEditAsync(It.IsAny<WorkItemActor>(), Item, It.IsAny<RequestPayloads.WorkItemEdit>(), It.IsAny<RequestPayloads.WorkItemEditSnapshot>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new WorkItemEditResult(WorkItemEditOutcome.Applied, null));
 
         var decision = await _service.ApproveAsync(request.Id, TestActors.Human, Ct);
@@ -492,7 +492,7 @@ public sealed class RequestKindsTests : IDisposable
         Assert.Equal(RequestDecisionOutcome.Approved, decision.Outcome);
         _manager.Verify(m => m.ApplyEditAsync(
             It.Is<WorkItemActor>(a => a.Detail!.Contains(request.Id.ToString())), Item,
-            It.Is<RequestPayloads.WorkItemEdit>(e => e.Title == "Retitled"), It.Is<RequestPayloads.WorkItemEditSnapshot>(s => s.Title == "Old"), It.IsAny<CancellationToken>()), Times.Once);
+            It.Is<RequestPayloads.WorkItemEdit>(e => e.Title == "Retitled"), It.Is<RequestPayloads.WorkItemEditSnapshot>(s => s.Title == "Old"), false, It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]
@@ -500,7 +500,7 @@ public sealed class RequestKindsTests : IDisposable
     {
         var request = await AskEditAsync();
         var other = await AskEditAsync(new AgentRequester(null, Guid.NewGuid(), null));
-        _manager.Setup(m => m.ApplyEditAsync(It.IsAny<WorkItemActor>(), Item, It.IsAny<RequestPayloads.WorkItemEdit>(), It.IsAny<RequestPayloads.WorkItemEditSnapshot>(), It.IsAny<CancellationToken>()))
+        _manager.Setup(m => m.ApplyEditAsync(It.IsAny<WorkItemActor>(), Item, It.IsAny<RequestPayloads.WorkItemEdit>(), It.IsAny<RequestPayloads.WorkItemEditSnapshot>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new WorkItemEditResult(WorkItemEditOutcome.Conflict, "The work item changed after this was asked for, so nothing was applied."));
 
         var decision = await _service.ApproveAsync(request.Id, TestActors.Human, Ct);
@@ -514,7 +514,7 @@ public sealed class RequestKindsTests : IDisposable
     public async Task A_work_item_edit_the_server_cannot_be_asked_about_stays_pending_to_be_approved_again()
     {
         var request = await AskEditAsync();
-        _manager.Setup(m => m.ApplyEditAsync(It.IsAny<WorkItemActor>(), Item, It.IsAny<RequestPayloads.WorkItemEdit>(), It.IsAny<RequestPayloads.WorkItemEditSnapshot>(), It.IsAny<CancellationToken>()))
+        _manager.Setup(m => m.ApplyEditAsync(It.IsAny<WorkItemActor>(), Item, It.IsAny<RequestPayloads.WorkItemEdit>(), It.IsAny<RequestPayloads.WorkItemEditSnapshot>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
             .ThrowsAsync(new HttpRequestException("down"));
 
         var decision = await _service.ApproveAsync(request.Id, TestActors.Human, Ct);
@@ -527,7 +527,7 @@ public sealed class RequestKindsTests : IDisposable
     public async Task An_edit_refused_by_a_rule_stays_pending_with_the_reason()
     {
         var request = await AskEditAsync();
-        _manager.Setup(m => m.ApplyEditAsync(It.IsAny<WorkItemActor>(), Item, It.IsAny<RequestPayloads.WorkItemEdit>(), It.IsAny<RequestPayloads.WorkItemEditSnapshot>(), It.IsAny<CancellationToken>()))
+        _manager.Setup(m => m.ApplyEditAsync(It.IsAny<WorkItemActor>(), Item, It.IsAny<RequestPayloads.WorkItemEdit>(), It.IsAny<RequestPayloads.WorkItemEditSnapshot>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new WorkItemEditResult(WorkItemEditOutcome.Refused, "That would close a dependency cycle."));
 
         var decision = await _service.ApproveAsync(request.Id, TestActors.Human, Ct);
@@ -545,7 +545,7 @@ public sealed class RequestKindsTests : IDisposable
         var decision = await _service.RejectAsync(second.Id, "No.", TestActors.Human, Ct);
 
         Assert.Equal(RequestDecisionOutcome.Rejected, decision.Outcome);
-        _manager.Verify(m => m.ApplyEditAsync(It.IsAny<WorkItemActor>(), It.IsAny<string>(), It.IsAny<RequestPayloads.WorkItemEdit>(), It.IsAny<RequestPayloads.WorkItemEditSnapshot>(), It.IsAny<CancellationToken>()), Times.Never);
+        _manager.Verify(m => m.ApplyEditAsync(It.IsAny<WorkItemActor>(), It.IsAny<string>(), It.IsAny<RequestPayloads.WorkItemEdit>(), It.IsAny<RequestPayloads.WorkItemEditSnapshot>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]

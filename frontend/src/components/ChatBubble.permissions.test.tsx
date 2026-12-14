@@ -3,7 +3,13 @@ import { screen, fireEvent, waitFor, within } from "@testing-library/react";
 import { workItemService } from "../services/auth";
 import { WorkItemStatus, type ActorPermissions, type ChatSession, type WorkItem } from "../types";
 import { CHAT_PERMISSIONS } from "../utils/actorPermissions";
-import { deferred, emitHubEvent, openChatList, signalRHub } from "../test-support";
+import {
+  deferred,
+  emitHubEvent,
+  openChatFromList,
+  openChatList,
+  signalRHub,
+} from "../test-support";
 import {
   chatMessage,
   chatServer,
@@ -529,6 +535,165 @@ describe("chat permissions", () => {
       expect((within(panel()).getByLabelText("Write") as HTMLInputElement).disabled).toBe(false),
     );
     bravoRelease.resolve();
+  });
+
+  test("each chat's waiting choice is sent after its own save, also while another chat is open, and the panel shows what the server holds", async () => {
+    openChatAt(controlsAll);
+    server.chats = [...server.chats, chatSummary("b", "Bravo", { permissions: controlsAll })];
+    server.sessions.b = chatSession({ id: "b", name: "Bravo", permissions: controlsAll });
+    const firstSave = { a: deferred<void>(), b: deferred<void>() };
+    const saved = new Set<string>();
+    chatService.updateSettings.mockImplementation(async (id, change) => {
+      const chat = id as "a" | "b";
+      if (!saved.has(chat)) {
+        saved.add(chat);
+        await firstSave[chat].promise;
+      }
+      server.sessions[chat] = {
+        ...server.sessions[chat],
+        permissions: { ...server.sessions[chat].permissions!, ...change.permissions },
+      };
+    });
+    await renderChatBubble();
+    await openChatPanel();
+    await resumeChat("Alpha");
+    fireEvent.click(permission("Create new work items", "Off"));
+    fireEvent.click(permission("Manage runs", "Ask"));
+
+    await resumeChat("Bravo");
+    await waitFor(() => expect(permission("Create new work items", "Allow").checked).toBe(true));
+    fireEvent.click(permission("Create new work items", "Off"));
+    fireEvent.click(permission("Edit work items", "Ask"));
+    firstSave.a.resolve();
+
+    await waitFor(() =>
+      expect(chatService.updateSettings).toHaveBeenCalledWith("a", {
+        permissions: { manageRuns: "ask" },
+      }),
+    );
+    firstSave.b.resolve();
+    await waitFor(() =>
+      expect(chatService.updateSettings).toHaveBeenCalledWith("b", {
+        permissions: { editWorkItems: "ask" },
+      }),
+    );
+    expect(chatService.updateSettings).toHaveBeenCalledWith("a", {
+      permissions: { createWorkItems: "off" },
+    });
+    expect(chatService.updateSettings).toHaveBeenCalledTimes(4);
+
+    await resumeChat("Alpha");
+    expect(server.sessions.a.permissions).toEqual({
+      ...controlsAll,
+      createWorkItems: "off",
+      manageRuns: "ask",
+    });
+    await waitFor(() => expect(permission("Manage runs", "Ask").checked).toBe(true));
+    expect(permission("Create new work items", "Off").checked).toBe(true);
+    expect(permission("Edit work items", "Allow").checked).toBe(true);
+  });
+
+  test("a chat opened while its save ends in the background shows what the save left, not the older answer of the open", async () => {
+    openChatAt(controlsAll);
+    server.chats = [...server.chats, chatSummary("b", "Bravo", { permissions: controlsAll })];
+    server.sessions.b = chatSession({ id: "b", name: "Bravo", permissions: controlsAll });
+    const save = deferred<void>();
+    chatService.updateSettings.mockImplementationOnce(async (_id, change) => {
+      await save.promise;
+      server.sessions.a = {
+        ...server.sessions.a,
+        permissions: { ...server.sessions.a.permissions!, ...change.permissions },
+      };
+    });
+    await renderChatBubble();
+    await openChatPanel();
+    await resumeChat("Alpha");
+    fireEvent.click(permission("Manage runs", "Off"));
+    await resumeChat("Bravo");
+
+    const beforeSave = server.sessions.a;
+    const opening = deferred<ChatSession>();
+    const read = chatService.getById.getMockImplementation()!;
+    let readsOfAlpha = 0;
+    chatService.getById.mockImplementation((id: string) => {
+      if (id !== "a") return read(id);
+      return ++readsOfAlpha === 1 ? opening.promise : read(id);
+    });
+    // No join of its live stream either, whose own read would cover for the open.
+    signalRHub.invoke.mockImplementation((method, id) =>
+      method === "SubscribeToChat" && id === "a"
+        ? Promise.reject(new Error("The hub is away."))
+        : Promise.resolve(),
+    );
+    await openChatFromList("Alpha");
+    save.resolve();
+    // The save's own read-back, answered while the open is still on its way.
+    await waitFor(() => expect(readsOfAlpha).toBe(2));
+    opening.resolve(beforeSave);
+
+    await waitFor(() => expect(permission("Manage runs", "Off").checked).toBe(true));
+  });
+
+  test("a choice waiting to be sent again stays shown when the save that carried it first fails", async () => {
+    openChatAt(controlsAll);
+    const firstSave = deferred<void>();
+    const secondSave = deferred<void>();
+    chatService.updateSettings.mockImplementationOnce(async () => {
+      await firstSave.promise;
+      throw new Error("The chat refused it.");
+    });
+    chatService.updateSettings.mockImplementationOnce(async (_id, change) => {
+      await secondSave.promise;
+      server.sessions.a = {
+        ...server.sessions.a,
+        permissions: { ...server.sessions.a.permissions!, ...change.permissions },
+      };
+    });
+    await renderChatBubble();
+    await openChatPanel();
+    await resumeChat("Alpha");
+
+    fireEvent.click(permission("Create new work items", "Off"));
+    fireEvent.click(permission("Create new work items", "Ask"));
+    fireEvent.click(permission("Create new work items", "Off"));
+    firstSave.resolve();
+
+    await within(panel()).findByText("The chat refused it.");
+    await waitFor(() => expect(chatService.updateSettings).toHaveBeenCalledTimes(2));
+    expect(chatService.updateSettings).toHaveBeenLastCalledWith("a", {
+      permissions: { createWorkItems: "off" },
+    });
+    await new Promise((r) => setTimeout(r, 20));
+    expect(permission("Create new work items", "Off").checked).toBe(true);
+
+    secondSave.resolve();
+    await waitFor(() => expect(permission("Create new work items", "Off").disabled).toBe(false));
+    expect(permission("Create new work items", "Off").checked).toBe(true);
+  });
+
+  test("a save that fails while another chat is open shows its message, and the saved value, in its own chat", async () => {
+    openChatAt(controlsAll);
+    server.chats = [...server.chats, chatSummary("b", "Bravo", { permissions: controlsAll })];
+    server.sessions.b = chatSession({ id: "b", name: "Bravo", permissions: controlsAll });
+    const save = deferred<void>();
+    chatService.updateSettings.mockReturnValueOnce(
+      save.promise.then(() => {
+        throw new Error("The chat refused it.");
+      }),
+    );
+    await renderChatBubble();
+    await openChatPanel();
+    await resumeChat("Alpha");
+    fireEvent.click(permission("Manage runs", "Off"));
+
+    await resumeChat("Bravo");
+    save.resolve();
+    await waitFor(() => expect(chatService.getById).toHaveBeenLastCalledWith("a"));
+    expect(within(panel()).queryByText("The chat refused it.")).toBeNull();
+
+    await resumeChat("Alpha");
+    expect(await within(panel()).findByText("The chat refused it.")).toBeTruthy();
+    await waitFor(() => expect(permission("Manage runs", "Allow").checked).toBe(true));
   });
 
   test("a turn a followed work item started is shown as a system event, not as a message from either side", async () => {

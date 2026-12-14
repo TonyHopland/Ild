@@ -136,4 +136,13 @@ public class WorkItem
     /// <c>WorkItemMapper.WriteIld</c> so one block has one stored form and history records no change that is not one.
     /// </summary>
     public string? IldJson { get; set; }
+
+    /// <summary>
+    /// The <c>Idempotency-Key</c> the item was created with, or null. A create that sends a key the server already holds
+    /// answers with this item instead of making another, so a client can retry a create whose answer it never received.
+    /// </summary>
+    [MaxLength(IdempotencyKeyMaxLength)]
+    public string? IdempotencyKey { get; set; }
+
+    public const int IdempotencyKeyMaxLength = 256;
 }

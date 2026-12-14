@@ -6,7 +6,7 @@ namespace ILD.Core.Services.Interfaces;
 public interface IWorkItemManager
 {
     Task<string> CreateWorkItemAsync(WorkItemActor actor, string title, string description, Guid? repositoryId);
-    Task<string> CreateWorkItemAsync(WorkItemActor actor, string title, string description, Guid? repositoryId, Guid? createdByLoopRunId, bool forceBacklog, IEnumerable<string>? tags = null, Guid? createdByChatSessionId = null, string? branchNameOverride = null, string? baseBranchOverride = null, Guid? createdByExternalGrantId = null, bool useExistingBranch = false, string? issueUrl = null, RemoteWorkItemPermissions? permissions = null);
+    Task<string> CreateWorkItemAsync(WorkItemActor actor, string title, string description, Guid? repositoryId, Guid? createdByLoopRunId, bool forceBacklog, IEnumerable<string>? tags = null, Guid? createdByChatSessionId = null, string? branchNameOverride = null, string? baseBranchOverride = null, Guid? createdByExternalGrantId = null, bool useExistingBranch = false, string? issueUrl = null, RemoteWorkItemPermissions? permissions = null, string? idempotencyKey = null);
 
     /// <summary>
     /// Edit the server-held fields of a work item. <paramref name="branchNameOverride"/>
@@ -22,6 +22,9 @@ public interface IWorkItemManager
 
     /// <summary>The repository of the item alone, read from the work item server without building the item's view; null when it has none or does not exist.</summary>
     Task<Guid?> GetRepositoryIdAsync(string workItemId);
+
+    /// <summary>Whether the item's Merge permission is Allow, read without building the item's view; false when the item does not exist.</summary>
+    Task<bool> IsMergeAllowedAsync(string workItemId);
 
     /// <summary>Sets the item's permissions as <paramref name="actor"/> (a human). Null when the item does not exist; throws <see cref="WorkItemIldConflictException"/> when the item's block changed meanwhile.</summary>
     Task<RemoteWorkItemPermissions?> SetPermissionsAsync(WorkItemActor actor, string workItemId, RemoteWorkItemPermissions permissions);
@@ -297,10 +300,15 @@ public interface IWorkItemManager
     /// the outcome is <see cref="WorkItemEditOutcome.Conflict"/>. An edit whose item still matches but whose additions
     /// would now close a cycle, name a missing item or link an issue the provider refuses is
     /// <see cref="WorkItemEditOutcome.Refused"/>: nothing changes. History records the change as <paramref name="actor"/>'s.
+    /// A write sent without an answer is <see cref="WorkItemEditOutcome.Unanswered"/>.
     /// </summary>
+    /// <param name="earlierWriteUnanswered">
+    /// An earlier attempt sent this edit and got no answer: an item that no longer equals <paramref name="expected"/> but holds
+    /// what the edit asks for, as the server stores it, is then that attempt's write and the edit counts as applied.
+    /// </param>
     Task<WorkItemEditResult> ApplyEditAsync(
         WorkItemActor actor, string workItemId, RequestPayloads.WorkItemEdit edit, RequestPayloads.WorkItemEditSnapshot expected,
-        CancellationToken ct = default);
+        bool earlierWriteUnanswered = false, CancellationToken ct = default);
 }
 
 public enum WorkItemEditOutcome
@@ -312,6 +320,9 @@ public enum WorkItemEditOutcome
 
     /// <summary>The item matches but a part of the edit cannot be done now; nothing was applied and the request may be tried again.</summary>
     Refused,
+
+    /// <summary>The write was sent and no answer came, so it may have been made.</summary>
+    Unanswered,
 }
 
 /// <param name="Error">Why nothing was applied.</param>

@@ -77,7 +77,7 @@ public sealed class FakeWorkItemServerClient : IWorkItemServerClient
     public async Task<RemoteWorkItem> CreateAsync(WorkItemServerOptions opts, RemoteCreateWorkItemRequest req, WorkItemActor actor, CancellationToken ct = default)
     {
         ActAs(actor);
-        var dto = await _svc.CreateAsync(new CreateWorkItemRequest
+        var create = new CreateWorkItemRequest
         {
             Title = req.Title,
             Description = req.Description,
@@ -94,7 +94,10 @@ public sealed class FakeWorkItemServerClient : IWorkItemServerClient
             UseExistingBranch = req.UseExistingBranch,
             LinkedIssueUrl = req.LinkedIssueUrl,
             Ild = Convert<IldBlockDto>(req.Ild),
-        }, ct);
+        };
+        var dto = req.IdempotencyKey is { } key
+            ? (await _svc.CreateOnceAsync(create, key, ct)).Item
+            : await _svc.CreateAsync(create, ct);
         return ToRemote(dto);
     }
 

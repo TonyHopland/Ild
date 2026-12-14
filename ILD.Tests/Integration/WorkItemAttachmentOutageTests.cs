@@ -132,3 +132,28 @@ public sealed class WorkItemAttachmentOutageTests : IClassFixture<WorkItemAttach
         }
     }
 }
+
+/// <summary>A WorkItem server that times out while ILD checks whether a run may change an item's attachments is the outage too.</summary>
+public sealed class WorkItemAttachmentTimeoutTests
+{
+    [Fact]
+    public async Task A_run_whose_attachment_check_times_out_is_told_of_the_outage_and_nothing_is_uploaded()
+    {
+        var client = new Mock<IWorkItemServerClient>();
+        client.Setup(c => c.GetAsync(It.IsAny<WorkItemServerOptions>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new TaskCanceledException("The request was canceled due to the configured HttpClient.Timeout of 100 seconds elapsing."));
+        await using var factory = new ApiFactory(configureServices: services => services.ReplaceSingleton(client.Object));
+        var http = factory.CreateClient();
+        http.DefaultRequestHeaders.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue(
+            "Bearer", factory.Services.IssueAgentToken(AgentTokenSource.Run, Guid.NewGuid()));
+
+        using var body = AttachmentUpload.Of("shot.png", "image/png", Encoding.UTF8.GetBytes("a screenshot"));
+        var resp = await http.PostAsync("/api/v1/agent/workitems/42/attachments", body, TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, resp.StatusCode);
+        Assert.Equal("WorkItemServer unreachable",
+            JsonDocument.Parse(await resp.Content.ReadAsStringAsync(TestContext.Current.CancellationToken)).RootElement.GetProperty("error").GetString());
+        client.Verify(c => c.UploadAttachmentsAsync(It.IsAny<WorkItemServerOptions>(), It.IsAny<string>(),
+            It.IsAny<IReadOnlyList<RemoteAttachmentUpload>>(), It.IsAny<WorkItemActor>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+}

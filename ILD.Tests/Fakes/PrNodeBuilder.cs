@@ -43,6 +43,8 @@ internal sealed class PrNodeBuilder
             Id = repoId, Name = "r", CloneUrl = cloneUrl, DefaultBranch = "main", RemoteProviderId = Guid.NewGuid(),
         };
         WorkItems.Setup(m => m.GetWorkItemAsync(It.IsAny<string>())).ReturnsAsync(WorkItem);
+        WorkItems.Setup(m => m.IsMergeAllowedAsync(It.IsAny<string>()))
+            .ReturnsAsync(() => WorkItem.Permissions?.Merge == RemoteWorkItemPermissionState.Allow);
         Providers.Setup(s => s.GetRepositoryByIdAsync(repoId)).ReturnsAsync(Repository);
         Providers.Setup(s => s.GetRemoteProviderByIdAsync(It.IsAny<Guid>())).ReturnsAsync((RemoteProvider?)null);
         Run = new LoopRun { Id = Guid.NewGuid(), WorkItemId = WorkItem.Id };

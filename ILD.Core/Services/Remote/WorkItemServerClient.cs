@@ -138,6 +138,8 @@ public sealed class WorkItemServerClient : IWorkItemServerClient
     public async Task<RemoteWorkItem> CreateAsync(WorkItemServerOptions opts, RemoteCreateWorkItemRequest req, WorkItemActor actor, CancellationToken ct = default)
     {
         var msg = Build(opts, HttpMethod.Post, "/workitems", actor);
+        if (req.IdempotencyKey is { } key)
+            msg.Headers.Add("Idempotency-Key", key);
         msg.Content = JsonContent.Create(req, options: JsonOpts);
         using var resp = await _http.SendAsync(msg, ct);
         EnsureSuccess(resp, msg);

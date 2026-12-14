@@ -130,6 +130,10 @@ namespace ILD.WorkItemServer.Migrations
                         .HasMaxLength(64)
                         .HasColumnType("character varying(64)");
 
+                    b.Property<string>("IdempotencyKey")
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)");
+
                     b.Property<string>("IldJson")
                         .HasColumnType("text");
 
@@ -173,6 +177,9 @@ namespace ILD.WorkItemServer.Migrations
                     b.HasKey("InternalId");
 
                     b.HasIndex("Id")
+                        .IsUnique();
+
+                    b.HasIndex("IdempotencyKey")
                         .IsUnique();
 
                     b.HasIndex("Status");

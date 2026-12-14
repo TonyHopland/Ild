@@ -84,6 +84,12 @@ public class Request
     [MaxLength(MaxFailureLength)]
     public string? FailureMessage { get; set; }
 
+    /// <summary>
+    /// When an approval sent this request's write and no answer came, so the write may have been made. Only then may a
+    /// later approval take an item that already holds what was asked for as this request's own write.
+    /// </summary>
+    public DateTime? WriteUnansweredAt { get; set; }
+
     public DateTime CreatedAt { get; set; }
 
     /// <summary>The step of the requesting run that was running when it asked; places the request's card in the work item's Action tab.</summary>

@@ -60,17 +60,30 @@ public sealed class WorkItemServerOldIldBlockTests : IClassFixture<WorkItemServe
         }
     }
 
-    [Fact]
-    public async Task A_block_stored_with_createWorkItems_null_reads_as_Allow_on_the_client()
+    [Theory]
+    [InlineData("""{"openPr":null,"merge":null,"prComments":"ask","issueComments":null,"createWorkItems":null}""")]
+    [InlineData("""{"openPr":null,"merge":null,"prComments":"ask","issueComments":null}""")]
+    public async Task A_block_answered_with_createWorkItems_null_or_absent_reads_as_Allow_on_the_client(string answered)
     {
-        var id = _server.Seed("""{"version":1,"permissions":{"openPr":null,"merge":null,"prComments":"ask","issueComments":null,"createWorkItems":null}}""");
+        var client = new WorkItemServerClient(new HttpClient(new Answers(
+            """{"id":"wi-1","title":"old","status":0,"tags":[],"dependencies":[],"ild":{"version":1,"permissions":""" + answered + "}}")));
 
-        var permissions = (await _client.GetAsync(_opts, id, Ct))!.Ild!.Permissions!;
+        var permissions = (await client.GetAsync(_opts, "wi-1", Ct))!.Ild!.Permissions!;
 
         Assert.Equal(RemoteWorkItemPermissionState.Allow, permissions.CreateWorkItems);
         Assert.Equal(RemoteWorkItemPermissionState.Allow, permissions.OpenPr);
         Assert.Equal(RemoteWorkItemPermissionState.Ask, permissions.Merge);
         Assert.Equal(RemoteWorkItemPermissionState.Ask, permissions.PrComments);
+    }
+
+    /// <summary>Answers every request with the same JSON, as a WorkItem server other than ILD's own might.</summary>
+    private sealed class Answers(string json) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+            => Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.OK)
+            {
+                Content = new StringContent(json, System.Text.Encoding.UTF8, "application/json"),
+            });
     }
 
     [Fact]

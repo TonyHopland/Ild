@@ -37,6 +37,26 @@ public sealed class WorkItemServerClientTests : IClassFixture<WorkItemServerClie
     }
 
     [Fact]
+    public async Task A_create_sent_again_with_its_idempotency_key_answers_the_item_the_first_one_made()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var key = $"request:{Guid.NewGuid()}";
+
+        var first = await _client.CreateAsync(_opts, new RemoteCreateWorkItemRequest { Title = "once", IdempotencyKey = key }, TestActors.Human, ct);
+        var history = (await _client.GetHistoryAsync(_opts, first.Id, ct))!.Count;
+        var again = await _client.CreateAsync(_opts, new RemoteCreateWorkItemRequest { Title = "once, retried", IdempotencyKey = key }, TestActors.Human, ct);
+        var unkeyed = await _client.CreateAsync(_opts, new RemoteCreateWorkItemRequest { Title = "once" }, TestActors.Human, ct);
+
+        Assert.Equal(first.Id, again.Id);
+        Assert.Equal("once", again.Title);
+        Assert.NotEqual(first.Id, unkeyed.Id);
+        Assert.Equal(history, (await _client.GetHistoryAsync(_opts, first.Id, ct))!.Count);
+        var tooLong = await Assert.ThrowsAsync<HttpRequestException>(() => _client.CreateAsync(_opts,
+            new RemoteCreateWorkItemRequest { Title = "long key", IdempotencyKey = new string('k', 257) }, TestActors.Human, ct));
+        Assert.Equal(HttpStatusCode.BadRequest, tooLong.StatusCode);
+    }
+
+    [Fact]
     public async Task The_order_value_round_trips_through_create_and_update()
     {
         var ct = TestContext.Current.CancellationToken;
