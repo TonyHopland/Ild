@@ -70,9 +70,7 @@ describe("what waits for a person", () => {
       humanFeedbackReason: "Human Input Needed",
     } as WorkItem;
 
-    expect(needsYouEntries([merge], [awaitingMerge]).map((e) => e.id)).toEqual([
-      "request:merge",
-    ]);
+    expect(needsYouEntries([merge], [awaitingMerge]).map((e) => e.id)).toEqual(["request:merge"]);
     expect(
       needsYouEntries([merge], [askingAPerson])
         .map((e) => e.id)
