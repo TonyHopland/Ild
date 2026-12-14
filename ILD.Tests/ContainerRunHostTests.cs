@@ -2918,7 +2918,14 @@ public sealed class ContainerRunHostTests : IAsyncLifetime
         await terminal.DisposeAsync();
         _api.Down = false;
 
-        var leftovers = await host.ListLeftoversAsync(new HashSet<Guid>(), TestContext.Current.CancellationToken);
+        // A sweep that meets the engine failing lists nothing and the next one tries again; a connection the engine closed
+        // after refusing a request can fail the first listing, so ask as the sweep does.
+        IReadOnlyList<RunLeftover> leftovers = [];
+        for (var attempt = 0; attempt < 10 && !leftovers.Any(l => l.Location == name); attempt++)
+        {
+            if (attempt > 0) await Task.Delay(50, TestContext.Current.CancellationToken);
+            leftovers = await host.ListLeftoversAsync(new HashSet<Guid>(), TestContext.Current.CancellationToken);
+        }
         Assert.Contains(leftovers, l => l.Location == name);
     }
 
