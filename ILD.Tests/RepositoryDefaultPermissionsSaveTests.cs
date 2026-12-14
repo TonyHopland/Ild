@@ -14,7 +14,7 @@ namespace ILD.Tests;
 public sealed class RepositoryDefaultPermissionsSaveTests : IDisposable
 {
     private static readonly JsonSerializerOptions Web = new(JsonSerializerDefaults.Web);
-    private const string AllAllowJson = """{"openPr":"allow","merge":"allow","prComments":"allow","issueComments":"allow","edit":"allow"}""";
+    private const string AllAllowJson = """{"openPr":"allow","merge":"allow","prComments":"allow","issueComments":"allow","createWorkItems":"allow"}""";
 
     private readonly TestDb _db = new();
     private readonly RemoteProvider _provider = new() { Id = Guid.NewGuid(), Name = "r", Type = "Forgejo", Url = "https://example" };

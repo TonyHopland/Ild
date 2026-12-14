@@ -24,7 +24,7 @@ public sealed class LoopTemplateTools
     public Task<string> ChangeLoopTemplate(
         [Description("Loop template GUID, or its exact name (case-insensitive; archived templates included), as get_loop_template takes it.")] string nameOrId,
         [Description("The version get_loop_template returned with the document; must be the template's latest version.")] int baseVersion,
-        [Description("Why the loop should change this way (up to 2000 chars), shown to the person deciding. Required whatever the answer will be: you cannot know in advance whether the call acts or asks.")] string rationale,
+        [Description("Why the loop should change this way (up to 2000 chars), shown to the person deciding.")] string rationale,
         [Description("The edits to make, in order, to the latest version (an Edit List). Use this for most changes; omit document.")] LoopTemplateEdit[]? edits = null,
         [Description("The complete new ild-loop-template/v2 document, as JSON text, for a rewrite only; omit edits.")] string? document = null)
         => _ild.PutJsonAsync($"api/v1/agent/loop-templates/{Uri.EscapeDataString(nameOrId)}", new { baseVersion, document, edits, rationale });

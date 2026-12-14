@@ -94,7 +94,7 @@ public sealed class ActorPolicy : IActorPolicy
             : "This work item is outside the grant's scope for reading its conversation, preview, pull request, attachments and worktree. The operator can widen its scope.";
     }
 
-    public async Task<ActorDecision> DecideDirectAsync(AgentCaller caller, string workItemId, bool takingBackOwnWrite = false)
+    public async Task<ActorDecision> DecideDirectAsync(AgentCaller caller, string workItemId, bool takingBackOwnWrite = false, WorkItemView? known = null)
     {
         if (await PermissionsOfAsync(caller) is not { } permissions)
             return caller.ChatSessionId is null && caller.GrantId is null
@@ -104,7 +104,7 @@ public sealed class ActorPolicy : IActorPolicy
             return ActorDecision.Refuse(403, OffMessage(ActorAction.ControlRuns));
         if (takingBackOwnWrite || (caller.ChatSessionId is not null && permissions.ManageRuns == ActorPermissionState.Allow))
             return new ActorDecision(ActorDecisionKind.Act);
-        if (await _workItems.GetWorkItemAsync(workItemId) is not { } item)
+        if ((known ?? await _workItems.GetWorkItemAsync(workItemId)) is not { } item)
             return ActorDecision.Refuse(404, $"Work item not found: {workItemId}");
         return await InScopeAsync(caller, permissions, item)
             ? new ActorDecision(ActorDecisionKind.Act)

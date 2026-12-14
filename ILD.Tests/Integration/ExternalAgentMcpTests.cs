@@ -177,7 +177,7 @@ public class ExternalAgentMcpTests(ExternalAgentMcpTests.Host host) : IClassFixt
         var names = (await client.ListToolsAsync(cancellationToken: Ct)).Select(t => t.Name).ToHashSet();
 
         foreach (var tool in ControlTools)
-            Assert.Equal(offered || (scope == "Full" && tool == "merge_pull_request"), names.Contains(tool));
+            Assert.Equal(offered, names.Contains(tool));
     }
 
 
@@ -207,7 +207,8 @@ public class ExternalAgentMcpTests(ExternalAgentMcpTests.Host host) : IClassFixt
 
         var names = (await client.ListToolsAsync(cancellationToken: Ct)).Select(t => t.Name).ToHashSet();
 
-        Assert.True(names.IsSupersetOf(["create_workitem", "update_workitem", "comment_on_issue", "add_workitem_dependency"]));
+        Assert.True(names.IsSupersetOf(["create_workitem", "update_workitem", "add_workitem_dependency"]));
+        Assert.Equal(scope == "Control", names.Contains("comment_on_issue"));
         Assert.Contains("set_global_variable", names);
         Assert.Contains("change_loop_template", names);
         Assert.DoesNotContain(names, n => n.StartsWith("propose_", StringComparison.Ordinal));
@@ -218,12 +219,12 @@ public class ExternalAgentMcpTests(ExternalAgentMcpTests.Host host) : IClassFixt
     {
         var (id, token) = await CreateGrantAsync("ReadOnly");
         await using var client = await ConnectAsync(token);
-        Assert.DoesNotContain("set_global_variable", (await client.ListToolsAsync(cancellationToken: Ct)).Select(t => t.Name));
+        Assert.DoesNotContain("create_workitem", (await client.ListToolsAsync(cancellationToken: Ct)).Select(t => t.Name));
 
-        var changed = await host.Operator.PutAsJsonAsync($"/api/v1/external-grants/{id}/permissions", new { permissions = new { changeGlobalVariables = "ask" } }, Ct);
+        var changed = await host.Operator.PutAsJsonAsync($"/api/v1/external-grants/{id}/permissions", new { permissions = new { createWorkItems = "ask" } }, Ct);
         changed.EnsureSuccessStatusCode();
 
-        Assert.Contains("set_global_variable", (await client.ListToolsAsync(cancellationToken: Ct)).Select(t => t.Name));
+        Assert.Contains("create_workitem", (await client.ListToolsAsync(cancellationToken: Ct)).Select(t => t.Name));
     }
 
     [Theory]
@@ -371,6 +372,6 @@ public class ExternalAgentMcpTests(ExternalAgentMcpTests.Host host) : IClassFixt
         }, cancellationToken: Ct);
 
         Assert.True(result.IsError);
-        Assert.Contains("every permission off", TextOf(result));
+        Assert.Contains("Creating work items is off", TextOf(result));
     }
 }

@@ -54,6 +54,7 @@ public sealed class RequestTests : IDisposable
     private async Task<Guid> SeedGrantAsync(ActorScope scope = ActorScope.Own)
     {
         var permissions = AgentSessions.FullGrant();
+        permissions.ManageRuns = ActorPermissionState.Allow;
         permissions.Scope = scope;
         var grant = new ExternalAgentGrant
         {
@@ -806,7 +807,7 @@ public sealed class RequestTests : IDisposable
                 Merge = ToRemote(merge),
                 PrComments = RemoteWorkItemPermissionState.Allow,
                 IssueComments = ToRemote(issueComments),
-                Edit = RemoteWorkItemPermissionState.Ask,
+                CreateWorkItems = RemoteWorkItemPermissionState.Ask,
             },
         });
 

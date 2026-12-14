@@ -34,12 +34,12 @@ public sealed class GrantPermissionChangeTests : IDisposable
             await using var second = _db.OnOwnConnection();
 
             await Task.WhenAll(
-                Task.Run(() => new ExternalAgentGrantService(first).ChangePermissionsAsync(grant.Id, new ActorPermissionsPatch(ControlRuns: control), null, null, "ada", Ct), Ct),
-                Task.Run(() => new ExternalAgentGrantService(second).ChangePermissionsAsync(grant.Id, new ActorPermissionsPatch(AnswerRuns: answer), null, null, "ada", Ct), Ct));
+                Task.Run(() => new ExternalAgentGrantService(first).ChangePermissionsAsync(grant.Id, new ActorPermissionsPatch(ManageRuns: control), null, null, "ada", Ct), Ct),
+                Task.Run(() => new ExternalAgentGrantService(second).ChangePermissionsAsync(grant.Id, new ActorPermissionsPatch(EditWorkItems: answer), null, null, "ada", Ct), Ct));
 
             await using var read = _db.OnOwnConnection();
             var stored = (await read.ExternalAgentGrants.AsNoTracking().SingleAsync(g => g.Id == grant.Id, Ct)).Permissions;
-            Assert.Equal((control, answer), (stored.ControlRuns, stored.AnswerRuns));
+            Assert.Equal((control, answer), (stored.ManageRuns, stored.EditWorkItems));
         }
     }
 }

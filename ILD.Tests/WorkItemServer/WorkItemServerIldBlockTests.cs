@@ -15,7 +15,7 @@ public sealed class WorkItemServerIldBlockTests : IClassFixture<WorkItemServerIl
 
     public WorkItemServerIldBlockTests(Server server) => _http = server.AuthedClient();
 
-    private static object Permissions(string state) => new { openPr = state, merge = state, prComments = state, issueComments = state, edit = state };
+    private static object Permissions(string state) => new { openPr = state, merge = state, prComments = state, issueComments = state, createWorkItems = state };
 
     private async Task<string> CreateAsync(object? ild = null)
     {

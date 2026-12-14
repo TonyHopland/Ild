@@ -51,7 +51,7 @@ public sealed class WorkItemReorderTests : IDisposable
                 {
                     OpenPr = ILD.WorkItemServer.Domain.WorkItemPermissionState.Allow, Merge = ILD.WorkItemServer.Domain.WorkItemPermissionState.Ask,
                     PrComments = ILD.WorkItemServer.Domain.WorkItemPermissionState.Allow, IssueComments = ILD.WorkItemServer.Domain.WorkItemPermissionState.Ask,
-                    Edit = ILD.WorkItemServer.Domain.WorkItemPermissionState.Ask,
+                    CreateWorkItems = ILD.WorkItemServer.Domain.WorkItemPermissionState.Ask,
                 },
             },
         }, Ct);

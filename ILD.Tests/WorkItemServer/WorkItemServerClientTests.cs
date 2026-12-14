@@ -296,7 +296,7 @@ public sealed class WorkItemServerClientTests : IClassFixture<WorkItemServerClie
                     Merge = RemoteWorkItemPermissionState.Ask,
                     PrComments = RemoteWorkItemPermissionState.Allow,
                     IssueComments = RemoteWorkItemPermissionState.Ask,
-                    Edit = RemoteWorkItemPermissionState.Allow,
+                    CreateWorkItems = RemoteWorkItemPermissionState.Allow,
                 },
             },
         }, TestActors.Human, ct);
@@ -304,7 +304,7 @@ public sealed class WorkItemServerClientTests : IClassFixture<WorkItemServerClie
         var fetched = (await _client.GetAsync(_opts, created.Id, ct))!.Ild!.Permissions!;
         Assert.Equal(RemoteWorkItemPermissionState.Allow, fetched.OpenPr);
         Assert.Equal(RemoteWorkItemPermissionState.Ask, fetched.Merge);
-        Assert.Equal(RemoteWorkItemPermissionState.Allow, fetched.Edit);
+        Assert.Equal(RemoteWorkItemPermissionState.Allow, fetched.CreateWorkItems);
 
         fetched.Merge = RemoteWorkItemPermissionState.Allow;
         var updated = await _client.UpdateAsync(_opts, created.Id, new RemoteUpdateWorkItemRequest { Ild = new RemoteIldBlock { Version = 1, Permissions = fetched } }, TestActors.Human, ct);
@@ -323,7 +323,7 @@ public sealed class WorkItemServerClientTests : IClassFixture<WorkItemServerClie
             Version = 1,
             Permissions = new RemoteWorkItemPermissions
             {
-                OpenPr = s, Merge = s, PrComments = s, IssueComments = s, Edit = s,
+                OpenPr = s, Merge = s, PrComments = s, IssueComments = s, CreateWorkItems = s,
             },
         };
         var item = await _client.CreateAsync(_opts, new RemoteCreateWorkItemRequest { Title = "cas" }, TestActors.Human, ct);

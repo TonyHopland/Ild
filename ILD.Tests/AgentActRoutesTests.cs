@@ -11,9 +11,9 @@ using Moq;
 namespace ILD.Tests;
 
 /// <summary>
-/// The routes that do something to a work item but make no request (ADR-0050): pulling its branch, starting and stopping its preview
-/// and services, changing a service's config and taking back a queued pull-request write need Act on work items not off and the item
-/// inside the caller's scope. The loop run reads follow the one read gate.
+/// The routes that do something to a work item but make no request (ADR-0051): pulling its branch, starting and stopping its preview
+/// and services, changing a service's config and taking back a queued pull-request write are decided by Manage runs: off refuses, a chat on Allow acts on any item, a chat on Ask and a grant act inside their scope, and
+/// taking back a write the caller queued itself holds whatever the scope. The loop run reads follow the one read gate.
 /// </summary>
 public sealed class AgentActRoutesTests : IDisposable
 {
@@ -59,6 +59,7 @@ public sealed class AgentActRoutesTests : IDisposable
         set(permissions);
         var chat = new ChatSession { Id = Guid.NewGuid(), UserId = "user", AiProviderId = Guid.NewGuid(), ProviderType = "claude-code", Permissions = permissions };
         _db.Context.ChatSessions.Add(chat);
+        _db.Context.ActorSelectedWorkItems.Add(new ActorSelectedWorkItem { Id = Guid.NewGuid(), ChatSessionId = chat.Id, WorkItemId = Listed, AddedAt = DateTime.UtcNow });
         await _db.Context.SaveChangesAsync(Ct);
         return Controller(AgentTokenTestExtensions.AgentPrincipal(AgentTokenSource.Chat, chat.Id));
     }
@@ -75,46 +76,56 @@ public sealed class AgentActRoutesTests : IDisposable
 
     private static int StatusOf(IActionResult result) => result is ObjectResult o ? o.StatusCode ?? 200 : 200;
 
-    [Fact]
-    public async Task A_chat_with_acting_off_cannot_pull_a_branch_or_touch_a_preview_or_withdraw_a_write()
-    {
-        var chat = await ChatAsync(p => p.Scope = ActorScope.All);
+    private void StopsPreviews()
+        => _preview.Setup(p => p.StopAsync(It.IsAny<string>())).ReturnsAsync(PreviewResult<WorktreePreviewResponse>.Ok(new WorktreePreviewResponse { State = "stopped" }));
 
-        Assert.Equal(403, StatusOf(await chat.PullBranch(Mine, Ct)));
-        Assert.Equal(403, StatusOf(await chat.StartPreview(Mine, null)));
-        Assert.Equal(403, StatusOf(await chat.StopPreview(Mine)));
-        Assert.Equal(403, StatusOf(await chat.StartPreviewService(Mine, "web", null)));
-        Assert.Equal(403, StatusOf(await chat.StopPreviewService(Mine, "web")));
-        Assert.Equal(403, StatusOf(await chat.UpdatePreviewServiceConfig(Mine, "web", new WorktreePreviewServiceConfigUpdateRequest { Config = "{}" })));
-        Assert.Equal(403, StatusOf(await chat.WithdrawQueuedPrWrite(Mine, "w1", Mock.Of<IPrReviewService>())));
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task An_actor_with_manage_runs_off_cannot_pull_a_branch_or_touch_a_preview_or_take_back_a_write_whatever_its_scope(bool chatNotGrant)
+    {
+        var actor = chatNotGrant ? await ChatAsync(p => p.Scope = ActorScope.All) : await GrantAsync(p => p.Scope = ActorScope.All);
+
+        Assert.Equal(403, StatusOf(await actor.PullBranch(Mine, Ct)));
+        Assert.Equal(403, StatusOf(await actor.StartPreview(Mine, null)));
+        Assert.Equal(403, StatusOf(await actor.StopPreview(Mine)));
+        Assert.Equal(403, StatusOf(await actor.StartPreviewService(Mine, "web", null)));
+        Assert.Equal(403, StatusOf(await actor.StopPreviewService(Mine, "web")));
+        Assert.Equal(403, StatusOf(await actor.UpdatePreviewServiceConfig(Mine, "web", new WorktreePreviewServiceConfigUpdateRequest { Config = "{}" })));
+        Assert.Equal(403, StatusOf(await actor.WithdrawQueuedPrWrite(Mine, "w1", Mock.Of<IPrReviewService>())));
         Assert.Empty(_preview.Invocations);
         _manager.Verify(m => m.PullBranchAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]
-    public async Task A_grant_with_acting_off_is_refused_on_its_own_item_too()
+    public async Task A_chat_on_allow_acts_on_any_item_whatever_its_scope()
     {
-        var grant = await GrantAsync(p => p.Scope = ActorScope.Selected);
+        StopsPreviews();
+        var chat = await ChatAsync(p => { p.ManageRuns = ActorPermissionState.Allow; p.Scope = ActorScope.Own; });
 
-        Assert.Equal(403, StatusOf(await grant.PullBranch(Mine, Ct)));
-        Assert.Equal(403, StatusOf(await grant.StopPreview(Listed)));
+        Assert.Equal(200, StatusOf(await chat.StopPreview(Other)));
+        _preview.Verify(p => p.StopAsync(Other), Times.Once);
     }
 
     [Fact]
-    public async Task A_chat_that_may_act_is_held_to_its_scope()
+    public async Task A_chat_on_ask_acts_inside_its_scope_and_is_refused_outside_it()
     {
-        var chat = await ChatAsync(p => { p.ActOnWorkItems = ActorPermissionState.Allow; p.Scope = ActorScope.Own; });
+        StopsPreviews();
+        var chat = await ChatAsync(p => { p.ManageRuns = ActorPermissionState.Ask; p.Scope = ActorScope.Selected; });
 
-        Assert.Equal(403, StatusOf(await chat.PullBranch(Other, Ct)));
+        Assert.Equal(200, StatusOf(await chat.StopPreview(Listed)));
         Assert.Equal(403, StatusOf(await chat.StopPreview(Other)));
-        Assert.Empty(_preview.Invocations);
+        Assert.Equal(403, StatusOf(await chat.PullBranch(Other, Ct)));
+        _preview.Verify(p => p.StopAsync(Other), Times.Never);
     }
 
-    [Fact]
-    public async Task A_grant_that_may_act_reaches_its_own_and_its_listed_items_and_no_other()
+    [Theory]
+    [InlineData(ActorPermissionState.Ask)]
+    [InlineData(ActorPermissionState.Allow)]
+    public async Task A_grant_acts_inside_its_scope_only_on_ask_and_on_allow(ActorPermissionState state)
     {
-        _preview.Setup(p => p.StopAsync(It.IsAny<string>())).ReturnsAsync(PreviewResult<WorktreePreviewResponse>.Ok(new WorktreePreviewResponse { State = "stopped" }));
-        var grant = await GrantAsync(p => { p.ActOnWorkItems = ActorPermissionState.Ask; p.Scope = ActorScope.Selected; });
+        StopsPreviews();
+        var grant = await GrantAsync(p => { p.ManageRuns = state; p.Scope = ActorScope.Selected; });
 
         Assert.Equal(200, StatusOf(await grant.StopPreview(Mine)));
         Assert.Equal(200, StatusOf(await grant.StopPreview(Listed)));
@@ -123,17 +134,28 @@ public sealed class AgentActRoutesTests : IDisposable
     }
 
     [Fact]
-    public async Task A_grant_with_a_selected_scope_can_withdraw_a_write_it_queued_on_a_listed_item()
+    public async Task A_grant_on_allow_with_scope_own_is_refused_on_an_item_it_did_not_create()
+    {
+        StopsPreviews();
+        var grant = await GrantAsync(p => { p.ManageRuns = ActorPermissionState.Allow; p.Scope = ActorScope.Own; });
+
+        Assert.Equal(200, StatusOf(await grant.StopPreview(Mine)));
+        Assert.Equal(403, StatusOf(await grant.StopPreview(Listed)));
+    }
+
+    [Theory]
+    [InlineData(ActorPermissionState.Ask)]
+    [InlineData(ActorPermissionState.Allow)]
+    public async Task An_actor_takes_back_a_write_it_queued_on_any_item_whatever_its_scope(ActorPermissionState state)
     {
         var reviews = new Mock<IPrReviewService>();
-        reviews.Setup(r => r.WithdrawAsync(Listed, "w1", null, null, _grant)).ReturnsAsync(new RemotePrWriteResult(true, "w1", null));
-        var grant = await GrantAsync(p => { p.ActOnWorkItems = ActorPermissionState.Allow; p.Scope = ActorScope.Selected; });
+        reviews.Setup(r => r.WithdrawAsync(Other, "w1", null, null, _grant)).ReturnsAsync(new RemotePrWriteResult(true, "w1", null));
+        var grant = await GrantAsync(p => { p.ManageRuns = state; p.Scope = ActorScope.Own; });
 
-        var result = await grant.WithdrawQueuedPrWrite(Listed, "w1", reviews.Object);
+        var result = await grant.WithdrawQueuedPrWrite(Other, "w1", reviews.Object);
 
         Assert.Equal(200, StatusOf(result));
-        reviews.Verify(r => r.WithdrawAsync(Listed, "w1", null, null, _grant), Times.Once);
-        Assert.Equal(403, StatusOf(await grant.WithdrawQueuedPrWrite(Other, "w1", reviews.Object)));
+        reviews.Verify(r => r.WithdrawAsync(Other, "w1", null, null, _grant), Times.Once);
     }
 
     // ---- loop run reads ----

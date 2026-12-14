@@ -61,7 +61,7 @@ public sealed class PermissionsDescriber : IPermissionsDescriber
                 _ => new("refused", decision.Error ?? "refused"),
             };
         }
-        var direct = await _actors.DecideDirectAsync(caller, item.Id);
+        var direct = await _actors.DecideDirectAsync(caller, item.Id, known: item);
         actions["branchAndPreview"] = direct.Kind == ActorDecisionKind.Act
             ? new("act", "your call is done at once; no request can stand in for it")
             : new("refused", direct.Error ?? "refused");

@@ -27,7 +27,7 @@ public static class AgentTokenTestExtensions
         {
             Id = Guid.NewGuid(), UserId = "acting-tester", AiProviderId = Guid.NewGuid(), ProviderType = "claude-code", ToolAllowlistCsv = "ild",
             ScratchPath = "/tmp/ild-test-chat-session", CreatedAt = DateTime.UtcNow,
-            Permissions = new ActorPermissions { ActOnWorkItems = ActorPermissionState.Allow, Scope = ActorScope.All },
+            Permissions = new ActorPermissions { EditWorkItems = ActorPermissionState.Allow, ManageRuns = ActorPermissionState.Allow, Scope = ActorScope.All },
         };
         db.ChatSessions.Add(session);
         db.SaveChanges();

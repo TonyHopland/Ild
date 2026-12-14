@@ -81,7 +81,7 @@ public sealed class PermissionStateChannelsTests
         var prompt = PermissionsPrompt.ForRun(new RemoteWorkItemPermissions
         {
             OpenPr = RemoteWorkItemPermissionState.Allow, Merge = RemoteWorkItemPermissionState.Ask, PrComments = RemoteWorkItemPermissionState.Allow,
-            IssueComments = RemoteWorkItemPermissionState.Ask, Edit = RemoteWorkItemPermissionState.Allow,
+            IssueComments = RemoteWorkItemPermissionState.Ask, CreateWorkItems = RemoteWorkItemPermissionState.Allow,
         });
 
         Assert.Contains("Merging the pull request: ask", prompt);

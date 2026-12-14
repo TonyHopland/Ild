@@ -103,11 +103,11 @@ public sealed class McpServerStdioCompatibilityTests : IDisposable
     }
 
     [Theory]
-    [InlineData("chat", "act,create,control,answer,variables,templates,follow", "create_workitem,update_workitem,comment_on_issue,set_global_variable,change_loop_template,start_workitem,merge_pull_request,human_feedback_input,follow_workitem,get_permissions", "")]
-    [InlineData("chat", null, "get_permissions,list_requests,get_request,withdraw_request,list_workitems", "create_workitem,update_workitem,comment_on_issue,set_global_variable,change_loop_template,start_workitem,merge_pull_request,human_feedback_input,follow_workitem")]
-    [InlineData("chat", "control", "start_workitem,stop_run,get_permissions", "create_workitem,merge_pull_request,human_feedback_input,follow_workitem,set_global_variable,pull_branch,start_preview,withdraw_pr_write")]
-    [InlineData("chat", "act,create", "create_workitem,update_workitem,merge_pull_request,comment_on_pr,pull_branch,start_preview,stop_preview_service,update_preview_service_config,withdraw_pr_write", "start_workitem,human_feedback_input,set_global_variable,change_loop_template,follow_workitem")]
-    [InlineData("none", "act,create,control,answer,variables,templates,follow", "get_permissions", "create_workitem,start_workitem,follow_workitem")]
+    [InlineData("chat", "create,edit,manage,follow", "create_workitem,update_workitem,comment_on_issue,set_global_variable,change_loop_template,start_workitem,merge_pull_request,human_feedback_input,follow_workitem,get_permissions", "")]
+    [InlineData("chat", null, "get_permissions,list_requests,get_request,withdraw_request,list_workitems,set_global_variable,change_loop_template", "create_workitem,update_workitem,comment_on_issue,start_workitem,merge_pull_request,human_feedback_input,follow_workitem")]
+    [InlineData("chat", "manage", "start_workitem,stop_run,merge_pull_request,human_feedback_input,pull_branch,start_preview,withdraw_pr_write,get_permissions", "create_workitem,update_workitem,follow_workitem")]
+    [InlineData("chat", "create,edit", "create_workitem,update_workitem,add_workitem_dependency,get_permissions", "start_workitem,merge_pull_request,human_feedback_input,pull_branch,follow_workitem")]
+    [InlineData("none", "create,edit,manage,follow", "get_permissions", "create_workitem,start_workitem,follow_workitem")]
     [InlineData("run", null, "create_workitem,update_workitem,comment_on_issue,set_global_variable,change_loop_template,human_feedback_input,human_feedback_edge,get_permissions", "start_workitem,merge_pull_request,follow_workitem")]
     public async Task A_tool_is_listed_to_a_chat_only_while_the_permission_that_decides_it_is_not_off_and_to_a_run_always(
         string caller, string? groups, string listed, string notListed)

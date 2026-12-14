@@ -4,7 +4,6 @@ using ILD.Core.Services.Interfaces;
 using ILD.Data;
 using ILD.Data.DTOs;
 using ILD.Data.Entities;
-using Microsoft.Extensions.Logging;
 
 namespace ILD.Core.Services.Implementations;
 
@@ -29,17 +28,14 @@ public sealed class LoopTemplateRequestService : ILoopTemplateRequestService
     private readonly IRequestEvents _events;
     private readonly ILoopTemplateManager _templates;
     private readonly ILoopTemplateLookup _lookup;
-    private readonly ILogger<LoopTemplateRequestService>? _logger;
 
     public LoopTemplateRequestService(
-        IRequestAsker requests, IRequestEvents events, ILoopTemplateManager templates, ILoopTemplateLookup lookup,
-        ILogger<LoopTemplateRequestService>? logger = null)
+        IRequestAsker requests, IRequestEvents events, ILoopTemplateManager templates, ILoopTemplateLookup lookup)
     {
         _requests = requests;
         _events = events;
         _templates = templates;
         _lookup = lookup;
-        _logger = logger;
     }
 
     public async Task<LoopTemplateRequestResult> AskAsync(

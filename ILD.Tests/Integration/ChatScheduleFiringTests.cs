@@ -71,7 +71,7 @@ public sealed class ChatScheduleFiringTests
         var userMessage = chat.GetProperty("messages").EnumerateArray().Single(m => m.GetProperty("role").GetString() == "user");
         Assert.EndsWith(userMessage.GetProperty("content").GetString()!, turn.Prompt);
         Assert.StartsWith("Your permissions", turn.Prompt);
-        Assert.Contains("- Creating work items: off", turn.Prompt);
+        Assert.Contains("- Creating new work items: off", turn.Prompt);
     }
 
     [Fact]

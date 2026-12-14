@@ -20,9 +20,9 @@ public static class PermissionsPrompt
     {
         var block = new StringBuilder("Your permissions (set by the operator; a change holds from your next call):\n");
         block.Append("- Creating new work items: ").AppendLine(Actor(permissions.CreateWorkItems));
-        block.Append("- Editing work items (title, description, tags, dependencies, deleting one you created): ").AppendLine(Actor(permissions.EditWorkItems));
-        block.Append("- Managing runs (queue, start, reorder, pause, resume, stop, answer a waiting run, merge, comment on the pull request and the issue, pull the branch, preview): ").AppendLine(Actor(permissions.ManageRuns));
-        block.AppendLine("- Changing global variables and loop templates: always a request a person decides.");
+        block.Append("- Editing work items: ").AppendLine(Actor(permissions.EditWorkItems));
+        block.Append("- Managing runs (start, answer, merge, comment, preview): ").AppendLine(Actor(permissions.ManageRuns));
+        block.AppendLine("- Changing variables and loop templates: always a request.");
         block.Append("- Scope: ").AppendLine(permissions.Scope switch
         {
             ActorScope.All => "every work item",
@@ -31,7 +31,7 @@ public static class PermissionsPrompt
         });
         if (openItem?.Permissions is { } item)
             block.Append("- Open work item ").Append(openItem.Id).Append("'s own: ").AppendLine(ItemStates(item));
-        block.AppendLine("- Pulling the branch, starting and stopping the preview and its services and changing the preview config cannot be asked for: with managing runs off they are refused, and outside your scope they are refused too unless you are a chat with managing runs on allow.");
+        block.AppendLine("- Branch pull and preview cannot be asked for: refused if managing runs is off or out of scope (a chat on allow: any item).");
         block.Append(Meaning).Append(" get_permissions reads this again; list_requests shows what became of your requests.");
         return block.ToString();
     }

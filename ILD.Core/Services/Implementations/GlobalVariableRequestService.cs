@@ -4,27 +4,21 @@ using ILD.Data;
 using ILD.Data.DTOs;
 using ILD.Data.Entities;
 using ILD.Data.Stores.Interfaces;
-using Microsoft.Extensions.Logging;
 
 namespace ILD.Core.Services.Implementations;
 
 public sealed class GlobalVariableRequestService : IGlobalVariableRequestService
 {
     private readonly IRequestAsker _requests;
-    private readonly IRequestEvents _events;
     private readonly IGlobalVariableStore _variables;
     private readonly ISchedulerSettingsService _settings;
-    private readonly ILogger<GlobalVariableRequestService>? _logger;
 
     public GlobalVariableRequestService(
-        IRequestAsker requests, IRequestEvents events, IGlobalVariableStore variables, ISchedulerSettingsService settings,
-        ILogger<GlobalVariableRequestService>? logger = null)
+        IRequestAsker requests, IGlobalVariableStore variables, ISchedulerSettingsService settings)
     {
         _requests = requests;
-        _events = events;
         _variables = variables;
         _settings = settings;
-        _logger = logger;
     }
 
     public async Task<GlobalVariableRequestResult> AskAsync(

@@ -10,11 +10,10 @@ internal static class AgentSessions
     public static IAgentSessionResolver Resolver(TestDb db, IWorkItemManager workItems)
         => new AgentSessionResolver(db.Context, db.LoopRuns, workItems, TestActors.Instance);
 
-    /// <summary>What a Full grant became: acting and creating allowed, the rest asked or off, on its own items.</summary>
+    /// <summary>What a Full grant became: creating and editing allowed, managing runs off, on its own items.</summary>
     public static ActorPermissions FullGrant() => new()
     {
-        ActOnWorkItems = ActorPermissionState.Allow, CreateWorkItems = ActorPermissionState.Allow,
-        ChangeGlobalVariables = ActorPermissionState.Ask, ChangeLoopTemplates = ActorPermissionState.Ask,
+        EditWorkItems = ActorPermissionState.Allow, CreateWorkItems = ActorPermissionState.Allow,
     };
 
     public static IActorPolicy Actors(TestDb db, IWorkItemManager workItems)
@@ -26,8 +25,8 @@ internal static class GrantPresets
 {
     public static object Of(string preset) => preset switch
     {
-        "ReadOnly" => new { actOnWorkItems = "off", createWorkItems = "off", controlRuns = "off", answerRuns = "off", changeGlobalVariables = "off", changeLoopTemplates = "off", scope = "own" },
-        "Control" => new { actOnWorkItems = "allow", createWorkItems = "allow", controlRuns = "allow", answerRuns = "allow", changeGlobalVariables = "ask", changeLoopTemplates = "ask", scope = "all" },
-        _ => new { actOnWorkItems = "allow", createWorkItems = "allow", controlRuns = "off", answerRuns = "off", changeGlobalVariables = "ask", changeLoopTemplates = "ask", scope = "own" },
+        "ReadOnly" => new { createWorkItems = "off", editWorkItems = "off", manageRuns = "off", scope = "own" },
+        "Control" => new { createWorkItems = "allow", editWorkItems = "allow", manageRuns = "allow", scope = "all" },
+        _ => new { createWorkItems = "allow", editWorkItems = "allow", manageRuns = "off", scope = "own" },
     };
 }

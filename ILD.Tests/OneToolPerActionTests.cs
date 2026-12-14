@@ -32,12 +32,8 @@ public sealed class OneToolPerActionTests : IDisposable
         _manager.Setup(m => m.GetWorkItemAsync(Item)).ReturnsAsync(new WorkItemView { Id = Item });
         _variables.Setup(v => v.AskAsync(It.IsAny<AgentGlobalVariableRequest>(), It.IsAny<AgentRequester>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new GlobalVariableRequestResult(GlobalVariableRequestOutcome.Created, Pending(RequestKinds.GlobalVariable)));
-        _variables.Setup(v => v.ChangeAsync(It.IsAny<AgentGlobalVariableRequest>(), It.IsAny<AgentRequester?>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new GlobalVariableRequestResult(GlobalVariableRequestOutcome.Changed, Variable: new GlobalVariable { Name = "tone", Value = "kind", UpdatedAt = DateTime.UtcNow }));
         _templates.Setup(t => t.AskAsync(It.IsAny<AgentLoopTemplateRequest>(), It.IsAny<AgentRequester>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new LoopTemplateRequestResult(LoopTemplateRequestOutcome.Created, Pending(RequestKinds.LoopTemplate), Guid.NewGuid()));
-        _templates.Setup(t => t.ChangeAsync(It.IsAny<AgentLoopTemplateRequest>(), It.IsAny<AgentRequester?>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new LoopTemplateRequestResult(LoopTemplateRequestOutcome.Changed, TemplateId: Guid.NewGuid(), Version: 4));
         _answers.Setup(a => a.AskAsync(Item, It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<AgentRequester>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new HumanInputRequestResult(HumanInputRequestOutcome.Created, Pending(RequestKinds.AnswerRun)));
         _manager.Setup(m => m.SubmitHumanFeedbackInputAsync(Item, It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<WorkItemActor>())).ReturnsAsync(true);
@@ -51,8 +47,7 @@ public sealed class OneToolPerActionTests : IDisposable
 
     private static ActorPermissions Permissions(ActorPermissionState state) => new()
     {
-        ActOnWorkItems = state, CreateWorkItems = state, ControlRuns = state, AnswerRuns = state,
-        ChangeGlobalVariables = state, ChangeLoopTemplates = state, Scope = ActorScope.All,
+        CreateWorkItems = state, EditWorkItems = state, ManageRuns = state, Scope = ActorScope.All,
     };
 
     private async Task<AgentController> AsGrantAsync(ActorPermissionState state)
@@ -108,37 +103,18 @@ public sealed class OneToolPerActionTests : IDisposable
 
     // ---- set_global_variable ----
 
-    [Fact]
-    public async Task Setting_a_global_variable_is_refused_under_Off_and_nothing_is_stored_or_written()
+    [Theory]
+    [InlineData(ActorPermissionState.Off)]
+    [InlineData(ActorPermissionState.Ask)]
+    [InlineData(ActorPermissionState.Allow)]
+    public async Task Setting_a_global_variable_is_always_a_request_whatever_the_switches_say_also_with_all_of_them_off(ActorPermissionState state)
     {
-        var result = await (await AsGrantAsync(ActorPermissionState.Off)).SetGlobalVariable("tone", NewValue, _variables.Object, Ct);
-
-        Assert.Equal(403, StatusOf(result));
-        Assert.False(string.IsNullOrWhiteSpace(Json(result).GetProperty("error").GetString()));
-        _variables.VerifyNoOtherCalls();
-    }
-
-    [Fact]
-    public async Task Setting_a_global_variable_under_Ask_creates_a_request_and_says_it_is_waiting()
-    {
-        var result = await (await AsGrantAsync(ActorPermissionState.Ask)).SetGlobalVariable("tone", NewValue, _variables.Object, Ct);
+        var result = await (await AsGrantAsync(state)).SetGlobalVariable("tone", NewValue, _variables.Object, Ct);
 
         Assert.Equal(202, StatusOf(result));
         Assert.Equal(RequestKinds.GlobalVariable, Json(result).GetProperty("kind").GetString());
         Assert.Contains("a person approves or rejects", Json(result).GetProperty("note").GetString());
         _variables.Verify(v => v.AskAsync(It.Is<AgentGlobalVariableRequest>(r => r.Name == "tone"), It.IsAny<AgentRequester>(), It.IsAny<CancellationToken>()), Times.Once);
-        _variables.Verify(v => v.ChangeAsync(It.IsAny<AgentGlobalVariableRequest>(), It.IsAny<AgentRequester?>(), It.IsAny<CancellationToken>()), Times.Never);
-    }
-
-    [Fact]
-    public async Task Setting_a_global_variable_under_Allow_writes_it_at_once_and_asks_for_nothing()
-    {
-        var result = await (await AsGrantAsync(ActorPermissionState.Allow)).SetGlobalVariable("tone", NewValue, _variables.Object, Ct);
-
-        Assert.Equal(200, StatusOf(result));
-        Assert.True(Json(result).GetProperty("changed").GetBoolean());
-        _variables.Verify(v => v.ChangeAsync(It.Is<AgentGlobalVariableRequest>(r => r.Name == "tone"), It.IsAny<AgentRequester?>(), It.IsAny<CancellationToken>()), Times.Once);
-        _variables.Verify(v => v.AskAsync(It.IsAny<AgentGlobalVariableRequest>(), It.IsAny<AgentRequester>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]
@@ -147,42 +123,23 @@ public sealed class OneToolPerActionTests : IDisposable
         var result = await (await AsRunAsync()).SetGlobalVariable("tone", NewValue, _variables.Object, Ct);
 
         Assert.Equal(202, StatusOf(result));
-        _variables.Verify(v => v.ChangeAsync(It.IsAny<AgentGlobalVariableRequest>(), It.IsAny<AgentRequester?>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     // ---- change_loop_template ----
 
     private static AgentLoopTemplateRequest TemplateChange() => new() { BaseVersion = 3, Document = "{}", Rationale = "builds fail" };
 
-    [Fact]
-    public async Task Changing_a_loop_template_is_refused_under_Off_and_nothing_is_stored_or_saved()
+    [Theory]
+    [InlineData(ActorPermissionState.Off)]
+    [InlineData(ActorPermissionState.Ask)]
+    [InlineData(ActorPermissionState.Allow)]
+    public async Task Changing_a_loop_template_is_always_a_request_whatever_the_switches_say_also_with_all_of_them_off(ActorPermissionState state)
     {
-        var result = await (await AsGrantAsync(ActorPermissionState.Off)).ChangeLoopTemplate("Release", TemplateChange(), _templates.Object, Ct);
-
-        Assert.Equal(403, StatusOf(result));
-        _templates.VerifyNoOtherCalls();
-    }
-
-    [Fact]
-    public async Task Changing_a_loop_template_under_Ask_creates_a_request_and_says_it_is_waiting()
-    {
-        var result = await (await AsGrantAsync(ActorPermissionState.Ask)).ChangeLoopTemplate("Release", TemplateChange(), _templates.Object, Ct);
+        var result = await (await AsGrantAsync(state)).ChangeLoopTemplate("Release", TemplateChange(), _templates.Object, Ct);
 
         Assert.Equal(202, StatusOf(result));
         Assert.Contains("nothing was saved", Json(result).GetProperty("note").GetString());
         _templates.Verify(t => t.AskAsync(It.Is<AgentLoopTemplateRequest>(r => r.NameOrId == "Release"), It.IsAny<AgentRequester>(), It.IsAny<CancellationToken>()), Times.Once);
-        _templates.Verify(t => t.ChangeAsync(It.IsAny<AgentLoopTemplateRequest>(), It.IsAny<AgentRequester?>(), It.IsAny<CancellationToken>()), Times.Never);
-    }
-
-    [Fact]
-    public async Task Changing_a_loop_template_under_Allow_saves_the_next_version_at_once_and_asks_for_nothing()
-    {
-        var result = await (await AsGrantAsync(ActorPermissionState.Allow)).ChangeLoopTemplate("Release", TemplateChange(), _templates.Object, Ct);
-
-        Assert.Equal(200, StatusOf(result));
-        Assert.Equal(4, Json(result).GetProperty("version").GetInt32());
-        _templates.Verify(t => t.ChangeAsync(It.IsAny<AgentLoopTemplateRequest>(), It.IsAny<AgentRequester?>(), It.IsAny<CancellationToken>()), Times.Once);
-        _templates.Verify(t => t.AskAsync(It.IsAny<AgentLoopTemplateRequest>(), It.IsAny<AgentRequester>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]
@@ -191,7 +148,6 @@ public sealed class OneToolPerActionTests : IDisposable
         var result = await (await AsRunAsync()).ChangeLoopTemplate("Release", TemplateChange(), _templates.Object, Ct);
 
         Assert.Equal(202, StatusOf(result));
-        _templates.Verify(t => t.ChangeAsync(It.IsAny<AgentLoopTemplateRequest>(), It.IsAny<AgentRequester?>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     // ---- human_feedback_input ----

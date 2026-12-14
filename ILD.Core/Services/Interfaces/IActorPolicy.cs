@@ -66,9 +66,9 @@ public interface IActorPolicy
     /// <summary>
     /// Whether the caller may do an act on <paramref name="workItemId"/> that no request can stand in for, such as starting its preview or
     /// pulling its branch (ADR-0051): Manage runs Off refuses; a chat on Allow acts on any item; a chat on Ask or a grant acts inside its
-    /// scope only. <paramref name="takingBackOwnWrite"/> is for taking back a pull request write the caller queued itself, whatever the scope.
+    /// scope only. <paramref name="takingBackOwnWrite"/> is for taking back a pull request write the caller queued itself, whatever the scope. <paramref name="known"/> is the item when the caller already has it.
     /// </summary>
-    Task<ActorDecision> DecideDirectAsync(AgentCaller caller, string workItemId, bool takingBackOwnWrite = false);
+    Task<ActorDecision> DecideDirectAsync(AgentCaller caller, string workItemId, bool takingBackOwnWrite = false, WorkItemView? known = null);
 
     /// <summary>The caller's actor permissions, or null when it is not a chat or a grant, or no longer exists.</summary>
     Task<ActorPermissions?> PermissionsOfAsync(AgentCaller caller);
