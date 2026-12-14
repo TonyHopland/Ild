@@ -86,7 +86,9 @@ export function ChatPanelStage({
 /** The switches a settings change touches: each permission it names, and "settings" for the tools and lists. */
 function keysOf(change: ChatSettingsChange): string[] {
   const keys = Object.keys(change.permissions ?? {});
-  if (change.tools || change.addWorkItemIds || change.removeWorkItemIds) keys.push("settings");
+  // Tools, lists, and a follow or unfollow (which carries no change) share one key.
+  if (keys.length === 0 || change.tools || change.addWorkItemIds || change.removeWorkItemIds)
+    keys.push("settings");
   return keys;
 }
 
