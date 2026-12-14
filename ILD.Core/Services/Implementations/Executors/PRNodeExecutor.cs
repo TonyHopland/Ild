@@ -418,7 +418,7 @@ public sealed class PRNodeExecutor : INodeExecutor
         NodeExecutionContext ctx, IServiceProvider sp, IWorkItemManager workItems, IRemoteProvider remote, PrAutoMerge? expected, string cloneUrl, string prUrl)
         => PrAutoMergeArming.ArmAsync(remote, sp.GetService<ILoopRunStore>(), sp.GetService<IEventLogService>(),
             sp.GetService<ILogger<PRNodeExecutor>>() ?? NullLogger<PRNodeExecutor>.Instance, ctx.Run.Id, expected, cloneUrl, prUrl,
-            () => workItems.IsMergeAllowedAsync(ctx.Run.WorkItemId));
+            () => workItems.IsMergeAllowedAsync(ctx.Run.WorkItemId), ctx.CancellationToken);
 
     /// <summary>Attempts before a contended claim gives up; each re-reads the row it lost to.</summary>
     private const int QueueClaimAttempts = 5;

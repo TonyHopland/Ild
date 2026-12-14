@@ -113,6 +113,25 @@ public class PrAutoMergeStateTests
         Assert.Equal(PrUrl, reread.PrUrl);
     }
 
+    [Fact]
+    public async Task Two_disarms_of_one_armed_run_disarm_it_once_and_ask_no_one_to_cancel_what_is_already_off()
+    {
+        using var db = new TestDb();
+        var seeded = await SeedParkedRunAsync(db, PrAutoMerge.Native);
+        var remote = new Mock<IRemoteProvider>();
+        remote.SetupSequence(r => r.DisablePullRequestAutoMergeAsync(RepoUrl, "7")).ReturnsAsync(true).ReturnsAsync(false);
+        var events = new Mock<IEventLogService>();
+
+        foreach (var _ in new[] { "the save's", "the arming's" })
+            await ILD.Core.Services.Implementations.Executors.PrAutoMergeArming.DisarmAsync(
+                remote.Object, new LoopRunStore(db.Fresh()), events.Object, NullLogger.Instance, seeded.Run.Id, RepoUrl, PrUrl);
+
+        var reread = await RereadAsync(db, seeded.Run.Id);
+        Assert.Equal((PrAutoMerge.Disarmed, (string?)null), (reread.PrAutoMerge, reread.PrAutoMergeError));
+        events.Verify(e => e.AppendAsync(It.IsAny<Guid>(), EventType.PrMergeFailed, It.IsAny<string>(),
+            It.IsAny<Guid?>(), It.IsAny<Guid?>(), It.IsAny<string?>()), Times.Never);
+    }
+
     [Theory]
     [InlineData(LoopRunStatus.Running, null)]
     [InlineData(LoopRunStatus.Cancelled, HumanFeedbackReasons.PrAwaitingMerge)]

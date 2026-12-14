@@ -3,7 +3,13 @@ import { screen, fireEvent, waitFor, within } from "@testing-library/react";
 import { workItemService } from "../services/auth";
 import { WorkItemStatus, type ActorPermissions, type ChatSession, type WorkItem } from "../types";
 import { CHAT_PERMISSIONS } from "../utils/actorPermissions";
-import { deferred, emitHubEvent, openChatList, signalRHub } from "../test-support";
+import {
+  deferred,
+  emitHubEvent,
+  openChatFromList,
+  openChatList,
+  signalRHub,
+} from "../test-support";
 import {
   chatMessage,
   chatServer,
@@ -585,6 +591,47 @@ describe("chat permissions", () => {
     await waitFor(() => expect(permission("Manage runs", "Ask").checked).toBe(true));
     expect(permission("Create new work items", "Off").checked).toBe(true);
     expect(permission("Edit work items", "Allow").checked).toBe(true);
+  });
+
+  test("a chat opened while its save ends in the background shows what the save left, not the older answer of the open", async () => {
+    openChatAt(controlsAll);
+    server.chats = [...server.chats, chatSummary("b", "Bravo", { permissions: controlsAll })];
+    server.sessions.b = chatSession({ id: "b", name: "Bravo", permissions: controlsAll });
+    const save = deferred<void>();
+    chatService.updateSettings.mockImplementationOnce(async (_id, change) => {
+      await save.promise;
+      server.sessions.a = {
+        ...server.sessions.a,
+        permissions: { ...server.sessions.a.permissions!, ...change.permissions },
+      };
+    });
+    await renderChatBubble();
+    await openChatPanel();
+    await resumeChat("Alpha");
+    fireEvent.click(permission("Manage runs", "Off"));
+    await resumeChat("Bravo");
+
+    const beforeSave = server.sessions.a;
+    const opening = deferred<ChatSession>();
+    const read = chatService.getById.getMockImplementation()!;
+    let readsOfAlpha = 0;
+    chatService.getById.mockImplementation((id: string) => {
+      if (id !== "a") return read(id);
+      return ++readsOfAlpha === 1 ? opening.promise : read(id);
+    });
+    // No join of its live stream either, whose own read would cover for the open.
+    signalRHub.invoke.mockImplementation((method, id) =>
+      method === "SubscribeToChat" && id === "a"
+        ? Promise.reject(new Error("The hub is away."))
+        : Promise.resolve(),
+    );
+    await openChatFromList("Alpha");
+    save.resolve();
+    // The save's own read-back, answered while the open is still on its way.
+    await waitFor(() => expect(readsOfAlpha).toBe(2));
+    opening.resolve(beforeSave);
+
+    await waitFor(() => expect(permission("Manage runs", "Off").checked).toBe(true));
   });
 
   test("a choice waiting to be sent again stays shown when the save that carried it first fails", async () => {

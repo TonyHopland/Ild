@@ -439,6 +439,8 @@ export default function ChatWorkspace({
   // A permission or list choice made while a chat's write is in flight waits here, one change per chat,
   // and is sent once that chat's write has been read back.
   const writingSettings = useRef(new Set<string>());
+  // How many of each chat's writes have ended, so an open that overlapped one knows its answer may predate it.
+  const endedSettingsWrites = useRef(new Map<string, number>());
   const queuedSettings = useRef(new Map<string, QueuedChange>());
   const waitingItems = useRef(new Map<string, ChatListedItem>());
   const [waitingChanges, setWaitingChanges] = useState<
@@ -747,6 +749,7 @@ export default function ChatWorkspace({
       // Read back or failed: the choices this write carried stop being held, so the panel shows what the chat holds.
       if (carrier !== undefined) releaseChoices(id, carrier);
       writingSettings.current.delete(id);
+      endedSettingsWrites.current.set(id, (endedSettingsWrites.current.get(id) ?? 0) + 1);
       setSettingsBusy((busy) => {
         const next = new Set(busy);
         next.delete(id);
@@ -1092,6 +1095,7 @@ export default function ChatWorkspace({
     const visit = initial ? ++visitRef.current : beginVisit();
     openingRef.current = { chatSessionId: id, visit };
     setError(null);
+    const writesEnded = endedSettingsWrites.current.get(id) ?? 0;
     try {
       const resumed = await chatService.getById(id);
       // Another chat has been opened since, or the user has gone back to the list:
@@ -1110,6 +1114,10 @@ export default function ChatWorkspace({
       releaseRequestClaims();
       setActiveChatId(resumed.id);
       onActiveChatChangeRef.current?.(resumed.id);
+      // A write of this chat ended while it opened: its read-back found the chat not open yet and was not applied,
+      // and this answer may be older than the write. A write still on its way reads back by itself.
+      if ((endedSettingsWrites.current.get(id) ?? 0) !== writesEnded)
+        void reloadSettings(id).catch((err) => console.error(err));
       return true;
     } catch (e) {
       if (visitRef.current !== visit) return false;
