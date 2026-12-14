@@ -26,7 +26,7 @@ public static class LoopTemplateOutcome
 {
     private const string Prefix = "version ";
     private const string Edited = ", edited in the Loop Editor";
-    private const string Direct = ", changed directly (Allow)";
+    private const string Direct = ", " + DirectChange.Marker;
 
     public static string Format(int version, bool editedBeforeSave) => $"{Prefix}{version}{(editedBeforeSave ? Edited : string.Empty)}";
 

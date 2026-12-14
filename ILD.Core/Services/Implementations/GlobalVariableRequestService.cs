@@ -84,7 +84,7 @@ public sealed class GlobalVariableRequestService : IGlobalVariableRequestService
     }
 
     /// <summary>What the record of a change made without asking says it came to.</summary>
-    public const string DirectChangeOutcome = "Changed directly (Allow)";
+    public const string DirectChangeOutcome = "Changed directly (Allow)";  // ends with DirectChange.Marker
 
     private readonly record struct VariableChange(string Name, string Normalized, string Value, string Rationale);
 

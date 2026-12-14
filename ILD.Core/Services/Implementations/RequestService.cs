@@ -65,8 +65,8 @@ public sealed class RequestService : IRequestService
         return _requests.RecordApprovedAsync(approved, ct);
     }
 
-private static Request EntityOf(NewRequest request) => new()
-{
+    private static Request EntityOf(NewRequest request) => new()
+    {
         Kind = request.Kind,
         WorkItemId = request.WorkItemId,
         TargetKey = request.TargetKey,
@@ -75,8 +75,8 @@ private static Request EntityOf(NewRequest request) => new()
         RequesterKind = request.RequesterKind,
         RequesterId = request.RequesterId,
         RequesterDetail = request.RequesterDetail,
-            RunNodeId = request.RunNodeId,
-            ChatReplySequence = request.ChatReplySequence,
+        RunNodeId = request.RunNodeId,
+        ChatReplySequence = request.ChatReplySequence,
     };
 
     public Task<RequestDecision> ApproveAsync(Guid id, WorkItemActor decider, CancellationToken ct)
