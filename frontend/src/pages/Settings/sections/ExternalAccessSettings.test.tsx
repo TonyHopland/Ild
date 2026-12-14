@@ -418,7 +418,7 @@ describe("Share access with an AI", () => {
       await screen.findByText(/create refused/);
       expect(screen.getByText(/manage refused/)).toBeTruthy();
 
-      await choose("Manage runs", "Ask", 3);
+      await choose("Manage runs", "Allow", 3);
       await waitFor(() => expect(screen.queryByText(/manage refused/)).toBeNull());
       expect(screen.getByText(/create refused/)).toBeTruthy();
     });
