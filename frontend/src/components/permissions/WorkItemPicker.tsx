@@ -17,9 +17,7 @@ export function ItemTag({
   removeLabel: string;
 }) {
   return (
-    <span
-      className={`dependency-tag chat-listed-item${item.gone ? " chat-listed-gone" : ""}`}
-    >
+    <span className={`dependency-tag chat-listed-item${item.gone ? " chat-listed-gone" : ""}`}>
       <span className="chat-listed-id">{item.workItemId}</span>
       {item.gone ? (
         <span className="chat-listed-title">gone</span>
