@@ -198,4 +198,22 @@ public class TemplateSeederTests
         Assert.Single(await mgr.GetVersionsAsync(develop.Id));
         Assert.DoesNotContain(TemplateSeeder.Fingerprint((await mgr.GetLatestGraphAsync(develop.Id))!), TemplateSeeder.ShippedDevelopFingerprints);
     }
+
+    [Fact]
+    public async Task The_Develop_loop_of_the_last_release_is_one_of_the_shipped_fingerprints_and_is_upgraded()
+    {
+        using var db = new TestDb();
+        var mgr = new LoopTemplateManager(db.LoopTemplates);
+        await using var file = File.OpenRead(Path.Combine(AppContext.BaseDirectory, "Fixtures", "develop-0.30.0.json"));
+        var shipped = TemplateSeeder.ParseSeedTemplate(file, "develop-0.30.0.json");
+        await mgr.CreateLoopTemplateAsync(shipped.Name, shipped.Description,
+            new LoopTemplateGraph(Guid.Empty, shipped.Nodes, shipped.Edges), shipped.RecoveryPolicy);
+        var template = (await db.LoopTemplates.GetAllAsync()).Single();
+        Assert.Contains((await mgr.GetLatestGraphAsync(template.Id))!.Nodes, n => n.Label == "Approve PR");
+
+        await TemplateSeeder.SeedAsync(db.LoopTemplates, mgr);
+
+        Assert.Equal([1, 2], (await mgr.GetVersionsAsync(template.Id)).Select(v => v.VersionNumber).Order());
+        Assert.DoesNotContain((await mgr.GetLatestGraphAsync(template.Id))!.Nodes, n => n.Label is "Approve PR" or "HIL?");
+    }
 }

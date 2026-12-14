@@ -1,6 +1,7 @@
 using ILD.Core.Services.Interfaces;
 using ILD.Core.Services.Remote;
 using ILD.Data.Entities;
+using ILD.Data.Stores.Interfaces;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 
@@ -48,8 +49,13 @@ public sealed class RequestChangeRecorder : IHostedService
             RequestKinds.PrComment, change.WorkItemId,
             r => change.RunId is not { } runId || RequestPayloads.PrComment.Read(r.Payload).RunId == runId,
             "The run ended, so the write will not be sent.");
+        var endedPr = change.RunId is { } ended
+            ? (await scope.ServiceProvider.GetRequiredService<ILoopRunStore>().GetByIdAsync(ended))?.PrUrl
+            : null;
         await events.StaleAsync(
-            RequestKinds.Merge, change.WorkItemId, _ => true, "The run ended, so there is no pull request to merge.");
+            RequestKinds.Merge, change.WorkItemId,
+            r => change.RunId is null || (endedPr is not null && RequestPayloads.Merge.Read(r.Payload).PrUrl == endedPr),
+            "The run that held the pull request ended, so there is nothing to merge.");
     }
 
     private static bool EndsRun(WorkItemChange change) => change switch

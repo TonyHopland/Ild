@@ -371,7 +371,9 @@ public sealed class RequestTests : IDisposable
     {
         var run = Guid.NewGuid();
         var created = (await AskOpenPrAsync(run)).Request!;
-        var services = new ServiceCollection().AddSingleton<IRequestEvents>(_events).BuildServiceProvider();
+        var runs = new Mock<ILoopRunStore>();
+        runs.Setup(r => r.GetByIdAsync(run)).ReturnsAsync(new LoopRun { Id = run, WorkItemId = Item, PrUrl = "https://example.test/pr/1" });
+        var services = new ServiceCollection().AddSingleton<IRequestEvents>(_events).AddSingleton<ILoopRunStore>(runs.Object).BuildServiceProvider();
         var feed = new WorkItemChangeFeed();
         var recorder = new RequestChangeRecorder(feed, services.GetRequiredService<IServiceScopeFactory>());
         await recorder.StartAsync(Ct);
@@ -488,13 +490,16 @@ public sealed class RequestTests : IDisposable
         var run = Guid.NewGuid();
         var comment = (await AskAsync(RequestKinds.PrComment, new RequestPayloads.PrComment(run, "w1", PrQueuedWrite.Reply, "1", "x").ToJson(), RequesterKinds.Run, run)).Request!;
         var merge = await AskMergeAsync();
-        var services = new ServiceCollection().AddSingleton<IRequestEvents>(_events).BuildServiceProvider();
+        var runs = new Mock<ILoopRunStore>();
+        runs.Setup(r => r.GetByIdAsync(run)).ReturnsAsync(new LoopRun { Id = run, WorkItemId = Item, PrUrl = "https://example.test/pr/1" });
+        var services = new ServiceCollection().AddSingleton<IRequestEvents>(_events).AddSingleton<ILoopRunStore>(runs.Object).BuildServiceProvider();
         var feed = new WorkItemChangeFeed();
         var recorder = new RequestChangeRecorder(feed, services.GetRequiredService<IServiceScopeFactory>());
         await recorder.StartAsync(Ct);
 
         await feed.PublishAsync(new WorkItemChange(Item, Guid.NewGuid(), WorkItemChangeKind.Completed));
         Assert.Equal(RequestStates.Pending, (await StoredAsync(comment.Id)).State);
+        Assert.Equal(RequestStates.Pending, (await StoredAsync(merge.Id)).State);
         await feed.PublishAsync(new WorkItemChange(Item, run, WorkItemChangeKind.Failed, "boom"));
 
         Assert.Equal((RequestStates.Stale, RequestStates.Stale), ((await StoredAsync(comment.Id)).State, (await StoredAsync(merge.Id)).State));
@@ -503,7 +508,7 @@ public sealed class RequestTests : IDisposable
     // ---- merge ----
 
     private async Task<Request> AskMergeAsync(string head = "abc")
-        => (await AskAsync(RequestKinds.Merge, new RequestPayloads.Merge("https://example.test/pr/1", head, true).ToJson(), RequesterKinds.Chat, snapshot: head)).Request!;
+        => (await AskAsync(RequestKinds.Merge, new RequestPayloads.Merge("https://example.test/pr/1", head, true).ToJson(), RequesterKinds.Chat, snapshot: new RequestPayloads.MergeSnapshot(head).ToJson())).Request!;
 
     [Fact]
     public async Task Approving_a_merge_request_merges_the_pinned_commit_through_the_gate_as_the_person()

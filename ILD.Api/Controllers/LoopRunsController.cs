@@ -324,8 +324,10 @@ public class LoopRunsController : ControllerBase
         if (!Guid.TryParse(id, out var guid))
             return BadRequest(new { error = "Invalid GUID" });
 
-        var decider = WorkItemActor.Human(User.Identity?.Name ?? string.Empty);
-        return await queue.DropQueuedAsync(guid, writeId, decider)
+        if (User.Identity?.Name is not { Length: > 0 } name)
+            return Unauthorized();
+
+        return await queue.DropQueuedAsync(guid, writeId, WorkItemActor.Human(name))
             ? Ok(new { dropped = writeId })
             : NotFound(new { error = $"No queued pull-request write '{writeId}' on this run." });
     }

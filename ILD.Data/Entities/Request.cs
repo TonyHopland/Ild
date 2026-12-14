@@ -19,6 +19,7 @@ public class Request
     /// <summary>Most text an <see cref="RequestKinds.AnswerRun"/> request passes along with its output.</summary>
     public const int MaxAnswerTextLength = 8192;
 
+    /// <summary>Most text kept of what an approved request came to.</summary>
     public const int MaxOutcomeLength = 2048;
 
     /// <summary>The reason of a request its own requester replaced by asking again.</summary>

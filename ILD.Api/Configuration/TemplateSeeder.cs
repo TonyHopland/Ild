@@ -136,13 +136,17 @@ public static class TemplateSeeder
         {
             using var stream = assembly.GetManifestResourceStream(name)
                 ?? throw new InvalidOperationException($"Seed template resource '{name}' could not be opened.");
-            if (JsonNode.Parse(stream) is not JsonObject document)
-                throw new InvalidOperationException($"Seed template resource '{name}' is not a JSON object.");
-            LoopDocumentUpgrader.TryUpgrade(document);
-            var template = document.Deserialize<SeedTemplate>(SeedJsonOptions)
-                ?? throw new InvalidOperationException($"Seed template resource '{name}' could not be parsed.");
-            yield return template;
+            yield return ParseSeedTemplate(stream, name);
         }
+    }
+
+    internal static SeedTemplate ParseSeedTemplate(Stream stream, string name)
+    {
+        if (JsonNode.Parse(stream) is not JsonObject document)
+            throw new InvalidOperationException($"Seed template resource '{name}' is not a JSON object.");
+        LoopDocumentUpgrader.TryUpgrade(document);
+        return document.Deserialize<SeedTemplate>(SeedJsonOptions)
+            ?? throw new InvalidOperationException($"Seed template resource '{name}' could not be parsed.");
     }
 
     /// <summary>
@@ -150,7 +154,7 @@ public static class TemplateSeeder
     /// is upgraded first). The node and edge DTOs already match the file's field
     /// names, so they bind directly.
     /// </summary>
-    private sealed class SeedTemplate
+    internal sealed class SeedTemplate
     {
         public string Name { get; set; } = string.Empty;
         public string Description { get; set; } = string.Empty;
