@@ -70,6 +70,22 @@ public sealed class RequestService : IRequestService
         return new RequestCreateResult(created.Request);
     }
 
+    public Task<Request> RecordApprovedAsync(NewRequest request, string outcome, CancellationToken ct)
+        => _requests.RecordApprovedAsync(new Request
+        {
+            Kind = request.Kind,
+            WorkItemId = request.WorkItemId,
+            TargetKey = request.TargetKey,
+            Payload = request.Payload,
+            Snapshot = request.Snapshot,
+            RequesterKind = request.RequesterKind,
+            RequesterId = request.RequesterId,
+            RequesterDetail = request.RequesterDetail,
+            RunNodeId = request.RunNodeId,
+            ChatReplySequence = request.ChatReplySequence,
+            Outcome = outcome,
+        }, ct);
+
     public Task<RequestDecision> ApproveAsync(Guid id, WorkItemActor decider, CancellationToken ct)
         => ApproveCoreAsync(id, decider, null, null, ct);
 

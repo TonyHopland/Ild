@@ -77,12 +77,12 @@ public interface IAgentSessionResolver
     Task<string?> ReachRefusalAsync(AgentCaller caller, string workItemId);
 
     /// <summary>
-    /// The session a proposal is stamped with, required to exist: the decision is fed back to that session, so a
-    /// proposal from nowhere would have nowhere to go. The run wins over a chat, and a chat over a grant.
+    /// The session a request is stamped with, required to exist: the decision is fed back to that session, so a
+    /// request from nowhere would have nowhere to go. The run wins over a chat, and a chat over a grant.
     /// </summary>
     Task<RequesterResolution> ResolveRequesterAsync(AgentCaller caller);
 
-    Task<RequestStamp> StampAsync(AgentRequester proposer);
+    Task<RequestStamp> StampAsync(AgentRequester requester);
 
     Task<bool> RunExistsAsync(Guid runId);
 
