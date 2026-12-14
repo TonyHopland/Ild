@@ -360,9 +360,13 @@ function CreateWorkItemContent({ request }: { request: AiRequest }) {
     let active = true;
     repositoryService
       .getEvery()
-      .then((list) => active && setRepositories(list))
-      .catch(() => undefined)
-      .finally(() => active && setLoaded(true));
+      .then((list) => {
+        if (!active) return;
+        setRepositories(list);
+        setLoaded(true);
+      })
+      // Unread, nothing is claimed of the repository: not even that it is unknown.
+      .catch(() => undefined);
     return () => {
       active = false;
     };

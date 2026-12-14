@@ -164,14 +164,19 @@ describe("a merge request on the Needs you page", () => {
     expect(screen.queryAllByTestId("parked-entry")).toHaveLength(0);
   });
 
-  test("that is refused as it leaves the list says why", async () => {
+  test("that is refused after it left the list says why, once, even when asked about twice", async () => {
     const hub = fakeHub();
     routeEveryHub(signalRHook, hub);
     let pending = [merge];
+    let answer: () => void = () => {};
     stubFetch((call) => {
       if (call.path === "/api/v1/requests/m/approve") {
         pending = [];
-        return reply(409, { error: "The branch moved on, so the merge was not done." });
+        // The list is read again before the answer arrives, so the card is gone when it does.
+        return new Promise<Response>((resolve) => {
+          answer = () =>
+            resolve(reply(409, { error: "The branch moved on, so the merge was not done." }));
+        });
       }
       return call.path === "/api/v1/requests"
         ? reply(200, pending)
@@ -189,11 +194,16 @@ describe("a merge request on the Needs you page", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Approve" }));
     await waitFor(() => expect(pending).toEqual([]));
     await hub.emit("RequestDecided", {});
-
     await waitFor(() => expect(screen.queryAllByTestId("request-card")).toHaveLength(0));
-    expect((await screen.findByRole("alert")).textContent).toContain(
+    answer();
+
+    const notice = await screen.findByRole("alert");
+    expect(notice.textContent).toContain(
       "Merge the pull request: The branch moved on, so the merge was not done.",
     );
+    expect(screen.getAllByRole("alert")).toHaveLength(1);
+    fireEvent.click(within(notice).getByRole("button", { name: "Dismiss" }));
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 });
 

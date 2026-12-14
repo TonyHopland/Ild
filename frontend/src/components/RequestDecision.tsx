@@ -93,8 +93,8 @@ export default function RequestDecision({
       refusal = refusalOf(err);
       if (mountedRef.current) setApproveError(failureMessage(err));
     }
-    if (!mountedRef.current) return;
-    setApproveBusy(false);
+    // The owner is told even when the card is gone, as a decision that takes the request off its list does.
+    if (mountedRef.current) setApproveBusy(false);
     onSettled(refusal, decided);
   };
 
@@ -111,8 +111,7 @@ export default function RequestDecision({
       refusal = refusalOf(err);
       if (mountedRef.current) setRejectError(failureMessage(err));
     }
-    if (!mountedRef.current) return;
-    setRejectBusy(false);
+    if (mountedRef.current) setRejectBusy(false);
     onSettled(refusal, decided);
   };
 

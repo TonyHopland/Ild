@@ -393,7 +393,10 @@ function GrantRow({
           setHeld((prev) => listed(prev, workItemId, { title: item.title, status: item.status })),
         (err: { status?: number }) => {
           if (err?.status === 404) {
-            setHeld((prev) => listed(prev, workItemId, { title: null, status: null, gone: true }));
+            setHeld(
+              (prev) =>
+                prev && { ...prev, items: prev.items.filter((i) => i.workItemId !== workItemId) },
+            );
           }
         },
       );

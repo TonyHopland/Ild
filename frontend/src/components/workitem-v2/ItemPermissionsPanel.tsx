@@ -58,6 +58,8 @@ export default function ItemPermissionsPanel({
           "The permissions could not be read again, so what is shown may be out of date. Reload the item.";
         setError(saveError ? `${saveError} ${unread}` : unread);
       }
+      // What was chosen meanwhile builds on the choice that failed, so it is not sent either; the panel shows what the server holds.
+      if (saveError) queued.current = null;
     }
     saving.current = false;
     setPending(null);

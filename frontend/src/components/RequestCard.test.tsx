@@ -497,3 +497,20 @@ describe("a request to create a work item or control a run", () => {
     expect(within(card()).getByText("Move the work item above #wi-9")).toBeTruthy();
   });
 });
+
+describe("a request to create a work item when the repositories cannot be read", () => {
+  test("names no repository instead of calling it unknown", async () => {
+    const read = vi.spyOn(repositoryService, "getEvery").mockRejectedValue(new Error("down"));
+    renderCard(
+      makeRequest({
+        kind: "createWorkItem",
+        payload: { title: "Add a report", description: "", repositoryId: "repo-1" },
+      }),
+    );
+
+    await waitFor(() => expect(read).toHaveBeenCalled());
+    expect(within(card()).getByText("Add a report")).toBeTruthy();
+    expect(card().textContent).not.toContain("Unknown repository");
+    expect(card().textContent).not.toContain("repo-1");
+  });
+});

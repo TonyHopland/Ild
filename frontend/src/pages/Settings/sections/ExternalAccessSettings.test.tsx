@@ -318,7 +318,7 @@ describe("Share access with an AI", () => {
     await waitFor(() => expect(setPermissions).toHaveBeenLastCalledWith("g1", {}, [], ["WI-3"]));
   });
 
-  test("keeps the title of an item just added, reads again after a failed add and after a renewal, and marks a deleted item gone", async () => {
+  test("keeps the title of an item just added, reads again after a failed add, and drops a deleted item from the list", async () => {
     vi.spyOn(externalGrantService, "list").mockResolvedValue([grant()]);
     vi.spyOn(externalGrantService, "get").mockResolvedValue({
       grant: grant(),
@@ -343,7 +343,9 @@ describe("Share access with an AI", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Details" }));
     await screen.findByText("Fix the login");
-    expect(screen.getByText("gone")).toBeTruthy();
+    expect(screen.queryByText("gone")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Remove WI-9 from the list" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Remove WI-3 from the list" })).toBeTruthy();
 
     getPermissions.mockClear();
     fireEvent.change(screen.getByLabelText("Search work items to add"), {
@@ -390,6 +392,46 @@ describe("Share access with an AI", () => {
     finish({ permissions: { ...createsAndAsks, controlRuns: "allow" }, selectedWorkItemIds: [] });
     await waitFor(() => expect(setPermissions).toHaveBeenCalledTimes(2));
     expect(setPermissions).toHaveBeenLastCalledWith("g1", { controlRuns: "ask" }, [], []);
+  });
+
+  test("reads a grant's permissions again once it is renewed", async () => {
+    const later = new Date(Date.now() + 3 * 60 * 60_000).toISOString();
+    vi.spyOn(externalGrantService, "list")
+      .mockResolvedValueOnce([grant()])
+      .mockResolvedValue([grant({ expiresAt: later })]);
+    vi.spyOn(externalGrantService, "get").mockResolvedValue({
+      grant: grant(),
+      pendingRequests: [],
+      activity: [],
+    });
+    const getPermissions = vi
+      .spyOn(externalGrantService, "getPermissions")
+      .mockResolvedValueOnce({ permissions: createsAndAsks, selectedWorkItemIds: [] })
+      .mockResolvedValue({ permissions: readOnly, selectedWorkItemIds: [] });
+    vi.spyOn(externalGrantService, "renew").mockResolvedValue({
+      grant: grant({ expiresAt: later, permissions: readOnly }),
+      token: "ildg_renewed",
+    });
+    renderPage();
+    await screen.findByText("Claude Code");
+    fireEvent.click(screen.getByRole("button", { name: "Details" }));
+    await waitFor(() =>
+      expect(
+        (within(detailGroup("Control runs")).getByLabelText("Ask") as HTMLInputElement).checked,
+      ).toBe(true),
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Renew Claude Code" }));
+    const dialog = await screen.findByRole("dialog", { name: "Renew Claude Code" });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Renew and show new token" }));
+
+    await screen.findByText("ildg_renewed");
+    await waitFor(() => expect(getPermissions).toHaveBeenCalledTimes(2));
+    await waitFor(() =>
+      expect(
+        (within(detailGroup("Control runs")).getByLabelText("Off") as HTMLInputElement).checked,
+      ).toBe(true),
+    );
   });
 
   test("the permissions of a grant that is no longer live cannot be changed", async () => {

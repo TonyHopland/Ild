@@ -51,7 +51,12 @@ export default function NeedsYou() {
   const [repositoriesFailed, setRepositoriesFailed] = useState(false);
   const [repositoryId, setRepositoryId] = useState(ALL);
   // A refused decision leaves the list as the request does; what the server said stays here until dismissed.
-  const [refusals, setRefusals] = useState<{ id: string; text: string }[]>([]);
+  const [refusals, setRefusals] = useState<Record<string, string>>({});
+  const listed = new Set(
+    (Array.isArray(entries) ? entries : []).flatMap((e) =>
+      e.type === "request" ? [e.request.id] : [],
+    ),
+  );
 
   useEffect(() => {
     let active = true;
@@ -93,15 +98,19 @@ export default function NeedsYou() {
           The repositories could not be read, so the list cannot be narrowed by one.
         </p>
       )}
-      {refusals
-        .filter((r) => !shown.some((e) => e.type === "request" && e.request.id === r.id))
-        .map((r) => (
-          <p key={r.id} className="needs-you-error" role="alert">
-            {r.text}{" "}
+      {Object.entries(refusals)
+        .filter(([id]) => !listed.has(id))
+        .map(([id, text]) => (
+          <p key={id} className="needs-you-error" role="alert">
+            {text}{" "}
             <button
               type="button"
               className="btn btn-sm btn-ghost"
-              onClick={() => setRefusals((prev) => prev.filter((p) => p.id !== r.id))}
+              onClick={() =>
+                setRefusals((prev) =>
+                  Object.fromEntries(Object.entries(prev).filter(([k]) => k !== id)),
+                )
+              }
             >
               Dismiss
             </button>
@@ -125,7 +134,7 @@ export default function NeedsYou() {
                 onSettled={(refusal) => {
                   if (!refusal) return;
                   const text = `${requestKindLabel(entry.request.kind)}: ${refusal}`;
-                  setRefusals((prev) => [...prev, { id: entry.request.id, text }]);
+                  setRefusals((prev) => ({ ...prev, [entry.request.id]: text }));
                 }}
               />
             ) : (

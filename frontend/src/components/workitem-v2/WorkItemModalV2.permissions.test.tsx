@@ -170,6 +170,29 @@ describe("the Permissions panel in the work item dialog", () => {
     expect(set).toHaveBeenLastCalledWith("wi-1", { ...defaults, edit: "ask", merge: "allow" });
   });
 
+  test("a choice made while a change saves is not sent when that change fails", async () => {
+    mockServices();
+    const saving = deferred<WorkItemPermissions>();
+    const set = vi
+      .spyOn(authServices.workItemService, "setPermissions")
+      .mockReturnValueOnce(saving.promise)
+      .mockResolvedValue(defaults);
+    vi.spyOn(authServices.workItemService, "getById").mockResolvedValue(makeWorkItem(defaults));
+    renderModal(makeWorkItem(defaults));
+
+    fireEvent.click(within(group("Edit")).getByRole("radio", { name: "Allow" }));
+    fireEvent.click(within(group("Merge")).getByRole("radio", { name: "Allow" }));
+    saving.reject({ status: 500, message: "down" });
+
+    await screen.findByText(/Could not save the permissions: down/);
+    await waitFor(() =>
+      expect(
+        (within(group("Merge")).getByRole("radio", { name: "Ask" }) as HTMLInputElement).checked,
+      ).toBe(true),
+    );
+    expect(set).toHaveBeenCalledTimes(1);
+  });
+
   test("says so when the item cannot be read again after a save, instead of showing the old value", async () => {
     mockServices();
     vi.spyOn(authServices.workItemService, "setPermissions").mockResolvedValue({

@@ -66,7 +66,7 @@ export function useRequestReview({
   const { templateId: routeTemplateId } = useParams<{ templateId?: string }>();
   const [searchParams] = useSearchParams();
   // The `?request=` of the URL.
-  const requestedProposalId = searchParams.get("request");
+  const requestedRequestId = searchParams.get("request");
 
   // The proposal open as the working copy, and one asked for over unsaved
   // changes awaiting a confirm. Every reply about one is checked against these
@@ -165,7 +165,7 @@ export function useRequestReview({
   // The request in the URL is taken once the route's template is open, and then
   // dropped from the URL, so following the same link again asks again.
   useEffect(() => {
-    if (!requestedProposalId || !routeTemplateId) return;
+    if (!requestedRequestId || !routeTemplateId) return;
     // An old version open read-only is left for the latest, which a review edits.
     if (readOnlyVersion !== null) {
       const latest = editorRef.current
@@ -181,7 +181,7 @@ export function useRequestReview({
     void (async () => {
       let proposal: LoopTemplateProposal;
       try {
-        proposal = await loopTemplateProposalService.get(requestedProposalId);
+        proposal = await loopTemplateProposalService.get(requestedRequestId);
       } catch (error) {
         if (request === requestRef.current)
           editorRef.current.setErrorText(loadErrorMessage(error, "Failed to load the proposal."));
@@ -198,7 +198,7 @@ export function useRequestReview({
       else openReview({ templateId, proposal });
     })();
   }, [
-    requestedProposalId,
+    requestedRequestId,
     routeTemplateId,
     routeTemplateOpen,
     selectedTemplateId,
