@@ -59,6 +59,8 @@ public sealed class ActorPermissionsMigrationTests : IDisposable
             (actual.ActOnWorkItems, actual.CreateWorkItems, actual.ControlRuns, actual.AnswerRuns, actual.ChangeGlobalVariables, actual.ChangeLoopTemplates, actual.Scope));
 
     [Theory]
+    [InlineData(0, true, ActorPermissionState.Allow, ActorPermissionState.Ask, ActorScope.Own)]
+    [InlineData(7, false, ActorPermissionState.Off, ActorPermissionState.Ask, ActorScope.Own)]
     [InlineData(1, true, ActorPermissionState.Allow, ActorPermissionState.Ask, ActorScope.Own)]
     [InlineData(1, false, ActorPermissionState.Off, ActorPermissionState.Ask, ActorScope.Own)]
     [InlineData(2, true, ActorPermissionState.Allow, ActorPermissionState.Allow, ActorScope.Selected)]
@@ -94,7 +96,7 @@ public sealed class ActorPermissionsMigrationTests : IDisposable
     }
 
     [Fact]
-    public async Task A_schedule_keeps_acting_and_creating_and_asks_for_nothing_it_could_not_before()
+    public async Task A_schedule_keeps_acting_and_creating_and_asks_to_control_and_answer_as_the_chats_it_started_did()
     {
         await AddOldColumnsAsync();
         var schedule = new ChatSchedule
@@ -109,7 +111,7 @@ public sealed class ActorPermissionsMigrationTests : IDisposable
 
         using var ctx = _db.Fresh();
         var stored = (await ctx.ChatSchedules.AsNoTracking().SingleAsync(s => s.Id == schedule.Id, Ct)).Permissions;
-        Expect(stored, ActorPermissionState.Allow, ActorPermissionState.Allow, ActorPermissionState.Off, ActorPermissionState.Off,
+        Expect(stored, ActorPermissionState.Allow, ActorPermissionState.Allow, ActorPermissionState.Ask, ActorPermissionState.Ask,
             ActorPermissionState.Ask, ActorPermissionState.Ask, ActorScope.Own);
     }
 
