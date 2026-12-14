@@ -33,7 +33,7 @@ type RequestPayload = { requestId: string; kind: string; workItemId: string | nu
 const kind = {
   use: (target: Target) => {
     const { requests, refresh } = useRequests(target);
-    return { proposals: requests, refresh };
+    return { requests, refresh };
   },
   spyList: () => vi.spyOn(requestService, "list"),
   make: (id: string) => makeRequest({ id }),
@@ -66,12 +66,12 @@ describe("the list of requests", () => {
     await waitFor(() => expect(board.invoke).toHaveBeenCalledWith("SubscribeToWorkItems"));
     expect(list).not.toHaveBeenCalled();
     await act(async () => join.resolve());
-    await waitFor(() => expect(ids(result.current.proposals)).toEqual(["p-1"]));
+    await waitFor(() => expect(ids(result.current.requests)).toEqual(["p-1"]));
     expect(list).toHaveBeenCalledWith({ workItemId: "wi-1" });
 
     onServer = [kind.make("p-1"), kind.make("p-2")];
     await board.emit("RequestCreated", kind.itemPayload);
-    await waitFor(() => expect(ids(result.current.proposals)).toEqual(["p-1", "p-2"]));
+    await waitFor(() => expect(ids(result.current.requests)).toEqual(["p-1", "p-2"]));
 
     const rejoin = deferred<void>();
     board.invoke.mockImplementation(() => rejoin.promise);
@@ -85,7 +85,7 @@ describe("the list of requests", () => {
     await waitFor(() => expect(board.invoke).toHaveBeenCalledWith("SubscribeToWorkItems"));
     expect(list).toHaveBeenCalledTimes(readsBefore);
     await act(async () => rejoin.resolve());
-    await waitFor(() => expect(ids(result.current.proposals)).toEqual(["p-3"]));
+    await waitFor(() => expect(ids(result.current.requests)).toEqual(["p-3"]));
   });
 
   test("a join that fails reads nothing", async () => {
@@ -102,7 +102,7 @@ describe("the list of requests", () => {
     await waitFor(() => expect(board.invoke).toHaveBeenCalledWith("SubscribeToWorkItems"));
     await act(async () => {});
     expect(list).not.toHaveBeenCalled();
-    expect(result.current.proposals).toBeUndefined();
+    expect(result.current.requests).toBeUndefined();
   });
 
   test("for a chat: reads by its id once the board is joined, joins no chat group, and re-reads on a request decision", async () => {
@@ -120,13 +120,13 @@ describe("the list of requests", () => {
     await waitFor(() => expect(board.invoke).toHaveBeenCalledWith("SubscribeToWorkItems"));
     expect(list).not.toHaveBeenCalled();
     await act(async () => join.resolve());
-    await waitFor(() => expect(ids(result.current.proposals)).toEqual(["p-1"]));
+    await waitFor(() => expect(ids(result.current.requests)).toEqual(["p-1"]));
     expect(list).toHaveBeenCalledWith({ chatSessionId: "chat-1" });
     expect(chatHub.invoke).not.toHaveBeenCalledWith("SubscribeToChat", expect.anything());
 
     onServer = [kind.make("p-1"), kind.make("p-2")];
     await board.emit("RequestDecided", { ...kind.itemPayload, state: "approved" });
-    await waitFor(() => expect(ids(result.current.proposals)).toEqual(["p-1", "p-2"]));
+    await waitFor(() => expect(ids(result.current.requests)).toEqual(["p-1", "p-2"]));
   });
 
   test("a late answer to an older read never replaces a newer one", async () => {
@@ -143,9 +143,9 @@ describe("the list of requests", () => {
     await waitFor(() => expect(reads.length).toBe(2));
 
     await act(async () => reads[1].resolve([kind.make("p-new")]));
-    await waitFor(() => expect(ids(result.current.proposals)).toEqual(["p-new"]));
+    await waitFor(() => expect(ids(result.current.requests)).toEqual(["p-new"]));
     await act(async () => reads[0].resolve([kind.make("p-old")]));
-    expect(ids(result.current.proposals)).toEqual(["p-new"]);
+    expect(ids(result.current.requests)).toEqual(["p-new"]);
   });
 
   test("a late answer for the previous target is never shown for the next", async () => {
@@ -165,10 +165,10 @@ describe("the list of requests", () => {
       { initialProps: { workItemId: "wi-1" }, wrapper: WorkItemHubProvider },
     );
     rerender({ workItemId: "wi-2" });
-    await waitFor(() => expect(ids(result.current.proposals)).toEqual(["p-2"]));
+    await waitFor(() => expect(ids(result.current.requests)).toEqual(["p-2"]));
 
     await act(async () => forFirst.resolve([kind.make("p-1")]));
-    expect(ids(result.current.proposals)).toEqual(["p-2"]);
+    expect(ids(result.current.requests)).toEqual(["p-2"]);
   });
 });
 

@@ -499,7 +499,7 @@ describe("a request to create a work item or control a run", () => {
 });
 
 describe("a request to create a work item when the repositories cannot be read", () => {
-  test("names no repository instead of calling it unknown", async () => {
+  test("says the repository could not be read instead of calling it unknown", async () => {
     const read = vi.spyOn(repositoryService, "getEvery").mockRejectedValue(new Error("down"));
     renderCard(
       makeRequest({
@@ -510,7 +510,32 @@ describe("a request to create a work item when the repositories cannot be read",
 
     await waitFor(() => expect(read).toHaveBeenCalled());
     expect(within(card()).getByText("Add a report")).toBeTruthy();
+    expect(within(card()).getByText("The repository could not be read.")).toBeTruthy();
     expect(card().textContent).not.toContain("Unknown repository");
     expect(card().textContent).not.toContain("repo-1");
+  });
+});
+
+describe("a request to create a work item among cards that were handed the repositories", () => {
+  test("names the repository from the list it was given and reads nothing itself", () => {
+    const read = vi.spyOn(repositoryService, "getEvery");
+    render(
+      <MemoryRouter>
+        <RequestCard
+          request={makeRequest({
+            kind: "createWorkItem",
+            payload: { title: "Add a report", description: "", repositoryId: "repo-1" },
+          })}
+          repositories={{
+            repositories: [{ id: "repo-1", name: "ild-core" } as never],
+            loaded: true,
+            failed: false,
+          }}
+        />
+      </MemoryRouter>,
+    );
+
+    expect(within(card()).getByText("In ild-core")).toBeTruthy();
+    expect(read).not.toHaveBeenCalled();
   });
 });

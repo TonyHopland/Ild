@@ -131,6 +131,11 @@ export default function NeedsYou() {
               <RequestCard
                 key={entry.id}
                 request={entry.request}
+                repositories={{
+                  repositories,
+                  loaded: repositoriesLoaded,
+                  failed: repositoriesFailed,
+                }}
                 onSettled={(refusal) => {
                   if (!refusal) return;
                   const text = `${requestKindLabel(entry.request.kind)}: ${refusal}`;

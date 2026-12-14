@@ -3,7 +3,7 @@ import { expect, fn, spyOn, userEvent, waitFor, within } from "storybook/test";
 import RequestCard from "./RequestCard";
 import { requestService } from "../services/requests";
 import { makeRequest } from "../test-support.requests";
-import type { AiRequest } from "../types";
+import type { AiRequest, Repository } from "../types";
 
 const edit = makeRequest({
   payload: {
@@ -119,6 +119,18 @@ export const CreateWorkItem: Story = {
         rationale: "The team asked for it.",
       },
     }),
+    repositories: {
+      repositories: [{ id: "repo-1", name: "ild-core" } as Repository],
+      loaded: true,
+      failed: false,
+    },
+  },
+};
+
+export const CreateWorkItemWithRepositoriesUnread: Story = {
+  args: {
+    ...CreateWorkItem.args,
+    repositories: { repositories: [], loaded: false, failed: true },
   },
 };
 

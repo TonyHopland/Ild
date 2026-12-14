@@ -341,7 +341,41 @@ function Chips({ label, values }: { label: string; values: string[] | null | und
   );
 }
 
-function CreateWorkItemContent({ request }: { request: AiRequest }) {
+/** The repositories a card names, as read: `failed` when they could not be, so a name is never guessed. */
+export interface RepositoryLookup {
+  repositories: readonly Repository[];
+  loaded: boolean;
+  failed: boolean;
+}
+
+/** Reads the repositories for a card whose owner does not hand them in. */
+function useRepositoryLookup(enabled: boolean): RepositoryLookup {
+  const [lookup, setLookup] = useState<RepositoryLookup>({
+    repositories: [],
+    loaded: false,
+    failed: false,
+  });
+  useEffect(() => {
+    if (!enabled) return;
+    let active = true;
+    repositoryService
+      .getEvery()
+      .then((repositories) => active && setLookup({ repositories, loaded: true, failed: false }))
+      .catch(() => active && setLookup({ repositories: [], loaded: false, failed: true }));
+    return () => {
+      active = false;
+    };
+  }, [enabled]);
+  return lookup;
+}
+
+function CreateWorkItemContent({
+  request,
+  repositories: provided,
+}: {
+  request: AiRequest;
+  repositories?: RepositoryLookup;
+}) {
   const payload = request.payload as {
     title?: string;
     description?: string;
@@ -354,23 +388,8 @@ function CreateWorkItemContent({ request }: { request: AiRequest }) {
     issueUrl?: string | null;
     rationale?: string;
   };
-  const [repositories, setRepositories] = useState<Repository[]>([]);
-  const [loaded, setLoaded] = useState(false);
-  useEffect(() => {
-    let active = true;
-    repositoryService
-      .getEvery()
-      .then((list) => {
-        if (!active) return;
-        setRepositories(list);
-        setLoaded(true);
-      })
-      // Unread, nothing is claimed of the repository: not even that it is unknown.
-      .catch(() => undefined);
-    return () => {
-      active = false;
-    };
-  }, []);
+  const own = useRepositoryLookup(provided === undefined);
+  const { repositories, loaded, failed } = provided ?? own;
   const repository = payload.repositoryId
     ? repositoryName(payload.repositoryId, repositories, loaded)
     : null;
@@ -380,7 +399,11 @@ function CreateWorkItemContent({ request }: { request: AiRequest }) {
       <p>
         <strong>{payload.title}</strong>
       </p>
-      {repository && <p className="request-subject">In {repository}</p>}
+      {failed ? (
+        <p className="request-subject">The repository could not be read.</p>
+      ) : (
+        repository && <p className="request-subject">In {repository}</p>
+      )}
       {payload.description ? (
         <MarkdownRenderer content={payload.description} />
       ) : (
@@ -443,7 +466,7 @@ function ControlRunContent({ request }: { request: AiRequest }) {
 }
 
 /** The slot a request's kind fills in its card: what it asks, in the kind's own terms. */
-export function slotOf(request: AiRequest): RequestSlot {
+export function slotOf(request: AiRequest, repositories?: RepositoryLookup): RequestSlot {
   switch (request.kind) {
     case "workItemEdit":
       return { content: <EditContent request={request} /> };
@@ -487,7 +510,7 @@ export function slotOf(request: AiRequest): RequestSlot {
     case "prComment":
       return { content: <PrCommentContent request={request} /> };
     case "createWorkItem":
-      return { content: <CreateWorkItemContent request={request} /> };
+      return { content: <CreateWorkItemContent request={request} repositories={repositories} /> };
     case "controlRun":
       return { content: <ControlRunContent request={request} /> };
     default:

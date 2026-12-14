@@ -9,7 +9,7 @@ import type {
   WorkItemEditChanges,
 } from "../types";
 
-/** The proposal status names the cards show, for the request states they come from. */
+/** The status names the cards show, for the request states they come from. */
 type RequestStatusName = "Pending" | "Approved" | "Rejected" | "Stale" | "Superseded";
 
 /** What a list of requests is read for; a list needs a work item, a chat, a requesting item or `state: "pending"`. */

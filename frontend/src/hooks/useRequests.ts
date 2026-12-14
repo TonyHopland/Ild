@@ -28,6 +28,5 @@ const requests: RequestListKind<"list", AiRequest> = {
  * All are heard on the app's shared work-item hub.
  */
 export function useRequests(filter: RequestFilter) {
-  const { proposals, refresh } = useRequestList(requests, "list", JSON.stringify(filter));
-  return { requests: proposals, refresh };
+  return useRequestList(requests, "list", JSON.stringify(filter));
 }

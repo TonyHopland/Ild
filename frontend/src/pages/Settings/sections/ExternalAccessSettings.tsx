@@ -187,9 +187,9 @@ function GrantPermissionsForm({
   );
 }
 
-function ProposalSummary({ proposal }: { proposal: ExternalGrantRequest }) {
-  const to = requestLink(proposal);
-  return to ? <Link to={to}>{proposal.summary}</Link> : <span>{proposal.summary}</span>;
+function RequestSummary({ request }: { request: ExternalGrantRequest }) {
+  const to = requestLink(request);
+  return to ? <Link to={to}>{request.summary}</Link> : <span>{request.summary}</span>;
 }
 
 function GrantDetail({ detail, now }: { detail: ExternalAgentGrantDetail; now: number }) {
@@ -202,7 +202,7 @@ function GrantDetail({ detail, now }: { detail: ExternalAgentGrantDetail; now: n
         <ul className="external-grant-list">
           {detail.pendingRequests.map((p) => (
             <li key={`${p.kind}-${p.id}`}>
-              <ProposalSummary proposal={p} />
+              <RequestSummary request={p} />
               {p.rationale && <div className="settings-row-help">{p.rationale}</div>}
               <div className="settings-row-help">{formatRelativeTime(p.createdAt, now)}</div>
             </li>
