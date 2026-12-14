@@ -360,13 +360,37 @@ public class WorkItemManager : IWorkItemManager
         await _notifier.WorkItemStateChangedAsync(written.Id, written.Status, written.Status);
         if (wasAllowed && written.Ild?.Permissions?.Merge == RemoteWorkItemPermissionState.Ask)
             await DisarmAutoMergeAsync(workItemId);
+        else if (!wasAllowed && written.Ild?.Permissions?.Merge == RemoteWorkItemPermissionState.Allow)
+            await ArmAutoMergeAsync(workItemId);
         return written.Ild?.Permissions;
+    }
+
+    /// <summary>
+    /// Merge went from Ask to Allow while the run waits on its pull request: the merge the node arms when it opens the pull
+    /// request is armed now, unless one is armed or already tried.
+    /// </summary>
+    private async Task ArmAutoMergeAsync(string workItemId)
+    {
+        var run = await _loopRunStore.GetActiveByWorkItemAsync(workItemId);
+        if (run is not { Status: LoopRunStatus.WaitingHuman, IsHalted: false, PrUrl: { Length: > 0 } prUrl, RepositoryId: { } repositoryId }
+            || run.HumanFeedbackReason != HumanFeedbackReasons.PrAwaitingMerge || _remoteProvider is null)
+            return;
+
+        if (run.PrAutoMerge == PrAutoMerge.Native)
+        {
+            await _loopRunStore.TrySetPrAutoMergeAsync(run.Id, PrAutoMerge.Native, PrAutoMerge.Native);
+            return;
+        }
+        if (run.PrAutoMerge is not (null or PrAutoMerge.Disarmed) || await _providerStore.GetRepositoryByIdAsync(repositoryId) is not { } repo)
+            return;
+
+        await PrAutoMergeArming.ArmAsync(_remoteProvider, _loopRunStore, _logger, run.Id, run.PrAutoMerge, repo.CloneUrl, prUrl);
     }
 
     /// <summary>
     /// Merge went from Allow to Ask: cancel the auto-merge the provider holds for the item's run, so it does not merge
     /// what a person now has to decide. ILD's own pending merge needs nothing, the heartbeat reads the permission live.
-    /// A cancel the provider refuses is left for a person, who is asked in the run's event log.
+    /// A cancel the provider refuses is left for a person, who is asked in the run's event log and on the work item.
     /// </summary>
     private async Task DisarmAutoMergeAsync(string workItemId)
     {
@@ -389,6 +413,7 @@ public class WorkItemManager : IWorkItemManager
         }
 
         _logger.LogWarning("The provider did not cancel the auto-merge of {PrUrl} on work item {WorkItemId}", prUrl, workItemId);
+        await _loopRunStore.TrySetPrAutoMergeAsync(run.Id, PrAutoMerge.Native, PrAutoMerge.Native, "The provider did not cancel it.");
         await _eventLog.TryAppendAsync(run.Id, EventType.PrMergeFailed,
             $"Merge is now Ask, but ILD could not cancel the auto-merge on {prUrl}. Please cancel it at the provider.", _logger);
     }
