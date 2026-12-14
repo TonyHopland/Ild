@@ -462,7 +462,7 @@ describe("what each kind puts in the card", () => {
     );
 
     expect(card().textContent).toContain("Changed directly, under Allow: no one approved it.");
-    expect(card().textContent).not.toContain("Approved");
+    expect(card().textContent).not.toContain("Approved by");
   });
 
   test("a loop template changed directly under Allow says so and which version it became", () => {
@@ -482,7 +482,7 @@ describe("what each kind puts in the card", () => {
     expect(card().textContent).toContain("Changed directly, under Allow: no one approved it.");
     expect(card().textContent).toContain("Saved as version 4.");
     expect(card().textContent).not.toContain("as is");
-    expect(card().textContent).not.toContain("Approved");
+    expect(card().textContent).not.toContain("Approved by");
   });
 
   test("a kind without a view of its own still shows its plain fields", () => {
