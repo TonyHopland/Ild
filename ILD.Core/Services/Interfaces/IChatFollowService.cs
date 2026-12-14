@@ -26,7 +26,7 @@ public sealed record ChatFollowResult(ChatFollowOutcome Outcome, string? Error =
 /// </summary>
 public interface IChatFollowService
 {
-    Task<IReadOnlyList<ChatControlledItemView>> ListAsync(Guid chatSessionId, CancellationToken ct = default);
+    Task<IReadOnlyList<ChatItemView>> ListAsync(Guid chatSessionId, CancellationToken ct = default);
 
     Task<ChatFollowResult> FollowAsync(Guid chatSessionId, string workItemId, CancellationToken ct = default);
 

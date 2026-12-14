@@ -196,7 +196,7 @@ public sealed class ChatControlTests : IDisposable
         await _db.Context.SaveChangesAsync(Ct);
         var svc = NewService();
 
-        var items = (await svc.GetByIdAsync("alice", id, Ct))!.ControlledItems!;
+        var items = (await svc.GetByIdAsync("alice", id, Ct))!.SelectedItems!;
         Assert.Equal(("WI-1", "Title WI-1", false), (items[0].WorkItemId, items[0].Title, items[0].Gone));
         Assert.Equal(("WI-404", null, true), (items[1].WorkItemId, items[1].Title, items[1].Gone));
 
@@ -212,7 +212,7 @@ public sealed class ChatControlTests : IDisposable
         var id = await StartAsync(With(p => p.Scope = ActorScope.Selected), ["WI-1"]);
         Exception failure = timesOut ? new TaskCanceledException("timed out") : new HttpRequestException("down");
 
-        var item = Assert.Single((await NewService(readFails: failure).GetByIdAsync("alice", id, Ct))!.ControlledItems!);
+        var item = Assert.Single((await NewService(readFails: failure).GetByIdAsync("alice", id, Ct))!.SelectedItems!);
 
         Assert.Equal(("WI-1", null, false), (item.WorkItemId, item.Title, item.Gone));
     }

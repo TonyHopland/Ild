@@ -309,7 +309,7 @@ public class ExternalAgentGrantTests(ExternalAgentGrantTests.Host host) : IClass
         var proposalId = (await ReadAsync(proposed)).GetProperty("id").GetString()!;
 
         var detail = await ReadAsync(await host.Operator.GetAsync($"/api/v1/external-grants/{grant.Id}", Ct));
-        var pending = Assert.Single(detail.GetProperty("pendingProposals").EnumerateArray());
+        var pending = Assert.Single(detail.GetProperty("pendingRequests").EnumerateArray());
         Assert.Equal("workItemEdit", pending.GetProperty("kind").GetString());
         Assert.Equal(item, pending.GetProperty("target").GetString());
 
@@ -318,7 +318,7 @@ public class ExternalAgentGrantTests(ExternalAgentGrantTests.Host host) : IClass
 
         Assert.Equal(HttpStatusCode.OK, approved.StatusCode);
         var after = await ReadAsync(await host.Operator.GetAsync($"/api/v1/external-grants/{grant.Id}", Ct));
-        Assert.Empty(after.GetProperty("pendingProposals").EnumerateArray());
+        Assert.Empty(after.GetProperty("pendingRequests").EnumerateArray());
         var changed = await ReadAsync(await host.Operator.GetAsync($"/api/v1/workitems/{item}", Ct));
         Assert.Equal("better description", changed.GetProperty("description").GetString());
     }
@@ -349,7 +349,7 @@ public class ExternalAgentGrantTests(ExternalAgentGrantTests.Host host) : IClass
 
         var detail = await ReadAsync(await host.Operator.GetAsync($"/api/v1/external-grants/{grant.Id}", Ct));
 
-        var proposals = detail.GetProperty("pendingProposals").EnumerateArray().ToDictionary(p => p.GetProperty("kind").GetString()!);
+        var proposals = detail.GetProperty("pendingRequests").EnumerateArray().ToDictionary(p => p.GetProperty("kind").GetString()!);
         Assert.Equal(templateId.ToString(), proposals["loopTemplate"].GetProperty("target").GetString());
         Assert.Equal(item, proposals["merge"].GetProperty("target").GetString());
     }
@@ -369,7 +369,7 @@ public class ExternalAgentGrantTests(ExternalAgentGrantTests.Host host) : IClass
         Assert.Single(own.EnumerateArray());
         Assert.Empty(others.EnumerateArray());
         var detail = await ReadAsync(await host.Operator.GetAsync($"/api/v1/external-grants/{grant.Id}", Ct));
-        Assert.Equal("globalVariable", Assert.Single(detail.GetProperty("pendingProposals").EnumerateArray()).GetProperty("kind").GetString());
+        Assert.Equal("globalVariable", Assert.Single(detail.GetProperty("pendingRequests").EnumerateArray()).GetProperty("kind").GetString());
     }
 
     [Fact]
@@ -1043,7 +1043,7 @@ public class ExternalAgentGrantTests(ExternalAgentGrantTests.Host host) : IClass
         (await host.Operator.DeleteAsync($"/api/v1/workitems/{item}", Ct)).EnsureSuccessStatusCode();
 
         var detail = await ReadAsync(await host.Operator.GetAsync($"/api/v1/external-grants/{grant.Id}", Ct));
-        Assert.Empty(detail.GetProperty("pendingProposals").EnumerateArray());
+        Assert.Empty(detail.GetProperty("pendingRequests").EnumerateArray());
     }
 
     [Fact]

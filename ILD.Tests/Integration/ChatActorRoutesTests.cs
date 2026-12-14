@@ -67,7 +67,7 @@ public class ChatActorRoutesTests(ChatActorRoutesTests.Host host) : IClassFixtur
         return permissions;
     }
 
-    private async Task<Guid> SeedChatAsync(ActorScope reach, string? name = "Release chat", params string[] controlled)
+    private async Task<Guid> SeedChatAsync(ActorScope reach, string? name = "Release chat", params string[] selected)
     {
         using var scope = host.Factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
@@ -77,7 +77,7 @@ public class ChatActorRoutesTests(ChatActorRoutesTests.Host host) : IClassFixtur
             ToolAllowlistCsv = "ild", ScratchPath = "/tmp/ild-test-chat-control", CreatedAt = DateTime.UtcNow, Permissions = Permitting(reach),
         };
         db.ChatSessions.Add(chat);
-        foreach (var item in controlled)
+        foreach (var item in selected)
             db.ActorSelectedWorkItems.Add(new ActorSelectedWorkItem { Id = Guid.NewGuid(), ChatSessionId = chat.Id, WorkItemId = item, AddedAt = DateTime.UtcNow });
         await db.SaveChangesAsync(Ct);
         return chat.Id;

@@ -64,7 +64,7 @@ public class ChatController : ControllerBase
         try
         {
             var session = await _chat.StartAsync(
-                userId, providerId, request.Tools, (request.Permissions ?? new ActorPermissionsPatch()).AppliedTo(ActorPermissions.ForNewChat()), request.ControlledWorkItemIds, ct);
+                userId, providerId, request.Tools, (request.Permissions ?? new ActorPermissionsPatch()).AppliedTo(ActorPermissions.ForNewChat()), request.SelectedWorkItemIds, ct);
             return Ok(session with { Preparing = _preparations.IsPreparing(session.Id), PreparationError = _preparations.FailureOf(session.Id) });
         }
         catch (InvalidOperationException ex)
@@ -295,7 +295,7 @@ public sealed class StartChatRequest
     public ActorPermissionsPatch? Permissions { get; set; }
 
     /// <summary>The work items to put on the chat's selected list.</summary>
-    public string[]? ControlledWorkItemIds { get; set; }
+    public string[]? SelectedWorkItemIds { get; set; }
 }
 
 public sealed class UpdateChatSettingsRequest

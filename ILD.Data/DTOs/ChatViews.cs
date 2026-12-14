@@ -15,7 +15,7 @@ public sealed record ChatMessageView(
 /// One work item on a chat's selected list, with what the picker shows of it; <paramref name="Gone"/>
 /// when the work item no longer exists, in which case the title and status are null.
 /// </summary>
-public sealed record ChatControlledItemView(string WorkItemId, string? Title, string? Status, bool Gone);
+public sealed record ChatItemView(string WorkItemId, string? Title, string? Status, bool Gone);
 
 /// <summary>A change to a chat's settings, shown as a line in its transcript.</summary>
 public sealed record ChatSettingChangeView(Guid Id, string Setting, string OldValue, string NewValue, DateTime At);
@@ -37,9 +37,9 @@ public sealed record ChatSessionView(
     Guid? ActiveTurnId = null,
     bool Preparing = false,
     string? PreparationError = null,
-    IReadOnlyList<ChatControlledItemView>? ControlledItems = null,
+    IReadOnlyList<ChatItemView>? SelectedItems = null,
     IReadOnlyList<ChatSettingChangeView>? SettingChanges = null,
-    IReadOnlyList<ChatControlledItemView>? FollowedItems = null,
+    IReadOnlyList<ChatItemView>? FollowedItems = null,
     ActorPermissions? Permissions = null);
 
 /// <summary>

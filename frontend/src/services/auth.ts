@@ -1003,13 +1003,13 @@ export const chatService = {
     aiProviderId: string,
     tools: string[],
     permissions?: ActorPermissions,
-    controlledWorkItemIds?: string[],
+    selectedWorkItemIds?: string[],
   ): Promise<ChatSession> => {
     return api.post<ChatSession>("/chat", {
       aiProviderId,
       tools,
       permissions,
-      controlledWorkItemIds,
+      selectedWorkItemIds,
     });
   },
 

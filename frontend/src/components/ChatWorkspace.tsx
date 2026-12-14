@@ -8,7 +8,7 @@ import type {
   ChatSession,
   ChatSettingChange,
   ActorPermissions,
-  ChatControlledItem,
+  ChatListedItem,
   ChatMessageAppendedPayload,
   ChatTurnProgressPayload,
   ChatTurnStartedPayload,
@@ -391,7 +391,7 @@ export default function ChatWorkspace({
   const [providerId, setProviderId] = useState("");
   const [tools, setTools] = useState<Set<string>>(DEFAULT_TOOLS);
   const [startPermissions, setStartPermissions] = useState<ActorPermissions>(CHAT_PERMISSIONS);
-  const [startItems, setStartItems] = useState<ChatControlledItem[]>([]);
+  const [startItems, setStartItems] = useState<ChatListedItem[]>([]);
   const [settingsError, setSettingsError] = useState<string | null>(null);
   const [settingsBusy, setSettingsBusy] = useState<ReadonlySet<string>>(() => new Set());
   const [error, setError] = useState<string | null>(null);
@@ -502,7 +502,7 @@ export default function ChatWorkspace({
             ...prev,
             tools: view.tools,
             permissions: view.permissions,
-            controlledItems: view.controlledItems,
+            selectedItems: view.selectedItems,
             followedItems: view.followedItems,
             settingChanges: view.settingChanges,
           }
@@ -1112,7 +1112,7 @@ export default function ChatWorkspace({
           disabled={settingsBusy.has(session.id)}
           tools={new Set(session.tools)}
           permissions={session.permissions ?? CHAT_PERMISSIONS}
-          items={session.controlledItems ?? []}
+          items={session.selectedItems ?? []}
           onToggleTool={(key) =>
             void changeSettings({ tools: Array.from(toggledTools(new Set(session.tools), key)) })
           }

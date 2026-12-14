@@ -138,7 +138,7 @@ describe("chat permissions", () => {
   });
 
   test("the picker searches by id or title one page at a time, and picking adds the item to the list", async () => {
-    openChatAt(controlsSelected, { controlledItems: [] });
+    openChatAt(controlsSelected, { selectedItems: [] });
     const getPage = vi
       .spyOn(workItemService, "getPage")
       .mockResolvedValue({ items: [workItem("WI-7", "Fix login")], total: 1 });
@@ -150,7 +150,7 @@ describe("chat permissions", () => {
     chatService.updateSettings.mockImplementation(() => {
       server.sessions.a = {
         ...server.sessions.a,
-        controlledItems: [{ workItemId: "WI-7", title: "Fix login", status: "Ready", gone: false }],
+        selectedItems: [{ workItemId: "WI-7", title: "Fix login", status: "Ready", gone: false }],
       };
       return Promise.resolve();
     });
@@ -175,7 +175,7 @@ describe("chat permissions", () => {
 
   test("listed items show id, title and status, and an item that is gone is shown as gone and can be removed", async () => {
     openChatAt(controlsSelected, {
-      controlledItems: [
+      selectedItems: [
         { workItemId: "WI-1", title: "Fix login", status: "Ready", gone: false },
         { workItemId: "WI-9", title: null, status: null, gone: true },
       ],

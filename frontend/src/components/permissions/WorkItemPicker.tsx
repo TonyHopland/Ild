@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { workItemService } from "../../services/auth";
-import type { ChatControlledItem, WorkItem } from "../../types";
+import type { ChatListedItem, WorkItem } from "../../types";
 
 const SEARCH_DEBOUNCE_MS = 250;
 const SEARCH_TAKE = 20;
@@ -11,22 +11,22 @@ export function ItemTag({
   onRemove,
   removeLabel,
 }: {
-  item: ChatControlledItem;
+  item: ChatListedItem;
   disabled: boolean;
   onRemove: (workItemId: string) => void;
   removeLabel: string;
 }) {
   return (
     <span
-      className={`dependency-tag chat-controlled-item${item.gone ? " chat-controlled-gone" : ""}`}
+      className={`dependency-tag chat-listed-item${item.gone ? " chat-listed-gone" : ""}`}
     >
-      <span className="chat-controlled-id">{item.workItemId}</span>
+      <span className="chat-listed-id">{item.workItemId}</span>
       {item.gone ? (
-        <span className="chat-controlled-title">gone</span>
+        <span className="chat-listed-title">gone</span>
       ) : (
         <>
-          {item.title && <span className="chat-controlled-title">{item.title}</span>}
-          {item.status && <span className="chat-controlled-status">{item.status}</span>}
+          {item.title && <span className="chat-listed-title">{item.title}</span>}
+          {item.status && <span className="chat-listed-status">{item.status}</span>}
         </>
       )}
       <button
@@ -132,7 +132,7 @@ export function WorkItemPicker({
 }
 
 /** The selected list with the picked work item on it, once. */
-export const addedItem = (items: ChatControlledItem[], item: WorkItem): ChatControlledItem[] =>
+export const addedItem = (items: ChatListedItem[], item: WorkItem): ChatListedItem[] =>
   items.some((i) => i.workItemId === item.id)
     ? items
     : [...items, { workItemId: item.id, title: item.title, status: item.status, gone: false }];

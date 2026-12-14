@@ -2,7 +2,7 @@
 
 Manual checks to run on the `feature/permissions` branch before it is merged to main. The model is in [ADR-0047](adr/0047-work-item-and-actor-permissions-are-ask-or-allow.md), [ADR-0048](adr/0048-every-ask-is-one-request.md), [ADR-0049](adr/0049-the-ild-block-carries-item-facts-in-the-workitem-server-contract.md) and [ADR-0050](adr/0050-chats-and-grants-share-one-actor-model-and-the-agent-is-told-its-permissions.md); the words are in [CONTEXT.md](../CONTEXT.md) under **Permission**, **Request**, **Scope** and **Chat permissions**.
 
-The automated suites run on SQLite. Nothing in them has run the migrations on PostgreSQL, so part 3 is the only check of them and must be done first, on a copy of a main database.
+The automated suites run on SQLite. Nothing in them has run the migrations on PostgreSQL, so part 4 is the only check of them and must be done first, on a copy of a main database.
 
 How to read a check: **Do** is the action, **Expect** is what must happen. "Request" means a row on the **Needs you** page that you can approve or reject; the agent is told the outcome.
 

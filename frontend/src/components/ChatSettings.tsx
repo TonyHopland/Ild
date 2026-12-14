@@ -1,4 +1,4 @@
-import type { ActorPermissions, ChatControlledItem, WorkItem } from "../types";
+import type { ActorPermissions, ChatListedItem, WorkItem } from "../types";
 import ActorPermissionsPanel from "./permissions/ActorPermissionsPanel";
 import { ItemTag, WorkItemPicker } from "./permissions/WorkItemPicker";
 
@@ -45,7 +45,7 @@ export default function ChatSettings({
 }: {
   tools: ReadonlySet<string>;
   permissions: ActorPermissions;
-  items: ChatControlledItem[];
+  items: ChatListedItem[];
   disabled?: boolean;
   /** An open chat: a permission or list change holds at once, a tool change from the next message. */
   midChat: boolean;
@@ -54,7 +54,7 @@ export default function ChatSettings({
   onAdd: (item: WorkItem) => void;
   onRemove: (workItemId: string) => void;
   /** The work items this chat follows (an open chat only). */
-  followed?: ChatControlledItem[];
+  followed?: ChatListedItem[];
   onFollow?: (item: WorkItem) => void;
   onStopFollowing?: (workItemId: string) => void;
 }) {
