@@ -449,6 +449,17 @@ public sealed class RequestTests : IDisposable
     }
 
     [Fact]
+    public async Task The_Action_tab_approve_of_the_open_pr_ask_hands_the_run_what_was_typed()
+    {
+        var parked = await ParkedOnTheAskAsync();
+        _manager.Setup(m => m.SubmitHumanFeedbackAnswerAsync(Item, parked.Run, parked.Visit, "OnSuccess", "use a squash", It.IsAny<WorkItemActor?>())).ReturnsAsync(true);
+
+        Assert.IsType<OkResult>(await ActionTab().HumanFeedbackInput(Item, new HumanFeedbackInputRequest { RunId = parked.Run, Input = "use a squash" }));
+
+        _manager.Verify(m => m.SubmitHumanFeedbackAnswerAsync(Item, parked.Run, parked.Visit, "OnSuccess", "use a squash", It.IsAny<WorkItemActor?>()), Times.Once);
+    }
+
+    [Fact]
     public async Task The_Action_tab_answers_the_node_the_run_is_parked_on_with_what_was_typed_and_leaves_an_old_open_pr_request_alone()
     {
         var parked = await ParkedOnTheAskAsync();

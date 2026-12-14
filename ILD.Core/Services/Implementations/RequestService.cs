@@ -71,10 +71,13 @@ public sealed class RequestService : IRequestService
     }
 
     public Task<RequestDecision> ApproveAsync(Guid id, WorkItemActor decider, CancellationToken ct)
-        => ApproveAsync(id, decider, null, ct);
+        => ApproveCoreAsync(id, decider, null, null, ct);
+
+    public Task<RequestDecision> ApproveAsync(Guid id, WorkItemActor decider, string? input, CancellationToken ct)
+        => ApproveCoreAsync(id, decider, null, input, ct);
 
     /// <param name="releasedBy">What a released pull-request write says it was released by, when not a person's approval.</param>
-    private async Task<RequestDecision> ApproveAsync(Guid id, WorkItemActor decider, string? releasedBy, CancellationToken ct)
+    private async Task<RequestDecision> ApproveCoreAsync(Guid id, WorkItemActor decider, string? releasedBy, string? input, CancellationToken ct)
     {
         if (decider.Kind != RemoteWorkItemActorKind.Human)
             return new(RequestDecisionOutcome.NotHuman, await _requests.GetAsync(id, ct));
@@ -91,7 +94,7 @@ public sealed class RequestService : IRequestService
         Applied applied;
         try
         {
-            applied = await ApplyAsync(request, decider, releasedBy);
+            applied = await ApplyAsync(request, decider, releasedBy, input);
         }
         catch
         {
@@ -173,12 +176,12 @@ public sealed class RequestService : IRequestService
             .FirstOrDefault(r => r.RunNodeId == visit.Id);
     }
 
-    private async Task<Applied> ApplyAsync(Request request, WorkItemActor decider, string? releasedBy)
+    private async Task<Applied> ApplyAsync(Request request, WorkItemActor decider, string? releasedBy, string? input)
         => request.Kind switch
         {
             RequestKinds.PrComment => await ReleasePrCommentAsync(request, releasedBy),
             RequestKinds.IssueComment => await PostIssueCommentAsync(request),
-            RequestKinds.OpenPr => await ContinueOpenPrAsync(request, decider),
+            RequestKinds.OpenPr => await ContinueOpenPrAsync(request, decider, input),
             RequestKinds.Merge => await MergeAsync(request, decider),
             RequestKinds.AnswerRun => await AnswerRunAsync(request),
             RequestKinds.GlobalVariable => await ChangeGlobalVariableAsync(request),
@@ -203,14 +206,14 @@ public sealed class RequestService : IRequestService
     }
 
     /// <summary>Delivers the yes to the visit of the PR node that asked; once the run has left that ask, nothing is sent.</summary>
-    private async Task<Applied> ContinueOpenPrAsync(Request request, WorkItemActor decider)
+    private async Task<Applied> ContinueOpenPrAsync(Request request, WorkItemActor decider, string? input)
     {
         if (request.WorkItemId is null || request.RunNodeId is not { } visit)
             return new(LeftTheAsk);
         try
         {
             return await _workItems.SubmitHumanFeedbackAnswerAsync(
-                    request.WorkItemId, request.RequesterId, visit, nameof(EdgeType.OnSuccess), string.Empty, decider)
+                    request.WorkItemId, request.RequesterId, visit, nameof(EdgeType.OnSuccess), input ?? string.Empty, decider)
                 ? new(null)
                 : new("The work item no longer exists.");
         }
@@ -517,7 +520,7 @@ public sealed class RequestService : IRequestService
     {
         foreach (var request in await _requests.ListAsync(
                      new RequestQuery(workItemId, State: RequestStates.Pending, Kind: RequestKinds.PrComment), ct))
-            await ApproveAsync(request.Id, decider, ReleasedByAllowOutcome, ct);
+            await ApproveCoreAsync(request.Id, decider, ReleasedByAllowOutcome, null, ct);
     }
 
     /// <summary>Best-effort: an event log that will not take the record costs the record, not the decision it describes. The failure is logged.</summary>

@@ -19,6 +19,9 @@ public interface IRequestService
     /// </summary>
     Task<RequestDecision> ApproveAsync(Guid id, WorkItemActor decider, CancellationToken ct);
 
+    /// <summary>As above, handing the run what the person typed with the yes when the request is a run's ask to open a pull request.</summary>
+    Task<RequestDecision> ApproveAsync(Guid id, WorkItemActor decider, string? input, CancellationToken ct);
+
     Task<RequestDecision> RejectAsync(Guid id, string? reason, WorkItemActor decider, CancellationToken ct);
 
     /// <summary>The requester takes back its own pending request.</summary>
