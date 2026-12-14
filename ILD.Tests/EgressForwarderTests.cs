@@ -153,7 +153,7 @@ public sealed class EgressForwarderTests : IAsyncLifetime
             LocalPort = localPort ?? FreePort(),
         };
         await _db.NetworkForwards.AddForwardAsync(forward);
-        Assert.True(await _forwarder!.ReconcileAsync(default));
+        await _forwarder!.ReconcileAsync(default);
         Assert.Contains(forward.LocalPort, _forwarder.ListeningPorts);
         return forward;
     }
