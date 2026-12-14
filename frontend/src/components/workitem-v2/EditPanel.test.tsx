@@ -313,14 +313,14 @@ describe("EditPanel permissions on a new item", () => {
     merge: "ask",
     prComments: "ask",
     issueComments: "ask",
-    edit: "ask",
+    createWorkItems: "ask",
   } as const;
   const loose = {
     openPr: "allow",
     merge: "allow",
     prComments: "allow",
     issueComments: "allow",
-    edit: "allow",
+    createWorkItems: "allow",
   } as const;
 
   function detailWithDefaults(): WorkItemDetail {
@@ -362,7 +362,7 @@ describe("EditPanel permissions on a new item", () => {
 
     fireEvent.change(screen.getByLabelText("Repository"), { target: { value: "repo-b" } });
     expect(checked("Open PR", "Allow")).toBe(true);
-    expect(checked("Edit", "Allow")).toBe(true);
+    expect(checked("Create follow-up work items", "Allow")).toBe(true);
   });
 
   test("keeps a value the person changed when the repository changes", () => {
@@ -371,17 +371,17 @@ describe("EditPanel permissions on a new item", () => {
     );
     fireEvent.change(screen.getByLabelText("Repository"), { target: { value: "repo-a" } });
     fireEvent.click(
-      within(screen.getByRole("radiogroup", { name: "Merge" })).getByRole("radio", {
+      within(screen.getByRole("radiogroup", { name: "Merge PR" })).getByRole("radio", {
         name: "Allow",
       }),
     );
 
     fireEvent.change(screen.getByLabelText("Repository"), { target: { value: "repo-b" } });
 
-    expect(checked("Merge", "Allow")).toBe(true);
+    expect(checked("Merge PR", "Allow")).toBe(true);
     // Only the Merge toggle was the person's; the rest follow the repository chosen last.
     expect(checked("Open PR", "Allow")).toBe(true);
-    expect(checked("Edit", "Allow")).toBe(true);
+    expect(checked("Create follow-up work items", "Allow")).toBe(true);
   });
 
   test("sends the newly chosen repository's defaults under what was changed after a switch", async () => {
@@ -399,15 +399,18 @@ describe("EditPanel permissions on a new item", () => {
     fireEvent.change(screen.getByLabelText("Title"), { target: { value: "New" } });
     fireEvent.change(screen.getByLabelText("Repository"), { target: { value: "repo-a" } });
     fireEvent.click(
-      within(screen.getByRole("radiogroup", { name: "Merge" })).getByRole("radio", {
+      within(screen.getByRole("radiogroup", { name: "Merge PR" })).getByRole("radio", {
         name: "Allow",
       }),
     );
     fireEvent.change(screen.getByLabelText("Repository"), { target: { value: "repo-b" } });
     fireEvent.click(
-      within(screen.getByRole("radiogroup", { name: "Edit" })).getByRole("radio", {
-        name: "Ask",
-      }),
+      within(screen.getByRole("radiogroup", { name: "Create follow-up work items" })).getByRole(
+        "radio",
+        {
+          name: "Ask",
+        },
+      ),
     );
 
     await act(async () => {
@@ -415,7 +418,9 @@ describe("EditPanel permissions on a new item", () => {
     });
 
     await waitFor(() => expect(onDone).toHaveBeenCalled());
-    expect(create.mock.calls[0][0]).toMatchObject({ permissions: { ...loose, edit: "ask" } });
+    expect(create.mock.calls[0][0]).toMatchObject({
+      permissions: { ...loose, createWorkItems: "ask" },
+    });
   });
 
   test("its values go in the create request", async () => {
@@ -433,7 +438,7 @@ describe("EditPanel permissions on a new item", () => {
     fireEvent.change(screen.getByLabelText("Title"), { target: { value: "New" } });
     fireEvent.change(screen.getByLabelText("Repository"), { target: { value: "repo-a" } });
     fireEvent.click(
-      within(screen.getByRole("radiogroup", { name: "Merge" })).getByRole("radio", {
+      within(screen.getByRole("radiogroup", { name: "Merge PR" })).getByRole("radio", {
         name: "Allow",
       }),
     );

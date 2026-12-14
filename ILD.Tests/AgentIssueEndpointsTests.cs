@@ -180,6 +180,7 @@ public sealed class AgentIssueEndpointsTests : IDisposable
             Id = Guid.NewGuid(), Name = "ext", TokenHash = "h", CreatedBy = "ada", CreatedAt = DateTime.UtcNow,
             ExpiresAt = DateTime.UtcNow.AddDays(1), Permissions = AgentSessions.FullGrant(),
         };
+        grant.Permissions.ManageRuns = ActorPermissionState.Ask;
         _db.Context.ExternalAgentGrants.Add(grant);
         await _db.Context.SaveChangesAsync(Ct);
         var id = await MakeItemAsync(Issue);

@@ -12,7 +12,7 @@ public class WorkItemPermissions
     public WorkItemPermissionState Merge { get; set; } = WorkItemPermissionState.Ask;
     public WorkItemPermissionState PrComments { get; set; } = WorkItemPermissionState.Allow;
     public WorkItemPermissionState IssueComments { get; set; } = WorkItemPermissionState.Ask;
-    public WorkItemPermissionState Edit { get; set; } = WorkItemPermissionState.Ask;
+    public WorkItemPermissionState CreateWorkItems { get; set; } = WorkItemPermissionState.Allow;
 
     /// <summary>The defaults of a repository nobody changed, and of an item with no repository.</summary>
     public static WorkItemPermissions Defaults() => new();

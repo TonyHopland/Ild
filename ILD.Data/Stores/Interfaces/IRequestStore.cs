@@ -15,12 +15,6 @@ public interface IRequestStore
     /// </summary>
     Task<RequestCreation> CreateAsync(Request request, CancellationToken ct);
 
-    /// <summary>
-    /// Stores a request that is already approved, for a change an actor's Allow let it make directly, so a person can see
-    /// afterwards who changed what and why. It is not pending: it counts toward no limit and supersedes nothing.
-    /// </summary>
-    Task<Request> RecordApprovedAsync(Request request, CancellationToken ct);
-
     Task<Request?> GetAsync(Guid id, CancellationToken ct);
 
     /// <summary>

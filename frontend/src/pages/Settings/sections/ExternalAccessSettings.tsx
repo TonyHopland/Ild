@@ -9,9 +9,12 @@ import { addedItem } from "../../../components/permissions/WorkItemPicker";
 import {
   actorDetails,
   actorSummary,
+  changedActorParts,
   GRANT_PERMISSIONS,
   GRANT_PRESETS,
+  mergedListChange,
   sameActorPermissions,
+  type ListChange,
 } from "../../../utils/actorPermissions";
 import type {
   ActorPermissions,
@@ -328,30 +331,17 @@ function listed(
   );
 }
 
-/** Only the permissions that differ, so a change never overwrites what someone else changed meanwhile. */
-function changedParts(held: ActorPermissions, next: ActorPermissions): Partial<ActorPermissions> {
-  const changed: Record<string, unknown> = {};
-  for (const key of Object.keys(next) as (keyof ActorPermissions)[]) {
-    if (JSON.stringify(held[key]) !== JSON.stringify(next[key])) changed[key] = next[key];
-  }
-  return changed as Partial<ActorPermissions>;
-}
-
 /** One save of a grant's permissions: the parts that changed and the ids added to or taken off its list. */
-interface GrantChange {
+interface GrantChange extends ListChange {
   permissions: Partial<ActorPermissions>;
-  add: string[];
-  remove: string[];
 }
 
 /** Two changes made one after the other as one: the later choice wins, an id added then removed is not sent. */
 function mergedChange(first: GrantChange | null, next: GrantChange): GrantChange {
   if (!first) return next;
-  const without = (ids: string[], gone: string[]) => ids.filter((id) => !gone.includes(id));
   return {
     permissions: { ...first.permissions, ...next.permissions },
-    add: [...without(first.add, next.remove), ...without(next.add, first.add)],
-    remove: [...without(first.remove, next.add), ...without(next.remove, first.remove)],
+    ...mergedListChange(first, next),
   };
 }
 
@@ -375,6 +365,7 @@ function GrantRow({
 
   /** Reads what the grant holds; the items keep what is known of them and the rest are looked up. */
   const readHeld = useCallback((view: ActorPermissionsView) => {
+    confirmed.current = view;
     setHeld((prev) => ({
       permissions: view.permissions,
       items: view.selectedWorkItemIds.map(
@@ -403,6 +394,9 @@ function GrantRow({
     }
   }, []);
 
+  // What the grant held when last read, which a save that fails and cannot be read back falls back to.
+  const confirmed = useRef<ActorPermissionsView | undefined>(undefined);
+
   // A change made while a save is in flight waits here, and is sent when that one returns.
   const inFlight = useRef(false);
   const queued = useRef<GrantChange | null>(null);
@@ -422,6 +416,7 @@ function GrantRow({
           current.add,
           current.remove,
         );
+        confirmed.current = view;
         if (!queued.current) readHeld(view);
         setError(null);
         onChanged();
@@ -431,7 +426,10 @@ function GrantRow({
         try {
           readHeld(await externalGrantService.getPermissions(grant.id));
         } catch {
-          // the error shown is the one that matters
+          if (confirmed.current) readHeld(confirmed.current);
+          setError(
+            `${errorMessage(err, "Failed to change the grant's permissions.")} The grant could not be read back, so the last saved settings are shown.`,
+          );
         }
       }
     }
@@ -521,7 +519,7 @@ function GrantRow({
             value={held.permissions}
             disabled={!live}
             onChange={(next) => {
-              const permissions = changedParts(held.permissions, next);
+              const permissions = changedActorParts(held.permissions, next);
               setHeld({ ...held, permissions: next });
               void change({ permissions, add: [], remove: [] });
             }}

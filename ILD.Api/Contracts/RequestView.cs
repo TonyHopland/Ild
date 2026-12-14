@@ -43,7 +43,6 @@ public static class RequestView
         decidedAt = r.DecidedAt,
         reason = r.Reason,
         outcome = r.Outcome,
-        changedDirectly = r.State == RequestStates.Approved && DirectChange.IsDirect(r.Outcome),
         failureMessage = r.FailureMessage,
         createdAt = r.CreatedAt,
     };

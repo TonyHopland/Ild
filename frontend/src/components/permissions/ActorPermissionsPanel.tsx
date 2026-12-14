@@ -1,6 +1,7 @@
 import { useId } from "react";
 import type { ActorPermissions, ActorScope, ChatListedItem, WorkItem } from "../../types";
 import {
+  ACTOR_FIXED_LINES,
   ACTOR_PERMISSIONS,
   ACTOR_SCOPES,
   actorStateLabel,
@@ -30,7 +31,7 @@ interface ActorPermissionsPanelProps {
 
 /**
  * What a chat, a schedule's chats or a grant may do: one Off/Ask/Allow choice per actor permission with a line saying what
- * the chosen state means, and the scope the actions reach (ADR-0050).
+ * the chosen state means, the scope the actions reach, and the two lines no choice changes (ADR-0051).
  */
 export default function ActorPermissionsPanel({
   value,
@@ -132,11 +133,17 @@ export default function ActorPermissionsPanel({
           </div>
           <p id={scopeMeansId} className="permissions-means">
             Which work items its actions reach:{" "}
-            {ACTOR_SCOPES.find((s) => s.value === value.scope)?.means} Outside it, an action can
-            only ask.
+            {ACTOR_SCOPES.find((s) => s.value === value.scope)?.means}
           </p>
         </li>
       </ul>
+      <div className="permissions-fixed">
+        {ACTOR_FIXED_LINES.map((line) => (
+          <p key={line} className="permissions-means">
+            {line}
+          </p>
+        ))}
+      </div>
       {value.scope === "selected" &&
         (onAddItem && onRemoveItem ? (
           <>

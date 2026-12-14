@@ -35,7 +35,7 @@ public sealed class ChatControlTests : IDisposable
     {
         var workItems = new Mock<IWorkItemManager>();
         workItems.Setup(w => w.GetWorkItemAsync(It.IsAny<string>()))
-            .ReturnsAsync((string id) => readFails is null ? (ExistingItems.Contains(id) ? new WorkItemView { Id = id, Title = $"Title {id}", Permissions = new ILD.Core.Services.Remote.RemoteWorkItemPermissions { OpenPr = ILD.Core.Services.Remote.RemoteWorkItemPermissionState.Allow, Merge = ILD.Core.Services.Remote.RemoteWorkItemPermissionState.Ask, PrComments = ILD.Core.Services.Remote.RemoteWorkItemPermissionState.Allow, IssueComments = ILD.Core.Services.Remote.RemoteWorkItemPermissionState.Allow, Edit = ILD.Core.Services.Remote.RemoteWorkItemPermissionState.Ask } } : null) : throw readFails);
+            .ReturnsAsync((string id) => readFails is null ? (ExistingItems.Contains(id) ? new WorkItemView { Id = id, Title = $"Title {id}", Permissions = new ILD.Core.Services.Remote.RemoteWorkItemPermissions { OpenPr = ILD.Core.Services.Remote.RemoteWorkItemPermissionState.Allow, Merge = ILD.Core.Services.Remote.RemoteWorkItemPermissionState.Ask, PrComments = ILD.Core.Services.Remote.RemoteWorkItemPermissionState.Allow, IssueComments = ILD.Core.Services.Remote.RemoteWorkItemPermissionState.Allow, CreateWorkItems = ILD.Core.Services.Remote.RemoteWorkItemPermissionState.Ask } } : null) : throw readFails);
         var registry = Mock.Of<IAgentAdapterRegistry>(r =>
             r.ResolveForProvider(It.IsAny<AiProvider>()) == (Func<IAgentAdapter>)(() => adapter!)).WithDeclaredTraits();
         return new ChatService(context ?? _db.Context, _db.Providers, registry, _notifier.Object,
@@ -131,15 +131,15 @@ public sealed class ChatControlTests : IDisposable
         var id = await StartAsync();
 
         Assert.True(await NewService().UpdateSettingsAsync("alice", id,
-            new ChatSettingsUpdate(new ActorPermissionsPatch(ControlRuns: ActorPermissionState.Allow)), Ct));
+            new ChatSettingsUpdate(new ActorPermissionsPatch(ManageRuns: ActorPermissionState.Allow)), Ct));
 
-        Assert.Equal(ActorPermissionState.Allow, Stored(id).Permissions.ControlRuns);
+        Assert.Equal(ActorPermissionState.Allow, Stored(id).Permissions.ManageRuns);
         using var ctx = _db.Fresh();
         var change = Assert.Single(ctx.ChatSettingChanges.Where(c => c.ChatSessionId == id));
-        Assert.Equal(("Control runs", "ask", "allow"), (change.Setting, change.OldValue, change.NewValue));
+        Assert.Equal(("Manage runs", "ask", "allow"), (change.Setting, change.OldValue, change.NewValue));
         _notifier.Verify(n => n.SettingsChangedAsync("alice", id), Times.Once);
         var view = await NewService().GetByIdAsync("alice", id, Ct);
-        Assert.Equal("Control runs", Assert.Single(view!.SettingChanges!).Setting);
+        Assert.Equal("Manage runs", Assert.Single(view!.SettingChanges!).Setting);
     }
 
     [Fact]
@@ -154,11 +154,11 @@ public sealed class ChatControlTests : IDisposable
             await using var second = _db.OnOwnConnection();
 
             await Task.WhenAll(
-                Task.Run(() => NewService(first).UpdateSettingsAsync("alice", id, new ChatSettingsUpdate(new ActorPermissionsPatch(ControlRuns: control)), Ct), Ct),
-                Task.Run(() => NewService(second).UpdateSettingsAsync("alice", id, new ChatSettingsUpdate(new ActorPermissionsPatch(AnswerRuns: answer)), Ct), Ct));
+                Task.Run(() => NewService(first).UpdateSettingsAsync("alice", id, new ChatSettingsUpdate(new ActorPermissionsPatch(ManageRuns: control)), Ct), Ct),
+                Task.Run(() => NewService(second).UpdateSettingsAsync("alice", id, new ChatSettingsUpdate(new ActorPermissionsPatch(EditWorkItems: answer)), Ct), Ct));
 
             var stored = Stored(id).Permissions;
-            Assert.Equal((control, answer), (stored.ControlRuns, stored.AnswerRuns));
+            Assert.Equal((control, answer), (stored.ManageRuns, stored.EditWorkItems));
         }
     }
 
@@ -181,7 +181,7 @@ public sealed class ChatControlTests : IDisposable
         var id = await StartAsync(With(p => p.Scope = ActorScope.Selected), ["WI-1"], ["read", "ild"]);
 
         await NewService().UpdateSettingsAsync("alice", id,
-            new ChatSettingsUpdate(new ActorPermissionsPatch(ControlRuns: ActorPermissionState.Ask, Scope: ActorScope.Selected), ["ild", "read"], ["WI-1"], ["WI-3"]), Ct);
+            new ChatSettingsUpdate(new ActorPermissionsPatch(ManageRuns: ActorPermissionState.Ask, Scope: ActorScope.Selected), ["ild", "read"], ["WI-1"], ["WI-3"]), Ct);
 
         using var ctx = _db.Fresh();
         Assert.Empty(ctx.ChatSettingChanges);
@@ -281,12 +281,12 @@ public sealed class ChatControlTests : IDisposable
         using var requestContext = _db.Fresh();
 
         await NewService(requestContext).UpdateSettingsAsync("alice", id,
-            new ChatSettingsUpdate(new ActorPermissionsPatch(ControlRuns: ActorPermissionState.Allow, Scope: ActorScope.All), ["read"]), Ct);
+            new ChatSettingsUpdate(new ActorPermissionsPatch(ManageRuns: ActorPermissionState.Allow, Scope: ActorScope.All), ["read"]), Ct);
         turnCopy.UpdatedAt = DateTime.UtcNow;
         await _db.Context.SaveChangesAsync(Ct);
 
         var stored = Stored(id);
-        Assert.Equal(ActorPermissionState.Allow, stored.Permissions.ControlRuns);
+        Assert.Equal(ActorPermissionState.Allow, stored.Permissions.ManageRuns);
         Assert.Equal(ActorScope.All, stored.Permissions.Scope);
         Assert.Equal("read", stored.ToolAllowlistCsv);
     }
@@ -332,7 +332,7 @@ public sealed class ChatControlTests : IDisposable
     [Fact]
     public async Task Each_turn_opens_with_the_permissions_as_they_are_then_and_a_change_shows_on_the_next_turn()
     {
-        var id = await StartAsync(With(p => { p.CreateWorkItems = ActorPermissionState.Off; p.ControlRuns = ActorPermissionState.Ask; p.ChangeGlobalVariables = ActorPermissionState.Allow; }));
+        var id = await StartAsync(With(p => { p.CreateWorkItems = ActorPermissionState.Off; p.ManageRuns = ActorPermissionState.Ask; }));
         var adapter = new RecordingChatAdapter();
 
         await NewService(_db.Fresh(), adapter).ExecuteTurnAsync(id, Guid.NewGuid(), "first", CancellationToken.None);
@@ -341,21 +341,21 @@ public sealed class ChatControlTests : IDisposable
         await NewService(_db.Fresh(), adapter).ExecuteTurnAsync(id, Guid.NewGuid(), "second", CancellationToken.None);
 
         Assert.StartsWith("Your permissions", adapter.Prompts[0]);
-        Assert.Contains("- Creating work items: off", adapter.Prompts[0]);
-        Assert.Contains("- Controlling runs: ask", adapter.Prompts[0]);
-        Assert.Contains("- Changing global variables: allow", adapter.Prompts[0]);
+        Assert.Contains("- Creating new work items: off", adapter.Prompts[0]);
+        Assert.Contains("preview): ask", adapter.Prompts[0]);
+        Assert.Contains("- Changing variables and loop templates: always a request", adapter.Prompts[0]);
         Assert.Contains("- Scope: the work items you created", adapter.Prompts[0]);
         Assert.EndsWith("first", adapter.Prompts[0]);
         Assert.StartsWith("Your permissions", adapter.Prompts[1]);
-        Assert.Contains("- Creating work items: allow", adapter.Prompts[1]);
-        Assert.DoesNotContain("Creating work items: off", adapter.Prompts[1]);
+        Assert.Contains("- Creating new work items: allow", adapter.Prompts[1]);
+        Assert.DoesNotContain("Creating new work items: off", adapter.Prompts[1]);
         Assert.DoesNotContain("not allowed this chat to create work items", adapter.Prompts[0]);
     }
 
     [Fact]
     public async Task The_block_names_the_permissions_of_the_open_work_item_when_there_is_one_and_only_then()
     {
-        var id = await StartAsync(With(p => p.ActOnWorkItems = ActorPermissionState.Allow));
+        var id = await StartAsync(With(p => p.EditWorkItems = ActorPermissionState.Allow));
         var adapter = new RecordingChatAdapter();
 
         await NewService(_db.Fresh(), adapter).ExecuteTurnAsync(id, Guid.NewGuid(), "closed", openWorkItemId: null, openLoopDocument: null, CancellationToken.None);
@@ -363,7 +363,7 @@ public sealed class ChatControlTests : IDisposable
 
         Assert.DoesNotContain("Open work item", adapter.Prompts[0]);
         Assert.StartsWith("Your permissions", adapter.Prompts[1]);
-        Assert.Contains("- Open work item WI-1's own: open PR allow, merge ask, PR comments allow, issue comments allow, edit ask.", adapter.Prompts[1]);
+        Assert.Contains("- Open work item WI-1's own: open PR allow, merge ask, PR comments allow, issue comments allow, create follow-up items ask.", adapter.Prompts[1]);
         Assert.Contains("[Chat Context]", adapter.Prompts[1]);
         Assert.EndsWith("open", adapter.Prompts[1]);
     }
@@ -382,7 +382,7 @@ public sealed class ChatControlTests : IDisposable
     public static TheoryData<ActorAction, ActorPermissionState, ActorDecisionKind> NonItemActions()
     {
         var data = new TheoryData<ActorAction, ActorPermissionState, ActorDecisionKind>();
-        foreach (var action in new[] { ActorAction.CreateWorkItem, ActorAction.ControlRuns, ActorAction.AnswerRun, ActorAction.ChangeGlobalVariable, ActorAction.ChangeLoopTemplate })
+        foreach (var action in new[] { ActorAction.CreateWorkItem, ActorAction.Edit, ActorAction.ControlRuns, ActorAction.AnswerRun })
         {
             data.Add(action, ActorPermissionState.Off, ActorDecisionKind.Refuse);
             data.Add(action, ActorPermissionState.Ask, ActorDecisionKind.Request);
@@ -396,11 +396,8 @@ public sealed class ChatControlTests : IDisposable
         switch (action)
         {
             case ActorAction.CreateWorkItem: permissions.CreateWorkItems = state; break;
-            case ActorAction.ControlRuns: permissions.ControlRuns = state; break;
-            case ActorAction.AnswerRun: permissions.AnswerRuns = state; break;
-            case ActorAction.ChangeGlobalVariable: permissions.ChangeGlobalVariables = state; break;
-            case ActorAction.ChangeLoopTemplate: permissions.ChangeLoopTemplates = state; break;
-            default: permissions.ActOnWorkItems = state; break;
+            case ActorAction.Edit: permissions.EditWorkItems = state; break;
+            default: permissions.ManageRuns = state; break;
         }
     }
 
@@ -419,9 +416,9 @@ public sealed class ChatControlTests : IDisposable
     [InlineData(ActorPermissionState.Off, ActorDecisionKind.Refuse)]
     [InlineData(ActorPermissionState.Ask, ActorDecisionKind.Request)]
     [InlineData(ActorPermissionState.Allow, ActorDecisionKind.Act)]
-    public async Task Act_on_work_items_decides_an_edit_of_a_work_item_the_chat_made(ActorPermissionState state, ActorDecisionKind expected)
+    public async Task Edit_work_items_decides_an_edit_of_a_work_item_the_chat_made_with_no_exception_for_its_own(ActorPermissionState state, ActorDecisionKind expected)
     {
-        var id = await StartAsync(With(p => p.ActOnWorkItems = state));
+        var id = await StartAsync(With(p => p.EditWorkItems = state));
 
         var decision = await Policy().DecideAsync(ChatCaller(id), ActorAction.Edit, new WorkItemView { Id = "WI-2", CreatedByChatSessionId = id });
 
@@ -457,17 +454,17 @@ public sealed class ChatControlTests : IDisposable
 
     private static RemoteWorkItemPermissions Allowing() => new()
     {
-        Edit = RemoteWorkItemPermissionState.Allow, Merge = RemoteWorkItemPermissionState.Allow,
+        CreateWorkItems = RemoteWorkItemPermissionState.Allow, Merge = RemoteWorkItemPermissionState.Allow,
         PrComments = RemoteWorkItemPermissionState.Allow, IssueComments = RemoteWorkItemPermissionState.Allow,
     };
 
     [Fact]
-    public async Task Inside_the_scope_an_item_that_asks_makes_the_chat_ask()
+    public async Task Inside_the_scope_a_merge_the_item_asks_for_makes_the_chat_ask()
     {
-        var id = await StartAsync(With(p => p.Scope = ActorScope.All));
-        var item = new WorkItemView { Id = "WI-2", Permissions = new RemoteWorkItemPermissions { Edit = RemoteWorkItemPermissionState.Ask } };
+        var id = await StartAsync(With(p => { p.Scope = ActorScope.All; p.ManageRuns = ActorPermissionState.Allow; }));
+        var item = new WorkItemView { Id = "WI-2", Permissions = new RemoteWorkItemPermissions { Merge = RemoteWorkItemPermissionState.Ask } };
 
-        Assert.Equal(ActorDecisionKind.Request, (await Policy().DecideAsync(ChatCaller(id), ActorAction.Edit, item)).Kind);
+        Assert.Equal(ActorDecisionKind.Request, (await Policy().DecideAsync(ChatCaller(id), ActorAction.Merge, item)).Kind);
     }
 
     [Fact]
@@ -483,7 +480,7 @@ public sealed class ChatControlTests : IDisposable
         Assert.Equal(ActorDecisionKind.Request, (await policy.DecideAsync(ChatCaller(id), ActorAction.Edit, item)).Kind);
         await svc.UpdateSettingsAsync("alice", id, new ChatSettingsUpdate(new ActorPermissionsPatch(Scope: ActorScope.All)), Ct);
         Assert.Equal(ActorDecisionKind.Act, (await policy.DecideAsync(ChatCaller(id), ActorAction.Edit, item)).Kind);
-        await svc.UpdateSettingsAsync("alice", id, new ChatSettingsUpdate(new ActorPermissionsPatch(ActOnWorkItems: ActorPermissionState.Off)), Ct);
+        await svc.UpdateSettingsAsync("alice", id, new ChatSettingsUpdate(new ActorPermissionsPatch(EditWorkItems: ActorPermissionState.Off)), Ct);
         Assert.Equal(ActorDecisionKind.Refuse, (await policy.DecideAsync(ChatCaller(id), ActorAction.Edit, item)).Kind);
     }
 

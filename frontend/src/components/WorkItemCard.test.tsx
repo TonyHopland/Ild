@@ -522,7 +522,7 @@ describe("WorkItemCard permissions", () => {
     merge: "ask",
     prComments: "allow",
     issueComments: "ask",
-    edit: "ask",
+    createWorkItems: "ask",
   } as const;
 
   test("names Merge and Open PR when the item's differ from the repository's", () => {
@@ -548,7 +548,7 @@ describe("WorkItemCard permissions", () => {
 
     rerender(
       <WorkItemCard
-        workItem={makeItem({ permissions: { ...defaults, edit: "allow" } })}
+        workItem={makeItem({ permissions: { ...defaults, createWorkItems: "allow" } })}
         defaultPermissions={defaults}
       />,
     );

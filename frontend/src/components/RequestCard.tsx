@@ -54,19 +54,6 @@ function FinalState({ request, outcome }: { request: AiRequest; outcome?: React.
   const who = request.decidedBy?.name;
   switch (displayStateOf(request)) {
     case "approved":
-      if (request.changedDirectly)
-        return (
-          <p className="proposal-reason">
-            Changed directly, under Allow: no one approved it.
-            {request.decidedAt && (
-              <>
-                {" "}
-                <When at={request.decidedAt} />
-              </>
-            )}
-            {outcome && <> {outcome}</>}
-          </p>
-        );
       return (
         <p className="proposal-reason">
           Approved{who ? ` by ${who}` : ""}

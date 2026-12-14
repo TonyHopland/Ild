@@ -117,7 +117,7 @@ public static class RequestKinds
     /// <summary>A work item an actor with <c>createWorkItems = ask</c> wants made; approving creates it, stamped as the actor's own.</summary>
     public const string CreateWorkItem = "createWorkItem";
 
-    /// <summary>One act on a run (start, queue, reorder, pause, resume or stop) that an actor with <c>controlRuns = ask</c>, or outside its scope, wants done.</summary>
+    /// <summary>One act on a run (start, queue, reorder, pause, resume or stop) that an actor with <c>manageRuns = ask</c>, or outside its scope, wants done.</summary>
     public const string ControlRun = "controlRun";
 
     /// <summary>One queued pull-request write (reply, resolve or comment) under <c>prComments = ask</c>; approving releases it to the PR node's next drain.</summary>
@@ -168,13 +168,4 @@ public static class RequestTargets
 
     /// <summary>One per queued write, so the writes of a run do not replace each other's requests.</summary>
     public static string PrComment(Guid runId, string writeId) => $"{RequestKinds.PrComment}:{runId}:{writeId}";
-}
-
-/// <summary>How a change an actor's Allow let it make without asking is recorded: an approved request that no one approved.</summary>
-public static class DirectChange
-{
-    /// <summary>What every direct change's outcome ends with.</summary>
-    public const string Marker = "changed directly (Allow)";
-
-    public static bool IsDirect(string? outcome) => outcome?.EndsWith(Marker, StringComparison.OrdinalIgnoreCase) == true;
 }

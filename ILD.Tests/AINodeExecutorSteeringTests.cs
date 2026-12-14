@@ -166,7 +166,7 @@ public class AINodeExecutorSteeringTests
         {
             OpenPr = ILD.Core.Services.Remote.RemoteWorkItemPermissionState.Allow, Merge = ILD.Core.Services.Remote.RemoteWorkItemPermissionState.Allow,
             PrComments = ILD.Core.Services.Remote.RemoteWorkItemPermissionState.Ask, IssueComments = ILD.Core.Services.Remote.RemoteWorkItemPermissionState.Allow,
-            Edit = ILD.Core.Services.Remote.RemoteWorkItemPermissionState.Ask,
+            CreateWorkItems = ILD.Core.Services.Remote.RemoteWorkItemPermissionState.Ask,
         };
         var (first, firstAdapter) = BuildServices(db, permissions: allowing);
         var (second, secondAdapter) = BuildServices(db);

@@ -17,8 +17,8 @@ using Moq;
 namespace ILD.Tests;
 
 /// <summary>
-/// <c>PUT agent/workitems/{id}</c> and the Edit permission (ADR-0047): an AI edits what it created, a run edits its own item as
-/// the item's Edit permission says, and it asks for every other edit.
+/// A run creates follow-up work items and edits the ones it created as the Create follow-up work items permission of its own item says
+/// (ADR-0051): Allow acts, Ask makes a request with the run as requester. It asks for every other edit.
 /// </summary>
 public sealed class AgentEditPermissionTests : IDisposable
 {
@@ -80,13 +80,13 @@ public sealed class AgentEditPermissionTests : IDisposable
 
     private static JsonElement Json(object? value) => JsonSerializer.SerializeToElement(value);
 
-    private async Task<string> HumanItemAsync(RemoteWorkItemPermissionState edit)
+    private async Task<string> HumanItemAsync(RemoteWorkItemPermissionState createWorkItems)
     {
         var id = await _manager.CreateWorkItemAsync(TestActors.Human, "Theirs", "body", _repository.Id);
         var all = RemoteWorkItemPermissionState.Ask;
         await _manager.SetPermissionsAsync(TestActors.Human, id, new RemoteWorkItemPermissions
         {
-            OpenPr = all, Merge = all, PrComments = all, IssueComments = all, Edit = edit,
+            OpenPr = all, Merge = all, PrComments = all, IssueComments = all, CreateWorkItems = createWorkItems,
         });
         return id;
     }
@@ -97,24 +97,68 @@ public sealed class AgentEditPermissionTests : IDisposable
         await _db.Context.SaveChangesAsync(Ct);
     }
 
-    private Task<IReadOnlyList<Request>> PendingEditsAsync(string id)
-        => _store.ListAsync(new RequestQuery(id, Kind: RequestKinds.WorkItemEdit, State: RequestStates.Pending), Ct);
+    private Task<IReadOnlyList<Request>> PendingAsync(string kind, string? id = null)
+        => _store.ListAsync(new RequestQuery(id, Kind: kind, State: RequestStates.Pending), Ct);
+
+    private Task<IReadOnlyList<Request>> PendingEditsAsync(string id) => PendingAsync(RequestKinds.WorkItemEdit, id);
 
     private Task<IActionResult> UpdateAsync(string id, string title = "Renamed", string description = "body")
         => Agent().UpdateWorkItem(id, new AgentWorkItemUpdateRequest { Title = title, Description = description }, _editRequests, Ct);
 
+    private Task<IActionResult> CreateAsync(string title = "Mine")
+        => Agent().CreateWorkItem(
+            new AgentWorkItemCreateRequest { Title = title, RepositoryId = _repository.Id.ToString() },
+            new RequestAsker(_requests, _sessions, _db.LoopRuns));
+
+    private async Task<string> RunCreatesAsync()
+        => Json(Assert.IsType<CreatedAtActionResult>(await CreateAsync()).Value).GetProperty("id").GetString()!;
+
     [Fact]
-    public async Task A_run_edits_an_item_it_created_directly_whatever_its_edit_permission_says()
+    public async Task A_run_creates_a_follow_up_item_at_once_when_its_own_item_allows_it()
     {
-        var created = Assert.IsType<CreatedAtActionResult>(await Agent().CreateWorkItem(
-            new AgentWorkItemCreateRequest { Title = "Mine", RepositoryId = _repository.Id.ToString() },
-            Mock.Of<IRequestAsker>()));
-        var id = Json(created.Value).GetProperty("id").GetString()!;
-        await _manager.SetPermissionsAsync(TestActors.Human, id, new RemoteWorkItemPermissions
-        {
-            OpenPr = RemoteWorkItemPermissionState.Ask, Merge = RemoteWorkItemPermissionState.Ask, PrComments = RemoteWorkItemPermissionState.Ask,
-            IssueComments = RemoteWorkItemPermissionState.Ask, Edit = RemoteWorkItemPermissionState.Ask,
-        });
+        await PointRunAtAsync(await HumanItemAsync(RemoteWorkItemPermissionState.Allow));
+
+        var id = await RunCreatesAsync();
+
+        var created = (await _manager.GetWorkItemAsync(id))!;
+        Assert.Equal(("Mine", _runId), (created.Title, created.CreatedByLoopRunId));
+        Assert.Empty(await PendingAsync(RequestKinds.CreateWorkItem));
+    }
+
+    [Fact]
+    public async Task A_run_asking_to_create_a_follow_up_item_under_Ask_makes_a_request_with_itself_as_requester_and_creates_nothing()
+    {
+        await PointRunAtAsync(await HumanItemAsync(RemoteWorkItemPermissionState.Ask));
+
+        var result = Assert.IsType<ObjectResult>(await CreateAsync());
+
+        Assert.Equal(202, result.StatusCode);
+        var pending = Assert.Single(await PendingAsync(RequestKinds.CreateWorkItem));
+        Assert.Equal((RequesterKinds.Run, _runId), (pending.RequesterKind, pending.RequesterId));
+        Assert.Equal("Mine", RequestPayloads.CreateWorkItem.Read(pending.Payload).Title);
+    }
+
+    [Fact]
+    public async Task A_create_request_of_a_run_makes_the_item_stamped_with_the_run_when_a_person_approves_it()
+    {
+        await PointRunAtAsync(await HumanItemAsync(RemoteWorkItemPermissionState.Ask));
+        await CreateAsync();
+        var pending = Assert.Single(await PendingAsync(RequestKinds.CreateWorkItem));
+
+        var decision = await _requests.ApproveAsync(pending.Id, TestActors.Human, Ct);
+
+        Assert.Equal(RequestDecisionOutcome.Approved, decision.Outcome);
+        var outcome = (await _store.GetAsync(pending.Id, Ct))!.Outcome!;
+        Assert.StartsWith("Created work item ", outcome);
+        var created = (await _manager.GetWorkItemAsync(outcome["Created work item ".Length..]))!;
+        Assert.Equal(("Mine", _runId), (created.Title, created.CreatedByLoopRunId));
+    }
+
+    [Fact]
+    public async Task A_run_edits_an_item_it_created_directly_when_its_own_item_allows_creating()
+    {
+        var id = await RunCreatesAsync();
+        await PointRunAtAsync(await HumanItemAsync(RemoteWorkItemPermissionState.Allow));
 
         Assert.IsType<OkObjectResult>(await UpdateAsync(id));
 
@@ -123,22 +167,10 @@ public sealed class AgentEditPermissionTests : IDisposable
     }
 
     [Fact]
-    public async Task A_run_edits_its_own_item_directly_when_its_edit_permission_is_Allow()
+    public async Task A_run_asks_to_edit_an_item_it_created_when_its_own_item_asks_before_creating()
     {
-        var id = await HumanItemAsync(RemoteWorkItemPermissionState.Allow);
-        await PointRunAtAsync(id);
-
-        Assert.IsType<OkObjectResult>(await UpdateAsync(id));
-
-        Assert.Equal("Renamed", (await _manager.GetWorkItemAsync(id))!.Title);
-        Assert.Empty(await PendingEditsAsync(id));
-    }
-
-    [Fact]
-    public async Task A_run_asking_to_edit_its_own_item_under_Ask_creates_a_request_and_changes_nothing()
-    {
-        var id = await HumanItemAsync(RemoteWorkItemPermissionState.Ask);
-        await PointRunAtAsync(id);
+        var id = await RunCreatesAsync();
+        await PointRunAtAsync(await HumanItemAsync(RemoteWorkItemPermissionState.Ask));
 
         var result = Assert.IsType<ObjectResult>(await UpdateAsync(id));
 
@@ -148,14 +180,29 @@ public sealed class AgentEditPermissionTests : IDisposable
         var pending = Assert.Single(await PendingEditsAsync(id));
         Assert.Equal(pending.Id, body.GetProperty("requestId").GetGuid());
         Assert.Equal(("Renamed", RequesterKinds.Run, _runId), (RequestPayloads.WorkItemEdit.Read(pending.Payload).Title, pending.RequesterKind, pending.RequesterId));
-        Assert.Equal("Theirs", (await _manager.GetWorkItemAsync(id))!.Title);
+        Assert.Equal("Mine", (await _manager.GetWorkItemAsync(id))!.Title);
+    }
+
+    [Theory]
+    [InlineData(RemoteWorkItemPermissionState.Allow, true)]
+    [InlineData(RemoteWorkItemPermissionState.Ask, false)]
+    public async Task A_run_deletes_an_item_it_created_only_when_its_own_item_allows_creating(RemoteWorkItemPermissionState createWorkItems, bool deleted)
+    {
+        var id = await RunCreatesAsync();
+        await PointRunAtAsync(await HumanItemAsync(createWorkItems));
+
+        var result = await Agent().DeleteWorkItem(id);
+
+        Assert.Equal(deleted, result is NoContentResult);
+        if (!deleted) Assert.Equal(403, Assert.IsType<ObjectResult>(result).StatusCode);
+        Assert.Equal(!deleted, await _manager.GetWorkItemAsync(id) is not null);
     }
 
     [Fact]
-    public async Task A_request_made_under_Ask_changes_the_item_when_a_person_approves_it()
+    public async Task An_edit_request_made_under_Ask_changes_the_item_when_a_person_approves_it()
     {
-        var id = await HumanItemAsync(RemoteWorkItemPermissionState.Ask);
-        await PointRunAtAsync(id);
+        var id = await RunCreatesAsync();
+        await PointRunAtAsync(await HumanItemAsync(RemoteWorkItemPermissionState.Ask));
         await UpdateAsync(id);
         var pending = Assert.Single(await PendingEditsAsync(id));
 
@@ -166,11 +213,14 @@ public sealed class AgentEditPermissionTests : IDisposable
     }
 
     [Theory]
-    [InlineData(RemoteWorkItemPermissionState.Allow)]
-    [InlineData(RemoteWorkItemPermissionState.Ask)]
-    public async Task A_run_always_asks_to_edit_an_item_that_is_not_its_own_whatever_the_items_permission_says(RemoteWorkItemPermissionState edit)
+    [InlineData(RemoteWorkItemPermissionState.Allow, true)]
+    [InlineData(RemoteWorkItemPermissionState.Ask, true)]
+    [InlineData(RemoteWorkItemPermissionState.Allow, false)]
+    [InlineData(RemoteWorkItemPermissionState.Ask, false)]
+    public async Task A_run_always_asks_to_edit_an_item_it_did_not_create_its_own_included_whatever_createWorkItems_says(RemoteWorkItemPermissionState createWorkItems, bool itsOwnItem)
     {
-        var id = await HumanItemAsync(edit);
+        var id = await HumanItemAsync(createWorkItems);
+        if (itsOwnItem) await PointRunAtAsync(id);
 
         var result = Assert.IsType<ObjectResult>(await UpdateAsync(id));
 

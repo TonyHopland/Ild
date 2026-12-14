@@ -12,7 +12,7 @@ public static class WorkItemPermissionMapping
         Merge = ToRemote(p.Merge),
         PrComments = ToRemote(p.PrComments),
         IssueComments = ToRemote(p.IssueComments),
-        Edit = ToRemote(p.Edit),
+        CreateWorkItems = ToRemote(p.CreateWorkItems),
     };
 
     public static WorkItemPermissions ToEntity(RemoteWorkItemPermissions p) => new()
@@ -21,7 +21,7 @@ public static class WorkItemPermissionMapping
         Merge = ToEntity(p.Merge),
         PrComments = ToEntity(p.PrComments),
         IssueComments = ToEntity(p.IssueComments),
-        Edit = ToEntity(p.Edit),
+        CreateWorkItems = ToEntity(p.CreateWorkItems),
     };
 
     private static RemoteWorkItemPermissionState ToRemote(WorkItemPermissionState s)

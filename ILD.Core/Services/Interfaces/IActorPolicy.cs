@@ -7,13 +7,11 @@ namespace ILD.Core.Services.Interfaces;
 public enum ActorAction
 {
     CreateWorkItem,
+    Edit,
     ControlRuns,
     AnswerRun,
-    ChangeGlobalVariable,
-    ChangeLoopTemplate,
 
-    // The next four are acts on a work item: actOnWorkItems and the item's own permission decide.
-    Edit,
+    // Manage runs decides these, and then the item's own permission.
     PrComment,
     IssueComment,
     Merge,
@@ -59,11 +57,18 @@ public enum ActorRead
 /// </summary>
 public interface IActorPolicy
 {
-    /// <summary><paramref name="item"/> is required for every action but the ones with no work item (create, variable, template).</summary>
+    /// <summary><paramref name="item"/> is required for every action but create, which has no work item.</summary>
     Task<ActorDecision> DecideAsync(AgentCaller caller, ActorAction action, WorkItemView? item = null);
 
     /// <summary>As above for the work item <paramref name="workItemId"/>, refused with 404 when it does not exist.</summary>
     Task<ActorDecision> DecideAsync(AgentCaller caller, ActorAction action, string workItemId);
+
+    /// <summary>
+    /// Whether the caller may do an act on <paramref name="workItemId"/> that no request can stand in for, such as starting its preview or
+    /// pulling its branch (ADR-0051): Manage runs Off refuses; a chat on Allow acts on any item; a chat on Ask or a grant acts inside its
+    /// scope only. <paramref name="takingBackOwnWrite"/> is for taking back a pull request write the caller queued itself, whatever the scope. <paramref name="known"/> is the item when the caller already has it.
+    /// </summary>
+    Task<ActorDecision> DecideDirectAsync(AgentCaller caller, string workItemId, bool takingBackOwnWrite = false, WorkItemView? known = null);
 
     /// <summary>The caller's actor permissions, or null when it is not a chat or a grant, or no longer exists.</summary>
     Task<ActorPermissions?> PermissionsOfAsync(AgentCaller caller);

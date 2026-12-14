@@ -48,7 +48,7 @@ public sealed class ActorOneToolPerActionTests : IDisposable
         _manager.Setup(m => m.GetWorkItemAsync(Item)).ReturnsAsync(new WorkItemView
         {
             Id = Item, Title = "Fix it", Description = "body", Tags = [], CurrentLoopRunId = _runId, IssueUrl = "https://example.test/i/1", PrUrl = "https://example.test/pr/1",
-            Permissions = new RemoteWorkItemPermissions { OpenPr = allow, Merge = allow, PrComments = allow, IssueComments = allow, Edit = allow },
+            Permissions = new RemoteWorkItemPermissions { OpenPr = allow, Merge = allow, PrComments = allow, IssueComments = allow, CreateWorkItems = allow },
         });
         _manager.Setup(m => m.GetWorkItemAsync(Other)).ReturnsAsync(new WorkItemView { Id = Other, Title = "Other" });
         _manager.Setup(m => m.GetDependenciesAsync(It.IsAny<string>())).ReturnsAsync([]);
@@ -72,7 +72,7 @@ public sealed class ActorOneToolPerActionTests : IDisposable
         var grant = new ExternalAgentGrant
         {
             Id = Guid.NewGuid(), Name = "ext", TokenHash = Guid.NewGuid().ToString(), CreatedBy = "ada", CreatedAt = DateTime.UtcNow,
-            ExpiresAt = DateTime.UtcNow.AddDays(1), Permissions = new ActorPermissions { ActOnWorkItems = acting, Scope = ActorScope.All },
+            ExpiresAt = DateTime.UtcNow.AddDays(1), Permissions = new ActorPermissions { EditWorkItems = acting, ManageRuns = acting, Scope = ActorScope.All },
         };
         _db.Context.ExternalAgentGrants.Add(grant);
         var template = new LoopTemplate { Id = Guid.NewGuid(), Name = "t" };

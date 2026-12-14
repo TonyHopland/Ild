@@ -12,13 +12,13 @@ public sealed class WorkItemPermissionsRequest
     public RemoteWorkItemPermissionState? Merge { get; set; }
     public RemoteWorkItemPermissionState? PrComments { get; set; }
     public RemoteWorkItemPermissionState? IssueComments { get; set; }
-    public RemoteWorkItemPermissionState? Edit { get; set; }
+    public RemoteWorkItemPermissionState? CreateWorkItems { get; set; }
 
-    public const string Incomplete = "openPr, merge, prComments, issueComments and edit are all required, each \"ask\" or \"allow\".";
+    public const string Incomplete = "openPr, merge, prComments, issueComments and createWorkItems are all required, each \"ask\" or \"allow\".";
 
     /// <summary>The permissions asked for, or null when one is missing.</summary>
     public RemoteWorkItemPermissions? ToPermissions()
-        => OpenPr is { } openPr && Merge is { } merge && PrComments is { } prComments && IssueComments is { } issueComments && Edit is { } edit
-            ? new RemoteWorkItemPermissions { OpenPr = openPr, Merge = merge, PrComments = prComments, IssueComments = issueComments, Edit = edit }
+        => OpenPr is { } openPr && Merge is { } merge && PrComments is { } prComments && IssueComments is { } issueComments && CreateWorkItems is { } createWorkItems
+            ? new RemoteWorkItemPermissions { OpenPr = openPr, Merge = merge, PrComments = prComments, IssueComments = issueComments, CreateWorkItems = createWorkItems }
             : null;
 }

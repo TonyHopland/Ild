@@ -69,13 +69,24 @@ public sealed class WorkItemPermissionsTests : IDisposable
         Assert.Equal(RemoteWorkItemPermissionState.Ask, p.Merge);
         Assert.Equal(RemoteWorkItemPermissionState.Allow, p.PrComments);
         Assert.Equal(RemoteWorkItemPermissionState.Ask, p.IssueComments);
-        Assert.Equal(RemoteWorkItemPermissionState.Ask, p.Edit);
+        Assert.Equal(RemoteWorkItemPermissionState.Allow, p.CreateWorkItems);
+    }
+
+    [Fact]
+    public void A_stored_block_without_createWorkItems_reads_as_Allow_and_an_old_edit_key_is_ignored()
+    {
+        var stored = JsonSerializer.Deserialize<RemoteWorkItemPermissions>(
+            "{\"openPr\":\"ask\",\"merge\":\"ask\",\"prComments\":\"ask\",\"issueComments\":\"ask\",\"edit\":\"ask\"}",
+            new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
+
+        Assert.Equal(RemoteWorkItemPermissionState.Allow, stored.CreateWorkItems);
+        Assert.Equal(RemoteWorkItemPermissionState.Ask, stored.OpenPr);
     }
 
     private static RemoteWorkItemPermissions AllAllow() => new()
     {
         OpenPr = RemoteWorkItemPermissionState.Allow, Merge = RemoteWorkItemPermissionState.Allow, PrComments = RemoteWorkItemPermissionState.Allow,
-        IssueComments = RemoteWorkItemPermissionState.Allow, Edit = RemoteWorkItemPermissionState.Allow,
+        IssueComments = RemoteWorkItemPermissionState.Allow, CreateWorkItems = RemoteWorkItemPermissionState.Allow,
     };
 
     private static void AssertSame(RemoteWorkItemPermissions? expected, RemoteWorkItemPermissions? actual)
@@ -86,7 +97,7 @@ public sealed class WorkItemPermissionsTests : IDisposable
         Assert.Equal(expected.Merge, actual.Merge);
         Assert.Equal(expected.PrComments, actual.PrComments);
         Assert.Equal(expected.IssueComments, actual.IssueComments);
-        Assert.Equal(expected.Edit, actual.Edit);
+        Assert.Equal(expected.CreateWorkItems, actual.CreateWorkItems);
     }
 
     /// <summary>An item as one made before permissions existed: on the server, with no Ild block.</summary>
@@ -134,7 +145,7 @@ public sealed class WorkItemPermissionsTests : IDisposable
         var id = await _manager.CreateWorkItemAsync(TestActors.Human, "new", "", _repository.Id);
 
         var block = (await ServerItemAsync(id)).Ild;
-        Assert.Equal(1, block!.Version);
+        Assert.Equal(RemoteIldBlock.CurrentVersion, block!.Version);
         Assert.Equal(RemoteWorkItemPermissionState.Ask, block.Permissions!.OpenPr);
         Assert.Equal(RemoteWorkItemPermissionState.Allow, block.Permissions.Merge);
         Assert.Equal(RemoteWorkItemPermissionState.Allow, block.Permissions.PrComments);
@@ -186,7 +197,7 @@ public sealed class WorkItemPermissionsTests : IDisposable
 
         Assert.Equal(RemoteWorkItemPermissionState.Allow, view.Permissions!.Merge);
         Assert.Equal(RemoteWorkItemPermissionState.Allow, view.Permissions.OpenPr);
-        Assert.Equal(RemoteWorkItemPermissionState.Ask, view.Permissions.Edit);
+        Assert.Equal(RemoteWorkItemPermissionState.Allow, view.Permissions.CreateWorkItems);
         Assert.Contains("automerge", view.Tags);
     }
 
@@ -224,7 +235,7 @@ public sealed class WorkItemPermissionsTests : IDisposable
         await _manager.GetWorkItemAsync(old);
         await _writer.FlushAsync(Ct);
 
-        await SetRepositoryDefaultsAsync(p => { p.Edit = WorkItemPermissionState.Allow; p.OpenPr = WorkItemPermissionState.Ask; });
+        await SetRepositoryDefaultsAsync(p => { p.CreateWorkItems = WorkItemPermissionState.Allow; p.OpenPr = WorkItemPermissionState.Ask; });
 
         AssertDefaults((await _manager.GetWorkItemAsync(id))!.Permissions);
         AssertDefaults((await _manager.GetWorkItemAsync(old))!.Permissions);
@@ -245,7 +256,7 @@ public sealed class WorkItemPermissionsTests : IDisposable
 
     private static WorkItemPermissionsRequest Request(string json) => JsonSerializer.Deserialize<WorkItemPermissionsRequest>(json, Web)!;
 
-    private const string AllAllowJson = """{"openPr":"allow","merge":"allow","prComments":"allow","issueComments":"allow","edit":"allow"}""";
+    private const string AllAllowJson = """{"openPr":"allow","merge":"allow","prComments":"allow","issueComments":"allow","createWorkItems":"allow"}""";
 
     private WorkItemsController HumansWith(IRequestService requests) => TestActors.SignedIn(new WorkItemsController(
         _manager, new Mock<ILoopEngine>().Object, new Mock<IWorkItemPreview>().Object, new Mock<IRepositoryManager>().Object,
@@ -331,7 +342,7 @@ public sealed class WorkItemPermissionsTests : IDisposable
     [InlineData("1")]
     public void A_value_other_than_ask_or_allow_does_not_bind(string value)
     {
-        var json = $$"""{"openPr":"{{value}}","merge":"ask","prComments":"ask","issueComments":"ask","edit":"ask"}""";
+        var json = $$"""{"openPr":"{{value}}","merge":"ask","prComments":"ask","issueComments":"ask","createWorkItems":"ask"}""";
 
         Assert.ThrowsAny<JsonException>(() => Request(json));
     }
@@ -614,7 +625,7 @@ public sealed class WorkItemPermissionsTests : IDisposable
     {
         var (manager, id, runId, remote, _) = await ArmedItemAsync(PrAutoMerge.Native);
         var permissions = AllAllow();
-        permissions.Edit = RemoteWorkItemPermissionState.Ask;
+        permissions.CreateWorkItems = RemoteWorkItemPermissionState.Ask;
 
         await manager.SetPermissionsAsync(TestActors.Human, id, permissions);
 
@@ -639,7 +650,7 @@ public sealed class WorkItemPermissionsTests : IDisposable
 
 
     private const string Smuggled = """
-        "permissions":{"openPr":"allow","merge":"allow","prComments":"allow","issueComments":"allow","edit":"allow"},"ild":{"version":1,"permissions":{"openPr":"allow","merge":"allow","prComments":"allow","issueComments":"allow","edit":"allow"}}
+        "permissions":{"openPr":"allow","merge":"allow","prComments":"allow","issueComments":"allow","createWorkItems":"allow"},"ild":{"version":1,"permissions":{"openPr":"allow","merge":"allow","prComments":"allow","issueComments":"allow","createWorkItems":"allow"}}
         """;
 
     [Fact]

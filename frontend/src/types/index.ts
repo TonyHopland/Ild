@@ -44,7 +44,7 @@ export interface WorkItemPermissions {
   merge: WorkItemPermissionState;
   prComments: WorkItemPermissionState;
   issueComments: WorkItemPermissionState;
-  edit: WorkItemPermissionState;
+  createWorkItems: WorkItemPermissionState;
 }
 
 export interface WorkItem {
@@ -1088,7 +1088,6 @@ export interface AiRequest {
   reason: string | null;
   outcome: string | null;
   /** Made without asking, under Allow: it is approved, but no one approved it. */
-  changedDirectly: boolean;
   failureMessage: string | null;
   createdAt: string;
 }
@@ -1588,14 +1587,11 @@ export type ActorPermissionState = "off" | "ask" | "allow";
 
 export type ActorScope = "own" | "selected" | "all";
 
-/** The six actor permissions and the scope a chat, a grant or a schedule holds. Mirrors ILD.Data.Entities.ActorPermissions. */
+/** The three actor permissions and the scope a chat, a grant or a schedule holds. Mirrors ILD.Data.Entities.ActorPermissions. */
 export interface ActorPermissions {
-  actOnWorkItems: ActorPermissionState;
   createWorkItems: ActorPermissionState;
-  controlRuns: ActorPermissionState;
-  answerRuns: ActorPermissionState;
-  changeGlobalVariables: ActorPermissionState;
-  changeLoopTemplates: ActorPermissionState;
+  editWorkItems: ActorPermissionState;
+  manageRuns: ActorPermissionState;
   scope: ActorScope;
 }
 

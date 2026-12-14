@@ -172,12 +172,9 @@ public class AppDbContext : DbContext
     private static void ActorPermissionColumns<TOwner>(Microsoft.EntityFrameworkCore.Metadata.Builders.OwnedNavigationBuilder<TOwner, ActorPermissions> p)
         where TOwner : class
     {
-        ActorStateColumn(p.Property(x => x.ActOnWorkItems));
         ActorStateColumn(p.Property(x => x.CreateWorkItems));
-        ActorStateColumn(p.Property(x => x.ControlRuns));
-        ActorStateColumn(p.Property(x => x.AnswerRuns));
-        ActorStateColumn(p.Property(x => x.ChangeGlobalVariables));
-        ActorStateColumn(p.Property(x => x.ChangeLoopTemplates));
+        ActorStateColumn(p.Property(x => x.EditWorkItems));
+        ActorStateColumn(p.Property(x => x.ManageRuns));
         p.Property(x => x.Scope)
             .HasConversion(v => v.ToString().ToLowerInvariant(), v => Enum.Parse<ActorScope>(v, true))
             .HasMaxLength(8)
@@ -202,7 +199,7 @@ public class AppDbContext : DbContext
             PermissionColumn(p.Property(x => x.Merge), WorkItemPermissionState.Ask);
             PermissionColumn(p.Property(x => x.PrComments), WorkItemPermissionState.Allow);
             PermissionColumn(p.Property(x => x.IssueComments), WorkItemPermissionState.Ask);
-            PermissionColumn(p.Property(x => x.Edit), WorkItemPermissionState.Ask);
+            PermissionColumn(p.Property(x => x.CreateWorkItems), WorkItemPermissionState.Allow);
         });
         modelBuilder.Entity<Repository>().Navigation(r => r.DefaultWorkItemPermissions).IsRequired();
         modelBuilder.Entity<ChatSession>().OwnsOne(c => c.Permissions, ActorPermissionColumns);

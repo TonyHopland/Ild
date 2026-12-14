@@ -58,13 +58,6 @@ public sealed class RequestService : IRequestService
         return new RequestCreateResult(created.Request);
     }
 
-    public Task<Request> RecordApprovedAsync(NewRequest request, string outcome, CancellationToken ct)
-    {
-        var approved = EntityOf(request);
-        approved.Outcome = outcome;
-        return _requests.RecordApprovedAsync(approved, ct);
-    }
-
     private static Request EntityOf(NewRequest request) => new()
     {
         Kind = request.Kind,
@@ -390,7 +383,7 @@ public sealed class RequestService : IRequestService
         try
         {
             var id = await _workItems.CreateWorkItemAsync(
-                actor, payload.Title, payload.Description, payload.RepositoryId, createdByLoopRunId: null, forceBacklog: true, tags: payload.Tags,
+                actor, payload.Title, payload.Description, payload.RepositoryId, createdByLoopRunId: request.RequesterKind == RequesterKinds.Run ? request.RequesterId : null, forceBacklog: true, tags: payload.Tags,
                 createdByChatSessionId: request.RequesterKind == RequesterKinds.Chat ? request.RequesterId : null,
                 branchNameOverride: payload.BranchNameOverride, baseBranchOverride: payload.BaseBranchOverride,
                 createdByExternalGrantId: request.RequesterKind == RequesterKinds.Grant ? request.RequesterId : null,

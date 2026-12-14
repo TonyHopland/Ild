@@ -111,8 +111,8 @@ internal static class WorkItemMapper
         if (ild == null) return null;
         if (ild.Version < 1) return "The Ild block's version must be at least 1.";
         if (ild.Permissions is { } p
-            && (p.OpenPr == null || p.Merge == null || p.PrComments == null || p.IssueComments == null || p.Edit == null))
-            return "Permissions must give all of openPr, merge, prComments, issueComments and edit as \"ask\" or \"allow\".";
+            && (p.OpenPr == null || p.Merge == null || p.PrComments == null || p.IssueComments == null || p.CreateWorkItems == null))
+            return "Permissions must give all of openPr, merge, prComments, issueComments and createWorkItems as \"ask\" or \"allow\".";
         return null;
     }
 

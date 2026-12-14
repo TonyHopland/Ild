@@ -28,7 +28,7 @@
         "type": "integer"
       },
       "rationale": {
-        "description": "Why the loop should change this way (up to 2000 chars), shown to the person deciding. Required whatever the answer will be: you cannot know in advance whether the call acts or asks.",
+        "description": "Why the loop should change this way (up to 2000 chars), shown to the person deciding.",
         "type": "string"
       },
       "edits": {
@@ -1409,7 +1409,7 @@
         "type": "string"
       },
       "rationale": {
-        "description": "Why the variable should say this (up to 2000 chars), shown to the person deciding. Required whatever the answer will be: you cannot know in advance whether the call acts or asks.",
+        "description": "Why the variable should say this (up to 2000 chars), shown to the person deciding.",
         "type": "string"
       }
     },

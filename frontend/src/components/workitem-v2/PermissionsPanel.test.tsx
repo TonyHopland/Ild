@@ -33,8 +33,14 @@ describe("PermissionsPanel", () => {
     const groups = screen.getAllByRole("radiogroup");
     expect(
       groups.map((g) => document.getElementById(g.getAttribute("aria-labelledby")!)!.textContent),
-    ).toEqual(["Open PR", "Merge", "PR comments", "Issue comments", "Edit"]);
-    const merge = screen.getByRole("radiogroup", { name: "Merge" });
+    ).toEqual([
+      "Open PR",
+      "Merge PR",
+      "Comment on PR",
+      "Comment on issue",
+      "Create follow-up work items",
+    ]);
+    const merge = screen.getByRole("radiogroup", { name: "Merge PR" });
     expect((within(merge).getByRole("radio", { name: "Ask" }) as HTMLInputElement).checked).toBe(
       true,
     );
@@ -48,7 +54,7 @@ describe("PermissionsPanel", () => {
     render(<PermissionsPanel value={defaults} onChange={onChange} />);
 
     fireEvent.click(
-      within(screen.getByRole("radiogroup", { name: "Merge" })).getByRole("radio", {
+      within(screen.getByRole("radiogroup", { name: "Merge PR" })).getByRole("radio", {
         name: "Allow",
       }),
     );
@@ -61,7 +67,7 @@ describe("PermissionsPanel", () => {
     expect(screen.getByText("A person approves the merge.")).toBeTruthy();
 
     fireEvent.click(
-      within(screen.getByRole("radiogroup", { name: "Merge" })).getByRole("radio", {
+      within(screen.getByRole("radiogroup", { name: "Merge PR" })).getByRole("radio", {
         name: "Allow",
       }),
     );
@@ -71,15 +77,18 @@ describe("PermissionsPanel", () => {
   });
 
   test("marks a value that differs from the default, and Reset puts it back", () => {
-    render(<Hosted initial={{ ...defaults, merge: "allow", edit: "allow" }} />);
+    render(<Hosted initial={{ ...defaults, merge: "allow", createWorkItems: "ask" }} />);
     expect(screen.getAllByText(/differs from repository default/)).toHaveLength(2);
     expect(
       screen.getAllByText("differs from repository default (Ask)", { selector: "span" }),
-    ).toHaveLength(2);
+    ).toHaveLength(1);
+    expect(
+      screen.getAllByText("differs from repository default (Allow)", { selector: "span" }),
+    ).toHaveLength(1);
 
-    fireEvent.click(screen.getByRole("button", { name: "Reset Merge to Ask" }));
+    fireEvent.click(screen.getByRole("button", { name: "Reset Merge PR to Ask" }));
 
-    const merge = screen.getByRole("radiogroup", { name: "Merge" });
+    const merge = screen.getByRole("radiogroup", { name: "Merge PR" });
     expect((within(merge).getByRole("radio", { name: "Ask" }) as HTMLInputElement).checked).toBe(
       true,
     );

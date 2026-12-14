@@ -486,11 +486,7 @@ export function slotOf(request: AiRequest, repositories?: RepositoryLookup): Req
           request.state === "approved" && proposal.appliedVersion != null ? (
             <>
               Saved as version {proposal.appliedVersion}
-              {request.changedDirectly
-                ? "."
-                : proposal.editedBeforeSave
-                  ? ", with edits made in the Loop Editor."
-                  : ", as is."}
+              {proposal.editedBeforeSave ? ", with edits made in the Loop Editor." : ", as is."}
             </>
           ) : undefined,
       };

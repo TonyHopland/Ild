@@ -99,8 +99,8 @@ public sealed class WorkItemServerApiTests : IClassFixture<WorkItemServerApiTest
         Assert.Equal(HttpStatusCode.BadRequest, bad.StatusCode);
     }
 
-    private const string AllAsk = """{"version":1,"permissions":{"openPr":"ask","merge":"ask","prComments":"ask","issueComments":"ask","edit":"ask"}}""";
-    private const string Mixed = """{"version":1,"permissions":{"openPr":"allow","merge":"ask","prComments":"allow","issueComments":"ask","edit":"allow"}}""";
+    private const string AllAsk = """{"version":1,"permissions":{"openPr":"ask","merge":"ask","prComments":"ask","issueComments":"ask","createWorkItems":"ask"}}""";
+    private const string Mixed = """{"version":1,"permissions":{"openPr":"allow","merge":"ask","prComments":"allow","issueComments":"ask","createWorkItems":"allow"}}""";
 
     private static StringContent Json(string body) => new(body, System.Text.Encoding.UTF8, "application/json");
 
@@ -129,12 +129,12 @@ public sealed class WorkItemServerApiTests : IClassFixture<WorkItemServerApiTest
         Assert.Equal("ask", p.GetProperty("merge").GetString());
         Assert.Equal("allow", p.GetProperty("prComments").GetString());
         Assert.Equal("ask", p.GetProperty("issueComments").GetString());
-        Assert.Equal("allow", p.GetProperty("edit").GetString());
+        Assert.Equal("allow", p.GetProperty("createWorkItems").GetString());
 
         var update = await c.PutAsync($"/workitems/{id}", Json($$"""{"ild":{{AllAsk}}}"""), TestContext.Current.CancellationToken);
         Assert.Equal(HttpStatusCode.OK, update.StatusCode);
         var after = (await GetAsync(c, id)).GetProperty("ild").GetProperty("permissions");
-        Assert.All(new[] { "openPr", "merge", "prComments", "issueComments", "edit" }, k => Assert.Equal("ask", after.GetProperty(k).GetString()));
+        Assert.All(new[] { "openPr", "merge", "prComments", "issueComments", "createWorkItems" }, k => Assert.Equal("ask", after.GetProperty(k).GetString()));
     }
 
     [Fact]
@@ -173,10 +173,10 @@ public sealed class WorkItemServerApiTests : IClassFixture<WorkItemServerApiTest
 
     [Theory]
     [InlineData("""{"version":1,"permissions":{"openPr":"ask","merge":"ask"}}""")]
-    [InlineData("""{"version":1,"permissions":{"openPr":"ask","merge":"ask","prComments":"ask","issueComments":"ask","edit":null}}""")]
-    [InlineData("""{"version":1,"permissions":{"openPr":"off","merge":"ask","prComments":"ask","issueComments":"ask","edit":"ask"}}""")]
-    [InlineData("""{"version":1,"permissions":{"openPr":1,"merge":"ask","prComments":"ask","issueComments":"ask","edit":"ask"}}""")]
-    [InlineData("""{"version":0,"permissions":{"openPr":"ask","merge":"ask","prComments":"ask","issueComments":"ask","edit":"ask"}}""")]
+    [InlineData("""{"version":1,"permissions":{"openPr":"ask","merge":"ask","prComments":"ask","issueComments":"ask","createWorkItems":null}}""")]
+    [InlineData("""{"version":1,"permissions":{"openPr":"off","merge":"ask","prComments":"ask","issueComments":"ask","createWorkItems":"ask"}}""")]
+    [InlineData("""{"version":1,"permissions":{"openPr":1,"merge":"ask","prComments":"ask","issueComments":"ask","createWorkItems":"ask"}}""")]
+    [InlineData("""{"version":0,"permissions":{"openPr":"ask","merge":"ask","prComments":"ask","issueComments":"ask","createWorkItems":"ask"}}""")]
     public async Task A_block_that_breaks_a_rule_is_refused_and_changes_nothing(string ild)
     {
         var c = AuthedClient();
@@ -195,7 +195,7 @@ public sealed class WorkItemServerApiTests : IClassFixture<WorkItemServerApiTest
     public async Task Keys_the_server_does_not_know_survive_a_round_trip()
     {
         var c = AuthedClient();
-        var ild = """{"version":2,"future":{"a":[1,2]},"permissions":{"openPr":"ask","merge":"ask","prComments":"ask","issueComments":"ask","edit":"ask","deploy":"allow"}}""";
+        var ild = """{"version":2,"future":{"a":[1,2]},"permissions":{"openPr":"ask","merge":"ask","prComments":"ask","issueComments":"ask","createWorkItems":"ask","deploy":"allow"}}""";
         var id = (await CreateWithAsync(c, ild)).GetProperty("id").GetString()!;
 
         var fetched = (await GetAsync(c, id)).GetProperty("ild");
@@ -230,7 +230,7 @@ public sealed class WorkItemServerApiTests : IClassFixture<WorkItemServerApiTest
         var id = (await CreateWithAsync(c, Mixed)).GetProperty("id").GetString()!;
         var history = await IldHistoryCountAsync(c, id);
 
-        var resp = await PutAsync(c, id, $$$"""{"title":"renamed","ild":{"version":1,"permissions":{"openPr":"allow","merge":"allow","prComments":"allow","issueComments":"allow","edit":"allow"}},"expectedIld":{{{AllAsk}}}}""");
+        var resp = await PutAsync(c, id, $$$"""{"title":"renamed","ild":{"version":1,"permissions":{"openPr":"allow","merge":"allow","prComments":"allow","issueComments":"allow","createWorkItems":"allow"}},"expectedIld":{{{AllAsk}}}}""");
 
         Assert.Equal(HttpStatusCode.Conflict, resp.StatusCode);
         var item = await GetAsync(c, id);

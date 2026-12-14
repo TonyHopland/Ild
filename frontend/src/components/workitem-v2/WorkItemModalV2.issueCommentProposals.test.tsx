@@ -95,7 +95,6 @@ function comment(body: string, overrides: Partial<AiRequest> = {}): AiRequest {
     decidedAt: null,
     reason: null,
     outcome: null,
-    changedDirectly: false,
     failureMessage: null,
     createdAt: "2026-10-01T10:00:00Z",
     ...overrides,

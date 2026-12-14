@@ -166,7 +166,7 @@ public class WorkItemsControllerBranchNameTests
             Merge = RemoteWorkItemPermissionState.Allow,
             PrComments = RemoteWorkItemPermissionState.Ask,
             IssueComments = RemoteWorkItemPermissionState.Allow,
-            Edit = RemoteWorkItemPermissionState.Allow,
+            CreateWorkItems = RemoteWorkItemPermissionState.Allow,
         };
 
         var result = await controller.Create(request);
@@ -177,7 +177,7 @@ public class WorkItemsControllerBranchNameTests
         Assert.Equal(RemoteWorkItemPermissionState.Allow, stored.Merge);
         Assert.Equal(RemoteWorkItemPermissionState.Ask, stored.PrComments);
         Assert.Equal(RemoteWorkItemPermissionState.Allow, stored.IssueComments);
-        Assert.Equal(RemoteWorkItemPermissionState.Allow, stored.Edit);
+        Assert.Equal(RemoteWorkItemPermissionState.Allow, stored.CreateWorkItems);
     }
 
     [Fact]

@@ -309,7 +309,7 @@ public sealed class WorkItemServerHistoryApiTests : IClassFixture<WorkItemServer
     public async Task A_permission_change_is_recorded_with_its_actor()
     {
         var id = await CreateItemAsync();
-        var ask = """{"version":1,"permissions":{"openPr":"ask","merge":"ask","prComments":"ask","issueComments":"ask","edit":"ask"}}""";
+        var ask = """{"version":1,"permissions":{"openPr":"ask","merge":"ask","prComments":"ask","issueComments":"ask","createWorkItems":"ask"}}""";
         var allow = ask.Replace("\"openPr\":\"ask\"", "\"openPr\":\"allow\"");
         var bob = Encode(new { username = "bob", kind = "Human" });
 

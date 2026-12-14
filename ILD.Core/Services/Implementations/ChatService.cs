@@ -213,12 +213,9 @@ public sealed class ChatService : IChatService
             var old = session.Permissions;
             await _db.ChatSessions.Where(c => c.Id == sessionId).ExecuteUpdateAsync(s =>
             {
-                if (newPermissions.ActOnWorkItems != old.ActOnWorkItems) s.SetProperty(c => c.Permissions.ActOnWorkItems, newPermissions.ActOnWorkItems);
                 if (newPermissions.CreateWorkItems != old.CreateWorkItems) s.SetProperty(c => c.Permissions.CreateWorkItems, newPermissions.CreateWorkItems);
-                if (newPermissions.ControlRuns != old.ControlRuns) s.SetProperty(c => c.Permissions.ControlRuns, newPermissions.ControlRuns);
-                if (newPermissions.AnswerRuns != old.AnswerRuns) s.SetProperty(c => c.Permissions.AnswerRuns, newPermissions.AnswerRuns);
-                if (newPermissions.ChangeGlobalVariables != old.ChangeGlobalVariables) s.SetProperty(c => c.Permissions.ChangeGlobalVariables, newPermissions.ChangeGlobalVariables);
-                if (newPermissions.ChangeLoopTemplates != old.ChangeLoopTemplates) s.SetProperty(c => c.Permissions.ChangeLoopTemplates, newPermissions.ChangeLoopTemplates);
+                if (newPermissions.EditWorkItems != old.EditWorkItems) s.SetProperty(c => c.Permissions.EditWorkItems, newPermissions.EditWorkItems);
+                if (newPermissions.ManageRuns != old.ManageRuns) s.SetProperty(c => c.Permissions.ManageRuns, newPermissions.ManageRuns);
                 if (newPermissions.Scope != old.Scope) s.SetProperty(c => c.Permissions.Scope, newPermissions.Scope);
             }, ct);
             changes.AddRange(ActorPermissionChanges.Between(session.Permissions, newPermissions).Select(c => Change(c.Setting, c.OldValue, c.NewValue)));

@@ -252,7 +252,7 @@ public class WorkItemManager : IWorkItemManager
             BaseBranchOverride = baseBranchOverride,
             UseExistingBranch = useExistingBranch,
             LinkedIssueUrl = issueLink,
-            Ild = new RemoteIldBlock { Version = 1, Permissions = permissions ?? await DefaultPermissionsAsync(repositoryId) },
+            Ild = new RemoteIldBlock { Version = RemoteIldBlock.CurrentVersion, Permissions = permissions ?? await DefaultPermissionsAsync(repositoryId) },
         }, actor);
 
         // Broadcast the creation so connected clients (e.g. the Taskboard) add
@@ -331,7 +331,7 @@ public class WorkItemManager : IWorkItemManager
     {
         var permissions = await InitialPermissionsAsync(remote, defaults);
         if (remote.Ild is null)
-            defaults.Missing.Add(new RemoteIldDefault(remote.Id, new RemoteIldBlock { Version = 1, Permissions = permissions }));
+            defaults.Missing.Add(new RemoteIldDefault(remote.Id, new RemoteIldBlock { Version = RemoteIldBlock.CurrentVersion, Permissions = permissions }));
         return permissions;
     }
 
@@ -361,12 +361,12 @@ public class WorkItemManager : IWorkItemManager
         {
             Ild = new RemoteIldBlock
             {
-                Version = existing?.Version ?? 1,
+                Version = Math.Max(existing?.Version ?? 0, RemoteIldBlock.CurrentVersion),
                 // The keys this version does not know stay, in the permissions as in the block (ADR-0049).
                 Permissions = new RemoteWorkItemPermissions
                 {
                     OpenPr = permissions.OpenPr, Merge = permissions.Merge, PrComments = permissions.PrComments,
-                    IssueComments = permissions.IssueComments, Edit = permissions.Edit,
+                    IssueComments = permissions.IssueComments, CreateWorkItems = permissions.CreateWorkItems,
                     Extra = existing?.Permissions?.Extra,
                 },
                 Extra = existing?.Extra,

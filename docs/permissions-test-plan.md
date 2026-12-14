@@ -14,15 +14,15 @@ Use a repository with a remote provider, a work item with a linked issue, and a 
 | --- | --- | --- | --- |
 | Open PR | Allow | Run the item to the PR node. | The pull request is opened without a stop. |
 | Open PR | Ask | Run the item to the PR node. | The run stops before it pushes and shows branch, target, title and description in Needs you. **Approve** opens the PR; on a second run, **Reject** with a reason follows `on_rejected` and the agent sees the reason. |
-| Merge | Allow | With CI green, let the run reach `PrAwaitingMerge`. | The pull request merges without you. |
-| PR comments | Allow | Leave a review comment, let the agent answer. | Replies and resolves are queued and sent at the PR node's next visit; `withdraw_pr_write` removes one before that. |
-| PR comments | Ask | Same. | Each reply, resolve or comment is a request. Approving releases it to the queue and it is sent at the next visit; a rejected one is never sent. Switching the permission to Allow with writes queued sends what is queued. |
-| Issue comments | Allow | The agent calls `comment_on_issue` on the linked issue. | The comment is posted at once. |
-| Issue comments | Ask | Same. | An `issueComment` request; nothing posted. Approve posts it. Change the linked issue first: the request goes Stale. |
-| Edit | Allow | The run edits the item it works on. | The edit is applied. Editing any other item (not created by the run) is still a request. |
-| Edit | Ask | Same. | A `workItemEdit` request. Approve applies it. Edit the item by hand before approving: the request goes Stale and nothing is overwritten. |
+| Merge PR | Allow | With CI green, let the run reach `PrAwaitingMerge`. | The pull request merges without you. |
+| Comment on PR | Allow | Leave a review comment, let the agent answer. | Replies and resolves are queued and sent at the PR node's next visit; `withdraw_pr_write` removes one before that. |
+| Comment on PR | Ask | Same. | Each reply, resolve or comment is a request. Approving releases it to the queue and it is sent at the next visit; a rejected one is never sent. Switching the permission to Allow with writes queued sends what is queued. |
+| Comment on issue | Allow | The agent calls `comment_on_issue` on the linked issue. | The comment is posted at once. |
+| Comment on issue | Ask | Same. | An `issueComment` request; nothing posted. Approve posts it. Change the linked issue first: the request goes Stale. |
+| Create follow-up work items | Allow | The run creates a work item. | It lands in the Backlog; the run edits items it created at once. |
+| Create follow-up work items | Ask | Same. | A `createWorkItem` request with the run as requester, and a `workItemEdit` request for each edit of an item it created. The run keeps going. |
 
-Also check: an item created after the permissions arrived gets its repository's defaults; the `AutoMerge` and `HIL` tags on it grant nothing; the agent's prompt at the start of the run lists the five permissions and `get_permissions` agrees with the panel.
+Also check: an item created after the permissions arrived gets its repository's defaults; the `AutoMerge` and `HIL` tags on it grant nothing; the agent's prompt at the start of the run lists the five item permissions and `get_permissions` agrees with the panel.
 
 ## 2. Actor permissions (a chat and a grant)
 
@@ -30,14 +30,13 @@ Run each row for a **chat** (start it with the permissions under its settings) a
 
 | Permission | Off | Ask | Allow |
 | --- | --- | --- | --- |
-| Act on work items (edit, PR comment, issue comment, merge) | Refused, no request. | Every such call is a request, whatever the item allows. | Inside scope the item's own permission decides (Allow acts, Ask requests); outside scope it is a request. |
-| Create work items | Refused (403). | A `createWorkItem` request. Approve creates it in the Backlog. | Created at once. |
-| Control runs (start, queue, reorder, pause, resume, stop) | Refused. | A `controlRun` request with the action. | Done; the history names `<chat title> (chat)` or the grant. |
-| Answer runs | Refused. | An `answerRun` request. | The run is answered. A run parked at the AI step limit is **not** answered or resumed by a chat or grant in any state. |
-| Change global variables | Refused. | A `globalVariable` request; approve writes the whole value. | The variable is written. |
-| Change loop templates | Refused. | A `loopTemplate` request; approve saves the next version. | The template is saved. |
+| Create new work items | Refused (403). | A `createWorkItem` request. Approve creates it in the Backlog. | Created at once. |
+| Edit work items (title, description, tags, dependencies, delete an item it created) | Refused, no request. | Every such call is a request. | Inside scope done; outside scope a request. |
+| Manage runs (start, queue, reorder, pause, resume, stop, answer, merge, PR comment, issue comment) | Refused, no request. | Every such call is a request. | Inside scope done, and merge and the two comments then follow the item's own permission; outside scope a request. |
+| Pull branch, preview and services, preview config, taking back a queued PR write | Refused, taking back your own queued write included. | A chat does them inside its scope; a grant does them inside its scope. | A chat does them on any item; a grant inside its scope only. |
+| Change global variables, change loop templates | Always a request, whatever the switches say (even all Off). | Always a request. | Always a request. |
 
-Scope, for a chat and a grant, with `actOnWorkItems` = Allow:
+Scope, for a chat and a grant, with the permission set to Allow:
 
 - **own**: items it created follow their own permissions; any other item is a request. A chat cannot follow items. A grant reads only the items it created and the backlog.
 - **selected**: add an item to the selected list (search by id or title). Items on the list behave like its own; one not on it is a request. Remove it and the next call of a turn already running is a request. A grant also reads the conversation, review, CI log and worktree of selected items.
@@ -45,7 +44,7 @@ Scope, for a chat and a grant, with `actOnWorkItems` = Allow:
 
 Further checks:
 
-- A new chat has scope own, act and create Allow, everything else Ask. A new grant has scope own and every permission Off: it writes nothing and asks for nothing. A schedule's chat holds the schedule's permissions.
+- A new chat has scope own, create and edit Allow, manage runs Ask. A new grant has scope own and every permission Off: it writes nothing and asks for nothing. A schedule's chat holds the schedule's permissions.
 - Change a permission mid-chat: the transcript shows one line with old value, new value and time, and a turn already running obeys it at its next call. A chat cannot change its own permissions (no route or tool does).
 - A grant: revoke it or let it expire; its pending requests stay pending and are decided on **Needs you**, not from the grant's page, which lists them. Renew it: the permissions chosen again apply.
 - **Merge = Ask** (the item's permission, with a chat or grant acting inside its scope): a `merge` request appears and nothing merges. **Approve** merges; a red, draft or conflicted pull request is refused with the reason and the request stays pending. Merge = Allow on an item arms auto-merge on every visit of the PR node while the pull request is open, also one opened before the permission changed.
@@ -107,9 +106,9 @@ Start ILD and the WorkItem Server on the copies (`ILD_DB_CONNECTION_STRING`, `WO
 1. **Tags to permissions.** Open an item that had `AutoMerge` and one that had `HIL`, both created before the branch: Merge is Allow on the first, Open PR is Ask on the second, every other permission the repository default. An item created after the branch started gets the defaults and its tags grant nothing. `SELECT "Id", "IldJson" FROM "WorkItems"` (WorkItem Server) shows the block once the item was read.
 2. **Proposals to requests.** `SELECT "Kind", "State", count(*) FROM "Requests" GROUP BY 1, 2` on IldCore: `issueComment` equals the old `IssueCommentProposals`, `globalVariable` the old `GlobalVariableProposals`, `answerRun` the old `HumanInputProposals`, `loopTemplate` the old `LoopTemplateProposals`; pending ones are `pending` and appear on **Needs you**, approved and rejected ones keep their decider, a superseded one is `stale`. Sample one of each kind and compare its payload and requester with the old row (the old tables are gone; use the dump).
 3. **Edit proposals to requests.** `"WorkItemEditProposals"` is gone from the WorkItem Server and `"EditRequestHandover"` holds one row per old proposal until ILD imports them. After ILD has started once, `workItemEdit` rows on IldCore equal the old count (each under its old id), and `EditRequestHandover` is empty. Restart ILD: no duplicates.
-4. **Chats.** `SELECT "Id", "Permissions_Scope", "Permissions_ActOnWorkItems", "Permissions_ControlRuns", "Permissions_AnswerRuns", "Permissions_CreateWorkItems" FROM "ChatSessions"`: a chat at control level 1 has scope `own`, control and answer `ask`; level 2 scope `selected`, level 3 scope `all`, both with control and answer `allow`; any other level (0 or above 3) is read as level 1; act on work items `allow` for all; create `allow` where it was allowed and `off` where it was not.
-5. **Grants.** For `ExternalAgentGrants`: a Read only grant has every permission `off`, scope `own`; a Full grant has act and create `allow`, control and answer `ask`, variables and templates `ask`, scope `own`; a Control grant has control and answer `allow`, scope `all`. A grant's expiry and token still work.
-6. **Schedules.** Each `ChatSchedules` row: act and create `allow`, control and answer `ask`, variables and templates `ask`, scope `own`.
+4. **Chats.** `SELECT "Id", "Permissions_Scope", "Permissions_CreateWorkItems", "Permissions_EditWorkItems", "Permissions_ManageRuns" FROM "ChatSessions"`: edit is the old act; manage runs is the strictest of the old act, control and answer; create is unchanged. The old variable and template switches are gone.
+5. **Grants.** A Read only grant has every permission `off`, scope `own`; a Full grant has create `allow`, edit `allow`, manage runs `ask`; a Control grant has manage runs `allow`, scope `all`. A grant's expiry and token still work.
+6. **Schedules.** A row that held act `allow`, control and answer `off` now has manage runs `ask`; the others keep the strictest of the three old values.
 7. **Controlled list.** `ActorSelectedWorkItems` rows with a `ChatSessionId` equal the old `ChatControlledWorkItems` rows (same ids, same work item ids); the chat's settings list the same items.
 8. **Old columns gone.** `ChatControlledWorkItems`, `ChatSessions.ControlLevel`, `ChatSessions.AllowCreateWorkItems` and `ExternalAgentGrants.Scope` no longer exist, and `__EFMigrationsHistory` lists every migration of the branch.
 9. **The `Develop` loop.** If it was unmodified it was replaced by the version without the "HIL?" and "Approve PR" steps; a changed one is left alone.

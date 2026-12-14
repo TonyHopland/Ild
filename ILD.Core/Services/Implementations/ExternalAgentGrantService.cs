@@ -141,12 +141,9 @@ public sealed class ExternalAgentGrantService(AppDbContext db, IWorkItemManager?
         if (changes.Count > 0)
             await db.ExternalAgentGrants.Where(g => g.Id == id).ExecuteUpdateAsync(s =>
             {
-                if (after.ActOnWorkItems != before.ActOnWorkItems) s.SetProperty(g => g.Permissions.ActOnWorkItems, after.ActOnWorkItems);
                 if (after.CreateWorkItems != before.CreateWorkItems) s.SetProperty(g => g.Permissions.CreateWorkItems, after.CreateWorkItems);
-                if (after.ControlRuns != before.ControlRuns) s.SetProperty(g => g.Permissions.ControlRuns, after.ControlRuns);
-                if (after.AnswerRuns != before.AnswerRuns) s.SetProperty(g => g.Permissions.AnswerRuns, after.AnswerRuns);
-                if (after.ChangeGlobalVariables != before.ChangeGlobalVariables) s.SetProperty(g => g.Permissions.ChangeGlobalVariables, after.ChangeGlobalVariables);
-                if (after.ChangeLoopTemplates != before.ChangeLoopTemplates) s.SetProperty(g => g.Permissions.ChangeLoopTemplates, after.ChangeLoopTemplates);
+                if (after.EditWorkItems != before.EditWorkItems) s.SetProperty(g => g.Permissions.EditWorkItems, after.EditWorkItems);
+                if (after.ManageRuns != before.ManageRuns) s.SetProperty(g => g.Permissions.ManageRuns, after.ManageRuns);
                 if (after.Scope != before.Scope) s.SetProperty(g => g.Permissions.Scope, after.Scope);
             }, ct);
         if (add.Count > 0 || remove.Count > 0)

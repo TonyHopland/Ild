@@ -7,7 +7,7 @@ using ILD.Data.Enums;
 namespace ILD.Core.Services.Implementations;
 
 /// <summary>
-/// The short block of plain words that opens the prompt of every chat turn and every AI node (ADR-0050): each permission and its
+/// The short block of plain words that opens the prompt of every chat turn and every AI node (ADR-0050, ADR-0051): each permission and its
 /// state. It is built from the rows when the turn or node starts, so a change shows from the next one; the get_permissions tool
 /// reads the same rows fresh.
 /// </summary>
@@ -15,16 +15,14 @@ public static class PermissionsPrompt
 {
     private const string Meaning = "allow: you do it. ask: your call creates a request a person decides; nothing has happened yet, and that is not an error. off: refused, do not try it.";
 
-    /// <summary>The block for a chat: the six actor permissions and the scope, and the permissions of the work item it has open, when it has one.</summary>
+    /// <summary>The block for a chat: the three actor permissions and the scope, and the permissions of the work item it has open, when it has one.</summary>
     public static string ForActor(ActorPermissions permissions, WorkItemView? openItem = null)
     {
         var block = new StringBuilder("Your permissions (set by the operator; a change holds from your next call):\n");
-        block.Append("- Acting on work items (edit, comment, merge): ").AppendLine(Actor(permissions.ActOnWorkItems));
-        block.Append("- Creating work items: ").AppendLine(Actor(permissions.CreateWorkItems));
-        block.Append("- Controlling runs: ").AppendLine(Actor(permissions.ControlRuns));
-        block.Append("- Answering a waiting run: ").AppendLine(Actor(permissions.AnswerRuns));
-        block.Append("- Changing global variables: ").AppendLine(Actor(permissions.ChangeGlobalVariables));
-        block.Append("- Changing loop templates: ").AppendLine(Actor(permissions.ChangeLoopTemplates));
+        block.Append("- Creating new work items: ").AppendLine(Actor(permissions.CreateWorkItems));
+        block.Append("- Editing work items: ").AppendLine(Actor(permissions.EditWorkItems));
+        block.Append("- Managing runs (start, answer, merge, comment, preview): ").AppendLine(Actor(permissions.ManageRuns));
+        block.AppendLine("- Changing variables and loop templates: always a request.");
         block.Append("- Scope: ").AppendLine(permissions.Scope switch
         {
             ActorScope.All => "every work item",
@@ -33,6 +31,7 @@ public static class PermissionsPrompt
         });
         if (openItem?.Permissions is { } item)
             block.Append("- Open work item ").Append(openItem.Id).Append("'s own: ").AppendLine(ItemStates(item));
+        block.AppendLine("- Branch pull and preview cannot be asked for: refused if managing runs is off or out of scope (a chat on allow: any item).");
         block.Append(Meaning).Append(" get_permissions reads this again; list_requests shows what became of your requests.");
         return block.ToString();
     }
@@ -46,7 +45,7 @@ public static class PermissionsPrompt
         block.Append("- Merging the pull request: ").AppendLine(Item(permissions.Merge));
         block.Append("- Commenting on the pull request: ").AppendLine(Item(permissions.PrComments));
         block.Append("- Commenting on the linked issue: ").AppendLine(Item(permissions.IssueComments));
-        block.Append("- Editing the work item: ").AppendLine(Item(permissions.Edit));
+        block.Append("- Creating follow-up work items: ").AppendLine(Item(permissions.CreateWorkItems));
         block.Append("allow: you act at once. ask: your call creates a request a person decides; nothing has happened yet, and that is not an error. get_permissions reads this again.");
         return block.ToString();
     }
@@ -59,7 +58,7 @@ public static class PermissionsPrompt
     };
 
     private static string ItemStates(RemoteWorkItemPermissions p)
-        => $"open PR {Item(p.OpenPr)}, merge {Item(p.Merge)}, PR comments {Item(p.PrComments)}, issue comments {Item(p.IssueComments)}, edit {Item(p.Edit)}.";
+        => $"open PR {Item(p.OpenPr)}, merge {Item(p.Merge)}, PR comments {Item(p.PrComments)}, issue comments {Item(p.IssueComments)}, create follow-up items {Item(p.CreateWorkItems)}.";
 
     private static string Item(RemoteWorkItemPermissionState state) => state == RemoteWorkItemPermissionState.Allow ? "allow" : "ask";
 }

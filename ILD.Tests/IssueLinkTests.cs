@@ -403,7 +403,6 @@ public sealed class IssueLinkTests : IDisposable
         }
 
         public Task<RequestCreation> CreateAsync(Request request, CancellationToken ct) => inner.CreateAsync(request, ct);
-        public Task<Request> RecordApprovedAsync(Request request, CancellationToken ct) => inner.RecordApprovedAsync(request, ct);
         public Task<IReadOnlyList<Request>> ListAsync(RequestQuery query, CancellationToken ct) => inner.ListAsync(query, ct);
         public Task<IReadOnlyDictionary<string, int>> PendingCountsAsync(IReadOnlyCollection<string> workItemIds, CancellationToken ct) => inner.PendingCountsAsync(workItemIds, ct);
         public Task<int> ClaimApprovalAsync(Guid id, string decidedBy, CancellationToken ct) => inner.ClaimApprovalAsync(id, decidedBy, ct);

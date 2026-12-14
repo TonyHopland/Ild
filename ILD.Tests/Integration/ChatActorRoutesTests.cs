@@ -63,7 +63,7 @@ public class ChatActorRoutesTests(ChatActorRoutesTests.Host host) : IClassFixtur
         var permissions = ActorPermissions.ForNewChat();
         permissions.Scope = reach;
         if (reach != ActorScope.Own)
-            permissions.ControlRuns = permissions.AnswerRuns = ActorPermissionState.Allow;
+            permissions.ManageRuns = ActorPermissionState.Allow;
         return permissions;
     }
 
@@ -151,7 +151,7 @@ public class ChatActorRoutesTests(ChatActorRoutesTests.Host host) : IClassFixtur
 
     private static string Route(string id, string suffix) => $"/api/v1/agent/workitems/{id}/{suffix}";
 
-    // A merge follows acting on work items, and an answer needs a run waiting for a person: asked for, each finds nothing to ask about.
+    // A merge is managing runs, and an answer needs a run waiting for a person: asked for, each finds nothing to ask about.
     private static HttpStatusCode AskedFor(string suffix) => suffix == "pr/merge" || suffix.StartsWith("human-feedback/") ? HttpStatusCode.Conflict : HttpStatusCode.Accepted;
 
     [Fact]
@@ -171,8 +171,7 @@ public class ChatActorRoutesTests(ChatActorRoutesTests.Host host) : IClassFixtur
         var chat = await SeedChatAsync(ActorScope.All);
         using (var scope = host.Factory.Services.CreateScope())
             await scope.ServiceProvider.GetRequiredService<AppDbContext>().ChatSessions.Where(c => c.Id == chat)
-                .ExecuteUpdateAsync(s => s.SetProperty(c => c.Permissions.ControlRuns, ActorPermissionState.Off)
-                    .SetProperty(c => c.Permissions.AnswerRuns, ActorPermissionState.Off), Ct);
+                .ExecuteUpdateAsync(s => s.SetProperty(c => c.Permissions.ManageRuns, ActorPermissionState.Off), Ct);
         var token = TokenFor(chat);
         var id = await CreateOperatorItemAsync();
 
@@ -509,17 +508,17 @@ public class ChatActorRoutesTests(ChatActorRoutesTests.Host host) : IClassFixtur
         var token = TokenFor(chat);
         Assert.Equal(HttpStatusCode.Forbidden, (await CreateAsAgentAsync(token, "before")).StatusCode);
 
-        var put = await host.Operator.PutAsJsonAsync($"/api/v1/chat/{chat}/settings", new { permissions = new { createWorkItems = "allow", controlRuns = "off" } }, Ct);
+        var put = await host.Operator.PutAsJsonAsync($"/api/v1/chat/{chat}/settings", new { permissions = new { createWorkItems = "allow", manageRuns = "off" } }, Ct);
 
         Assert.Equal(HttpStatusCode.NoContent, put.StatusCode);
         var view = await ReadAsync(await host.Operator.GetAsync($"/api/v1/chat/{chat}/permissions", Ct));
         Assert.Equal("allow", view.GetProperty("permissions").GetProperty("createWorkItems").GetString());
-        Assert.Equal("off", view.GetProperty("permissions").GetProperty("controlRuns").GetString());
+        Assert.Equal("off", view.GetProperty("permissions").GetProperty("manageRuns").GetString());
         Assert.Equal(HttpStatusCode.Created, (await CreateAsAgentAsync(token, $"after {Guid.NewGuid():N}")).StatusCode);
         using var scope = host.Factory.Services.CreateScope();
         var lines = await scope.ServiceProvider.GetRequiredService<AppDbContext>().ChatSettingChanges.Where(c => c.ChatSessionId == chat).Select(c => c.Setting).ToListAsync(Ct);
-        Assert.Contains("Create work items", lines);
-        Assert.Contains("Control runs", lines);
+        Assert.Contains("Create new work items", lines);
+        Assert.Contains("Manage runs", lines);
     }
 
     [Fact]

@@ -5,29 +5,22 @@ namespace ILD.Data.DTOs;
 
 /// <summary>A change to an actor's permissions and scope; a null part is left alone.</summary>
 public sealed record ActorPermissionsPatch(
-    ActorPermissionState? ActOnWorkItems = null,
     ActorPermissionState? CreateWorkItems = null,
-    ActorPermissionState? ControlRuns = null,
-    ActorPermissionState? AnswerRuns = null,
-    ActorPermissionState? ChangeGlobalVariables = null,
-    ActorPermissionState? ChangeLoopTemplates = null,
+    ActorPermissionState? EditWorkItems = null,
+    ActorPermissionState? ManageRuns = null,
     ActorScope? Scope = null)
 {
     /// <summary>What <paramref name="current"/> becomes; <paramref name="current"/> itself is not changed.</summary>
     public ActorPermissions AppliedTo(ActorPermissions current) => new()
     {
-        ActOnWorkItems = ActOnWorkItems ?? current.ActOnWorkItems,
         CreateWorkItems = CreateWorkItems ?? current.CreateWorkItems,
-        ControlRuns = ControlRuns ?? current.ControlRuns,
-        AnswerRuns = AnswerRuns ?? current.AnswerRuns,
-        ChangeGlobalVariables = ChangeGlobalVariables ?? current.ChangeGlobalVariables,
-        ChangeLoopTemplates = ChangeLoopTemplates ?? current.ChangeLoopTemplates,
+        EditWorkItems = EditWorkItems ?? current.EditWorkItems,
+        ManageRuns = ManageRuns ?? current.ManageRuns,
         Scope = Scope ?? current.Scope,
     };
 
     public bool IsDefined()
-        => IsDefined(ActOnWorkItems) && IsDefined(CreateWorkItems) && IsDefined(ControlRuns) && IsDefined(AnswerRuns)
-            && IsDefined(ChangeGlobalVariables) && IsDefined(ChangeLoopTemplates) && (Scope is not { } scope || Enum.IsDefined(scope));
+        => IsDefined(CreateWorkItems) && IsDefined(EditWorkItems) && IsDefined(ManageRuns) && (Scope is not { } scope || Enum.IsDefined(scope));
 
     private static bool IsDefined(ActorPermissionState? state) => state is not { } s || Enum.IsDefined(s);
 }

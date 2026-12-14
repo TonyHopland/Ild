@@ -22,7 +22,7 @@ const defaults: WorkItemPermissions = {
   merge: "ask",
   prComments: "allow",
   issueComments: "ask",
-  edit: "ask",
+  createWorkItems: "ask",
 };
 
 function makeWorkItem(permissions: WorkItemPermissions): WorkItem {
@@ -93,7 +93,7 @@ describe("the Permissions panel in the work item dialog", () => {
       ).toBeTruthy(),
     );
     expect(
-      (within(group("Merge")).getByRole("radio", { name: "Allow" }) as HTMLInputElement).checked,
+      (within(group("Merge PR")).getByRole("radio", { name: "Allow" }) as HTMLInputElement).checked,
     ).toBe(true);
   });
 
@@ -101,16 +101,18 @@ describe("the Permissions panel in the work item dialog", () => {
     mockServices();
     const set = vi
       .spyOn(authServices.workItemService, "setPermissions")
-      .mockResolvedValue({ ...defaults, edit: "allow" });
+      .mockResolvedValue({ ...defaults, createWorkItems: "allow" });
     const reread = vi
       .spyOn(authServices.workItemService, "getById")
-      .mockResolvedValue(makeWorkItem({ ...defaults, edit: "allow" }));
+      .mockResolvedValue(makeWorkItem({ ...defaults, createWorkItems: "allow" }));
     const onSave = renderModal(makeWorkItem(defaults));
 
-    fireEvent.click(within(group("Edit")).getByRole("radio", { name: "Allow" }));
+    fireEvent.click(
+      within(group("Create follow-up work items")).getByRole("radio", { name: "Allow" }),
+    );
 
     await waitFor(() => expect(onSave).toHaveBeenCalled());
-    expect(set).toHaveBeenCalledWith("wi-1", { ...defaults, edit: "allow" });
+    expect(set).toHaveBeenCalledWith("wi-1", { ...defaults, createWorkItems: "allow" });
     expect(reread).toHaveBeenCalledWith("wi-1");
   });
 
@@ -122,7 +124,7 @@ describe("the Permissions panel in the work item dialog", () => {
     vi.spyOn(authServices.workItemService, "getById").mockResolvedValue(makeWorkItem(defaults));
     renderModal(makeWorkItem({ ...defaults, merge: "allow" }));
 
-    fireEvent.click(await screen.findByRole("button", { name: "Reset Merge to Ask" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Reset Merge PR to Ask" }));
 
     await waitFor(() => expect(set).toHaveBeenCalledWith("wi-1", defaults));
   });
@@ -138,7 +140,7 @@ describe("the Permissions panel in the work item dialog", () => {
       .mockResolvedValue(makeWorkItem({ ...defaults, merge: "allow" }));
     renderModal(makeWorkItem(defaults));
 
-    fireEvent.click(within(group("Merge")).getByRole("radio", { name: "Allow" }));
+    fireEvent.click(within(group("Merge PR")).getByRole("radio", { name: "Allow" }));
 
     const alert = await screen.findByText(/permissions changed meanwhile/);
     expect(alert.getAttribute("role")).toBe("alert");
@@ -154,20 +156,28 @@ describe("the Permissions panel in the work item dialog", () => {
       .mockResolvedValue(defaults);
     vi.spyOn(authServices.workItemService, "getById").mockResolvedValue(makeWorkItem(defaults));
     renderModal(makeWorkItem(defaults));
-    const allow = within(group("Edit")).getByRole("radio", { name: "Allow" }) as HTMLInputElement;
+    const allow = within(group("Create follow-up work items")).getByRole("radio", {
+      name: "Allow",
+    }) as HTMLInputElement;
     allow.focus();
 
     fireEvent.click(allow);
-    fireEvent.click(within(group("Edit")).getByRole("radio", { name: "Ask" }));
-    fireEvent.click(within(group("Merge")).getByRole("radio", { name: "Allow" }));
+    fireEvent.click(
+      within(group("Create follow-up work items")).getByRole("radio", { name: "Ask" }),
+    );
+    fireEvent.click(within(group("Merge PR")).getByRole("radio", { name: "Allow" }));
 
     expect(allow.disabled).toBe(false);
     expect(document.activeElement).toBe(allow);
     expect(set).toHaveBeenCalledTimes(1);
-    saving.resolve({ ...defaults, edit: "allow" });
+    saving.resolve({ ...defaults, createWorkItems: "allow" });
 
     await waitFor(() => expect(set).toHaveBeenCalledTimes(2));
-    expect(set).toHaveBeenLastCalledWith("wi-1", { ...defaults, edit: "ask", merge: "allow" });
+    expect(set).toHaveBeenLastCalledWith("wi-1", {
+      ...defaults,
+      createWorkItems: "ask",
+      merge: "allow",
+    });
   });
 
   test("a choice made while a change saves is not sent when that change fails", async () => {
@@ -180,14 +190,16 @@ describe("the Permissions panel in the work item dialog", () => {
     vi.spyOn(authServices.workItemService, "getById").mockResolvedValue(makeWorkItem(defaults));
     renderModal(makeWorkItem(defaults));
 
-    fireEvent.click(within(group("Edit")).getByRole("radio", { name: "Allow" }));
-    fireEvent.click(within(group("Merge")).getByRole("radio", { name: "Allow" }));
+    fireEvent.click(
+      within(group("Create follow-up work items")).getByRole("radio", { name: "Allow" }),
+    );
+    fireEvent.click(within(group("Merge PR")).getByRole("radio", { name: "Allow" }));
     saving.reject({ status: 500, message: "down" });
 
     await screen.findByText(/Could not save the permissions: down/);
     await waitFor(() =>
       expect(
-        (within(group("Merge")).getByRole("radio", { name: "Ask" }) as HTMLInputElement).checked,
+        (within(group("Merge PR")).getByRole("radio", { name: "Ask" }) as HTMLInputElement).checked,
       ).toBe(true),
     );
     expect(set).toHaveBeenCalledTimes(1);
@@ -202,14 +214,16 @@ describe("the Permissions panel in the work item dialog", () => {
     vi.spyOn(authServices.workItemService, "getById").mockReturnValue(rereading.promise);
     renderModal(makeWorkItem(defaults));
 
-    fireEvent.click(within(group("Edit")).getByRole("radio", { name: "Allow" }));
+    fireEvent.click(
+      within(group("Create follow-up work items")).getByRole("radio", { name: "Allow" }),
+    );
     await screen.findByText(/Could not save the permissions: down/);
-    fireEvent.click(within(group("Merge")).getByRole("radio", { name: "Allow" }));
+    fireEvent.click(within(group("Merge PR")).getByRole("radio", { name: "Allow" }));
     rereading.resolve(makeWorkItem(defaults));
 
     await waitFor(() =>
       expect(
-        (within(group("Merge")).getByRole("radio", { name: "Ask" }) as HTMLInputElement).checked,
+        (within(group("Merge PR")).getByRole("radio", { name: "Ask" }) as HTMLInputElement).checked,
       ).toBe(true),
     );
     expect(screen.getByRole("alert").textContent).toContain("Could not save the permissions: down");
@@ -220,12 +234,14 @@ describe("the Permissions panel in the work item dialog", () => {
     mockServices();
     vi.spyOn(authServices.workItemService, "setPermissions").mockResolvedValue({
       ...defaults,
-      edit: "allow",
+      createWorkItems: "allow",
     });
     vi.spyOn(authServices.workItemService, "getById").mockRejectedValue({ status: 500 });
     renderModal(makeWorkItem(defaults));
 
-    fireEvent.click(within(group("Edit")).getByRole("radio", { name: "Allow" }));
+    fireEvent.click(
+      within(group("Create follow-up work items")).getByRole("radio", { name: "Allow" }),
+    );
 
     const alert = await screen.findByRole("alert");
     expect(alert.textContent).toContain("could not be read again");
@@ -240,7 +256,9 @@ describe("the Permissions panel in the work item dialog", () => {
     vi.spyOn(authServices.workItemService, "getById").mockRejectedValue({ status: 500 });
     renderModal(makeWorkItem(defaults));
 
-    fireEvent.click(within(group("Edit")).getByRole("radio", { name: "Allow" }));
+    fireEvent.click(
+      within(group("Create follow-up work items")).getByRole("radio", { name: "Allow" }),
+    );
 
     const alert = await screen.findByRole("alert");
     await waitFor(() => expect(alert.textContent).toContain("could not be read again"));

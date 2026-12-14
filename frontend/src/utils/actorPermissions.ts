@@ -9,63 +9,43 @@ export interface ActorPermissionInfo {
   means: Record<ActorPermissionState, string>;
 }
 
-/** The six actor permissions in the order they are shown (ADR-0047, ADR-0050). */
+/** The three actor permissions in the order they are shown (ADR-0047, ADR-0050, ADR-0051). */
 export const ACTOR_PERMISSIONS: readonly ActorPermissionInfo[] = [
   {
-    key: "actOnWorkItems",
-    label: "Act on work items",
-    means: {
-      off: "Cannot edit, comment on or merge work items, and asks for nothing.",
-      ask: "Every edit, comment or merge becomes a request a person decides.",
-      allow: "Acts on work items in scope as each item's own permissions say.",
-    },
-  },
-  {
     key: "createWorkItems",
-    label: "Create work items",
+    label: "Create new work items",
     means: {
       off: "Cannot create work items.",
-      ask: "Each new work item is a request a person approves.",
-      allow: "Creates work items.",
+      ask: "Each new work item in the Backlog is a request a person approves.",
+      allow: "Creates new work items in the Backlog.",
     },
   },
   {
-    key: "controlRuns",
-    label: "Control runs",
+    key: "editWorkItems",
+    label: "Edit work items",
     means: {
-      off: "Cannot start, queue, reorder, pause, resume or stop work.",
-      ask: "Each start, queue, reorder, pause, resume or stop is a request.",
+      off: "Cannot edit work items.",
+      ask: "Each change to a title, description, tag or dependency, and each delete of an item it created, is a request.",
       allow:
-        "Starts, queues, reorders, pauses, resumes and stops work. Starting spends AI provider money.",
+        "Changes titles, descriptions, tags and dependencies, and deletes the items it created.",
     },
   },
   {
-    key: "answerRuns",
-    label: "Answer runs",
+    key: "manageRuns",
+    label: "Manage runs",
     means: {
-      off: "Cannot answer a waiting run.",
-      ask: "Each answer to a waiting run is a request.",
-      allow: "Answers a waiting run's questions and halt controls.",
+      off: "Cannot queue, start, reorder, pause, resume, stop, answer a run, merge, comment on the pull request or the issue, pull the branch or use the preview.",
+      ask: "Each of these is a request a person decides, except pulling the branch and the preview, which it does inside its scope.",
+      allow:
+        "Does these, as each work item's own permissions say. Starting spends AI provider money.",
     },
   },
-  {
-    key: "changeGlobalVariables",
-    label: "Change variables",
-    means: {
-      off: "Cannot change global variables.",
-      ask: "Each change to a global variable is a request.",
-      allow: "Changes global variables.",
-    },
-  },
-  {
-    key: "changeLoopTemplates",
-    label: "Change templates",
-    means: {
-      off: "Cannot change loop templates.",
-      ask: "Each change to a loop template is a request.",
-      allow: "Changes loop templates.",
-    },
-  },
+];
+
+/** Said under the panel: what no switch changes (ADR-0051). */
+export const ACTOR_FIXED_LINES: readonly string[] = [
+  "Outside its scope it can only ask.",
+  "Changing variables and loop templates always asks you.",
 ];
 
 export const ACTOR_SCOPES: { value: ActorScope; label: string; means: string }[] = [
@@ -83,33 +63,30 @@ export function actorStateLabel(state: ActorPermissionState): string {
 }
 
 const permissions = (
-  actAndCreate: ActorPermissionState,
-  controlAndAnswer: ActorPermissionState,
-  other: ActorPermissionState,
+  create: ActorPermissionState,
+  edit: ActorPermissionState,
+  manage: ActorPermissionState,
   scope: ActorScope,
 ): ActorPermissions => ({
-  actOnWorkItems: actAndCreate,
-  createWorkItems: actAndCreate,
-  controlRuns: controlAndAnswer,
-  answerRuns: controlAndAnswer,
-  changeGlobalVariables: other,
-  changeLoopTemplates: other,
+  createWorkItems: create,
+  editWorkItems: edit,
+  manageRuns: manage,
   scope,
 });
 
-/** What a new chat starts with (ADR-0050). */
-export const CHAT_PERMISSIONS: ActorPermissions = permissions("allow", "ask", "ask", "own");
+/** What a new chat or schedule starts with (ADR-0051). */
+export const CHAT_PERMISSIONS: ActorPermissions = permissions("allow", "allow", "ask", "own");
 
-/** What a schedule's chats start with: today's behaviour. */
-export const SCHEDULE_PERMISSIONS: ActorPermissions = permissions("allow", "off", "ask", "own");
+/** What a schedule's chats start with: the same as a new chat. */
+export const SCHEDULE_PERMISSIONS: ActorPermissions = CHAT_PERMISSIONS;
 
-/** What a new grant starts with, until the operator picks (ADR-0050). */
+/** What a new grant starts with, until the operator picks (ADR-0051). */
 export const GRANT_PERMISSIONS: ActorPermissions = permissions("off", "off", "off", "own");
 
 /** The presets the grant form offers; each only fills in the panel. */
 export const GRANT_PRESETS: { label: string; permissions: ActorPermissions }[] = [
   { label: "Read only", permissions: GRANT_PERMISSIONS },
-  { label: "Drive work", permissions: permissions("allow", "allow", "ask", "own") },
+  { label: "Drive work", permissions: permissions("allow", "allow", "allow", "own") },
 ];
 
 const SCOPE_WORDS: Record<ActorScope, string> = {
@@ -118,14 +95,14 @@ const SCOPE_WORDS: Record<ActorScope, string> = {
   all: "all",
 };
 
-/** In a few words, what `held` may do, for a badge: "Acts on own · asks to control". */
+/** In a few words, what `held` may do, for a badge: "Edits own · asks to manage runs". */
 export function actorSummary(held: ActorPermissions): string {
   const parts: string[] = [];
   const scope = SCOPE_WORDS[held.scope];
-  if (held.actOnWorkItems === "allow") parts.push(`acts on ${scope}`);
-  else if (held.actOnWorkItems === "ask") parts.push(`asks to act on ${scope}`);
-  if (held.controlRuns === "allow") parts.push("controls");
-  else if (held.controlRuns === "ask") parts.push("asks to control");
+  if (held.editWorkItems === "allow") parts.push(`edits ${scope}`);
+  else if (held.editWorkItems === "ask") parts.push(`asks to edit ${scope}`);
+  if (held.manageRuns === "allow") parts.push("manages runs");
+  else if (held.manageRuns === "ask") parts.push("asks to manage runs");
   if (parts.length === 0) {
     return ACTOR_PERMISSIONS.every((p) => held[p.key] === "off") ? "Read only" : "Does not act";
   }
@@ -144,4 +121,31 @@ export function actorDetails(held: ActorPermissions): string {
 /** Whether `a` and `b` hold the same permissions and scope. */
 export function sameActorPermissions(a: ActorPermissions, b: ActorPermissions): boolean {
   return a.scope === b.scope && ACTOR_PERMISSIONS.every((p) => a[p.key] === b[p.key]);
+}
+
+/** Only the permissions of `next` that differ from `held`, so a change never overwrites what someone else changed meanwhile. */
+export function changedActorParts(
+  held: ActorPermissions,
+  next: ActorPermissions,
+): Partial<ActorPermissions> {
+  const changed: Record<string, unknown> = {};
+  for (const key of Object.keys(next) as (keyof ActorPermissions)[]) {
+    if (held[key] !== next[key]) changed[key] = next[key];
+  }
+  return changed as Partial<ActorPermissions>;
+}
+
+/** The work item ids a save adds to and takes off an actor's selected list. */
+export interface ListChange {
+  add: string[];
+  remove: string[];
+}
+
+/** Two list changes made one after the other as one: an id added then removed, or the reverse, is not sent. */
+export function mergedListChange(first: ListChange, next: ListChange): ListChange {
+  const without = (ids: string[], gone: string[]) => ids.filter((id) => !gone.includes(id));
+  return {
+    add: [...without(first.add, next.remove), ...without(next.add, first.add)],
+    remove: [...without(first.remove, next.add), ...without(next.remove, first.remove)],
+  };
 }

@@ -1,5 +1,7 @@
 # ADR-0047: What an AI may do is a set of permissions, each Ask or Allow, each in one place
 
+> **Amended by [ADR-0051](0051-three-actor-switches-and-settings-always-ask.md).** Three actor switches, five item switches, settings always ask.
+
 Amends [ADR-0018](0018-global-ai-traversal-cap.md) (relation only), supersedes parts of [ADR-0022](0022-agent-edits-are-human-approved-proposals.md), [ADR-0037](0037-external-agents-use-expiring-revocable-grants.md) and the control level and control scope of the grant and chat ADRs that this one replaced. First of four records: this one is the model; [ADR-0048](0048-every-ask-is-one-request.md) is the request, [ADR-0049](0049-the-ild-block-carries-item-facts-in-the-workitem-server-contract.md) the storage of item permissions, [ADR-0050](0050-chats-and-grants-share-one-actor-model-and-the-agent-is-told-its-permissions.md) the actor model.
 
 The same kind of decision ("may the AI do this without a person?") was made in many ways: the `AutoMerge` and `HIL` tags, a Human node wired into a loop, five proposal kinds, a pull request write queue that could only be vetoed, a chat control level and a grant scope. The operator could not see in one place what an AI may do, a chat was never told (ADR-0042), and an agent could give an item `AutoMerge` because it may set any tag on an item it creates.

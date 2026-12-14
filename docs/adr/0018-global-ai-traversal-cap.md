@@ -1,5 +1,7 @@
 # The runaway-graph safety net counts AI steps between human interactions, globally
 
+> **Amended by [ADR-0051](./0051-three-actor-switches-and-settings-always-ask.md).** `answerRuns` is now Manage runs: a chat or grant whose Manage runs is Allow may answer a stop.
+
 > **Related to [ADR-0047](0047-work-item-and-actor-permissions-are-ask-or-allow.md) / [ADR-0048](0048-every-ask-is-one-request.md) (2026-12-12):** unchanged. Only a person deciding an `openPr`, `merge` or `answerRun` request on the run's own item refills the count, as the matching person actions do today; other kinds refill nothing. A run parked on `openPr = ask` does not count toward the cap while parked.
 
 

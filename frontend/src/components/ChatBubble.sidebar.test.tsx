@@ -152,7 +152,7 @@ describe("chat sidebar layout", () => {
     expect(querySidebar()).not.toBeNull();
     expect(screen.getByText("assistant message 1 of a")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Rename" })).toBeNull();
-    expect(screen.queryByText(/Back/)).toBeNull();
+    expect(screen.queryByRole("button", { name: /Back/ })).toBeNull();
     fireEvent.change(screen.getByLabelText("Chat message"), { target: { value: "hello" } });
     fireEvent.click(screen.getByText("Send"));
     await waitFor(() =>

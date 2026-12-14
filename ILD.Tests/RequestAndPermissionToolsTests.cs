@@ -14,11 +14,11 @@ public class RequestAndPermissionToolsTests
     public async Task get_permissions_reads_the_callers_permissions_from_the_agent_surface()
     {
         var (result, request, _) = await McpToolInvoker.InvokeAsync("get_permissions", new Dictionary<string, object?>(),
-            """{"caller":"chat","actor":{"controlRuns":"ask","scope":"own"}}""");
+            """{"caller":"chat","actor":{"manageRuns":"ask","scope":"own"}}""");
 
         Assert.Equal(HttpMethod.Get, request.Method);
         Assert.Equal($"{McpToolInvoker.BaseAddress}api/v1/agent/permissions", request.RequestUri!.ToString());
-        Assert.Contains("\"controlRuns\":\"ask\"", result);
+        Assert.Contains("\"manageRuns\":\"ask\"", result);
     }
 
     [Fact]
@@ -91,13 +91,13 @@ public class RequestAndPermissionToolsTests
         var decided = ILD.McpServer.ExternalAgentTools.PermissionOf;
 
         Assert.Equal("create", decided["create_workitem"]);
-        Assert.Equal("act", decided["update_workitem"]);
-        Assert.Equal("act", decided["comment_on_issue"]);
-        Assert.Equal("act", decided["merge_pull_request"]);
-        Assert.Equal("control", decided["start_workitem"]);
-        Assert.Equal("answer", decided["human_feedback_edge"]);
-        Assert.Equal("variables", decided["set_global_variable"]);
-        Assert.Equal("templates", decided["change_loop_template"]);
+        Assert.Equal("edit", decided["update_workitem"]);
+        Assert.Equal("manage", decided["comment_on_issue"]);
+        Assert.Equal("manage", decided["merge_pull_request"]);
+        Assert.Equal("manage", decided["start_workitem"]);
+        Assert.Equal("manage", decided["human_feedback_edge"]);
+        Assert.DoesNotContain("set_global_variable", decided.Keys);
+        Assert.DoesNotContain("change_loop_template", decided.Keys);
         Assert.Equal("follow", decided["follow_workitem"]);
         Assert.DoesNotContain("get_workitem", decided.Keys);
         Assert.DoesNotContain("get_permissions", decided.Keys);

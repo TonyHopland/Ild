@@ -12,7 +12,4 @@ public interface IRequestAsker
     Task<RequestCreateResult> AskAsync(
         string kind, string? workItemId, string targetKey, string payload, string? snapshot, AgentRequester requester, CancellationToken ct);
 
-    /// <summary>Records a change an actor made directly under Allow as an approved request of the same kind, with <paramref name="outcome"/> saying what it came to.</summary>
-    Task<Request> RecordApprovedAsync(
-        string kind, string? workItemId, string targetKey, string payload, string? snapshot, AgentRequester requester, string outcome, CancellationToken ct);
 }

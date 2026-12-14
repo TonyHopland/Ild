@@ -9,7 +9,7 @@ using Moq;
 namespace ILD.Tests;
 
 /// <summary>
-/// What an external-agent grant may do (ADR-0050): each of the six permissions in each state, and inside or outside its scope. A
+/// What an external-agent grant may do (ADR-0050, ADR-0051): each of the three switches in each state, and inside or outside its scope (ADR-0051). A
 /// chat is held to the same policy; its own cases are in <see cref="ChatControlTests"/>.
 /// </summary>
 public sealed class ActorPolicyGrantTests : IDisposable
@@ -44,7 +44,7 @@ public sealed class ActorPolicyGrantTests : IDisposable
 
     private static RemoteWorkItemPermissions Allowing() => new()
     {
-        Edit = RemoteWorkItemPermissionState.Allow, Merge = RemoteWorkItemPermissionState.Allow,
+        CreateWorkItems = RemoteWorkItemPermissionState.Allow, Merge = RemoteWorkItemPermissionState.Allow,
         PrComments = RemoteWorkItemPermissionState.Allow, IssueComments = RemoteWorkItemPermissionState.Allow,
     };
 
@@ -53,11 +53,8 @@ public sealed class ActorPolicyGrantTests : IDisposable
         switch (action)
         {
             case ActorAction.CreateWorkItem: permissions.CreateWorkItems = state; break;
-            case ActorAction.ControlRuns: permissions.ControlRuns = state; break;
-            case ActorAction.AnswerRun: permissions.AnswerRuns = state; break;
-            case ActorAction.ChangeGlobalVariable: permissions.ChangeGlobalVariables = state; break;
-            case ActorAction.ChangeLoopTemplate: permissions.ChangeLoopTemplates = state; break;
-            default: permissions.ActOnWorkItems = state; break;
+            case ActorAction.Edit: permissions.EditWorkItems = state; break;
+            default: permissions.ManageRuns = state; break;
         }
     }
 
@@ -66,8 +63,8 @@ public sealed class ActorPolicyGrantTests : IDisposable
         var data = new TheoryData<ActorAction, ActorPermissionState, ActorDecisionKind>();
         foreach (var action in new[]
         {
-            ActorAction.CreateWorkItem, ActorAction.ControlRuns, ActorAction.AnswerRun, ActorAction.ChangeGlobalVariable,
-            ActorAction.ChangeLoopTemplate, ActorAction.Edit, ActorAction.PrComment, ActorAction.IssueComment, ActorAction.Merge,
+            ActorAction.CreateWorkItem, ActorAction.Edit, ActorAction.ControlRuns, ActorAction.AnswerRun,
+            ActorAction.PrComment, ActorAction.IssueComment, ActorAction.Merge,
         })
         {
             data.Add(action, ActorPermissionState.Off, ActorDecisionKind.Refuse);
@@ -88,19 +85,29 @@ public sealed class ActorPolicyGrantTests : IDisposable
         Assert.Equal(expected, decision.Kind);
     }
 
-    [Theory]
-    [InlineData(ActorScope.Own, "own", ActorDecisionKind.Act)]
-    [InlineData(ActorScope.Own, "listed", ActorDecisionKind.Request)]
-    [InlineData(ActorScope.Own, "other", ActorDecisionKind.Request)]
-    [InlineData(ActorScope.Selected, "own", ActorDecisionKind.Act)]
-    [InlineData(ActorScope.Selected, "listed", ActorDecisionKind.Act)]
-    [InlineData(ActorScope.Selected, "other", ActorDecisionKind.Request)]
-    [InlineData(ActorScope.All, "own", ActorDecisionKind.Act)]
-    [InlineData(ActorScope.All, "listed", ActorDecisionKind.Act)]
-    [InlineData(ActorScope.All, "other", ActorDecisionKind.Act)]
-    public async Task Inside_the_scope_the_items_permission_applies_and_outside_it_the_act_becomes_a_request(ActorScope scope, string kind, ActorDecisionKind expected)
+    public static TheoryData<ActorAction, ActorScope, string, ActorDecisionKind> EveryActionInEveryScope()
     {
-        var grant = await GrantAsync(p => { p.ActOnWorkItems = ActorPermissionState.Allow; p.Scope = scope; }, "WI-1");
+        var data = new TheoryData<ActorAction, ActorScope, string, ActorDecisionKind>();
+        foreach (var action in new[] { ActorAction.Edit, ActorAction.ControlRuns, ActorAction.AnswerRun, ActorAction.Merge, ActorAction.PrComment, ActorAction.IssueComment })
+        {
+            data.Add(action, ActorScope.Own, "own", ActorDecisionKind.Act);
+            data.Add(action, ActorScope.Own, "listed", ActorDecisionKind.Request);
+            data.Add(action, ActorScope.Own, "other", ActorDecisionKind.Request);
+            data.Add(action, ActorScope.Selected, "own", ActorDecisionKind.Act);
+            data.Add(action, ActorScope.Selected, "listed", ActorDecisionKind.Act);
+            data.Add(action, ActorScope.Selected, "other", ActorDecisionKind.Request);
+            data.Add(action, ActorScope.All, "own", ActorDecisionKind.Act);
+            data.Add(action, ActorScope.All, "listed", ActorDecisionKind.Act);
+            data.Add(action, ActorScope.All, "other", ActorDecisionKind.Act);
+        }
+        return data;
+    }
+
+    [Theory]
+    [MemberData(nameof(EveryActionInEveryScope))]
+    public async Task On_allow_an_act_inside_the_scope_is_done_and_outside_it_becomes_a_request(ActorAction action, ActorScope scope, string kind, ActorDecisionKind expected)
+    {
+        var grant = await GrantAsync(p => { Set(p, action, ActorPermissionState.Allow); p.Scope = scope; }, "WI-1");
         var item = kind switch
         {
             "own" => new WorkItemView { Id = "WI-2", CreatedByExternalGrantId = grant.GrantId, Permissions = Allowing() },
@@ -108,16 +115,111 @@ public sealed class ActorPolicyGrantTests : IDisposable
             _ => new WorkItemView { Id = "WI-3", Permissions = Allowing() },
         };
 
-        Assert.Equal(expected, (await Policy().DecideAsync(grant, ActorAction.PrComment, item)).Kind);
+        Assert.Equal(expected, (await Policy().DecideAsync(grant, action, item)).Kind);
+    }
+
+    public static TheoryData<ActorAction, ActorPermissionState, ActorScope, string> EveryOffAndAskInEveryScope()
+    {
+        var data = new TheoryData<ActorAction, ActorPermissionState, ActorScope, string>();
+        foreach (var action in new[] { ActorAction.Edit, ActorAction.ControlRuns, ActorAction.AnswerRun, ActorAction.Merge, ActorAction.PrComment, ActorAction.IssueComment })
+            foreach (var state in new[] { ActorPermissionState.Off, ActorPermissionState.Ask })
+                foreach (var scope in Enum.GetValues<ActorScope>())
+                    foreach (var kind in new[] { "own", "listed", "other" })
+                        data.Add(action, state, scope, kind);
+        return data;
+    }
+
+    [Theory]
+    [MemberData(nameof(EveryOffAndAskInEveryScope))]
+    public async Task Off_refuses_and_Ask_asks_whatever_the_scope_and_whatever_item_it_is_about(ActorAction action, ActorPermissionState state, ActorScope scope, string kind)
+    {
+        var grant = await GrantAsync(p => { Set(p, action, state); p.Scope = scope; }, "WI-1");
+        var item = kind switch
+        {
+            "own" => new WorkItemView { Id = "WI-2", CreatedByExternalGrantId = grant.GrantId, Permissions = Allowing() },
+            "listed" => new WorkItemView { Id = "WI-1", Permissions = Allowing() },
+            _ => new WorkItemView { Id = "WI-3", Permissions = Allowing() },
+        };
+
+        var expected = state == ActorPermissionState.Off ? ActorDecisionKind.Refuse : ActorDecisionKind.Request;
+        Assert.Equal(expected, (await Policy().DecideAsync(grant, action, item)).Kind);
+    }
+
+    [Theory]
+    [InlineData(ActorAction.Merge)]
+    [InlineData(ActorAction.PrComment)]
+    [InlineData(ActorAction.IssueComment)]
+    public async Task Inside_the_scope_on_allow_the_items_own_switch_for_merge_and_the_two_comments_decides(ActorAction action)
+    {
+        var grant = await GrantAsync(p => { p.ManageRuns = ActorPermissionState.Allow; p.Scope = ActorScope.All; });
+        var asking = new WorkItemView { Id = "WI-1", Permissions = new RemoteWorkItemPermissions() };
+
+        Assert.Equal(ActorDecisionKind.Request, (await Policy().DecideAsync(grant, action, asking)).Kind);
+        Assert.Equal(ActorDecisionKind.Act, (await Policy().DecideAsync(grant, action, new WorkItemView { Id = "WI-1", Permissions = Allowing() })).Kind);
+    }
+
+    [Theory]
+    [InlineData(ActorAction.Edit)]
+    [InlineData(ActorAction.ControlRuns)]
+    [InlineData(ActorAction.AnswerRun)]
+    public async Task The_items_own_switches_do_not_decide_edit_control_or_answer(ActorAction action)
+    {
+        var grant = await GrantAsync(p => { Set(p, action, ActorPermissionState.Allow); p.Scope = ActorScope.All; });
+        var asking = new WorkItemView { Id = "WI-1", Permissions = new RemoteWorkItemPermissions() };
+
+        Assert.Equal(ActorDecisionKind.Act, (await Policy().DecideAsync(grant, action, asking)).Kind);
     }
 
     [Fact]
-    public async Task Inside_the_scope_an_item_that_asks_makes_the_grant_ask()
+    public async Task There_is_no_creator_exception_an_actor_on_ask_asks_for_an_item_it_created_too()
     {
-        var grant = await GrantAsync(p => { p.ActOnWorkItems = ActorPermissionState.Allow; p.Scope = ActorScope.All; });
-        var item = new WorkItemView { Id = "WI-1", Permissions = new RemoteWorkItemPermissions { Merge = RemoteWorkItemPermissionState.Ask } };
+        var grant = await GrantAsync(p => { p.EditWorkItems = ActorPermissionState.Ask; p.Scope = ActorScope.Own; });
+        var created = new WorkItemView { Id = "WI-2", CreatedByExternalGrantId = grant.GrantId, Permissions = Allowing() };
 
-        Assert.Equal(ActorDecisionKind.Request, (await Policy().DecideAsync(grant, ActorAction.Merge, item)).Kind);
+        Assert.Equal(ActorDecisionKind.Request, (await Policy().DecideAsync(grant, ActorAction.Edit, created)).Kind);
+    }
+
+    [Fact]
+    public async Task An_edit_of_an_item_the_actor_did_not_create_asks_whatever_the_items_switches_say()
+    {
+        var grant = await GrantAsync(p => { p.EditWorkItems = ActorPermissionState.Allow; p.Scope = ActorScope.Own; });
+
+        Assert.Equal(ActorDecisionKind.Request, (await Policy().DecideAsync(grant, ActorAction.Edit, new WorkItemView { Id = "WI-3", Permissions = Allowing() })).Kind);
+    }
+
+    [Theory]
+    [InlineData(ActorPermissionState.Off, ActorScope.Own, ActorDecisionKind.Refuse)]
+    [InlineData(ActorPermissionState.Off, ActorScope.Selected, ActorDecisionKind.Refuse)]
+    [InlineData(ActorPermissionState.Off, ActorScope.All, ActorDecisionKind.Refuse)]
+    [InlineData(ActorPermissionState.Ask, ActorScope.Own, ActorDecisionKind.Request)]
+    [InlineData(ActorPermissionState.Ask, ActorScope.Selected, ActorDecisionKind.Request)]
+    [InlineData(ActorPermissionState.Ask, ActorScope.All, ActorDecisionKind.Request)]
+    [InlineData(ActorPermissionState.Allow, ActorScope.Own, ActorDecisionKind.Act)]
+    [InlineData(ActorPermissionState.Allow, ActorScope.Selected, ActorDecisionKind.Act)]
+    [InlineData(ActorPermissionState.Allow, ActorScope.All, ActorDecisionKind.Act)]
+    public async Task Creating_work_items_is_decided_by_its_switch_alone_whatever_the_scope(ActorPermissionState state, ActorScope scope, ActorDecisionKind expected)
+    {
+        var grant = await GrantAsync(p => { p.CreateWorkItems = state; p.Scope = scope; });
+
+        Assert.Equal(expected, (await Policy().DecideAsync(grant, ActorAction.CreateWorkItem)).Kind);
+    }
+
+    [Theory]
+    [InlineData(ActorScope.Own)]
+    [InlineData(ActorScope.Selected)]
+    [InlineData(ActorScope.All)]
+    public async Task Manage_runs_off_refuses_the_acts_no_request_can_stand_in_for_whatever_the_scope(ActorScope scope)
+    {
+        var grant = await GrantAsync(p => { p.ManageRuns = ActorPermissionState.Off; p.Scope = scope; });
+
+        Assert.Equal(ActorDecisionKind.Refuse, (await Policy().DecideDirectAsync(grant, "WI-1")).Kind);
+        Assert.Equal(ActorDecisionKind.Refuse, (await Policy().DecideDirectAsync(grant, "WI-1", takingBackOwnWrite: true)).Kind);
+    }
+
+    [Fact]
+    public async Task A_caller_that_is_not_an_actor_is_left_to_the_run_rules()
+    {
+        Assert.Equal(ActorDecisionKind.NotAnActor, (await Policy().DecideDirectAsync(new AgentCaller(true, false, null, null, null), "WI-1")).Kind);
     }
 
     [Fact]
@@ -155,17 +257,14 @@ public sealed class ActorPolicyGrantTests : IDisposable
     }
 
     [Fact]
-    public void Each_control_tool_group_follows_the_permission_or_scope_that_decides_it()
+    public void Each_tool_group_follows_the_permission_or_scope_that_decides_it()
     {
         Assert.Empty(ActorPermissions.AllOff().ToolGroups());
-        Assert.Equal(["act"], new ActorPermissions { ActOnWorkItems = ActorPermissionState.Ask }.ToolGroups());
         Assert.Equal(["create"], new ActorPermissions { CreateWorkItems = ActorPermissionState.Allow }.ToolGroups());
-        Assert.Equal(["control"], new ActorPermissions { ControlRuns = ActorPermissionState.Allow }.ToolGroups());
-        Assert.Equal(["answer"], new ActorPermissions { AnswerRuns = ActorPermissionState.Ask }.ToolGroups());
-        Assert.Equal(["variables"], new ActorPermissions { ChangeGlobalVariables = ActorPermissionState.Ask }.ToolGroups());
-        Assert.Equal(["templates"], new ActorPermissions { ChangeLoopTemplates = ActorPermissionState.Allow }.ToolGroups());
+        Assert.Equal(["edit"], new ActorPermissions { EditWorkItems = ActorPermissionState.Ask }.ToolGroups());
+        Assert.Equal(["manage"], new ActorPermissions { ManageRuns = ActorPermissionState.Allow }.ToolGroups());
         Assert.Equal(["follow"], new ActorPermissions { Scope = ActorScope.Selected }.ToolGroups());
-        Assert.Equal(["act", "create", "control", "answer", "variables", "templates"], ActorPermissions.ForNewChat().ToolGroups());
+        Assert.Equal(["create", "edit", "manage"], ActorPermissions.ForNewChat().ToolGroups());
     }
 
     [Fact]
@@ -173,8 +272,7 @@ public sealed class ActorPolicyGrantTests : IDisposable
     {
         var every = new ActorPermissions
         {
-            ActOnWorkItems = ActorPermissionState.Allow, CreateWorkItems = ActorPermissionState.Allow, ControlRuns = ActorPermissionState.Allow,
-            AnswerRuns = ActorPermissionState.Allow, ChangeGlobalVariables = ActorPermissionState.Allow, ChangeLoopTemplates = ActorPermissionState.Ask, Scope = ActorScope.All,
+            CreateWorkItems = ActorPermissionState.Allow, EditWorkItems = ActorPermissionState.Allow, ManageRuns = ActorPermissionState.Ask, Scope = ActorScope.All,
         };
 
         Assert.Equal(ILD.McpServer.ExternalAgentTools.AllGroups.Order(), every.ToolGroups().Order());

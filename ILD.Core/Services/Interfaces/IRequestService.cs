@@ -13,9 +13,6 @@ public interface IRequestService
     /// <summary>Stores a pending request and announces it. The requester's earlier pending request for the same target goes stale.</summary>
     Task<RequestCreateResult> CreateAsync(NewRequest request, CancellationToken ct);
 
-    /// <summary>Records a change made directly under Allow as an approved request, so who changed it and why can be seen afterwards. Announces nothing: no one has anything to decide.</summary>
-    Task<Request> RecordApprovedAsync(NewRequest request, string outcome, CancellationToken ct);
-
     /// <summary>
     /// Claims a pending request and does what it asks as <paramref name="decider"/>. A failed action gives the claim back as
     /// stale and says why; an action whose gate is not met yet (a merge) leaves the request pending with the reason.

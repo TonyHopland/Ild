@@ -49,6 +49,9 @@ public sealed class RemoteWorkItemPermissionStateConverter : JsonStringEnumConve
 /// <summary>Mirrors the server's IldBlockDto; keys this version does not know are kept in <see cref="Extra"/> and sent back.</summary>
 public sealed class RemoteIldBlock
 {
+    /// <summary>The version this ILD writes: 2 added createWorkItems and dropped edit from the permissions (ADR-0051).</summary>
+    public const int CurrentVersion = 2;
+
     public int Version { get; set; }
 
     /// <summary>Null when the block carries no permissions yet.</summary>
@@ -65,7 +68,7 @@ public sealed class RemoteWorkItemPermissions
     public RemoteWorkItemPermissionState Merge { get; set; }
     public RemoteWorkItemPermissionState PrComments { get; set; }
     public RemoteWorkItemPermissionState IssueComments { get; set; }
-    public RemoteWorkItemPermissionState Edit { get; set; }
+    public RemoteWorkItemPermissionState CreateWorkItems { get; set; } = RemoteWorkItemPermissionState.Allow;
 
     /// <summary>What an item with no permission block reads as (ADR-0047): the one table every reader of a missing block uses.</summary>
     public static RemoteWorkItemPermissions ReadAsDefaults() => new()
@@ -74,7 +77,7 @@ public sealed class RemoteWorkItemPermissions
         Merge = RemoteWorkItemPermissionState.Ask,
         PrComments = RemoteWorkItemPermissionState.Allow,
         IssueComments = RemoteWorkItemPermissionState.Ask,
-        Edit = RemoteWorkItemPermissionState.Ask,
+        CreateWorkItems = RemoteWorkItemPermissionState.Allow,
     };
 
     [JsonExtensionData]

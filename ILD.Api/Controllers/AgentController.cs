@@ -50,12 +50,12 @@ namespace ILD.Api.Controllers;
 ///    (or <c>CreatedByChatSessionId</c>) must match the caller's session,
 ///  - change ANY work item, through the one route for the action: <c>PUT workitems/{id}</c> and the dependency routes edit
 ///    the item at once when the caller's permissions say so, and otherwise become a work item edit request (ADR-0022, ADR-0048)
-///    a human approves or rejects on the human-only <c>RequestsController</c>; off refuses. A run edits its own item at once only
-///    when the item's Edit permission is Allow. No route here can decide a request, and the caller reads back what became of its own,
-///  - read the global variables and set a whole new value for one (<c>PUT global-variables/{name}</c>, ADR-0027): written under
-///    Allow, a request under Ask, refused when off. A run always asks,
+///    a human approves or rejects on the human-only <c>RequestsController</c>; off refuses. A run edits at once only items it created, and asks first
+///    when its own item's Create follow-up work items is Ask. No route here can decide a request, and the caller reads back what became of its own,
+///  - read the global variables and set a whole new value for one (<c>PUT global-variables/{name}</c>, ADR-0027): always a
+///    request a person decides, whatever the actor's switches say,
 ///  - change a saved loop template, as a whole document or an Edit List, against its latest version (<c>PUT loop-templates/{nameOrId}</c>,
-///    ADR-0028): saved as the next version under Allow, a request under Ask, refused when off. A run always asks,
+///    ADR-0028): always a request a person decides, whatever the actor's switches say,
 ///  - read what the caller may do (<c>GET permissions</c>, ADR-0050): its permissions and, for a work item, what each means for it now,
 ///  - serve an external-agent grant (ADR-0037) as a session of its own: it creates, edits and asks like a run or chat, acts on (preview,
 ///    pull request writes) and reads (conversation, review, CI, attachments, loop runs) the items it created and the ones in its scope, and a worktree
@@ -74,10 +74,10 @@ namespace ILD.Api.Controllers;
 /// Crucially, this controller deliberately does NOT expose transitions
 /// (other than into the work queue) or link-pr. Agents are not
 /// allowed to move work items out of Backlog; that gate is human-only,
-/// with one exception that drives work: an external-agent grant or a chat whose control, answer or act permission is allow
-/// (ADR-0050) may start work items, queue them, reorder them within their status, answer human feedback, merge a pull request,
+/// with one exception that drives work: an external-agent grant or a chat whose manage runs permission is allow
+/// (ADR-0051) may start work items, queue them, reorder them within their status, answer human feedback, merge a pull request,
 /// and pause, resume or stop a run (stop is the operator's Abandon, which moves the item to Backlog). With the permission on
-/// ask the call becomes a request a person decides; off refuses it; outside its scope an act is asked for. A run may only answer, and its answer is always a request. Run agents never
+/// ask the call becomes a request a person decides; off refuses it; outside its scope an act is asked for. Changing a global variable or a loop template is always a request. A run may only answer, and its answer is always a request. Run agents never
 /// start, queue, reorder, merge, pause, resume or stop. Neither a chat nor a grant may answer or resume a run halted on the AI step limit (ADR-0018).
 /// </summary>
 [ApiController]
@@ -94,13 +94,12 @@ public class AgentController : ControllerBase, IAsyncActionFilter
     /// <summary>
     /// An agent's token names its run or chat, so a header naming a different one (or a run header from a chat, or the
     /// reverse) is a forgery attempt and is refused. A header that agrees changes nothing, and a user's are ignored.
-    /// A grant with every permission off writes nothing: any call but a read is refused before it reaches a route.
     /// </summary>
     [NonAction]
     public async Task OnActionExecutionAsync(ActionExecutingContext context, ActionExecutionDelegate next)
     {
         if (User.IsInRole(IldAuthentication.ExternalAgentRole))
-            context.Result = RefuseGrantSessionHeaders() ?? await RefuseWriteOfGrantWithEverythingOffAsync();
+            context.Result = RefuseGrantSessionHeaders();
         else if (User.IsInRole(IldAuthentication.AgentRole)
             && (HeaderDisagrees(RunIdHeader, AgentTokenSource.Run) || HeaderDisagrees(ChatSessionIdHeader, AgentTokenSource.Chat)))
             context.Result = StatusCode(403, new { error = "The run or chat id sent does not belong to this agent token." });
@@ -113,12 +112,6 @@ public class AgentController : ControllerBase, IAsyncActionFilter
     private IActionResult? RefuseGrantSessionHeaders()
         => HasHeader(RunIdHeader) || HasHeader(ChatSessionIdHeader)
             ? StatusCode(403, new { error = "An external-agent grant is its own session and cannot act as a run or a chat; remove the X-ILD-Run-Id and X-ILD-Chat-Session-Id headers." })
-            : null;
-
-    private async Task<IActionResult?> RefuseWriteOfGrantWithEverythingOffAsync()
-        => !HttpMethods.IsGet(Request.Method) && !HttpMethods.IsHead(Request.Method)
-           && await _actors.PermissionsOfAsync(Caller) is { WritesNothing: true }
-            ? StatusCode(403, new { error = "This grant has every permission off: it can read but not act, create, change or ask for anything." })
             : null;
 
     private bool HasHeader(string header)
@@ -209,17 +202,17 @@ public class AgentController : ControllerBase, IAsyncActionFilter
                 {
                     "GET workitems, GET workitems/{id}, GET workitems/summary",
                     "GET workitems/changes?ids=745,746&since=<cursor>&waitSeconds=<n> (waits for a change instead of polling; grants only)",
-                    "POST workitems (creates into the Backlog), PUT workitems/{id} (edits an item; with the act on work items permission allowed, inside your scope and the item's own edit permission allowing it the edit is made, otherwise it becomes a request a person decides) and DELETE workitems/{id} (only items this grant created)",
+                    "POST workitems (creates into the Backlog), PUT workitems/{id} (edits an item; with the edit work items permission allowed and the item inside your scope the edit is made, otherwise it becomes a request a person decides) and DELETE workitems/{id} (only items this grant created)",
                     "POST workitems/{id}/dependencies, DELETE workitems/{id}/dependencies/{dependsOnId} (the same as an edit: made at once or a request a person decides)",
                     "GET permissions[?workItemId=] (what you may do: your permissions and, for an item, what each action comes to for you now), GET requests?kind=, GET requests/{requestId}, POST requests/{requestId}/withdraw (what became of your own requests, and taking one back)",
                     "GET repositories, GET loop-templates, GET loop-runs, GET global-variables",
-                    "PUT global-variables/{name} {value, rationale} (whole new value), PUT loop-templates/{nameOrId} {baseVersion, document or edits, rationale}, POST workitems/{id}/issue-comments {body} (each made at once under allow, a request a person decides under ask, refused when off)",
+                    "PUT global-variables/{name} {value, rationale} (whole new value), PUT loop-templates/{nameOrId} {baseVersion, document or edits, rationale} (both always a request a person decides, whatever your permissions), POST workitems/{id}/issue-comments {body} (made at once when manage runs and the item's issue comment permission allow it inside your scope, otherwise a request a person decides; refused when manage runs is off)",
                     "GET loop-runs/{id}[?fullText=true] (a run's path, feedback and pull request; fullText=true returns feedback texts uncut; the pull request carries ci, headSha and failedChecks with their checkId)",
                     "Items this grant created or that are in its scope (scope selected adds the selected items, all adds every item): GET workitems/{id}?includeConversation=true, GET workitems/{id}/pr-review, GET workitems/{id}/ci-log?checkId=[&pattern=&regex=&context=|&aroundLine=]",
-                    "Control runs permission: POST workitems/{id}/start (starts a Ready item), POST workitems/{id}/queue (moves an item into the work queue), POST workitems/{id}/reorder (places an item above or below another; same status)",
-                    "Answer runs permission: POST workitems/{id}/human-feedback/input, /respond, /reject, /edge (answer a human-feedback stop; body {runId, input}, /edge also {name}; your answers never refill the run's AI step budget, so a run only you answer parks on \"Max AI Steps Reached\" at the limit, a stop only the operator can continue)",
-                    "Act on work items permission, and the item's own merge permission: POST workitems/{id}/pr/merge (merges the pull request of an item parked on its PR node; optional body {deleteBranch}, default true; refused with 409 and the reason unless CI passed, with no changes requested or conflict; returns {workItem, branchDeleted, warning})",
-                    "Control runs permission: POST workitems/{id}/runs/pause, /runs/resume, /runs/stop (body {runId}, the item's current run; returns the work item; 409 when runId is not the current run, the run has ended, it is already paused, or (resume) is not paused or waits for a human answer, or the run reached the AI step limit). Stop is the operator's Abandon: the item goes back to Backlog, the run ends but is kept, its worktree, local branch and AI session data are removed unless the run is pinned, and the remote branch and pull request stay",
+                    "Manage runs permission: POST workitems/{id}/start (starts a Ready item), POST workitems/{id}/queue (moves an item into the work queue), POST workitems/{id}/reorder (places an item above or below another; same status)",
+                    "Manage runs permission: POST workitems/{id}/human-feedback/input, /respond, /reject, /edge (answer a human-feedback stop; body {runId, input}, /edge also {name}; your answers never refill the run's AI step budget, so a run only you answer parks on \"Max AI Steps Reached\" at the limit, a stop only the operator can continue)",
+                    "Manage runs permission, and the item's own merge permission: POST workitems/{id}/pr/merge (merges the pull request of an item parked on its PR node; optional body {deleteBranch}, default true; refused with 409 and the reason unless CI passed, with no changes requested or conflict; returns {workItem, branchDeleted, warning})",
+                    "Manage runs permission: POST workitems/{id}/runs/pause, /runs/resume, /runs/stop (body {runId}, the item's current run; returns the work item; 409 when runId is not the current run, the run has ended, it is already paused, or (resume) is not paused or waits for a human answer, or the run reached the AI step limit). Stop is the operator's Abandon: the item goes back to Backlog, the run ends but is kept, its worktree, local branch and AI session data are removed unless the run is pinned, and the remote branch and pull request stay",
                 },
             },
             requestFields = new
@@ -241,16 +234,16 @@ public class AgentController : ControllerBase, IAsyncActionFilter
             {
                 "You are your own session. One tool does one thing, whatever the answer is: with the permission allowed it acts, with it set to ask it creates a request a person decides and answers that it is waiting, with it off it is refused with the reason. Call GET permissions (the get_permissions tool) to see which, for you and for a work item.",
                 "You have no loop run or chat: loop variables, the current loop and chat clones are not available. Transitions other than into the work queue, the move to Backlog that stopping a run makes, and linking a pull request stay with the operator.",
-                "The operator gives you six permissions, each off, ask or allow: act on work items, create work items, control runs, answer runs, change global variables and change loop templates, and a scope of own, selected or all work items. Off refuses with 403 and asks for nothing. Ask makes your call a request a person decides and answers 202 with { requestId }; follow it with GET requests/{id}. Allow acts at once. A tool is listed only while its permission is not off. A work item outside your scope is asked for instead of acted on. A change holds from your next call. Your scope also decides what you read beyond the backlog and work items, which every grant reads: another item's conversation, preview, pull request review, CI log and attachments are read for the items you created and the items in your scope, and an item's worktree for the items in your scope when it is selected or all, never when it is own.",
+                "The operator gives you three permissions, each off, ask or allow: create new work items, edit work items and manage runs (queue, start, reorder, pause, resume, stop, answer, merge, comment on the pull request and the issue, pull the branch, the preview and its config), and a scope of own, selected or all work items. Off refuses with 403 and asks for nothing. Changing a global variable or a loop template is always a request, whatever the three say. Pulling the branch and the preview cannot be asked for: they are refused when manage runs is off, and a grant does them only inside its scope. Ask makes your call a request a person decides and answers 202 with { requestId }; follow it with GET requests/{id}. Allow acts at once. A tool is listed only while its permission is not off. A work item outside your scope is asked for instead of acted on. A change holds from your next call. Your scope also decides what you read beyond the backlog and work items, which every grant reads: another item's conversation, preview, pull request review, CI log and attachments are read for the items you created and the items in your scope, and an item's worktree for the items in your scope when it is selected or all, never when it is own.",
                 "Order: priority is the item's place in the board order and the lowest priority runs first; the scheduler starts the top-most Ready item. GET workitems?orderBy=priority returns items in that run order. Queueing keeps an item's place and a new item lands above every other one, so items queued in creation order run newest first; use reorder to set the order.",
-                "A grant allowed to control runs, answer and merge acts on any work item inside its scope, and its starts, queue moves, answers, merges and stops appear in the item's history under this grant's name. A reorder is not a history entry; it is only audited in the grant's activity. A pause or resume is not in the item's history either: it is an event of the run, under the grant's name, and in the grant's activity.",
+                "A grant allowed to manage runs acts on any work item inside its scope, and its starts, queue moves, answers, merges and stops appear in the item's history under this grant's name. A reorder is not a history entry; it is only audited in the grant's activity. A pause or resume is not in the item's history either: it is an event of the run, under the grant's name, and in the grant's activity.",
                 "Every request is audited under the grant, and each grant has a request budget per minute (429 when it is spent).",
             },
         });
     }
 
     /// <summary>
-    /// What the caller may do, read afresh: a chat's or a grant's six actor permissions and its scope, a run's own work item's five
+    /// What the caller may do, read afresh: a chat's or a grant's three actor permissions and its scope, a run's own work item's five
     /// permissions, and, for a <paramref name="workItemId"/>, that item's permissions and what each action on it comes to for the caller right now:
     /// act, ask (a request a person decides) or refused (ADR-0050).
     /// </summary>
@@ -1208,7 +1201,7 @@ public class AgentController : ControllerBase, IAsyncActionFilter
     public async Task<IActionResult> WithdrawQueuedPrWrite(
         string id, string writeId, [FromServices] IPrReviewService reviews)
     {
-        if (await CallerMayActAsync(id) is { } forbidden)
+        if (await CallerMayActAsync(id, takingBackOwnWrite: true) is { } forbidden)
             return forbidden;
 
         var workItem = await _workItems.GetWorkItemAsync(id);
@@ -2191,7 +2184,7 @@ public class AgentController : ControllerBase, IAsyncActionFilter
             }
         }
 
-        if (decision.Kind == ActorDecisionKind.Request)
+        if (decision.Kind == ActorDecisionKind.Request || (decision.Kind == ActorDecisionKind.NotAnActor && await RunAsksBeforeCreatingAsync()))
         {
             var (proposer, sessionError) = await ResolveRequestingSessionAsync();
             if (sessionError is not null)
@@ -2271,15 +2264,12 @@ public class AgentController : ControllerBase, IAsyncActionFilter
                 request.BranchNameOverride, request.BaseBranchOverride, request.UseExistingBranch, wi.BranchNameOverride) is { } branchError)
             return BadRequest(new { error = branchError });
 
-        // A chat or a grant follows its actor permissions and scope (ADR-0050); a run edits what it created, and its own item as
-        // the item's Edit permission says. Anything else it asks for.
+        // A chat or a grant follows its actor permissions and scope (ADR-0051); a run edits what it created unless its own item asks
+        // first (createWorkItems), and asks for anything else.
         var decision = await _actors.DecideAsync(Caller, ActorAction.Edit, wi);
         if (decision.Kind == ActorDecisionKind.Refuse)
             return StatusCode(decision.StatusCode, new { error = decision.Error });
-        var asks = decision.Kind == ActorDecisionKind.NotAnActor
-            ? !_sessions.Owns(Caller, wi) && !await RunMayEditItsOwnAsync(wi)
-            : decision.Kind == ActorDecisionKind.Request;
-        if (asks)
+        if (await EditAsksAsync(decision, wi))
             return await AskForEditAsync(wi, request, requests, cancellationToken);
 
         if (await _sessions.ActorAsync(Caller) is not { } actor)
@@ -2315,11 +2305,18 @@ public class AgentController : ControllerBase, IAsyncActionFilter
         });
     }
 
-    /// <summary>A run changes its own item at once only when the item's Edit permission is Allow; Ask, and a missing block, ask.</summary>
-    private async Task<bool> RunMayEditItsOwnAsync(WorkItemView workItem)
-        => workItem.Permissions?.Edit == RemoteWorkItemPermissionState.Allow
-            && Caller.RunId is { } runId
-            && await _sessions.RunWorksOnAsync(runId, workItem.Id);
+    /// <summary>A chat or a grant asks when its decision says so; a run changes at once only an item it created, and asks first when its own item says so.</summary>
+    private async Task<bool> EditAsksAsync(ActorDecision decision, WorkItemView workItem)
+        => decision.Kind == ActorDecisionKind.NotAnActor
+            ? !_sessions.Owns(Caller, workItem) || await RunAsksBeforeCreatingAsync()
+            : decision.Kind == ActorDecisionKind.Request;
+
+    /// <summary>Whether the work item the calling run works on has Create follow-up work items on Ask, so the run asks to create and to edit what it created.</summary>
+    private async Task<bool> RunAsksBeforeCreatingAsync()
+        => Caller.RunId is { } runId
+            && await _runs.GetByIdAsync(runId) is { } run
+            && await _workItems.GetWorkItemAsync(run.WorkItemId) is { } own
+            && (own.Permissions ?? RemoteWorkItemPermissions.ReadAsDefaults()).CreateWorkItems == RemoteWorkItemPermissionState.Ask;
 
     /// <summary>Turns a full update into a request for just what it would change.</summary>
     private async Task<IActionResult> AskForEditAsync(
@@ -2413,9 +2410,7 @@ public class AgentController : ControllerBase, IAsyncActionFilter
             var decision = await _actors.DecideAsync(Caller, ActorAction.Edit, wi);
             if (decision.Kind == ActorDecisionKind.Refuse)
                 return StatusCode(decision.StatusCode, new { error = decision.Error });
-            var asks = decision.Kind == ActorDecisionKind.NotAnActor
-                ? !_sessions.Owns(Caller, wi) && !await RunMayEditItsOwnAsync(wi)
-                : decision.Kind == ActorDecisionKind.Request;
+            var asks = await EditAsksAsync(decision, wi);
 
             var dependsOn = rawDependsOn?.Trim() ?? string.Empty;
             if (dependsOn.Length == 0)
@@ -2468,14 +2463,16 @@ public class AgentController : ControllerBase, IAsyncActionFilter
         }
     }
 
-    /// <summary>An act on an item the actor created that has no request to ask for it: refused when acting is off, and when it asks first.</summary>
+    /// <summary>An act on an item the caller created that has no request to ask for it: refused when Edit work items is off, when the actor asks first, and when a run's own item says its follow-up items ask.</summary>
     private async Task<IActionResult?> RefuseActThatCannotBeAskedForAsync(WorkItemView workItem, string what)
     {
         var decision = await _actors.DecideAsync(Caller, ActorAction.Edit, workItem);
+        if (decision.Kind == ActorDecisionKind.NotAnActor && await RunAsksBeforeCreatingAsync())
+            return StatusCode(403, new { error = $"This run's work item asks before it creates follow-up work items, and {what} cannot be asked for." });
         return decision.Kind switch
         {
             ActorDecisionKind.Refuse => StatusCode(decision.StatusCode, new { error = decision.Error }),
-            ActorDecisionKind.Request => StatusCode(403, new { error = $"This actor asks before it acts on work items, and {what} cannot be asked for." }),
+            ActorDecisionKind.Request => StatusCode(403, new { error = $"This actor asks before it edits work items, and {what} cannot be asked for." }),
             _ => null,
         };
     }
@@ -2499,10 +2496,10 @@ public class AgentController : ControllerBase, IAsyncActionFilter
         note = "request created: nothing changed yet, a person approves or rejects it.",
     };
 
-    // -- Global variables (ADR-0027, ADR-0048, ADR-0050) -----------------------
+    // -- Global variables (ADR-0027, ADR-0048, ADR-0051) -----------------------
     //
-    // Agents read the global variables and set a whole new value for one. Under Allow the value is written; under Ask it
-    // is a request a person approves or rejects on RequestsController; off refuses. A run is not an actor: it always asks.
+    // Agents read the global variables and ask for a whole new value for one. It is always a request a person approves or rejects on
+    // RequestsController, from a run, a chat or a grant, whatever the actor's switches say.
 
     [HttpGet("global-variables")]
     public async Task<IActionResult> ListGlobalVariables(
@@ -2524,30 +2521,6 @@ public class AgentController : ControllerBase, IAsyncActionFilter
         if (!ModelState.IsValid)
             return BadRequest(ModelState);
         request.Name = name;
-
-        var decision = await _actors.DecideAsync(Caller, ActorAction.ChangeGlobalVariable);
-        if (decision.Kind == ActorDecisionKind.Refuse)
-            return StatusCode(decision.StatusCode, new { error = decision.Error });
-
-        if (decision.Kind == ActorDecisionKind.Act)
-        {
-            var (changedBy, changerError) = await ResolveRequestingSessionAsync();
-            if (changerError is not null)
-                return changerError;
-            var changed = await requests.ChangeAsync(request, changedBy, cancellationToken);
-            return changed.Outcome switch
-            {
-                GlobalVariableRequestOutcome.Changed => Ok(new
-                {
-                    changed = true,
-                    name = changed.Variable!.Name,
-                    value = changed.Variable.Value,
-                    updatedAt = changed.Variable.UpdatedAt,
-                }),
-                GlobalVariableRequestOutcome.Conflict => Conflict(new { error = changed.Error }),
-                _ => BadRequest(new { error = changed.Error }),
-            };
-        }
 
         var (proposer, sessionError) = await ResolveRequestingSessionAsync();
         if (sessionError is not null)
@@ -2803,11 +2776,11 @@ public class AgentController : ControllerBase, IAsyncActionFilter
         };
     }
 
-    // -- Loop templates (ADR-0028, ADR-0048, ADR-0050) --------------------------
+    // -- Loop templates (ADR-0028, ADR-0048, ADR-0051) --------------------------
     //
-    // Agents change a saved template with a whole document, or an Edit List, against its latest version. Under Allow the change is
-    // saved as the next version; under Ask it is a request a person saves or rejects on RequestsController (saving from
-    // review is a LoopTemplatesController save); off refuses. A run is not an actor: it always asks.
+    // Agents ask for a change to a saved template with a whole document, or an Edit List, against its latest version. It is always a
+    // request a person saves or rejects on RequestsController (saving from review is a LoopTemplatesController save), whatever the
+    // actor's switches say.
 
     [HttpPut("loop-templates/{nameOrId}")]
     public async Task<IActionResult> ChangeLoopTemplate(
@@ -2820,25 +2793,10 @@ public class AgentController : ControllerBase, IAsyncActionFilter
             return BadRequest(ModelState);
         request.NameOrId = nameOrId;
 
-        var decision = await _actors.DecideAsync(Caller, ActorAction.ChangeLoopTemplate);
-        if (decision.Kind == ActorDecisionKind.Refuse)
-            return StatusCode(decision.StatusCode, new { error = decision.Error });
-
-        LoopTemplateRequestResult result;
-        if (decision.Kind == ActorDecisionKind.Act)
-        {
-            var (changedBy, changerError) = await ResolveRequestingSessionAsync();
-            if (changerError is not null)
-                return changerError;
-            result = await requests.ChangeAsync(request, changedBy, cancellationToken);
-        }
-        else
-        {
-            var (proposer, sessionError) = await ResolveRequestingSessionAsync();
-            if (sessionError is not null)
-                return sessionError;
-            result = await requests.AskAsync(request, proposer!, cancellationToken);
-        }
+        var (proposer, sessionError) = await ResolveRequestingSessionAsync();
+        if (sessionError is not null)
+            return sessionError;
+        var result = await requests.AskAsync(request, proposer!, cancellationToken);
 
         switch (result.Outcome)
         {
@@ -2851,8 +2809,6 @@ public class AgentController : ControllerBase, IAsyncActionFilter
                     state = result.Request.State,
                     note = "request created: nothing was saved, a person approves or rejects it.",
                 });
-            case LoopTemplateRequestOutcome.Changed:
-                return Ok(new { changed = true, templateId = result.TemplateId, version = result.Version });
             case LoopTemplateRequestOutcome.TemplateNotFound:
                 return NotFound(new { error = result.Error });
             case LoopTemplateRequestOutcome.AmbiguousName:
@@ -2889,8 +2845,8 @@ public class AgentController : ControllerBase, IAsyncActionFilter
     }
 
     /// <summary>
-    /// Whether a pull-request write may be queued: not when acting is off for a chat or a grant, and held for a person's approval
-    /// when the actor asks first or the item is outside its scope. A run reaches only its own item.
+    /// Whether a pull-request write may be queued: not when Manage runs is off for a chat or a grant, and held for a person's approval
+    /// when it asks first or the item is outside its scope; otherwise the item's Comment on PR switch decides. A run reaches only its own item.
     /// </summary>
     private async Task<(IActionResult? Refusal, bool AskFirst)> PrWriteGateAsync(string workItemId)
     {
@@ -2917,21 +2873,17 @@ public class AgentController : ControllerBase, IAsyncActionFilter
 
     /// <summary>
     /// Whether the caller may do something to a work item that no request can stand in for, such as start its preview or pull its
-    /// branch (ADR-0050): a chat or a grant needs Act on work items not off and the item inside its scope; a run reaches its own item.
+    /// branch (ADR-0051): the actor policy decides for a chat or a grant; a run reaches its own item.
     /// </summary>
-    private async Task<IActionResult?> CallerMayActAsync(string workItemId)
+    private async Task<IActionResult?> CallerMayActAsync(string workItemId, bool takingBackOwnWrite = false)
     {
-        if (Caller.ChatSessionId is null && Caller.GrantId is null)
-            return await CallerMayTouchAsync(workItemId);
-        if (await _actors.PermissionsOfAsync(Caller) is not { } permissions)
-            return StatusCode(403, new { error = Caller.GrantId is null ? "This chat no longer exists." : "This grant no longer exists." });
-        if (permissions.ActOnWorkItems == ActorPermissionState.Off)
-            return StatusCode(403, new { error = "Acting on work items is off for this actor. The operator can change it in its settings." });
-        if (await _workItems.GetWorkItemAsync(workItemId) is not { } item)
-            return NotFound();
-        return await _actors.InScopeAsync(Caller, permissions, item)
-            ? null
-            : StatusCode(403, new { error = "This work item is outside the scope of this actor. The operator can widen its scope." });
+        var decision = await _actors.DecideDirectAsync(Caller, workItemId, takingBackOwnWrite);
+        return decision.Kind switch
+        {
+            ActorDecisionKind.NotAnActor => await CallerMayTouchAsync(workItemId),
+            ActorDecisionKind.Refuse => StatusCode(decision.StatusCode, new { error = decision.Error }),
+            _ => null,
+        };
     }
 
     private static ObjectResult WorkItemServerUnreachable(HttpRequestException ex)

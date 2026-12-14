@@ -522,11 +522,12 @@ describe("The schedules list in the Chat tab", () => {
       within(group(name))
         .getAllByRole("radio")
         .find((r) => (r as HTMLInputElement).checked)!.parentElement!.textContent;
-    expect(checked("Act on work items")).toBe("Allow");
-    expect(checked("Control runs")).toBe("Off");
+    expect(checked("Create new work items")).toBe("Allow");
+    expect(checked("Edit work items")).toBe("Allow");
+    expect(checked("Manage runs")).toBe("Ask");
     expect(checked("Scope")).toBe("Own");
 
-    fireEvent.click(within(group("Control runs")).getByLabelText("Ask"));
+    fireEvent.click(within(group("Manage runs")).getByLabelText("Allow"));
     fireEvent.click(within(group("Scope")).getByLabelText("Selected"));
     expect(within(dialog).getByText(/Each chat starts with an empty list/)).toBeTruthy();
     expect(within(dialog).queryByLabelText("Search work items to add")).toBeNull();
@@ -540,7 +541,7 @@ describe("The schedules list in the Chat tab", () => {
 
     expect(lastRequest("POST", "/api/v1/chat/schedules")!.body!.permissions).toEqual({
       ...SCHEDULE_PERMISSIONS,
-      controlRuns: "ask",
+      manageRuns: "allow",
       scope: "selected",
     });
   });

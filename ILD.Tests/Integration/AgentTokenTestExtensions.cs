@@ -18,7 +18,7 @@ public static class AgentTokenTestExtensions
             "ILD", System.Security.Claims.ClaimTypes.Name, System.Security.Claims.ClaimTypes.Role));
 
 
-    /// <summary>A stored chat that may act on work items, in scope all: the agent behind a token for it reaches every item's act routes.</summary>
+    /// <summary>A stored chat that may edit work items and manage runs, in scope all: the agent behind a token for it reaches every item's act routes.</summary>
     public static Guid SeedActingChat(this IServiceProvider services)
     {
         using var scope = services.CreateScope();
@@ -27,7 +27,7 @@ public static class AgentTokenTestExtensions
         {
             Id = Guid.NewGuid(), UserId = "acting-tester", AiProviderId = Guid.NewGuid(), ProviderType = "claude-code", ToolAllowlistCsv = "ild",
             ScratchPath = "/tmp/ild-test-chat-session", CreatedAt = DateTime.UtcNow,
-            Permissions = new ActorPermissions { ActOnWorkItems = ActorPermissionState.Allow, Scope = ActorScope.All },
+            Permissions = new ActorPermissions { EditWorkItems = ActorPermissionState.Allow, ManageRuns = ActorPermissionState.Allow, Scope = ActorScope.All },
         };
         db.ChatSessions.Add(session);
         db.SaveChanges();

@@ -21,10 +21,6 @@ public sealed class RequestAsker : IRequestAsker
         string kind, string? workItemId, string targetKey, string payload, string? snapshot, AgentRequester requester, CancellationToken ct)
         => await _requests.CreateAsync(await StampedAsync(kind, workItemId, targetKey, payload, snapshot, requester), ct);
 
-    public async Task<Request> RecordApprovedAsync(
-        string kind, string? workItemId, string targetKey, string payload, string? snapshot, AgentRequester requester, string outcome, CancellationToken ct)
-        => await _requests.RecordApprovedAsync(await StampedAsync(kind, workItemId, targetKey, payload, snapshot, requester), outcome, ct);
-
     /// <summary>The request as the requester's session makes it: where it asked from, and the work item a run's request with none is filed under.</summary>
     private async Task<NewRequest> StampedAsync(
         string kind, string? workItemId, string targetKey, string payload, string? snapshot, AgentRequester requester)

@@ -22,14 +22,14 @@ public sealed class PermissionsDescriberTests : IDisposable
     private PermissionsDescriber Describer()
         => new(AgentSessions.Actors(_db, _manager.Object), AgentSessions.Resolver(_db, _manager.Object), _db.LoopRuns, _manager.Object);
 
-    private static WorkItemView ItemOf(Guid? run = null, RemoteWorkItemPermissionState issueComments = RemoteWorkItemPermissionState.Ask, RemoteWorkItemPermissionState edit = RemoteWorkItemPermissionState.Ask)
+    private static WorkItemView ItemOf(Guid? run = null, RemoteWorkItemPermissionState issueComments = RemoteWorkItemPermissionState.Ask, RemoteWorkItemPermissionState createWorkItems = RemoteWorkItemPermissionState.Allow)
         => new()
         {
             Id = Item, Title = "Fix it", CurrentLoopRunId = run,
             Permissions = new RemoteWorkItemPermissions
             {
                 OpenPr = RemoteWorkItemPermissionState.Allow, Merge = RemoteWorkItemPermissionState.Ask,
-                PrComments = RemoteWorkItemPermissionState.Allow, IssueComments = issueComments, Edit = edit,
+                PrComments = RemoteWorkItemPermissionState.Allow, IssueComments = issueComments, CreateWorkItems = createWorkItems,
             },
         };
 
@@ -71,25 +71,24 @@ public sealed class PermissionsDescriberTests : IDisposable
     }
 
     [Fact]
-    public async Task A_grant_reads_its_six_permissions_and_scope_and_no_work_item_when_none_is_asked_about()
+    public async Task A_grant_reads_its_three_permissions_and_scope_and_no_work_item_when_none_is_asked_about()
     {
         var caller = await GrantAsync(new ActorPermissions
         {
-            ActOnWorkItems = ActorPermissionState.Allow, CreateWorkItems = ActorPermissionState.Off, ControlRuns = ActorPermissionState.Ask,
-            AnswerRuns = ActorPermissionState.Off, ChangeGlobalVariables = ActorPermissionState.Ask, ChangeLoopTemplates = ActorPermissionState.Allow, Scope = ActorScope.Selected,
+            CreateWorkItems = ActorPermissionState.Off, EditWorkItems = ActorPermissionState.Allow, ManageRuns = ActorPermissionState.Ask, Scope = ActorScope.Selected,
         });
 
         var report = (await Describer().DescribeAsync(caller, null, Ct))!;
 
         Assert.Equal("grant", report.Caller);
-        Assert.Equal(new ActorPermissionStatesReport("allow", "off", "ask", "off", "ask", "allow", "selected"), report.Actor);
+        Assert.Equal(new ActorPermissionStatesReport("off", "allow", "ask", "selected"), report.Actor);
         Assert.Null(report.WorkItem);
     }
 
     [Fact]
     public async Task A_chat_reads_what_each_action_means_on_a_work_item_it_did_not_create()
     {
-        var caller = await ChatAsync(new ActorPermissions { ActOnWorkItems = ActorPermissionState.Allow, ControlRuns = ActorPermissionState.Ask, Scope = ActorScope.Own });
+        var caller = await ChatAsync(new ActorPermissions { EditWorkItems = ActorPermissionState.Allow, ManageRuns = ActorPermissionState.Ask, Scope = ActorScope.Own });
 
         var report = (await Describer().DescribeAsync(caller, ItemOf(), Ct))!;
 
@@ -99,28 +98,31 @@ public sealed class PermissionsDescriberTests : IDisposable
         Assert.Equal("ask", item.Actions["edit"].Outcome);
         Assert.Contains("outside your scope", item.Actions["edit"].Meaning);
         Assert.Equal("ask", item.Actions["controlRuns"].Outcome);
-        Assert.Equal("refused", item.Actions["answerRun"].Outcome);
+        Assert.Equal("ask", item.Actions["answerRun"].Outcome);
+        Assert.Equal("refused", item.Actions["branchAndPreview"].Outcome);
     }
 
     [Fact]
-    public async Task A_grant_that_may_act_on_everything_acts_where_the_item_allows_it_and_asks_where_it_does_not()
+    public async Task A_grant_that_may_do_everything_acts_where_the_item_allows_it_and_asks_where_it_does_not()
     {
-        var caller = await GrantAsync(new ActorPermissions { ActOnWorkItems = ActorPermissionState.Allow, Scope = ActorScope.All });
+        var caller = await GrantAsync(new ActorPermissions { EditWorkItems = ActorPermissionState.Allow, ManageRuns = ActorPermissionState.Allow, Scope = ActorScope.All });
         var item = ItemOf(issueComments: RemoteWorkItemPermissionState.Allow);
 
         var report = (await Describer().DescribeAsync(caller, item, Ct))!;
 
         Assert.True(report.WorkItem!.InScope);
         Assert.Equal("act", report.WorkItem.Actions["issueComment"].Outcome);
-        Assert.Equal("ask", report.WorkItem.Actions["edit"].Outcome);
-        Assert.Contains("work item's own permission", report.WorkItem.Actions["edit"].Meaning);
-        Assert.Equal(("allow", "ask"), (report.WorkItem.Permissions!.IssueComments, report.WorkItem.Permissions.Edit));
+        Assert.Equal("act", report.WorkItem.Actions["edit"].Outcome);
+        Assert.Equal("ask", report.WorkItem.Actions["merge"].Outcome);
+        Assert.Contains("work item's own permission", report.WorkItem.Actions["merge"].Meaning);
+        Assert.Equal("act", report.WorkItem.Actions["branchAndPreview"].Outcome);
+        Assert.Equal(("allow", "allow"), (report.WorkItem.Permissions!.IssueComments, report.WorkItem.Permissions.CreateWorkItems));
     }
 
     [Fact]
     public async Task Describing_a_work_item_the_caller_holds_does_not_fetch_it_again()
     {
-        var caller = await GrantAsync(new ActorPermissions { ActOnWorkItems = ActorPermissionState.Allow, Scope = ActorScope.Selected });
+        var caller = await GrantAsync(new ActorPermissions { EditWorkItems = ActorPermissionState.Allow, Scope = ActorScope.Selected });
 
         await Describer().DescribeAsync(caller, ItemOf(), Ct);
 
@@ -128,13 +130,13 @@ public sealed class PermissionsDescriberTests : IDisposable
     }
 
     [Fact]
-    public async Task A_grant_whose_acting_is_off_is_refused_every_action_on_a_work_item()
+    public async Task A_grant_with_everything_off_is_refused_every_action_on_a_work_item()
     {
         var caller = await GrantAsync(ActorPermissions.AllOff());
 
         var report = (await Describer().DescribeAsync(caller, ItemOf(), Ct))!;
 
-        Assert.All(new[] { "edit", "prComment", "issueComment", "merge", "controlRuns", "answerRun" }, a => Assert.Equal("refused", report.WorkItem!.Actions[a].Outcome));
+        Assert.All(new[] { "edit", "prComment", "issueComment", "merge", "controlRuns", "answerRun", "branchAndPreview" }, a => Assert.Equal("refused", report.WorkItem!.Actions[a].Outcome));
     }
 
     [Fact]
@@ -150,6 +152,20 @@ public sealed class PermissionsDescriberTests : IDisposable
         Assert.Equal("act", report.WorkItem!.Actions["issueComment"].Outcome);
         Assert.Equal("ask", report.WorkItem.Actions["edit"].Outcome);
         Assert.Equal("ask", report.WorkItem.Actions["answerRun"].Outcome);
+    }
+
+    [Theory]
+    [InlineData(RemoteWorkItemPermissionState.Allow, "act", "act")]
+    [InlineData(RemoteWorkItemPermissionState.Ask, "ask", "ask")]
+    public async Task A_run_reads_whether_it_creates_and_edits_what_it_created_at_once_from_createWorkItems_of_its_own_item(RemoteWorkItemPermissionState createWorkItems, string create, string editCreated)
+    {
+        var (caller, runId) = await RunAsync();
+        _manager.Setup(m => m.GetWorkItemAsync(Item)).ReturnsAsync(ItemOf(runId, createWorkItems: createWorkItems));
+
+        var report = (await Describer().DescribeAsync(caller, new WorkItemView { Id = "WI-2", Title = "Made", CreatedByLoopRunId = runId }, Ct))!;
+
+        Assert.Equal(create, report.WorkItem!.Actions["createWorkItem"].Outcome);
+        Assert.Equal(editCreated, report.WorkItem.Actions["edit"].Outcome);
     }
 
     [Fact]

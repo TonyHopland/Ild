@@ -66,18 +66,6 @@ public sealed class RequestStore : IRequestStore
         }
     }
 
-    public async Task<Request> RecordApprovedAsync(Request request, CancellationToken ct)
-    {
-        request.Id = Guid.NewGuid();
-        request.State = RequestStates.Approved;
-        request.CreatedAt = DateTime.UtcNow;
-        request.DecidedAt = request.CreatedAt;
-        request.Outcome = Request.Fit(request.Outcome, Request.MaxOutcomeLength);
-        _db.Requests.Add(request);
-        await _db.SaveChangesAsync(ct);
-        return request;
-    }
-
     public Task<Request?> GetAsync(Guid id, CancellationToken ct)
         => _db.Requests.AsNoTracking().FirstOrDefaultAsync(r => r.Id == id, ct);
 

@@ -405,6 +405,7 @@ public class ExternalAgentGrantTests(ExternalAgentGrantTests.Host host) : IClass
     public async Task A_grant_that_acts_pulls_the_branch_of_its_own_items_only()
     {
         var grant = await CreateGrantAsync();
+        await host.Operator.PutAsJsonAsync($"/api/v1/external-grants/{grant.Id}/permissions", new { permissions = new { manageRuns = "allow" } }, Ct);
         var own = await CreateItemAsync(grant);
         var operatorItem = await CreateOperatorItemAsync();
 
@@ -592,9 +593,7 @@ public class ExternalAgentGrantTests(ExternalAgentGrantTests.Host host) : IClass
 
         foreach (var (method, suffix, body) in ControlRoutes)
             {
-            // A merge follows acting on work items, not controlling runs: a Full grant asks to merge, and the item has no pull request to ask about.
-            var expected = suffix == "pr/merge" && scope == "Full" ? HttpStatusCode.Conflict : HttpStatusCode.Forbidden;
-            Assert.Equal(expected, (await SendAsync(grant, method, $"/api/v1/agent/workitems/{id}/{suffix}", body)).StatusCode);
+            Assert.Equal(HttpStatusCode.Forbidden, (await SendAsync(grant, method, $"/api/v1/agent/workitems/{id}/{suffix}", body)).StatusCode);
         }
     }
 
@@ -733,6 +732,7 @@ public class ExternalAgentGrantTests(ExternalAgentGrantTests.Host host) : IClass
     public async Task A_Control_grant_still_cannot_transition_or_use_the_operators_merge_and_asks_to_edit_an_item_it_did_not_create()
     {
         var grant = await CreateGrantAsync(scope: "Control");
+        await host.Operator.PutAsJsonAsync($"/api/v1/external-grants/{grant.Id}/permissions", new { permissions = new { scope = "own" } }, Ct);
         var id = await CreateOperatorItemAsync();
 
         Assert.Equal(HttpStatusCode.Forbidden, (await SendAsync(grant, HttpMethod.Post, $"/api/v1/workitems/{id}/transition", new { targetStatus = "Done" })).StatusCode);
@@ -1140,7 +1140,7 @@ public class ExternalAgentGrantTests(ExternalAgentGrantTests.Host host) : IClass
 
         var view = (await ReadAsync(await host.Operator.GetAsync($"/api/v1/external-grants/{grant.Id}", Ct))).GetProperty("grant");
         var permissions = view.GetProperty("permissions");
-        Assert.Equal("off", permissions.GetProperty("actOnWorkItems").GetString());
+        Assert.Equal("off", permissions.GetProperty("editWorkItems").GetString());
         Assert.Equal("off", permissions.GetProperty("createWorkItems").GetString());
         Assert.Equal("new-name", view.GetProperty("name").GetString());
         var left = view.GetProperty("expiresAt").GetDateTime() - DateTime.UtcNow;
@@ -1244,17 +1244,17 @@ public class ExternalAgentGrantTests(ExternalAgentGrantTests.Host host) : IClass
         var item = await CreateOperatorItemAsync();
         Assert.Equal(HttpStatusCode.Forbidden, (await SendAsync(grant, HttpMethod.Post, $"/api/v1/agent/workitems/{item}/queue", new { })).StatusCode);
 
-        var put = await host.Operator.PutAsJsonAsync($"/api/v1/external-grants/{grant.Id}/permissions", new { permissions = new { controlRuns = "allow", scope = "all" }, addWorkItemIds = new[] { item } }, Ct);
+        var put = await host.Operator.PutAsJsonAsync($"/api/v1/external-grants/{grant.Id}/permissions", new { permissions = new { manageRuns = "allow", scope = "all" }, addWorkItemIds = new[] { item } }, Ct);
 
         Assert.Equal(HttpStatusCode.OK, put.StatusCode);
         var view = await ReadAsync(await host.Operator.GetAsync($"/api/v1/external-grants/{grant.Id}/permissions", Ct));
-        Assert.Equal("allow", view.GetProperty("permissions").GetProperty("controlRuns").GetString());
+        Assert.Equal("allow", view.GetProperty("permissions").GetProperty("manageRuns").GetString());
         Assert.Equal("all", view.GetProperty("permissions").GetProperty("scope").GetString());
-        Assert.Equal("allow", view.GetProperty("permissions").GetProperty("actOnWorkItems").GetString());
+        Assert.Equal("allow", view.GetProperty("permissions").GetProperty("editWorkItems").GetString());
         Assert.Equal(item, Assert.Single(view.GetProperty("selectedWorkItemIds").EnumerateArray()).GetString());
         var detail = await ReadAsync(await host.Operator.GetAsync($"/api/v1/external-grants/{grant.Id}", Ct));
         var entry = Assert.Single(detail.GetProperty("activity").EnumerateArray(), a => a.GetProperty("method").GetString() == "PERMISSIONS");
-        Assert.Contains("Control runs off -> allow", entry.GetProperty("path").GetString());
+        Assert.Contains("Manage runs off -> allow", entry.GetProperty("path").GetString());
         Assert.Equal(HttpStatusCode.OK, (await SendAsync(grant, HttpMethod.Post, $"/api/v1/agent/workitems/{item}/queue", new { })).StatusCode);
     }
 
@@ -1263,7 +1263,7 @@ public class ExternalAgentGrantTests(ExternalAgentGrantTests.Host host) : IClass
     {
         var grant = await CreateGrantAsync();
 
-        Assert.Equal(HttpStatusCode.OK, (await host.Operator.PutAsJsonAsync($"/api/v1/external-grants/{grant.Id}/permissions", new { permissions = new { actOnWorkItems = "allow" } }, Ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await host.Operator.PutAsJsonAsync($"/api/v1/external-grants/{grant.Id}/permissions", new { permissions = new { editWorkItems = "allow" } }, Ct)).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, (await host.Operator.PutAsJsonAsync($"/api/v1/external-grants/{grant.Id}/permissions", new { permissions = new { scope = "everything" } }, Ct)).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await host.Operator.PutAsJsonAsync($"/api/v1/external-grants/{Guid.NewGuid()}/permissions", new { }, Ct)).StatusCode);
 
@@ -1287,7 +1287,7 @@ public class ExternalAgentGrantTests(ExternalAgentGrantTests.Host host) : IClass
     public async Task A_renewal_without_permissions_keeps_them_and_one_with_permissions_audits_what_it_changed()
     {
         var grant = await CreateGrantAsync();
-        var custom = new { actOnWorkItems = "off", createWorkItems = "ask", controlRuns = "off", answerRuns = "off", changeGlobalVariables = "off", changeLoopTemplates = "off", scope = "selected" };
+        var custom = new { createWorkItems = "ask", editWorkItems = "off", manageRuns = "off", scope = "selected" };
         await host.Operator.PutAsJsonAsync($"/api/v1/external-grants/{grant.Id}/permissions", new { permissions = custom }, Ct);
 
         await host.Operator.PostAsJsonAsync($"/api/v1/external-grants/{grant.Id}/renew", new { lifetimeMinutes = 90 }, Ct);
@@ -1298,7 +1298,7 @@ public class ExternalAgentGrantTests(ExternalAgentGrantTests.Host host) : IClass
         await host.Operator.PostAsJsonAsync($"/api/v1/external-grants/{grant.Id}/renew", new { lifetimeMinutes = 90, permissions = GrantPresets.Of("Full") }, Ct);
         var detail = await ReadAsync(await host.Operator.GetAsync($"/api/v1/external-grants/{grant.Id}", Ct));
         var renewals = detail.GetProperty("activity").EnumerateArray().Where(a => a.GetProperty("method").GetString() == "RENEW").Select(a => a.GetProperty("path").GetString()!).ToList();
-        Assert.Contains(renewals, p => p.Contains("Create work items ask -> allow") && p.Contains("Scope selected -> own"));
+        Assert.Contains(renewals, p => p.Contains("Create new work items ask -> allow") && p.Contains("Scope selected -> own"));
         Assert.Single(renewals, p => p.Contains("permissions:"));
     }
 }

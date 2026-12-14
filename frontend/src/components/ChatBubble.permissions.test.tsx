@@ -42,8 +42,8 @@ const held = (changes: Partial<ActorPermissions> = {}): ActorPermissions => ({
   ...CHAT_PERMISSIONS,
   ...changes,
 });
-const controlsSelected = held({ controlRuns: "allow", answerRuns: "allow", scope: "selected" });
-const controlsAll = held({ controlRuns: "allow", answerRuns: "allow", scope: "all" });
+const controlsSelected = held({ manageRuns: "allow", scope: "selected" });
+const controlsAll = held({ manageRuns: "allow", scope: "all" });
 
 function openChatAt(permissions: ActorPermissions, extra: Partial<ChatSession> = {}) {
   server.chats = [chatSummary("a", "Alpha", { permissions })];
@@ -67,22 +67,22 @@ describe("chat permissions", () => {
     await openChatList();
 
     const badges = (name: string) =>
-      within(screen.getByText(name).closest("li")!).queryAllByText(/^Acts on/);
+      within(screen.getByText(name).closest("li")!).queryAllByText(/^Edits/);
     expect(badges("Alpha").map((b) => b.textContent)).toEqual([
-      "Acts on own and selected · controls",
+      "Edits own and selected · manages runs",
     ]);
-    expect(badges("Beta").map((b) => b.textContent)).toEqual(["Acts on all · controls"]);
-    expect(badges("Gamma").map((b) => b.textContent)).toEqual(["Acts on own · asks to control"]);
+    expect(badges("Beta").map((b) => b.textContent)).toEqual(["Edits all · manages runs"]);
+    expect(badges("Gamma").map((b) => b.textContent)).toEqual(["Edits own · asks to manage runs"]);
     expect(badges("Delta")).toHaveLength(0);
     // On the date line, not beside the name, so a long title is not squeezed by it.
     const [badge] = badges("Alpha");
     expect(badge.closest(".chat-history-title")).toBeNull();
     expect(badge.parentElement!.querySelector(".chat-history-date")).not.toBeNull();
-    expect(badge.getAttribute("title")).toContain("Control runs: Allow");
+    expect(badge.getAttribute("title")).toContain("Manage runs: Allow");
     expect(badge.getAttribute("title")).toContain("Scope: Selected");
 
     await resumeChat("Alpha");
-    expect(within(header()).getByText("Acts on own and selected · controls")).toBeTruthy();
+    expect(within(header()).getByText("Edits own and selected · manages runs")).toBeTruthy();
   });
 
   test("the badge follows a change made in another tab, announced by the settings hint", async () => {
@@ -90,18 +90,20 @@ describe("chat permissions", () => {
     await renderChatBubble();
     await openChatPanel();
     await resumeChat("Alpha");
-    expect(within(header()).getByText("Acts on own · asks to control")).toBeTruthy();
+    expect(within(header()).getByText("Edits own · asks to manage runs")).toBeTruthy();
 
     server.update("a", { permissions: controlsAll });
     server.sessions.a = { ...server.sessions.a, permissions: controlsAll };
     emitHubEvent("ChatSettingsChanged", { chatSessionId: "a" });
-    await waitFor(() => expect(within(header()).getByText("Acts on all · controls")).toBeTruthy());
+    await waitFor(() =>
+      expect(within(header()).getByText("Edits all · manages runs")).toBeTruthy(),
+    );
 
     server.update("a", { permissions: held() });
     server.sessions.a = { ...server.sessions.a, permissions: held() };
     emitHubEvent("ChatSettingsChanged", { chatSessionId: "a" });
     await waitFor(() =>
-      expect(within(header()).getByText("Acts on own · asks to control")).toBeTruthy(),
+      expect(within(header()).getByText("Edits own · asks to manage runs")).toBeTruthy(),
     );
   });
 
@@ -229,7 +231,7 @@ describe("chat permissions", () => {
     fireEvent.click(within(scopeGroup()).getByLabelText("All"));
     await within(panel()).findByText(/Scope: Own → All/);
     expect(chatService.updateSettings).toHaveBeenCalledWith("a", {
-      permissions: held({ scope: "all" }),
+      permissions: { scope: "all" },
     });
 
     await waitFor(() =>
@@ -253,13 +255,13 @@ describe("chat permissions", () => {
       within(group)
         .getAllByRole("radio")
         .find((r) => (r as HTMLInputElement).checked)!.parentElement!.textContent;
-    await screen.findByRole("radiogroup", { name: "Create work items" });
-    expect(state(permissionGroup("Create work items"))).toBe("Allow");
-    expect(state(permissionGroup("Control runs"))).toBe("Ask");
+    await screen.findByRole("radiogroup", { name: "Create new work items" });
+    expect(state(permissionGroup("Create new work items"))).toBe("Allow");
+    expect(state(permissionGroup("Manage runs"))).toBe("Ask");
     expect(state(scopeGroup())).toBe("Own");
 
-    fireEvent.click(within(permissionGroup("Create work items")).getByLabelText("Off"));
-    fireEvent.click(within(permissionGroup("Answer runs")).getByLabelText("Allow"));
+    fireEvent.click(within(permissionGroup("Create new work items")).getByLabelText("Off"));
+    fireEvent.click(within(permissionGroup("Edit work items")).getByLabelText("Ask"));
     fireEvent.click(within(scopeGroup()).getByLabelText("All"));
     fireEvent.click(screen.getByRole("button", { name: "Start chat" }));
 
@@ -267,7 +269,7 @@ describe("chat permissions", () => {
       expect(chatService.start).toHaveBeenCalledWith(
         "p1",
         ["ild"],
-        held({ createWorkItems: "off", answerRuns: "allow", scope: "all" }),
+        held({ createWorkItems: "off", editWorkItems: "ask", scope: "all" }),
         [],
       ),
     );
@@ -286,21 +288,121 @@ describe("chat permissions", () => {
     await openChatPanel();
     await resumeChat("Alpha");
     const input = (label: string) =>
-      within(permissionGroup("Create work items")).getByLabelText(label) as HTMLInputElement;
+      within(permissionGroup("Create new work items")).getByLabelText(label) as HTMLInputElement;
     expect(input("Allow").checked).toBe(true);
 
     fireEvent.click(input("Off"));
     expect(chatService.updateSettings).toHaveBeenCalledWith("a", {
-      permissions: { ...controlsAll, createWorkItems: "off" },
+      permissions: { createWorkItems: "off" },
     });
     await waitFor(() => expect(input("Off").checked).toBe(true));
     await waitFor(() => expect(input("Off").disabled).toBe(false));
 
     fireEvent.click(input("Allow"));
     expect(chatService.updateSettings).toHaveBeenCalledWith("a", {
-      permissions: { ...controlsAll, createWorkItems: "allow" },
+      permissions: { createWorkItems: "allow" },
     });
     await waitFor(() => expect(input("Allow").checked).toBe(true));
+  });
+
+  test("a permission chosen while another one saves is shown at once and sent, alone, once that save has been read back", async () => {
+    openChatAt(controlsAll);
+    const release = deferred<void>();
+    const apply: Parameters<typeof chatService.updateSettings.mockImplementation>[0] = (
+      _id,
+      change,
+    ) => {
+      server.sessions.a = {
+        ...server.sessions.a,
+        permissions: { ...server.sessions.a.permissions!, ...change.permissions },
+      };
+      return Promise.resolve();
+    };
+    chatService.updateSettings.mockImplementationOnce(async (id, change) => {
+      await release.promise;
+      return apply(id, change);
+    });
+    chatService.updateSettings.mockImplementation(apply);
+    await renderChatBubble();
+    await openChatPanel();
+    await resumeChat("Alpha");
+    const input = (group: string, label: string) =>
+      within(permissionGroup(group)).getByLabelText(label) as HTMLInputElement;
+
+    fireEvent.click(input("Create new work items", "Off"));
+    fireEvent.click(input("Edit work items", "Ask"));
+
+    expect(input("Edit work items", "Ask").checked).toBe(true);
+    expect(chatService.updateSettings).toHaveBeenCalledTimes(1);
+    release.resolve();
+
+    await waitFor(() => expect(chatService.updateSettings).toHaveBeenCalledTimes(2));
+    expect(chatService.updateSettings).toHaveBeenLastCalledWith("a", {
+      permissions: { editWorkItems: "ask" },
+    });
+    await waitFor(() => expect(input("Edit work items", "Ask").checked).toBe(true));
+    expect(input("Create new work items", "Off").checked).toBe(true);
+  });
+
+  test("an item picked while a save is on its way shows in the list at once and is sent after it", async () => {
+    openChatAt(controlsSelected, { selectedItems: [] });
+    vi.spyOn(workItemService, "getPage").mockResolvedValue({
+      items: [workItem("WI-7", "Fix login")],
+      total: 1,
+    });
+    await renderChatBubble();
+    await openChatPanel();
+    await resumeChat("Alpha");
+    const release = deferred<void>();
+    chatService.updateSettings.mockReturnValueOnce(release.promise);
+    chatService.updateSettings.mockImplementation(() => {
+      server.sessions.a = {
+        ...server.sessions.a,
+        selectedItems: [{ workItemId: "WI-7", title: "Fix login", status: "Ready", gone: false }],
+      };
+      return Promise.resolve();
+    });
+
+    fireEvent.click(within(permissionGroup("Edit work items")).getByLabelText("Ask"));
+    fireEvent.change(screen.getByLabelText("Search work items to add"), {
+      target: { value: "login" },
+    });
+    fireEvent.click(await screen.findByRole("button", { name: /Fix login/ }));
+
+    expect(
+      await within(panel()).findByRole("button", { name: "Remove WI-7 from the list" }),
+    ).toBeTruthy();
+    expect(chatService.updateSettings).toHaveBeenCalledTimes(1);
+    release.resolve();
+    await waitFor(() =>
+      expect(chatService.updateSettings).toHaveBeenLastCalledWith("a", {
+        addWorkItemIds: ["WI-7"],
+      }),
+    );
+  });
+
+  test("the message of a save that failed stays while a choice made meanwhile is being sent", async () => {
+    openChatAt(controlsAll);
+    const release = deferred<void>();
+    chatService.updateSettings.mockReturnValueOnce(
+      release.promise.then(() => {
+        throw new Error("The chat refused it.");
+      }),
+    );
+    const second = deferred<void>();
+    chatService.updateSettings.mockReturnValueOnce(second.promise);
+    await renderChatBubble();
+    await openChatPanel();
+    await resumeChat("Alpha");
+
+    fireEvent.click(within(permissionGroup("Create new work items")).getByLabelText("Off"));
+    fireEvent.click(within(permissionGroup("Edit work items")).getByLabelText("Ask"));
+    release.resolve();
+
+    await waitFor(() => expect(chatService.updateSettings).toHaveBeenCalledTimes(2));
+    expect(await within(panel()).findByText("The chat refused it.")).toBeTruthy();
+    second.resolve();
+    await waitFor(() => expect(within(panel()).queryByText("The chat refused it.")).toBeNull());
   });
 
   test("the settings are off while a change is on its way, so two quick tool changes cannot overwrite each other", async () => {

@@ -140,7 +140,7 @@ describe("Repositories page", () => {
       merge: "ask",
       prComments: "ask",
       issueComments: "ask",
-      edit: "ask",
+      createWorkItems: "ask",
     };
     const radio = (group: string, state: string) =>
       within(screen.getByRole("radiogroup", { name: group })).getByRole("radio", { name: state });
@@ -155,7 +155,7 @@ describe("Repositories page", () => {
       // There is no repository default to differ from on this page.
       expect(screen.queryByText(/differs from repository default/)).toBeNull();
 
-      fireEvent.click(radio("Merge", "Allow"));
+      fireEvent.click(radio("Merge PR", "Allow"));
       fireEvent.click(screen.getByText("Update"));
       await waitFor(() => expect(screen.queryByText("Edit Repository")).toBeNull());
 
@@ -209,14 +209,14 @@ describe("Repositories page", () => {
       });
       renderPageOnly();
       await openEditorOf("alpha-app");
-      fireEvent.click(radio("Merge", "Allow"));
+      fireEvent.click(radio("Merge PR", "Allow"));
 
       fireEvent.click(screen.getByText("Update"));
 
       const alert = await screen.findByRole("alert");
       expect(alert.textContent).toContain("disk full");
       expect(screen.getByText("Edit Repository")).toBeTruthy();
-      expect((radio("Merge", "Allow") as HTMLInputElement).checked).toBe(true);
+      expect((radio("Merge PR", "Allow") as HTMLInputElement).checked).toBe(true);
     });
 
     test("a create the server refuses keeps the form and its error, and saving again creates one repository", async () => {

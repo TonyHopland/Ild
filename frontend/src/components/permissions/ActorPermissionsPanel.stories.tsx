@@ -5,7 +5,11 @@ import ActorPermissionsPanel from "./ActorPermissionsPanel";
 import { workItemService } from "../../services/auth";
 import type { ActorPermissions, ChatListedItem, WorkItem } from "../../types";
 import { WorkItemStatus } from "../../types";
-import { CHAT_PERMISSIONS, GRANT_PERMISSIONS } from "../../utils/actorPermissions";
+import {
+  ACTOR_FIXED_LINES,
+  CHAT_PERMISSIONS,
+  GRANT_PERMISSIONS,
+} from "../../utils/actorPermissions";
 import "../ChatBubble.css";
 
 const selectedItems: ChatListedItem[] = Array.from({ length: 4 }, (_, i) => ({
@@ -62,7 +66,7 @@ export const GrantAllOff: Story = { args: { value: GRANT_PERMISSIONS } };
 
 export const SelectedWithItems: Story = {
   args: {
-    value: { ...CHAT_PERMISSIONS, controlRuns: "allow", scope: "selected" },
+    value: { ...CHAT_PERMISSIONS, manageRuns: "allow", scope: "selected" },
     items: selectedItems,
   },
 };
@@ -82,6 +86,13 @@ export const Disabled: Story = { args: { disabled: true } };
 export const Narrow: Story = {
   args: { value: { ...CHAT_PERMISSIONS, scope: "selected" }, items: selectedItems },
   decorators: [(Story) => <div style={{ width: 260 }}>{Story()}</div>],
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    for (const line of ACTOR_FIXED_LINES) {
+      const text = canvas.getByText(line);
+      await expect(text.scrollWidth).toBeLessThanOrEqual(text.clientWidth);
+    }
+  },
 };
 
 /** The picker shows only for Selected, and a choice changes the line saying what it means. */
@@ -89,13 +100,13 @@ export const ChoosingScopeAndStates: Story = {
   play: async ({ canvasElement, args }) => {
     const canvas = within(canvasElement);
     await expect(canvas.queryByRole("searchbox")).toBeNull();
-    const control = within(canvas.getByRole("radiogroup", { name: "Control runs" }));
+    const control = within(canvas.getByRole("radiogroup", { name: "Manage runs" }));
     await userEvent.click(control.getByLabelText("Allow"));
     await expect(args.onChange).toHaveBeenLastCalledWith({
       ...CHAT_PERMISSIONS,
-      controlRuns: "allow",
+      manageRuns: "allow",
     });
-    await expect(canvas.getByText(/Starts, queues, reorders/)).toBeTruthy();
+    await expect(canvas.getByText(/Starting spends AI provider money/)).toBeTruthy();
     await userEvent.click(
       within(canvas.getByRole("radiogroup", { name: "Scope" })).getByLabelText("Selected"),
     );
