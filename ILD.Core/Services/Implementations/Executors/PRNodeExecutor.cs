@@ -345,13 +345,14 @@ public sealed class PRNodeExecutor : INodeExecutor
             && ctx.Run.PrAutoMerge is null or PrAutoMerge.Disarmed)
         {
             var remote = sp.GetRequiredService<IRemoteProvider>();
-            var open = true;
+            bool open;
             try
             {
                 open = RemotePrUrl.ExtractPrNumber(prUrl) is { Length: > 0 } number
                     && await remote.GetPullRequestStatusAsync(repo.CloneUrl, number) == RemotePrStatus.Open;
             }
-            catch (Exception ex) when (!ctx.CancellationToken.IsCancellationRequested)
+            // The provider failing or timing out; anything else is a fault in ILD and surfaces.
+            catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException || (ex is TaskCanceledException && !ctx.CancellationToken.IsCancellationRequested))
             {
                 sp.GetService<ILogger<PRNodeExecutor>>()?.LogWarning(ex, "Could not read the state of {PrUrl}; auto-merge is not armed", prUrl);
                 open = false;

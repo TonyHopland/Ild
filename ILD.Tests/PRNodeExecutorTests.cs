@@ -388,6 +388,16 @@ public class PRNodeExecutorTests
     }
 
     [Fact]
+    public async Task A_fault_in_ILD_while_reading_the_PR_state_is_not_taken_for_an_unreadable_PR()
+    {
+        var (b, _) = AutoMergeNode(RemoteWorkItemPermissionState.Allow, r =>
+            r.Setup(x => x.GetPullRequestStatusAsync(It.IsAny<string>(), "42")).ThrowsAsync(new InvalidCastException("a bug")));
+        b.Run.PrUrl = "https://example.com/o/r/pull/42";
+
+        await Assert.ThrowsAsync<InvalidCastException>(() => b.RunAsync());
+    }
+
+    [Fact]
     public async Task Revisiting_the_PR_node_of_a_Merge_Allow_item_leaves_its_auto_merge_state_alone()
     {
         var (b, runs) = AutoMergeNode(RemoteWorkItemPermissionState.Allow, r =>
