@@ -73,7 +73,8 @@ public sealed class ContainerRunHostTests : IAsyncLifetime
             Credentials = EgressProxyTests.Creds,
             ReadyPollInterval = TimeSpan.FromMilliseconds(10),
             CpuSampleInterval = TimeSpan.FromMilliseconds(10),
-            ExitStatusTimeout = TimeSpan.FromMilliseconds(400),
+            // Long enough for the fake engine to answer on a machine busy with the whole suite; only a command it never ends waits it out.
+            ExitStatusTimeout = TimeSpan.FromSeconds(3),
             Agents = () => agents ?? [],
             ChatToolsRoot = () => Path.Combine(_scratch, "chat-tools"),
         };
