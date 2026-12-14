@@ -183,6 +183,21 @@ public sealed class AgentEditPermissionTests : IDisposable
         Assert.Equal("Mine", (await _manager.GetWorkItemAsync(id))!.Title);
     }
 
+    [Theory]
+    [InlineData(RemoteWorkItemPermissionState.Allow, true)]
+    [InlineData(RemoteWorkItemPermissionState.Ask, false)]
+    public async Task A_run_deletes_an_item_it_created_only_when_its_own_item_allows_creating(RemoteWorkItemPermissionState createWorkItems, bool deleted)
+    {
+        var id = await RunCreatesAsync();
+        await PointRunAtAsync(await HumanItemAsync(createWorkItems));
+
+        var result = await Agent().DeleteWorkItem(id);
+
+        Assert.Equal(deleted, result is NoContentResult);
+        if (!deleted) Assert.Equal(403, Assert.IsType<ObjectResult>(result).StatusCode);
+        Assert.Equal(!deleted, await _manager.GetWorkItemAsync(id) is not null);
+    }
+
     [Fact]
     public async Task An_edit_request_made_under_Ask_changes_the_item_when_a_person_approves_it()
     {

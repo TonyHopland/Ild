@@ -416,6 +416,7 @@ function GrantRow({
           current.add,
           current.remove,
         );
+        confirmed.current = view;
         if (!queued.current) readHeld(view);
         setError(null);
         onChanged();

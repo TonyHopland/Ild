@@ -62,6 +62,14 @@ public sealed class OneToolPerActionTests : IDisposable
         return AgentAs(AgentTokenSource.Grant, grant.Id);
     }
 
+    private async Task<AgentController> AsChatAsync(ActorPermissionState state)
+    {
+        var chat = new ChatSession { Id = Guid.NewGuid(), UserId = "user", AiProviderId = Guid.NewGuid(), ProviderType = "claude-code", Permissions = Permissions(state) };
+        _db.Context.ChatSessions.Add(chat);
+        await _db.Context.SaveChangesAsync(Ct);
+        return AgentAs(AgentTokenSource.Chat, chat.Id);
+    }
+
     private async Task<AgentController> AsRunAsync()
     {
         var template = new LoopTemplate { Id = Guid.NewGuid(), Name = "t" };
@@ -104,12 +112,15 @@ public sealed class OneToolPerActionTests : IDisposable
     // ---- set_global_variable ----
 
     [Theory]
-    [InlineData(ActorPermissionState.Off)]
-    [InlineData(ActorPermissionState.Ask)]
-    [InlineData(ActorPermissionState.Allow)]
-    public async Task Setting_a_global_variable_is_always_a_request_whatever_the_switches_say_also_with_all_of_them_off(ActorPermissionState state)
+    [InlineData(false, ActorPermissionState.Off)]
+    [InlineData(false, ActorPermissionState.Ask)]
+    [InlineData(false, ActorPermissionState.Allow)]
+    [InlineData(true, ActorPermissionState.Off)]
+    [InlineData(true, ActorPermissionState.Ask)]
+    [InlineData(true, ActorPermissionState.Allow)]
+    public async Task Setting_a_global_variable_is_always_a_request_whatever_the_switches_say_also_with_all_of_them_off(bool chat, ActorPermissionState state)
     {
-        var result = await (await AsGrantAsync(state)).SetGlobalVariable("tone", NewValue, _variables.Object, Ct);
+        var result = await (await (chat ? AsChatAsync(state) : AsGrantAsync(state))).SetGlobalVariable("tone", NewValue, _variables.Object, Ct);
 
         Assert.Equal(202, StatusOf(result));
         Assert.Equal(RequestKinds.GlobalVariable, Json(result).GetProperty("kind").GetString());
@@ -130,12 +141,15 @@ public sealed class OneToolPerActionTests : IDisposable
     private static AgentLoopTemplateRequest TemplateChange() => new() { BaseVersion = 3, Document = "{}", Rationale = "builds fail" };
 
     [Theory]
-    [InlineData(ActorPermissionState.Off)]
-    [InlineData(ActorPermissionState.Ask)]
-    [InlineData(ActorPermissionState.Allow)]
-    public async Task Changing_a_loop_template_is_always_a_request_whatever_the_switches_say_also_with_all_of_them_off(ActorPermissionState state)
+    [InlineData(false, ActorPermissionState.Off)]
+    [InlineData(false, ActorPermissionState.Ask)]
+    [InlineData(false, ActorPermissionState.Allow)]
+    [InlineData(true, ActorPermissionState.Off)]
+    [InlineData(true, ActorPermissionState.Ask)]
+    [InlineData(true, ActorPermissionState.Allow)]
+    public async Task Changing_a_loop_template_is_always_a_request_whatever_the_switches_say_also_with_all_of_them_off(bool chat, ActorPermissionState state)
     {
-        var result = await (await AsGrantAsync(state)).ChangeLoopTemplate("Release", TemplateChange(), _templates.Object, Ct);
+        var result = await (await (chat ? AsChatAsync(state) : AsGrantAsync(state))).ChangeLoopTemplate("Release", TemplateChange(), _templates.Object, Ct);
 
         Assert.Equal(202, StatusOf(result));
         Assert.Contains("nothing was saved", Json(result).GetProperty("note").GetString());

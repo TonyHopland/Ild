@@ -1,6 +1,6 @@
 # ADR-0050: Chats and grants share one actor model, and the agent is told its permissions
 
-> **Amended by [ADR-0051](0051-three-actor-switches-and-settings-always-ask.md). Three actor switches, five item switches, settings always ask.
+> **Amended by [ADR-0051](0051-three-actor-switches-and-settings-always-ask.md).** Three actor switches, five item switches, settings always ask.
 
 Supersedes ADR-0042 (control level, controlled list, and "the level stays out of the agent API"), [ADR-0037](0037-external-agents-use-expiring-revocable-grants.md) (grant scopes) and ADR-0039 (Control scope). Model: [ADR-0047](0047-work-item-and-actor-permissions-are-ask-or-allow.md).
 

@@ -58,13 +58,6 @@ public sealed class RequestService : IRequestService
         return new RequestCreateResult(created.Request);
     }
 
-    public Task<Request> RecordApprovedAsync(NewRequest request, string outcome, CancellationToken ct)
-    {
-        var approved = EntityOf(request);
-        approved.Outcome = outcome;
-        return _requests.RecordApprovedAsync(approved, ct);
-    }
-
     private static Request EntityOf(NewRequest request) => new()
     {
         Kind = request.Kind,

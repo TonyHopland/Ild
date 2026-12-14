@@ -1,5 +1,7 @@
 # ADR-0027: Global variables are human-owned; agents only ask for whole-value changes
 
+> **Amended by [ADR-0051](./0051-three-actor-switches-and-settings-always-ask.md).** a variable change from a chat or grant is always a request; `changeGlobalVariables` and the direct change are gone.
+
 A **Global Variable** feeds every loop prompt on the instance, so an agent that could write one would change what every later run is told, with nobody asked. Agents (loop runs and chat sessions) read them with `get_global_variables`. An actor whose `changeGlobalVariables` permission is `allow` ([ADR-0050](0050-chats-and-grants-share-one-actor-model-and-the-agent-is-told-its-permissions.md)) writes one with `set_global_variable`; under `ask` the same call creates a request of kind `globalVariable` ([ADR-0048](0048-every-ask-is-one-request.md)) that applies nothing until a human approves it, and only the human surface can approve or reject one. `off` refuses the call. This follows [ADR-0022](./0022-agent-edits-are-human-approved-proposals.md), with three differences that come from what a global variable is.
 
 - **A request is the whole new value.** There is no append or patch: the human approves exactly the text they see, diffed against the current value, and cannot edit it first. A request may name a variable that does not exist, which asks to create it; no request can delete one.

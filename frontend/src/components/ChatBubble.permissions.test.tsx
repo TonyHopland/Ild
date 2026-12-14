@@ -344,6 +344,67 @@ describe("chat permissions", () => {
     expect(input("Create new work items", "Off").checked).toBe(true);
   });
 
+  test("an item picked while a save is on its way shows in the list at once and is sent after it", async () => {
+    openChatAt(controlsSelected, { selectedItems: [] });
+    vi.spyOn(workItemService, "getPage").mockResolvedValue({
+      items: [workItem("WI-7", "Fix login")],
+      total: 1,
+    });
+    await renderChatBubble();
+    await openChatPanel();
+    await resumeChat("Alpha");
+    const release = deferred<void>();
+    chatService.updateSettings.mockReturnValueOnce(release.promise);
+    chatService.updateSettings.mockImplementation(() => {
+      server.sessions.a = {
+        ...server.sessions.a,
+        selectedItems: [{ workItemId: "WI-7", title: "Fix login", status: "Ready", gone: false }],
+      };
+      return Promise.resolve();
+    });
+
+    fireEvent.click(within(permissionGroup("Edit work items")).getByLabelText("Ask"));
+    fireEvent.change(screen.getByLabelText("Search work items to add"), {
+      target: { value: "login" },
+    });
+    fireEvent.click(await screen.findByRole("button", { name: /Fix login/ }));
+
+    expect(
+      await within(panel()).findByRole("button", { name: "Remove WI-7 from the list" }),
+    ).toBeTruthy();
+    expect(chatService.updateSettings).toHaveBeenCalledTimes(1);
+    release.resolve();
+    await waitFor(() =>
+      expect(chatService.updateSettings).toHaveBeenLastCalledWith("a", {
+        addWorkItemIds: ["WI-7"],
+      }),
+    );
+  });
+
+  test("the message of a save that failed stays while a choice made meanwhile is being sent", async () => {
+    openChatAt(controlsAll);
+    const release = deferred<void>();
+    chatService.updateSettings.mockReturnValueOnce(
+      release.promise.then(() => {
+        throw new Error("The chat refused it.");
+      }),
+    );
+    const second = deferred<void>();
+    chatService.updateSettings.mockReturnValueOnce(second.promise);
+    await renderChatBubble();
+    await openChatPanel();
+    await resumeChat("Alpha");
+
+    fireEvent.click(within(permissionGroup("Create new work items")).getByLabelText("Off"));
+    fireEvent.click(within(permissionGroup("Edit work items")).getByLabelText("Ask"));
+    release.resolve();
+
+    await waitFor(() => expect(chatService.updateSettings).toHaveBeenCalledTimes(2));
+    expect(await within(panel()).findByText("The chat refused it.")).toBeTruthy();
+    second.resolve();
+    await waitFor(() => expect(within(panel()).queryByText("The chat refused it.")).toBeNull());
+  });
+
   test("the settings are off while a change is on its way, so two quick tool changes cannot overwrite each other", async () => {
     openChatAt(held());
     const release = deferred<void>();

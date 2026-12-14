@@ -2463,14 +2463,16 @@ public class AgentController : ControllerBase, IAsyncActionFilter
         }
     }
 
-    /// <summary>An act on an item the actor created that has no request to ask for it: refused when acting is off, and when it asks first.</summary>
+    /// <summary>An act on an item the caller created that has no request to ask for it: refused when Edit work items is off, when the actor asks first, and when a run's own item says its follow-up items ask.</summary>
     private async Task<IActionResult?> RefuseActThatCannotBeAskedForAsync(WorkItemView workItem, string what)
     {
         var decision = await _actors.DecideAsync(Caller, ActorAction.Edit, workItem);
+        if (decision.Kind == ActorDecisionKind.NotAnActor && await RunAsksBeforeCreatingAsync())
+            return StatusCode(403, new { error = $"This run's work item asks before it creates follow-up work items, and {what} cannot be asked for." });
         return decision.Kind switch
         {
             ActorDecisionKind.Refuse => StatusCode(decision.StatusCode, new { error = decision.Error }),
-            ActorDecisionKind.Request => StatusCode(403, new { error = $"This actor asks before it acts on work items, and {what} cannot be asked for." }),
+            ActorDecisionKind.Request => StatusCode(403, new { error = $"This actor asks before it edits work items, and {what} cannot be asked for." }),
             _ => null,
         };
     }
@@ -2843,7 +2845,7 @@ public class AgentController : ControllerBase, IAsyncActionFilter
     }
 
     /// <summary>
-    /// Whether a pull-request write may be queued: not when acting is off for a chat or a grant, and held for a person's approval
+    /// Whether a pull-request write may be queued: not when Edit work items is off for a chat or a grant, and held for a person's approval
     /// when the actor asks first or the item is outside its scope. A run reaches only its own item.
     /// </summary>
     private async Task<(IActionResult? Refusal, bool AskFirst)> PrWriteGateAsync(string workItemId)

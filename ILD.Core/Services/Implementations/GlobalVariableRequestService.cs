@@ -41,7 +41,7 @@ public sealed class GlobalVariableRequestService : IGlobalVariableRequestService
 
     private readonly record struct VariableChange(string Name, string Normalized, string Value, string Rationale);
 
-    /// <summary>The rules of a change to a variable, whichever way it is made.</summary>
+    /// <summary>The rules of a change to a variable.</summary>
     private async Task<(VariableChange? Change, GlobalVariableRequestResult? Refused)> CheckAsync(AgentGlobalVariableRequest request, CancellationToken ct)
     {
         var name = (request.Name ?? string.Empty).Trim();

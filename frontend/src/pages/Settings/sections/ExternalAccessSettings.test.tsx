@@ -419,6 +419,41 @@ describe("Share access with an AI", () => {
     ).toBe(false);
   });
 
+  test("when a later save and its read back fail, the screen falls back to what an earlier save left", async () => {
+    vi.spyOn(externalGrantService, "list").mockResolvedValue([grant()]);
+    vi.spyOn(externalGrantService, "get").mockResolvedValue({
+      grant: grant(),
+      pendingRequests: [],
+      activity: [],
+    });
+    vi.spyOn(externalGrantService, "getPermissions")
+      .mockResolvedValueOnce({ permissions: createsAndAsks, selectedWorkItemIds: [] })
+      .mockRejectedValue(new Error("down"));
+    let finish: (view: {
+      permissions: ActorPermissions;
+      selectedWorkItemIds: string[];
+    }) => void = () => {};
+    vi.spyOn(externalGrantService, "setPermissions")
+      .mockReturnValueOnce(new Promise((resolve) => (finish = resolve)))
+      .mockRejectedValue(new Error("refused"));
+    renderPage();
+    await screen.findByText("Claude Code");
+    fireEvent.click(screen.getByRole("button", { name: "Details" }));
+    await screen.findByRole("heading", { name: "Permissions", level: 4 });
+
+    fireEvent.click(within(detailGroup("Manage runs")).getByLabelText("Allow"));
+    fireEvent.click(within(detailGroup("Edit work items")).getByLabelText("Ask"));
+    finish({ permissions: { ...createsAndAsks, manageRuns: "allow" }, selectedWorkItemIds: [] });
+
+    expect(await screen.findByText(/could not be read back/)).toBeTruthy();
+    expect(
+      (within(detailGroup("Manage runs")).getByLabelText("Allow") as HTMLInputElement).checked,
+    ).toBe(true);
+    expect(
+      (within(detailGroup("Edit work items")).getByLabelText("Allow") as HTMLInputElement).checked,
+    ).toBe(true);
+  });
+
   test("reads a grant's permissions again once it is renewed", async () => {
     const later = new Date(Date.now() + 3 * 60 * 60_000).toISOString();
     vi.spyOn(externalGrantService, "list")

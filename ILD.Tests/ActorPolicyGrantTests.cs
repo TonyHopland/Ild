@@ -118,6 +118,33 @@ public sealed class ActorPolicyGrantTests : IDisposable
         Assert.Equal(expected, (await Policy().DecideAsync(grant, action, item)).Kind);
     }
 
+    public static TheoryData<ActorAction, ActorPermissionState, ActorScope, string> EveryOffAndAskInEveryScope()
+    {
+        var data = new TheoryData<ActorAction, ActorPermissionState, ActorScope, string>();
+        foreach (var action in new[] { ActorAction.Edit, ActorAction.ControlRuns, ActorAction.AnswerRun, ActorAction.Merge, ActorAction.PrComment, ActorAction.IssueComment })
+            foreach (var state in new[] { ActorPermissionState.Off, ActorPermissionState.Ask })
+                foreach (var scope in Enum.GetValues<ActorScope>())
+                    foreach (var kind in new[] { "own", "listed", "other" })
+                        data.Add(action, state, scope, kind);
+        return data;
+    }
+
+    [Theory]
+    [MemberData(nameof(EveryOffAndAskInEveryScope))]
+    public async Task Off_refuses_and_Ask_asks_whatever_the_scope_and_whatever_item_it_is_about(ActorAction action, ActorPermissionState state, ActorScope scope, string kind)
+    {
+        var grant = await GrantAsync(p => { Set(p, action, state); p.Scope = scope; }, "WI-1");
+        var item = kind switch
+        {
+            "own" => new WorkItemView { Id = "WI-2", CreatedByExternalGrantId = grant.GrantId, Permissions = Allowing() },
+            "listed" => new WorkItemView { Id = "WI-1", Permissions = Allowing() },
+            _ => new WorkItemView { Id = "WI-3", Permissions = Allowing() },
+        };
+
+        var expected = state == ActorPermissionState.Off ? ActorDecisionKind.Refuse : ActorDecisionKind.Request;
+        Assert.Equal(expected, (await Policy().DecideAsync(grant, action, item)).Kind);
+    }
+
     [Theory]
     [InlineData(ActorAction.Merge)]
     [InlineData(ActorAction.PrComment)]
@@ -161,20 +188,29 @@ public sealed class ActorPolicyGrantTests : IDisposable
     }
 
     [Theory]
-    [InlineData(ActorPermissionState.Off, ActorDecisionKind.Refuse)]
-    [InlineData(ActorPermissionState.Ask, ActorDecisionKind.Request)]
-    [InlineData(ActorPermissionState.Allow, ActorDecisionKind.Act)]
-    public async Task Creating_work_items_is_decided_by_its_switch_alone_whatever_the_scope(ActorPermissionState state, ActorDecisionKind expected)
+    [InlineData(ActorPermissionState.Off, ActorScope.Own, ActorDecisionKind.Refuse)]
+    [InlineData(ActorPermissionState.Off, ActorScope.Selected, ActorDecisionKind.Refuse)]
+    [InlineData(ActorPermissionState.Off, ActorScope.All, ActorDecisionKind.Refuse)]
+    [InlineData(ActorPermissionState.Ask, ActorScope.Own, ActorDecisionKind.Request)]
+    [InlineData(ActorPermissionState.Ask, ActorScope.Selected, ActorDecisionKind.Request)]
+    [InlineData(ActorPermissionState.Ask, ActorScope.All, ActorDecisionKind.Request)]
+    [InlineData(ActorPermissionState.Allow, ActorScope.Own, ActorDecisionKind.Act)]
+    [InlineData(ActorPermissionState.Allow, ActorScope.Selected, ActorDecisionKind.Act)]
+    [InlineData(ActorPermissionState.Allow, ActorScope.All, ActorDecisionKind.Act)]
+    public async Task Creating_work_items_is_decided_by_its_switch_alone_whatever_the_scope(ActorPermissionState state, ActorScope scope, ActorDecisionKind expected)
     {
-        var grant = await GrantAsync(p => p.CreateWorkItems = state);
+        var grant = await GrantAsync(p => { p.CreateWorkItems = state; p.Scope = scope; });
 
         Assert.Equal(expected, (await Policy().DecideAsync(grant, ActorAction.CreateWorkItem)).Kind);
     }
 
-    [Fact]
-    public async Task Manage_runs_off_refuses_the_acts_no_request_can_stand_in_for_whatever_the_scope()
+    [Theory]
+    [InlineData(ActorScope.Own)]
+    [InlineData(ActorScope.Selected)]
+    [InlineData(ActorScope.All)]
+    public async Task Manage_runs_off_refuses_the_acts_no_request_can_stand_in_for_whatever_the_scope(ActorScope scope)
     {
-        var grant = await GrantAsync(p => { p.ManageRuns = ActorPermissionState.Off; p.Scope = ActorScope.All; });
+        var grant = await GrantAsync(p => { p.ManageRuns = ActorPermissionState.Off; p.Scope = scope; });
 
         Assert.Equal(ActorDecisionKind.Refuse, (await Policy().DecideDirectAsync(grant, "WI-1")).Kind);
         Assert.Equal(ActorDecisionKind.Refuse, (await Policy().DecideDirectAsync(grant, "WI-1", takingBackOwnWrite: true)).Kind);

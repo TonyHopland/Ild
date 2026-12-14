@@ -146,7 +146,7 @@ public sealed class AgentActRoutesTests : IDisposable
     [Theory]
     [InlineData(ActorPermissionState.Ask)]
     [InlineData(ActorPermissionState.Allow)]
-    public async Task An_actor_takes_back_a_write_it_queued_on_any_item_whatever_its_scope(ActorPermissionState state)
+    public async Task A_grant_takes_back_a_write_it_queued_on_any_item_whatever_its_scope(ActorPermissionState state)
     {
         var reviews = new Mock<IPrReviewService>();
         reviews.Setup(r => r.WithdrawAsync(Other, "w1", null, null, _grant)).ReturnsAsync(new RemotePrWriteResult(true, "w1", null));
@@ -156,6 +156,71 @@ public sealed class AgentActRoutesTests : IDisposable
 
         Assert.Equal(200, StatusOf(result));
         reviews.Verify(r => r.WithdrawAsync(Other, "w1", null, null, _grant), Times.Once);
+    }
+
+    private void AllowsEveryAct()
+    {
+        var ok = PreviewResult<WorktreePreviewResponse>.Ok(new WorktreePreviewResponse { State = "running" });
+        _preview.Setup(p => p.StartAsync(It.IsAny<string>(), It.IsAny<WorktreePreviewStartRequest?>(), It.IsAny<CancellationToken>())).ReturnsAsync(ok);
+        _preview.Setup(p => p.StopAsync(It.IsAny<string>())).ReturnsAsync(ok);
+        _preview.Setup(p => p.StartServiceAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<WorktreePreviewStartRequest?>(), It.IsAny<bool>(), It.IsAny<CancellationToken>())).ReturnsAsync(ok);
+        _preview.Setup(p => p.StopServiceAsync(It.IsAny<string>(), It.IsAny<string>())).ReturnsAsync(ok);
+        _preview.Setup(p => p.UpdateServiceConfigAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<WorktreePreviewServiceConfigUpdateRequest?>()))
+            .ReturnsAsync(PreviewResult<WorktreePreviewServiceConfigResponse>.Ok(new WorktreePreviewServiceConfigResponse { Service = "web" }));
+        _manager.Setup(m => m.PullBranchAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new PullBranchResult(PullBranchOutcome.Updated, "b", "ok", []));
+    }
+
+    private static async Task<int[]> ActsOnAsync(AgentController actor, string id) =>
+    [
+        StatusOf(await actor.PullBranch(id, Ct)),
+        StatusOf(await actor.StartPreview(id, null)),
+        StatusOf(await actor.StopPreview(id)),
+        StatusOf(await actor.StartPreviewService(id, "web", null)),
+        StatusOf(await actor.StopPreviewService(id, "web")),
+        StatusOf(await actor.UpdatePreviewServiceConfig(id, "web", new WorktreePreviewServiceConfigUpdateRequest { Config = "{}" })),
+    ];
+
+    [Theory]
+    [InlineData(true, ActorPermissionState.Ask, ActorScope.Own, Other, false)]
+    [InlineData(true, ActorPermissionState.Ask, ActorScope.Selected, Listed, true)]
+    [InlineData(true, ActorPermissionState.Ask, ActorScope.Selected, Other, false)]
+    [InlineData(true, ActorPermissionState.Allow, ActorScope.Own, Other, true)]
+    [InlineData(true, ActorPermissionState.Allow, ActorScope.Selected, Other, true)]
+    [InlineData(false, ActorPermissionState.Ask, ActorScope.Own, Mine, true)]
+    [InlineData(false, ActorPermissionState.Ask, ActorScope.Own, Other, false)]
+    [InlineData(false, ActorPermissionState.Ask, ActorScope.Selected, Listed, true)]
+    [InlineData(false, ActorPermissionState.Ask, ActorScope.Selected, Other, false)]
+    [InlineData(false, ActorPermissionState.Allow, ActorScope.Own, Mine, true)]
+    [InlineData(false, ActorPermissionState.Allow, ActorScope.Own, Other, false)]
+    [InlineData(false, ActorPermissionState.Allow, ActorScope.Selected, Listed, true)]
+    [InlineData(false, ActorPermissionState.Allow, ActorScope.Selected, Other, false)]
+    [InlineData(false, ActorPermissionState.Allow, ActorScope.All, Other, true)]
+    public async Task Every_act_no_request_can_stand_in_for_is_done_or_refused_as_the_rule_says(
+        bool chatNotGrant, ActorPermissionState state, ActorScope scope, string item, bool done)
+    {
+        AllowsEveryAct();
+        var actor = chatNotGrant ? await ChatAsync(p => { p.ManageRuns = state; p.Scope = scope; }) : await GrantAsync(p => { p.ManageRuns = state; p.Scope = scope; });
+
+        var statuses = await ActsOnAsync(actor, item);
+
+        Assert.All(statuses, s => Assert.Equal(done ? 200 : 403, s));
+    }
+
+    [Theory]
+    [InlineData(ActorPermissionState.Ask)]
+    [InlineData(ActorPermissionState.Allow)]
+    public async Task A_chat_takes_back_a_write_it_queued_on_any_item_whatever_its_scope(ActorPermissionState state)
+    {
+        var reviews = new Mock<IPrReviewService>();
+        var chat = await ChatAsync(p => { p.ManageRuns = state; p.Scope = ActorScope.Own; });
+        var chatId = _db.Context.ChatSessions.Single().Id;
+        reviews.Setup(r => r.WithdrawAsync(Other, "w1", null, chatId, null)).ReturnsAsync(new RemotePrWriteResult(true, "w1", null));
+
+        var result = await chat.WithdrawQueuedPrWrite(Other, "w1", reviews.Object);
+
+        Assert.Equal(200, StatusOf(result));
+        reviews.Verify(r => r.WithdrawAsync(Other, "w1", null, chatId, null), Times.Once);
     }
 
     // ---- loop run reads ----

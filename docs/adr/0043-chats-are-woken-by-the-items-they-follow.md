@@ -1,5 +1,7 @@
 # ADR-0043: Chats are woken by the items they follow
 
+> **Amended by [ADR-0051](./0051-three-actor-switches-and-settings-always-ask.md).** following chats are woken as before; `answerRuns` is now Manage runs.
+
 A chat whose `answerRuns` is `allow` ([ADR-0050](0050-chats-and-grants-share-one-actor-model-and-the-agent-is-told-its-permissions.md)) can answer a work item's stops, but only while a person talks to it. The operator wants a chat to follow an item through its run without a human: when the run parks, completes or fails, the chat gets a turn that says what happened, and it can review and answer. This record covers that third part; the permissions are ADR-0050 and the tools they allow are in [ADR-0011](0011-context-aware-chat.md). What stops it running unattended for ever is the AI step limit, amended in [ADR-0018](0018-global-ai-traversal-cap.md).
 
 ## Decision

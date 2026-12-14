@@ -14,11 +14,11 @@ Use a repository with a remote provider, a work item with a linked issue, and a 
 | --- | --- | --- | --- |
 | Open PR | Allow | Run the item to the PR node. | The pull request is opened without a stop. |
 | Open PR | Ask | Run the item to the PR node. | The run stops before it pushes and shows branch, target, title and description in Needs you. **Approve** opens the PR; on a second run, **Reject** with a reason follows `on_rejected` and the agent sees the reason. |
-| Merge | Allow | With CI green, let the run reach `PrAwaitingMerge`. | The pull request merges without you. |
-| PR comments | Allow | Leave a review comment, let the agent answer. | Replies and resolves are queued and sent at the PR node's next visit; `withdraw_pr_write` removes one before that. |
-| PR comments | Ask | Same. | Each reply, resolve or comment is a request. Approving releases it to the queue and it is sent at the next visit; a rejected one is never sent. Switching the permission to Allow with writes queued sends what is queued. |
-| Issue comments | Allow | The agent calls `comment_on_issue` on the linked issue. | The comment is posted at once. |
-| Issue comments | Ask | Same. | An `issueComment` request; nothing posted. Approve posts it. Change the linked issue first: the request goes Stale. |
+| Merge PR | Allow | With CI green, let the run reach `PrAwaitingMerge`. | The pull request merges without you. |
+| Comment on PR | Allow | Leave a review comment, let the agent answer. | Replies and resolves are queued and sent at the PR node's next visit; `withdraw_pr_write` removes one before that. |
+| Comment on PR | Ask | Same. | Each reply, resolve or comment is a request. Approving releases it to the queue and it is sent at the next visit; a rejected one is never sent. Switching the permission to Allow with writes queued sends what is queued. |
+| Comment on issue | Allow | The agent calls `comment_on_issue` on the linked issue. | The comment is posted at once. |
+| Comment on issue | Ask | Same. | An `issueComment` request; nothing posted. Approve posts it. Change the linked issue first: the request goes Stale. |
 | Create follow-up work items | Allow | The run creates a work item. | It lands in the Backlog; the run edits items it created at once. |
 | Create follow-up work items | Ask | Same. | A `createWorkItem` request with the run as requester, and a `workItemEdit` request for each edit of an item it created. The run keeps going. |
 
@@ -33,7 +33,7 @@ Run each row for a **chat** (start it with the permissions under its settings) a
 | Create new work items | Refused (403). | A `createWorkItem` request. Approve creates it in the Backlog. | Created at once. |
 | Edit work items (title, description, tags, dependencies, delete an item it created) | Refused, no request. | Every such call is a request. | Inside scope done; outside scope a request. |
 | Manage runs (start, queue, reorder, pause, resume, stop, answer, merge, PR comment, issue comment) | Refused, no request. | Every such call is a request. | Inside scope done, and merge and the two comments then follow the item's own permission; outside scope a request. |
-| Pull branch, preview and services, preview config, taking back a queued PR write | Refused (taking back your own queued write is always allowed). | A chat does them inside its scope; a grant does them inside its scope. | A chat does them on any item; a grant inside its scope only. |
+| Pull branch, preview and services, preview config, taking back a queued PR write | Refused, taking back your own queued write included. | A chat does them inside its scope; a grant does them inside its scope. | A chat does them on any item; a grant inside its scope only. |
 | Change global variables, change loop templates | Always a request, whatever the switches say (even all Off). | Always a request. | Always a request. |
 
 Scope, for a chat and a grant, with the permission set to Allow:
@@ -44,7 +44,7 @@ Scope, for a chat and a grant, with the permission set to Allow:
 
 Further checks:
 
-- A new chat has scope own, act and create Allow, everything else Ask. A new grant has scope own and every permission Off: it writes nothing and asks for nothing. A schedule's chat holds the schedule's permissions.
+- A new chat has scope own, create and edit Allow, manage runs Ask. A new grant has scope own and every permission Off: it writes nothing and asks for nothing. A schedule's chat holds the schedule's permissions.
 - Change a permission mid-chat: the transcript shows one line with old value, new value and time, and a turn already running obeys it at its next call. A chat cannot change its own permissions (no route or tool does).
 - A grant: revoke it or let it expire; its pending requests stay pending and are decided on **Needs you**, not from the grant's page, which lists them. Renew it: the permissions chosen again apply.
 - **Merge = Ask** (the item's permission, with a chat or grant acting inside its scope): a `merge` request appears and nothing merges. **Approve** merges; a red, draft or conflicted pull request is refused with the reason and the request stays pending. Merge = Allow on an item arms auto-merge on every visit of the PR node while the pull request is open, also one opened before the permission changed.

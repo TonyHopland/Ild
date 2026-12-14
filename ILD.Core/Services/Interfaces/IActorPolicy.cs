@@ -57,7 +57,7 @@ public enum ActorRead
 /// </summary>
 public interface IActorPolicy
 {
-    /// <summary><paramref name="item"/> is required for every action but the ones with no work item (create, variable, template).</summary>
+    /// <summary><paramref name="item"/> is required for every action but create, which has no work item.</summary>
     Task<ActorDecision> DecideAsync(AgentCaller caller, ActorAction action, WorkItemView? item = null);
 
     /// <summary>As above for the work item <paramref name="workItemId"/>, refused with 404 when it does not exist.</summary>

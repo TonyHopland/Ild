@@ -397,6 +397,7 @@ export default function ChatWorkspace({
   // A permission or list choice made while a write is in flight waits here, and is sent once that write has been read back.
   const writingSettings = useRef(new Set<string>());
   const queuedSettings = useRef<{ id: string; change: ChatSettingsChange } | null>(null);
+  const waitingItems = useRef(new Map<string, ChatListedItem>());
   const [waitingChange, setWaitingChange] = useState<{
     id: string;
     change: ChatSettingsChange;
@@ -629,7 +630,6 @@ export default function ChatWorkspace({
   const writeSettings = async (write: () => Promise<void>) => {
     if (!session) return;
     const id = session.id;
-    setSettingsError(null);
     // The controls are off until the change has been read back, so two quick changes cannot
     // each be built from the same stale settings. A permission or list choice made meanwhile waits.
     writingSettings.current.add(id);
@@ -637,6 +637,7 @@ export default function ChatWorkspace({
     try {
       try {
         await write();
+        if (sessionIdRef.current === id) setSettingsError(null);
       } catch (e) {
         if (sessionIdRef.current === id) {
           setSettingsError(
@@ -1103,6 +1104,28 @@ export default function ChatWorkspace({
     ...(session?.permissions ?? CHAT_PERMISSIONS),
     ...(session && waitingChange?.id === session.id ? waitingChange.change.permissions : undefined),
   };
+  // A list choice still waiting shows as made too; an added item is shown with what was known of it when it was picked.
+  const shownItems: ChatListedItem[] = session
+    ? [
+        ...(session.selectedItems ?? []),
+        ...(waitingChange?.id === session.id ? (waitingChange.change.addWorkItemIds ?? []) : [])
+          .filter((id) => !(session.selectedItems ?? []).some((i) => i.workItemId === id))
+          .map(
+            (id) =>
+              waitingItems.current.get(id) ?? {
+                workItemId: id,
+                title: null,
+                status: null,
+                gone: false,
+              },
+          ),
+      ].filter(
+        (i) =>
+          !(
+            waitingChange?.id === session.id ? (waitingChange.change.removeWorkItemIds ?? []) : []
+          ).includes(i.workItemId),
+      )
+    : [];
   // The open chat's own read when it has one, so a change shows before the list has been read again.
   const permissions = session
     ? (session.permissions ??
@@ -1156,14 +1179,22 @@ export default function ChatWorkspace({
           disabled={settingsBusy.has(session.id)}
           tools={new Set(session.tools)}
           permissions={shownPermissions}
-          items={session.selectedItems ?? []}
+          items={shownItems}
           onToggleTool={(key) =>
             void changeSettings({ tools: Array.from(toggledTools(new Set(session.tools), key)) })
           }
           onPermissions={(next) =>
             void changeSettings({ permissions: changedActorParts(shownPermissions, next) })
           }
-          onAdd={(item) => void changeSettings({ addWorkItemIds: [item.id] })}
+          onAdd={(item) => {
+            waitingItems.current.set(item.id, {
+              workItemId: item.id,
+              title: item.title,
+              status: item.status,
+              gone: false,
+            });
+            void changeSettings({ addWorkItemIds: [item.id] });
+          }}
           onRemove={(id) => void changeSettings({ removeWorkItemIds: [id] })}
           followed={session.followedItems ?? []}
           onFollow={(item) => void writeSettings(() => chatService.follow(session.id, item.id))}

@@ -1263,7 +1263,7 @@ public class ExternalAgentGrantTests(ExternalAgentGrantTests.Host host) : IClass
     {
         var grant = await CreateGrantAsync();
 
-        Assert.Equal(HttpStatusCode.OK, (await host.Operator.PutAsJsonAsync($"/api/v1/external-grants/{grant.Id}/permissions", new { permissions = new { actOnWorkItems = "allow" } }, Ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await host.Operator.PutAsJsonAsync($"/api/v1/external-grants/{grant.Id}/permissions", new { permissions = new { editWorkItems = "allow" } }, Ct)).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, (await host.Operator.PutAsJsonAsync($"/api/v1/external-grants/{grant.Id}/permissions", new { permissions = new { scope = "everything" } }, Ct)).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await host.Operator.PutAsJsonAsync($"/api/v1/external-grants/{Guid.NewGuid()}/permissions", new { }, Ct)).StatusCode);
 

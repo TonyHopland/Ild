@@ -124,7 +124,7 @@ public sealed class ActorPermissionsMigrationTests : IDisposable
     }
 
     [Fact]
-    public async Task Create_and_scope_are_kept_and_a_variable_or_template_change_that_was_allowed_leaves_nothing_behind()
+    public async Task Create_and_scope_are_kept_and_a_row_that_allowed_everything_still_allows_edit_and_manage_runs()
     {
         await AddOldColumnsAsync();
         var id = await OldRowAsync("ChatSessions", "allow", "allow", "allow", variables: "allow", templates: "allow");
@@ -134,6 +134,7 @@ public sealed class ActorPermissionsMigrationTests : IDisposable
         using var ctx = _db.Fresh();
         var stored = (await ctx.ChatSessions.AsNoTracking().SingleAsync(c => c.Id == id, Ct)).Permissions;
         Assert.Equal((ActorPermissionState.Allow, ActorScope.Selected), (stored.CreateWorkItems, stored.Scope));
+        Assert.Equal(("allow", "allow"), (await ColumnAsync("ChatSessions", "ChangeLoopTemplates", id), await ColumnAsync("ChatSessions", "ControlRuns", id)));
     }
 
     [Theory]

@@ -1088,7 +1088,6 @@ export interface AiRequest {
   reason: string | null;
   outcome: string | null;
   /** Made without asking, under Allow: it is approved, but no one approved it. */
-  changedDirectly: boolean;
   failureMessage: string | null;
   createdAt: string;
 }

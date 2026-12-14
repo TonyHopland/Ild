@@ -65,7 +65,7 @@ public sealed class LoopTemplateRequestService : ILoopTemplateRequestService
 
     private readonly record struct TemplateChange(LoopTemplate Template, int BaseVersion, string Document, JsonElement? Edits, string Rationale);
 
-    /// <summary>The rules of a change to a template, whichever way it is made: the document it makes is checked as a save would check it.</summary>
+    /// <summary>The rules of a change to a template: the document it makes is checked as a save would check it.</summary>
     private async Task<(TemplateChange? Change, LoopTemplateRequestResult? Refused)> PrepareAsync(AgentLoopTemplateRequest request)
     {
         if (string.IsNullOrWhiteSpace(request.NameOrId))

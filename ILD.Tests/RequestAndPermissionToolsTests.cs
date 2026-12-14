@@ -14,11 +14,11 @@ public class RequestAndPermissionToolsTests
     public async Task get_permissions_reads_the_callers_permissions_from_the_agent_surface()
     {
         var (result, request, _) = await McpToolInvoker.InvokeAsync("get_permissions", new Dictionary<string, object?>(),
-            """{"caller":"chat","actor":{"controlRuns":"ask","scope":"own"}}""");
+            """{"caller":"chat","actor":{"manageRuns":"ask","scope":"own"}}""");
 
         Assert.Equal(HttpMethod.Get, request.Method);
         Assert.Equal($"{McpToolInvoker.BaseAddress}api/v1/agent/permissions", request.RequestUri!.ToString());
-        Assert.Contains("\"controlRuns\":\"ask\"", result);
+        Assert.Contains("\"manageRuns\":\"ask\"", result);
     }
 
     [Fact]
