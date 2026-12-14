@@ -167,6 +167,15 @@ public sealed class FakeWorkItemServerClient : IWorkItemServerClient
         return dto == null ? null : ToRemote(dto);
     }
 
+    public async Task<int> WriteIldDefaultsAsync(WorkItemServerOptions opts, IReadOnlyList<RemoteIldDefault> defaults, WorkItemActor actor, CancellationToken ct = default)
+    {
+        ActAs(actor);
+        var written = await _svc.WriteIldDefaultsAsync(defaults.Select(d => new IldDefaultDto { Id = d.Id, Ild = Convert<IldBlockDto>(d.Ild) }).ToList(), ct);
+        // The batch writes around the tracker, as the server does; its next request reads with a context of its own.
+        _db.ChangeTracker.Clear();
+        return written;
+    }
+
     public Task<bool> DeleteAsync(WorkItemServerOptions opts, string id, WorkItemActor actor, CancellationToken ct = default)
     {
         ActAs(actor);

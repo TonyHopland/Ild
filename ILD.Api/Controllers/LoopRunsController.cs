@@ -226,6 +226,8 @@ public class LoopRunsController : ControllerBase
             prQueuedWrites = queuedWrites.Select(q => new
             {
                 // Set when the work item asks before this goes out (prComments = ask): the request a person decides, and where it stands.
+                // True while the write is held for a request, also before the request exists (the PR node makes it when it next runs).
+                held = q.RequestId is not null,
                 requestId = q.RequestId == PrQueuedWrite.RequestPending ? null : q.RequestId,
                 requestState = q.RequestId is { } held && requestStates.TryGetValue(held, out var heldState) ? heldState : null,
                 id = q.Id,

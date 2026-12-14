@@ -371,3 +371,15 @@ public sealed class ExpectedWorkItemDto
     /// <summary>Null leaves the dependencies out of the comparison.</summary>
     public IReadOnlyList<string>? Dependencies { get; set; }
 }
+
+/// <summary>The block to give one item that has none (see <c>POST /workitems/ild/defaults</c>).</summary>
+public sealed class IldDefaultDto
+{
+    public string Id { get; set; } = "";
+    public IldBlockDto? Ild { get; set; }
+}
+
+public sealed class IldDefaultsResponse
+{
+    public int Written { get; set; }
+}

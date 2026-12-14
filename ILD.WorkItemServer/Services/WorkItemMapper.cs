@@ -116,6 +116,15 @@ internal static class WorkItemMapper
         return null;
     }
 
+    /// <summary>Why <paramref name="next"/> cannot take the place of the stored block, or null: it keeps the permissions the stored one has, and its version is not lower (ADR-0049).</summary>
+    public static string? ValidateIldReplacement(IldBlockDto? stored, IldBlockDto next)
+    {
+        if (stored == null) return null;
+        if (next.Version < stored.Version) return $"The Ild block's version cannot go down from {stored.Version} to {next.Version}.";
+        if (stored.Permissions != null && next.Permissions == null) return "The Ild block cannot drop its permissions.";
+        return null;
+    }
+
     public static WorkItemDto ToDto(WorkItem w) => new()
     {
         Id = w.Id,

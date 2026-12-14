@@ -54,6 +54,10 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<LoginThrottle>();
         services.AddSingleton(TrustedProxies.Parse(Environment.GetEnvironmentVariable(TrustedProxies.EnvVar)));
         services.AddScoped<IWorkItemManager, WorkItemManager>();
+        services.AddSingleton<WorkItemPermissionCutoff>();
+        services.AddSingleton<WorkItemDefaultsWriter>();
+        services.AddSingleton<IWorkItemDefaultsWriter>(sp => sp.GetRequiredService<WorkItemDefaultsWriter>());
+        services.AddHostedService(sp => sp.GetRequiredService<WorkItemDefaultsWriter>());
         services.AddScoped<ILoopTemplateManager, LoopTemplateManager>();
         services.AddScoped<IHumanInputRequestService, HumanInputRequestService>();
         services.AddScoped<IIssueTracker, IssueTracker>();

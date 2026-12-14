@@ -398,3 +398,11 @@ public sealed class WorkItemIldConflictException(string workItemId)
 {
     public string WorkItemId { get; } = workItemId;
 }
+
+/// <summary>The block to give one item that has none, in a batch sent to <see cref="IWorkItemServerClient.WriteIldDefaultsAsync"/>.</summary>
+public sealed record RemoteIldDefault(string Id, RemoteIldBlock Ild);
+
+public sealed class RemoteIldDefaultsResponse
+{
+    public int Written { get; set; }
+}

@@ -300,6 +300,9 @@ try
             var settingStore = scope.ServiceProvider.GetRequiredService<ILD.Data.Stores.Interfaces.IAppSettingStore>();
             await ILD.Api.Configuration.TemplateSeeder.SeedWorkItemServerAsync(settingStore);
 
+            // Recorded once, here, before any work item is read: an item created after it gets no permissions from its old tags (ADR-0047).
+            await scope.ServiceProvider.GetRequiredService<ILD.Core.Services.Implementations.WorkItemPermissionCutoff>().GetAsync();
+
             // When the remote work-item scheduler is enabled, startup recovery
             // belongs to RemoteWorkItemStartupReconciler: it consults the
             // server before resuming, so a run whose work item the server has

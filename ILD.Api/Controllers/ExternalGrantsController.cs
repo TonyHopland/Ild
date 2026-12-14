@@ -193,12 +193,16 @@ public class ExternalGrantsController : ControllerBase
         {
             kind = r.Kind,
             id = r.Id,
-            target = r.WorkItemId,
+            // What the proposal is about: the loop template when there is no work item, else the work item.
+            target = TargetOf(r),
             summary = SummaryOf(r),
             rationale = RationaleOf(r),
             createdAt = r.CreatedAt,
         }).ToList();
     }
+
+    private static string? TargetOf(Request r)
+        => r.Kind == RequestKinds.LoopTemplate ? RequestPayloads.LoopTemplate.Read(r.Payload).LoopTemplateId.ToString() : r.WorkItemId;
 
     private static string SummaryOf(Request r) => r.Kind switch
     {
