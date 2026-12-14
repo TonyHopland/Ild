@@ -50,12 +50,12 @@ namespace ILD.Api.Controllers;
 ///    (or <c>CreatedByChatSessionId</c>) must match the caller's session,
 ///  - change ANY work item, through the one route for the action: <c>PUT workitems/{id}</c> and the dependency routes edit
 ///    the item at once when the caller's permissions say so, and otherwise become a work item edit request (ADR-0022, ADR-0048)
-///    a human approves or rejects on the human-only <c>RequestsController</c>; off refuses. A run edits its own item at once only
-///    when the item's Edit permission is Allow. No route here can decide a request, and the caller reads back what became of its own,
-///  - read the global variables and set a whole new value for one (<c>PUT global-variables/{name}</c>, ADR-0027): written under
-///    Allow, a request under Ask, refused when off. A run always asks,
+///    a human approves or rejects on the human-only <c>RequestsController</c>; off refuses. A run edits at once only items it created, and asks first
+///    when its own item's Create follow-up work items is Ask. No route here can decide a request, and the caller reads back what became of its own,
+///  - read the global variables and set a whole new value for one (<c>PUT global-variables/{name}</c>, ADR-0027): always a
+///    request a person decides, whatever the actor's switches say,
 ///  - change a saved loop template, as a whole document or an Edit List, against its latest version (<c>PUT loop-templates/{nameOrId}</c>,
-///    ADR-0028): saved as the next version under Allow, a request under Ask, refused when off. A run always asks,
+///    ADR-0028): always a request a person decides, whatever the actor's switches say,
 ///  - read what the caller may do (<c>GET permissions</c>, ADR-0050): its permissions and, for a work item, what each means for it now,
 ///  - serve an external-agent grant (ADR-0037) as a session of its own: it creates, edits and asks like a run or chat, acts on (preview,
 ///    pull request writes) and reads (conversation, review, CI, attachments, loop runs) the items it created and the ones in its scope, and a worktree
@@ -243,7 +243,7 @@ public class AgentController : ControllerBase, IAsyncActionFilter
     }
 
     /// <summary>
-    /// What the caller may do, read afresh: a chat's or a grant's six actor permissions and its scope, a run's own work item's five
+    /// What the caller may do, read afresh: a chat's or a grant's three actor permissions and its scope, a run's own work item's five
     /// permissions, and, for a <paramref name="workItemId"/>, that item's permissions and what each action on it comes to for the caller right now:
     /// act, ask (a request a person decides) or refused (ADR-0050).
     /// </summary>
@@ -2845,8 +2845,8 @@ public class AgentController : ControllerBase, IAsyncActionFilter
     }
 
     /// <summary>
-    /// Whether a pull-request write may be queued: not when Edit work items is off for a chat or a grant, and held for a person's approval
-    /// when the actor asks first or the item is outside its scope. A run reaches only its own item.
+    /// Whether a pull-request write may be queued: not when Manage runs is off for a chat or a grant, and held for a person's approval
+    /// when it asks first or the item is outside its scope; otherwise the item's Comment on PR switch decides. A run reaches only its own item.
     /// </summary>
     private async Task<(IActionResult? Refusal, bool AskFirst)> PrWriteGateAsync(string workItemId)
     {

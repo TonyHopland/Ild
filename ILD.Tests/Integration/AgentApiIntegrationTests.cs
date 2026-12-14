@@ -589,7 +589,7 @@ public class AgentApiIntegrationTests(SharedApiFactory factory) : IClassFixture<
         // path but accepts only GET/HEAD, so an unrouted POST is 405 rather than 404.
         var notRouted = new[] { HttpStatusCode.NotFound, HttpStatusCode.MethodNotAllowed };
 
-                // Start exists for a grant with `controlRuns` on (ADR-0050); the operator is not one, so 403.
+                // Start exists for a grant with Manage runs on (ADR-0051); the operator is not one, so 403.
 var startResp = await client.PostAsync("/api/v1/agent/workitems/" + Guid.NewGuid() + "/start", null, TestContext.Current.CancellationToken);
         Assert.Equal(HttpStatusCode.Forbidden, startResp.StatusCode);
 

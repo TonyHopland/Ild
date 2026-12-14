@@ -151,7 +151,7 @@ public class ChatActorRoutesTests(ChatActorRoutesTests.Host host) : IClassFixtur
 
     private static string Route(string id, string suffix) => $"/api/v1/agent/workitems/{id}/{suffix}";
 
-    // A merge follows acting on work items, and an answer needs a run waiting for a person: asked for, each finds nothing to ask about.
+    // A merge is managing runs, and an answer needs a run waiting for a person: asked for, each finds nothing to ask about.
     private static HttpStatusCode AskedFor(string suffix) => suffix == "pr/merge" || suffix.StartsWith("human-feedback/") ? HttpStatusCode.Conflict : HttpStatusCode.Accepted;
 
     [Fact]
