@@ -197,6 +197,7 @@ public sealed class WorkItemServerDbContext : DbContext
             // rather than as an empty string the JSON reader has to special-case.
             b.Property(w => w.PullRequestsJson).HasDefaultValue("[]");
             b.Property(w => w.IldJson).HasColumnType("text");
+            b.HasIndex(w => w.IdempotencyKey).IsUnique();
         });
 
         modelBuilder.Entity<WorkItemAttachment>(b =>

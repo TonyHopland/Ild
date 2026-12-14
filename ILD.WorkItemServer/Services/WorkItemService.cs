@@ -8,6 +8,12 @@ namespace ILD.WorkItemServer.Services;
 public interface IWorkItemService
 {
     Task<WorkItemDto> CreateAsync(CreateWorkItemRequest req, CancellationToken ct = default);
+
+    /// <summary>
+    /// Creates the item unless one was already created with <paramref name="idempotencyKey"/>, and then answers that one
+    /// unchanged, with <c>Created</c> false. Two creates racing with one key make one item.
+    /// </summary>
+    Task<(WorkItemDto Item, bool Created)> CreateOnceAsync(CreateWorkItemRequest req, string idempotencyKey, CancellationToken ct = default);
     Task<WorkItemDto?> GetAsync(string id, CancellationToken ct = default);
     Task<IReadOnlyList<WorkItemDto>> ListAsync(WorkItemStatus? status, IReadOnlyList<string>? tags, CancellationToken ct = default);
     /// <summary>
@@ -87,7 +93,33 @@ public sealed class WorkItemService : IWorkItemService
         _clock = clock;
     }
 
-    public async Task<WorkItemDto> CreateAsync(CreateWorkItemRequest req, CancellationToken ct = default)
+    public Task<WorkItemDto> CreateAsync(CreateWorkItemRequest req, CancellationToken ct = default) => InsertAsync(req, null, ct);
+
+    public async Task<(WorkItemDto Item, bool Created)> CreateOnceAsync(CreateWorkItemRequest req, string idempotencyKey, CancellationToken ct = default)
+    {
+        if (await CreatedWithAsync(idempotencyKey, ct) is { } earlier)
+            return (earlier, false);
+        try
+        {
+            return (await InsertAsync(req, idempotencyKey, ct), true);
+        }
+        catch (DbUpdateException)
+        {
+            // Lost a race with a create that sent the same key: the unique index refused this one.
+            _db.ChangeTracker.Clear();
+            if (await CreatedWithAsync(idempotencyKey, ct) is { } winner)
+                return (winner, false);
+            throw;
+        }
+    }
+
+    private async Task<WorkItemDto?> CreatedWithAsync(string idempotencyKey, CancellationToken ct)
+    {
+        var w = await _db.WorkItems.AsNoTracking().FirstOrDefaultAsync(x => x.IdempotencyKey == idempotencyKey, ct);
+        return w == null ? null : (await WithDetailsAsync(new[] { w }, ct))[0];
+    }
+
+    private async Task<WorkItemDto> InsertAsync(CreateWorkItemRequest req, string? idempotencyKey, CancellationToken ct)
     {
         var now = _clock.GetUtcNow().UtcDateTime;
         var w = new WorkItem
@@ -107,6 +139,7 @@ public sealed class WorkItemService : IWorkItemService
             // Continuing a branch needs the name of one.
             UseExistingBranch = req.UseExistingBranch && WorkItemMapper.NormalizeBranchRef(req.BranchNameOverride) != null,
             LinkedIssueUrl = WorkItemMapper.NormalizeIssueUrl(req.LinkedIssueUrl),
+            IdempotencyKey = idempotencyKey,
         };
         WorkItemMapper.WriteTags(w, req.Tags ?? Array.Empty<string>());
         WorkItemMapper.WriteDependencies(w, req.Dependencies ?? Array.Empty<string>());

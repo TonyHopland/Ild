@@ -231,6 +231,13 @@ public sealed class RemoteCreateWorkItemRequest
 
     /// <summary>The new item's Ild block; null leaves it without one.</summary>
     public RemoteIldBlock? Ild { get; set; }
+
+    /// <summary>
+    /// Sent as the <c>Idempotency-Key</c> header, not in the body: a create with a key the server has seen answers the item
+    /// that create made instead of making another. Null makes a new item every time.
+    /// </summary>
+    [JsonIgnore]
+    public string? IdempotencyKey { get; set; }
 }
 
 public sealed class RemoteUpdateWorkItemRequest
@@ -447,3 +454,7 @@ public sealed class RemoteIldDefaultsResponse
 {
     public int Written { get; set; }
 }
+
+/// <summary>A create failed before it reached the WorkItem server, so no work item was made.</summary>
+public sealed class WorkItemCreateNotSentException(HttpRequestException inner)
+    : HttpRequestException(inner.HttpRequestError, inner.Message, inner, inner.StatusCode);

@@ -42,14 +42,22 @@ public sealed class WorkItemsController : ControllerBase
     }
 
     [HttpPost]
-    public async Task<ActionResult<WorkItemDto>> Create([FromBody] CreateWorkItemRequest req, CancellationToken ct)
+    public async Task<ActionResult<WorkItemDto>> Create(
+        [FromBody] CreateWorkItemRequest req, [FromHeader(Name = "Idempotency-Key")] string? idempotencyKey, CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(req.Title))
             return BadRequest("Title is required");
         if (WorkItemMapper.ValidateIld(req.Ild) is { } ildError)
             return BadRequest(new { error = ildError });
-        var dto = await _svc.CreateAsync(req, ct);
-        return CreatedAtAction(nameof(Get), new { id = dto.Id }, dto);
+        if (idempotencyKey is null)
+        {
+            var dto = await _svc.CreateAsync(req, ct);
+            return CreatedAtAction(nameof(Get), new { id = dto.Id }, dto);
+        }
+        if (string.IsNullOrWhiteSpace(idempotencyKey) || idempotencyKey.Length > WorkItem.IdempotencyKeyMaxLength)
+            return BadRequest(new { error = $"The Idempotency-Key must be 1 to {WorkItem.IdempotencyKeyMaxLength} characters." });
+        var (item, created) = await _svc.CreateOnceAsync(req, idempotencyKey, ct);
+        return created ? CreatedAtAction(nameof(Get), new { id = item.Id }, item) : Ok(item);
     }
 
     [HttpPut("{id}")]

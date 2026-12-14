@@ -219,10 +219,19 @@ public class WorkItemManager : IWorkItemManager
         Guid? createdByExternalGrantId = null,
         bool useExistingBranch = false,
         string? issueUrl = null,
-        RemoteWorkItemPermissions? permissions = null)
+        RemoteWorkItemPermissions? permissions = null,
+        string? idempotencyKey = null)
     {
         var opts = await _options.ResolveForRepositoryAsync(repositoryId);
-        var issueLink = await _issueLinks.ValidateNewAsync(repositoryId, issueUrl);
+        string? issueLink;
+        try
+        {
+            issueLink = await _issueLinks.ValidateNewAsync(repositoryId, issueUrl);
+        }
+        catch (HttpRequestException ex)
+        {
+            throw new WorkItemCreateNotSentException(ex);
+        }
 
         RemoteWorkItemStatus? forceStatus = forceBacklog ? RemoteWorkItemStatus.Backlog : null;
         if (!forceBacklog && repositoryId.HasValue)
@@ -237,7 +246,7 @@ public class WorkItemManager : IWorkItemManager
             : createdByExternalGrantId.HasValue ? $"Grant-{createdByExternalGrantId.Value}"
             : null;
 
-        var serverWi = await _server.CreateAsync(opts, new RemoteCreateWorkItemRequest
+        var create = new RemoteCreateWorkItemRequest
         {
             Title = title,
             Description = description,
@@ -253,7 +262,17 @@ public class WorkItemManager : IWorkItemManager
             UseExistingBranch = useExistingBranch,
             LinkedIssueUrl = issueLink,
             Ild = new RemoteIldBlock { Version = RemoteIldBlock.CurrentVersion, Permissions = permissions ?? await DefaultPermissionsAsync(repositoryId) },
-        }, actor);
+            IdempotencyKey = idempotencyKey,
+        };
+        RemoteWorkItem serverWi;
+        try
+        {
+            serverWi = await _server.CreateAsync(opts, create, actor);
+        }
+        catch (HttpRequestException ex) when (ex.HttpRequestError is HttpRequestError.NameResolutionError or HttpRequestError.ConnectionError)
+        {
+            throw new WorkItemCreateNotSentException(ex);
+        }
 
         // Broadcast the creation so connected clients (e.g. the Taskboard) add
         // the new item live instead of only on a manual refresh. Creation has
