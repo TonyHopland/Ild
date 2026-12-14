@@ -127,25 +127,28 @@ public sealed class ExternalAgentGrantService(AppDbContext db, IWorkItemManager?
             throw new InvalidOperationException("Unknown permission state or scope.");
         var add = await ActorSelectedLists.ValidIdsAsync(workItems, addWorkItemIds);
         var remove = ActorSelectedLists.Clean(removeWorkItemIds);
+
+        // One transaction, so a change is never applied without its audit entry. The row is read inside it, so the patch is
+        // applied to what is stored now, and only the columns it changes are written.
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
         var before = await db.ExternalAgentGrants.AsNoTracking().Where(g => g.Id == id).Select(g => g.Permissions).FirstOrDefaultAsync(ct);
         if (before is null)
             return null;
 
         var after = patch.AppliedTo(before);
         var now = DateTime.UtcNow;
-
-        // One transaction, so a change is never applied without its audit entry.
-        await using var transaction = await db.Database.BeginTransactionAsync(ct);
         var changes = ActorPermissionChanges.Between(before, after).Select(c => $"{c.Setting} {c.OldValue} -> {c.NewValue}").ToList();
         if (changes.Count > 0)
-            await db.ExternalAgentGrants.Where(g => g.Id == id).ExecuteUpdateAsync(s => s
-                .SetProperty(g => g.Permissions.ActOnWorkItems, after.ActOnWorkItems)
-                .SetProperty(g => g.Permissions.CreateWorkItems, after.CreateWorkItems)
-                .SetProperty(g => g.Permissions.ControlRuns, after.ControlRuns)
-                .SetProperty(g => g.Permissions.AnswerRuns, after.AnswerRuns)
-                .SetProperty(g => g.Permissions.ChangeGlobalVariables, after.ChangeGlobalVariables)
-                .SetProperty(g => g.Permissions.ChangeLoopTemplates, after.ChangeLoopTemplates)
-                .SetProperty(g => g.Permissions.Scope, after.Scope), ct);
+            await db.ExternalAgentGrants.Where(g => g.Id == id).ExecuteUpdateAsync(s =>
+            {
+                if (after.ActOnWorkItems != before.ActOnWorkItems) s.SetProperty(g => g.Permissions.ActOnWorkItems, after.ActOnWorkItems);
+                if (after.CreateWorkItems != before.CreateWorkItems) s.SetProperty(g => g.Permissions.CreateWorkItems, after.CreateWorkItems);
+                if (after.ControlRuns != before.ControlRuns) s.SetProperty(g => g.Permissions.ControlRuns, after.ControlRuns);
+                if (after.AnswerRuns != before.AnswerRuns) s.SetProperty(g => g.Permissions.AnswerRuns, after.AnswerRuns);
+                if (after.ChangeGlobalVariables != before.ChangeGlobalVariables) s.SetProperty(g => g.Permissions.ChangeGlobalVariables, after.ChangeGlobalVariables);
+                if (after.ChangeLoopTemplates != before.ChangeLoopTemplates) s.SetProperty(g => g.Permissions.ChangeLoopTemplates, after.ChangeLoopTemplates);
+                if (after.Scope != before.Scope) s.SetProperty(g => g.Permissions.Scope, after.Scope);
+            }, ct);
         if (add.Count > 0 || remove.Count > 0)
         {
             var (list, added, removed) = await ActorSelectedLists.ChangeAsync(db, ActorKey.Grant(id), add, remove, now, ct);

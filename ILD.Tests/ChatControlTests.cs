@@ -143,6 +143,26 @@ public sealed class ChatControlTests : IDisposable
     }
 
     [Fact]
+    public async Task Two_changes_to_different_permissions_made_together_both_land()
+    {
+        var id = await StartAsync();
+        for (var round = 0; round < 25; round++)
+        {
+            var control = round % 2 == 0 ? ActorPermissionState.Allow : ActorPermissionState.Off;
+            var answer = round % 2 == 0 ? ActorPermissionState.Off : ActorPermissionState.Allow;
+            await using var first = _db.OnOwnConnection();
+            await using var second = _db.OnOwnConnection();
+
+            await Task.WhenAll(
+                Task.Run(() => NewService(first).UpdateSettingsAsync("alice", id, new ChatSettingsUpdate(new ActorPermissionsPatch(ControlRuns: control)), Ct), Ct),
+                Task.Run(() => NewService(second).UpdateSettingsAsync("alice", id, new ChatSettingsUpdate(new ActorPermissionsPatch(AnswerRuns: answer)), Ct), Ct));
+
+            var stored = Stored(id).Permissions;
+            Assert.Equal((control, answer), (stored.ControlRuns, stored.AnswerRuns));
+        }
+    }
+
+    [Fact]
     public async Task Changing_the_scope_is_recorded()
     {
         var id = await StartAsync();
