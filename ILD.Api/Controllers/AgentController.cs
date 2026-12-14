@@ -612,15 +612,17 @@ public class AgentController : ControllerBase, IAsyncActionFilter
     /// <summary>A run reaches its own item and the ones it created; an attachment change on one it created is an edit of that item, so it is refused when the run's own item asks before follow-up work items.</summary>
     private async Task<IActionResult?> CallerMayChangeAttachmentsAsync(string workItemId)
     {
-        if (await CallerMayTouchAsync(workItemId) is { } forbidden)
-            return forbidden;
         try
         {
+            if (await CallerMayTouchAsync(workItemId) is { } forbidden)
+                return forbidden;
             return await _workItems.GetWorkItemAsync(workItemId) is { } item && _sessions.Owns(Caller, item)
                 ? await RefuseActThatCannotBeAskedForAsync(item, "adding or removing an attachment")
                 : null;
         }
-        catch (HttpRequestException ex)
+        // A timeout is an outage too; a caller that went away is not.
+        catch (Exception ex) when (ex is HttpRequestException
+            || (ex is TaskCanceledException && HttpContext?.RequestAborted.IsCancellationRequested != true))
         {
             return WorkItemServerUnreachable(ex);
         }
@@ -2905,6 +2907,6 @@ public class AgentController : ControllerBase, IAsyncActionFilter
         };
     }
 
-    private static ObjectResult WorkItemServerUnreachable(HttpRequestException ex)
+    private static ObjectResult WorkItemServerUnreachable(Exception ex)
         => new(new { error = "WorkItemServer unreachable", detail = ex.Message }) { StatusCode = 503 };
 }
