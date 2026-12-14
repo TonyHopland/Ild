@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router";
 import { ROUTES } from "../../../utils/constants";
 import { externalGrantService } from "../../../services/externalGrants";
+import { workItemService } from "../../../services/auth";
 import ConfirmModal from "../../../components/ConfirmModal";
 import ActorPermissionsPanel from "../../../components/permissions/ActorPermissionsPanel";
 import { addedItem } from "../../../components/permissions/WorkItemPicker";
@@ -194,7 +195,7 @@ function ProposalSummary({ proposal }: { proposal: ExternalGrantRequest }) {
 function GrantDetail({ detail, now }: { detail: ExternalAgentGrantDetail; now: number }) {
   return (
     <div className="external-grant-detail">
-      <h4>Pending proposals</h4>
+      <h4>Pending requests</h4>
       {detail.pendingRequests.length === 0 ? (
         <p className="settings-row-help">None waiting for a decision.</p>
       ) : (
@@ -311,6 +312,31 @@ function RenewDialog({
   );
 }
 
+type Held = { permissions: ActorPermissions; items: ChatListedItem[] };
+
+/** The held list with one item's details filled in. */
+function listed(
+  held: Held | undefined,
+  workItemId: string,
+  details: Partial<ChatListedItem>,
+): Held | undefined {
+  return (
+    held && {
+      ...held,
+      items: held.items.map((i) => (i.workItemId === workItemId ? { ...i, ...details } : i)),
+    }
+  );
+}
+
+/** Only the permissions that differ, so a change never overwrites what someone else changed meanwhile. */
+function changedParts(held: ActorPermissions, next: ActorPermissions): Partial<ActorPermissions> {
+  const changed: Record<string, unknown> = {};
+  for (const key of Object.keys(next) as (keyof ActorPermissions)[]) {
+    if (JSON.stringify(held[key]) !== JSON.stringify(next[key])) changed[key] = next[key];
+  }
+  return changed as Partial<ActorPermissions>;
+}
+
 function GrantRow({
   grant,
   now,
@@ -327,13 +353,11 @@ function GrantRow({
   const [open, setOpen] = useState(false);
   const [detail, setDetail] = useState<ExternalAgentGrantDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [held, setHeld] = useState<{
-    permissions: ActorPermissions;
-    items: ChatListedItem[];
-  }>();
+  const [held, setHeld] = useState<Held>();
   const [saving, setSaving] = useState(false);
 
-  const readHeld = (view: ActorPermissionsView) =>
+  /** Reads what the grant holds; the items keep what is known of them and the rest are looked up. */
+  const readHeld = useCallback((view: ActorPermissionsView) => {
     setHeld((prev) => ({
       permissions: view.permissions,
       items: view.selectedWorkItemIds.map(
@@ -346,6 +370,18 @@ function GrantRow({
           },
       ),
     }));
+    for (const workItemId of view.selectedWorkItemIds) {
+      workItemService.getById(workItemId).then(
+        (item) =>
+          setHeld((prev) => listed(prev, workItemId, { title: item.title, status: item.status })),
+        (err: { status?: number }) => {
+          if (err?.status === 404) {
+            setHeld((prev) => listed(prev, workItemId, { title: null, status: null, gone: true }));
+          }
+        },
+      );
+    }
+  }, []);
 
   const change = async (
     permissions: Partial<ActorPermissions>,
@@ -359,6 +395,11 @@ function GrantRow({
       onChanged();
     } catch (err) {
       setError(errorMessage(err, "Failed to change the grant's permissions."));
+      try {
+        readHeld(await externalGrantService.getPermissions(grant.id));
+      } catch {
+        // the error shown is the one that matters
+      }
     } finally {
       setSaving(false);
     }
@@ -370,7 +411,7 @@ function GrantRow({
       .getPermissions(grant.id)
       .then(readHeld)
       .catch((err) => setError(errorMessage(err, "Failed to load the grant's permissions.")));
-  }, [open, grant.id]);
+  }, [open, grant.id, grant.expiresAt, readHeld]);
 
   const load = useCallback(async () => {
     try {
@@ -446,13 +487,10 @@ function GrantRow({
           <GrantPermissionsForm
             value={held.permissions}
             disabled={!live || saving}
-            onChange={(next) => void change(next)}
+            onChange={(next) => void change(changedParts(held.permissions, next))}
             items={held.items}
             onAddItem={(item) => {
-              readHeld({
-                permissions: held.permissions,
-                selectedWorkItemIds: addedItem(held.items, item).map((i) => i.workItemId),
-              });
+              setHeld({ permissions: held.permissions, items: addedItem(held.items, item) });
               void change({}, [item.id]);
             }}
             onRemoveItem={(id) => void change({}, [], [id])}
@@ -578,8 +616,8 @@ export default function ExternalAccessSettings() {
         <h2>Share access with an AI</h2>
         <p>
           Give an AI session running somewhere else temporary access to ILD&apos;s agent API and
-          MCP. It works as a session of its own: it edits only the work items it creates and
-          proposes changes to the rest, which you approve or reject.
+          MCP. What it may do is set per permission: Allow, Ask (you approve or reject each request)
+          or Off, on the work items you choose.
         </p>
       </div>
 
