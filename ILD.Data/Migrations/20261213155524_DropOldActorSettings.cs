@@ -76,6 +76,9 @@ namespace ILD.Data.Migrations
                 table: "ChatControlledWorkItems",
                 columns: new[] { "ChatSessionId", "WorkItemId" },
                 unique: true);
+
+            // The restored columns carry what the permissions allow, not their defaults: a default would widen every grant to Standard.
+            migrationBuilder.Sql(ActorPermissionsToOldSettings.Sql);
         }
     }
 }
