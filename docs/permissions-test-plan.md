@@ -15,7 +15,6 @@ Use a repository with a remote provider, a work item with a linked issue, and a 
 | Open PR | Allow | Run the item to the PR node. | The pull request is opened without a stop. |
 | Open PR | Ask | Run the item to the PR node. | The run stops before it pushes and shows branch, target, title and description in Needs you. **Approve** opens the PR; on a second run, **Reject** with a reason follows `on_rejected` and the agent sees the reason. |
 | Merge | Allow | With CI green, let the run reach `PrAwaitingMerge`. | The pull request merges without you. |
-| Merge | Ask | Same. | A `merge` request appears and nothing merges. **Approve** merges; a red, draft or conflicted pull request is refused with the reason and the request stays pending. |
 | PR comments | Allow | Leave a review comment, let the agent answer. | Replies and resolves are queued and sent at the PR node's next visit; `withdraw_pr_write` removes one before that. |
 | PR comments | Ask | Same. | Each reply, resolve or comment is a request. Approving releases it to the queue and it is sent at the next visit; a rejected one is never sent. Switching the permission to Allow with writes queued sends what is queued. |
 | Issue comments | Allow | The agent calls `comment_on_issue` on the linked issue. | The comment is posted at once. |
@@ -48,7 +47,8 @@ Further checks:
 
 - A new chat has scope own, act and create Allow, everything else Ask. A new grant has scope own and every permission Off: it writes nothing and asks for nothing. A schedule's chat holds the schedule's permissions.
 - Change a permission mid-chat: the transcript shows one line with old value, new value and time, and a turn already running obeys it at its next call. A chat cannot change its own permissions (no route or tool does).
-- A grant: revoke it or let it expire; its pending requests stay pending and decidable from the grant's page. Renew it: the permissions chosen again apply.
+- A grant: revoke it or let it expire; its pending requests stay pending and are decided on **Needs you**, not from the grant's page, which lists them. Renew it: the permissions chosen again apply.
+- **Merge = Ask** (the item's permission, with a chat or grant acting inside its scope): a `merge` request appears and nothing merges. **Approve** merges; a red, draft or conflicted pull request is refused with the reason and the request stays pending. Merge = Allow on an item arms auto-merge on every visit of the PR node while the pull request is open, also one opened before the permission changed.
 - A request: only a person decides; a withdrawn request disappears from Needs you; the requester is told approved, rejected or stale on its next turn or through `list_requests`.
 
 ## 3. Repository defaults
@@ -107,11 +107,15 @@ Expect both to finish without an error. To read the SQL first: `dotnet ef migrat
 Start ILD and the WorkItem Server on the copies (`ILD_DB_CONNECTION_STRING`, `WORKITEM_DB_CONNECTION_STRING`), sign in, then compare with the counts from 4.1.
 
 1. **Tags to permissions.** Open an item that had `AutoMerge` and one that had `HIL`, both created before the branch: Merge is Allow on the first, Open PR is Ask on the second, every other permission the repository default. An item created after the branch started gets the defaults and its tags grant nothing. `SELECT "Id", "IldJson" FROM "WorkItems"` (WorkItem Server) shows the block once the item was read.
-2. **Proposals to requests.** `SELECT kind, state, count(*) FROM "Requests" GROUP BY 1, 2` on IldCore: `issueComment` equals the old `IssueCommentProposals`, `globalVariable` the old `GlobalVariableProposals`, `answerRun` the old `HumanInputProposals`, `loopTemplate` the old `LoopTemplateProposals`; pending ones are `pending` and appear on **Needs you**, approved and rejected ones keep their decider, a superseded one is `stale`. Sample one of each kind and compare its payload and requester with the old row (the old tables are gone; use the dump).
+2. **Proposals to requests.** `SELECT "Kind", "State", count(*) FROM "Requests" GROUP BY 1, 2` on IldCore: `issueComment` equals the old `IssueCommentProposals`, `globalVariable` the old `GlobalVariableProposals`, `answerRun` the old `HumanInputProposals`, `loopTemplate` the old `LoopTemplateProposals`; pending ones are `pending` and appear on **Needs you**, approved and rejected ones keep their decider, a superseded one is `stale`. Sample one of each kind and compare its payload and requester with the old row (the old tables are gone; use the dump).
 3. **Edit proposals to requests.** `"WorkItemEditProposals"` is gone from the WorkItem Server and `"EditRequestHandover"` holds one row per old proposal until ILD imports them. After ILD has started once, `workItemEdit` rows on IldCore equal the old count (each under its old id), and `EditRequestHandover` is empty. Restart ILD: no duplicates.
-4. **Chats.** `SELECT "Id", "Permissions_Scope", "Permissions_ControlRuns", "Permissions_AnswerRuns", "Permissions_CreateWorkItems" FROM "ChatSessions"`: a chat at control level 1 has scope `own`, control and answer `ask`; level 2 scope `selected`, level 3 scope `all`, both with control and answer `allow`; act on work items `allow` for all; create `allow` where it was allowed and `off` where it was not.
+4. **Chats.** `SELECT "Id", "Permissions_Scope", "Permissions_ActOnWorkItems", "Permissions_ControlRuns", "Permissions_AnswerRuns", "Permissions_CreateWorkItems" FROM "ChatSessions"`: a chat at control level 1 has scope `own`, control and answer `ask`; level 2 scope `selected`, level 3 scope `all`, both with control and answer `allow`; any other level (0 or above 3) is read as level 1; act on work items `allow` for all; create `allow` where it was allowed and `off` where it was not.
 5. **Grants.** For `ExternalAgentGrants`: a Read only grant has every permission `off`, scope `own`; a Full grant has act and create `allow`, control and answer `ask`, variables and templates `ask`, scope `own`; a Control grant has control and answer `allow`, scope `all`. A grant's expiry and token still work.
-6. **Schedules.** Each `ChatSchedules` row: act and create `allow`, control and answer `off`, variables and templates `ask`, scope `own`.
+6. **Schedules.** Each `ChatSchedules` row: act and create `allow`, control and answer `ask`, variables and templates `ask`, scope `own`.
 7. **Controlled list.** `ActorSelectedWorkItems` rows with a `ChatSessionId` equal the old `ChatControlledWorkItems` rows (same ids, same work item ids); the chat's settings list the same items.
 8. **Old columns gone.** `ChatControlledWorkItems`, `ChatSessions.ControlLevel`, `ChatSessions.AllowCreateWorkItems` and `ExternalAgentGrants.Scope` no longer exist, and `__EFMigrationsHistory` lists every migration of the branch.
 9. **The `Develop` loop.** If it was unmodified it was replaced by the version without the "HIL?" and "Approve PR" steps; a changed one is left alone.
+
+### 4.4 Result
+
+Run on a PostgreSQL copy of a main database: 18 chats, 2 grants, 1 selected item, 9 old proposals and 3 edit proposals all arrived as the plan describes.

@@ -18,6 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A Needs you page lists every request and every run waiting for you, with a count in the header and a browser notification for each new one.**
 - **An AI is told its permissions at the start of every turn, can read them with `get_permissions`, and is offered only the tools its permissions allow.**
 - **Merging by hand refuses a draft, red, conflicted or change-requested pull request and says why.**
+- **An AI can withdraw a request it made.**
 
 ### Changed
 
@@ -26,6 +27,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Upgrade notes
 
 - **Existing chats, grants, schedules, pending proposals and `AutoMerge` and `HIL` tags are carried over to the new permissions and requests.**
+- **An old Control grant or chat now asks before it merges unless the work item's Merge is Allow, and the `AutoMerge` and `HIL` tags grant nothing on new items.**
 - **An unmodified `Develop` loop is updated to the one that no longer asks twice; if you changed yours, delete its "HIL?" and "Approve PR" steps yourself, or a work item with Open PR set to Ask is asked twice.**
 
 ## [0.30.0] - 2026-12-12
