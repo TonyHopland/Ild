@@ -557,7 +557,7 @@ public class AgentController : ControllerBase, IAsyncActionFilter
     {
         if (RefuseNonRun() is { } notRun)
             return notRun;
-        if (await CallerMayTouchAsync(id) is { } forbidden)
+        if (await CallerMayChangeAttachmentsAsync(id) is { } forbidden)
             return forbidden;
 
         var (uploads, refusal) = await AttachmentUploadForm.ReadAsync(Request, attachmentLimits, cancellationToken);
@@ -592,7 +592,7 @@ public class AgentController : ControllerBase, IAsyncActionFilter
     {
         if (RefuseNonRun() is { } notRun)
             return notRun;
-        if (await CallerMayTouchAsync(id) is { } forbidden)
+        if (await CallerMayChangeAttachmentsAsync(id) is { } forbidden)
             return forbidden;
         if (!await agentAttachments.IsAgentUploadedAsync(id, attachmentId, cancellationToken))
             return StatusCode(403, new { error = "This attachment was uploaded by a human, or does not exist; agents may only delete attachments an agent uploaded." });
@@ -602,6 +602,23 @@ public class AgentController : ControllerBase, IAsyncActionFilter
         try
         {
             return await _workItems.DeleteAttachmentAsync(actor, id, attachmentId, cancellationToken) ? NoContent() : NotFound();
+        }
+        catch (HttpRequestException ex)
+        {
+            return WorkItemServerUnreachable(ex);
+        }
+    }
+
+    /// <summary>A run reaches its own item and the ones it created; an attachment change on one it created is an edit of that item, so it is refused when the run's own item asks before follow-up work items.</summary>
+    private async Task<IActionResult?> CallerMayChangeAttachmentsAsync(string workItemId)
+    {
+        if (await CallerMayTouchAsync(workItemId) is { } forbidden)
+            return forbidden;
+        try
+        {
+            return await _workItems.GetWorkItemAsync(workItemId) is { } item && _sessions.Owns(Caller, item)
+                ? await RefuseActThatCannotBeAskedForAsync(item, "adding or removing an attachment")
+                : null;
         }
         catch (HttpRequestException ex)
         {
@@ -2311,12 +2328,14 @@ public class AgentController : ControllerBase, IAsyncActionFilter
             ? !_sessions.Owns(Caller, workItem) || await RunAsksBeforeCreatingAsync()
             : decision.Kind == ActorDecisionKind.Request;
 
-    /// <summary>Whether the work item the calling run works on has Create follow-up work items on Ask, so the run asks to create and to edit what it created.</summary>
+    /// <summary>Whether the work item the calling run works on has Create follow-up work items on Ask, so the run asks to create and to edit what it created. A run or item that cannot be loaded asks.</summary>
     private async Task<bool> RunAsksBeforeCreatingAsync()
-        => Caller.RunId is { } runId
-            && await _runs.GetByIdAsync(runId) is { } run
-            && await _workItems.GetWorkItemAsync(run.WorkItemId) is { } own
-            && (own.Permissions ?? RemoteWorkItemPermissions.ReadAsDefaults()).CreateWorkItems == RemoteWorkItemPermissionState.Ask;
+    {
+        if (Caller.RunId is not { } runId) return false;
+        if (await _runs.GetByIdAsync(runId) is not { } run || await _workItems.GetWorkItemAsync(run.WorkItemId) is not { } own)
+            return true;
+        return (own.Permissions ?? RemoteWorkItemPermissions.ReadAsDefaults()).CreateWorkItems == RemoteWorkItemPermissionState.Ask;
+    }
 
     /// <summary>Turns a full update into a request for just what it would change.</summary>
     private async Task<IActionResult> AskForEditAsync(

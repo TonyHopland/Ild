@@ -104,7 +104,10 @@ export function actorSummary(held: ActorPermissions): string {
   if (held.manageRuns === "allow") parts.push("manages runs");
   else if (held.manageRuns === "ask") parts.push("asks to manage runs");
   if (parts.length === 0) {
-    return ACTOR_PERMISSIONS.every((p) => held[p.key] === "off") ? "Read only" : "Does not act";
+    // Creating is what is left to say; with nothing on, a settings change is still a request the actor may make.
+    if (held.createWorkItems === "allow") return "Creates work items";
+    if (held.createWorkItems === "ask") return "Asks to create work items";
+    return "Reads · asks for settings changes";
   }
   const text = parts.join(" · ");
   return text.charAt(0).toUpperCase() + text.slice(1);

@@ -100,9 +100,12 @@ public sealed class ActorPolicy : IActorPolicy
             return caller.ChatSessionId is null && caller.GrantId is null
                 ? ActorDecision.NotAnActor
                 : ActorDecision.Refuse(403, caller.GrantId is null ? "This chat no longer exists." : "This grant no longer exists.");
+        // An actor may always take back a write it queued itself, whatever the switch and scope.
+        if (takingBackOwnWrite)
+            return new ActorDecision(ActorDecisionKind.Act);
         if (permissions.ManageRuns == ActorPermissionState.Off)
             return ActorDecision.Refuse(403, OffMessage(ActorAction.ControlRuns));
-        if (takingBackOwnWrite || (caller.ChatSessionId is not null && permissions.ManageRuns == ActorPermissionState.Allow))
+        if (caller.ChatSessionId is not null && permissions.ManageRuns == ActorPermissionState.Allow)
             return new ActorDecision(ActorDecisionKind.Act);
         if ((known ?? await _workItems.GetWorkItemAsync(workItemId)) is not { } item)
             return ActorDecision.Refuse(404, $"Work item not found: {workItemId}");

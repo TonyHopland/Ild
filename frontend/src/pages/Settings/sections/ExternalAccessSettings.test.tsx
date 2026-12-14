@@ -206,7 +206,9 @@ describe("Share access with an AI", () => {
     renderPage();
 
     expect(await screen.findByText("Edits own · manages runs")).toBeTruthy();
-    expect(screen.getByText("Read only", { selector: ".settings-badge" })).toBeTruthy();
+    expect(
+      screen.getByText("Reads · asks for settings changes", { selector: ".settings-badge" }),
+    ).toBeTruthy();
   });
 
   test("will not create an access with no name", () => {

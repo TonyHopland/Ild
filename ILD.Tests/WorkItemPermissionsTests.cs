@@ -45,12 +45,16 @@ public sealed class WorkItemPermissionsTests : IDisposable
         _db.Context.LoopTemplateVersions.Add(version);
         _db.Context.LoopRuns.Add(new LoopRun
         {
-            Id = _runId, WorkItemId = Guid.NewGuid().ToString(), LoopTemplateVersionId = version.Id, Status = LoopRunStatus.Running, RecoveryPolicy = RecoveryPolicy.AutoResume,
+            Id = _runId, WorkItemId = "pending", LoopTemplateVersionId = version.Id, Status = LoopRunStatus.Running, RecoveryPolicy = RecoveryPolicy.AutoResume,
         });
         _db.Context.SaveChanges();
         _writer = new WorkItemDefaultsWriter(_db.ServerClient, NullLogger<WorkItemDefaultsWriter>.Instance);
         // Every item the fake server makes in a test is older than this: it was there before the permissions arrived.
         _manager = ManagerWith(_writer, DateTime.UtcNow.AddDays(1));
+        // A run works on an item that exists: a run whose item cannot be read asks before it creates.
+        _db.Context.LoopRuns.Single(r => r.Id == _runId).WorkItemId =
+            _manager.CreateWorkItemAsync(TestActors.Human, "The run's own", "", _repository.Id).GetAwaiter().GetResult();
+        _db.Context.SaveChanges();
     }
 
     private WorkItemManager ManagerWith(IWorkItemDefaultsWriter writer, DateTime cutoff)

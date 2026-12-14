@@ -43,7 +43,7 @@ public class AgentApiIntegrationTests(SharedApiFactory factory) : IClassFixture<
     {
         var client = await factory.CreateAuthenticatedClientAsync();
         var repoId = await SeedRepositoryAsync(factory, intake: WorkItemStatus.Backlog);
-        var runId = Guid.NewGuid();
+        var runId = await SeedRunAsync(factory);
 
         var req = new HttpRequestMessage(HttpMethod.Post, "/api/v1/agent/workitems")
         {
@@ -86,8 +86,8 @@ public class AgentApiIntegrationTests(SharedApiFactory factory) : IClassFixture<
     {
         var client = await factory.CreateAuthenticatedClientAsync();
         var repoId = await SeedRepositoryAsync(factory, intake: WorkItemStatus.Backlog);
-        var runA = Guid.NewGuid();
-        var runB = Guid.NewGuid();
+        var runA = await SeedRunAsync(factory);
+        var runB = await SeedRunAsync(factory);
 
         await CreateAsync(client, "from A 1", runA, repoId);
         await CreateAsync(client, "from A 2", runA, repoId);
@@ -104,7 +104,7 @@ public class AgentApiIntegrationTests(SharedApiFactory factory) : IClassFixture<
     {
         var client = await factory.CreateAuthenticatedClientAsync();
         var repoId = await SeedRepositoryAsync(factory, intake: WorkItemStatus.Backlog);
-        var runId = Guid.NewGuid();
+        var runId = await SeedRunAsync(factory);
 
         var itemId = await CreateAsync(client, "original", runId, repoId);
 
@@ -126,8 +126,8 @@ public class AgentApiIntegrationTests(SharedApiFactory factory) : IClassFixture<
     {
         var client = await factory.CreateAuthenticatedClientAsync();
         var repoId = await SeedRepositoryAsync(factory, intake: WorkItemStatus.Backlog);
-        var ownerRun = Guid.NewGuid();
-        var otherRun = Guid.NewGuid();
+        var ownerRun = await SeedRunAsync(factory);
+        var otherRun = await SeedRunAsync(factory);
 
         var itemId = await CreateAsync(client, "owned by A", ownerRun, repoId);
 
@@ -149,7 +149,7 @@ public class AgentApiIntegrationTests(SharedApiFactory factory) : IClassFixture<
     {
         var client = await factory.CreateAuthenticatedClientAsync();
         var repoId = await SeedRepositoryAsync(factory, intake: WorkItemStatus.Backlog);
-        var runId = Guid.NewGuid();
+        var runId = await SeedRunAsync(factory);
 
         var itemId = await CreateAsync(client, "owned", runId, repoId);
 
@@ -210,7 +210,7 @@ public class AgentApiIntegrationTests(SharedApiFactory factory) : IClassFixture<
     {
         var client = await factory.CreateAuthenticatedClientAsync();
         var repoId = await SeedRepositoryAsync(factory, intake: WorkItemStatus.Backlog);
-        var runId = Guid.NewGuid();
+        var runId = await SeedRunAsync(factory);
         var itemId = await CreateAsync(client, "owned", runId, repoId, branchNameOverride: "feature/foo");
 
         var put = new HttpRequestMessage(HttpMethod.Put, $"/api/v1/agent/workitems/{itemId}")
@@ -231,7 +231,7 @@ public class AgentApiIntegrationTests(SharedApiFactory factory) : IClassFixture<
     {
         var client = await factory.CreateAuthenticatedClientAsync();
         var repoId = await SeedRepositoryAsync(factory, intake: WorkItemStatus.Backlog);
-        var runId = Guid.NewGuid();
+        var runId = await SeedRunAsync(factory);
         var itemId = await CreateAsync(client, "owned", runId, repoId, branchNameOverride: "feature/foo");
 
         var replaced = await PutAsync(client, itemId, runId, new { title = "owned", description = "", branchNameOverride = "feature/bar" });
@@ -272,7 +272,7 @@ public class AgentApiIntegrationTests(SharedApiFactory factory) : IClassFixture<
     {
         var client = await factory.CreateAuthenticatedClientAsync();
         var repoId = await SeedRepositoryAsync(factory, intake: WorkItemStatus.Backlog);
-        var runId = Guid.NewGuid();
+        var runId = await SeedRunAsync(factory);
 
         var create = new HttpRequestMessage(HttpMethod.Post, "/api/v1/agent/workitems")
         {
@@ -329,7 +329,7 @@ public class AgentApiIntegrationTests(SharedApiFactory factory) : IClassFixture<
     {
         var client = await factory.CreateAuthenticatedClientAsync();
         var repoId = await SeedRepositoryAsync(factory, intake: WorkItemStatus.Backlog);
-        var runId = Guid.NewGuid();
+        var runId = await SeedRunAsync(factory);
 
         var create = new HttpRequestMessage(HttpMethod.Post, "/api/v1/agent/workitems")
         {
@@ -438,7 +438,7 @@ public class AgentApiIntegrationTests(SharedApiFactory factory) : IClassFixture<
     {
         var client = await factory.CreateAuthenticatedClientAsync();
         var repoId = await SeedRepositoryAsync(factory, intake: WorkItemStatus.Backlog);
-        var runId = Guid.NewGuid();
+        var runId = await SeedRunAsync(factory);
 
         var itemId = await CreateAsync(client, "disposable", runId, repoId);
 
@@ -456,8 +456,8 @@ public class AgentApiIntegrationTests(SharedApiFactory factory) : IClassFixture<
     {
         var client = await factory.CreateAuthenticatedClientAsync();
         var repoId = await SeedRepositoryAsync(factory, intake: WorkItemStatus.Backlog);
-        var ownerRun = Guid.NewGuid();
-        var otherRun = Guid.NewGuid();
+        var ownerRun = await SeedRunAsync(factory);
+        var otherRun = await SeedRunAsync(factory);
 
         var itemId = await CreateAsync(client, "protected", ownerRun, repoId);
 
@@ -1404,6 +1404,8 @@ var startResp = await client.PostAsync("/api/v1/agent/workitems/" + Guid.NewGuid
 
     private static async Task<Guid> SeedRunAsync(ApiFactory factory)
     {
+        // A run works on an item that exists: a run whose item cannot be read asks before it creates.
+        var ownItem = await SeedOwnItemAsync(factory);
         using var scope = factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         var template = new LoopTemplate { Id = Guid.NewGuid(), Name = "vars-template" };
@@ -1419,7 +1421,7 @@ var startResp = await client.PostAsync("/api/v1/agent/workitems/" + Guid.NewGuid
         var run = new LoopRun
         {
             Id = Guid.NewGuid(),
-            WorkItemId = Guid.NewGuid().ToString(),
+            WorkItemId = ownItem,
             LoopTemplateVersionId = version.Id,
             Status = LoopRunStatus.Running,
             RecoveryPolicy = RecoveryPolicy.AutoResume,
@@ -1489,6 +1491,15 @@ var startResp = await client.PostAsync("/api/v1/agent/workitems/" + Guid.NewGuid
         // The row is still returned, just without the secret field.
         var repos = JsonDocument.Parse(body).RootElement;
         Assert.Contains(repos.EnumerateArray(), r => r.GetProperty("name").GetString() == "secret-repo");
+    }
+
+    private static async Task<string> SeedOwnItemAsync(ApiFactory factory)
+    {
+        var repositoryId = await SeedRepositoryAsync(factory, WorkItemStatus.Backlog);
+        var resp = await (await factory.CreateAuthenticatedClientAsync()).PostAsJsonAsync("/api/v1/workitems",
+            new { title = "the run's own item", description = "", repositoryId = repositoryId.ToString() });
+        resp.EnsureSuccessStatusCode();
+        return (await resp.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetString()!;
     }
 
     private static async Task<Guid> SeedRepositoryAsync(ApiFactory factory, WorkItemStatus intake)

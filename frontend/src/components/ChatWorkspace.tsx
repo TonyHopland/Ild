@@ -83,6 +83,19 @@ export function ChatPanelStage({
  * stays mounted, showing nothing, while the chat list covers a narrow panel, so a
  * resize across the breakpoint keeps the draft.
  */
+/** The switches a settings change touches: each permission it names, and "settings" for the tools and lists. */
+function keysOf(change: ChatSettingsChange): string[] {
+  const keys = Object.keys(change.permissions ?? {});
+  if (change.tools || change.addWorkItemIds || change.removeWorkItemIds) keys.push("settings");
+  return keys;
+}
+
+function without(errors: Readonly<Record<string, string>>, keys: string[]) {
+  const next = { ...errors };
+  for (const key of keys) delete next[key];
+  return next;
+}
+
 function ChatConversation({
   chatSessionId,
   covered,
@@ -96,6 +109,7 @@ function ChatConversation({
   settingChanges,
   settings,
   settingsError,
+  onDismissSettingsError,
   scrollRef,
   onSend,
   onStop,
@@ -114,6 +128,7 @@ function ChatConversation({
   settings: React.ReactNode;
   /** Why the last settings change failed; shown outside the folded settings so it is seen and announced. */
   settingsError: string | null;
+  onDismissSettingsError: () => void;
   scrollRef: React.RefObject<HTMLDivElement | null>;
   onSend: (content: string) => void;
   onStop: () => void;
@@ -136,6 +151,9 @@ function ChatConversation({
       {settingsError && (
         <span className="chat-error" role="alert">
           {settingsError}
+          <button type="button" className="chat-error-dismiss" onClick={onDismissSettingsError}>
+            Dismiss
+          </button>
         </span>
       )}
       <ChatPanelStage settings={settings}>
@@ -392,7 +410,13 @@ export default function ChatWorkspace({
   const [tools, setTools] = useState<Set<string>>(DEFAULT_TOOLS);
   const [startPermissions, setStartPermissions] = useState<ActorPermissions>(CHAT_PERMISSIONS);
   const [startItems, setStartItems] = useState<ChatListedItem[]>([]);
-  const [settingsError, setSettingsError] = useState<string | null>(null);
+  // Why a settings change failed, kept per switch (a permission key, or "settings" for tools and lists) until the person has dismissed it
+  // or that same switch is saved: a later save of another switch does not clear it.
+  const [settingsErrors, setSettingsErrors] = useState<Readonly<Record<string, string>>>({});
+  // Permission choices made and not yet read back or failed, shown as made so the panel never shows the old value while a save runs.
+  const [chosenPermissions, setChosenPermissions] = useState<
+    Readonly<Record<string, Partial<ActorPermissions>>>
+  >({});
   const [settingsBusy, setSettingsBusy] = useState<ReadonlySet<string>>(() => new Set());
   // A permission or list choice made while a write is in flight waits here, and is sent once that write has been read back.
   const writingSettings = useRef(new Set<string>());
@@ -591,7 +615,7 @@ export default function ChatWorkspace({
     [setTurnValue, setPreparation, applySettings],
   );
 
-  useEffect(() => setSettingsError(null), [session?.id]);
+  useEffect(() => setSettingsErrors({}), [session?.id]);
 
   // Another window, or this one, changed the open chat's settings: read them again.
   const { settingsChanged } = inbox;
@@ -603,11 +627,17 @@ export default function ChatWorkspace({
   const changeSettings = (change: ChatSettingsChange) => {
     if (!session) return Promise.resolve();
     const id = session.id;
+    // A permission choice shows as made from here until it is read back or has failed.
+    if (change.permissions)
+      setChosenPermissions((chosen) => ({
+        ...chosen,
+        [id]: { ...chosen[id], ...change.permissions },
+      }));
     if (writingSettings.current.has(id)) {
       queueSettings(id, change);
       return Promise.resolve();
     }
-    return writeSettings(() => chatService.updateSettings(id, change));
+    return writeSettings(() => chatService.updateSettings(id, change), change);
   };
 
   const queueSettings = (id: string, change: ChatSettingsChange) => {
@@ -627,7 +657,8 @@ export default function ChatWorkspace({
     setWaitingChange(queuedSettings.current);
   };
 
-  const writeSettings = async (write: () => Promise<void>) => {
+  // `change` names what the write carries, for the choices it holds and the errors it clears; a follow or unfollow carries none.
+  const writeSettings = async (write: () => Promise<void>, change: ChatSettingsChange = {}) => {
     if (!session) return;
     const id = session.id;
     // The controls are off until the change has been read back, so two quick changes cannot
@@ -637,17 +668,36 @@ export default function ChatWorkspace({
     try {
       try {
         await write();
-        if (sessionIdRef.current === id) setSettingsError(null);
+        // Saved: the errors of the switches this write carried are out of date; the others stay until dismissed.
+        if (sessionIdRef.current === id)
+          setSettingsErrors((errors) => without(errors, keysOf(change)));
       } catch (e) {
         if (sessionIdRef.current === id) {
-          setSettingsError(
-            (e as { message?: string })?.message ?? "Could not change the chat's settings.",
-          );
+          const message =
+            (e as { message?: string })?.message ?? "Could not change the chat's settings.";
+          setSettingsErrors((errors) => ({
+            ...errors,
+            ...Object.fromEntries(keysOf(change).map((key) => [key, message])),
+          }));
         }
       }
       await reloadSettings(id).catch((err) => console.error(err));
       void refreshHistory().catch((err) => console.error(err));
     } finally {
+      // Read back or failed: the choices this write carried stop being held, unless a later choice replaced them.
+      if (change.permissions) {
+        const written: Record<string, unknown> = change.permissions;
+        setChosenPermissions((chosen) => {
+          const held = chosen[id];
+          if (!held) return chosen;
+          const left: Record<string, unknown> = { ...held };
+          for (const key of Object.keys(written)) if (left[key] === written[key]) delete left[key];
+          const next = { ...chosen };
+          if (Object.keys(left).length > 0) next[id] = left as Partial<ActorPermissions>;
+          else delete next[id];
+          return next;
+        });
+      }
       writingSettings.current.delete(id);
       setSettingsBusy((busy) => {
         const next = new Set(busy);
@@ -659,7 +709,7 @@ export default function ChatWorkspace({
     if (waiting?.id === id) {
       queuedSettings.current = null;
       setWaitingChange(null);
-      await writeSettings(() => chatService.updateSettings(id, waiting.change));
+      await writeSettings(() => chatService.updateSettings(id, waiting.change), waiting.change);
     }
   };
 
@@ -1099,10 +1149,10 @@ export default function ChatWorkspace({
   // The server's current title for the open chat: the history row, which every
   // title hint re-reads, before what the chat was opened with.
   const title = session ? (history.find((c) => c.id === session.id)?.name ?? session.name) : null;
-  // A choice still waiting for the write in flight shows as made.
+  // A choice made and not yet read back or failed shows as made, whether its write is in flight or waiting for the one in flight.
   const shownPermissions: ActorPermissions = {
     ...(session?.permissions ?? CHAT_PERMISSIONS),
-    ...(session && waitingChange?.id === session.id ? waitingChange.change.permissions : undefined),
+    ...(session ? chosenPermissions[session.id] : undefined),
   };
   // A list choice still waiting shows as made too; an added item is shown with what was known of it when it was picked.
   const shownItems: ChatListedItem[] = session
@@ -1172,7 +1222,8 @@ export default function ChatWorkspace({
       preparing={session.preparing ?? false}
       preparationError={session.preparationError ?? null}
       settingChanges={session.settingChanges ?? []}
-      settingsError={settingsError}
+      settingsError={[...new Set(Object.values(settingsErrors))].join(" ") || null}
+      onDismissSettingsError={() => setSettingsErrors({})}
       settings={
         <ChatSettings
           midChat

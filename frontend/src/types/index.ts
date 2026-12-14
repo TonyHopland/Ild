@@ -1087,7 +1087,6 @@ export interface AiRequest {
   /** Why a person rejected it, or why it went stale. */
   reason: string | null;
   outcome: string | null;
-  /** Made without asking, under Allow: it is approved, but no one approved it. */
   failureMessage: string | null;
   createdAt: string;
 }

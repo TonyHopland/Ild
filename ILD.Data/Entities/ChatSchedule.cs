@@ -43,7 +43,7 @@ public class ChatSchedule : IHasUpdatedAt
 
     public bool Enabled { get; set; }
 
-    /// <summary>What each chat the schedule starts may do (ADR-0050). Everything is off until the schedule says otherwise.</summary>
+    /// <summary>What each chat the schedule starts may do (ADR-0050). A schedule created through the API without permissions gets the chat defaults.</summary>
     public ActorPermissions Permissions { get; set; } = ActorPermissions.AllOff();
 
     public ChatScheduleRepositoryScope RepositoryScope { get; set; }

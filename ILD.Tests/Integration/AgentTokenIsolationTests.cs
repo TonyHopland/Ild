@@ -35,6 +35,11 @@ public class AgentTokenIsolationTests(SharedApiFactory factory) : IClassFixture<
 
     private async Task<Guid> SeedRunAsync()
     {
+        // A run works on an item that exists: a run whose item cannot be read asks before it creates.
+        var own = await (await factory.CreateAuthenticatedClientAsync()).PostAsJsonAsync("/api/v1/workitems",
+            new { title = "the run's own item", description = "", repositoryId = (await SeedRepositoryAsync()).ToString() }, Ct);
+        own.EnsureSuccessStatusCode();
+        var ownItem = (await own.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("id").GetString()!;
         using var scope = factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         var template = new LoopTemplate { Id = Guid.NewGuid(), Name = "token-template" };
@@ -42,7 +47,7 @@ public class AgentTokenIsolationTests(SharedApiFactory factory) : IClassFixture<
         var run = new LoopRun
         {
             Id = Guid.NewGuid(),
-            WorkItemId = Guid.NewGuid().ToString(),
+            WorkItemId = ownItem,
             LoopTemplateVersionId = version.Id,
             Status = LoopRunStatus.Running,
             RecoveryPolicy = RecoveryPolicy.AutoResume,

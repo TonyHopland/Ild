@@ -446,7 +446,7 @@ public sealed class RequestTests : IDisposable
 
     public static TheoryData<string> KindsThatTimeOut() => new()
     {
-        RequestKinds.Merge, RequestKinds.AnswerRun, RequestKinds.WorkItemEdit, RequestKinds.CreateWorkItem, RequestKinds.ControlRun,
+        RequestKinds.Merge, RequestKinds.AnswerRun, RequestKinds.WorkItemEdit, RequestKinds.CreateWorkItem, RequestKinds.ControlRun, RequestKinds.IssueComment,
     };
 
     [Theory]
@@ -476,6 +476,10 @@ public sealed class RequestTests : IDisposable
                 payload = new RequestPayloads.CreateWorkItem("Fix it", "Details", Guid.NewGuid(), null, null, null, null, false, null).ToJson();
                 _manager.Setup(m => m.CreateWorkItemAsync(It.IsAny<WorkItemActor>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<Guid>(), It.IsAny<Guid?>(), It.IsAny<bool>(), It.IsAny<IEnumerable<string>?>(),
                     It.IsAny<Guid?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<Guid?>(), It.IsAny<bool>(), It.IsAny<string?>(), It.IsAny<RemoteWorkItemPermissions?>())).ThrowsAsync(timeout);
+                break;
+            case RequestKinds.IssueComment:
+                payload = new RequestPayloads.IssueComment("https://example.test/i/1", "hi").ToJson();
+                _manager.Setup(m => m.GetWorkItemAsync(Item)).ThrowsAsync(timeout);
                 break;
             default:
                 payload = new RequestPayloads.ControlRun(RequestPayloads.ControlRunActions.Queue, null, null, null).ToJson();
@@ -965,5 +969,41 @@ public sealed class RequestTests : IDisposable
         Assert.NotEqual(RequestDecisionOutcome.Approved, again.Outcome);
         _manager.Verify(m => m.CreateWorkItemAsync(It.IsAny<WorkItemActor>(), "Fix it", "Details", repository, null, true, It.IsAny<IEnumerable<string>?>(),
             It.IsAny<Guid?>(), null, null, null, false, null, null), Times.Once);
+    }
+
+    [Fact]
+    public async Task A_create_request_whose_dependency_times_out_after_the_item_exists_ends_approved_naming_it()
+    {
+        var repository = Guid.NewGuid();
+        var created = (await AskAsync(RequestKinds.CreateWorkItem,
+            new RequestPayloads.CreateWorkItem("Fix it", "Details", repository, null, ["WI-5"], null, null, false, null).ToJson(), RequesterKinds.Chat, Guid.NewGuid())).Request!;
+        _manager.Setup(m => m.CreateWorkItemAsync(It.IsAny<WorkItemActor>(), "Fix it", "Details", repository, null, true, It.IsAny<IEnumerable<string>?>(),
+            It.IsAny<Guid?>(), null, null, null, false, null, null)).ReturnsAsync("WI-9");
+        _manager.Setup(m => m.AddDependencyAsync(It.IsAny<WorkItemActor>(), "WI-9", "WI-5")).ThrowsAsync(new TaskCanceledException("timeout"));
+
+        var decision = await _service.ApproveAsync(created.Id, TestActors.Human, Ct);
+        var again = await _service.ApproveAsync(created.Id, TestActors.Human, Ct);
+
+        Assert.Equal(RequestDecisionOutcome.Approved, decision.Outcome);
+        Assert.Contains("Created work item WI-9", decision.Request!.Outcome);
+        Assert.Contains("WI-5", decision.Request.Outcome);
+        Assert.NotEqual(RequestDecisionOutcome.Approved, again.Outcome);
+        _manager.Verify(m => m.CreateWorkItemAsync(It.IsAny<WorkItemActor>(), "Fix it", "Details", repository, null, true, It.IsAny<IEnumerable<string>?>(),
+            It.IsAny<Guid?>(), null, null, null, false, null, null), Times.Once);
+    }
+
+    [Fact]
+    public async Task A_create_request_whose_create_call_times_out_says_the_item_may_exist_and_stays_pending()
+    {
+        var created = (await AskAsync(RequestKinds.CreateWorkItem,
+            new RequestPayloads.CreateWorkItem("Fix it", "Details", Guid.NewGuid(), null, null, null, null, false, null).ToJson(), RequesterKinds.Chat, Guid.NewGuid())).Request!;
+        _manager.Setup(m => m.CreateWorkItemAsync(It.IsAny<WorkItemActor>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<Guid>(), It.IsAny<Guid?>(), It.IsAny<bool>(), It.IsAny<IEnumerable<string>?>(),
+            It.IsAny<Guid?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<Guid?>(), It.IsAny<bool>(), It.IsAny<string?>(), It.IsAny<RemoteWorkItemPermissions?>())).ThrowsAsync(new TaskCanceledException("timeout"));
+
+        var decision = await _service.ApproveAsync(created.Id, TestActors.Human, Ct);
+
+        Assert.Equal(RequestDecisionOutcome.StillPending, decision.Outcome);
+        Assert.Contains("may have been created", decision.Error);
+        Assert.DoesNotContain("nothing was created", decision.Error);
     }
 }

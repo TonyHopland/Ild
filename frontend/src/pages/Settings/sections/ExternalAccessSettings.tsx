@@ -345,6 +345,13 @@ function mergedChange(first: GrantChange | null, next: GrantChange): GrantChange
   };
 }
 
+/** The switches a change touches: each permission it names, and "selected" for the selected list. */
+function keysOfChange(change: GrantChange): string[] {
+  const keys = Object.keys(change.permissions);
+  if (change.add.length > 0 || change.remove.length > 0) keys.push("selected");
+  return keys;
+}
+
 function GrantRow({
   grant,
   now,
@@ -360,7 +367,10 @@ function GrantRow({
 }) {
   const [open, setOpen] = useState(false);
   const [detail, setDetail] = useState<ExternalAgentGrantDetail | null>(null);
+  // Why loading failed: the poll clears it when a load succeeds.
   const [error, setError] = useState<string | null>(null);
+  // Why a save failed: kept until dismissed or the same switch is saved, so the poll and a save of another switch leave it.
+  const [saveError, setSaveError] = useState<{ message: string; keys: string[] } | null>(null);
   const [held, setHeld] = useState<Held>();
 
   /** Reads what the grant holds; the items keep what is known of them and the rest are looked up. */
@@ -418,18 +428,24 @@ function GrantRow({
         );
         confirmed.current = view;
         if (!queued.current) readHeld(view);
-        setError(null);
+        const saved = keysOfChange(current);
+        setSaveError((held) => (held && held.keys.some((k) => saved.includes(k)) ? null : held));
         onChanged();
       } catch (err) {
-        setError(errorMessage(err, "Failed to change the grant's permissions."));
+        const keys = keysOfChange(current);
+        setSaveError({
+          message: errorMessage(err, "Failed to change the grant's permissions."),
+          keys,
+        });
         queued.current = null;
         try {
           readHeld(await externalGrantService.getPermissions(grant.id));
         } catch {
           if (confirmed.current) readHeld(confirmed.current);
-          setError(
-            `${errorMessage(err, "Failed to change the grant's permissions.")} The grant could not be read back, so the last saved settings are shown.`,
-          );
+          setSaveError({
+            message: `${errorMessage(err, "Failed to change the grant's permissions.")} The grant could not be read back, so the last saved settings are shown.`,
+            keys,
+          });
         }
       }
     }
@@ -512,6 +528,14 @@ function GrantRow({
         </div>
       </div>
       {open && error && <div className="settings-error">{error}</div>}
+      {open && saveError && (
+        <div className="settings-error" role="alert">
+          {saveError.message}{" "}
+          <button type="button" className="btn btn-sm btn-ghost" onClick={() => setSaveError(null)}>
+            Dismiss
+          </button>
+        </div>
+      )}
       {open && held && (
         <div className="external-grant-detail">
           <h4>Permissions</h4>

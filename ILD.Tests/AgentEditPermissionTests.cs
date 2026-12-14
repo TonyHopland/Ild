@@ -1,5 +1,6 @@
 using System.Text.Json;
 using ILD.Api.Controllers;
+using ILD.Core.Services.Attachments;
 using ILD.Core.Services.Implementations;
 using ILD.Core.Services.Interfaces;
 using ILD.Core.Services.Remote;
@@ -113,6 +114,13 @@ public sealed class AgentEditPermissionTests : IDisposable
     private async Task<string> RunCreatesAsync()
         => Json(Assert.IsType<CreatedAtActionResult>(await CreateAsync()).Value).GetProperty("id").GetString()!;
 
+    /// <summary>The run creates an item while its own item allows it, as it can only when that item exists and says so.</summary>
+    private async Task<string> RunCreatesUnderAllowAsync()
+    {
+        await PointRunAtAsync(await HumanItemAsync(RemoteWorkItemPermissionState.Allow));
+        return await RunCreatesAsync();
+    }
+
     [Fact]
     public async Task A_run_creates_a_follow_up_item_at_once_when_its_own_item_allows_it()
     {
@@ -157,7 +165,7 @@ public sealed class AgentEditPermissionTests : IDisposable
     [Fact]
     public async Task A_run_edits_an_item_it_created_directly_when_its_own_item_allows_creating()
     {
-        var id = await RunCreatesAsync();
+        var id = await RunCreatesUnderAllowAsync();
         await PointRunAtAsync(await HumanItemAsync(RemoteWorkItemPermissionState.Allow));
 
         Assert.IsType<OkObjectResult>(await UpdateAsync(id));
@@ -169,7 +177,7 @@ public sealed class AgentEditPermissionTests : IDisposable
     [Fact]
     public async Task A_run_asks_to_edit_an_item_it_created_when_its_own_item_asks_before_creating()
     {
-        var id = await RunCreatesAsync();
+        var id = await RunCreatesUnderAllowAsync();
         await PointRunAtAsync(await HumanItemAsync(RemoteWorkItemPermissionState.Ask));
 
         var result = Assert.IsType<ObjectResult>(await UpdateAsync(id));
@@ -188,7 +196,7 @@ public sealed class AgentEditPermissionTests : IDisposable
     [InlineData(RemoteWorkItemPermissionState.Ask, false)]
     public async Task A_run_deletes_an_item_it_created_only_when_its_own_item_allows_creating(RemoteWorkItemPermissionState createWorkItems, bool deleted)
     {
-        var id = await RunCreatesAsync();
+        var id = await RunCreatesUnderAllowAsync();
         await PointRunAtAsync(await HumanItemAsync(createWorkItems));
 
         var result = await Agent().DeleteWorkItem(id);
@@ -201,7 +209,7 @@ public sealed class AgentEditPermissionTests : IDisposable
     [Fact]
     public async Task An_edit_request_made_under_Ask_changes_the_item_when_a_person_approves_it()
     {
-        var id = await RunCreatesAsync();
+        var id = await RunCreatesUnderAllowAsync();
         await PointRunAtAsync(await HumanItemAsync(RemoteWorkItemPermissionState.Ask));
         await UpdateAsync(id);
         var pending = Assert.Single(await PendingEditsAsync(id));
@@ -249,5 +257,37 @@ public sealed class AgentEditPermissionTests : IDisposable
 
         var payload = RequestPayloads.WorkItemEdit.Read(Assert.Single(await PendingEditsAsync(id)).Payload);
         Assert.Equal((null, "a new body"), (payload.Title, payload.Description));
+    }
+
+    private async Task<string> RunCreatesThenItsItemAsksAsync()
+    {
+        var id = await RunCreatesUnderAllowAsync();
+        await PointRunAtAsync(await HumanItemAsync(RemoteWorkItemPermissionState.Ask));
+        return id;
+    }
+
+    [Fact]
+    public async Task A_run_whose_item_asks_before_creating_cannot_add_or_delete_attachments_on_an_item_it_created()
+    {
+        var created = await RunCreatesThenItsItemAsksAsync();
+        var store = new Mock<IAgentAttachmentStore>();
+
+        var upload = Assert.IsAssignableFrom<ObjectResult>(await Agent().UploadWorkItemAttachments(created, AttachmentLimits.FromEnvironment(_ => null), store.Object, Ct));
+        var delete = Assert.IsAssignableFrom<ObjectResult>(await Agent().DeleteWorkItemAttachment(created, Guid.NewGuid(), store.Object, Ct));
+
+        Assert.Equal(403, upload.StatusCode);
+        Assert.Equal(403, delete.StatusCode);
+        Assert.Contains("asks before it creates", Json(upload.Value).GetProperty("error").GetString());
+        store.Verify(s => s.IsAgentUploadedAsync(It.IsAny<string>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task A_run_asks_before_creating_when_its_item_cannot_be_loaded()
+    {
+        // The run's work item (a random id) does not exist on the server.
+        var result = Assert.IsType<ObjectResult>(await CreateAsync());
+
+        Assert.Equal(202, result.StatusCode);
+        Assert.Single(await PendingAsync(RequestKinds.CreateWorkItem));
     }
 }

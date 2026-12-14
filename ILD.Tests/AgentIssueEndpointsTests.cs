@@ -67,8 +67,11 @@ public sealed class AgentIssueEndpointsTests : IDisposable
         _sessions = AgentSessions.Resolver(_db, _manager);
         _editRequests = new WorkItemEditRequestService(_manager, new RequestAsker(_requests, _sessions, _db.LoopRuns), links);
 
-        _db.Context.LoopRuns.Add(Run(_runId, Guid.NewGuid().ToString(), version.Id));
-        _db.Context.LoopRuns.Add(Run(_otherRunId, Guid.NewGuid().ToString(), version.Id));
+        // A run works on an item that exists: a run whose item cannot be read asks before it creates.
+        var ownItem = _manager.CreateWorkItemAsync(TestActors.Human, "The run's own", "", _repositoryId).GetAwaiter().GetResult();
+        var otherItem = _manager.CreateWorkItemAsync(TestActors.Human, "The other run's own", "", _repositoryId).GetAwaiter().GetResult();
+        _db.Context.LoopRuns.Add(Run(_runId, ownItem, version.Id));
+        _db.Context.LoopRuns.Add(Run(_otherRunId, otherItem, version.Id));
         _db.Context.SaveChanges();
     }
 

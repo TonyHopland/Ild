@@ -82,7 +82,7 @@ public sealed class AgentActRoutesTests : IDisposable
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task An_actor_with_manage_runs_off_cannot_pull_a_branch_or_touch_a_preview_or_take_back_a_write_whatever_its_scope(bool chatNotGrant)
+    public async Task An_actor_with_manage_runs_off_cannot_pull_a_branch_or_touch_a_preview_whatever_its_scope(bool chatNotGrant)
     {
         var actor = chatNotGrant ? await ChatAsync(p => p.Scope = ActorScope.All) : await GrantAsync(p => p.Scope = ActorScope.All);
 
@@ -92,7 +92,6 @@ public sealed class AgentActRoutesTests : IDisposable
         Assert.Equal(403, StatusOf(await actor.StartPreviewService(Mine, "web", null)));
         Assert.Equal(403, StatusOf(await actor.StopPreviewService(Mine, "web")));
         Assert.Equal(403, StatusOf(await actor.UpdatePreviewServiceConfig(Mine, "web", new WorktreePreviewServiceConfigUpdateRequest { Config = "{}" })));
-        Assert.Equal(403, StatusOf(await actor.WithdrawQueuedPrWrite(Mine, "w1", Mock.Of<IPrReviewService>())));
         Assert.Empty(_preview.Invocations);
         _manager.Verify(m => m.PullBranchAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
     }
@@ -144,9 +143,10 @@ public sealed class AgentActRoutesTests : IDisposable
     }
 
     [Theory]
+    [InlineData(ActorPermissionState.Off)]
     [InlineData(ActorPermissionState.Ask)]
     [InlineData(ActorPermissionState.Allow)]
-    public async Task A_grant_takes_back_a_write_it_queued_on_any_item_whatever_its_scope(ActorPermissionState state)
+    public async Task A_grant_takes_back_a_write_it_queued_on_any_item_whatever_its_switch_and_scope(ActorPermissionState state)
     {
         var reviews = new Mock<IPrReviewService>();
         reviews.Setup(r => r.WithdrawAsync(Other, "w1", null, null, _grant)).ReturnsAsync(new RemotePrWriteResult(true, "w1", null));
@@ -208,9 +208,10 @@ public sealed class AgentActRoutesTests : IDisposable
     }
 
     [Theory]
+    [InlineData(ActorPermissionState.Off)]
     [InlineData(ActorPermissionState.Ask)]
     [InlineData(ActorPermissionState.Allow)]
-    public async Task A_chat_takes_back_a_write_it_queued_on_any_item_whatever_its_scope(ActorPermissionState state)
+    public async Task A_chat_takes_back_a_write_it_queued_on_any_item_whatever_its_switch_and_scope(ActorPermissionState state)
     {
         var reviews = new Mock<IPrReviewService>();
         var chat = await ChatAsync(p => { p.ManageRuns = state; p.Scope = ActorScope.Own; });

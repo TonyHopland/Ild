@@ -410,7 +410,7 @@ public sealed class RequestService : IRequestService
         }
         catch (Exception ex) when (IsOutage(ex))
         {
-            return new("The WorkItem server did not answer, so the work item may have been created. Check the backlog before approving again.", KeepPending: true);
+            return new("The WorkItem server cannot be reached, so the work item may have been created. Check the backlog before approving again.", KeepPending: true);
         }
     }
 

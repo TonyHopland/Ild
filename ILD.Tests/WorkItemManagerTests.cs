@@ -3265,4 +3265,19 @@ public class WorkItemManagerTests
         Assert.Equal(oneDependent.Queries, twoDependents.Queries);
         Assert.All(new[] { oneDependency, threeDependencies, oneDependent, twoDependents }, m => Assert.Equal(1, m.Resolves));
     }
+
+    [Fact]
+    public async Task An_edit_whose_item_already_holds_what_it_asks_for_is_applied_and_one_that_differs_is_a_conflict()
+    {
+        var (mgr, db, repoId, _, _) = Setup();
+        using var _ = db;
+        var id = await mgr.CreateWorkItemAsync(TestActors.Human, "New title", "", repoId);
+        var snapshot = new RequestPayloads.WorkItemEditSnapshot("Old title", "", [], null, null, false, null, null);
+
+        var same = await mgr.ApplyEditAsync(TestActors.Human, id, new RequestPayloads.WorkItemEdit("New title", null, null, null, null, null, null, null, null, null), snapshot, TestContext.Current.CancellationToken);
+        var other = await mgr.ApplyEditAsync(TestActors.Human, id, new RequestPayloads.WorkItemEdit("Another title", null, null, null, null, null, null, null, null, null), snapshot, TestContext.Current.CancellationToken);
+
+        Assert.Equal(WorkItemEditOutcome.Applied, same.Outcome);
+        Assert.Equal(WorkItemEditOutcome.Conflict, other.Outcome);
+    }
 }

@@ -120,7 +120,7 @@ export default function WorkItemCard({
     ? (
         [
           ["Open PR", "openPr"],
-          ["Merge", "merge"],
+          ["Merge PR", "merge"],
         ] as const
       )
         .filter(
