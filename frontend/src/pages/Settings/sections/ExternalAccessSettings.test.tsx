@@ -398,6 +398,46 @@ describe("Share access with an AI", () => {
     expect(within(activity).getByText("403")).toBeTruthy();
   });
 
+  test("links a pending proposal only where its target says where it is decided", async () => {
+    vi.spyOn(externalGrantService, "list").mockResolvedValue([grant()]);
+    const at = new Date().toISOString();
+    const make = (kind: string, id: string, target: string | null, summary: string) =>
+      ({ kind, id, target, summary, rationale: null, createdAt: at }) as never;
+    vi.spyOn(externalGrantService, "get").mockResolvedValue({
+      grant: grant(),
+      pendingProposals: [
+        make("merge", "a", "WI-1", "Merge WI-1"),
+        make("openPr", "b", "WI-2", "Open PR WI-2"),
+        make("prComment", "c", "WI-3", "Comment WI-3"),
+        make("controlRun", "d", "WI-4", "Stop WI-4"),
+        make("loopTemplate", "e", "tpl-9", "Change template"),
+        make("createWorkItem", "f", null, "Create a work item"),
+        make("somethingNew", "g", "WI-5", "Unknown kind"),
+        make("loopTemplate", "h", null, "Template without target"),
+      ],
+      activity: [],
+    });
+    vi.spyOn(externalGrantService, "getPermissions").mockResolvedValue({
+      permissions: createsAndAsks,
+      selectedWorkItemIds: [],
+    });
+    renderPage();
+    await screen.findByText("Claude Code");
+    fireEvent.click(screen.getByRole("button", { name: "Details" }));
+
+    const href = async (name: string) =>
+      (await screen.findByRole("link", { name })).getAttribute("href");
+    expect(await href("Merge WI-1")).toBe("/taskboard/WI-1");
+    expect(await href("Open PR WI-2")).toBe("/taskboard/WI-2");
+    expect(await href("Comment WI-3")).toBe("/taskboard/WI-3");
+    expect(await href("Stop WI-4")).toBe("/taskboard/WI-4");
+    expect(await href("Change template")).toBe("/loop-editor/tpl-9");
+    for (const name of ["Create a work item", "Unknown kind", "Template without target"]) {
+      expect(screen.getByText(name)).toBeTruthy();
+      expect(screen.queryByRole("link", { name })).toBeNull();
+    }
+  });
+
   test("renews a grant with a new lifetime and permissions and shows the new token once", async () => {
     const list = vi
       .spyOn(externalGrantService, "list")

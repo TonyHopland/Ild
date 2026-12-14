@@ -27,15 +27,33 @@ public class WorkItemPageApiTests
 
     private static readonly DateTime Epoch = new(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
 
+    private sealed class RecordingDefaultsWriter : ILD.Core.Services.Implementations.IWorkItemDefaultsWriter
+    {
+        public List<string> Ids { get; } = [];
+        public int Calls { get; private set; }
+
+        public void Enqueue(ILD.Core.Services.Remote.WorkItemServerOptions opts, ILD.Core.Services.Remote.WorkItemActor actor, IReadOnlyList<ILD.Core.Services.Remote.RemoteIldDefault> items)
+        {
+            Calls++;
+            Ids.AddRange(items.Select(i => i.Id));
+        }
+    }
+
     private sealed class Host : IAsyncDisposable
     {
         public FakeWorkItemServerHarness Server { get; } = new();
         public ApiFactory Factory { get; }
         public HttpClient Human { get; private set; } = null!;
+        public RecordingDefaultsWriter Defaults { get; } = new();
 
         public Host()
         {
-            Factory = new ApiFactory(configureServices: services => services.ReplaceSingleton(Server.Client));
+            // Records what a read hands over instead of writing it: the fake server shares one context, which a write in the background would race.
+            Factory = new ApiFactory(configureServices: services =>
+            {
+                services.ReplaceSingleton(Server.Client);
+                services.ReplaceSingleton<ILD.Core.Services.Implementations.IWorkItemDefaultsWriter>(Defaults);
+            });
         }
 
         public async Task<Host> StartAsync()
@@ -73,17 +91,6 @@ public class WorkItemPageApiTests
                 RepositoryId = repositoryId,
                 CreatedByLoopRunId = createdByLoopRunId,
                 Dependencies = dependencies,
-                // Seen by ILD already: an item without permissions is written them on its first read, which a page of 500 would do one request at a time.
-                Ild = new IldBlockDto
-                {
-                    Version = 1,
-                    Permissions = new WorkItemPermissionsDto
-                    {
-                        OpenPr = ILD.WorkItemServer.Domain.WorkItemPermissionState.Allow, Merge = ILD.WorkItemServer.Domain.WorkItemPermissionState.Ask,
-                        PrComments = ILD.WorkItemServer.Domain.WorkItemPermissionState.Allow, IssueComments = ILD.WorkItemServer.Domain.WorkItemPermissionState.Ask,
-                        Edit = ILD.WorkItemServer.Domain.WorkItemPermissionState.Ask,
-                    },
-                },
             }, TestContext.Current.CancellationToken);
 
             var entity = await Server.ServerDb.WorkItems.FirstAsync(w => w.Id == dto.Id, TestContext.Current.CancellationToken);
@@ -153,6 +160,24 @@ public class WorkItemPageApiTests
             all.AddRange(ids);
             if (ids.Length == 0 || skip + take >= total) return all;
         }
+    }
+
+    [Fact]
+    public async Task A_page_of_items_without_permissions_reads_as_the_defaults_and_writes_nothing_itself()
+    {
+        await using var host = await StartHostAsync();
+        var ids = new List<string>();
+        for (var i = 0; i < 40; i++) ids.Add(await host.SeedAsync($"bare {i}", createdAt: Epoch.AddHours(i)));
+
+        var page = await GetJsonAsync(host.Human, "/api/v1/workitems/page?status=Backlog&skip=0&take=40");
+
+        Assert.Equal(40, page.GetProperty("items").GetArrayLength());
+        Assert.All(page.GetProperty("items").EnumerateArray(), i => Assert.Equal("ask", i.GetProperty("permissions").GetProperty("merge").GetString()));
+        Assert.Equal(1, host.Defaults.Calls);
+        Assert.Equal(ids.Order().ToList(), host.Defaults.Ids.Order().ToList());
+        var stored = await host.Server.ServerDb.WorkItems.AsNoTracking().Where(w => ids.Contains(w.Id)).ToListAsync(TestContext.Current.CancellationToken);
+        Assert.All(stored, w => Assert.Null(w.IldJson));
+        Assert.All(stored, w => Assert.Equal(Epoch.AddHours(ids.IndexOf(w.Id)), w.UpdatedAt));
     }
 
     [Fact]

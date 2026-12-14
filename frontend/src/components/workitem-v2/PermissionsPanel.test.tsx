@@ -101,20 +101,4 @@ describe("PermissionsPanel", () => {
     expect(screen.queryByText(/differs from repository default/)).toBeNull();
     expect(screen.queryByRole("button", { name: /Reset/ })).toBeNull();
   });
-
-  test("disabled turns off every control", () => {
-    render(
-      <PermissionsPanel
-        value={{ ...defaults, merge: "allow" }}
-        defaults={defaults}
-        onChange={vi.fn()}
-        disabled
-      />,
-    );
-
-    for (const radio of screen.getAllByRole("radio"))
-      expect((radio as HTMLInputElement).disabled).toBe(true);
-    for (const button of screen.getAllByRole("button"))
-      expect((button as HTMLButtonElement).disabled).toBe(true);
-  });
 });

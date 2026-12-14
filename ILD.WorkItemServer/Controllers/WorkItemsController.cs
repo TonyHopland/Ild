@@ -68,6 +68,20 @@ public sealed class WorkItemsController : ControllerBase
         {
             return Conflict(new { error = ex.Message });
         }
+        catch (InvalidIldBlockException ex)
+        {
+            return BadRequest(new { error = ex.Message });
+        }
+    }
+
+    /// <summary>Gives a batch of items their Ild block where they have none, leaving no trace in <c>UpdatedAt</c> or the history.</summary>
+    [HttpPost("ild/defaults")]
+    public async Task<ActionResult<IldDefaultsResponse>> WriteIldDefaults([FromBody] List<IldDefaultDto> defaults, CancellationToken ct)
+    {
+        foreach (var d in defaults)
+            if (WorkItemMapper.ValidateIld(d.Ild) is { } error)
+                return BadRequest(new { error });
+        return Ok(new IldDefaultsResponse { Written = await _svc.WriteIldDefaultsAsync(defaults, ct) });
     }
 
     [HttpDelete("{id}")]

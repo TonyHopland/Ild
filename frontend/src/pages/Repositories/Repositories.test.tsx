@@ -62,6 +62,9 @@ describe("Repositories page", () => {
     repos: Record<string, unknown>[];
     previewEnv: Response | string;
     inspection: { name: string | null; defaultBranch: string | null };
+    failSave: boolean;
+    /** The next create is refused once. */
+    failCreateOnce?: boolean;
   }
 
   /** A server holding `server.repos`, applying each create, update and delete to them. */
@@ -70,6 +73,7 @@ describe("Repositories page", () => {
       repos: [],
       previewEnv: "",
       inspection: { name: null, defaultBranch: null },
+      failSave: false,
       ...init,
     };
     const calls = stubFetch((call) => {
@@ -78,13 +82,13 @@ describe("Repositories page", () => {
       const env = /\/repositories\/([^/]+)\/preview-env$/.exec(path);
       if (path.endsWith("/remoteproviders")) return reply(200, [provider]);
       if (path.endsWith("/repositories/inspect-remote")) return reply(200, server.inspection);
-      if (path.endsWith("/default-permissions") && method === "PUT") return reply(200, body);
       if (env && method === "GET")
         return typeof server.previewEnv === "string"
           ? reply(200, { previewEnv: server.previewEnv })
           : server.previewEnv;
       if (env && method === "DELETE")
         return reply(200, { ...server.repos.find((r) => r.id === env[1]), hasPreviewEnv: false });
+      if (one && method === "PUT" && server.failSave) return reply(500, { error: "disk full" });
       if (one && method === "PUT")
         return reply(
           200,
@@ -95,6 +99,10 @@ describe("Repositories page", () => {
         return reply(204);
       }
       if (path.endsWith("/repositories") && method === "POST") {
+        if (server.failCreateOnce) {
+          server.failCreateOnce = false;
+          return reply(500, { error: "disk full" });
+        }
         const created = { ...repo("repo-new", String(body?.name)), ...body };
         server.repos = [...server.repos, created];
         return reply(201, created);
@@ -137,7 +145,7 @@ describe("Repositories page", () => {
     const radio = (group: string, state: string) =>
       within(screen.getByRole("radiogroup", { name: group })).getByRole("radio", { name: state });
 
-    test("the edit form shows the stored defaults and saves a change with the repository's Update", async () => {
+    test("the edit form shows the stored defaults and sends a change inside the repository's Update", async () => {
       const { calls } = serve({
         repos: [storedRepo("repo-1", "alpha-app", { defaultWorkItemPermissions: strict })],
       });
@@ -151,12 +159,15 @@ describe("Repositories page", () => {
       fireEvent.click(screen.getByText("Update"));
       await waitFor(() => expect(screen.queryByText("Edit Repository")).toBeNull());
 
-      const put = requestsOf(calls, "PUT", "/repositories/repo-1/default-permissions");
+      const put = requestsOf(calls, "PUT", "/repositories/repo-1");
       expect(put).toHaveLength(1);
-      expect(put[0].body).toEqual({ ...strict, merge: "allow" });
+      expect(put[0].body).toMatchObject({
+        defaultWorkItemPermissions: { ...strict, merge: "allow" },
+      });
+      expect(requestsOf(calls, "PUT", "/default-permissions")).toHaveLength(0);
     });
 
-    test("leaves the defaults alone when they were not changed", async () => {
+    test("leaves the defaults out of the save when they were not changed", async () => {
       const { calls } = serve({
         repos: [storedRepo("repo-1", "alpha-app", { defaultWorkItemPermissions: strict })],
       });
@@ -166,10 +177,13 @@ describe("Repositories page", () => {
       fireEvent.click(screen.getByText("Update"));
       await waitFor(() => expect(screen.queryByText("Edit Repository")).toBeNull());
 
+      expect(requestsOf(calls, "PUT", "/repositories/repo-1")[0].body).not.toHaveProperty(
+        "defaultWorkItemPermissions",
+      );
       expect(requestsOf(calls, "PUT", "/default-permissions")).toHaveLength(0);
     });
 
-    test("a new repository's defaults are written to it once it is created", async () => {
+    test("a new repository's defaults are sent inside the create", async () => {
       const { calls } = serve();
       renderPageOnly();
       await openCreateForm();
@@ -179,9 +193,53 @@ describe("Repositories page", () => {
       fireEvent.click(screen.getByText("Create"));
       await waitFor(() => expect(screen.queryByText("New Repository")).toBeNull());
 
-      const put = requestsOf(calls, "PUT", "/repositories/repo-new/default-permissions");
-      expect(put).toHaveLength(1);
-      expect(put[0].body).toMatchObject({ openPr: "ask", merge: "ask" });
+      const post = requestsOf(calls, "POST", "/repositories");
+      expect(post).toHaveLength(1);
+      expect(post[0].body).toMatchObject({
+        defaultWorkItemPermissions: { openPr: "ask", merge: "ask" },
+      });
+      expect(requestsOf(calls, "PUT", "/default-permissions")).toHaveLength(0);
+    });
+
+    test("a save the server refuses keeps the dialog open with its error and what was typed", async () => {
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      serve({
+        repos: [storedRepo("repo-1", "alpha-app", { defaultWorkItemPermissions: strict })],
+        failSave: true,
+      });
+      renderPageOnly();
+      await openEditorOf("alpha-app");
+      fireEvent.click(radio("Merge", "Allow"));
+
+      fireEvent.click(screen.getByText("Update"));
+
+      const alert = await screen.findByRole("alert");
+      expect(alert.textContent).toContain("disk full");
+      expect(screen.getByText("Edit Repository")).toBeTruthy();
+      expect((radio("Merge", "Allow") as HTMLInputElement).checked).toBe(true);
+    });
+
+    test("a create the server refuses keeps the form and its error, and saving again creates one repository", async () => {
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      const { server, calls } = serve({ failCreateOnce: true });
+      renderPageOnly();
+      await openCreateForm();
+      fillIdentity("new-app", "https://git.example.com/new-app.git");
+      fireEvent.click(radio("Open PR", "Ask"));
+
+      fireEvent.click(screen.getByText("Create"));
+
+      const alert = await screen.findByRole("alert");
+      expect(alert.textContent).toContain("disk full");
+      expect(screen.getByText("New Repository")).toBeTruthy();
+      expect((radio("Open PR", "Ask") as HTMLInputElement).checked).toBe(true);
+      expect(server.repos).toHaveLength(0);
+
+      fireEvent.click(screen.getByText("Create"));
+      await waitFor(() => expect(screen.queryByText("New Repository")).toBeNull());
+
+      expect(server.repos).toHaveLength(1);
+      expect(requestsOf(calls, "POST", "/repositories")).toHaveLength(2);
     });
   });
 

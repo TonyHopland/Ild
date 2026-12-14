@@ -42,17 +42,23 @@ const LIFETIMES = [
 
 const REFRESH_MS = 15_000;
 
-/** Where a human decides what the grant proposed. */
-function proposalLink(proposal: ExternalGrantProposal): string {
+/** Where a human decides what the grant proposed; null when the kind or its target is not known. */
+function proposalLink(proposal: ExternalGrantProposal): string | null {
+  if (proposal.kind === "globalVariable") return ROUTES.GLOBAL_VARIABLES;
+  if (!proposal.target) return null;
   switch (proposal.kind) {
     case "workItemEdit":
     case "answerRun":
     case "issueComment":
+    case "merge":
+    case "openPr":
+    case "prComment":
+    case "controlRun":
       return `/taskboard/${encodeURIComponent(proposal.target)}`;
     case "loopTemplate":
       return `/loop-editor/${encodeURIComponent(proposal.target)}`;
-    case "globalVariable":
-      return ROUTES.GLOBAL_VARIABLES;
+    default:
+      return null;
   }
 }
 
@@ -180,6 +186,11 @@ function GrantPermissionsForm({
   );
 }
 
+function ProposalSummary({ proposal }: { proposal: ExternalGrantProposal }) {
+  const to = proposalLink(proposal);
+  return to ? <Link to={to}>{proposal.summary}</Link> : <span>{proposal.summary}</span>;
+}
+
 function GrantDetail({ detail, now }: { detail: ExternalAgentGrantDetail; now: number }) {
   return (
     <div className="external-grant-detail">
@@ -190,7 +201,7 @@ function GrantDetail({ detail, now }: { detail: ExternalAgentGrantDetail; now: n
         <ul className="external-grant-list">
           {detail.pendingProposals.map((p) => (
             <li key={`${p.kind}-${p.id}`}>
-              <Link to={proposalLink(p)}>{p.summary}</Link>
+              <ProposalSummary proposal={p} />
               {p.rationale && <div className="settings-row-help">{p.rationale}</div>}
               <div className="settings-row-help">{formatRelativeTime(p.createdAt, now)}</div>
             </li>

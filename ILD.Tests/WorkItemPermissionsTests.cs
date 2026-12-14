@@ -29,6 +29,7 @@ public sealed class WorkItemPermissionsTests : IDisposable
 
     private readonly TestDb _db = new();
     private readonly WorkItemManager _manager;
+    private readonly WorkItemDefaultsWriter _writer;
     private readonly Repository _repository;
     private readonly Guid _runId = Guid.NewGuid();
 
@@ -47,10 +48,15 @@ public sealed class WorkItemPermissionsTests : IDisposable
             Id = _runId, WorkItemId = Guid.NewGuid().ToString(), LoopTemplateVersionId = version.Id, Status = LoopRunStatus.Running, RecoveryPolicy = RecoveryPolicy.AutoResume,
         });
         _db.Context.SaveChanges();
-        _manager = new WorkItemManager(
-            new Mock<IRepositoryManager>().Object, _db.Providers, new Mock<IEventLogService>().Object, _db.LoopRuns,
-            _db.ServerClient, _db.ServerOptions, TestActors.Instance, runHost: LocalRunHost.Shared, issueLinks: NoIssueLinks.Instance);
+        _writer = new WorkItemDefaultsWriter(_db.ServerClient, NullLogger<WorkItemDefaultsWriter>.Instance);
+        // Every item the fake server makes in a test is older than this: it was there before the permissions arrived.
+        _manager = ManagerWith(_writer, DateTime.UtcNow.AddDays(1));
     }
+
+    private WorkItemManager ManagerWith(IWorkItemDefaultsWriter writer, DateTime cutoff)
+        => new(new Mock<IRepositoryManager>().Object, _db.Providers, new Mock<IEventLogService>().Object, _db.LoopRuns,
+            _db.ServerClient, _db.ServerOptions, TestActors.Instance, runHost: LocalRunHost.Shared, issueLinks: NoIssueLinks.Instance,
+            defaultsWriter: writer, carryOverCutoff: TestPermissionCutoff.At(_db.Settings, cutoff));
 
     public void Dispose() => _db.Dispose();
 
@@ -144,26 +150,30 @@ public sealed class WorkItemPermissionsTests : IDisposable
     }
 
     [Fact]
-    public async Task An_old_item_gets_the_defaults_on_first_sight_and_a_second_read_writes_nothing()
+    public async Task An_old_item_reads_as_the_defaults_and_is_written_in_the_background_without_a_new_UpdatedAt()
     {
         var id = await OldItemAsync();
+        var before = await ServerItemAsync(id);
 
         AssertDefaults((await _manager.GetWorkItemAsync(id))!.Permissions);
+        Assert.Null((await ServerItemAsync(id)).Ild);
+
+        await _writer.FlushAsync(Ct);
         var written = await ServerItemAsync(id);
         AssertDefaults(written.Ild!.Permissions);
-
-        await _manager.GetWorkItemAsync(id);
-        Assert.Equal(written.UpdatedAt, (await ServerItemAsync(id)).UpdatedAt);
+        Assert.Equal(before.UpdatedAt, written.UpdatedAt);
     }
 
     [Fact]
-    public async Task A_list_read_also_gives_an_old_item_its_defaults()
+    public async Task A_list_read_shows_an_old_item_as_the_defaults_and_the_writer_gives_it_them_later()
     {
         var id = await OldItemAsync();
 
         var page = await _manager.ListPageAsync(new WorkItemListQuery { RepositoryId = _repository.Id });
 
         AssertDefaults(page.Items.Single(i => i.Id == id).Permissions);
+        Assert.Null((await ServerItemAsync(id)).Ild);
+        await _writer.FlushAsync(Ct);
         AssertDefaults((await ServerItemAsync(id)).Ild!.Permissions);
     }
 
@@ -178,6 +188,20 @@ public sealed class WorkItemPermissionsTests : IDisposable
         Assert.Equal(RemoteWorkItemPermissionState.Allow, view.Permissions.OpenPr);
         Assert.Equal(RemoteWorkItemPermissionState.Ask, view.Permissions.Edit);
         Assert.Contains("automerge", view.Tags);
+    }
+
+    [Fact]
+    public async Task An_item_made_after_the_cutoff_gets_nothing_from_its_AutoMerge_and_HIL_tags()
+    {
+        var id = await OldItemAsync("AutoMerge", "HIL");
+        var afterUpgrade = ManagerWith(_writer, DateTime.UtcNow.AddDays(-1));
+
+        var view = (await afterUpgrade.GetWorkItemAsync(id))!;
+
+        AssertDefaults(view.Permissions);
+        Assert.Contains("AutoMerge", view.Tags);
+        await _writer.FlushAsync(Ct);
+        AssertDefaults((await ServerItemAsync(id)).Ild!.Permissions);
     }
 
     [Fact]
@@ -198,6 +222,7 @@ public sealed class WorkItemPermissionsTests : IDisposable
         var id = await _manager.CreateWorkItemAsync(TestActors.Human, "kept", "", _repository.Id);
         var old = await OldItemAsync();
         await _manager.GetWorkItemAsync(old);
+        await _writer.FlushAsync(Ct);
 
         await SetRepositoryDefaultsAsync(p => { p.Edit = WorkItemPermissionState.Allow; p.OpenPr = WorkItemPermissionState.Ask; });
 
@@ -318,37 +343,12 @@ public sealed class WorkItemPermissionsTests : IDisposable
         Assert.IsType<NotFoundResult>(await Humans().GetPermissions("no-such-item"));
     }
 
-    private RepositoriesController Repositories() => TestActors.SignedIn(
-        new RepositoriesController(new Mock<IRepositoryManager>().Object, _db.Context, new Mock<IConnectionTester>().Object));
-
-    [Fact]
-    public async Task A_person_reads_and_changes_a_repositorys_defaults()
-    {
-        var read = Assert.IsType<OkObjectResult>(await Repositories().GetDefaultPermissions(_repository.Id.ToString()));
-        AssertDefaults(Assert.IsType<RemoteWorkItemPermissions>(read.Value));
-
-        var set = Assert.IsType<OkObjectResult>(await Repositories().SetDefaultPermissions(_repository.Id.ToString(), Request(AllAllowJson)));
-        AssertSame(AllAllow(), Assert.IsType<RemoteWorkItemPermissions>(set.Value));
-
-        var id = await _manager.CreateWorkItemAsync(TestActors.Human, "after", "", _repository.Id);
-        AssertSame(AllAllow(), (await _manager.GetWorkItemAsync(id))!.Permissions);
-
-        var response = JsonSerializer.SerializeToElement(
-            Assert.IsType<OkObjectResult>(await Repositories().GetById(_repository.Id.ToString())).Value, Web);
-        Assert.Equal("allow", response.GetProperty("defaultWorkItemPermissions").GetProperty("merge").GetString());
-    }
-
-    [Fact]
-    public async Task Setting_a_repositorys_defaults_refuses_a_missing_value_and_changes_nothing()
-    {
-        var result = await Repositories().SetDefaultPermissions(_repository.Id.ToString(), Request("""{"merge":"allow"}"""));
-
-        Assert.IsType<BadRequestObjectResult>(result);
-        await using var fresh = _db.Fresh();
-        Assert.Equal(WorkItemPermissionState.Ask, fresh.Repositories.Single().DefaultWorkItemPermissions.Merge);
-    }
-
     // ── Races and an unreachable server ─────────────────────────────────
+
+    private WorkItemManager ManagerWith(Mock<IWorkItemServerClient> server, IWorkItemDefaultsWriter writer)
+        => new(new Mock<IRepositoryManager>().Object, _db.Providers, new Mock<IEventLogService>().Object, _db.LoopRuns,
+            server.Object, _db.ServerOptions, TestActors.Instance, runHost: LocalRunHost.Shared, issueLinks: NoIssueLinks.Instance,
+            defaultsWriter: writer, carryOverCutoff: TestPermissionCutoff.At(_db.Settings, DateTime.UtcNow.AddDays(1)));
 
     private WorkItemManager ManagerOver(Mock<IWorkItemServerClient> server)
         => new(new Mock<IRepositoryManager>().Object, _db.Providers, new Mock<IEventLogService>().Object, _db.LoopRuns,
@@ -358,54 +358,79 @@ public sealed class WorkItemPermissionsTests : IDisposable
         => new() { Id = id, Title = "old", Tags = tags, RepositoryId = repositoryId, Status = RemoteWorkItemStatus.Backlog };
 
     [Fact]
-    public async Task A_first_sight_write_that_loses_the_race_uses_the_block_the_winner_wrote()
-    {
-        var winner = new RemoteIldBlock { Version = 1, Permissions = AllAllow() };
-        var server = new Mock<IWorkItemServerClient>();
-        var reads = 0;
-        server.Setup(s => s.GetAsync(It.IsAny<WorkItemServerOptions>(), "w", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(() => ++reads == 1 ? ItemWithoutBlock("w", _repository.Id) : new RemoteWorkItem { Id = "w", Ild = winner });
-        server.Setup(s => s.UpdateAsync(It.IsAny<WorkItemServerOptions>(), "w", It.IsAny<RemoteUpdateWorkItemRequest>(), It.IsAny<WorkItemActor>(), It.IsAny<CancellationToken>()))
-            .ThrowsAsync(new WorkItemIldConflictException("w"));
-
-        var view = await ManagerOver(server).GetWorkItemAsync("w");
-
-        AssertSame(AllAllow(), view!.Permissions);
-        server.Verify(s => s.UpdateAsync(It.IsAny<WorkItemServerOptions>(), "w", It.Is<RemoteUpdateWorkItemRequest>(r => r.ExpectNoIld), It.IsAny<WorkItemActor>(), It.IsAny<CancellationToken>()), Times.Once);
-    }
-
-    [Fact]
-    public async Task A_first_sight_write_that_loses_the_race_and_cannot_re_read_leaves_the_item_reading_as_defaults()
-    {
-        var reads = 0;
-        var server = new Mock<IWorkItemServerClient>();
-        server.Setup(s => s.GetAsync(It.IsAny<WorkItemServerOptions>(), "w", It.IsAny<CancellationToken>()))
-            .Returns(() => ++reads == 1 ? Task.FromResult<RemoteWorkItem?>(ItemWithoutBlock("w", _repository.Id)) : throw new HttpRequestException("down"));
-        server.Setup(s => s.UpdateAsync(It.IsAny<WorkItemServerOptions>(), "w", It.IsAny<RemoteUpdateWorkItemRequest>(), It.IsAny<WorkItemActor>(), It.IsAny<CancellationToken>()))
-            .ThrowsAsync(new WorkItemIldConflictException("w"));
-
-        AssertDefaults((await ManagerOver(server).GetWorkItemAsync("w"))!.Permissions);
-    }
-
-    [Fact]
-    public async Task An_item_whose_defaults_could_not_be_written_still_reads_as_the_defaults_with_the_tag_rules()
+    public async Task An_item_whose_defaults_cannot_be_written_still_reads_as_the_defaults_with_the_tag_rules_and_is_not_written_again_on_every_read()
     {
         var server = new Mock<IWorkItemServerClient>();
         server.Setup(s => s.GetAsync(It.IsAny<WorkItemServerOptions>(), "w", It.IsAny<CancellationToken>()))
             .ReturnsAsync(ItemWithoutBlock("w", _repository.Id, "AutoMerge"));
-        server.Setup(s => s.UpdateAsync(It.IsAny<WorkItemServerOptions>(), "w", It.IsAny<RemoteUpdateWorkItemRequest>(), It.IsAny<WorkItemActor>(), It.IsAny<CancellationToken>()))
+        server.Setup(s => s.WriteIldDefaultsAsync(It.IsAny<WorkItemServerOptions>(), It.IsAny<IReadOnlyList<RemoteIldDefault>>(), It.IsAny<WorkItemActor>(), It.IsAny<CancellationToken>()))
             .ThrowsAsync(new HttpRequestException("down"));
-        var manager = ManagerOver(server);
+        var writer = new WorkItemDefaultsWriter(server.Object, NullLogger<WorkItemDefaultsWriter>.Instance);
+        var manager = ManagerWith(server, writer);
 
         var view = (await manager.GetWorkItemAsync("w"))!;
+        await writer.FlushAsync(Ct);
+        await manager.GetWorkItemAsync("w");
+        await writer.FlushAsync(Ct);
+
         Assert.Equal(RemoteWorkItemPermissionState.Allow, view.Permissions!.Merge);
         Assert.Equal(RemoteWorkItemPermissionState.Allow, view.Permissions.OpenPr);
+        server.Verify(s => s.WriteIldDefaultsAsync(It.IsAny<WorkItemServerOptions>(), It.IsAny<IReadOnlyList<RemoteIldDefault>>(), It.IsAny<WorkItemActor>(), It.IsAny<CancellationToken>()), Times.Once);
+        server.Verify(s => s.UpdateAsync(It.IsAny<WorkItemServerOptions>(), It.IsAny<string>(), It.IsAny<RemoteUpdateWorkItemRequest>(), It.IsAny<WorkItemActor>(), It.IsAny<CancellationToken>()), Times.Never);
 
         var humans = TestActors.SignedIn(new WorkItemsController(
             manager, new Mock<ILoopEngine>().Object, new Mock<IWorkItemPreview>().Object, new Mock<IRepositoryManager>().Object,
             _db.LoopRuns, _db.Providers, new Mock<IBranchNameOverrideService>().Object,
             ILD.Core.Services.Attachments.AttachmentLimits.FromEnvironment(), NullLogger<WorkItemsController>.Instance));
         Assert.IsType<OkObjectResult>(await humans.GetPermissions("w"));
+    }
+
+    [Fact]
+    public async Task A_page_of_items_without_permissions_makes_one_write_call_and_no_update()
+    {
+        var items = Enumerable.Range(0, 50).Select(i => ItemWithoutBlock($"w{i}", _repository.Id)).ToList();
+        var server = new Mock<IWorkItemServerClient>();
+        server.Setup(s => s.ListAsync(It.IsAny<WorkItemServerOptions>(), It.IsAny<RemoteWorkItemStatus?>(), It.IsAny<IReadOnlyList<string>?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(items);
+        var written = new List<IReadOnlyList<RemoteIldDefault>>();
+        server.Setup(s => s.WriteIldDefaultsAsync(It.IsAny<WorkItemServerOptions>(), It.IsAny<IReadOnlyList<RemoteIldDefault>>(), It.IsAny<WorkItemActor>(), It.IsAny<CancellationToken>()))
+            .Callback((WorkItemServerOptions _, IReadOnlyList<RemoteIldDefault> d, WorkItemActor _, CancellationToken _) => written.Add(d))
+            .ReturnsAsync(50);
+        var writer = new WorkItemDefaultsWriter(server.Object, NullLogger<WorkItemDefaultsWriter>.Instance);
+
+        var page = await ManagerWith(server, writer).ListPageAsync(new WorkItemListQuery { RepositoryId = _repository.Id, Take = 50 });
+        await writer.FlushAsync(Ct);
+
+        Assert.Equal(50, page.Items.Count);
+        Assert.All(page.Items, i => AssertDefaults(i.Permissions));
+        Assert.Equal(50, Assert.Single(written).Count);
+        server.Verify(s => s.UpdateAsync(It.IsAny<WorkItemServerOptions>(), It.IsAny<string>(), It.IsAny<RemoteUpdateWorkItemRequest>(), It.IsAny<WorkItemActor>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task A_person_changing_permissions_keeps_the_keys_the_stored_block_has_that_this_version_does_not_know()
+    {
+        var future = JsonDocument.Parse("\"later\"").RootElement;
+        var stored = new RemoteIldBlock
+        {
+            Version = 1,
+            Permissions = new RemoteWorkItemPermissions { Extra = new() { ["future"] = future } },
+            Extra = new() { ["other"] = future },
+        };
+        var server = new Mock<IWorkItemServerClient>();
+        server.Setup(s => s.GetAsync(It.IsAny<WorkItemServerOptions>(), "w", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new RemoteWorkItem { Id = "w", RepositoryId = _repository.Id, Ild = stored });
+        RemoteUpdateWorkItemRequest? sent = null;
+        server.Setup(s => s.UpdateAsync(It.IsAny<WorkItemServerOptions>(), "w", It.IsAny<RemoteUpdateWorkItemRequest>(), It.IsAny<WorkItemActor>(), It.IsAny<CancellationToken>()))
+            .Callback((WorkItemServerOptions _, string _, RemoteUpdateWorkItemRequest r, WorkItemActor _, CancellationToken _) => sent = r)
+            .ReturnsAsync(new RemoteWorkItem { Id = "w", Ild = new RemoteIldBlock { Version = 1, Permissions = AllAllow() } });
+
+        await ManagerOver(server).SetPermissionsAsync(TestActors.Human, "w", AllAllow());
+
+        Assert.NotNull(sent);
+        Assert.True(sent.Ild!.Permissions!.Extra!.ContainsKey("future"));
+        Assert.True(sent.Ild.Extra!.ContainsKey("other"));
+        Assert.Equal(RemoteWorkItemPermissionState.Allow, sent.Ild.Permissions.Merge);
     }
 
     [Fact]

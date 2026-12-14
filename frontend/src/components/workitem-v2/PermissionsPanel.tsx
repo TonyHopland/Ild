@@ -15,7 +15,11 @@ interface PermissionsPanelProps {
   /** The repository's defaults. When given, a value that differs is marked and can be reset. */
   defaults?: WorkItemPermissions;
   onChange: (value: WorkItemPermissions) => void;
-  disabled?: boolean;
+  /**
+   * A save is in flight: a choice is ignored and marked aria-disabled, but nothing is
+   * disabled, so keyboard focus stays where it is.
+   */
+  busy?: boolean;
 }
 
 /**
@@ -27,8 +31,11 @@ export default function PermissionsPanel({
   value,
   defaults,
   onChange,
-  disabled = false,
+  busy = false,
 }: PermissionsPanelProps) {
+  const change = (next: WorkItemPermissions) => {
+    if (!busy) onChange(next);
+  };
   const id = useId();
   const differing = defaults ? differingPermissions(value, defaults) : [];
 
@@ -60,8 +67,8 @@ export default function PermissionsPanel({
                   name={`${id}-${permission.key}`}
                   value={option}
                   checked={state === option}
-                  disabled={disabled}
-                  onChange={() => onChange({ ...value, [permission.key]: option })}
+                  aria-disabled={busy || undefined}
+                  onChange={() => change({ ...value, [permission.key]: option })}
                 />
                 {permissionStateLabel(option)}
               </label>
@@ -77,9 +84,9 @@ export default function PermissionsPanel({
             <button
               type="button"
               className="btn btn-sm btn-secondary"
-              disabled={disabled}
               aria-label={`Reset ${permission.label} to ${permissionStateLabel(defaultState)}`}
-              onClick={() => onChange({ ...value, [permission.key]: defaultState })}
+              aria-disabled={busy || undefined}
+              onClick={() => change({ ...value, [permission.key]: defaultState })}
             >
               Reset
             </button>
@@ -96,8 +103,8 @@ export default function PermissionsPanel({
         <button
           type="button"
           className="btn btn-sm btn-secondary permissions-reset-all"
-          disabled={disabled}
-          onClick={() => onChange({ ...defaults })}
+          aria-disabled={busy || undefined}
+          onClick={() => change({ ...defaults })}
         >
           Reset all
         </button>

@@ -19,6 +19,12 @@ public interface IWorkItemServerClient
     Task<RemoteWorkItem?> UpdateAsync(WorkItemServerOptions opts, string id, RemoteUpdateWorkItemRequest req, WorkItemActor actor, CancellationToken ct = default);
     Task<bool> DeleteAsync(WorkItemServerOptions opts, string id, WorkItemActor actor, CancellationToken ct = default);
 
+    /// <summary>
+    /// Gives each item that has no Ild block the one given, in one call: it skips an item that has one, and leaves
+    /// <c>UpdatedAt</c> and the history alone, since defaults are not an edit a person made. Returns how many it wrote.
+    /// </summary>
+    Task<int> WriteIldDefaultsAsync(WorkItemServerOptions opts, IReadOnlyList<RemoteIldDefault> defaults, WorkItemActor actor, CancellationToken ct = default);
+
     Task<RemoteTransitionResponse> TransitionAsync(WorkItemServerOptions opts, string id, RemoteTransitionRequest req, WorkItemActor actor, CancellationToken ct = default);
 
     /// <summary>
@@ -170,6 +176,16 @@ public sealed class WorkItemServerClient : IWorkItemServerClient
             throw req.Expected is not null ? new WorkItemEditConflictException(id) : new WorkItemIldConflictException(id);
         EnsureSuccess(resp, msg);
         return await resp.Content.ReadFromJsonAsync<RemoteWorkItem>(JsonOpts, ct);
+    }
+
+    public async Task<int> WriteIldDefaultsAsync(WorkItemServerOptions opts, IReadOnlyList<RemoteIldDefault> defaults, WorkItemActor actor, CancellationToken ct = default)
+    {
+        var msg = Build(opts, HttpMethod.Post, "/workitems/ild/defaults", actor);
+        msg.Content = JsonContent.Create(defaults, options: JsonOpts);
+        using var resp = await _http.SendAsync(msg, ct);
+        EnsureSuccess(resp, msg);
+        return (await resp.Content.ReadFromJsonAsync<RemoteIldDefaultsResponse>(JsonOpts, ct))?.Written
+            ?? throw new InvalidOperationException("The WorkItem Server answered the default permissions with nothing.");
     }
 
     public async Task<bool> DeleteAsync(WorkItemServerOptions opts, string id, WorkItemActor actor, CancellationToken ct = default)

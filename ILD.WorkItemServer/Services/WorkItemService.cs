@@ -17,6 +17,12 @@ public interface IWorkItemService
     Task<WorkItemDto?> UpdateAsync(string id, UpdateWorkItemRequest req, CancellationToken ct = default);
     Task<bool> DeleteAsync(string id, CancellationToken ct = default);
 
+    /// <summary>
+    /// Gives each item that has no Ild block the one given, in one transaction, and skips every other. Nothing changes
+    /// the item's <c>UpdatedAt</c> and no history row is written: this is housekeeping, not an edit. Returns how many it wrote.
+    /// </summary>
+    Task<int> WriteIldDefaultsAsync(IReadOnlyList<IldDefaultDto> defaults, CancellationToken ct = default);
+
     Task<TransitionResponse> TransitionAsync(string id, TransitionRequest req, CancellationToken ct = default);
 
     /// <summary>
@@ -171,6 +177,21 @@ public sealed class WorkItemService : IWorkItemService
     private static IQueryable<WorkItem> InReverseBoardOrder(IQueryable<WorkItem> items)
         => items.OrderByDescending(w => w.Priority).ThenByDescending(w => w.InternalId);
 
+    public async Task<int> WriteIldDefaultsAsync(IReadOnlyList<IldDefaultDto> defaults, CancellationToken ct = default)
+    {
+        await using var transaction = await _db.Database.BeginTransactionAsync(ct);
+        var written = 0;
+        foreach (var item in defaults)
+        {
+            if (WorkItemMapper.SerializeIld(item.Ild) is not { } json) continue;
+            written += await _db.WorkItems
+                .Where(x => x.Id == item.Id && (x.IldJson == null || x.IldJson == ""))
+                .ExecuteUpdateAsync(s => s.SetProperty(x => x.IldJson, json), ct);
+        }
+        await transaction.CommitAsync(ct);
+        return written;
+    }
+
     public async Task<WorkItemDto?> UpdateAsync(string id, UpdateWorkItemRequest req, CancellationToken ct = default)
     {
         // A compare-and-set on the Ild block (ADR-0049): the row is written first, conditional on the stored
@@ -197,6 +218,8 @@ public sealed class WorkItemService : IWorkItemService
 
         var w = await _db.WorkItems.FirstOrDefaultAsync(x => x.Id == id, ct);
         if (w == null) return null;
+        if (req.Ild != null && WorkItemMapper.ValidateIldReplacement(WorkItemMapper.ReadIld(w), req.Ild) is { } replaceError)
+            throw new InvalidIldBlockException(replaceError);
         if (req.Expected != null && !Holds(w, req.Expected))
             throw new WorkItemFieldsConflictException(id);
 
@@ -797,3 +820,6 @@ public sealed class WorkItemFieldsConflictException(string workItemId)
 /// <summary>An update expected the item's Ild block to be one thing and it was another, so nothing was written.</summary>
 public sealed class IldBlockConflictException(string workItemId)
     : Exception($"Work item {workItemId} no longer has the Ild block the update expected.");
+
+/// <summary>An update would have replaced the item's Ild block with one that loses what it holds, so nothing was written.</summary>
+public sealed class InvalidIldBlockException(string message) : Exception(message);

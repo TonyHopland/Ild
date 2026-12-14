@@ -47,6 +47,7 @@ export default function Repositories() {
     DEFAULT_WORK_ITEM_PERMISSIONS,
   );
   const [defaultPermissionsChanged, setDefaultPermissionsChanged] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
   // The .env is masked out of the repository list, so the plaintext is fetched only
   // once an edit is open — never behind the page load — and only for the repository
   // being edited: a response for a previously-edited one is dropped.
@@ -93,6 +94,7 @@ export default function Repositories() {
     setParallelism(repo.parallelism ?? 0);
     setDefaultPermissions(repo.defaultWorkItemPermissions ?? DEFAULT_WORK_ITEM_PERMISSIONS);
     setDefaultPermissionsChanged(false);
+    setSaveError(null);
     // Every form field starts from this repository, the .env included: a session
     // that was abandoned rather than saved must not carry into the new one.
     previewEnv.reset();
@@ -112,6 +114,7 @@ export default function Repositories() {
     setParallelism(0);
     setDefaultPermissions(DEFAULT_WORK_ITEM_PERMISSIONS);
     setDefaultPermissionsChanged(false);
+    setSaveError(null);
     previewEnv.reset();
   };
 
@@ -146,6 +149,8 @@ export default function Repositories() {
       packageFeeds: selectedFeeds,
       keepPreviewData,
       parallelism,
+      // Saved with the repository, so one failing cannot leave the other done.
+      ...(defaultPermissionsChanged ? { defaultWorkItemPermissions: defaultPermissions } : {}),
       // The .env rides along only when the user changed the prefilled text; emptying
       // it removes the stored value instead, which this write cannot express and the
       // commit below does.
@@ -153,14 +158,11 @@ export default function Repositories() {
     };
 
     try {
-      let saved: Repository;
+      setSaveError(null);
       if (editingRepo) {
-        saved = await repositoryService.update(editingRepo.id, data);
+        await repositoryService.update(editingRepo.id, data);
       } else {
-        saved = await repositoryService.create(data);
-      }
-      if (defaultPermissionsChanged) {
-        await repositoryService.setDefaultPermissions(saved.id, defaultPermissions);
+        await repositoryService.create(data);
       }
       await previewEnv.commit();
       await loadData();
@@ -168,6 +170,7 @@ export default function Repositories() {
       setEditingRepo(null);
     } catch (error) {
       console.error("Failed to save repository:", error);
+      setSaveError((error as ApiError | Error).message || "The repository could not be saved.");
     }
   };
 
@@ -605,6 +608,11 @@ export default function Repositories() {
               </div>
             </div>
             <div className="modal-footer">
+              {saveError && (
+                <p role="alert" className="form-hint is-problem">
+                  {saveError}
+                </p>
+              )}
               <button
                 className="btn btn-secondary"
                 onClick={() => {

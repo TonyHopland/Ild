@@ -14,6 +14,7 @@ import {
   NodeType,
   TurnVariableChange,
   RemotePrSnapshot,
+  type Repository,
 } from "../../types";
 import * as signalRHook from "../../hooks/useSignalR";
 import * as authServices from "../../services/auth";
@@ -1433,5 +1434,38 @@ describe("test runs in the thread", () => {
     await hub.emit("EventLogged", eventLogged("run-1", 10, "ChecksRequested"));
 
     await waitFor(() => expect(within(panel).getByLabelText("Test run")).toBeTruthy());
+  });
+
+  test("shows the repository's defaults beside the pull request while the item has no permissions of its own", async () => {
+    mockServices(makeRun({ prSnapshot: snapshot(), prQueuedWrites: [] }));
+    vi.spyOn(authServices.repositoryService, "getAll").mockResolvedValue([
+      {
+        id: "repo-1",
+        name: "alpha",
+        defaultWorkItemPermissions: {
+          openPr: "ask",
+          merge: "allow",
+          prComments: "allow",
+          issueComments: "ask",
+          edit: "ask",
+        },
+      } as unknown as Repository,
+    ]);
+    const panel = await openActionTab(
+      makeWorkItem({ prUrl: "https://git.example/pr/1", permissions: undefined }),
+    );
+
+    expect(panel.querySelector(".wiv2-pr-details-permissions")?.textContent).toBe(
+      "Open PR: Ask · Merge: Allow",
+    );
+  });
+
+  test("says the provider's auto-merge was cancelled once Merge went back to Ask", async () => {
+    mockServices(makeRun({ prSnapshot: snapshot(), prQueuedWrites: [], prAutoMerge: "Disarmed" }));
+    const panel = await openActionTab(makeWorkItem({ prUrl: "https://git.example/pr/1" }));
+
+    expect(
+      within(panel).getByText("Auto-merge was cancelled when Merge was set to Ask."),
+    ).toBeTruthy();
   });
 });
