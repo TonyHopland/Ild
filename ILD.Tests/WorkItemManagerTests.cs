@@ -3,6 +3,7 @@ using ILD.Core.Services.Remote;
 using ILD.Data;
 using ILD.Data.DTOs;
 using ILD.Data.Enums;
+using ILD.Data.Stores;
 using ILD.Data.Entities;
 using ILD.Core.Services.Implementations;
 using ILD.Core.Services.Interfaces;
@@ -66,7 +67,7 @@ public class WorkItemManagerTests
     private static (WorkItemManager mgr, TestDb db, Guid repoId, Mock<IRepositoryManager> repoMgr, Mock<IEventLogService> eventLog) SetupWithEngine(out Mock<ILoopEngine> engine)
         => SetupCore(out engine);
 
-    private static (WorkItemManager mgr, TestDb db, Guid repoId, Mock<IRepositoryManager> repoMgr, Mock<IEventLogService> eventLog) SetupCore(out Mock<ILoopEngine> engine, Mock<IRemoteProvider>? remoteProvider = null, FakeWorkItemServerHarness? server = null, RunPreparations? runPreparations = null)
+    private static (WorkItemManager mgr, TestDb db, Guid repoId, Mock<IRepositoryManager> repoMgr, Mock<IEventLogService> eventLog) SetupCore(out Mock<ILoopEngine> engine, Mock<IRemoteProvider>? remoteProvider = null, FakeWorkItemServerHarness? server = null, RunPreparations? runPreparations = null, Func<TestDb, IRequestEvents>? requestEvents = null)
     {
         var db = new TestDb(server);
         var remote = new RemoteProvider { Id = Guid.NewGuid(), Name = "r", Type = "Forgejo", Url = "https://example" };
@@ -80,7 +81,7 @@ public class WorkItemManagerTests
             .ReturnsAsync(1L);
         engine = new Mock<ILoopEngine>();
         return (new WorkItemManager(repoMgr.Object, db.Providers, eventLog.Object, db.LoopRuns, db.ServerClient, db.ServerOptions, TestActors.Instance, LocalRunHost.Shared, issueLinks: NoIssueLinks.Instance,
-            engine: engine.Object, remoteProvider: remoteProvider?.Object, runPreparations: runPreparations), db, repo.Id, repoMgr, eventLog);
+            engine: engine.Object, remoteProvider: remoteProvider?.Object, runPreparations: runPreparations, requestEvents: requestEvents?.Invoke(db)), db, repo.Id, repoMgr, eventLog);
     }
 
     // Park a work item at a PR node awaiting merge: a run waiting on a person,
@@ -1574,6 +1575,31 @@ public class WorkItemManagerTests
 
         Assert.True(ok);
         Assert.Null((await mgr.GetWorkItemAsync(id)));
+    }
+
+    [Fact]
+    public async Task DeleteAsync_makes_pending_pr_comment_and_merge_requests_of_the_item_stale()
+    {
+        var (mgr, db, repoId, _, _) = SetupCore(out var engine, requestEvents: d => new RequestEvents(new RequestStore(d.Context), new Mock<IWorkItemNotifier>().Object));
+        using var _ = db;
+        var id = await mgr.CreateWorkItemAsync(TestActors.Human, "a", "", repoId);
+        var store = new RequestStore(db.Context);
+        var ct = TestContext.Current.CancellationToken;
+        var comment = (await store.CreateAsync(new Request
+        {
+            Kind = RequestKinds.PrComment, WorkItemId = id, TargetKey = "prComment:w1", Payload = "{}",
+            RequesterKind = RequesterKinds.Chat, RequesterId = Guid.NewGuid(),
+        }, ct)).Request!;
+        var merge = (await store.CreateAsync(new Request
+        {
+            Kind = RequestKinds.Merge, WorkItemId = id, TargetKey = $"merge:{id}", Payload = "{}",
+            RequesterKind = RequesterKinds.Chat, RequesterId = Guid.NewGuid(),
+        }, ct)).Request!;
+
+        Assert.True(await mgr.DeleteAsync(TestActors.Human, id));
+
+        Assert.Equal(RequestStates.Stale, (await store.GetAsync(comment.Id, ct))!.State);
+        Assert.Equal(RequestStates.Stale, (await store.GetAsync(merge.Id, ct))!.State);
     }
 
     [Fact]

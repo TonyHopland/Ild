@@ -136,11 +136,11 @@ public sealed class PRNodeExecutor : INodeExecutor
         if (!answeredOpenPrAsk && OpenPrAsk.Applies(ctx.Run, wi))
         {
             var preview = new OpenPrPreview(branch, target, wi.Title, body);
-            if (sp.GetService<IRequestService>() is { } requests)
-                await requests.CreateAsync(new NewRequest(
-                    RequestKinds.OpenPr, wi.Id, $"{RequestKinds.OpenPr}:{wi.Id}",
-                    new RequestPayloads.OpenPr(ctx.Run.Id, branch, target, wi.Title, body).ToJson(), null,
-                    RequesterKinds.Run, ctx.Run.Id, $"{ctx.Node.Label} (run {ctx.Run.Id})"), ctx.CancellationToken);
+            await sp.GetRequiredService<IRequestService>().CreateAsync(new NewRequest(
+                RequestKinds.OpenPr, wi.Id, $"{RequestKinds.OpenPr}:{wi.Id}",
+                new RequestPayloads.OpenPr(ctx.Run.Id, branch, target, wi.Title, body).ToJson(), null,
+                RequesterKinds.Run, ctx.Run.Id, $"{ctx.Node.Label} (run {ctx.Run.Id})",
+                RunNodeId: await sp.GetRequiredService<ILoopRunStore>().GetRunningNodeIdAsync(ctx.Run.Id)), ctx.CancellationToken);
 
             // Before the commit, the push and the pull request: until a person
             // says yes nothing of this run has left for the remote.
@@ -317,22 +317,7 @@ public sealed class PRNodeExecutor : INodeExecutor
             // run, so ILD never races the provider's own merge; and an ILD
             // attempt that fails leaves the run parked here for a human to merge.
             if (wi.Permissions?.Merge == RemoteWorkItemPermissionState.Allow)
-            {
-                var prNumber = RemotePrUrl.ExtractPrNumber(prUrl);
-                if (!string.IsNullOrEmpty(prNumber))
-                {
-                    var native = false;
-                    try { native = await remote.EnablePullRequestAutoMergeAsync(repo.CloneUrl, prNumber); }
-                    catch (Exception ex)
-                    {
-                        sp.GetService<ILogger<PRNodeExecutor>>()?.LogWarning(
-                            ex, "Could not turn on auto-merge for {PrUrl}; ILD will merge it", prUrl);
-                    }
-
-                    if (sp.GetService<ILoopRunStore>() is { } runs)
-                        await runs.TrySetPrAutoMergeAsync(ctx.Run.Id, null, native ? PrAutoMerge.Native : PrAutoMerge.IldPending);
-                }
-            }
+                await PrAutoMergeArming.ArmAsync(remote, sp.GetService<ILoopRunStore>(), sp.GetService<ILogger<PRNodeExecutor>>(), ctx.Run.Id, null, repo.CloneUrl, prUrl);
         }
         else if (await HasQueuedWritesAsync(ctx, sp))
         {

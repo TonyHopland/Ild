@@ -235,7 +235,7 @@ public interface IWorkItemManager
     /// <paramref name="input"/>. Refused like the answers above, and also when
     /// the waiting execution is a different one.
     /// </summary>
-    Task<bool> SubmitHumanFeedbackAnswerAsync(string workItemId, Guid runId, Guid runNodeId, string output, string input);
+    Task<bool> SubmitHumanFeedbackAnswerAsync(string workItemId, Guid runId, Guid runNodeId, string output, string input, WorkItemActor? answeredBy = null);
 
     /// <summary>
     /// Merge the pull request linked to the work item's current run on the

@@ -85,7 +85,7 @@ public class PrFindingPutBackTests
         // Before the drop the restated finding is swallowed as already answered.
         Assert.Empty(h.WouldFireFor(Item("99")));
 
-        Assert.True(await service.DropQueuedAsync(h.Run.Id, queued.Id!));
+        Assert.True(await service.DropQueuedAsync(h.Run.Id, queued.Id!, TestActors.Human));
 
         var raised = Assert.Single(h.WouldFireFor(Item("99")));
         Assert.Equal("99", raised.CommentId);
@@ -102,7 +102,7 @@ public class PrFindingPutBackTests
         var service = h.Build();
         var queued = await service.ReplyAsync("wi-1", "11", "Answered.", h.Run.Id);
 
-        Assert.True(await service.DropQueuedAsync(h.Run.Id, queued.Id!));
+        Assert.True(await service.DropQueuedAsync(h.Run.Id, queued.Id!, TestActors.Human));
 
         Assert.Empty(h.WouldFireFor(Item("11")));
     }
@@ -124,7 +124,7 @@ public class PrFindingPutBackTests
         Assert.Empty(h.WouldFireFor(Item("99")));
 
         var dropped = PrCommentQueueJson.TryParse(h.QueueJson).Single().Id;
-        Assert.True(await service.DropQueuedAsync(h.Run.Id, dropped));
+        Assert.True(await service.DropQueuedAsync(h.Run.Id, dropped, TestActors.Human));
         Assert.Single(h.WouldFireFor(Item("99")));
     }
 
@@ -148,7 +148,7 @@ public class PrFindingPutBackTests
         // so that is the state a drop of something else must leave alone.
         var before = h.LedgerJson;
 
-        Assert.False(await service.DropQueuedAsync(h.Run.Id, "no-such-write"));
+        Assert.False(await service.DropQueuedAsync(h.Run.Id, "no-such-write", TestActors.Human));
 
         Assert.Equal(before, h.LedgerJson);
     }
@@ -166,7 +166,7 @@ public class PrFindingPutBackTests
             new PrQueuedWrite("w1", PrQueuedWrite.Reply, "11", "Answered.", "src/A.cs", 10, DateTime.UtcNow),
         }));
 
-        Assert.True(await h.Build().DropQueuedAsync(h.Run.Id, "w1"));
+        Assert.True(await h.Build().DropQueuedAsync(h.Run.Id, "w1", TestActors.Human));
 
         Assert.Null(h.QueueJson);
         Assert.Equal(before, h.LedgerJson);

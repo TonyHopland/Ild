@@ -53,6 +53,7 @@
   <ItemGroup>
     <Content Include="xunit.runner.json" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="Fixtures\reports\**\*" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="Fixtures\develop-0.30.0.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>

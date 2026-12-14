@@ -19,9 +19,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A work item's PR comments permission set to Ask makes each reply, resolve or comment an AI queues a request you approve or reject; approving releases it to the PR node's next visit rather than sending it at once, a rejected one is never sent, and changing the permission applies to what is already queued.**
 - **Work item and repository permissions can be set in a Permissions panel.**
 - **Chats, chat schedules and shared grants are set with the same permissions panel as work items.**
-- **Chats and external-agent grants hold the same six permissions and a scope, each Off, Ask or Allow; a former Control grant no longer reads other items' conversation, preview, pull request, attachments or worktree.**
+- **Chats and external-agent grants hold the same six permissions and a scope, each Off, Ask or Allow.**
 - **A Needs you page lists every request waiting for you and every run parked for you, newest first and by repository, with one count in the header and on the phone tab bar; every request looks the same wherever it appears, and a browser notification arrives for each new one wherever the app is open.**
 - **An agent uses one tool for each action whether the answer is done or asked, is told its permissions at the start of every chat turn and AI node, can read them with `get_permissions`, and is listed only the tools its permissions let it use; the `propose_*` tools are gone.**
+
+### Upgrade notes
+
+- **An unmodified `Develop` loop is updated to the one that no longer asks twice; if you changed yours, delete its "HIL?" and "Approve PR" steps yourself, or a work item with Open PR set to Ask is asked twice.**
 
 ## [0.30.0] - 2026-12-12
 

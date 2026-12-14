@@ -42,6 +42,9 @@ public interface IRequestStore
     /// <summary>Approved back to pending with <paramref name="reason"/>, for an action whose gate is not met yet. Stale instead when the requester asked again meanwhile. The rows written.</summary>
     Task<int> RevertToPendingAsync(Guid id, string? reason, CancellationToken ct);
 
+    /// <summary>Rejected back to pending with <paramref name="reason"/>, for a rejection that could not be delivered. Stale instead when the requester asked again meanwhile. The rows written.</summary>
+    Task<int> ReopenRejectedAsync(Guid id, string? reason, CancellationToken ct);
+
     /// <summary>Pending to rejected, keeping the trimmed reason (null when empty). The rows written.</summary>
     Task<int> RejectAsync(Guid id, string? reason, string decidedBy, CancellationToken ct);
 
@@ -54,9 +57,6 @@ public interface IRequestStore
     /// </summary>
     Task<IReadOnlyList<Request>> StalePendingAsync(
         string kind, string? workItemId, Func<Request, bool> movedOn, string reason, CancellationToken ct);
-
-    /// <summary>Marks the decision as told to its requester. The rows written.</summary>
-    Task<int> MarkDeliveredAsync(Guid id, CancellationToken ct);
 }
 
 public sealed record RequestQuery(

@@ -59,7 +59,10 @@ public sealed class PermissionsDescriber : IPermissionsDescriber
                 _ => new("refused", decision.Error ?? "refused"),
             };
         }
-        return new(item.Id, item.Title, StatesOf(item.Permissions), inScope, actions);
+        var reads = new ReadAccessReport(
+            await _actors.ReadRefusalAsync(caller, ActorRead.Item, item.Id) is null,
+            await _actors.ReadRefusalAsync(caller, ActorRead.Worktree, item.Id) is null);
+        return new(item.Id, item.Title, StatesOf(item.Permissions), inScope, actions, reads);
     }
 
     private static string Why(ActorPermissionState state, bool inScope, string action)

@@ -995,6 +995,33 @@ describe("PR details", () => {
     ).toEqual(["Merge"]);
   });
 
+  test("says the provider's auto-merge could not be cancelled when Merge went to Ask", async () => {
+    mockServices(
+      makeRun({
+        prSnapshot: snapshot(),
+        prQueuedWrites: [],
+        prAutoMerge: "Native",
+        prAutoMergeError: "The provider did not cancel it.",
+      }),
+    );
+    const panel = await openActionTab(
+      makeWorkItem({
+        prUrl: "https://git.example/pr/1",
+        permissions: {
+          openPr: "allow",
+          merge: "ask",
+          prComments: "allow",
+          issueComments: "ask",
+          edit: "ask",
+        },
+      }),
+    );
+
+    expect(within(panel).getByRole("alert").textContent).toContain(
+      "Merge is now Ask, but the provider's auto-merge could not be cancelled: The provider did not cancel it. Cancel it at the provider.",
+    );
+  });
+
   test("always shows the item's Open PR and Merge states beside the pull request details", async () => {
     mockServices(makeRun({ prSnapshot: snapshot(), prQueuedWrites: [] }));
     const panel = await openActionTab(

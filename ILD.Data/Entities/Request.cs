@@ -19,6 +19,9 @@ public class Request
     /// <summary>Most text an <see cref="RequestKinds.AnswerRun"/> request passes along with its output.</summary>
     public const int MaxAnswerTextLength = 8192;
 
+    /// <summary>Most text kept of what an approved request came to.</summary>
+    public const int MaxOutcomeLength = 2048;
+
     /// <summary>The reason of a request its own requester replaced by asking again.</summary>
     public const string SupersededReason = "Superseded by a newer request.";
 
@@ -74,7 +77,7 @@ public class Request
     public string? Reason { get; set; }
 
     /// <summary>What an approval came to, such as the posted comment's web address.</summary>
-    [MaxLength(2048)]
+    [MaxLength(MaxOutcomeLength)]
     public string? Outcome { get; set; }
 
     /// <summary>Why an approval's action failed, kept on the request it gave back as stale.</summary>
@@ -83,14 +86,15 @@ public class Request
 
     public DateTime CreatedAt { get; set; }
 
-    /// <summary>When the requester was told the decision.</summary>
-    public DateTime? DecisionDeliveredAt { get; set; }
-
     /// <summary>The step of the requesting run that was running when it asked; places the request's card in the work item's Action tab.</summary>
     public Guid? RunNodeId { get; set; }
 
     /// <summary>The sequence of the reply, in the requesting chat, that the request follows; places its card in the chat.</summary>
     public int? ChatReplySequence { get; set; }
+
+    /// <summary>The text cut to <paramref name="max"/> characters, ending in an ellipsis when it was cut, so it fits the column it is written to.</summary>
+    public static string? Fit(string? text, int max)
+        => text is null || text.Length <= max ? text : text[..(max - 1)] + "…";
 }
 
 /// <summary>The stable identifiers of what can be asked (ADR-0048).</summary>
@@ -138,8 +142,6 @@ public static class RequestStates
 
     /// <summary>The requester took it back.</summary>
     public const string Withdrawn = "withdrawn";
-
-    public static bool IsDecided(string state) => state is Approved or Rejected;
 }
 
 public static class DeciderKinds

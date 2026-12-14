@@ -88,7 +88,7 @@ public class PrQueueNotificationTests
         var write = Assert.Single(PrCommentQueueJson.TryParse(h.Run.PrCommentQueue));
         h.Notified.Clear();
 
-        Assert.True(await service.DropQueuedAsync(h.Run.Id, write.Id));
+        Assert.True(await service.DropQueuedAsync(h.Run.Id, write.Id, TestActors.Human));
 
         Assert.Equal(h.Run.Id, Assert.Single(h.Notified));
     }
@@ -103,7 +103,7 @@ public class PrQueueNotificationTests
         Assert.True((await service.ReplyAsync("wi-1", "11", "Answered.", h.Run.Id)).Ok);
         h.Notified.Clear();
 
-        Assert.False(await service.DropQueuedAsync(h.Run.Id, "no-such-write"));
+        Assert.False(await service.DropQueuedAsync(h.Run.Id, "no-such-write", TestActors.Human));
 
         Assert.Empty(h.Notified);
     }

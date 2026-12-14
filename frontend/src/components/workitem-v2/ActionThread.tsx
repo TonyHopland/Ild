@@ -184,6 +184,14 @@ function PrDetails({
           {" · "}
           Merge: <strong>{permissionStateLabel(permissions.merge)}</strong>
         </p>
+        {run?.prAutoMerge === "Native" && run.prAutoMergeError && (
+          <div className="wiv2-pr-details-automerge-failed" role="alert">
+            <p>
+              Merge is now Ask, but the provider's auto-merge could not be cancelled:{" "}
+              {run.prAutoMergeError} Cancel it at the provider.
+            </p>
+          </div>
+        )}
         {autoMergeFailed && (
           <div className="wiv2-pr-details-automerge-failed" role="alert">
             <p>Merge was Allow, but ILD could not merge: {run?.prAutoMergeError}</p>

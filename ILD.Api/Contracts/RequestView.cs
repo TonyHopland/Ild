@@ -35,7 +35,7 @@ public static class RequestView
             linkable = requester?.Linkable ?? false,
         },
         payload = ParsePayload(r, includeDocument),
-        snapshot = r.Snapshot is null ? (JsonElement?)null : Parse(r.Snapshot),
+        snapshot = r.Snapshot is null ? null : Parse(r.Snapshot),
         details,
         state = r.State,
         superseded = r.State == RequestStates.Stale && r.Reason == Request.SupersededReason,
@@ -47,20 +47,35 @@ public static class RequestView
         createdAt = r.CreatedAt,
     };
 
-    private static JsonElement ParsePayload(Request r, bool includeDocument)
+    private static JsonElement? ParsePayload(Request r, bool includeDocument)
     {
         if (includeDocument || r.Kind != RequestKinds.LoopTemplate)
             return Parse(r.Payload);
 
-        var payload = JsonNode.Parse(r.Payload)!.AsObject();
-        payload.Remove("document");
-        return JsonSerializer.SerializeToElement(payload);
+        try
+        {
+            var payload = JsonNode.Parse(r.Payload)!.AsObject();
+            payload.Remove("document");
+            return JsonSerializer.SerializeToElement(payload);
+        }
+        catch (Exception ex) when (ex is JsonException or InvalidOperationException)
+        {
+            return null;
+        }
     }
 
-    private static JsonElement Parse(string json)
+    /// <summary>One row that does not parse shows as null instead of failing the whole list.</summary>
+    private static JsonElement? Parse(string json)
     {
-        using var document = JsonDocument.Parse(json);
-        return document.RootElement.Clone();
+        try
+        {
+            using var document = JsonDocument.Parse(json);
+            return document.RootElement.Clone();
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
     }
 }
 

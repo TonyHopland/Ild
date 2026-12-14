@@ -781,7 +781,7 @@ export interface LoopRun {
     | "IldFailed"
     | "Disarmed"
     | null;
-  /** Why ILD could not merge the PR, while `prAutoMerge` is `IldFailed`. */
+  /** Why ILD could not merge the PR while `prAutoMerge` is `IldFailed`, or why the provider's auto-merge could not be cancelled while it is `Native`. */
   prAutoMergeError?: string | null;
 }
 

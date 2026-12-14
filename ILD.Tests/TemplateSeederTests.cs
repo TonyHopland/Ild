@@ -4,6 +4,7 @@ using ILD.Data.Enums;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using ILD.Data;
+using ILD.Data.DTOs;
 
 namespace ILD.Tests;
 
@@ -139,5 +140,80 @@ public class TemplateSeederTests
             Assert.True(JsonNode.DeepEquals(config, again),
                 $"{file}: node '{node["label"]}' is missing outputs: {config.ToJsonString()} vs {again!.ToJsonString()}");
         }
+    }
+
+    private static async Task<(LoopTemplateManager Manager, ILD.Data.Entities.LoopTemplate Template)> SavedOldShapeAsync(TestDb db, string firstStepLabel = "Old first step")
+    {
+        var seeded = new LoopTemplateManager(db.LoopTemplates);
+        await TemplateSeeder.SeedAsync(db.LoopTemplates, seeded);
+        var develop = (await db.LoopTemplates.GetAllAsync()).Single(t => t.Name == "Develop");
+        var graph = (await seeded.GetLatestGraphAsync(develop.Id))!;
+        graph.Nodes.First(n => n.Label == "Summary Saved?").Label = firstStepLabel;
+        await seeded.SaveNewVersionAsync(develop.Id, develop.Name, develop.Description ?? string.Empty, graph, develop.RecoveryPolicy);
+        return (seeded, develop);
+    }
+
+    [Fact]
+    public async Task A_Develop_template_that_is_exactly_a_shipped_one_with_the_old_steps_gets_the_new_shape_as_its_next_version()
+    {
+        using var db = new TestDb();
+        var (mgr, template) = await SavedOldShapeAsync(db);
+        var shipped = new HashSet<string> { TemplateSeeder.Fingerprint((await mgr.GetLatestGraphAsync(template.Id))!) };
+
+        await TemplateSeeder.UpgradeShippedDevelopAsync([template], mgr, shipped);
+
+        var versions = (await mgr.GetVersionsAsync(template.Id)).OrderBy(v => v.VersionNumber).ToList();
+        Assert.Equal([1, 2, 3], versions.Select(v => v.VersionNumber));
+        Assert.Contains((await mgr.GetVersionGraphAsync(template.Id, 2))!.Nodes, n => n.Label == "Old first step");
+        var upgraded = (await mgr.GetLatestGraphAsync(template.Id))!;
+        Assert.DoesNotContain(upgraded.Nodes, n => n.Label == "Old first step");
+        Assert.Contains(upgraded.Nodes, n => n.Label == "Summary Saved?");
+    }
+
+    [Fact]
+    public async Task A_Develop_template_the_operator_changed_is_left_alone()
+    {
+        using var db = new TestDb();
+        var (mgr, template) = await SavedOldShapeAsync(db);
+        var shipped = new HashSet<string> { TemplateSeeder.Fingerprint((await mgr.GetLatestGraphAsync(template.Id))!) };
+        var edited = (await mgr.GetLatestGraphAsync(template.Id))!;
+        edited.Nodes[0].Label += " edited";
+        await mgr.SaveNewVersionAsync(template.Id, "Develop", "mine", edited, template.RecoveryPolicy);
+
+        await TemplateSeeder.UpgradeShippedDevelopAsync([template], mgr, shipped);
+
+        Assert.Equal([1, 2, 3], (await mgr.GetVersionsAsync(template.Id)).Select(v => v.VersionNumber).Order());
+    }
+
+    [Fact]
+    public async Task A_Develop_template_already_in_the_new_shape_is_not_saved_again()
+    {
+        using var db = new TestDb();
+        var mgr = new LoopTemplateManager(db.LoopTemplates);
+        await TemplateSeeder.SeedAsync(db.LoopTemplates, mgr);
+
+        await TemplateSeeder.SeedAsync(db.LoopTemplates, mgr);
+
+        var develop = (await db.LoopTemplates.GetAllAsync()).Single(t => t.Name == "Develop");
+        Assert.Single(await mgr.GetVersionsAsync(develop.Id));
+        Assert.DoesNotContain(TemplateSeeder.Fingerprint((await mgr.GetLatestGraphAsync(develop.Id))!), TemplateSeeder.ShippedDevelopFingerprints);
+    }
+
+    [Fact]
+    public async Task The_Develop_loop_of_the_last_release_is_one_of_the_shipped_fingerprints_and_is_upgraded()
+    {
+        using var db = new TestDb();
+        var mgr = new LoopTemplateManager(db.LoopTemplates);
+        await using var file = File.OpenRead(Path.Combine(AppContext.BaseDirectory, "Fixtures", "develop-0.30.0.json"));
+        var shipped = TemplateSeeder.ParseSeedTemplate(file, "develop-0.30.0.json");
+        await mgr.CreateLoopTemplateAsync(shipped.Name, shipped.Description,
+            new LoopTemplateGraph(Guid.Empty, shipped.Nodes, shipped.Edges), shipped.RecoveryPolicy);
+        var template = (await db.LoopTemplates.GetAllAsync()).Single();
+        Assert.Contains((await mgr.GetLatestGraphAsync(template.Id))!.Nodes, n => n.Label == "Approve PR");
+
+        await TemplateSeeder.SeedAsync(db.LoopTemplates, mgr);
+
+        Assert.Equal([1, 2], (await mgr.GetVersionsAsync(template.Id)).Select(v => v.VersionNumber).Order());
+        Assert.DoesNotContain((await mgr.GetLatestGraphAsync(template.Id))!.Nodes, n => n.Label is "Approve PR" or "HIL?");
     }
 }

@@ -5,6 +5,7 @@ using ILD.Data;
 using ILD.Data.DTOs;
 using ILD.Data.Entities;
 using ILD.Data.Enums;
+using ILD.Data.Stores.Interfaces;
 using ILD.Tests.Fakes;
 using Moq;
 
@@ -57,11 +58,16 @@ public class PRNodeExecutorOpenPrAskTests : IDisposable
         requests.Setup(r => r.CreateAsync(It.IsAny<NewRequest>(), It.IsAny<CancellationToken>()))
             .Callback<NewRequest, CancellationToken>((n, _) => made = n)
             .ReturnsAsync(new RequestCreateResult(new Request()));
+        var visit = Guid.NewGuid();
+        var runs = new Mock<ILoopRunStore>();
+        runs.Setup(r => r.GetRunningNodeIdAsync(b.Run.Id)).ReturnsAsync(visit);
+        b.Runs = runs.Object;
         b.Requests = requests.Object;
 
         await b.RunAsync();
 
         Assert.NotNull(made);
+        Assert.Equal(visit, made.RunNodeId);
         Assert.Equal((RequestKinds.OpenPr, "WI-1", RequesterKinds.Run, b.Run.Id), (made.Kind, made.WorkItemId, made.RequesterKind, made.RequesterId));
         var payload = System.Text.Json.JsonDocument.Parse(made.Payload).RootElement;
         Assert.Equal(("release/1.0", "T"), (payload.GetProperty("target").GetString(), payload.GetProperty("title").GetString()));
@@ -83,6 +89,8 @@ public class PRNodeExecutorOpenPrAskTests : IDisposable
     public async Task Ask_parks_before_the_push_and_shows_what_would_be_opened()
     {
         var b = Builder(RemoteWorkItemPermissionState.Ask);
+        b.Requests = new Mock<IRequestService>().Object;
+        b.Runs = new Mock<ILoopRunStore>().Object;
 
         var outcomes = await b.RunAsync();
 

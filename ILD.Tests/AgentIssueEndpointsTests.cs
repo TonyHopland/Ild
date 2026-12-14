@@ -28,6 +28,7 @@ public sealed class AgentIssueEndpointsTests : IDisposable
     private readonly RoutingHttpHandler _http = new();
     private readonly WorkItemManager _manager;
     private readonly RequestService _requests;
+    private RequestAsker Asker => new(_requests, _sessions, _db.LoopRuns);
     private readonly RequestStore _requestStore;
     private readonly WorkItemEditRequestService _editRequests;
     private readonly IssueTracker _tracker;
@@ -98,7 +99,7 @@ public sealed class AgentIssueEndpointsTests : IDisposable
     private async Task<string> RunOwnedItemAsync(string? issueUrl = null)
     {
         var result = Assert.IsType<CreatedAtActionResult>(await As(_runId).CreateWorkItem(
-            new AgentWorkItemCreateRequest { Title = "Mine", RepositoryId = _repositoryId.ToString(), IssueUrl = issueUrl }, Mock.Of<IRequestService>()));
+            new AgentWorkItemCreateRequest { Title = "Mine", RepositoryId = _repositoryId.ToString(), IssueUrl = issueUrl }, Mock.Of<IRequestAsker>()));
         return Json(result.Value).GetProperty("id").GetString()!;
     }
 
@@ -133,7 +134,7 @@ public sealed class AgentIssueEndpointsTests : IDisposable
         var id = await MakeItemAsync();
         await PointRunAtAsync(_runId, id);
 
-        var result = await As(_runId).CommentOnIssue(id, new AgentIssueCommentRequest { Body = "hello" }, _requests, _tracker, Ct);
+        var result = await As(_runId).CommentOnIssue(id, new AgentIssueCommentRequest { Body = "hello" }, Asker, _tracker, Ct);
 
         Assert.Equal(409, Assert.IsAssignableFrom<ObjectResult>(result).StatusCode);
         Assert.Contains("no linked issue", ErrorOf(result));
@@ -148,8 +149,8 @@ public sealed class AgentIssueEndpointsTests : IDisposable
         await PointRunAtAsync(_runId, own);
         var calls = _http.Calls.Count;
 
-        var refused = await As(_runId).CommentOnIssue(someoneElses, new AgentIssueCommentRequest { Body = "hello" }, _requests, _tracker, Ct);
-        var accepted = await As(_runId).CommentOnIssue(own, new AgentIssueCommentRequest { Body = "hello" }, _requests, _tracker, Ct);
+        var refused = await As(_runId).CommentOnIssue(someoneElses, new AgentIssueCommentRequest { Body = "hello" }, Asker, _tracker, Ct);
+        var accepted = await As(_runId).CommentOnIssue(own, new AgentIssueCommentRequest { Body = "hello" }, Asker, _tracker, Ct);
 
         Assert.Equal(403, Assert.IsAssignableFrom<ObjectResult>(refused).StatusCode);
         Assert.Contains("another run", ErrorOf(refused));
@@ -192,7 +193,7 @@ public sealed class AgentIssueEndpointsTests : IDisposable
             "ILD", System.Security.Claims.ClaimTypes.Name, System.Security.Claims.ClaimTypes.Role));
 
         var read = await controller.GetIssue(_tracker, workItemId: id, cancellationToken: Ct);
-        var proposed = await controller.CommentOnIssue(id, new AgentIssueCommentRequest { Body = "hello" }, _requests, _tracker, Ct);
+        var proposed = await controller.CommentOnIssue(id, new AgentIssueCommentRequest { Body = "hello" }, Asker, _tracker, Ct);
 
         Assert.Equal(403, Assert.IsAssignableFrom<ObjectResult>(read).StatusCode);
         // Outside its scope the comment is not posted: it is asked for, and a person decides.
@@ -233,7 +234,7 @@ public sealed class AgentIssueEndpointsTests : IDisposable
     public async Task A_link_outside_the_repositorys_provider_is_refused_by_create_update_and_an_update_that_asks(string url)
     {
         var created = await As(_runId).CreateWorkItem(
-            new AgentWorkItemCreateRequest { Title = "Mine", RepositoryId = _repositoryId.ToString(), IssueUrl = url }, Mock.Of<IRequestService>());
+            new AgentWorkItemCreateRequest { Title = "Mine", RepositoryId = _repositoryId.ToString(), IssueUrl = url }, Mock.Of<IRequestAsker>());
         Assert.Equal(400, Assert.IsAssignableFrom<ObjectResult>(created).StatusCode);
         Assert.Contains("not on GitHub", ErrorOf(created));
 

@@ -108,7 +108,7 @@ public sealed class AgentEditPermissionTests : IDisposable
     {
         var created = Assert.IsType<CreatedAtActionResult>(await Agent().CreateWorkItem(
             new AgentWorkItemCreateRequest { Title = "Mine", RepositoryId = _repository.Id.ToString() },
-            Mock.Of<IRequestService>()));
+            Mock.Of<IRequestAsker>()));
         var id = Json(created.Value).GetProperty("id").GetString()!;
         await _manager.SetPermissionsAsync(TestActors.Human, id, new RemoteWorkItemPermissions
         {

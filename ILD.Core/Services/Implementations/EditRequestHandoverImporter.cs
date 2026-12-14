@@ -109,7 +109,6 @@ public sealed class EditRequestHandoverImporter : BackgroundService
         DecidedAt = h.DecidedAt,
         Reason = h.Reason,
         CreatedAt = h.CreatedAt,
-        DecisionDeliveredAt = h.DecisionDeliveredAt,
         RunNodeId = h.RunNodeId,
         ChatReplySequence = h.ChatReplySequence,
     };

@@ -37,7 +37,6 @@ public sealed class RequestEvents : IRequestEvents
             RequestState: request.State,
             RequestOutcome: request.Outcome,
             RequestChatSessionId: request.RequesterKind == RequesterKinds.Chat ? request.RequesterId : null));
-        await _requests.MarkDeliveredAsync(request.Id, CancellationToken.None);
     }
 
     public async Task StaleAsync(string kind, string? workItemId, Func<Request, bool> movedOn, string reason, CancellationToken ct = default)
