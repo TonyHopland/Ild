@@ -6,7 +6,7 @@ import { WorkItem, WorkItemStatus, type Repository, type WorkItemPermissions } f
 import * as signalRHook from "../../hooks/useSignalR";
 import * as authServices from "../../services/auth";
 import { requestService } from "../../services/requests";
-import { fakeHub, routeEveryHub, stubRunChecks } from "../../test-support";
+import { deferred, fakeHub, routeEveryHub, stubRunChecks } from "../../test-support";
 import { WorkItemHubProvider } from "../../hooks/useWorkItemHub";
 
 beforeEach(stubRunChecks);
@@ -143,5 +143,59 @@ describe("the Permissions panel in the work item dialog", () => {
     const alert = await screen.findByText(/permissions changed meanwhile/);
     expect(alert.getAttribute("role")).toBe("alert");
     expect(reread).toHaveBeenCalledWith("wi-1");
+  });
+
+  test("while a change saves, the toggles stay focusable and a second click is ignored", async () => {
+    mockServices();
+    const saving = deferred<WorkItemPermissions>();
+    const set = vi
+      .spyOn(authServices.workItemService, "setPermissions")
+      .mockReturnValue(saving.promise);
+    vi.spyOn(authServices.workItemService, "getById").mockResolvedValue(
+      makeWorkItem({ ...defaults, edit: "allow" }),
+    );
+    renderModal(makeWorkItem(defaults));
+    const allow = within(group("Edit")).getByRole("radio", { name: "Allow" }) as HTMLInputElement;
+    allow.focus();
+
+    fireEvent.click(allow);
+    fireEvent.click(within(group("Merge")).getByRole("radio", { name: "Allow" }));
+
+    expect(allow.disabled).toBe(false);
+    expect(allow.getAttribute("aria-disabled")).toBe("true");
+    expect(document.activeElement).toBe(allow);
+    expect(set).toHaveBeenCalledTimes(1);
+    saving.resolve({ ...defaults, edit: "allow" });
+    await waitFor(() => expect(allow.getAttribute("aria-disabled")).toBeNull());
+  });
+
+  test("says so when the item cannot be read again after a save, instead of showing the old value", async () => {
+    mockServices();
+    vi.spyOn(authServices.workItemService, "setPermissions").mockResolvedValue({
+      ...defaults,
+      edit: "allow",
+    });
+    vi.spyOn(authServices.workItemService, "getById").mockRejectedValue({ status: 500 });
+    renderModal(makeWorkItem(defaults));
+
+    fireEvent.click(within(group("Edit")).getByRole("radio", { name: "Allow" }));
+
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain("could not be read again");
+  });
+
+  test("an item without permissions shows its repository's defaults", async () => {
+    mockServices();
+    const strict = { ...defaults, openPr: "ask", issueComments: "ask" } as const;
+    vi.spyOn(authServices.repositoryService, "getAll").mockResolvedValue([
+      { id: "repo-1", name: "alpha", defaultWorkItemPermissions: strict } as unknown as Repository,
+    ]);
+    renderModal({ ...makeWorkItem(defaults), permissions: undefined });
+
+    await waitFor(() =>
+      expect(
+        (within(group("Open PR")).getByRole("radio", { name: "Ask" }) as HTMLInputElement).checked,
+      ).toBe(true),
+    );
   });
 });

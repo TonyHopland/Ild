@@ -797,3 +797,23 @@ describe("the ask to open a pull request", () => {
     expect(pane()).toBeNull();
   });
 });
+
+describe("the ask to merge a pull request", () => {
+  test("is decided with Approve and Reject on its request card in the thread", async () => {
+    mockDialogServices();
+    stageParkedNode(pr(STORED_PR_OUTPUTS.map((output) => ({ ...output, visible: false }))));
+    vi.spyOn(requestService, "list").mockResolvedValue([
+      makeRequest({
+        id: "merge-1",
+        kind: "merge",
+        payload: { prUrl: "https://forge.test/o/r/pull/3", headSha: "abcdef0123456789" },
+      }),
+    ]);
+    await renderDialog(makeParkedWorkItem({ humanFeedbackReason: "Merge Awaiting Approval" }));
+
+    const card = await screen.findByTestId("request-card");
+    expect(card.getAttribute("data-request-kind")).toBe("merge");
+    expect(within(card).getByRole("button", { name: "Approve" })).toBeTruthy();
+    expect(within(card).getByRole("button", { name: "Reject" })).toBeTruthy();
+  });
+});

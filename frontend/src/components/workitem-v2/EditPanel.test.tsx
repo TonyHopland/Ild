@@ -379,7 +379,43 @@ describe("EditPanel permissions on a new item", () => {
     fireEvent.change(screen.getByLabelText("Repository"), { target: { value: "repo-b" } });
 
     expect(checked("Merge", "Allow")).toBe(true);
-    expect(checked("Open PR", "Ask")).toBe(true);
+    // Only the Merge toggle was the person's; the rest follow the repository chosen last.
+    expect(checked("Open PR", "Allow")).toBe(true);
+    expect(checked("Edit", "Allow")).toBe(true);
+  });
+
+  test("sends the newly chosen repository's defaults under what was changed after a switch", async () => {
+    vi.spyOn(authServices.workItemService, "checkBranchName").mockResolvedValue({
+      error: null,
+      warning: null,
+    });
+    const create = vi
+      .spyOn(authServices.workItemService, "create")
+      .mockResolvedValue(makeWorkItem());
+    const onDone = vi.fn();
+    render(
+      <EditPanel workItem={null} detail={detailWithDefaults()} onSave={vi.fn()} onDone={onDone} />,
+    );
+    fireEvent.change(screen.getByLabelText("Title"), { target: { value: "New" } });
+    fireEvent.change(screen.getByLabelText("Repository"), { target: { value: "repo-a" } });
+    fireEvent.click(
+      within(screen.getByRole("radiogroup", { name: "Merge" })).getByRole("radio", {
+        name: "Allow",
+      }),
+    );
+    fireEvent.change(screen.getByLabelText("Repository"), { target: { value: "repo-b" } });
+    fireEvent.click(
+      within(screen.getByRole("radiogroup", { name: "Edit" })).getByRole("radio", {
+        name: "Ask",
+      }),
+    );
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Create" }));
+    });
+
+    await waitFor(() => expect(onDone).toHaveBeenCalled());
+    expect(create.mock.calls[0][0]).toMatchObject({ permissions: { ...loose, edit: "ask" } });
   });
 
   test("its values go in the create request", async () => {

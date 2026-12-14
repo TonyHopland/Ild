@@ -69,7 +69,8 @@ export default function EditPanel({
   const [branchNameOverride, setBranchNameOverride] = useState(baseBranchNameOverride);
   const [branchNameCheck, setBranchNameCheck] = useState<BranchNameCheck | null>(null);
   // What the person chose in the create form; until then the repository's defaults show.
-  const [chosenPermissions, setChosenPermissions] = useState<WorkItemPermissions | null>(null);
+  // Only what the person changed; the rest follows the repository chosen.
+  const [changedPermissions, setChangedPermissions] = useState<Partial<WorkItemPermissions>>({});
   const [baseBranchOverride, setBaseBranchOverride] = useState(baseBaseBranchOverride);
   const [useExistingBranch, setUseExistingBranch] = useState(baseUseExistingBranch);
   const [issueUrl, setIssueUrl] = useState(baseIssueUrl);
@@ -96,6 +97,16 @@ export default function EditPanel({
     detail.repositories.find((r) => r.id === repositoryId)?.defaultWorkItemPermissions ??
     DEFAULT_WORK_ITEM_PERMISSIONS;
   const creating = workItem === null;
+  const hasChangedPermissions = Object.keys(changedPermissions).length > 0;
+  const chosenPermissions: WorkItemPermissions = { ...repositoryDefaults, ...changedPermissions };
+  const changePermissions = (next: WorkItemPermissions) => {
+    const changed: Partial<WorkItemPermissions> = {};
+    for (const key of Object.keys(next) as (keyof WorkItemPermissions)[]) {
+      // A toggle back to the repository's value is no longer a change of the person's.
+      if (next[key] !== repositoryDefaults[key]) changed[key] = next[key];
+    }
+    setChangedPermissions(changed);
+  };
 
   // Advice on the branch name, debounced while typing. Deliberately never gates
   // the submit button: a warning means the name is taken *right now*, and the
@@ -164,7 +175,7 @@ export default function EditPanel({
     useExistingBranch !== baseUseExistingBranch ||
     issueUrl.trim() !== baseIssueUrl ||
     attachments.staged.length > 0 ||
-    chosenPermissions !== null;
+    hasChangedPermissions;
 
   useEffect(() => {
     onDirtyChange?.(dirty);
@@ -210,7 +221,7 @@ export default function EditPanel({
       // Sent only when changed: an empty string unlinks, and leaving it out leaves the link alone.
       ...(issueUrl.trim() !== baseIssueUrl ? { issueUrl: issueUrl.trim() } : {}),
       // Only a new item takes them here: sent with it, so no run can start under other ones in between.
-      ...(creating && chosenPermissions ? { permissions: chosenPermissions } : {}),
+      ...(creating && hasChangedPermissions ? { permissions: chosenPermissions } : {}),
     };
 
     try {
@@ -412,10 +423,7 @@ export default function EditPanel({
       {creating && (
         <div className="form-group">
           <span className="detail-label">What an AI may do without asking</span>
-          <PermissionsPanel
-            value={chosenPermissions ?? repositoryDefaults}
-            onChange={setChosenPermissions}
-          />
+          <PermissionsPanel value={chosenPermissions} onChange={changePermissions} />
           <small className="form-hint">
             Filled from the repository's defaults. Change them any time on the work item.
           </small>

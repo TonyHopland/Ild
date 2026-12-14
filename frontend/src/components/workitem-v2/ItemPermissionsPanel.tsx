@@ -22,8 +22,8 @@ export default function ItemPermissionsPanel({
   const [pending, setPending] = useState<WorkItemPermissions | null>(null);
   const [error, setError] = useState<string | null>(null);
   const repository = detail.repositories.find((r) => r.id === workItem.repositoryId);
-  const value = pending ?? workItem.permissions ?? DEFAULT_WORK_ITEM_PERMISSIONS;
   const defaults = repository?.defaultWorkItemPermissions ?? DEFAULT_WORK_ITEM_PERMISSIONS;
+  const value = pending ?? workItem.permissions ?? defaults;
 
   const change = async (next: WorkItemPermissions) => {
     setPending(next);
@@ -38,7 +38,12 @@ export default function ItemPermissionsPanel({
       );
     }
     // Saved or not, what the server holds is what the panel shows next.
-    await detail.refetchWorkItem();
+    const reread = await detail.refetchWorkItem();
+    // Unread, the panel would show the old value as if it were the server's.
+    if (!reread)
+      setError(
+        "The permissions could not be read again, so what is shown may be out of date. Reload the item.",
+      );
     setPending(null);
   };
 
@@ -51,7 +56,7 @@ export default function ItemPermissionsPanel({
         value={value}
         defaults={defaults}
         onChange={(next) => void change(next)}
-        disabled={pending !== null}
+        busy={pending !== null}
       />
       {error && (
         <p className="permissions-error" role="alert">

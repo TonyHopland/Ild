@@ -16,6 +16,11 @@ interface PermissionsPanelProps {
   defaults?: WorkItemPermissions;
   onChange: (value: WorkItemPermissions) => void;
   disabled?: boolean;
+  /**
+   * A save is in flight: a choice is ignored and marked aria-disabled, but nothing is
+   * disabled, so keyboard focus stays where it is.
+   */
+  busy?: boolean;
 }
 
 /**
@@ -28,7 +33,11 @@ export default function PermissionsPanel({
   defaults,
   onChange,
   disabled = false,
+  busy = false,
 }: PermissionsPanelProps) {
+  const change = (next: WorkItemPermissions) => {
+    if (!busy) onChange(next);
+  };
   const id = useId();
   const differing = defaults ? differingPermissions(value, defaults) : [];
 
@@ -61,7 +70,8 @@ export default function PermissionsPanel({
                   value={option}
                   checked={state === option}
                   disabled={disabled}
-                  onChange={() => onChange({ ...value, [permission.key]: option })}
+                  aria-disabled={busy || undefined}
+                  onChange={() => change({ ...value, [permission.key]: option })}
                 />
                 {permissionStateLabel(option)}
               </label>
@@ -79,7 +89,8 @@ export default function PermissionsPanel({
               className="btn btn-sm btn-secondary"
               disabled={disabled}
               aria-label={`Reset ${permission.label} to ${permissionStateLabel(defaultState)}`}
-              onClick={() => onChange({ ...value, [permission.key]: defaultState })}
+              aria-disabled={busy || undefined}
+              onClick={() => change({ ...value, [permission.key]: defaultState })}
             >
               Reset
             </button>
@@ -97,7 +108,8 @@ export default function PermissionsPanel({
           type="button"
           className="btn btn-sm btn-secondary permissions-reset-all"
           disabled={disabled}
-          onClick={() => onChange({ ...defaults })}
+          aria-disabled={busy || undefined}
+          onClick={() => change({ ...defaults })}
         >
           Reset all
         </button>

@@ -60,8 +60,10 @@ export const PERMISSIONS: readonly PermissionInfo[] = [
   },
 ];
 
-export function permissionStateLabel(state: WorkItemPermissionState): string {
-  return state === "ask" ? "Ask" : "Allow";
+export function permissionStateLabel(state: string): string {
+  if (state === "allow") return "Allow";
+  if (state === "ask") return "Ask";
+  return "Unknown";
 }
 
 /** The permissions in `value` that differ from `defaults`. */

@@ -175,7 +175,7 @@ describe("chat sidebar layout", () => {
     fireEvent.click(within(sidebar()).getByRole("button", { name: "New chat" }));
     expect(await screen.findByText("Start chat")).toBeTruthy();
     expect(querySidebar()).not.toBeNull();
-  }, 20_000);
+  });
 
   test("narrow: the open list fills the panel; a row or New chat closes it and shows that chat or the start form", async () => {
     server.chats = [chatSummary("a", "Alpha"), chatSummary("b", "Beta")];

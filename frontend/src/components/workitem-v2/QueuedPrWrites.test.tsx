@@ -256,4 +256,32 @@ describe("a write whose request is still being made", () => {
 
     expect(screen.getByRole("button", { name: "Drop" })).toBeTruthy();
   });
+
+  test("a write held for a request that does not exist yet waits for it, with no Drop and no promise of sending", () => {
+    render(
+      <QueuedPrWrites
+        workItem={workItem()}
+        detail={detail([queued({ held: true, requestId: null, requestState: null })])}
+      />,
+    );
+
+    expect(screen.getByText("Waiting for a request")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Drop" })).toBeNull();
+    expect(screen.queryByText(/Sent when the PR node next runs/)).toBeNull();
+  });
+
+  test("a held write beside a plain one drops only the plain one", () => {
+    render(
+      <QueuedPrWrites
+        workItem={workItem()}
+        detail={detail([
+          queued({ id: "held", held: true }),
+          queued({ id: "plain", body: "Plain." }),
+        ])}
+      />,
+    );
+
+    expect(screen.getAllByRole("button", { name: "Drop" })).toHaveLength(1);
+    expect(screen.getByText(/Sent when the PR node next runs/)).toBeTruthy();
+  });
 });

@@ -803,6 +803,8 @@ export interface PrQueuedWrite {
   path?: string | null;
   line?: number | null;
   queuedAt: string;
+  /** True while the write is held for a request, also before the request exists (the PR node makes it when it next runs). */
+  held?: boolean;
   /** Set when the work item asks before this goes out: the request a person decides. */
   requestId?: string | null;
   requestState?: "pending" | "approved" | "rejected" | "stale" | "withdrawn" | null;
@@ -2040,12 +2042,18 @@ export type ExternalGrantProposalKind =
   | "globalVariable"
   | "loopTemplate"
   | "answerRun"
-  | "issueComment";
+  | "issueComment"
+  | "openPr"
+  | "merge"
+  | "prComment"
+  | "createWorkItem"
+  | "controlRun";
 
 export interface ExternalGrantProposal {
   kind: ExternalGrantProposalKind;
   id: string;
-  target: string;
+  /** The loop template for a loopTemplate proposal, else the work item; null when there is none. */
+  target: string | null;
   summary: string;
   rationale?: string | null;
   createdAt: string;

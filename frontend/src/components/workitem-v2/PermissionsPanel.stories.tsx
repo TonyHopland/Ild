@@ -88,3 +88,25 @@ export const Narrow: Story = {
     await expect(box.scrollWidth).toBeLessThanOrEqual(box.clientWidth);
   },
 };
+
+/** A save is in flight: choices are ignored and marked aria-disabled, but keep keyboard focus. */
+export const Saving: Story = {
+  render: () => (
+    <PermissionsPanel
+      value={{ ...defaults, merge: "allow" }}
+      defaults={defaults}
+      busy
+      onChange={() => {}}
+    />
+  ),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const allow = within(canvas.getByRole("radiogroup", { name: "Edit" })).getByRole("radio", {
+      name: "Allow",
+    });
+    allow.focus();
+    await expect(allow).not.toBeDisabled();
+    await expect(allow).toHaveAttribute("aria-disabled", "true");
+    await expect(allow).toHaveFocus();
+  },
+};

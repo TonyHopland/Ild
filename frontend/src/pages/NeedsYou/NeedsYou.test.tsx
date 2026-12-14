@@ -103,6 +103,38 @@ describe("the Needs you page", () => {
   });
 });
 
+describe("a pending merge on the Needs you page", () => {
+  test("is listed with Approve and Reject", async () => {
+    routeEveryHub(signalRHook, fakeHub());
+    stubFetch((call) =>
+      call.path === "/api/v1/requests"
+        ? reply(200, [
+            makeRequest({
+              id: "m",
+              kind: "merge",
+              workItemId: "wi-1",
+              repositoryId: "repo-1",
+              payload: { prUrl: "https://forge.test/o/r/pull/3", headSha: "abcdef0123456789" },
+            }),
+          ])
+        : call.path === "/api/v1/workitems/page"
+          ? reply(200, { items: [], total: 0 })
+          : reply(200, []),
+    );
+    render(
+      <MemoryRouter>
+        <NeedsYou />
+      </MemoryRouter>,
+      { wrapper: WorkItemHubProvider },
+    );
+
+    const card = await screen.findByTestId("request-card");
+    expect(card.getAttribute("data-request-kind")).toBe("merge");
+    expect(within(card).getByRole("button", { name: "Approve" })).toBeTruthy();
+    expect(within(card).getByRole("button", { name: "Reject" })).toBeTruthy();
+  });
+});
+
 describe("when something cannot be read", () => {
   function renderFailing(failing: string) {
     routeEveryHub(signalRHook, fakeHub());

@@ -12,7 +12,7 @@ import HaltSteerControls from "./HaltSteerControls";
 import { CheckRunCard, useRunChecks } from "./RunChecks";
 import Icon from "../Icon";
 import { OPEN_PR_AWAITING_APPROVAL, asksForManualMerge } from "./offers";
-import FeedbackActions from "../FeedbackActions";
+import { MergeConfirm } from "../FeedbackActions";
 import { DEFAULT_WORK_ITEM_PERMISSIONS, permissionStateLabel } from "../../utils/permissions";
 import { FeedbackBanner, PrView, QueuedPrWrites, feedbackFor } from "./panels";
 import { variablesSetByTurn } from "./turnVariables";
@@ -21,7 +21,32 @@ import type { WorkItemDetail } from "./useWorkItemDetail";
 
 type Side = "ai" | "human";
 
-const noop = () => {};
+/** A Merge button that asks whether to delete the branch before it merges. */
+function ManualMerge({ onMerge }: { onMerge: (deleteBranch: boolean) => void }) {
+  const [confirming, setConfirming] = useState(false);
+  return (
+    <>
+      <div className="feedback-actions">
+        <button
+          type="button"
+          className="btn btn-sm btn-primary"
+          onClick={() => setConfirming(true)}
+        >
+          Merge
+        </button>
+      </div>
+      {confirming && (
+        <MergeConfirm
+          onMerge={(deleteBranch) => {
+            setConfirming(false);
+            onMerge(deleteBranch);
+          }}
+          onCancel={() => setConfirming(false)}
+        />
+      )}
+    </>
+  );
+}
 
 function Bubble({
   side,
@@ -152,7 +177,10 @@ function PrDetails({
   const pending = run?.prQueuedWrites?.length ?? 0;
   const open = chosen ?? pending > 0;
   const autoMergeFailed = run ? asksForManualMerge(run) : false;
-  const permissions = workItem.permissions ?? DEFAULT_WORK_ITEM_PERMISSIONS;
+  const permissions =
+    workItem.permissions ??
+    detail.repositories.find((r) => r.id === workItem.repositoryId)?.defaultWorkItemPermissions ??
+    DEFAULT_WORK_ITEM_PERMISSIONS;
   if (!hasPrDetails(workItem, detail, runId)) return null;
   return (
     <section ref={panelRef} className="wiv2-pr-details">
@@ -184,6 +212,11 @@ function PrDetails({
           {" · "}
           Merge: <strong>{permissionStateLabel(permissions.merge)}</strong>
         </p>
+        {run?.prAutoMerge === "Disarmed" && (
+          <p className="wiv2-pr-details-automerge-cancelled">
+            Auto-merge cancelled: Merge went back to Ask.
+          </p>
+        )}
         {run?.prAutoMerge === "Native" && run.prAutoMergeError && (
           <div className="wiv2-pr-details-automerge-failed" role="alert">
             <p>
@@ -195,14 +228,7 @@ function PrDetails({
         {autoMergeFailed && (
           <div className="wiv2-pr-details-automerge-failed" role="alert">
             <p>Merge was Allow, but ILD could not merge: {run?.prAutoMergeError}</p>
-            <FeedbackActions
-              actions=""
-              isVisible={() => false}
-              onApprove={noop}
-              onReject={noop}
-              onEdge={noop}
-              onMerge={detail.handleMerge}
-            />
+            <ManualMerge onMerge={detail.handleMerge} />
           </div>
         )}
       </div>
