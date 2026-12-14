@@ -313,6 +313,67 @@ public sealed class PrCommentsPermissionTests : IDisposable
     }
 
     [Fact]
+    public async Task A_write_queued_long_ago_is_not_asked_about_again_while_its_first_asking_is_recent()
+    {
+        Permission(RemoteWorkItemPermissionState.Ask);
+        var asking = new PrQueuedWrite("w1", PrQueuedWrite.Reply, "4049159495", "queued under allow", null, null,
+            DateTime.UtcNow.AddMinutes(-30), RequestId: PrQueuedWrite.RequestPending, AskingSince: DateTime.UtcNow);
+        await PrRunSeed.SetQueueAsync(_db, RunId, PrCommentQueueJson.Serialize([asking]));
+
+        await _requests.HoldQueuedPrWritesAsync("WI-1", Ct);
+
+        Assert.Equal(PrQueuedWrite.RequestPending, Assert.Single(Queue).RequestId);
+        Assert.Empty(await _store.ListAsync(new RequestQuery(Kind: RequestKinds.PrComment), Ct));
+    }
+
+    [Fact]
+    public async Task A_write_queued_under_allow_long_ago_is_asked_about_once_when_the_permission_turns_to_ask()
+    {
+        var old = new PrQueuedWrite("w1", PrQueuedWrite.Reply, "4049159495", "queued under allow", null, null, DateTime.UtcNow.AddMinutes(-30));
+        await PrRunSeed.SetQueueAsync(_db, RunId, PrCommentQueueJson.Serialize([old]));
+        Permission(RemoteWorkItemPermissionState.Ask);
+
+        await _requests.HoldQueuedPrWritesAsync("WI-1", Ct);
+        await _requests.HoldQueuedPrWritesAsync("WI-1", Ct);
+
+        var request = Assert.Single(await _store.ListAsync(new RequestQuery(Kind: RequestKinds.PrComment), Ct));
+        Assert.Equal((RequestStates.Pending, request.Id), (request.State, Assert.Single(Queue).RequestId));
+    }
+
+    [Fact]
+    public async Task Withdrawing_a_held_writes_request_removes_the_write_so_it_is_not_held_for_ever()
+    {
+        Permission(RemoteWorkItemPermissionState.Ask);
+        await ReplyAsync();
+        var request = await RequestOfAsync(Queue.Single());
+
+        var withdrawn = await _requests.WithdrawAsync(request.Id, RequesterKinds.Run, RunId, Ct);
+
+        Assert.Equal(RequestDecisionOutcome.Withdrawn, withdrawn.Outcome);
+        Assert.Null(Row);
+    }
+
+    [Fact]
+    public async Task An_approval_that_throws_leaves_no_write_held_by_the_stale_request()
+    {
+        Permission(RemoteWorkItemPermissionState.Ask);
+        await ReplyAsync();
+        var request = await RequestOfAsync(Queue.Single());
+        var runs = new Mock<ILoopRunStore>();
+        runs.Setup(r => r.GetByIdAsync(RunId)).ThrowsAsync(new InvalidOperationException("database down"));
+        runs.Setup(r => r.GetPrCommentQueueAsync(RunId)).Returns(() => _runs.GetPrCommentQueueAsync(RunId));
+        runs.Setup(r => r.TrySetPrCommentQueueAsync(RunId, It.IsAny<string?>(), It.IsAny<string?>())).Returns((Guid id, string? expected, string? json) => _runs.TrySetPrCommentQueueAsync(id, expected, json));
+        var failing = new RequestService(
+            _store, new RequestEvents(_store, new Mock<IWorkItemNotifier>().Object), _node.WorkItems.Object, new Mock<IIssueTracker>().Object,
+            new Mock<IGlobalVariableStore>().Object, new Mock<ILoopTemplateManager>().Object, runs.Object);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => failing.ApproveAsync(request.Id, TestActors.Human, Ct));
+
+        Assert.Equal(RequestStates.Stale, (await _store.GetAsync(request.Id, Ct))!.State);
+        Assert.Null(Row);
+    }
+
+    [Fact]
     public async Task A_failed_ask_leaves_no_write_behind()
     {
         Permission(RemoteWorkItemPermissionState.Ask);

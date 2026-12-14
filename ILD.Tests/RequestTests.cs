@@ -420,6 +420,86 @@ public sealed class RequestTests : IDisposable
         Assert.Equal(RequestStates.Pending, (await StoredAsync(parked.Asked.Id)).State);
     }
 
+    // ---- what is written, and who decided it ----
+
+    [Fact]
+    public async Task A_failure_message_longer_than_its_column_is_cut_so_the_request_does_not_stay_approved()
+    {
+        _tracker.Setup(t => t.CommentAsync(It.IsAny<Guid?>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new RemoteIssueCommentResult(false, null, new string('x', 5000)));
+        _manager.Setup(m => m.GetWorkItemAsync(Item)).ReturnsAsync(new WorkItemView { Id = Item, IssueUrl = "https://example.test/i/1" });
+        var created = (await AskAsync(RequestKinds.IssueComment, new RequestPayloads.IssueComment("https://example.test/i/1", "hi").ToJson(), RequesterKinds.Chat)).Request!;
+
+        await _service.ApproveAsync(created.Id, TestActors.Human, Ct);
+
+        var stored = await StoredAsync(created.Id);
+        Assert.Equal(RequestStates.Stale, stored.State);
+        Assert.Equal(Request.MaxFailureLength, stored.FailureMessage!.Length);
+    }
+
+    [Fact]
+    public async Task A_rejection_reason_and_an_outcome_longer_than_their_columns_are_cut()
+    {
+        var rejected = (await AskAsync(RequestKinds.IssueComment, "{}", RequesterKinds.Chat)).Request!;
+        var approved = (await AskAsync(RequestKinds.IssueComment, "{}", RequesterKinds.Chat, workItem: "WI-2")).Request!;
+        await _service.RejectAsync(rejected.Id, new string('r', 5000), TestActors.Human, Ct);
+        await _store.ClaimApprovalAsync(approved.Id, "tester", Ct);
+        await _store.RecordOutcomeAsync(approved.Id, new string('o', 5000), Ct);
+
+        Assert.Equal(Request.MaxReasonLength, (await StoredAsync(rejected.Id)).Reason!.Length);
+        Assert.Equal(Request.MaxOutcomeLength, (await StoredAsync(approved.Id)).Outcome!.Length);
+    }
+
+    [Fact]
+    public async Task A_request_given_back_as_stale_because_the_requester_asked_again_keeps_no_decider()
+    {
+        var first = (await AskAsync(RequestKinds.Merge, "{}", RequesterKinds.Chat, Guid.Parse("11111111-1111-1111-1111-111111111111"))).Request!;
+        await _store.ClaimApprovalAsync(first.Id, "tester", Ct);
+        await AskAsync(RequestKinds.Merge, "{}", RequesterKinds.Chat, first.RequesterId);
+
+        await _store.RevertToPendingAsync(first.Id, "CI has not finished.", Ct);
+
+        var stored = await StoredAsync(first.Id);
+        Assert.Equal((RequestStates.Stale, null, null), (stored.State, stored.DecidedBy, stored.DecidedByKind));
+    }
+
+    [Fact]
+    public async Task Of_two_people_approving_the_same_request_at_once_only_one_acts()
+    {
+        var created = await AskMergeAsync();
+        RequestDecision? second = null;
+        _manager.Setup(m => m.MergePullRequestAsync(It.IsAny<WorkItemActor>(), Item, true, "abc")).Returns(async () =>
+        {
+            second = await _service.ApproveAsync(created.Id, WorkItemActor.Human("grace"), Ct);
+            return new MergePullRequestResult(true, null, true, null);
+        });
+
+        var first = await _service.ApproveAsync(created.Id, TestActors.Human, Ct);
+
+        Assert.Equal(RequestDecisionOutcome.Approved, first.Outcome);
+        Assert.Equal(RequestDecisionOutcome.NotPending, second!.Outcome);
+        _manager.Verify(m => m.MergePullRequestAsync(It.IsAny<WorkItemActor>(), Item, true, "abc"), Times.Once);
+        Assert.Equal("tester", (await StoredAsync(created.Id)).DecidedBy);
+    }
+
+    [Fact]
+    public async Task Pr_comment_and_merge_requests_go_stale_when_their_run_ends_and_not_when_another_one_does()
+    {
+        var run = Guid.NewGuid();
+        var comment = (await AskAsync(RequestKinds.PrComment, new RequestPayloads.PrComment(run, "w1", PrQueuedWrite.Reply, "1", "x").ToJson(), RequesterKinds.Run, run)).Request!;
+        var merge = await AskMergeAsync();
+        var services = new ServiceCollection().AddSingleton<IRequestEvents>(_events).BuildServiceProvider();
+        var feed = new WorkItemChangeFeed();
+        var recorder = new RequestChangeRecorder(feed, services.GetRequiredService<IServiceScopeFactory>());
+        await recorder.StartAsync(Ct);
+
+        await feed.PublishAsync(new WorkItemChange(Item, Guid.NewGuid(), WorkItemChangeKind.Completed));
+        Assert.Equal(RequestStates.Pending, (await StoredAsync(comment.Id)).State);
+        await feed.PublishAsync(new WorkItemChange(Item, run, WorkItemChangeKind.Failed, "boom"));
+
+        Assert.Equal((RequestStates.Stale, RequestStates.Stale), ((await StoredAsync(comment.Id)).State, (await StoredAsync(merge.Id)).State));
+    }
+
     // ---- merge ----
 
     private async Task<Request> AskMergeAsync(string head = "abc")
