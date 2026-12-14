@@ -375,6 +375,19 @@ public class PRNodeExecutorTests
     }
 
     [Fact]
+    public async Task A_visit_whose_PR_state_cannot_be_read_arms_nothing_and_still_waits()
+    {
+        var (b, runs) = AutoMergeNode(RemoteWorkItemPermissionState.Allow, r =>
+            r.Setup(x => x.GetPullRequestStatusAsync(It.IsAny<string>(), "42")).ThrowsAsync(new HttpRequestException("the provider is down")));
+        b.Run.PrUrl = "https://example.com/o/r/pull/42";
+
+        var outcomes = await b.RunAsync();
+
+        Assert.Equal(HumanFeedbackReasons.PrAwaitingMerge, outcomes.OfType<NodeOutcome.WaitingAction>().Single().Reason);
+        runs.Verify(s => s.TrySetPrAutoMergeAsync(It.IsAny<Guid>(), It.IsAny<PrAutoMerge?>(), It.IsAny<PrAutoMerge>(), It.IsAny<string?>()), Times.Never);
+    }
+
+    [Fact]
     public async Task Revisiting_the_PR_node_of_a_Merge_Allow_item_leaves_its_auto_merge_state_alone()
     {
         var (b, runs) = AutoMergeNode(RemoteWorkItemPermissionState.Allow, r =>

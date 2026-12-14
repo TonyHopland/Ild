@@ -351,7 +351,11 @@ public sealed class PRNodeExecutor : INodeExecutor
                 open = RemotePrUrl.ExtractPrNumber(prUrl) is { Length: > 0 } number
                     && await remote.GetPullRequestStatusAsync(repo.CloneUrl, number) == RemotePrStatus.Open;
             }
-            catch (Exception ex) { sp.GetService<ILogger<PRNodeExecutor>>()?.LogWarning(ex, "Could not read the state of {PrUrl}; auto-merge is not armed", prUrl); open = false; }
+            catch (Exception ex) when (!ctx.CancellationToken.IsCancellationRequested)
+            {
+                sp.GetService<ILogger<PRNodeExecutor>>()?.LogWarning(ex, "Could not read the state of {PrUrl}; auto-merge is not armed", prUrl);
+                open = false;
+            }
             if (open)
                 await PrAutoMergeArming.ArmAsync(remote, sp.GetService<ILoopRunStore>(), sp.GetService<ILogger<PRNodeExecutor>>(), ctx.Run.Id, ctx.Run.PrAutoMerge, repo.CloneUrl, prUrl!);
         }
