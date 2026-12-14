@@ -233,6 +233,22 @@ public sealed class RequestKindsTests : IDisposable
     }
 
     [Fact]
+    public async Task Changing_a_global_variable_at_once_keeps_who_changed_it_and_why_as_an_approved_request_that_is_not_pending()
+    {
+        await SeedVariableAsync("review_rules", "old");
+
+        await GlobalVariables().ChangeAsync(new AgentGlobalVariableRequest { Name = "review_rules", Value = "now", Rationale = "the tone was off" }, _grant, Ct);
+
+        var kept = Assert.Single(await _store.ListAsync(new RequestQuery(Kind: RequestKinds.GlobalVariable), Ct));
+        Assert.Equal((RequestStates.Approved, RequesterKinds.Grant, _grant.GrantId), (kept.State, kept.RequesterKind, kept.RequesterId));
+        Assert.Equal("Changed directly (Allow)", kept.Outcome);
+        Assert.True(DirectChange.IsDirect(kept.Outcome));
+        Assert.Equal("the tone was off", RequestPayloads.GlobalVariable.Read(kept.Payload).Rationale);
+        Assert.Empty(await _store.ListAsync(new RequestQuery(State: RequestStates.Pending), Ct));
+        _notifier.Verify(n => n.RequestCreatedAsync(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string?>()), Times.Never);
+    }
+
+    [Fact]
     public async Task Changing_a_global_variable_at_once_keeps_the_rules_of_asking_and_writes_nothing_when_one_is_broken()
     {
         await SeedVariableAsync("review_rules", "old");
@@ -411,6 +427,26 @@ public sealed class RequestKindsTests : IDisposable
 
         Assert.Equal((LoopTemplateRequestOutcome.Changed, template.Id, 4), (result.Outcome, result.TemplateId, result.Version));
         _notifier.Verify(n => n.RequestDecidedAsync(pending.Id, RequestKinds.LoopTemplate, It.IsAny<string?>(), RequestStates.Stale), Times.Once);
+    }
+
+    [Fact]
+    public async Task Changing_a_loop_template_at_once_keeps_who_saved_it_and_why_as_an_approved_request_that_is_not_pending()
+    {
+        var template = Template();
+        var service = LoopTemplates(template, 3);
+        _templates.Setup(t => t.SaveRequestAsync(It.IsAny<Request>()))
+            .ReturnsAsync(new LoopTemplateVersionSave(LoopTemplateVersionSaveOutcome.Saved, 4, null, []));
+
+        await service.ChangeAsync(TemplateAsk(3), _grant, Ct);
+
+        var kept = Assert.Single(await _store.ListAsync(new RequestQuery(Kind: RequestKinds.LoopTemplate), Ct));
+        Assert.Equal((RequestStates.Approved, RequesterKinds.Grant, _grant.GrantId), (kept.State, kept.RequesterKind, kept.RequesterId));
+        Assert.Equal("version 4, changed directly (Allow)", kept.Outcome);
+        Assert.Equal((4, false), LoopTemplateOutcome.Parse(kept.Outcome));
+        Assert.True(DirectChange.IsDirect(kept.Outcome));
+        Assert.False(DirectChange.IsDirect(LoopTemplateOutcome.Format(4, editedBeforeSave: true)));
+        Assert.Equal(TemplateAsk(3).Rationale, RequestPayloads.LoopTemplate.Read(kept.Payload).Rationale);
+        Assert.Empty(await _store.ListAsync(new RequestQuery(State: RequestStates.Pending), Ct));
     }
 
     [Fact]

@@ -604,7 +604,7 @@ export default function Taskboard() {
           onClose={() => void navigate("/taskboard")}
           onSave={handleWorkItemUpdate}
           onDelete={handleDeleted}
-          revealGlobalProposalId={searchParams.get("globalProposal")}
+          revealGlobalProposalId={searchParams.get("globalRequest")}
           schedulerPaused={schedulerPaused}
         />
       )}

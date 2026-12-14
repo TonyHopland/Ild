@@ -317,7 +317,7 @@ public sealed class PRNodeExecutor : INodeExecutor
             // outcome fails the node. Which of the two merges is recorded on the
             // run, so ILD never races the provider's own merge; and an ILD
             // attempt that fails leaves the run parked here for a human to merge.
-            if (wi.Permissions?.Merge == RemoteWorkItemPermissionState.Allow)
+            if (wi.Permissions?.Merge == RemoteWorkItemPermissionState.Allow && await MergeStillAllowedAsync(ctx, sp, workItems))
                 await PrAutoMergeArming.ArmAsync(remote, sp.GetService<ILoopRunStore>(), sp.GetService<ILogger<PRNodeExecutor>>(), ctx.Run.Id, null, repo.CloneUrl, prUrl);
         }
         else if (await HasQueuedWritesAsync(ctx, sp))
@@ -357,7 +357,7 @@ public sealed class PRNodeExecutor : INodeExecutor
                 sp.GetService<ILogger<PRNodeExecutor>>()?.LogWarning(ex, "Could not read the state of {PrUrl}; auto-merge is not armed", prUrl);
                 open = false;
             }
-            if (open)
+            if (open && await MergeStillAllowedAsync(ctx, sp, workItems))
                 await PrAutoMergeArming.ArmAsync(remote, sp.GetService<ILoopRunStore>(), sp.GetService<ILogger<PRNodeExecutor>>(), ctx.Run.Id, ctx.Run.PrAutoMerge, repo.CloneUrl, prUrl!);
         }
 
@@ -392,6 +392,24 @@ public sealed class PRNodeExecutor : INodeExecutor
             Retries++;
             _waited += delay;
             return delay;
+        }
+    }
+
+    /// <summary>
+    /// Whether Merge is still Allow, read again immediately before arming: a person who switched it to Ask while the push or the
+    /// status read ran has nothing armed yet for the disarm to find, so the value read at the start of the node cannot be trusted.
+    /// </summary>
+    private static async Task<bool> MergeStillAllowedAsync(NodeExecutionContext ctx, IServiceProvider sp, IWorkItemManager workItems)
+    {
+        try
+        {
+            return (await workItems.GetWorkItemAsync(ctx.Run.WorkItemId))?.Permissions?.Merge == RemoteWorkItemPermissionState.Allow;
+        }
+        // The server failing or timing out: the pull request is open already, so the node parks and auto-merge is not armed.
+        catch (Exception ex) when (ex is HttpRequestException || (ex is TaskCanceledException && !ctx.CancellationToken.IsCancellationRequested))
+        {
+            sp.GetService<ILogger<PRNodeExecutor>>()?.LogWarning(ex, "Could not read the Merge permission of {WorkItemId}; auto-merge is not armed", ctx.Run.WorkItemId);
+            return false;
         }
     }
 

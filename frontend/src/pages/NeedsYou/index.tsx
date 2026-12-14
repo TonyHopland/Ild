@@ -50,7 +50,8 @@ export default function NeedsYou() {
   const [repositoriesLoaded, setRepositoriesLoaded] = useState(false);
   const [repositoriesFailed, setRepositoriesFailed] = useState(false);
   const [repositoryId, setRepositoryId] = useState(ALL);
-  // A refused decision leaves the list as the request does; what the server said stays here until dismissed.
+  // A refusal that took the request off the list (it was decided or went stale first) stays here until dismissed.
+  // One that left the request pending is shown on its card and is not kept.
   const [refusals, setRefusals] = useState<Record<string, string>>({});
   const listed = new Set(
     (Array.isArray(entries) ? entries : []).flatMap((e) =>
@@ -136,10 +137,16 @@ export default function NeedsYou() {
                   loaded: repositoriesLoaded,
                   failed: repositoriesFailed,
                 }}
-                onSettled={(refusal) => {
-                  if (!refusal) return;
+                onSettled={(refusal, decided, stillPending) => {
+                  const id = entry.request.id;
+                  if (decided || !refusal || stillPending) {
+                    setRefusals((prev) =>
+                      Object.fromEntries(Object.entries(prev).filter(([k]) => k !== id)),
+                    );
+                    return;
+                  }
                   const text = `${requestKindLabel(entry.request.kind)}: ${refusal}`;
-                  setRefusals((prev) => ({ ...prev, [entry.request.id]: text }));
+                  setRefusals((prev) => ({ ...prev, [id]: text }));
                 }}
               />
             ) : (

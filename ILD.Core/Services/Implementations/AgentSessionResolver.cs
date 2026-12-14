@@ -90,13 +90,13 @@ public sealed class AgentSessionResolver : IAgentSessionResolver
             "A request needs the requesting session. Only an agent launched for a run or a chat, or an external-agent grant, has one.");
     }
 
-    public async Task<RequestStamp> StampAsync(AgentRequester proposer)
+    public async Task<RequestStamp> StampAsync(AgentRequester requester)
         => new(
-            proposer.RunId,
-            proposer.ChatSessionId,
-            proposer.GrantId,
-            proposer.RunId is { } runId ? await _runs.GetRunningNodeIdAsync(runId) : null,
-            proposer.ChatSessionId is { } chatSessionId ? await ChatReplySequenceAsync(chatSessionId) : null);
+            requester.RunId,
+            requester.ChatSessionId,
+            requester.GrantId,
+            requester.RunId is { } runId ? await _runs.GetRunningNodeIdAsync(runId) : null,
+            requester.ChatSessionId is { } chatSessionId ? await ChatReplySequenceAsync(chatSessionId) : null);
 
     public Task<bool> RunExistsAsync(Guid runId) => _db.LoopRuns.AsNoTracking().AnyAsync(r => r.Id == runId);
 

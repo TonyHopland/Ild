@@ -415,8 +415,8 @@ describe("reviewing a loop template proposal in the Loop Editor", () => {
   });
 });
 
-describe("pending proposals in the template list", () => {
-  test("a template shows a live count of its pending proposals, and the open one lists them with their source", async () => {
+describe("pending requests in the template list", () => {
+  test("a template shows a live count of its pending requests, and the open one lists them with their source", async () => {
     server.templates = [devLoop, docsLoop];
     server.listed = [
       proposalView(),

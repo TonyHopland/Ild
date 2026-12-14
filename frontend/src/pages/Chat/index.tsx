@@ -23,7 +23,7 @@ const chatPath = (chatSessionId: string) => `${ROUTES.CHAT}/${chatSessionId}`;
 /**
  * Chat full screen, laid out like an inbox: the chat list beside the open chat, or
  * beside the user's chat schedules. The chat is the one in the URL, scrolled to the
- * global variable suggestion its `globalProposal` parameter names. A message sent
+ * global variable suggestion its `globalRequest` parameter names. A message sent
  * from here carries no Chat Context (ADR-0011): nothing is open beside it for the
  * agent to see.
  */
@@ -119,7 +119,7 @@ export default function Chat({ view = "chat" }: { view?: "chat" | "schedules" })
         </NavLink>
       }
       scheduleMarks
-      revealGlobalProposalId={schedules ? null : searchParams.get("globalProposal")}
+      revealGlobalProposalId={schedules ? null : searchParams.get("globalRequest")}
     >
       {({ title, permissions, error, sidebar, content }) => (
         <div className={`chat-page${isMobile && listShown ? " chat-page--list" : ""}`}>

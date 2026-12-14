@@ -144,7 +144,7 @@ describe("a pending request", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Approve" }));
 
-    await waitFor(() => expect(onSettled).toHaveBeenCalledWith(null, true));
+    await waitFor(() => expect(onSettled).toHaveBeenCalledWith(null, true, false));
     expect(approve).toHaveBeenCalledWith("r-1");
   });
 
@@ -160,7 +160,7 @@ describe("a pending request", () => {
     });
     fireEvent.click(within(confirm).getByRole("button", { name: "Reject" }));
 
-    await waitFor(() => expect(onSettled).toHaveBeenCalledWith(null, true));
+    await waitFor(() => expect(onSettled).toHaveBeenCalledWith(null, true, false));
     expect(reject).toHaveBeenCalledWith("r-1", "Not now");
   });
 
@@ -168,6 +168,7 @@ describe("a pending request", () => {
     vi.spyOn(requestService, "approve").mockRejectedValue({
       status: 409,
       message: "Not done yet: the checks have not passed.",
+      details: { request: { state: "pending" } },
     });
     const onSettled = renderCard(
       makeRequest({ kind: "merge", payload: { prUrl: "https://x/pr/1" } }),
@@ -178,7 +179,11 @@ describe("a pending request", () => {
     expect((await screen.findByRole("alert")).textContent).toBe(
       "Not done yet: the checks have not passed.",
     );
-    expect(onSettled).toHaveBeenCalledWith("Not done yet: the checks have not passed.", false);
+    expect(onSettled).toHaveBeenCalledWith(
+      "Not done yet: the checks have not passed.",
+      false,
+      true,
+    );
     expect(buttons()).toEqual(["Approve", "Reject"]);
   });
 });
@@ -441,6 +446,43 @@ describe("what each kind puts in the card", () => {
     cleanup();
     renderCard(loopTemplate(true));
     expect(card().textContent).toContain("Saved as version 4, with edits made in the Loop Editor.");
+  });
+
+  test("a global variable changed directly under Allow says no one approved it", () => {
+    renderCard(
+      makeRequest({
+        kind: "globalVariable",
+        workItemId: null,
+        state: "approved",
+        decidedBy: null,
+        outcome: "Changed directly (Allow)",
+        changedDirectly: true,
+        payload: { name: "STYLE", value: "x", rationale: "The tone was off." },
+      }),
+    );
+
+    expect(card().textContent).toContain("Changed directly, under Allow: no one approved it.");
+    expect(card().textContent).not.toContain("Approved by");
+  });
+
+  test("a loop template changed directly under Allow says so and which version it became", () => {
+    renderCard(
+      makeRequest({
+        kind: "loopTemplate",
+        workItemId: null,
+        state: "approved",
+        decidedBy: null,
+        outcome: "version 4, changed directly (Allow)",
+        changedDirectly: true,
+        payload: { loopTemplateId: "t-1", baseVersion: 3, rationale: "Faster." },
+        details: { templateName: "Default", templateExists: true, appliedVersion: 4 },
+      }),
+    );
+
+    expect(card().textContent).toContain("Changed directly, under Allow: no one approved it.");
+    expect(card().textContent).toContain("Saved as version 4.");
+    expect(card().textContent).not.toContain("as is");
+    expect(card().textContent).not.toContain("Approved by");
   });
 
   test("a kind without a view of its own still shows its plain fields", () => {

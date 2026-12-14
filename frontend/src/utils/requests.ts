@@ -36,7 +36,7 @@ export interface RequesterName {
 export function requesterOf(request: AiRequest): RequesterName {
   const { requester } = request;
   const link =
-    request.kind === "globalVariable" ? `?globalProposal=${encodeURIComponent(request.id)}` : "";
+    request.kind === "globalVariable" ? `?globalRequest=${encodeURIComponent(request.id)}` : "";
   switch (requester.kind) {
     case "run":
       return requester.workItemId

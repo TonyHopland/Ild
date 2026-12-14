@@ -169,3 +169,12 @@ public static class RequestTargets
     /// <summary>One per queued write, so the writes of a run do not replace each other's requests.</summary>
     public static string PrComment(Guid runId, string writeId) => $"{RequestKinds.PrComment}:{runId}:{writeId}";
 }
+
+/// <summary>How a change an actor's Allow let it make without asking is recorded: an approved request that no one approved.</summary>
+public static class DirectChange
+{
+    /// <summary>What every direct change's outcome ends with.</summary>
+    public const string Marker = "changed directly (Allow)";
+
+    public static bool IsDirect(string? outcome) => outcome?.EndsWith(Marker, StringComparison.OrdinalIgnoreCase) == true;
+}

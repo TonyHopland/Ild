@@ -725,7 +725,7 @@ public sealed partial class LoopEngine : ILoopEngine
                 "The question this answered is no longer open.");
             await events.StaleAsync(
                 RequestKinds.OpenPr, run.WorkItemId,
-                r => r.RequesterId == run.Id && (runNodeId is not { } visit || r.RunNodeId == visit),
+                r => r.RequesterId == run.Id && (runNodeId is not { } visit || r.RunNodeId == visit || r.RunNodeId is null),
                 "The run left the question this asked.");
         }
         catch (Exception ex)

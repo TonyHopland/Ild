@@ -10,7 +10,7 @@ import type { SignalREventName } from "../types/signalr";
  * often the descriptor itself is rebuilt. `empty` is shown before the first read
  * and after a read that fails.
  */
-export interface ProposalCountKind<T> {
+export interface RequestCountKind<T> {
   key: string;
   read: () => Promise<T>;
   empty: T;
@@ -37,7 +37,7 @@ interface Reader {
  * that fails shows the kind's empty value rather than an old count. It listens
  * on the app's shared work-item hub.
  */
-export function usePendingProposalCount<T>(kind: ProposalCountKind<T>): T {
+export function usePendingRequestCount<T>(kind: RequestCountKind<T>): T {
   const { key } = kind;
   // A kind written inline has a new array every render; the events it names are what matters.
   const hintNames = kind.hints.join(",");

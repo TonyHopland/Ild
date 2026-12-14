@@ -12,9 +12,10 @@ interface RequestDecisionProps {
    * Called once an approve or reject has settled, whatever its outcome, so the
    * owner re-reads; with the server's reason when it was refused because the
    * request had been decided or gone stale first, or its gate was not met, and
-   * whether the decision landed.
+   * whether the decision landed, and whether a refusal left the request pending (the server
+   * sends the request as it now is with a refusal).
    */
-  onSettled: (refusal: string | null, decided: boolean) => void;
+  onSettled: (refusal: string | null, decided: boolean, stillPending: boolean) => void;
   /** What the approve button says. */
   approveLabel?: string;
   /** More actions, after Approve and Reject unless placed first. */
@@ -41,6 +42,14 @@ function failureMessage(err: unknown): string | null {
 
 function refusalOf(err: unknown): string | null {
   return isRefusal(err) ? (err as Partial<ApiError>).message || "It was already decided." : null;
+}
+
+/** Whether a refusal left the request pending, so it can be decided again. */
+function leftPending(err: unknown): boolean {
+  const body = (err as Partial<ApiError> | null)?.details as
+    | { request?: { state?: string } }
+    | undefined;
+  return isRefusal(err) && body?.request?.state === "pending";
 }
 
 /**
@@ -86,16 +95,18 @@ export default function RequestDecision({
     setApproveError(null);
     let refusal: string | null = null;
     let decided = false;
+    let stillPending = false;
     try {
       await approve();
       decided = true;
     } catch (err) {
       refusal = refusalOf(err);
+      stillPending = leftPending(err);
       if (mountedRef.current) setApproveError(failureMessage(err));
     }
     // The owner is told even when the card is gone, as a decision that takes the request off its list does.
     if (mountedRef.current) setApproveBusy(false);
-    onSettled(refusal, decided);
+    onSettled(refusal, decided, stillPending);
   };
 
   const handleReject = async () => {
@@ -104,15 +115,17 @@ export default function RequestDecision({
     const reason = reasonDraft.trim();
     let refusal: string | null = null;
     let decided = false;
+    let stillPending = false;
     try {
       await reject(reason || undefined);
       decided = true;
     } catch (err) {
       refusal = refusalOf(err);
+      stillPending = leftPending(err);
       if (mountedRef.current) setRejectError(failureMessage(err));
     }
     if (mountedRef.current) setRejectBusy(false);
-    onSettled(refusal, decided);
+    onSettled(refusal, decided, stillPending);
   };
 
   return (

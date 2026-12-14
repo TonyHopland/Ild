@@ -65,13 +65,13 @@ public class LoopEngineOpenPrAskTests
         Assert.Null(run.ExternalActionEdgeName);
     }
 
-    private static async Task<Request> AskedAtAsync(LoopEngineHarness h)
+    private static async Task<Request> AskedAtAsync(LoopEngineHarness h, bool recordVisit = true)
     {
         var visit = h.ReloadRunNodes().Single(rn => rn.Status == LoopRunNodeStatus.WaitingHuman);
         var service = ServiceOver(h, new Mock<IWorkItemManager>());
         return (await service.CreateAsync(new NewRequest(
             RequestKinds.OpenPr, h.WorkItemId, $"{RequestKinds.OpenPr}:{h.WorkItemId}", new RequestPayloads.OpenPr(h.RunId, "b", "main", "t", "d").ToJson(), null,
-            RequesterKinds.Run, h.RunId, null, RunNodeId: visit.Id), TestContext.Current.CancellationToken)).Request!;
+            RequesterKinds.Run, h.RunId, null, RunNodeId: recordVisit ? visit.Id : null), TestContext.Current.CancellationToken)).Request!;
     }
 
     private static RequestService ServiceOver(LoopEngineHarness h, Mock<IWorkItemManager> manager)
@@ -99,6 +99,19 @@ public class LoopEngineOpenPrAskTests
     {
         using var h = await ParkedOnTheAskAsync();
         var asked = await AskedAtAsync(h);
+        var visit = h.ReloadRunNodes().Single();
+
+        await h.Engine.DeliverHumanFeedbackAsync(h.RunId, visit.Id, NodeSignal.Success("go"), "go", null, null);
+        await h.WaitUntilIdleAsync();
+
+        Assert.Equal(RequestStates.Stale, await StateOfAsync(h, asked.Id));
+    }
+
+    [Fact]
+    public async Task An_answer_given_to_the_ask_makes_a_request_with_no_visit_id_stale_too()
+    {
+        using var h = await ParkedOnTheAskAsync();
+        var asked = await AskedAtAsync(h, recordVisit: false);
         var visit = h.ReloadRunNodes().Single();
 
         await h.Engine.DeliverHumanFeedbackAsync(h.RunId, visit.Id, NodeSignal.Success("go"), "go", null, null);

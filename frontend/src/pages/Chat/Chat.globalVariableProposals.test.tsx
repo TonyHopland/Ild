@@ -240,7 +240,7 @@ describe("global variable suggestions in a chat", () => {
       scrolled.push(this);
     });
     try {
-      renderChat(`/chat/s1?globalProposal=${target.id}`);
+      renderChat(`/chat/s1?globalRequest=${target.id}`);
 
       const rationale = await screen.findByText("The linked suggestion", { exact: false });
       await waitFor(() =>

@@ -150,7 +150,12 @@ describe("a merge request on the Needs you page", () => {
       call.path === "/api/v1/requests"
         ? reply(200, [merge])
         : call.path === "/api/v1/workitems/page"
-          ? reply(200, { items: [parkedItem("wi-1", "repo-1")], total: 1 })
+          ? reply(200, {
+              items: [
+                { ...parkedItem("wi-1", "repo-1"), humanFeedbackReason: "PR Awaiting Merge" },
+              ],
+              total: 1,
+            })
           : reply(200, []),
     );
     render(
@@ -203,6 +208,45 @@ describe("a merge request on the Needs you page", () => {
     );
     expect(screen.getAllByRole("alert")).toHaveLength(1);
     fireEvent.click(within(notice).getByRole("button", { name: "Dismiss" }));
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  test("a refusal that left the request pending is not shown again once a later approval goes through", async () => {
+    const hub = fakeHub();
+    routeEveryHub(signalRHook, hub);
+    let pending = [merge];
+    let approvals = 0;
+    stubFetch((call) => {
+      if (call.path === "/api/v1/requests/m/approve") {
+        approvals += 1;
+        if (approvals === 1)
+          return reply(409, {
+            error: "Not done yet: CI is still running.",
+            request: { ...merge, state: "pending" },
+          });
+        pending = [];
+        return reply(200, { ...merge, state: "approved" });
+      }
+      return call.path === "/api/v1/requests"
+        ? reply(200, pending)
+        : call.path === "/api/v1/workitems/page"
+          ? reply(200, { items: [], total: 0 })
+          : reply(200, []);
+    });
+    render(
+      <MemoryRouter>
+        <NeedsYou />
+      </MemoryRouter>,
+      { wrapper: WorkItemHubProvider },
+    );
+
+    fireEvent.click(await screen.findByRole("button", { name: "Approve" }));
+    expect((await screen.findByRole("alert")).textContent).toContain("CI is still running");
+    fireEvent.click(screen.getByRole("button", { name: "Approve" }));
+    await waitFor(() => expect(pending).toEqual([]));
+    await hub.emit("RequestDecided", {});
+    await waitFor(() => expect(screen.queryAllByTestId("request-card")).toHaveLength(0));
+
     expect(screen.queryByRole("alert")).toBeNull();
   });
 });

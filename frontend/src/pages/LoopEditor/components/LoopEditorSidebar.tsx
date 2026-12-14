@@ -160,9 +160,9 @@ export function LoopEditorSidebar({
                   {template.name}
                   {template.isArchived && <span className="archived-badge">Archived</span>}
                   {(pendingProposalCounts[template.id] ?? 0) > 0 && (
-                    <span className="proposal-count-badge" title="Pending proposals">
+                    <span className="proposal-count-badge" title="Pending requests">
                       {pendingProposalCounts[template.id]}
-                      <span className="proposal-count-badge-label"> pending proposals</span>
+                      <span className="proposal-count-badge-label"> pending requests</span>
                     </span>
                   )}
                 </div>
@@ -255,7 +255,7 @@ export function LoopEditorSidebar({
 }
 
 /**
- * The open template's pending proposals, each with where it came from; the one
+ * The open template's pending requests, each with where it came from; the one
  * under review is on the banner instead.
  */
 function PendingProposals({
@@ -275,8 +275,8 @@ function PendingProposals({
   );
   if (listed.length === 0) return null;
   return (
-    <section className="loop-proposals" aria-label="Pending proposals">
-      <h3 className="loop-proposals-title">Pending proposals</h3>
+    <section className="loop-proposals" aria-label="Pending requests">
+      <h3 className="loop-proposals-title">Pending requests</h3>
       {listed.map((request) => (
         <RequestCard
           key={request.id}

@@ -14,9 +14,9 @@ interface RequestCardProps {
   /**
    * Called once an approve or reject has settled, whatever its outcome, for an owner that re-reads;
    * with the server's reason when it was refused (decided or gone stale first, or not doable yet)
-   * and whether the decision landed.
+   * and whether the decision landed, and whether a refusal left the request pending.
    */
-  onSettled?: (refusal: string | null, decided: boolean) => void;
+  onSettled?: (refusal: string | null, decided: boolean, stillPending: boolean) => void;
   /**
    * Whether a pending request can still be decided here; false shows it without buttons, as for a
    * suggested answer to a question the run has since left, which could only be refused.
@@ -54,6 +54,19 @@ function FinalState({ request, outcome }: { request: AiRequest; outcome?: React.
   const who = request.decidedBy?.name;
   switch (displayStateOf(request)) {
     case "approved":
+      if (request.changedDirectly)
+        return (
+          <p className="proposal-reason">
+            Changed directly, under Allow: no one approved it.
+            {request.decidedAt && (
+              <>
+                {" "}
+                <When at={request.decidedAt} />
+              </>
+            )}
+            {outcome && <> {outcome}</>}
+          </p>
+        );
       return (
         <p className="proposal-reason">
           Approved{who ? ` by ${who}` : ""}
@@ -166,9 +179,9 @@ export default function RequestCard({
         reject={(reason) => requestService.reject(request.id, reason)}
         approveLabel={slot.approveLabel}
         extraActions={slot.extraActions}
-        onSettled={(reason, decided) => {
+        onSettled={(reason, decided, stillPending) => {
           setRefusal(reason);
-          onSettled?.(reason, decided);
+          onSettled?.(reason, decided, stillPending);
         }}
       />
     </div>

@@ -18,19 +18,28 @@ public sealed class RequestAsker : IRequestAsker
     }
 
     public async Task<RequestCreateResult> AskAsync(
-        string kind, string? workItemId, string targetKey, string payload, string? snapshot, AgentRequester proposer, CancellationToken ct)
+        string kind, string? workItemId, string targetKey, string payload, string? snapshot, AgentRequester requester, CancellationToken ct)
+        => await _requests.CreateAsync(await StampedAsync(kind, workItemId, targetKey, payload, snapshot, requester), ct);
+
+    public async Task<Request> RecordApprovedAsync(
+        string kind, string? workItemId, string targetKey, string payload, string? snapshot, AgentRequester requester, string outcome, CancellationToken ct)
+        => await _requests.RecordApprovedAsync(await StampedAsync(kind, workItemId, targetKey, payload, snapshot, requester), outcome, ct);
+
+    /// <summary>The request as the requester's session makes it: where it asked from, and the work item a run's request with none is filed under.</summary>
+    private async Task<NewRequest> StampedAsync(
+        string kind, string? workItemId, string targetKey, string payload, string? snapshot, AgentRequester requester)
     {
-        var stamp = await _sessions.StampAsync(proposer);
-        var (requesterKind, requesterId) = RequesterOf(proposer);
-        if (workItemId is null && proposer.RunId is { } runId)
+        var stamp = await _sessions.StampAsync(requester);
+        var (requesterKind, requesterId) = RequesterOf(requester);
+        if (workItemId is null && requester.RunId is { } runId)
             workItemId = (await _runs.GetByIdAsync(runId))?.WorkItemId;
-        return await _requests.CreateAsync(new NewRequest(
+        return new NewRequest(
             kind, workItemId, targetKey, payload, snapshot, requesterKind, requesterId, $"{requesterKind} {requesterId}",
-            stamp.RunNodeId, stamp.ChatReplySequence), ct);
+            stamp.RunNodeId, stamp.ChatReplySequence);
     }
 
-    public static (string Kind, Guid Id) RequesterOf(AgentRequester proposer)
-        => proposer.RunId is { } run ? (RequesterKinds.Run, run)
-            : proposer.ChatSessionId is { } chat ? (RequesterKinds.Chat, chat)
-            : (RequesterKinds.Grant, proposer.GrantId!.Value);
+    public static (string Kind, Guid Id) RequesterOf(AgentRequester requester)
+        => requester.RunId is { } run ? (RequesterKinds.Run, run)
+            : requester.ChatSessionId is { } chat ? (RequesterKinds.Chat, chat)
+            : (RequesterKinds.Grant, requester.GrantId!.Value);
 }

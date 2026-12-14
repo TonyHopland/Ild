@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, test, vi } from "vite-plus/test";
 import { renderHook, act, waitFor } from "@testing-library/react";
 import { boardHint, useRequestList } from "./useRequestList";
-import { usePendingProposalCount, type ProposalCountKind } from "./usePendingProposalCount";
+import { usePendingRequestCount, type RequestCountKind } from "./usePendingRequestCount";
 import * as signalRHook from "./useSignalR";
 import { WorkItemHubProvider } from "./useWorkItemHub";
 import {
@@ -37,7 +37,7 @@ describe("passed inline, every render", () => {
 
     const { result, rerender } = renderHook(
       () =>
-        usePendingProposalCount({
+        usePendingRequestCount({
           key: "loop-template",
           read: () => read(),
           empty: {},
@@ -100,20 +100,20 @@ describe("another kind for the same target", () => {
     const hub = sharedHub();
     const readTemplates = vi.fn(async (): Promise<number> => 2);
     const readVariables = vi.fn(async (): Promise<number> => 5);
-    const templates: ProposalCountKind<number> = {
+    const templates: RequestCountKind<number> = {
       key: "loop-template",
       read: () => readTemplates(),
       empty: 0,
       hints: ["RequestCreated"],
     };
-    const variables: ProposalCountKind<number> = {
+    const variables: RequestCountKind<number> = {
       key: "global-variable",
       read: () => readVariables(),
       empty: 0,
       hints: ["RequestDecided"],
     };
 
-    const { result, rerender } = renderHook(({ kind }) => usePendingProposalCount(kind), {
+    const { result, rerender } = renderHook(({ kind }) => usePendingRequestCount(kind), {
       wrapper: WorkItemHubProvider,
       initialProps: { kind: templates },
     });
@@ -180,20 +180,20 @@ describe("another kind for the same target", () => {
     const readVariables = vi.fn(
       () => new Promise<number>((resolve) => (answerVariables = resolve)),
     );
-    const templates: ProposalCountKind<number> = {
+    const templates: RequestCountKind<number> = {
       key: "loop-template",
       read: () => readTemplates(),
       empty: 0,
       hints: ["RequestCreated"],
     };
-    const variables: ProposalCountKind<number> = {
+    const variables: RequestCountKind<number> = {
       key: "global-variable",
       read: () => readVariables(),
       empty: -1,
       hints: ["RequestDecided"],
     };
 
-    const { result, rerender } = renderHook(({ kind }) => usePendingProposalCount(kind), {
+    const { result, rerender } = renderHook(({ kind }) => usePendingRequestCount(kind), {
       wrapper: WorkItemHubProvider,
       initialProps: { kind: templates },
     });
@@ -220,20 +220,20 @@ describe("another kind for the same target", () => {
     const readVariables = vi.fn(
       () => new Promise<number>((resolve) => (answerVariables = resolve)),
     );
-    const templates: ProposalCountKind<number> = {
+    const templates: RequestCountKind<number> = {
       key: "loop-template",
       read: () => readTemplates(),
       empty: 0,
       hints: ["RequestCreated"],
     };
-    const variables: ProposalCountKind<number> = {
+    const variables: RequestCountKind<number> = {
       key: "global-variable",
       read: () => readVariables(),
       empty: -1,
       hints: ["RequestDecided"],
     };
 
-    const { result, rerender } = renderHook(({ kind }) => usePendingProposalCount(kind), {
+    const { result, rerender } = renderHook(({ kind }) => usePendingRequestCount(kind), {
       wrapper: WorkItemHubProvider,
       initialProps: { kind: templates },
     });
