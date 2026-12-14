@@ -71,6 +71,9 @@ public enum RequestDecisionOutcome
     /// <summary>Already decided, stale or withdrawn, or decided by someone else a moment earlier.</summary>
     NotPending,
 
+    /// <summary>The kind of request cannot be taken back: a run parked on it would be left with no ask.</summary>
+    CannotWithdraw,
+
     NotFound,
 
     /// <summary>The decider is not a person.</summary>

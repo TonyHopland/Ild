@@ -142,6 +142,8 @@ public static class PrCommentMarker
 /// queued it, and only that caller may replace or withdraw it. All of these are
 /// null on a queue written before they existed, which is therefore nobody's to
 /// change but a human's.
+/// <see cref="AskingSince"/> is when the write was marked <see cref="RequestPending"/>, which is not when it was queued: a write
+/// may wait minutes for the permission to turn to Ask.
 /// </summary>
 public record PrQueuedWrite(
     string Id,
@@ -157,7 +159,8 @@ public record PrQueuedWrite(
     Guid? QueuedByChatSessionId = null,
     string? ItemKind = null,
     Guid? RequestId = null,
-    Guid? QueuedByGrantId = null
+    Guid? QueuedByGrantId = null,
+    DateTime? AskingSince = null
 )
 {
     public const string Reply = "reply";

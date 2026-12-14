@@ -15,6 +15,8 @@ public sealed class RequestService : IRequestService
 {
     private const string LinkChanged = "The work item's linked issue changed, so the comment was not posted.";
     private const string Unexpected = "Doing what was asked failed unexpectedly. Nothing is known to have been done.";
+    private const string LeftTheAsk = "The run has left the question this was asked at, so nothing was sent.";
+    private const string WorkItemServerUnreachable = "The WorkItem server cannot be reached; nothing was changed. Try again.";
 
     private readonly IRequestStore _requests;
     private readonly IRequestEvents _events;
@@ -94,6 +96,7 @@ public sealed class RequestService : IRequestService
         catch
         {
             await _requests.RevertToStaleAsync(id, Unexpected, CancellationToken.None);
+            await ReleaseHeldPrCommentAsync(request);
             await _events.DecidedAsync((await _requests.GetAsync(id, CancellationToken.None))!);
             throw;
         }
@@ -103,7 +106,10 @@ public sealed class RequestService : IRequestService
         else if (applied.KeepPending)
             await _requests.RevertToPendingAsync(id, applied.Error, CancellationToken.None);
         else
+        {
             await _requests.RevertToStaleAsync(id, applied.Error, CancellationToken.None);
+            await ReleaseHeldPrCommentAsync(request);
+        }
 
         var after = (await _requests.GetAsync(id, CancellationToken.None))!;
         await _events.DecidedAsync(after);
@@ -124,27 +130,47 @@ public sealed class RequestService : IRequestService
             return await RefusedAsync(id, ct);
 
         var rejected = (await _requests.GetAsync(id, ct))!;
-        if (request.Kind == RequestKinds.OpenPr)
-            await RejectOpenPrAsync(request, rejected.Reason, decider);
-        else if (request.Kind == RequestKinds.PrComment)
-            await RemoveRejectedPrCommentAsync(request);
+        if (request.Kind == RequestKinds.OpenPr && await RejectOpenPrAsync(request, rejected.Reason, decider) is { } undelivered)
+        {
+            await _requests.ReopenRejectedAsync(id, undelivered, CancellationToken.None);
+            var reopened = (await _requests.GetAsync(id, CancellationToken.None))!;
+            await _events.DecidedAsync(reopened);
+            return new(reopened.State == RequestStates.Pending ? RequestDecisionOutcome.StillPending : RequestDecisionOutcome.Stale, reopened, undelivered);
+        }
+
+        await ReleaseHeldPrCommentAsync(request);
         await _events.DecidedAsync(rejected);
         return new(RequestDecisionOutcome.Rejected, rejected);
     }
 
+    /// <summary>
+    /// A write held for a request goes back to its finding, as a rejection does. A run parked on its ask to open a pull request
+    /// would be left with no request to answer, so that kind is not taken back: a person rejects it.
+    /// </summary>
     public async Task<RequestDecision> WithdrawAsync(Guid id, string requesterKind, Guid requesterId, CancellationToken ct)
     {
+        if (await _requests.GetAsync(id, ct) is { Kind: RequestKinds.OpenPr, State: RequestStates.Pending } openPr
+            && openPr.RequesterKind == requesterKind && openPr.RequesterId == requesterId)
+            return new(RequestDecisionOutcome.CannotWithdraw, openPr, "A request to open a pull request is answered by a person; it cannot be taken back.");
         if (await _requests.WithdrawAsync(id, requesterKind, requesterId, ct) == 0)
             return await RefusedAsync(id, ct);
         var withdrawn = (await _requests.GetAsync(id, ct))!;
+        await ReleaseHeldPrCommentAsync(withdrawn);
         await _events.DecidedAsync(withdrawn);
         return new(RequestDecisionOutcome.Withdrawn, withdrawn);
     }
 
+    /// <summary>The ask to open a pull request that the run is parked on at this visit, if it has one: nothing else answers it.</summary>
     public async Task<Request?> PendingOpenPrAsync(string workItemId, Guid runId, CancellationToken ct)
-        => (await _requests.ListAsync(
+    {
+        if (await _runs.GetByIdAsync(runId) is not { HumanFeedbackReason: HumanFeedbackReasons.OpenPrAwaitingApproval } run
+            || ParkedNode.WaitingVisitOf(run, await _runs.GetRunNodesAsync(runId)) is not { } visit)
+            return null;
+
+        return (await _requests.ListAsync(
                 new RequestQuery(workItemId, RequesterKinds.Run, runId, RequestStates.Pending, RequestKinds.OpenPr), ct))
-            .FirstOrDefault();
+            .FirstOrDefault(r => r.RunNodeId == visit.Id);
+    }
 
     private async Task<Applied> ApplyAsync(Request request, WorkItemActor decider, string? releasedBy)
         => request.Kind switch
@@ -175,14 +201,21 @@ public sealed class RequestService : IRequestService
         return posted.Ok ? new(null, posted.Url) : new(posted.Message ?? "The provider refused the comment.");
     }
 
+    /// <summary>Delivers the yes to the visit of the PR node that asked; once the run has left that ask, nothing is sent.</summary>
     private async Task<Applied> ContinueOpenPrAsync(Request request, WorkItemActor decider)
     {
+        if (request.WorkItemId is null || request.RunNodeId is not { } visit)
+            return new(LeftTheAsk);
         try
         {
-            return request.WorkItemId is not null
-                && await _workItems.SubmitHumanFeedbackInputAsync(request.WorkItemId, request.RequesterId, string.Empty, decider)
-                    ? new(null)
-                    : new("The work item no longer exists.");
+            return await _workItems.SubmitHumanFeedbackAnswerAsync(
+                    request.WorkItemId, request.RequesterId, visit, nameof(EdgeType.OnSuccess), string.Empty, decider)
+                ? new(null)
+                : new("The work item no longer exists.");
+        }
+        catch (HttpRequestException)
+        {
+            return new(WorkItemServerUnreachable, KeepPending: true);
         }
         catch (Exception ex) when (ex is HumanFeedbackRefusedException or RunClosedException)
         {
@@ -190,17 +223,26 @@ public sealed class RequestService : IRequestService
         }
     }
 
-    /// <summary>A no from a person leaves the run through on_rejected. A run that moved on has nothing to leave, so the request stays rejected.</summary>
-    private async Task RejectOpenPrAsync(Request request, string? reason, WorkItemActor decider)
+    /// <summary>
+    /// A no from a person leaves the run through on_rejected. A run that left the ask has nothing to leave, so the request
+    /// stays rejected. Answers why the no could not be delivered when the request is to be asked again; otherwise null.
+    /// </summary>
+    private async Task<string?> RejectOpenPrAsync(Request request, string? reason, WorkItemActor decider)
     {
-        if (request.WorkItemId is null) return;
+        if (request.WorkItemId is null || request.RunNodeId is not { } visit) return null;
         try
         {
-            await _workItems.RejectHumanFeedbackAsync(request.WorkItemId, request.RequesterId, reason, decider);
+            await _workItems.SubmitHumanFeedbackAnswerAsync(
+                request.WorkItemId, request.RequesterId, visit, nameof(EdgeType.OnFailure), reason ?? string.Empty, decider);
+            return null;
         }
         catch (Exception ex) when (ex is HumanFeedbackRefusedException or RunClosedException)
         {
-            // The run is not waiting on this ask any more.
+            return null;
+        }
+        catch (HttpRequestException)
+        {
+            return WorkItemServerUnreachable;
         }
     }
 
@@ -282,7 +324,7 @@ public sealed class RequestService : IRequestService
         }
         catch (HttpRequestException)
         {
-            return new("The WorkItem server cannot be reached; nothing was changed. Try again.", KeepPending: true);
+            return new(WorkItemServerUnreachable, KeepPending: true);
         }
         if (result.Outcome != WorkItemEditOutcome.Applied)
             return new(result.Error, KeepPending: result.Outcome == WorkItemEditOutcome.Refused);
@@ -375,7 +417,7 @@ public sealed class RequestService : IRequestService
         }
         catch (HttpRequestException)
         {
-            return new("The WorkItem server cannot be reached; nothing was changed. Try again.", KeepPending: true);
+            return new(WorkItemServerUnreachable, KeepPending: true);
         }
     }
 
@@ -398,9 +440,10 @@ public sealed class RequestService : IRequestService
             : new("The write is no longer queued, so there is nothing to release.");
     }
 
-    /// <summary>A no removes the write and puts its finding back, as dropping it does; the requester is told by the decision.</summary>
-    private async Task RemoveRejectedPrCommentAsync(Request request)
+    /// <summary>A request that will not be approved takes its write out of the queue and puts its finding back, as dropping it does; the requester is told by the decision.</summary>
+    private async Task ReleaseHeldPrCommentAsync(Request request)
     {
+        if (request.Kind != RequestKinds.PrComment) return;
         var payload = RequestPayloads.PrComment.Read(request.Payload);
         await _queue.RemoveAsync(payload.RunId, payload.WriteId, onlyHeldBy: request.Id);
     }
@@ -418,21 +461,22 @@ public sealed class RequestService : IRequestService
 
         // One step, so the drain cannot send a write between its being found unheld and its being held. A write beyond
         // the room is removed: nothing is sent unapproved, and the finding it answered comes back on the next review.
+        var askingSince = DateTime.UtcNow;
         var asking = new List<PrQueuedWrite>();
         var removed = new List<PrQueuedWrite>();
         await _queue.MutateAsync(run.Id, queued =>
         {
             asking.Clear();
             removed.Clear();
-            // A write left at RequestPending long after it was queued lost its request when the asking failed; it is asked about again.
-            var unheld = queued.Where(q => !q.IsHeld || (q.RequestId == PrQueuedWrite.RequestPending && q.QueuedAt < DateTime.UtcNow - AskingTakes)).ToList();
+            // A write left at RequestPending long after asking began lost its request when the asking failed; it is asked about again.
+            var unheld = queued.Where(q => !q.IsHeld || (q.RequestId == PrQueuedWrite.RequestPending && (q.AskingSince ?? q.QueuedAt) < DateTime.UtcNow - AskingTakes)).ToList();
             if (unheld.Count == 0)
                 return null;
             asking.AddRange(unheld.Take(room));
             removed.AddRange(unheld.Skip(room));
             return queued
                 .Where(q => !removed.Contains(q))
-                .Select(q => asking.Contains(q) ? q with { RequestId = PrQueuedWrite.RequestPending } : q)
+                .Select(q => asking.Contains(q) ? q with { RequestId = PrQueuedWrite.RequestPending, AskingSince = askingSince } : q)
                 .ToList();
         });
 

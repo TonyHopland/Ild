@@ -1657,13 +1657,13 @@ public class WorkItemManager : IWorkItemManager
     public Task<bool> SubmitHumanFeedbackEdgeAsync(string workItemId, Guid runId, string edgeName, string input, WorkItemActor? answeredBy = null)
         => DeliverHumanFeedbackAsync(workItemId, runId, HumanAnswer.Edge(edgeName, input), answeredBy: answeredBy);
 
-    public Task<bool> SubmitHumanFeedbackAnswerAsync(string workItemId, Guid runId, Guid runNodeId, string output, string input)
+    public Task<bool> SubmitHumanFeedbackAnswerAsync(string workItemId, Guid runId, Guid runNodeId, string output, string input, WorkItemActor? answeredBy = null)
         => DeliverHumanFeedbackAsync(workItemId, runId, output switch
         {
             nameof(EdgeType.OnSuccess) => HumanAnswer.Approval(input),
             nameof(EdgeType.OnFailure) => HumanAnswer.Rejection(input),
             _ => HumanAnswer.Edge(output, input),
-        }, runNodeId);
+        }, runNodeId, answeredBy);
 
     /// <summary>Why a chat or a grant is told no at the AI step limit: the stop is the operator's to answer (ADR-0018).</summary>
     public static string StepLimitReason(LoopRun run)
@@ -1975,7 +1975,7 @@ public class WorkItemManager : IWorkItemManager
         await _issueLinks.StaleCommentRequestsAsync(workItemId, null);
         if (_requestEvents is not null)
         {
-            foreach (var kind in new[] { RequestKinds.WorkItemEdit, RequestKinds.AnswerRun })
+            foreach (var kind in new[] { RequestKinds.WorkItemEdit, RequestKinds.AnswerRun, RequestKinds.PrComment, RequestKinds.Merge })
                 await _requestEvents.StaleAsync(kind, workItemId, _ => true, "The work item was deleted.");
         }
 

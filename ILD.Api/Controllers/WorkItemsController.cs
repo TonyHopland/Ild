@@ -694,11 +694,6 @@ public class WorkItemsController : ControllerBase
     }
 
     /// <summary>
-    /// The person signed in to the UI, as the actor of the changes they make. Null
-    /// for a session whose user can no longer be resolved, which is refused as
-    /// unauthorized: a change nobody can be named for is not made.
-    /// </summary>
-    /// <summary>
     /// A run parked on the ask to open its pull request has a request, which the Approve and Reject of the Action tab decide. Null when
     /// the run has none, so any other answer goes to the run as before.
     /// </summary>
@@ -716,6 +711,11 @@ public class WorkItemsController : ControllerBase
             : Conflict(new { error = decision.Error ?? "The request is no longer waiting for an answer." });
     }
 
+    /// <summary>
+    /// The person signed in to the UI, as the actor of the changes they make. Null
+    /// for a session whose user can no longer be resolved, which is refused as
+    /// unauthorized: a change nobody can be named for is not made.
+    /// </summary>
     private WorkItemActor? SignedInUser => User?.Identity?.Name is { Length: > 0 } name ? WorkItemActor.Human(name) : null;
 
     /// <summary>What the item may do without asking (ADR-0047). Only a person reads or sets it here; no agent route does.</summary>

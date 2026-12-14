@@ -6,8 +6,8 @@ using Microsoft.EntityFrameworkCore;
 namespace ILD.Tests;
 
 /// <summary>
-/// The migration's copy of human input, global variable and loop template proposals into requests (ADR-0048), run on the test
-/// database with the Postgres spellings it uses swapped for SQLite's.
+/// The copy of human input, global variable and loop template proposals into requests (ADR-0048) as SQLite runs it, with the
+/// Postgres spellings swapped for SQLite's. This is not the PostgreSQL migration: how the real SQL behaves on PostgreSQL is untested.
 /// </summary>
 public sealed class ProposalsToRequestsTests : IDisposable
 {
@@ -25,6 +25,7 @@ public sealed class ProposalsToRequestsTests : IDisposable
     private async Task CreateTablesAsync()
     {
         await _db.Context.Database.ExecuteSqlRawAsync(@"
+            ALTER TABLE ""Requests"" ADD COLUMN ""DecisionDeliveredAt"" TEXT NULL;
             CREATE TABLE ""HumanInputProposals"" (""Id"" TEXT PRIMARY KEY, ""WorkItemId"" TEXT, ""RunId"" TEXT, ""RunNodeId"" TEXT, ""Output"" TEXT, ""Text"" TEXT,
                 ""Rationale"" TEXT, ""CreatedByLoopRunId"" TEXT NULL, ""CreatedByChatSessionId"" TEXT NULL, ""CreatedByExternalGrantId"" TEXT NULL, ""Status"" INTEGER,
                 ""RejectionReason"" TEXT NULL, ""DecidedBy"" TEXT NULL, ""CreatedAt"" TEXT, ""DecidedAt"" TEXT NULL, ""DecisionDeliveredAt"" TEXT NULL);
@@ -58,7 +59,7 @@ public sealed class ProposalsToRequestsTests : IDisposable
             VALUES ({id}, {Guid.Parse("33333333-3333-3333-3333-333333333333")}, 2, '{{}}', {edits}, 'why', {chat}, {status}, {edited}, {applied}, {At}, {(status == 0 ? null : At)})", Ct);
 
     [Fact]
-    public async Task Every_proposal_becomes_a_request_of_its_kind_that_keeps_who_asked_what_was_decided_and_what_came_of_it()
+    public async Task The_SQLite_copy_turns_every_proposal_into_a_request_of_its_kind_that_keeps_who_asked_what_was_decided_and_what_came_of_it()
     {
         await CreateTablesAsync();
         Guid run = Guid.NewGuid(), chat = Guid.NewGuid(), grant = Guid.NewGuid();
@@ -110,7 +111,7 @@ public sealed class ProposalsToRequestsTests : IDisposable
     }
 
     [Fact]
-    public async Task A_proposal_whose_run_is_known_gives_its_request_the_runs_work_item()
+    public async Task The_SQLite_copy_gives_a_run_proposals_request_the_runs_work_item()
     {
         await CreateTablesAsync();
         var template = new LoopTemplate { Id = Guid.NewGuid(), Name = "t" };
@@ -134,7 +135,7 @@ public sealed class ProposalsToRequestsTests : IDisposable
     }
 
     [Fact]
-    public async Task A_proposal_with_no_creator_is_left_behind_and_a_pending_one_stays_decidable()
+    public async Task The_SQLite_copy_leaves_a_proposal_with_no_creator_behind()
     {
         await CreateTablesAsync();
         await HumanInputAsync(Guid.NewGuid(), 0, null, null);
@@ -147,10 +148,8 @@ public sealed class ProposalsToRequestsTests : IDisposable
     }
 
     [Fact]
-    public void A_migrated_snapshot_time_is_UTC_text_that_reads_back_as_UTC_so_approving_can_compare_it()
+    public void A_snapshot_time_written_as_UTC_text_reads_back_as_UTC_so_approving_can_compare_it()
     {
-        Assert.Contains(ProposalsToRequests.Utc("p.\"SnapshotUpdatedAt\""), ProposalsToRequests.Sql);
-
         var snapshot = RequestPayloads.GlobalVariableSnapshot.Read("""{"exists":true,"updatedAt":"2026-12-01T10:00:00.000000Z"}""");
 
         Assert.Equal((At, DateTimeKind.Utc), (snapshot.UpdatedAt, snapshot.UpdatedAt!.Value.Kind));

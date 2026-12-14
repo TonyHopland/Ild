@@ -83,7 +83,7 @@ public class PrLedgerConcurrencyTests
         Assert.NotNull(carried);
 
         // …the person drops the answer while that fetch is in flight…
-        Assert.True(await service.DropQueuedAsync(run.Id, queued.Id!));
+        Assert.True(await service.DropQueuedAsync(run.Id, queued.Id!, TestActors.Human));
 
         // …and only now does the tick write its snapshot from the copy it holds.
         carried!.PrSnapshot = "{\"state\":\"open\"}";
@@ -112,7 +112,7 @@ public class PrLedgerConcurrencyTests
         var moved = PrCommentLedgerJson.TryParse(current)! with { Head = Head, PostedIds = new[] { "review:5000" } };
         Assert.True(await other.TrySetPrCommentLedgerAsync(run.Id, current, PrCommentLedgerJson.Serialize(moved)));
 
-        Assert.True(await service.DropQueuedAsync(run.Id, queued.Id!));
+        Assert.True(await service.DropQueuedAsync(run.Id, queued.Id!, TestActors.Human));
 
         Assert.True(await WouldRaiseAgainAsync(db, run.Id));
         // …without losing what the other writer had recorded.
@@ -156,7 +156,7 @@ public class PrLedgerConcurrencyTests
         var queued = await service.ReplyAsync("wi-a", "11", "Answered.", runA.Id);
         Assert.True(queued.Ok);
         Assert.False(await WouldRaiseAgainAsync(db, runA.Id));
-        Assert.True(await service.DropQueuedAsync(runA.Id, queued.Id!));
+        Assert.True(await service.DropQueuedAsync(runA.Id, queued.Id!, TestActors.Human));
         Assert.True(await WouldRaiseAgainAsync(db, runA.Id));
 
         // B's fetch returns and the pass saves B. SaveChanges flushes every

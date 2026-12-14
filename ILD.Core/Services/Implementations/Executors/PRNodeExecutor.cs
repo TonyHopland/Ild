@@ -136,11 +136,11 @@ public sealed class PRNodeExecutor : INodeExecutor
         if (!answeredOpenPrAsk && OpenPrAsk.Applies(ctx.Run, wi))
         {
             var preview = new OpenPrPreview(branch, target, wi.Title, body);
-            if (sp.GetService<IRequestService>() is { } requests)
-                await requests.CreateAsync(new NewRequest(
-                    RequestKinds.OpenPr, wi.Id, $"{RequestKinds.OpenPr}:{wi.Id}",
-                    new RequestPayloads.OpenPr(ctx.Run.Id, branch, target, wi.Title, body).ToJson(), null,
-                    RequesterKinds.Run, ctx.Run.Id, $"{ctx.Node.Label} (run {ctx.Run.Id})"), ctx.CancellationToken);
+            await sp.GetRequiredService<IRequestService>().CreateAsync(new NewRequest(
+                RequestKinds.OpenPr, wi.Id, $"{RequestKinds.OpenPr}:{wi.Id}",
+                new RequestPayloads.OpenPr(ctx.Run.Id, branch, target, wi.Title, body).ToJson(), null,
+                RequesterKinds.Run, ctx.Run.Id, $"{ctx.Node.Label} (run {ctx.Run.Id})",
+                RunNodeId: await sp.GetRequiredService<ILoopRunStore>().GetRunningNodeIdAsync(ctx.Run.Id)), ctx.CancellationToken);
 
             // Before the commit, the push and the pull request: until a person
             // says yes nothing of this run has left for the remote.

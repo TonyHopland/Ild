@@ -71,9 +71,9 @@ public class PrWriteQueueConcurrencyTests
         // first is holding a list that no longer exists by the time it writes.
         var second = ServiceOn(db);
         var first = ServiceReadingBefore(db, run.Id, async () =>
-            Assert.True(await second.DropQueuedAsync(run.Id, "w2")));
+            Assert.True(await second.DropQueuedAsync(run.Id, "w2", TestActors.Human)));
 
-        Assert.True(await first.DropQueuedAsync(run.Id, "w1"));
+        Assert.True(await first.DropQueuedAsync(run.Id, "w1", TestActors.Human));
 
         var left = PrCommentQueueJson.TryParse(await new LoopRunStore(db.Fresh()).GetPrCommentQueueAsync(run.Id));
         var remaining = Assert.Single(left);
@@ -222,8 +222,8 @@ public class PrWriteQueueConcurrencyTests
         using var db = new TestDb();
         var run = await SeedAsync(db, Write("w1", "101"), Write("w2", "102"));
 
-        Assert.True(await ServiceOn(db).DropQueuedAsync(run.Id, "w1"));
-        Assert.False(await ServiceOn(db).DropQueuedAsync(run.Id, "w1"));
+        Assert.True(await ServiceOn(db).DropQueuedAsync(run.Id, "w1", TestActors.Human));
+        Assert.False(await ServiceOn(db).DropQueuedAsync(run.Id, "w1", TestActors.Human));
 
         var left = Assert.Single(PrCommentQueueJson.TryParse(
             await new LoopRunStore(db.Fresh()).GetPrCommentQueueAsync(run.Id)));
@@ -236,7 +236,7 @@ public class PrWriteQueueConcurrencyTests
         using var db = new TestDb();
         var run = await SeedAsync(db, Write("w1", "101"));
 
-        Assert.True(await ServiceOn(db).DropQueuedAsync(run.Id, "w1"));
+        Assert.True(await ServiceOn(db).DropQueuedAsync(run.Id, "w1", TestActors.Human));
 
         Assert.Null(await new LoopRunStore(db.Fresh()).GetPrCommentQueueAsync(run.Id));
     }
@@ -258,7 +258,7 @@ public class PrWriteQueueConcurrencyTests
         Assert.Equal(PrCommentQueueJson.Serialize(new[] { Write("w1", "101") }), carried!.PrCommentQueue);
 
         // Meanwhile, on its own scope: a human drops the one queued write.
-        Assert.True(await ServiceOn(db).DropQueuedAsync(run.Id, "w1"));
+        Assert.True(await ServiceOn(db).DropQueuedAsync(run.Id, "w1", TestActors.Human));
 
         // …and only now does the heartbeat's pass persist what it was holding.
         carried.PrSnapshot = "{\"state\":\"open\"}";

@@ -706,7 +706,7 @@ public sealed partial class LoopEngine : ILoopEngine
     }
 
     /// <summary>
-    /// The pending answers to a question the run has left can no longer be
+    /// The pending answers to a question the run has left, and the pending ask to open its pull request, can no longer be
     /// delivered: those of the answered visit <paramref name="runNodeId"/>, or of
     /// every question of the run when it is null (cancelled, retried). Best
     /// effort: the move is committed, and an approval that finds one still
@@ -723,6 +723,10 @@ public sealed partial class LoopEngine : ILoopEngine
                     ? RequestPayloads.AnswerRun.Read(r.Payload).RunNodeId == visit
                     : RequestPayloads.AnswerRun.Read(r.Payload).RunId == run.Id,
                 "The question this answered is no longer open.");
+            await events.StaleAsync(
+                RequestKinds.OpenPr, run.WorkItemId,
+                r => r.RequesterId == run.Id && (runNodeId is not { } visit || r.RunNodeId == visit),
+                "The run left the question this asked.");
         }
         catch (Exception ex)
         {

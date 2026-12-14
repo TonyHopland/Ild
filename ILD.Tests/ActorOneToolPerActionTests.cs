@@ -32,6 +32,7 @@ public sealed class ActorOneToolPerActionTests : IDisposable
     private readonly Mock<IIssueTracker> _tracker = new();
     private readonly RequestStore _store;
     private readonly RequestService _requests;
+    private RequestAsker Asker => new(_requests, AgentSessions.Resolver(_db, _manager.Object), _db.LoopRuns);
     private readonly WorkItemEditRequestService _editRequests;
 
     public ActorOneToolPerActionTests()
@@ -221,7 +222,7 @@ public sealed class ActorOneToolPerActionTests : IDisposable
     [Fact]
     public async Task Commenting_on_the_issue_is_refused_under_Off_and_nothing_is_posted_or_stored()
     {
-        var result = await (await GrantAsync(ActorPermissionState.Off)).CommentOnIssue(Item, Hello(), _requests, _tracker.Object, Ct);
+        var result = await (await GrantAsync(ActorPermissionState.Off)).CommentOnIssue(Item, Hello(), Asker, _tracker.Object, Ct);
 
         Assert.Equal(403, StatusOf(result));
         await AssertNothingStoredAsync();
@@ -231,7 +232,7 @@ public sealed class ActorOneToolPerActionTests : IDisposable
     [Fact]
     public async Task Commenting_on_the_issue_under_Ask_creates_a_request_with_its_id_and_posts_nothing()
     {
-        var result = await (await GrantAsync(ActorPermissionState.Ask)).CommentOnIssue(Item, Hello(), _requests, _tracker.Object, Ct);
+        var result = await (await GrantAsync(ActorPermissionState.Ask)).CommentOnIssue(Item, Hello(), Asker, _tracker.Object, Ct);
 
         await AssertAskedAsync(result, RequestKinds.IssueComment);
         _tracker.Verify(t => t.CommentAsync(It.IsAny<Guid?>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
@@ -240,7 +241,7 @@ public sealed class ActorOneToolPerActionTests : IDisposable
     [Fact]
     public async Task Commenting_on_the_issue_under_Allow_posts_it_at_once_and_stores_no_request()
     {
-        var result = await (await GrantAsync(ActorPermissionState.Allow)).CommentOnIssue(Item, Hello(), _requests, _tracker.Object, Ct);
+        var result = await (await GrantAsync(ActorPermissionState.Allow)).CommentOnIssue(Item, Hello(), Asker, _tracker.Object, Ct);
 
         Assert.Equal("https://example.test/c/9", Json(result).GetProperty("url").GetString());
         await AssertNothingStoredAsync();
@@ -251,7 +252,7 @@ public sealed class ActorOneToolPerActionTests : IDisposable
     [Fact]
     public async Task Merging_is_refused_under_Off_and_nothing_is_merged_or_stored()
     {
-        var result = await (await GrantAsync(ActorPermissionState.Off)).MergePullRequest(Item, _requests);
+        var result = await (await GrantAsync(ActorPermissionState.Off)).MergePullRequest(Item, Asker);
 
         Assert.Equal(403, StatusOf(result));
         await AssertNothingStoredAsync();
@@ -261,7 +262,7 @@ public sealed class ActorOneToolPerActionTests : IDisposable
     [Fact]
     public async Task Merging_under_Ask_creates_a_request_with_its_id_and_merges_nothing()
     {
-        var result = await (await GrantAsync(ActorPermissionState.Ask)).MergePullRequest(Item, _requests);
+        var result = await (await GrantAsync(ActorPermissionState.Ask)).MergePullRequest(Item, Asker);
 
         await AssertAskedAsync(result, RequestKinds.Merge, status: 202);
         _manager.Verify(m => m.MergeGreenPullRequestAsync(It.IsAny<WorkItemActor>(), It.IsAny<string>(), It.IsAny<bool>()), Times.Never);
@@ -270,7 +271,7 @@ public sealed class ActorOneToolPerActionTests : IDisposable
     [Fact]
     public async Task Merging_under_Allow_merges_at_once_and_stores_no_request()
     {
-        var result = await (await GrantAsync(ActorPermissionState.Allow)).MergePullRequest(Item, _requests);
+        var result = await (await GrantAsync(ActorPermissionState.Allow)).MergePullRequest(Item, Asker);
 
         Assert.IsType<OkObjectResult>(result);
         _manager.Verify(m => m.MergeGreenPullRequestAsync(It.IsAny<WorkItemActor>(), Item, true), Times.Once);

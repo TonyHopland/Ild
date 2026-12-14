@@ -5,8 +5,8 @@ using Microsoft.EntityFrameworkCore;
 namespace ILD.Tests;
 
 /// <summary>
-/// The migration's copy of issue comment proposals into requests (ADR-0048), run on the test database with the two
-/// Postgres spellings it uses swapped for SQLite's.
+/// The copy of issue comment proposals into requests (ADR-0048) as SQLite runs it, with the two Postgres spellings swapped for
+/// SQLite's. This is not the PostgreSQL migration: how the real SQL behaves on PostgreSQL is untested.
 /// </summary>
 public sealed class IssueCommentProposalsToRequestsTests : IDisposable
 {
@@ -29,9 +29,10 @@ public sealed class IssueCommentProposalsToRequestsTests : IDisposable
     }
 
     [Fact]
-    public async Task Every_proposal_becomes_a_request_that_keeps_who_asked_what_was_decided_and_by_whom()
+    public async Task The_SQLite_copy_turns_every_proposal_into_a_request_that_keeps_who_asked_what_was_decided_and_by_whom()
     {
         await _db.Context.Database.ExecuteSqlRawAsync(@"
+            ALTER TABLE ""Requests"" ADD COLUMN ""DecisionDeliveredAt"" TEXT NULL;
             CREATE TABLE ""IssueCommentProposals"" (""Id"" TEXT PRIMARY KEY, ""WorkItemId"" TEXT, ""IssueUrl"" TEXT, ""Body"" TEXT,
                 ""CreatedByLoopRunId"" TEXT NULL, ""CreatedByChatSessionId"" TEXT NULL, ""CreatedByExternalGrantId"" TEXT NULL, ""Status"" INTEGER,
                 ""RejectionReason"" TEXT NULL, ""DecidedBy"" TEXT NULL, ""PostedCommentUrl"" TEXT NULL, ""FailureMessage"" TEXT NULL,

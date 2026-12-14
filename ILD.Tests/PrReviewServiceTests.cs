@@ -203,11 +203,11 @@ public class PrReviewServiceTests
         await service.ResolveAsync("wi-1", "PRRT_thread_1", h.Run.Id);
         Assert.Equal(2, PrCommentQueueJson.TryParse(h.RecordedQueue).Count);
 
-        Assert.True(await service.DropQueuedAsync(h.Run.Id, reply.Id!));
+        Assert.True(await service.DropQueuedAsync(h.Run.Id, reply.Id!, TestActors.Human));
 
         var left = Assert.Single(PrCommentQueueJson.TryParse(h.RecordedQueue));
         Assert.Equal(PrQueuedWrite.Resolve, left.Kind);
-        Assert.False(await service.DropQueuedAsync(h.Run.Id, "never-queued"));
+        Assert.False(await service.DropQueuedAsync(h.Run.Id, "never-queued", TestActors.Human));
     }
 
     [Fact]

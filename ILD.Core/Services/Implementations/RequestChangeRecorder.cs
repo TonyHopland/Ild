@@ -7,8 +7,8 @@ using Microsoft.Extensions.Hosting;
 namespace ILD.Core.Services.Implementations;
 
 /// <summary>
-/// Makes a pending request to open a pull request stale when the run that asked ends (ADR-0048): the run has no pull request
-/// to open any more. Listens to the <see cref="IWorkItemChangeFeed"/> like the chats that follow an item.
+/// Makes a pending request to open a pull request, to merge one, or to send a queued write to it stale when the run it is
+/// about ends (ADR-0048): the run has nothing left to open, merge or send. Listens to the <see cref="IWorkItemChangeFeed"/> like the chats that follow an item.
 /// </summary>
 public sealed class RequestChangeRecorder : IHostedService
 {
@@ -39,10 +39,17 @@ public sealed class RequestChangeRecorder : IHostedService
     {
         if (!EndsRun(change)) return;
         using var scope = _scopes.CreateScope();
-        await scope.ServiceProvider.GetRequiredService<IRequestEvents>().StaleAsync(
+        var events = scope.ServiceProvider.GetRequiredService<IRequestEvents>();
+        await events.StaleAsync(
             RequestKinds.OpenPr, change.WorkItemId,
             r => change.RunId is not { } runId || r.RequesterId == runId,
             "The run ended before the pull request was opened.");
+        await events.StaleAsync(
+            RequestKinds.PrComment, change.WorkItemId,
+            r => change.RunId is not { } runId || RequestPayloads.PrComment.Read(r.Payload).RunId == runId,
+            "The run ended, so the write will not be sent.");
+        await events.StaleAsync(
+            RequestKinds.Merge, change.WorkItemId, _ => true, "The run ended, so there is no pull request to merge.");
     }
 
     private static bool EndsRun(WorkItemChange change) => change switch

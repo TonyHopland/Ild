@@ -70,7 +70,7 @@ public interface IPrWriteQueue
     /// Takes a write out of the run's queue. A write held for a request (<c>prComments = ask</c>) rejects that request as
     /// <paramref name="decider"/>, a person.
     /// </summary>
-    Task<bool> DropQueuedAsync(Guid runId, string writeId, WorkItemActor? decider = null);
+    Task<bool> DropQueuedAsync(Guid runId, string writeId, WorkItemActor decider);
 }
 
 /// <summary>
@@ -492,7 +492,7 @@ public sealed class PrReviewService : IPrReviewService, IPrWriteQueue
     /// thread stays open and the finding stays undelivered, so a later review
     /// raises it again rather than it vanishing.
     /// </summary>
-    public async Task<bool> DropQueuedAsync(Guid runId, string writeId, WorkItemActor? decider = null)
+    public async Task<bool> DropQueuedAsync(Guid runId, string writeId, WorkItemActor decider)
     {
         // A write waiting on a request is dropped by rejecting it, so its asker is told and the request does not stay pending.
         var rejected = false;
@@ -501,7 +501,7 @@ public sealed class PrReviewService : IPrReviewService, IPrWriteQueue
                 .FirstOrDefault(q => string.Equals(q.Id, writeId, StringComparison.Ordinal))?.RequestId is { } requestId
             && requestId != PrQueuedWrite.RequestPending)
         {
-            var decision = await _requests.RejectAsync(requestId, DroppedReason, decider ?? WorkItemActor.Human("a person"), CancellationToken.None);
+            var decision = await _requests.RejectAsync(requestId, DroppedReason, decider, CancellationToken.None);
             rejected = decision.Outcome == RequestDecisionOutcome.Rejected;
         }
 
@@ -601,7 +601,7 @@ public sealed class PrReviewService : IPrReviewService, IPrWriteQueue
         // Decided before the write is queued, so a write under Ask is held from the moment it exists.
         var hold = write is not null && (askFirst || await AsksAsync(run.WorkItemId));
         if (hold)
-            intent = intent! with { RequestId = PrQueuedWrite.RequestPending };
+            intent = intent! with { RequestId = PrQueuedWrite.RequestPending, AskingSince = DateTime.UtcNow };
         PrQueuedWrite? previous = null, waiting = null, placed = null;
         var full = false;
         var unchanged = false;

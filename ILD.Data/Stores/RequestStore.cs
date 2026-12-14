@@ -17,7 +17,7 @@ public sealed class RequestStore : IRequestStore
     public async Task<RequestCreation> CreateAsync(Request request, CancellationToken ct)
     {
         request.State = RequestStates.Pending;
-        request.Reason = request.Reason?.Trim();
+        request.Reason = Request.Fit(request.Reason?.Trim(), Request.MaxReasonLength);
         for (var attempt = 1; ; attempt++)
         {
             await using var tx = await _db.Database.BeginTransactionAsync(ct);
@@ -140,7 +140,7 @@ public sealed class RequestStore : IRequestStore
     public Task<int> RecordOutcomeAsync(Guid id, string? outcome, CancellationToken ct)
         => _db.Requests
             .Where(r => r.Id == id && r.State == RequestStates.Approved)
-            .ExecuteUpdateAsync(s => s.SetProperty(r => r.Outcome, outcome), ct);
+            .ExecuteUpdateAsync(s => s.SetProperty(r => r.Outcome, Request.Fit(outcome, Request.MaxOutcomeLength)), ct);
 
     public Task<int> RevertToStaleAsync(Guid id, string? failureMessage, CancellationToken ct)
         => _db.Requests
@@ -149,12 +149,19 @@ public sealed class RequestStore : IRequestStore
                 .SetProperty(r => r.State, RequestStates.Stale)
                 .SetProperty(r => r.DecidedByKind, (string?)null)
                 .SetProperty(r => r.DecidedBy, (string?)null)
-                .SetProperty(r => r.FailureMessage, failureMessage)
+                .SetProperty(r => r.FailureMessage, Request.Fit(failureMessage, Request.MaxFailureLength))
                 .SetProperty(r => r.DecidedAt, DateTime.UtcNow), ct);
 
-    public async Task<int> RevertToPendingAsync(Guid id, string? reason, CancellationToken ct)
+    public Task<int> RevertToPendingAsync(Guid id, string? reason, CancellationToken ct)
+        => ReopenAsync(id, RequestStates.Approved, reason, ct);
+
+    public Task<int> ReopenRejectedAsync(Guid id, string? reason, CancellationToken ct)
+        => ReopenAsync(id, RequestStates.Rejected, reason, ct);
+
+    private async Task<int> ReopenAsync(Guid id, string from, string? reason, CancellationToken ct)
     {
-        var current = await _db.Requests.AsNoTracking().FirstOrDefaultAsync(r => r.Id == id && r.State == RequestStates.Approved, ct);
+        var fitted = Request.Fit(reason, Request.MaxReasonLength);
+        var current = await _db.Requests.AsNoTracking().FirstOrDefaultAsync(r => r.Id == id && r.State == from, ct);
         if (current is null) return 0;
 
         var askedAgain = await _db.Requests.AnyAsync(r => r.Id != id && r.State == RequestStates.Pending
@@ -164,13 +171,13 @@ public sealed class RequestStore : IRequestStore
             try
             {
                 return await _db.Requests
-                    .Where(r => r.Id == id && r.State == RequestStates.Approved)
+                    .Where(r => r.Id == id && r.State == from)
                     .ExecuteUpdateAsync(s => s
                         .SetProperty(r => r.State, RequestStates.Pending)
                         .SetProperty(r => r.DecidedByKind, (string?)null)
                         .SetProperty(r => r.DecidedBy, (string?)null)
                         .SetProperty(r => r.DecidedAt, (DateTime?)null)
-                        .SetProperty(r => r.Reason, reason), ct);
+                        .SetProperty(r => r.Reason, fitted), ct);
             }
             catch (Exception ex) when (DbErrors.IsUniqueViolation(ex))
             {
@@ -179,16 +186,18 @@ public sealed class RequestStore : IRequestStore
         }
 
         return await _db.Requests
-            .Where(r => r.Id == id && r.State == RequestStates.Approved)
+            .Where(r => r.Id == id && r.State == from)
             .ExecuteUpdateAsync(s => s
                 .SetProperty(r => r.State, RequestStates.Stale)
-                .SetProperty(r => r.Reason, Request.SupersededReason), ct);
+                .SetProperty(r => r.Reason, Request.SupersededReason)
+                .SetProperty(r => r.DecidedByKind, (string?)null)
+                .SetProperty(r => r.DecidedBy, (string?)null), ct);
     }
 
     public Task<int> RejectAsync(Guid id, string? reason, string decidedBy, CancellationToken ct)
     {
         var trimmed = reason is null ? null : AppDbContext.WithoutNul(reason).Trim();
-        var kept = trimmed is "" ? null : trimmed;
+        var kept = trimmed is "" ? null : Request.Fit(trimmed, Request.MaxReasonLength);
         return _db.Requests
             .Where(r => r.Id == id && r.State == RequestStates.Pending)
             .ExecuteUpdateAsync(s => s
@@ -215,25 +224,21 @@ public sealed class RequestStore : IRequestStore
         var ids = pending.Where(movedOn).Select(r => r.Id).ToList();
         if (ids.Count == 0) return [];
 
+        var fittedReason = Request.Fit(reason, Request.MaxReasonLength);
         var now = DateTime.UtcNow;
         await _db.Requests
             .Where(r => ids.Contains(r.Id) && r.State == RequestStates.Pending)
             .ExecuteUpdateAsync(s => s
                 .SetProperty(r => r.State, RequestStates.Stale)
-                .SetProperty(r => r.Reason, reason)
+                .SetProperty(r => r.Reason, fittedReason)
                 .SetProperty(r => r.DecidedAt, now), ct);
         var staled = pending.Where(r => ids.Contains(r.Id)).ToList();
         foreach (var r in staled)
         {
             r.State = RequestStates.Stale;
-            r.Reason = reason;
+            r.Reason = fittedReason;
             r.DecidedAt = now;
         }
         return staled;
     }
-
-    public Task<int> MarkDeliveredAsync(Guid id, CancellationToken ct)
-        => _db.Requests
-            .Where(r => r.Id == id && r.DecisionDeliveredAt == null)
-            .ExecuteUpdateAsync(s => s.SetProperty(r => r.DecisionDeliveredAt, DateTime.UtcNow), ct);
 }

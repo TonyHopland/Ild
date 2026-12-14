@@ -10,8 +10,9 @@ using Microsoft.EntityFrameworkCore;
 namespace ILD.Tests.WorkItemServer;
 
 /// <summary>
-/// The edit requests the server hands over to Ild (ADR-0048): the migration copies every old edit proposal into the
-/// handover table, and Ild reads the rows and acknowledges them.
+/// The edit requests the server hands over to Ild (ADR-0048): the migration's copy of every old edit proposal into the handover
+/// table as SQLite runs it with the Postgres spellings swapped (the PostgreSQL migration itself is untested), and Ild reading the
+/// rows and acknowledging them.
 /// </summary>
 public sealed class WorkItemServerEditRequestHandoverTests : IClassFixture<WorkItemServerEditRequestHandoverTests.Server>
 {
@@ -55,7 +56,7 @@ public sealed class WorkItemServerEditRequestHandoverTests : IClassFixture<WorkI
     }
 
     [Fact]
-    public async Task The_migration_copies_every_proposal_whatever_its_status_and_who_made_it()
+    public async Task The_SQLite_copy_takes_every_proposal_whatever_its_status_and_who_made_it()
     {
         var (publicId, key) = await ItemAsync();
         await using var db = _server.NewDbContext();

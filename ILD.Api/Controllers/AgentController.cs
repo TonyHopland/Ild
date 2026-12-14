@@ -1635,9 +1635,9 @@ public class AgentController : ControllerBase, IAsyncActionFilter
     private async Task<IActionResult> RequestControlAsync(
         AgentProposer proposer, string workItemId, string action, Guid? runId = null, string? aboveId = null, string? belowId = null)
     {
-        var created = await HttpContext.RequestServices.GetRequiredService<IRequestService>().CreateAsync(NewRequestOf(
-            RequestKinds.ControlRun, workItemId, RequestTargets.ControlRun(workItemId, action), proposer,
-            new RequestPayloads.ControlRun(action, runId, aboveId, belowId).ToJson(), snapshot: null), HttpContext.RequestAborted);
+        var created = await HttpContext.RequestServices.GetRequiredService<IRequestAsker>().AskAsync(
+            RequestKinds.ControlRun, workItemId, RequestTargets.ControlRun(workItemId, action),
+            new RequestPayloads.ControlRun(action, runId, aboveId, belowId).ToJson(), snapshot: null, proposer, HttpContext.RequestAborted);
         return created.Request is { } stored
             ? StatusCode(StatusCodes.Status202Accepted, new
             {
@@ -1676,7 +1676,7 @@ public class AgentController : ControllerBase, IAsyncActionFilter
     /// </summary>
     [HttpPost("workitems/{id}/pr/merge")]
     public async Task<IActionResult> MergePullRequest(
-        string id, [FromServices] IRequestService requests, [FromBody] AgentMergePullRequestRequest? request = null)
+        string id, [FromServices] IRequestAsker requests, [FromBody] AgentMergePullRequestRequest? request = null)
     {
         var (actor, error) = await ControlActorAsync(id, ActorAction.Merge, async _ =>
         {
@@ -1725,7 +1725,7 @@ public class AgentController : ControllerBase, IAsyncActionFilter
     }
 
     /// <summary>Merge = Ask: the call becomes a request pinned to the pull request's head commit now, which a person approves or rejects.</summary>
-    private async Task<IActionResult> RequestMergeAsync(WorkItemView item, bool deleteBranch, IRequestService requests)
+    private async Task<IActionResult> RequestMergeAsync(WorkItemView item, bool deleteBranch, IRequestAsker requests)
     {
         var (proposer, sessionError) = await ResolveProposingSessionAsync();
         if (sessionError is not null)
@@ -1741,9 +1741,9 @@ public class AgentController : ControllerBase, IAsyncActionFilter
         if (head is null) return NotFound();
         if (head.Error is not null) return Conflict(new { error = head.Error });
 
-        var created = await requests.CreateAsync(NewRequestOf(
-            RequestKinds.Merge, id, $"{RequestKinds.Merge}:{id}", proposer!,
-            new RequestPayloads.Merge(head.PrUrl!, head.HeadSha, deleteBranch).ToJson(), new RequestPayloads.MergeSnapshot(head.HeadSha).ToJson()), HttpContext.RequestAborted);
+        var created = await requests.AskAsync(
+            RequestKinds.Merge, id, $"{RequestKinds.Merge}:{id}",
+            new RequestPayloads.Merge(head.PrUrl!, head.HeadSha, deleteBranch).ToJson(), new RequestPayloads.MergeSnapshot(head.HeadSha).ToJson(), proposer!, HttpContext.RequestAborted);
         return created.Request is { } stored
             ? StatusCode(StatusCodes.Status202Accepted, new
             {
@@ -2137,7 +2137,7 @@ public class AgentController : ControllerBase, IAsyncActionFilter
     }
 
     [HttpPost("workitems")]
-    public async Task<IActionResult> CreateWorkItem([FromBody] AgentWorkItemCreateRequest request, [FromServices] IRequestService requests)
+    public async Task<IActionResult> CreateWorkItem([FromBody] AgentWorkItemCreateRequest request, [FromServices] IRequestAsker requests)
     {
         if (!ModelState.IsValid)
             return BadRequest(ModelState);
@@ -2199,12 +2199,12 @@ public class AgentController : ControllerBase, IAsyncActionFilter
             var (proposer, sessionError) = await ResolveProposingSessionAsync();
             if (sessionError is not null)
                 return sessionError;
-            var asked = await requests.CreateAsync(NewRequestOf(
-                RequestKinds.CreateWorkItem, null, RequestTargets.CreateWorkItem(Guid.NewGuid()), proposer!,
+            var asked = await requests.AskAsync(
+                RequestKinds.CreateWorkItem, null, RequestTargets.CreateWorkItem(Guid.NewGuid()),
                 new RequestPayloads.CreateWorkItem(
                     request.Title, request.Description ?? string.Empty, repositoryId, request.Tags, dependencyIds,
-                    branchNameOverride, baseBranchOverride, request.UseExistingBranch == true, request.IssueUrl).ToJson(), snapshot: null),
-                HttpContext.RequestAborted);
+                    branchNameOverride, baseBranchOverride, request.UseExistingBranch == true, request.IssueUrl).ToJson(), snapshot: null,
+                proposer!, HttpContext.RequestAborted);
             return asked.Request is { } stored
                 ? StatusCode(StatusCodes.Status202Accepted, new
                 {
@@ -2688,7 +2688,7 @@ public class AgentController : ControllerBase, IAsyncActionFilter
     public async Task<IActionResult> CommentOnIssue(
         string id,
         [FromBody] AgentIssueCommentRequest request,
-        [FromServices] IRequestService requests,
+        [FromServices] IRequestAsker requests,
         [FromServices] IIssueTracker tracker,
         CancellationToken cancellationToken)
     {
@@ -2729,9 +2729,9 @@ public class AgentController : ControllerBase, IAsyncActionFilter
                 : UnprocessableEntity(new { error = posted.Message ?? "The provider refused the comment." });
         }
 
-        var created = await requests.CreateAsync(NewRequestOf(
-            RequestKinds.IssueComment, id, $"{RequestKinds.IssueComment}:{id}", proposer,
-            new RequestPayloads.IssueComment(issueUrl, body).ToJson(), snapshot: null), cancellationToken);
+        var created = await requests.AskAsync(
+            RequestKinds.IssueComment, id, $"{RequestKinds.IssueComment}:{id}",
+            new RequestPayloads.IssueComment(issueUrl, body).ToJson(), snapshot: null, proposer, cancellationToken);
         return created.Request is { } stored
             ? StatusCode(StatusCodes.Status201Created, new
             {
@@ -2745,12 +2745,6 @@ public class AgentController : ControllerBase, IAsyncActionFilter
     }
 
     private const int MaxIssueCommentLength = 8192;
-
-    private static NewRequest NewRequestOf(string kind, string? workItemId, string targetKey, AgentProposer proposer, string payload, string? snapshot)
-    {
-        var (requesterKind, requesterId) = RequesterOf(proposer);
-        return new NewRequest(kind, workItemId, targetKey, payload, snapshot, requesterKind, requesterId, $"{requesterKind} {requesterId}");
-    }
 
     private ObjectResult TooManyRequests(string workItemId)
         => StatusCode(StatusCodes.Status429TooManyRequests, new
@@ -2771,7 +2765,7 @@ public class AgentController : ControllerBase, IAsyncActionFilter
         if (sessionError is not null)
             return sessionError;
 
-        var (requesterKind, requesterId) = RequesterOf(proposer!);
+        var (requesterKind, requesterId) = RequestAsker.RequesterOf(proposer!);
         return Ok((await requests.ListAsync(new RequestQuery(workItemId, requesterKind, requesterId, state, kind), cancellationToken)).Select(r => RequestView.Of(r)));
     }
 
@@ -2783,7 +2777,7 @@ public class AgentController : ControllerBase, IAsyncActionFilter
         if (sessionError is not null)
             return sessionError;
 
-        var (kind, requesterId) = RequesterOf(proposer!);
+        var (kind, requesterId) = RequestAsker.RequesterOf(proposer!);
         return await requests.GetAsync(requestId, cancellationToken) is { } found && found.RequesterKind == kind && found.RequesterId == requesterId
             ? Ok(RequestView.Of(found))
             : NotFound();
@@ -2798,20 +2792,16 @@ public class AgentController : ControllerBase, IAsyncActionFilter
         if (sessionError is not null)
             return sessionError;
 
-        var (kind, requesterId) = RequesterOf(proposer!);
+        var (kind, requesterId) = RequestAsker.RequesterOf(proposer!);
         var result = await requests.WithdrawAsync(requestId, kind, requesterId, cancellationToken);
         return result.Outcome switch
         {
             RequestDecisionOutcome.Withdrawn => Ok(RequestView.Of(result.Request!)),
             RequestDecisionOutcome.NotFound => NotFound(),
+            RequestDecisionOutcome.CannotWithdraw => Conflict(new { error = result.Error }),
             _ => Conflict(new { error = "Only your own pending request can be withdrawn." }),
         };
     }
-
-    private static (string Kind, Guid Id) RequesterOf(AgentProposer proposer)
-        => proposer.RunId is { } run ? (RequesterKinds.Run, run)
-            : proposer.ChatSessionId is { } chat ? (RequesterKinds.Chat, chat)
-            : (RequesterKinds.Grant, proposer.GrantId!.Value);
 
     // -- Loop templates (ADR-0028, ADR-0048, ADR-0050) --------------------------
     //
