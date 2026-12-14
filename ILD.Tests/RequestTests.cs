@@ -216,7 +216,7 @@ public sealed class RequestTests : IDisposable
 
     private sealed record ParkedAsk(Guid Run, Guid Visit, Request Asked);
 
-    private async Task<ParkedAsk> ParkedOnTheAskAsync()
+    private async Task<ParkedAsk> ParkedOnTheAskAsync(bool recordVisit = true)
     {
         var template = new LoopTemplate { Id = Guid.NewGuid(), Name = "t" };
         var version = new LoopTemplateVersion { Id = Guid.NewGuid(), LoopTemplateId = template.Id, VersionNumber = 1, CreatedAt = DateTime.UtcNow };
@@ -231,7 +231,7 @@ public sealed class RequestTests : IDisposable
         await _db.Context.SaveChangesAsync(Ct);
         var asked = (await _service.CreateAsync(new NewRequest(
             RequestKinds.OpenPr, Item, $"{RequestKinds.OpenPr}:{Item}", new RequestPayloads.OpenPr(run.Id, "b", "main", "t", "d").ToJson(), null,
-            RequesterKinds.Run, run.Id, null, RunNodeId: visit.Id), Ct)).Request!;
+            RequesterKinds.Run, run.Id, null, RunNodeId: recordVisit ? visit.Id : null), Ct)).Request!;
         return new ParkedAsk(run.Id, visit.Id, asked);
     }
 
@@ -383,15 +383,111 @@ public sealed class RequestTests : IDisposable
     }
 
     [Fact]
-    public async Task Rejecting_an_open_pr_request_made_with_no_visit_tells_the_run()
+    public async Task Rejecting_an_open_pr_request_made_with_no_visit_answers_the_ask_the_run_is_parked_on()
     {
-        var created = (await AskOpenPrAsync(Guid.NewGuid())).Request!;
-        _manager.Setup(m => m.RejectHumanFeedbackAsync(Item, created.RequesterId, "later", TestActors.Human)).ReturnsAsync(true);
+        var parked = await ParkedOnTheAskAsync(recordVisit: false);
+        _manager.Setup(m => m.SubmitHumanFeedbackAnswerAsync(Item, parked.Run, parked.Visit, "OnFailure", "later", TestActors.Human)).ReturnsAsync(true);
 
-        var decision = await _service.RejectAsync(created.Id, "later", TestActors.Human, Ct);
+        var decision = await _service.RejectAsync(parked.Asked.Id, "later", TestActors.Human, Ct);
 
         Assert.Equal(RequestDecisionOutcome.Rejected, decision.Outcome);
-        _manager.Verify(m => m.RejectHumanFeedbackAsync(Item, created.RequesterId, "later", TestActors.Human), Times.Once);
+        _manager.Verify(m => m.SubmitHumanFeedbackAnswerAsync(Item, parked.Run, parked.Visit, "OnFailure", "later", TestActors.Human), Times.Once);
+    }
+
+    [Fact]
+    public async Task Rejecting_a_leftover_open_pr_request_sends_nothing_to_a_run_parked_on_the_merge_wait()
+    {
+        var parked = await ParkedOnTheAskAsync(recordVisit: false);
+        var run = await _db.Context.LoopRuns.SingleAsync(r => r.Id == parked.Run, Ct);
+        run.HumanFeedbackReason = HumanFeedbackReasons.PrAwaitingMerge;
+        await _db.Context.SaveChangesAsync(Ct);
+
+        var decision = await _service.RejectAsync(parked.Asked.Id, "later", TestActors.Human, Ct);
+
+        Assert.Equal(RequestDecisionOutcome.Rejected, decision.Outcome);
+        Assert.Equal(RequestStates.Rejected, (await StoredAsync(parked.Asked.Id)).State);
+        _manager.VerifyNoOtherCalls();
+    }
+
+    [Fact]
+    public async Task Rejecting_a_leftover_open_pr_request_sends_nothing_to_a_run_parked_on_a_later_human_node()
+    {
+        var parked = await ParkedOnTheAskAsync(recordVisit: false);
+        await MoveToAHumanNodeAsync(parked.Run);
+
+        var decision = await _service.RejectAsync(parked.Asked.Id, "later", TestActors.Human, Ct);
+
+        Assert.Equal(RequestDecisionOutcome.Rejected, decision.Outcome);
+        _manager.VerifyNoOtherCalls();
+    }
+
+    [Fact]
+    public async Task The_Action_tab_answer_on_the_open_pr_ask_settles_a_request_that_has_no_visit_id()
+    {
+        var parked = await ParkedOnTheAskAsync(recordVisit: false);
+        _manager.Setup(m => m.SubmitHumanFeedbackAnswerAsync(Item, parked.Run, parked.Visit, "OnSuccess", string.Empty, It.IsAny<WorkItemActor?>())).ReturnsAsync(true);
+
+        Assert.Equal(parked.Asked.Id, (await _service.PendingOpenPrAsync(Item, parked.Run, Ct))!.Id);
+        Assert.IsType<OkResult>(await ActionTab().HumanFeedbackInput(Item, new HumanFeedbackInputRequest { RunId = parked.Run, Input = "" }));
+
+        Assert.Equal(RequestStates.Approved, (await StoredAsync(parked.Asked.Id)).State);
+        _manager.Verify(m => m.SubmitHumanFeedbackAnswerAsync(Item, parked.Run, parked.Visit, "OnSuccess", string.Empty, It.IsAny<WorkItemActor?>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task A_leftover_open_pr_request_is_not_found_once_the_run_waits_somewhere_else()
+    {
+        var parked = await ParkedOnTheAskAsync(recordVisit: false);
+        await MoveToAHumanNodeAsync(parked.Run);
+
+        Assert.Null(await _service.PendingOpenPrAsync(Item, parked.Run, Ct));
+    }
+
+    public static TheoryData<string> KindsThatTimeOut() => new()
+    {
+        RequestKinds.Merge, RequestKinds.AnswerRun, RequestKinds.WorkItemEdit, RequestKinds.CreateWorkItem, RequestKinds.ControlRun,
+    };
+
+    [Theory]
+    [MemberData(nameof(KindsThatTimeOut))]
+    public async Task A_timeout_on_approving_any_kind_is_an_outage_and_leaves_the_request_pending(string kind)
+    {
+        var timeout = new TaskCanceledException("The request was canceled due to the configured HttpClient.Timeout");
+        var run = Guid.NewGuid();
+        string payload;
+        string? snapshot = null;
+        switch (kind)
+        {
+            case RequestKinds.Merge:
+                payload = new RequestPayloads.Merge("https://example.test/pr/1", null, false).ToJson();
+                _manager.Setup(m => m.MergePullRequestAsync(It.IsAny<WorkItemActor>(), Item, false, It.IsAny<string?>())).ThrowsAsync(timeout);
+                break;
+            case RequestKinds.AnswerRun:
+                payload = new RequestPayloads.AnswerRun(run, Guid.NewGuid(), "OnSuccess", "yes", "r").ToJson();
+                _manager.Setup(m => m.SubmitHumanFeedbackAnswerAsync(Item, run, It.IsAny<Guid>(), "OnSuccess", "yes", It.IsAny<WorkItemActor?>())).ThrowsAsync(timeout);
+                break;
+            case RequestKinds.WorkItemEdit:
+                payload = new RequestPayloads.WorkItemEdit("T", null, null, null, null, null, null, null, null, null).ToJson();
+                snapshot = new RequestPayloads.WorkItemEditSnapshot("Old", null, [], null, null, false, null, null).ToJson();
+                _manager.Setup(m => m.ApplyEditAsync(It.IsAny<WorkItemActor>(), Item, It.IsAny<RequestPayloads.WorkItemEdit>(), It.IsAny<RequestPayloads.WorkItemEditSnapshot>())).ThrowsAsync(timeout);
+                break;
+            case RequestKinds.CreateWorkItem:
+                payload = new RequestPayloads.CreateWorkItem("Fix it", "Details", Guid.NewGuid(), null, null, null, null, false, null).ToJson();
+                _manager.Setup(m => m.CreateWorkItemAsync(It.IsAny<WorkItemActor>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<Guid>(), It.IsAny<Guid?>(), It.IsAny<bool>(), It.IsAny<IEnumerable<string>?>(),
+                    It.IsAny<Guid?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<Guid?>(), It.IsAny<bool>(), It.IsAny<string?>(), It.IsAny<RemoteWorkItemPermissions?>())).ThrowsAsync(timeout);
+                break;
+            default:
+                payload = new RequestPayloads.ControlRun(RequestPayloads.ControlRunActions.Queue, null, null, null).ToJson();
+                _manager.Setup(m => m.MoveAsync(It.IsAny<WorkItemActor>(), Item, RemoteWorkItemStatus.WorkQueue)).ThrowsAsync(timeout);
+                break;
+        }
+        var created = (await AskAsync(kind, payload, RequesterKinds.Chat, snapshot: snapshot)).Request!;
+
+        var decision = await _service.ApproveAsync(created.Id, TestActors.Human, Ct);
+
+        Assert.Equal(RequestDecisionOutcome.StillPending, decision.Outcome);
+        Assert.Contains("cannot be reached", decision.Error);
+        Assert.Equal(RequestStates.Pending, (await StoredAsync(created.Id)).State);
     }
 
     [Fact]

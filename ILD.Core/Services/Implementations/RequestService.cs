@@ -171,9 +171,10 @@ public sealed class RequestService : IRequestService
             || ParkedNode.WaitingVisitOf(run, await _runs.GetRunNodesAsync(runId)) is not { } visit)
             return null;
 
-        return (await _requests.ListAsync(
-                new RequestQuery(workItemId, RequesterKinds.Run, runId, RequestStates.Pending, RequestKinds.OpenPr), ct))
-            .FirstOrDefault(r => r.RunNodeId == visit.Id);
+        // An ask made with no visit recorded is the run's ask while it is parked here.
+        var pending = await _requests.ListAsync(
+            new RequestQuery(workItemId, RequesterKinds.Run, runId, RequestStates.Pending, RequestKinds.OpenPr), ct);
+        return pending.FirstOrDefault(r => r.RunNodeId == visit.Id) ?? pending.FirstOrDefault(r => r.RunNodeId is null);
     }
 
     private async Task<Applied> ApplyAsync(Request request, WorkItemActor decider, string? releasedBy, string? input)
@@ -208,7 +209,7 @@ public sealed class RequestService : IRequestService
     /// <summary>Delivers the yes to the visit of the PR node that asked; once the run has left that ask, nothing is sent.</summary>
     private async Task<Applied> ContinueOpenPrAsync(Request request, WorkItemActor decider, string? input)
     {
-        if (request.WorkItemId is null || request.RunNodeId is not { } visit)
+        if (request.WorkItemId is null || await AskedVisitAsync(request) is not { } visit)
             return new(LeftTheAsk);
         try
         {
@@ -228,6 +229,18 @@ public sealed class RequestService : IRequestService
     }
 
     /// <summary>
+    /// The visit an ask to open the pull request is answered at: the one it recorded, or for an ask made with no visit recorded
+    /// the one the run is parked on while it still waits on that ask. Null once the run is anywhere else.
+    /// </summary>
+    private async Task<Guid?> AskedVisitAsync(Request request)
+    {
+        if (request.RunNodeId is { } recorded) return recorded;
+        return await _runs.GetByIdAsync(request.RequesterId) is { HumanFeedbackReason: HumanFeedbackReasons.OpenPrAwaitingApproval } run
+            ? ParkedNode.WaitingVisitOf(run, await _runs.GetRunNodesAsync(run.Id))?.Id
+            : null;
+    }
+
+    /// <summary>
     /// A no from a person leaves the run through on_rejected. A run that left the ask has nothing to leave, so the request
     /// stays rejected. Answers why the no could not be delivered when the request is to be asked again; otherwise null.
     /// </summary>
@@ -236,12 +249,11 @@ public sealed class RequestService : IRequestService
         if (request.WorkItemId is null) return null;
         try
         {
-            // An ask made with no visit recorded is answered for the run as a whole, as the Action tab does.
-            if (request.RunNodeId is { } visit)
+            // An ask made with no visit recorded is delivered only while the run is still parked on the ask to open
+            // the pull request; a run that went on to the merge wait or another Human node is not answered for it.
+            if (await AskedVisitAsync(request) is { } answered)
                 await _workItems.SubmitHumanFeedbackAnswerAsync(
-                    request.WorkItemId, request.RequesterId, visit, nameof(EdgeType.OnFailure), reason ?? string.Empty, decider);
-            else
-                await _workItems.RejectHumanFeedbackAsync(request.WorkItemId, request.RequesterId, reason, decider);
+                    request.WorkItemId, request.RequesterId, answered, nameof(EdgeType.OnFailure), reason ?? string.Empty, decider);
             return null;
         }
         catch (Exception ex) when (ex is HumanFeedbackRefusedException or RunClosedException)
@@ -261,7 +273,18 @@ public sealed class RequestService : IRequestService
     private async Task<Applied> MergeAsync(Request request, WorkItemActor decider)
     {
         var payload = RequestPayloads.Merge.Read(request.Payload);
-        if (request.WorkItemId is null || await _workItems.MergePullRequestAsync(decider, request.WorkItemId, payload.DeleteBranch, payload.HeadSha) is not { } result)
+        MergePullRequestResult? result;
+        try
+        {
+            result = request.WorkItemId is null
+                ? null
+                : await _workItems.MergePullRequestAsync(decider, request.WorkItemId, payload.DeleteBranch, payload.HeadSha);
+        }
+        catch (Exception ex) when (IsOutage(ex))
+        {
+            return new(WorkItemServerUnreachable, KeepPending: true);
+        }
+        if (result is null)
             return new("The work item has no run to merge.");
         if (result.Merged || result.FiredEdge == LoopOutputs.OnMerged)
             return new(null, payload.PrUrl);
@@ -280,6 +303,10 @@ public sealed class RequestService : IRequestService
                 && await _workItems.SubmitHumanFeedbackAnswerAsync(request.WorkItemId, payload.RunId, payload.RunNodeId, payload.Output, payload.Text)
                     ? new(null)
                     : new("The question this answer was for is no longer open, so nothing was sent.");
+        }
+        catch (Exception ex) when (IsOutage(ex))
+        {
+            return new(WorkItemServerUnreachable, KeepPending: true);
         }
         catch (Exception ex) when (ex is HumanFeedbackRefusedException or RunClosedException)
         {
@@ -334,7 +361,7 @@ public sealed class RequestService : IRequestService
                 actor, request.WorkItemId, RequestPayloads.WorkItemEdit.Read(request.Payload),
                 RequestPayloads.WorkItemEditSnapshot.Read(request.Snapshot!));
         }
-        catch (HttpRequestException)
+        catch (Exception ex) when (IsOutage(ex))
         {
             return new(WorkItemServerUnreachable, KeepPending: true);
         }
@@ -367,7 +394,7 @@ public sealed class RequestService : IRequestService
         {
             return new(ex.Message);
         }
-        catch (HttpRequestException)
+        catch (Exception ex) when (IsOutage(ex))
         {
             return new("The WorkItem server cannot be reached; nothing was created. Try again.", KeepPending: true);
         }
@@ -427,7 +454,7 @@ public sealed class RequestService : IRequestService
                 var refused => new(refused.Error ?? $"The {payload.Action} was refused."),
             };
         }
-        catch (HttpRequestException)
+        catch (Exception ex) when (IsOutage(ex))
         {
             return new(WorkItemServerUnreachable, KeepPending: true);
         }

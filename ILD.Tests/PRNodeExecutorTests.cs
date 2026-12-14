@@ -333,6 +333,44 @@ public class PRNodeExecutorTests
     }
 
     [Fact]
+    public async Task A_PR_whose_Merge_was_switched_to_Ask_during_the_push_does_not_arm_auto_merge()
+    {
+        var (b, runs) = AutoMergeNode(RemoteWorkItemPermissionState.Allow, r =>
+            r.Setup(x => x.EnablePullRequestAutoMergeAsync(It.IsAny<string>(), It.IsAny<string>())).ReturnsAsync(true));
+        var asked = new WorkItemView
+        {
+            Id = b.WorkItem.Id, Title = "T", Description = "D", RepositoryId = b.WorkItem.RepositoryId,
+            Permissions = new RemoteWorkItemPermissions { OpenPr = RemoteWorkItemPermissionState.Allow, Merge = RemoteWorkItemPermissionState.Ask },
+        };
+        b.WorkItems.SetupSequence(m => m.GetWorkItemAsync(It.IsAny<string>())).ReturnsAsync(b.WorkItem).ReturnsAsync(asked);
+
+        var outcomes = await b.RunAsync();
+
+        Assert.Contains(outcomes, o => o is NodeOutcome.PrCreated);
+        b.Remote.Verify(r => r.EnablePullRequestAutoMergeAsync(It.IsAny<string>(), It.IsAny<string>()), Times.Never);
+        runs.Verify(s => s.TrySetPrAutoMergeAsync(It.IsAny<Guid>(), It.IsAny<PrAutoMerge?>(), It.IsAny<PrAutoMerge>(), It.IsAny<string?>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task A_visit_to_an_open_PR_whose_Merge_was_switched_to_Ask_meanwhile_does_not_arm_auto_merge()
+    {
+        var (b, runs) = AutoMergeNode(RemoteWorkItemPermissionState.Allow, r =>
+            r.Setup(x => x.GetPullRequestStatusAsync(It.IsAny<string>(), "42")).ReturnsAsync(RemotePrStatus.Open));
+        b.Run.PrUrl = "https://example.com/o/r/pull/42";
+        var asked = new WorkItemView
+        {
+            Id = b.WorkItem.Id, Title = "T", Description = "D", RepositoryId = b.WorkItem.RepositoryId,
+            Permissions = new RemoteWorkItemPermissions { OpenPr = RemoteWorkItemPermissionState.Allow, Merge = RemoteWorkItemPermissionState.Ask },
+        };
+        b.WorkItems.SetupSequence(m => m.GetWorkItemAsync(It.IsAny<string>())).ReturnsAsync(b.WorkItem).ReturnsAsync(asked);
+
+        await b.RunAsync();
+
+        b.Remote.Verify(r => r.EnablePullRequestAutoMergeAsync(It.IsAny<string>(), It.IsAny<string>()), Times.Never);
+        runs.Verify(s => s.TrySetPrAutoMergeAsync(It.IsAny<Guid>(), It.IsAny<PrAutoMerge?>(), It.IsAny<PrAutoMerge>(), It.IsAny<string?>()), Times.Never);
+    }
+
+    [Fact]
     public async Task A_PR_with_Merge_Ask_records_no_auto_merge_state()
     {
         var (b, runs) = AutoMergeNode(RemoteWorkItemPermissionState.Ask, _ => { });
