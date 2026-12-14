@@ -2090,7 +2090,7 @@ public class WorkItemManager : IWorkItemManager
 
     public async Task<WorkItemEditResult> ApplyEditAsync(
         WorkItemActor actor, string workItemId, RequestPayloads.WorkItemEdit edit, RequestPayloads.WorkItemEditSnapshot expected,
-        CancellationToken ct = default)
+        bool earlierWriteUnanswered = false, CancellationToken ct = default)
     {
         var opts = await _options.ResolveForWorkItemAsync(workItemId, ct);
         if (await _server.GetAsync(opts, workItemId, ct) is not { } current)
@@ -2098,8 +2098,8 @@ public class WorkItemManager : IWorkItemManager
         // Checked first so a changed item is the answer that wins over a refusal; the write below checks again, atomically.
         if (!StillMatches(current, expected))
         {
-            // A first attempt that timed out may have been applied: the item then already holds what the edit asks for.
-            if (AlreadyApplied(current, edit)) return new(WorkItemEditOutcome.Applied);
+            // The attempt that got no answer was applied after all: the item holds what the edit asks for.
+            if (earlierWriteUnanswered && AlreadyApplied(current, edit)) return new(WorkItemEditOutcome.Applied);
             return new(WorkItemEditOutcome.Conflict, "The work item changed after this edit was asked for.");
         }
         if (await RefuseUnacceptableChangesAsync(current, edit, ct) is { } refused)
@@ -2137,6 +2137,10 @@ public class WorkItemManager : IWorkItemManager
         {
             return new(WorkItemEditOutcome.Conflict, "The work item changed after this edit was asked for.");
         }
+        catch (Exception ex) when (SentWithoutAnswer(ex, ct))
+        {
+            return new(WorkItemEditOutcome.Unanswered, "The WorkItem server did not answer, so the edit may have been made. Approve again to finish.");
+        }
         if (updated is null)
             return new(WorkItemEditOutcome.Conflict, "The work item no longer exists.");
 
@@ -2165,8 +2169,20 @@ public class WorkItemManager : IWorkItemManager
     }
 
     /// <summary>
-    /// Whether the item already holds what the edit asks for: an earlier attempt that timed out was applied by the server after all.
-    /// An edit that asks for nothing is never "already applied".
+    /// Whether a request failed after it may have reached the server: it timed out or its answer broke off. A refused
+    /// connection or an error status is an answer, or nothing sent.
+    /// </summary>
+    private static bool SentWithoutAnswer(Exception ex, CancellationToken ct) => ex switch
+    {
+        TaskCanceledException => !ct.IsCancellationRequested,
+        HttpRequestException http => http.StatusCode is null
+            && http.HttpRequestError is not (HttpRequestError.NameResolutionError or HttpRequestError.ConnectionError or HttpRequestError.SecureConnectionError),
+        _ => false,
+    };
+
+    /// <summary>
+    /// Whether the item holds what the edit asks for, compared as the WorkItem server stores each value: text and tags as
+    /// sent, a branch or issue address trimmed with blank as none. An edit that asks for nothing is never "already applied".
     /// </summary>
     private static bool AlreadyApplied(RemoteWorkItem item, RequestPayloads.WorkItemEdit edit)
     {

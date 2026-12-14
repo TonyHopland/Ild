@@ -39,6 +39,9 @@ public interface IRequestStore
     /// <summary>Approved to stale, for an approval whose action failed, keeping why. The rows written.</summary>
     Task<int> RevertToStaleAsync(Guid id, string? failureMessage, CancellationToken ct);
 
+    /// <summary>Notes that an approval of the request sent its write and no answer came. The rows written.</summary>
+    Task<int> MarkWriteUnansweredAsync(Guid id, DateTime at, CancellationToken ct);
+
     /// <summary>Approved back to pending with <paramref name="reason"/>, for an action whose gate is not met yet. Stale instead when the requester asked again meanwhile. The rows written.</summary>
     Task<int> RevertToPendingAsync(Guid id, string? reason, CancellationToken ct);
 

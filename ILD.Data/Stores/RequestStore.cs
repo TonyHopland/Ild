@@ -152,6 +152,11 @@ public sealed class RequestStore : IRequestStore
                 .SetProperty(r => r.FailureMessage, Request.Fit(failureMessage, Request.MaxFailureLength))
                 .SetProperty(r => r.DecidedAt, DateTime.UtcNow), ct);
 
+    public Task<int> MarkWriteUnansweredAsync(Guid id, DateTime at, CancellationToken ct)
+        => _db.Requests
+            .Where(r => r.Id == id && r.State == RequestStates.Approved)
+            .ExecuteUpdateAsync(s => s.SetProperty(r => r.WriteUnansweredAt, at), ct);
+
     public Task<int> RevertToPendingAsync(Guid id, string? reason, CancellationToken ct)
         => ReopenAsync(id, RequestStates.Approved, reason, ct);
 

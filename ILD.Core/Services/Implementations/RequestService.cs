@@ -373,14 +373,16 @@ public sealed class RequestService : IRequestService
         {
             result = await _workItems.ApplyEditAsync(
                 actor, request.WorkItemId, RequestPayloads.WorkItemEdit.Read(request.Payload),
-                RequestPayloads.WorkItemEditSnapshot.Read(request.Snapshot!));
+                RequestPayloads.WorkItemEditSnapshot.Read(request.Snapshot!), earlierWriteUnanswered: request.WriteUnansweredAt is not null);
         }
         catch (Exception ex) when (IsOutage(ex))
         {
             return new(WorkItemServerUnreachable, KeepPending: true);
         }
+        if (result.Outcome == WorkItemEditOutcome.Unanswered)
+            await _requests.MarkWriteUnansweredAsync(request.Id, DateTime.UtcNow, CancellationToken.None);
         if (result.Outcome != WorkItemEditOutcome.Applied)
-            return new(result.Error, KeepPending: result.Outcome == WorkItemEditOutcome.Refused);
+            return new(result.Error, KeepPending: result.Outcome is WorkItemEditOutcome.Refused or WorkItemEditOutcome.Unanswered);
 
         // Every other pending edit of the item was made against the fields just replaced.
         await _events.StaleAsync(RequestKinds.WorkItemEdit, request.WorkItemId, _ => true, "The work item changed.");

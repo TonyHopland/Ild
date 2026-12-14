@@ -300,10 +300,15 @@ public interface IWorkItemManager
     /// the outcome is <see cref="WorkItemEditOutcome.Conflict"/>. An edit whose item still matches but whose additions
     /// would now close a cycle, name a missing item or link an issue the provider refuses is
     /// <see cref="WorkItemEditOutcome.Refused"/>: nothing changes. History records the change as <paramref name="actor"/>'s.
+    /// A write sent without an answer is <see cref="WorkItemEditOutcome.Unanswered"/>.
     /// </summary>
+    /// <param name="earlierWriteUnanswered">
+    /// An earlier attempt sent this edit and got no answer: an item that no longer equals <paramref name="expected"/> but holds
+    /// what the edit asks for, as the server stores it, is then that attempt's write and the edit counts as applied.
+    /// </param>
     Task<WorkItemEditResult> ApplyEditAsync(
         WorkItemActor actor, string workItemId, RequestPayloads.WorkItemEdit edit, RequestPayloads.WorkItemEditSnapshot expected,
-        CancellationToken ct = default);
+        bool earlierWriteUnanswered = false, CancellationToken ct = default);
 }
 
 public enum WorkItemEditOutcome
@@ -315,6 +320,9 @@ public enum WorkItemEditOutcome
 
     /// <summary>The item matches but a part of the edit cannot be done now; nothing was applied and the request may be tried again.</summary>
     Refused,
+
+    /// <summary>The write was sent and no answer came, so it may have been made.</summary>
+    Unanswered,
 }
 
 /// <param name="Error">Why nothing was applied.</param>
