@@ -271,7 +271,7 @@ public sealed class ChatService : IChatService
         return normalized;
     }
 
-    private Task<IReadOnlyList<ChatControlledItemView>> ItemViewsAsync(IReadOnlyList<string> workItemIds)
+    private Task<IReadOnlyList<ChatItemView>> ItemViewsAsync(IReadOnlyList<string> workItemIds)
         => ChatItemViews.ForAsync(_workItems, workItemIds, _log);
 
     public async Task<ChatSessionView?> GetByIdAsync(string userId, Guid sessionId, CancellationToken ct = default)
@@ -287,7 +287,7 @@ public sealed class ChatService : IChatService
             .ThenBy(m => m.CreatedAt)
             .ToListAsync(ct);
 
-        var controlled = await _db.ActorSelectedWorkItems.AsNoTracking()
+        var selected = await _db.ActorSelectedWorkItems.AsNoTracking()
             .Where(i => i.ChatSessionId == session.Id)
             .OrderBy(i => i.AddedAt).ThenBy(i => i.WorkItemId)
             .ToListAsync(ct);
@@ -298,7 +298,7 @@ public sealed class ChatService : IChatService
 
         return ToView(session, messages) with
         {
-            ControlledItems = await ItemViewsAsync(controlled.Select(i => i.WorkItemId).ToList()),
+            SelectedItems = await ItemViewsAsync(selected.Select(i => i.WorkItemId).ToList()),
             FollowedItems = _follows is null ? [] : await _follows.ListAsync(session.Id, ct),
             SettingChanges = changes.Select(c => new ChatSettingChangeView(c.Id, c.Setting, c.OldValue, c.NewValue, c.At)).ToList(),
         };
@@ -317,7 +317,7 @@ public sealed class ChatService : IChatService
         string userId, Guid aiProviderId, IReadOnlyList<string>? tools,
         ActorPermissions permissions, IReadOnlyList<string>? selectedWorkItemIds, CancellationToken ct = default)
     {
-        var controlledIds = await ActorSelectedLists.ValidIdsAsync(_workItems, selectedWorkItemIds);
+        var selectedIds = await ActorSelectedLists.ValidIdsAsync(_workItems, selectedWorkItemIds);
 
         var provider = await _providers.GetAiProviderByIdAsync(aiProviderId)
             ?? throw new InvalidOperationException($"AiProvider {aiProviderId} not found");
@@ -342,7 +342,7 @@ public sealed class ChatService : IChatService
         };
         _db.ChatSessions.Add(session);
         var addedAt = DateTime.UtcNow;
-        _db.ActorSelectedWorkItems.AddRange(controlledIds.Select(wi => new ActorSelectedWorkItem
+        _db.ActorSelectedWorkItems.AddRange(selectedIds.Select(wi => new ActorSelectedWorkItem
         {
             Id = Guid.NewGuid(),
             ChatSessionId = id,
@@ -353,7 +353,7 @@ public sealed class ChatService : IChatService
 
         _preparations.Begin(id, token => _runHost.CreateChatFolderAsync(id, _options.ScratchRoot, token));
 
-        return ToView(session, Array.Empty<ChatMessage>()) with { ControlledItems = await ItemViewsAsync(controlledIds.ToList()) };
+        return ToView(session, Array.Empty<ChatMessage>()) with { SelectedItems = await ItemViewsAsync(selectedIds.ToList()) };
     }
 
     public Task ExecuteTurnAsync(Guid chatSessionId, Guid turnId, string userMessage, CancellationToken ct)

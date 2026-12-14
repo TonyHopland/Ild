@@ -11,20 +11,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **The Preview tab lets you pick which preview profile to start when a repository defines more than one.**
 - **A `storybook` preview profile that serves the frontend's components on their own, and a `storybook` check that runs their stories in a real browser.**
-- **Link a work item to an issue on its repository's provider, so agents can read it and propose comments that you approve before they are posted.**
-- **A work item's Merge permission, not the `AutoMerge` tag, decides whether its pull request merges without you, and merging by hand now refuses a draft, red, conflicted or change-requested pull request with the reason.**
-- **A work item's Open PR permission set to Ask makes the run stop before it pushes or opens a pull request and show you its branch, target, title and description; approving opens it and rejecting follows `on_rejected` with your reason, so the `Develop` loop no longer needs a `HIL` branch.**
-- **Everything an agent asks you for is one request: a comment on the linked issue under Ask, a merge by a chat or grant under Ask, and the pull request a run wants to open. You approve or reject each, and the agent is told what you decided; an Issue comments permission of Allow posts at once.**
-- **AIs edit an item they created, or a run the item it works on when its Edit permission is Allow, directly; any other edit waits for you.**
-- **A work item's PR comments permission set to Ask makes each reply, resolve or comment an AI queues a request you approve or reject; approving releases it to the PR node's next visit rather than sending it at once, a rejected one is never sent, and changing the permission applies to what is already queued.**
-- **Work item and repository permissions can be set in a Permissions panel.**
-- **Chats, chat schedules and shared grants are set with the same permissions panel as work items.**
-- **Chats and external-agent grants hold the same six permissions and a scope, each Off, Ask or Allow.**
-- **A Needs you page lists every request waiting for you and every run parked for you, newest first and by repository, with one count in the header and on the phone tab bar; every request looks the same wherever it appears, and a browser notification arrives for each new one wherever the app is open.**
-- **An agent uses one tool for each action whether the answer is done or asked, is told its permissions at the start of every chat turn and AI node, can read them with `get_permissions`, and is listed only the tools its permissions let it use; the `propose_*` tools are gone.**
+- **Link a work item to an issue on its repository's provider, so agents can read it and comment on it.**
+- **What an AI may do is a permission, Off, Ask or Allow, instead of the `AutoMerge` and `HIL` tags, a chat's control level and a grant's scope.** Work items carry five (Open PR, Merge, PR comments, Issue comments, Edit); chats, chat schedules and grants carry six and a scope of own, selected or all items.
+- **Set permissions in one Permissions panel for work items, repositories, chats, schedules and shared grants.**
+- **Everything an AI asks you for is one request that you approve or reject, and the AI is told what you decided.**
+- **A Needs you page lists every request and every run waiting for you, with a count in the header and a browser notification for each new one.**
+- **An AI is told its permissions at the start of every turn, can read them with `get_permissions`, and is offered only the tools its permissions allow.**
+- **Merging by hand refuses a draft, red, conflicted or change-requested pull request and says why.**
+
+### Changed
+
+- **A work item's Open PR permission set to Ask stops the run before it opens the pull request, so the `Develop` loop no longer needs a `HIL` step.**
 
 ### Upgrade notes
 
+- **Existing chats, grants, schedules, pending proposals and `AutoMerge` and `HIL` tags are carried over to the new permissions and requests.**
 - **An unmodified `Develop` loop is updated to the one that no longer asks twice; if you changed yours, delete its "HIL?" and "Approve PR" steps yourself, or a work item with Open PR set to Ask is asked twice.**
 
 ## [0.30.0] - 2026-12-12

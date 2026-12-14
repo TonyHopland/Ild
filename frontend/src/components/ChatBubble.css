@@ -817,25 +817,7 @@ textarea.chat-input {
   box-shadow: 0 10px 18px rgba(0, 0, 0, 0.5);
 }
 
-.chat-levels {
-  display: flex;
-  flex-direction: column;
-  gap: 0.3rem;
-}
-
-.chat-level {
-  display: flex;
-  align-items: flex-start;
-  gap: 0.4rem;
-  color: #c0c0d0;
-  font-size: 0.85rem;
-}
-
-.chat-level-hint {
-  font-size: 0.78rem;
-}
-
-.chat-controlled-item {
+.chat-listed-item {
   display: inline-flex;
   align-items: center;
   gap: 0.35rem;
@@ -843,28 +825,28 @@ textarea.chat-input {
   max-width: 100%;
 }
 
-.chat-controlled-id {
+.chat-listed-id {
   font-weight: 600;
   color: #e0e0e0;
 }
 
-.chat-controlled-title {
+.chat-listed-title {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.chat-controlled-status {
+.chat-listed-status {
   font-size: 0.7rem;
   opacity: 0.8;
 }
 
-.chat-controlled-gone .chat-controlled-title {
+.chat-listed-gone .chat-listed-title {
   font-style: italic;
   color: #f87171;
 }
 
-.chat-controlled-item .dependency-remove-btn {
+.chat-listed-item .dependency-remove-btn {
   background: none;
   border: none;
   color: inherit;

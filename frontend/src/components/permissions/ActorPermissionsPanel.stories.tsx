@@ -3,12 +3,12 @@ import { useState } from "react";
 import { expect, fn, spyOn, userEvent, within } from "storybook/test";
 import ActorPermissionsPanel from "./ActorPermissionsPanel";
 import { workItemService } from "../../services/auth";
-import type { ActorPermissions, ChatControlledItem, WorkItem } from "../../types";
+import type { ActorPermissions, ChatListedItem, WorkItem } from "../../types";
 import { WorkItemStatus } from "../../types";
 import { CHAT_PERMISSIONS, GRANT_PERMISSIONS } from "../../utils/actorPermissions";
 import "../ChatBubble.css";
 
-const selectedItems: ChatControlledItem[] = Array.from({ length: 4 }, (_, i) => ({
+const selectedItems: ChatListedItem[] = Array.from({ length: 4 }, (_, i) => ({
   workItemId: `wi-${i + 1}`,
   title: `Selected work item ${i + 1} with a title long enough to wrap in a narrow panel`,
   status: "InProgress",
@@ -18,7 +18,7 @@ const selectedItems: ChatControlledItem[] = Array.from({ length: 4 }, (_, i) => 
 /** Keeps what is picked, so a story can be driven by hand and by its play function. */
 function Stateful(args: React.ComponentProps<typeof ActorPermissionsPanel>) {
   const [value, setValue] = useState<ActorPermissions>(args.value);
-  const [items, setItems] = useState<ChatControlledItem[]>(args.items ?? []);
+  const [items, setItems] = useState<ChatListedItem[]>(args.items ?? []);
   return (
     <ActorPermissionsPanel
       {...args}

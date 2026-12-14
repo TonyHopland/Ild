@@ -31,7 +31,7 @@ public sealed class ChatFollowService : IChatFollowService
         _log = log ?? NullLogger<ChatFollowService>.Instance;
     }
 
-    public async Task<IReadOnlyList<ChatControlledItemView>> ListAsync(Guid chatSessionId, CancellationToken ct = default)
+    public async Task<IReadOnlyList<ChatItemView>> ListAsync(Guid chatSessionId, CancellationToken ct = default)
     {
         var ids = await _db.ChatFollowedWorkItems.AsNoTracking()
             .Where(f => f.ChatSessionId == chatSessionId)

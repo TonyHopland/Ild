@@ -1,5 +1,5 @@
 import { useId } from "react";
-import type { ActorPermissions, ActorScope, ChatControlledItem, WorkItem } from "../../types";
+import type { ActorPermissions, ActorScope, ChatListedItem, WorkItem } from "../../types";
 import {
   ACTOR_PERMISSIONS,
   ACTOR_SCOPES,
@@ -16,7 +16,7 @@ interface ActorPermissionsPanelProps {
   onChange: (value: ActorPermissions) => void;
   disabled?: boolean;
   /** The selected list, shown with its picker when the scope is Selected. */
-  items?: ChatControlledItem[];
+  items?: ChatListedItem[];
   onAddItem?: (item: WorkItem) => void;
   onRemoveItem?: (workItemId: string) => void;
   /** Said under the Selected scope instead of the list, for a holder that has no list of its own. */
@@ -130,7 +130,7 @@ export default function ActorPermissionsPanel({
         (onAddItem && onRemoveItem ? (
           <>
             <span className="chat-field-label">Selected work items</span>
-            <div className="dependency-list chat-controlled-list">
+            <div className="dependency-list chat-listed-list">
               {items.length === 0 && (
                 <span className="chat-muted">
                   No items listed, so only the work items it created are in scope.

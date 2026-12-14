@@ -1560,7 +1560,7 @@ public class AgentController : ControllerBase, IAsyncActionFilter
         return Ok(new { name, value = request.Value ?? string.Empty });
     }
 
-    // -- Control of work (ADR-0037, ADR-0039, ADR-0050) --------------------------
+    // -- Control of work (ADR-0037, ADR-0050) --------------------------
     //
     // A chat or a grant drives the work it is handed as far as its actor permissions say, read at every call: it starts a
     // work item, moves one into the work queue, reorders one within its status, answers a human-feedback stop, merges the

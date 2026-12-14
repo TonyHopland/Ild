@@ -223,7 +223,7 @@ public sealed class AgentSessionResolverTests : IDisposable
             var resolution = await _world.Resolver.ResolveProposerAsync(caller);
 
             Assert.Equal(ProposerOutcome.NoSession, resolution.Outcome);
-            Assert.StartsWith("A proposal needs the proposing session.", resolution.Error);
+            Assert.StartsWith("A request needs the requesting session.", resolution.Error);
         }
     }
 

@@ -4,7 +4,7 @@ using ModelContextProtocol.Server;
 namespace ILD.McpServer.Tools;
 
 /// <summary>
-/// The tools with which a chat or an external-agent grant drives work (ADR-0039, ADR-0050): start a work item, queue it, reorder it, merge its pull request and
+/// The tools with which a chat or an external-agent grant drives work (ADR-0050): start a work item, queue it, reorder it, merge its pull request and
 /// pause, resume or stop its run. Each is listed while the actor permission that decides it (control runs, or act on work items for the merge) is not off; the agent API acts, asks or
 /// refuses each call by that permission and the actor's scope. A run is not served them.
 /// </summary>

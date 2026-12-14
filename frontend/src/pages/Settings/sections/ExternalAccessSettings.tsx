@@ -15,10 +15,10 @@ import {
 import type {
   ActorPermissions,
   ActorPermissionsView,
-  ChatControlledItem,
+  ChatListedItem,
   ExternalAgentGrant,
   ExternalAgentGrantDetail,
-  ExternalGrantProposal,
+  ExternalGrantRequest,
   IssuedExternalAgentGrant,
   WorkItem,
 } from "../../../types";
@@ -43,7 +43,7 @@ const LIFETIMES = [
 const REFRESH_MS = 15_000;
 
 /** Where a human decides what the grant proposed; null when the kind or its target is not known. */
-function proposalLink(proposal: ExternalGrantProposal): string | null {
+function requestLink(proposal: ExternalGrantRequest): string | null {
   if (proposal.kind === "globalVariable") return ROUTES.GLOBAL_VARIABLES;
   if (!proposal.target) return null;
   switch (proposal.kind) {
@@ -153,7 +153,7 @@ function GrantPermissionsForm({
   value: ActorPermissions;
   onChange: (value: ActorPermissions) => void;
   disabled?: boolean;
-  items?: ChatControlledItem[];
+  items?: ChatListedItem[];
   onAddItem?: (item: WorkItem) => void;
   onRemoveItem?: (workItemId: string) => void;
   selectedNote?: string;
@@ -186,8 +186,8 @@ function GrantPermissionsForm({
   );
 }
 
-function ProposalSummary({ proposal }: { proposal: ExternalGrantProposal }) {
-  const to = proposalLink(proposal);
+function ProposalSummary({ proposal }: { proposal: ExternalGrantRequest }) {
+  const to = requestLink(proposal);
   return to ? <Link to={to}>{proposal.summary}</Link> : <span>{proposal.summary}</span>;
 }
 
@@ -195,11 +195,11 @@ function GrantDetail({ detail, now }: { detail: ExternalAgentGrantDetail; now: n
   return (
     <div className="external-grant-detail">
       <h4>Pending proposals</h4>
-      {detail.pendingProposals.length === 0 ? (
+      {detail.pendingRequests.length === 0 ? (
         <p className="settings-row-help">None waiting for a decision.</p>
       ) : (
         <ul className="external-grant-list">
-          {detail.pendingProposals.map((p) => (
+          {detail.pendingRequests.map((p) => (
             <li key={`${p.kind}-${p.id}`}>
               <ProposalSummary proposal={p} />
               {p.rationale && <div className="settings-row-help">{p.rationale}</div>}
@@ -329,7 +329,7 @@ function GrantRow({
   const [error, setError] = useState<string | null>(null);
   const [held, setHeld] = useState<{
     permissions: ActorPermissions;
-    items: ChatControlledItem[];
+    items: ChatListedItem[];
   }>();
   const [saving, setSaving] = useState(false);
 
@@ -469,7 +469,7 @@ export default function ExternalAccessSettings() {
   const [name, setName] = useState("");
   const [lifetime, setLifetime] = useState<number>(LIFETIMES[1].minutes);
   const [permissions, setPermissions] = useState<ActorPermissions>(GRANT_PERMISSIONS);
-  const [selectedItems, setSelectedItems] = useState<ChatControlledItem[]>([]);
+  const [selectedItems, setSelectedItems] = useState<ChatListedItem[]>([]);
   const [revoking, setRevoking] = useState<ExternalAgentGrant | null>(null);
   const [grants, setGrants] = useState<ExternalAgentGrant[]>([]);
   const [issued, setIssued] = useState<IssuedExternalAgentGrant | null>(null);

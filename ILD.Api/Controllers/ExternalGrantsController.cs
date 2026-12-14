@@ -86,7 +86,7 @@ public class ExternalGrantsController : ControllerBase
         return Ok(new
         {
             grant = View(grant),
-            pendingProposals = await PendingProposalsAsync(id, ct),
+            pendingRequests = await PendingRequestsAsync(id, ct),
             activity = activity.Select(a => new { at = a.At, method = a.Method, path = a.Path, statusCode = a.StatusCode, from = a.From }),
         });
     }
@@ -182,7 +182,7 @@ public class ExternalGrantsController : ControllerBase
     /// What the grant proposed that no human has decided yet, of every kind. A grant that ended leaves its pending
     /// proposals here and decidable: nothing about deciding one depends on the grant being live.
     /// </summary>
-    private async Task<IReadOnlyList<object>> PendingProposalsAsync(Guid grantId, CancellationToken ct)
+    private async Task<IReadOnlyList<object>> PendingRequestsAsync(Guid grantId, CancellationToken ct)
     {
         var pending = await _db.Requests.AsNoTracking()
             .Where(r => r.RequesterKind == RequesterKinds.Grant && r.RequesterId == grantId && r.State == RequestStates.Pending)

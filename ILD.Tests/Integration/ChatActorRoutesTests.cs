@@ -10,10 +10,10 @@ using Microsoft.Extensions.DependencyInjection;
 namespace ILD.Tests.Integration;
 
 /// <summary>
-/// A chat at control level 2 or 3 reaches the control routes of the agent API (ADR-0042): level 3 on any work item,
-/// level 2 on the ones it created and the ones on its list, level 1 on none. The level and the list are read at every call.
+/// A chat reaches the control routes of the agent API by its actor permissions and scope (ADR-0050): inside its scope it acts or asks as each
+/// permission says, outside it it asks. The permissions and the selected list are read at every call.
 /// </summary>
-public class ChatControlRoutesTests(ChatControlRoutesTests.Host host) : IClassFixture<ChatControlRoutesTests.Host>
+public class ChatActorRoutesTests(ChatActorRoutesTests.Host host) : IClassFixture<ChatActorRoutesTests.Host>
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -67,7 +67,7 @@ public class ChatControlRoutesTests(ChatControlRoutesTests.Host host) : IClassFi
         return permissions;
     }
 
-    private async Task<Guid> SeedChatAsync(ActorScope reach, string? name = "Release chat", params string[] controlled)
+    private async Task<Guid> SeedChatAsync(ActorScope reach, string? name = "Release chat", params string[] selected)
     {
         using var scope = host.Factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
@@ -77,7 +77,7 @@ public class ChatControlRoutesTests(ChatControlRoutesTests.Host host) : IClassFi
             ToolAllowlistCsv = "ild", ScratchPath = "/tmp/ild-test-chat-control", CreatedAt = DateTime.UtcNow, Permissions = Permitting(reach),
         };
         db.ChatSessions.Add(chat);
-        foreach (var item in controlled)
+        foreach (var item in selected)
             db.ActorSelectedWorkItems.Add(new ActorSelectedWorkItem { Id = Guid.NewGuid(), ChatSessionId = chat.Id, WorkItemId = item, AddedAt = DateTime.UtcNow });
         await db.SaveChangesAsync(Ct);
         return chat.Id;
@@ -224,7 +224,7 @@ public class ChatControlRoutesTests(ChatControlRoutesTests.Host host) : IClassFi
     }
 
     [Fact]
-    public async Task A_chat_at_level_3_queues_and_reorders_an_item_it_did_not_create()
+    public async Task A_chat_with_scope_all_queues_and_reorders_an_item_it_did_not_create()
     {
         var token = TokenFor(await SeedChatAsync(ActorScope.All, "Release chat"));
         var id = await CreateOperatorItemAsync();
@@ -238,7 +238,7 @@ public class ChatControlRoutesTests(ChatControlRoutesTests.Host host) : IClassFi
     }
 
     [Fact]
-    public async Task A_chat_at_level_3_reaches_the_start_answer_merge_and_run_routes_on_an_item_it_did_not_create()
+    public async Task A_chat_with_scope_all_reaches_the_start_answer_merge_and_run_routes_on_an_item_it_did_not_create()
     {
         var chat = await SeedChatAsync(ActorScope.All, "Release chat");
         var token = TokenFor(chat);
@@ -402,7 +402,7 @@ public class ChatControlRoutesTests(ChatControlRoutesTests.Host host) : IClassFi
     [InlineData(ActorScope.Own)]
     [InlineData(ActorScope.Selected)]
     [InlineData(ActorScope.All)]
-    public async Task A_chat_not_allowed_to_create_is_refused_at_any_level_and_nothing_is_created(ActorScope reach)
+    public async Task A_chat_not_allowed_to_create_is_refused_at_any_scope_and_nothing_is_created(ActorScope reach)
     {
         var chat = await SeedChatNotAllowedToCreateAsync(reach);
         var title = $"refused {Guid.NewGuid():N}";

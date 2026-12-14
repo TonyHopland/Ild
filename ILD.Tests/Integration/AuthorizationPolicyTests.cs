@@ -327,7 +327,7 @@ public class AuthorizationPolicyTests(SharedApiFactory factory) : IClassFixture<
     }
 
     /// <summary>
-    /// A chat's own agent token cannot start a chat or change what a chat may do, its own or another's (ADR-0042).
+    /// A chat's own agent token cannot start a chat or change what a chat may do, its own or another's (ADR-0050).
     /// </summary>
     [Fact]
     public async Task An_agent_token_cannot_start_a_chat_or_change_a_chats_permissions_list_or_tools()

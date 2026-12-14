@@ -24,15 +24,15 @@ Short records of architectural decisions that are **hard to reverse, surprising 
 | [0019](./0019-agent-egress-through-in-container-proxy.md)                    | Agent egress is funnelled through an in-container proxy keyed on the agent uid                            |
 | [0020](./0020-raw-tcp-egress-through-declared-forwards.md)                   | Raw-TCP egress is served by a declared, judged relay, not a hole in the firewall                          |
 | [0021](./0021-client-state-scoped-to-its-entity.md)                          | Client state is scoped per entity; every in-flight request and event carries identity                     |
-| [0022](./0022-agent-edits-are-human-approved-proposals.md)                   | Agents edit items they did not create only through proposals a human approves _(superseded in part by 0047, 0048)_ |
+| [0022](./0022-agent-edits-are-human-approved-proposals.md)                   | An agent's edit to an item it did not create waits for a human unless the item allows it _(amended by 0047, 0048)_|
 | [0023](./0023-node-outputs-declared-once.md)                                 | A node declares each of its outputs once, in config                                                       |
 | [0024](./0024-pi-ild-tools-through-native-mcp.md)                            | Pi gets ILD tools from its own MCP client, registered by a generated extension                            |
-| [0025](./0025-workitem-server-contract-is-tracker-mappable.md)               | The WorkItem Server API is a contract an external tracker can implement _(superseded in part by 0049)_ |
+| [0025](./0025-workitem-server-contract-is-tracker-mappable.md)               | The WorkItem Server API is a contract an external tracker can implement _(amended by 0049)_ |
 | [0026](./0026-scheduled-jobs-are-chats-that-only-check.md)                   | Scheduled jobs are chats that only check                                                                  |
-| [0027](./0027-agents-suggest-global-variable-changes.md)                     | Global variables are human-owned; agents only suggest whole-value changes _(superseded in part by 0048, 0050)_ |
-| [0028](./0028-agents-propose-loop-template-changes.md)                       | Loop templates are human-owned; agents propose whole-document changes _(superseded in part by 0048, 0050)_ |
+| [0027](./0027-agents-suggest-global-variable-changes.md)                     | Global variables are human-owned; agents ask for whole-value changes _(amended by 0048, 0050)_|
+| [0028](./0028-agents-propose-loop-template-changes.md)                       | Loop templates are human-owned; agents ask for changes against the latest version _(amended by 0048, 0050)_|
 | [0029](./0029-backup-and-restore.md)                                         | Backup and restore are two passphrase-encrypted app-level exports                                         |
-| [0030](./0030-agents-suggest-human-input.md)                                 | A human answers a parked Human node; agents only suggest the answer _(superseded in part by 0048, 0050)_ |
+| [0030](./0030-agents-suggest-human-input.md)                                 | A human answers a parked Human node; an agent's answer is a request unless the actor may answer _(amended by 0048, 0050)_|
 | [0031](./0031-model-gateway.md)                                              | The agent holds a placeholder; the ILD model gateway adds the real credential                             |
 | [0032](./0032-run-host-interface.md)                                         | Where a run's processes and files live is one interface, the run host                                     |
 | [0033](./0033-kubernetes-run-host.md)                                        | A loop run is a pod, owned by one object and swept by label                                               |
@@ -43,14 +43,18 @@ Short records of architectural decisions that are **hard to reverse, surprising 
 | [0038](./0038-chat-reads-a-worktree-through-fixed-read-only-git-commands.md) | Chat reads a work item's worktree, uncommitted changes included, through fixed read-only git commands     |
 | [0040](./0040-a-runs-work-does-not-live-only-in-its-pod.md)                  | A run is made again when its pod is lost, and its work is kept as a hidden checkpoint ref outside the pod |
 | [0041](./0041-the-wait-for-background-work-belongs-to-the-agent-cli.md)      | The wait for background work belongs to the agent CLI; ILD keeps no wait and no task list                 |
-| [0042](./0042-a-chat-has-a-control-level-the-operator-sets.md)               | A chat has a control level and a controlled list the operator sets and can change mid-chat _(superseded by 0050)_ |
 | [0043](./0043-chats-are-woken-by-the-items-they-follow.md)                   | A chat follows work items and is woken, as a turn of its own, when they change                            |
 | [0044](./0044-run-agents-may-write-attachments-and-ild-records-who-uploaded-them.md) | Run agents may attach files to their work item; ILD records which ones, and an agent deletes only those |
 | [0045](./0045-test-commands-an-agent-types-go-through-the-check-cache.md) | The test commands an agent types go through the check cache by a `PATH` shim; direct runs past it are counted |
-| [0046](./0046-a-work-item-links-an-issue-and-agents-only-propose-comments.md) | A work item links one issue on its repository's provider; agents read issues through tools and only propose comments a human approves _(superseded in part by 0048, 0049)_ |
+| [0046](./0046-a-work-item-links-an-issue-and-agents-only-propose-comments.md) | A work item links one issue on its repository's provider; agents read issues through tools and comment as far as `issueComments` allows _(amended by 0048, 0049)_|
 | [0047](./0047-work-item-and-actor-permissions-are-ask-or-allow.md) | What an AI may do is a set of permissions, each Ask or Allow (or Off), each in one place |
 | [0048](./0048-every-ask-is-one-request.md) | Every Ask is one request, decided by a human |
 | [0049](./0049-the-ild-block-carries-item-facts-in-the-workitem-server-contract.md) | Item facts that are Ild's own travel in a versioned Ild block of the WorkItem Server contract |
 | [0050](./0050-chats-and-grants-share-one-actor-model-and-the-agent-is-told-its-permissions.md) | Chats and grants share one actor model, and the agent is told its permissions |
 
 New ADRs use the next sequential number; see the format in `.agents/skills/grill-with-docs/ADR-FORMAT.md`.
+
+## Removed
+
+- **0039** (a grant can be given control of work) was replaced by [0050](./0050-chats-and-grants-share-one-actor-model-and-the-agent-is-told-its-permissions.md): a grant holds actor permissions and a scope.
+- **0042** (a chat has a control level and a controlled list) was replaced by [0050](./0050-chats-and-grants-share-one-actor-model-and-the-agent-is-told-its-permissions.md): a chat holds actor permissions, a scope and a selected list.

@@ -3,7 +3,7 @@ import { expect, spyOn, userEvent, within } from "storybook/test";
 import ExternalAccessSettings from "./ExternalAccessSettings";
 import { externalGrantService } from "../../../services/externalGrants";
 import { GRANT_PRESETS } from "../../../utils/actorPermissions";
-import type { ExternalAgentGrant, ExternalGrantProposal } from "../../../types";
+import type { ExternalAgentGrant, ExternalGrantRequest } from "../../../types";
 
 const now = new Date().toISOString();
 const grant: ExternalAgentGrant = {
@@ -17,11 +17,11 @@ const grant: ExternalAgentGrant = {
 };
 
 const proposal = (
-  kind: ExternalGrantProposal["kind"],
+  kind: ExternalGrantRequest["kind"],
   id: string,
   target: string | null,
   summary: string,
-): ExternalGrantProposal => ({ kind, id, target, summary, rationale: null, createdAt: now });
+): ExternalGrantRequest => ({ kind, id, target, summary, rationale: null, createdAt: now });
 
 const meta = {
   title: "Settings/ExternalAccessSettings",
@@ -39,11 +39,11 @@ export default meta;
 type Story = StoryObj<typeof meta>;
 
 /** A proposal links to where it is decided; one with no known place, or no target, is plain text. */
-export const PendingProposals: Story = {
+export const PendingRequests: Story = {
   beforeEach: () => {
     spyOn(externalGrantService, "get").mockResolvedValue({
       grant,
-      pendingProposals: [
+      pendingRequests: [
         proposal("merge", "a", "WI-1", "Merge WI-1"),
         proposal("loopTemplate", "b", "tpl-9", "Change the review template"),
         proposal("createWorkItem", "c", null, "Create a work item"),

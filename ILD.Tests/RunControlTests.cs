@@ -10,7 +10,7 @@ using Moq;
 
 namespace ILD.Tests;
 
-/// <summary>What a chat or a grant with control of work may do to a work item's run, and what it is refused (ADR-0039, ADR-0018).</summary>
+/// <summary>What a chat or a grant with control of work may do to a work item's run, and what it is refused (ADR-0050, ADR-0018).</summary>
 public class RunControlTests
 {
     private const string ItemId = "item-1";

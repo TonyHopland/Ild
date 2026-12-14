@@ -284,7 +284,7 @@ describe("Share access with an AI", () => {
     vi.spyOn(externalGrantService, "list").mockResolvedValue([grant()]);
     vi.spyOn(externalGrantService, "get").mockResolvedValue({
       grant: grant(),
-      pendingProposals: [],
+      pendingRequests: [],
       activity: [],
     });
     vi.spyOn(externalGrantService, "getPermissions").mockResolvedValue({
@@ -329,7 +329,7 @@ describe("Share access with an AI", () => {
     ]);
     vi.spyOn(externalGrantService, "get").mockResolvedValue({
       grant: grant(),
-      pendingProposals: [],
+      pendingRequests: [],
       activity: [],
     });
     vi.spyOn(externalGrantService, "getPermissions").mockResolvedValue({
@@ -362,7 +362,7 @@ describe("Share access with an AI", () => {
     vi.spyOn(externalGrantService, "list").mockResolvedValue([grant()]);
     const detail: ExternalAgentGrantDetail = {
       grant: grant(),
-      pendingProposals: [
+      pendingRequests: [
         {
           kind: "workItemEdit",
           id: "p1",
@@ -405,7 +405,7 @@ describe("Share access with an AI", () => {
       ({ kind, id, target, summary, rationale: null, createdAt: at }) as never;
     vi.spyOn(externalGrantService, "get").mockResolvedValue({
       grant: grant(),
-      pendingProposals: [
+      pendingRequests: [
         make("merge", "a", "WI-1", "Merge WI-1"),
         make("openPr", "b", "WI-2", "Open PR WI-2"),
         make("prComment", "c", "WI-3", "Comment WI-3"),

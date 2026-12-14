@@ -351,7 +351,7 @@ public class ExternalAgentMcpTests(ExternalAgentMcpTests.Host host) : IClassFixt
         Assert.NotEqual(true, proposed.IsError);
 
         var detail = JsonDocument.Parse(await host.Operator.GetStringAsync($"/api/v1/external-grants/{grantId}", Ct)).RootElement;
-        Assert.Equal(existingId, Assert.Single(detail.GetProperty("pendingProposals").EnumerateArray()).GetProperty("target").GetString());
+        Assert.Equal(existingId, Assert.Single(detail.GetProperty("pendingRequests").EnumerateArray()).GetProperty("target").GetString());
         var paths = detail.GetProperty("activity").EnumerateArray().Select(a => a.GetProperty("path").GetString()).ToList();
         Assert.Contains("/mcp", paths);
         Assert.Contains("/api/v1/agent/workitems", paths);
