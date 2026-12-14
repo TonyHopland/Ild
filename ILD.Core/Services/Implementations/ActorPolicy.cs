@@ -73,13 +73,19 @@ public sealed class ActorPolicy : IActorPolicy
             && await _db.ActorSelectedWorkItems.AsNoTracking().AnyAsync(i => i.ExternalAgentGrantId == grant && i.WorkItemId == item.Id);
     }
 
-    public async Task<string?> ReadRefusalAsync(AgentCaller caller, ActorRead read, string workItemId)
+    public Task<string?> ReadRefusalAsync(AgentCaller caller, ActorRead read, string workItemId)
+        => ReadRefusalCoreAsync(caller, read, workItemId, null);
+
+    public Task<string?> ReadRefusalAsync(AgentCaller caller, ActorRead read, WorkItemView item)
+        => ReadRefusalCoreAsync(caller, read, item.Id, item);
+
+    private async Task<string?> ReadRefusalCoreAsync(AgentCaller caller, ActorRead read, string workItemId, WorkItemView? known)
     {
         if (caller.GrantId is null)
             return caller.ChatSessionId is not null ? null : await _sessions.ReachRefusalAsync(caller, workItemId);
         if (await PermissionsOfAsync(caller) is not { } permissions)
             return "This grant no longer exists.";
-        if (await _workItems.GetWorkItemAsync(workItemId) is not { } item)
+        if ((known ?? await _workItems.GetWorkItemAsync(workItemId)) is not { } item)
             return null;
         if (read == ActorRead.Worktree && permissions.Scope == ActorScope.Own)
             return "A grant with scope own does not read a worktree. The operator can widen its scope.";
@@ -106,13 +112,13 @@ public sealed class ActorPolicy : IActorPolicy
     /// </summary>
     private bool ItemAllows(ActorAction action, WorkItemView item, AgentCaller caller)
     {
-        var permissions = item.Permissions;
+        var permissions = item.Permissions ?? RemoteWorkItemPermissions.ReadAsDefaults();
         var state = action switch
         {
-            ActorAction.Edit => _sessions.Owns(caller, item) ? RemoteWorkItemPermissionState.Allow : permissions?.Edit ?? RemoteWorkItemPermissionState.Ask,
-            ActorAction.Merge => permissions?.Merge ?? RemoteWorkItemPermissionState.Ask,
-            ActorAction.PrComment => permissions?.PrComments ?? RemoteWorkItemPermissionState.Allow,
-            ActorAction.IssueComment => permissions?.IssueComments ?? RemoteWorkItemPermissionState.Ask,
+            ActorAction.Edit => _sessions.Owns(caller, item) ? RemoteWorkItemPermissionState.Allow : permissions.Edit,
+            ActorAction.Merge => permissions.Merge,
+            ActorAction.PrComment => permissions.PrComments,
+            ActorAction.IssueComment => permissions.IssueComments,
             _ => RemoteWorkItemPermissionState.Allow,
         };
         return state == RemoteWorkItemPermissionState.Allow;

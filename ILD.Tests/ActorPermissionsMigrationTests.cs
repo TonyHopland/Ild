@@ -59,6 +59,8 @@ public sealed class ActorPermissionsMigrationTests : IDisposable
             (actual.ActOnWorkItems, actual.CreateWorkItems, actual.ControlRuns, actual.AnswerRuns, actual.ChangeGlobalVariables, actual.ChangeLoopTemplates, actual.Scope));
 
     [Theory]
+    [InlineData(0, true, ActorPermissionState.Allow, ActorPermissionState.Ask, ActorScope.Own)]
+    [InlineData(7, false, ActorPermissionState.Off, ActorPermissionState.Ask, ActorScope.Own)]
     [InlineData(1, true, ActorPermissionState.Allow, ActorPermissionState.Ask, ActorScope.Own)]
     [InlineData(1, false, ActorPermissionState.Off, ActorPermissionState.Ask, ActorScope.Own)]
     [InlineData(2, true, ActorPermissionState.Allow, ActorPermissionState.Allow, ActorScope.Selected)]
@@ -94,7 +96,7 @@ public sealed class ActorPermissionsMigrationTests : IDisposable
     }
 
     [Fact]
-    public async Task A_schedule_keeps_acting_and_creating_and_asks_for_nothing_it_could_not_before()
+    public async Task A_schedule_keeps_acting_and_creating_and_asks_to_control_and_answer_as_the_chats_it_started_did()
     {
         await AddOldColumnsAsync();
         var schedule = new ChatSchedule
@@ -109,7 +111,7 @@ public sealed class ActorPermissionsMigrationTests : IDisposable
 
         using var ctx = _db.Fresh();
         var stored = (await ctx.ChatSchedules.AsNoTracking().SingleAsync(s => s.Id == schedule.Id, Ct)).Permissions;
-        Expect(stored, ActorPermissionState.Allow, ActorPermissionState.Allow, ActorPermissionState.Off, ActorPermissionState.Off,
+        Expect(stored, ActorPermissionState.Allow, ActorPermissionState.Allow, ActorPermissionState.Ask, ActorPermissionState.Ask,
             ActorPermissionState.Ask, ActorPermissionState.Ask, ActorScope.Own);
     }
 
@@ -140,5 +142,69 @@ public sealed class ActorPermissionsMigrationTests : IDisposable
         Assert.DoesNotContain(add, o => o is Microsoft.EntityFrameworkCore.Migrations.Operations.DropColumnOperation
             or Microsoft.EntityFrameworkCore.Migrations.Operations.DropTableOperation);
         Assert.Contains(drop, o => o is Microsoft.EntityFrameworkCore.Migrations.Operations.DropTableOperation { Name: "ChatControlledWorkItems" });
+    }
+
+    [Fact]
+    public async Task The_way_back_restores_scope_level_and_list_from_the_permissions_and_never_widens_a_grant()
+    {
+        await AddOldColumnsAsync();
+        async Task<Guid> GrantWith(Action<ActorPermissions> set)
+        {
+            var permissions = ActorPermissions.AllOff();
+            set(permissions);
+            var grant = new ExternalAgentGrant
+            {
+                Id = Guid.NewGuid(), Name = Guid.NewGuid().ToString(), TokenHash = Guid.NewGuid().ToString(), CreatedBy = "ada", CreatedAt = DateTime.UtcNow,
+                ExpiresAt = DateTime.UtcNow.AddDays(1), Permissions = permissions,
+            };
+            _db.Context.ExternalAgentGrants.Add(grant);
+            await _db.Context.SaveChangesAsync(Ct);
+            return grant.Id;
+        }
+        var readOnly = await GrantWith(_ => { });
+        var asks = await GrantWith(p => p.ActOnWorkItems = ActorPermissionState.Ask);
+        var full = await GrantWith(p => { p.ActOnWorkItems = ActorPermissionState.Allow; p.CreateWorkItems = ActorPermissionState.Allow; });
+        var controlsOwn = await GrantWith(p => { p.ActOnWorkItems = ActorPermissionState.Allow; p.CreateWorkItems = ActorPermissionState.Allow; p.ControlRuns = ActorPermissionState.Allow; });
+        var actsEverywhere = await GrantWith(p => { p.ActOnWorkItems = ActorPermissionState.Allow; p.CreateWorkItems = ActorPermissionState.Allow; p.Scope = ActorScope.All; });
+        var controlsEverywhere = await GrantWith(p => { p.ActOnWorkItems = ActorPermissionState.Allow; p.CreateWorkItems = ActorPermissionState.Allow; p.ControlRuns = ActorPermissionState.Allow; p.AnswerRuns = ActorPermissionState.Allow; p.Scope = ActorScope.All; });
+        var controlsEverywhereWithoutAnswering = await GrantWith(p => { p.ActOnWorkItems = ActorPermissionState.Allow; p.CreateWorkItems = ActorPermissionState.Allow; p.ControlRuns = ActorPermissionState.Allow; p.AnswerRuns = ActorPermissionState.Ask; p.Scope = ActorScope.All; });
+        var actsWithoutCreating = await GrantWith(p => p.ActOnWorkItems = ActorPermissionState.Allow);
+        var controlsEverywhereWithoutCreating = await GrantWith(p => { p.ActOnWorkItems = ActorPermissionState.Allow; p.ControlRuns = ActorPermissionState.Allow; p.Scope = ActorScope.All; });
+        var chat = await ChatAsync(1, true);
+        _db.Context.ChatSessions.Single(c => c.Id == chat).Permissions = new ActorPermissions
+        {
+            ActOnWorkItems = ActorPermissionState.Allow, CreateWorkItems = ActorPermissionState.Off, ControlRuns = ActorPermissionState.Allow, AnswerRuns = ActorPermissionState.Allow, Scope = ActorScope.Selected,
+        };
+        _db.Context.ActorSelectedWorkItems.Add(new ActorSelectedWorkItem { Id = Guid.NewGuid(), ChatSessionId = chat, WorkItemId = "WI-1", AddedAt = DateTime.UtcNow });
+        var notAnswering = await ChatAsync(1, true);
+        _db.Context.ChatSessions.Single(c => c.Id == notAnswering).Permissions = new ActorPermissions
+        {
+            ActOnWorkItems = ActorPermissionState.Allow, ControlRuns = ActorPermissionState.Allow, AnswerRuns = ActorPermissionState.Ask, Scope = ActorScope.All,
+        };
+        var notActing = await ChatAsync(1, true);
+        _db.Context.ChatSessions.Single(c => c.Id == notActing).Permissions = new ActorPermissions { ControlRuns = ActorPermissionState.Allow, Scope = ActorScope.All };
+        _db.Context.ActorSelectedWorkItems.Add(new ActorSelectedWorkItem { Id = Guid.NewGuid(), ChatSessionId = notActing, WorkItemId = "WI-2", AddedAt = DateTime.UtcNow });
+        await _db.Context.SaveChangesAsync(Ct);
+
+        await _db.Context.Database.ExecuteSqlRawAsync(ActorPermissionsToOldSettings.Sql, Ct);
+
+        async Task<int> ScopeOf(Guid id) => (await _db.Context.Database.SqlQuery<int>($"SELECT \"Scope\" AS \"Value\" FROM \"ExternalAgentGrants\" WHERE \"Id\" = {id}").ToListAsync(Ct)).Single();
+        var scopes = new List<int>
+        {
+            await ScopeOf(readOnly), await ScopeOf(asks), await ScopeOf(full), await ScopeOf(controlsOwn), await ScopeOf(actsEverywhere), await ScopeOf(controlsEverywhere),
+            await ScopeOf(actsWithoutCreating), await ScopeOf(controlsEverywhereWithoutCreating), await ScopeOf(controlsEverywhereWithoutAnswering),
+        };
+        // Full created and edited only what it made and Control reached every item, so a grant that could do less or more never comes back as one it was not.
+        Assert.Equal(new List<int> { 1, 1, 0, 0, 1, 2, 1, 1, 1 }, scopes);
+        Assert.Equal(2, (await _db.Context.Database.SqlQuery<int>($"SELECT \"ControlLevel\" AS \"Value\" FROM \"ChatSessions\" WHERE \"Id\" = {chat}").ToListAsync(Ct)).Single());
+        Assert.Equal(0, (await _db.Context.Database.SqlQuery<int>($"SELECT CASE WHEN \"AllowCreateWorkItems\" THEN 1 ELSE 0 END AS \"Value\" FROM \"ChatSessions\" WHERE \"Id\" = {chat}").ToListAsync(Ct)).Single());
+        Assert.Equal("WI-1", (await _db.Context.Database.SqlQuery<string>($"SELECT \"WorkItemId\" AS \"Value\" FROM \"ChatControlledWorkItems\" WHERE \"ChatSessionId\" = {chat}").ToListAsync(Ct)).Single());
+        // A chat that controls runs but may only ask to answer them was never able to answer outright.
+        Assert.Equal(1, (await _db.Context.Database.SqlQuery<int>($"SELECT \"ControlLevel\" AS \"Value\" FROM \"ChatSessions\" WHERE \"Id\" = {notAnswering}").ToListAsync(Ct)).Single());
+        // A chat that may not act is not raised to a level that does, and its list is not carried over.
+        Assert.Equal(1, (await _db.Context.Database.SqlQuery<int>($"SELECT \"ControlLevel\" AS \"Value\" FROM \"ChatSessions\" WHERE \"Id\" = {notActing}").ToListAsync(Ct)).Single());
+        Assert.Empty(await _db.Context.Database.SqlQuery<string>($"SELECT \"WorkItemId\" AS \"Value\" FROM \"ChatControlledWorkItems\" WHERE \"ChatSessionId\" = {notActing}").ToListAsync(Ct));
+        Assert.Contains(new ILD.Data.Migrations.DropOldActorSettings().DownOperations,
+            o => o is Microsoft.EntityFrameworkCore.Migrations.Operations.SqlOperation s && s.Sql == ActorPermissionsToOldSettings.Sql);
     }
 }

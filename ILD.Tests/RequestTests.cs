@@ -355,6 +355,46 @@ public sealed class RequestTests : IDisposable
     }
 
     [Fact]
+    public async Task A_timeout_on_approving_an_open_pr_request_is_an_outage_and_leaves_it_pending()
+    {
+        var parked = await ParkedOnTheAskAsync();
+        _manager.Setup(m => m.SubmitHumanFeedbackAnswerAsync(Item, parked.Run, parked.Visit, "OnSuccess", string.Empty, TestActors.Human))
+            .ThrowsAsync(new TaskCanceledException("The request was canceled due to the configured HttpClient.Timeout"));
+
+        var decision = await _service.ApproveAsync(parked.Asked.Id, TestActors.Human, Ct);
+
+        Assert.Equal(RequestDecisionOutcome.StillPending, decision.Outcome);
+        Assert.Contains("cannot be reached", decision.Error);
+        Assert.Equal(RequestStates.Pending, (await StoredAsync(parked.Asked.Id)).State);
+    }
+
+    [Fact]
+    public async Task A_timeout_on_rejecting_an_open_pr_request_puts_it_back_to_pending_even_when_the_caller_has_gone_away()
+    {
+        var parked = await ParkedOnTheAskAsync();
+        using var gone = new CancellationTokenSource();
+        _manager.Setup(m => m.SubmitHumanFeedbackAnswerAsync(Item, parked.Run, parked.Visit, "OnFailure", "no", It.IsAny<WorkItemActor?>()))
+            .Returns(() => { gone.Cancel(); throw new TaskCanceledException("timeout"); });
+
+        var decision = await _service.RejectAsync(parked.Asked.Id, "no", TestActors.Human, gone.Token);
+
+        Assert.Equal(RequestDecisionOutcome.StillPending, decision.Outcome);
+        Assert.Equal(RequestStates.Pending, (await StoredAsync(parked.Asked.Id)).State);
+    }
+
+    [Fact]
+    public async Task Rejecting_an_open_pr_request_made_with_no_visit_tells_the_run()
+    {
+        var created = (await AskOpenPrAsync(Guid.NewGuid())).Request!;
+        _manager.Setup(m => m.RejectHumanFeedbackAsync(Item, created.RequesterId, "later", TestActors.Human)).ReturnsAsync(true);
+
+        var decision = await _service.RejectAsync(created.Id, "later", TestActors.Human, Ct);
+
+        Assert.Equal(RequestDecisionOutcome.Rejected, decision.Outcome);
+        _manager.Verify(m => m.RejectHumanFeedbackAsync(Item, created.RequesterId, "later", TestActors.Human), Times.Once);
+    }
+
+    [Fact]
     public async Task A_rejection_of_an_open_pr_request_whose_run_moved_on_stays_rejected()
     {
         var parked = await ParkedOnTheAskAsync();
@@ -406,6 +446,17 @@ public sealed class RequestTests : IDisposable
         var other = Guid.NewGuid();
         Assert.IsType<OkResult>(await controller.HumanFeedbackReject(Item, new HumanFeedbackRejectRequest { RunId = other, Input = "no" }));
         _manager.Verify(m => m.RejectHumanFeedbackAsync(Item, other, "no", null), Times.Once);
+    }
+
+    [Fact]
+    public async Task The_Action_tab_approve_of_the_open_pr_ask_hands_the_run_what_was_typed()
+    {
+        var parked = await ParkedOnTheAskAsync();
+        _manager.Setup(m => m.SubmitHumanFeedbackAnswerAsync(Item, parked.Run, parked.Visit, "OnSuccess", "use a squash", It.IsAny<WorkItemActor?>())).ReturnsAsync(true);
+
+        Assert.IsType<OkResult>(await ActionTab().HumanFeedbackInput(Item, new HumanFeedbackInputRequest { RunId = parked.Run, Input = "use a squash" }));
+
+        _manager.Verify(m => m.SubmitHumanFeedbackAnswerAsync(Item, parked.Run, parked.Visit, "OnSuccess", "use a squash", It.IsAny<WorkItemActor?>()), Times.Once);
     }
 
     [Fact]
@@ -503,6 +554,33 @@ public sealed class RequestTests : IDisposable
         await feed.PublishAsync(new WorkItemChange(Item, run, WorkItemChangeKind.Failed, "boom"));
 
         Assert.Equal((RequestStates.Stale, RequestStates.Stale), ((await StoredAsync(comment.Id)).State, (await StoredAsync(merge.Id)).State));
+    }
+
+    [Fact]
+    public async Task A_run_held_by_the_capacity_gate_keeps_its_open_pr_comment_and_merge_requests_and_a_stop_stales_them_and_drops_the_held_write()
+    {
+        var parked = await ParkedOnTheAskAsync();
+        var run = await _db.Context.LoopRuns.SingleAsync(r => r.Id == parked.Run, Ct);
+        run.PrUrl = "https://example.test/pr/1";
+        await _db.Context.SaveChangesAsync(Ct);
+        var open = parked.Asked;
+        var comment = (await AskAsync(RequestKinds.PrComment, new RequestPayloads.PrComment(run.Id, "w1", PrQueuedWrite.Reply, "1", "x").ToJson(), RequesterKinds.Run, run.Id)).Request!;
+        var merge = await AskMergeAsync();
+        await _db.LoopRuns.TrySetPrCommentQueueAsync(run.Id, null, PrCommentQueueJson.Serialize([
+            new PrQueuedWrite("w1", PrQueuedWrite.Reply, "1", "x", null, null, DateTime.UtcNow, SourceHash: "h", RequestId: comment.Id)]));
+        var services = new ServiceCollection().AddSingleton<IRequestEvents>(_events).AddSingleton<ILoopRunStore>(_db.LoopRuns).BuildServiceProvider();
+        var feed = new WorkItemChangeFeed();
+        await new RequestChangeRecorder(feed, services.GetRequiredService<IServiceScopeFactory>()).StartAsync(Ct);
+
+        await feed.PublishAsync(new WorkItemChange(Item, run.Id, WorkItemChangeKind.StatusChanged, "Waiting for AI capacity", Status: RemoteWorkItemStatus.WaitingForIld));
+
+        foreach (var r in new[] { open, comment, merge }) Assert.Equal(RequestStates.Pending, (await StoredAsync(r.Id)).State);
+        Assert.Single(PrCommentQueueJson.TryParse(await _db.LoopRuns.GetPrCommentQueueAsync(run.Id)));
+
+        await feed.PublishAsync(new WorkItemChange(Item, run.Id, WorkItemChangeKind.StatusChanged, "Run cancelled: stopped"));
+
+        foreach (var r in new[] { open, comment, merge }) Assert.Equal(RequestStates.Stale, (await StoredAsync(r.Id)).State);
+        Assert.Empty(PrCommentQueueJson.TryParse(await _db.LoopRuns.GetPrCommentQueueAsync(run.Id)));
     }
 
     // ---- merge ----
@@ -699,7 +777,7 @@ public sealed class RequestTests : IDisposable
 
         ItemWith(WorkItemPermissionState.Ask, WorkItemPermissionState.Ask, run);
         var asked = Assert.IsAssignableFrom<ObjectResult>(await agent.CommentOnIssue(Item, new AgentIssueCommentRequest { Body = "hello" }, Asker, _tracker.Object, Ct));
-        Assert.Equal(201, asked.StatusCode);
+        Assert.Equal(202, asked.StatusCode);
         Assert.Single(await _store.ListAsync(new RequestQuery(Item, State: RequestStates.Pending), Ct));
         _tracker.Verify(t => t.CommentAsync(It.IsAny<Guid?>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Once);
     }

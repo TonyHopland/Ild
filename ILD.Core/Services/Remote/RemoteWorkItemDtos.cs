@@ -67,6 +67,16 @@ public sealed class RemoteWorkItemPermissions
     public RemoteWorkItemPermissionState IssueComments { get; set; }
     public RemoteWorkItemPermissionState Edit { get; set; }
 
+    /// <summary>What an item with no permission block reads as (ADR-0047): the one table every reader of a missing block uses.</summary>
+    public static RemoteWorkItemPermissions ReadAsDefaults() => new()
+    {
+        OpenPr = RemoteWorkItemPermissionState.Allow,
+        Merge = RemoteWorkItemPermissionState.Ask,
+        PrComments = RemoteWorkItemPermissionState.Allow,
+        IssueComments = RemoteWorkItemPermissionState.Ask,
+        Edit = RemoteWorkItemPermissionState.Ask,
+    };
+
     [JsonExtensionData]
     public Dictionary<string, JsonElement>? Extra { get; set; }
 }

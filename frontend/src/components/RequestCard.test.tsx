@@ -4,6 +4,7 @@ import { MemoryRouter } from "react-router";
 import RequestCard from "./RequestCard";
 import { requestService } from "../services/requests";
 import { makeRequest } from "../test-support.requests";
+import { repositoryService } from "../services/auth";
 import type { AiRequest } from "../types";
 
 afterEach(() => {
@@ -346,7 +347,7 @@ describe("what each kind puts in the card", () => {
 
     expect(buttons()).toEqual(["Approve and save", "Reject"]);
     expect(within(card()).getByRole("link", { name: "Review" }).getAttribute("href")).toBe(
-      "/loop-editor/t-1?proposal=r-1",
+      "/loop-editor/t-1?request=r-1",
     );
   });
 
@@ -444,11 +445,97 @@ describe("what each kind puts in the card", () => {
 
   test("a kind without a view of its own still shows its plain fields", () => {
     renderCard(
-      makeRequest({ kind: "controlRun", payload: { action: "halt", rationale: "It loops." } }),
+      makeRequest({ kind: "somethingNew", payload: { action: "halt", rationale: "It loops." } }),
     );
 
-    expect(within(card()).getByText("Control a run")).toBeTruthy();
+    expect(within(card()).getByText("somethingNew")).toBeTruthy();
     expect(within(card()).getByText("It loops.")).toBeTruthy();
     expect(within(card()).getByText("halt")).toBeTruthy();
+  });
+});
+
+describe("a request to create a work item or control a run", () => {
+  test("shows the repository by name, the tags, the dependencies and the branch, not raw ids", async () => {
+    vi.spyOn(repositoryService, "getEvery").mockResolvedValue([
+      { id: "repo-1", name: "ild-core" } as never,
+    ]);
+    renderCard(
+      makeRequest({
+        kind: "createWorkItem",
+        payload: {
+          title: "Add a report",
+          description: "Weekly numbers",
+          repositoryId: "repo-1",
+          tags: ["Backend", "HIL"],
+          dependencies: ["wi-4"],
+          branchNameOverride: "feature/report",
+          baseBranchOverride: "main",
+          useExistingBranch: false,
+          rationale: "Asked for it.",
+        },
+      }),
+    );
+
+    await within(card()).findByText("In ild-core");
+    expect(within(card()).getByText("Add a report")).toBeTruthy();
+    expect(within(card()).getByText("Backend")).toBeTruthy();
+    expect(within(card()).getByText("HIL")).toBeTruthy();
+    expect(within(card()).getByText("#wi-4")).toBeTruthy();
+    expect(within(card()).getByText("feature/report")).toBeTruthy();
+    expect(card().textContent).not.toContain("repo-1");
+    expect(card().textContent).not.toContain("branchNameOverride");
+  });
+
+  test("says what a run control does in words, and where a reorder puts the item", () => {
+    renderCard(makeRequest({ kind: "controlRun", payload: { action: "pause" } }));
+    expect(within(card()).getByText("Pause the run")).toBeTruthy();
+    cleanup();
+
+    renderCard(
+      makeRequest({ kind: "controlRun", payload: { action: "reorder", belowId: "wi-9" } }),
+    );
+    expect(within(card()).getByText("Move the work item above #wi-9")).toBeTruthy();
+  });
+});
+
+describe("a request to create a work item when the repositories cannot be read", () => {
+  test("says the repository could not be read instead of calling it unknown", async () => {
+    const read = vi.spyOn(repositoryService, "getEvery").mockRejectedValue(new Error("down"));
+    renderCard(
+      makeRequest({
+        kind: "createWorkItem",
+        payload: { title: "Add a report", description: "", repositoryId: "repo-1" },
+      }),
+    );
+
+    await waitFor(() => expect(read).toHaveBeenCalled());
+    expect(within(card()).getByText("Add a report")).toBeTruthy();
+    expect(within(card()).getByText("The repository could not be read.")).toBeTruthy();
+    expect(card().textContent).not.toContain("Unknown repository");
+    expect(card().textContent).not.toContain("repo-1");
+  });
+});
+
+describe("a request to create a work item among cards that were handed the repositories", () => {
+  test("names the repository from the list it was given and reads nothing itself", () => {
+    const read = vi.spyOn(repositoryService, "getEvery");
+    render(
+      <MemoryRouter>
+        <RequestCard
+          request={makeRequest({
+            kind: "createWorkItem",
+            payload: { title: "Add a report", description: "", repositoryId: "repo-1" },
+          })}
+          repositories={{
+            repositories: [{ id: "repo-1", name: "ild-core" } as never],
+            loaded: true,
+            failed: false,
+          }}
+        />
+      </MemoryRouter>,
+    );
+
+    expect(within(card()).getByText("In ild-core")).toBeTruthy();
+    expect(read).not.toHaveBeenCalled();
   });
 });

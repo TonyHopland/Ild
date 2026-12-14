@@ -466,7 +466,7 @@ public class AgentPrReviewApiTests
         await using var factory = FactoryWith(stub);
         var client = await factory.CreateAuthenticatedClientAsync();
         var workItemId = await SeedWorkItemAsync(factory, client);
-        var chat = Guid.NewGuid();
+        var chat = factory.Services.SeedActingChat();
 
         var request = new HttpRequestMessage(HttpMethod.Delete,
             $"/api/v1/agent/workitems/{workItemId}/pr-review/queue/5a03cb617874");

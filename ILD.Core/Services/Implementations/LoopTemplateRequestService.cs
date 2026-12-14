@@ -4,6 +4,7 @@ using ILD.Core.Services.Interfaces;
 using ILD.Data;
 using ILD.Data.DTOs;
 using ILD.Data.Entities;
+using Microsoft.Extensions.Logging;
 
 namespace ILD.Core.Services.Implementations;
 
@@ -28,18 +29,21 @@ public sealed class LoopTemplateRequestService : ILoopTemplateRequestService
     private readonly IRequestEvents _events;
     private readonly ILoopTemplateManager _templates;
     private readonly ILoopTemplateLookup _lookup;
+    private readonly ILogger<LoopTemplateRequestService>? _logger;
 
     public LoopTemplateRequestService(
-        IRequestAsker requests, IRequestEvents events, ILoopTemplateManager templates, ILoopTemplateLookup lookup)
+        IRequestAsker requests, IRequestEvents events, ILoopTemplateManager templates, ILoopTemplateLookup lookup,
+        ILogger<LoopTemplateRequestService>? logger = null)
     {
         _requests = requests;
         _events = events;
         _templates = templates;
         _lookup = lookup;
+        _logger = logger;
     }
 
     public async Task<LoopTemplateRequestResult> AskAsync(
-        AgentLoopTemplateRequest request, AgentProposer proposer, CancellationToken ct)
+        AgentLoopTemplateRequest request, AgentRequester proposer, CancellationToken ct)
     {
         var (prepared, refused) = await PrepareAsync(request);
         if (prepared is not { } change)
@@ -63,7 +67,7 @@ public sealed class LoopTemplateRequestService : ILoopTemplateRequestService
         return new(LoopTemplateRequestOutcome.Created, stored, change.Template.Id);
     }
 
-    public async Task<LoopTemplateRequestResult> ChangeAsync(AgentLoopTemplateRequest request, CancellationToken ct)
+    public async Task<LoopTemplateRequestResult> ChangeAsync(AgentLoopTemplateRequest request, AgentRequester? changedBy, CancellationToken ct)
     {
         var (prepared, refused) = await PrepareAsync(request);
         if (prepared is not { } change)
@@ -76,6 +80,8 @@ public sealed class LoopTemplateRequestService : ILoopTemplateRequestService
         });
         foreach (var staled in saved.Staled)
             await _events.DecidedAsync(staled);
+        if (saved.Outcome == LoopTemplateVersionSaveOutcome.Saved)
+            _logger?.LogInformation("Loop template {Template} saved as version {Version} by {ChangedBy}: {Rationale}", change.Template.Name, saved.VersionNumber, changedBy?.Describe() ?? "an unknown session", change.Rationale);
         return saved.Outcome switch
         {
             LoopTemplateVersionSaveOutcome.Saved => new(LoopTemplateRequestOutcome.Changed, TemplateId: change.Template.Id, Version: saved.VersionNumber),

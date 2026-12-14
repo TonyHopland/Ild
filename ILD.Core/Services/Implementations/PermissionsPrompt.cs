@@ -40,12 +40,13 @@ public static class PermissionsPrompt
     /// <summary>The block for an AI node: the five permissions of the run's own work item. A missing block reads as the defaults of ADR-0047.</summary>
     public static string ForRun(RemoteWorkItemPermissions? permissions)
     {
+        permissions ??= RemoteWorkItemPermissions.ReadAsDefaults();
         var block = new StringBuilder("Permissions of this work item (set by the operator):\n");
-        block.Append("- Opening the pull request: ").AppendLine(Item(permissions?.OpenPr ?? RemoteWorkItemPermissionState.Allow));
-        block.Append("- Merging the pull request: ").AppendLine(Item(permissions?.Merge ?? RemoteWorkItemPermissionState.Ask));
-        block.Append("- Commenting on the pull request: ").AppendLine(Item(permissions?.PrComments ?? RemoteWorkItemPermissionState.Allow));
-        block.Append("- Commenting on the linked issue: ").AppendLine(Item(permissions?.IssueComments ?? RemoteWorkItemPermissionState.Ask));
-        block.Append("- Editing the work item: ").AppendLine(Item(permissions?.Edit ?? RemoteWorkItemPermissionState.Ask));
+        block.Append("- Opening the pull request: ").AppendLine(Item(permissions.OpenPr));
+        block.Append("- Merging the pull request: ").AppendLine(Item(permissions.Merge));
+        block.Append("- Commenting on the pull request: ").AppendLine(Item(permissions.PrComments));
+        block.Append("- Commenting on the linked issue: ").AppendLine(Item(permissions.IssueComments));
+        block.Append("- Editing the work item: ").AppendLine(Item(permissions.Edit));
         block.Append("allow: you act at once. ask: your call creates a request a person decides; nothing has happened yet, and that is not an error. get_permissions reads this again.");
         return block.ToString();
     }

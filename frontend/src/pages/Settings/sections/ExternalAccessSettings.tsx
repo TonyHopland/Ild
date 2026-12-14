@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
 import { ROUTES } from "../../../utils/constants";
 import { externalGrantService } from "../../../services/externalGrants";
+import { workItemService } from "../../../services/auth";
 import ConfirmModal from "../../../components/ConfirmModal";
 import ActorPermissionsPanel from "../../../components/permissions/ActorPermissionsPanel";
 import { addedItem } from "../../../components/permissions/WorkItemPicker";
@@ -186,22 +187,22 @@ function GrantPermissionsForm({
   );
 }
 
-function ProposalSummary({ proposal }: { proposal: ExternalGrantRequest }) {
-  const to = requestLink(proposal);
-  return to ? <Link to={to}>{proposal.summary}</Link> : <span>{proposal.summary}</span>;
+function RequestSummary({ request }: { request: ExternalGrantRequest }) {
+  const to = requestLink(request);
+  return to ? <Link to={to}>{request.summary}</Link> : <span>{request.summary}</span>;
 }
 
 function GrantDetail({ detail, now }: { detail: ExternalAgentGrantDetail; now: number }) {
   return (
     <div className="external-grant-detail">
-      <h4>Pending proposals</h4>
+      <h4>Pending requests</h4>
       {detail.pendingRequests.length === 0 ? (
         <p className="settings-row-help">None waiting for a decision.</p>
       ) : (
         <ul className="external-grant-list">
           {detail.pendingRequests.map((p) => (
             <li key={`${p.kind}-${p.id}`}>
-              <ProposalSummary proposal={p} />
+              <RequestSummary request={p} />
               {p.rationale && <div className="settings-row-help">{p.rationale}</div>}
               <div className="settings-row-help">{formatRelativeTime(p.createdAt, now)}</div>
             </li>
@@ -311,6 +312,49 @@ function RenewDialog({
   );
 }
 
+type Held = { permissions: ActorPermissions; items: ChatListedItem[] };
+
+/** The held list with one item's details filled in. */
+function listed(
+  held: Held | undefined,
+  workItemId: string,
+  details: Partial<ChatListedItem>,
+): Held | undefined {
+  return (
+    held && {
+      ...held,
+      items: held.items.map((i) => (i.workItemId === workItemId ? { ...i, ...details } : i)),
+    }
+  );
+}
+
+/** Only the permissions that differ, so a change never overwrites what someone else changed meanwhile. */
+function changedParts(held: ActorPermissions, next: ActorPermissions): Partial<ActorPermissions> {
+  const changed: Record<string, unknown> = {};
+  for (const key of Object.keys(next) as (keyof ActorPermissions)[]) {
+    if (JSON.stringify(held[key]) !== JSON.stringify(next[key])) changed[key] = next[key];
+  }
+  return changed as Partial<ActorPermissions>;
+}
+
+/** One save of a grant's permissions: the parts that changed and the ids added to or taken off its list. */
+interface GrantChange {
+  permissions: Partial<ActorPermissions>;
+  add: string[];
+  remove: string[];
+}
+
+/** Two changes made one after the other as one: the later choice wins, an id added then removed is not sent. */
+function mergedChange(first: GrantChange | null, next: GrantChange): GrantChange {
+  if (!first) return next;
+  const without = (ids: string[], gone: string[]) => ids.filter((id) => !gone.includes(id));
+  return {
+    permissions: { ...first.permissions, ...next.permissions },
+    add: [...without(first.add, next.remove), ...without(next.add, first.add)],
+    remove: [...without(first.remove, next.add), ...without(next.remove, first.remove)],
+  };
+}
+
 function GrantRow({
   grant,
   now,
@@ -327,13 +371,10 @@ function GrantRow({
   const [open, setOpen] = useState(false);
   const [detail, setDetail] = useState<ExternalAgentGrantDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [held, setHeld] = useState<{
-    permissions: ActorPermissions;
-    items: ChatListedItem[];
-  }>();
-  const [saving, setSaving] = useState(false);
+  const [held, setHeld] = useState<Held>();
 
-  const readHeld = (view: ActorPermissionsView) =>
+  /** Reads what the grant holds; the items keep what is known of them and the rest are looked up. */
+  const readHeld = useCallback((view: ActorPermissionsView) => {
     setHeld((prev) => ({
       permissions: view.permissions,
       items: view.selectedWorkItemIds.map(
@@ -346,22 +387,55 @@ function GrantRow({
           },
       ),
     }));
-
-  const change = async (
-    permissions: Partial<ActorPermissions>,
-    add: string[] = [],
-    remove: string[] = [],
-  ) => {
-    setSaving(true);
-    try {
-      readHeld(await externalGrantService.setPermissions(grant.id, permissions, add, remove));
-      setError(null);
-      onChanged();
-    } catch (err) {
-      setError(errorMessage(err, "Failed to change the grant's permissions."));
-    } finally {
-      setSaving(false);
+    for (const workItemId of view.selectedWorkItemIds) {
+      workItemService.getById(workItemId).then(
+        (item) =>
+          setHeld((prev) => listed(prev, workItemId, { title: item.title, status: item.status })),
+        (err: { status?: number }) => {
+          if (err?.status === 404) {
+            setHeld(
+              (prev) =>
+                prev && { ...prev, items: prev.items.filter((i) => i.workItemId !== workItemId) },
+            );
+          }
+        },
+      );
     }
+  }, []);
+
+  // A change made while a save is in flight waits here, and is sent when that one returns.
+  const inFlight = useRef(false);
+  const queued = useRef<GrantChange | null>(null);
+
+  const change = async (next: GrantChange) => {
+    if (inFlight.current) {
+      queued.current = mergedChange(queued.current, next);
+      return;
+    }
+    inFlight.current = true;
+    for (let current: GrantChange | null = next; current; current = queued.current) {
+      queued.current = null;
+      try {
+        const view = await externalGrantService.setPermissions(
+          grant.id,
+          current.permissions,
+          current.add,
+          current.remove,
+        );
+        if (!queued.current) readHeld(view);
+        setError(null);
+        onChanged();
+      } catch (err) {
+        setError(errorMessage(err, "Failed to change the grant's permissions."));
+        queued.current = null;
+        try {
+          readHeld(await externalGrantService.getPermissions(grant.id));
+        } catch {
+          // the error shown is the one that matters
+        }
+      }
+    }
+    inFlight.current = false;
   };
 
   useEffect(() => {
@@ -370,7 +444,7 @@ function GrantRow({
       .getPermissions(grant.id)
       .then(readHeld)
       .catch((err) => setError(errorMessage(err, "Failed to load the grant's permissions.")));
-  }, [open, grant.id]);
+  }, [open, grant.id, grant.expiresAt, readHeld]);
 
   const load = useCallback(async () => {
     try {
@@ -445,17 +519,18 @@ function GrantRow({
           <h4>Permissions</h4>
           <GrantPermissionsForm
             value={held.permissions}
-            disabled={!live || saving}
-            onChange={(next) => void change(next)}
+            disabled={!live}
+            onChange={(next) => {
+              const permissions = changedParts(held.permissions, next);
+              setHeld({ ...held, permissions: next });
+              void change({ permissions, add: [], remove: [] });
+            }}
             items={held.items}
             onAddItem={(item) => {
-              readHeld({
-                permissions: held.permissions,
-                selectedWorkItemIds: addedItem(held.items, item).map((i) => i.workItemId),
-              });
-              void change({}, [item.id]);
+              setHeld({ permissions: held.permissions, items: addedItem(held.items, item) });
+              void change({ permissions: {}, add: [item.id], remove: [] });
             }}
-            onRemoveItem={(id) => void change({}, [], [id])}
+            onRemoveItem={(id) => void change({ permissions: {}, add: [], remove: [id] })}
           />
         </div>
       )}
@@ -578,8 +653,8 @@ export default function ExternalAccessSettings() {
         <h2>Share access with an AI</h2>
         <p>
           Give an AI session running somewhere else temporary access to ILD&apos;s agent API and
-          MCP. It works as a session of its own: it edits only the work items it creates and
-          proposes changes to the rest, which you approve or reject.
+          MCP. What it may do is set per permission: Allow, Ask (you approve or reject each request)
+          or Off, on the work items you choose.
         </p>
       </div>
 

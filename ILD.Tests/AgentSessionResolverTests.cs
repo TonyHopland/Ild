@@ -189,9 +189,9 @@ public sealed class AgentSessionResolverTests : IDisposable
         var chatId = await _world.SeedChatAsync();
         var grantId = await _world.SeedGrantAsync();
 
-        Assert.Equal(new AgentProposer(runId, null, null), (await _world.Resolver.ResolveProposerAsync(AgentSessionWorld.Run(runId))).Proposer);
-        Assert.Equal(new AgentProposer(null, chatId, null), (await _world.Resolver.ResolveProposerAsync(AgentSessionWorld.Chat(chatId))).Proposer);
-        Assert.Equal(new AgentProposer(null, null, grantId), (await _world.Resolver.ResolveProposerAsync(AgentSessionWorld.Grant(grantId))).Proposer);
+        Assert.Equal(new AgentRequester(runId, null, null), (await _world.Resolver.ResolveRequesterAsync(AgentSessionWorld.Run(runId))).Requester);
+        Assert.Equal(new AgentRequester(null, chatId, null), (await _world.Resolver.ResolveRequesterAsync(AgentSessionWorld.Chat(chatId))).Requester);
+        Assert.Equal(new AgentRequester(null, null, grantId), (await _world.Resolver.ResolveRequesterAsync(AgentSessionWorld.Grant(grantId))).Requester);
     }
 
     [Theory]
@@ -208,10 +208,10 @@ public sealed class AgentSessionResolverTests : IDisposable
             _ => AgentSessionWorld.Grant(id),
         };
 
-        var resolution = await _world.Resolver.ResolveProposerAsync(caller);
+        var resolution = await _world.Resolver.ResolveRequesterAsync(caller);
 
-        Assert.Equal(ProposerOutcome.Unknown, resolution.Outcome);
-        Assert.Null(resolution.Proposer);
+        Assert.Equal(RequesterOutcome.Unknown, resolution.Outcome);
+        Assert.Null(resolution.Requester);
         Assert.Equal(error, resolution.Error);
     }
 
@@ -220,9 +220,9 @@ public sealed class AgentSessionResolverTests : IDisposable
     {
         foreach (var caller in new[] { AgentSessionWorld.Human(), AgentSessionWorld.AgentWithoutSession() })
         {
-            var resolution = await _world.Resolver.ResolveProposerAsync(caller);
+            var resolution = await _world.Resolver.ResolveRequesterAsync(caller);
 
-            Assert.Equal(ProposerOutcome.NoSession, resolution.Outcome);
+            Assert.Equal(RequesterOutcome.NoSession, resolution.Outcome);
             Assert.StartsWith("A request needs the requesting session.", resolution.Error);
         }
     }
@@ -237,9 +237,9 @@ public sealed class AgentSessionResolverTests : IDisposable
         var (runId, runningNodeId) = await _world.SeedRunAsync(stepRunning: stepRunning);
         await _world.SeedRunAsync(stepRunning: true);
 
-        var stamp = await _world.Resolver.StampAsync(new AgentProposer(runId, null, null));
+        var stamp = await _world.Resolver.StampAsync(new AgentRequester(runId, null, null));
 
-        Assert.Equal(new ProposalStamp(runId, null, null, runningNodeId, null), stamp);
+        Assert.Equal(new RequestStamp(runId, null, null, runningNodeId, null), stamp);
     }
 
     public static TheoryData<string, string[], int?> ChatTranscripts => new()
@@ -258,9 +258,9 @@ public sealed class AgentSessionResolverTests : IDisposable
         var chatId = await _world.SeedChatAsync("owner", roles);
         await _world.SeedChatAsync("owner", Enumerable.Repeat("assistant", 12).Prepend("user").ToArray());
 
-        var stamp = await _world.Resolver.StampAsync(new AgentProposer(null, chatId, null));
+        var stamp = await _world.Resolver.StampAsync(new AgentRequester(null, chatId, null));
 
-        Assert.Equal(new ProposalStamp(null, chatId, null, null, expected), stamp);
+        Assert.Equal(new RequestStamp(null, chatId, null, null, expected), stamp);
     }
 
     [Fact]
@@ -268,6 +268,6 @@ public sealed class AgentSessionResolverTests : IDisposable
     {
         var grantId = await _world.SeedGrantAsync();
 
-        Assert.Equal(new ProposalStamp(null, null, grantId, null, null), await _world.Resolver.StampAsync(new AgentProposer(null, null, grantId)));
+        Assert.Equal(new RequestStamp(null, null, grantId, null, null), await _world.Resolver.StampAsync(new AgentRequester(null, null, grantId)));
     }
 }

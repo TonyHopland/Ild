@@ -20,7 +20,7 @@ public sealed class HumanInputRequestService : IHumanInputRequestService
     }
 
     public async Task<HumanInputRequestResult> AskAsync(
-        string workItemId, string output, string text, string rationale, AgentProposer proposer, CancellationToken ct)
+        string workItemId, string output, string text, string rationale, AgentRequester proposer, CancellationToken ct)
     {
         if (await _workItems.GetWorkItemAsync(workItemId) is null)
             return new(HumanInputRequestOutcome.NotFound);

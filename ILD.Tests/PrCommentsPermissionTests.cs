@@ -66,7 +66,7 @@ public sealed class PrCommentsPermissionTests : IDisposable
             _store, events, _node.WorkItems.Object, new Mock<IIssueTracker>().Object, new Mock<IGlobalVariableStore>().Object,
             new Mock<ILoopTemplateManager>().Object, _runs, eventLog: _eventLog.Object);
         var sessions = new Mock<IAgentSessionResolver>();
-        sessions.Setup(s => s.StampAsync(It.IsAny<AgentProposer>())).ReturnsAsync(new ProposalStamp(null, null, null, null, null));
+        sessions.Setup(s => s.StampAsync(It.IsAny<AgentRequester>())).ReturnsAsync(new RequestStamp(null, null, null, null, null));
         _agent = new PrReviewService(
             _runs, _node.Remote.Object, events: _eventLog.Object,
             requests: _requests, asker: new RequestAsker(_requests, sessions.Object, _runs), workItems: _node.WorkItems.Object);
@@ -378,7 +378,7 @@ public sealed class PrCommentsPermissionTests : IDisposable
     {
         Permission(RemoteWorkItemPermissionState.Ask);
         var asker = new Mock<IRequestAsker>();
-        asker.Setup(a => a.AskAsync(It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<AgentProposer>(), It.IsAny<CancellationToken>()))
+        asker.Setup(a => a.AskAsync(It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<AgentRequester>(), It.IsAny<CancellationToken>()))
             .ThrowsAsync(new InvalidOperationException("database down"));
         var failing = new PrReviewService(_runs, _node.Remote.Object, requests: _requests, asker: asker.Object, workItems: _node.WorkItems.Object);
 

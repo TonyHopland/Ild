@@ -89,7 +89,7 @@ import {
   CONDITION_DEFAULT_TEMPLATE,
 } from "./useNodeSettingsDraft";
 import { useLoopImportExport } from "./useLoopImportExport";
-import { useProposalReview, type SavedFrom } from "./useProposalReview";
+import { useRequestReview, type SavedFrom } from "./useRequestReview";
 import type { LoopTemplateVersion, SessionPlaceholderUsage } from "./types";
 import { loadErrorMessage } from "./utils/loadErrorMessage";
 import { validateLoopGraphLocally } from "./utils/loopGraphValidation";
@@ -426,7 +426,7 @@ export default function LoopEditor() {
   // The template the route asked for, once it is open on the canvas.
   const [openedTemplateId, setOpenedTemplateId] = useState<string | null>(null);
 
-  const proposalReview = useProposalReview({
+  const proposalReview = useRequestReview({
     board,
     routeTemplateOpen: routeTemplateId !== undefined && openedTemplateId === routeTemplateId,
     selectedTemplate,

@@ -62,6 +62,19 @@ public class RequestAndPermissionToolsTests
     }
 
     [Fact]
+    public async Task withdraw_request_posts_to_the_withdraw_route_of_the_callers_own_request()
+    {
+        var id = Guid.NewGuid();
+
+        var (result, request, _) = await McpToolInvoker.InvokeAsync("withdraw_request",
+            new Dictionary<string, object?> { ["requestId"] = id.ToString() }, $$"""{"id":"{{id}}","state":"withdrawn"}""");
+
+        Assert.Equal(HttpMethod.Post, request.Method);
+        Assert.Equal($"{McpToolInvoker.BaseAddress}api/v1/agent/requests/{id}/withdraw", request.RequestUri!.ToString());
+        Assert.Contains("withdrawn", result);
+    }
+
+    [Fact]
     public void Every_kind_of_caller_is_served_the_permission_and_request_tools()
     {
         foreach (var type in new[] { typeof(PermissionsTools), typeof(RequestTools), typeof(HumanFeedbackTools) })
@@ -89,6 +102,7 @@ public class RequestAndPermissionToolsTests
         Assert.DoesNotContain("get_workitem", decided.Keys);
         Assert.DoesNotContain("get_permissions", decided.Keys);
         Assert.DoesNotContain("list_requests", decided.Keys);
+        Assert.DoesNotContain("withdraw_request", decided.Keys);
     }
 
     [Fact]

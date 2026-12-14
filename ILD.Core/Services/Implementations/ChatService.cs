@@ -184,6 +184,10 @@ public sealed class ChatService : IChatService
         var add = await ActorSelectedLists.ValidIdsAsync(_workItems, update.AddWorkItemIds);
         var remove = ActorSelectedLists.Clean(update.RemoveWorkItemIds);
 
+        // One transaction, so a change is never applied without its transcript line. The row is read inside it, so the patch
+        // is applied to what is stored now and not to a copy another change has since moved on.
+        await using var transaction = await _db.Database.BeginTransactionAsync(ct);
+
         var session = await _db.ChatSessions.AsNoTracking()
             .Where(c => c.Id == sessionId && c.UserId == userId)
             .Select(c => new { c.Permissions, c.ToolAllowlistCsv, c.ProviderType })
@@ -201,21 +205,22 @@ public sealed class ChatService : IChatService
         var changes = new List<ChatSettingChange>();
         var at = DateTime.UtcNow;
 
-        // One transaction, so a change is never applied without its transcript line.
-        await using var transaction = await _db.Database.BeginTransactionAsync(ct);
-
         // Written straight to the row, never through a tracked copy, so a turn running
         // now cannot save an older value back over it, and the next check reads the new one.
         if (newPermissions is not null)
         {
-            await _db.ChatSessions.Where(c => c.Id == sessionId).ExecuteUpdateAsync(s => s
-                .SetProperty(c => c.Permissions.ActOnWorkItems, newPermissions.ActOnWorkItems)
-                .SetProperty(c => c.Permissions.CreateWorkItems, newPermissions.CreateWorkItems)
-                .SetProperty(c => c.Permissions.ControlRuns, newPermissions.ControlRuns)
-                .SetProperty(c => c.Permissions.AnswerRuns, newPermissions.AnswerRuns)
-                .SetProperty(c => c.Permissions.ChangeGlobalVariables, newPermissions.ChangeGlobalVariables)
-                .SetProperty(c => c.Permissions.ChangeLoopTemplates, newPermissions.ChangeLoopTemplates)
-                .SetProperty(c => c.Permissions.Scope, newPermissions.Scope), ct);
+            // Only the columns that change, so another change to a different one is not written back over.
+            var old = session.Permissions;
+            await _db.ChatSessions.Where(c => c.Id == sessionId).ExecuteUpdateAsync(s =>
+            {
+                if (newPermissions.ActOnWorkItems != old.ActOnWorkItems) s.SetProperty(c => c.Permissions.ActOnWorkItems, newPermissions.ActOnWorkItems);
+                if (newPermissions.CreateWorkItems != old.CreateWorkItems) s.SetProperty(c => c.Permissions.CreateWorkItems, newPermissions.CreateWorkItems);
+                if (newPermissions.ControlRuns != old.ControlRuns) s.SetProperty(c => c.Permissions.ControlRuns, newPermissions.ControlRuns);
+                if (newPermissions.AnswerRuns != old.AnswerRuns) s.SetProperty(c => c.Permissions.AnswerRuns, newPermissions.AnswerRuns);
+                if (newPermissions.ChangeGlobalVariables != old.ChangeGlobalVariables) s.SetProperty(c => c.Permissions.ChangeGlobalVariables, newPermissions.ChangeGlobalVariables);
+                if (newPermissions.ChangeLoopTemplates != old.ChangeLoopTemplates) s.SetProperty(c => c.Permissions.ChangeLoopTemplates, newPermissions.ChangeLoopTemplates);
+                if (newPermissions.Scope != old.Scope) s.SetProperty(c => c.Permissions.Scope, newPermissions.Scope);
+            }, ct);
             changes.AddRange(ActorPermissionChanges.Between(session.Permissions, newPermissions).Select(c => Change(c.Setting, c.OldValue, c.NewValue)));
         }
         if (newTools is not null)

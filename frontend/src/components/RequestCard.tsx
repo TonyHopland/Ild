@@ -5,7 +5,7 @@ import { formatRelativeTime } from "../utils/relativeTime";
 import { ROUTES } from "../utils/constants";
 import { requesterOf, requestKindLabel } from "../utils/requests";
 import RequestDecision from "./RequestDecision";
-import { slotOf } from "./RequestContent";
+import { slotOf, type RepositoryLookup } from "./RequestContent";
 import type { AiRequest } from "../types";
 import "./RequestCard.css";
 
@@ -24,6 +24,8 @@ interface RequestCardProps {
   decidable?: boolean;
   /** Given while this card is the one a link points at: called with the card once it is shown. */
   reveal?: (card: HTMLElement) => void;
+  /** The repositories the owner has already read, for a card that names one; it reads them itself without. */
+  repositories?: RepositoryLookup;
 }
 
 const STATE_LABELS: Record<string, string> = {
@@ -101,9 +103,10 @@ export default function RequestCard({
   onSettled,
   reveal,
   decidable = true,
+  repositories,
 }: RequestCardProps) {
   const state = displayStateOf(request);
-  const slot = slotOf(request);
+  const slot = slotOf(request, repositories);
   const requester = requesterOf(request);
   // Why the last decision was refused; a request that went stale says so itself, one still pending needs this.
   const [refusal, setRefusal] = useState<string | null>(null);

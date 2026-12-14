@@ -69,28 +69,28 @@ public sealed class AgentSessionResolver : IAgentSessionResolver
         return ownWorkItemId == workItem.Id ? null : "This work item belongs to another run.";
     }
 
-    public async Task<ProposerResolution> ResolveProposerAsync(AgentCaller caller)
+    public async Task<RequesterResolution> ResolveRequesterAsync(AgentCaller caller)
     {
         if (caller.RunId is { } runId)
             return await RunExistsAsync(runId)
-                ? Resolved(new AgentProposer(runId, null, null))
+                ? Resolved(new AgentRequester(runId, null, null))
                 : Unknown("Unknown loop run.");
 
         if (caller.ChatSessionId is { } chatSessionId)
             return await ChatSessionExistsAsync(chatSessionId)
-                ? Resolved(new AgentProposer(null, chatSessionId, null))
+                ? Resolved(new AgentRequester(null, chatSessionId, null))
                 : Unknown("Unknown or inactive chat session.");
 
         if (caller.GrantId is { } grantId)
             return await _db.ExternalAgentGrants.AsNoTracking().AnyAsync(g => g.Id == grantId)
-                ? Resolved(new AgentProposer(null, null, grantId))
+                ? Resolved(new AgentRequester(null, null, grantId))
                 : Unknown("Unknown external-agent grant.");
 
-        return new(ProposerOutcome.NoSession, null,
+        return new(RequesterOutcome.NoSession, null,
             "A request needs the requesting session. Only an agent launched for a run or a chat, or an external-agent grant, has one.");
     }
 
-    public async Task<ProposalStamp> StampAsync(AgentProposer proposer)
+    public async Task<RequestStamp> StampAsync(AgentRequester proposer)
         => new(
             proposer.RunId,
             proposer.ChatSessionId,
@@ -121,7 +121,7 @@ public sealed class AgentSessionResolver : IAgentSessionResolver
         return newest.Role is ChatMessageRole.User or ChatMessageRole.Event ? newest.Sequence + 1 : newest.Sequence;
     }
 
-    private static ProposerResolution Resolved(AgentProposer proposer) => new(ProposerOutcome.Resolved, proposer, null);
+    private static RequesterResolution Resolved(AgentRequester proposer) => new(RequesterOutcome.Resolved, proposer, null);
 
-    private static ProposerResolution Unknown(string error) => new(ProposerOutcome.Unknown, null, error);
+    private static RequesterResolution Unknown(string error) => new(RequesterOutcome.Unknown, null, error);
 }

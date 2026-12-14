@@ -10,7 +10,7 @@ import type { SignalREventName, TypedSignalRMessage } from "../types/signalr";
  * work-item hub. `listen` calls `changed` on each hint about the target, and
  * returns how to stop.
  */
-export interface ProposalHint {
+export interface RequestHint {
   listen: (hub: Pick<SignalRConnection, "on" | "off">, changed: () => void) => () => void;
 }
 
@@ -18,7 +18,7 @@ export interface ProposalHint {
 export function boardHint<E extends SignalREventName>(
   event: E,
   matches: (payload: TypedSignalRMessage<E>["payload"]) => boolean = () => true,
-): ProposalHint {
+): RequestHint {
   return {
     listen: (hub, changed) => {
       const onHint = (msg: TypedSignalRMessage<E>) => {
@@ -31,7 +31,7 @@ export function boardHint<E extends SignalREventName>(
 }
 
 /** One hint that fires on any of `hints`. */
-export function anyOf(hints: ProposalHint[]): ProposalHint {
+export function anyOf(hints: RequestHint[]): RequestHint {
   return {
     listen: (hub, changed) => {
       const stops = hints.map((hint) => hint.listen(hub, changed));
@@ -45,15 +45,15 @@ export function anyOf(hints: ProposalHint[]): ProposalHint {
  * `key` names the kind: a list keeps its subscription and read while the key
  * stays the same, however often the descriptor itself is rebuilt.
  */
-export interface ProposalListKind<M extends string, T> {
+export interface RequestListKind<M extends string, T> {
   key: string;
   read: (mode: M, id: string) => Promise<T[]>;
-  hint: (mode: M, id: string) => ProposalHint;
+  hint: (mode: M, id: string) => RequestHint;
 }
 
-interface ProposalsView<T> {
+interface RequestsView<T> {
   targetKey: string;
-  proposals: T[];
+  requests: T[];
 }
 
 /** The target a list reads for, while it is still the list's target. */
@@ -63,13 +63,13 @@ interface Target {
 }
 
 /**
- * The proposals of one kind for one target, kept current by snapshot reads: on
+ * The requests of one kind for one target, kept current by snapshot reads: on
  * every (re)connect once the hub group is joined, on a hint for this target, and
  * on `refresh`. Only the latest read for the current target is shown. Hints are
  * heard on the app's shared work-item hub.
  */
-export function useProposalList<M extends string, T>(
-  kind: ProposalListKind<M, T>,
+export function useRequestList<M extends string, T>(
+  kind: RequestListKind<M, T>,
   mode: M,
   id: string,
 ) {
@@ -78,7 +78,7 @@ export function useProposalList<M extends string, T>(
   const connection = useSharedWorkItemHub();
   const { on, off } = connection;
 
-  const [view, setView] = useState<ProposalsView<T> | null>(null);
+  const [view, setView] = useState<RequestsView<T> | null>(null);
   const generationRef = useRef(0);
   const targetRef = useRef<Target | null>(null);
 
@@ -97,9 +97,9 @@ export function useProposalList<M extends string, T>(
     const { read } = kindRef.current;
     void (async () => {
       try {
-        const proposals = await read(mode, id);
+        const requests = await read(mode, id);
         if (generation !== generationRef.current || !target.live) return;
-        setView({ targetKey, proposals });
+        setView({ targetKey, requests });
       } catch (err) {
         console.error(err);
       }
@@ -113,6 +113,6 @@ export function useProposalList<M extends string, T>(
     [kindRef, on, off, mode, id, refresh],
   );
 
-  const proposals = view?.targetKey === targetKey ? view.proposals : undefined;
-  return { proposals, refresh };
+  const requests = view?.targetKey === targetKey ? view.requests : undefined;
+  return { requests, refresh };
 }

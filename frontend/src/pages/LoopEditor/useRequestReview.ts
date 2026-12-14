@@ -51,11 +51,11 @@ interface ProposalReviewOptions {
 
 /**
  * Reviewing a Loop Template Proposal (ADR-0028). A Review link opens
- * `/loop-editor/<template>?proposal=<id>`. The proposal's document becomes the
+ * `/loop-editor/<template>?request=<id>`. The proposal's document becomes the
  * unsaved working copy of that template, which the chat's loop tools go on
  * editing like any other, and Save names the proposal.
  */
-export function useProposalReview({
+export function useRequestReview({
   board,
   routeTemplateOpen,
   selectedTemplate,
@@ -65,8 +65,8 @@ export function useProposalReview({
   const navigate = useNavigate();
   const { templateId: routeTemplateId } = useParams<{ templateId?: string }>();
   const [searchParams] = useSearchParams();
-  // The `?proposal=` of the URL.
-  const requestedProposalId = searchParams.get("proposal");
+  // The `?request=` of the URL.
+  const requestedRequestId = searchParams.get("request");
 
   // The proposal open as the working copy, and one asked for over unsaved
   // changes awaiting a confirm. Every reply about one is checked against these
@@ -76,7 +76,7 @@ export function useProposalReview({
   const reviewRef = useLatest(review);
   const selectedTemplateRef = useLatest(selectedTemplate);
   const editorRef = useLatest(editor);
-  // Bumped per `?proposal=` request and whenever the review is closed, so only
+  // Bumped per `?request=` request and whenever the review is closed, so only
   // the latest request's answer lands; and per re-read of the reviewed proposal.
   const requestRef = useRef(0);
   const refreshRef = useRef(0);
@@ -165,7 +165,7 @@ export function useProposalReview({
   // The request in the URL is taken once the route's template is open, and then
   // dropped from the URL, so following the same link again asks again.
   useEffect(() => {
-    if (!requestedProposalId || !routeTemplateId) return;
+    if (!requestedRequestId || !routeTemplateId) return;
     // An old version open read-only is left for the latest, which a review edits.
     if (readOnlyVersion !== null) {
       const latest = editorRef.current
@@ -181,7 +181,7 @@ export function useProposalReview({
     void (async () => {
       let proposal: LoopTemplateProposal;
       try {
-        proposal = await loopTemplateProposalService.get(requestedProposalId);
+        proposal = await loopTemplateProposalService.get(requestedRequestId);
       } catch (error) {
         if (request === requestRef.current)
           editorRef.current.setErrorText(loadErrorMessage(error, "Failed to load the proposal."));
@@ -198,7 +198,7 @@ export function useProposalReview({
       else openReview({ templateId, proposal });
     })();
   }, [
-    requestedProposalId,
+    requestedRequestId,
     routeTemplateId,
     routeTemplateOpen,
     selectedTemplateId,

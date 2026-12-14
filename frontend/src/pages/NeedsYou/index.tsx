@@ -7,6 +7,7 @@ import type { Repository } from "../../types";
 import { ROUTES } from "../../utils/constants";
 import { feedbackReasonLabel } from "../../utils/labels";
 import { formatRelativeTime } from "../../utils/relativeTime";
+import { requestKindLabel } from "../../utils/requests";
 import { repositoryName } from "../../utils/repositoryName";
 import "./NeedsYou.css";
 
@@ -49,6 +50,13 @@ export default function NeedsYou() {
   const [repositoriesLoaded, setRepositoriesLoaded] = useState(false);
   const [repositoriesFailed, setRepositoriesFailed] = useState(false);
   const [repositoryId, setRepositoryId] = useState(ALL);
+  // A refused decision leaves the list as the request does; what the server said stays here until dismissed.
+  const [refusals, setRefusals] = useState<Record<string, string>>({});
+  const listed = new Set(
+    (Array.isArray(entries) ? entries : []).flatMap((e) =>
+      e.type === "request" ? [e.request.id] : [],
+    ),
+  );
 
   useEffect(() => {
     let active = true;
@@ -90,6 +98,24 @@ export default function NeedsYou() {
           The repositories could not be read, so the list cannot be narrowed by one.
         </p>
       )}
+      {Object.entries(refusals)
+        .filter(([id]) => !listed.has(id))
+        .map(([id, text]) => (
+          <p key={id} className="needs-you-error" role="alert">
+            {text}{" "}
+            <button
+              type="button"
+              className="btn btn-sm btn-ghost"
+              onClick={() =>
+                setRefusals((prev) =>
+                  Object.fromEntries(Object.entries(prev).filter(([k]) => k !== id)),
+                )
+              }
+            >
+              Dismiss
+            </button>
+          </p>
+        ))}
       {entries === "failed" ? (
         <p className="needs-you-error" role="alert">
           What is waiting for you could not be read. It tries again when something changes.
@@ -102,7 +128,20 @@ export default function NeedsYou() {
         <div className="needs-you-list">
           {shown.map((entry) =>
             entry.type === "request" ? (
-              <RequestCard key={entry.id} request={entry.request} />
+              <RequestCard
+                key={entry.id}
+                request={entry.request}
+                repositories={{
+                  repositories,
+                  loaded: repositoriesLoaded,
+                  failed: repositoriesFailed,
+                }}
+                onSettled={(refusal) => {
+                  if (!refusal) return;
+                  const text = `${requestKindLabel(entry.request.kind)}: ${refusal}`;
+                  setRefusals((prev) => ({ ...prev, [entry.request.id]: text }));
+                }}
+              />
             ) : (
               <ParkedEntry key={entry.id} entry={entry} />
             ),

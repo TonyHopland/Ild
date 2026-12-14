@@ -9,8 +9,8 @@ import type {
   WorkItemEditChanges,
 } from "../types";
 
-/** The proposal status names the cards show, for the request states they come from. */
-type ProposalStatusName = "Pending" | "Approved" | "Rejected" | "Stale" | "Superseded";
+/** The status names the cards show, for the request states they come from. */
+type RequestStatusName = "Pending" | "Approved" | "Rejected" | "Stale" | "Superseded";
 
 /** What a list of requests is read for; a list needs a work item, a chat, a requesting item or `state: "pending"`. */
 export interface RequestFilter {
@@ -59,7 +59,7 @@ export const requestService = {
     api.post<AiRequest>(`/requests/${id}/reject`, reason ? { reason } : {}),
 };
 
-function statusOf(request: AiRequest): ProposalStatusName {
+function statusOf(request: AiRequest): RequestStatusName {
   if (request.superseded) return "Superseded";
   switch (request.state) {
     case "approved":

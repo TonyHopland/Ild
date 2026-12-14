@@ -71,10 +71,13 @@ public sealed class RequestService : IRequestService
     }
 
     public Task<RequestDecision> ApproveAsync(Guid id, WorkItemActor decider, CancellationToken ct)
-        => ApproveAsync(id, decider, null, ct);
+        => ApproveCoreAsync(id, decider, null, null, ct);
+
+    public Task<RequestDecision> ApproveAsync(Guid id, WorkItemActor decider, string? input, CancellationToken ct)
+        => ApproveCoreAsync(id, decider, null, input, ct);
 
     /// <param name="releasedBy">What a released pull-request write says it was released by, when not a person's approval.</param>
-    private async Task<RequestDecision> ApproveAsync(Guid id, WorkItemActor decider, string? releasedBy, CancellationToken ct)
+    private async Task<RequestDecision> ApproveCoreAsync(Guid id, WorkItemActor decider, string? releasedBy, string? input, CancellationToken ct)
     {
         if (decider.Kind != RemoteWorkItemActorKind.Human)
             return new(RequestDecisionOutcome.NotHuman, await _requests.GetAsync(id, ct));
@@ -91,12 +94,12 @@ public sealed class RequestService : IRequestService
         Applied applied;
         try
         {
-            applied = await ApplyAsync(request, decider, releasedBy);
+            applied = await ApplyAsync(request, decider, releasedBy, input);
         }
         catch
         {
             await _requests.RevertToStaleAsync(id, Unexpected, CancellationToken.None);
-            await ReleaseHeldPrCommentAsync(request);
+            await _queue.RemoveHeldByAsync(request);
             await _events.DecidedAsync((await _requests.GetAsync(id, CancellationToken.None))!);
             throw;
         }
@@ -108,7 +111,7 @@ public sealed class RequestService : IRequestService
         else
         {
             await _requests.RevertToStaleAsync(id, applied.Error, CancellationToken.None);
-            await ReleaseHeldPrCommentAsync(request);
+            await _queue.RemoveHeldByAsync(request);
         }
 
         var after = (await _requests.GetAsync(id, CancellationToken.None))!;
@@ -129,7 +132,8 @@ public sealed class RequestService : IRequestService
         if (await _requests.RejectAsync(id, reason, decider.Username, ct) == 0)
             return await RefusedAsync(id, ct);
 
-        var rejected = (await _requests.GetAsync(id, ct))!;
+        // The no is written: what follows does not stop for a caller that went away.
+        var rejected = (await _requests.GetAsync(id, CancellationToken.None))!;
         if (request.Kind == RequestKinds.OpenPr && await RejectOpenPrAsync(request, rejected.Reason, decider) is { } undelivered)
         {
             await _requests.ReopenRejectedAsync(id, undelivered, CancellationToken.None);
@@ -138,7 +142,7 @@ public sealed class RequestService : IRequestService
             return new(reopened.State == RequestStates.Pending ? RequestDecisionOutcome.StillPending : RequestDecisionOutcome.Stale, reopened, undelivered);
         }
 
-        await ReleaseHeldPrCommentAsync(request);
+        await _queue.RemoveHeldByAsync(request);
         await _events.DecidedAsync(rejected);
         return new(RequestDecisionOutcome.Rejected, rejected);
     }
@@ -155,7 +159,7 @@ public sealed class RequestService : IRequestService
         if (await _requests.WithdrawAsync(id, requesterKind, requesterId, ct) == 0)
             return await RefusedAsync(id, ct);
         var withdrawn = (await _requests.GetAsync(id, ct))!;
-        await ReleaseHeldPrCommentAsync(withdrawn);
+        await _queue.RemoveHeldByAsync(withdrawn);
         await _events.DecidedAsync(withdrawn);
         return new(RequestDecisionOutcome.Withdrawn, withdrawn);
     }
@@ -172,12 +176,12 @@ public sealed class RequestService : IRequestService
             .FirstOrDefault(r => r.RunNodeId == visit.Id);
     }
 
-    private async Task<Applied> ApplyAsync(Request request, WorkItemActor decider, string? releasedBy)
+    private async Task<Applied> ApplyAsync(Request request, WorkItemActor decider, string? releasedBy, string? input)
         => request.Kind switch
         {
             RequestKinds.PrComment => await ReleasePrCommentAsync(request, releasedBy),
             RequestKinds.IssueComment => await PostIssueCommentAsync(request),
-            RequestKinds.OpenPr => await ContinueOpenPrAsync(request, decider),
+            RequestKinds.OpenPr => await ContinueOpenPrAsync(request, decider, input),
             RequestKinds.Merge => await MergeAsync(request, decider),
             RequestKinds.AnswerRun => await AnswerRunAsync(request),
             RequestKinds.GlobalVariable => await ChangeGlobalVariableAsync(request),
@@ -202,18 +206,18 @@ public sealed class RequestService : IRequestService
     }
 
     /// <summary>Delivers the yes to the visit of the PR node that asked; once the run has left that ask, nothing is sent.</summary>
-    private async Task<Applied> ContinueOpenPrAsync(Request request, WorkItemActor decider)
+    private async Task<Applied> ContinueOpenPrAsync(Request request, WorkItemActor decider, string? input)
     {
         if (request.WorkItemId is null || request.RunNodeId is not { } visit)
             return new(LeftTheAsk);
         try
         {
             return await _workItems.SubmitHumanFeedbackAnswerAsync(
-                    request.WorkItemId, request.RequesterId, visit, nameof(EdgeType.OnSuccess), string.Empty, decider)
+                    request.WorkItemId, request.RequesterId, visit, nameof(EdgeType.OnSuccess), input ?? string.Empty, decider)
                 ? new(null)
                 : new("The work item no longer exists.");
         }
-        catch (HttpRequestException)
+        catch (Exception ex) when (IsOutage(ex))
         {
             return new(WorkItemServerUnreachable, KeepPending: true);
         }
@@ -229,22 +233,30 @@ public sealed class RequestService : IRequestService
     /// </summary>
     private async Task<string?> RejectOpenPrAsync(Request request, string? reason, WorkItemActor decider)
     {
-        if (request.WorkItemId is null || request.RunNodeId is not { } visit) return null;
+        if (request.WorkItemId is null) return null;
         try
         {
-            await _workItems.SubmitHumanFeedbackAnswerAsync(
-                request.WorkItemId, request.RequesterId, visit, nameof(EdgeType.OnFailure), reason ?? string.Empty, decider);
+            // An ask made with no visit recorded is answered for the run as a whole, as the Action tab does.
+            if (request.RunNodeId is { } visit)
+                await _workItems.SubmitHumanFeedbackAnswerAsync(
+                    request.WorkItemId, request.RequesterId, visit, nameof(EdgeType.OnFailure), reason ?? string.Empty, decider);
+            else
+                await _workItems.RejectHumanFeedbackAsync(request.WorkItemId, request.RequesterId, reason, decider);
             return null;
         }
         catch (Exception ex) when (ex is HumanFeedbackRefusedException or RunClosedException)
         {
             return null;
         }
-        catch (HttpRequestException)
+        catch (Exception ex) when (IsOutage(ex))
         {
             return WorkItemServerUnreachable;
         }
     }
+
+    /// <summary>A failed call or a timeout of the WorkItem server is an outage, not a decision. The caller's token is not passed to these calls, so a cancellation here is the client's timeout.</summary>
+    private static bool IsOutage(Exception ex)
+        => ex is HttpRequestException or TaskCanceledException;
 
     private async Task<Applied> MergeAsync(Request request, WorkItemActor decider)
     {
@@ -440,14 +452,6 @@ public sealed class RequestService : IRequestService
             : new("The write is no longer queued, so there is nothing to release.");
     }
 
-    /// <summary>A request that will not be approved takes its write out of the queue and puts its finding back, as dropping it does; the requester is told by the decision.</summary>
-    private async Task ReleaseHeldPrCommentAsync(Request request)
-    {
-        if (request.Kind != RequestKinds.PrComment) return;
-        var payload = RequestPayloads.PrComment.Read(request.Payload);
-        await _queue.RemoveAsync(payload.RunId, payload.WriteId, onlyHeldBy: request.Id);
-    }
-
     /// <summary>How long a write may wait at <see cref="PrQueuedWrite.RequestPending"/> before it counts as one whose request was never made.</summary>
     private static readonly TimeSpan AskingTakes = TimeSpan.FromMinutes(1);
 
@@ -508,7 +512,7 @@ public sealed class RequestService : IRequestService
     {
         foreach (var request in await _requests.ListAsync(
                      new RequestQuery(workItemId, State: RequestStates.Pending, Kind: RequestKinds.PrComment), ct))
-            await ApproveAsync(request.Id, decider, ReleasedByAllowOutcome, ct);
+            await ApproveCoreAsync(request.Id, decider, ReleasedByAllowOutcome, null, ct);
     }
 
     /// <summary>Best-effort: an event log that will not take the record costs the record, not the decision it describes. The failure is logged.</summary>

@@ -201,8 +201,8 @@ public class WorkItemHistoryApiTests : IClassFixture<WorkItemHistoryApiTests.Hos
 
         var propose = await host.Agent(runId, chatId).PutAsJsonAsync($"/api/v1/agent/workitems/{id}",
             new { title = "Clearer title", rationale = "The old one is vague." }, Ct);
-        Assert.Equal(HttpStatusCode.Created, propose.StatusCode);
-        var proposalId = Str(await ReadJsonAsync(propose), "id")!;
+        Assert.Equal(HttpStatusCode.Accepted, propose.StatusCode);
+        var proposalId = Str(await ReadJsonAsync(propose), "requestId")!;
         var approve = await host.Human.PostAsync($"/api/v1/requests/{proposalId}/approve", null, Ct);
         Assert.Equal(HttpStatusCode.OK, approve.StatusCode);
 

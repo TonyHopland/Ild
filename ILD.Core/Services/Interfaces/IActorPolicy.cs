@@ -78,4 +78,7 @@ public interface IActorPolicy
     /// item and the items it created. A user reads any. An unknown item passes, for the route to answer 404.
     /// </summary>
     Task<string?> ReadRefusalAsync(AgentCaller caller, ActorRead read, string workItemId);
+
+    /// <summary>As above for an item the caller already has, which is not fetched again.</summary>
+    Task<string?> ReadRefusalAsync(AgentCaller caller, ActorRead read, WorkItemView item);
 }

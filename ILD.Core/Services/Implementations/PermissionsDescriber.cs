@@ -60,8 +60,8 @@ public sealed class PermissionsDescriber : IPermissionsDescriber
             };
         }
         var reads = new ReadAccessReport(
-            await _actors.ReadRefusalAsync(caller, ActorRead.Item, item.Id) is null,
-            await _actors.ReadRefusalAsync(caller, ActorRead.Worktree, item.Id) is null);
+            await _actors.ReadRefusalAsync(caller, ActorRead.Item, item) is null,
+            await _actors.ReadRefusalAsync(caller, ActorRead.Worktree, item) is null);
         return new(item.Id, item.Title, StatesOf(item.Permissions), inScope, actions, reads);
     }
 

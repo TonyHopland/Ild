@@ -19,7 +19,7 @@ export type NeedsYouEntry =
 
 /**
  * Everything waiting for a person, newest first: every pending request, and every work item parked
- * in Needs you. An item parked by a pending request that parks it (open the pull request, answer a
+ * in Needs you. An item parked by a pending request that parks it (open the pull request, merge it, answer a
  * waiting run) is that request's entry only, so it is counted once.
  */
 export function needsYouEntries(requests: AiRequest[], parked: WorkItem[]): NeedsYouEntry[] {

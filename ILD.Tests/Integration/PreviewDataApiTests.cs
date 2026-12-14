@@ -167,7 +167,7 @@ public class PreviewDataApiTests(SharedApiFactory factory) : IClassFixture<Share
     {
         var client = factory.CreateClient();
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
-            "Bearer", factory.Services.IssueAgentToken());
+            "Bearer", factory.Services.IssueAgentToken(AgentTokenSource.Chat, factory.Services.SeedActingChat()));
         return client;
     }
 

@@ -136,10 +136,30 @@ public sealed class ChatControlTests : IDisposable
         Assert.Equal(ActorPermissionState.Allow, Stored(id).Permissions.ControlRuns);
         using var ctx = _db.Fresh();
         var change = Assert.Single(ctx.ChatSettingChanges.Where(c => c.ChatSessionId == id));
-        Assert.Equal(("Control runs", "Ask", "Allow"), (change.Setting, change.OldValue, change.NewValue));
+        Assert.Equal(("Control runs", "ask", "allow"), (change.Setting, change.OldValue, change.NewValue));
         _notifier.Verify(n => n.SettingsChangedAsync("alice", id), Times.Once);
         var view = await NewService().GetByIdAsync("alice", id, Ct);
         Assert.Equal("Control runs", Assert.Single(view!.SettingChanges!).Setting);
+    }
+
+    [Fact]
+    public async Task Two_changes_to_different_permissions_made_together_both_land()
+    {
+        var id = await StartAsync();
+        for (var round = 0; round < 25; round++)
+        {
+            var control = round % 2 == 0 ? ActorPermissionState.Allow : ActorPermissionState.Off;
+            var answer = round % 2 == 0 ? ActorPermissionState.Off : ActorPermissionState.Allow;
+            await using var first = _db.OnOwnConnection();
+            await using var second = _db.OnOwnConnection();
+
+            await Task.WhenAll(
+                Task.Run(() => NewService(first).UpdateSettingsAsync("alice", id, new ChatSettingsUpdate(new ActorPermissionsPatch(ControlRuns: control)), Ct), Ct),
+                Task.Run(() => NewService(second).UpdateSettingsAsync("alice", id, new ChatSettingsUpdate(new ActorPermissionsPatch(AnswerRuns: answer)), Ct), Ct));
+
+            var stored = Stored(id).Permissions;
+            Assert.Equal((control, answer), (stored.ControlRuns, stored.AnswerRuns));
+        }
     }
 
     [Fact]
@@ -152,7 +172,7 @@ public sealed class ChatControlTests : IDisposable
         Assert.Equal(ActorScope.All, Stored(id).Permissions.Scope);
         using var ctx = _db.Fresh();
         var change = Assert.Single(ctx.ChatSettingChanges);
-        Assert.Equal(("Scope", "Own", "All"), (change.Setting, change.OldValue, change.NewValue));
+        Assert.Equal(("Scope", "own", "all"), (change.Setting, change.OldValue, change.NewValue));
     }
 
     [Fact]

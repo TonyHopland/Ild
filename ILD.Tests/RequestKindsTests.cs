@@ -30,7 +30,7 @@ public sealed class RequestKindsTests : IDisposable
     private readonly RequestEvents _events;
     private readonly RequestService _service;
     private readonly RequestAsker _asker;
-    private readonly AgentProposer _grant = new(null, null, Guid.NewGuid());
+    private readonly AgentRequester _grant = new(null, null, Guid.NewGuid());
 
     public RequestKindsTests()
     {
@@ -39,7 +39,7 @@ public sealed class RequestKindsTests : IDisposable
         _events = new RequestEvents(_store, _notifier.Object);
         _service = new RequestService(_store, _events, _manager.Object, new Mock<IIssueTracker>().Object, _variables, _templates.Object, _db.LoopRuns);
         var sessions = new Mock<IAgentSessionResolver>();
-        sessions.Setup(s => s.StampAsync(It.IsAny<AgentProposer>())).ReturnsAsync((AgentProposer p) => new ProposalStamp(p.RunId, p.ChatSessionId, p.GrantId, null, null));
+        sessions.Setup(s => s.StampAsync(It.IsAny<AgentRequester>())).ReturnsAsync((AgentRequester p) => new RequestStamp(p.RunId, p.ChatSessionId, p.GrantId, null, null));
         _asker = new RequestAsker(_service, sessions.Object, _db.LoopRuns);
     }
 
@@ -51,14 +51,14 @@ public sealed class RequestKindsTests : IDisposable
 
     // ---- global variable ----
 
-    private GlobalVariableRequestService GlobalVariables()
+    private GlobalVariableRequestService GlobalVariables(Microsoft.Extensions.Logging.ILogger<GlobalVariableRequestService>? logger = null)
     {
         var settings = new Mock<ISchedulerSettingsService>();
         settings.Setup(s => s.GetGlobalVariableMaxLengthAsync(It.IsAny<CancellationToken>())).ReturnsAsync(GlobalVariable.MaxValueLength);
-        return new GlobalVariableRequestService(_asker, _events, _variables, settings.Object);
+        return new GlobalVariableRequestService(_asker, _events, _variables, settings.Object, logger);
     }
 
-    private async Task<Request> AskVariableAsync(string name, string value, AgentProposer? proposer = null)
+    private async Task<Request> AskVariableAsync(string name, string value, AgentRequester? proposer = null)
     {
         var result = await GlobalVariables().AskAsync(new AgentGlobalVariableRequest { Name = name, Value = value, Rationale = "why" }, proposer ?? _grant, Ct);
         Assert.Equal(GlobalVariableRequestOutcome.Created, result.Outcome);
@@ -89,7 +89,7 @@ public sealed class RequestKindsTests : IDisposable
     {
         await SeedVariableAsync("review_rules", "old");
         var first = await AskVariableAsync("review_rules", "one");
-        var other = await AskVariableAsync("review_rules", "two", new AgentProposer(null, Guid.NewGuid(), null));
+        var other = await AskVariableAsync("review_rules", "two", new AgentRequester(null, Guid.NewGuid(), null));
 
         var decision = await _service.ApproveAsync(first.Id, TestActors.Human, Ct);
 
@@ -200,8 +200,8 @@ public sealed class RequestKindsTests : IDisposable
         await SeedVariableAsync("review_rules", "old");
         var pending = await AskVariableAsync("review_rules", "wanted");
 
-        var changed = await GlobalVariables().ChangeAsync(new AgentGlobalVariableRequest { Name = "review_rules", Value = "now", Rationale = "why" }, Ct);
-        var created = await GlobalVariables().ChangeAsync(new AgentGlobalVariableRequest { Name = "brand_new", Value = "hello", Rationale = "why" }, Ct);
+        var changed = await GlobalVariables().ChangeAsync(new AgentGlobalVariableRequest { Name = "review_rules", Value = "now", Rationale = "why" }, _grant, Ct);
+        var created = await GlobalVariables().ChangeAsync(new AgentGlobalVariableRequest { Name = "brand_new", Value = "hello", Rationale = "why" }, _grant, Ct);
 
         Assert.Equal((GlobalVariableRequestOutcome.Changed, "now"), (changed.Outcome, changed.Variable!.Value));
         Assert.Equal((GlobalVariableRequestOutcome.Changed, "hello"), (created.Outcome, (await _variables.GetByNameAsync("BRAND_NEW", Ct))!.Value));
@@ -209,14 +209,37 @@ public sealed class RequestKindsTests : IDisposable
         _notifier.Verify(n => n.RequestDecidedAsync(pending.Id, RequestKinds.GlobalVariable, It.IsAny<string?>(), RequestStates.Stale), Times.Once);
     }
 
+    private sealed class CapturingLogger<T> : Microsoft.Extensions.Logging.ILogger<T>
+    {
+        public List<string> Lines { get; } = [];
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+        public bool IsEnabled(Microsoft.Extensions.Logging.LogLevel logLevel) => true;
+        public void Log<TState>(Microsoft.Extensions.Logging.LogLevel logLevel, Microsoft.Extensions.Logging.EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+            => Lines.Add(formatter(state, exception));
+    }
+
+    [Fact]
+    public async Task Changing_a_global_variable_at_once_logs_who_changed_it_and_why()
+    {
+        await SeedVariableAsync("review_rules", "old");
+        var log = new CapturingLogger<GlobalVariableRequestService>();
+
+        await GlobalVariables(log).ChangeAsync(new AgentGlobalVariableRequest { Name = "review_rules", Value = "now", Rationale = "the tone was off" }, _grant, Ct);
+
+        var line = Assert.Single(log.Lines);
+        Assert.Contains("review_rules", line);
+        Assert.Contains($"grant {_grant.GrantId}", line);
+        Assert.Contains("the tone was off", line);
+    }
+
     [Fact]
     public async Task Changing_a_global_variable_at_once_keeps_the_rules_of_asking_and_writes_nothing_when_one_is_broken()
     {
         await SeedVariableAsync("review_rules", "old");
 
-        var noValue = await GlobalVariables().ChangeAsync(new AgentGlobalVariableRequest { Name = "review_rules", Rationale = "why" }, Ct);
-        var noRationale = await GlobalVariables().ChangeAsync(new AgentGlobalVariableRequest { Name = "review_rules", Value = "x" }, Ct);
-        var badName = await GlobalVariables().ChangeAsync(new AgentGlobalVariableRequest { Name = "1 bad", Value = "x", Rationale = "why" }, Ct);
+        var noValue = await GlobalVariables().ChangeAsync(new AgentGlobalVariableRequest { Name = "review_rules", Rationale = "why" }, _grant, Ct);
+        var noRationale = await GlobalVariables().ChangeAsync(new AgentGlobalVariableRequest { Name = "review_rules", Value = "x" }, _grant, Ct);
+        var badName = await GlobalVariables().ChangeAsync(new AgentGlobalVariableRequest { Name = "1 bad", Value = "x", Rationale = "why" }, _grant, Ct);
 
         Assert.All(new[] { noValue, noRationale, badName }, r => Assert.Equal(GlobalVariableRequestOutcome.Invalid, r.Outcome));
         Assert.Equal("old", (await _variables.GetByNameAsync("REVIEW_RULES", Ct))!.Value);
@@ -384,7 +407,7 @@ public sealed class RequestKindsTests : IDisposable
         _templates.Setup(t => t.SaveRequestAsync(It.IsAny<Request>()))
             .ReturnsAsync(new LoopTemplateVersionSave(LoopTemplateVersionSaveOutcome.Saved, 4, null, [staled]));
 
-        var result = await service.ChangeAsync(TemplateAsk(3), Ct);
+        var result = await service.ChangeAsync(TemplateAsk(3), _grant, Ct);
 
         Assert.Equal((LoopTemplateRequestOutcome.Changed, template.Id, 4), (result.Outcome, result.TemplateId, result.Version));
         _notifier.Verify(n => n.RequestDecidedAsync(pending.Id, RequestKinds.LoopTemplate, It.IsAny<string?>(), RequestStates.Stale), Times.Once);
@@ -397,7 +420,7 @@ public sealed class RequestKindsTests : IDisposable
         _templates.Setup(t => t.SaveRequestAsync(It.IsAny<Request>()))
             .ReturnsAsync(new LoopTemplateVersionSave(LoopTemplateVersionSaveOutcome.Conflict, null, null, []));
 
-        var result = await service.ChangeAsync(TemplateAsk(3), Ct);
+        var result = await service.ChangeAsync(TemplateAsk(3), _grant, Ct);
 
         Assert.Equal((LoopTemplateRequestOutcome.NotLatest, 4), (result.Outcome, result.LatestVersion));
         Assert.Empty(_db.Context.Requests);
@@ -439,7 +462,7 @@ public sealed class RequestKindsTests : IDisposable
     public async Task A_human_input_request_is_pinned_to_the_visit_that_waits_and_delivers_the_answer_to_it_on_approval()
     {
         var (service, runId, visitId) = ParkedRun();
-        var result = await service.AskAsync(Item, "OnSuccess", "go on", "why", new AgentProposer(runId, null, null), Ct);
+        var result = await service.AskAsync(Item, "OnSuccess", "go on", "why", new AgentRequester(runId, null, null), Ct);
         Assert.Equal(HumanInputRequestOutcome.Created, result.Outcome);
         var payload = RequestPayloads.AnswerRun.Read(result.Request!.Payload);
         Assert.Equal((runId, visitId, "OnSuccess"), (payload.RunId, payload.RunNodeId, payload.Output));
@@ -455,7 +478,7 @@ public sealed class RequestKindsTests : IDisposable
     public async Task A_human_input_request_whose_visit_is_closed_goes_stale_and_sends_nothing()
     {
         var (service, runId, visitId) = ParkedRun();
-        var request = (await service.AskAsync(Item, "OnSuccess", "go on", "why", new AgentProposer(runId, null, null), Ct)).Request!;
+        var request = (await service.AskAsync(Item, "OnSuccess", "go on", "why", new AgentRequester(runId, null, null), Ct)).Request!;
         _manager.Setup(m => m.SubmitHumanFeedbackAnswerAsync(Item, runId, visitId, "OnSuccess", "go on")).ThrowsAsync(new HumanFeedbackRefusedException("not waiting"));
 
         var decision = await _service.ApproveAsync(request.Id, TestActors.Human, Ct);
@@ -469,10 +492,10 @@ public sealed class RequestKindsTests : IDisposable
     {
         var (service, runId, _) = ParkedRun();
 
-        var lacks = await service.AskAsync(Item, "Nonsense", "", "why", new AgentProposer(runId, null, null), Ct);
+        var lacks = await service.AskAsync(Item, "Nonsense", "", "why", new AgentRequester(runId, null, null), Ct);
         _manager.Setup(m => m.GetWorkItemAsync("WI-9")).ReturnsAsync(new WorkItemView { Id = "WI-9", Title = "t" });
-        var notParked = await service.AskAsync("WI-9", "OnSuccess", "", "why", new AgentProposer(runId, null, null), Ct);
-        var unknown = await service.AskAsync("WI-404", "OnSuccess", "", "why", new AgentProposer(runId, null, null), Ct);
+        var notParked = await service.AskAsync("WI-9", "OnSuccess", "", "why", new AgentRequester(runId, null, null), Ct);
+        var unknown = await service.AskAsync("WI-404", "OnSuccess", "", "why", new AgentRequester(runId, null, null), Ct);
 
         Assert.Equal((HumanInputRequestOutcome.OutputNotOffered, HumanInputRequestOutcome.NotParked, HumanInputRequestOutcome.NotFound),
             (lacks.Outcome, notParked.Outcome, unknown.Outcome));
@@ -485,8 +508,8 @@ public sealed class RequestKindsTests : IDisposable
     {
         var (service, runId, _) = ParkedRun(wireFailure: false);
 
-        var wired = await service.AskAsync(Item, "OnSuccess", "go on", "why", new AgentProposer(runId, null, null), Ct);
-        var unwired = await service.AskAsync(Item, "OnFailure", "stop", "why", new AgentProposer(runId, null, null), Ct);
+        var wired = await service.AskAsync(Item, "OnSuccess", "go on", "why", new AgentRequester(runId, null, null), Ct);
+        var unwired = await service.AskAsync(Item, "OnFailure", "stop", "why", new AgentRequester(runId, null, null), Ct);
 
         Assert.Equal((HumanInputRequestOutcome.Created, HumanInputRequestOutcome.OutputNotOffered), (wired.Outcome, unwired.Outcome));
         Assert.Equal(["OnSuccess"], unwired.OfferedOutputs!);
@@ -497,7 +520,7 @@ public sealed class RequestKindsTests : IDisposable
     public async Task Rejecting_a_human_input_request_sends_nothing_and_asking_again_supersedes_it()
     {
         var (service, runId, _) = ParkedRun();
-        var proposer = new AgentProposer(runId, null, null);
+        var proposer = new AgentRequester(runId, null, null);
         var first = (await service.AskAsync(Item, "OnSuccess", "a", "why", proposer, Ct)).Request!;
         var second = (await service.AskAsync(Item, "OnFailure", "b", "why", proposer, Ct)).Request!;
 
@@ -512,7 +535,7 @@ public sealed class RequestKindsTests : IDisposable
     public async Task A_second_visit_of_the_node_is_not_the_visit_an_earlier_request_was_pinned_to()
     {
         var (service, runId, firstVisit) = ParkedRun();
-        var request = (await service.AskAsync(Item, "OnSuccess", "go", "why", new AgentProposer(runId, null, null), Ct)).Request!;
+        var request = (await service.AskAsync(Item, "OnSuccess", "go", "why", new AgentRequester(runId, null, null), Ct)).Request!;
         // The run moved on and parked at the node again: the manager only accepts answers for the visit that waits now.
         _manager.Setup(m => m.SubmitHumanFeedbackAnswerAsync(Item, runId, firstVisit, "OnSuccess", "go")).ReturnsAsync(false);
 
@@ -524,7 +547,7 @@ public sealed class RequestKindsTests : IDisposable
 
     // ---- work item edit ----
 
-    private async Task<Request> AskEditAsync(AgentProposer? proposer = null, string? title = "Retitled", List<string>? add = null, List<string>? remove = null, params string[] dependsOn)
+    private async Task<Request> AskEditAsync(AgentRequester? proposer = null, string? title = "Retitled", List<string>? add = null, List<string>? remove = null, params string[] dependsOn)
     {
         _manager.Setup(m => m.GetWorkItemAsync(Item)).ReturnsAsync(new WorkItemView { Id = Item, Title = "Old", Description = "d", Tags = [] });
         _manager.Setup(m => m.GetDependenciesAsync(Item)).ReturnsAsync(dependsOn.Select(d => new WorkItemView { Id = d, Title = d }).ToList());
@@ -556,7 +579,7 @@ public sealed class RequestKindsTests : IDisposable
     public async Task A_work_item_edit_that_conflicts_with_what_the_item_holds_now_goes_stale_and_the_other_pending_edits_stay()
     {
         var request = await AskEditAsync();
-        var other = await AskEditAsync(new AgentProposer(null, Guid.NewGuid(), null));
+        var other = await AskEditAsync(new AgentRequester(null, Guid.NewGuid(), null));
         _manager.Setup(m => m.ApplyEditAsync(It.IsAny<WorkItemActor>(), Item, It.IsAny<RequestPayloads.WorkItemEdit>(), It.IsAny<RequestPayloads.WorkItemEditSnapshot>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new WorkItemEditResult(WorkItemEditOutcome.Conflict, "The work item changed after this was asked for, so nothing was applied."));
 

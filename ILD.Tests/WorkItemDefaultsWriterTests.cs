@@ -81,4 +81,28 @@ public sealed class WorkItemDefaultsWriterTests
 
         server.Verify(s => s.WriteIldDefaultsAsync(It.IsAny<WorkItemServerOptions>(), It.IsAny<IReadOnlyList<RemoteIldDefault>>(), It.IsAny<WorkItemActor>(), It.IsAny<CancellationToken>()), Times.Exactly(2));
     }
+
+    [Fact]
+    public async Task Any_other_exception_is_a_logged_failure_with_a_backoff_and_the_hosted_service_keeps_running()
+    {
+        var server = Server(new NotSupportedException("not json"));
+        var logger = new Mock<ILogger<WorkItemDefaultsWriter>>();
+        var clock = new Clock(DateTimeOffset.UtcNow);
+        var writer = new WorkItemDefaultsWriter(server.Object, logger.Object, clock);
+        await writer.StartAsync(Ct);
+
+        writer.Enqueue(Opts, Actor, Items(0, 2));
+        for (var i = 0; i < 100 && server.Invocations.Count == 0; i++) await Task.Delay(50, Ct);
+        await Task.Delay(100, Ct);
+
+        Assert.False(writer.ExecuteTask!.IsCompleted);
+        logger.Verify(l => l.Log(LogLevel.Warning, It.IsAny<EventId>(), It.IsAny<It.IsAnyType>(), It.IsAny<NotSupportedException>(), It.IsAny<Func<It.IsAnyType, Exception?, string>>()), Times.Once);
+
+        clock.Now += WorkItemDefaultsWriter.Backoff + TimeSpan.FromSeconds(1);
+        writer.Enqueue(Opts, Actor, Items(0, 2));
+        for (var i = 0; i < 100 && server.Invocations.Count < 2; i++) await Task.Delay(50, Ct);
+
+        Assert.Equal(2, server.Invocations.Count);
+        await writer.StopAsync(Ct);
+    }
 }

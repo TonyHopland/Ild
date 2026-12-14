@@ -4,6 +4,7 @@ using ILD.Data;
 using ILD.Data.DTOs;
 using ILD.Data.Entities;
 using ILD.Data.Stores.Interfaces;
+using Microsoft.Extensions.Logging;
 
 namespace ILD.Core.Services.Implementations;
 
@@ -13,17 +14,21 @@ public sealed class GlobalVariableRequestService : IGlobalVariableRequestService
     private readonly IRequestEvents _events;
     private readonly IGlobalVariableStore _variables;
     private readonly ISchedulerSettingsService _settings;
+    private readonly ILogger<GlobalVariableRequestService>? _logger;
 
-    public GlobalVariableRequestService(IRequestAsker requests, IRequestEvents events, IGlobalVariableStore variables, ISchedulerSettingsService settings)
+    public GlobalVariableRequestService(
+        IRequestAsker requests, IRequestEvents events, IGlobalVariableStore variables, ISchedulerSettingsService settings,
+        ILogger<GlobalVariableRequestService>? logger = null)
     {
         _requests = requests;
         _events = events;
         _variables = variables;
         _settings = settings;
+        _logger = logger;
     }
 
     public async Task<GlobalVariableRequestResult> AskAsync(
-        AgentGlobalVariableRequest request, AgentProposer proposer, CancellationToken ct)
+        AgentGlobalVariableRequest request, AgentRequester proposer, CancellationToken ct)
     {
         var (change, refused) = await CheckAsync(request, ct);
         if (change is not { } checkedChange)
@@ -40,7 +45,7 @@ public sealed class GlobalVariableRequestService : IGlobalVariableRequestService
             : new(GlobalVariableRequestOutcome.TooManyPending);
     }
 
-    public async Task<GlobalVariableRequestResult> ChangeAsync(AgentGlobalVariableRequest request, CancellationToken ct)
+    public async Task<GlobalVariableRequestResult> ChangeAsync(AgentGlobalVariableRequest request, AgentRequester? changedBy, CancellationToken ct)
     {
         var (change, refused) = await CheckAsync(request, ct);
         if (change is not { } checkedChange)
@@ -54,6 +59,7 @@ public sealed class GlobalVariableRequestService : IGlobalVariableRequestService
             return new(GlobalVariableRequestOutcome.Conflict, Error: "The variable changed while you were changing it; read it again with get_global_variables and send your change again.");
         foreach (var staled in write.Staled)
             await _events.DecidedAsync(staled);
+        _logger?.LogInformation("Global variable {Name} changed by {ChangedBy}: {Rationale}", checkedChange.Name, changedBy?.Describe() ?? "an unknown session", checkedChange.Rationale);
         return new(GlobalVariableRequestOutcome.Changed, Variable: await _variables.GetByNameAsync(checkedChange.Normalized, ct));
     }
 

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, test, vi } from "vite-plus/test";
 import { renderHook, act, waitFor } from "@testing-library/react";
-import { boardHint, useProposalList } from "./useProposalList";
+import { boardHint, useRequestList } from "./useRequestList";
 import { usePendingProposalCount, type ProposalCountKind } from "./usePendingProposalCount";
 import * as signalRHook from "./useSignalR";
 import { WorkItemHubProvider } from "./useWorkItemHub";
@@ -67,7 +67,7 @@ describe("passed inline, every render", () => {
 
     const { result, rerender } = renderHook(
       () =>
-        useProposalList(
+        useRequestList(
           {
             key: "loop-template",
             read: () => read(),
@@ -78,7 +78,7 @@ describe("passed inline, every render", () => {
         ),
       { wrapper: WorkItemHubProvider },
     );
-    await waitFor(() => expect(result.current.proposals?.map((p) => p.id)).toEqual(["p-1"]));
+    await waitFor(() => expect(result.current.requests?.map((p) => p.id)).toEqual(["p-1"]));
     const listening = [...(hub.handlers.RequestCreated ?? [])];
     rerender();
     rerender();
@@ -86,7 +86,7 @@ describe("passed inline, every render", () => {
 
     expect(hub.invoke).toHaveBeenCalledTimes(1);
     expect(read).toHaveBeenCalledTimes(1);
-    expect(result.current.proposals?.map((p) => p.id)).toEqual(["p-1"]);
+    expect(result.current.requests?.map((p) => p.id)).toEqual(["p-1"]);
     expect([...(hub.handlers.RequestCreated ?? [])]).toEqual(listening);
 
     await hub.emit("RequestCreated", created);
@@ -149,15 +149,15 @@ describe("another kind for the same target", () => {
       hint: () => boardHint("RequestDecided"),
     };
 
-    const { result, rerender } = renderHook(({ kind }) => useProposalList(kind, "item", "wi-1"), {
+    const { result, rerender } = renderHook(({ kind }) => useRequestList(kind, "item", "wi-1"), {
       wrapper: WorkItemHubProvider,
       initialProps: { kind: templates },
     });
-    await waitFor(() => expect(result.current.proposals?.map((p) => p.id)).toEqual(["lt-1"]));
+    await waitFor(() => expect(result.current.requests?.map((p) => p.id)).toEqual(["lt-1"]));
     expect(hub.handlers.RequestCreated?.size).toBe(1);
 
     rerender({ kind: others });
-    await waitFor(() => expect(result.current.proposals?.map((p) => p.id)).toEqual(["other-1"]));
+    await waitFor(() => expect(result.current.requests?.map((p) => p.id)).toEqual(["other-1"]));
 
     expect(readOthers).toHaveBeenCalledTimes(1);
     expect(hub.handlers.RequestCreated?.size ?? 0).toBe(0);

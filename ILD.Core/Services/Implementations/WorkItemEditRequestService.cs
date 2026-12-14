@@ -18,7 +18,7 @@ public sealed class WorkItemEditRequestService : IWorkItemEditRequestService
     }
 
     public async Task<WorkItemEditRequestResult> AskAsync(
-        string workItemId, AgentWorkItemEditRequest edit, AgentProposer proposer, CancellationToken ct)
+        string workItemId, AgentWorkItemEditRequest edit, AgentRequester proposer, CancellationToken ct)
     {
         if (edit.Title is null && edit.Description is null && edit.Tags is null
             && edit.BranchNameOverride is null && edit.BaseBranchOverride is null && edit.UseExistingBranch is null

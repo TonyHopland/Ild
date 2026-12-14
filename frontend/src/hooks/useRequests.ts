@@ -1,8 +1,8 @@
-import { anyOf, boardHint, useProposalList, type ProposalListKind } from "./useProposalList";
+import { anyOf, boardHint, useRequestList, type RequestListKind } from "./useRequestList";
 import { requestService, type RequestFilter } from "../services/requests";
 import type { AiRequest } from "../types";
 
-const requests: ProposalListKind<"list", AiRequest> = {
+const requests: RequestListKind<"list", AiRequest> = {
   key: "requests",
   // The filter travels as the list's id, so a filter written inline keeps one subscription and read.
   read: (_mode, filter) => requestService.list(JSON.parse(filter) as RequestFilter),
@@ -28,6 +28,5 @@ const requests: ProposalListKind<"list", AiRequest> = {
  * All are heard on the app's shared work-item hub.
  */
 export function useRequests(filter: RequestFilter) {
-  const { proposals, refresh } = useProposalList(requests, "list", JSON.stringify(filter));
-  return { requests: proposals, refresh };
+  return useRequestList(requests, "list", JSON.stringify(filter));
 }

@@ -230,6 +230,7 @@ public sealed class PRNodeExecutor : INodeExecutor
         }
 
         string? prUrl = ctx.Run.PrUrl;
+        var prExistedAtVisit = !string.IsNullOrEmpty(prUrl);
         if (string.IsNullOrEmpty(prUrl))
         {
             var remote = sp.GetRequiredService<IRemoteProvider>();
@@ -336,6 +337,28 @@ public sealed class PRNodeExecutor : INodeExecutor
             }
 
             await DrainQueuedWritesAsync(ctx, sp, remote, repo.CloneUrl, prNumber);
+        }
+
+        // A visit to a pull request that already exists: Merge may have been switched to Allow while the run was away at a
+        // fix step, when nothing could arm it. Armed here on every such visit, unless it is armed or was already tried.
+        if (prExistedAtVisit && wi.Permissions?.Merge == RemoteWorkItemPermissionState.Allow
+            && ctx.Run.PrAutoMerge is null or PrAutoMerge.Disarmed)
+        {
+            var remote = sp.GetRequiredService<IRemoteProvider>();
+            bool open;
+            try
+            {
+                open = RemotePrUrl.ExtractPrNumber(prUrl) is { Length: > 0 } number
+                    && await remote.GetPullRequestStatusAsync(repo.CloneUrl, number) == RemotePrStatus.Open;
+            }
+            // The provider failing or timing out; anything else is a fault in ILD and surfaces.
+            catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException || (ex is TaskCanceledException && !ctx.CancellationToken.IsCancellationRequested))
+            {
+                sp.GetService<ILogger<PRNodeExecutor>>()?.LogWarning(ex, "Could not read the state of {PrUrl}; auto-merge is not armed", prUrl);
+                open = false;
+            }
+            if (open)
+                await PrAutoMergeArming.ArmAsync(remote, sp.GetService<ILoopRunStore>(), sp.GetService<ILogger<PRNodeExecutor>>(), ctx.Run.Id, ctx.Run.PrAutoMerge, repo.CloneUrl, prUrl!);
         }
 
         // Surface the rendered prompt template to the work item as the parked

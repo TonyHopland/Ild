@@ -3,7 +3,7 @@ import { expect, fn, spyOn, userEvent, waitFor, within } from "storybook/test";
 import RequestCard from "./RequestCard";
 import { requestService } from "../services/requests";
 import { makeRequest } from "../test-support.requests";
-import type { AiRequest } from "../types";
+import type { AiRequest, Repository } from "../types";
 
 const edit = makeRequest({
   payload: {
@@ -99,6 +99,46 @@ export const OpenPullRequest: Story = {
     request: makeRequest({
       kind: "openPr",
       payload: { branch: "feature/x", target: "main", title: "Add x", body: "Adds the **x**." },
+    }),
+  },
+};
+
+export const CreateWorkItem: Story = {
+  args: {
+    request: makeRequest({
+      kind: "createWorkItem",
+      payload: {
+        title: "Add a report",
+        description: "Weekly numbers for the team.",
+        repositoryId: "repo-1",
+        tags: ["Backend"],
+        dependencies: ["wi-4"],
+        branchNameOverride: "feature/report",
+        baseBranchOverride: "main",
+        useExistingBranch: false,
+        rationale: "The team asked for it.",
+      },
+    }),
+    repositories: {
+      repositories: [{ id: "repo-1", name: "ild-core" } as Repository],
+      loaded: true,
+      failed: false,
+    },
+  },
+};
+
+export const CreateWorkItemWithRepositoriesUnread: Story = {
+  args: {
+    ...CreateWorkItem.args,
+    repositories: { repositories: [], loaded: false, failed: true },
+  },
+};
+
+export const ControlRun: Story = {
+  args: {
+    request: makeRequest({
+      kind: "controlRun",
+      payload: { action: "reorder", belowId: "wi-9", rationale: "This one is urgent." },
     }),
   },
 };
