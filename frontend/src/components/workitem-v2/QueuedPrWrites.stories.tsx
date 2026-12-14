@@ -74,7 +74,7 @@ export const Mixed: Story = {
   },
 };
 
-/** PR comments = Ask, before the PR node has made the request: nothing to decide or drop yet. */
+/** PR comments = Ask, before the PR node has made the request: nothing to decide yet, but it can be dropped. */
 export const HeldForARequest: Story = {
   args: {
     detail: detailOf([write({ held: true, requestId: null, requestState: null })]),
@@ -82,7 +82,7 @@ export const HeldForARequest: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await expect(canvas.getByText("Waiting for a request")).toBeVisible();
-    await expect(canvas.queryByRole("button", { name: "Drop" })).toBeNull();
+    await expect(canvas.getByRole("button", { name: "Drop" })).toBeVisible();
     await expect(canvas.queryByText(/Sent when the PR node next runs/)).toBeNull();
   },
 };
