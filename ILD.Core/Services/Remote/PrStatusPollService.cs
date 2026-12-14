@@ -46,6 +46,7 @@ public sealed class PrStatusPollService : IPrStatusPollService
     private readonly IWorkItemNotifier? _boardNotifier;
     private readonly IWorkItemChangeFeed? _changeFeed;
     private readonly IRequestEvents? _requestEvents;
+    private readonly MergePermissionReads _mergeReads;
 
     public PrStatusPollService(
         ILoopRunStore runs,
@@ -57,7 +58,8 @@ public sealed class PrStatusPollService : IPrStatusPollService
         IEventLogService? eventLog = null,
         IWorkItemNotifier? boardNotifier = null,
         IWorkItemChangeFeed? changeFeed = null,
-        IRequestEvents? requestEvents = null)
+        IRequestEvents? requestEvents = null,
+        MergePermissionReads? mergeReads = null)
     {
         _runs = runs;
         _remote = remote;
@@ -69,11 +71,13 @@ public sealed class PrStatusPollService : IPrStatusPollService
         _boardNotifier = boardNotifier;
         _changeFeed = changeFeed;
         _requestEvents = requestEvents;
+        _mergeReads = mergeReads ?? new MergePermissionReads();
     }
 
     public async Task PollOnceAsync(CancellationToken ct = default)
     {
         var runs = await _runs.GetPrAwaitingMergeRunsAsync();
+        _mergeReads.KeepOnly(runs.Select(r => r.Id));
         foreach (var run in runs)
         {
             ct.ThrowIfCancellationRequested();
@@ -331,13 +335,18 @@ public sealed class PrStatusPollService : IPrStatusPollService
     {
         // An open pull request armed by nobody: the node that opened it could not read the Merge permission, and a
         // pull request is otherwise only armed when Merge goes from Ask to Allow. Armed here, and acted on from the next tick.
-        if (run.PrAutoMerge is null && _workItems is not null
+        // Read until the first answer: Merge going from Ask to Allow later arms it through the permission save.
+        if (run.PrAutoMerge is null && _workItems is not null && !_mergeReads.WasRead(run.Id)
             && string.Equals(snapshot.State, "open", StringComparison.OrdinalIgnoreCase) && !snapshot.Merged && !snapshot.Draft)
         {
             try
             {
-                if ((await _workItems.GetWorkItemAsync(run.WorkItemId))?.Permissions?.Merge == RemoteWorkItemPermissionState.Allow)
-                    await PrAutoMergeArming.ArmAsync(_remote, _runs, _log, run.Id, null, repoUrl, run.PrUrl!);
+                var workItems = _workItems;
+                if (await workItems.IsMergeAllowedAsync(run.WorkItemId))
+                    await PrAutoMergeArming.ArmAsync(_remote, _runs, _eventLog, _log, run.Id, null, repoUrl, run.PrUrl!,
+                        () => workItems.IsMergeAllowedAsync(run.WorkItemId));
+                else
+                    _mergeReads.MarkRead(run.Id);
             }
             catch (Exception ex)
             {

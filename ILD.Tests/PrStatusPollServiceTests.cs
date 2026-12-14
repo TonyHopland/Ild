@@ -50,6 +50,7 @@ public class PrStatusPollServiceTests
         public Mock<IWorkItemManager> WorkItems { get; } = new();
         public Mock<IEventLogService> EventLog { get; } = new();
         public Mock<IWorkItemNotifier> Board { get; } = new();
+        public MergePermissionReads MergeReads { get; } = new();
 
         public Harness(RemotePrSnapshot snapshot, string? baseline, params LoopNodeEdge[] edges)
         {
@@ -87,7 +88,7 @@ public class PrStatusPollServiceTests
 
         public PrStatusPollService Build() => new(
             Runs.Object, Remote.Object, Engine.Object, Notifier.Object,
-            NullLogger<PrStatusPollService>.Instance, WorkItems.Object, EventLog.Object, Board.Object);
+            NullLogger<PrStatusPollService>.Instance, WorkItems.Object, EventLog.Object, Board.Object, mergeReads: MergeReads);
 
         public void Dispose() => Db.Dispose();
     }
@@ -406,6 +407,7 @@ public class PrStatusPollServiceTests
             .ReturnsAsync(wired.Select(name => CustomEdge(h.RunNode.LoopNodeId, name)).ToArray());
         h.Run.PrAutoMerge = state;
         h.Run.HumanFeedbackReason = HumanFeedbackReasons.PrAwaitingMerge;
+        h.WorkItems.Setup(m => m.IsMergeAllowedAsync("wi-1")).ReturnsAsync(true);
         h.WorkItems.Setup(m => m.GetWorkItemAsync("wi-1")).ReturnsAsync(new WorkItemView
         {
             Id = "wi-1",
@@ -470,15 +472,71 @@ public class PrStatusPollServiceTests
     {
         using var h = AutoMergeHarness(Green(), null, LoopOutputs.OnCiPassed);
         ClaimsAgainst(h.Runs, h.Run);
-        h.WorkItems.Setup(m => m.GetWorkItemAsync("wi-1")).ReturnsAsync(new WorkItemView
-        {
-            Id = "wi-1", Title = "T", Permissions = new RemoteWorkItemPermissions { Merge = RemoteWorkItemPermissionState.Ask },
-        });
+        h.WorkItems.Setup(m => m.IsMergeAllowedAsync("wi-1")).ReturnsAsync(false);
 
         await h.Build().PollOnceAsync(TestContext.Current.CancellationToken);
 
         Assert.Null(h.Run.PrAutoMerge);
         h.Remote.Verify(r => r.EnablePullRequestAutoMergeAsync(It.IsAny<string>(), It.IsAny<string>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task A_switch_of_Merge_to_Ask_between_the_polls_read_and_its_arming_leaves_the_pull_request_disarmed()
+    {
+        using var h = AutoMergeHarness(Green(), null, LoopOutputs.OnCiPassed);
+        h.WorkItems.SetupSequence(m => m.IsMergeAllowedAsync("wi-1")).ReturnsAsync(true).ReturnsAsync(false);
+        h.Remote.Setup(r => r.EnablePullRequestAutoMergeAsync(It.IsAny<string>(), "7")).ReturnsAsync(true);
+        h.Remote.Setup(r => r.DisablePullRequestAutoMergeAsync(It.IsAny<string>(), "7")).ReturnsAsync(true);
+
+        await h.Build().PollOnceAsync(TestContext.Current.CancellationToken);
+
+        Assert.Equal(PrAutoMerge.Disarmed, h.Run.PrAutoMerge);
+        h.Remote.Verify(r => r.DisablePullRequestAutoMergeAsync(It.IsAny<string>(), "7"), Times.Once);
+        VerifyMergeCalls(h, Times.Never());
+    }
+
+    [Fact]
+    public async Task A_cancel_the_provider_refuses_after_Merge_left_Allow_during_the_arming_asks_a_person()
+    {
+        using var h = AutoMergeHarness(Green(), null, LoopOutputs.OnCiPassed);
+        h.WorkItems.SetupSequence(m => m.IsMergeAllowedAsync("wi-1")).ReturnsAsync(true).ReturnsAsync(false);
+        h.Remote.Setup(r => r.EnablePullRequestAutoMergeAsync(It.IsAny<string>(), "7")).ReturnsAsync(true);
+        h.Remote.Setup(r => r.DisablePullRequestAutoMergeAsync(It.IsAny<string>(), "7")).ReturnsAsync(false);
+
+        await h.Build().PollOnceAsync(TestContext.Current.CancellationToken);
+
+        Assert.Equal((PrAutoMerge.Native, "The provider did not cancel it."), (h.Run.PrAutoMerge, h.Run.PrAutoMergeError));
+        h.EventLog.Verify(e => e.AppendAsync(h.Run.Id, EventType.PrMergeFailed, It.Is<string>(m => m.Contains("Merge is now Ask")),
+            It.IsAny<Guid?>(), It.IsAny<Guid?>(), It.IsAny<string?>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task A_Merge_permission_that_cannot_be_read_again_after_arming_leaves_the_merge_to_ILD()
+    {
+        using var h = AutoMergeHarness(Green(), null, LoopOutputs.OnCiPassed);
+        h.WorkItems.SetupSequence(m => m.IsMergeAllowedAsync("wi-1")).ReturnsAsync(true).ThrowsAsync(new HttpRequestException("down"));
+        h.Remote.Setup(r => r.EnablePullRequestAutoMergeAsync(It.IsAny<string>(), "7")).ReturnsAsync(true);
+        h.Remote.Setup(r => r.DisablePullRequestAutoMergeAsync(It.IsAny<string>(), "7")).ReturnsAsync(true);
+
+        await h.Build().PollOnceAsync(TestContext.Current.CancellationToken);
+
+        Assert.Equal(PrAutoMerge.IldPending, h.Run.PrAutoMerge);
+        h.Remote.Verify(r => r.DisablePullRequestAutoMergeAsync(It.IsAny<string>(), "7"), Times.Once);
+    }
+
+    [Fact]
+    public async Task The_poll_reads_the_Merge_permission_of_an_unarmed_pull_request_only_until_it_has_an_answer()
+    {
+        using var h = AutoMergeHarness(Green(), null, LoopOutputs.OnCiPassed);
+        h.WorkItems.SetupSequence(m => m.IsMergeAllowedAsync("wi-1"))
+            .ThrowsAsync(new HttpRequestException("down")).ReturnsAsync(false).ReturnsAsync(true);
+
+        for (var tick = 0; tick < 4; tick++)
+            await h.Build().PollOnceAsync(TestContext.Current.CancellationToken);
+
+        h.WorkItems.Verify(m => m.IsMergeAllowedAsync("wi-1"), Times.Exactly(2));
+        h.WorkItems.Verify(m => m.GetWorkItemAsync(It.IsAny<string>()), Times.Never);
+        Assert.Null(h.Run.PrAutoMerge);
     }
 
     [Theory]

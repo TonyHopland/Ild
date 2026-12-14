@@ -337,12 +337,7 @@ public class PRNodeExecutorTests
     {
         var (b, runs) = AutoMergeNode(RemoteWorkItemPermissionState.Allow, r =>
             r.Setup(x => x.EnablePullRequestAutoMergeAsync(It.IsAny<string>(), It.IsAny<string>())).ReturnsAsync(true));
-        var asked = new WorkItemView
-        {
-            Id = b.WorkItem.Id, Title = "T", Description = "D", RepositoryId = b.WorkItem.RepositoryId,
-            Permissions = new RemoteWorkItemPermissions { OpenPr = RemoteWorkItemPermissionState.Allow, Merge = RemoteWorkItemPermissionState.Ask },
-        };
-        b.WorkItems.SetupSequence(m => m.GetWorkItemAsync(It.IsAny<string>())).ReturnsAsync(b.WorkItem).ReturnsAsync(asked);
+        b.WorkItems.Setup(m => m.IsMergeAllowedAsync(It.IsAny<string>())).ReturnsAsync(false);
 
         var outcomes = await b.RunAsync();
 
@@ -357,12 +352,7 @@ public class PRNodeExecutorTests
         var (b, runs) = AutoMergeNode(RemoteWorkItemPermissionState.Allow, r =>
             r.Setup(x => x.GetPullRequestStatusAsync(It.IsAny<string>(), "42")).ReturnsAsync(RemotePrStatus.Open));
         b.Run.PrUrl = "https://example.com/o/r/pull/42";
-        var asked = new WorkItemView
-        {
-            Id = b.WorkItem.Id, Title = "T", Description = "D", RepositoryId = b.WorkItem.RepositoryId,
-            Permissions = new RemoteWorkItemPermissions { OpenPr = RemoteWorkItemPermissionState.Allow, Merge = RemoteWorkItemPermissionState.Ask },
-        };
-        b.WorkItems.SetupSequence(m => m.GetWorkItemAsync(It.IsAny<string>())).ReturnsAsync(b.WorkItem).ReturnsAsync(asked);
+        b.WorkItems.Setup(m => m.IsMergeAllowedAsync(It.IsAny<string>())).ReturnsAsync(false);
 
         await b.RunAsync();
 
@@ -371,11 +361,29 @@ public class PRNodeExecutorTests
     }
 
     [Fact]
+    public async Task A_PR_whose_Merge_was_switched_to_Ask_while_it_was_being_armed_is_disarmed()
+    {
+        var (b, runs) = AutoMergeNode(RemoteWorkItemPermissionState.Allow, r =>
+        {
+            r.Setup(x => x.EnablePullRequestAutoMergeAsync(It.IsAny<string>(), "42")).ReturnsAsync(true);
+            r.Setup(x => x.DisablePullRequestAutoMergeAsync(It.IsAny<string>(), "42")).ReturnsAsync(true);
+        });
+        b.WorkItems.SetupSequence(m => m.IsMergeAllowedAsync(It.IsAny<string>())).ReturnsAsync(true).ReturnsAsync(false);
+
+        var outcomes = await b.RunAsync();
+
+        Assert.Equal(HumanFeedbackReasons.PrAwaitingMerge, outcomes.OfType<NodeOutcome.WaitingAction>().Single().Reason);
+        b.Remote.Verify(r => r.DisablePullRequestAutoMergeAsync(It.IsAny<string>(), "42"), Times.Once);
+        runs.Verify(s => s.TrySetPrAutoMergeAsync(b.Run.Id, null, PrAutoMerge.Native, It.IsAny<string?>()), Times.Once);
+        runs.Verify(s => s.TrySetPrAutoMergeAsync(b.Run.Id, PrAutoMerge.Native, PrAutoMerge.Disarmed, It.IsAny<string?>()), Times.Once);
+    }
+
+    [Fact]
     public async Task A_PR_whose_Merge_permission_cannot_be_read_again_still_parks_on_the_merge_wait_without_arming()
     {
         var (b, runs) = AutoMergeNode(RemoteWorkItemPermissionState.Allow, r =>
             r.Setup(x => x.EnablePullRequestAutoMergeAsync(It.IsAny<string>(), It.IsAny<string>())).ReturnsAsync(true));
-        b.WorkItems.SetupSequence(m => m.GetWorkItemAsync(It.IsAny<string>())).ReturnsAsync(b.WorkItem).ThrowsAsync(new HttpRequestException("down"));
+        b.WorkItems.Setup(m => m.IsMergeAllowedAsync(It.IsAny<string>())).ThrowsAsync(new HttpRequestException("down"));
 
         var outcomes = await b.RunAsync();
 

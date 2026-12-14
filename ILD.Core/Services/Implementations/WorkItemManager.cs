@@ -402,13 +402,14 @@ public class WorkItemManager : IWorkItemManager
         if (run.PrAutoMerge is not (null or PrAutoMerge.Disarmed) || await _providerStore.GetRepositoryByIdAsync(repositoryId) is not { } repo)
             return;
 
-        await PrAutoMergeArming.ArmAsync(_remoteProvider, _loopRunStore, _logger, run.Id, run.PrAutoMerge, repo.CloneUrl, prUrl);
+        await PrAutoMergeArming.ArmAsync(_remoteProvider, _loopRunStore, _eventLog, _logger, run.Id, run.PrAutoMerge, repo.CloneUrl, prUrl,
+            () => IsMergeAllowedAsync(workItemId));
     }
 
     /// <summary>
-    /// Merge went from Allow to Ask: cancel the auto-merge the provider holds for the item's run, so it does not merge
-    /// what a person now has to decide. ILD's own pending merge needs nothing, the heartbeat reads the permission live.
-    /// A cancel the provider refuses is left for a person, who is asked in the run's event log and on the work item.
+    /// Merge went from Allow to Ask: cancel the auto-merge the provider holds for the item's run. ILD's own pending merge
+    /// needs nothing, the heartbeat reads the permission live. Called after the permission is saved, so an arming still
+    /// under way reads Ask when it checks again (<see cref="PrAutoMergeArming.ArmAsync"/>).
     /// </summary>
     private async Task DisarmAutoMergeAsync(string workItemId)
     {
@@ -416,24 +417,20 @@ public class WorkItemManager : IWorkItemManager
         if (run is not { PrAutoMerge: PrAutoMerge.Native, PrUrl: { Length: > 0 } prUrl, RepositoryId: { } repositoryId } || _remoteProvider is null)
             return;
 
-        var repo = await _providerStore.GetRepositoryByIdAsync(repositoryId);
-        var prNumber = RemotePrUrl.ExtractPrNumber(prUrl);
-        var disarmed = false;
-        if (repo is not null && !string.IsNullOrEmpty(prNumber))
-        {
-            disarmed = await _remoteProvider.DisablePullRequestAutoMergeAsync(repo.CloneUrl, prNumber);
-        }
+        var cloneUrl = (await _providerStore.GetRepositoryByIdAsync(repositoryId))?.CloneUrl ?? string.Empty;
+        await PrAutoMergeArming.DisarmAsync(_remoteProvider, _loopRunStore, _eventLog, _logger, run.Id, cloneUrl, prUrl);
+    }
 
-        if (disarmed)
-        {
-            await _loopRunStore.TrySetPrAutoMergeAsync(run.Id, PrAutoMerge.Native, PrAutoMerge.Disarmed);
-            return;
-        }
-
-        _logger.LogWarning("The provider did not cancel the auto-merge of {PrUrl} on work item {WorkItemId}", prUrl, workItemId);
-        await _loopRunStore.TrySetPrAutoMergeAsync(run.Id, PrAutoMerge.Native, PrAutoMerge.Native, "The provider did not cancel it.");
-        await _eventLog.TryAppendAsync(run.Id, EventType.PrMergeFailed,
-            $"Merge is now Ask, but ILD could not cancel the auto-merge on {prUrl}. Please cancel it at the provider.", _logger);
+    public async Task<bool> IsMergeAllowedAsync(string workItemId)
+    {
+        var opts = await _options.ResolveForWorkItemAsync(workItemId);
+        var remote = await _server.GetAsync(opts, workItemId);
+        if (remote == null) return false;
+        if (remote.Ild?.Permissions is { } stored) return stored.Merge == RemoteWorkItemPermissionState.Allow;
+        var defaults = new PermissionDefaults();
+        var permissions = await ReadAsDefaultsAsync(remote, defaults);
+        SendDefaults(opts, defaults);
+        return permissions.Merge == RemoteWorkItemPermissionState.Allow;
     }
 
     public async Task<IReadOnlyList<WorkItemView>> ListAsync(

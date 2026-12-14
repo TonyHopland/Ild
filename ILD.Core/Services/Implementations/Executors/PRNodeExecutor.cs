@@ -8,6 +8,7 @@ using ILD.Core.Services.RunHosts;
 using ILD.Core.Services.Remote;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace ILD.Core.Services.Implementations.Executors;
 
@@ -318,7 +319,7 @@ public sealed class PRNodeExecutor : INodeExecutor
             // run, so ILD never races the provider's own merge; and an ILD
             // attempt that fails leaves the run parked here for a human to merge.
             if (wi.Permissions?.Merge == RemoteWorkItemPermissionState.Allow && await MergeStillAllowedAsync(ctx, sp, workItems))
-                await PrAutoMergeArming.ArmAsync(remote, sp.GetService<ILoopRunStore>(), sp.GetService<ILogger<PRNodeExecutor>>(), ctx.Run.Id, null, repo.CloneUrl, prUrl);
+                await ArmAutoMergeAsync(ctx, sp, workItems, remote, null, repo.CloneUrl, prUrl);
         }
         else if (await HasQueuedWritesAsync(ctx, sp))
         {
@@ -358,7 +359,7 @@ public sealed class PRNodeExecutor : INodeExecutor
                 open = false;
             }
             if (open && await MergeStillAllowedAsync(ctx, sp, workItems))
-                await PrAutoMergeArming.ArmAsync(remote, sp.GetService<ILoopRunStore>(), sp.GetService<ILogger<PRNodeExecutor>>(), ctx.Run.Id, ctx.Run.PrAutoMerge, repo.CloneUrl, prUrl!);
+                await ArmAutoMergeAsync(ctx, sp, workItems, remote, ctx.Run.PrAutoMerge, repo.CloneUrl, prUrl!);
         }
 
         // Surface the rendered prompt template to the work item as the parked
@@ -403,7 +404,7 @@ public sealed class PRNodeExecutor : INodeExecutor
     {
         try
         {
-            return (await workItems.GetWorkItemAsync(ctx.Run.WorkItemId))?.Permissions?.Merge == RemoteWorkItemPermissionState.Allow;
+            return await workItems.IsMergeAllowedAsync(ctx.Run.WorkItemId);
         }
         // The server failing or timing out: the pull request is open already, so the node parks and auto-merge is not armed.
         catch (Exception ex) when (ex is HttpRequestException || (ex is TaskCanceledException && !ctx.CancellationToken.IsCancellationRequested))
@@ -412,6 +413,12 @@ public sealed class PRNodeExecutor : INodeExecutor
             return false;
         }
     }
+
+    private static Task ArmAutoMergeAsync(
+        NodeExecutionContext ctx, IServiceProvider sp, IWorkItemManager workItems, IRemoteProvider remote, PrAutoMerge? expected, string cloneUrl, string prUrl)
+        => PrAutoMergeArming.ArmAsync(remote, sp.GetService<ILoopRunStore>(), sp.GetService<IEventLogService>(),
+            sp.GetService<ILogger<PRNodeExecutor>>() ?? NullLogger<PRNodeExecutor>.Instance, ctx.Run.Id, expected, cloneUrl, prUrl,
+            () => workItems.IsMergeAllowedAsync(ctx.Run.WorkItemId));
 
     /// <summary>Attempts before a contended claim gives up; each re-reads the row it lost to.</summary>
     private const int QueueClaimAttempts = 5;

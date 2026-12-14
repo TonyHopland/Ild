@@ -23,6 +23,9 @@ public interface IWorkItemManager
     /// <summary>The repository of the item alone, read from the work item server without building the item's view; null when it has none or does not exist.</summary>
     Task<Guid?> GetRepositoryIdAsync(string workItemId);
 
+    /// <summary>Whether the item's Merge permission is Allow, read without building the item's view; false when the item does not exist.</summary>
+    Task<bool> IsMergeAllowedAsync(string workItemId);
+
     /// <summary>Sets the item's permissions as <paramref name="actor"/> (a human). Null when the item does not exist; throws <see cref="WorkItemIldConflictException"/> when the item's block changed meanwhile.</summary>
     Task<RemoteWorkItemPermissions?> SetPermissionsAsync(WorkItemActor actor, string workItemId, RemoteWorkItemPermissions permissions);
 
