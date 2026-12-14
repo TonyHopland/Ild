@@ -1116,8 +1116,10 @@ var startResp = await client.PostAsync("/api/v1/agent/workitems/" + Guid.NewGuid
 
         var rows = await client.GetFromJsonAsync<JsonElement>("/api/v1/agent/workitems?orderBy=priority", TestContext.Current.CancellationToken);
 
-        Assert.Equal(new[] { newer, older }, rows.EnumerateArray().Select(r => r.GetProperty("id").GetString()));
-        var priorities = rows.EnumerateArray().Select(r => r.GetProperty("priority").GetDouble()).ToList();
+        // The run's own item (created first, so last) is on the board too.
+        var created = rows.EnumerateArray().Where(r => r.GetProperty("id").GetString() == newer || r.GetProperty("id").GetString() == older).ToList();
+        Assert.Equal(new[] { newer, older }, created.Select(r => r.GetProperty("id").GetString()));
+        var priorities = created.Select(r => r.GetProperty("priority").GetDouble()).ToList();
         Assert.True(priorities[0] < priorities[1]);
         var detail = await client.GetFromJsonAsync<JsonElement>($"/api/v1/agent/workitems/{newer}", TestContext.Current.CancellationToken);
         Assert.Equal(priorities[0], detail.GetProperty("priority").GetDouble());
