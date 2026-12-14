@@ -3,7 +3,7 @@ using System.ComponentModel.DataAnnotations;
 namespace ILD.Data.Entities;
 
 /// <summary>
-/// One work item on an actor's selected list (ADR-0042, ADR-0050): the items, beside the ones the actor created,
+/// One work item on an actor's selected list (ADR-0050): the items, beside the ones the actor created,
 /// that an actor whose scope is <see cref="Enums.ActorScope.Selected"/> acts on under the item's permissions.
 /// Each row belongs to exactly one chat or one grant, and is unique on the pair of owner and work item, so "is this
 /// item on the list" is one indexed lookup. Removed with its owner. The work item lives on another

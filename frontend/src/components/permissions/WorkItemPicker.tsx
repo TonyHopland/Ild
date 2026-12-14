@@ -131,7 +131,7 @@ export function WorkItemPicker({
   );
 }
 
-/** The controlled list with the picked work item on it, once. */
+/** The selected list with the picked work item on it, once. */
 export const addedItem = (items: ChatControlledItem[], item: WorkItem): ChatControlledItem[] =>
   items.some((i) => i.workItemId === item.id)
     ? items

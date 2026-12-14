@@ -37,13 +37,13 @@ public interface IRunControl
     Task<RunControlOutcome> StartAsync(WorkItemActor actor, string workItemId, CancellationToken ct = default);
 
     /// <summary>
-    /// A chat or a grant pauses the item's current run (ADR-0039). Unlike the operator's pause, which acts on a run by its
+    /// A chat or a grant pauses the item's current run (ADR-0050). Unlike the operator's pause, which acts on a run by its
     /// id, it must name the item's live current run, and the run's events say who paused it.
     /// </summary>
     Task<RunControlOutcome> PauseAsync(WorkItemActor actor, string workItemId, Guid runId);
 
     /// <summary>
-    /// A chat or a grant resumes the item's paused run (ADR-0039). Refused at the AI step limit and for a halted run, which
+    /// A chat or a grant resumes the item's paused run (ADR-0050). Refused at the AI step limit and for a halted run, which
     /// only the operator continues (ADR-0018), and for a run that waits for an answer.
     /// </summary>
     Task<RunControlOutcome> ResumeAsync(WorkItemActor actor, string workItemId, Guid runId);

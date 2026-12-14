@@ -565,7 +565,7 @@ public class ExternalAgentGrantTests(ExternalAgentGrantTests.Host host) : IClass
         Assert.Contains(("/api/v1/settings", 403), activity);
     }
 
-    // -- Control of work (ADR-0039) ---------------------------------------------
+    // -- Control of work (ADR-0050) ---------------------------------------------
 
     private static readonly (HttpMethod Method, string Suffix, object Body)[] ControlRoutes =
     [

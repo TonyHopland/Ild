@@ -14,7 +14,7 @@ namespace ILD.Tests;
 /// so the whole surface — MCP tool names and agent routes — is pinned exactly
 /// rather than the additions being checked on their own.
 ///
-/// "Merge" is allowed exactly once, as the Control-grant call `merge_pull_request` (ADR-0039), which
+/// "Merge" is allowed exactly once, as the control call `merge_pull_request` (ADR-0050), which
 /// checks the pull request is green first; every other occurrence fails here.
 ///
 /// "Close" is the one verb that now means two things, which is why it is not

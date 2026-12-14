@@ -1603,7 +1603,7 @@ export interface ActorPermissionsView {
   selectedWorkItemIds: string[];
 }
 
-/** One work item on a chat's controlled list; `gone` when it no longer exists. */
+/** One work item on a chat's selected list or follow list; `gone` when it no longer exists. */
 export interface ChatControlledItem {
   workItemId: string;
   title: string | null;
@@ -1637,7 +1637,7 @@ export interface ChatSession {
   preparationError?: string | null;
   /** What the chat may do and on which work items; absent reads as a new chat's. */
   permissions?: ActorPermissions;
-  /** The chat's controlled list, with what each item is now. */
+  /** The chat's selected list, with what each item is now. */
   controlledItems?: ChatControlledItem[];
   /** The work items the chat follows: it is woken when their run parks, completes or fails, their status changes to anything but Running or Human Feedback, or they are deleted. */
   followedItems?: ChatControlledItem[];
@@ -2037,7 +2037,7 @@ export interface IssuedExternalAgentGrant {
   token: string;
 }
 
-export type ExternalGrantProposalKind =
+export type ExternalGrantRequestKind =
   | "workItemEdit"
   | "globalVariable"
   | "loopTemplate"
@@ -2050,7 +2050,7 @@ export type ExternalGrantProposalKind =
   | "controlRun";
 
 export interface ExternalGrantProposal {
-  kind: ExternalGrantProposalKind;
+  kind: ExternalGrantRequestKind;
   id: string;
   /** The loop template for a loopTemplate proposal, else the work item; null when there is none. */
   target: string | null;

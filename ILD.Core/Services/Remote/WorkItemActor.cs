@@ -17,7 +17,7 @@ public enum RemoteWorkItemActorKind
 /// mutation the <see cref="IWorkItemServerClient"/> sends takes one, and the
 /// WorkItem server refuses a mutation without it.
 /// </summary>
-/// <param name="Detail">What acted on the user's behalf: a loop run's step, a chat, a system process, an edit proposal.</param>
+/// <param name="Detail">What acted on the user's behalf: a loop run's step, a chat, a system process, an edit request.</param>
 /// <param name="WorkItemId">The work item the acting loop run belongs to.</param>
 public sealed record WorkItemActor(string Username, RemoteWorkItemActorKind Kind, string? Detail = null, string? WorkItemId = null, Guid? ChatSessionId = null)
 {

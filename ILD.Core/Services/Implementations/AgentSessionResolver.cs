@@ -87,7 +87,7 @@ public sealed class AgentSessionResolver : IAgentSessionResolver
                 : Unknown("Unknown external-agent grant.");
 
         return new(ProposerOutcome.NoSession, null,
-            "A proposal needs the proposing session. Only an agent launched for a run or a chat, or an external-agent grant, has one.");
+            "A request needs the requesting session. Only an agent launched for a run or a chat, or an external-agent grant, has one.");
     }
 
     public async Task<ProposalStamp> StampAsync(AgentProposer proposer)

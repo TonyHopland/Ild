@@ -21,7 +21,7 @@ public sealed record ChatFollowResult(ChatFollowOutcome Outcome, string? Error =
 
 /// <summary>
 /// The work items a chat follows and the wake-ups they queue for it (ADR-0043). A chat can follow only an item its
-/// level covers (ADR-0042), and the follow ends when the item is done, the chat is deleted or the level no longer
+/// scope covers (ADR-0050), and the follow ends when the item is done, the chat is deleted or the scope no longer
 /// covers the item.
 /// </summary>
 public interface IChatFollowService
