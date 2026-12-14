@@ -29,6 +29,11 @@ public sealed class RequestTools
     public Task<string> GetRequest([Description("The request's id, as the call that created it answered.")] string requestId)
         => _ild.GetRawAsync($"api/v1/agent/requests/{Uri.EscapeDataString(requestId)}");
 
+    [McpServerTool(Name = "withdraw_request")]
+    [Description("Take back one of your own requests that is still pending, by the id the call that created it answered with, so nobody decides it and nothing comes of it. Use it when what you asked for is no longer wanted (you changed your mind, or did the thing another way). A request that was already decided, went stale or is not yours is refused with the reason. A request to open a pull request cannot be taken back: a person answers it. Withdrawing a request for a queued pull-request write also takes that write out of the queue. Returns the request with its state, withdrawn.")]
+    public Task<string> WithdrawRequest([Description("The request's id, as the call that created it answered.")] string requestId)
+        => _ild.PostJsonAsync($"api/v1/agent/requests/{Uri.EscapeDataString(requestId)}/withdraw", new { });
+
     private static string Query(params (string Name, string? Value)[] parameters)
     {
         var parts = parameters.Where(p => !string.IsNullOrEmpty(p.Value)).Select(p => $"{p.Name}={Uri.EscapeDataString(p.Value!)}").ToList();
