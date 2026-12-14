@@ -199,6 +199,19 @@ public class ChatControlRoutesTests(ChatControlRoutesTests.Host host) : IClassFi
         Assert.Equal("Backlog", (await ReadAsync(await host.Operator.GetAsync($"/api/v1/workitems/{other}", Ct))).GetProperty("status").GetString());
     }
 
+    [Theory]
+    [InlineData(ActorScope.Own)]
+    [InlineData(ActorScope.Selected)]
+    [InlineData(ActorScope.All)]
+    public async Task A_chat_reads_the_conversation_pull_request_and_worktree_of_any_item_whatever_its_scope(ActorScope reach)
+    {
+        var other = await CreateOperatorItemAsync();
+        var token = TokenFor(await SeedChatAsync(reach));
+
+        foreach (var route in new[] { "?includeConversation=true", "/pr-review", "/ci-log?checkId=1", "/preview", "/worktree/status", "/worktree/log" })
+            Assert.NotEqual(HttpStatusCode.Forbidden, (await SendAsync(token, HttpMethod.Get, $"/api/v1/agent/workitems/{other}{route}")).StatusCode);
+    }
+
     [Fact]
     public async Task A_chat_with_selected_scope_asks_to_reorder_its_item_against_one_outside_its_scope()
     {

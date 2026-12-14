@@ -32,6 +32,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A merge a chat or grant asks for shows in every list and can be approved or rejected, and Merge set to Allow after the pull request is open merges it, and Ask followed by Allow works too.**
 - **A refused cancel of the provider's auto-merge when Merge goes back to Ask is shown on the work item.**
 - **A pull request decision answers only the question it was asked at, and a request whose run has ended or moved on no longer waits for you.**
+- **An external-agent grant reads the conversation, preview, pull request and attachments of the items it created and those in its scope, and an item's worktree when its scope is selected or all.**
 
 ## [0.30.0] - 2026-12-12
 

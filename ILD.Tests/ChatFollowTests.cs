@@ -250,6 +250,8 @@ public sealed class ChatFollowTests : IDisposable
         public Task<ActorDecision> DecideAsync(AgentCaller caller, ActorAction action, WorkItemView? item = null) => inner.DecideAsync(caller, action, item);
 
         public Task<ActorDecision> DecideAsync(AgentCaller caller, ActorAction action, string workItemId) => inner.DecideAsync(caller, action, workItemId);
+
+        public Task<string?> ReadRefusalAsync(AgentCaller caller, ActorRead read, string workItemId) => inner.ReadRefusalAsync(caller, read, workItemId);
     }
 
     [Fact]

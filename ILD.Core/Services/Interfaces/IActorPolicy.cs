@@ -41,6 +41,16 @@ public sealed record ActorDecision(ActorDecisionKind Kind, int StatusCode = 200,
     public static ActorDecision Refuse(int statusCode, string error) => new(ActorDecisionKind.Refuse, statusCode, error);
 }
 
+/// <summary>How deep a read of a work item goes (ADR-0050).</summary>
+public enum ActorRead
+{
+    /// <summary>Its conversation, preview, pull request review, CI log, linked issue or attachments.</summary>
+    Item,
+
+    /// <summary>Its worktree: status, diff, files, search, log and commits.</summary>
+    Worktree,
+}
+
 /// <summary>
 /// The one place that answers whether a chat or a grant may do something (ADR-0050): Off refuses, Ask creates a request, Allow
 /// acts. An act on a work item follows the item's own permission inside the actor's scope and becomes a request outside it.
@@ -60,4 +70,12 @@ public interface IActorPolicy
 
     /// <summary>Whether <paramref name="item"/> is inside the scope of the chat or grant <paramref name="permissions"/> belong to.</summary>
     Task<bool> InScopeAsync(AgentCaller caller, ActorPermissions permissions, WorkItemView item);
+
+    /// <summary>
+    /// Null when the caller may read <paramref name="workItemId"/> as <paramref name="read"/>, else why not; the one gate every read
+    /// route asks, whatever the actor permissions say, since no permission gates a read. A chat reads any item. A grant reads an item
+    /// it created or one in its scope, and a worktree only inside scope selected or all, never for scope own. A run reaches its own
+    /// item and the items it created. A user reads any. An unknown item passes, for the route to answer 404.
+    /// </summary>
+    Task<string?> ReadRefusalAsync(AgentCaller caller, ActorRead read, string workItemId);
 }

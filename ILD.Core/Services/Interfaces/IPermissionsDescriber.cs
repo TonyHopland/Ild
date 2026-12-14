@@ -5,13 +5,17 @@ namespace ILD.Core.Services.Interfaces;
 /// <summary>What one action comes to for the caller right now: <c>act</c>, <c>ask</c> or <c>refused</c>, in words.</summary>
 public sealed record ActionOutcomeReport(string Outcome, string Meaning);
 
+/// <summary>Whether the caller reads the work item's conversation, preview, pull request review, CI log and attachments, and its worktree.</summary>
+public sealed record ReadAccessReport(bool Details, bool Worktree);
+
 /// <summary>A work item's permissions and what each action on it means for the caller right now.</summary>
 public sealed record WorkItemPermissionsReport(
     string Id,
     string Title,
     WorkItemPermissionStatesReport? Permissions,
     bool InScope,
-    IReadOnlyDictionary<string, ActionOutcomeReport> Actions);
+    IReadOnlyDictionary<string, ActionOutcomeReport> Actions,
+    ReadAccessReport? Reads = null);
 
 /// <summary>The five work item permissions as <c>ask</c> or <c>allow</c>.</summary>
 public sealed record WorkItemPermissionStatesReport(string OpenPr, string Merge, string PrComments, string IssueComments, string Edit);

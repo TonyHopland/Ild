@@ -1851,9 +1851,6 @@ namespace ILD.Data.Migrations
                         .HasMaxLength(16)
                         .HasColumnType("character varying(16)");
 
-                    b.Property<DateTime?>("DecisionDeliveredAt")
-                        .HasColumnType("timestamp with time zone");
-
                     b.Property<string>("FailureMessage")
                         .HasMaxLength(2000)
                         .HasColumnType("character varying(2000)");

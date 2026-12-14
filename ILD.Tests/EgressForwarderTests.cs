@@ -153,13 +153,32 @@ public sealed class EgressForwarderTests : IAsyncLifetime
             LocalPort = localPort ?? FreePort(),
         };
         await _db.NetworkForwards.AddForwardAsync(forward);
-        // A port closed an instant ago (a withdrawn forward declared again) may still be held by the
-        // kernel while the closed listener's pending accept unwinds, on a loaded machine for longer than
-        // usual. The forwarder retries such a bind on its own, so the test gives it the same chances.
-        for (var attempt = 0; attempt < 50 && !await _forwarder!.ReconcileAsync(default); attempt++)
-            await Task.Delay(100);
-        Assert.Contains(forward.LocalPort, _forwarder!.ListeningPorts);
+        Assert.True(await _forwarder!.ReconcileAsync(default));
+        Assert.Contains(forward.LocalPort, _forwarder.ListeningPorts);
         return forward;
+    }
+
+    /// <summary>A closed listener's port stays held until its pending accept unwinds; declaring it again waits for that.</summary>
+    private static async Task WaitUntilPortIsFreeAsync(int port)
+    {
+        using var cts = new CancellationTokenSource(Timeout);
+        while (true)
+        {
+            var probe = new TcpListener(IPAddress.Loopback, port);
+            try
+            {
+                probe.Start();
+                return;
+            }
+            catch (SocketException)
+            {
+                await Task.Delay(10, cts.Token);
+            }
+            finally
+            {
+                probe.Stop();
+            }
+        }
     }
 
     private static async Task<TcpClient> DialAsync(int localPort)
@@ -430,6 +449,7 @@ public sealed class EgressForwarderTests : IAsyncLifetime
         Assert.True(await _db.NetworkForwards.DeleteForwardAsync(first.Id, TestContext.Current.CancellationToken));
         await _forwarder!.ReconcileAsync(TestContext.Current.CancellationToken);
         Assert.DoesNotContain(localPort, _forwarder.ListeningPorts);
+        await WaitUntilPortIsFreeAsync(localPort);
 
         await DeclareAsync(name: "again", localPort: localPort);
         using (var client = await DialAsync(localPort))

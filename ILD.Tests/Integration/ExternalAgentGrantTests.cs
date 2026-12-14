@@ -416,21 +416,94 @@ public class ExternalAgentGrantTests(ExternalAgentGrantTests.Host host) : IClass
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
     }
 
-    [Theory]
-    [InlineData("Full")]
-    [InlineData("ReadOnly")]
-    [InlineData("Control")]
-    public async Task A_grant_of_any_scope_reads_no_worktree_and_no_conversation_preview_or_pull_request_of_an_item_it_did_not_create(string scope)
+    private static readonly string[] DeepReadRoutes =
+    [
+        "?includeConversation=true", "/pr-review", "/pr-review/queue", "/ci-log?checkId=1", "/preview", "/preview/logs?service=web",
+        "/preview/services/web/config", $"/attachments/{Guid.Empty}",
+    ];
+
+    private async Task<Issued> GrantOfScopeAsync(string scope, params string[] selected)
     {
-        var grant = await CreateGrantAsync(scope: scope);
-        var item = await CreateOperatorItemAsync();
+        var grant = await CreateGrantAsync();
+        var response = await host.Operator.PutAsJsonAsync($"/api/v1/external-grants/{grant.Id}/permissions",
+            new { permissions = new { scope }, addWorkItemIds = selected }, Ct);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        return grant;
+    }
+
+    private async Task<bool> RefusedAsync(Issued grant, string route)
+        => (await SendAsync(grant, HttpMethod.Get, $"/api/v1/agent/workitems/{route}")).StatusCode == HttpStatusCode.Forbidden;
+
+    [Theory]
+    [InlineData("own", true, false, false)]
+    [InlineData("selected", true, true, false)]
+    [InlineData("all", true, true, true)]
+    public async Task A_grant_reads_the_conversation_preview_pull_request_and_attachments_of_the_items_it_created_and_those_in_its_scope(
+        string scope, bool created, bool selected, bool other)
+    {
+        var listed = await CreateOperatorItemAsync();
+        var outside = await CreateOperatorItemAsync();
+        var grant = await GrantOfScopeAsync(scope, listed);
+        var own = await CreateItemAsync(grant);
+
+        foreach (var route in DeepReadRoutes)
+        {
+            Assert.Equal(!created, await RefusedAsync(grant, $"{own}{Joined(route)}"));
+            Assert.Equal(!selected, await RefusedAsync(grant, $"{listed}{Joined(route)}"));
+            Assert.Equal(!other, await RefusedAsync(grant, $"{outside}{Joined(route)}"));
+        }
+    }
+
+    [Theory]
+    [InlineData("own", false, false, false)]
+    [InlineData("selected", true, true, false)]
+    [InlineData("all", true, true, true)]
+    public async Task A_grant_reads_a_worktree_only_inside_scope_selected_or_all_and_never_for_scope_own(
+        string scope, bool created, bool selected, bool other)
+    {
+        var listed = await CreateOperatorItemAsync();
+        var outside = await CreateOperatorItemAsync();
+        var grant = await GrantOfScopeAsync(scope, listed);
+        var own = await CreateItemAsync(grant);
 
         foreach (var route in WorktreeReadRoutes)
-            Assert.Equal(HttpStatusCode.Forbidden, (await SendAsync(grant, HttpMethod.Get, $"/api/v1/agent/workitems/{item}/worktree/{route}")).StatusCode);
-        Assert.Equal(HttpStatusCode.Forbidden, (await SendAsync(grant, HttpMethod.Get, $"/api/v1/agent/workitems/{item}?includeConversation=true")).StatusCode);
-        Assert.Equal(HttpStatusCode.Forbidden, (await SendAsync(grant, HttpMethod.Get, $"/api/v1/agent/workitems/{item}/pr-review")).StatusCode);
-        Assert.Equal(HttpStatusCode.Forbidden, (await SendAsync(grant, HttpMethod.Get, $"/api/v1/agent/workitems/{item}/ci-log?checkId=1")).StatusCode);
+        {
+            Assert.Equal(!created, await RefusedAsync(grant, $"{own}/worktree/{route}"));
+            Assert.Equal(!selected, await RefusedAsync(grant, $"{listed}/worktree/{route}"));
+            Assert.Equal(!other, await RefusedAsync(grant, $"{outside}/worktree/{route}"));
+        }
     }
+
+    [Theory]
+    [InlineData("own")]
+    [InlineData("selected")]
+    [InlineData("all")]
+    public async Task Every_grant_reads_the_work_items_of_the_backlog_whatever_its_scope(string scope)
+    {
+        var outside = await CreateOperatorItemAsync();
+        var grant = await GrantOfScopeAsync(scope);
+
+        Assert.Equal(HttpStatusCode.OK, (await SendAsync(grant, HttpMethod.Get, $"/api/v1/agent/workitems/{outside}")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await SendAsync(grant, HttpMethod.Get, "/api/v1/agent/workitems")).StatusCode);
+    }
+
+    [Fact]
+    public async Task What_a_grant_may_read_of_an_item_is_told_by_get_permissions()
+    {
+        var listed = await CreateOperatorItemAsync();
+        var outside = await CreateOperatorItemAsync();
+        var grant = await GrantOfScopeAsync("selected", listed);
+
+        var inside = (await ReadAsync(await SendAsync(grant, HttpMethod.Get, $"/api/v1/agent/permissions?workItemId={listed}"))).GetProperty("workItem").GetProperty("reads");
+        var beyond = (await ReadAsync(await SendAsync(grant, HttpMethod.Get, $"/api/v1/agent/permissions?workItemId={outside}"))).GetProperty("workItem").GetProperty("reads");
+
+        Assert.True(inside.GetProperty("details").GetBoolean());
+        Assert.True(inside.GetProperty("worktree").GetBoolean());
+        Assert.False(beyond.GetProperty("details").GetBoolean());
+        Assert.False(beyond.GetProperty("worktree").GetBoolean());
+    }
+
+    private static string Joined(string route) => route.StartsWith('?') || route.StartsWith('/') ? route : "/" + route;
 
     [Fact]
     public async Task A_grant_with_every_permission_off_cannot_write_to_the_review_or_preview_of_an_item_it_did_not_create()
