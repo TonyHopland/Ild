@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import type { ApiError, WorkItem, WorkItemPermissions } from "../../types";
 import { workItemService } from "../../services/auth";
 import { errorMessage } from "../../utils/errorMessage";
@@ -25,27 +25,41 @@ export default function ItemPermissionsPanel({
   const defaults = repository?.defaultWorkItemPermissions ?? DEFAULT_WORK_ITEM_PERMISSIONS;
   const value = pending ?? workItem.permissions ?? defaults;
 
+  // A choice made while a save is in flight waits here and is saved when that one returns; the
+  // last one wins, as it holds every value the earlier ones set.
+  const saving = useRef(false);
+  const queued = useRef<WorkItemPermissions | null>(null);
+
   const change = async (next: WorkItemPermissions) => {
     setPending(next);
     setError(null);
-    let saveError: string | null = null;
-    try {
-      await workItemService.setPermissions(workItem.id, next);
-    } catch (e) {
-      saveError =
-        (e as ApiError | null)?.status === 409
-          ? "The permissions changed meanwhile. They are read again; make the change again if you still want it."
-          : `Could not save the permissions: ${(e as ApiError | null)?.message ?? errorMessage(e, "unknown error")}`;
-      setError(saveError);
+    if (saving.current) {
+      queued.current = next;
+      return;
     }
-    // Saved or not, what the server holds is what the panel shows next.
-    const reread = await detail.refetchWorkItem();
-    // Unread, the panel would show the old value as if it were the server's.
-    if (!reread) {
-      const unread =
-        "The permissions could not be read again, so what is shown may be out of date. Reload the item.";
-      setError(saveError ? `${saveError} ${unread}` : unread);
+    saving.current = true;
+    for (let current: WorkItemPermissions | null = next; current; current = queued.current) {
+      queued.current = null;
+      let saveError: string | null = null;
+      try {
+        await workItemService.setPermissions(workItem.id, current);
+      } catch (e) {
+        saveError =
+          (e as ApiError | null)?.status === 409
+            ? "The permissions changed meanwhile. They are read again; make the change again if you still want it."
+            : `Could not save the permissions: ${(e as ApiError | null)?.message ?? errorMessage(e, "unknown error")}`;
+        setError(saveError);
+      }
+      // Saved or not, what the server holds is what the panel shows next.
+      const reread = await detail.refetchWorkItem();
+      // Unread, the panel would show the old value as if it were the server's.
+      if (!reread) {
+        const unread =
+          "The permissions could not be read again, so what is shown may be out of date. Reload the item.";
+        setError(saveError ? `${saveError} ${unread}` : unread);
+      }
     }
+    saving.current = false;
     setPending(null);
   };
 
@@ -54,12 +68,7 @@ export default function ItemPermissionsPanel({
       <h3 id={`wiv2-permissions-${workItem.id}`} className="detail-label">
         Permissions
       </h3>
-      <PermissionsPanel
-        value={value}
-        defaults={defaults}
-        onChange={(next) => void change(next)}
-        busy={pending !== null}
-      />
+      <PermissionsPanel value={value} defaults={defaults} onChange={(next) => void change(next)} />
       {error && (
         <p className="permissions-error" role="alert">
           {error}

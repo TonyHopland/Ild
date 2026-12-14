@@ -355,6 +355,43 @@ describe("Share access with an AI", () => {
     await waitFor(() => expect(screen.queryByText("Add a report")).toBeNull());
   });
 
+  test("a choice made while a change saves is kept, sent after it, and focus stays", async () => {
+    vi.spyOn(externalGrantService, "list").mockResolvedValue([grant()]);
+    vi.spyOn(externalGrantService, "get").mockResolvedValue({
+      grant: grant(),
+      pendingRequests: [],
+      activity: [],
+    });
+    vi.spyOn(externalGrantService, "getPermissions").mockResolvedValue({
+      permissions: createsAndAsks,
+      selectedWorkItemIds: [],
+    });
+    let finish: (view: {
+      permissions: ActorPermissions;
+      selectedWorkItemIds: string[];
+    }) => void = () => {};
+    const setPermissions = vi
+      .spyOn(externalGrantService, "setPermissions")
+      .mockReturnValueOnce(new Promise((resolve) => (finish = resolve)))
+      .mockResolvedValue({ permissions: createsAndAsks, selectedWorkItemIds: [] });
+    renderPage();
+    await screen.findByText("Claude Code");
+    fireEvent.click(screen.getByRole("button", { name: "Details" }));
+    await screen.findByRole("heading", { name: "Permissions", level: 4 });
+
+    const allow = within(detailGroup("Control runs")).getByLabelText("Allow") as HTMLInputElement;
+    allow.focus();
+    fireEvent.click(allow);
+    fireEvent.click(within(detailGroup("Control runs")).getByLabelText("Ask"));
+
+    expect(allow.disabled).toBe(false);
+    expect(document.activeElement).toBe(allow);
+    expect(setPermissions).toHaveBeenCalledTimes(1);
+    finish({ permissions: { ...createsAndAsks, controlRuns: "allow" }, selectedWorkItemIds: [] });
+    await waitFor(() => expect(setPermissions).toHaveBeenCalledTimes(2));
+    expect(setPermissions).toHaveBeenLastCalledWith("g1", { controlRuns: "ask" }, [], []);
+  });
+
   test("the permissions of a grant that is no longer live cannot be changed", async () => {
     vi.spyOn(externalGrantService, "list").mockResolvedValue([
       grant({ status: "revoked", revokedAt: new Date().toISOString() }),

@@ -145,28 +145,29 @@ describe("the Permissions panel in the work item dialog", () => {
     expect(reread).toHaveBeenCalledWith("wi-1");
   });
 
-  test("while a change saves, the toggles stay focusable and a second click is ignored", async () => {
+  test("a choice made while a change saves is kept and saved when that one returns, and focus stays", async () => {
     mockServices();
     const saving = deferred<WorkItemPermissions>();
     const set = vi
       .spyOn(authServices.workItemService, "setPermissions")
-      .mockReturnValue(saving.promise);
-    vi.spyOn(authServices.workItemService, "getById").mockResolvedValue(
-      makeWorkItem({ ...defaults, edit: "allow" }),
-    );
+      .mockReturnValueOnce(saving.promise)
+      .mockResolvedValue(defaults);
+    vi.spyOn(authServices.workItemService, "getById").mockResolvedValue(makeWorkItem(defaults));
     renderModal(makeWorkItem(defaults));
     const allow = within(group("Edit")).getByRole("radio", { name: "Allow" }) as HTMLInputElement;
     allow.focus();
 
     fireEvent.click(allow);
+    fireEvent.click(within(group("Edit")).getByRole("radio", { name: "Ask" }));
     fireEvent.click(within(group("Merge")).getByRole("radio", { name: "Allow" }));
 
     expect(allow.disabled).toBe(false);
-    expect(allow.getAttribute("aria-disabled")).toBe("true");
     expect(document.activeElement).toBe(allow);
     expect(set).toHaveBeenCalledTimes(1);
     saving.resolve({ ...defaults, edit: "allow" });
-    await waitFor(() => expect(allow.getAttribute("aria-disabled")).toBeNull());
+
+    await waitFor(() => expect(set).toHaveBeenCalledTimes(2));
+    expect(set).toHaveBeenLastCalledWith("wi-1", { ...defaults, edit: "ask", merge: "allow" });
   });
 
   test("says so when the item cannot be read again after a save, instead of showing the old value", async () => {

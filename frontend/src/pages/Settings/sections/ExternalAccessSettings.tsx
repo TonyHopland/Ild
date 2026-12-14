@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
 import { ROUTES } from "../../../utils/constants";
 import { externalGrantService } from "../../../services/externalGrants";
@@ -337,6 +337,24 @@ function changedParts(held: ActorPermissions, next: ActorPermissions): Partial<A
   return changed as Partial<ActorPermissions>;
 }
 
+/** One save of a grant's permissions: the parts that changed and the ids added to or taken off its list. */
+interface GrantChange {
+  permissions: Partial<ActorPermissions>;
+  add: string[];
+  remove: string[];
+}
+
+/** Two changes made one after the other as one: the later choice wins, an id added then removed is not sent. */
+function mergedChange(first: GrantChange | null, next: GrantChange): GrantChange {
+  if (!first) return next;
+  const without = (ids: string[], gone: string[]) => ids.filter((id) => !gone.includes(id));
+  return {
+    permissions: { ...first.permissions, ...next.permissions },
+    add: [...without(first.add, next.remove), ...without(next.add, first.add)],
+    remove: [...without(first.remove, next.add), ...without(next.remove, first.remove)],
+  };
+}
+
 function GrantRow({
   grant,
   now,
@@ -354,7 +372,6 @@ function GrantRow({
   const [detail, setDetail] = useState<ExternalAgentGrantDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [held, setHeld] = useState<Held>();
-  const [saving, setSaving] = useState(false);
 
   /** Reads what the grant holds; the items keep what is known of them and the rest are looked up. */
   const readHeld = useCallback((view: ActorPermissionsView) => {
@@ -383,26 +400,39 @@ function GrantRow({
     }
   }, []);
 
-  const change = async (
-    permissions: Partial<ActorPermissions>,
-    add: string[] = [],
-    remove: string[] = [],
-  ) => {
-    setSaving(true);
-    try {
-      readHeld(await externalGrantService.setPermissions(grant.id, permissions, add, remove));
-      setError(null);
-      onChanged();
-    } catch (err) {
-      setError(errorMessage(err, "Failed to change the grant's permissions."));
-      try {
-        readHeld(await externalGrantService.getPermissions(grant.id));
-      } catch {
-        // the error shown is the one that matters
-      }
-    } finally {
-      setSaving(false);
+  // A change made while a save is in flight waits here, and is sent when that one returns.
+  const inFlight = useRef(false);
+  const queued = useRef<GrantChange | null>(null);
+
+  const change = async (next: GrantChange) => {
+    if (inFlight.current) {
+      queued.current = mergedChange(queued.current, next);
+      return;
     }
+    inFlight.current = true;
+    for (let current: GrantChange | null = next; current; current = queued.current) {
+      queued.current = null;
+      try {
+        const view = await externalGrantService.setPermissions(
+          grant.id,
+          current.permissions,
+          current.add,
+          current.remove,
+        );
+        if (!queued.current) readHeld(view);
+        setError(null);
+        onChanged();
+      } catch (err) {
+        setError(errorMessage(err, "Failed to change the grant's permissions."));
+        queued.current = null;
+        try {
+          readHeld(await externalGrantService.getPermissions(grant.id));
+        } catch {
+          // the error shown is the one that matters
+        }
+      }
+    }
+    inFlight.current = false;
   };
 
   useEffect(() => {
@@ -486,14 +516,18 @@ function GrantRow({
           <h4>Permissions</h4>
           <GrantPermissionsForm
             value={held.permissions}
-            disabled={!live || saving}
-            onChange={(next) => void change(changedParts(held.permissions, next))}
+            disabled={!live}
+            onChange={(next) => {
+              const permissions = changedParts(held.permissions, next);
+              setHeld({ ...held, permissions: next });
+              void change({ permissions, add: [], remove: [] });
+            }}
             items={held.items}
             onAddItem={(item) => {
               setHeld({ permissions: held.permissions, items: addedItem(held.items, item) });
-              void change({}, [item.id]);
+              void change({ permissions: {}, add: [item.id], remove: [] });
             }}
-            onRemoveItem={(id) => void change({}, [], [id])}
+            onRemoveItem={(id) => void change({ permissions: {}, add: [], remove: [id] })}
           />
         </div>
       )}

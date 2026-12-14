@@ -15,6 +15,11 @@ interface ActorPermissionsPanelProps {
   value: ActorPermissions;
   onChange: (value: ActorPermissions) => void;
   disabled?: boolean;
+  /**
+   * A save is in flight: a choice is ignored and marked aria-disabled, but nothing is disabled, so
+   * keyboard focus stays where it is.
+   */
+  busy?: boolean;
   /** The selected list, shown with its picker when the scope is Selected. */
   items?: ChatListedItem[];
   onAddItem?: (item: WorkItem) => void;
@@ -31,6 +36,7 @@ export default function ActorPermissionsPanel({
   value,
   onChange,
   disabled = false,
+  busy = false,
   items = [],
   onAddItem,
   onRemoveItem,
@@ -40,6 +46,9 @@ export default function ActorPermissionsPanel({
   const scopeLabelId = `${id}-scope-label`;
   const scopeMeansId = `${id}-scope-means`;
   const listed = new Set(items.map((i) => i.workItemId));
+  const change = (next: ActorPermissions) => {
+    if (!busy) onChange(next);
+  };
 
   const row = (permission: {
     key: ActorPermissionKey;
@@ -72,7 +81,8 @@ export default function ActorPermissionsPanel({
                   value={option}
                   checked={state === option}
                   disabled={disabled}
-                  onChange={() => onChange({ ...value, [permission.key]: option })}
+                  aria-disabled={busy || undefined}
+                  onChange={() => change({ ...value, [permission.key]: option })}
                 />
                 {actorStateLabel(option)}
               </label>
@@ -112,7 +122,8 @@ export default function ActorPermissionsPanel({
                     value={option.value}
                     checked={value.scope === option.value}
                     disabled={disabled}
-                    onChange={() => onChange({ ...value, scope: option.value as ActorScope })}
+                    aria-disabled={busy || undefined}
+                    onChange={() => change({ ...value, scope: option.value as ActorScope })}
                   />
                   {option.label}
                 </label>
@@ -141,12 +152,16 @@ export default function ActorPermissionsPanel({
                   key={item.workItemId}
                   item={item}
                   disabled={disabled}
-                  onRemove={onRemoveItem}
+                  onRemove={(workItemId) => !busy && onRemoveItem(workItemId)}
                   removeLabel={`Remove ${item.workItemId} from the list`}
                 />
               ))}
             </div>
-            <WorkItemPicker exclude={listed} onPick={onAddItem} disabled={disabled} />
+            <WorkItemPicker
+              exclude={listed}
+              onPick={(item) => !busy && onAddItem(item)}
+              disabled={disabled}
+            />
           </>
         ) : (
           selectedNote && <span className="chat-muted">{selectedNote}</span>
