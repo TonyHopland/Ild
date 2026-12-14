@@ -2,18 +2,19 @@ namespace ILD.Data.Migrations;
 
 /// <summary>
 /// What the Down of DropOldActorSettings writes into the columns it brings back, from the permissions and scope that replaced them,
-/// so reverting never widens what an actor may do. A grant is Control only when it acts and controls runs outright on every item
-/// (scope all), Standard when it acts outright on the items it created (scope own), and read only otherwise, since Standard never
-/// edited another item directly. A chat's level is 3 or 2 only when it acts and controls runs outright on every item or on its
-/// selected list, else 1; a chat above level 1 gets its selected list as its controlled list. Plain SQL both Postgres and the
-/// test database run.
+/// so reverting never widens what an actor may do. The old grant scopes were Full (0), which acted on and created the items it made
+/// itself, ReadOnly (1) and Control (2), which did all Full did and controlled runs on every item. So a grant comes back as Control
+/// only when it acts, creates and controls runs outright with scope all, as Full only when it acts and creates outright with scope
+/// own (Full never edited another item directly), and as ReadOnly otherwise. A chat's level is 3 or 2 only when it acts and
+/// controls runs outright on every item or on its selected list, else 1; a chat above level 1 gets its selected list as its
+/// controlled list. Plain SQL both Postgres and the test database run.
 /// </summary>
 public static class ActorPermissionsToOldSettings
 {
     public const string Sql = @"
             UPDATE ""ExternalAgentGrants"" SET ""Scope"" = CASE
-                WHEN ""Permissions_ActOnWorkItems"" = 'allow' AND ""Permissions_ControlRuns"" = 'allow' AND ""Permissions_Scope"" = 'all' THEN 2
-                WHEN ""Permissions_ActOnWorkItems"" = 'allow' AND ""Permissions_Scope"" = 'own' THEN 0
+                WHEN ""Permissions_ActOnWorkItems"" = 'allow' AND ""Permissions_CreateWorkItems"" = 'allow' AND ""Permissions_ControlRuns"" = 'allow' AND ""Permissions_Scope"" = 'all' THEN 2
+                WHEN ""Permissions_ActOnWorkItems"" = 'allow' AND ""Permissions_CreateWorkItems"" = 'allow' AND ""Permissions_Scope"" = 'own' THEN 0
                 ELSE 1 END;
 
             UPDATE ""ChatSessions"" SET

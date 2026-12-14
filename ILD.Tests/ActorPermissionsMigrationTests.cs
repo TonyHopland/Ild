@@ -163,10 +163,12 @@ public sealed class ActorPermissionsMigrationTests : IDisposable
         }
         var readOnly = await GrantWith(_ => { });
         var asks = await GrantWith(p => p.ActOnWorkItems = ActorPermissionState.Ask);
-        var standard = await GrantWith(p => p.ActOnWorkItems = ActorPermissionState.Allow);
-        var controlsOwn = await GrantWith(p => { p.ActOnWorkItems = ActorPermissionState.Allow; p.ControlRuns = ActorPermissionState.Allow; });
-        var actsEverywhere = await GrantWith(p => { p.ActOnWorkItems = ActorPermissionState.Allow; p.Scope = ActorScope.All; });
-        var controlsEverywhere = await GrantWith(p => { p.ActOnWorkItems = ActorPermissionState.Allow; p.ControlRuns = ActorPermissionState.Allow; p.Scope = ActorScope.All; });
+        var full = await GrantWith(p => { p.ActOnWorkItems = ActorPermissionState.Allow; p.CreateWorkItems = ActorPermissionState.Allow; });
+        var controlsOwn = await GrantWith(p => { p.ActOnWorkItems = ActorPermissionState.Allow; p.CreateWorkItems = ActorPermissionState.Allow; p.ControlRuns = ActorPermissionState.Allow; });
+        var actsEverywhere = await GrantWith(p => { p.ActOnWorkItems = ActorPermissionState.Allow; p.CreateWorkItems = ActorPermissionState.Allow; p.Scope = ActorScope.All; });
+        var controlsEverywhere = await GrantWith(p => { p.ActOnWorkItems = ActorPermissionState.Allow; p.CreateWorkItems = ActorPermissionState.Allow; p.ControlRuns = ActorPermissionState.Allow; p.Scope = ActorScope.All; });
+        var actsWithoutCreating = await GrantWith(p => p.ActOnWorkItems = ActorPermissionState.Allow);
+        var controlsEverywhereWithoutCreating = await GrantWith(p => { p.ActOnWorkItems = ActorPermissionState.Allow; p.ControlRuns = ActorPermissionState.Allow; p.Scope = ActorScope.All; });
         var chat = await ChatAsync(1, true);
         _db.Context.ChatSessions.Single(c => c.Id == chat).Permissions = new ActorPermissions
         {
@@ -181,9 +183,13 @@ public sealed class ActorPermissionsMigrationTests : IDisposable
         await _db.Context.Database.ExecuteSqlRawAsync(ActorPermissionsToOldSettings.Sql, Ct);
 
         async Task<int> ScopeOf(Guid id) => (await _db.Context.Database.SqlQuery<int>($"SELECT \"Scope\" AS \"Value\" FROM \"ExternalAgentGrants\" WHERE \"Id\" = {id}").ToListAsync(Ct)).Single();
-        var scopes = new List<int> { await ScopeOf(readOnly), await ScopeOf(asks), await ScopeOf(standard), await ScopeOf(controlsOwn), await ScopeOf(actsEverywhere), await ScopeOf(controlsEverywhere) };
-        // Standard edited only what it created and Control reached every item, so a wider grant never comes back as one it was not.
-        Assert.Equal(new List<int> { 1, 1, 0, 0, 1, 2 }, scopes);
+        var scopes = new List<int>
+        {
+            await ScopeOf(readOnly), await ScopeOf(asks), await ScopeOf(full), await ScopeOf(controlsOwn), await ScopeOf(actsEverywhere), await ScopeOf(controlsEverywhere),
+            await ScopeOf(actsWithoutCreating), await ScopeOf(controlsEverywhereWithoutCreating),
+        };
+        // Full created and edited only what it made and Control reached every item, so a grant that could do less or more never comes back as one it was not.
+        Assert.Equal(new List<int> { 1, 1, 0, 0, 1, 2, 1, 1 }, scopes);
         Assert.Equal(2, (await _db.Context.Database.SqlQuery<int>($"SELECT \"ControlLevel\" AS \"Value\" FROM \"ChatSessions\" WHERE \"Id\" = {chat}").ToListAsync(Ct)).Single());
         Assert.Equal(0, (await _db.Context.Database.SqlQuery<int>($"SELECT CASE WHEN \"AllowCreateWorkItems\" THEN 1 ELSE 0 END AS \"Value\" FROM \"ChatSessions\" WHERE \"Id\" = {chat}").ToListAsync(Ct)).Single());
         Assert.Equal("WI-1", (await _db.Context.Database.SqlQuery<string>($"SELECT \"WorkItemId\" AS \"Value\" FROM \"ChatControlledWorkItems\" WHERE \"ChatSessionId\" = {chat}").ToListAsync(Ct)).Single());
