@@ -94,7 +94,52 @@ internal static class WorkItemMapper
     /// over whatever the item had. The column is only written from a validated block.
     /// </summary>
     public static IldBlockDto? ReadIld(WorkItem w)
-        => string.IsNullOrEmpty(w.IldJson) ? null : JsonSerializer.Deserialize<IldBlockDto>(w.IldJson, JsonOpts);
+    {
+        if (string.IsNullOrEmpty(w.IldJson)) return null;
+        return ReadingDefaults(JsonSerializer.Deserialize<IldBlockDto>(w.IldJson, JsonOpts));
+    }
+
+    /// <summary>The block with its missing permissions filled with their defaults and the retired "edit" key dropped; the same block it is given.</summary>
+    public static IldBlockDto? ReadingDefaults(IldBlockDto? ild)
+    {
+        if (ild?.Permissions is { } p)
+        {
+            // A block written before a permission existed lacks it (or holds it as null): it reads as that
+            // permission's default. The retired "edit" key (ADR-0051) is dropped, never answered or written back.
+            p.OpenPr ??= WorkItemPermissionState.Allow;
+            p.Merge ??= WorkItemPermissionState.Ask;
+            p.PrComments ??= WorkItemPermissionState.Allow;
+            p.IssueComments ??= WorkItemPermissionState.Ask;
+            p.CreateWorkItems ??= WorkItemPermissionState.Allow;
+            p.Extra?.Remove("edit");
+            if (p.Extra is { Count: 0 }) p.Extra = null;
+        }
+        return ild;
+    }
+
+    /// <summary>Whether two blocks mean the same: the version, the five permissions after defaults and the extra members, whatever their text.</summary>
+    public static bool SameIld(IldBlockDto? a, IldBlockDto? b)
+    {
+        if (a == null || b == null) return a == null && b == null;
+        return a.Version == b.Version
+            && SamePermissions(a.Permissions, b.Permissions)
+            && SameMembers(a.Extra, b.Extra);
+    }
+
+    private static bool SamePermissions(WorkItemPermissionsDto? a, WorkItemPermissionsDto? b)
+    {
+        if (a == null || b == null) return a == null && b == null;
+        return a.OpenPr == b.OpenPr && a.Merge == b.Merge && a.PrComments == b.PrComments
+            && a.IssueComments == b.IssueComments && a.CreateWorkItems == b.CreateWorkItems
+            && SameMembers(a.Extra, b.Extra);
+    }
+
+    private static bool SameMembers(Dictionary<string, JsonElement>? a, Dictionary<string, JsonElement>? b)
+    {
+        a ??= new(); b ??= new();
+        return a.Count == b.Count
+            && a.All(kv => b.TryGetValue(kv.Key, out var other) && JsonElement.DeepEquals(kv.Value, other));
+    }
 
     /// <summary>The column value for a block, always in the form the typed DTO serializes to.</summary>
     public static string? SerializeIld(IldBlockDto? ild)

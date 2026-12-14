@@ -2081,7 +2081,11 @@ public class WorkItemManager : IWorkItemManager
             return new(WorkItemEditOutcome.Conflict, "The work item no longer exists.");
         // Checked first so a changed item is the answer that wins over a refusal; the write below checks again, atomically.
         if (!StillMatches(current, expected))
+        {
+            // A first attempt that timed out may have been applied: the item then already holds what the edit asks for.
+            if (AlreadyApplied(current, edit)) return new(WorkItemEditOutcome.Applied);
             return new(WorkItemEditOutcome.Conflict, "The work item changed after this edit was asked for.");
+        }
         if (await RefuseUnacceptableChangesAsync(current, edit, ct) is { } refused)
             return new(WorkItemEditOutcome.Refused, refused);
 
@@ -2142,6 +2146,28 @@ public class WorkItemManager : IWorkItemManager
                 return problem;
         }
         return null;
+    }
+
+    /// <summary>
+    /// Whether the item already holds what the edit asks for: an earlier attempt that timed out was applied by the server after all.
+    /// An edit that asks for nothing is never "already applied".
+    /// </summary>
+    private static bool AlreadyApplied(RemoteWorkItem item, RequestPayloads.WorkItemEdit edit)
+    {
+        static bool Same(string? held, string asked) => string.IsNullOrWhiteSpace(asked) ? string.IsNullOrWhiteSpace(held) : held?.Trim() == asked.Trim();
+        var asksSomething = edit.Title is not null || edit.Description is not null || edit.Tags is not null
+            || edit.BranchNameOverride is not null || edit.BaseBranchOverride is not null || edit.UseExistingBranch is not null
+            || edit.LinkedIssueUrl is not null || edit.ChangesDependencies;
+        return asksSomething
+            && (edit.Title is null || item.Title == edit.Title)
+            && (edit.Description is null || item.Description == edit.Description)
+            && (edit.Tags is null || item.Tags.SequenceEqual(edit.Tags))
+            && (edit.BranchNameOverride is null || Same(item.BranchNameOverride, edit.BranchNameOverride))
+            && (edit.BaseBranchOverride is null || Same(item.BaseBranchOverride, edit.BaseBranchOverride))
+            && (edit.UseExistingBranch is null || item.UseExistingBranch == edit.UseExistingBranch)
+            && (edit.LinkedIssueUrl is null || Same(item.LinkedIssueUrl, edit.LinkedIssueUrl))
+            && (edit.AddDependencies ?? []).All(item.Dependencies.Contains)
+            && !(edit.RemoveDependencies ?? []).Any(item.Dependencies.Contains);
     }
 
     private static bool StillMatches(RemoteWorkItem item, RequestPayloads.WorkItemEditSnapshot snapshot)

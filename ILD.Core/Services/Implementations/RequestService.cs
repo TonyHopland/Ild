@@ -199,7 +199,19 @@ public sealed class RequestService : IRequestService
     private async Task<Applied> PostIssueCommentAsync(Request request)
     {
         var payload = RequestPayloads.IssueComment.Read(request.Payload);
-        if (request.WorkItemId is null || await _workItems.GetWorkItemAsync(request.WorkItemId) is not { } workItem)
+        WorkItemView? workItem = null;
+        if (request.WorkItemId is not null)
+        {
+            try
+            {
+                workItem = await _workItems.GetWorkItemAsync(request.WorkItemId);
+            }
+            catch (Exception ex) when (IsOutage(ex))
+            {
+                return new(WorkItemServerUnreachable, KeepPending: true);
+            }
+        }
+        if (workItem is null)
             return new("The work item no longer exists, so the comment was not posted.");
         if (workItem.IssueUrl != payload.IssueUrl)
             return new(LinkChanged);
@@ -398,7 +410,7 @@ public sealed class RequestService : IRequestService
         }
         catch (Exception ex) when (IsOutage(ex))
         {
-            return new("The WorkItem server cannot be reached; nothing was created. Try again.", KeepPending: true);
+            return new("The WorkItem server did not answer, so the work item may have been created. Check the backlog before approving again.", KeepPending: true);
         }
     }
 
@@ -413,7 +425,7 @@ public sealed class RequestService : IRequestService
                 if (!await _workItems.AddDependencyAsync(actor, id, dependency))
                     notAdded.Add(dependency);
             }
-            catch (Exception ex) when (ex is InvalidOperationException or HttpRequestException)
+            catch (Exception ex) when (ex is InvalidOperationException || IsOutage(ex))
             {
                 notAdded.Add(dependency);
             }

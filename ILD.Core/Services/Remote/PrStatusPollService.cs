@@ -329,6 +329,23 @@ public sealed class PrStatusPollService : IPrStatusPollService
     /// </summary>
     private async Task<AutoMergeOutcome> TryAutoMergeAsync(LoopRun run, RemotePrSnapshot snapshot, string repoUrl, string prNumber)
     {
+        // An open pull request armed by nobody: the node that opened it could not read the Merge permission, and a
+        // pull request is otherwise only armed when Merge goes from Ask to Allow. Armed here, and acted on from the next tick.
+        if (run.PrAutoMerge is null && _workItems is not null
+            && string.Equals(snapshot.State, "open", StringComparison.OrdinalIgnoreCase) && !snapshot.Merged && !snapshot.Draft)
+        {
+            try
+            {
+                if ((await _workItems.GetWorkItemAsync(run.WorkItemId))?.Permissions?.Merge == RemoteWorkItemPermissionState.Allow)
+                    await PrAutoMergeArming.ArmAsync(_remote, _runs, _log, run.Id, null, repoUrl, run.PrUrl!);
+            }
+            catch (Exception ex)
+            {
+                _log.LogWarning(ex, "Merge permission: could not arm auto-merge for run {RunId}; trying again next tick", run.Id);
+            }
+            return AutoMergeOutcome.NotMerged;
+        }
+
         if (run.PrAutoMerge != PrAutoMerge.IldPending || !PrMergeGate.MayMerge(snapshot) || _workItems is null)
             return AutoMergeOutcome.NotMerged;
 
