@@ -13,8 +13,8 @@ public interface ILoopTemplateRequestService
     /// <summary>Asks for the change: stores a request a person decides.</summary>
     Task<LoopTemplateRequestResult> AskAsync(AgentLoopTemplateRequest request, AgentProposer proposer, CancellationToken ct);
 
-    /// <summary>Saves the change as the template's next version, and makes its pending requests stale.</summary>
-    Task<LoopTemplateRequestResult> ChangeAsync(AgentLoopTemplateRequest request, CancellationToken ct);
+    /// <summary>Saves the change as the template's next version, and makes its pending requests stale. Who made it and why is logged.</summary>
+    Task<LoopTemplateRequestResult> ChangeAsync(AgentLoopTemplateRequest request, AgentProposer? changedBy, CancellationToken ct);
 }
 
 public enum LoopTemplateRequestOutcome

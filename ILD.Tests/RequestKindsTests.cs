@@ -51,11 +51,11 @@ public sealed class RequestKindsTests : IDisposable
 
     // ---- global variable ----
 
-    private GlobalVariableRequestService GlobalVariables()
+    private GlobalVariableRequestService GlobalVariables(Microsoft.Extensions.Logging.ILogger<GlobalVariableRequestService>? logger = null)
     {
         var settings = new Mock<ISchedulerSettingsService>();
         settings.Setup(s => s.GetGlobalVariableMaxLengthAsync(It.IsAny<CancellationToken>())).ReturnsAsync(GlobalVariable.MaxValueLength);
-        return new GlobalVariableRequestService(_asker, _events, _variables, settings.Object);
+        return new GlobalVariableRequestService(_asker, _events, _variables, settings.Object, logger);
     }
 
     private async Task<Request> AskVariableAsync(string name, string value, AgentProposer? proposer = null)
@@ -200,8 +200,8 @@ public sealed class RequestKindsTests : IDisposable
         await SeedVariableAsync("review_rules", "old");
         var pending = await AskVariableAsync("review_rules", "wanted");
 
-        var changed = await GlobalVariables().ChangeAsync(new AgentGlobalVariableRequest { Name = "review_rules", Value = "now", Rationale = "why" }, Ct);
-        var created = await GlobalVariables().ChangeAsync(new AgentGlobalVariableRequest { Name = "brand_new", Value = "hello", Rationale = "why" }, Ct);
+        var changed = await GlobalVariables().ChangeAsync(new AgentGlobalVariableRequest { Name = "review_rules", Value = "now", Rationale = "why" }, _grant, Ct);
+        var created = await GlobalVariables().ChangeAsync(new AgentGlobalVariableRequest { Name = "brand_new", Value = "hello", Rationale = "why" }, _grant, Ct);
 
         Assert.Equal((GlobalVariableRequestOutcome.Changed, "now"), (changed.Outcome, changed.Variable!.Value));
         Assert.Equal((GlobalVariableRequestOutcome.Changed, "hello"), (created.Outcome, (await _variables.GetByNameAsync("BRAND_NEW", Ct))!.Value));
@@ -209,14 +209,37 @@ public sealed class RequestKindsTests : IDisposable
         _notifier.Verify(n => n.RequestDecidedAsync(pending.Id, RequestKinds.GlobalVariable, It.IsAny<string?>(), RequestStates.Stale), Times.Once);
     }
 
+    private sealed class CapturingLogger<T> : Microsoft.Extensions.Logging.ILogger<T>
+    {
+        public List<string> Lines { get; } = [];
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+        public bool IsEnabled(Microsoft.Extensions.Logging.LogLevel logLevel) => true;
+        public void Log<TState>(Microsoft.Extensions.Logging.LogLevel logLevel, Microsoft.Extensions.Logging.EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+            => Lines.Add(formatter(state, exception));
+    }
+
+    [Fact]
+    public async Task Changing_a_global_variable_at_once_logs_who_changed_it_and_why()
+    {
+        await SeedVariableAsync("review_rules", "old");
+        var log = new CapturingLogger<GlobalVariableRequestService>();
+
+        await GlobalVariables(log).ChangeAsync(new AgentGlobalVariableRequest { Name = "review_rules", Value = "now", Rationale = "the tone was off" }, _grant, Ct);
+
+        var line = Assert.Single(log.Lines);
+        Assert.Contains("review_rules", line);
+        Assert.Contains($"grant {_grant.GrantId}", line);
+        Assert.Contains("the tone was off", line);
+    }
+
     [Fact]
     public async Task Changing_a_global_variable_at_once_keeps_the_rules_of_asking_and_writes_nothing_when_one_is_broken()
     {
         await SeedVariableAsync("review_rules", "old");
 
-        var noValue = await GlobalVariables().ChangeAsync(new AgentGlobalVariableRequest { Name = "review_rules", Rationale = "why" }, Ct);
-        var noRationale = await GlobalVariables().ChangeAsync(new AgentGlobalVariableRequest { Name = "review_rules", Value = "x" }, Ct);
-        var badName = await GlobalVariables().ChangeAsync(new AgentGlobalVariableRequest { Name = "1 bad", Value = "x", Rationale = "why" }, Ct);
+        var noValue = await GlobalVariables().ChangeAsync(new AgentGlobalVariableRequest { Name = "review_rules", Rationale = "why" }, _grant, Ct);
+        var noRationale = await GlobalVariables().ChangeAsync(new AgentGlobalVariableRequest { Name = "review_rules", Value = "x" }, _grant, Ct);
+        var badName = await GlobalVariables().ChangeAsync(new AgentGlobalVariableRequest { Name = "1 bad", Value = "x", Rationale = "why" }, _grant, Ct);
 
         Assert.All(new[] { noValue, noRationale, badName }, r => Assert.Equal(GlobalVariableRequestOutcome.Invalid, r.Outcome));
         Assert.Equal("old", (await _variables.GetByNameAsync("REVIEW_RULES", Ct))!.Value);
@@ -384,7 +407,7 @@ public sealed class RequestKindsTests : IDisposable
         _templates.Setup(t => t.SaveRequestAsync(It.IsAny<Request>()))
             .ReturnsAsync(new LoopTemplateVersionSave(LoopTemplateVersionSaveOutcome.Saved, 4, null, [staled]));
 
-        var result = await service.ChangeAsync(TemplateAsk(3), Ct);
+        var result = await service.ChangeAsync(TemplateAsk(3), _grant, Ct);
 
         Assert.Equal((LoopTemplateRequestOutcome.Changed, template.Id, 4), (result.Outcome, result.TemplateId, result.Version));
         _notifier.Verify(n => n.RequestDecidedAsync(pending.Id, RequestKinds.LoopTemplate, It.IsAny<string?>(), RequestStates.Stale), Times.Once);
@@ -397,7 +420,7 @@ public sealed class RequestKindsTests : IDisposable
         _templates.Setup(t => t.SaveRequestAsync(It.IsAny<Request>()))
             .ReturnsAsync(new LoopTemplateVersionSave(LoopTemplateVersionSaveOutcome.Conflict, null, null, []));
 
-        var result = await service.ChangeAsync(TemplateAsk(3), Ct);
+        var result = await service.ChangeAsync(TemplateAsk(3), _grant, Ct);
 
         Assert.Equal((LoopTemplateRequestOutcome.NotLatest, 4), (result.Outcome, result.LatestVersion));
         Assert.Empty(_db.Context.Requests);

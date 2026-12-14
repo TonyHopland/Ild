@@ -2532,7 +2532,10 @@ public class AgentController : ControllerBase, IAsyncActionFilter
 
         if (decision.Kind == ActorDecisionKind.Act)
         {
-            var changed = await requests.ChangeAsync(request, cancellationToken);
+            var (changedBy, changerError) = await ResolveProposingSessionAsync();
+            if (changerError is not null)
+                return changerError;
+            var changed = await requests.ChangeAsync(request, changedBy, cancellationToken);
             return changed.Outcome switch
             {
                 GlobalVariableRequestOutcome.Changed => Ok(new
@@ -2824,7 +2827,12 @@ public class AgentController : ControllerBase, IAsyncActionFilter
 
         LoopTemplateRequestResult result;
         if (decision.Kind == ActorDecisionKind.Act)
-            result = await requests.ChangeAsync(request, cancellationToken);
+        {
+            var (changedBy, changerError) = await ResolveProposingSessionAsync();
+            if (changerError is not null)
+                return changerError;
+            result = await requests.ChangeAsync(request, changedBy, cancellationToken);
+        }
         else
         {
             var (proposer, sessionError) = await ResolveProposingSessionAsync();

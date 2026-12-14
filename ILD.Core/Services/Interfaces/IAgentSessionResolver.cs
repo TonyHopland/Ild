@@ -26,7 +26,11 @@ public sealed record AgentCaller(
 }
 
 /// <summary>The session a proposal comes from: the run, the chat or the grant, never more than one.</summary>
-public sealed record AgentProposer(Guid? RunId, Guid? ChatSessionId, Guid? GrantId);
+public sealed record AgentProposer(Guid? RunId, Guid? ChatSessionId, Guid? GrantId)
+{
+    /// <summary>Who this is, for a record of what it did: the kind of session and its id.</summary>
+    public string Describe() => RunId is { } run ? $"run {run}" : ChatSessionId is { } chat ? $"chat {chat}" : GrantId is { } grant ? $"grant {grant}" : "an unknown session";
+}
 
 public enum ProposerOutcome
 {

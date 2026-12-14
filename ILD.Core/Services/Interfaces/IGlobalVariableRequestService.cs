@@ -12,8 +12,8 @@ public interface IGlobalVariableRequestService
     /// <summary>Asks for the change: stores a request a person decides.</summary>
     Task<GlobalVariableRequestResult> AskAsync(AgentGlobalVariableRequest request, AgentProposer proposer, CancellationToken ct);
 
-    /// <summary>Makes the change at once, and makes the variable's pending requests stale.</summary>
-    Task<GlobalVariableRequestResult> ChangeAsync(AgentGlobalVariableRequest request, CancellationToken ct);
+    /// <summary>Makes the change at once, and makes the variable's pending requests stale. Who made it and why is logged.</summary>
+    Task<GlobalVariableRequestResult> ChangeAsync(AgentGlobalVariableRequest request, AgentProposer? changedBy, CancellationToken ct);
 }
 
 public enum GlobalVariableRequestOutcome
