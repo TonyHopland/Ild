@@ -347,7 +347,7 @@ describe("what each kind puts in the card", () => {
 
     expect(buttons()).toEqual(["Approve and save", "Reject"]);
     expect(within(card()).getByRole("link", { name: "Review" }).getAttribute("href")).toBe(
-      "/loop-editor/t-1?proposal=r-1",
+      "/loop-editor/t-1?request=r-1",
     );
   });
 

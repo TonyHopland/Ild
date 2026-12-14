@@ -14,7 +14,7 @@ import "./LoopTemplateChanges.css";
 
 /** Where the Loop Editor opens a loop template request as its unsaved working copy. */
 function reviewPath(request: Pick<AiRequest, "id">, templateId: string) {
-  return `${ROUTES.LOOP_EDITOR}/${encodeURIComponent(templateId)}?proposal=${encodeURIComponent(request.id)}`;
+  return `${ROUTES.LOOP_EDITOR}/${encodeURIComponent(templateId)}?request=${encodeURIComponent(request.id)}`;
 }
 
 /** What a kind adds to the card around its content. */

@@ -45,7 +45,7 @@ export function anyOf(hints: ProposalHint[]): ProposalHint {
  * `key` names the kind: a list keeps its subscription and read while the key
  * stays the same, however often the descriptor itself is rebuilt.
  */
-export interface ProposalListKind<M extends string, T> {
+export interface RequestListKind<M extends string, T> {
   key: string;
   read: (mode: M, id: string) => Promise<T[]>;
   hint: (mode: M, id: string) => ProposalHint;
@@ -68,8 +68,8 @@ interface Target {
  * on `refresh`. Only the latest read for the current target is shown. Hints are
  * heard on the app's shared work-item hub.
  */
-export function useProposalList<M extends string, T>(
-  kind: ProposalListKind<M, T>,
+export function useRequestList<M extends string, T>(
+  kind: RequestListKind<M, T>,
   mode: M,
   id: string,
 ) {

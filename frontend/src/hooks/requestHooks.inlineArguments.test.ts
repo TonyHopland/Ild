@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, test, vi } from "vite-plus/test";
 import { renderHook, act, waitFor } from "@testing-library/react";
-import { boardHint, useProposalList } from "./useProposalList";
+import { boardHint, useRequestList } from "./useRequestList";
 import { usePendingProposalCount, type ProposalCountKind } from "./usePendingProposalCount";
 import * as signalRHook from "./useSignalR";
 import { WorkItemHubProvider } from "./useWorkItemHub";
@@ -67,7 +67,7 @@ describe("passed inline, every render", () => {
 
     const { result, rerender } = renderHook(
       () =>
-        useProposalList(
+        useRequestList(
           {
             key: "loop-template",
             read: () => read(),
@@ -149,7 +149,7 @@ describe("another kind for the same target", () => {
       hint: () => boardHint("RequestDecided"),
     };
 
-    const { result, rerender } = renderHook(({ kind }) => useProposalList(kind, "item", "wi-1"), {
+    const { result, rerender } = renderHook(({ kind }) => useRequestList(kind, "item", "wi-1"), {
       wrapper: WorkItemHubProvider,
       initialProps: { kind: templates },
     });

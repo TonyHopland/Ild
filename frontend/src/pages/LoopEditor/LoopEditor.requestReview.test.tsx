@@ -245,7 +245,7 @@ function reviewControl(scope: HTMLElement = document.body): HTMLElement {
   );
 }
 
-async function openReview(path = "/loop-editor/tpl-1?proposal=lp-1") {
+async function openReview(path = "/loop-editor/tpl-1?request=lp-1") {
   renderEditor(path);
   await waitFor(() => expect(onCanvas("Run Linter")).toBe(true));
   await waitFor(() => expect(banner()).not.toBeNull());
@@ -558,7 +558,7 @@ describe("a Review link to the template that is still open", () => {
     expect(onCanvas("Initialize")).toBe(true);
 
     await act(async () => {
-      await navigateTo?.("/loop-editor/tpl-1?proposal=lp-1");
+      await navigateTo?.("/loop-editor/tpl-1?request=lp-1");
     });
 
     await waitFor(() => expect(banner()).not.toBeNull());

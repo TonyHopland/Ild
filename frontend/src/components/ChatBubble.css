@@ -620,7 +620,7 @@
   white-space: nowrap;
 }
 
-.chat-history-meta .chat-control-badge {
+.chat-history-meta .permissions-badge {
   max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -748,7 +748,7 @@ textarea.chat-input {
 }
 
 /* A chat says what it may do in the header beside its name and in the list beside its date. */
-.chat-control-badge {
+.permissions-badge {
   flex-shrink: 0;
   display: inline-block;
   padding: 0.05rem 0.4rem;
@@ -762,7 +762,7 @@ textarea.chat-input {
   white-space: nowrap;
 }
 
-.chat-control-badge[data-scope="all"] {
+.permissions-badge[data-scope="all"] {
   background: rgba(248, 113, 113, 0.15);
   border-color: rgba(248, 113, 113, 0.5);
   color: #fca5a5;

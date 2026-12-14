@@ -10,7 +10,7 @@ export default function PermissionsBadge({
   if (!permissions) return null;
   return (
     <span
-      className="chat-control-badge"
+      className="permissions-badge"
       title={actorDetails(permissions)}
       data-scope={permissions.scope}
     >
