@@ -390,7 +390,7 @@ public sealed class RequestService : IRequestService
         try
         {
             var id = await _workItems.CreateWorkItemAsync(
-                actor, payload.Title, payload.Description, payload.RepositoryId, createdByLoopRunId: null, forceBacklog: true, tags: payload.Tags,
+                actor, payload.Title, payload.Description, payload.RepositoryId, createdByLoopRunId: request.RequesterKind == RequesterKinds.Run ? request.RequesterId : null, forceBacklog: true, tags: payload.Tags,
                 createdByChatSessionId: request.RequesterKind == RequesterKinds.Chat ? request.RequesterId : null,
                 branchNameOverride: payload.BranchNameOverride, baseBranchOverride: payload.BaseBranchOverride,
                 createdByExternalGrantId: request.RequesterKind == RequesterKinds.Grant ? request.RequesterId : null,

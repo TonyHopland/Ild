@@ -40,7 +40,7 @@ public sealed class PreviewTools
         => _ild.GetRawAsync($"api/v1/agent/workitems/{Wi(workItemId)}/preview");
 
     [McpServerTool(Name = "start_preview")]
-    [ToolPermission(ToolPermissions.Act)]
+    [ToolPermission(ToolPermissions.Manage)]
     [Description("Start the worktree preview for a work item — runs the profile's install steps (unless skipInstall) and starts every service. By default it waits until every service has settled and returns the updated preview status (open a service at its agentUrl, the address that works from where you run; localUrl is http://127.0.0.1:<port>); with wait=false it returns once the start has begun, and the start is followed with get_preview. If a start is already in progress this call follows that one, with its profile and options, instead of starting another.")]
     public Task<string> StartPreview(
         [Description("Optional profile name; defaults to the config's default profile.")] string? profileName = null,
@@ -51,13 +51,13 @@ public sealed class PreviewTools
             new { profileName, skipInstall, wait });
 
     [McpServerTool(Name = "stop_preview")]
-    [ToolPermission(ToolPermissions.Act)]
+    [ToolPermission(ToolPermissions.Manage)]
     [Description("Stop the worktree preview for a work item — tears down all running services. Returns the updated preview status.")]
     public Task<string> StopPreview([Description("Work item GUID. Defaults to this run's work item.")] string? workItemId = null)
         => _ild.PostJsonAsync($"api/v1/agent/workitems/{Wi(workItemId)}/preview/stop", new { });
 
     [McpServerTool(Name = "start_preview_service")]
-    [ToolPermission(ToolPermissions.Act)]
+    [ToolPermission(ToolPermissions.Manage)]
     [Description("Start a single preview service by name, leaving the others untouched. The first service started provisions the shared runtime. Returns the updated preview status.")]
     public Task<string> StartPreviewService(
         [Description("Service name as declared in ild.config.json.")] string service,
@@ -68,7 +68,7 @@ public sealed class PreviewTools
             new { profileName, skipInstall });
 
     [McpServerTool(Name = "stop_preview_service")]
-    [ToolPermission(ToolPermissions.Act)]
+    [ToolPermission(ToolPermissions.Manage)]
     [Description("Stop a single running preview service by name, leaving the others running. Returns the updated preview status.")]
     public Task<string> StopPreviewService(
         [Description("Service name as declared in ild.config.json.")] string service,
@@ -83,7 +83,7 @@ public sealed class PreviewTools
         => _ild.GetRawAsync($"api/v1/agent/workitems/{Wi(workItemId)}/preview/services/{Svc(service)}/config");
 
     [McpServerTool(Name = "update_preview_service_config")]
-    [ToolPermission(ToolPermissions.Act)]
+    [ToolPermission(ToolPermissions.Manage)]
     [Description("Replace one service's entry in the worktree's ild.config.json with the supplied JSON. The JSON is validated with the same rules as preview start and its 'name' must match the service. Takes effect the next time the service is started.")]
     public Task<string> UpdatePreviewServiceConfig(
         [Description("Service name as declared in ild.config.json.")] string service,

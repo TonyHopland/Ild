@@ -46,7 +46,7 @@ public sealed class ActorPolicy : IActorPolicy
         if (state == ActorPermissionState.Ask || !await InScopeAsync(caller, permissions, item))
             return Decision(ActorDecisionKind.Request, actor);
 
-        return Decision(ItemAllows(action, item, caller) ? ActorDecisionKind.Act : ActorDecisionKind.Request, actor);
+        return Decision(ItemAllows(action, item) ? ActorDecisionKind.Act : ActorDecisionKind.Request, actor);
     }
 
     public async Task<ActorPermissions?> PermissionsOfAsync(AgentCaller caller)
@@ -94,28 +94,41 @@ public sealed class ActorPolicy : IActorPolicy
             : "This work item is outside the grant's scope for reading its conversation, preview, pull request, attachments and worktree. The operator can widen its scope.";
     }
 
+    public async Task<ActorDecision> DecideDirectAsync(AgentCaller caller, string workItemId, bool takingBackOwnWrite = false)
+    {
+        if (await PermissionsOfAsync(caller) is not { } permissions)
+            return caller.ChatSessionId is null && caller.GrantId is null
+                ? ActorDecision.NotAnActor
+                : ActorDecision.Refuse(403, caller.GrantId is null ? "This chat no longer exists." : "This grant no longer exists.");
+        if (permissions.ManageRuns == ActorPermissionState.Off)
+            return ActorDecision.Refuse(403, OffMessage(ActorAction.ControlRuns));
+        if (takingBackOwnWrite || (caller.ChatSessionId is not null && permissions.ManageRuns == ActorPermissionState.Allow))
+            return new ActorDecision(ActorDecisionKind.Act);
+        if (await _workItems.GetWorkItemAsync(workItemId) is not { } item)
+            return ActorDecision.Refuse(404, $"Work item not found: {workItemId}");
+        return await InScopeAsync(caller, permissions, item)
+            ? new ActorDecision(ActorDecisionKind.Act)
+            : ActorDecision.Refuse(403, "This work item is outside the scope of this actor, and a chat on Ask or a grant acts directly only inside its scope. The operator can widen its scope or set Manage runs to Allow for a chat.");
+    }
+
     private static ActorPermissionState StateOf(ActorPermissions permissions, ActorAction action) => action switch
     {
         ActorAction.CreateWorkItem => permissions.CreateWorkItems,
-        ActorAction.ControlRuns => permissions.ControlRuns,
-        ActorAction.AnswerRun => permissions.AnswerRuns,
-        ActorAction.ChangeGlobalVariable => permissions.ChangeGlobalVariables,
-        ActorAction.ChangeLoopTemplate => permissions.ChangeLoopTemplates,
-        _ => permissions.ActOnWorkItems,
+        ActorAction.Edit => permissions.EditWorkItems,
+        _ => permissions.ManageRuns,
     };
 
     private static bool IsControl(ActorAction action) => action is ActorAction.ControlRuns or ActorAction.AnswerRun or ActorAction.Merge;
 
     /// <summary>
-    /// Whether the item's own permission lets the actor act without asking: an edit of an item the actor created always does
-    /// (ADR-0022); a missing permission block reads as the defaults of ADR-0047. Actions with no item permission act.
+    /// Whether the item's own permission lets the actor act without asking: only merge and the two comments have one, and a missing
+    /// permission block reads as the defaults of ADR-0047. The other actions act.
     /// </summary>
-    private bool ItemAllows(ActorAction action, WorkItemView item, AgentCaller caller)
+    private static bool ItemAllows(ActorAction action, WorkItemView item)
     {
         var permissions = item.Permissions ?? RemoteWorkItemPermissions.ReadAsDefaults();
         var state = action switch
         {
-            ActorAction.Edit => _sessions.Owns(caller, item) ? RemoteWorkItemPermissionState.Allow : permissions.Edit,
             ActorAction.Merge => permissions.Merge,
             ActorAction.PrComment => permissions.PrComments,
             ActorAction.IssueComment => permissions.IssueComments,
@@ -139,10 +152,7 @@ public sealed class ActorPolicy : IActorPolicy
     private static string OffMessage(ActorAction action) => action switch
     {
         ActorAction.CreateWorkItem => "Creating work items is off for this actor. The operator can change it in its settings.",
-        ActorAction.ControlRuns => "Controlling runs (start, queue, reorder, pause, resume, stop) is off for this actor. The operator can change it in its settings.",
-        ActorAction.AnswerRun => "Answering a waiting run is off for this actor. The operator can change it in its settings.",
-        ActorAction.ChangeGlobalVariable => "Changing global variables is off for this actor. The operator can change it in its settings.",
-        ActorAction.ChangeLoopTemplate => "Changing loop templates is off for this actor. The operator can change it in its settings.",
-        _ => "Acting on work items is off for this actor, so it can neither act nor ask. The operator can change it in its settings.",
+        ActorAction.Edit => "Editing work items is off for this actor. The operator can change it in its settings.",
+        _ => "Managing runs (queue, start, reorder, pause, resume, stop, answer, merge, comment, branch and preview) is off for this actor. The operator can change it in its settings.",
     };
 }

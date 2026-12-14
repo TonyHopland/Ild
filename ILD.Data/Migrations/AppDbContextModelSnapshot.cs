@@ -2123,42 +2123,21 @@ namespace ILD.Data.Migrations
                             b1.Property<Guid>("ChatScheduleId")
                                 .HasColumnType("uuid");
 
-                            b1.Property<string>("ActOnWorkItems")
-                                .IsRequired()
-                                .ValueGeneratedOnAdd()
-                                .HasMaxLength(8)
-                                .HasColumnType("character varying(8)")
-                                .HasDefaultValue("off");
-
-                            b1.Property<string>("AnswerRuns")
-                                .IsRequired()
-                                .ValueGeneratedOnAdd()
-                                .HasMaxLength(8)
-                                .HasColumnType("character varying(8)")
-                                .HasDefaultValue("off");
-
-                            b1.Property<string>("ChangeGlobalVariables")
-                                .IsRequired()
-                                .ValueGeneratedOnAdd()
-                                .HasMaxLength(8)
-                                .HasColumnType("character varying(8)")
-                                .HasDefaultValue("off");
-
-                            b1.Property<string>("ChangeLoopTemplates")
-                                .IsRequired()
-                                .ValueGeneratedOnAdd()
-                                .HasMaxLength(8)
-                                .HasColumnType("character varying(8)")
-                                .HasDefaultValue("off");
-
-                            b1.Property<string>("ControlRuns")
-                                .IsRequired()
-                                .ValueGeneratedOnAdd()
-                                .HasMaxLength(8)
-                                .HasColumnType("character varying(8)")
-                                .HasDefaultValue("off");
-
                             b1.Property<string>("CreateWorkItems")
+                                .IsRequired()
+                                .ValueGeneratedOnAdd()
+                                .HasMaxLength(8)
+                                .HasColumnType("character varying(8)")
+                                .HasDefaultValue("off");
+
+                            b1.Property<string>("EditWorkItems")
+                                .IsRequired()
+                                .ValueGeneratedOnAdd()
+                                .HasMaxLength(8)
+                                .HasColumnType("character varying(8)")
+                                .HasDefaultValue("off");
+
+                            b1.Property<string>("ManageRuns")
                                 .IsRequired()
                                 .ValueGeneratedOnAdd()
                                 .HasMaxLength(8)
@@ -2212,42 +2191,21 @@ namespace ILD.Data.Migrations
                             b1.Property<Guid>("ChatSessionId")
                                 .HasColumnType("uuid");
 
-                            b1.Property<string>("ActOnWorkItems")
-                                .IsRequired()
-                                .ValueGeneratedOnAdd()
-                                .HasMaxLength(8)
-                                .HasColumnType("character varying(8)")
-                                .HasDefaultValue("off");
-
-                            b1.Property<string>("AnswerRuns")
-                                .IsRequired()
-                                .ValueGeneratedOnAdd()
-                                .HasMaxLength(8)
-                                .HasColumnType("character varying(8)")
-                                .HasDefaultValue("off");
-
-                            b1.Property<string>("ChangeGlobalVariables")
-                                .IsRequired()
-                                .ValueGeneratedOnAdd()
-                                .HasMaxLength(8)
-                                .HasColumnType("character varying(8)")
-                                .HasDefaultValue("off");
-
-                            b1.Property<string>("ChangeLoopTemplates")
-                                .IsRequired()
-                                .ValueGeneratedOnAdd()
-                                .HasMaxLength(8)
-                                .HasColumnType("character varying(8)")
-                                .HasDefaultValue("off");
-
-                            b1.Property<string>("ControlRuns")
-                                .IsRequired()
-                                .ValueGeneratedOnAdd()
-                                .HasMaxLength(8)
-                                .HasColumnType("character varying(8)")
-                                .HasDefaultValue("off");
-
                             b1.Property<string>("CreateWorkItems")
+                                .IsRequired()
+                                .ValueGeneratedOnAdd()
+                                .HasMaxLength(8)
+                                .HasColumnType("character varying(8)")
+                                .HasDefaultValue("off");
+
+                            b1.Property<string>("EditWorkItems")
+                                .IsRequired()
+                                .ValueGeneratedOnAdd()
+                                .HasMaxLength(8)
+                                .HasColumnType("character varying(8)")
+                                .HasDefaultValue("off");
+
+                            b1.Property<string>("ManageRuns")
                                 .IsRequired()
                                 .ValueGeneratedOnAdd()
                                 .HasMaxLength(8)
@@ -2332,42 +2290,21 @@ namespace ILD.Data.Migrations
                             b1.Property<Guid>("ExternalAgentGrantId")
                                 .HasColumnType("uuid");
 
-                            b1.Property<string>("ActOnWorkItems")
-                                .IsRequired()
-                                .ValueGeneratedOnAdd()
-                                .HasMaxLength(8)
-                                .HasColumnType("character varying(8)")
-                                .HasDefaultValue("off");
-
-                            b1.Property<string>("AnswerRuns")
-                                .IsRequired()
-                                .ValueGeneratedOnAdd()
-                                .HasMaxLength(8)
-                                .HasColumnType("character varying(8)")
-                                .HasDefaultValue("off");
-
-                            b1.Property<string>("ChangeGlobalVariables")
-                                .IsRequired()
-                                .ValueGeneratedOnAdd()
-                                .HasMaxLength(8)
-                                .HasColumnType("character varying(8)")
-                                .HasDefaultValue("off");
-
-                            b1.Property<string>("ChangeLoopTemplates")
-                                .IsRequired()
-                                .ValueGeneratedOnAdd()
-                                .HasMaxLength(8)
-                                .HasColumnType("character varying(8)")
-                                .HasDefaultValue("off");
-
-                            b1.Property<string>("ControlRuns")
-                                .IsRequired()
-                                .ValueGeneratedOnAdd()
-                                .HasMaxLength(8)
-                                .HasColumnType("character varying(8)")
-                                .HasDefaultValue("off");
-
                             b1.Property<string>("CreateWorkItems")
+                                .IsRequired()
+                                .ValueGeneratedOnAdd()
+                                .HasMaxLength(8)
+                                .HasColumnType("character varying(8)")
+                                .HasDefaultValue("off");
+
+                            b1.Property<string>("EditWorkItems")
+                                .IsRequired()
+                                .ValueGeneratedOnAdd()
+                                .HasMaxLength(8)
+                                .HasColumnType("character varying(8)")
+                                .HasDefaultValue("off");
+
+                            b1.Property<string>("ManageRuns")
                                 .IsRequired()
                                 .ValueGeneratedOnAdd()
                                 .HasMaxLength(8)
@@ -2529,12 +2466,12 @@ namespace ILD.Data.Migrations
                             b1.Property<Guid>("RepositoryId")
                                 .HasColumnType("uuid");
 
-                            b1.Property<string>("Edit")
+                            b1.Property<string>("CreateWorkItems")
                                 .IsRequired()
                                 .ValueGeneratedOnAdd()
                                 .HasMaxLength(8)
                                 .HasColumnType("character varying(8)")
-                                .HasDefaultValue("ask");
+                                .HasDefaultValue("allow");
 
                             b1.Property<string>("IssueComments")
                                 .IsRequired()

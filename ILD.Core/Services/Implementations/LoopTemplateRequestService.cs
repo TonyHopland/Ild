@@ -67,51 +67,6 @@ public sealed class LoopTemplateRequestService : ILoopTemplateRequestService
         return new(LoopTemplateRequestOutcome.Created, stored, change.Template.Id);
     }
 
-    public async Task<LoopTemplateRequestResult> ChangeAsync(AgentLoopTemplateRequest request, AgentRequester? changedBy, CancellationToken ct)
-    {
-        var (prepared, refused) = await PrepareAsync(request);
-        if (prepared is not { } change)
-            return refused!;
-
-        // Saved as the next version only while the template is still at the version the change was made against.
-        var saved = await _templates.SaveRequestAsync(new Request
-        {
-            Payload = new RequestPayloads.LoopTemplate(change.Template.Id, change.BaseVersion, change.Document, change.Edits, change.Rationale).ToJson(),
-        });
-        foreach (var staled in saved.Staled)
-            await _events.DecidedAsync(staled);
-        if (saved.Outcome == LoopTemplateVersionSaveOutcome.Saved)
-        {
-            await RecordDirectChangeAsync(change, saved.VersionNumber!.Value, changedBy, ct);
-            _logger?.LogInformation("Loop template {Template} saved as version {Version} by {ChangedBy}: {Rationale}", change.Template.Name, saved.VersionNumber, changedBy?.Describe() ?? "an unknown session", change.Rationale);
-        }
-        return saved.Outcome switch
-        {
-            LoopTemplateVersionSaveOutcome.Saved => new(LoopTemplateRequestOutcome.Changed, TemplateId: change.Template.Id, Version: saved.VersionNumber),
-            LoopTemplateVersionSaveOutcome.Conflict => NotLatest(change.Template, change.BaseVersion, (await _templates.GetLatestDocumentAsync(change.Template))?.Version),
-            _ => new(LoopTemplateRequestOutcome.TemplateNotFound, Error: "The loop template no longer exists."),
-        };
-    }
-
-    /// <summary>Keeps who saved the version and why where an approved request is shown; best-effort, the version is already saved.</summary>
-    private async Task RecordDirectChangeAsync(TemplateChange change, int version, AgentRequester? changedBy, CancellationToken ct)
-    {
-        if (changedBy is not { } requester)
-            return;
-        try
-        {
-            await _requests.RecordApprovedAsync(
-                RequestKinds.LoopTemplate, null, RequestTargets.LoopTemplate(change.Template.Id),
-                new RequestPayloads.LoopTemplate(change.Template.Id, change.BaseVersion, change.Document, change.Edits, change.Rationale).ToJson(),
-                new RequestPayloads.LoopTemplateSnapshot(change.BaseVersion).ToJson(),
-                requester, LoopTemplateOutcome.FormatDirect(version), ct);
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException)
-        {
-            _logger?.LogWarning(ex, "Loop template {Template} was saved as version {Version}, but who saved it could not be recorded", change.Template.Name, version);
-        }
-    }
-
     private readonly record struct TemplateChange(LoopTemplate Template, int BaseVersion, string Document, JsonElement? Edits, string Rationale);
 
     /// <summary>The rules of a change to a template, whichever way it is made: the document it makes is checked as a save would check it.</summary>

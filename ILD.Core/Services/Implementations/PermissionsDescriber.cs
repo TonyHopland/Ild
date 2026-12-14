@@ -33,8 +33,10 @@ public sealed class PermissionsDescriber : IPermissionsDescriber
             return null;
 
         // A run has no permissions of its own: it is held to the permissions of its work item.
-        workItem ??= await _workItems.GetWorkItemAsync(run.WorkItemId);
-        return new("run", null, workItem is null ? null : await DescribeRunItemAsync(caller, runId, workItem));
+        var ownItem = await _workItems.GetWorkItemAsync(run.WorkItemId);
+        workItem ??= ownItem;
+        var createsAsk = (ownItem?.Permissions ?? RemoteWorkItemPermissions.ReadAsDefaults()).CreateWorkItems == RemoteWorkItemPermissionState.Ask;
+        return new("run", null, workItem is null ? null : await DescribeRunItemAsync(caller, runId, workItem, createsAsk));
     }
 
     private async Task<WorkItemPermissionsReport> DescribeActorItemAsync(AgentCaller caller, ActorPermissions permissions, WorkItemView item)
@@ -43,12 +45,12 @@ public sealed class PermissionsDescriber : IPermissionsDescriber
         var actions = new SortedDictionary<string, ActionOutcomeReport>(StringComparer.Ordinal);
         foreach (var (name, action, state) in new[]
         {
-            ("edit", ActorAction.Edit, permissions.ActOnWorkItems),
-            ("prComment", ActorAction.PrComment, permissions.ActOnWorkItems),
-            ("issueComment", ActorAction.IssueComment, permissions.ActOnWorkItems),
-            ("merge", ActorAction.Merge, permissions.ActOnWorkItems),
-            ("controlRuns", ActorAction.ControlRuns, permissions.ControlRuns),
-            ("answerRun", ActorAction.AnswerRun, permissions.AnswerRuns),
+            ("edit", ActorAction.Edit, permissions.EditWorkItems),
+            ("prComment", ActorAction.PrComment, permissions.ManageRuns),
+            ("issueComment", ActorAction.IssueComment, permissions.ManageRuns),
+            ("merge", ActorAction.Merge, permissions.ManageRuns),
+            ("controlRuns", ActorAction.ControlRuns, permissions.ManageRuns),
+            ("answerRun", ActorAction.AnswerRun, permissions.ManageRuns),
         })
         {
             var decision = await _actors.DecideAsync(caller, action, item);
@@ -59,6 +61,10 @@ public sealed class PermissionsDescriber : IPermissionsDescriber
                 _ => new("refused", decision.Error ?? "refused"),
             };
         }
+        var direct = await _actors.DecideDirectAsync(caller, item.Id);
+        actions["branchAndPreview"] = direct.Kind == ActorDecisionKind.Act
+            ? new("act", "your call is done at once; no request can stand in for it")
+            : new("refused", direct.Error ?? "refused");
         var reads = new ReadAccessReport(
             await _actors.ReadRefusalAsync(caller, ActorRead.Item, item) is null,
             await _actors.ReadRefusalAsync(caller, ActorRead.Worktree, item) is null);
@@ -70,14 +76,17 @@ public sealed class PermissionsDescriber : IPermissionsDescriber
             : !inScope ? "this work item is outside your scope, so your call creates a request a person decides"
             : $"the work item's own permission for {action} is ask, so your call creates a request a person decides";
 
-    private async Task<WorkItemPermissionsReport> DescribeRunItemAsync(AgentCaller caller, Guid runId, WorkItemView item)
+    private async Task<WorkItemPermissionsReport> DescribeRunItemAsync(AgentCaller caller, Guid runId, WorkItemView item, bool createsAsk)
     {
         var own = await _sessions.RunWorksOnAsync(runId, item.Id);
         var created = _sessions.Owns(caller, item);
         var permissions = item.Permissions;
         var actions = new SortedDictionary<string, ActionOutcomeReport>(StringComparer.Ordinal)
         {
-            ["edit"] = created || (own && permissions?.Edit == RemoteWorkItemPermissionState.Allow)
+            ["createWorkItem"] = createsAsk
+                ? new("ask", "your call creates a request a person decides; you do not wait for it")
+                : new("act", "your call creates the work item in the Backlog at once"),
+            ["edit"] = created && !createsAsk
                 ? new("act", "your call acts at once")
                 : new("ask", "your call creates a request a person decides"),
             ["issueComment"] = own
@@ -98,10 +107,10 @@ public sealed class PermissionsDescriber : IPermissionsDescriber
     private static WorkItemPermissionStatesReport? StatesOf(RemoteWorkItemPermissions? permissions)
         => permissions is null
             ? null
-            : new(Word(permissions.OpenPr), Word(permissions.Merge), Word(permissions.PrComments), Word(permissions.IssueComments), Word(permissions.Edit));
+            : new(Word(permissions.OpenPr), Word(permissions.Merge), Word(permissions.PrComments), Word(permissions.IssueComments), Word(permissions.CreateWorkItems));
 
     private static ActorPermissionStatesReport Report(ActorPermissions p)
-        => new(Word(p.ActOnWorkItems), Word(p.CreateWorkItems), Word(p.ControlRuns), Word(p.AnswerRuns), Word(p.ChangeGlobalVariables), Word(p.ChangeLoopTemplates), p.Scope.ToString().ToLowerInvariant());
+        => new(Word(p.CreateWorkItems), Word(p.EditWorkItems), Word(p.ManageRuns), p.Scope.ToString().ToLowerInvariant());
 
     private static string Word(ActorPermissionState state) => state.ToString().ToLowerInvariant();
 

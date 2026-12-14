@@ -5,8 +5,7 @@ namespace ILD.McpServer.Tools;
 
 /// <summary>
 /// The MCP tool for changing a saved loop template. Templates are read with get_loop_template; an agent sends an Edit List against the
-/// version it read, or a whole new document. What the call comes to follows the caller's change loop templates permission (ADR-0028, ADR-0050):
-/// saved at once as the next version, a request a human saves or rejects, or refused. No tool creates or deletes a template.
+/// version it read, or a whole new document. The call is always a request a human saves or rejects (ADR-0028, ADR-0051). No tool creates or deletes a template.
 /// </summary>
 [McpServerToolType]
 public sealed class LoopTemplateTools
@@ -16,8 +15,7 @@ public sealed class LoopTemplateTools
     public LoopTemplateTools(IldClient ild) { _ild = ild; }
 
     [McpServerTool(Name = "change_loop_template")]
-    [ToolPermission(ToolPermissions.Templates)]
-    [Description("Change a saved loop template. What the call comes to depends on your change loop templates permission (get_permissions tells you): under Allow the change is saved at once as the template's next version and the answer says changed with the version; under Ask the answer says `request created` with the request id, NOTHING is saved until a person saves it as a new version (as is, or after editing it in the Loop Editor; they may instead reject it, with a reason), and list_requests or get_request says what became of it; under Off it is refused with the reason and no request is made. Read the template with get_loop_template first, then send EITHER edits OR document, never both. "
+        [Description("Change a saved loop template. The call always creates a request, whatever your permissions are: the answer says `request created` with the request id, NOTHING is saved until a person saves it as a new version (as is, or after editing it in the Loop Editor; they may instead reject it, with a reason), and list_requests or get_request says what became of it. Read the template with get_loop_template first, then send EITHER edits OR document, never both. "
         + "Prefer edits for most changes: an ordered list of the Loop Editor's own edits (editNodeField, setNodeField, editFile), applied in order to the template's latest version, all or nothing. Send a whole document only for a rewrite. "
         + "editNodeField finds and replaces in one node's decoded text field: put prompt text changes here, since you never handle JSON escaping. setNodeField replaces a whole field (a JSON array as text for outputs, matchRules, cases, toolAllowlist and assignments). editFile finds and replaces in the document JSON text exactly as get_loop_template returned it (compact, with characters such as ' < > & + and non-ASCII escaped as \\uXXXX), even after earlier edits in the list: use it for structure, such as adding a node or an edge. Each oldString must match exactly once. "
         + "Only the final document must be a valid graph: a step in between may break it (declare a node, then wire it, then route it). If an edit does not land, nothing is stored and the error names it as edits[i] (with editIndex i) and says why; fix that edit and send the change again. "

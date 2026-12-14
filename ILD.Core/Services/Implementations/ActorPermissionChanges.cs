@@ -11,12 +11,9 @@ public static class ActorPermissionChanges
     public static IReadOnlyList<ActorSettingChange> Between(ActorPermissions before, ActorPermissions after)
     {
         var changes = new List<ActorSettingChange>();
-        Add("Act on work items", before.ActOnWorkItems, after.ActOnWorkItems);
-        Add("Create work items", before.CreateWorkItems, after.CreateWorkItems);
-        Add("Control runs", before.ControlRuns, after.ControlRuns);
-        Add("Answer a waiting run", before.AnswerRuns, after.AnswerRuns);
-        Add("Change global variables", before.ChangeGlobalVariables, after.ChangeGlobalVariables);
-        Add("Change loop templates", before.ChangeLoopTemplates, after.ChangeLoopTemplates);
+        Add("Create new work items", before.CreateWorkItems, after.CreateWorkItems);
+        Add("Edit work items", before.EditWorkItems, after.EditWorkItems);
+        Add("Manage runs", before.ManageRuns, after.ManageRuns);
         if (before.Scope != after.Scope)
             changes.Add(new("Scope", before.Scope.ToString().ToLowerInvariant(), after.Scope.ToString().ToLowerInvariant()));
         return changes;

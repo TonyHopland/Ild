@@ -76,7 +76,7 @@ public sealed class WorkItemPermissionsDto
     public WorkItemPermissionState? Merge { get; set; }
     public WorkItemPermissionState? PrComments { get; set; }
     public WorkItemPermissionState? IssueComments { get; set; }
-    public WorkItemPermissionState? Edit { get; set; }
+    public WorkItemPermissionState? CreateWorkItems { get; set; }
 
     [JsonExtensionData]
     public Dictionary<string, JsonElement>? Extra { get; set; }

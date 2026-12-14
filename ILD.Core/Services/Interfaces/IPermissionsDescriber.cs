@@ -18,11 +18,11 @@ public sealed record WorkItemPermissionsReport(
     ReadAccessReport? Reads = null);
 
 /// <summary>The five work item permissions as <c>ask</c> or <c>allow</c>.</summary>
-public sealed record WorkItemPermissionStatesReport(string OpenPr, string Merge, string PrComments, string IssueComments, string Edit);
+public sealed record WorkItemPermissionStatesReport(string OpenPr, string Merge, string PrComments, string IssueComments, string CreateWorkItems);
 
-/// <summary>The six actor permissions as <c>off</c>, <c>ask</c> or <c>allow</c>, and the scope as <c>own</c>, <c>selected</c> or <c>all</c>.</summary>
+/// <summary>The three actor permissions as <c>off</c>, <c>ask</c> or <c>allow</c>, and the scope as <c>own</c>, <c>selected</c> or <c>all</c>.</summary>
 public sealed record ActorPermissionStatesReport(
-    string ActOnWorkItems, string CreateWorkItems, string ControlRuns, string AnswerRuns, string ChangeGlobalVariables, string ChangeLoopTemplates, string Scope);
+    string CreateWorkItems, string EditWorkItems, string ManageRuns, string Scope);
 
 /// <param name="Caller"><c>run</c>, <c>chat</c> or <c>grant</c>.</param>
 /// <param name="Actor">A chat's or a grant's own permissions; null for a run, which has none.</param>
@@ -30,7 +30,7 @@ public sealed record ActorPermissionStatesReport(
 public sealed record PermissionsReport(string Caller, ActorPermissionStatesReport? Actor, WorkItemPermissionsReport? WorkItem);
 
 /// <summary>
-/// Tells a run, a chat or a grant what it may do (ADR-0050): the one reading behind the permissions route and tool. It reads the rows
+/// Tells a run, a chat or a grant what it may do (ADR-0050, ADR-0051): the one reading behind the permissions route and tool. It reads the rows
 /// afresh and decides each action with the same policy the calls themselves go through.
 /// </summary>
 public interface IPermissionsDescriber

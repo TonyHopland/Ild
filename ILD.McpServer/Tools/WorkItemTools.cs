@@ -5,8 +5,8 @@ namespace ILD.McpServer.Tools;
 
 /// <summary>
 /// MCP tools that change work items. Each is one tool whatever the answer is: under the caller's permission Allow it acts, under Ask it creates a
-/// request and answers that it is waiting for a person, with the request's id, and under Off it is refused with the reason (ADR-0047, ADR-0050).
-/// An agent may always edit or delete the items its own session created. It is still NOT allowed to start, move, or otherwise
+/// request and answers that it is waiting for a person, with the request's id, and under Off it is refused with the reason (ADR-0047, ADR-0050, ADR-0051).
+/// An agent deletes the items its own session created when its permission to edit allows it. It is still NOT allowed to start, move, or otherwise
 /// transition work items via the tools of this class.
 /// </summary>
 [McpServerToolType]
@@ -18,7 +18,7 @@ public sealed class WorkItemTools
 
     [McpServerTool(Name = "create_workitem")]
     [ToolPermission(ToolPermissions.Create)]
-    [Description("Create a new work item in the Backlog column. The new item is stamped with the originating loop-run id (read from the ILD_LOOP_RUN_ID env var unless overridden) so a user can later batch-clean items if the agent goes rogue. You MUST call list_repositories first and pass a valid repositoryId — it is required. Dependencies must reference existing work item ids; cycles are rejected by the server. Tags determine which loop template executes the work item — each tag must match a loop template name.")]
+    [Description("Create a new work item in the Backlog column. The new item is stamped with the originating loop-run id (read from the ILD_LOOP_RUN_ID env var unless overridden) so a user can later batch-clean items if the agent goes rogue. You MUST call list_repositories first and pass a valid repositoryId — it is required. Dependencies must reference existing work item ids; cycles are rejected by the server. Tags determine which loop template executes the work item — each tag must match a loop template name. A chat or a grant creates at once when its create new work items permission is Allow and answers `request created` when it is Ask. A loop run creates at once unless the work item it works on has Create follow-up work items on Ask; then the answer says `request created`, nothing is created until a person approves it, you do not wait for it, and list_requests or get_request says what became of it.")]
     public Task<string> CreateWorkItem(
         [Description("Title (1..512 chars).")] string title,
         [Description("Required Repository GUID. Use list_repositories to discover ids.")] string repositoryId,
@@ -55,8 +55,8 @@ public sealed class WorkItemTools
     }
 
     [McpServerTool(Name = "update_workitem")]
-    [ToolPermission(ToolPermissions.Act)]
-    [Description("Edit any work item: change only the fields you pass, and leave the rest as they are. What the call comes to depends on your permissions (get_permissions tells you, for a work item): it edits at once an item THIS session created (in a loop run an item whose createdByLoopRunId matches the run, in a chat an item whose createdByChatSessionId matches the chat), and an item the permissions allow you to act on without asking (a loop run on the item it works on when that item's Edit permission is Allow; a chat or a grant on an item in its scope when the item's Edit permission is Allow); otherwise the answer says `request created` with the request id, nothing changes until a person approves it, and list_requests or get_request says what became of it; under Off it is refused with the reason and no request is made. Changes the title and description, and optionally replaces the tags (tags determine which loop template executes the item; each must match a loop template name). Dependencies are changed with add_workitem_dependency and remove_workitem_dependency, which follow the same rule.")]
+    [ToolPermission(ToolPermissions.Edit)]
+    [Description("Edit any work item: change only the fields you pass, and leave the rest as they are. What the call comes to depends on your permissions (get_permissions tells you, for a work item): a chat or a grant edits at once when its edit work items permission is Allow and the item is in its scope, and asks otherwise (also for an item it created, when that permission is Ask); a loop run edits at once an item it created, unless the work item it works on has Create follow-up work items on Ask, and asks for any other item; when it asks the answer says `request created` with the request id, nothing changes until a person approves it, and list_requests or get_request says what became of it; under Off it is refused with the reason and no request is made. Changes the title and description, and optionally replaces the tags (tags determine which loop template executes the item; each must match a loop template name). Dependencies are changed with add_workitem_dependency and remove_workitem_dependency, which follow the same rule.")]
     public Task<string> UpdateWorkItem(
         [Description("Work item GUID.")] string id,
         [Description("New title (1..512 chars). Omit to leave the title as it is.")] string? title = null,
@@ -79,14 +79,14 @@ public sealed class WorkItemTools
     }
 
     [McpServerTool(Name = "delete_workitem")]
-    [ToolPermission(ToolPermissions.Act)]
+    [ToolPermission(ToolPermissions.Edit)]
     [Description("Delete a work item THIS session created. In a loop run that means an item whose createdByLoopRunId matches the current run (the ILD_LOOP_RUN_ID env var); in a chat session it means an item whose createdByChatSessionId matches the current chat session (the ILD_CHAT_SESSION_ID env var). You CANNOT delete pre-existing items or items created by other runs or sessions; the server rejects those with 403.")]
     public Task<string> DeleteWorkItem(
         [Description("Work item GUID. Must have been created by this session.")] string id)
         => _ild.DeleteAsync($"api/v1/agent/workitems/{Uri.EscapeDataString(id)}");
 
     [McpServerTool(Name = "add_workitem_dependency")]
-    [ToolPermission(ToolPermissions.Act)]
+    [ToolPermission(ToolPermissions.Edit)]
     [Description("Make a work item wait on another work item: workItemId will depend on dependsOnWorkItemId. It follows the same rule as update_workitem for workItemId (the item that waits): made at once, or the answer says `request created` with the request id and a person decides; refused under Off. dependsOnWorkItemId may be any existing work item and is not changed. An edge that would create a cycle, an unknown item, or an item depending on itself is refused with 400. Adding an edge that already exists changes nothing and says so (changed=false). Returns the item's dependencies after the call, each with id, title and status.")]
     public Task<string> AddWorkItemDependency(
         [Description("GUID of the dependent work item (the one that waits).")] string workItemId,
@@ -96,7 +96,7 @@ public sealed class WorkItemTools
             new { dependsOnWorkItemId });
 
     [McpServerTool(Name = "remove_workitem_dependency")]
-    [ToolPermission(ToolPermissions.Act)]
+    [ToolPermission(ToolPermissions.Edit)]
     [Description("Stop a work item from waiting on another work item: removes the edge workItemId -> dependsOnWorkItemId. It follows the same rule as update_workitem for workItemId: made at once, or the answer says `request created` with the request id and a person decides; refused under Off. dependsOnWorkItemId is not changed. Removing an edge that does not exist changes nothing and says so (changed=false). Returns the item's dependencies after the call, each with id, title and status.")]
     public Task<string> RemoveWorkItemDependency(
         [Description("GUID of the dependent work item (the one that waits).")] string workItemId,
