@@ -166,15 +166,21 @@ public sealed class ActorPermissionsMigrationTests : IDisposable
         var full = await GrantWith(p => { p.ActOnWorkItems = ActorPermissionState.Allow; p.CreateWorkItems = ActorPermissionState.Allow; });
         var controlsOwn = await GrantWith(p => { p.ActOnWorkItems = ActorPermissionState.Allow; p.CreateWorkItems = ActorPermissionState.Allow; p.ControlRuns = ActorPermissionState.Allow; });
         var actsEverywhere = await GrantWith(p => { p.ActOnWorkItems = ActorPermissionState.Allow; p.CreateWorkItems = ActorPermissionState.Allow; p.Scope = ActorScope.All; });
-        var controlsEverywhere = await GrantWith(p => { p.ActOnWorkItems = ActorPermissionState.Allow; p.CreateWorkItems = ActorPermissionState.Allow; p.ControlRuns = ActorPermissionState.Allow; p.Scope = ActorScope.All; });
+        var controlsEverywhere = await GrantWith(p => { p.ActOnWorkItems = ActorPermissionState.Allow; p.CreateWorkItems = ActorPermissionState.Allow; p.ControlRuns = ActorPermissionState.Allow; p.AnswerRuns = ActorPermissionState.Allow; p.Scope = ActorScope.All; });
+        var controlsEverywhereWithoutAnswering = await GrantWith(p => { p.ActOnWorkItems = ActorPermissionState.Allow; p.CreateWorkItems = ActorPermissionState.Allow; p.ControlRuns = ActorPermissionState.Allow; p.AnswerRuns = ActorPermissionState.Ask; p.Scope = ActorScope.All; });
         var actsWithoutCreating = await GrantWith(p => p.ActOnWorkItems = ActorPermissionState.Allow);
         var controlsEverywhereWithoutCreating = await GrantWith(p => { p.ActOnWorkItems = ActorPermissionState.Allow; p.ControlRuns = ActorPermissionState.Allow; p.Scope = ActorScope.All; });
         var chat = await ChatAsync(1, true);
         _db.Context.ChatSessions.Single(c => c.Id == chat).Permissions = new ActorPermissions
         {
-            ActOnWorkItems = ActorPermissionState.Allow, CreateWorkItems = ActorPermissionState.Off, ControlRuns = ActorPermissionState.Allow, Scope = ActorScope.Selected,
+            ActOnWorkItems = ActorPermissionState.Allow, CreateWorkItems = ActorPermissionState.Off, ControlRuns = ActorPermissionState.Allow, AnswerRuns = ActorPermissionState.Allow, Scope = ActorScope.Selected,
         };
         _db.Context.ActorSelectedWorkItems.Add(new ActorSelectedWorkItem { Id = Guid.NewGuid(), ChatSessionId = chat, WorkItemId = "WI-1", AddedAt = DateTime.UtcNow });
+        var notAnswering = await ChatAsync(1, true);
+        _db.Context.ChatSessions.Single(c => c.Id == notAnswering).Permissions = new ActorPermissions
+        {
+            ActOnWorkItems = ActorPermissionState.Allow, ControlRuns = ActorPermissionState.Allow, AnswerRuns = ActorPermissionState.Ask, Scope = ActorScope.All,
+        };
         var notActing = await ChatAsync(1, true);
         _db.Context.ChatSessions.Single(c => c.Id == notActing).Permissions = new ActorPermissions { ControlRuns = ActorPermissionState.Allow, Scope = ActorScope.All };
         _db.Context.ActorSelectedWorkItems.Add(new ActorSelectedWorkItem { Id = Guid.NewGuid(), ChatSessionId = notActing, WorkItemId = "WI-2", AddedAt = DateTime.UtcNow });
@@ -186,13 +192,15 @@ public sealed class ActorPermissionsMigrationTests : IDisposable
         var scopes = new List<int>
         {
             await ScopeOf(readOnly), await ScopeOf(asks), await ScopeOf(full), await ScopeOf(controlsOwn), await ScopeOf(actsEverywhere), await ScopeOf(controlsEverywhere),
-            await ScopeOf(actsWithoutCreating), await ScopeOf(controlsEverywhereWithoutCreating),
+            await ScopeOf(actsWithoutCreating), await ScopeOf(controlsEverywhereWithoutCreating), await ScopeOf(controlsEverywhereWithoutAnswering),
         };
         // Full created and edited only what it made and Control reached every item, so a grant that could do less or more never comes back as one it was not.
-        Assert.Equal(new List<int> { 1, 1, 0, 0, 1, 2, 1, 1 }, scopes);
+        Assert.Equal(new List<int> { 1, 1, 0, 0, 1, 2, 1, 1, 1 }, scopes);
         Assert.Equal(2, (await _db.Context.Database.SqlQuery<int>($"SELECT \"ControlLevel\" AS \"Value\" FROM \"ChatSessions\" WHERE \"Id\" = {chat}").ToListAsync(Ct)).Single());
         Assert.Equal(0, (await _db.Context.Database.SqlQuery<int>($"SELECT CASE WHEN \"AllowCreateWorkItems\" THEN 1 ELSE 0 END AS \"Value\" FROM \"ChatSessions\" WHERE \"Id\" = {chat}").ToListAsync(Ct)).Single());
         Assert.Equal("WI-1", (await _db.Context.Database.SqlQuery<string>($"SELECT \"WorkItemId\" AS \"Value\" FROM \"ChatControlledWorkItems\" WHERE \"ChatSessionId\" = {chat}").ToListAsync(Ct)).Single());
+        // A chat that controls runs but may only ask to answer them was never able to answer outright.
+        Assert.Equal(1, (await _db.Context.Database.SqlQuery<int>($"SELECT \"ControlLevel\" AS \"Value\" FROM \"ChatSessions\" WHERE \"Id\" = {notAnswering}").ToListAsync(Ct)).Single());
         // A chat that may not act is not raised to a level that does, and its list is not carried over.
         Assert.Equal(1, (await _db.Context.Database.SqlQuery<int>($"SELECT \"ControlLevel\" AS \"Value\" FROM \"ChatSessions\" WHERE \"Id\" = {notActing}").ToListAsync(Ct)).Single());
         Assert.Empty(await _db.Context.Database.SqlQuery<string>($"SELECT \"WorkItemId\" AS \"Value\" FROM \"ChatControlledWorkItems\" WHERE \"ChatSessionId\" = {notActing}").ToListAsync(Ct));
