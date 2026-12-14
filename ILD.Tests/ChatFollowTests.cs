@@ -479,6 +479,24 @@ public sealed class ChatFollowTests : IDisposable
     }
 
     [Fact]
+    public async Task A_deleted_item_leaves_the_selected_list_of_a_chat_and_a_grant_and_no_other()
+    {
+        var chat = await SeedChatAsync(ActorScope.Selected, "WI-1", "WI-2");
+        var grant = Guid.NewGuid();
+        _db.Context.ExternalAgentGrants.Add(new ExternalAgentGrant
+        {
+            Id = grant, Name = "g", TokenHash = "h", CreatedBy = "ada", CreatedAt = DateTime.UtcNow, ExpiresAt = DateTime.UtcNow.AddDays(1), Permissions = ActorPermissions.AllOff(),
+        });
+        _db.Context.ActorSelectedWorkItems.Add(new ActorSelectedWorkItem { Id = Guid.NewGuid(), ExternalAgentGrantId = grant, WorkItemId = "WI-1", AddedAt = DateTime.UtcNow });
+        await _db.Context.SaveChangesAsync(Ct);
+        var service = new ChatFollowService(_db.Context, new Mock<IWorkItemManager>().Object, Policy(_db.Context), _notifier.Object, NullLogger<ChatFollowService>.Instance);
+
+        await service.RecordAsync(new WorkItemChange("WI-1", null, WorkItemChangeKind.Deleted, "Work item deleted"), Ct);
+
+        Assert.Equal(["WI-2"], _db.Context.ActorSelectedWorkItems.AsNoTracking().Select(i => i.WorkItemId).ToList());
+    }
+
+    [Fact]
     public async Task A_timeout_reading_an_item_keeps_its_follow_and_an_item_taken_off_the_list_loses_its_follow()
     {
         var chat = await SeedChatAsync(ActorScope.Selected, "WI-1", "WI-2");

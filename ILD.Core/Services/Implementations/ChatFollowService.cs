@@ -145,6 +145,10 @@ public sealed class ChatFollowService : IChatFollowService
             return;
         }
 
+        // A deleted item leaves every selected list, a grant's as well as a chat's, so no list names what is gone.
+        if (change.Kind == WorkItemChangeKind.Deleted)
+            await _db.ActorSelectedWorkItems.Where(i => i.WorkItemId == change.WorkItemId).ExecuteDeleteAsync(ct);
+
         // The item is done: the follows end with the final wake-up, whoever made the change.
         var endsFollows = change.Kind is WorkItemChangeKind.Completed or WorkItemChangeKind.Deleted || change is { Kind: WorkItemChangeKind.StatusChanged, Status: RemoteWorkItemStatus.Done };
         var wakes = WakesAChat(change);
