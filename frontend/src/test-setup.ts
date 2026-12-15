@@ -1,4 +1,5 @@
 import { beforeEach } from "vite-plus/test";
+import { resetChatSettingsWrites } from "./services/chatSettingsWrites";
 import { seedPreferences } from "./utils/userPreferences";
 
 // Global test setup. Runs once per test file before any tests.
@@ -26,6 +27,8 @@ globalThis.ResizeObserver = ResizeObserverStub as unknown as typeof ResizeObserv
 
 // Every test starts signed in with no preferences set: each setting at its
 // default, and nothing sent to the server. A test that needs a choice seeds it.
+// No chat has a settings write left over from an earlier test.
 beforeEach(() => {
   seedPreferences();
+  resetChatSettingsWrites();
 });

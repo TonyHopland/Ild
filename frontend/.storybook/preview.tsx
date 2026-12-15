@@ -2,8 +2,7 @@ import type { Decorator, Preview } from "@storybook/react-vite";
 import { MemoryRouter } from "react-router";
 import { spyOn } from "storybook/test";
 import { AuthContext } from "../src/hooks/useAuth";
-import { WorkItemHubProvider } from "../src/hooks/useWorkItemHub";
-import { ChatInboxProvider } from "../src/components/ChatInbox";
+import { AppProviders } from "../src/AppProviders";
 import { chatService } from "../src/services/auth";
 import type { AuthState } from "../src/types";
 // The same order as main.tsx: tokens first, then what reads them.
@@ -21,15 +20,13 @@ const signedIn: AuthState = {
   logout: () => Promise.resolve(),
 };
 
-/** What App.tsx wraps its pages in: a router, the signed-in user, the chat inbox and the work-item hub. */
+/** What App.tsx wraps its pages in: a router, the signed-in user, the work-item hub and the chat inbox. */
 const withAppProviders: Decorator = (Story) => (
   <MemoryRouter>
     <AuthContext.Provider value={signedIn}>
-      <ChatInboxProvider>
-        <WorkItemHubProvider>
-          <Story />
-        </WorkItemHubProvider>
-      </ChatInboxProvider>
+      <AppProviders>
+        <Story />
+      </AppProviders>
     </AuthContext.Provider>
   </MemoryRouter>
 );
