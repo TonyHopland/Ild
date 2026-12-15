@@ -23,4 +23,13 @@ public enum PrAutoMerge
 
     /// <summary>The provider's auto-merge was armed and has been cancelled because Merge went from Allow to Ask.</summary>
     Disarmed,
+
+    /// <summary>
+    /// The provider was asked to turn its auto-merge on and its answer was lost, so it may be on. ILD merges once CI is
+    /// green, as with <see cref="IldPending"/>, and a switch of Merge to Ask cancels it at the provider as with <see cref="Native"/>.
+    /// </summary>
+    IldPendingUnconfirmed,
+
+    /// <summary>A cancel of the provider's auto-merge has been claimed and is under way; its outcome replaces this state.</summary>
+    Disarming,
 }

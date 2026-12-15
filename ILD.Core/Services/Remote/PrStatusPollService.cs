@@ -273,7 +273,8 @@ public sealed class PrStatusPollService : IPrStatusPollService
         if (_requestEvents is null) return;
         if (snapshot.Merged || !string.Equals(snapshot.State, "open", StringComparison.OrdinalIgnoreCase))
             await _requestEvents.StaleAsync(RequestKinds.Merge, workItemId, _ => true, "The pull request was closed or merged.");
-        else
+        // A snapshot that does not name its head says nothing about whether the head moved.
+        else if (!string.IsNullOrEmpty(snapshot.HeadSha))
             await _requestEvents.StaleAsync(
                 RequestKinds.Merge, workItemId,
                 r => !string.Equals(RequestPayloads.MergeSnapshot.HeadOf(r.Snapshot), snapshot.HeadSha, StringComparison.OrdinalIgnoreCase),
@@ -322,7 +323,7 @@ public sealed class PrStatusPollService : IPrStatusPollService
 
     /// <summary>
     /// ILD's one merge attempt on a pull request the provider will not merge by itself
-    /// (<see cref="PrAutoMerge.IldPending"/>), made once the pull request may be merged
+    /// (<see cref="PrAutoMerge.IldPending"/> or <see cref="PrAutoMerge.IldPendingUnconfirmed"/>), made once the pull request may be merged
     /// and its work item's Merge permission is still Allow.
     /// Reports whether it merged, or that the head moved on before it could.
     ///
@@ -355,7 +356,7 @@ public sealed class PrStatusPollService : IPrStatusPollService
             return AutoMergeOutcome.NotMerged;
         }
 
-        if (run.PrAutoMerge != PrAutoMerge.IldPending || !PrMergeGate.MayMerge(snapshot) || _workItems is null)
+        if (run.PrAutoMerge is not (PrAutoMerge.IldPending or PrAutoMerge.IldPendingUnconfirmed) || !PrMergeGate.MayMerge(snapshot) || _workItems is null)
             return AutoMergeOutcome.NotMerged;
 
         // The merge names the commit whose CI this snapshot read, so a forge that did not say which
@@ -378,7 +379,8 @@ public sealed class PrStatusPollService : IPrStatusPollService
             || workItem.Permissions?.Merge != RemoteWorkItemPermissionState.Allow)
             return AutoMergeOutcome.NotMerged;
 
-        if (!await _runs.TrySetPrAutoMergeAsync(run.Id, PrAutoMerge.IldPending, PrAutoMerge.IldMerging))
+        var pending = run.PrAutoMerge.Value;
+        if (!await _runs.TrySetPrAutoMergeAsync(run.Id, pending, PrAutoMerge.IldMerging))
             return AutoMergeOutcome.NotMerged;
 
         string? failure = null;
@@ -394,7 +396,7 @@ public sealed class PrStatusPollService : IPrStatusPollService
             _log.LogInformation(
                 "Merge permission: head of {PrUrl} moved from {Expected} to {Current} before the merge; waiting for CI on the new head",
                 run.PrUrl, moved.Expected, moved.Current ?? "an unknown commit");
-            await TrySetAutoMergeAsync(run.Id, PrAutoMerge.IldPending, null);
+            await TrySetAutoMergeAsync(run.Id, pending, null);
             return AutoMergeOutcome.HeadMoved;
         }
         catch (Exception ex)

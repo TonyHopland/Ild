@@ -842,6 +842,19 @@ public class RemoteProviderServiceTests
     }
 
     [Fact]
+    public async Task EnablePullRequestAutoMergeAsync_whose_answer_times_out_throws_so_auto_merge_may_be_on()
+    {
+        using var db = new TestDb();
+        AddGitHub(db);
+        var handler = new AutoMergeHandler(req => req.Method == HttpMethod.Get
+            ? Json("{\"node_id\":\"PR_node_1\"}")
+            : throw new TaskCanceledException("timed out"));
+
+        await Assert.ThrowsAsync<TaskCanceledException>(
+            () => CreateService(db, handler).EnablePullRequestAutoMergeAsync("https://github.com/team/repo.git", "11"));
+    }
+
+    [Fact]
     public async Task DisablePullRequestAutoMergeAsync_forgejo_cancels_the_scheduled_merge()
     {
         using var db = new TestDb();

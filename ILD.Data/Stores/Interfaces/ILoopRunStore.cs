@@ -39,6 +39,12 @@ public interface ILoopRunStore
     Task<IReadOnlyList<LoopRun>> GetByWorkItemPagedAsync(string workItemId, int skip, int take);
 
     /// <summary>
+    /// The work item's runs, ended ones included, with a pull request whose auto-merge is in one of
+    /// <paramref name="states"/>, read fresh from the database.
+    /// </summary>
+    Task<IReadOnlyList<LoopRun>> GetWithPrAutoMergeAsync(string workItemId, IReadOnlyCollection<PrAutoMerge> states);
+
+    /// <summary>
     /// The work item's single active run, if any: the most recent run whose
     /// status the engine considers alive (<c>Running</c> or <c>WaitingHuman</c>).
     /// Used to enforce the at-most-one-active-run-per-work-item invariant, and by

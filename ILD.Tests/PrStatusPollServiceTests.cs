@@ -96,10 +96,11 @@ public class PrStatusPollServiceTests
     [Theory]
     [InlineData("open", false, "pinned", false)]
     [InlineData("open", false, "moved", true)]
+    [InlineData("open", false, null, false)]
     [InlineData("closed", false, "pinned", true)]
     [InlineData("closed", true, "pinned", true)]
     public async Task A_pending_merge_request_goes_stale_when_the_pull_request_closes_merges_or_its_head_moves(
-        string state, bool merged, string head, bool stale)
+        string state, bool merged, string? head, bool stale)
     {
         using var h = new Harness(Snapshot(state: state, merged: merged, ci: RemotePrCiStatus.Pending, headSha: head), baseline: null);
         var requests = new RequestStore(h.Db.Context);

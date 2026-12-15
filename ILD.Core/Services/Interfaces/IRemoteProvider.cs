@@ -34,8 +34,8 @@ public interface IRemoteProvider
 
     /// <summary>
     /// Turn on auto-merge for a pull request when the repository supports it.
-    /// Best-effort: returns <c>false</c> (never throws) when no provider matches
-    /// or the repository/provider does not support auto-merge.
+    /// Best-effort: returns <c>false</c> when no provider matches or the repository/provider
+    /// does not support auto-merge. Throws only when the call got no answer, so auto-merge may be on.
     /// </summary>
     Task<bool> EnablePullRequestAutoMergeAsync(string repoUrl, string prNumber);
 
