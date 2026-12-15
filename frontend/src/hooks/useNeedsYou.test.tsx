@@ -2,8 +2,8 @@ import { afterEach, describe, expect, test, vi } from "vite-plus/test";
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import * as signalRHook from "./useSignalR";
-import { needsYouEntries, useNeedsYouCount } from "./useNeedsYou";
-import { WorkItemHubProvider } from "./useWorkItemHub";
+import { needsYouEntries, useNeedsYou, useNeedsYouCount } from "./useNeedsYou";
+import { NeedsYouProviders } from "../test-support.needsYou";
 import Header from "../components/Header";
 import MobileTabBar from "../components/MobileNav";
 import { AuthContext } from "./useAuth";
@@ -102,7 +102,7 @@ function Count() {
 describe("the count", () => {
   test("is the number of entries, the same on the desktop header and the mobile tab bar", async () => {
     routeEveryHub(signalRHook, fakeHub());
-    stubFetch((call) => {
+    const calls = stubFetch((call) => {
       if (call.path === "/api/v1/requests")
         return reply(200, [
           makeRequest({ id: "a", kind: "openPr", workItemId: "wi-1" }),
@@ -130,7 +130,7 @@ describe("the count", () => {
           <MobileTabBar />
         </AuthContext.Provider>
       </MemoryRouter>,
-      { wrapper: WorkItemHubProvider },
+      { wrapper: NeedsYouProviders },
     );
 
     // Two requests and one parked item that no request explains: wi-1 is the open PR request.
@@ -141,5 +141,85 @@ describe("the count", () => {
       .getByRole("navigation", { name: "Main" })
       .querySelector('a[href="/needs-you"]');
     expect(tab?.textContent).toBe("Needs you3 waiting for you");
+
+    // Three places show the number, and the list is read once for them, in its short form.
+    const reads = calls.filter(
+      (c) => c.path === "/api/v1/requests" || c.path === "/api/v1/workitems/page",
+    );
+    expect(reads.map((c) => `${c.path}?${c.query.get("brief")}`).sort()).toEqual([
+      "/api/v1/requests?true",
+      "/api/v1/workitems/page?true",
+    ]);
   });
 });
+
+describe("the shared read", () => {
+  function renderCounts(children: React.ReactNode) {
+    return render(
+      <AuthContext.Provider
+        value={{
+          user: { id: "1", username: "tester", createdAt: "" },
+          token: "t",
+          isAuthenticated: true,
+          isLoading: false,
+          login: vi.fn(),
+          logout: vi.fn(),
+        }}
+      >
+        {children}
+      </AuthContext.Provider>,
+      { wrapper: NeedsYouProviders },
+    );
+  }
+
+  function serve() {
+    return stubFetch((call) => {
+      if (call.path === "/api/v1/requests") return reply(200, [makeRequest({ id: "a" })]);
+      if (call.path === "/api/v1/workitems/page") return reply(200, { items: [], total: 0 });
+      return reply(404, { error: "not stubbed" });
+    });
+  }
+
+  const readsOf = (calls: { path: string }[]) =>
+    calls.filter((c) => c.path === "/api/v1/requests").length;
+
+  test("a burst of events gives one read", async () => {
+    const hub = fakeHub();
+    routeEveryHub(signalRHook, hub);
+    const calls = serve();
+    renderCounts(<Count />);
+    await waitFor(() => expect(screen.getByTestId("count").textContent).toBe("1"));
+    expect(readsOf(calls)).toBe(1);
+
+    for (let i = 0; i < 5; i++) await hub.emit("WorkItemStateChanged", { workItemId: `wi-${i}` });
+    await hub.emit("RequestCreated", { requestId: "b" });
+    await waitFor(() => expect(readsOf(calls)).toBe(2));
+    await new Promise((resolve) => setTimeout(resolve, 500));
+
+    expect(readsOf(calls)).toBe(2);
+  });
+
+  test("the Needs you page makes the shared read the full list, which the number then follows", async () => {
+    routeEveryHub(signalRHook, fakeHub());
+    const calls = serve();
+    renderCounts(
+      <>
+        <Count />
+        <PageList />
+      </>,
+    );
+
+    await waitFor(() => expect(screen.getByTestId("listed").textContent).toBe("request:a"));
+    expect(screen.getByTestId("count").textContent).toBe("1");
+    expect(calls.filter((c) => c.query.get("brief") === "true")).toHaveLength(0);
+  });
+});
+
+function PageList() {
+  const entries = useNeedsYou();
+  return (
+    <span data-testid="listed">
+      {Array.isArray(entries) ? entries.map((e) => e.id).join() : String(entries)}
+    </span>
+  );
+}
