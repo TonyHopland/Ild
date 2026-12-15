@@ -521,6 +521,30 @@ public sealed class PrCommentsPermissionTests : IDisposable
     }
 
     [Fact]
+    public async Task Switching_to_allow_leaves_pending_a_write_held_because_its_actor_asks_first_and_one_from_before_the_reason_was_recorded()
+    {
+        Permission(RemoteWorkItemPermissionState.Ask);
+        var bySwitch = await ReplyAsync("4049159495");
+        var askedFirst = await _agent.ReplyAsync("WI-1", "4051372317", "Asked first.", RunId, askFirst: true);
+        Assert.True(askedFirst.Ok, askedFirst.Message);
+        var older = await _store.CreateAsync(new Request
+        {
+            Kind = RequestKinds.PrComment, WorkItemId = "WI-1", TargetKey = $"prComment:{RunId}:older",
+            Payload = new RequestPayloads.PrComment(RunId, "older", PrQueuedWrite.Comment, null, "From before.").ToJson(),
+            RequesterKind = RequesterKinds.Run, RequesterId = RunId,
+        }, Ct);
+        var switchRequest = await RequestOfAsync(bySwitch);
+        var askFirstRequest = await RequestOfAsync(askedFirst.Id);
+
+        Permission(RemoteWorkItemPermissionState.Allow);
+        await _requests.ReleasePendingPrWritesAsync("WI-1", WorkItemActor.Human("grace"), Ct);
+
+        Assert.Equal(RequestStates.Approved, (await _store.GetAsync(switchRequest.Id, Ct))!.State);
+        Assert.Equal(RequestStates.Pending, (await _store.GetAsync(askFirstRequest.Id, Ct))!.State);
+        Assert.Equal(RequestStates.Pending, (await _store.GetAsync(older.Request!.Id, Ct))!.State);
+    }
+
+    [Fact]
     public async Task The_drain_asks_about_a_write_the_permission_change_has_not_reached_instead_of_sending_it()
     {
         // Queued under Allow; the permission is Ask by the time the node runs, but nothing has updated the queue yet.

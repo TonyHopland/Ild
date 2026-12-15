@@ -17,11 +17,24 @@ public static class RequestPayloads
         public static IssueComment Read(string json) => JsonSerializer.Deserialize<IssueComment>(json, Json)!;
     }
 
-    /// <summary>One queued pull-request write: what the PR node sends once the request is approved.</summary>
-    public sealed record PrComment(Guid RunId, string WriteId, string Kind, string? Target, string? Body)
+    /// <summary>
+    /// One queued pull-request write: what the PR node sends once the request is approved. <paramref name="HeldBy"/> says
+    /// why it was held (<see cref="PrCommentHeldBy"/>); a request from before it was recorded has none.
+    /// </summary>
+    public sealed record PrComment(Guid RunId, string WriteId, string Kind, string? Target, string? Body, string? HeldBy = null)
     {
         public string ToJson() => JsonSerializer.Serialize(this, Json);
         public static PrComment Read(string json) => JsonSerializer.Deserialize<PrComment>(json, Json)!;
+    }
+
+    /// <summary>Why a pull-request write waits for a person.</summary>
+    public static class PrCommentHeldBy
+    {
+        /// <summary>The work item's Comment on PR switch is Ask; switching it to Allow releases the write.</summary>
+        public const string Switch = "switch";
+
+        /// <summary>The actor that queued it has to ask first, whatever the switch says; only a person's approval releases it.</summary>
+        public const string AskFirst = "askFirst";
     }
 
     public sealed record Merge(string PrUrl, string? HeadSha, bool DeleteBranch)

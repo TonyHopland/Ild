@@ -550,7 +550,7 @@ public sealed class RequestService : IRequestService
                 : write.QueuedByChatSessionId is { } byChat ? (RequesterKinds.Chat, byChat)
                 : write.QueuedByGrantId is { } byGrant ? (RequesterKinds.Grant, byGrant)
                 : (RequesterKinds.Run, run.Id);
-            var payload = new RequestPayloads.PrComment(run.Id, write.Id, write.Kind, write.TargetId, write.Body);
+            var payload = new RequestPayloads.PrComment(run.Id, write.Id, write.Kind, write.TargetId, write.Body, RequestPayloads.PrCommentHeldBy.Switch);
             var created = await CreateAsync(new NewRequest(
                 RequestKinds.PrComment, workItemId, RequestTargets.PrComment(run.Id, write.Id), payload.ToJson(), null,
                 requesterKind, requesterId, $"{requesterKind} {requesterId}"), ct);
@@ -565,7 +565,8 @@ public sealed class RequestService : IRequestService
     {
         foreach (var request in await _requests.ListAsync(
                      new RequestQuery(workItemId, State: RequestStates.Pending, Kind: RequestKinds.PrComment), ct))
-            await ApproveCoreAsync(request.Id, decider, ReleasedByAllowOutcome, null, ct);
+            if (RequestPayloads.PrComment.Read(request.Payload).HeldBy == RequestPayloads.PrCommentHeldBy.Switch)
+                await ApproveCoreAsync(request.Id, decider, ReleasedByAllowOutcome, null, ct);
     }
 
     /// <summary>Best-effort: an event log that will not take the record costs the record, not the decision it describes. The failure is logged.</summary>

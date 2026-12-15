@@ -34,8 +34,9 @@ public interface IRequestService
     Task HoldQueuedPrWritesAsync(string workItemId, CancellationToken ct);
 
     /// <summary>
-    /// <c>prComments</c> went to Allow: every pending pull-request write request of the work item is approved as
-    /// <paramref name="decider"/>, which releases its write to the PR node's next visit.
+    /// <c>prComments</c> went to Allow: every pending pull-request write request of the work item that the switch held is
+    /// approved as <paramref name="decider"/>, which releases its write to the PR node's next visit. One held because its
+    /// actor has to ask first, or from before the reason was recorded, stays pending.
     /// </summary>
     Task ReleasePendingPrWritesAsync(string workItemId, WorkItemActor decider, CancellationToken ct);
 
