@@ -1,4 +1,5 @@
 using ILD.Core.Services.Implementations;
+using ILD.Core.Services.Implementations.RemoteProviders;
 using ILD.Core.Services.Interfaces;
 using ILD.Core.Services.Remote;
 using ILD.Core.Services.RunHosts.Local;
@@ -54,7 +55,7 @@ public sealed class RequestRetryTests : IDisposable
         var second = await service.ApproveAsync(asked.Id, TestActors.Human, Ct);
 
         Assert.Equal(RequestDecisionOutcome.StillPending, first.Outcome);
-        Assert.Contains("will not be created twice", first.Error);
+        Assert.Contains("Approve again to finish", first.Error);
         Assert.Equal(RequestDecisionOutcome.Approved, second.Outcome);
         var made = Assert.Single(await _db.Server.Service.ListAsync(null, null, Ct), w => w.Id != dependency);
         Assert.Equal($"Created work item {made.Id}", second.Request!.Outcome);
@@ -62,21 +63,60 @@ public sealed class RequestRetryTests : IDisposable
         Assert.Equal(RequestStates.Approved, (await _requests.GetAsync(asked.Id, Ct))!.State);
     }
 
-    [Fact]
-    public async Task A_create_that_never_reached_the_server_says_nothing_was_created()
+    private const string Issue = "https://github.com/o/tracker/issues/12";
+
+    /// <summary>A repository on GitHub and the real link checks over <paramref name="http"/>, as the app wires them.</summary>
+    private (Guid Repository, IIssueLinkService Links) IssueLinks(RoutingHttpHandler http)
     {
-        var links = new Mock<IIssueLinkService>();
-        links.Setup(l => l.ValidateNewAsync(It.IsAny<Guid?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
-            .ThrowsAsync(new HttpRequestException("provider down", null, null));
-        var service = Service(_db.ServerClient, links.Object);
+        var provider = new RemoteProvider { Id = Guid.NewGuid(), Name = "GitHub", Type = "GitHub", Url = "https://github.com", ApiKey = "k" };
+        var repository = new Repository { Id = Guid.NewGuid(), Name = "main-repo", CloneUrl = "https://github.com/o/main-repo.git", RemoteProviderId = provider.Id };
+        _db.Context.RemoteProviders.Add(provider);
+        _db.Context.Repositories.Add(repository);
+        _db.Context.SaveChanges();
+        var tracker = new IssueTracker(_db.Providers, [new GitHubRemoteGitProviderAdapter()], new HttpClient(http));
+        return (repository.Id, new IssueLinkService(tracker, _requests, new RequestEvents(_requests, new Mock<IWorkItemNotifier>().Object)));
+    }
+
+    private static RoutingHttpHandler IssueProvider(Func<bool> down)
+        => new RoutingHttpHandler().MapUrl(u => u.Contains("/issues/12", StringComparison.Ordinal), _ => down()
+            ? throw new HttpRequestException("connection refused", null, null)
+            : new HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = new StringContent("""{"number":12,"state":"open"}""") });
+
+    [Fact]
+    public async Task A_create_whose_issues_provider_cannot_be_reached_stays_pending_and_says_nothing_was_created()
+    {
+        var (repository, links) = IssueLinks(IssueProvider(down: () => true));
+        var service = Service(_db.ServerClient, links);
         var asked = await AskAsync(service, RequestKinds.CreateWorkItem, null,
-            new RequestPayloads.CreateWorkItem("Fix it", "Details", Guid.NewGuid(), null, null, null, null, false, "https://example.com/o/r/issues/1").ToJson());
+            new RequestPayloads.CreateWorkItem("Fix it", "Details", repository, null, null, null, null, false, Issue).ToJson());
 
         var decision = await service.ApproveAsync(asked.Id, TestActors.Human, Ct);
 
         Assert.Equal(RequestDecisionOutcome.StillPending, decision.Outcome);
         Assert.Contains("nothing was created", decision.Error);
+        Assert.Equal(RequestStates.Pending, (await _requests.GetAsync(asked.Id, Ct))!.State);
         Assert.Empty(await _db.Server.Service.ListAsync(null, null, Ct));
+    }
+
+    [Fact]
+    public async Task A_create_made_whose_answer_was_lost_is_finished_by_a_second_approve_while_the_issues_provider_is_down()
+    {
+        var down = false;
+        var (repository, links) = IssueLinks(IssueProvider(() => down));
+        var service = Service(AnswerLostOnce.Around(_db.ServerClient, nameof(IWorkItemServerClient.CreateAsync)), links);
+        var dependency = await SeedAsync("Dependency");
+        var asked = await AskAsync(service, RequestKinds.CreateWorkItem, null,
+            new RequestPayloads.CreateWorkItem("Fix it", "Details", repository, null, [dependency], null, null, false, Issue).ToJson());
+
+        var first = await service.ApproveAsync(asked.Id, TestActors.Human, Ct);
+        down = true;
+        var second = await service.ApproveAsync(asked.Id, TestActors.Human, Ct);
+
+        Assert.Equal(RequestDecisionOutcome.StillPending, first.Outcome);
+        Assert.Equal(RequestDecisionOutcome.Approved, second.Outcome);
+        var made = Assert.Single(await _db.Server.Service.ListAsync(null, null, Ct), w => w.Id != dependency);
+        Assert.Equal(Issue, made.LinkedIssueUrl);
+        Assert.Equal([dependency], made.Dependencies);
     }
 
     [Fact]

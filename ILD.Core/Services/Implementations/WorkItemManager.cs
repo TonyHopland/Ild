@@ -220,17 +220,23 @@ public class WorkItemManager : IWorkItemManager
         bool useExistingBranch = false,
         string? issueUrl = null,
         RemoteWorkItemPermissions? permissions = null,
-        string? idempotencyKey = null)
+        string? idempotencyKey = null,
+        bool issueLinkChecked = false)
     {
         var opts = await _options.ResolveForRepositoryAsync(repositoryId);
         string? issueLink;
-        try
+        if (issueLinkChecked)
+            issueLink = string.IsNullOrWhiteSpace(issueUrl) ? null : issueUrl.Trim();
+        else
         {
-            issueLink = await _issueLinks.ValidateNewAsync(repositoryId, issueUrl);
-        }
-        catch (HttpRequestException ex)
-        {
-            throw new WorkItemCreateNotSentException(ex);
+            try
+            {
+                issueLink = await _issueLinks.ValidateNewAsync(repositoryId, issueUrl);
+            }
+            catch (HttpRequestException ex)
+            {
+                throw new WorkItemCreateNotSentException(ex);
+            }
         }
 
         RemoteWorkItemStatus? forceStatus = forceBacklog ? RemoteWorkItemStatus.Backlog : null;

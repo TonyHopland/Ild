@@ -391,7 +391,8 @@ public sealed class RequestService : IRequestService
 
     /// <summary>
     /// Creates the work item into the Backlog, stamped as the asking chat's or grant's own, so it is inside that actor's scope from then on.
-    /// The request's id goes with the create, so approving again after an answer that never came finishes with the item already made.
+    /// The request's id goes with the create, so approving again after an answer that never came finishes with the item already made,
+    /// without checking the issue link again: it was checked before that create was sent.
     /// </summary>
     private async Task<Applied> CreateWorkItemAsync(Request request, WorkItemActor decider)
     {
@@ -404,22 +405,24 @@ public sealed class RequestService : IRequestService
                 createdByChatSessionId: request.RequesterKind == RequesterKinds.Chat ? request.RequesterId : null,
                 branchNameOverride: payload.BranchNameOverride, baseBranchOverride: payload.BaseBranchOverride,
                 createdByExternalGrantId: request.RequesterKind == RequesterKinds.Grant ? request.RequesterId : null,
-                useExistingBranch: payload.UseExistingBranch, issueUrl: payload.IssueUrl, idempotencyKey: $"request:{request.Id}");
+                useExistingBranch: payload.UseExistingBranch, issueUrl: payload.IssueUrl, idempotencyKey: $"request:{request.Id}",
+                issueLinkChecked: request.WriteUnansweredAt is not null);
             var created = $"Created work item {id}";
             var notAdded = await AddDependenciesAsync(actor, id, payload.Dependencies ?? []);
             return new(null, notAdded.Count == 0 ? created : $"{created}; these dependencies were not added: {string.Join(", ", notAdded)}");
+        }
+        catch (Exception ex) when (ex is IssueProviderUnreachableException or WorkItemCreateNotSentException)
+        {
+            return new("A server the work item needs cannot be reached; nothing was created. Try again.", KeepPending: true);
         }
         catch (InvalidOperationException ex)
         {
             return new(ex.Message);
         }
-        catch (WorkItemCreateNotSentException)
-        {
-            return new("A server the work item needs cannot be reached; nothing was created. Try again.", KeepPending: true);
-        }
         catch (Exception ex) when (IsOutage(ex))
         {
-            return new("The WorkItem server cannot be reached, so the work item may have been created. Approve again to finish: it will not be created twice.", KeepPending: true);
+            await _requests.MarkWriteUnansweredAsync(request.Id, DateTime.UtcNow, CancellationToken.None);
+            return new("The WorkItem server cannot be reached, so the work item may have been created. Approve again to finish.", KeepPending: true);
         }
     }
 
