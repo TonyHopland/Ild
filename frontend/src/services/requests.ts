@@ -6,6 +6,7 @@ import type {
   LoopTemplateChanges,
   LoopTemplateEdit,
   LoopTemplateProposal,
+  OpenPrEdit,
   WorkItemEditChanges,
 } from "../types";
 
@@ -52,8 +53,9 @@ export const requestService = {
   /** With the loop template's whole proposed document. */
   get: async (id: string): Promise<AiRequest> => api.get<AiRequest>(`/requests/${id}`),
 
-  approve: async (id: string): Promise<AiRequest> =>
-    api.post<AiRequest>(`/requests/${id}/approve`, {}),
+  /** With the title and description a person settled on, for a request to open a pull request they edited first. */
+  approve: async (id: string, edit?: OpenPrEdit): Promise<AiRequest> =>
+    api.post<AiRequest>(`/requests/${id}/approve`, edit ?? {}),
 
   reject: async (id: string, reason?: string): Promise<AiRequest> =>
     api.post<AiRequest>(`/requests/${id}/reject`, reason ? { reason } : {}),

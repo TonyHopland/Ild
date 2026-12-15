@@ -22,6 +22,13 @@ public interface IRequestService
     /// <summary>As above, handing the run what the person typed with the yes when the request is a run's ask to open a pull request.</summary>
     Task<RequestDecision> ApproveAsync(Guid id, WorkItemActor decider, string? input, CancellationToken ct);
 
+    /// <summary>
+    /// As above, with the title and description the person settled on for a run's ask to open a pull request. A field left null
+    /// keeps the request's; what differs from the request is kept on it as what was approved. <see cref="RequestDecisionOutcome.Invalid"/>
+    /// for a blank or too long title, a too long description, or any other kind of request.
+    /// </summary>
+    Task<RequestDecision> ApproveAsync(Guid id, WorkItemActor decider, OpenPrEdit edit, CancellationToken ct);
+
     Task<RequestDecision> RejectAsync(Guid id, string? reason, WorkItemActor decider, CancellationToken ct);
 
     /// <summary>The requester takes back its own pending request.</summary>
@@ -42,6 +49,12 @@ public interface IRequestService
 
     /// <summary>The pending request to open a pull request that a run parked on, if there is one.</summary>
     Task<Request?> PendingOpenPrAsync(string workItemId, Guid runId, CancellationToken ct);
+
+    /// <summary>
+    /// What a person approved opening for the run's PR node <paramref name="loopNodeId"/>, as they approved it, while that
+    /// approval still holds: it was asked at that node and no other node of the run has started since. Null otherwise.
+    /// </summary>
+    Task<RequestPayloads.OpenPr?> ApprovedOpenPrAsync(string workItemId, Guid runId, Guid loopNodeId, CancellationToken ct);
 }
 
 /// <param name="Snapshot">What the ask was made against, to tell whether it moved on.</param>
@@ -56,6 +69,9 @@ public sealed record NewRequest(
     string? RequesterDetail,
     Guid? RunNodeId = null,
     int? ChatReplySequence = null);
+
+/// <summary>The title and description a person gives a pull request before approving its opening; null keeps the request's.</summary>
+public sealed record OpenPrEdit(string? Title, string? Description);
 
 /// <param name="Request">The stored request; null when the work item already has too many pending.</param>
 public sealed record RequestCreateResult(Request? Request);
@@ -82,6 +98,9 @@ public enum RequestDecisionOutcome
 
     /// <summary>The decider is not a person.</summary>
     NotHuman,
+
+    /// <summary>What the decider sent with the approval cannot be used: nothing was decided.</summary>
+    Invalid,
 }
 
 /// <param name="Request">The request after the decision; null only when it was not found.</param>

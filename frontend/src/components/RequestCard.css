@@ -159,3 +159,56 @@
 .proposal-reject-text {
   margin: 0.5rem 0 0;
 }
+
+.open-pr-edit .form-group input,
+.open-pr-edit .form-group textarea {
+  box-sizing: border-box;
+}
+
+.open-pr-edit .form-group textarea {
+  resize: vertical;
+}
+
+.open-pr-edit-description-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 0.25rem;
+}
+
+.open-pr-edit-description-head label {
+  margin-bottom: 0;
+}
+
+.open-pr-edit-tabs {
+  display: flex;
+  gap: 0.25rem;
+}
+
+.open-pr-edit-tabs button {
+  background: none;
+  border: 1px solid #3a3a5c;
+  border-radius: 0.25rem;
+  color: #a0a0b0;
+  font-size: 0.75rem;
+  padding: 0.1rem 0.5rem;
+  cursor: pointer;
+}
+
+.open-pr-edit-tabs button.active {
+  background: #2d2d44;
+  color: #e0e0e0;
+}
+
+.open-pr-edit-preview {
+  border: 1px solid #3a3a5c;
+  border-radius: 0.25rem;
+  padding: 0.4rem 0.6rem;
+  min-height: 4rem;
+}
+
+.open-pr-approved-as {
+  margin-top: 0.5rem;
+  padding-top: 0.4rem;
+  border-top: 1px dashed #3a3a5c;
+}

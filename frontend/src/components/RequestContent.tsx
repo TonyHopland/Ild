@@ -239,22 +239,44 @@ function IssueCommentContent({ request }: { request: AiRequest }) {
   );
 }
 
+/** A pull request's text as asked for or as approved. */
+interface OpenPrPayload {
+  branch?: string;
+  target?: string;
+  title?: string;
+  body?: string;
+}
+
+export function openPrPayloadOf(request: AiRequest): OpenPrPayload {
+  return request.payload as OpenPrPayload;
+}
+
+function OpenPrText({ payload }: { payload: OpenPrPayload }) {
+  return (
+    <>
+      <p>
+        <strong>{payload.title}</strong>
+      </p>
+      {payload.body ? <MarkdownRenderer content={payload.body} /> : <Empty>No description</Empty>}
+    </>
+  );
+}
+
 function OpenPrContent({ request }: { request: AiRequest }) {
-  const payload = request.payload as {
-    branch?: string;
-    target?: string;
-    title?: string;
-    body?: string;
-  };
+  const payload = openPrPayloadOf(request);
+  const approved = request.approvedPayload as OpenPrPayload | null | undefined;
   return (
     <>
       <p className="request-subject">
         <code>{payload.branch}</code> → <code>{payload.target}</code>
       </p>
-      <p>
-        <strong>{payload.title}</strong>
-      </p>
-      {payload.body ? <MarkdownRenderer content={payload.body} /> : <Empty>No description</Empty>}
+      <OpenPrText payload={payload} />
+      {approved && (
+        <div className="open-pr-approved-as" data-testid="open-pr-approved-as">
+          <p className="proposal-reason">Approved as:</p>
+          <OpenPrText payload={approved} />
+        </div>
+      )}
       {request.state === "pending" && (
         <Empty>Nothing is committed, pushed or opened until you approve it.</Empty>
       )}

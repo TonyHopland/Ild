@@ -45,6 +45,12 @@ public class Request
     [Required]
     public string Payload { get; set; } = "{}";
 
+    /// <summary>
+    /// What the person approved instead of <see cref="Payload"/>, as JSON of the same shape, when they edited it before saying
+    /// yes (an <see cref="RequestKinds.OpenPr"/> request's title and description); null when it was approved as asked.
+    /// </summary>
+    public string? ApprovedPayload { get; set; }
+
     /// <summary>What the ask was made against, as the kind records it (a merge: the head commit), to tell whether it moved on before it was decided.</summary>
     public string? Snapshot { get; set; }
 

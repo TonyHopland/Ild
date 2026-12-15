@@ -73,23 +73,35 @@ public sealed class RequestService : IRequestService
     };
 
     public Task<RequestDecision> ApproveAsync(Guid id, WorkItemActor decider, CancellationToken ct)
-        => ApproveCoreAsync(id, decider, null, null, ct);
+        => ApproveCoreAsync(id, decider, null, null, null, ct);
 
     public Task<RequestDecision> ApproveAsync(Guid id, WorkItemActor decider, string? input, CancellationToken ct)
-        => ApproveCoreAsync(id, decider, null, input, ct);
+        => ApproveCoreAsync(id, decider, null, input, null, ct);
+
+    public Task<RequestDecision> ApproveAsync(Guid id, WorkItemActor decider, OpenPrEdit edit, CancellationToken ct)
+        => ApproveCoreAsync(id, decider, null, null, edit, ct);
 
     /// <param name="releasedBy">What a released pull-request write says it was released by, when not a person's approval.</param>
-    private async Task<RequestDecision> ApproveCoreAsync(Guid id, WorkItemActor decider, string? releasedBy, string? input, CancellationToken ct)
+    private async Task<RequestDecision> ApproveCoreAsync(
+        Guid id, WorkItemActor decider, string? releasedBy, string? input, OpenPrEdit? edit, CancellationToken ct)
     {
         if (decider.Kind != RemoteWorkItemActorKind.Human)
             return new(RequestDecisionOutcome.NotHuman, await _requests.GetAsync(id, ct));
         if (await _requests.GetAsync(id, ct) is not { } request)
             return new(RequestDecisionOutcome.NotFound, null);
+        string? approvedPayload = null;
+        if (edit is not null)
+        {
+            var edited = EditedOpenPr(request, edit);
+            if (edited.Error is { } invalid)
+                return new(RequestDecisionOutcome.Invalid, request, invalid);
+            approvedPayload = edited.Payload;
+        }
         if (request.State != RequestStates.Pending)
             return new(RequestDecisionOutcome.NotPending, request);
 
         // Claimed before acting so that of two approvals only one acts; a refused or failed action gives the claim back.
-        if (await _requests.ClaimApprovalAsync(id, decider.Username, ct) == 0)
+        if (await _requests.ClaimApprovalAsync(id, decider.Username, approvedPayload, ct) == 0)
             return await RefusedAsync(id, ct);
 
         // The claim is held, so what follows does not stop for a caller that went away.
@@ -177,6 +189,42 @@ public sealed class RequestService : IRequestService
         var pending = await _requests.ListAsync(
             new RequestQuery(workItemId, RequesterKinds.Run, runId, RequestStates.Pending, RequestKinds.OpenPr), ct);
         return pending.FirstOrDefault(r => r.RunNodeId == visit.Id) ?? pending.FirstOrDefault(r => r.RunNodeId is null);
+    }
+
+    public async Task<RequestPayloads.OpenPr?> ApprovedOpenPrAsync(string workItemId, Guid runId, Guid loopNodeId, CancellationToken ct)
+    {
+        var approved = (await _requests.ListAsync(
+            new RequestQuery(workItemId, RequesterKinds.Run, runId, RequestStates.Approved, RequestKinds.OpenPr), ct)).FirstOrDefault();
+        if (approved?.DecidedAt is not { } decidedAt) return null;
+
+        var visits = await _runs.GetRunNodesAsync(runId);
+        if (approved.RunNodeId is { } asked && visits.FirstOrDefault(v => v.Id == asked)?.LoopNodeId is { } askedAt && askedAt != loopNodeId)
+            return null;
+        if (visits.Any(v => v.LoopNodeId != loopNodeId && (v.StartedAt ?? v.CreatedAt) > decidedAt))
+            return null;
+        return RequestPayloads.OpenPr.Read(approved.ApprovedPayload ?? approved.Payload);
+    }
+
+    /// <summary>
+    /// The request's ask to open a pull request with <paramref name="edit"/> applied, as JSON when it differs from what was asked
+    /// (null when it does not), or why the edit cannot be used.
+    /// </summary>
+    private static (string? Payload, string? Error) EditedOpenPr(Request request, OpenPrEdit edit)
+    {
+        if (request.Kind != RequestKinds.OpenPr)
+            return (null, "Only a request to open a pull request takes a title and description with its approval.");
+        var asked = RequestPayloads.OpenPr.Read(request.Payload);
+        var title = edit.Title is null ? asked.Title : AppDbContext.WithoutNul(edit.Title).Trim();
+        var body = edit.Description is null ? asked.Body : AppDbContext.WithoutNul(edit.Description);
+        if (title.Length == 0)
+            return (null, "The pull request needs a title.");
+        if (title.Length > RequestPayloads.OpenPr.MaxTitleLength)
+            return (null, $"The title is longer than {RequestPayloads.OpenPr.MaxTitleLength} characters.");
+        if (body.Length > RequestPayloads.OpenPr.MaxBodyLength)
+            return (null, $"The description is longer than {RequestPayloads.OpenPr.MaxBodyLength} characters.");
+
+        var approved = asked with { Title = title, Body = body };
+        return (approved == asked ? null : approved.ToJson(), null);
     }
 
     private async Task<Applied> ApplyAsync(Request request, WorkItemActor decider, string? releasedBy, string? input)
@@ -575,7 +623,7 @@ public sealed class RequestService : IRequestService
         foreach (var request in await _requests.ListAsync(
                      new RequestQuery(workItemId, State: RequestStates.Pending, Kind: RequestKinds.PrComment), ct))
             if (RequestPayloads.PrComment.Read(request.Payload).HeldBy == RequestPayloads.PrCommentHeldBy.Switch)
-                await ApproveCoreAsync(request.Id, decider, ReleasedByAllowOutcome, null, ct);
+                await ApproveCoreAsync(request.Id, decider, ReleasedByAllowOutcome, null, null, ct);
     }
 
     /// <summary>Best-effort: an event log that will not take the record costs the record, not the decision it describes. The failure is logged.</summary>

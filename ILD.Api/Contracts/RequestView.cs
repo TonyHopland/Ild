@@ -35,6 +35,7 @@ public static class RequestView
             linkable = requester?.Linkable ?? false,
         },
         payload = ParsePayload(r, includeDocument),
+        approvedPayload = r.ApprovedPayload is null ? null : Parse(r.ApprovedPayload),
         snapshot = r.Snapshot is null ? null : Parse(r.Snapshot),
         details,
         state = r.State,
@@ -84,4 +85,12 @@ public sealed class RejectRequestRequest
 {
     [System.ComponentModel.DataAnnotations.StringLength(Request.MaxReasonLength)]
     public string? Reason { get; set; }
+}
+
+/// <summary>What a person may change before approving a request to open a pull request; a field left out keeps the request's.</summary>
+public sealed class ApproveRequestRequest
+{
+    public string? Title { get; set; }
+
+    public string? Description { get; set; }
 }

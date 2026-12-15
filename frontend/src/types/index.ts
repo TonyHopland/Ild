@@ -1053,6 +1053,12 @@ export interface GlobalVariable {
 
 export type AiRequestState = "pending" | "approved" | "rejected" | "stale" | "withdrawn";
 
+/** What a person may change of a pull request before approving its opening. */
+export interface OpenPrEdit {
+  title: string;
+  description: string;
+}
+
 /** What an AI asked a person for, as the requests API shows it (ADR-0048). */
 export interface AiRequest {
   id: string;
@@ -1078,6 +1084,8 @@ export interface AiRequest {
   };
   /** What is to be done, by kind. The loop template's `document` only comes when one request is read. */
   payload: Record<string, unknown>;
+  /** What a person approved instead of the payload, when they edited it first (a pull request's title and description). */
+  approvedPayload?: Record<string, unknown> | null;
   /** What it was asked against, by kind. */
   snapshot: Record<string, unknown> | null;
   /** What the server adds for showing it, by kind. */

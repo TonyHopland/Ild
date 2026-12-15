@@ -67,9 +67,12 @@ public class RequestsController : ControllerBase
             ? Ok((await _viewer.ViewAsync([found], User.Identity?.Name, includeDocument: true, ct))[0])
             : NotFound(new { error = "No such request." });
 
+    /// <summary>Approves as asked, or for a request to open a pull request with the title and description the person settled on.</summary>
     [HttpPost("{id:guid}/approve")]
-    public async Task<IActionResult> Approve(Guid id, CancellationToken ct)
-        => await DecisionAsync(await _service.ApproveAsync(id, Decider, ct), ct);
+    public async Task<IActionResult> Approve(Guid id, [FromBody] ApproveRequestRequest? request, CancellationToken ct)
+        => await DecisionAsync(request is { Title: null, Description: null } or null
+            ? await _service.ApproveAsync(id, Decider, ct)
+            : await _service.ApproveAsync(id, Decider, new OpenPrEdit(request.Title, request.Description), ct), ct);
 
     [HttpPost("{id:guid}/reject")]
     public async Task<IActionResult> Reject(Guid id, [FromBody] RejectRequestRequest? request, CancellationToken ct)
@@ -95,6 +98,7 @@ public class RequestsController : ControllerBase
         }),
         RequestDecisionOutcome.NotHuman => StatusCode(StatusCodes.Status403Forbidden, new { error = "Only a person decides a request." }),
         RequestDecisionOutcome.NotFound => NotFound(new { error = "No such request." }),
+        RequestDecisionOutcome.Invalid => BadRequest(new { error = decision.Error }),
         _ => Conflict(new
         {
             error = $"This request was already decided ({decision.Request!.State}).",
