@@ -5,20 +5,7 @@ export interface User {
 }
 
 export interface AuthState {
-  user: User |   * provider's auto-merge was cancelled because Merge went back to Ask, and `Disarming` that
-   * the cancel is under way. `IldPendingUnconfirmed` is ILD's attempt after the provider did not
-   * answer whether it turned its own on. Null when nothing was armed.
-   */
-  prAutoMerge?:
-    | "Native"
-    | "IldPending"
-    | "IldPendingUnconfirmed"
-    | "IldMerging"
-    | "IldMerged"
-    | "IldFailed"
-    | "Disarmed"
-    | "Disarming"
-    | null;
+  user: User | null;
   token: string | null;
   isAuthenticated: boolean;
   isLoading: boolean;
