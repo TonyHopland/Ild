@@ -300,9 +300,9 @@ describe("edit proposals in the detail view", () => {
       }),
     );
     await waitFor(() => expect(action().textContent).toContain("Loose card"));
-    await waitFor(() => expect(action().textContent).toContain("Needs you"));
+    await waitFor(() => expect(action().textContent).toContain("Waiting for you"));
 
-    const expected = ["Done.", "Step card", "Halted one", "Needs you", "Loose card"];
+    const expected = ["Done.", "Step card", "Halted one", "Waiting for you", "Loose card"];
     expect(documentOrder(expected, action())).toEqual(expected);
   });
 

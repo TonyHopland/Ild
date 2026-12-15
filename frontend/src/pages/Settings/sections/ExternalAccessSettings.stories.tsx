@@ -1,6 +1,7 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, spyOn, userEvent, within } from "storybook/test";
 import ExternalAccessSettings from "./ExternalAccessSettings";
+import "../Settings.css";
 import { externalGrantService } from "../../../services/externalGrants";
 import { GRANT_PRESETS } from "../../../utils/actorPermissions";
 import type { ExternalAgentGrant, ExternalGrantRequest } from "../../../types";
@@ -64,5 +65,24 @@ export const PendingRequests: Story = {
     );
     await expect(canvas.getByText("Create a work item")).toBeVisible();
     await expect(canvas.queryByRole("link", { name: "Create a work item" })).toBeNull();
+  },
+};
+
+/** On a phone (390 px) the grant's texts take the full width and the buttons go below them. */
+export const OnAPhone: Story = {
+  globals: { viewport: { value: "phone", isRotated: false } },
+  parameters: {
+    viewport: {
+      options: { phone: { name: "Phone", styles: { width: "390px", height: "844px" } } },
+    },
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const details = await canvas.findByRole("button", { name: "Details" });
+    const badge = canvas.getByTitle(/Manage runs: Allow/);
+    await expect(details.getBoundingClientRect().top).toBeGreaterThanOrEqual(
+      badge.getBoundingClientRect().bottom,
+    );
+    await expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(window.innerWidth);
   },
 };

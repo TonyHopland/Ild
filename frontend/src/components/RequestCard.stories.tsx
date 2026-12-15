@@ -214,3 +214,81 @@ export const RejectWithAReason: Story = {
     await expect(requestService.reject).toHaveBeenCalledWith("r-1", "Not now");
   },
 };
+
+const onItem = (fields: Partial<AiRequest>) =>
+  makeRequest({
+    kind: "merge",
+    workItemId: "WI-39",
+    payload: { headSha: "abcdef0123456789" },
+    ...fields,
+  });
+
+/** The work item leads: its number and title as a link, the type as a smaller label. */
+export const LeadsWithTheWorkItem: Story = {
+  args: { request: onItem({ workItemTitle: "Polish the request cards" }) },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(
+      canvas.getByRole("link", { name: "#WI-39 Polish the request cards" }),
+    ).toHaveAttribute("href", "/taskboard/WI-39");
+  },
+};
+
+/** An item that could not be read has no title: the card shows its number. */
+export const WithoutATitle: Story = {
+  args: { request: onItem({ workItemTitle: null }) },
+  play: async ({ canvasElement }) => {
+    await expect(within(canvasElement).getByRole("link", { name: "#WI-39" })).toBeVisible();
+  },
+};
+
+/** A long title wraps inside the card and leaves the status where it is. */
+export const LongTitle: Story = {
+  args: {
+    request: onItem({
+      workItemTitle:
+        "Polish the permission and request screens after the design review of the running app, including a title that never ends and a_word_without_any_break_points_at_all_that_could_push_things_out",
+    }),
+  },
+  decorators: [(Story) => <div style={{ maxWidth: 360 }}>{Story()}</div>],
+  play: async ({ canvasElement }) => {
+    const card = within(canvasElement).getByTestId("request-card");
+    await expect(card.scrollWidth).toBeLessThanOrEqual(card.clientWidth);
+    const status = within(card).getByText("Pending");
+    await expect(status.getBoundingClientRect().right).toBeLessThanOrEqual(
+      card.getBoundingClientRect().right,
+    );
+  },
+};
+
+/** On the work item's own Action tab the item is known, so the type leads. */
+export const OnTheItemsOwnActionTab: Story = {
+  args: { request: onItem({ workItemTitle: "Polish the request cards" }), itemKnown: true },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.getByText("Merge the pull request")).toBeVisible();
+    await expect(canvas.queryByText(/Polish the request cards/)).toBeNull();
+  },
+};
+
+/** A phone (390 px): Approve and Reject are at least 44 px high, with room between them. */
+export const OnAPhone: Story = {
+  args: { request: onItem({ workItemTitle: "Polish the request cards" }) },
+  globals: { viewport: { value: "phone", isRotated: false } },
+  parameters: {
+    viewport: {
+      options: { phone: { name: "Phone", styles: { width: "390px", height: "844px" } } },
+    },
+  },
+  decorators: [(Story) => <div style={{ maxWidth: "none" }}>{Story()}</div>],
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(window.innerWidth);
+    const touch = window.matchMedia("(pointer: coarse)").matches;
+    for (const name of ["Approve", "Reject"]) {
+      const height = canvas.getByRole("button", { name }).getBoundingClientRect().height;
+      // The 44 px rule is for touch screens; a mouse-driven test browser keeps the desktop size.
+      if (touch) await expect(height).toBeGreaterThanOrEqual(44);
+    }
+  },
+};

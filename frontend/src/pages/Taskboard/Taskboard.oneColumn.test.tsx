@@ -155,14 +155,14 @@ describe("a work item's card is in one column", () => {
       return found.status === WorkItemStatus.Running ? stale.promise : { ...found };
     });
     await signalRHub.emit("HumanFeedbackRequired", { workItemId: "wi-1", reason: OUT_OF_MEMORY });
-    expect(columnsHolding("wi-1")).toEqual(["Needs you"]);
+    expect(columnsHolding("wi-1")).toEqual(["Waiting for you"]);
     stale.resolve({ ...server.items[0] });
     setStatus(WorkItemStatus.HumanFeedback);
     await settle();
 
-    expect(columnsHolding("wi-1")).toEqual(["Needs you"]);
+    expect(columnsHolding("wi-1")).toEqual(["Waiting for you"]);
     await settle(600);
-    expect(columnsHolding("wi-1")).toEqual(["Needs you"]);
+    expect(columnsHolding("wi-1")).toEqual(["Waiting for you"]);
   });
 
   test.each(Array.from({ length: 60 }, (_, n) => n + 1))(
@@ -248,7 +248,7 @@ describe("a work item's card is in one column", () => {
       }
       await settle(600);
 
-      expect(columnsHolding("wi-1"), trace.join("\n")).toEqual(["Needs you"]);
+      expect(columnsHolding("wi-1"), trace.join("\n")).toEqual(["Waiting for you"]);
     },
   );
 });

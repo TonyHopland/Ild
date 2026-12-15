@@ -127,7 +127,7 @@ describe("Share access with an AI", () => {
     expect(checked("Edit work items")).toBe("Allow");
     expect(checked("Manage runs")).toBe("Allow");
     expect(checked("Scope")).toBe("Own");
-    expect(screen.getByText(/Starting spends AI provider money/)).toBeTruthy();
+    expect(screen.getByText(/Starting a run spends AI provider money/)).toBeTruthy();
 
     pick("Manage runs", "Ask");
     fireEvent.click(screen.getByRole("button", { name: "Read only" }));

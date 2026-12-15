@@ -164,7 +164,10 @@ function GrantPermissionsForm({
 }) {
   return (
     <div>
-      <div className="external-access-actions" role="group" aria-label="Presets">
+      <div className="external-grant-presets" role="group" aria-label="Presets">
+        <span className="external-grant-presets-label">
+          Start from a preset. It fills in the switches below.
+        </span>
         {GRANT_PRESETS.map((preset) => (
           <button
             key={preset.label}

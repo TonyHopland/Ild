@@ -120,7 +120,14 @@ function makeRepo(overrides: Partial<Repository> = {}): Repository {
   };
 }
 
-const COLUMN_TITLES = ["Backlog", "Work queue", "Running", "Needs you", "Waiting for ILD", "Done"];
+const COLUMN_TITLES = [
+  "Backlog",
+  "Work queue",
+  "Running",
+  "Waiting for you",
+  "Waiting for ILD",
+  "Done",
+];
 
 /** The board's search debounce, as Taskboard/index.tsx holds it. */
 const SEARCH_DEBOUNCE_MS = 300;
@@ -1391,9 +1398,9 @@ describe("Taskboard on a phone", () => {
     expect(screen.queryByText("Not started")).toBeNull();
 
     const picker = within(screen.getByRole("tablist", { name: "Columns" }));
-    const needsYou = picker.getByRole("tab", { name: /Needs you/ });
+    const needsYou = picker.getByRole("tab", { name: /Waiting for you/ });
     expect(needsYou.getAttribute("aria-selected")).toBe("true");
-    expect(needsYou.textContent).toBe("Needs you1");
+    expect(needsYou.textContent).toBe("Waiting for you1");
 
     fireEvent.click(picker.getByRole("tab", { name: /Backlog/ }));
     expect(await screen.findByText("Not started")).toBeTruthy();
@@ -1415,7 +1422,7 @@ describe("Taskboard on a phone", () => {
         "Backlog1",
         "Work queue2",
         "Running0",
-        "Needs you1",
+        "Waiting for you1",
         "Waiting for ILD0",
         "Done0",
       ]),

@@ -19,7 +19,7 @@
   flex-direction: column;
 }
 
-/* Needs you: the column with something waiting on a person. */
+/* Waiting for you: the column with something waiting on a person. */
 .taskboard-column--needs {
   border-color: var(--attention-border);
 }

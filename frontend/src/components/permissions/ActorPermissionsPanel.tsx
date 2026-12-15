@@ -132,7 +132,6 @@ export default function ActorPermissionsPanel({
             </div>
           </div>
           <p id={scopeMeansId} className="permissions-means">
-            Which work items its actions reach:{" "}
             {ACTOR_SCOPES.find((s) => s.value === value.scope)?.means}
           </p>
         </li>

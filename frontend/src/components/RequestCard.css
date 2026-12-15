@@ -28,11 +28,33 @@
   margin-bottom: 0.4rem;
 }
 
+.proposal-title {
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+  min-width: 0;
+  flex: 1;
+}
+
 .proposal-heading {
   font-weight: 600;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+a.proposal-heading {
+  color: #a5b4fc;
+}
+
+.proposal-kind {
+  font-size: 0.675rem;
+  color: #a0a0b0;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
 }
 
 .proposal-status {
+  flex-shrink: 0;
   font-size: 0.675rem;
   font-weight: 600;
   padding: 0.1rem 0.4rem;
@@ -211,4 +233,16 @@
   margin-top: 0.5rem;
   padding-top: 0.4rem;
   border-top: 1px dashed #3a3a5c;
+}
+
+/* A finger needs more than the compact desktop buttons: 44px high, with room between them. */
+@media (pointer: coarse) {
+  .proposal-card .btn {
+    min-height: 44px;
+  }
+
+  .proposal-card .proposal-actions {
+    flex-wrap: wrap;
+    gap: 0.6rem;
+  }
 }

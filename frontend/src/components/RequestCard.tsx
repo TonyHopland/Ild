@@ -2,8 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
 import { requestService } from "../services/requests";
 import { formatRelativeTime } from "../utils/relativeTime";
-import { ROUTES } from "../utils/constants";
-import { requesterOf, requestKindLabel } from "../utils/requests";
+import { requesterOf, requestKindLabel, requestSubjectOf } from "../utils/requests";
 import RequestDecision from "./RequestDecision";
 import { openPrPayloadOf, slotOf, type RepositoryLookup } from "./RequestContent";
 import OpenPrEditForm from "./OpenPrEditForm";
@@ -27,6 +26,8 @@ interface RequestCardProps {
   reveal?: (card: HTMLElement) => void;
   /** The repositories the owner has already read, for a card that names one; it reads them itself without. */
   repositories?: RepositoryLookup;
+  /** Whether the work item is already the page's subject (its Action tab): the type leads and the item is not named. */
+  itemKnown?: boolean;
 }
 
 const STATE_LABELS: Record<string, string> = {
@@ -105,10 +106,12 @@ export default function RequestCard({
   reveal,
   decidable = true,
   repositories,
+  itemKnown = false,
 }: RequestCardProps) {
   const state = displayStateOf(request);
   const slot = slotOf(request, repositories);
   const requester = requesterOf(request);
+  const subject = requestSubjectOf(request, itemKnown);
   // Why the last decision was refused; a request that went stale says so itself, one still pending needs this.
   const [refusal, setRefusal] = useState<string | null>(null);
   // What the person is making of a pull request they are asked to open, for this request only; a refresh of the
@@ -147,7 +150,19 @@ export default function RequestCard({
       data-request-kind={request.kind}
     >
       <div className="proposal-header">
-        <span className="proposal-heading">{requestKindLabel(request.kind)}</span>
+        <div className="proposal-title">
+          <span className={subject ? "proposal-kind" : "proposal-heading"}>
+            {requestKindLabel(request.kind)}
+          </span>
+          {subject &&
+            (subject.to ? (
+              <Link className="proposal-heading" to={subject.to}>
+                {subject.text}
+              </Link>
+            ) : (
+              <span className="proposal-heading">{subject.text}</span>
+            ))}
+        </div>
         <span className={`proposal-status proposal-status--${state}`}>
           {request.superseded ? "Superseded" : (STATE_LABELS[request.state] ?? request.state)}
         </span>
@@ -156,14 +171,6 @@ export default function RequestCard({
       <p className="proposal-source" data-testid="request-source">
         Asked by {requester.to ? <Link to={requester.to}>{requester.text}</Link> : requester.text}{" "}
         <When at={request.createdAt} />
-        {request.workItemId && (
-          <>
-            {" · on "}
-            <Link to={`${ROUTES.TASKBOARD}/${encodeURIComponent(request.workItemId)}`}>
-              #{request.workItemId}
-            </Link>
-          </>
-        )}
       </p>
 
       {editing && asked ? (

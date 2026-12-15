@@ -57,3 +57,41 @@ export function requesterOf(request: AiRequest): RequesterName {
       return { text: `External agent “${requester.grantName ?? "unknown"}”`, to: null };
   }
 }
+
+/** What a request is about, the most visible text of its card, and where to open it when it can. */
+export interface RequestSubject {
+  text: string;
+  to: string | null;
+}
+
+/**
+ * The subject of a request: the proposed title of a new work item, the name of a variable or
+ * template, or the work item's number and title (the number alone when its title could not be
+ * read). Null when it has none, or, with `itemKnown` (the work item's own Action tab), when only the item would be named.
+ */
+export function requestSubjectOf(request: AiRequest, itemKnown = false): RequestSubject | null {
+  const payload = request.payload as { title?: string; name?: string };
+  const details = (request.details ?? {}) as { templateName?: string | null };
+  switch (request.kind) {
+    case "createWorkItem":
+      if (payload.title) return { text: payload.title, to: null };
+      break;
+    case "globalVariable":
+      if (payload.name) return { text: payload.name, to: null };
+      break;
+    case "loopTemplate":
+      return { text: details.templateName || "Template since deleted", to: null };
+  }
+  return itemKnown ? null : workItemSubjectOf(request);
+}
+
+/** The work item a request concerns, as its number and title, linking to it. */
+function workItemSubjectOf(request: AiRequest): RequestSubject | null {
+  if (!request.workItemId) return null;
+  return {
+    text: request.workItemTitle
+      ? `#${request.workItemId} ${request.workItemTitle}`
+      : `#${request.workItemId}`,
+    to: `${ROUTES.TASKBOARD}/${encodeURIComponent(request.workItemId)}`,
+  };
+}
