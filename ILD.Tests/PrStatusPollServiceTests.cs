@@ -462,7 +462,8 @@ public class PrStatusPollServiceTests
     public async Task A_switch_to_Ask_after_the_first_read_stops_the_merge_and_puts_the_claim_back()
     {
         using var h = AutoMergeHarness(Green(), null, LoopOutputs.OnCiPassed);
-        h.WorkItems.Setup(m => m.IsMergeAllowedAsync("wi-1")).ReturnsAsync(false);
+        // The first read lets it claim; the read after the claim says Ask.
+        h.WorkItems.SetupSequence(m => m.IsMergeAllowedAsync("wi-1")).ReturnsAsync(true).ReturnsAsync(false);
 
         await h.Build().PollOnceAsync(TestContext.Current.CancellationToken);
 
@@ -482,7 +483,7 @@ public class PrStatusPollServiceTests
     {
         using var h = AutoMergeHarness(Green(), null);
         h.WorkItems.SetupSequence(m => m.IsMergeAllowedAsync("wi-1"))
-            .ThrowsAsync(new HttpRequestException("work item server down")).ReturnsAsync(true);
+            .ReturnsAsync(true).ThrowsAsync(new HttpRequestException("work item server down")).ReturnsAsync(true).ReturnsAsync(true);
         h.Remote.Setup(r => r.MergePullRequestAsync(It.IsAny<string>(), "7", "head-1")).ReturnsAsync(true);
 
         await h.Build().PollOnceAsync(TestContext.Current.CancellationToken);
@@ -499,7 +500,7 @@ public class PrStatusPollServiceTests
     {
         using var h = AutoMergeHarness(Green(), null);
         var logger = new Mock<Microsoft.Extensions.Logging.ILogger<PrStatusPollService>>();
-        h.WorkItems.Setup(m => m.IsMergeAllowedAsync("wi-1")).ThrowsAsync(new NullReferenceException("a bug"));
+        h.WorkItems.SetupSequence(m => m.IsMergeAllowedAsync("wi-1")).ReturnsAsync(true).ThrowsAsync(new NullReferenceException("a bug"));
 
         await new PrStatusPollService(h.Runs.Object, h.Remote.Object, h.Engine.Object, h.Notifier.Object, logger.Object,
             h.WorkItems.Object, h.EventLog.Object, h.Board.Object).PollOnceAsync(TestContext.Current.CancellationToken);
@@ -576,7 +577,8 @@ public class PrStatusPollServiceTests
         using var h = AutoMergeHarness(Green() with { HeadSha = "head-2" }, PrAutoMerge.IldFailed);
         h.Run.PrMergeAttemptHead = "head-1";
         h.Run.PrAutoMergeError = "refused";
-        h.WorkItems.Setup(m => m.IsMergeAllowedAsync("wi-1")).ReturnsAsync(false);
+        // The first read lets it claim; the read after the claim says Ask.
+        h.WorkItems.SetupSequence(m => m.IsMergeAllowedAsync("wi-1")).ReturnsAsync(true).ReturnsAsync(false);
         h.Remote.Setup(r => r.MergePullRequestAsync(It.IsAny<string>(), "7", "head-2")).ReturnsAsync(true);
 
         await h.Build().PollOnceAsync(TestContext.Current.CancellationToken);
@@ -696,12 +698,8 @@ public class PrStatusPollServiceTests
         switch (why)
         {
             case "permission is Ask":
-                // The tag alone is nothing: the permission decides.
-                h.WorkItems.Setup(m => m.GetWorkItemAsync("wi-1")).ReturnsAsync(new WorkItemView
-                {
-                    Id = "wi-1", Title = "T", Tags = new[] { "AutoMerge" },
-                    Permissions = new RemoteWorkItemPermissions { Merge = RemoteWorkItemPermissionState.Ask },
-                });
+                // The tag alone is nothing: the permission decides, and is read without loading the item.
+                h.WorkItems.Setup(m => m.IsMergeAllowedAsync("wi-1")).ReturnsAsync(false);
                 break;
             case "work item gone":
                 h.WorkItems.Setup(m => m.GetWorkItemAsync("wi-1")).ReturnsAsync((WorkItemView?)null);
@@ -719,7 +717,10 @@ public class PrStatusPollServiceTests
         h.Runs.Verify(s => s.TryRecordPrPollAsync(h.Run.Id, It.IsAny<Guid>(), It.Is<string?>(x => x != null), It.IsAny<string?>()), Times.Once);
 
         if (why == "permission is Ask")
+        {
+            h.WorkItems.Verify(m => m.GetWorkItemAsync(It.IsAny<string>()), Times.Never());
             return;
+        }
         // Nothing was attempted, so a later tick that can read the item still merges.
         h.WorkItems.Setup(m => m.GetWorkItemAsync("wi-1"))
             .ReturnsAsync(new WorkItemView { Id = "wi-1", Title = "T", Permissions = new RemoteWorkItemPermissions { Merge = RemoteWorkItemPermissionState.Allow } });

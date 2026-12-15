@@ -522,6 +522,19 @@ public sealed class IssueLinkTests : IDisposable
     }
 
     [Fact]
+    public async Task A_brief_list_is_only_each_requests_id_kind_work_item_and_time()
+    {
+        var id = await CreateAsync(Linked);
+        AnswerComments();
+        var request = await AskAsync(id, "text", run: _runId);
+
+        var listed = Assert.Single(Body(await Decisions().List(null, null, null, "pending", null, null, Ct, brief: true)).EnumerateArray());
+
+        Assert.Equal(["CreatedAt", "Id", "Kind", "WorkItemId"], listed.EnumerateObject().Select(p => p.Name).Order());
+        Assert.Equal(request.Id, listed.GetProperty("Id").GetGuid());
+    }
+
+    [Fact]
     public async Task Approving_a_comment_the_provider_refuses_is_a_conflict_with_the_reason_and_leaves_it_stale()
     {
         var id = await CreateAsync(Linked);

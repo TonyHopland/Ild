@@ -15,6 +15,9 @@ public interface IWorkItemServerClient
 {
     Task<RemoteWorkItem> CreateAsync(WorkItemServerOptions opts, RemoteCreateWorkItemRequest req, WorkItemActor actor, CancellationToken ct = default);
     Task<RemoteWorkItem?> GetAsync(WorkItemServerOptions opts, string id, CancellationToken ct = default);
+    /// <summary>The title and repository of each given item that exists, in one call; an id with no item is left out.</summary>
+    Task<IReadOnlyList<RemoteWorkItemBrief>> GetBriefsAsync(WorkItemServerOptions opts, IReadOnlyList<string> ids, CancellationToken ct = default);
+
     Task<IReadOnlyList<RemoteWorkItem>> ListAsync(WorkItemServerOptions opts, RemoteWorkItemStatus? status, IReadOnlyList<string>? tags, CancellationToken ct = default);
     Task<RemoteWorkItem?> UpdateAsync(WorkItemServerOptions opts, string id, RemoteUpdateWorkItemRequest req, WorkItemActor actor, CancellationToken ct = default);
     Task<bool> DeleteAsync(WorkItemServerOptions opts, string id, WorkItemActor actor, CancellationToken ct = default);
@@ -153,6 +156,15 @@ public sealed class WorkItemServerClient : IWorkItemServerClient
         if (resp.StatusCode == HttpStatusCode.NotFound) return null;
         EnsureSuccess(resp, msg);
         return await resp.Content.ReadFromJsonAsync<RemoteWorkItem>(JsonOpts, ct);
+    }
+
+    public async Task<IReadOnlyList<RemoteWorkItemBrief>> GetBriefsAsync(WorkItemServerOptions opts, IReadOnlyList<string> ids, CancellationToken ct = default)
+    {
+        if (ids.Count == 0) return [];
+        var msg = Build(opts, HttpMethod.Get, "/workitems/brief?ids=" + Uri.EscapeDataString(string.Join(',', ids)));
+        using var resp = await _http.SendAsync(msg, ct);
+        EnsureSuccess(resp, msg);
+        return (await resp.Content.ReadFromJsonAsync<List<RemoteWorkItemBrief>>(JsonOpts, ct))!;
     }
 
     public async Task<IReadOnlyList<RemoteWorkItem>> ListAsync(WorkItemServerOptions opts, RemoteWorkItemStatus? status, IReadOnlyList<string>? tags, CancellationToken ct = default)

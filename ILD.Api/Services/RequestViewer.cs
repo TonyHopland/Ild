@@ -35,7 +35,8 @@ public sealed class RequestViewer
         var chats = await _db.ChatSessions.AsNoTracking().Where(c => chatIds.Contains(c.Id)).ToDictionaryAsync(c => c.Id, c => c.UserId, ct);
         var grants = await _db.ExternalAgentGrants.AsNoTracking().Where(g => grantIds.Contains(g.Id)).ToDictionaryAsync(g => g.Id, g => g.Name, ct);
 
-        var repositories = await RepositoriesAsync(requests);
+        var briefs = await _workItems.GetBriefsAsync(WorkItemIdsOf(requests));
+        var templates = new TemplateReads(_templates);
         var views = new List<object>(requests.Count);
         foreach (var request in requests)
         {
@@ -45,45 +46,26 @@ public sealed class RequestViewer
                 RequesterKinds.Chat => new RequesterInfo(null, chats.GetValueOrDefault(request.RequesterId), null, chats.GetValueOrDefault(request.RequesterId) == reader && reader is not null),
                 _ => new RequesterInfo(null, null, grants.GetValueOrDefault(request.RequesterId), false),
             };
-            views.Add(RequestView.Of(request, requester, await DetailsAsync(request, ct), includeDocument,
-                request.WorkItemId is { } workItemId ? repositories.GetValueOrDefault(workItemId) : null));
+            var brief = request.WorkItemId is { } workItemId ? briefs.GetValueOrDefault(workItemId) : null;
+            views.Add(RequestView.Of(request, requester, await DetailsAsync(request, templates, briefs), includeDocument, brief?.RepositoryId, brief?.Title));
         }
         return views;
     }
 
-    /// <summary>The repository of each work item the requests concern; an item that cannot be read has none.</summary>
-    private async Task<Dictionary<string, Guid?>> RepositoriesAsync(IReadOnlyList<Request> requests)
-    {
-        var ids = requests.Select(r => r.WorkItemId).OfType<string>().Distinct().ToList();
-        var found = await Task.WhenAll(ids.Select(async id =>
-        {
-            try
-            {
-                return await _workItems.GetRepositoryIdAsync(id);
-            }
-            catch (HttpRequestException)
-            {
-                return null;
-            }
-        }));
-        return ids.Zip(found).ToDictionary(pair => pair.First, pair => pair.Second);
-    }
-
-    private async Task<object?> DetailsAsync(Request request, CancellationToken ct)
+    private async Task<object?> DetailsAsync(Request request, TemplateReads templates, IReadOnlyDictionary<string, WorkItemBrief> briefs)
         => request.Kind switch
         {
-            RequestKinds.LoopTemplate => await LoopTemplateDetailsAsync(request, ct),
-            RequestKinds.WorkItemEdit => await EditDetailsAsync(request),
+            RequestKinds.LoopTemplate => await LoopTemplateDetailsAsync(request, templates),
+            RequestKinds.WorkItemEdit => EditDetails(request, briefs),
             _ => null,
         };
 
-    private async Task<object> LoopTemplateDetailsAsync(Request request, CancellationToken ct)
+    private static async Task<object> LoopTemplateDetailsAsync(Request request, TemplateReads templates)
     {
         var payload = RequestPayloads.LoopTemplate.Read(request.Payload);
-        var template = await _templates.GetByIdAsync(payload.LoopTemplateId);
-        var latest = template is null ? null : (await _templates.GetLatestVersionAsync(template.Id))?.VersionNumber;
-        var baseVersion = template is null ? null : await _templates.GetVersionAsync(template.Id, payload.BaseVersion);
-        var baseGraph = baseVersion is null ? null : await _templates.GetTemplateGraphByVersionIdAsync(baseVersion.Id);
+        var template = await templates.TemplateAsync(payload.LoopTemplateId);
+        var latest = template is null ? null : await templates.LatestVersionNumberAsync(template.Id);
+        var baseGraph = template is null ? null : await templates.BaseGraphAsync(template.Id, payload.BaseVersion);
         var (appliedVersion, edited) = LoopTemplateOutcome.Parse(request.State == RequestStates.Approved ? request.Outcome : null);
         return new
         {
@@ -96,21 +78,53 @@ public sealed class RequestViewer
         };
     }
 
-    private async Task<object> EditDetailsAsync(Request request)
+    private static object EditDetails(Request request, IReadOnlyDictionary<string, WorkItemBrief> briefs)
     {
         var edit = RequestPayloads.WorkItemEdit.Read(request.Payload);
         var titles = new Dictionary<string, string?>();
-        foreach (var id in (edit.AddDependencies ?? []).Concat(edit.RemoveDependencies ?? []).Distinct())
-        {
-            try
-            {
-                titles[id] = (await _workItems.GetWorkItemAsync(id))?.Title;
-            }
-            catch (HttpRequestException)
-            {
-                titles[id] = null;
-            }
-        }
+        foreach (var id in DependencyIds(edit))
+            titles[id] = briefs.GetValueOrDefault(id)?.Title;
         return new { dependencyTitles = titles };
+    }
+
+    private static IEnumerable<string> DependencyIds(RequestPayloads.WorkItemEdit edit)
+        => (edit.AddDependencies ?? []).Concat(edit.RemoveDependencies ?? []).Distinct();
+
+    /// <summary>The ids of every work item the requests name: the one each concerns, and each dependency an edit adds or removes.</summary>
+    private static List<string> WorkItemIdsOf(IReadOnlyList<Request> requests)
+        => requests.Select(r => r.WorkItemId).OfType<string>()
+            .Concat(requests.Where(r => r.Kind == RequestKinds.WorkItemEdit).SelectMany(r => DependencyIds(RequestPayloads.WorkItemEdit.Read(r.Payload))))
+            .Distinct().ToList();
+
+    /// <summary>What a list of requests reads of loop templates, each read once however many requests ask for it.</summary>
+    private sealed class TemplateReads(ILoopTemplateStore store)
+    {
+        private readonly Dictionary<Guid, LoopTemplate?> _templates = [];
+        private readonly Dictionary<Guid, int?> _latest = [];
+        private readonly Dictionary<(Guid, int), TemplateGraph?> _graphs = [];
+
+        public async Task<LoopTemplate?> TemplateAsync(Guid id)
+        {
+            if (!_templates.TryGetValue(id, out var template))
+                _templates[id] = template = await store.GetByIdAsync(id);
+            return template;
+        }
+
+        public async Task<int?> LatestVersionNumberAsync(Guid templateId)
+        {
+            if (!_latest.TryGetValue(templateId, out var latest))
+                _latest[templateId] = latest = (await store.GetLatestVersionAsync(templateId))?.VersionNumber;
+            return latest;
+        }
+
+        public async Task<TemplateGraph?> BaseGraphAsync(Guid templateId, int version)
+        {
+            if (!_graphs.TryGetValue((templateId, version), out var graph))
+            {
+                var found = await store.GetVersionAsync(templateId, version);
+                _graphs[(templateId, version)] = graph = found is null ? null : await store.GetTemplateGraphByVersionIdAsync(found.Id);
+            }
+            return graph;
+        }
     }
 }

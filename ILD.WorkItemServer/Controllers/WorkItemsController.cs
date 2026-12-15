@@ -34,6 +34,11 @@ public sealed class WorkItemsController : ControllerBase
         return Ok(await _svc.PollAsync(ids, ct));
     }
 
+    /// <summary>The title and repository of each item in <c>ids</c> (comma-separated) that exists.</summary>
+    [HttpGet("brief")]
+    public async Task<ActionResult<IReadOnlyList<WorkItemBriefDto>>> Briefs([FromQuery] string? ids, CancellationToken ct)
+        => Ok(await _svc.GetBriefsAsync(ParseIdList(ids), ct));
+
     [HttpGet("{id}")]
     public async Task<ActionResult<WorkItemDto>> Get(string id, CancellationToken ct)
     {

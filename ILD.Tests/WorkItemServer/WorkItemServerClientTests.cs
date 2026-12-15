@@ -37,6 +37,20 @@ public sealed class WorkItemServerClientTests : IClassFixture<WorkItemServerClie
     }
 
     [Fact]
+    public async Task The_briefs_of_many_items_come_in_one_call_and_leave_out_an_id_with_no_item()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var first = await _client.CreateAsync(_opts, new RemoteCreateWorkItemRequest { Title = "brief one", RepositoryId = Guid.NewGuid() }, TestActors.Human, ct);
+        var second = await _client.CreateAsync(_opts, new RemoteCreateWorkItemRequest { Title = "brief two" }, TestActors.Human, ct);
+
+        var briefs = await _client.GetBriefsAsync(_opts, [first.Id, second.Id, "WI-none"], ct);
+
+        Assert.Equal(["brief one", "brief two"], briefs.OrderBy(b => b.Title).Select(b => b.Title));
+        Assert.Equal(first.RepositoryId, briefs.Single(b => b.Id == first.Id).RepositoryId);
+        Assert.Empty(await _client.GetBriefsAsync(_opts, [], ct));
+    }
+
+    [Fact]
     public async Task A_create_sent_again_with_its_idempotency_key_answers_the_item_the_first_one_made()
     {
         var ct = TestContext.Current.CancellationToken;

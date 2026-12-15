@@ -305,8 +305,19 @@ public class WorkItemManager : IWorkItemManager
         return remote == null ? null : await ViewOfAsync(opts, remote);
     }
 
-    public async Task<Guid?> GetRepositoryIdAsync(string workItemId)
-        => (await _server.GetAsync(await _options.ResolveForWorkItemAsync(workItemId), workItemId))?.RepositoryId;
+    public async Task<IReadOnlyDictionary<string, WorkItemBrief>> GetBriefsAsync(IReadOnlyCollection<string> ids)
+    {
+        if (ids.Count == 0) return new Dictionary<string, WorkItemBrief>();
+        try
+        {
+            var found = await _server.GetBriefsAsync(await _options.ResolveForWorkItemAsync(ids.First()), ids.ToList());
+            return found.ToDictionary(b => b.Id, b => new WorkItemBrief(b.Title, b.RepositoryId));
+        }
+        catch (HttpRequestException)
+        {
+            return new Dictionary<string, WorkItemBrief>();
+        }
+    }
 
     private async Task<WorkItemView> ViewOfAsync(WorkItemServerOptions opts, RemoteWorkItem remote)
     {
