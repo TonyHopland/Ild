@@ -18,6 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A Needs you page lists every request and every run waiting for you, with a count in the header and a browser notification for each new one.**
 - **An AI is told its permissions at the start of every turn, can read them with `get_permissions`, and is offered only the tools its permissions allow.**
 - **Merging by hand refuses a draft, red, conflicted or change-requested pull request and says why.**
+- **Edit a pull request's title and description before you approve opening it.**
 - **An AI can withdraw a request it made.**
 
 ### Changed

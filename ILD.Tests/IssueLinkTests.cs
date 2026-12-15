@@ -398,14 +398,14 @@ public sealed class IssueLinkTests : IDisposable
         public async Task<Request?> GetAsync(Guid id, CancellationToken ct)
         {
             var seen = await inner.GetAsync(id, ct);
-            await inner.ClaimApprovalAsync(id, rival, ct);
+            await inner.ClaimApprovalAsync(id, rival, null, ct);
             return seen;
         }
 
         public Task<RequestCreation> CreateAsync(Request request, CancellationToken ct) => inner.CreateAsync(request, ct);
         public Task<IReadOnlyList<Request>> ListAsync(RequestQuery query, CancellationToken ct) => inner.ListAsync(query, ct);
         public Task<IReadOnlyDictionary<string, int>> PendingCountsAsync(IReadOnlyCollection<string> workItemIds, CancellationToken ct) => inner.PendingCountsAsync(workItemIds, ct);
-        public Task<int> ClaimApprovalAsync(Guid id, string decidedBy, CancellationToken ct) => inner.ClaimApprovalAsync(id, decidedBy, ct);
+        public Task<int> ClaimApprovalAsync(Guid id, string decidedBy, string? approvedPayload, CancellationToken ct) => inner.ClaimApprovalAsync(id, decidedBy, approvedPayload, ct);
         public Task<int> RecordOutcomeAsync(Guid id, string? outcome, CancellationToken ct) => inner.RecordOutcomeAsync(id, outcome, ct);
         public Task<int> RevertToStaleAsync(Guid id, string? failureMessage, CancellationToken ct) => inner.RevertToStaleAsync(id, failureMessage, ct);
         public Task<int> MarkWriteUnansweredAsync(Guid id, DateTime at, CancellationToken ct) => inner.MarkWriteUnansweredAsync(id, at, ct);
@@ -510,14 +510,14 @@ public sealed class IssueLinkTests : IDisposable
         var pending = Assert.Single(Body(await controller.List(null, null, null, "pending", null, null, Ct)).EnumerateArray());
         Assert.Equal(_repositoryId, pending.GetProperty("repositoryId").GetGuid());
 
-        var approved = Body(await controller.Approve(request.Id, Ct));
+        var approved = Body(await controller.Approve(request.Id, null, Ct));
         Assert.Equal("ada", approved.GetProperty("decidedBy").GetProperty("name").GetString());
         Assert.Equal("https://github.com/o/tracker/issues/12#issuecomment-1", approved.GetProperty("outcome").GetString());
 
-        var again = Assert.IsType<Microsoft.AspNetCore.Mvc.ConflictObjectResult>(await controller.Approve(request.Id, Ct));
+        var again = Assert.IsType<Microsoft.AspNetCore.Mvc.ConflictObjectResult>(await controller.Approve(request.Id, null, Ct));
         Assert.Contains("already decided", Body(again).GetProperty("error").GetString());
         Assert.IsType<Microsoft.AspNetCore.Mvc.ConflictObjectResult>(await controller.Reject(request.Id, new ILD.Api.Contracts.RejectRequestRequest(), Ct));
-        Assert.IsType<Microsoft.AspNetCore.Mvc.NotFoundObjectResult>(await controller.Approve(Guid.NewGuid(), Ct));
+        Assert.IsType<Microsoft.AspNetCore.Mvc.NotFoundObjectResult>(await controller.Approve(Guid.NewGuid(), null, Ct));
         Assert.Equal(1, Posts);
     }
 
@@ -528,7 +528,7 @@ public sealed class IssueLinkTests : IDisposable
         AnswerComments(HttpStatusCode.Forbidden);
         var request = await AskAsync(id, "text", run: _runId);
 
-        var result = Assert.IsType<Microsoft.AspNetCore.Mvc.ConflictObjectResult>(await Decisions().Approve(request.Id, Ct));
+        var result = Assert.IsType<Microsoft.AspNetCore.Mvc.ConflictObjectResult>(await Decisions().Approve(request.Id, null, Ct));
 
         Assert.Contains("HTTP 403", Body(result).GetProperty("error").GetString());
         Assert.Equal("stale", Body(result).GetProperty("request").GetProperty("state").GetString());

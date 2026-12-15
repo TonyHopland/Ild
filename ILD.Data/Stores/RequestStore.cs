@@ -138,11 +138,12 @@ public sealed class RequestStore : IRequestStore
                 .Select(g => new { Id = g.Key, Count = g.Count() })
                 .ToDictionaryAsync(g => g.Id, g => g.Count, ct);
 
-    public Task<int> ClaimApprovalAsync(Guid id, string decidedBy, CancellationToken ct)
+    public Task<int> ClaimApprovalAsync(Guid id, string decidedBy, string? approvedPayload, CancellationToken ct)
         => _db.Requests
             .Where(r => r.Id == id && r.State == RequestStates.Pending)
             .ExecuteUpdateAsync(s => s
                 .SetProperty(r => r.State, RequestStates.Approved)
+                .SetProperty(r => r.ApprovedPayload, approvedPayload)
                 .SetProperty(r => r.DecidedByKind, DeciderKinds.Human)
                 .SetProperty(r => r.DecidedBy, decidedBy)
                 .SetProperty(r => r.DecidedAt, DateTime.UtcNow), ct);
@@ -157,6 +158,7 @@ public sealed class RequestStore : IRequestStore
             .Where(r => r.Id == id && r.State == RequestStates.Approved)
             .ExecuteUpdateAsync(s => s
                 .SetProperty(r => r.State, RequestStates.Stale)
+                .SetProperty(r => r.ApprovedPayload, (string?)null)
                 .SetProperty(r => r.DecidedByKind, (string?)null)
                 .SetProperty(r => r.DecidedBy, (string?)null)
                 .SetProperty(r => r.FailureMessage, Request.Fit(failureMessage, Request.MaxFailureLength))
@@ -194,6 +196,7 @@ public sealed class RequestStore : IRequestStore
                     .Where(r => r.Id == id && r.State == from)
                     .ExecuteUpdateAsync(s => s
                         .SetProperty(r => r.State, RequestStates.Pending)
+                        .SetProperty(r => r.ApprovedPayload, (string?)null)
                         .SetProperty(r => r.DecidedByKind, (string?)null)
                         .SetProperty(r => r.DecidedBy, (string?)null)
                         .SetProperty(r => r.DecidedAt, (DateTime?)null)
@@ -209,6 +212,7 @@ public sealed class RequestStore : IRequestStore
             .Where(r => r.Id == id && r.State == from)
             .ExecuteUpdateAsync(s => s
                 .SetProperty(r => r.State, RequestStates.Stale)
+                .SetProperty(r => r.ApprovedPayload, (string?)null)
                 .SetProperty(r => r.Reason, Request.SupersededReason)
                 .SetProperty(r => r.DecidedByKind, (string?)null)
                 .SetProperty(r => r.DecidedBy, (string?)null), ct);

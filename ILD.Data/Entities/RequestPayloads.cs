@@ -55,7 +55,14 @@ public static class RequestPayloads
 
     public sealed record OpenPr(Guid RunId, string Branch, string Target, string Title, string Body)
     {
+        /// <summary>Most a pull request's title may be: a work item title's limit, which the title came from.</summary>
+        public const int MaxTitleLength = 512;
+
+        /// <summary>Most a pull request's description may be: the forge's limit.</summary>
+        public const int MaxBodyLength = 65536;
+
         public string ToJson() => JsonSerializer.Serialize(this, Json);
+        public static OpenPr Read(string json) => JsonSerializer.Deserialize<OpenPr>(json, Json)!;
     }
 
     /// <summary>The answer to the question one visit (<paramref name="RunNodeId"/>) of the run's Human or PR node asks.</summary>

@@ -295,6 +295,117 @@ public sealed class RequestTests : IDisposable
     }
 
     [Fact]
+    public async Task An_edited_approval_keeps_what_was_asked_and_what_was_approved_and_the_run_gets_the_approved_text()
+    {
+        var parked = await ParkedOnTheAskAsync();
+        _manager.Setup(m => m.SubmitHumanFeedbackAnswerAsync(Item, parked.Run, parked.Visit, "OnSuccess", string.Empty, TestActors.Human)).ReturnsAsync(true);
+
+        var decision = await _service.ApproveAsync(parked.Asked.Id, TestActors.Human, new OpenPrEdit("  Better title ", "## Better body"), Ct);
+
+        Assert.Equal(RequestDecisionOutcome.Approved, decision.Outcome);
+        var stored = await StoredAsync(parked.Asked.Id);
+        Assert.Equal("t", RequestPayloads.OpenPr.Read(stored.Payload).Title);
+        Assert.Equal(("Better title", "## Better body"), (RequestPayloads.OpenPr.Read(stored.ApprovedPayload!).Title, RequestPayloads.OpenPr.Read(stored.ApprovedPayload!).Body));
+        var approved = await _service.ApprovedOpenPrAsync(Item, parked.Run, await PrNodeOfAsync(parked), Ct);
+        Assert.Equal(("b", "main", "Better title", "## Better body"), (approved!.Branch, approved.Target, approved.Title, approved.Body));
+    }
+
+    [Theory]
+    [InlineData("t", "d", "t", "d", false)]
+    [InlineData("New", null, "New", "d", true)]
+    [InlineData(null, "Other", "t", "Other", true)]
+    public async Task An_edit_keeps_what_it_leaves_out_and_records_only_what_differs(
+        string? title, string? description, string approvedTitle, string approvedBody, bool recorded)
+    {
+        var parked = await ParkedOnTheAskAsync();
+        _manager.Setup(m => m.SubmitHumanFeedbackAnswerAsync(Item, parked.Run, parked.Visit, "OnSuccess", string.Empty, TestActors.Human)).ReturnsAsync(true);
+
+        await _service.ApproveAsync(parked.Asked.Id, TestActors.Human, new OpenPrEdit(title, description), Ct);
+
+        Assert.Equal(recorded, (await StoredAsync(parked.Asked.Id)).ApprovedPayload is not null);
+        Assert.Equal((approvedTitle, approvedBody), await ApprovedTextAsync(parked));
+    }
+
+    private async Task<Guid> PrNodeOfAsync(ParkedAsk parked)
+        => (await _db.Context.LoopRunNodes.SingleAsync(v => v.Id == parked.Visit, Ct)).LoopNodeId;
+
+    private async Task<(string, string)> ApprovedTextAsync(ParkedAsk parked)
+        => await _service.ApprovedOpenPrAsync(Item, parked.Run, await PrNodeOfAsync(parked), Ct) is { } approved
+            ? (approved.Title, approved.Body)
+            : default;
+
+    [Theory]
+    [InlineData("", null)]
+    [InlineData(" \t", "body")]
+    [InlineData(null, "too long")]
+    public async Task An_unusable_edit_is_refused_and_leaves_the_request_pending(string? title, string? description)
+    {
+        var parked = await ParkedOnTheAskAsync();
+        var edit = description == "too long"
+            ? new OpenPrEdit(title, new string('x', RequestPayloads.OpenPr.MaxBodyLength + 1))
+            : new OpenPrEdit(title, description);
+
+        var decision = await _service.ApproveAsync(parked.Asked.Id, TestActors.Human, edit, Ct);
+
+        Assert.Equal(RequestDecisionOutcome.Invalid, decision.Outcome);
+        Assert.Equal(RequestStates.Pending, (await StoredAsync(parked.Asked.Id)).State);
+        _manager.Verify(m => m.SubmitHumanFeedbackAnswerAsync(It.IsAny<string>(), It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<WorkItemActor?>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task A_title_too_long_for_a_pull_request_is_refused()
+    {
+        var parked = await ParkedOnTheAskAsync();
+
+        var decision = await _service.ApproveAsync(parked.Asked.Id, TestActors.Human,
+            new OpenPrEdit(new string('x', RequestPayloads.OpenPr.MaxTitleLength + 1), null), Ct);
+
+        Assert.Equal(RequestDecisionOutcome.Invalid, decision.Outcome);
+    }
+
+    [Fact]
+    public async Task A_title_and_description_are_refused_for_any_other_kind_of_request()
+    {
+        var created = (await AskAsync(RequestKinds.IssueComment, new RequestPayloads.IssueComment("https://example.com/o/r/issues/1", "hi").ToJson())).Request!;
+
+        var decision = await _service.ApproveAsync(created.Id, TestActors.Human, new OpenPrEdit("Title", null), Ct);
+
+        Assert.Equal(RequestDecisionOutcome.Invalid, decision.Outcome);
+        Assert.Equal(RequestStates.Pending, (await StoredAsync(created.Id)).State);
+        _tracker.Verify(t => t.CommentAsync(It.IsAny<Guid?>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task An_edited_approval_that_could_not_be_delivered_drops_the_edit_with_the_claim()
+    {
+        var parked = await ParkedOnTheAskAsync();
+        _manager.Setup(m => m.SubmitHumanFeedbackAnswerAsync(Item, parked.Run, parked.Visit, "OnSuccess", string.Empty, It.IsAny<WorkItemActor?>()))
+            .ThrowsAsync(new HttpRequestException("down"));
+
+        var decision = await _service.ApproveAsync(parked.Asked.Id, TestActors.Human, new OpenPrEdit("Other", null), Ct);
+
+        Assert.Equal(RequestDecisionOutcome.StillPending, decision.Outcome);
+        Assert.Null((await StoredAsync(parked.Asked.Id)).ApprovedPayload);
+        Assert.Null(await _service.ApprovedOpenPrAsync(Item, parked.Run, await PrNodeOfAsync(parked), Ct));
+    }
+
+    [Fact]
+    public async Task An_approval_no_longer_holds_once_another_node_of_the_run_started_after_it_or_for_another_pr_node()
+    {
+        var parked = await ParkedOnTheAskAsync();
+        _manager.Setup(m => m.SubmitHumanFeedbackAnswerAsync(Item, parked.Run, parked.Visit, "OnSuccess", string.Empty, TestActors.Human)).ReturnsAsync(true);
+        await _service.ApproveAsync(parked.Asked.Id, TestActors.Human, Ct);
+        var prNode = await PrNodeOfAsync(parked);
+
+        Assert.NotNull(await _service.ApprovedOpenPrAsync(Item, parked.Run, prNode, Ct));
+        Assert.Null(await _service.ApprovedOpenPrAsync(Item, parked.Run, Guid.NewGuid(), Ct));
+
+        await MoveToAHumanNodeAsync(parked.Run);
+
+        Assert.Null(await _service.ApprovedOpenPrAsync(Item, parked.Run, prNode, Ct));
+    }
+
+    [Fact]
     public async Task Rejecting_an_open_pr_request_sends_the_run_down_on_rejected_with_the_reason_from_the_visit_it_asked_at()
     {
         var parked = await ParkedOnTheAskAsync();
@@ -643,7 +754,7 @@ public sealed class RequestTests : IDisposable
         var rejected = (await AskAsync(RequestKinds.IssueComment, "{}", RequesterKinds.Chat)).Request!;
         var approved = (await AskAsync(RequestKinds.IssueComment, "{}", RequesterKinds.Chat, workItem: "WI-2")).Request!;
         await _service.RejectAsync(rejected.Id, new string('r', 5000), TestActors.Human, Ct);
-        await _store.ClaimApprovalAsync(approved.Id, "tester", Ct);
+        await _store.ClaimApprovalAsync(approved.Id, "tester", null, Ct);
         await _store.RecordOutcomeAsync(approved.Id, new string('o', 5000), Ct);
 
         Assert.Equal(Request.MaxReasonLength, (await StoredAsync(rejected.Id)).Reason!.Length);
@@ -654,7 +765,7 @@ public sealed class RequestTests : IDisposable
     public async Task A_request_given_back_as_stale_because_the_requester_asked_again_keeps_no_decider()
     {
         var first = (await AskAsync(RequestKinds.Merge, "{}", RequesterKinds.Chat, Guid.Parse("11111111-1111-1111-1111-111111111111"))).Request!;
-        await _store.ClaimApprovalAsync(first.Id, "tester", Ct);
+        await _store.ClaimApprovalAsync(first.Id, "tester", null, Ct);
         await AskAsync(RequestKinds.Merge, "{}", RequesterKinds.Chat, first.RequesterId);
 
         await _store.RevertToPendingAsync(first.Id, "CI has not finished.", Ct);

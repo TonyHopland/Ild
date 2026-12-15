@@ -32,8 +32,11 @@ public interface IRequestStore
 
     Task<IReadOnlyDictionary<string, int>> PendingCountsAsync(IReadOnlyCollection<string> workItemIds, CancellationToken ct);
 
-    /// <summary>Pending to approved for the human, once: the rows written (0 when it was no longer pending).</summary>
-    Task<int> ClaimApprovalAsync(Guid id, string decidedBy, CancellationToken ct);
+    /// <summary>
+    /// Pending to approved for the human, once, keeping <paramref name="approvedPayload"/> as what they approved when they edited
+    /// it: the rows written (0 when it was no longer pending). Going back to pending or stale drops it.
+    /// </summary>
+    Task<int> ClaimApprovalAsync(Guid id, string decidedBy, string? approvedPayload, CancellationToken ct);
 
     /// <summary>Records what the approved request came to. The rows written.</summary>
     Task<int> RecordOutcomeAsync(Guid id, string? outcome, CancellationToken ct);

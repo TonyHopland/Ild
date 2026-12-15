@@ -114,11 +114,20 @@ public sealed class PRNodeExecutor : INodeExecutor
             yield break;
         }
 
+        // Once a person has approved opening the pull request, what they approved is what is sent: nothing is rendered or
+        // read from the work item again, whether the answer just arrived or the step runs again after a retry or a restart.
+        var approved = string.IsNullOrEmpty(ctx.Run.PrUrl) && sp.GetService<IRequestService>() is { } requestService
+            && await requestService.ApprovedOpenPrAsync(wi.Id, ctx.Run.Id, ctx.Node.Id, ctx.CancellationToken) is { } found
+            && found.Branch == branch && found.Target == target
+                ? found
+                : null;
+        var title = approved?.Title ?? wi.Title;
+
         // The description is rendered ahead of the push so that a person asked
         // to open the pull request sees what would be sent, and so that a
         // template that cannot be rendered fails before anything leaves.
-        var body = wi.Description ?? string.Empty;
-        if (string.IsNullOrEmpty(ctx.Run.PrUrl)
+        var body = approved?.Body ?? wi.Description ?? string.Empty;
+        if (approved is null && string.IsNullOrEmpty(ctx.Run.PrUrl)
             && !string.IsNullOrEmpty(cfg.PrDescriptionTemplate) && rendering is not null)
         {
             try { body = await rendering.RenderAsync(cfg.PrDescriptionTemplate, ctx.Run.Id, wi, ctx.Run.PreviousNodeOutput); }
@@ -134,12 +143,14 @@ public sealed class PRNodeExecutor : INodeExecutor
         if (!answeredOpenPrAsk)
             yield return new NodeOutcome.NodeStarting(renderedPrompt);
 
-        if (!answeredOpenPrAsk && OpenPrAsk.Applies(ctx.Run, wi))
+        // A yes with no approval that still holds behind it (an answer given to the run without its request) asks again
+        // rather than sending text nobody approved.
+        if (approved is null && OpenPrAsk.Applies(ctx.Run, wi))
         {
-            var preview = new OpenPrPreview(branch, target, wi.Title, body);
+            var preview = new OpenPrPreview(branch, target, title, body);
             await sp.GetRequiredService<IRequestService>().CreateAsync(new NewRequest(
                 RequestKinds.OpenPr, wi.Id, $"{RequestKinds.OpenPr}:{wi.Id}",
-                new RequestPayloads.OpenPr(ctx.Run.Id, branch, target, wi.Title, body).ToJson(), null,
+                new RequestPayloads.OpenPr(ctx.Run.Id, branch, target, title, body).ToJson(), null,
                 RequesterKinds.Run, ctx.Run.Id, $"{ctx.Node.Label} (run {ctx.Run.Id})",
                 RunNodeId: await sp.GetRequiredService<ILoopRunStore>().GetRunningNodeIdAsync(ctx.Run.Id)), ctx.CancellationToken);
 
@@ -165,7 +176,7 @@ public sealed class PRNodeExecutor : INodeExecutor
             {
                 var dirty = await repoManager.HasUncommittedChangesAsync(ctx.Run.WorktreePath);
                 if (dirty
-                    && !await repoManager.CommitAsync(ctx.Run.WorktreePath, wi.Title))
+                    && !await repoManager.CommitAsync(ctx.Run.WorktreePath, title))
                 {
                     prepError = "Failed to commit uncommitted changes";
                 }
@@ -268,7 +279,7 @@ public sealed class PRNodeExecutor : INodeExecutor
                 var transient = false;
                 try
                 {
-                    prResult = await remote.CreatePullRequestAsync(repo.CloneUrl, branch, target, wi.Title, body);
+                    prResult = await remote.CreatePullRequestAsync(repo.CloneUrl, branch, target, title, body);
                     if (!string.IsNullOrEmpty(prResult.Error))
                         transient = RemoteFailureClassifier.IsTransient(prResult.Error);
                 }

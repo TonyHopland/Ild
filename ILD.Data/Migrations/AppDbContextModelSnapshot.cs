@@ -1834,6 +1834,9 @@ namespace ILD.Data.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid");
 
+                    b.Property<string>("ApprovedPayload")
+                        .HasColumnType("text");
+
                     b.Property<int?>("ChatReplySequence")
                         .HasColumnType("integer");
 
