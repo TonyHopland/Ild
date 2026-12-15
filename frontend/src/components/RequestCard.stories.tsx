@@ -103,6 +103,41 @@ export const OpenPullRequest: Story = {
   },
 };
 
+/** The title and description being edited before the approve; the fields stay within the card. */
+export const OpenPullRequestEditing: Story = {
+  args: OpenPullRequest.args,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(canvas.getByRole("button", { name: "Edit" }));
+    const title = canvas.getByLabelText("Title");
+    await userEvent.clear(title);
+    await userEvent.type(title, "Add x, with tests");
+    await userEvent.click(canvas.getByRole("tab", { name: "Preview" }));
+    await expect(canvas.getByText("x").tagName).toBe("STRONG");
+    const card = canvas.getByTestId("request-card").getBoundingClientRect();
+    for (const field of [title, canvas.getByTestId("open-pr-edit-preview")])
+      await expect(field.getBoundingClientRect().right).toBeLessThanOrEqual(card.right);
+  },
+};
+
+export const OpenPullRequestApprovedWithEdits: Story = {
+  args: {
+    request: makeRequest({
+      kind: "openPr",
+      state: "approved",
+      decidedBy: { kind: "human", name: "ada" },
+      decidedAt: "2026-09-26T11:00:00Z",
+      payload: { branch: "feature/x", target: "main", title: "Add x", body: "Adds the **x**." },
+      approvedPayload: {
+        branch: "feature/x",
+        target: "main",
+        title: "Add x, with tests",
+        body: "Adds the **x** and its tests.",
+      },
+    }),
+  },
+};
+
 export const CreateWorkItem: Story = {
   args: {
     request: makeRequest({

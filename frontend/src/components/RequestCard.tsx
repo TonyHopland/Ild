@@ -5,8 +5,9 @@ import { formatRelativeTime } from "../utils/relativeTime";
 import { ROUTES } from "../utils/constants";
 import { requesterOf, requestKindLabel } from "../utils/requests";
 import RequestDecision from "./RequestDecision";
-import { slotOf, type RepositoryLookup } from "./RequestContent";
-import type { AiRequest } from "../types";
+import { openPrPayloadOf, slotOf, type RepositoryLookup } from "./RequestContent";
+import OpenPrEditForm from "./OpenPrEditForm";
+import type { AiRequest, OpenPrEdit } from "../types";
 import "./RequestCard.css";
 
 interface RequestCardProps {
@@ -110,6 +111,20 @@ export default function RequestCard({
   const requester = requesterOf(request);
   // Why the last decision was refused; a request that went stale says so itself, one still pending needs this.
   const [refusal, setRefusal] = useState<string | null>(null);
+  // What the person is making of a pull request they are asked to open, for this request only; a refresh of the
+  // same request keeps it.
+  const [openPrDraft, setOpenPrDraft] = useState<(OpenPrEdit & { requestId: string }) | null>(null);
+  const asked = request.kind === "openPr" ? openPrPayloadOf(request) : null;
+  const editing =
+    asked !== null &&
+    request.state === "pending" &&
+    decidable &&
+    openPrDraft?.requestId === request.id
+      ? openPrDraft
+      : null;
+  const edited =
+    editing !== null &&
+    (editing.title !== (asked?.title ?? "") || editing.description !== (asked?.body ?? ""));
 
   // Once each time a link starts pointing at this card, not on every render.
   const cardRef = useRef<HTMLDivElement>(null);
@@ -151,7 +166,16 @@ export default function RequestCard({
         )}
       </p>
 
-      {slot.content}
+      {editing && asked ? (
+        <OpenPrEditForm
+          branch={asked.branch ?? ""}
+          target={asked.target ?? ""}
+          draft={editing}
+          onChange={(draft) => setOpenPrDraft({ ...draft, requestId: request.id })}
+        />
+      ) : (
+        slot.content
+      )}
 
       <FinalState request={request} outcome={slot.outcome} />
       {state === "pending" && refusal && (
@@ -162,10 +186,45 @@ export default function RequestCard({
 
       <RequestDecision
         pending={request.state === "pending" && decidable}
-        approve={() => requestService.approve(request.id)}
+        approve={() =>
+          edited && editing
+            ? requestService.approve(request.id, {
+                title: editing.title,
+                description: editing.description,
+              })
+            : requestService.approve(request.id)
+        }
         reject={(reason) => requestService.reject(request.id, reason)}
         approveLabel={slot.approveLabel}
-        extraActions={slot.extraActions}
+        extraActions={
+          asked ? (
+            editing ? (
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={() => setOpenPrDraft(null)}
+              >
+                Discard edits
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={() =>
+                  setOpenPrDraft({
+                    requestId: request.id,
+                    title: asked.title ?? "",
+                    description: asked.body ?? "",
+                  })
+                }
+              >
+                Edit
+              </button>
+            )
+          ) : (
+            slot.extraActions
+          )
+        }
         onSettled={(reason, decided, stillPending) => {
           setRefusal(reason);
           onSettled?.(reason, decided, stillPending);

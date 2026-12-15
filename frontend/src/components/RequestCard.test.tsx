@@ -544,3 +544,138 @@ describe("a request to create a work item among cards that were handed the repos
     expect(read).not.toHaveBeenCalled();
   });
 });
+
+describe("a request to open a pull request", () => {
+  const openPr = (overrides: Partial<AiRequest> = {}) =>
+    makeRequest({
+      kind: "openPr",
+      payload: {
+        branch: "feature/x",
+        target: "main",
+        title: "Add x",
+        body: "Adds the **x**.",
+      },
+      ...overrides,
+    });
+
+  function renderWith(request: AiRequest) {
+    const view = render(
+      <MemoryRouter>
+        <RequestCard request={request} />
+      </MemoryRouter>,
+    );
+    return (next: AiRequest) =>
+      view.rerender(
+        <MemoryRouter>
+          <RequestCard request={next} />
+        </MemoryRouter>,
+      );
+  }
+
+  test("approving without editing is one click and sends no title or description", async () => {
+    const approve = vi.spyOn(requestService, "approve").mockResolvedValue(openPr());
+    renderWith(openPr());
+
+    expect(buttons()).toEqual(["Approve", "Reject", "Edit"]);
+    fireEvent.click(within(card()).getByRole("button", { name: "Approve" }));
+
+    await waitFor(() => expect(approve).toHaveBeenCalledWith("r-1"));
+  });
+
+  test("edits the title and description, previews the markdown, and keeps branch and target read-only", () => {
+    renderWith(openPr());
+
+    fireEvent.click(within(card()).getByRole("button", { name: "Edit" }));
+    const title = within(card()).getByLabelText("Title") as HTMLInputElement;
+    const description = within(card()).getByLabelText("Description") as HTMLTextAreaElement;
+    expect([title.value, description.value]).toEqual(["Add x", "Adds the **x**."]);
+    expect(within(card()).getByText("feature/x").tagName).toBe("CODE");
+    expect(within(card()).getAllByRole("textbox")).toHaveLength(2);
+
+    fireEvent.change(description, { target: { value: "## Why\n\nBecause." } });
+    fireEvent.click(within(card()).getByRole("tab", { name: "Preview" }));
+
+    expect(
+      within(screen.getByTestId("open-pr-edit-preview")).getByRole("heading", { name: "Why" }),
+    ).toBeTruthy();
+    fireEvent.click(within(card()).getByRole("tab", { name: "Write" }));
+    expect((within(card()).getByLabelText("Description") as HTMLTextAreaElement).value).toBe(
+      "## Why\n\nBecause.",
+    );
+  });
+
+  test("keeps what is typed when the page gets an update of the same request, and approves with it", async () => {
+    const approve = vi.spyOn(requestService, "approve").mockResolvedValue(openPr());
+    const rerender = renderWith(openPr());
+    fireEvent.click(within(card()).getByRole("button", { name: "Edit" }));
+    fireEvent.change(within(card()).getByLabelText("Title"), { target: { value: "Better title" } });
+    fireEvent.change(within(card()).getByLabelText("Description"), {
+      target: { value: "Better body" },
+    });
+
+    rerender(openPr({ details: { refreshed: true } }));
+
+    expect((within(card()).getByLabelText("Title") as HTMLInputElement).value).toBe("Better title");
+    fireEvent.click(within(card()).getByRole("button", { name: "Approve" }));
+    await waitFor(() =>
+      expect(approve).toHaveBeenCalledWith("r-1", {
+        title: "Better title",
+        description: "Better body",
+      }),
+    );
+  });
+
+  test("an edit put back as it was approves as asked, and Discard edits drops the edit", async () => {
+    const approve = vi.spyOn(requestService, "approve").mockResolvedValue(openPr());
+    renderWith(openPr());
+    fireEvent.click(within(card()).getByRole("button", { name: "Edit" }));
+    fireEvent.change(within(card()).getByLabelText("Title"), { target: { value: "Other" } });
+    fireEvent.click(within(card()).getByRole("button", { name: "Discard edits" }));
+
+    expect(within(card()).queryByTestId("open-pr-edit")).toBeNull();
+    expect(within(card()).getByText("Add x")).toBeTruthy();
+    fireEvent.click(within(card()).getByRole("button", { name: "Edit" }));
+    expect((within(card()).getByLabelText("Title") as HTMLInputElement).value).toBe("Add x");
+    fireEvent.click(within(card()).getByRole("button", { name: "Approve" }));
+
+    await waitFor(() => expect(approve).toHaveBeenCalledWith("r-1"));
+  });
+
+  test("an edit for one request is not shown on another", () => {
+    const rerender = renderWith(openPr());
+    fireEvent.click(within(card()).getByRole("button", { name: "Edit" }));
+    fireEvent.change(within(card()).getByLabelText("Title"), { target: { value: "Mine" } });
+
+    rerender(openPr({ id: "r-2" }));
+
+    expect(within(card()).queryByTestId("open-pr-edit")).toBeNull();
+  });
+
+  test("once approved with edits it shows what was asked and what was approved", () => {
+    renderWith(
+      openPr({
+        state: "approved",
+        decidedBy: { kind: "human", name: "ada" },
+        decidedAt: "2026-09-26T11:00:00Z",
+        approvedPayload: {
+          branch: "feature/x",
+          target: "main",
+          title: "Better title",
+          body: "Better body",
+        },
+      }),
+    );
+
+    expect(within(card()).getByText("Add x")).toBeTruthy();
+    const approvedAs = screen.getByTestId("open-pr-approved-as");
+    expect(within(approvedAs).getByText("Better title")).toBeTruthy();
+    expect(within(approvedAs).getByText("Better body")).toBeTruthy();
+    expect(buttons()).toEqual([]);
+  });
+
+  test("once approved as asked it shows no second text", () => {
+    renderWith(openPr({ state: "approved", decidedBy: { kind: "human", name: "ada" } }));
+
+    expect(screen.queryByTestId("open-pr-approved-as")).toBeNull();
+  });
+});
