@@ -1,4 +1,10 @@
-import { LoopRun, LoopRunStatus, WorkItem, WorkItemStatus } from "../../types";
+import {
+  LoopRun,
+  LoopRunStatus,
+  WorkItem,
+  WorkItemPermissionState,
+  WorkItemStatus,
+} from "../../types";
 
 // Whether the footer offers to start a Ready item early, and whether a pull
 // request asks to be merged by hand. Plain rules the modal and the action
@@ -29,6 +35,36 @@ export function startOfferOf(
 ): "anyway" | "now" | null {
   if (repositoryHoldOf(workItem)) return "anyway";
   return workItem.status === WorkItemStatus.Ready && schedulerPaused === true ? "now" : null;
+}
+
+/**
+ * An earlier version of ILD turned on the provider's own auto-merge for the
+ * pull request and ILD has not yet cancelled it, so the provider may merge it
+ * whatever Merge is set to.
+ */
+export function providerMayStillMerge(run: Pick<LoopRun, "prAutoMerge">): boolean {
+  return (
+    run.prAutoMerge === "Native" ||
+    run.prAutoMerge === "IldPendingUnconfirmed" ||
+    run.prAutoMerge === "Disarming"
+  );
+}
+
+/**
+ * Why ILD has not merged a pull request whose Merge permission is Allow, while
+ * the run waits on it and ILD has not yet tried: no CI, CI not green, a block
+ * at the provider. Null when nothing stands in the way, or ILD is not the one
+ * to merge it.
+ */
+export function waitsToMerge(
+  run: Pick<LoopRun, "status" | "prAutoMerge" | "prSnapshot" | "prMergeRefusal">,
+  merge: WorkItemPermissionState,
+): string | null {
+  if (merge !== "allow" || run.status !== LoopRunStatus.WaitingHuman) return null;
+  if (run.prSnapshot?.state !== "open" || run.prSnapshot.merged) return null;
+  if (run.prAutoMerge && run.prAutoMerge !== "IldPending" && run.prAutoMerge !== "Disarmed")
+    return null;
+  return run.prMergeRefusal ?? null;
 }
 
 /**

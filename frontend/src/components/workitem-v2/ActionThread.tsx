@@ -11,7 +11,12 @@ import BackgroundTasks from "../NodeTimeline/BackgroundTasks";
 import HaltSteerControls from "./HaltSteerControls";
 import { CheckRunCard, useRunChecks } from "./RunChecks";
 import Icon from "../Icon";
-import { OPEN_PR_AWAITING_APPROVAL, asksForManualMerge } from "./offers";
+import {
+  OPEN_PR_AWAITING_APPROVAL,
+  asksForManualMerge,
+  providerMayStillMerge,
+  waitsToMerge,
+} from "./offers";
 import { MergeConfirm } from "../FeedbackActions";
 import { DEFAULT_WORK_ITEM_PERMISSIONS, permissionStateLabel } from "../../utils/permissions";
 import { FeedbackBanner, PrView, QueuedPrWrites, feedbackFor } from "./panels";
@@ -181,6 +186,7 @@ function PrDetails({
     workItem.permissions ??
     detail.repositories.find((r) => r.id === workItem.repositoryId)?.defaultWorkItemPermissions ??
     DEFAULT_WORK_ITEM_PERMISSIONS;
+  const waitingOn = run ? waitsToMerge(run, permissions.merge) : null;
   if (!hasPrDetails(workItem, detail, runId)) return null;
   return (
     <section ref={panelRef} className="wiv2-pr-details">
@@ -212,17 +218,18 @@ function PrDetails({
           {" · "}
           Merge: <strong>{permissionStateLabel(permissions.merge)}</strong>
         </p>
-        {run?.prAutoMerge === "Disarmed" && (
-          <p>Auto-merge was cancelled when Merge was set to Ask.</p>
-        )}
-        {run?.prAutoMerge === "Native" && run.prAutoMergeError && (
+        {run && providerMayStillMerge(run) && (
           <div className="wiv2-pr-details-automerge-failed" role="alert">
             <p>
-              Merge is now Ask, but the provider's auto-merge could not be cancelled:{" "}
-              {run.prAutoMergeError} Cancel it at the provider.
+              An earlier version of ILD turned on the provider's auto-merge for this pull request,
+              so the provider may merge it whatever Merge is set to.{" "}
+              {run.prAutoMergeError
+                ? "ILD could not cancel it: please cancel it at the provider."
+                : "ILD is cancelling it."}
             </p>
           </div>
         )}
+        {waitingOn && <p>ILD has not merged it: {waitingOn}</p>}
         {autoMergeFailed && (
           <div className="wiv2-pr-details-automerge-failed" role="alert">
             <p>Merge was Allow, but ILD could not merge: {run?.prAutoMergeError}</p>

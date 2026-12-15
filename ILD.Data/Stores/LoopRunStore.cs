@@ -69,9 +69,9 @@ public class LoopRunStore : ILoopRunStore
             .ThenByDescending(r => r.Id)
             .ToListAsync();
 
-    public async Task<IReadOnlyList<LoopRun>> GetWithPrAutoMergeAsync(string workItemId, IReadOnlyCollection<PrAutoMerge> states)
+    public async Task<IReadOnlyList<LoopRun>> GetWithPrAutoMergeAsync(IReadOnlyCollection<PrAutoMerge> states)
         => await _db.LoopRuns.AsNoTracking()
-            .Where(r => r.WorkItemId == workItemId && r.PrUrl != null && r.PrAutoMerge != null && states.Contains(r.PrAutoMerge.Value))
+            .Where(r => r.PrUrl != null && r.PrAutoMerge != null && states.Contains(r.PrAutoMerge.Value))
             .ToListAsync();
 
     public async Task<IReadOnlyList<LoopRun>> GetAllByWorkItemsAsync(IReadOnlyCollection<string> workItemIds)
@@ -648,7 +648,7 @@ public class LoopRunStore : ILoopRunStore
         return rows > 0;
     }
 
-    public async Task<bool> TrySetPrAutoMergeAsync(Guid runId, PrAutoMerge? expected, PrAutoMerge next, string? error = null)
+    public async Task<bool> TrySetPrAutoMergeAsync(Guid runId, PrAutoMerge? expected, PrAutoMerge? next, string? error = null)
     {
         error = error is null ? null : AppDbContext.WithoutNul(error);
         if (error is { Length: > 1024 })

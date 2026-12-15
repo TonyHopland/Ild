@@ -73,6 +73,17 @@ public class RemoteMergeExpectedHeadTests
     }
 
     [Fact]
+    public async Task GitHub_reports_a_refusal_that_requires_the_merge_queue_as_such()
+    {
+        using var db = new TestDb();
+        var handler = Answering(
+            """{"message":"Repository rule violations found\n\nChanges must be made through the merge queue"}""", HttpStatusCode.MethodNotAllowed);
+        var service = Service(db, "GitHub", "https://github.com", handler);
+
+        await Assert.ThrowsAsync<RemoteMergeQueueRequiredException>(() => service.MergePullRequestAsync(GitHubRepo, "7", "abc"));
+    }
+
+    [Fact]
     public async Task Forgejo_sends_the_expected_commit_as_head_commit_id_and_nothing_when_none_is_given()
     {
         using var db = new TestDb();

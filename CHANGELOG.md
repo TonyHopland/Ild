@@ -23,6 +23,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **With Merge on Allow, ILD merges the pull request itself and never turns on the provider's auto-merge; nothing merges while ILD is down.** The pull request details say why it has not merged yet, such as no CI or a required review.
 - **A work item's Open PR permission set to Ask stops the run before it opens the pull request, so the `Develop` loop no longer needs a `HIL` step.**
 
 ### Fixed
@@ -30,13 +31,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A timeout reaching the WorkItem server while you approve a request of any kind leaves it pending so you can decide again, instead of marking it stale.**
 - **Rejecting a leftover request to open a pull request no longer answers a different question the run is waiting on.**
 - **Needs you no longer shows an old refusal after a later decision went through, and still lists a run waiting for a person while a merge request for its item is pending.**
-- **Switching Merge to Ask while a pull request is being pushed stops auto-merge from being armed, and a failed save in an item's Permissions panel keeps its message.**
-- **Switching Merge to Ask while ILD is turning on auto-merge ends with auto-merge off, or asks you once to turn it off at the provider.**
+- **A failed save in an item's Permissions panel keeps its message.**
 - **A permission change in a chat is no longer lost when you change another chat's while both are saving, and a failed save shows the saved value and its message, also after you opened another chat on the Chat page.**
 - **Approving a create request again after a timeout no longer creates a second work item.**
 - **An edit request is no longer counted as applied because someone else made the same change.**
-- **Switching Merge to Ask cancels auto-merge on every pull request of the item, also one whose run has ended, and saving a permission again finishes a save that timed out.**
-- **Auto-merge that the provider turned on while you switched Merge to Ask is turned off again, also when the provider did not answer, and Allow, Ask, Allow in quick succession ends armed.**
 - **Approving a create request while the linked issue's provider is down keeps it pending, and approving again after a timeout finishes it with its dependencies.**
 - **Switching Comment on PR to Allow sends only the comments that switch held, not those an AI had to ask you about anyway.**
 - **A run whose Open PR asks always has a request for you to approve, however many requests its item has waiting.**
@@ -53,8 +51,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Edit is no longer a work item setting, and a run can be set to ask before it creates follow-up work items.**
 - **Manage runs joins control, answer and acting for chats, schedules and grants, and takes the strictest of the three old values.**
 - **A chat or grant that could change global variables or loop templates directly now asks you every time.**
-- **An existing chat, schedule or grant with scope selected or all asks before it edits a work item; set its Edit to Allow to let it edit those items at once.**
+- **Upgrading from a release, an existing chat, schedule or grant with scope selected or all asks before it edits a work item; set its Edit to Allow to let it edit those items at once.**
 - **Update the WorkItem Server before ILD: an older one ignores the key that keeps a create request approved twice from making two work items.**
+- **Auto-merge an earlier version turned on at the provider is cancelled once, and you are told if the provider keeps refusing.**
 - **Going back to an earlier version is not supported once items hold the new permissions block.**
 - **An old Control grant or chat now asks before it merges unless the work item's Merge is Allow, and the `AutoMerge` and `HIL` tags grant nothing on new items.**
 - **An unmodified `Develop` loop is updated to the one that no longer asks twice; if you changed yours, delete its "HIL?" and "Approve PR" steps yourself, or a work item with Open PR set to Ask is asked twice.**

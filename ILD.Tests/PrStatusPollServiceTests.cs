@@ -50,7 +50,6 @@ public class PrStatusPollServiceTests
         public Mock<IWorkItemManager> WorkItems { get; } = new();
         public Mock<IEventLogService> EventLog { get; } = new();
         public Mock<IWorkItemNotifier> Board { get; } = new();
-        public MergePermissionReads MergeReads { get; } = new();
 
         public Harness(RemotePrSnapshot snapshot, string? baseline, params LoopNodeEdge[] edges)
         {
@@ -88,7 +87,7 @@ public class PrStatusPollServiceTests
 
         public PrStatusPollService Build() => new(
             Runs.Object, Remote.Object, Engine.Object, Notifier.Object,
-            NullLogger<PrStatusPollService>.Instance, WorkItems.Object, EventLog.Object, Board.Object, mergeReads: MergeReads);
+            NullLogger<PrStatusPollService>.Instance, WorkItems.Object, EventLog.Object, Board.Object);
 
         public void Dispose() => Db.Dispose();
     }
@@ -373,7 +372,7 @@ public class PrStatusPollServiceTests
         h.Engine.Verify(e => e.SignalNodeResultAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<NodeSignal>(), It.IsAny<bool>()), Times.Never);
     }
 
-    // ── AutoMerge fallback ────────────────────────────────────────────────
+    // ── ILD merges on Allow ───────────────────────────────────────────────
 
     private const string RepoUrl = "https://github.com/team/repo";
 
@@ -391,8 +390,8 @@ public class PrStatusPollServiceTests
     /// a write lands only when the run still holds what the caller expected.
     /// </summary>
     private static void ClaimsAgainst(Mock<ILoopRunStore> runs, LoopRun run)
-        => runs.Setup(s => s.TrySetPrAutoMergeAsync(run.Id, It.IsAny<PrAutoMerge?>(), It.IsAny<PrAutoMerge>(), It.IsAny<string?>()))
-            .ReturnsAsync((Guid _, PrAutoMerge? expected, PrAutoMerge next, string? error) =>
+        => runs.Setup(s => s.TrySetPrAutoMergeAsync(run.Id, It.IsAny<PrAutoMerge?>(), It.IsAny<PrAutoMerge?>(), It.IsAny<string?>()))
+            .ReturnsAsync((Guid _, PrAutoMerge? expected, PrAutoMerge? next, string? error) =>
             {
                 if (run.PrAutoMerge != expected)
                     return false;
@@ -423,12 +422,12 @@ public class PrStatusPollServiceTests
         => h.Remote.Verify(r => r.MergePullRequestAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string?>()), times);
 
     [Fact]
-    public async Task AutoMerge_fallback_merges_on_the_first_green_tick_before_any_edge_and_on_merged_fires_next_tick()
+    public async Task Merge_on_Allow_merges_once_on_the_first_green_tick_before_any_edge_and_on_merged_fires_next_tick()
     {
         // on_ci_passed and on_approved are wired and both go true on the very
         // tick the merge becomes possible: neither may take the run off the PR
         // node before ILD has merged.
-        using var h = AutoMergeHarness(Green(approved: true), PrAutoMerge.IldPending,
+        using var h = AutoMergeHarness(Green(approved: true), null,
             LoopOutputs.OnCiPassed, LoopOutputs.OnApproved, LoopOutputs.OnMerged);
         h.Remote.Setup(r => r.MergePullRequestAsync(It.IsAny<string>(), "7", It.IsAny<string?>())).ReturnsAsync(true);
         h.Remote.Setup(r => r.DeleteBranchAsync(It.IsAny<string>(), It.IsAny<string>())).ReturnsAsync(true);
@@ -444,6 +443,9 @@ public class PrStatusPollServiceTests
             It.IsAny<Guid?>(), It.IsAny<Guid?>(), It.IsAny<string?>()), Times.Once);
         // The same branch the manual merge would delete.
         h.Remote.Verify(r => r.DeleteBranchAsync(It.IsAny<string>(), "ild/wi-1-feature"), Times.Once);
+        // Read, merged and tidied up: nothing else was asked of the provider, its own auto-merge least of all.
+        h.Remote.Verify(r => r.GetPullRequestSnapshotAsync(It.IsAny<string>(), "7"), Times.Once);
+        h.Remote.VerifyNoOtherCalls();
 
         h.Returns(MergedByHand());
         await h.Build().PollOnceAsync(TestContext.Current.CancellationToken);
@@ -455,99 +457,79 @@ public class PrStatusPollServiceTests
     }
 
     [Fact]
-    public async Task An_open_pull_request_with_Merge_on_Allow_and_no_arming_state_is_armed_by_the_poll()
+    public async Task A_switch_to_Ask_after_the_first_read_stops_the_merge_and_puts_the_claim_back()
     {
         using var h = AutoMergeHarness(Green(), null, LoopOutputs.OnCiPassed);
-        ClaimsAgainst(h.Runs, h.Run);
-        h.Remote.Setup(r => r.EnablePullRequestAutoMergeAsync(It.IsAny<string>(), It.IsAny<string>())).ReturnsAsync(true);
-
-        await h.Build().PollOnceAsync(TestContext.Current.CancellationToken);
-
-        Assert.Equal(PrAutoMerge.Native, h.Run.PrAutoMerge);
-        h.Remote.Verify(r => r.EnablePullRequestAutoMergeAsync(It.IsAny<string>(), It.IsAny<string>()), Times.Once);
-        VerifyMergeCalls(h, Times.Never());
-    }
-
-    [Fact]
-    public async Task An_open_pull_request_with_Merge_on_Ask_and_no_arming_state_stays_unarmed()
-    {
-        using var h = AutoMergeHarness(Green(), null, LoopOutputs.OnCiPassed);
-        ClaimsAgainst(h.Runs, h.Run);
         h.WorkItems.Setup(m => m.IsMergeAllowedAsync("wi-1")).ReturnsAsync(false);
 
         await h.Build().PollOnceAsync(TestContext.Current.CancellationToken);
 
-        Assert.Null(h.Run.PrAutoMerge);
-        h.Remote.Verify(r => r.EnablePullRequestAutoMergeAsync(It.IsAny<string>(), It.IsAny<string>()), Times.Never);
-    }
-
-    [Fact]
-    public async Task A_switch_of_Merge_to_Ask_between_the_polls_read_and_its_arming_leaves_the_pull_request_disarmed()
-    {
-        using var h = AutoMergeHarness(Green(), null, LoopOutputs.OnCiPassed);
-        h.WorkItems.SetupSequence(m => m.IsMergeAllowedAsync("wi-1")).ReturnsAsync(true).ReturnsAsync(false);
-        h.Remote.Setup(r => r.EnablePullRequestAutoMergeAsync(It.IsAny<string>(), "7")).ReturnsAsync(true);
-        h.Remote.Setup(r => r.DisablePullRequestAutoMergeAsync(It.IsAny<string>(), "7")).ReturnsAsync(true);
-
-        await h.Build().PollOnceAsync(TestContext.Current.CancellationToken);
-
-        Assert.Equal(PrAutoMerge.Disarmed, h.Run.PrAutoMerge);
-        h.Remote.Verify(r => r.DisablePullRequestAutoMergeAsync(It.IsAny<string>(), "7"), Times.Once);
         VerifyMergeCalls(h, Times.Never());
-    }
+        Assert.Null(h.Run.PrAutoMerge);
+        h.Runs.Verify(s => s.TrySetPrAutoMergeAsync(h.Run.Id, null, PrAutoMerge.IldMerging, null), Times.Once);
 
-    [Fact]
-    public async Task A_cancel_the_provider_refuses_after_Merge_left_Allow_during_the_arming_asks_a_person()
-    {
-        using var h = AutoMergeHarness(Green(), null, LoopOutputs.OnCiPassed);
-        h.WorkItems.SetupSequence(m => m.IsMergeAllowedAsync("wi-1")).ReturnsAsync(true).ReturnsAsync(false);
-        h.Remote.Setup(r => r.EnablePullRequestAutoMergeAsync(It.IsAny<string>(), "7")).ReturnsAsync(true);
-        h.Remote.Setup(r => r.DisablePullRequestAutoMergeAsync(It.IsAny<string>(), "7")).ReturnsAsync(false);
-
+        // Allow again: the next tick merges, with nothing to arm first.
+        h.WorkItems.Setup(m => m.IsMergeAllowedAsync("wi-1")).ReturnsAsync(true);
+        h.Remote.Setup(r => r.MergePullRequestAsync(It.IsAny<string>(), "7", "head-1")).ReturnsAsync(true);
         await h.Build().PollOnceAsync(TestContext.Current.CancellationToken);
-
-        Assert.Equal((PrAutoMerge.Native, "The provider did not cancel it."), (h.Run.PrAutoMerge, h.Run.PrAutoMergeError));
-        h.EventLog.Verify(e => e.AppendAsync(h.Run.Id, EventType.PrMergeFailed, It.Is<string>(m => m.Contains("Merge is now Ask")),
-            It.IsAny<Guid?>(), It.IsAny<Guid?>(), It.IsAny<string?>()), Times.Once);
+        VerifyMergeCalls(h, Times.Once());
     }
 
     [Fact]
-    public async Task A_Merge_permission_that_cannot_be_read_again_after_arming_leaves_the_merge_to_ILD()
+    public async Task A_permission_that_cannot_be_read_after_the_claim_merges_nothing_and_is_tried_again()
     {
-        using var h = AutoMergeHarness(Green(), null, LoopOutputs.OnCiPassed);
-        h.WorkItems.SetupSequence(m => m.IsMergeAllowedAsync("wi-1")).ReturnsAsync(true).ThrowsAsync(new HttpRequestException("down"));
-        h.Remote.Setup(r => r.EnablePullRequestAutoMergeAsync(It.IsAny<string>(), "7")).ReturnsAsync(true);
-        h.Remote.Setup(r => r.DisablePullRequestAutoMergeAsync(It.IsAny<string>(), "7")).ReturnsAsync(true);
-
-        await h.Build().PollOnceAsync(TestContext.Current.CancellationToken);
-
-        Assert.Equal(PrAutoMerge.IldPending, h.Run.PrAutoMerge);
-        h.Remote.Verify(r => r.DisablePullRequestAutoMergeAsync(It.IsAny<string>(), "7"), Times.Once);
-    }
-
-    [Fact]
-    public async Task The_poll_reads_the_Merge_permission_of_an_unarmed_pull_request_only_until_it_has_an_answer()
-    {
-        using var h = AutoMergeHarness(Green(), null, LoopOutputs.OnCiPassed);
+        using var h = AutoMergeHarness(Green(), null);
         h.WorkItems.SetupSequence(m => m.IsMergeAllowedAsync("wi-1"))
-            .ThrowsAsync(new HttpRequestException("down")).ReturnsAsync(false).ReturnsAsync(true);
+            .ThrowsAsync(new HttpRequestException("work item server down")).ReturnsAsync(true);
+        h.Remote.Setup(r => r.MergePullRequestAsync(It.IsAny<string>(), "7", "head-1")).ReturnsAsync(true);
 
-        for (var tick = 0; tick < 4; tick++)
+        await h.Build().PollOnceAsync(TestContext.Current.CancellationToken);
+        VerifyMergeCalls(h, Times.Never());
+        Assert.Null(h.Run.PrAutoMerge);
+
+        await h.Build().PollOnceAsync(TestContext.Current.CancellationToken);
+        VerifyMergeCalls(h, Times.Once());
+        Assert.Equal(PrAutoMerge.IldMerged, h.Run.PrAutoMerge);
+    }
+
+    [Fact]
+    public async Task A_pull_request_without_CI_is_never_merged_and_never_tried()
+    {
+        using var h = AutoMergeHarness(Green() with { Ci = RemotePrCiStatus.None }, null);
+
+        for (var tick = 0; tick < 3; tick++)
             await h.Build().PollOnceAsync(TestContext.Current.CancellationToken);
 
-        h.WorkItems.Verify(m => m.IsMergeAllowedAsync("wi-1"), Times.Exactly(2));
-        h.WorkItems.Verify(m => m.GetWorkItemAsync(It.IsAny<string>()), Times.Never);
+        VerifyMergeCalls(h, Times.Never());
         Assert.Null(h.Run.PrAutoMerge);
+        h.Runs.Verify(s => s.TrySetPrAutoMergeAsync(It.IsAny<Guid>(), It.IsAny<PrAutoMerge?>(), It.IsAny<PrAutoMerge?>(), It.IsAny<string?>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task A_repository_that_requires_the_merge_queue_is_left_to_a_person_who_is_told_why()
+    {
+        using var h = AutoMergeHarness(Green(), null);
+        h.Remote.Setup(r => r.MergePullRequestAsync(It.IsAny<string>(), "7", "head-1"))
+            .ThrowsAsync(new RemoteMergeQueueRequiredException("Changes must be made through the merge queue"));
+
+        await h.Build().PollOnceAsync(TestContext.Current.CancellationToken);
+        await h.Build().PollOnceAsync(TestContext.Current.CancellationToken);
+
+        VerifyMergeCalls(h, Times.Once());
+        Assert.Equal((PrAutoMerge.IldFailed, RemoteMergeQueueRequiredException.ForPerson), (h.Run.PrAutoMerge, h.Run.PrAutoMergeError));
+        h.EventLog.Verify(e => e.AppendAsync(h.Run.Id, EventType.PrMergeFailed, It.Is<string>(m => m.Contains("merge queue")),
+            It.IsAny<Guid?>(), It.IsAny<Guid?>(), It.IsAny<string?>()), Times.Once);
     }
 
     [Theory]
     [InlineData(PrAutoMerge.Native)]
-    [InlineData(PrAutoMerge.IldMerging)]
+    [InlineData(PrAutoMerge.IldPendingUnconfirmed)]
+    [InlineData(PrAutoMerge.Disarming)]
     [InlineData(PrAutoMerge.IldMerged)]
     [InlineData(PrAutoMerge.IldFailed)]
-    public async Task AutoMerge_fallback_never_merges_a_run_that_is_not_pending(PrAutoMerge? state)
+    public async Task AutoMerge_never_merges_a_run_that_was_tried_or_whose_provider_may_still_merge_it(PrAutoMerge? state)
     {
-        // Native: the provider merges, and ILD must not race it.
+        // The first three: an earlier version turned the provider's auto-merge on, and it is not yet cancelled.
         using var h = AutoMergeHarness(Green(), state, LoopOutputs.OnCiPassed);
         h.Remote.Setup(r => r.MergePullRequestAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string?>())).ReturnsAsync(true);
 
@@ -569,7 +551,7 @@ public class PrStatusPollServiceTests
     [InlineData("blocked")]
     [InlineData("changes requested")]
     [InlineData("no head commit")]
-    public async Task AutoMerge_fallback_waits_on_a_pull_request_it_may_not_merge_yet_and_merges_once_it_may(string why)
+    public async Task AutoMerge_waits_on_a_pull_request_it_may_not_merge_yet_and_merges_once_it_may(string why)
     {
         var green = Green();
         var notYet = why switch
@@ -587,14 +569,14 @@ public class PrStatusPollServiceTests
             "no head commit" => green with { HeadSha = null },
             _ => throw new ArgumentOutOfRangeException(nameof(why)),
         };
-        using var h = AutoMergeHarness(notYet, PrAutoMerge.IldPending);
+        using var h = AutoMergeHarness(notYet, null);
         h.Remote.Setup(r => r.MergePullRequestAsync(It.IsAny<string>(), "7", It.IsAny<string?>())).ReturnsAsync(true);
 
         await h.Build().PollOnceAsync(TestContext.Current.CancellationToken);
 
         VerifyMergeCalls(h, Times.Never());
         // Waiting spends nothing: the one attempt is still to come.
-        Assert.Equal(PrAutoMerge.IldPending, h.Run.PrAutoMerge);
+        Assert.Null(h.Run.PrAutoMerge);
 
         h.Returns(green);
         await h.Build().PollOnceAsync(TestContext.Current.CancellationToken);
@@ -606,7 +588,7 @@ public class PrStatusPollServiceTests
     [InlineData("permission is Ask")]
     [InlineData("work item gone")]
     [InlineData("work item unreadable")]
-    public async Task AutoMerge_fallback_reads_the_permission_live_and_makes_no_attempt_without_it(string why)
+    public async Task AutoMerge_reads_the_permission_live_and_makes_no_attempt_without_it(string why)
     {
         using var h = AutoMergeHarness(Green(), PrAutoMerge.IldPending);
         h.Remote.Setup(r => r.MergePullRequestAsync(It.IsAny<string>(), "7", It.IsAny<string?>())).ReturnsAsync(true);
@@ -645,10 +627,10 @@ public class PrStatusPollServiceTests
     }
 
     [Fact]
-    public async Task AutoMerge_fallback_does_not_merge_when_another_writer_holds_the_claim()
+    public async Task AutoMerge_does_not_merge_when_another_writer_holds_the_claim()
     {
         using var h = AutoMergeHarness(Green(), PrAutoMerge.IldPending);
-        h.Runs.Setup(s => s.TrySetPrAutoMergeAsync(h.Run.Id, It.IsAny<PrAutoMerge?>(), It.IsAny<PrAutoMerge>(), It.IsAny<string?>()))
+        h.Runs.Setup(s => s.TrySetPrAutoMergeAsync(h.Run.Id, It.IsAny<PrAutoMerge?>(), It.IsAny<PrAutoMerge?>(), It.IsAny<string?>()))
             .ReturnsAsync(false);
         h.Remote.Setup(r => r.MergePullRequestAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string?>())).ReturnsAsync(true);
 
@@ -881,6 +863,7 @@ public class PrStatusPollServiceTests
         h.Remote.Setup(r => r.MergePullRequestAsync(It.IsAny<string>(), "9", It.IsAny<string?>())).ReturnsAsync(true);
         h.WorkItems.Setup(m => m.GetWorkItemAsync("wi-2"))
             .ReturnsAsync(new WorkItemView { Id = "wi-2", Title = "T2", Permissions = new RemoteWorkItemPermissions { Merge = RemoteWorkItemPermissionState.Allow } });
+        h.WorkItems.Setup(m => m.IsMergeAllowedAsync("wi-2")).ReturnsAsync(true);
 
         await h.Build().PollOnceAsync(TestContext.Current.CancellationToken);
 

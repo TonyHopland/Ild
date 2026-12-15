@@ -16,6 +16,16 @@ public sealed class RemoteHeadMovedException(string expected, string? current)
     public string? Current { get; } = current;
 }
 
+/// <summary>
+/// The forge refused a direct merge because the repository requires its merge queue. Nothing was merged; a person has to
+/// merge it through the queue.
+/// </summary>
+public sealed class RemoteMergeQueueRequiredException(string reason)
+    : Exception($"the repository requires the merge queue: {reason}")
+{
+    public const string ForPerson = "This repository requires the provider's merge queue, which ILD does not use; please merge it yourself.";
+}
+
 public interface IRemoteProvider
 {
     Task<RemotePrResult> CreatePullRequestAsync(string repoUrl, string sourceBranch, string targetBranch, string title, string body);
@@ -28,19 +38,13 @@ public interface IRemoteProvider
     Task<RemotePrResult?> FindOpenPullRequestAsync(string repoUrl, string sourceBranch);
     /// <summary>
     /// Merge the pull request. With <paramref name="expectedHeadSha"/> the forge must refuse if the head
-    /// is a different commit, reported as <see cref="RemoteHeadMovedException"/> rather than false.
+    /// is a different commit, reported as <see cref="RemoteHeadMovedException"/> rather than false. A repository
+    /// that requires its merge queue refuses with <see cref="RemoteMergeQueueRequiredException"/>.
     /// </summary>
     Task<bool> MergePullRequestAsync(string repoUrl, string prNumber, string? expectedHeadSha = null);
 
     /// <summary>
-    /// Turn on auto-merge for a pull request when the repository supports it.
-    /// Best-effort: returns <c>false</c> when no provider matches or the repository/provider
-    /// does not support auto-merge. Throws only when the call got no answer, so auto-merge may be on.
-    /// </summary>
-    Task<bool> EnablePullRequestAutoMergeAsync(string repoUrl, string prNumber);
-
-    /// <summary>
-    /// Cancel the auto-merge armed on a pull request. True when the provider no longer has it armed; false
+    /// Cancel the auto-merge an earlier version of ILD turned on for a pull request. True when the provider no longer has it armed; false
     /// when no provider matches or the call fails (a failure of the request is logged).
     /// </summary>
     Task<bool> DisablePullRequestAutoMergeAsync(string repoUrl, string prNumber);

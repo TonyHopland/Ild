@@ -1,7 +1,13 @@
 import { describe, expect, test } from "vite-plus/test";
 import { LoopRunStatus, WorkItemStatus } from "../../types";
 import type { LoopRun, WorkItem } from "../../types";
-import { asksForManualMerge, repositoryHoldOf, startOfferOf } from "./offers";
+import {
+  asksForManualMerge,
+  providerMayStillMerge,
+  repositoryHoldOf,
+  startOfferOf,
+  waitsToMerge,
+} from "./offers";
 
 const hold = { inProgress: 1, limit: 1 };
 
@@ -95,12 +101,55 @@ describe("asksForManualMerge: ILD could not merge the pull request", () => {
       "the pull request has since been closed",
       { prSnapshot: { state: "closed", merged: false } as LoopRun["prSnapshot"] },
     ],
-    ["ILD has not tried yet", { prAutoMerge: "IldPending" }],
-    ["the provider merges it", { prAutoMerge: "Native" }],
+    ["ILD has not tried yet", { prAutoMerge: null }],
     ["ILD merged it", { prAutoMerge: "IldMerged" }],
-    ["nothing was armed", { prAutoMerge: null }],
     ["the run has moved on", { status: LoopRunStatus.Running }],
   ])("asks for no manual merge when %s", (_, change) => {
     expect(asksForManualMerge({ ...failed, ...change })).toBe(false);
+  });
+});
+
+describe("providerMayStillMerge: an earlier version's auto-merge at the provider", () => {
+  test.each<[LoopRun["prAutoMerge"], boolean]>([
+    ["Native", true],
+    ["IldPendingUnconfirmed", true],
+    ["Disarming", true],
+    ["Disarmed", false],
+    ["IldPending", false],
+    ["IldFailed", false],
+    [null, false],
+  ])("%s: %s", (prAutoMerge, may) => {
+    expect(providerMayStillMerge({ prAutoMerge })).toBe(may);
+  });
+});
+
+describe("waitsToMerge: why ILD has not merged on Allow", () => {
+  type WaitRun = Pick<LoopRun, "status" | "prAutoMerge" | "prSnapshot" | "prMergeRefusal">;
+  const noCi = "The pull request has no CI checks, so there is no green CI to merge on.";
+  const waiting: WaitRun = {
+    status: LoopRunStatus.WaitingHuman,
+    prAutoMerge: null,
+    prSnapshot: { state: "open", merged: false } as LoopRun["prSnapshot"],
+    prMergeRefusal: noCi,
+  };
+
+  test("an open pull request ILD may not merge yet says why", () => {
+    expect(waitsToMerge(waiting, "allow")).toBe(noCi);
+    expect(waitsToMerge({ ...waiting, prAutoMerge: "Disarmed" }, "allow")).toBe(noCi);
+  });
+
+  test.each<[string, Partial<WaitRun>, "ask" | "allow"]>([
+    ["Merge is Ask", {}, "ask"],
+    ["nothing stands in the way", { prMergeRefusal: null }, "allow"],
+    ["ILD has tried", { prAutoMerge: "IldFailed" }, "allow"],
+    ["the provider may still merge it", { prAutoMerge: "Native" }, "allow"],
+    [
+      "the pull request is merged",
+      { prSnapshot: { state: "closed", merged: true } as LoopRun["prSnapshot"] },
+      "allow",
+    ],
+    ["the run has moved on", { status: LoopRunStatus.Running }, "allow"],
+  ])("says nothing when %s", (_, change, merge) => {
+    expect(waitsToMerge({ ...waiting, ...change }, merge)).toBeNull();
   });
 });

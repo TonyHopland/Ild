@@ -776,85 +776,6 @@ public class RemoteProviderServiceTests
         => new(HttpStatusCode.OK) { Content = new StringContent(body, Encoding.UTF8, "application/json") };
 
     [Fact]
-    public async Task EnablePullRequestAutoMergeAsync_forgejo_schedules_merge_when_checks_succeed()
-    {
-        using var db = new TestDb();
-        db.Context.RemoteProviders.Add(new RemoteProvider
-        {
-            Id = Guid.NewGuid(),
-            Name = "gitea",
-            Type = "Forgejo",
-            Url = "https://gitea.example",
-            ApiKey = "provider-key",
-        });
-        db.Context.SaveChanges();
-
-        var handler = new AutoMergeHandler(_ => Json("{}"));
-        var service = CreateService(db, handler);
-
-        var enabled = await service.EnablePullRequestAutoMergeAsync("https://gitea.example/team/repo.git", "5");
-
-        Assert.True(enabled);
-        var call = Assert.Single(handler.Calls);
-        Assert.Equal(HttpMethod.Post, call.Method);
-        Assert.Equal("https://gitea.example/api/v1/repos/team/repo/pulls/5/merge", call.Url);
-        Assert.Contains("merge_when_checks_succeed", call.Body);
-    }
-
-    [Fact]
-    public async Task EnablePullRequestAutoMergeAsync_github_enables_via_graphql_using_node_id()
-    {
-        using var db = new TestDb();
-        AddGitHub(db);
-
-        var handler = new AutoMergeHandler(req => req.Method == HttpMethod.Get
-            ? Json("{\"node_id\":\"PR_node_1\"}")
-            : Json("{\"data\":{\"enablePullRequestAutoMerge\":{\"clientMutationId\":null}}}"));
-        var service = CreateService(db, handler);
-
-        var enabled = await service.EnablePullRequestAutoMergeAsync("https://github.com/team/repo.git", "11");
-
-        Assert.True(enabled);
-        Assert.Equal(2, handler.Calls.Count);
-        Assert.Equal(HttpMethod.Get, handler.Calls[0].Method);
-        Assert.Equal("https://api.github.com/repos/team/repo/pulls/11", handler.Calls[0].Url);
-        Assert.Equal("https://api.github.com/graphql", handler.Calls[1].Url);
-        Assert.Contains("enablePullRequestAutoMerge", handler.Calls[1].Body);
-        Assert.Contains("PR_node_1", handler.Calls[1].Body);
-    }
-
-    [Fact]
-    public async Task EnablePullRequestAutoMergeAsync_github_returns_false_when_repository_disallows_it()
-    {
-        using var db = new TestDb();
-        AddGitHub(db);
-
-        // GitHub answers the mutation with HTTP 200 + an errors array when the
-        // repository has auto-merge disabled.
-        var handler = new AutoMergeHandler(req => req.Method == HttpMethod.Get
-            ? Json("{\"node_id\":\"PR_node_1\"}")
-            : Json("{\"errors\":[{\"message\":\"Auto-merge is not allowed for this repository\"}]}"));
-        var service = CreateService(db, handler);
-
-        var enabled = await service.EnablePullRequestAutoMergeAsync("https://github.com/team/repo.git", "11");
-
-        Assert.False(enabled);
-    }
-
-    [Fact]
-    public async Task EnablePullRequestAutoMergeAsync_whose_answer_times_out_throws_so_auto_merge_may_be_on()
-    {
-        using var db = new TestDb();
-        AddGitHub(db);
-        var handler = new AutoMergeHandler(req => req.Method == HttpMethod.Get
-            ? Json("{\"node_id\":\"PR_node_1\"}")
-            : throw new TaskCanceledException("timed out"));
-
-        await Assert.ThrowsAsync<TaskCanceledException>(
-            () => CreateService(db, handler).EnablePullRequestAutoMergeAsync("https://github.com/team/repo.git", "11"));
-    }
-
-    [Fact]
     public async Task DisablePullRequestAutoMergeAsync_forgejo_cancels_the_scheduled_merge()
     {
         using var db = new TestDb();
@@ -1044,24 +965,6 @@ public class RemoteProviderServiceTests
     }
 
     [Fact]
-    public async Task EnablePullRequestAutoMergeAsync_azure_devops_arms_auto_complete_as_the_token_identity()
-    {
-        using var db = new TestDb();
-        AddAzureDevOps(db);
-
-        var handler = new AzureHandler()
-            .On(u => u.Contains("/_apis/connectionData"), "{\"authenticatedUser\":{\"id\":\"user-guid\"}}")
-            .On(_ => true, "{}");
-
-        Assert.True(await CreateService(db, handler).EnablePullRequestAutoMergeAsync(AzureRepoUrl, "11"));
-        Assert.Equal(2, handler.Calls.Count);
-        Assert.Equal("https://dev.azure.com/contoso/_apis/connectionData?api-version=7.1", handler.Calls[0].Url);
-        Assert.Equal(HttpMethod.Patch, handler.Calls[1].Method);
-        Assert.Contains("autoCompleteSetBy", handler.Calls[1].Body);
-        Assert.Contains("user-guid", handler.Calls[1].Body);
-    }
-
-    [Fact]
     public async Task DisablePullRequestAutoMergeAsync_azure_devops_clears_auto_complete()
     {
         using var db = new TestDb();
@@ -1074,20 +977,6 @@ public class RemoteProviderServiceTests
         Assert.Equal(HttpMethod.Patch, call.Method);
         Assert.Contains("autoCompleteSetBy", call.Body);
         Assert.Contains("00000000-0000-0000-0000-000000000000", call.Body);
-    }
-
-    [Fact]
-    public async Task EnablePullRequestAutoMergeAsync_azure_devops_returns_false_when_the_token_identity_is_unknown()
-    {
-        using var db = new TestDb();
-        AddAzureDevOps(db);
-
-        var handler = new AzureHandler().OnRequest(
-            u => u.Contains("/_apis/connectionData"),
-            _ => new HttpResponseMessage(HttpStatusCode.Forbidden));
-
-        Assert.False(await CreateService(db, handler).EnablePullRequestAutoMergeAsync(AzureRepoUrl, "11"));
-        Assert.Single(handler.Calls);
     }
 
     [Fact]

@@ -39,10 +39,10 @@ public interface ILoopRunStore
     Task<IReadOnlyList<LoopRun>> GetByWorkItemPagedAsync(string workItemId, int skip, int take);
 
     /// <summary>
-    /// The work item's runs, ended ones included, with a pull request whose auto-merge is in one of
+    /// Every run, ended ones included, with a pull request whose auto-merge is in one of
     /// <paramref name="states"/>, read fresh from the database.
     /// </summary>
-    Task<IReadOnlyList<LoopRun>> GetWithPrAutoMergeAsync(string workItemId, IReadOnlyCollection<PrAutoMerge> states);
+    Task<IReadOnlyList<LoopRun>> GetWithPrAutoMergeAsync(IReadOnlyCollection<PrAutoMerge> states);
 
     /// <summary>
     /// The work item's single active run, if any: the most recent run whose
@@ -319,7 +319,7 @@ public interface ILoopRunStore
     /// also lands only while the run is still parked awaiting the merge: a run
     /// stopped or moved on since the heartbeat loaded it is not merged.
     /// </summary>
-    Task<bool> TrySetPrAutoMergeAsync(Guid runId, PrAutoMerge? expected, PrAutoMerge next, string? error = null);
+    Task<bool> TrySetPrAutoMergeAsync(Guid runId, PrAutoMerge? expected, PrAutoMerge? next, string? error = null);
 
     /// <summary>
     /// After the PR node pushed to a pull request that already exists: drops the

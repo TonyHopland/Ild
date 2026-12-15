@@ -63,19 +63,9 @@ public class RemoteProviderService : IRemoteProvider
         if (resolved == null) return false;
         try { return await resolved.Adapter.MergePullRequestAsync(_http, resolved, prNumber, expectedHeadSha); }
         catch (RemoteHeadMovedException) { throw; }
+        catch (RemoteMergeQueueRequiredException) { throw; }
         catch { return false; }
     }
-
-    public async Task<bool> EnablePullRequestAutoMergeAsync(string repoUrl, string prNumber)
-    {
-        var resolved = await ResolveAsync(repoUrl);
-        if (resolved == null) return false;
-        try { return await resolved.Adapter.EnablePullRequestAutoMergeAsync(_http, resolved, prNumber); }
-        catch (Exception ex) when (!AnswerLost(ex)) { return false; }
-    }
-
-    /// <summary>A call that failed without an answer from the provider: a timeout or a dropped connection, so the change may have been made.</summary>
-    private static bool AnswerLost(Exception ex) => ex is TaskCanceledException or HttpRequestException { StatusCode: null };
 
     public async Task<bool> DisablePullRequestAutoMergeAsync(string repoUrl, string prNumber)
     {

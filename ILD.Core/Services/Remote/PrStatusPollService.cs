@@ -30,9 +30,9 @@ public interface IPrStatusPollService
 /// is applied, which is why the comment webhook only wakes this pass rather than
 /// firing an edge of its own.
 ///
-/// It is also where ILD merges a pull request whose Merge permission is Allow and whose provider could
-/// not turn its own auto-merge on: once, on the first tick the pull request may
-/// be merged, ahead of every edge. See <see cref="TryAutoMergeAsync"/>.
+/// It is also the only place ILD merges a pull request whose Merge permission is Allow: once, on the first
+/// tick the pull request may be merged, ahead of every edge. See <see cref="TryAutoMergeAsync"/>. And it
+/// cancels, once, the provider's auto-merge an earlier version turned on (<see cref="CancelProviderAutoMergeAsync"/>).
 /// </summary>
 public sealed class PrStatusPollService : IPrStatusPollService
 {
@@ -46,7 +46,7 @@ public sealed class PrStatusPollService : IPrStatusPollService
     private readonly IWorkItemNotifier? _boardNotifier;
     private readonly IWorkItemChangeFeed? _changeFeed;
     private readonly IRequestEvents? _requestEvents;
-    private readonly MergePermissionReads _mergeReads;
+    private readonly ProviderAutoMergeCancels _cancels;
 
     public PrStatusPollService(
         ILoopRunStore runs,
@@ -59,7 +59,7 @@ public sealed class PrStatusPollService : IPrStatusPollService
         IWorkItemNotifier? boardNotifier = null,
         IWorkItemChangeFeed? changeFeed = null,
         IRequestEvents? requestEvents = null,
-        MergePermissionReads? mergeReads = null)
+        ProviderAutoMergeCancels? cancels = null)
     {
         _runs = runs;
         _remote = remote;
@@ -71,13 +71,25 @@ public sealed class PrStatusPollService : IPrStatusPollService
         _boardNotifier = boardNotifier;
         _changeFeed = changeFeed;
         _requestEvents = requestEvents;
-        _mergeReads = mergeReads ?? new MergePermissionReads();
+        _cancels = cancels ?? new ProviderAutoMergeCancels();
     }
 
     public async Task PollOnceAsync(CancellationToken ct = default)
     {
+        foreach (var armed in await _runs.GetWithPrAutoMergeAsync(ProviderAutoMerge.MayBeArmed))
+        {
+            ct.ThrowIfCancellationRequested();
+            try
+            {
+                await CancelProviderAutoMergeAsync(armed);
+            }
+            catch (Exception ex)
+            {
+                _log.LogWarning(ex, "Cancelling the provider's auto-merge failed for run {RunId}", armed.Id);
+            }
+        }
+
         var runs = await _runs.GetPrAwaitingMergeRunsAsync();
-        _mergeReads.KeepOnly(runs.Select(r => r.Id));
         foreach (var run in runs)
         {
             ct.ThrowIfCancellationRequested();
@@ -322,41 +334,24 @@ public sealed class PrStatusPollService : IPrStatusPollService
     private enum AutoMergeOutcome { NotMerged, Merged, HeadMoved }
 
     /// <summary>
-    /// ILD's one merge attempt on a pull request the provider will not merge by itself
-    /// (<see cref="PrAutoMerge.IldPending"/> or <see cref="PrAutoMerge.IldPendingUnconfirmed"/>), made once the pull request may be merged
-    /// and its work item's Merge permission is still Allow.
-    /// Reports whether it merged, or that the head moved on before it could.
+    /// ILD's one merge attempt on a pull request whose work item's Merge permission is Allow, made once the pull request
+    /// may be merged (<see cref="PrMergeGate"/>). Reports whether it merged, or that the head moved on before it could.
     ///
-    /// The attempt is claimed on the row before the provider is called, so it
-    /// happens at most once whatever else runs or restarts. A failed attempt is
-    /// never repeated: the run stays parked where it is, and a human is asked to
-    /// merge by hand — which the heartbeat then sees as it sees any merge.
+    /// The attempt is claimed on the row before the provider is called, so it happens at most once whatever else runs or
+    /// restarts, and the permission is read again after the claim, right before the merge: a switch to Ask saved before
+    /// that read is honoured and puts the claim back. A failed attempt is never repeated: the run stays parked where it
+    /// is, and a human is asked to merge by hand, which the heartbeat then sees as it sees any merge. A pull request whose
+    /// provider may still hold the auto-merge an earlier version turned on is never merged here.
     /// </summary>
     private async Task<AutoMergeOutcome> TryAutoMergeAsync(LoopRun run, RemotePrSnapshot snapshot, string repoUrl, string prNumber)
     {
-        // An open pull request armed by nobody: the node that opened it could not read the Merge permission, and a
-        // pull request is otherwise only armed when Merge goes from Ask to Allow. Armed here, and acted on from the next tick.
-        // Read until the first answer: Merge going from Ask to Allow later arms it through the permission save.
-        if (run.PrAutoMerge is null && _workItems is not null && !_mergeReads.WasRead(run.Id)
-            && string.Equals(snapshot.State, "open", StringComparison.OrdinalIgnoreCase) && !snapshot.Merged && !snapshot.Draft)
+        if (run.PrAutoMerge == PrAutoMerge.IldMerging)
         {
-            try
-            {
-                var workItems = _workItems;
-                if (await workItems.IsMergeAllowedAsync(run.WorkItemId))
-                    await PrAutoMergeArming.ArmAsync(_remote, _runs, _eventLog, _log, run.Id, null, repoUrl, run.PrUrl!,
-                        () => workItems.IsMergeAllowedAsync(run.WorkItemId));
-                else
-                    _mergeReads.MarkRead(run.Id);
-            }
-            catch (Exception ex)
-            {
-                _log.LogWarning(ex, "Merge permission: could not arm auto-merge for run {RunId}; trying again next tick", run.Id);
-            }
+            await SettleInterruptedMergeAsync(run, snapshot);
             return AutoMergeOutcome.NotMerged;
         }
 
-        if (run.PrAutoMerge is not (PrAutoMerge.IldPending or PrAutoMerge.IldPendingUnconfirmed) || !PrMergeGate.MayMerge(snapshot) || _workItems is null)
+        if (run.PrAutoMerge is not (null or PrAutoMerge.IldPending or PrAutoMerge.Disarmed) || !PrMergeGate.MayMerge(snapshot) || _workItems is null)
             return AutoMergeOutcome.NotMerged;
 
         // The merge names the commit whose CI this snapshot read, so a forge that did not say which
@@ -379,9 +374,25 @@ public sealed class PrStatusPollService : IPrStatusPollService
             || workItem.Permissions?.Merge != RemoteWorkItemPermissionState.Allow)
             return AutoMergeOutcome.NotMerged;
 
-        var pending = run.PrAutoMerge.Value;
-        if (!await _runs.TrySetPrAutoMergeAsync(run.Id, pending, PrAutoMerge.IldMerging))
+        var before = run.PrAutoMerge;
+        if (!await _runs.TrySetPrAutoMergeAsync(run.Id, before, PrAutoMerge.IldMerging))
             return AutoMergeOutcome.NotMerged;
+
+        bool allowed;
+        try
+        {
+            allowed = await _workItems.IsMergeAllowedAsync(run.WorkItemId);
+        }
+        catch (Exception ex)
+        {
+            _log.LogWarning(ex, "Merge permission: could not read it again for run {RunId}; trying again next tick", run.Id);
+            allowed = false;
+        }
+        if (!allowed)
+        {
+            await TrySetAutoMergeAsync(run.Id, before, null);
+            return AutoMergeOutcome.NotMerged;
+        }
 
         string? failure = null;
         try
@@ -396,8 +407,12 @@ public sealed class PrStatusPollService : IPrStatusPollService
             _log.LogInformation(
                 "Merge permission: head of {PrUrl} moved from {Expected} to {Current} before the merge; waiting for CI on the new head",
                 run.PrUrl, moved.Expected, moved.Current ?? "an unknown commit");
-            await TrySetAutoMergeAsync(run.Id, pending, null);
+            await TrySetAutoMergeAsync(run.Id, before, null);
             return AutoMergeOutcome.HeadMoved;
+        }
+        catch (RemoteMergeQueueRequiredException)
+        {
+            failure = RemoteMergeQueueRequiredException.ForPerson;
         }
         catch (Exception ex)
         {
@@ -406,10 +421,7 @@ public sealed class PrStatusPollService : IPrStatusPollService
 
         if (failure is not null)
         {
-            await TrySetAutoMergeAsync(run.Id, PrAutoMerge.IldFailed, failure);
-            await _eventLog.TryAppendAsync(run.Id, EventType.PrMergeFailed,
-                $"Merge permission: ILD could not merge this PR ({failure}). Please merge it manually.", _log);
-            await _notifier.PrSnapshotChangedAsync(run.Id);
+            await FailAutoMergeAsync(run, failure);
             return AutoMergeOutcome.NotMerged;
         }
 
@@ -423,11 +435,35 @@ public sealed class PrStatusPollService : IPrStatusPollService
     }
 
     /// <summary>
+    /// A claim found at the start of a pass: the poller runs one pass at a time, so the pass that took it ended without
+    /// settling it, as when ILD stopped between the claim and the merge's answer. Whether the merge was sent is not known,
+    /// so it is not sent again: a merged pull request is recorded as ILD's merge, an open one is left to a person.
+    /// </summary>
+    private async Task SettleInterruptedMergeAsync(LoopRun run, RemotePrSnapshot snapshot)
+    {
+        if (snapshot.Merged)
+            await TrySetAutoMergeAsync(run.Id, PrAutoMerge.IldMerged, null);
+        else if (string.Equals(snapshot.State, "open", StringComparison.OrdinalIgnoreCase))
+            await FailAutoMergeAsync(run, "ILD stopped during its merge, and the merge is not repeated");
+        else
+            await TrySetAutoMergeAsync(run.Id, null, null);
+        await _notifier.PrSnapshotChangedAsync(run.Id);
+    }
+
+    private async Task FailAutoMergeAsync(LoopRun run, string failure)
+    {
+        await TrySetAutoMergeAsync(run.Id, PrAutoMerge.IldFailed, failure);
+        await _eventLog.TryAppendAsync(run.Id, EventType.PrMergeFailed,
+            $"Merge permission: ILD could not merge this PR ({failure}). Please merge it manually.", _log);
+        await _notifier.PrSnapshotChangedAsync(run.Id);
+    }
+
+    /// <summary>
     /// Settle the attempt this pass holds the claim on. Nothing else moves the
     /// state off <see cref="PrAutoMerge.IldMerging"/>, so a write that does not
-    /// land leaves it there — never retried, which is the side to fail on.
+    /// land leaves it there for the next pass to settle, without merging again.
     /// </summary>
-    private async Task TrySetAutoMergeAsync(Guid runId, PrAutoMerge outcome, string? error)
+    private async Task TrySetAutoMergeAsync(Guid runId, PrAutoMerge? outcome, string? error)
     {
         try
         {
@@ -437,6 +473,42 @@ public sealed class PrStatusPollService : IPrStatusPollService
         {
             _log.LogWarning(ex, "Merge permission: could not record {Outcome} on run {RunId}", outcome, runId);
         }
+    }
+
+    /// <summary>Recorded beside the state while the provider keeps refusing to cancel; a person has been told once it is there.</summary>
+    internal const string ProviderAutoMergeCancelFailed = "ILD could not cancel the provider's auto-merge, which an earlier version turned on.";
+
+    /// <summary>
+    /// Cancels the provider's auto-merge an earlier version of ILD turned on, so that only ILD merges, and only on Allow.
+    /// A pull request that is merged or closed needs nothing and is not mentioned. A cancel that fails is tried again on
+    /// every pass; once it has failed <see cref="ProviderAutoMergeCancels.FailuresBeforeAsking"/> times in a row, a
+    /// person is asked, once, to cancel it at the provider.
+    /// </summary>
+    private async Task CancelProviderAutoMergeAsync(LoopRun run)
+    {
+        var state = run.PrAutoMerge!.Value;
+        var repoUrl = RemotePrUrl.ExtractRepoUrl(run.PrUrl);
+        var prNumber = RemotePrUrl.ExtractPrNumber(run.PrUrl);
+        // A pull request URL that names no pull request was never armed: the arming needed its number.
+        var cancelled = repoUrl is null || prNumber is null
+            || await _remote.GetPullRequestStatusAsync(repoUrl, prNumber) is RemotePrStatus.Merged or RemotePrStatus.Closed
+            || await _remote.DisablePullRequestAutoMergeAsync(repoUrl, prNumber);
+        if (cancelled)
+        {
+            _cancels.Forget(run.Id);
+            if (await _runs.TrySetPrAutoMergeAsync(run.Id, state, PrAutoMerge.Disarmed))
+                await _notifier.PrSnapshotChangedAsync(run.Id);
+            return;
+        }
+
+        if (_cancels.Failed(run.Id) < ProviderAutoMergeCancels.FailuresBeforeAsking || run.PrAutoMergeError == ProviderAutoMergeCancelFailed)
+            return;
+        if (!await _runs.TrySetPrAutoMergeAsync(run.Id, state, state, ProviderAutoMergeCancelFailed))
+            return;
+        await _eventLog.TryAppendAsync(run.Id, EventType.PrMergeFailed,
+            $"ILD could not cancel the provider's auto-merge on {run.PrUrl}, which an earlier version turned on, so the provider "
+            + "may still merge it whatever Merge is set to. Please cancel it at the provider. ILD keeps trying.", _log);
+        await _notifier.PrSnapshotChangedAsync(run.Id);
     }
 
     /// <summary>Whether this tick is the run's first look at the pull request, and what it found.</summary>

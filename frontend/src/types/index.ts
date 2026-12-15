@@ -768,11 +768,11 @@ export interface LoopRun {
   /** What this round intends to write on the PR but has not written yet. */
   prQueuedWrites?: PrQueuedWrite[] | null;
   /**
-   * Who merges the PR when the work item's Merge permission is Allow: the provider
-   * (`Native`) or ILD, which makes one attempt once CI is green. `Disarmed` means the
-   * provider's auto-merge was cancelled because Merge went back to Ask, and `Disarming` that
-   * the cancel is under way. `IldPendingUnconfirmed` is ILD's attempt after the provider did not
-   * answer whether it turned its own on. Null when nothing was armed.
+   * Where ILD's merge of the PR stands when the work item's Merge permission is Allow: null
+   * until it claims its one attempt (`IldMerging`), then `IldMerged` or `IldFailed`.
+   * `Native`, `IldPendingUnconfirmed` and `Disarming` come from an earlier version that
+   * turned on the provider's own auto-merge, which ILD is cancelling; `Disarmed` once it has.
+   * `IldPending` is an earlier version's name for null.
    */
   prAutoMerge?:
     | "Native"
@@ -784,8 +784,10 @@ export interface LoopRun {
     | "Disarmed"
     | "Disarming"
     | null;
-  /** Why ILD could not merge the PR while `prAutoMerge` is `IldFailed`, or why the provider's auto-merge could not be cancelled while it is `Native`. */
+  /** Why ILD could not merge the PR while `prAutoMerge` is `IldFailed`, or that it could not cancel the provider's auto-merge an earlier version turned on. */
   prAutoMergeError?: string | null;
+  /** Why the last read of the PR may not be merged (no CI, CI not green, a block at the provider); null when it may. */
+  prMergeRefusal?: string | null;
 }
 
 /**
