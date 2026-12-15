@@ -200,33 +200,19 @@ public sealed partial class AzureDevOpsRemoteGitProviderAdapter : RemoteGitProvi
         if (resp.IsSuccessStatusCode)
             return true;
         await ThrowIfHeadMovedAsync(http, repo, prNumber, expectedHeadSha);
-        return false;
-    }
-
-    /// <summary>
-    /// Azure DevOps auto-complete: the PR records the identity that armed it and
-    /// accepts only the caller's own, which a PAT does not name — so the
-    /// organisation's connection data is asked who the token belongs to first.
-    /// </summary>
-    public override async Task<bool> EnablePullRequestAutoMergeAsync(HttpClient http, ResolvedRemoteRepository repo, string prNumber)
-    {
-        ApplyHeaders(http, repo.Provider);
-
-        var connection = await GetObjectAsync(http, Versioned($"{OrganizationApi(repo)}/_apis/connectionData"));
-        var identity = ReadString(Child(connection, "authenticatedUser"), "id");
-        if (identity is null)
-            return false;
-
-        using var resp = await http.PatchAsJsonAsync(
-            Versioned(PrApi(repo, prNumber)),
-            new { autoCompleteSetBy = new { id = identity } });
-        return resp.IsSuccessStatusCode;
+        return await RefusedMergeAsync(resp);
     }
 
     /// <summary>Azure DevOps clears auto-complete when the PR is patched with an empty identity.</summary>
     public override async Task<bool> DisablePullRequestAutoMergeAsync(HttpClient http, ResolvedRemoteRepository repo, string prNumber)
     {
         ApplyHeaders(http, repo.Provider);
+
+        var pr = await GetObjectAsync(http, Versioned(PrApi(repo, prNumber)));
+        if (pr is null)
+            return false;
+        if (Child(pr, "autoCompleteSetBy") is not { ValueKind: JsonValueKind.Object })
+            return true;
 
         using var resp = await http.PatchAsJsonAsync(
             Versioned(PrApi(repo, prNumber)),

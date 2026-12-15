@@ -85,16 +85,24 @@ public class TemplateSeederTests
         var graph = (await mgr.GetVersionGraphAsync(develop.Id, 1))!;
 
         var developer = graph.Nodes.Single(n => n.Label == "Develop");
+        var saved = graph.Nodes.Single(n => n.Label == "Dev Summary Saved?");
+        var askAgain = graph.Nodes.Single(n => n.Label == "Dev Summary Brief");
+        var clear = graph.Nodes.Single(n => n.Label == "Clear Dev Summary");
         var save = graph.Nodes.Single(n => n.Label == "Save Dev Summary");
         var check = graph.Nodes.Single(n => n.NodeType == "Check");
         var reviewBrief = graph.Nodes.Single(n => n.Label == "Review Brief");
         var failureBrief = graph.Nodes.Single(n => n.Label == "Check Failure Brief");
 
-        Assert.Contains(graph.Edges, e => e.SourceNodeId == developer.Id && e.TargetNodeId == save.Id && e.Name == "ready");
+        // The developer saves its summary in a variable; one that did not is sent back to save it.
+        Assert.Contains(graph.Edges, e => e.SourceNodeId == developer.Id && e.TargetNodeId == saved.Id && e.Name == "ready");
+        Assert.Contains(graph.Edges, e => e.SourceNodeId == saved.Id && e.TargetNodeId == save.Id && e.Name == "saved");
+        Assert.Contains(graph.Edges, e => e.SourceNodeId == saved.Id && e.TargetNodeId == askAgain.Id && e.Name == "missing");
+        Assert.Contains(graph.Edges, e => e.SourceNodeId == askAgain.Id && e.TargetNodeId == developer.Id);
         Assert.Contains(graph.Edges, e => e.SourceNodeId == save.Id && e.TargetNodeId == check.Id && e.EdgeType == "OnSuccess");
         Assert.Contains(graph.Edges, e => e.SourceNodeId == check.Id && e.TargetNodeId == reviewBrief.Id && e.EdgeType == "OnSuccess");
         Assert.Contains(graph.Edges, e => e.SourceNodeId == check.Id && e.TargetNodeId == failureBrief.Id && e.EdgeType == "OnFailure");
-        Assert.Contains(graph.Edges, e => e.SourceNodeId == failureBrief.Id && e.TargetNodeId == developer.Id);
+        Assert.Contains(graph.Edges, e => e.SourceNodeId == failureBrief.Id && e.TargetNodeId == clear.Id);
+        Assert.Contains(graph.Edges, e => e.SourceNodeId == clear.Id && e.TargetNodeId == developer.Id);
 
         // The check node's output replaces the developer's summary as the reviewer's input, so the summary is kept in a variable.
         var prompt = reviewBrief.Config["prompt"]!.ToString()!;

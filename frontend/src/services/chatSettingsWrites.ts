@@ -43,6 +43,8 @@ export interface ChatSettingsIo {
 const initial: ChatSettingsWrites = { errors: {}, chosen: {}, busy: new Set(), waiting: {} };
 let state = initial;
 let carriers = 0;
+// Bumped when the person signs out, so a write still under way then changes nothing the next person sees or sends.
+let session = 0;
 // How many of each chat's writes have ended, so an open that overlapped one knows its answer may predate it.
 const ended = new Map<string, number>();
 const queued = new Map<string, QueuedChange>();
@@ -95,8 +97,12 @@ export function dismissChatSettingsErrors(id: string) {
   });
 }
 
-/** For tests: forgets every chat's writes. */
+/**
+ * Forgets every chat's writes: their waiting changes, held choices and errors. Called when the person signs out, so
+ * nothing of theirs is shown to, or sent as, whoever signs in next.
+ */
 export function resetChatSettingsWrites() {
+  session++;
   state = initial;
   carriers = 0;
   ended.clear();
@@ -199,41 +205,49 @@ export async function writeChatSettings(
 ): Promise<void> {
   // The controls are off until the change has been read back, so two quick changes cannot
   // each be built from the same stale settings. A permission or list choice made meanwhile waits.
+  const started = session;
+  const current = () => started === session;
   update(({ busy }) => ({ busy: new Set(busy).add(id) }));
   try {
     try {
       await write();
       // Saved: the errors of the switches this write carried are out of date; the others stay until dismissed.
-      update(({ errors }) =>
-        errors[id] ? { errors: { ...errors, [id]: without(errors[id], keysOf(change)) } } : {},
-      );
+      if (current())
+        update(({ errors }) =>
+          errors[id] ? { errors: { ...errors, [id]: without(errors[id], keysOf(change)) } } : {},
+        );
     } catch (e) {
       const message =
         (e as { message?: string })?.message ?? "Could not change the chat's settings.";
-      update(({ errors }) => ({
-        errors: {
-          ...errors,
-          [id]: {
-            ...errors[id],
-            ...Object.fromEntries(keysOf(change).map((key) => [key, message])),
+      if (current())
+        update(({ errors }) => ({
+          errors: {
+            ...errors,
+            [id]: {
+              ...errors[id],
+              ...Object.fromEntries(keysOf(change).map((key) => [key, message])),
+            },
           },
-        },
-      }));
+        }));
     }
+    if (!current()) return;
     await Promise.all(
       [...readers].map((read) => read(id).catch((err: unknown) => console.error(err))),
     );
     void io.refreshHistory().catch((err: unknown) => console.error(err));
   } finally {
-    // Read back or failed: the choices this write carried stop being held, so the panel shows what the chat holds.
-    if (carrier !== undefined) releaseChoices(id, carrier);
-    ended.set(id, (ended.get(id) ?? 0) + 1);
-    update(({ busy }) => {
-      const next = new Set(busy);
-      next.delete(id);
-      return { busy: next };
-    });
+    if (current()) {
+      // Read back or failed: the choices this write carried stop being held, so the panel shows what the chat holds.
+      if (carrier !== undefined) releaseChoices(id, carrier);
+      ended.set(id, (ended.get(id) ?? 0) + 1);
+      update(({ busy }) => {
+        const next = new Set(busy);
+        next.delete(id);
+        return { busy: next };
+      });
+    }
   }
+  if (!current()) return;
   const waiting = takeQueuedSettings(id);
   if (waiting)
     await writeChatSettings(

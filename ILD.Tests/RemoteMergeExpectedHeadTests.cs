@@ -61,7 +61,7 @@ public class RemoteMergeExpectedHeadTests
     }
 
     [Fact]
-    public async Task GitHub_treats_any_other_refusal_as_a_plain_failure_while_the_head_is_unchanged()
+    public async Task GitHub_reports_any_other_refusal_in_its_own_words_while_the_head_is_unchanged()
     {
         using var db = new TestDb();
         var handler = new RoutingHttpHandler()
@@ -69,7 +69,34 @@ public class RemoteMergeExpectedHeadTests
             .MapUrl(_ => true, _ => Json("""{"head":{"sha":"abc"}}"""));
         var service = Service(db, "GitHub", "https://github.com", handler);
 
+        var refused = await Assert.ThrowsAsync<RemoteMergeRefusedException>(() => service.MergePullRequestAsync(GitHubRepo, "7", "abc"));
+        Assert.Equal("Pull Request is not mergeable", refused.Reason);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("<html>Bad gateway</html>")]
+    [InlineData("""{"message":"  "}""")]
+    public async Task A_refusal_without_words_of_the_providers_own_is_a_plain_failure(string body)
+    {
+        using var db = new TestDb();
+        var handler = new RoutingHttpHandler()
+            .MapUrl(_ => true, _ => new HttpResponseMessage(HttpStatusCode.BadGateway) { Content = new StringContent(body) }, HttpMethod.Put)
+            .MapUrl(_ => true, _ => Json("""{"head":{"sha":"abc"}}"""));
+        var service = Service(db, "GitHub", "https://github.com", handler);
+
         Assert.False(await service.MergePullRequestAsync(GitHubRepo, "7", "abc"));
+    }
+
+    [Fact]
+    public async Task GitHub_reports_a_refusal_that_requires_the_merge_queue_as_such()
+    {
+        using var db = new TestDb();
+        var handler = Answering(
+            """{"message":"Repository rule violations found\n\nChanges must be made through the merge queue"}""", HttpStatusCode.MethodNotAllowed);
+        var service = Service(db, "GitHub", "https://github.com", handler);
+
+        await Assert.ThrowsAsync<RemoteMergeQueueRequiredException>(() => service.MergePullRequestAsync(GitHubRepo, "7", "abc"));
     }
 
     [Fact]
@@ -100,7 +127,8 @@ public class RemoteMergeExpectedHeadTests
         Assert.Equal("def", moved.Current);
 
         headNow = "abc";
-        Assert.False(await service.MergePullRequestAsync(ForgejoRepo, "7", "abc"));
+        var refused = await Assert.ThrowsAsync<RemoteMergeRefusedException>(() => service.MergePullRequestAsync(ForgejoRepo, "7", "abc"));
+        Assert.Equal("refused", refused.Reason);
     }
 
     [Fact]
@@ -145,6 +173,7 @@ public class RemoteMergeExpectedHeadTests
         await Assert.ThrowsAsync<RemoteHeadMovedException>(() => service.MergePullRequestAsync(AzureRepo, "7", "checked"));
 
         headNow = "checked";
-        Assert.False(await service.MergePullRequestAsync(AzureRepo, "7", "checked"));
+        var refused = await Assert.ThrowsAsync<RemoteMergeRefusedException>(() => service.MergePullRequestAsync(AzureRepo, "7", "checked"));
+        Assert.Equal("refused", refused.Reason);
     }
 }

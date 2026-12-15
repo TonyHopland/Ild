@@ -77,7 +77,7 @@ See [docs/deployment.md](docs/deployment.md) for volumes, bind mounts, and first
 
 ![Human gates](docs/screenshots/HumanFeedbackPr.png)
 
-**Auto-merge** — not every change needs you at the end. Give a work item the Merge permission and its pull request merges itself once every check is green: through the forge's own auto-merge where it has one, and by Ild where it doesn't. If the merge can't go through, the item asks you to merge it by hand. Set Merge back to Ask before then and nothing merges.
+**Auto-merge** — not every change needs you at the end. Give a work item the Merge permission and Ild merges its pull request once every check is green. If the merge can't go through, the item says why and asks you to merge it by hand. Set Merge back to Ask before then and nothing merges. Nothing merges while Ild is down.
 
 **Files diff** — the Files tab shows the exact git diff produced by the AI agent inside its isolated worktree, so you can review every addition and deletion before the branch is pushed or a PR is opened.
 

@@ -243,235 +243,24 @@ public class PRNodeExecutorTests
         }
     }
 
-    [Fact]
-    public async Task When_creating_PR_and_Merge_is_Allow_enables_auto_merge()
-    {
-        var b = new PrNodeBuilder();
-        b.WorkItem.Permissions = new RemoteWorkItemPermissions { OpenPr = RemoteWorkItemPermissionState.Allow, Merge = RemoteWorkItemPermissionState.Allow };
-        b.Remote.Setup(r => r.CreatePullRequestAsync(b.Repository.CloneUrl, It.IsAny<string>(), "main", "T", It.IsAny<string>()))
-            .ReturnsAsync(new RemotePrResult(null, "https://example.com/o/r/pull/42", RemotePrStatus.Open, null));
-        b.Remote.Setup(r => r.EnablePullRequestAutoMergeAsync(b.Repository.CloneUrl, "42")).ReturnsAsync(true);
-
-        // No worktree path → the commit/push prep is skipped and the node goes
-        // straight to PR creation, where auto-merge is turned on.
-        var outcomes = await b.RunAsync();
-
-        Assert.Contains(outcomes, o => o is NodeOutcome.PrCreated);
-        Assert.DoesNotContain(outcomes, o => o is NodeOutcome.Fail);
-        b.Remote.Verify(r => r.EnablePullRequestAutoMergeAsync(b.Repository.CloneUrl, "42"), Times.Once);
-    }
-
-    [Fact]
-    public async Task When_creating_PR_and_Merge_is_Ask_does_not_enable_auto_merge()
-    {
-        var b = new PrNodeBuilder();
-        ExpectCreatedPr(b.Remote);
-
-        var outcomes = await b.RunAsync();
-
-        Assert.Contains(outcomes, o => o is NodeOutcome.PrCreated);
-        b.Remote.Verify(r => r.EnablePullRequestAutoMergeAsync(It.IsAny<string>(), It.IsAny<string>()), Times.Never);
-    }
-
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task The_AutoMerge_tag_alone_does_not_enable_auto_merge(bool permissionsUnwritten)
-    {
-        var b = new PrNodeBuilder();
-        b.WorkItem.Tags = new[] { "AutoMerge" };
-        b.WorkItem.Permissions = permissionsUnwritten ? null : new RemoteWorkItemPermissions { OpenPr = RemoteWorkItemPermissionState.Allow, Merge = RemoteWorkItemPermissionState.Ask };
-        ExpectCreatedPr(b.Remote, "https://example.com/o/r/pull/7");
-
-        await b.RunAsync();
-
-        b.Remote.Verify(r => r.EnablePullRequestAutoMergeAsync(It.IsAny<string>(), It.IsAny<string>()), Times.Never);
-    }
-
-    /// <summary>
-    /// The PR node for an item with a store to record on, and the
-    /// provider's answer to turning native auto-merge on.
-    /// </summary>
-    private static (PrNodeBuilder Node, Mock<ILoopRunStore> Runs) AutoMergeNode(
-        RemoteWorkItemPermissionState merge, Action<Mock<IRemoteProvider>> nativeAutoMerge)
+    [InlineData(RemoteWorkItemPermissionState.Allow)]
+    [InlineData(RemoteWorkItemPermissionState.Ask)]
+    public async Task The_PR_node_opens_the_PR_and_leaves_its_merge_to_the_heartbeat_whatever_Merge_is(RemoteWorkItemPermissionState merge)
     {
         var b = new PrNodeBuilder();
         b.WorkItem.Permissions = new RemoteWorkItemPermissions { OpenPr = RemoteWorkItemPermissionState.Allow, Merge = merge };
         ExpectCreatedPr(b.Remote);
-        nativeAutoMerge(b.Remote);
         var runs = new Mock<ILoopRunStore>();
-        runs.Setup(s => s.TrySetPrAutoMergeAsync(It.IsAny<Guid>(), It.IsAny<PrAutoMerge?>(), It.IsAny<PrAutoMerge>(), It.IsAny<string?>()))
-            .ReturnsAsync(true);
         b.Runs = runs.Object;
-        return (b, runs);
-    }
-
-    [Theory]
-    [InlineData("enabled", PrAutoMerge.Native)]
-    [InlineData("unsupported", PrAutoMerge.IldPending)]
-    [InlineData("throws", PrAutoMerge.IldPendingUnconfirmed)]
-    public async Task A_PR_with_Merge_Allow_records_whether_the_provider_or_ILD_will_merge_it(string native, PrAutoMerge expected)
-    {
-        var (b, runs) = AutoMergeNode(RemoteWorkItemPermissionState.Allow, r =>
-        {
-            var call = r.Setup(x => x.EnablePullRequestAutoMergeAsync("https://example.com/o/r.git", "42"));
-            if (native == "throws")
-                call.ThrowsAsync(new TaskCanceledException("no answer"));
-            else
-                call.ReturnsAsync(native == "enabled");
-        });
-
-        var outcomes = await b.RunAsync();
-
-        // Native is still tried first, and a refusal of any kind never fails the node.
-        b.Remote.Verify(r => r.EnablePullRequestAutoMergeAsync("https://example.com/o/r.git", "42"), Times.Once);
-        Assert.DoesNotContain(outcomes, o => o is NodeOutcome.Fail);
-        Assert.Contains(outcomes, o => o is NodeOutcome.PrCreated);
-        Assert.Equal(HumanFeedbackReasons.PrAwaitingMerge, outcomes.OfType<NodeOutcome.WaitingAction>().Single().Reason);
-        runs.Verify(s => s.TrySetPrAutoMergeAsync(b.Run.Id, null, expected, It.IsAny<string?>()), Times.Once);
-        runs.Verify(s => s.TrySetPrAutoMergeAsync(It.IsAny<Guid>(), It.IsAny<PrAutoMerge?>(), It.IsAny<PrAutoMerge>(), It.IsAny<string?>()), Times.Once);
-    }
-
-    [Fact]
-    public async Task A_PR_whose_Merge_was_switched_to_Ask_during_the_push_does_not_arm_auto_merge()
-    {
-        var (b, runs) = AutoMergeNode(RemoteWorkItemPermissionState.Allow, r =>
-            r.Setup(x => x.EnablePullRequestAutoMergeAsync(It.IsAny<string>(), It.IsAny<string>())).ReturnsAsync(true));
-        b.WorkItems.Setup(m => m.IsMergeAllowedAsync(It.IsAny<string>())).ReturnsAsync(false);
-
-        var outcomes = await b.RunAsync();
-
-        Assert.Contains(outcomes, o => o is NodeOutcome.PrCreated);
-        b.Remote.Verify(r => r.EnablePullRequestAutoMergeAsync(It.IsAny<string>(), It.IsAny<string>()), Times.Never);
-        runs.Verify(s => s.TrySetPrAutoMergeAsync(It.IsAny<Guid>(), It.IsAny<PrAutoMerge?>(), It.IsAny<PrAutoMerge>(), It.IsAny<string?>()), Times.Never);
-    }
-
-    [Fact]
-    public async Task A_visit_to_an_open_PR_whose_Merge_was_switched_to_Ask_meanwhile_does_not_arm_auto_merge()
-    {
-        var (b, runs) = AutoMergeNode(RemoteWorkItemPermissionState.Allow, r =>
-            r.Setup(x => x.GetPullRequestStatusAsync(It.IsAny<string>(), "42")).ReturnsAsync(RemotePrStatus.Open));
-        b.Run.PrUrl = "https://example.com/o/r/pull/42";
-        b.WorkItems.Setup(m => m.IsMergeAllowedAsync(It.IsAny<string>())).ReturnsAsync(false);
-
-        await b.RunAsync();
-
-        b.Remote.Verify(r => r.EnablePullRequestAutoMergeAsync(It.IsAny<string>(), It.IsAny<string>()), Times.Never);
-        runs.Verify(s => s.TrySetPrAutoMergeAsync(It.IsAny<Guid>(), It.IsAny<PrAutoMerge?>(), It.IsAny<PrAutoMerge>(), It.IsAny<string?>()), Times.Never);
-    }
-
-    [Fact]
-    public async Task A_PR_whose_Merge_was_switched_to_Ask_while_it_was_being_armed_is_disarmed()
-    {
-        var (b, runs) = AutoMergeNode(RemoteWorkItemPermissionState.Allow, r =>
-        {
-            r.Setup(x => x.EnablePullRequestAutoMergeAsync(It.IsAny<string>(), "42")).ReturnsAsync(true);
-            r.Setup(x => x.DisablePullRequestAutoMergeAsync(It.IsAny<string>(), "42")).ReturnsAsync(true);
-        });
-        b.WorkItems.SetupSequence(m => m.IsMergeAllowedAsync(It.IsAny<string>())).ReturnsAsync(true).ReturnsAsync(false).ReturnsAsync(false);
-
-        var outcomes = await b.RunAsync();
-
-        Assert.Equal(HumanFeedbackReasons.PrAwaitingMerge, outcomes.OfType<NodeOutcome.WaitingAction>().Single().Reason);
-        b.Remote.Verify(r => r.DisablePullRequestAutoMergeAsync(It.IsAny<string>(), "42"), Times.Once);
-        runs.Verify(s => s.TrySetPrAutoMergeAsync(b.Run.Id, null, PrAutoMerge.Native, It.IsAny<string?>()), Times.Once);
-        runs.Verify(s => s.TrySetPrAutoMergeAsync(b.Run.Id, PrAutoMerge.Native, PrAutoMerge.Disarming, It.IsAny<string?>()), Times.Once);
-        runs.Verify(s => s.TrySetPrAutoMergeAsync(b.Run.Id, PrAutoMerge.Disarming, PrAutoMerge.Disarmed, It.IsAny<string?>()), Times.Once);
-    }
-
-    [Fact]
-    public async Task A_PR_whose_Merge_permission_cannot_be_read_again_still_parks_on_the_merge_wait_without_arming()
-    {
-        var (b, runs) = AutoMergeNode(RemoteWorkItemPermissionState.Allow, r =>
-            r.Setup(x => x.EnablePullRequestAutoMergeAsync(It.IsAny<string>(), It.IsAny<string>())).ReturnsAsync(true));
-        b.WorkItems.Setup(m => m.IsMergeAllowedAsync(It.IsAny<string>())).ThrowsAsync(new HttpRequestException("down"));
 
         var outcomes = await b.RunAsync();
 
         Assert.Contains(outcomes, o => o is NodeOutcome.PrCreated);
         Assert.Equal(HumanFeedbackReasons.PrAwaitingMerge, outcomes.OfType<NodeOutcome.WaitingAction>().Single().Reason);
-        b.Remote.Verify(r => r.EnablePullRequestAutoMergeAsync(It.IsAny<string>(), It.IsAny<string>()), Times.Never);
-        runs.Verify(s => s.TrySetPrAutoMergeAsync(It.IsAny<Guid>(), It.IsAny<PrAutoMerge?>(), It.IsAny<PrAutoMerge>(), It.IsAny<string?>()), Times.Never);
-    }
-
-    [Fact]
-    public async Task A_PR_with_Merge_Ask_records_no_auto_merge_state()
-    {
-        var (b, runs) = AutoMergeNode(RemoteWorkItemPermissionState.Ask, _ => { });
-
-        var outcomes = await b.RunAsync();
-
-        Assert.Contains(outcomes, o => o is NodeOutcome.PrCreated);
-        runs.Verify(s => s.TrySetPrAutoMergeAsync(It.IsAny<Guid>(), It.IsAny<PrAutoMerge?>(), It.IsAny<PrAutoMerge>(), It.IsAny<string?>()), Times.Never);
-    }
-
-    [Theory]
-    [InlineData(null, PrAutoMerge.IldPending)]
-    [InlineData(PrAutoMerge.Disarmed, PrAutoMerge.IldPending)]
-    public async Task A_visit_to_an_open_PR_with_Merge_Allow_arms_auto_merge_that_the_first_visit_left_unarmed(PrAutoMerge? before, PrAutoMerge expected)
-    {
-        var (b, runs) = AutoMergeNode(RemoteWorkItemPermissionState.Allow, r =>
-        {
-            r.Setup(x => x.EnablePullRequestAutoMergeAsync(It.IsAny<string>(), It.IsAny<string>())).ReturnsAsync(false);
-            r.Setup(x => x.GetPullRequestStatusAsync(It.IsAny<string>(), "42")).ReturnsAsync(RemotePrStatus.Open);
-        });
-        b.Run.PrUrl = "https://example.com/o/r/pull/42";
-        b.Run.PrAutoMerge = before;
-
-        var outcomes = await b.RunAsync();
-
-        Assert.Equal(HumanFeedbackReasons.PrAwaitingMerge, outcomes.OfType<NodeOutcome.WaitingAction>().Single().Reason);
-        runs.Verify(s => s.TrySetPrAutoMergeAsync(b.Run.Id, before, expected, It.IsAny<string?>()), Times.Once);
-    }
-
-    [Fact]
-    public async Task A_visit_to_a_closed_PR_with_Merge_Allow_arms_nothing()
-    {
-        var (b, runs) = AutoMergeNode(RemoteWorkItemPermissionState.Allow, r =>
-            r.Setup(x => x.GetPullRequestStatusAsync(It.IsAny<string>(), "42")).ReturnsAsync(RemotePrStatus.Closed));
-        b.Run.PrUrl = "https://example.com/o/r/pull/42";
-
-        await b.RunAsync();
-
-        runs.Verify(s => s.TrySetPrAutoMergeAsync(It.IsAny<Guid>(), It.IsAny<PrAutoMerge?>(), It.IsAny<PrAutoMerge>(), It.IsAny<string?>()), Times.Never);
-    }
-
-    [Fact]
-    public async Task A_visit_whose_PR_state_cannot_be_read_arms_nothing_and_still_waits()
-    {
-        var (b, runs) = AutoMergeNode(RemoteWorkItemPermissionState.Allow, r =>
-            r.Setup(x => x.GetPullRequestStatusAsync(It.IsAny<string>(), "42")).ThrowsAsync(new HttpRequestException("the provider is down")));
-        b.Run.PrUrl = "https://example.com/o/r/pull/42";
-
-        var outcomes = await b.RunAsync();
-
-        Assert.Equal(HumanFeedbackReasons.PrAwaitingMerge, outcomes.OfType<NodeOutcome.WaitingAction>().Single().Reason);
-        runs.Verify(s => s.TrySetPrAutoMergeAsync(It.IsAny<Guid>(), It.IsAny<PrAutoMerge?>(), It.IsAny<PrAutoMerge>(), It.IsAny<string?>()), Times.Never);
-    }
-
-    [Fact]
-    public async Task A_fault_in_ILD_while_reading_the_PR_state_is_not_taken_for_an_unreadable_PR()
-    {
-        var (b, _) = AutoMergeNode(RemoteWorkItemPermissionState.Allow, r =>
-            r.Setup(x => x.GetPullRequestStatusAsync(It.IsAny<string>(), "42")).ThrowsAsync(new InvalidCastException("a bug")));
-        b.Run.PrUrl = "https://example.com/o/r/pull/42";
-
-        await Assert.ThrowsAsync<InvalidCastException>(() => b.RunAsync());
-    }
-
-    [Fact]
-    public async Task Revisiting_the_PR_node_of_a_Merge_Allow_item_leaves_its_auto_merge_state_alone()
-    {
-        var (b, runs) = AutoMergeNode(RemoteWorkItemPermissionState.Allow, r =>
-            r.Setup(x => x.EnablePullRequestAutoMergeAsync(It.IsAny<string>(), It.IsAny<string>())).ReturnsAsync(false));
-        b.Run.PrUrl = "https://example.com/o/r/pull/42";
-        b.Run.PrAutoMerge = PrAutoMerge.IldFailed;
-
-        var outcomes = await b.RunAsync();
-
-        Assert.Contains(outcomes, o => o is NodeOutcome.WaitingAction);
-        runs.Verify(s => s.TrySetPrAutoMergeAsync(It.IsAny<Guid>(), It.IsAny<PrAutoMerge?>(), It.IsAny<PrAutoMerge>(), It.IsAny<string?>()), Times.Never);
-        b.Remote.Verify(r => r.EnablePullRequestAutoMergeAsync(It.IsAny<string>(), It.IsAny<string>()), Times.Never);
+        runs.Verify(s => s.TrySetPrAutoMergeAsync(It.IsAny<Guid>(), It.IsAny<PrAutoMerge?>(), It.IsAny<PrAutoMerge?>(), It.IsAny<string?>(), It.IsAny<string?>()), Times.Never);
+        b.Remote.Verify(r => r.MergePullRequestAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string?>()), Times.Never);
+        b.Remote.Verify(r => r.DisablePullRequestAutoMergeAsync(It.IsAny<string>(), It.IsAny<string>()), Times.Never);
     }
 
     [Theory]

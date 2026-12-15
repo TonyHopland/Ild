@@ -1293,16 +1293,33 @@ public abstract partial class RemoteGitProviderAdapterBase : IRemoteGitProviderA
             throw new RemoteHeadMovedException(expected, current);
     }
 
-    /// <summary>
-    /// Turn on auto-merge for a pull request so the provider merges it once its
-    /// branch protections (CI, reviews) are satisfied. Best-effort: returns
-    /// <c>false</c> when the repository or provider does not support auto-merge,
-    /// without throwing — the PR is left open for a manual or heartbeat-driven
-    /// merge.
-    /// </summary>
-    public abstract Task<bool> EnablePullRequestAutoMergeAsync(HttpClient http, ResolvedRemoteRepository repo, string prNumber);
+    /// <summary>A refused merge: <see cref="RemoteMergeRefusedException"/> with the forge's own words when it gave any, else false.</summary>
+    protected static async Task<bool> RefusedMergeAsync(HttpResponseMessage resp)
+        => await ReadRefusalAsync(resp) is { } refusal ? throw new RemoteMergeRefusedException(refusal) : false;
 
-    /// <summary>Cancel the auto-merge <see cref="EnablePullRequestAutoMergeAsync"/> armed. True when the provider no longer has it armed.</summary>
+    /// <summary>The <c>message</c> of a JSON error answer, or null when the forge gave none.</summary>
+    protected static async Task<string?> ReadRefusalAsync(HttpResponseMessage resp)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(await resp.Content.ReadAsStringAsync());
+            var message = ReadString(doc.RootElement, "message")?.Trim();
+            if (string.IsNullOrEmpty(message))
+                return null;
+            return message.Length <= MaxRefusalLength ? message : message[..MaxRefusalLength];
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
+    private const int MaxRefusalLength = 500;
+
+    /// <summary>
+    /// Cancel the auto-merge an earlier version of ILD turned on. True when the provider no longer has it armed, including
+    /// when it was already off; false when that could not be learned.
+    /// </summary>
     public abstract Task<bool> DisablePullRequestAutoMergeAsync(HttpClient http, ResolvedRemoteRepository repo, string prNumber);
     public abstract Task RegisterWebhookAsync(HttpClient http, ResolvedRemoteRepository repo, string callbackUrl);
     public abstract Task<bool> DeleteBranchAsync(HttpClient http, ResolvedRemoteRepository repo, string branchName);

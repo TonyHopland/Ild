@@ -66,26 +66,20 @@ public sealed class ForgejoRemoteGitProviderAdapter : RemoteGitProviderAdapterBa
         if (resp.IsSuccessStatusCode)
             return true;
         await ThrowIfHeadMovedAsync(http, repo, prNumber, expectedHeadSha);
-        return false;
-    }
-
-    public override async Task<bool> EnablePullRequestAutoMergeAsync(HttpClient http, ResolvedRemoteRepository repo, string prNumber)
-    {
-        ApplyHeaders(http, repo.Provider);
-        // Forgejo/Gitea schedule auto-merge through the same merge endpoint by
-        // setting merge_when_checks_succeed; the PR merges once its checks pass.
-        using var resp = await http.PostAsJsonAsync(
-            $"{repo.ApiBase}/repos/{repo.Owner}/{repo.Repo}/pulls/{prNumber}/merge",
-            new { Do = "merge", merge_when_checks_succeed = true });
-        return resp.IsSuccessStatusCode;
+        return await RefusedMergeAsync(resp);
     }
 
     public override async Task<bool> DisablePullRequestAutoMergeAsync(HttpClient http, ResolvedRemoteRepository repo, string prNumber)
     {
         ApplyHeaders(http, repo.Provider);
-        // Cancels the merge scheduled for when the checks succeed.
-        using var resp = await http.DeleteAsync($"{repo.ApiBase}/repos/{repo.Owner}/{repo.Repo}/pulls/{prNumber}/merge");
-        return resp.IsSuccessStatusCode;
+        var pull = $"{repo.ApiBase}/repos/{repo.Owner}/{repo.Repo}/pulls/{prNumber}";
+        // The pull request does not say whether a merge is scheduled; the cancel answers 404 when none is,
+        // which means that only once the pull request itself is known to be there.
+        using (var prResp = await http.GetAsync(pull))
+            if (!prResp.IsSuccessStatusCode)
+                return false;
+        using var resp = await http.DeleteAsync($"{pull}/merge");
+        return resp.IsSuccessStatusCode || resp.StatusCode == System.Net.HttpStatusCode.NotFound;
     }
 
     public override async Task RegisterWebhookAsync(HttpClient http, ResolvedRemoteRepository repo, string callbackUrl)

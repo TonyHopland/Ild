@@ -280,6 +280,10 @@ public class WorkItemManager : IWorkItemManager
         {
             throw new WorkItemCreateNotSentException(ex);
         }
+        catch (HttpRequestException ex) when (idempotencyKey is not null && WorkItemCreateRefusedException.IsRefusal(ex))
+        {
+            throw new WorkItemCreateRefusedException(ex);
+        }
         catch (Exception ex) when (idempotencyKey is not null && ex is HttpRequestException or TaskCanceledException)
         {
             throw new WorkItemCreateUnansweredException(issueLink, ex);
@@ -405,58 +409,7 @@ public class WorkItemManager : IWorkItemManager
         }, actor);
         if (written == null) return null;
         await _notifier.WorkItemStateChangedAsync(written.Id, written.Status, written.Status);
-        // What follows depends on the runs, not on what Merge was before: saving the same value again finishes the work of
-        // a save whose answer was lost after the server had stored it.
-        if (written.Ild?.Permissions?.Merge == RemoteWorkItemPermissionState.Ask)
-            await DisarmAutoMergeAsync(workItemId);
-        else if (written.Ild?.Permissions?.Merge == RemoteWorkItemPermissionState.Allow)
-            await ArmAutoMergeAsync(workItemId);
         return written.Ild?.Permissions;
-    }
-
-    private static bool AwaitsMerge(LoopRun run)
-        => run is { Status: LoopRunStatus.WaitingHuman, IsHalted: false, PrUrl.Length: > 0, RepositoryId: not null }
-            && run.HumanFeedbackReason == HumanFeedbackReasons.PrAwaitingMerge;
-
-    /// <summary>
-    /// Merge is Allow while the run waits on its pull request: the merge the node arms when it opens the pull request is
-    /// armed now, unless one is armed or already tried. A run whose cancel is still under way is armed again by that cancel
-    /// once it ends (<see cref="PrAutoMergeArming.DisarmAsync"/>).
-    /// </summary>
-    private async Task ArmAutoMergeAsync(string workItemId)
-    {
-        var run = await _loopRunStore.GetActiveByWorkItemAsync(workItemId);
-        if (run is null || !AwaitsMerge(run) || _remoteProvider is null)
-            return;
-
-        if (run.PrAutoMerge == PrAutoMerge.Native)
-        {
-            await _loopRunStore.TrySetPrAutoMergeAsync(run.Id, PrAutoMerge.Native, PrAutoMerge.Native);
-            return;
-        }
-        if (run.PrAutoMerge is not (null or PrAutoMerge.Disarmed) || await _providerStore.GetRepositoryByIdAsync(run.RepositoryId!.Value) is not { } repo)
-            return;
-
-        await PrAutoMergeArming.ArmAsync(_remoteProvider, _loopRunStore, _eventLog, _logger, run.Id, run.PrAutoMerge, repo.CloneUrl, run.PrUrl!,
-            () => IsMergeAllowedAsync(workItemId));
-    }
-
-    /// <summary>
-    /// Merge is Ask: cancel every auto-merge the provider may hold for a pull request of the item, also one a run that has
-    /// ended armed. ILD's own pending merge needs nothing, the heartbeat reads the permission live. Called after the
-    /// permission is saved, so an arming still under way reads Ask when it checks again (<see cref="PrAutoMergeArming.ArmAsync"/>).
-    /// </summary>
-    private async Task DisarmAutoMergeAsync(string workItemId)
-    {
-        if (_remoteProvider is null) return;
-        foreach (var run in await _loopRunStore.GetWithPrAutoMergeAsync(workItemId, PrAutoMergeArming.MayBeArmedAtProvider))
-        {
-            if (run is not { PrUrl: { Length: > 0 } prUrl, RepositoryId: { } repositoryId })
-                continue;
-            var cloneUrl = (await _providerStore.GetRepositoryByIdAsync(repositoryId))?.CloneUrl ?? string.Empty;
-            await PrAutoMergeArming.DisarmAsync(_remoteProvider, _loopRunStore, _eventLog, _logger, run.Id, run.PrAutoMerge!.Value, cloneUrl, prUrl,
-                mergeAllowed: AwaitsMerge(run) ? () => IsMergeAllowedAsync(workItemId) : null);
-        }
     }
 
     public async Task<bool> IsMergeAllowedAsync(string workItemId)
@@ -1877,10 +1830,21 @@ public class WorkItemManager : IWorkItemManager
         var expectedHeadSha = current!.HeadSha;
 
         bool merged;
+        string? providerRefusal = null;
         try { merged = await _remoteProvider.MergePullRequestAsync(repo.CloneUrl, prNumber, expectedHeadSha); }
+        catch (RemoteMergeRefusedException refused)
+        {
+            merged = false;
+            providerRefusal = refused.Reason;
+        }
         catch (RemoteHeadMovedException)
         {
             return new MergePullRequestResult(false, "The pull request's head moved on before the merge, so CI must pass again on the new head.", false, null);
+        }
+        catch (RemoteMergeQueueRequiredException)
+        {
+            await _eventLog.TryAppendAsync(runId, EventType.PrMergeFailed, $"Merge of {wi.PrUrl} refused: {RemoteMergeQueueRequiredException.ForPerson}", _logger);
+            return new MergePullRequestResult(false, RemoteMergeQueueRequiredException.ForPerson, false, null);
         }
 
         // The history entry goes in first, ahead of the snapshot read, the branch and the edge: the WorkItem Server keeps
@@ -1909,8 +1873,9 @@ public class WorkItemManager : IWorkItemManager
         {
             // A pull request merged elsewhere is not a failed merge.
             if (fresh is null || !PrNodeEdges.ActiveStates(fresh).Contains(LoopOutputs.OnMerged))
-                await _eventLog.TryAppendAsync(runId, EventType.PrMergeFailed, $"Merge of {wi.PrUrl} failed", _logger);
-            return await HandleRefusedMergeAsync(wi.Id, runId, fresh, wired, mergedBy);
+                await _eventLog.TryAppendAsync(runId, EventType.PrMergeFailed,
+                    providerRefusal is null ? $"Merge of {wi.PrUrl} failed" : $"Merge of {wi.PrUrl} refused: {providerRefusal}", _logger);
+            return await HandleRefusedMergeAsync(wi.Id, runId, fresh, wired, mergedBy, providerRefusal);
         }
 
         if (_requestEvents is not null)
@@ -1943,11 +1908,12 @@ public class WorkItemManager : IWorkItemManager
     /// are only proposed, because they send the run somewhere the person did not ask to go.
     /// </summary>
     private async Task<MergePullRequestResult> HandleRefusedMergeAsync(
-        string workItemId, Guid runId, RemotePrSnapshot? fresh, PrNodeWiring wired, WorkItemActor? mergedBy)
+        string workItemId, Guid runId, RemotePrSnapshot? fresh, PrNodeWiring wired, WorkItemActor? mergedBy, string? providerRefusal)
     {
+        var refusedWith = providerRefusal is null ? null : $"The provider refused the merge: {providerRefusal}";
         if (fresh is null)
             return new MergePullRequestResult(false,
-                "The pull request was not merged and its state could not be read. Try again.", false, null);
+                refusedWith ?? "The pull request was not merged and its state could not be read. Try again.", false, null);
 
         var states = PrNodeEdges.ActiveStates(fresh);
         var edge = states.Contains(LoopOutputs.OnMerged) ? LoopOutputs.OnMerged
@@ -1959,6 +1925,7 @@ public class WorkItemManager : IWorkItemManager
         }
 
         var reason = states.Contains(LoopOutputs.OnAbandoned) ? "The pull request is closed without being merged."
+            : refusedWith is not null ? refusedWith
             : fresh.ChangesRequested ? "A reviewer requested changes, so the pull request cannot be merged yet."
             : fresh.Ci == RemotePrCiStatus.Pending ? "Required checks are still running, so the pull request cannot be merged yet."
             : !fresh.Approved ? "The pull request is not approved, or branch protection blocks the merge."

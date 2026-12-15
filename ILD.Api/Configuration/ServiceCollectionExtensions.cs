@@ -385,7 +385,7 @@ public static class ServiceCollectionExtensions
         // PR heartbeat poller: refreshes the persisted PR snapshot and fires
         // PR-node custom edges on state transitions while a run is parked at a
         // PR node awaiting merge.
-        services.AddSingleton<MergePermissionReads>();
+        services.AddSingleton<ProviderAutoMergeCancels>();
         services.AddScoped<IPrStatusPollService, PrStatusPollService>();
 
         // The read side of a CI failure: the agent tool that pulls a failing

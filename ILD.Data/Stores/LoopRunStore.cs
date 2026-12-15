@@ -69,9 +69,9 @@ public class LoopRunStore : ILoopRunStore
             .ThenByDescending(r => r.Id)
             .ToListAsync();
 
-    public async Task<IReadOnlyList<LoopRun>> GetWithPrAutoMergeAsync(string workItemId, IReadOnlyCollection<PrAutoMerge> states)
+    public async Task<IReadOnlyList<LoopRun>> GetWithPrAutoMergeAsync(IReadOnlyCollection<PrAutoMerge> states)
         => await _db.LoopRuns.AsNoTracking()
-            .Where(r => r.WorkItemId == workItemId && r.PrUrl != null && r.PrAutoMerge != null && states.Contains(r.PrAutoMerge.Value))
+            .Where(r => r.PrUrl != null && r.PrAutoMerge != null && states.Contains(r.PrAutoMerge.Value))
             .ToListAsync();
 
     public async Task<IReadOnlyList<LoopRun>> GetAllByWorkItemsAsync(IReadOnlyCollection<string> workItemIds)
@@ -648,7 +648,7 @@ public class LoopRunStore : ILoopRunStore
         return rows > 0;
     }
 
-    public async Task<bool> TrySetPrAutoMergeAsync(Guid runId, PrAutoMerge? expected, PrAutoMerge next, string? error = null)
+    public async Task<bool> TrySetPrAutoMergeAsync(Guid runId, PrAutoMerge? expected, PrAutoMerge? next, string? error = null, string? attemptHead = null)
     {
         error = error is null ? null : AppDbContext.WithoutNul(error);
         if (error is { Length: > 1024 })
@@ -659,8 +659,12 @@ public class LoopRunStore : ILoopRunStore
         if (next == PrAutoMerge.IldMerging)
             target = target.Where(r => r.Status == LoopRunStatus.WaitingHuman
                 && r.HumanFeedbackReason == HumanFeedbackReasons.PrAwaitingMerge);
-        var rows = await target
-            .ExecuteUpdateAsync(s => s.SetProperty(r => r.PrAutoMerge, next).SetProperty(r => r.PrAutoMergeError, error));
+        var rows = attemptHead is null
+            ? await target.ExecuteUpdateAsync(s => s.SetProperty(r => r.PrAutoMerge, next).SetProperty(r => r.PrAutoMergeError, error))
+            : await target.ExecuteUpdateAsync(s => s
+                .SetProperty(r => r.PrAutoMerge, next)
+                .SetProperty(r => r.PrAutoMergeError, error)
+                .SetProperty(r => r.PrMergeAttemptHead, attemptHead));
         return rows > 0;
     }
 

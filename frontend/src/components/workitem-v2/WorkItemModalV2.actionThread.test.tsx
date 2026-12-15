@@ -996,13 +996,48 @@ describe("PR details", () => {
     ).toEqual(["Merge"]);
   });
 
-  test("says the provider's auto-merge could not be cancelled when Merge went to Ask", async () => {
+  test.each([
+    [null, "ILD is cancelling it."],
+    [
+      "ILD could not cancel the provider's auto-merge, which an earlier version turned on.",
+      "ILD could not cancel it: please cancel it at the provider.",
+    ],
+  ])(
+    "on Ask, warns that an earlier version's auto-merge may still merge (error %s)",
+    async (error, says) => {
+      mockServices(
+        makeRun({
+          prSnapshot: snapshot(),
+          prQueuedWrites: [],
+          prAutoMerge: "Native",
+          prAutoMergeError: error,
+        }),
+      );
+      const panel = await openActionTab(
+        makeWorkItem({
+          prUrl: "https://git.example/pr/1",
+          permissions: {
+            openPr: "allow",
+            merge: "ask",
+            prComments: "allow",
+            issueComments: "ask",
+            createWorkItems: "ask",
+          },
+        }),
+      );
+
+      const alert = within(panel).getByRole("alert").textContent;
+      expect(alert).toContain("so the provider may merge it whatever Merge is set to.");
+      expect(alert).toContain(says);
+    },
+  );
+
+  test("on Allow, says why ILD has not merged a pull request it may not merge yet", async () => {
     mockServices(
       makeRun({
         prSnapshot: snapshot(),
         prQueuedWrites: [],
-        prAutoMerge: "Native",
-        prAutoMergeError: "The provider did not cancel it.",
+        prMergeRefusal: "The pull request has no CI checks, so there is no green CI to merge on.",
       }),
     );
     const panel = await openActionTab(
@@ -1010,7 +1045,7 @@ describe("PR details", () => {
         prUrl: "https://git.example/pr/1",
         permissions: {
           openPr: "allow",
-          merge: "ask",
+          merge: "allow",
           prComments: "allow",
           issueComments: "ask",
           createWorkItems: "ask",
@@ -1018,9 +1053,40 @@ describe("PR details", () => {
       }),
     );
 
-    expect(within(panel).getByRole("alert").textContent).toContain(
-      "Merge is now Ask, but the provider's auto-merge could not be cancelled: The provider did not cancel it. Cancel it at the provider.",
+    expect(panel.querySelector(".wiv2-pr-details-permissions")?.textContent).toContain(
+      "ILD has not merged it: The pull request has no CI checks, so there is no green CI to merge on.",
     );
+    expect(within(panel).queryByRole("alert")).toBeNull();
+  });
+
+  test("after a failed merge, a new head is waited on rather than handed to a person", async () => {
+    mockServices(
+      makeRun({
+        prSnapshot: snapshot(),
+        prQueuedWrites: [],
+        prAutoMerge: "IldFailed",
+        prAutoMergeError: "At least 1 approving review is required",
+        prMergeOnNewHead: true,
+        prMergeRefusal: "CI has not passed yet.",
+      }),
+    );
+    const panel = await openActionTab(
+      makeWorkItem({
+        prUrl: "https://git.example/pr/1",
+        permissions: {
+          openPr: "allow",
+          merge: "allow",
+          prComments: "allow",
+          issueComments: "ask",
+          createWorkItems: "ask",
+        },
+      }),
+    );
+
+    expect(panel.querySelector(".wiv2-pr-details-permissions")?.textContent).toContain(
+      "ILD has not merged it: CI has not passed yet.",
+    );
+    expect(within(panel).queryByRole("alert")).toBeNull();
   });
 
   test("always shows the item's Open PR and Merge states beside the pull request details", async () => {
@@ -1458,14 +1524,5 @@ describe("test runs in the thread", () => {
     expect(panel.querySelector(".wiv2-pr-details-permissions")?.textContent).toBe(
       "Open PR: Ask · Merge: Allow",
     );
-  });
-
-  test("says the provider's auto-merge was cancelled once Merge went back to Ask", async () => {
-    mockServices(makeRun({ prSnapshot: snapshot(), prQueuedWrites: [], prAutoMerge: "Disarmed" }));
-    const panel = await openActionTab(makeWorkItem({ prUrl: "https://git.example/pr/1" }));
-
-    expect(
-      within(panel).getByText("Auto-merge was cancelled when Merge was set to Ask."),
-    ).toBeTruthy();
   });
 });

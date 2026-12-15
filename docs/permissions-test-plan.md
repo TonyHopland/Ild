@@ -47,7 +47,7 @@ Further checks:
 - A new chat has scope own, create and edit Allow, manage runs Ask. A new grant has scope own and every permission Off: it writes nothing, and a settings change is still a request. A schedule's chat holds the schedule's permissions.
 - Change a permission mid-chat: the transcript shows one line with old value, new value and time, and a turn already running obeys it at its next call. A chat cannot change its own permissions (no route or tool does).
 - A grant: revoke it or let it expire; its pending requests stay pending and are decided on **Needs you**, not from the grant's page, which lists them. Renew it: the permissions chosen again apply.
-- **Merge = Ask** (the item's permission, with a chat or grant acting inside its scope): a `merge` request appears and nothing merges. **Approve** merges; a red, draft or conflicted pull request is refused with the reason and the request stays pending. Merge = Allow on an item arms auto-merge on every visit of the PR node while the pull request is open, also one opened before the permission changed.
+- **Merge = Ask** (the item's permission, with a chat or grant acting inside its scope): a `merge` request appears and nothing merges. **Approve** merges; a red, draft or conflicted pull request is refused with the reason and the request stays pending. Merge = Allow merges once CI is green, also a pull request opened before the permission changed; the provider's auto-merge stays off. A pull request without CI, or one the provider blocks, is not merged and its PR details say why. Merge set to Ask before CI turns green merges nothing. A merge the provider refuses shows its reason and is not tried again; push a new commit and, once CI is green, ILD tries once more.
 - A request: only a person decides; a withdrawn request disappears from Needs you; the requester is told approved, rejected or stale on its next turn or through `list_requests`.
 
 ## 3. Repository defaults
@@ -111,7 +111,8 @@ Start ILD and the WorkItem Server on the copies (`ILD_DB_CONNECTION_STRING`, `WO
 6. **Schedules.** A row that held act `allow`, control and answer `off` now has manage runs `ask`; the others keep the strictest of the three old values.
 7. **Controlled list.** `ActorSelectedWorkItems` rows with a `ChatSessionId` equal the old `ChatControlledWorkItems` rows (same ids, same work item ids); the chat's settings list the same items.
 8. **Old columns gone.** `ChatControlledWorkItems`, `ChatSessions.ControlLevel`, `ChatSessions.AllowCreateWorkItems` and `ExternalAgentGrants.Scope` no longer exist, and `__EFMigrationsHistory` lists every migration of the branch.
-9. **The `Develop` loop.** If it was unmodified it was replaced by the version without the "HIL?" and "Approve PR" steps; a changed one is left alone.
+9. **Auto-merge at the provider.** A pull request that the old version had armed with the provider's auto-merge (`PrAutoMerge` `Native` on its run) has it turned off at the provider within one heartbeat, and the run reads `Disarmed`; one already merged or closed reads `Disarmed` with nothing in its event log, and one whose auto-merge you already turned off at the provider reads `Disarmed` too.
+10. **The `Develop` loop.** If it was unmodified it was replaced by the version without the "HIL?" and "Approve PR" steps; a changed one is left alone.
 
 ### 4.4 Result
 
