@@ -624,6 +624,73 @@ public sealed class WorkItemPermissionsTests : IDisposable
         Assert.Equal(state, run.PrAutoMerge);
     }
 
+    [Theory]
+    [InlineData(PrAutoMerge.Native)]
+    [InlineData(PrAutoMerge.IldPendingUnconfirmed)]
+    public async Task Saving_Ask_again_after_a_save_whose_answer_was_lost_cancels_the_providers_auto_merge(PrAutoMerge state)
+    {
+        var (manager, id, runId, remote, _) = await ArmedItemAsync(state);
+        remote.Setup(r => r.DisablePullRequestAutoMergeAsync("https://example/repo.git", "5")).ReturnsAsync(true);
+        // The server stored Ask, but the save that sent it ended before it could disarm anything.
+        await _manager.SetPermissionsAsync(TestActors.Human, id, WithMerge(RemoteWorkItemPermissionState.Ask));
+
+        await manager.SetPermissionsAsync(TestActors.Human, id, WithMerge(RemoteWorkItemPermissionState.Ask));
+
+        remote.Verify(r => r.DisablePullRequestAutoMergeAsync("https://example/repo.git", "5"), Times.Once);
+        Assert.Equal(PrAutoMerge.Disarmed, (await _db.Context.LoopRuns.AsNoTracking().SingleAsync(r => r.Id == runId, Ct)).PrAutoMerge);
+    }
+
+    [Fact]
+    public async Task Saving_Allow_again_after_a_save_whose_answer_was_lost_arms_the_merge()
+    {
+        var (manager, id, runId, remote, _) = await ArmedItemAsync(null);
+        remote.Setup(r => r.EnablePullRequestAutoMergeAsync("https://example/repo.git", "5")).ReturnsAsync(true);
+        await _manager.SetPermissionsAsync(TestActors.Human, id, WithMerge(RemoteWorkItemPermissionState.Allow));
+
+        await manager.SetPermissionsAsync(TestActors.Human, id, WithMerge(RemoteWorkItemPermissionState.Allow));
+
+        remote.Verify(r => r.EnablePullRequestAutoMergeAsync("https://example/repo.git", "5"), Times.Once);
+        Assert.Equal(PrAutoMerge.Native, (await _db.Context.LoopRuns.AsNoTracking().SingleAsync(r => r.Id == runId, Ct)).PrAutoMerge);
+    }
+
+    [Fact]
+    public async Task Switching_Merge_to_Ask_cancels_the_providers_auto_merge_of_a_run_that_has_ended()
+    {
+        var (manager, id, runId, remote, _) = await ArmedItemAsync(PrAutoMerge.Native);
+        await _db.Context.LoopRuns.Where(r => r.Id == runId).ExecuteUpdateAsync(u => u
+            .SetProperty(r => r.Status, LoopRunStatus.Cancelled).SetProperty(r => r.HumanFeedbackReason, (string?)null), Ct);
+        remote.Setup(r => r.DisablePullRequestAutoMergeAsync("https://example/repo.git", "5")).ReturnsAsync(true);
+
+        await manager.SetPermissionsAsync(TestActors.Human, id, WithMerge(RemoteWorkItemPermissionState.Ask));
+
+        remote.Verify(r => r.DisablePullRequestAutoMergeAsync("https://example/repo.git", "5"), Times.Once);
+        Assert.Equal(PrAutoMerge.Disarmed, (await _db.Context.LoopRuns.AsNoTracking().SingleAsync(r => r.Id == runId, Ct)).PrAutoMerge);
+    }
+
+    [Fact]
+    public async Task Merge_set_to_Ask_then_Allow_while_the_cancel_is_under_way_ends_armed()
+    {
+        var (manager, id, runId, remote, _) = await ArmedItemAsync(PrAutoMerge.Native);
+        var cancelSent = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var cancelAnswered = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        remote.Setup(r => r.DisablePullRequestAutoMergeAsync("https://example/repo.git", "5")).Returns(() =>
+        {
+            cancelSent.TrySetResult();
+            return cancelAnswered.Task;
+        });
+        remote.Setup(r => r.EnablePullRequestAutoMergeAsync("https://example/repo.git", "5")).ReturnsAsync(true);
+
+        var ask = manager.SetPermissionsAsync(TestActors.Human, id, WithMerge(RemoteWorkItemPermissionState.Ask));
+        await cancelSent.Task;
+        _db.Context.ChangeTracker.Clear();
+        await manager.SetPermissionsAsync(TestActors.Human, id, WithMerge(RemoteWorkItemPermissionState.Allow));
+        cancelAnswered.SetResult(true);
+        await ask;
+
+        remote.Verify(r => r.EnablePullRequestAutoMergeAsync("https://example/repo.git", "5"), Times.Once);
+        Assert.Equal(PrAutoMerge.Native, (await _db.Context.LoopRuns.AsNoTracking().SingleAsync(r => r.Id == runId, Ct)).PrAutoMerge);
+    }
+
     [Fact]
     public async Task Other_permission_changes_leave_the_providers_auto_merge_armed()
     {

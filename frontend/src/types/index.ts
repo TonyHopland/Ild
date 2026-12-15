@@ -770,16 +770,19 @@ export interface LoopRun {
   /**
    * Who merges the PR when the work item's Merge permission is Allow: the provider
    * (`Native`) or ILD, which makes one attempt once CI is green. `Disarmed` means the
-   * provider's auto-merge was cancelled because Merge went back to Ask. Null when
-   * nothing was armed.
+   * provider's auto-merge was cancelled because Merge went back to Ask, and `Disarming` that
+   * the cancel is under way. `IldPendingUnconfirmed` is ILD's attempt after the provider did not
+   * answer whether it turned its own on. Null when nothing was armed.
    */
   prAutoMerge?:
     | "Native"
     | "IldPending"
+    | "IldPendingUnconfirmed"
     | "IldMerging"
     | "IldMerged"
     | "IldFailed"
     | "Disarmed"
+    | "Disarming"
     | null;
   /** Why ILD could not merge the PR while `prAutoMerge` is `IldFailed`, or why the provider's auto-merge could not be cancelled while it is `Native`. */
   prAutoMergeError?: string | null;

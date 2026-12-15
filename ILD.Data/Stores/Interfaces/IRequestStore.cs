@@ -11,7 +11,9 @@ public interface IRequestStore
 {
     /// <summary>
     /// Store a new pending request. The requester's earlier pending request for the same target goes stale in the
-    /// same transaction. Nothing is stored when the work item already has <see cref="Request.MaxWorkItemRequests"/> pending ones.
+    /// same transaction. Nothing is stored when the work item already has <see cref="Request.MaxWorkItemRequests"/> pending ones,
+    /// except for the ask to open a pull request, which a parked run waits on and is always stored; nor for a create request
+    /// (which has no work item) when its requester already has that many pending creates.
     /// </summary>
     Task<RequestCreation> CreateAsync(Request request, CancellationToken ct);
 
@@ -41,6 +43,12 @@ public interface IRequestStore
 
     /// <summary>Notes that an approval of the request sent its write and no answer came. The rows written.</summary>
     Task<int> MarkWriteUnansweredAsync(Guid id, DateTime at, CancellationToken ct);
+
+    /// <summary>
+    /// As <see cref="MarkWriteUnansweredAsync(Guid, DateTime, CancellationToken)"/>, also replacing the request's payload with
+    /// <paramref name="payload"/>: what the unanswered write sent, so a retry sends the same. The rows written.
+    /// </summary>
+    Task<int> MarkWriteUnansweredAsync(Guid id, DateTime at, string payload, CancellationToken ct);
 
     /// <summary>Approved back to pending with <paramref name="reason"/>, for an action whose gate is not met yet. Stale instead when the requester asked again meanwhile. The rows written.</summary>
     Task<int> RevertToPendingAsync(Guid id, string? reason, CancellationToken ct);

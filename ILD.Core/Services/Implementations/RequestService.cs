@@ -186,7 +186,7 @@ public sealed class RequestService : IRequestService
             RequestKinds.IssueComment => await PostIssueCommentAsync(request),
             RequestKinds.OpenPr => await ContinueOpenPrAsync(request, decider, input),
             RequestKinds.Merge => await MergeAsync(request, decider),
-            RequestKinds.AnswerRun => await AnswerRunAsync(request),
+            RequestKinds.AnswerRun => await AnswerRunAsync(request, decider),
             RequestKinds.GlobalVariable => await ChangeGlobalVariableAsync(request),
             RequestKinds.LoopTemplate => await SaveLoopTemplateAsync(request),
             RequestKinds.WorkItemEdit => await EditWorkItemAsync(request, decider),
@@ -307,14 +307,15 @@ public sealed class RequestService : IRequestService
         return new(result.Error ?? "The pull request was not merged.", KeepPending: !result.NoLongerHolds);
     }
 
-    /// <summary>Delivers the answer to the one visit it was made for; once that visit is no longer open nothing is sent.</summary>
-    private async Task<Applied> AnswerRunAsync(Request request)
+    /// <summary>Delivers the answer to the one visit it was made for, as given by the person who approved it; once that visit is no longer open nothing is sent.</summary>
+    private async Task<Applied> AnswerRunAsync(Request request, WorkItemActor decider)
     {
         var payload = RequestPayloads.AnswerRun.Read(request.Payload);
         try
         {
             return request.WorkItemId is not null
-                && await _workItems.SubmitHumanFeedbackAnswerAsync(request.WorkItemId, payload.RunId, payload.RunNodeId, payload.Output, payload.Text)
+                && await _workItems.SubmitHumanFeedbackAnswerAsync(request.WorkItemId, payload.RunId, payload.RunNodeId, payload.Output, payload.Text,
+                    decider with { Detail = $"answer request {request.Id} by {request.RequesterKind} {request.RequesterId}" })
                     ? new(null)
                     : new("The question this answer was for is no longer open, so nothing was sent.");
         }
@@ -391,7 +392,8 @@ public sealed class RequestService : IRequestService
 
     /// <summary>
     /// Creates the work item into the Backlog, stamped as the asking chat's or grant's own, so it is inside that actor's scope from then on.
-    /// The request's id goes with the create, so approving again after an answer that never came finishes with the item already made.
+    /// The request's id goes with the create, so approving again after an answer that never came finishes with the item already made,
+    /// without checking the issue link again: the address that create sent, as the provider names it, is kept with the request.
     /// </summary>
     private async Task<Applied> CreateWorkItemAsync(Request request, WorkItemActor decider)
     {
@@ -404,24 +406,34 @@ public sealed class RequestService : IRequestService
                 createdByChatSessionId: request.RequesterKind == RequesterKinds.Chat ? request.RequesterId : null,
                 branchNameOverride: payload.BranchNameOverride, baseBranchOverride: payload.BaseBranchOverride,
                 createdByExternalGrantId: request.RequesterKind == RequesterKinds.Grant ? request.RequesterId : null,
-                useExistingBranch: payload.UseExistingBranch, issueUrl: payload.IssueUrl, idempotencyKey: $"request:{request.Id}");
+                useExistingBranch: payload.UseExistingBranch, issueUrl: payload.IssueUrl, idempotencyKey: $"request:{request.Id}",
+                issueLinkChecked: request.WriteUnansweredAt is not null);
             var created = $"Created work item {id}";
             var notAdded = await AddDependenciesAsync(actor, id, payload.Dependencies ?? []);
             return new(null, notAdded.Count == 0 ? created : $"{created}; these dependencies were not added: {string.Join(", ", notAdded)}");
+        }
+        catch (Exception ex) when (ex is IssueProviderUnreachableException or WorkItemCreateNotSentException)
+        {
+            return new("A server the work item needs cannot be reached; nothing was created. Try again.", KeepPending: true);
         }
         catch (InvalidOperationException ex)
         {
             return new(ex.Message);
         }
-        catch (WorkItemCreateNotSentException)
+        catch (WorkItemCreateUnansweredException ex)
         {
-            return new("A server the work item needs cannot be reached; nothing was created. Try again.", KeepPending: true);
+            await _requests.MarkWriteUnansweredAsync(
+                request.Id, DateTime.UtcNow, (payload with { IssueUrl = ex.IssueLink }).ToJson(), CancellationToken.None);
+            return new(CreateMayHaveBeenMade, KeepPending: true);
         }
         catch (Exception ex) when (IsOutage(ex))
         {
-            return new("The WorkItem server cannot be reached, so the work item may have been created. Approve again to finish: it will not be created twice.", KeepPending: true);
+            return new(CreateMayHaveBeenMade, KeepPending: true);
         }
     }
+
+    private const string CreateMayHaveBeenMade =
+        "The WorkItem server cannot be reached, so the work item may have been created. Approve again to finish.";
 
     /// <summary>The work item exists by now, so a dependency that cannot be added is reported in the outcome and never makes the request ask to be approved again.</summary>
     private async Task<List<string>> AddDependenciesAsync(WorkItemActor actor, string id, IEnumerable<string> dependencies)
@@ -547,7 +559,7 @@ public sealed class RequestService : IRequestService
                 : write.QueuedByChatSessionId is { } byChat ? (RequesterKinds.Chat, byChat)
                 : write.QueuedByGrantId is { } byGrant ? (RequesterKinds.Grant, byGrant)
                 : (RequesterKinds.Run, run.Id);
-            var payload = new RequestPayloads.PrComment(run.Id, write.Id, write.Kind, write.TargetId, write.Body);
+            var payload = new RequestPayloads.PrComment(run.Id, write.Id, write.Kind, write.TargetId, write.Body, RequestPayloads.PrCommentHeldBy.Switch);
             var created = await CreateAsync(new NewRequest(
                 RequestKinds.PrComment, workItemId, RequestTargets.PrComment(run.Id, write.Id), payload.ToJson(), null,
                 requesterKind, requesterId, $"{requesterKind} {requesterId}"), ct);
@@ -562,7 +574,8 @@ public sealed class RequestService : IRequestService
     {
         foreach (var request in await _requests.ListAsync(
                      new RequestQuery(workItemId, State: RequestStates.Pending, Kind: RequestKinds.PrComment), ct))
-            await ApproveCoreAsync(request.Id, decider, ReleasedByAllowOutcome, null, ct);
+            if (RequestPayloads.PrComment.Read(request.Payload).HeldBy == RequestPayloads.PrCommentHeldBy.Switch)
+                await ApproveCoreAsync(request.Id, decider, ReleasedByAllowOutcome, null, ct);
     }
 
     /// <summary>Best-effort: an event log that will not take the record costs the record, not the decision it describes. The failure is logged.</summary>

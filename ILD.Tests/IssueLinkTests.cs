@@ -409,6 +409,7 @@ public sealed class IssueLinkTests : IDisposable
         public Task<int> RecordOutcomeAsync(Guid id, string? outcome, CancellationToken ct) => inner.RecordOutcomeAsync(id, outcome, ct);
         public Task<int> RevertToStaleAsync(Guid id, string? failureMessage, CancellationToken ct) => inner.RevertToStaleAsync(id, failureMessage, ct);
         public Task<int> MarkWriteUnansweredAsync(Guid id, DateTime at, CancellationToken ct) => inner.MarkWriteUnansweredAsync(id, at, ct);
+        public Task<int> MarkWriteUnansweredAsync(Guid id, DateTime at, string payload, CancellationToken ct) => inner.MarkWriteUnansweredAsync(id, at, payload, ct);
         public Task<int> RevertToPendingAsync(Guid id, string? reason, CancellationToken ct) => inner.RevertToPendingAsync(id, reason, ct);
         public Task<int> ReopenRejectedAsync(Guid id, string? reason, CancellationToken ct) => inner.ReopenRejectedAsync(id, reason, ct);
         public Task<int> RejectAsync(Guid id, string? reason, string decidedBy, CancellationToken ct) => inner.RejectAsync(id, reason, decidedBy, ct);

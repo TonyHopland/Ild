@@ -25,8 +25,19 @@ import ChatTranscript from "./ChatTranscript";
 import { getOpenLoopDocument } from "../utils/openLoopDocument";
 import { byTranscriptOrder } from "../utils/transcriptOrder";
 import { setCurrentChatSessionId } from "../services/chatSessionStore";
+import {
+  changeChatSettings,
+  dismissChatSettingsErrors,
+  endedChatSettingsWrites,
+  onChatSettingsWritten,
+  rememberWaitingItem,
+  useChatSettingsWrites,
+  waitingItem,
+  writeChatSettings,
+  type ChatSettingsIo,
+} from "../services/chatSettingsWrites";
 import { addedItem } from "./permissions/WorkItemPicker";
-import { CHAT_PERMISSIONS, changedActorParts, mergedListChange } from "../utils/actorPermissions";
+import { CHAT_PERMISSIONS, changedActorParts } from "../utils/actorPermissions";
 import "./ChatBubble.css";
 
 // Stands in for the turn a message has just started, between posting it and the
@@ -75,32 +86,6 @@ export function ChatPanelStage({
       {children}
     </div>
   );
-}
-
-/** The switches a settings change touches: each permission it names, and "settings" for the tools and lists. */
-function keysOf(change: ChatSettingsChange): string[] {
-  const keys = Object.keys(change.permissions ?? {});
-  // Tools, lists, and a follow or unfollow (which carries no change) share one key.
-  if (keys.length === 0 || change.tools || change.addWorkItemIds || change.removeWorkItemIds)
-    keys.push("settings");
-  return keys;
-}
-
-/** A permission choice not yet read back, and the write that carries it. */
-interface HeldChoice {
-  value: string;
-  carrier: number;
-}
-
-interface QueuedChange {
-  carrier: number;
-  change: ChatSettingsChange;
-}
-
-function without(errors: Readonly<Record<string, string>>, keys: string[]) {
-  const next = { ...errors };
-  for (const key of keys) delete next[key];
-  return next;
 }
 
 /**
@@ -423,29 +408,7 @@ export default function ChatWorkspace({
   const [tools, setTools] = useState<Set<string>>(DEFAULT_TOOLS);
   const [startPermissions, setStartPermissions] = useState<ActorPermissions>(CHAT_PERMISSIONS);
   const [startItems, setStartItems] = useState<ChatListedItem[]>([]);
-  // Why a settings change failed, kept per switch (a permission key, or "settings" for tools and lists) until the person has dismissed it
-  // or that same switch is saved: a later save of another switch does not clear it.
-  // Kept per chat, so a save that fails while another chat is open is shown when its own chat is.
-  const [settingsErrors, setSettingsErrors] = useState<
-    Readonly<Record<string, Readonly<Record<string, string>>>>
-  >({});
-  // Permission choices made and not yet read back or failed, shown as made so the panel never shows the old value while a save runs.
-  // Each is held by the write that carries it, and only the end of that write lets it go.
-  const [chosenPermissions, setChosenPermissions] = useState<
-    Readonly<Record<string, Readonly<Record<string, HeldChoice>>>>
-  >({});
-  const carriers = useRef(0);
-  const [settingsBusy, setSettingsBusy] = useState<ReadonlySet<string>>(() => new Set());
-  // A permission or list choice made while a chat's write is in flight waits here, one change per chat,
-  // and is sent once that chat's write has been read back.
-  const writingSettings = useRef(new Set<string>());
-  // How many of each chat's writes have ended, so an open that overlapped one knows its answer may predate it.
-  const endedSettingsWrites = useRef(new Map<string, number>());
-  const queuedSettings = useRef(new Map<string, QueuedChange>());
-  const waitingItems = useRef(new Map<string, ChatListedItem>());
-  const [waitingChanges, setWaitingChanges] = useState<
-    Readonly<Record<string, ChatSettingsChange>>
-  >({});
+  const settingsWrites = useChatSettingsWrites();
   const [error, setError] = useState<string | null>(null);
 
   const { connectionState, on, off, invoke } = useSignalR("/hubs/chat");
@@ -643,128 +606,13 @@ export default function ChatWorkspace({
     void reloadSettings(settingsChanged.chatSessionId).catch((err) => console.error(err));
   }, [settingsChanged, reloadSettings]);
 
-  const changeSettings = (change: ChatSettingsChange) => {
-    if (!session) return Promise.resolve();
-    const id = session.id;
-    if (writingSettings.current.has(id)) {
-      holdChoices(id, change, queueSettings(id, change));
-      return Promise.resolve();
-    }
-    const carrier = ++carriers.current;
-    holdChoices(id, change, carrier);
-    return writeSettings(id, () => chatService.updateSettings(id, change), change, carrier);
+  const settingsIo: ChatSettingsIo = {
+    update: (id, change) => chatService.updateSettings(id, change),
+    refreshHistory,
   };
-
-  // A permission choice shows as made from here until the write that carries it has been read back or has failed.
-  const holdChoices = (id: string, change: ChatSettingsChange, carrier: number) => {
-    if (!change.permissions) return;
-    const choices = Object.entries(change.permissions).map(([key, value]) => [
-      key,
-      { value, carrier },
-    ]);
-    setChosenPermissions((chosen) => ({
-      ...chosen,
-      [id]: { ...chosen[id], ...Object.fromEntries(choices) },
-    }));
-  };
-
-  const releaseChoices = (id: string, carrier: number) =>
-    setChosenPermissions((chosen) => {
-      const held = chosen[id];
-      if (!held) return chosen;
-      const left = Object.fromEntries(
-        Object.entries(held).filter(([, choice]) => choice.carrier !== carrier),
-      );
-      const next = { ...chosen };
-      if (Object.keys(left).length > 0) next[id] = left;
-      else delete next[id];
-      return next;
-    });
-
-  /** Merges the change into the chat's waiting one, and returns the carrier the waiting change is written with. */
-  const queueSettings = (id: string, change: ChatSettingsChange) => {
-    const first = queuedSettings.current.get(id);
-    const list = mergedListChange(
-      { add: first?.change.addWorkItemIds ?? [], remove: first?.change.removeWorkItemIds ?? [] },
-      { add: change.addWorkItemIds ?? [], remove: change.removeWorkItemIds ?? [] },
-    );
-    const merged: ChatSettingsChange = { ...first?.change, ...change };
-    if (first?.change.permissions || change.permissions)
-      merged.permissions = { ...first?.change.permissions, ...change.permissions };
-    if (list.add.length > 0) merged.addWorkItemIds = list.add;
-    else delete merged.addWorkItemIds;
-    if (list.remove.length > 0) merged.removeWorkItemIds = list.remove;
-    else delete merged.removeWorkItemIds;
-    const carrier = first?.carrier ?? ++carriers.current;
-    queuedSettings.current.set(id, { carrier, change: merged });
-    setWaitingChanges((waiting) => ({ ...waiting, [id]: merged }));
-    return carrier;
-  };
-
-  const takeQueuedSettings = (id: string) => {
-    const waiting = queuedSettings.current.get(id);
-    if (!waiting) return null;
-    queuedSettings.current.delete(id);
-    setWaitingChanges((changes) => {
-      const next = { ...changes };
-      delete next[id];
-      return next;
-    });
-    return waiting;
-  };
-
-  // `change` names what the write carries, for the errors it sets and clears; a follow or unfollow carries none.
-  // `carrier` names the permission choices it holds.
-  const writeSettings = async (
-    id: string,
-    write: () => Promise<void>,
-    change: ChatSettingsChange = {},
-    carrier?: number,
-  ) => {
-    // The controls are off until the change has been read back, so two quick changes cannot
-    // each be built from the same stale settings. A permission or list choice made meanwhile waits.
-    writingSettings.current.add(id);
-    setSettingsBusy((busy) => new Set(busy).add(id));
-    try {
-      try {
-        await write();
-        // Saved: the errors of the switches this write carried are out of date; the others stay until dismissed.
-        setSettingsErrors((errors) =>
-          errors[id] ? { ...errors, [id]: without(errors[id], keysOf(change)) } : errors,
-        );
-      } catch (e) {
-        const message =
-          (e as { message?: string })?.message ?? "Could not change the chat's settings.";
-        setSettingsErrors((errors) => ({
-          ...errors,
-          [id]: {
-            ...errors[id],
-            ...Object.fromEntries(keysOf(change).map((key) => [key, message])),
-          },
-        }));
-      }
-      await reloadSettings(id).catch((err) => console.error(err));
-      void refreshHistory().catch((err) => console.error(err));
-    } finally {
-      // Read back or failed: the choices this write carried stop being held, so the panel shows what the chat holds.
-      if (carrier !== undefined) releaseChoices(id, carrier);
-      writingSettings.current.delete(id);
-      endedSettingsWrites.current.set(id, (endedSettingsWrites.current.get(id) ?? 0) + 1);
-      setSettingsBusy((busy) => {
-        const next = new Set(busy);
-        next.delete(id);
-        return next;
-      });
-    }
-    const waiting = takeQueuedSettings(id);
-    if (waiting)
-      await writeSettings(
-        id,
-        () => chatService.updateSettings(id, waiting.change),
-        waiting.change,
-        waiting.carrier,
-      );
-  };
+  const changeSettings = (change: ChatSettingsChange) =>
+    session ? changeChatSettings(session.id, change, settingsIo) : Promise.resolve();
+  useEffect(() => onChatSettingsWritten(reloadSettings), [reloadSettings]);
 
   // Join the active chat's group whenever we are connected, and leave it on
   // resume/back so streamed turns only ever reach the chat currently open.
@@ -1095,7 +943,7 @@ export default function ChatWorkspace({
     const visit = initial ? ++visitRef.current : beginVisit();
     openingRef.current = { chatSessionId: id, visit };
     setError(null);
-    const writesEnded = endedSettingsWrites.current.get(id) ?? 0;
+    const writesEnded = endedChatSettingsWrites(id);
     try {
       const resumed = await chatService.getById(id);
       // Another chat has been opened since, or the user has gone back to the list:
@@ -1116,7 +964,7 @@ export default function ChatWorkspace({
       onActiveChatChangeRef.current?.(resumed.id);
       // A write of this chat ended while it opened: its read-back found the chat not open yet and was not applied,
       // and this answer may be older than the write. A write still on its way reads back by itself.
-      if ((endedSettingsWrites.current.get(id) ?? 0) !== writesEnded)
+      if (endedChatSettingsWrites(id) !== writesEnded)
         void reloadSettings(id).catch((err) => console.error(err));
       return true;
     } catch (e) {
@@ -1212,14 +1060,14 @@ export default function ChatWorkspace({
     ...(session?.permissions ?? CHAT_PERMISSIONS),
     ...(session
       ? Object.fromEntries(
-          Object.entries(chosenPermissions[session.id] ?? {}).map(([key, choice]) => [
+          Object.entries(settingsWrites.chosen[session.id] ?? {}).map(([key, choice]) => [
             key,
             choice.value,
           ]),
         )
       : undefined),
   };
-  const waitingChange = session ? waitingChanges[session.id] : undefined;
+  const waitingChange = session ? settingsWrites.waiting[session.id] : undefined;
   // A list choice still waiting shows as made too; an added item is shown with what was known of it when it was picked.
   const shownItems: ChatListedItem[] = session
     ? [
@@ -1228,7 +1076,7 @@ export default function ChatWorkspace({
           .filter((id) => !(session.selectedItems ?? []).some((i) => i.workItemId === id))
           .map(
             (id) =>
-              waitingItems.current.get(id) ?? {
+              waitingItem(id) ?? {
                 workItemId: id,
                 title: null,
                 status: null,
@@ -1284,19 +1132,13 @@ export default function ChatWorkspace({
       preparationError={session.preparationError ?? null}
       settingChanges={session.settingChanges ?? []}
       settingsError={
-        [...new Set(Object.values(settingsErrors[session.id] ?? {}))].join(" ") || null
+        [...new Set(Object.values(settingsWrites.errors[session.id] ?? {}))].join(" ") || null
       }
-      onDismissSettingsError={() =>
-        setSettingsErrors((errors) => {
-          const next = { ...errors };
-          delete next[session.id];
-          return next;
-        })
-      }
+      onDismissSettingsError={() => dismissChatSettingsErrors(session.id)}
       settings={
         <ChatSettings
           midChat
-          disabled={settingsBusy.has(session.id)}
+          disabled={settingsWrites.busy.has(session.id)}
           tools={new Set(session.tools)}
           permissions={shownPermissions}
           items={shownItems}
@@ -1307,7 +1149,7 @@ export default function ChatWorkspace({
             void changeSettings({ permissions: changedActorParts(shownPermissions, next) })
           }
           onAdd={(item) => {
-            waitingItems.current.set(item.id, {
+            rememberWaitingItem({
               workItemId: item.id,
               title: item.title,
               status: item.status,
@@ -1318,10 +1160,18 @@ export default function ChatWorkspace({
           onRemove={(id) => void changeSettings({ removeWorkItemIds: [id] })}
           followed={session.followedItems ?? []}
           onFollow={(item) =>
-            void writeSettings(session.id, () => chatService.follow(session.id, item.id))
+            void writeChatSettings(
+              session.id,
+              () => chatService.follow(session.id, item.id),
+              settingsIo,
+            )
           }
           onStopFollowing={(id) =>
-            void writeSettings(session.id, () => chatService.unfollow(session.id, id))
+            void writeChatSettings(
+              session.id,
+              () => chatService.unfollow(session.id, id),
+              settingsIo,
+            )
           }
         />
       }

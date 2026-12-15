@@ -379,27 +379,28 @@ public sealed class RequestKindsTests : IDisposable
     }
 
     [Fact]
-    public async Task A_human_input_request_is_pinned_to_the_visit_that_waits_and_delivers_the_answer_to_it_on_approval()
+    public async Task A_human_input_request_is_pinned_to_the_visit_that_waits_and_delivers_the_answer_to_it_on_approval_as_the_approver()
     {
         var (service, runId, visitId) = ParkedRun();
-        var result = await service.AskAsync(Item, "OnSuccess", "go on", "why", new AgentRequester(runId, null, null), Ct);
+        var result = await service.AskAsync(Item, runId, "OnSuccess", "go on", "why", new AgentRequester(runId, null, null), Ct);
         Assert.Equal(HumanInputRequestOutcome.Created, result.Outcome);
         var payload = RequestPayloads.AnswerRun.Read(result.Request!.Payload);
         Assert.Equal((runId, visitId, "OnSuccess"), (payload.RunId, payload.RunNodeId, payload.Output));
-        _manager.Setup(m => m.SubmitHumanFeedbackAnswerAsync(Item, runId, visitId, "OnSuccess", "go on")).ReturnsAsync(true);
+        _manager.Setup(m => m.SubmitHumanFeedbackAnswerAsync(Item, runId, visitId, "OnSuccess", "go on", It.IsAny<WorkItemActor?>())).ReturnsAsync(true);
 
         var decision = await _service.ApproveAsync(result.Request.Id, TestActors.Human, Ct);
 
         Assert.Equal(RequestDecisionOutcome.Approved, decision.Outcome);
-        _manager.Verify(m => m.SubmitHumanFeedbackAnswerAsync(Item, runId, visitId, "OnSuccess", "go on"), Times.Once);
+        _manager.Verify(m => m.SubmitHumanFeedbackAnswerAsync(Item, runId, visitId, "OnSuccess", "go on",
+            It.Is<WorkItemActor?>(a => a != null && a.Kind == RemoteWorkItemActorKind.Human && a.Username == TestActors.Human.Username)), Times.Once);
     }
 
     [Fact]
     public async Task A_human_input_request_whose_visit_is_closed_goes_stale_and_sends_nothing()
     {
         var (service, runId, visitId) = ParkedRun();
-        var request = (await service.AskAsync(Item, "OnSuccess", "go on", "why", new AgentRequester(runId, null, null), Ct)).Request!;
-        _manager.Setup(m => m.SubmitHumanFeedbackAnswerAsync(Item, runId, visitId, "OnSuccess", "go on")).ThrowsAsync(new HumanFeedbackRefusedException("not waiting"));
+        var request = (await service.AskAsync(Item, runId, "OnSuccess", "go on", "why", new AgentRequester(runId, null, null), Ct)).Request!;
+        _manager.Setup(m => m.SubmitHumanFeedbackAnswerAsync(Item, runId, visitId, "OnSuccess", "go on", It.IsAny<WorkItemActor?>())).ThrowsAsync(new HumanFeedbackRefusedException("not waiting"));
 
         var decision = await _service.ApproveAsync(request.Id, TestActors.Human, Ct);
 
@@ -412,10 +413,10 @@ public sealed class RequestKindsTests : IDisposable
     {
         var (service, runId, _) = ParkedRun();
 
-        var lacks = await service.AskAsync(Item, "Nonsense", "", "why", new AgentRequester(runId, null, null), Ct);
+        var lacks = await service.AskAsync(Item, runId, "Nonsense", "", "why", new AgentRequester(runId, null, null), Ct);
         _manager.Setup(m => m.GetWorkItemAsync("WI-9")).ReturnsAsync(new WorkItemView { Id = "WI-9", Title = "t" });
-        var notParked = await service.AskAsync("WI-9", "OnSuccess", "", "why", new AgentRequester(runId, null, null), Ct);
-        var unknown = await service.AskAsync("WI-404", "OnSuccess", "", "why", new AgentRequester(runId, null, null), Ct);
+        var notParked = await service.AskAsync("WI-9", runId, "OnSuccess", "", "why", new AgentRequester(runId, null, null), Ct);
+        var unknown = await service.AskAsync("WI-404", runId, "OnSuccess", "", "why", new AgentRequester(runId, null, null), Ct);
 
         Assert.Equal((HumanInputRequestOutcome.OutputNotOffered, HumanInputRequestOutcome.NotParked, HumanInputRequestOutcome.NotFound),
             (lacks.Outcome, notParked.Outcome, unknown.Outcome));
@@ -424,12 +425,23 @@ public sealed class RequestKindsTests : IDisposable
     }
 
     [Fact]
+    public async Task A_human_input_request_for_a_run_that_is_no_longer_the_parked_one_is_refused()
+    {
+        var (service, runId, _) = ParkedRun();
+
+        var late = await service.AskAsync(Item, Guid.NewGuid(), "OnSuccess", "go on", "why", new AgentRequester(runId, null, null), Ct);
+
+        Assert.Equal(HumanInputRequestOutcome.OtherRun, late.Outcome);
+        Assert.Empty(_db.Context.Requests);
+    }
+
+    [Fact]
     public async Task A_run_offers_only_the_outputs_the_parked_node_has_wired_and_an_answer_naming_another_is_refused()
     {
         var (service, runId, _) = ParkedRun(wireFailure: false);
 
-        var wired = await service.AskAsync(Item, "OnSuccess", "go on", "why", new AgentRequester(runId, null, null), Ct);
-        var unwired = await service.AskAsync(Item, "OnFailure", "stop", "why", new AgentRequester(runId, null, null), Ct);
+        var wired = await service.AskAsync(Item, runId, "OnSuccess", "go on", "why", new AgentRequester(runId, null, null), Ct);
+        var unwired = await service.AskAsync(Item, runId, "OnFailure", "stop", "why", new AgentRequester(runId, null, null), Ct);
 
         Assert.Equal((HumanInputRequestOutcome.Created, HumanInputRequestOutcome.OutputNotOffered), (wired.Outcome, unwired.Outcome));
         Assert.Equal(["OnSuccess"], unwired.OfferedOutputs!);
@@ -441,8 +453,8 @@ public sealed class RequestKindsTests : IDisposable
     {
         var (service, runId, _) = ParkedRun();
         var proposer = new AgentRequester(runId, null, null);
-        var first = (await service.AskAsync(Item, "OnSuccess", "a", "why", proposer, Ct)).Request!;
-        var second = (await service.AskAsync(Item, "OnFailure", "b", "why", proposer, Ct)).Request!;
+        var first = (await service.AskAsync(Item, runId, "OnSuccess", "a", "why", proposer, Ct)).Request!;
+        var second = (await service.AskAsync(Item, runId, "OnFailure", "b", "why", proposer, Ct)).Request!;
 
         Assert.Equal((RequestStates.Stale, Request.SupersededReason), ((await StoredAsync(first.Id)).State, (await StoredAsync(first.Id)).Reason));
         var decision = await _service.RejectAsync(second.Id, "No.", TestActors.Human, Ct);
@@ -455,7 +467,7 @@ public sealed class RequestKindsTests : IDisposable
     public async Task A_second_visit_of_the_node_is_not_the_visit_an_earlier_request_was_pinned_to()
     {
         var (service, runId, firstVisit) = ParkedRun();
-        var request = (await service.AskAsync(Item, "OnSuccess", "go", "why", new AgentRequester(runId, null, null), Ct)).Request!;
+        var request = (await service.AskAsync(Item, runId, "OnSuccess", "go", "why", new AgentRequester(runId, null, null), Ct)).Request!;
         // The run moved on and parked at the node again: the manager only accepts answers for the visit that waits now.
         _manager.Setup(m => m.SubmitHumanFeedbackAnswerAsync(Item, runId, firstVisit, "OnSuccess", "go")).ReturnsAsync(false);
 

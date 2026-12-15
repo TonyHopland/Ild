@@ -77,9 +77,10 @@ public sealed class ActorPermissionsMigrationTests : IDisposable
         return id;
     }
 
-    private async Task<Guid> OldRowAsync(string table, string act, string control, string answer, string variables = "ask", string templates = "ask")
+    private async Task<Guid> OldRowAsync(
+        string table, string act, string control, string answer, string variables = "ask", string templates = "ask", ActorScope scope = ActorScope.Selected)
     {
-        var id = await AddAsync(table, new ActorPermissions { CreateWorkItems = ActorPermissionState.Allow, Scope = ActorScope.Selected });
+        var id = await AddAsync(table, new ActorPermissions { CreateWorkItems = ActorPermissionState.Allow, Scope = scope });
         await ExecAsync(
             $"UPDATE \"{table}\" SET \"Permissions_ActOnWorkItems\" = '{act}', \"Permissions_ControlRuns\" = '{control}', \"Permissions_AnswerRuns\" = '{answer}', " +
             $"\"Permissions_ChangeGlobalVariables\" = '{variables}', \"Permissions_ChangeLoopTemplates\" = '{templates}' WHERE lower(\"Id\") = '{id}'");
@@ -99,7 +100,7 @@ public sealed class ActorPermissionsMigrationTests : IDisposable
     public async Task Edit_is_the_old_act_and_manage_runs_the_least_of_act_control_and_answer_so_nothing_is_widened(string table, string act, string control, string answer)
     {
         await AddOldColumnsAsync();
-        var id = await OldRowAsync(table, act, control, answer);
+        var id = await OldRowAsync(table, act, control, answer, scope: ActorScope.Own);
 
         await ExecAsync(ActorPermissionsSimplified.UpSql);
 
@@ -107,6 +108,22 @@ public sealed class ActorPermissionsMigrationTests : IDisposable
         Assert.Equal(act, await ColumnAsync(table, "ChangeLoopTemplates", id));
         Assert.Equal(expectedManage, await ColumnAsync(table, "ControlRuns", id));
     }
+
+    public static IEnumerable<object[]> WiderScopes()
+        => from table in Tables from scope in new[] { ActorScope.Selected, ActorScope.All } from act in States select new object[] { table, scope, act };
+
+    [Theory]
+    [MemberData(nameof(WiderScopes))]
+    public async Task Edit_asks_for_a_scope_wider_than_own_since_act_only_edited_the_actors_own_items_and_off_stays_off(string table, ActorScope scope, string act)
+    {
+        await AddOldColumnsAsync();
+        var id = await OldRowAsync(table, act, "allow", "allow", scope: scope);
+
+        await ExecAsync(ActorPermissionsSimplified.UpSql);
+
+        Assert.Equal(act == "off" ? "off" : "ask", await ColumnAsync(table, "ChangeLoopTemplates", id));
+    }
+
 
     [Fact]
     public async Task A_schedule_that_holds_what_the_first_migration_wrote_asks_to_manage_runs_and_a_grant_or_a_chat_with_the_same_values_is_off()
@@ -124,16 +141,16 @@ public sealed class ActorPermissionsMigrationTests : IDisposable
     }
 
     [Fact]
-    public async Task Create_and_scope_are_kept_and_a_row_that_allowed_everything_still_allows_edit_and_manage_runs()
+    public async Task Create_and_scope_are_kept_and_a_row_of_scope_own_that_allowed_everything_still_allows_edit_and_manage_runs()
     {
         await AddOldColumnsAsync();
-        var id = await OldRowAsync("ChatSessions", "allow", "allow", "allow", variables: "allow", templates: "allow");
+        var id = await OldRowAsync("ChatSessions", "allow", "allow", "allow", variables: "allow", templates: "allow", scope: ActorScope.Own);
 
         await ExecAsync(ActorPermissionsSimplified.UpSql);
 
         using var ctx = _db.Fresh();
         var stored = (await ctx.ChatSessions.AsNoTracking().SingleAsync(c => c.Id == id, Ct)).Permissions;
-        Assert.Equal((ActorPermissionState.Allow, ActorScope.Selected), (stored.CreateWorkItems, stored.Scope));
+        Assert.Equal((ActorPermissionState.Allow, ActorScope.Own), (stored.CreateWorkItems, stored.Scope));
         Assert.Equal(("allow", "allow"), (await ColumnAsync("ChatSessions", "ChangeLoopTemplates", id), await ColumnAsync("ChatSessions", "ControlRuns", id)));
     }
 

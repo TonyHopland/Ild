@@ -103,6 +103,7 @@ public class RequestAndPermissionToolsTests
         Assert.DoesNotContain("get_permissions", decided.Keys);
         Assert.DoesNotContain("list_requests", decided.Keys);
         Assert.DoesNotContain("withdraw_request", decided.Keys);
+        Assert.DoesNotContain("withdraw_pr_write", decided.Keys);
     }
 
     [Fact]

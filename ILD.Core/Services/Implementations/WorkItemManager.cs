@@ -1,3 +1,4 @@
+using System.Net;
 using ILD.Core.Services.Interfaces;
 using ILD.Core.Services.RunHosts;
 using ILD.Core.Services.RunHosts.Local;
@@ -220,17 +221,23 @@ public class WorkItemManager : IWorkItemManager
         bool useExistingBranch = false,
         string? issueUrl = null,
         RemoteWorkItemPermissions? permissions = null,
-        string? idempotencyKey = null)
+        string? idempotencyKey = null,
+        bool issueLinkChecked = false)
     {
         var opts = await _options.ResolveForRepositoryAsync(repositoryId);
         string? issueLink;
-        try
+        if (issueLinkChecked)
+            issueLink = string.IsNullOrWhiteSpace(issueUrl) ? null : issueUrl.Trim();
+        else
         {
-            issueLink = await _issueLinks.ValidateNewAsync(repositoryId, issueUrl);
-        }
-        catch (HttpRequestException ex)
-        {
-            throw new WorkItemCreateNotSentException(ex);
+            try
+            {
+                issueLink = await _issueLinks.ValidateNewAsync(repositoryId, issueUrl);
+            }
+            catch (HttpRequestException ex)
+            {
+                throw new WorkItemCreateNotSentException(ex);
+            }
         }
 
         RemoteWorkItemStatus? forceStatus = forceBacklog ? RemoteWorkItemStatus.Backlog : null;
@@ -272,6 +279,10 @@ public class WorkItemManager : IWorkItemManager
         catch (HttpRequestException ex) when (ex.HttpRequestError is HttpRequestError.NameResolutionError or HttpRequestError.ConnectionError)
         {
             throw new WorkItemCreateNotSentException(ex);
+        }
+        catch (Exception ex) when (idempotencyKey is not null && ex is HttpRequestException or TaskCanceledException)
+        {
+            throw new WorkItemCreateUnansweredException(issueLink, ex);
         }
 
         // Broadcast the creation so connected clients (e.g. the Taskboard) add
@@ -374,7 +385,6 @@ public class WorkItemManager : IWorkItemManager
         var remote = await _server.GetAsync(opts, workItemId);
         if (remote == null) return null;
 
-        var wasAllowed = (remote.Ild?.Permissions ?? await InitialPermissionsAsync(remote)).Merge == RemoteWorkItemPermissionState.Allow;
         var existing = remote.Ild;
         var written = await _server.UpdateAsync(opts, workItemId, new RemoteUpdateWorkItemRequest
         {
@@ -395,22 +405,28 @@ public class WorkItemManager : IWorkItemManager
         }, actor);
         if (written == null) return null;
         await _notifier.WorkItemStateChangedAsync(written.Id, written.Status, written.Status);
-        if (wasAllowed && written.Ild?.Permissions?.Merge == RemoteWorkItemPermissionState.Ask)
+        // What follows depends on the runs, not on what Merge was before: saving the same value again finishes the work of
+        // a save whose answer was lost after the server had stored it.
+        if (written.Ild?.Permissions?.Merge == RemoteWorkItemPermissionState.Ask)
             await DisarmAutoMergeAsync(workItemId);
-        else if (!wasAllowed && written.Ild?.Permissions?.Merge == RemoteWorkItemPermissionState.Allow)
+        else if (written.Ild?.Permissions?.Merge == RemoteWorkItemPermissionState.Allow)
             await ArmAutoMergeAsync(workItemId);
         return written.Ild?.Permissions;
     }
 
+    private static bool AwaitsMerge(LoopRun run)
+        => run is { Status: LoopRunStatus.WaitingHuman, IsHalted: false, PrUrl.Length: > 0, RepositoryId: not null }
+            && run.HumanFeedbackReason == HumanFeedbackReasons.PrAwaitingMerge;
+
     /// <summary>
-    /// Merge went from Ask to Allow while the run waits on its pull request: the merge the node arms when it opens the pull
-    /// request is armed now, unless one is armed or already tried.
+    /// Merge is Allow while the run waits on its pull request: the merge the node arms when it opens the pull request is
+    /// armed now, unless one is armed or already tried. A run whose cancel is still under way is armed again by that cancel
+    /// once it ends (<see cref="PrAutoMergeArming.DisarmAsync"/>).
     /// </summary>
     private async Task ArmAutoMergeAsync(string workItemId)
     {
         var run = await _loopRunStore.GetActiveByWorkItemAsync(workItemId);
-        if (run is not { Status: LoopRunStatus.WaitingHuman, IsHalted: false, PrUrl: { Length: > 0 } prUrl, RepositoryId: { } repositoryId }
-            || run.HumanFeedbackReason != HumanFeedbackReasons.PrAwaitingMerge || _remoteProvider is null)
+        if (run is null || !AwaitsMerge(run) || _remoteProvider is null)
             return;
 
         if (run.PrAutoMerge == PrAutoMerge.Native)
@@ -418,26 +434,29 @@ public class WorkItemManager : IWorkItemManager
             await _loopRunStore.TrySetPrAutoMergeAsync(run.Id, PrAutoMerge.Native, PrAutoMerge.Native);
             return;
         }
-        if (run.PrAutoMerge is not (null or PrAutoMerge.Disarmed) || await _providerStore.GetRepositoryByIdAsync(repositoryId) is not { } repo)
+        if (run.PrAutoMerge is not (null or PrAutoMerge.Disarmed) || await _providerStore.GetRepositoryByIdAsync(run.RepositoryId!.Value) is not { } repo)
             return;
 
-        await PrAutoMergeArming.ArmAsync(_remoteProvider, _loopRunStore, _eventLog, _logger, run.Id, run.PrAutoMerge, repo.CloneUrl, prUrl,
+        await PrAutoMergeArming.ArmAsync(_remoteProvider, _loopRunStore, _eventLog, _logger, run.Id, run.PrAutoMerge, repo.CloneUrl, run.PrUrl!,
             () => IsMergeAllowedAsync(workItemId));
     }
 
     /// <summary>
-    /// Merge went from Allow to Ask: cancel the auto-merge the provider holds for the item's run. ILD's own pending merge
-    /// needs nothing, the heartbeat reads the permission live. Called after the permission is saved, so an arming still
-    /// under way reads Ask when it checks again (<see cref="PrAutoMergeArming.ArmAsync"/>).
+    /// Merge is Ask: cancel every auto-merge the provider may hold for a pull request of the item, also one a run that has
+    /// ended armed. ILD's own pending merge needs nothing, the heartbeat reads the permission live. Called after the
+    /// permission is saved, so an arming still under way reads Ask when it checks again (<see cref="PrAutoMergeArming.ArmAsync"/>).
     /// </summary>
     private async Task DisarmAutoMergeAsync(string workItemId)
     {
-        var run = await _loopRunStore.GetActiveByWorkItemAsync(workItemId);
-        if (run is not { PrAutoMerge: PrAutoMerge.Native, PrUrl: { Length: > 0 } prUrl, RepositoryId: { } repositoryId } || _remoteProvider is null)
-            return;
-
-        var cloneUrl = (await _providerStore.GetRepositoryByIdAsync(repositoryId))?.CloneUrl ?? string.Empty;
-        await PrAutoMergeArming.DisarmAsync(_remoteProvider, _loopRunStore, _eventLog, _logger, run.Id, cloneUrl, prUrl);
+        if (_remoteProvider is null) return;
+        foreach (var run in await _loopRunStore.GetWithPrAutoMergeAsync(workItemId, PrAutoMergeArming.MayBeArmedAtProvider))
+        {
+            if (run is not { PrUrl: { Length: > 0 } prUrl, RepositoryId: { } repositoryId })
+                continue;
+            var cloneUrl = (await _providerStore.GetRepositoryByIdAsync(repositoryId))?.CloneUrl ?? string.Empty;
+            await PrAutoMergeArming.DisarmAsync(_remoteProvider, _loopRunStore, _eventLog, _logger, run.Id, run.PrAutoMerge!.Value, cloneUrl, prUrl,
+                mergeAllowed: AwaitsMerge(run) ? () => IsMergeAllowedAsync(workItemId) : null);
+        }
     }
 
     public async Task<bool> IsMergeAllowedAsync(string workItemId)
@@ -2098,8 +2117,9 @@ public class WorkItemManager : IWorkItemManager
         // Checked first so a changed item is the answer that wins over a refusal; the write below checks again, atomically.
         if (!StillMatches(current, expected))
         {
-            // The attempt that got no answer was applied after all: the item holds what the edit asks for.
-            if (earlierWriteUnanswered && AlreadyApplied(current, edit)) return new(WorkItemEditOutcome.Applied);
+            // The attempt that got no answer was applied after all: the item holds what the edit asks for, written by this request.
+            if (earlierWriteUnanswered && AlreadyApplied(current, edit) && await WrittenAsAsync(opts, workItemId, actor, ct))
+                return await AppliedAsync(current, edit);
             return new(WorkItemEditOutcome.Conflict, "The work item changed after this edit was asked for.");
         }
         if (await RefuseUnacceptableChangesAsync(current, edit, ct) is { } refused)
@@ -2143,13 +2163,25 @@ public class WorkItemManager : IWorkItemManager
         }
         if (updated is null)
             return new(WorkItemEditOutcome.Conflict, "The work item no longer exists.");
+        return await AppliedAsync(updated, edit);
+    }
 
-        // An applied edit is an edit like any other, so the board hears of it the way UpdateAsync announces one.
+    /// <summary>An applied edit is an edit like any other, so the board hears of it the way UpdateAsync announces one.</summary>
+    private async Task<WorkItemEditResult> AppliedAsync(RemoteWorkItem updated, RequestPayloads.WorkItemEdit edit)
+    {
         await _notifier.WorkItemStateChangedAsync(updated.Id, updated.Status, updated.Status);
         if (edit.LinkedIssueUrl is not null)
-            await _issueLinks.StaleCommentRequestsAsync(workItemId, updated.LinkedIssueUrl, CancellationToken.None);
+            await _issueLinks.StaleCommentRequestsAsync(updated.Id, updated.LinkedIssueUrl, CancellationToken.None);
         return new(WorkItemEditOutcome.Applied);
     }
+
+    /// <summary>
+    /// Whether the item's history holds a change made as <paramref name="actor"/>, whose detail names the request: the write
+    /// that got no answer landed, rather than someone else making the same change. A history without attribution proves nothing.
+    /// </summary>
+    private async Task<bool> WrittenAsAsync(WorkItemServerOptions opts, string workItemId, WorkItemActor actor, CancellationToken ct)
+        => actor.Detail is { Length: > 0 } detail
+            && (await _server.GetHistoryAsync(opts, workItemId, ct))?.Any(e => e.ActorDetail == detail) == true;
 
     /// <summary>
     /// The WorkItem server knows nothing of cycles or of issue providers, so ILD checks an edit's dependency additions and
@@ -2169,12 +2201,13 @@ public class WorkItemManager : IWorkItemManager
     }
 
     /// <summary>
-    /// Whether a request failed after it may have reached the server: it timed out or its answer broke off. A refused
-    /// connection or an error status is an answer, or nothing sent.
+    /// Whether a request failed after it may have reached the server: it timed out, its answer broke off, or a proxy answered
+    /// 502 or 504 in its place. A refused connection or another error status is an answer, or nothing sent.
     /// </summary>
     private static bool SentWithoutAnswer(Exception ex, CancellationToken ct) => ex switch
     {
         TaskCanceledException => !ct.IsCancellationRequested,
+        HttpRequestException { StatusCode: HttpStatusCode.BadGateway or HttpStatusCode.GatewayTimeout } => true,
         HttpRequestException http => http.StatusCode is null
             && http.HttpRequestError is not (HttpRequestError.NameResolutionError or HttpRequestError.ConnectionError or HttpRequestError.SecureConnectionError),
         _ => false,

@@ -55,7 +55,7 @@ cd frontend && vp run build-storybook      # static build into frontend/storyboo
 cd frontend && vp test --run --project storybook   # the story tests (the `storybook` check)
 ```
 
-- **Where:** `Component.stories.tsx` next to the component, CSF3 with typed `Meta`/`StoryObj`. `.storybook/preview.tsx` loads the app's CSS and wraps every story in a `MemoryRouter`, the auth context, `ChatInboxProvider` and `WorkItemHubProvider`. SignalR is replaced by a stub that is always connected and hears nothing (`.storybook/main.ts`).
+- **Where:** `Component.stories.tsx` next to the component, CSF3 with typed `Meta`/`StoryObj`. `.storybook/preview.tsx` loads the app's CSS and wraps every story in a `MemoryRouter`, the auth context, `WorkItemHubProvider` and, inside it, `ChatInboxProvider` (`src/AppProviders.tsx`, as the app nests them). SignalR is replaced by a stub that is always connected and hears nothing (`.storybook/main.ts`).
 - **Mocking:** stub a service in the story's `beforeEach` with `spyOn` from `storybook/test` (for example `spyOn(workItemService, "getPage").mockResolvedValue(...)`), the way the jsdom tests use `vi.spyOn`. The spy is restored after the story.
 - **When:** write a story for any new or changed visual component, with one story per state that matters (empty, loading, error, long content, many items, narrow width). Put what must hold, such as "the list scrolls and stays in the viewport", in a `play` function: layout and overflow cannot be checked in jsdom.
 - **Browser:** the story tests use the system Chrome (`/usr/bin/google-chrome`; set `CHROME_PATH` where it is elsewhere) and never download one. Do not run `playwright install`; installs set `PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1`.

@@ -34,7 +34,7 @@ public sealed class OneToolPerActionTests : IDisposable
             .ReturnsAsync(new GlobalVariableRequestResult(GlobalVariableRequestOutcome.Created, Pending(RequestKinds.GlobalVariable)));
         _templates.Setup(t => t.AskAsync(It.IsAny<AgentLoopTemplateRequest>(), It.IsAny<AgentRequester>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new LoopTemplateRequestResult(LoopTemplateRequestOutcome.Created, Pending(RequestKinds.LoopTemplate), Guid.NewGuid()));
-        _answers.Setup(a => a.AskAsync(Item, It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<AgentRequester>(), It.IsAny<CancellationToken>()))
+        _answers.Setup(a => a.AskAsync(Item, It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<AgentRequester>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new HumanInputRequestResult(HumanInputRequestOutcome.Created, Pending(RequestKinds.AnswerRun)));
         _manager.Setup(m => m.SubmitHumanFeedbackInputAsync(Item, It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<WorkItemActor>())).ReturnsAsync(true);
     }
@@ -184,7 +184,7 @@ public sealed class OneToolPerActionTests : IDisposable
         var result = await (await AsGrantAsync(ActorPermissionState.Ask)).HumanFeedbackInput(Item, Answer());
 
         Assert.Equal(202, StatusOf(result));
-        _answers.Verify(a => a.AskAsync(Item, "OnSuccess", "yes", It.IsAny<string>(), It.IsAny<AgentRequester>(), It.IsAny<CancellationToken>()), Times.Once);
+        _answers.Verify(a => a.AskAsync(Item, It.IsAny<Guid>(), "OnSuccess", "yes", It.IsAny<string>(), It.IsAny<AgentRequester>(), It.IsAny<CancellationToken>()), Times.Once);
         _manager.Verify(m => m.SubmitHumanFeedbackInputAsync(It.IsAny<string>(), It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<WorkItemActor>()), Times.Never);
     }
 
@@ -196,8 +196,8 @@ public sealed class OneToolPerActionTests : IDisposable
         await agent.HumanFeedbackInput(Item, new HumanFeedbackInputRequest { RunId = Guid.NewGuid(), Input = "yes", Rationale = "The spec says so." });
         await agent.HumanFeedbackInput(Item, new HumanFeedbackInputRequest { RunId = Guid.NewGuid(), Input = "yes" });
 
-        _answers.Verify(a => a.AskAsync(Item, "OnSuccess", "yes", "The spec says so.", It.IsAny<AgentRequester>(), It.IsAny<CancellationToken>()), Times.Once);
-        _answers.Verify(a => a.AskAsync(Item, "OnSuccess", "yes", It.Is<string>(r => r.Contains("human feedback tools")), It.IsAny<AgentRequester>(), It.IsAny<CancellationToken>()), Times.Once);
+        _answers.Verify(a => a.AskAsync(Item, It.IsAny<Guid>(), "OnSuccess", "yes", "The spec says so.", It.IsAny<AgentRequester>(), It.IsAny<CancellationToken>()), Times.Once);
+        _answers.Verify(a => a.AskAsync(Item, It.IsAny<Guid>(), "OnSuccess", "yes", It.Is<string>(r => r.Contains("human feedback tools")), It.IsAny<AgentRequester>(), It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]
@@ -217,5 +217,21 @@ public sealed class OneToolPerActionTests : IDisposable
 
         Assert.Equal(202, StatusOf(result));
         _manager.Verify(m => m.SubmitHumanFeedbackInputAsync(It.IsAny<string>(), It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<WorkItemActor>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task An_answer_that_becomes_a_request_passes_on_the_run_it_names_and_is_refused_without_one_or_for_another_run()
+    {
+        var agent = await AsRunAsync();
+        var named = Guid.NewGuid();
+        _answers.Setup(a => a.AskAsync(Item, It.Is<Guid>(r => r != named), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<AgentRequester>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new HumanInputRequestResult(HumanInputRequestOutcome.OtherRun));
+
+        var missing = await agent.HumanFeedbackInput(Item, new HumanFeedbackInputRequest { Input = "yes" });
+        var late = await agent.HumanFeedbackInput(Item, new HumanFeedbackInputRequest { RunId = Guid.NewGuid(), Input = "yes" });
+        var current = await agent.HumanFeedbackInput(Item, new HumanFeedbackInputRequest { RunId = named, Input = "yes" });
+
+        Assert.Equal((400, 409, 202), (StatusOf(missing), StatusOf(late), StatusOf(current)));
+        _answers.Verify(a => a.AskAsync(Item, named, "OnSuccess", "yes", It.IsAny<string>(), It.IsAny<AgentRequester>(), It.IsAny<CancellationToken>()), Times.Once);
     }
 }

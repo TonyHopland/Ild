@@ -2,7 +2,8 @@ namespace ILD.Data.Migrations;
 
 /// <summary>
 /// What the SimplifyPermissions migration writes between the six actor permissions and the three that replace them (ADR-0051).
-/// Edit is the old act on work items. Manage runs is the least of the old act, control and answer (off below ask below allow), so
+/// Edit is the old act on work items for scope own; with any other scope it is ask unless act was off, since act only ever let an
+/// actor edit the items it had created and Edit reaches every item in its scope. Manage runs is the least of the old act, control and answer (off below ask below allow), so
 /// nothing is widened; a schedule that still holds exactly what the first migration wrote (act allow, control off, answer off) gets ask.
 /// The new values are written into the two columns the migration then renames, ControlRuns to ManageRuns and ChangeLoopTemplates to
 /// EditWorkItems, while the old ones are still there to read. Create and scope are kept. Plain SQL both Postgres and the test database run.
@@ -14,17 +15,21 @@ public static class ActorPermissionsSimplified
                     WHEN 'ask' IN (""Permissions_ActOnWorkItems"", ""Permissions_ControlRuns"", ""Permissions_AnswerRuns"") THEN 'ask'
                     ELSE 'allow' END";
 
+    private const string Edit = @"CASE
+                    WHEN ""Permissions_ActOnWorkItems"" = 'off' OR ""Permissions_Scope"" = 'own' THEN ""Permissions_ActOnWorkItems""
+                    ELSE 'ask' END";
+
     public const string UpSql = @"
             UPDATE ""ChatSessions"" SET
-                ""Permissions_ChangeLoopTemplates"" = ""Permissions_ActOnWorkItems"",
+                ""Permissions_ChangeLoopTemplates"" = " + Edit + @",
                 ""Permissions_ControlRuns"" = " + Least + @";
 
             UPDATE ""ExternalAgentGrants"" SET
-                ""Permissions_ChangeLoopTemplates"" = ""Permissions_ActOnWorkItems"",
+                ""Permissions_ChangeLoopTemplates"" = " + Edit + @",
                 ""Permissions_ControlRuns"" = " + Least + @";
 
             UPDATE ""ChatSchedules"" SET
-                ""Permissions_ChangeLoopTemplates"" = ""Permissions_ActOnWorkItems"",
+                ""Permissions_ChangeLoopTemplates"" = " + Edit + @",
                 ""Permissions_ControlRuns"" = CASE
                     WHEN ""Permissions_ActOnWorkItems"" = 'allow' AND ""Permissions_ControlRuns"" = 'off' AND ""Permissions_AnswerRuns"" = 'off' THEN 'ask'
                     ELSE " + Least + @" END;

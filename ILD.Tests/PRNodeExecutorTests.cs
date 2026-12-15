@@ -309,14 +309,14 @@ public class PRNodeExecutorTests
     [Theory]
     [InlineData("enabled", PrAutoMerge.Native)]
     [InlineData("unsupported", PrAutoMerge.IldPending)]
-    [InlineData("throws", PrAutoMerge.IldPending)]
+    [InlineData("throws", PrAutoMerge.IldPendingUnconfirmed)]
     public async Task A_PR_with_Merge_Allow_records_whether_the_provider_or_ILD_will_merge_it(string native, PrAutoMerge expected)
     {
         var (b, runs) = AutoMergeNode(RemoteWorkItemPermissionState.Allow, r =>
         {
             var call = r.Setup(x => x.EnablePullRequestAutoMergeAsync("https://example.com/o/r.git", "42"));
             if (native == "throws")
-                call.ThrowsAsync(new HttpRequestException("auto-merge is not allowed for this repository"));
+                call.ThrowsAsync(new TaskCanceledException("no answer"));
             else
                 call.ReturnsAsync(native == "enabled");
         });
@@ -368,14 +368,15 @@ public class PRNodeExecutorTests
             r.Setup(x => x.EnablePullRequestAutoMergeAsync(It.IsAny<string>(), "42")).ReturnsAsync(true);
             r.Setup(x => x.DisablePullRequestAutoMergeAsync(It.IsAny<string>(), "42")).ReturnsAsync(true);
         });
-        b.WorkItems.SetupSequence(m => m.IsMergeAllowedAsync(It.IsAny<string>())).ReturnsAsync(true).ReturnsAsync(false);
+        b.WorkItems.SetupSequence(m => m.IsMergeAllowedAsync(It.IsAny<string>())).ReturnsAsync(true).ReturnsAsync(false).ReturnsAsync(false);
 
         var outcomes = await b.RunAsync();
 
         Assert.Equal(HumanFeedbackReasons.PrAwaitingMerge, outcomes.OfType<NodeOutcome.WaitingAction>().Single().Reason);
         b.Remote.Verify(r => r.DisablePullRequestAutoMergeAsync(It.IsAny<string>(), "42"), Times.Once);
         runs.Verify(s => s.TrySetPrAutoMergeAsync(b.Run.Id, null, PrAutoMerge.Native, It.IsAny<string?>()), Times.Once);
-        runs.Verify(s => s.TrySetPrAutoMergeAsync(b.Run.Id, PrAutoMerge.Native, PrAutoMerge.Disarmed, It.IsAny<string?>()), Times.Once);
+        runs.Verify(s => s.TrySetPrAutoMergeAsync(b.Run.Id, PrAutoMerge.Native, PrAutoMerge.Disarming, It.IsAny<string?>()), Times.Once);
+        runs.Verify(s => s.TrySetPrAutoMergeAsync(b.Run.Id, PrAutoMerge.Disarming, PrAutoMerge.Disarmed, It.IsAny<string?>()), Times.Once);
     }
 
     [Fact]

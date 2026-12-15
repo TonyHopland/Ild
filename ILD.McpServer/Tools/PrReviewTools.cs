@@ -87,7 +87,6 @@ public sealed class PrReviewTools
         => _ild.GetRawAsync($"api/v1/agent/workitems/{Uri.EscapeDataString(workItemId)}/pr-review/queue");
 
     [McpServerTool(Name = "withdraw_pr_write")]
-    [ToolPermission(ToolPermissions.Manage)]
     [Description("Take back a write you queued for the pull request — a reply, a comment or a resolve — before the PR node sends it, when you no longer want to say anything at all. To change what you said about a review item, answer or close it again instead: that replaces your pending answer. A write waiting for approval can be withdrawn too, and its request is withdrawn with it. Only your own pending writes can be withdrawn: one already sent, one another run or chat session queued, or one that does not exist is refused with a message saying why, and a human can still drop anything from the run's queue. Returns {ok, writeId, message}; ok=false with a message is a refusal you can read, not a crash.")]
     public Task<string> WithdrawPrWrite(
         [Description("Work item GUID.")] string workItemId,

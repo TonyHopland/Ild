@@ -2,8 +2,8 @@ using ILD.Data.DTOs;
 
 namespace ILD.Core.Services.Interfaces;
 
-/// <summary>What a pasted issue URL came to: the address to store, or why it was refused.</summary>
-public sealed record IssueUrlCheck(string? Url, string? Error);
+/// <summary>What a pasted issue URL came to: the address to store, or why it was refused, and whether that is because the provider did not answer.</summary>
+public sealed record IssueUrlCheck(string? Url, string? Error, bool Unreachable = false);
 
 /// <summary>
 /// Reads and comments on issues through the remote provider of a repository, with that provider's

@@ -649,7 +649,7 @@ public sealed class PrReviewService : IPrReviewService, IPrWriteQueue
         Guid? requestId = null;
         if (hold && placed is not null)
         {
-            requestId = await AskAsync(run, caller, placed);
+            requestId = await AskAsync(run, caller, placed, askFirst ? RequestPayloads.PrCommentHeldBy.AskFirst : RequestPayloads.PrCommentHeldBy.Switch);
             if (requestId is null)
                 return new Placement(new RemotePrWriteResult(false, null,
                     $"This work item already has {Request.MaxWorkItemRequests} requests waiting for a person; nothing more is queued until they are decided."));
@@ -681,9 +681,9 @@ public sealed class PrReviewService : IPrReviewService, IPrWriteQueue
     /// Makes the request the queued write waits on and records it on the write. Null when nothing was asked: the work item
     /// has too many requests waiting, or the write was dropped meanwhile; the write is then gone from the queue.
     /// </summary>
-    private async Task<Guid?> AskAsync(LoopRun run, Caller caller, PrQueuedWrite placed)
+    private async Task<Guid?> AskAsync(LoopRun run, Caller caller, PrQueuedWrite placed, string heldBy)
     {
-        var payload = new RequestPayloads.PrComment(run.Id, placed.Id, placed.Kind, placed.TargetId, placed.Body);
+        var payload = new RequestPayloads.PrComment(run.Id, placed.Id, placed.Kind, placed.TargetId, placed.Body, heldBy);
         RequestCreateResult created;
         try
         {

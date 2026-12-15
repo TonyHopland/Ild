@@ -31,8 +31,10 @@ public sealed class IssueTracker : IIssueTracker
     {
         var resolved = await ResolveAsync(repositoryId, url);
         if (resolved.Error is not null) return new(null, resolved.Error);
-        var problem = await GuardedAsync(() => resolved.Adapter!.CheckIssueAsync(_http, resolved.Provider!, resolved.Issue!, ct), ProviderFailed, $"Checking issue {url}", ct);
-        return problem is not null ? new(null, problem) : new(resolved.Issue!.WebUrl, null);
+        var (problem, answered) = await GuardedAsync<(string?, bool)>(
+            async () => (await resolved.Adapter!.CheckIssueAsync(_http, resolved.Provider!, resolved.Issue!, ct), true),
+            (ProviderFailed, false), $"Checking issue {url}", ct);
+        return problem is not null ? new(null, problem, !answered) : new(resolved.Issue!.WebUrl, null);
     }
 
     public async Task<RemoteIssueResult<RemoteIssue>> GetAsync(Guid? repositoryId, string issueUrl, CancellationToken ct = default)

@@ -1,7 +1,10 @@
 namespace ILD.Core.Services.Interfaces;
 
 /// <summary>A link change that was refused: the message says why and is safe to show a person or an agent.</summary>
-public sealed class IssueLinkRefusedException(string message) : InvalidOperationException(message);
+public class IssueLinkRefusedException(string message) : InvalidOperationException(message);
+
+/// <summary>A link that could not be checked because the provider did not answer: nothing is refused for good, and asking again may succeed.</summary>
+public sealed class IssueProviderUnreachableException(string message) : IssueLinkRefusedException(message);
 
 /// <summary>
 /// What a proposed link comes to when it is made: the canonical address to carry (empty to unlink), or the reason

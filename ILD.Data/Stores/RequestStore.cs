@@ -30,10 +30,20 @@ public sealed class RequestStore : IRequestStore
                     && r.TargetKey == request.TargetKey && r.State == RequestStates.Pending)
                 .ToListAsync(ct);
             var earlierIds = earlier.Select(r => r.Id).ToList();
-            if (request.WorkItemId is { } workItemId)
+            // The ask to open a pull request is what a parked run waits on, so it is always made.
+            if (request.WorkItemId is { } workItemId && request.Kind != RequestKinds.OpenPr)
             {
                 var pending = await _db.Requests
                     .CountAsync(r => r.WorkItemId == workItemId && r.State == RequestStates.Pending && !earlierIds.Contains(r.Id), ct);
+                if (pending >= Request.MaxWorkItemRequests)
+                    return new RequestCreation(null, []);
+            }
+            // A create has no work item to count against, so its requester's pending creates are counted instead.
+            else if (request.WorkItemId is null && request.Kind == RequestKinds.CreateWorkItem)
+            {
+                var pending = await _db.Requests
+                    .CountAsync(r => r.Kind == RequestKinds.CreateWorkItem && r.WorkItemId == null && r.State == RequestStates.Pending
+                        && r.RequesterKind == request.RequesterKind && r.RequesterId == request.RequesterId && !earlierIds.Contains(r.Id), ct);
                 if (pending >= Request.MaxWorkItemRequests)
                     return new RequestCreation(null, []);
             }
@@ -157,6 +167,11 @@ public sealed class RequestStore : IRequestStore
             .Where(r => r.Id == id && r.State == RequestStates.Approved)
             .ExecuteUpdateAsync(s => s.SetProperty(r => r.WriteUnansweredAt, at), ct);
 
+    public Task<int> MarkWriteUnansweredAsync(Guid id, DateTime at, string payload, CancellationToken ct)
+        => _db.Requests
+            .Where(r => r.Id == id && r.State == RequestStates.Approved)
+            .ExecuteUpdateAsync(s => s.SetProperty(r => r.WriteUnansweredAt, at).SetProperty(r => r.Payload, payload), ct);
+
     public Task<int> RevertToPendingAsync(Guid id, string? reason, CancellationToken ct)
         => ReopenAsync(id, RequestStates.Approved, reason, ct);
 
@@ -231,13 +246,17 @@ public sealed class RequestStore : IRequestStore
 
         var fittedReason = Request.Fit(reason, Request.MaxReasonLength);
         var now = DateTime.UtcNow;
-        await _db.Requests
-            .Where(r => ids.Contains(r.Id) && r.State == RequestStates.Pending)
-            .ExecuteUpdateAsync(s => s
-                .SetProperty(r => r.State, RequestStates.Stale)
-                .SetProperty(r => r.Reason, fittedReason)
-                .SetProperty(r => r.DecidedAt, now), ct);
-        var staled = pending.Where(r => ids.Contains(r.Id)).ToList();
+        // One row at a time, so a request decided between the read and the write is not reported as made stale.
+        var changed = new HashSet<Guid>();
+        foreach (var id in ids)
+            if (await _db.Requests
+                    .Where(r => r.Id == id && r.State == RequestStates.Pending)
+                    .ExecuteUpdateAsync(s => s
+                        .SetProperty(r => r.State, RequestStates.Stale)
+                        .SetProperty(r => r.Reason, fittedReason)
+                        .SetProperty(r => r.DecidedAt, now), ct) > 0)
+                changed.Add(id);
+        var staled = pending.Where(r => changed.Contains(r.Id)).ToList();
         foreach (var r in staled)
         {
             r.State = RequestStates.Stale;

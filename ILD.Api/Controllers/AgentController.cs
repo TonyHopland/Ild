@@ -1877,7 +1877,7 @@ public class AgentController : ControllerBase, IAsyncActionFilter
     [HttpPost("workitems/{id}/human-feedback/input")]
     public async Task<IActionResult> HumanFeedbackInput(string id, [FromBody] HumanFeedbackInputRequest request)
     {
-        var (actor, error) = await AnswerActorAsync(id, proposer => AnswerAsRequestAsync(id, "OnSuccess", request.Input, request.Rationale, proposer));
+        var (actor, error) = await AnswerActorAsync(id, proposer => AnswerAsRequestAsync(id, request.RunId, "OnSuccess", request.Input, request.Rationale, proposer));
         if (actor is null)
             return error!;
         if (!ModelState.IsValid)
@@ -1890,7 +1890,7 @@ public class AgentController : ControllerBase, IAsyncActionFilter
     [HttpPost("workitems/{id}/human-feedback/respond")]
     public async Task<IActionResult> HumanFeedbackRespond(string id, [FromBody] HumanFeedbackInputRequest request)
     {
-        var (actor, error) = await AnswerActorAsync(id, proposer => AnswerAsRequestAsync(id, "OnSuccess", request.Input, request.Rationale, proposer));
+        var (actor, error) = await AnswerActorAsync(id, proposer => AnswerAsRequestAsync(id, request.RunId, "OnSuccess", request.Input, request.Rationale, proposer));
         if (actor is null)
             return error!;
         if (!ModelState.IsValid)
@@ -1903,7 +1903,7 @@ public class AgentController : ControllerBase, IAsyncActionFilter
     [HttpPost("workitems/{id}/human-feedback/reject")]
     public async Task<IActionResult> HumanFeedbackReject(string id, [FromBody] HumanFeedbackRejectRequest request)
     {
-        var (actor, error) = await AnswerActorAsync(id, proposer => AnswerAsRequestAsync(id, "OnFailure", request.Input, request.Rationale, proposer));
+        var (actor, error) = await AnswerActorAsync(id, proposer => AnswerAsRequestAsync(id, request.RunId, "OnFailure", request.Input, request.Rationale, proposer));
         if (actor is null)
             return error!;
         if (request.Input is { Length: > 8192 })
@@ -1916,7 +1916,7 @@ public class AgentController : ControllerBase, IAsyncActionFilter
     [HttpPost("workitems/{id}/human-feedback/edge")]
     public async Task<IActionResult> HumanFeedbackEdge(string id, [FromBody] HumanFeedbackEdgeRequest request)
     {
-        var (actor, error) = await AnswerActorAsync(id, proposer => AnswerAsRequestAsync(id, request.Name ?? string.Empty, request.Input, request.Rationale, proposer));
+        var (actor, error) = await AnswerActorAsync(id, proposer => AnswerAsRequestAsync(id, request.RunId, request.Name ?? string.Empty, request.Input, request.Rationale, proposer));
         if (actor is null)
             return error!;
         if (!ModelState.IsValid)
@@ -1929,14 +1929,17 @@ public class AgentController : ControllerBase, IAsyncActionFilter
     }
 
     /// <summary>An answer that needs a person's approval is the human input request a person decides, along the output the route stands for.</summary>
-    private Task<IActionResult> AnswerAsRequestAsync(string id, string output, string? input, string? rationale, AgentRequester proposer)
+    private Task<IActionResult> AnswerAsRequestAsync(string id, Guid? runId, string output, string? input, string? rationale, AgentRequester proposer)
     {
+        if (runId is not { } run || run == Guid.Empty)
+            return Task.FromResult<IActionResult>(BadRequest(new { error = "The answer must name the run it answers (runId)." }));
         var text = AppDbContext.WithoutNul(input ?? string.Empty);
         return text.Length > Data.Entities.Request.MaxAnswerTextLength
             ? Task.FromResult<IActionResult>(BadRequest(new { error = $"The text is {text.Length:N0} / {Data.Entities.Request.MaxAnswerTextLength:N0} characters; shorten it." }))
-            : AskHumanInputAsync(id, output, text, RationaleOf(rationale), proposer,
+            : AskHumanInputAsync(id, run, output, text, RationaleOf(rationale), proposer,
                 HttpContext.RequestServices.GetRequiredService<IHumanInputRequestService>(), HttpContext.RequestAborted);
     }
+
 
     /// <summary>The reason an agent gave for its answer, or a plain note when it gave none.</summary>
     private static string RationaleOf(string? rationale)
@@ -2562,15 +2565,16 @@ public class AgentController : ControllerBase, IAsyncActionFilter
     // (and always for a run) it is a request a person approves or rejects on RequestsController, and off refuses.
 
     private async Task<IActionResult> AskHumanInputAsync(
-        string id, string output, string text, string rationale, AgentRequester proposer, IHumanInputRequestService requests, CancellationToken cancellationToken)
+        string id, Guid runId, string output, string text, string rationale, AgentRequester proposer, IHumanInputRequestService requests, CancellationToken cancellationToken)
     {
-        var result = await requests.AskAsync(id, output, text, rationale, proposer, cancellationToken);
+        var result = await requests.AskAsync(id, runId, output, text, rationale, proposer, cancellationToken);
         return result.Outcome switch
         {
             HumanInputRequestOutcome.Created => StatusCode(StatusCodes.Status202Accepted, CreatedRequest(result.Request!)),
             HumanInputRequestOutcome.NotFound => NotFound(),
             HumanInputRequestOutcome.TooManyPending => Conflict(new { error = Data.Entities.Request.MaxWorkItemRequests + " requests are already waiting; wait for them to be decided." }),
             HumanInputRequestOutcome.NotParked => Conflict(new { error = "This work item is not waiting for human input at a Human or PR node." }),
+            HumanInputRequestOutcome.OtherRun => Conflict(new { error = "The run this answer is for is no longer the work item's current run." }),
             _ => BadRequest(new
             {
                 error = $"The node does not offer the output '{output}'. It offers: {string.Join(", ", result.OfferedOutputs!)}.",

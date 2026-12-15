@@ -9,7 +9,7 @@ vi.mock("../hooks/useSignalR", async () => (await import("../test-support")).fak
 vi.mock("../services/auth", () => ({ chatService }));
 
 import { ChatInboxProvider, useChatInbox } from "./ChatInbox";
-import { WorkItemHubProvider } from "../hooks/useWorkItemHub";
+import { AppProviders } from "../AppProviders";
 import { emitHubEvent, signalRHub } from "../test-support";
 
 const chat = (scheduleName: string | null): ChatSessionSummary => ({
@@ -73,14 +73,12 @@ function NeedsYouMarks() {
 }
 
 describe("The chat list's needs-you marks", () => {
-  test("follow a request made and then decided on the work-item hub", async () => {
+  test("follow a request made and then decided on the work-item hub, in the app's own providers", async () => {
     chatService.listHistory.mockResolvedValue([{ ...chat(null), needsYou: false }]);
     render(
-      <WorkItemHubProvider>
-        <ChatInboxProvider>
-          <NeedsYouMarks />
-        </ChatInboxProvider>
-      </WorkItemHubProvider>,
+      <AppProviders>
+        <NeedsYouMarks />
+      </AppProviders>,
     );
     expect(await screen.findByText("quiet")).toBeTruthy();
 

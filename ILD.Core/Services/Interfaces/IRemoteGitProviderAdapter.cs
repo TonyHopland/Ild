@@ -91,7 +91,8 @@ public interface IRemoteGitProviderAdapter
 
     /// <summary>
     /// Null when the issue exists, is readable and is an issue (not a pull request, and on Azure DevOps a User Story or
-    /// Bug); otherwise why not.
+    /// Bug); otherwise why not. Throws <see cref="HttpRequestException"/> when the provider is unavailable (a server error, a
+    /// rate limit or no answer), which is not an answer about the issue.
     /// </summary>
     Task<string?> CheckIssueAsync(HttpClient http, RemoteProvider provider, RemoteIssueRef issue, CancellationToken ct);
 

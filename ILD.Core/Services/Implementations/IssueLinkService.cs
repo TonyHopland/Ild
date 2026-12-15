@@ -56,6 +56,7 @@ public sealed class IssueLinkService : IIssueLinkService
     private async Task<string> RequireValidAsync(Guid? repositoryId, string issueUrl, CancellationToken ct)
     {
         var check = await _tracker.CheckUrlAsync(repositoryId, issueUrl, ct);
+        if (check.Unreachable) throw new IssueProviderUnreachableException(check.Error!);
         return check.Url ?? throw new IssueLinkRefusedException(check.Error!);
     }
 }
