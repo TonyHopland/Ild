@@ -468,6 +468,11 @@ public sealed class RequestService : IRequestService
         {
             return new(ex.Message);
         }
+        catch (WorkItemCreateRefusedException ex)
+        {
+            // Answered, so this approval made nothing; the person may fix what was refused (an API key, say) and approve again.
+            return new($"The WorkItem server refused to create the work item: {ex.Message}", KeepPending: true);
+        }
         catch (WorkItemCreateUnansweredException ex)
         {
             await _requests.MarkWriteUnansweredAsync(

@@ -280,6 +280,10 @@ public class WorkItemManager : IWorkItemManager
         {
             throw new WorkItemCreateNotSentException(ex);
         }
+        catch (HttpRequestException ex) when (idempotencyKey is not null && WorkItemCreateRefusedException.IsRefusal(ex))
+        {
+            throw new WorkItemCreateRefusedException(ex);
+        }
         catch (Exception ex) when (idempotencyKey is not null && ex is HttpRequestException or TaskCanceledException)
         {
             throw new WorkItemCreateUnansweredException(issueLink, ex);

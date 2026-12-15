@@ -63,6 +63,36 @@ public sealed class RequestRetryTests : IDisposable
         Assert.Equal(RequestStates.Approved, (await _requests.GetAsync(asked.Id, Ct))!.State);
     }
 
+    [Theory]
+    [InlineData(System.Net.HttpStatusCode.BadRequest, true)]
+    [InlineData(System.Net.HttpStatusCode.Unauthorized, true)]
+    [InlineData(System.Net.HttpStatusCode.ServiceUnavailable, false)]
+    [InlineData(System.Net.HttpStatusCode.TooManyRequests, false)]
+    public async Task A_create_the_server_refused_is_reported_as_a_refusal_not_as_one_that_may_have_been_made(
+        System.Net.HttpStatusCode status, bool refused)
+    {
+        var service = Service(AnswerLostOnce.Around(_db.ServerClient, nameof(IWorkItemServerClient.CreateAsync),
+            () => new HttpRequestException($"POST /workitems was refused: {(int)status}.", null, status), reaches: false));
+        var asked = await AskAsync(service, RequestKinds.CreateWorkItem, null,
+            new RequestPayloads.CreateWorkItem("Fix it", "Details", Guid.NewGuid(), null, null, null, null, false, null).ToJson());
+
+        var first = await service.ApproveAsync(asked.Id, TestActors.Human, Ct);
+
+        Assert.Equal(RequestDecisionOutcome.StillPending, first.Outcome);
+        if (refused)
+        {
+            Assert.Contains("refused to create the work item", first.Error);
+            Assert.DoesNotContain("may have been created", first.Error);
+            Assert.Null((await _requests.GetAsync(asked.Id, Ct))!.WriteUnansweredAt);
+        }
+        else
+            Assert.Contains("may have been created", first.Error);
+        Assert.Empty(await _db.Server.Service.ListAsync(null, null, Ct));
+
+        var second = await service.ApproveAsync(asked.Id, TestActors.Human, Ct);
+        Assert.Equal(RequestDecisionOutcome.Approved, second.Outcome);
+    }
+
     private const string Issue = "https://github.com/o/tracker/issues/12";
 
     /// <summary>A repository on GitHub and the real link checks over <paramref name="http"/>, as the app wires them.</summary>

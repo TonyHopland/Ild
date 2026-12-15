@@ -1,3 +1,4 @@
+using System.Net;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
@@ -458,6 +459,19 @@ public sealed class RemoteIldDefaultsResponse
 /// <summary>A create failed before it reached the WorkItem server, so no work item was made.</summary>
 public sealed class WorkItemCreateNotSentException(HttpRequestException inner)
     : HttpRequestException(inner.HttpRequestError, inner.Message, inner, inner.StatusCode);
+
+/// <summary>
+/// The WorkItem server answered a create with a refusal (a 4xx other than a timeout or a rate limit, such as 400 or 401):
+/// it was answered, so this create made nothing. Not an <see cref="HttpRequestException"/>, so it is not taken for an outage.
+/// </summary>
+public sealed class WorkItemCreateRefusedException(HttpRequestException inner) : Exception(inner.Message, inner)
+{
+    public HttpStatusCode? StatusCode { get; } = inner.StatusCode;
+
+    public static bool IsRefusal(HttpRequestException ex)
+        => ex.StatusCode is { } code && (int)code is >= 400 and < 500
+            && code is not (HttpStatusCode.RequestTimeout or HttpStatusCode.TooManyRequests);
+}
 
 /// <summary>
 /// A keyed create that may have reached the WorkItem server but got no answer, so the work item may exist. Carries the issue
