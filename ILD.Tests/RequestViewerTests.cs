@@ -21,7 +21,7 @@ public sealed class RequestViewerTests : IDisposable
 
     public void Dispose() => _db.Dispose();
 
-    private RequestViewer Viewer() => new(_db.Context, _templates.Object, _manager.Object);
+    private RequestViewer Viewer() => new(_db.Context, _templates.Object, _manager.Object, Microsoft.Extensions.Logging.Abstractions.NullLogger<RequestViewer>.Instance);
 
     private void Know(params string[] ids)
         => _manager.Setup(m => m.GetBriefsAsync(It.IsAny<IReadOnlyCollection<string>>()))
@@ -82,6 +82,20 @@ public sealed class RequestViewerTests : IDisposable
         var view = Json(views[0]);
         Assert.Equal(JsonValueKind.Null, view.GetProperty("repositoryId").ValueKind);
         Assert.Equal(JsonValueKind.Null, view.GetProperty("workItemTitle").ValueKind);
+    }
+
+    [Fact]
+    public async Task A_work_item_server_that_cannot_be_reached_still_leaves_the_requests_in_the_list_without_repository_and_title()
+    {
+        _manager.Setup(m => m.GetBriefsAsync(It.IsAny<IReadOnlyCollection<string>>())).ThrowsAsync(new HttpRequestException("down"));
+
+        var views = await Viewer().ViewAsync([Edit("WI-1", "WI-dep"), Edit("WI-2")], "ada", false, CancellationToken.None);
+
+        Assert.Equal(2, views.Count);
+        var view = Json(views[0]);
+        Assert.Equal(JsonValueKind.Null, view.GetProperty("repositoryId").ValueKind);
+        Assert.Equal(JsonValueKind.Null, view.GetProperty("workItemTitle").ValueKind);
+        Assert.Equal(JsonValueKind.Null, view.GetProperty("details").GetProperty("dependencyTitles").GetProperty("WI-dep").ValueKind);
     }
 
     [Fact]

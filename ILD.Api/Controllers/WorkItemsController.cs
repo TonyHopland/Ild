@@ -96,7 +96,7 @@ public class WorkItemsController : ControllerBase
     }
 
     [HttpGet]
-    public Task<IActionResult> GetAll([FromQuery] string? status = null, [FromQuery] string? createdByLoopRunId = null, [FromQuery] string? repositoryId = null, [FromQuery] int skip = 0, [FromQuery] int take = 100, [FromQuery] bool brief = false)
+    public Task<IActionResult> GetAll([FromQuery] string? status = null, [FromQuery] string? createdByLoopRunId = null, [FromQuery] string? repositoryId = null, [FromQuery] int skip = 0, [FromQuery] int take = 100)
     {
         if (skip < 0) skip = 0;
         if (take <= 0) take = 100;
@@ -859,7 +859,7 @@ public class WorkItemsController : ControllerBase
     }
 
     [HttpGet("{id}/dependencies")]
-    public async Task<IActionResult> GetDependencies(string id, [FromQuery] int skip = 0, [FromQuery] int take = 100, [FromQuery] bool brief = false)
+    public async Task<IActionResult> GetDependencies(string id, [FromQuery] int skip = 0, [FromQuery] int take = 100)
     {
         if (skip < 0) skip = 0;
         if (take <= 0) take = 100;
@@ -895,7 +895,7 @@ public class WorkItemsController : ControllerBase
     }
 
     [HttpGet("{id}/runs")]
-    public async Task<IActionResult> GetRuns(string id, [FromQuery] int skip = 0, [FromQuery] int take = 100, [FromQuery] bool brief = false)
+    public async Task<IActionResult> GetRuns(string id, [FromQuery] int skip = 0, [FromQuery] int take = 100)
     {
         if (skip < 0) skip = 0;
         if (take <= 0) take = 100;

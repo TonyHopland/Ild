@@ -20,7 +20,7 @@ export type NeedsYouRead =
 export type NeedsYou = NeedsYouEntry[] | "failed" | null;
 
 export interface NeedsYouSnapshot {
-  /** The page's list: null until a full read, and while only the short form has been read. */
+  /** The page's list: null until a full read, and while only the short form has been read or failed; "failed" when a full read failed. */
   entries: NeedsYou;
   /** The one number the header and the tab bar show; none until read, or when it cannot be. */
   count: number | null;
@@ -33,12 +33,14 @@ const FAILED: NeedsYouSnapshot = { entries: "failed", count: null };
  * What waits for a person, read once for every place that shows it. Events close together give one read, after
  * `NEEDS_YOU_QUIET_MS` without another and at the latest `NEEDS_YOU_MAX_WAIT_MS` after the first. While a
  * person has the Needs you page open (`watchPage`) the read is the full list; otherwise it is the short form
- * the number alone needs. Only the latest read counts, and one that fails shows no number rather than an old one.
+ * the number alone needs. Only the latest read counts, except that a request decided in this window stays gone from
+ * every read until the server stops returning it. A read that fails shows no number rather than an old one.
  */
 export class NeedsYouStore {
   private result: NeedsYouRead | "failed" | null = null;
   private snapshot: NeedsYouSnapshot = NOTHING;
   private readonly listeners = new Set<() => void>();
+  private readonly decidedHere = new Set<string>();
   private pages = 0;
   private seq = 0;
   private timer: ReturnType<typeof setTimeout> | null = null;
@@ -68,15 +70,16 @@ export class NeedsYouStore {
   refreshNow(): void {
     this.cancelWaiting();
     const seq = ++this.seq;
+    const full = this.pages > 0;
     void (async () => {
       let next: NeedsYouRead | "failed";
       try {
-        next = await this.read(this.pages > 0);
+        next = this.withoutDecided(await this.read(full));
       } catch (err) {
         console.error(err);
         next = "failed";
       }
-      if (seq === this.seq) this.set(next);
+      if (seq === this.seq) this.set(next, full);
     })();
   }
 
@@ -95,13 +98,26 @@ export class NeedsYouStore {
 
   /** This window decided the request: it is gone from what shows at once, and the server's event reads again. */
   decided(requestId: string): void {
+    this.decidedHere.add(requestId);
     const current = this.result;
     if (current === null || current === "failed") return;
     if (!current.requests.some((r) => r.id === requestId)) return;
-    this.set({
-      ...current,
-      requests: current.requests.filter((r) => r.id !== requestId),
-    } as NeedsYouRead);
+    this.set(this.withoutDecided(current), true);
+  }
+
+  /**
+   * What was read, less the requests decided in this window: a read that began before the decision can land after it,
+   * and must not bring the request back. An id the server no longer returns is forgotten.
+   */
+  private withoutDecided(read: NeedsYouRead): NeedsYouRead {
+    if (this.decidedHere.size === 0) return read;
+    const returned = new Set(read.requests.map((r) => r.id));
+    for (const id of Array.from(this.decidedHere))
+      if (!returned.has(id)) this.decidedHere.delete(id);
+    return {
+      ...read,
+      requests: read.requests.filter((r) => !this.decidedHere.has(r.id)),
+    } as NeedsYouRead;
   }
 
   /** Nothing is read or shown after this, until the store is asked again. */
@@ -115,11 +131,14 @@ export class NeedsYouStore {
     this.timer = null;
   }
 
-  private set(result: NeedsYouRead | "failed") {
+  /** `full` is whether the page's list was asked for; a failure shows its error only there. */
+  private set(result: NeedsYouRead | "failed", full: boolean) {
     this.result = result;
     this.snapshot =
       result === "failed"
-        ? FAILED
+        ? full
+          ? FAILED
+          : NOTHING
         : result.form === "full"
           ? this.fullSnapshot(result)
           : { entries: null, count: needsYouEntries(result.requests, result.parked).length };

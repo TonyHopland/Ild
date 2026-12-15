@@ -480,7 +480,7 @@ public sealed class IssueLinkTests : IDisposable
     // ---- the people's side of comment requests ----
 
     private RequestsController Decisions()
-        => new(_requests, _requestStore, _db.LoopRuns, new RequestViewer(_db.Context, _db.LoopTemplates, _manager))
+        => new(_requests, _requestStore, _db.LoopRuns, new RequestViewer(_db.Context, _db.LoopTemplates, _manager, Microsoft.Extensions.Logging.Abstractions.NullLogger<RequestViewer>.Instance))
         {
             ControllerContext = new Microsoft.AspNetCore.Mvc.ControllerContext
             {

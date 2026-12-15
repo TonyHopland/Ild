@@ -4,6 +4,7 @@ using ILD.Data;
 using ILD.Data.Entities;
 using ILD.Data.Stores.Interfaces;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 
 namespace ILD.Api.Services;
 
@@ -17,11 +18,14 @@ public sealed class RequestViewer
     private readonly ILoopTemplateStore _templates;
     private readonly IWorkItemManager _workItems;
 
-    public RequestViewer(AppDbContext db, ILoopTemplateStore templates, IWorkItemManager workItems)
+    private readonly ILogger<RequestViewer> _log;
+
+    public RequestViewer(AppDbContext db, ILoopTemplateStore templates, IWorkItemManager workItems, ILogger<RequestViewer> log)
     {
         _db = db;
         _templates = templates;
         _workItems = workItems;
+        _log = log;
     }
 
     /// <param name="reader">The signed-in user, who may open a chat only when it is their own.</param>
@@ -35,7 +39,7 @@ public sealed class RequestViewer
         var chats = await _db.ChatSessions.AsNoTracking().Where(c => chatIds.Contains(c.Id)).ToDictionaryAsync(c => c.Id, c => c.UserId, ct);
         var grants = await _db.ExternalAgentGrants.AsNoTracking().Where(g => grantIds.Contains(g.Id)).ToDictionaryAsync(g => g.Id, g => g.Name, ct);
 
-        var briefs = await _workItems.GetBriefsAsync(WorkItemIdsOf(requests));
+        var briefs = await BriefsAsync(WorkItemIdsOf(requests));
         var templates = new TemplateReads(_templates);
         var views = new List<object>(requests.Count);
         foreach (var request in requests)
@@ -50,6 +54,20 @@ public sealed class RequestViewer
             views.Add(RequestView.Of(request, requester, await DetailsAsync(request, templates, briefs), includeDocument, brief?.RepositoryId, brief?.Title));
         }
         return views;
+    }
+
+    /// <summary>The title and repository of each item; none of them when the WorkItem Server cannot be reached, so the requests still list.</summary>
+    private async Task<IReadOnlyDictionary<string, WorkItemBrief>> BriefsAsync(List<string> ids)
+    {
+        try
+        {
+            return await _workItems.GetBriefsAsync(ids);
+        }
+        catch (HttpRequestException ex)
+        {
+            _log.LogWarning(ex, "Could not read the titles and repositories of {Count} work items for a list of requests", ids.Count);
+            return new Dictionary<string, WorkItemBrief>();
+        }
     }
 
     private async Task<object?> DetailsAsync(Request request, TemplateReads templates, IReadOnlyDictionary<string, WorkItemBrief> briefs)

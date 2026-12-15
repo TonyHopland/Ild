@@ -30,7 +30,7 @@ public interface IWorkItemManager
 
     /// <summary>
     /// The title and repository of each given item, in one call to the WorkItem server however many there are. An item that
-    /// does not exist is left out; so is every item when the server cannot be reached.
+    /// does not exist is left out. Throws <see cref="HttpRequestException"/> when the server cannot be reached.
     /// </summary>
     Task<IReadOnlyDictionary<string, WorkItemBrief>> GetBriefsAsync(IReadOnlyCollection<string> ids);
 

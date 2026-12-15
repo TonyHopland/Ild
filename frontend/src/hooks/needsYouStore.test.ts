@@ -140,7 +140,7 @@ describe("when what waits for a person is read", () => {
     store.refreshNow();
     await vi.advanceTimersByTimeAsync(0);
 
-    expect(store.getSnapshot()).toEqual({ entries: "failed", count: null });
+    expect(store.getSnapshot()).toEqual({ entries: null, count: null });
   });
 
   test("a decision made here shows at once, before the next read", async () => {
@@ -216,5 +216,56 @@ describe("the number is the number of entries on the page", () => {
     expect(short.getSnapshot().count).toBe(needsYouEntries(requests, items).length);
     expect(short.getSnapshot().count).toBe(full.getSnapshot().entries?.length);
     expect(short.getSnapshot().count).toBe(full.getSnapshot().count);
+  });
+});
+
+describe("a decision made while a read is in flight", () => {
+  test("is not undone by that read landing afterwards", async () => {
+    const answers: ((read: NeedsYouRead) => void)[] = [];
+    const { store } = storeOf(() => new Promise((resolve) => answers.push(resolve)));
+    store.refreshNow();
+
+    store.decided("r-1");
+    answers[0](briefOf(3));
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(store.getSnapshot().count).toBe(2);
+
+    // Once the server stops returning it, it is forgotten.
+    store.refreshNow();
+    answers[1](briefOf(1));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(store.getSnapshot().count).toBe(1);
+  });
+
+  test("is not undone for the page's list either", async () => {
+    const answers: ((read: NeedsYouRead) => void)[] = [];
+    const { store } = storeOf(() => new Promise((resolve) => answers.push(resolve)));
+    store.watchPage();
+
+    store.decided("a");
+    answers[0]({
+      form: "full",
+      requests: [makeRequest({ id: "a" }), makeRequest({ id: "b" })],
+      parked: [],
+    });
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(store.getSnapshot().entries).toHaveLength(1);
+  });
+
+  test("a failed short read leaves the page's list unread, and a failed full read shows its error", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const { store } = storeOf(() => {
+      throw new Error("down");
+    });
+
+    store.refreshNow();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(store.getSnapshot()).toEqual({ entries: null, count: null });
+
+    store.watchPage();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(store.getSnapshot()).toEqual({ entries: "failed", count: null });
   });
 });
