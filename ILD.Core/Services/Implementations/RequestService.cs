@@ -393,7 +393,7 @@ public sealed class RequestService : IRequestService
     /// <summary>
     /// Creates the work item into the Backlog, stamped as the asking chat's or grant's own, so it is inside that actor's scope from then on.
     /// The request's id goes with the create, so approving again after an answer that never came finishes with the item already made,
-    /// without checking the issue link again: it was checked before that create was sent.
+    /// without checking the issue link again: the address that create sent, as the provider names it, is kept with the request.
     /// </summary>
     private async Task<Applied> CreateWorkItemAsync(Request request, WorkItemActor decider)
     {
@@ -420,12 +420,20 @@ public sealed class RequestService : IRequestService
         {
             return new(ex.Message);
         }
+        catch (WorkItemCreateUnansweredException ex)
+        {
+            await _requests.MarkWriteUnansweredAsync(
+                request.Id, DateTime.UtcNow, (payload with { IssueUrl = ex.IssueLink }).ToJson(), CancellationToken.None);
+            return new(CreateMayHaveBeenMade, KeepPending: true);
+        }
         catch (Exception ex) when (IsOutage(ex))
         {
-            await _requests.MarkWriteUnansweredAsync(request.Id, DateTime.UtcNow, CancellationToken.None);
-            return new("The WorkItem server cannot be reached, so the work item may have been created. Approve again to finish.", KeepPending: true);
+            return new(CreateMayHaveBeenMade, KeepPending: true);
         }
     }
+
+    private const string CreateMayHaveBeenMade =
+        "The WorkItem server cannot be reached, so the work item may have been created. Approve again to finish.";
 
     /// <summary>The work item exists by now, so a dependency that cannot be added is reported in the outcome and never makes the request ask to be approved again.</summary>
     private async Task<List<string>> AddDependenciesAsync(WorkItemActor actor, string id, IEnumerable<string> dependencies)

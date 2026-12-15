@@ -36,7 +36,7 @@ public static class PrAutoMergeArming
 
         PrAutoMerge armed;
         try { armed = await remote.EnablePullRequestAutoMergeAsync(cloneUrl, prNumber) ? PrAutoMerge.Native : PrAutoMerge.IldPending; }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is HttpRequestException || (ex is TaskCanceledException && !ct.IsCancellationRequested))
         {
             logger.LogWarning(ex, "Turning on auto-merge for {PrUrl} got no answer; ILD will merge it and cancels it at the provider on Ask", prUrl);
             armed = PrAutoMerge.IldPendingUnconfirmed;

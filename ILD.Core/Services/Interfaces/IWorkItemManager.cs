@@ -7,7 +7,8 @@ public interface IWorkItemManager
 {
     Task<string> CreateWorkItemAsync(WorkItemActor actor, string title, string description, Guid? repositoryId);
     /// <param name="issueLinkChecked">
-    /// The link was checked by an earlier attempt of this keyed create whose answer was lost: it goes as given, so a create
+    /// <paramref name="issueUrl"/> is the address an earlier attempt of this keyed create checked and sent, as the provider names it,
+    /// before its answer was lost: it goes as given, so a create
     /// the server already made is finished whether or not the issue's provider answers now.
     /// </param>
     Task<string> CreateWorkItemAsync(WorkItemActor actor, string title, string description, Guid? repositoryId, Guid? createdByLoopRunId, bool forceBacklog, IEnumerable<string>? tags = null, Guid? createdByChatSessionId = null, string? branchNameOverride = null, string? baseBranchOverride = null, Guid? createdByExternalGrantId = null, bool useExistingBranch = false, string? issueUrl = null, RemoteWorkItemPermissions? permissions = null, string? idempotencyKey = null, bool issueLinkChecked = false);

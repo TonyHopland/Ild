@@ -280,6 +280,10 @@ public class WorkItemManager : IWorkItemManager
         {
             throw new WorkItemCreateNotSentException(ex);
         }
+        catch (Exception ex) when (idempotencyKey is not null && ex is HttpRequestException or TaskCanceledException)
+        {
+            throw new WorkItemCreateUnansweredException(issueLink, ex);
+        }
 
         // Broadcast the creation so connected clients (e.g. the Taskboard) add
         // the new item live instead of only on a manual refresh. Creation has

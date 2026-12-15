@@ -167,6 +167,11 @@ public sealed class RequestStore : IRequestStore
             .Where(r => r.Id == id && r.State == RequestStates.Approved)
             .ExecuteUpdateAsync(s => s.SetProperty(r => r.WriteUnansweredAt, at), ct);
 
+    public Task<int> MarkWriteUnansweredAsync(Guid id, DateTime at, string payload, CancellationToken ct)
+        => _db.Requests
+            .Where(r => r.Id == id && r.State == RequestStates.Approved)
+            .ExecuteUpdateAsync(s => s.SetProperty(r => r.WriteUnansweredAt, at).SetProperty(r => r.Payload, payload), ct);
+
     public Task<int> RevertToPendingAsync(Guid id, string? reason, CancellationToken ct)
         => ReopenAsync(id, RequestStates.Approved, reason, ct);
 

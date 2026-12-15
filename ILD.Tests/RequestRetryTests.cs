@@ -120,6 +120,41 @@ public sealed class RequestRetryTests : IDisposable
     }
 
     [Fact]
+    public async Task A_create_whose_issues_provider_answers_503_stays_pending_and_says_nothing_was_created()
+    {
+        var (repository, links) = IssueLinks(new RoutingHttpHandler().MapUrl(
+            u => u.Contains("/issues/12", StringComparison.Ordinal), _ => new HttpResponseMessage(System.Net.HttpStatusCode.ServiceUnavailable)));
+        var service = Service(_db.ServerClient, links);
+        var asked = await AskAsync(service, RequestKinds.CreateWorkItem, null,
+            new RequestPayloads.CreateWorkItem("Fix it", "Details", repository, null, null, null, null, false, Issue).ToJson());
+
+        var decision = await service.ApproveAsync(asked.Id, TestActors.Human, Ct);
+
+        Assert.Equal(RequestDecisionOutcome.StillPending, decision.Outcome);
+        Assert.Contains("nothing was created", decision.Error);
+        Assert.Empty(await _db.Server.Service.ListAsync(null, null, Ct));
+    }
+
+    [Fact]
+    public async Task A_create_whose_unanswered_write_never_landed_is_made_on_the_retry_with_the_issue_address_the_provider_gave()
+    {
+        var down = false;
+        var (repository, links) = IssueLinks(IssueProvider(() => down));
+        var service = Service(AnswerLostOnce.Around(_db.ServerClient, nameof(IWorkItemServerClient.CreateAsync), reaches: false), links);
+        var asked = await AskAsync(service, RequestKinds.CreateWorkItem, null,
+            new RequestPayloads.CreateWorkItem("Fix it", "Details", repository, null, null, null, null, false, $" {Issue}#issuecomment-1 ").ToJson());
+
+        var first = await service.ApproveAsync(asked.Id, TestActors.Human, Ct);
+        down = true;
+        var second = await service.ApproveAsync(asked.Id, TestActors.Human, Ct);
+
+        Assert.Equal(RequestDecisionOutcome.StillPending, first.Outcome);
+        Assert.Equal(RequestDecisionOutcome.Approved, second.Outcome);
+        Assert.Equal(Issue, Assert.Single(await _db.Server.Service.ListAsync(null, null, Ct)).LinkedIssueUrl);
+    }
+
+
+    [Fact]
     public async Task An_edit_the_server_made_but_whose_answer_timed_out_is_finished_by_a_second_approve()
     {
         var service = Service(AnswerLostOnce.Around(_db.ServerClient, nameof(IWorkItemServerClient.UpdateAsync)));

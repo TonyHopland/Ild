@@ -458,3 +458,13 @@ public sealed class RemoteIldDefaultsResponse
 /// <summary>A create failed before it reached the WorkItem server, so no work item was made.</summary>
 public sealed class WorkItemCreateNotSentException(HttpRequestException inner)
     : HttpRequestException(inner.HttpRequestError, inner.Message, inner, inner.StatusCode);
+
+/// <summary>
+/// A keyed create that may have reached the WorkItem server but got no answer, so the work item may exist. Carries the issue
+/// address the create sent, as the provider names it, so a retry of the same key sends the same one without checking it again.
+/// </summary>
+public sealed class WorkItemCreateUnansweredException(string? issueLink, Exception inner)
+    : HttpRequestException(inner.Message, inner, (inner as HttpRequestException)?.StatusCode)
+{
+    public string? IssueLink { get; } = issueLink;
+}

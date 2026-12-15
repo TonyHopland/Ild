@@ -116,6 +116,7 @@ public abstract partial class RemoteGitProviderAdapterBase
     {
         ApplyHeaders(http, provider);
         using var resp = await http.GetAsync(IssueApi(issue), ct);
+        ThrowIfUnavailable(resp);
         if (!resp.IsSuccessStatusCode)
             return ReadRefusal(resp.StatusCode);
         using var doc = JsonDocument.Parse(await resp.Content.ReadAsStringAsync(ct));
@@ -173,6 +174,13 @@ public abstract partial class RemoteGitProviderAdapterBase
 
     protected static string IssueApi(RemoteIssueRef issue)
         => $"{issue.ApiBase}/repos/{issue.Owner}/{issue.Repo}/{IssuesPathSegment}/{issue.Number}";
+
+    /// <summary>A server error or a rate limit is the provider being unavailable, not an answer about the issue.</summary>
+    protected static void ThrowIfUnavailable(HttpResponseMessage resp)
+    {
+        if ((int)resp.StatusCode >= 500 || resp.StatusCode == HttpStatusCode.TooManyRequests)
+            throw new HttpRequestException($"The provider is unavailable (HTTP {(int)resp.StatusCode}).", null, resp.StatusCode);
+    }
 
     protected static string ReadRefusal(HttpStatusCode status)
         => status == HttpStatusCode.NotFound

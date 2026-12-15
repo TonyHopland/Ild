@@ -156,7 +156,10 @@ public sealed class RequestTests : IDisposable
         {
             // Approved by a person between the read and the write.
             if (r.Id == decided.Id)
-                _db.Fresh().Requests.Where(x => x.Id == decided.Id).ExecuteUpdate(s => s.SetProperty(x => x.State, RequestStates.Approved));
+            {
+                using var other = _db.Fresh();
+                other.Requests.Where(x => x.Id == decided.Id).ExecuteUpdate(s => s.SetProperty(x => x.State, RequestStates.Approved));
+            }
             return true;
         }, "moved on", Ct);
 
