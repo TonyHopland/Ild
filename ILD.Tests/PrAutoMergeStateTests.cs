@@ -177,8 +177,11 @@ public class PrAutoMergeStateTests
         remote.Setup(r => r.GetPullRequestSnapshotAsync(RepoUrl, "7")).ReturnsAsync(Green());
         var workItems = MergeAllowed();
         PrAutoMerge? whenRead = null;
+        var reads = 0;
         workItems.Setup(m => m.IsMergeAllowedAsync("wi-1")).Returns(async () =>
         {
+            // The first read, before the claim, lets it go on; the one after the claim says Ask.
+            if (++reads == 1) return true;
             whenRead = (await RereadAsync(db, seeded.Run.Id)).PrAutoMerge;
             return false;
         });

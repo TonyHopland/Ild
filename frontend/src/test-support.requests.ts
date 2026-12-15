@@ -143,6 +143,7 @@ function base(
   return {
     id: proposal.id,
     repositoryId: null,
+    workItemTitle: null,
     state: stateOf(proposal.status),
     superseded: proposal.status === "Superseded",
     decidedBy: null,
@@ -238,6 +239,7 @@ export function makeRequest(overrides: Partial<AiRequest> = {}): AiRequest {
     kind: "workItemEdit",
     workItemId: "wi-1",
     repositoryId: null,
+    workItemTitle: null,
     requester: {
       kind: "run",
       id: "run-1",

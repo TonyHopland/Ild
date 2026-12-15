@@ -342,6 +342,9 @@ public sealed class FakeWorkItemServerClient : IWorkItemServerClient
         await _db.EditRequestHandovers.Where(h => list.Contains(h.Id)).ExecuteDeleteAsync(ct);
     }
 
+    public async Task<IReadOnlyList<RemoteWorkItemBrief>> GetBriefsAsync(WorkItemServerOptions opts, IReadOnlyList<string> ids, CancellationToken ct = default)
+        => (await _svc.GetBriefsAsync(ids, ct)).Select(b => new RemoteWorkItemBrief(b.Id, b.Title, b.RepositoryId)).ToList();
+
     public async Task<RemotePollResponse> PollAsync(WorkItemServerOptions opts, IReadOnlyList<string> activeIds, WorkItemActor actor, CancellationToken ct = default)
     {
         ActAs(actor);

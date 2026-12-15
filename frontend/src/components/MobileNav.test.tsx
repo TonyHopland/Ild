@@ -6,7 +6,7 @@ import * as signalRHook from "../hooks/useSignalR";
 import MobileTabBar from "./MobileNav";
 import { fakeHub, reply, stubFetch, routeEveryHub } from "../test-support";
 import { makeRequest } from "../test-support.requests";
-import { WorkItemHubProvider } from "../hooks/useWorkItemHub";
+import { NeedsYouProviders } from "../test-support.needsYou";
 
 afterEach(() => {
   cleanup();
@@ -68,7 +68,7 @@ function renderTabBar(path = "/taskboard") {
         <MobileTabBar />
       </AuthContext.Provider>
     </MemoryRouter>,
-    { wrapper: WorkItemHubProvider },
+    { wrapper: NeedsYouProviders },
   );
   return { logout };
 }

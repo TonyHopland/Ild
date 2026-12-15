@@ -3,6 +3,9 @@ using ILD.Data.Entities;
 
 namespace ILD.Core.Services.Interfaces;
 
+/// <summary>An item's title and repository, without the rest of it.</summary>
+public sealed record WorkItemBrief(string Title, Guid? RepositoryId);
+
 public interface IWorkItemManager
 {
     Task<string> CreateWorkItemAsync(WorkItemActor actor, string title, string description, Guid? repositoryId);
@@ -25,8 +28,11 @@ public interface IWorkItemManager
     Task<bool> UpdateAsync(WorkItemActor actor, string workItemId, string title, string description, IEnumerable<string>? tags = null, RemoteAiProviderOverrideMode? aiProviderOverride = null, Guid? aiProviderOverrideId = null, string? branchNameOverride = null, string? baseBranchOverride = null, Guid? repositoryId = null, bool? useExistingBranch = null, string? issueUrl = null);
     Task<WorkItemView?> GetWorkItemAsync(string workItemId);
 
-    /// <summary>The repository of the item alone, read from the work item server without building the item's view; null when it has none or does not exist.</summary>
-    Task<Guid?> GetRepositoryIdAsync(string workItemId);
+    /// <summary>
+    /// The title and repository of each given item, in one call to the WorkItem server however many there are. An item that
+    /// does not exist is left out. Throws <see cref="HttpRequestException"/> when the server cannot be reached.
+    /// </summary>
+    Task<IReadOnlyDictionary<string, WorkItemBrief>> GetBriefsAsync(IReadOnlyCollection<string> ids);
 
     /// <summary>Whether the item's Merge permission is Allow, read without building the item's view; false when the item does not exist.</summary>
     Task<bool> IsMergeAllowedAsync(string workItemId);

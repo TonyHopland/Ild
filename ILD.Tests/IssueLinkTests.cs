@@ -480,7 +480,7 @@ public sealed class IssueLinkTests : IDisposable
     // ---- the people's side of comment requests ----
 
     private RequestsController Decisions()
-        => new(_requests, _requestStore, _db.LoopRuns, new RequestViewer(_db.Context, _db.LoopTemplates, _manager))
+        => new(_requests, _requestStore, _db.LoopRuns, new RequestViewer(_db.Context, _db.LoopTemplates, _manager, Microsoft.Extensions.Logging.Abstractions.NullLogger<RequestViewer>.Instance))
         {
             ControllerContext = new Microsoft.AspNetCore.Mvc.ControllerContext
             {
@@ -519,6 +519,19 @@ public sealed class IssueLinkTests : IDisposable
         Assert.IsType<Microsoft.AspNetCore.Mvc.ConflictObjectResult>(await controller.Reject(request.Id, new ILD.Api.Contracts.RejectRequestRequest(), Ct));
         Assert.IsType<Microsoft.AspNetCore.Mvc.NotFoundObjectResult>(await controller.Approve(Guid.NewGuid(), null, Ct));
         Assert.Equal(1, Posts);
+    }
+
+    [Fact]
+    public async Task A_brief_list_is_only_each_requests_id_kind_work_item_and_time()
+    {
+        var id = await CreateAsync(Linked);
+        AnswerComments();
+        var request = await AskAsync(id, "text", run: _runId);
+
+        var listed = Assert.Single(Body(await Decisions().List(null, null, null, "pending", null, null, Ct, brief: true)).EnumerateArray());
+
+        Assert.Equal(["CreatedAt", "Id", "Kind", "WorkItemId"], listed.EnumerateObject().Select(p => p.Name).Order());
+        Assert.Equal(request.Id, listed.GetProperty("Id").GetGuid());
     }
 
     [Fact]

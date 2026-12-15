@@ -1,4 +1,5 @@
 import { api } from "./api";
+import { announceRequestDecided } from "./requestDecisions";
 import type {
   AiRequest,
   AiRequestState,
@@ -9,6 +10,7 @@ import type {
   OpenPrEdit,
   WorkItemEditChanges,
 } from "../types";
+import type { NeedsYouRequest } from "../utils/needsYou";
 
 /** The status names the cards show, for the request states they come from. */
 type RequestStatusName = "Pending" | "Approved" | "Rejected" | "Stale" | "Superseded";
@@ -37,6 +39,12 @@ export function requestStateOf(status: string): AiRequestState {
   }
 }
 
+/** What a decision that went through gives back, once whoever shows the request as pending has been told. */
+function decided(id: string, request: AiRequest): AiRequest {
+  announceRequestDecided(id);
+  return request;
+}
+
 export const requestService = {
   /** Newest first. */
   list: async (filter: RequestFilter): Promise<AiRequest[]> => {
@@ -50,15 +58,19 @@ export const requestService = {
     return api.get<AiRequest[]>(`/requests?${params}`);
   },
 
+  /** Every pending request as only what the Needs you number reads of it: no payload, requester or details, and no lookups behind it. */
+  listPendingBrief: async (): Promise<NeedsYouRequest[]> =>
+    api.get<NeedsYouRequest[]>("/requests?state=pending&brief=true"),
+
   /** With the loop template's whole proposed document. */
   get: async (id: string): Promise<AiRequest> => api.get<AiRequest>(`/requests/${id}`),
 
   /** With the title and description a person settled on, for a request to open a pull request they edited first. */
   approve: async (id: string, edit?: OpenPrEdit): Promise<AiRequest> =>
-    api.post<AiRequest>(`/requests/${id}/approve`, edit ?? {}),
+    decided(id, await api.post<AiRequest>(`/requests/${id}/approve`, edit ?? {})),
 
   reject: async (id: string, reason?: string): Promise<AiRequest> =>
-    api.post<AiRequest>(`/requests/${id}/reject`, reason ? { reason } : {}),
+    decided(id, await api.post<AiRequest>(`/requests/${id}/reject`, reason ? { reason } : {})),
 };
 
 function statusOf(request: AiRequest): RequestStatusName {

@@ -32,11 +32,12 @@ public class RequestsController : ControllerBase
     /// <summary>
     /// By work item, by chat, by grant, by the work item whose runs asked, or every pending one; <c>kind</c> narrows any of them.
     /// A loop template request comes without its document, which <see cref="Get"/> has.
+    /// With <c>brief</c> a request is only its id, kind, work item and time, which is all the Needs you count reads, and nothing is looked up for it.
     /// </summary>
     [HttpGet]
     public async Task<IActionResult> List(
         [FromQuery] string? workItemId, [FromQuery] Guid? chatSessionId, [FromQuery] Guid? grantId,
-        [FromQuery] string? state, [FromQuery] string? kind, [FromQuery] string? requestedByWorkItemId, CancellationToken ct)
+        [FromQuery] string? state, [FromQuery] string? kind, [FromQuery] string? requestedByWorkItemId, CancellationToken ct, [FromQuery] bool brief = false)
     {
         if (chatSessionId is not null && grantId is not null)
             return BadRequest(new { error = "Give a chatSessionId or a grantId, not both." });
@@ -57,6 +58,7 @@ public class RequestsController : ControllerBase
             if (requesterIds.Count == 0) return Ok(Array.Empty<object>());
         }
         var found = await _requests.ListAsync(new RequestQuery(workItemId, requesterKind, requesterId, state, kind, requesterIds), ct);
+        if (brief) return Ok(found.Select(r => new { r.Id, r.Kind, r.WorkItemId, r.CreatedAt }));
         return Ok(await _viewer.ViewAsync(found, User.Identity?.Name, includeDocument: false, ct));
     }
 

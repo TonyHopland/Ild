@@ -85,6 +85,7 @@ function comment(body: string, overrides: Partial<AiRequest> = {}): AiRequest {
     kind: "issueComment",
     workItemId: "wi-1",
     repositoryId: null,
+    workItemTitle: null,
     requester: requester("chat", "chat-1"),
     payload: { issueUrl: "https://github.example.test/o/r/issues/7", body },
     snapshot: null,

@@ -114,11 +114,12 @@ public class WorkItemsController : ControllerBase
     /// One taskboard column: a page of the items in any of the given
     /// <paramref name="status"/> values (every status when none is given) in
     /// board order, carrying every requested tag, with the total across pages.
+    /// With <paramref name="brief"/> an item is only what the Needs you count reads of it: no description, runs or permissions.
     /// A status or repository that does not parse is refused rather than
     /// widened to every item.
     /// </summary>
     [HttpGet("page")]
-    public async Task<IActionResult> GetPage([FromQuery] string[]? status = null, [FromQuery] string? repositoryId = null, [FromQuery] string? search = null, [FromQuery] string[]? tags = null, [FromQuery] int skip = 0, [FromQuery] int take = 100)
+    public async Task<IActionResult> GetPage([FromQuery] string[]? status = null, [FromQuery] string? repositoryId = null, [FromQuery] string? search = null, [FromQuery] string[]? tags = null, [FromQuery] int skip = 0, [FromQuery] int take = 100, [FromQuery] bool brief = false)
     {
         if (skip < 0) skip = 0;
         if (take <= 0) take = 100;
@@ -139,6 +140,8 @@ public class WorkItemsController : ControllerBase
         return await ListFromServerAsync(nameof(IWorkItemManager.ListPageAsync), async () =>
         {
             var page = await _workItemManager.ListPageAsync(query);
+            if (brief)
+                return new { items = page.Items.Select(i => new { i.Id, i.HumanFeedbackReason, i.StatusReasonAt, i.UpdatedAt, i.CreatedAt, i.RepositoryId }).ToList(), total = page.Total };
             return new { items = page.Items, total = page.Total };
         });
     }

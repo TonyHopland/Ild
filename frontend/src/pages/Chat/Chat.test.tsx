@@ -60,7 +60,7 @@ import Header from "../../components/Header";
 import { AuthContext } from "../../hooks/useAuth";
 import { setChatEnabled } from "../../hooks/useChatEnabled";
 import ChatPage from ".";
-import { WorkItemHubProvider } from "../../hooks/useWorkItemHub";
+import { NeedsYouProviders } from "../../test-support.needsYou";
 
 // The page does not explain that it sends no context: a reviewer asked for the line to go.
 const NO_CONTEXT = "No work item or loop open: the agent only sees this conversation";
@@ -243,7 +243,7 @@ function renderShell(initialPath: string) {
         </ChatInboxProvider>
       </AuthContext.Provider>
     </MemoryRouter>,
-    { wrapper: WorkItemHubProvider },
+    { wrapper: NeedsYouProviders },
   );
 }
 

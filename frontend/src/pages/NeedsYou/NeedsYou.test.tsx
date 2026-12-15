@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { MemoryRouter } from "react-router";
 import NeedsYou from "./index";
 import * as signalRHook from "../../hooks/useSignalR";
-import { WorkItemHubProvider } from "../../hooks/useWorkItemHub";
+import { NeedsYouProviders } from "../../test-support.needsYou";
 import { fakeHub, reply, routeEveryHub, stubFetch } from "../../test-support";
 import { makeRequest } from "../../test-support.requests";
 import { WorkItemStatus, type WorkItem } from "../../types";
@@ -68,7 +68,7 @@ function renderPage() {
     <MemoryRouter>
       <NeedsYou />
     </MemoryRouter>,
-    { wrapper: WorkItemHubProvider },
+    { wrapper: NeedsYouProviders },
   );
 }
 
@@ -125,7 +125,7 @@ describe("a pending merge on the Needs you page", () => {
       <MemoryRouter>
         <NeedsYou />
       </MemoryRouter>,
-      { wrapper: WorkItemHubProvider },
+      { wrapper: NeedsYouProviders },
     );
 
     const card = await screen.findByTestId("request-card");
@@ -162,7 +162,7 @@ describe("a merge request on the Needs you page", () => {
       <MemoryRouter>
         <NeedsYou />
       </MemoryRouter>,
-      { wrapper: WorkItemHubProvider },
+      { wrapper: NeedsYouProviders },
     );
 
     await screen.findByTestId("request-card");
@@ -193,7 +193,7 @@ describe("a merge request on the Needs you page", () => {
       <MemoryRouter>
         <NeedsYou />
       </MemoryRouter>,
-      { wrapper: WorkItemHubProvider },
+      { wrapper: NeedsYouProviders },
     );
 
     fireEvent.click(await screen.findByRole("button", { name: "Approve" }));
@@ -237,7 +237,7 @@ describe("a merge request on the Needs you page", () => {
       <MemoryRouter>
         <NeedsYou />
       </MemoryRouter>,
-      { wrapper: WorkItemHubProvider },
+      { wrapper: NeedsYouProviders },
     );
 
     fireEvent.click(await screen.findByRole("button", { name: "Approve" }));
@@ -266,7 +266,7 @@ describe("when something cannot be read", () => {
       <MemoryRouter>
         <NeedsYou />
       </MemoryRouter>,
-      { wrapper: WorkItemHubProvider },
+      { wrapper: NeedsYouProviders },
     );
   }
 

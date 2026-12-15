@@ -2,7 +2,8 @@ import { afterEach, describe, expect, test, vi } from "vite-plus/test";
 import { cleanup, render, renderHook } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import * as signalRHook from "./useSignalR";
-import { useSharedWorkItemHub, WorkItemHubProvider } from "./useWorkItemHub";
+import { useSharedWorkItemHub } from "./useWorkItemHub";
+import { NeedsYouProviders } from "../test-support.needsYou";
 import { fakeHub, reply, stubFetch } from "../test-support";
 import { AuthContext } from "./useAuth";
 import SchedulerChip from "../components/SchedulerChip";
@@ -36,10 +37,10 @@ describe("the shared work-item hub", () => {
             logout: vi.fn(),
           }}
         >
-          <WorkItemHubProvider>
+          <NeedsYouProviders>
             <SchedulerChip />
             <MobileTabBar />
-          </WorkItemHubProvider>
+          </NeedsYouProviders>
         </AuthContext.Provider>
       </MemoryRouter>,
     );

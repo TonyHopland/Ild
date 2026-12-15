@@ -15,6 +15,9 @@ public interface IWorkItemService
     /// </summary>
     Task<(WorkItemDto Item, bool Created)> CreateOnceAsync(CreateWorkItemRequest req, string idempotencyKey, CancellationToken ct = default);
     Task<WorkItemDto?> GetAsync(string id, CancellationToken ct = default);
+
+    /// <summary>The title and repository of each given item that exists, in one query; an id that does not exist is left out.</summary>
+    Task<IReadOnlyList<WorkItemBriefDto>> GetBriefsAsync(IReadOnlyList<string> ids, CancellationToken ct = default);
     Task<IReadOnlyList<WorkItemDto>> ListAsync(WorkItemStatus? status, IReadOnlyList<string>? tags, CancellationToken ct = default);
     /// <summary>
     /// Updates the item; null when it does not exist. Throws <see cref="IldBlockConflictException"/>, having
@@ -155,6 +158,12 @@ public sealed class WorkItemService : IWorkItemService
         await transaction.CommitAsync(ct);
         return WorkItemMapper.ToDto(w);
     }
+
+    public async Task<IReadOnlyList<WorkItemBriefDto>> GetBriefsAsync(IReadOnlyList<string> ids, CancellationToken ct = default)
+        => ids.Count == 0
+            ? []
+            : await _db.WorkItems.AsNoTracking().Where(w => ids.Contains(w.Id))
+                .Select(w => new WorkItemBriefDto(w.Id, w.Title, w.RepositoryId)).ToListAsync(ct);
 
     public async Task<WorkItemDto?> GetAsync(string id, CancellationToken ct = default)
     {

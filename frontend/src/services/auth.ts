@@ -1,6 +1,7 @@
 import { api } from "./api";
 import { resetChatSettingsWrites } from "./chatSettingsWrites";
 import { loopTemplateFromRequest, requestService, requestStateOf } from "./requests";
+import type { NeedsYouParked } from "../utils/needsYou";
 import {
   User,
   WorkItem,
@@ -248,6 +249,18 @@ export const workItemService = {
     readEveryPage(
       async (opts) => (await workItemService.getPage({ statuses: [status], ...opts })).items,
     ),
+
+  /** Every item in one status as only what the Needs you number reads of it: no description, runs or permissions. */
+  getEveryInStatusBrief: async (status: WorkItemStatus): Promise<NeedsYouParked[]> =>
+    readEveryPage(async ({ skip, take }) => {
+      const params = new URLSearchParams({
+        status,
+        skip: String(skip),
+        take: String(take),
+        brief: "true",
+      });
+      return (await api.get<{ items: NeedsYouParked[] }>(`/workitems/page?${params}`)).items;
+    }),
 
   /** One taskboard column: a window of the items in any of its statuses under the board filter. */
   getPage: async (query: WorkItemPageQuery): Promise<WorkItemPage> => {

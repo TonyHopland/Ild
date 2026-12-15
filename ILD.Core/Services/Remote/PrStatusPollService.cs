@@ -373,9 +373,13 @@ public sealed class PrStatusPollService : IPrStatusPollService
                 return AutoMergeOutcome.NotMerged;
         }
 
+        // Most parked runs wait on Merge set to Ask, so the permission is read alone first and the whole item (runs and all)
+        // only for one that may merge, whose branch name it gives.
         WorkItemView? workItem;
         try
         {
+            if (!await _workItems.IsMergeAllowedAsync(run.WorkItemId))
+                return AutoMergeOutcome.NotMerged;
             workItem = await _workItems.GetWorkItemAsync(run.WorkItemId);
         }
         catch (Exception ex)
@@ -384,8 +388,7 @@ public sealed class PrStatusPollService : IPrStatusPollService
                 run.WorkItemId, run.Id);
             return AutoMergeOutcome.NotMerged;
         }
-        if (workItem is null
-            || workItem.Permissions?.Merge != RemoteWorkItemPermissionState.Allow)
+        if (workItem is null)
             return AutoMergeOutcome.NotMerged;
 
         var before = run.PrAutoMerge;
