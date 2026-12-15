@@ -25,12 +25,12 @@ public sealed class RequestRetryTests : IDisposable
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    private RequestService Service(IWorkItemServerClient client, IIssueLinkService? links = null)
+    private RequestService Service(IWorkItemServerClient client, IIssueLinkService? links = null, IWorkItemNotifier? notifier = null)
     {
         var manager = new WorkItemManager(
             new Mock<IRepositoryManager>().Object, _db.Providers, new Mock<IEventLogService>().Object, _db.LoopRuns,
             client, _db.ServerOptions, TestActors.Instance, runHost: LocalRunHost.Shared,
-            issueLinks: links ?? NoIssueLinks.Instance, requests: _requests);
+            issueLinks: links ?? NoIssueLinks.Instance, requests: _requests, notifier: notifier);
         return new RequestService(
             _requests, new RequestEvents(_requests, new Mock<IWorkItemNotifier>().Object), manager, new Mock<IIssueTracker>().Object,
             new Mock<IGlobalVariableStore>().Object, new Mock<ILoopTemplateManager>().Object, _db.LoopRuns);
@@ -140,6 +140,43 @@ public sealed class RequestRetryTests : IDisposable
         Assert.Equal(("New", "Why", "feature/x"), (stored.Title, stored.Description, stored.BranchNameOverride));
         Assert.Equal(["b", "a"], stored.Tags);
         Assert.Equal(RequestStates.Stale, (await _requests.GetAsync(other.Id, Ct))!.State);
+    }
+
+    [Fact]
+    public async Task An_edit_whose_write_a_proxy_answered_with_504_is_finished_by_a_second_approve_and_the_board_hears_of_it()
+    {
+        var notifier = new Mock<IWorkItemNotifier>();
+        var service = Service(AnswerLostOnce.Around(_db.ServerClient, nameof(IWorkItemServerClient.UpdateAsync),
+            () => new HttpRequestException("Gateway Timeout", null, System.Net.HttpStatusCode.GatewayTimeout)), notifier: notifier.Object);
+        var item = await SeedAsync("Old");
+        var snapshot = new RequestPayloads.WorkItemEditSnapshot("Old", "", [], null, null, false, null, null).ToJson();
+        var asked = await AskAsync(service, RequestKinds.WorkItemEdit, item,
+            new RequestPayloads.WorkItemEdit("New", null, null, null, null, null, null, null, null, "clearer").ToJson(), snapshot);
+
+        var first = await service.ApproveAsync(asked.Id, TestActors.Human, Ct);
+        var second = await service.ApproveAsync(asked.Id, TestActors.Human, Ct);
+
+        Assert.Equal(RequestDecisionOutcome.StillPending, first.Outcome);
+        Assert.Contains("may have been made", first.Error);
+        Assert.Equal(RequestDecisionOutcome.Approved, second.Outcome);
+        notifier.Verify(n => n.WorkItemStateChangedAsync(item, It.IsAny<RemoteWorkItemStatus>(), It.IsAny<RemoteWorkItemStatus>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task An_edit_whose_unanswered_write_never_landed_is_a_conflict_when_someone_else_made_the_same_change()
+    {
+        var service = Service(AnswerLostOnce.Around(_db.ServerClient, nameof(IWorkItemServerClient.UpdateAsync), reaches: false));
+        var item = await SeedAsync("Old");
+        var snapshot = new RequestPayloads.WorkItemEditSnapshot("Old", "", [], null, null, false, null, null).ToJson();
+        var asked = await AskAsync(service, RequestKinds.WorkItemEdit, item,
+            new RequestPayloads.WorkItemEdit("New", null, null, null, null, null, null, null, null, "clearer").ToJson(), snapshot);
+
+        var first = await service.ApproveAsync(asked.Id, TestActors.Human, Ct);
+        await _db.Server.Service.UpdateAsync(item, new UpdateWorkItemRequest { Title = "New" }, Ct);
+        var second = await service.ApproveAsync(asked.Id, TestActors.Human, Ct);
+
+        Assert.Equal(RequestDecisionOutcome.StillPending, first.Outcome);
+        Assert.Equal(RequestDecisionOutcome.Stale, second.Outcome);
     }
 
     [Fact]

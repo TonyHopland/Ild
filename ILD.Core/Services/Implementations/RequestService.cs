@@ -186,7 +186,7 @@ public sealed class RequestService : IRequestService
             RequestKinds.IssueComment => await PostIssueCommentAsync(request),
             RequestKinds.OpenPr => await ContinueOpenPrAsync(request, decider, input),
             RequestKinds.Merge => await MergeAsync(request, decider),
-            RequestKinds.AnswerRun => await AnswerRunAsync(request),
+            RequestKinds.AnswerRun => await AnswerRunAsync(request, decider),
             RequestKinds.GlobalVariable => await ChangeGlobalVariableAsync(request),
             RequestKinds.LoopTemplate => await SaveLoopTemplateAsync(request),
             RequestKinds.WorkItemEdit => await EditWorkItemAsync(request, decider),
@@ -307,14 +307,15 @@ public sealed class RequestService : IRequestService
         return new(result.Error ?? "The pull request was not merged.", KeepPending: !result.NoLongerHolds);
     }
 
-    /// <summary>Delivers the answer to the one visit it was made for; once that visit is no longer open nothing is sent.</summary>
-    private async Task<Applied> AnswerRunAsync(Request request)
+    /// <summary>Delivers the answer to the one visit it was made for, as given by the person who approved it; once that visit is no longer open nothing is sent.</summary>
+    private async Task<Applied> AnswerRunAsync(Request request, WorkItemActor decider)
     {
         var payload = RequestPayloads.AnswerRun.Read(request.Payload);
         try
         {
             return request.WorkItemId is not null
-                && await _workItems.SubmitHumanFeedbackAnswerAsync(request.WorkItemId, payload.RunId, payload.RunNodeId, payload.Output, payload.Text)
+                && await _workItems.SubmitHumanFeedbackAnswerAsync(request.WorkItemId, payload.RunId, payload.RunNodeId, payload.Output, payload.Text,
+                    decider with { Detail = $"answer request {request.Id} by {request.RequesterKind} {request.RequesterId}" })
                     ? new(null)
                     : new("The question this answer was for is no longer open, so nothing was sent.");
         }

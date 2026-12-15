@@ -104,7 +104,7 @@ public sealed class McpServerStdioCompatibilityTests : IDisposable
 
     [Theory]
     [InlineData("chat", "create,edit,manage,follow", "create_workitem,update_workitem,comment_on_issue,set_global_variable,change_loop_template,start_workitem,merge_pull_request,human_feedback_input,follow_workitem,get_permissions", "")]
-    [InlineData("chat", null, "get_permissions,list_requests,get_request,withdraw_request,list_workitems,set_global_variable,change_loop_template", "create_workitem,update_workitem,comment_on_issue,start_workitem,merge_pull_request,human_feedback_input,follow_workitem")]
+    [InlineData("chat", null, "get_permissions,list_requests,get_request,withdraw_request,withdraw_pr_write,list_workitems,set_global_variable,change_loop_template", "create_workitem,update_workitem,comment_on_issue,start_workitem,merge_pull_request,human_feedback_input,follow_workitem")]
     [InlineData("chat", "manage", "start_workitem,stop_run,merge_pull_request,human_feedback_input,pull_branch,start_preview,withdraw_pr_write,get_permissions", "create_workitem,update_workitem,follow_workitem")]
     [InlineData("chat", "create,edit", "create_workitem,update_workitem,add_workitem_dependency,get_permissions", "start_workitem,merge_pull_request,human_feedback_input,pull_branch,follow_workitem")]
     [InlineData("none", "create,edit,manage,follow", "get_permissions", "create_workitem,start_workitem,follow_workitem")]

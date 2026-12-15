@@ -1,3 +1,4 @@
+using System.Net;
 using ILD.Core.Services.Interfaces;
 using ILD.Core.Services.RunHosts;
 using ILD.Core.Services.RunHosts.Local;
@@ -2112,8 +2113,9 @@ public class WorkItemManager : IWorkItemManager
         // Checked first so a changed item is the answer that wins over a refusal; the write below checks again, atomically.
         if (!StillMatches(current, expected))
         {
-            // The attempt that got no answer was applied after all: the item holds what the edit asks for.
-            if (earlierWriteUnanswered && AlreadyApplied(current, edit)) return new(WorkItemEditOutcome.Applied);
+            // The attempt that got no answer was applied after all: the item holds what the edit asks for, written by this request.
+            if (earlierWriteUnanswered && AlreadyApplied(current, edit) && await WrittenAsAsync(opts, workItemId, actor, ct))
+                return await AppliedAsync(current, edit);
             return new(WorkItemEditOutcome.Conflict, "The work item changed after this edit was asked for.");
         }
         if (await RefuseUnacceptableChangesAsync(current, edit, ct) is { } refused)
@@ -2157,13 +2159,25 @@ public class WorkItemManager : IWorkItemManager
         }
         if (updated is null)
             return new(WorkItemEditOutcome.Conflict, "The work item no longer exists.");
+        return await AppliedAsync(updated, edit);
+    }
 
-        // An applied edit is an edit like any other, so the board hears of it the way UpdateAsync announces one.
+    /// <summary>An applied edit is an edit like any other, so the board hears of it the way UpdateAsync announces one.</summary>
+    private async Task<WorkItemEditResult> AppliedAsync(RemoteWorkItem updated, RequestPayloads.WorkItemEdit edit)
+    {
         await _notifier.WorkItemStateChangedAsync(updated.Id, updated.Status, updated.Status);
         if (edit.LinkedIssueUrl is not null)
-            await _issueLinks.StaleCommentRequestsAsync(workItemId, updated.LinkedIssueUrl, CancellationToken.None);
+            await _issueLinks.StaleCommentRequestsAsync(updated.Id, updated.LinkedIssueUrl, CancellationToken.None);
         return new(WorkItemEditOutcome.Applied);
     }
+
+    /// <summary>
+    /// Whether the item's history holds a change made as <paramref name="actor"/>, whose detail names the request: the write
+    /// that got no answer landed, rather than someone else making the same change. A history without attribution proves nothing.
+    /// </summary>
+    private async Task<bool> WrittenAsAsync(WorkItemServerOptions opts, string workItemId, WorkItemActor actor, CancellationToken ct)
+        => actor.Detail is { Length: > 0 } detail
+            && (await _server.GetHistoryAsync(opts, workItemId, ct))?.Any(e => e.ActorDetail == detail) == true;
 
     /// <summary>
     /// The WorkItem server knows nothing of cycles or of issue providers, so ILD checks an edit's dependency additions and
@@ -2183,12 +2197,13 @@ public class WorkItemManager : IWorkItemManager
     }
 
     /// <summary>
-    /// Whether a request failed after it may have reached the server: it timed out or its answer broke off. A refused
-    /// connection or an error status is an answer, or nothing sent.
+    /// Whether a request failed after it may have reached the server: it timed out, its answer broke off, or a proxy answered
+    /// 502 or 504 in its place. A refused connection or another error status is an answer, or nothing sent.
     /// </summary>
     private static bool SentWithoutAnswer(Exception ex, CancellationToken ct) => ex switch
     {
         TaskCanceledException => !ct.IsCancellationRequested,
+        HttpRequestException { StatusCode: HttpStatusCode.BadGateway or HttpStatusCode.GatewayTimeout } => true,
         HttpRequestException http => http.StatusCode is null
             && http.HttpRequestError is not (HttpRequestError.NameResolutionError or HttpRequestError.ConnectionError or HttpRequestError.SecureConnectionError),
         _ => false,

@@ -379,19 +379,20 @@ public sealed class RequestKindsTests : IDisposable
     }
 
     [Fact]
-    public async Task A_human_input_request_is_pinned_to_the_visit_that_waits_and_delivers_the_answer_to_it_on_approval()
+    public async Task A_human_input_request_is_pinned_to_the_visit_that_waits_and_delivers_the_answer_to_it_on_approval_as_the_approver()
     {
         var (service, runId, visitId) = ParkedRun();
         var result = await service.AskAsync(Item, runId, "OnSuccess", "go on", "why", new AgentRequester(runId, null, null), Ct);
         Assert.Equal(HumanInputRequestOutcome.Created, result.Outcome);
         var payload = RequestPayloads.AnswerRun.Read(result.Request!.Payload);
         Assert.Equal((runId, visitId, "OnSuccess"), (payload.RunId, payload.RunNodeId, payload.Output));
-        _manager.Setup(m => m.SubmitHumanFeedbackAnswerAsync(Item, runId, visitId, "OnSuccess", "go on")).ReturnsAsync(true);
+        _manager.Setup(m => m.SubmitHumanFeedbackAnswerAsync(Item, runId, visitId, "OnSuccess", "go on", It.IsAny<WorkItemActor?>())).ReturnsAsync(true);
 
         var decision = await _service.ApproveAsync(result.Request.Id, TestActors.Human, Ct);
 
         Assert.Equal(RequestDecisionOutcome.Approved, decision.Outcome);
-        _manager.Verify(m => m.SubmitHumanFeedbackAnswerAsync(Item, runId, visitId, "OnSuccess", "go on"), Times.Once);
+        _manager.Verify(m => m.SubmitHumanFeedbackAnswerAsync(Item, runId, visitId, "OnSuccess", "go on",
+            It.Is<WorkItemActor?>(a => a != null && a.Kind == RemoteWorkItemActorKind.Human && a.Username == TestActors.Human.Username)), Times.Once);
     }
 
     [Fact]
@@ -399,7 +400,7 @@ public sealed class RequestKindsTests : IDisposable
     {
         var (service, runId, visitId) = ParkedRun();
         var request = (await service.AskAsync(Item, runId, "OnSuccess", "go on", "why", new AgentRequester(runId, null, null), Ct)).Request!;
-        _manager.Setup(m => m.SubmitHumanFeedbackAnswerAsync(Item, runId, visitId, "OnSuccess", "go on")).ThrowsAsync(new HumanFeedbackRefusedException("not waiting"));
+        _manager.Setup(m => m.SubmitHumanFeedbackAnswerAsync(Item, runId, visitId, "OnSuccess", "go on", It.IsAny<WorkItemActor?>())).ThrowsAsync(new HumanFeedbackRefusedException("not waiting"));
 
         var decision = await _service.ApproveAsync(request.Id, TestActors.Human, Ct);
 
