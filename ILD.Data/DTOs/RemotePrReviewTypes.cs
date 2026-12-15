@@ -144,6 +144,8 @@ public static class PrCommentMarker
 /// change but a human's.
 /// <see cref="AskingSince"/> is when the write was marked <see cref="RequestPending"/>, which is not when it was queued: a write
 /// may wait minutes for the permission to turn to Ask.
+/// <see cref="HeldBy"/> is why it is held (a <see cref="ILD.Data.Entities.RequestPayloads.PrCommentHeldBy"/> value), set together with the hold, so
+/// a request made for it later, after a crash, says what the first would have said. Null on a write held before it existed.
 /// </summary>
 public record PrQueuedWrite(
     string Id,
@@ -160,7 +162,8 @@ public record PrQueuedWrite(
     string? ItemKind = null,
     Guid? RequestId = null,
     Guid? QueuedByGrantId = null,
-    DateTime? AskingSince = null
+    DateTime? AskingSince = null,
+    string? HeldBy = null
 )
 {
     public const string Reply = "reply";

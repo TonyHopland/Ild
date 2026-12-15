@@ -545,6 +545,31 @@ public sealed class PrCommentsPermissionTests : IDisposable
     }
 
     [Fact]
+    public async Task A_write_that_had_to_ask_first_keeps_that_reason_when_its_request_is_made_after_a_crash()
+    {
+        Permission(RemoteWorkItemPermissionState.Ask);
+        var askedFirst = await _agent.ReplyAsync("WI-1", "4051372317", "Asked first.", RunId, askFirst: true);
+        Assert.True(askedFirst.Ok, askedFirst.Message);
+        Assert.Equal(RequestPayloads.PrCommentHeldBy.AskFirst, Assert.Single(Queue).HeldBy);
+
+        // ILD stopped after the write was queued and before its request was made.
+        var lost = new PrQueuedWrite("w1", PrQueuedWrite.Reply, "4049159495", "lost its request", null, null,
+            DateTime.UtcNow.AddMinutes(-5), RequestId: PrQueuedWrite.RequestPending, AskingSince: DateTime.UtcNow.AddMinutes(-5),
+            HeldBy: RequestPayloads.PrCommentHeldBy.AskFirst);
+        await PrRunSeed.SetQueueAsync(_db, RunId, PrCommentQueueJson.Serialize([lost]));
+        await _requests.HoldQueuedPrWritesAsync("WI-1", Ct);
+        var request = await RequestOfAsync(Assert.Single(Queue));
+        Assert.Equal(RequestPayloads.PrCommentHeldBy.AskFirst, RequestPayloads.PrComment.Read(request.Payload).HeldBy);
+
+        Permission(RemoteWorkItemPermissionState.Allow);
+        await _requests.ReleasePendingPrWritesAsync("WI-1", WorkItemActor.Human("grace"), Ct);
+        await DrainAsync();
+
+        Assert.Equal(RequestStates.Pending, (await _store.GetAsync(request.Id, Ct))!.State);
+        Assert.Empty(_written);
+    }
+
+    [Fact]
     public async Task The_drain_asks_about_a_write_the_permission_change_has_not_reached_instead_of_sending_it()
     {
         // Queued under Allow; the permission is Ask by the time the node runs, but nothing has updated the queue yet.

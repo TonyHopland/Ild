@@ -590,7 +590,9 @@ public sealed class RequestService : IRequestService
             removed.AddRange(unheld.Skip(room));
             return queued
                 .Where(q => !removed.Contains(q))
-                .Select(q => asking.Contains(q) ? q with { RequestId = PrQueuedWrite.RequestPending, AskingSince = askingSince } : q)
+                .Select(q => asking.Contains(q)
+                    ? q with { RequestId = PrQueuedWrite.RequestPending, AskingSince = askingSince, HeldBy = q.HeldBy ?? RequestPayloads.PrCommentHeldBy.Switch }
+                    : q)
                 .ToList();
         });
 
@@ -607,7 +609,8 @@ public sealed class RequestService : IRequestService
                 : write.QueuedByChatSessionId is { } byChat ? (RequesterKinds.Chat, byChat)
                 : write.QueuedByGrantId is { } byGrant ? (RequesterKinds.Grant, byGrant)
                 : (RequesterKinds.Run, run.Id);
-            var payload = new RequestPayloads.PrComment(run.Id, write.Id, write.Kind, write.TargetId, write.Body, RequestPayloads.PrCommentHeldBy.Switch);
+            // A write held when it was queued keeps the reason it was held for; only one the switch caught here is held by the switch.
+            var payload = new RequestPayloads.PrComment(run.Id, write.Id, write.Kind, write.TargetId, write.Body, write.HeldBy ?? RequestPayloads.PrCommentHeldBy.Switch);
             var created = await CreateAsync(new NewRequest(
                 RequestKinds.PrComment, workItemId, RequestTargets.PrComment(run.Id, write.Id), payload.ToJson(), null,
                 requesterKind, requesterId, $"{requesterKind} {requesterId}"), ct);

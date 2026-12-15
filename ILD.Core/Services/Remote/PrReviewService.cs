@@ -601,7 +601,11 @@ public sealed class PrReviewService : IPrReviewService, IPrWriteQueue
         // Decided before the write is queued, so a write under Ask is held from the moment it exists.
         var hold = write is not null && (askFirst || await AsksAsync(run.WorkItemId));
         if (hold)
-            intent = intent! with { RequestId = PrQueuedWrite.RequestPending, AskingSince = DateTime.UtcNow };
+            intent = intent! with
+            {
+                RequestId = PrQueuedWrite.RequestPending, AskingSince = DateTime.UtcNow,
+                HeldBy = askFirst ? RequestPayloads.PrCommentHeldBy.AskFirst : RequestPayloads.PrCommentHeldBy.Switch,
+            };
         PrQueuedWrite? previous = null, waiting = null, placed = null;
         var full = false;
         var unchanged = false;
@@ -649,7 +653,7 @@ public sealed class PrReviewService : IPrReviewService, IPrWriteQueue
         Guid? requestId = null;
         if (hold && placed is not null)
         {
-            requestId = await AskAsync(run, caller, placed, askFirst ? RequestPayloads.PrCommentHeldBy.AskFirst : RequestPayloads.PrCommentHeldBy.Switch);
+            requestId = await AskAsync(run, caller, placed);
             if (requestId is null)
                 return new Placement(new RemotePrWriteResult(false, null,
                     $"This work item already has {Request.MaxWorkItemRequests} requests waiting for a person; nothing more is queued until they are decided."));
@@ -681,9 +685,9 @@ public sealed class PrReviewService : IPrReviewService, IPrWriteQueue
     /// Makes the request the queued write waits on and records it on the write. Null when nothing was asked: the work item
     /// has too many requests waiting, or the write was dropped meanwhile; the write is then gone from the queue.
     /// </summary>
-    private async Task<Guid?> AskAsync(LoopRun run, Caller caller, PrQueuedWrite placed, string heldBy)
+    private async Task<Guid?> AskAsync(LoopRun run, Caller caller, PrQueuedWrite placed)
     {
-        var payload = new RequestPayloads.PrComment(run.Id, placed.Id, placed.Kind, placed.TargetId, placed.Body, heldBy);
+        var payload = new RequestPayloads.PrComment(run.Id, placed.Id, placed.Kind, placed.TargetId, placed.Body, placed.HeldBy ?? RequestPayloads.PrCommentHeldBy.Switch);
         RequestCreateResult created;
         try
         {
