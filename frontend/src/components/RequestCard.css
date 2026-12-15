@@ -160,32 +160,24 @@
   margin: 0.5rem 0 0;
 }
 
-.open-pr-edit {
-  display: flex;
-  flex-direction: column;
-  gap: 0.3rem;
-}
-
-.open-pr-edit label {
-  color: #a0a0b0;
-}
-
-.open-pr-edit input,
-.open-pr-edit textarea {
-  width: 100%;
+.open-pr-edit .form-group input,
+.open-pr-edit .form-group textarea {
   box-sizing: border-box;
 }
 
-.open-pr-edit textarea {
+.open-pr-edit .form-group textarea {
   resize: vertical;
-  font-family: inherit;
 }
 
 .open-pr-edit-description-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin-top: 0.3rem;
+  margin-bottom: 0.25rem;
+}
+
+.open-pr-edit-description-head label {
+  margin-bottom: 0;
 }
 
 .open-pr-edit-tabs {
