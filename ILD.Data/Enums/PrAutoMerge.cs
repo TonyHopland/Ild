@@ -36,6 +36,4 @@ public static class ProviderAutoMerge
 {
     public static readonly IReadOnlyCollection<PrAutoMerge> MayBeArmed =
         [PrAutoMerge.Native, PrAutoMerge.IldPendingUnconfirmed, PrAutoMerge.Disarming];
-
-    public static bool MayBeArmedFor(PrAutoMerge? state) => state is { } s && MayBeArmed.Contains(s);
 }

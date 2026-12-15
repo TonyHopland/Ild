@@ -383,10 +383,16 @@ public sealed class PrStatusPollService : IPrStatusPollService
         {
             allowed = await _workItems.IsMergeAllowedAsync(run.WorkItemId);
         }
-        catch (Exception ex)
+        // The WorkItem server failing or timing out; anything else is a fault in ILD and surfaces, with the claim given back.
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
         {
             _log.LogWarning(ex, "Merge permission: could not read it again for run {RunId}; trying again next tick", run.Id);
             allowed = false;
+        }
+        catch
+        {
+            await TrySetAutoMergeAsync(run.Id, before, null);
+            throw;
         }
         if (!allowed)
         {

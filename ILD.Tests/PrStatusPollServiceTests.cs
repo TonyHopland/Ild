@@ -493,6 +493,24 @@ public class PrStatusPollServiceTests
     }
 
     [Fact]
+    public async Task A_fault_while_reading_the_permission_after_the_claim_gives_the_claim_back_and_is_not_taken_for_an_outage()
+    {
+        using var h = AutoMergeHarness(Green(), null);
+        var logger = new Mock<Microsoft.Extensions.Logging.ILogger<PrStatusPollService>>();
+        h.WorkItems.Setup(m => m.IsMergeAllowedAsync("wi-1")).ThrowsAsync(new NullReferenceException("a bug"));
+
+        await new PrStatusPollService(h.Runs.Object, h.Remote.Object, h.Engine.Object, h.Notifier.Object, logger.Object,
+            h.WorkItems.Object, h.EventLog.Object, h.Board.Object).PollOnceAsync(TestContext.Current.CancellationToken);
+
+        VerifyMergeCalls(h, Times.Never());
+        Assert.Null(h.Run.PrAutoMerge);
+        // It reaches the pass's own handler, which reports the run's poll as failed, carrying the fault itself.
+        logger.Verify(l => l.Log(Microsoft.Extensions.Logging.LogLevel.Warning, It.IsAny<Microsoft.Extensions.Logging.EventId>(),
+            It.Is<It.IsAnyType>((v, _) => $"{v}".StartsWith("PR heartbeat failed", StringComparison.Ordinal)),
+            It.IsAny<NullReferenceException>(), It.IsAny<Func<It.IsAnyType, Exception?, string>>()), Times.Once);
+    }
+
+    [Fact]
     public async Task A_pull_request_without_CI_is_never_merged_and_never_tried()
     {
         using var h = AutoMergeHarness(Green() with { Ci = RemotePrCiStatus.None }, null);
