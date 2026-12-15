@@ -106,7 +106,7 @@ export const ChoosingScopeAndStates: Story = {
       ...CHAT_PERMISSIONS,
       manageRuns: "allow",
     });
-    await expect(canvas.getByText(/Starting spends AI provider money/)).toBeTruthy();
+    await expect(canvas.getByText(/Starting a run spends AI provider money/)).toBeTruthy();
     await userEvent.click(
       within(canvas.getByRole("radiogroup", { name: "Scope" })).getByLabelText("Selected"),
     );

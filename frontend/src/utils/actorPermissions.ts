@@ -35,9 +35,9 @@ export const ACTOR_PERMISSIONS: readonly ActorPermissionInfo[] = [
     label: "Manage runs",
     means: {
       off: "Cannot queue, start, reorder, pause, resume, stop, answer a run, merge, comment on the pull request or the issue, pull the branch or use the preview.",
-      ask: "Each of these is a request a person decides, except pulling the branch and the preview, which it does inside its scope.",
+      ask: "Asks a person before it queues, starts, reorders, pauses, resumes, stops or answers a run, merges or comments. It pulls the branch and uses the preview inside its scope without asking.",
       allow:
-        "Does these, as each work item's own permissions say. Starting spends AI provider money.",
+        "Manages runs as each work item's own permissions say. Starting a run spends AI provider money.",
     },
   },
 ];
@@ -49,13 +49,13 @@ export const ACTOR_FIXED_LINES: readonly string[] = [
 ];
 
 export const ACTOR_SCOPES: { value: ActorScope; label: string; means: string }[] = [
-  { value: "own", label: "Own", means: "Only the work items it created." },
+  { value: "own", label: "Own", means: "Reaches only the work items it created." },
   {
     value: "selected",
     label: "Selected",
-    means: "Its own work items and the ones on the list below.",
+    means: "Reaches its own work items and the ones on the list below.",
   },
-  { value: "all", label: "All", means: "Every work item." },
+  { value: "all", label: "All", means: "Reaches every work item." },
 ];
 
 export function actorStateLabel(state: ActorPermissionState): string {

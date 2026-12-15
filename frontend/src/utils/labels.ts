@@ -19,7 +19,7 @@ const WORK_ITEM_STATUS: Record<WorkItemStatus, { label: string; tone: Tone }> = 
   [WorkItemStatus.WorkQueue]: { label: "Work queue", tone: "muted" },
   [WorkItemStatus.Ready]: { label: "Ready", tone: "info" },
   [WorkItemStatus.Running]: { label: "Running", tone: "accent" },
-  [WorkItemStatus.HumanFeedback]: { label: "Needs you", tone: "attention" },
+  [WorkItemStatus.HumanFeedback]: { label: "Waiting for you", tone: "attention" },
   [WorkItemStatus.WaitingForIld]: { label: "Waiting for ILD", tone: "info" },
   [WorkItemStatus.Done]: { label: "Done", tone: "success" },
 };

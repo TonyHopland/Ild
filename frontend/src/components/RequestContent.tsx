@@ -175,9 +175,6 @@ function GlobalVariableContent({ request }: { request: AiRequest }) {
   const exists = snapshot.exists === true;
   return (
     <>
-      <p className="request-subject">
-        <code>{payload.name}</code>
-      </p>
       <Rationale text={payload.rationale} />
       {!exists && <p className="gv-proposal-new">New variable</p>}
       <DescriptionDiff before={exists ? (snapshot.value ?? "") : ""} after={payload.value ?? ""} />
@@ -188,14 +185,7 @@ function GlobalVariableContent({ request }: { request: AiRequest }) {
 function LoopTemplateContent({ proposal }: { proposal: LoopTemplateProposal }) {
   return (
     <>
-      <p className="request-subject">
-        {proposal.templateName ? (
-          <strong>{proposal.templateName}</strong>
-        ) : (
-          "Template since deleted"
-        )}
-        , made against version {proposal.baseVersion}
-      </p>
+      <p className="request-subject">Made against version {proposal.baseVersion}</p>
       <Rationale text={proposal.rationale} />
       <LoopTemplateChangeList changes={proposal.changes} />
       <LoopTemplateEditList proposal={proposal} />
@@ -418,9 +408,6 @@ function CreateWorkItemContent({
   return (
     <>
       <Rationale text={payload.rationale} />
-      <p>
-        <strong>{payload.title}</strong>
-      </p>
       {failed ? (
         <p className="request-subject">The repository could not be read.</p>
       ) : (

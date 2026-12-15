@@ -106,7 +106,7 @@ describe("a pending request", () => {
 
     renderCard({ ...base, requester: { ...base.requester, workItemId: null } });
     expect(screen.getByTestId("request-source").textContent).toContain("A deleted run");
-    expect(within(screen.getByTestId("request-source")).queryAllByRole("link")).toHaveLength(1);
+    expect(within(screen.getByTestId("request-source")).queryAllByRole("link")).toHaveLength(0);
     cleanup();
 
     renderCard({
@@ -677,5 +677,83 @@ describe("a request to open a pull request", () => {
     renderWith(openPr({ state: "approved", decidedBy: { kind: "human", name: "ada" } }));
 
     expect(screen.queryByTestId("open-pr-approved-as")).toBeNull();
+  });
+});
+
+describe("the subject a card leads with", () => {
+  const heading = () => card().querySelector(".proposal-header") as HTMLElement;
+
+  test("a request on a work item leads with its number and title as a link, the type as a smaller label", () => {
+    renderCard(
+      makeRequest({ kind: "merge", workItemId: "wi-39", workItemTitle: "Polish the cards" }),
+    );
+    const link = within(heading()).getByRole("link", { name: "#wi-39 Polish the cards" });
+    expect(link.getAttribute("href")).toBe("/taskboard/wi-39");
+    expect(link.className).toContain("proposal-heading");
+    expect(within(heading()).getByText("Merge the pull request").className).toBe("proposal-kind");
+    expect(screen.getByTestId("request-source").textContent).not.toContain("wi-39");
+  });
+
+  test("a work item without a readable title shows its number alone", () => {
+    renderCard(makeRequest({ kind: "merge", workItemId: "wi-39", workItemTitle: null }));
+    expect(within(heading()).getByRole("link", { name: "#wi-39" })).toBeTruthy();
+  });
+
+  test("a long title wraps in the heading and leaves the status in place", () => {
+    const title = "A very long title ".repeat(20).trim();
+    renderCard(makeRequest({ kind: "merge", workItemId: "wi-39", workItemTitle: title }));
+    expect(within(heading()).getByText(`#wi-39 ${title}`)).toBeTruthy();
+    expect(within(heading()).getByText("Pending")).toBeTruthy();
+  });
+
+  test("a new work item, a variable and a template are named by what they are, once", () => {
+    renderCard(
+      makeRequest({
+        kind: "createWorkItem",
+        workItemId: null,
+        payload: { title: "Add dark mode", description: "Because." },
+      }),
+    );
+    expect(within(card()).getAllByText("Add dark mode")).toHaveLength(1);
+    expect(within(heading()).getByText("Add dark mode").className).toBe("proposal-heading");
+    cleanup();
+
+    renderCard(
+      makeRequest({
+        kind: "globalVariable",
+        workItemId: null,
+        payload: { name: "conventions", value: "x" },
+        snapshot: { exists: true, value: "y" },
+      }),
+    );
+    expect(within(card()).getAllByText("conventions")).toHaveLength(1);
+    expect(within(heading()).getByText("conventions")).toBeTruthy();
+    cleanup();
+
+    renderCard(
+      makeRequest({
+        kind: "loopTemplate",
+        workItemId: null,
+        payload: { loopTemplateId: "t-1", baseVersion: 3, edits: [] },
+        details: { templateName: "Feature loop", templateExists: true },
+      }),
+    );
+    expect(within(card()).getAllByText("Feature loop")).toHaveLength(1);
+    expect(card().textContent).toContain("Made against version 3");
+  });
+
+  test("on the item's own Action tab the type leads and the item is not named", () => {
+    render(
+      <MemoryRouter>
+        <RequestCard
+          request={makeRequest({ kind: "merge", workItemId: "wi-39", workItemTitle: "Polish" })}
+          itemKnown
+        />
+      </MemoryRouter>,
+    );
+    expect(within(heading()).getByText("Merge the pull request").className).toBe(
+      "proposal-heading",
+    );
+    expect(within(card()).queryByText(/Polish/)).toBeNull();
   });
 });

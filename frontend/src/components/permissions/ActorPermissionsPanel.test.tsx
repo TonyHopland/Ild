@@ -42,7 +42,7 @@ describe("ActorPermissionsPanel", () => {
     expect(screen.getByText("Creates new work items in the Backlog.")).toBeTruthy();
     expect(
       screen.getByText(
-        "Each of these is a request a person decides, except pulling the branch and the preview, which it does inside its scope.",
+        "Asks a person before it queues, starts, reorders, pauses, resumes, stops or answers a run, merges or comments. It pulls the branch and uses the preview inside its scope without asking.",
       ),
     ).toBeTruthy();
   });
@@ -162,5 +162,19 @@ describe("the fixed lines", () => {
     render(<ActorPermissionsPanel value={CHAT_PERMISSIONS} onChange={vi.fn()} />);
     expect(screen.getByText("Outside its scope it can only ask.")).toBeTruthy();
     expect(screen.getByText("Changing variables and loop templates always asks you.")).toBeTruthy();
+  });
+});
+
+describe("the texts read alone", () => {
+  test("no manage runs text points at a list the panel does not show, and the scope reads as one sentence", () => {
+    for (const info of ACTOR_PERMISSIONS) {
+      for (const text of Object.values(info.means)) expect(text).not.toMatch(/\b(these|those)\b/i);
+    }
+    for (const scope of ["own", "selected", "all"] as const) {
+      render(<ActorPermissionsPanel value={{ ...CHAT_PERMISSIONS, scope }} onChange={vi.fn()} />);
+      expect(screen.queryByText(/Which work items/)).toBeNull();
+      expect(screen.getByText(/^Reaches /)).toBeTruthy();
+      cleanup();
+    }
   });
 });

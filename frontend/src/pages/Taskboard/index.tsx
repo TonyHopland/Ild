@@ -51,7 +51,7 @@ export default function Taskboard() {
   const tagsRefreshRef = useRef({ inFlight: false, dirty: false });
   const [filter, setFilter] = useState<TaskboardFilter>(EMPTY_TASKBOARD_FILTER);
   // A phone shows one column at a time, picked above the board; it opens on
-  // Needs you, the column a person looks at the board for.
+  // Waiting for you, the column a person looks at the board for.
   const isMobile = useIsMobile();
   const [mobileColumn, setMobileColumn] = useState<TaskboardColumnKey>(
     WorkItemStatus.HumanFeedback,

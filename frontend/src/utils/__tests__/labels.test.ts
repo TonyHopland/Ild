@@ -15,7 +15,7 @@ describe("labels", () => {
     for (const status of Object.values(WorkItemStatus)) {
       expect(workItemStatusLabel(status)).not.toMatch(/[a-z][A-Z]/);
     }
-    expect(workItemStatusLabel(WorkItemStatus.HumanFeedback)).toBe("Needs you");
+    expect(workItemStatusLabel(WorkItemStatus.HumanFeedback)).toBe("Waiting for you");
     expect(workItemStatusLabel(WorkItemStatus.WaitingForIld)).toBe("Waiting for ILD");
     expect(workItemStatusTone(WorkItemStatus.HumanFeedback)).toBe("attention");
   });

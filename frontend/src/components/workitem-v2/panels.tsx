@@ -413,7 +413,7 @@ export function FeedbackBanner({
       );
     return (
       <div className="wiv2-feedback">
-        <div className="wiv2-feedback-title">Needs you</div>
+        <div className="wiv2-feedback-title">Waiting for you</div>
         <div className="feedback-reason">{feedbackReasonLabel(feedback.reason)}</div>
       </div>
     );
@@ -428,7 +428,7 @@ export function FeedbackBanner({
 
   return (
     <div className="wiv2-feedback">
-      <div className="wiv2-feedback-title">{isPr ? "PR feedback" : "Needs you"}</div>
+      <div className="wiv2-feedback-title">{isPr ? "PR feedback" : "Waiting for you"}</div>
       {prompt && (
         <div className="feedback-scroll">
           <div className="markdown-container">

@@ -68,6 +68,7 @@ describe("chat permissions", () => {
       chatSummary("b", "Beta", { permissions: controlsAll }),
       chatSummary("c", "Gamma", { permissions: held() }),
       chatSummary("d", "Delta"),
+      chatSummary("e", "Epsilon", { permissions: held({ createWorkItems: "off" }) }),
     ];
     server.sessions.a = chatSession({ id: "a", name: "Alpha", permissions: controlsSelected });
     await renderChatBubble();
@@ -80,7 +81,11 @@ describe("chat permissions", () => {
       "Edits own and selected · manages runs",
     ]);
     expect(badges("Beta").map((b) => b.textContent)).toEqual(["Edits all · manages runs"]);
-    expect(badges("Gamma").map((b) => b.textContent)).toEqual(["Edits own · asks to manage runs"]);
+    // The default for a new chat is not worth a badge in the list; only a chat that may do more or less is marked.
+    expect(badges("Gamma")).toHaveLength(0);
+    expect(badges("Epsilon").map((b) => b.textContent)).toEqual([
+      "Edits own · asks to manage runs",
+    ]);
     expect(badges("Delta")).toHaveLength(0);
     // On the date line, not beside the name, so a long title is not squeezed by it.
     const [badge] = badges("Alpha");

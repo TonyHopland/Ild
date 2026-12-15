@@ -5,7 +5,7 @@ import { useNeedsYou, type NeedsYouEntry } from "../../hooks/useNeedsYou";
 import { repositoryService } from "../../services/auth";
 import type { Repository } from "../../types";
 import { ROUTES } from "../../utils/constants";
-import { feedbackReasonLabel } from "../../utils/labels";
+import { feedbackReasonLabel, workItemStatusLabel } from "../../utils/labels";
 import { formatRelativeTime } from "../../utils/relativeTime";
 import { requestKindLabel } from "../../utils/requests";
 import { repositoryName } from "../../utils/repositoryName";
@@ -27,7 +27,7 @@ function ParkedEntry({ entry }: { entry: Extract<NeedsYouEntry, { type: "parked"
           #{item.id} {item.title}
         </Link>
         <span className="proposal-status">
-          {reason ? feedbackReasonLabel(reason) : "Needs you"}
+          {reason ? feedbackReasonLabel(reason) : workItemStatusLabel(item.status)}
         </span>
       </div>
       <p className="proposal-source">

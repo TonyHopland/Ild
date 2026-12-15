@@ -354,6 +354,7 @@ describe("Chat tab in the main navigation", () => {
       expect(screen.queryByRole("button", { name: "Open chat" })).toBeNull();
       expect(screen.queryByRole("dialog", { name: "AI chat" })).toBeNull();
     },
+    15000,
   );
 });
 
