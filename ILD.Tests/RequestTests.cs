@@ -115,10 +115,53 @@ public sealed class RequestTests : IDisposable
     public async Task A_work_item_holds_at_most_twenty_pending_requests()
     {
         for (var i = 0; i < Request.MaxWorkItemRequests; i++)
-            Assert.NotNull((await AskOpenPrAsync(Guid.NewGuid())).Request);
+            Assert.NotNull((await AskAsync(RequestKinds.Merge, "{}")).Request);
 
-        Assert.Null((await AskOpenPrAsync(Guid.NewGuid())).Request);
-        Assert.NotNull((await AskAsync(RequestKinds.OpenPr, "{}", workItem: "WI-2")).Request);
+        Assert.Null((await AskAsync(RequestKinds.Merge, "{}")).Request);
+        Assert.NotNull((await AskAsync(RequestKinds.Merge, "{}", workItem: "WI-2")).Request);
+    }
+
+    [Fact]
+    public async Task The_ask_to_open_a_pull_request_is_made_however_many_requests_the_work_item_has_waiting()
+    {
+        for (var i = 0; i < Request.MaxWorkItemRequests; i++)
+            Assert.NotNull((await AskAsync(RequestKinds.Merge, "{}")).Request);
+
+        Assert.NotNull((await AskOpenPrAsync(Guid.NewGuid())).Request);
+    }
+
+    [Fact]
+    public async Task A_requester_holds_at_most_twenty_pending_creates_and_another_requester_still_asks()
+    {
+        var chat = Guid.NewGuid();
+        Task<RequestCreateResult> AskCreateAsync(Guid requester)
+            => _service.CreateAsync(new NewRequest(
+                RequestKinds.CreateWorkItem, null, RequestTargets.CreateWorkItem(Guid.NewGuid()),
+                new RequestPayloads.CreateWorkItem("t", "", Guid.NewGuid(), null, null, null, null, false, null).ToJson(), null,
+                RequesterKinds.Chat, requester, null), Ct);
+        for (var i = 0; i < Request.MaxWorkItemRequests; i++)
+            Assert.NotNull((await AskCreateAsync(chat)).Request);
+
+        Assert.Null((await AskCreateAsync(chat)).Request);
+        Assert.NotNull((await AskCreateAsync(Guid.NewGuid())).Request);
+    }
+
+    [Fact]
+    public async Task Making_requests_stale_reports_only_those_it_changed_not_one_decided_meanwhile()
+    {
+        var decided = (await AskAsync(RequestKinds.Merge, "{}")).Request!;
+        var waiting = (await AskAsync(RequestKinds.Merge, "{}")).Request!;
+
+        var staled = await _store.StalePendingAsync(RequestKinds.Merge, Item, r =>
+        {
+            // Approved by a person between the read and the write.
+            if (r.Id == decided.Id)
+                _db.Fresh().Requests.Where(x => x.Id == decided.Id).ExecuteUpdate(s => s.SetProperty(x => x.State, RequestStates.Approved));
+            return true;
+        }, "moved on", Ct);
+
+        Assert.Equal([waiting.Id], staled.Select(r => r.Id));
+        Assert.Equal(RequestStates.Approved, (await StoredAsync(decided.Id)).State);
     }
 
     [Fact]

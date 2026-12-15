@@ -10,10 +10,10 @@ public interface IHumanInputRequestService
 {
     /// <summary>
     /// Store a request from the given run, chat or external-agent grant for the work item, if it is parked for human input
-    /// and <paramref name="output"/> is one of the parked node's outputs.
+    /// at a visit of <paramref name="runId"/> and <paramref name="output"/> is one of the parked node's outputs.
     /// </summary>
     Task<HumanInputRequestResult> AskAsync(
-        string workItemId, string output, string text, string rationale, AgentRequester proposer, CancellationToken ct);
+        string workItemId, Guid runId, string output, string text, string rationale, AgentRequester proposer, CancellationToken ct);
 }
 
 public enum HumanInputRequestOutcome
@@ -23,6 +23,9 @@ public enum HumanInputRequestOutcome
 
     /// <summary>The work item is not waiting for human input at a Human or PR node.</summary>
     NotParked,
+
+    /// <summary>The run the answer names is not the one parked now: the answer is late.</summary>
+    OtherRun,
 
     OutputNotOffered,
 
