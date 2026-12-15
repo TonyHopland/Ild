@@ -1053,13 +1053,13 @@ export interface GlobalVariable {
 
 export type AiRequestState = "pending" | "approved" | "rejected" | "stale" | "withdrawn";
 
-/** What an AI asked a person for, as the requests API shows it (ADR-0048). */
 /** What a person may change of a pull request before approving its opening. */
 export interface OpenPrEdit {
   title: string;
   description: string;
 }
 
+/** What an AI asked a person for, as the requests API shows it (ADR-0048). */
 export interface AiRequest {
   id: string;
   kind: string;
