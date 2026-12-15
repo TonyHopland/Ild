@@ -1,4 +1,5 @@
 import { api } from "./api";
+import { resetChatSettingsWrites } from "./chatSettingsWrites";
 import { loopTemplateFromRequest, requestService, requestStateOf } from "./requests";
 import {
   User,
@@ -125,6 +126,8 @@ function listFilterParams(filter: WorkItemListFilter): URLSearchParams {
 
 const tokenListeners = new Set<(token: string | null) => void>();
 function notifyTokenListeners(token: string | null) {
+  // Signed out: what the person was still saving in a chat's settings is neither shown to nor sent as the next one.
+  if (token === null) resetChatSettingsWrites();
   tokenListeners.forEach((cb) => {
     try {
       cb(token);
