@@ -18,7 +18,7 @@ public enum PrAutoMerge
 
     IldMerged,
 
-    /// <summary>ILD's attempt failed; a human has to merge. Never retried.</summary>
+    /// <summary>ILD's attempt failed; a human has to merge. Never retried on the same head; a new head gets one attempt.</summary>
     IldFailed,
 
     /// <summary>The provider's auto-merge an earlier version turned on has been cancelled; ILD merges as with no state.</summary>

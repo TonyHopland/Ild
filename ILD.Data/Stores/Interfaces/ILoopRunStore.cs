@@ -317,9 +317,10 @@ public interface ILoopRunStore
     /// second pass, a restart or a stale full-row write can never make it twice.
     /// That claim (<paramref name="next"/> <see cref="PrAutoMerge.IldMerging"/>)
     /// also lands only while the run is still parked awaiting the merge: a run
-    /// stopped or moved on since the heartbeat loaded it is not merged.
+    /// stopped or moved on since the heartbeat loaded it is not merged. A non-null
+    /// <paramref name="attemptHead"/> is recorded as the head the attempt is for.
     /// </summary>
-    Task<bool> TrySetPrAutoMergeAsync(Guid runId, PrAutoMerge? expected, PrAutoMerge? next, string? error = null);
+    Task<bool> TrySetPrAutoMergeAsync(Guid runId, PrAutoMerge? expected, PrAutoMerge? next, string? error = null, string? attemptHead = null);
 
     /// <summary>
     /// After the PR node pushed to a pull request that already exists: drops the

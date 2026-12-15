@@ -1780,6 +1780,28 @@ public class WorkItemManagerTests
             It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<WorkItemActor?>()), Times.Never);
     }
 
+    [Fact]
+    public async Task MergePullRequest_refused_by_the_provider_in_its_own_words_shows_them()
+    {
+        var remote = new Mock<IRemoteProvider>();
+        remote.Setup(r => r.MergePullRequestAsync(MergeRepoCloneUrl, "9", It.IsAny<string?>()))
+            .ThrowsAsync(new RemoteMergeRefusedException("Required status check \"build\" is expected."));
+        ExpectGateThenSnapshot(remote, "9");
+        var (mgr, db, repoId, _, _) = SetupCore(out var engine, remote);
+        using var _ = db;
+
+        var (id, _, _) = SeedPrAwaitingMerge(
+            mgr, db, repoId, "https://example/repo/pulls/9", "ild/wi-x-run-3");
+
+        var result = await mgr.MergePullRequestAsync(TestActors.Human, id, deleteBranch: true);
+
+        Assert.False(result!.Merged);
+        Assert.Equal("The provider refused the merge: Required status check \"build\" is expected.", result.Error);
+        remote.Verify(r => r.DeleteBranchAsync(It.IsAny<string>(), It.IsAny<string>()), Times.Never);
+        engine.Verify(eng => eng.DeliverHumanFeedbackAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<NodeSignal>(),
+            It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<WorkItemActor?>()), Times.Never);
+    }
+
     private static void VerifyFiredOnly(Mock<ILoopEngine> engine, Guid runId, Guid runNodeId, string edge)
     {
         engine.Verify(eng => eng.DeliverHumanFeedbackAsync(runId, runNodeId,

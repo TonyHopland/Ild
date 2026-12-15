@@ -769,7 +769,7 @@ export interface LoopRun {
   prQueuedWrites?: PrQueuedWrite[] | null;
   /**
    * Where ILD's merge of the PR stands when the work item's Merge permission is Allow: null
-   * until it claims its one attempt (`IldMerging`), then `IldMerged` or `IldFailed`.
+   * until it claims its one attempt on a head (`IldMerging`), then `IldMerged` or `IldFailed`.
    * `Native`, `IldPendingUnconfirmed` and `Disarming` come from an earlier version that
    * turned on the provider's own auto-merge, which ILD is cancelling; `Disarmed` once it has.
    * `IldPending` is an earlier version's name for null.
@@ -788,6 +788,8 @@ export interface LoopRun {
   prAutoMergeError?: string | null;
   /** Why the last read of the PR may not be merged (no CI, CI not green, a block at the provider); null when it may. */
   prMergeRefusal?: string | null;
+  /** ILD's failed merge was on an earlier head: the current head gets one attempt of its own. */
+  prMergeOnNewHead?: boolean;
 }
 
 /**

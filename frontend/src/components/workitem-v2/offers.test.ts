@@ -76,7 +76,7 @@ describe("startOfferOf: which start the footer offers", () => {
 });
 
 describe("asksForManualMerge: ILD could not merge the pull request", () => {
-  type MergeRun = Pick<LoopRun, "status" | "prAutoMerge" | "prSnapshot">;
+  type MergeRun = Pick<LoopRun, "status" | "prAutoMerge" | "prSnapshot" | "prMergeOnNewHead">;
   const open = { state: "open", merged: false } as LoopRun["prSnapshot"];
   const failed: MergeRun = {
     status: LoopRunStatus.WaitingHuman,
@@ -104,6 +104,7 @@ describe("asksForManualMerge: ILD could not merge the pull request", () => {
     ["ILD has not tried yet", { prAutoMerge: null }],
     ["ILD merged it", { prAutoMerge: "IldMerged" }],
     ["the run has moved on", { status: LoopRunStatus.Running }],
+    ["the failure was on an earlier head", { prMergeOnNewHead: true }],
   ])("asks for no manual merge when %s", (_, change) => {
     expect(asksForManualMerge({ ...failed, ...change })).toBe(false);
   });
@@ -124,7 +125,10 @@ describe("providerMayStillMerge: an earlier version's auto-merge at the provider
 });
 
 describe("waitsToMerge: why ILD has not merged on Allow", () => {
-  type WaitRun = Pick<LoopRun, "status" | "prAutoMerge" | "prSnapshot" | "prMergeRefusal">;
+  type WaitRun = Pick<
+    LoopRun,
+    "status" | "prAutoMerge" | "prSnapshot" | "prMergeRefusal" | "prMergeOnNewHead"
+  >;
   const noCi = "The pull request has no CI checks, so there is no green CI to merge on.";
   const waiting: WaitRun = {
     status: LoopRunStatus.WaitingHuman,
@@ -138,10 +142,16 @@ describe("waitsToMerge: why ILD has not merged on Allow", () => {
     expect(waitsToMerge({ ...waiting, prAutoMerge: "Disarmed" }, "allow")).toBe(noCi);
   });
 
+  test("a new head after a failed merge says why ILD has not tried it yet", () => {
+    expect(
+      waitsToMerge({ ...waiting, prAutoMerge: "IldFailed", prMergeOnNewHead: true }, "allow"),
+    ).toBe(noCi);
+  });
+
   test.each<[string, Partial<WaitRun>, "ask" | "allow"]>([
     ["Merge is Ask", {}, "ask"],
     ["nothing stands in the way", { prMergeRefusal: null }, "allow"],
-    ["ILD has tried", { prAutoMerge: "IldFailed" }, "allow"],
+    ["ILD has tried this head", { prAutoMerge: "IldFailed" }, "allow"],
     ["the provider may still merge it", { prAutoMerge: "Native" }, "allow"],
     [
       "the pull request is merged",

@@ -1059,6 +1059,36 @@ describe("PR details", () => {
     expect(within(panel).queryByRole("alert")).toBeNull();
   });
 
+  test("after a failed merge, a new head is waited on rather than handed to a person", async () => {
+    mockServices(
+      makeRun({
+        prSnapshot: snapshot(),
+        prQueuedWrites: [],
+        prAutoMerge: "IldFailed",
+        prAutoMergeError: "At least 1 approving review is required",
+        prMergeOnNewHead: true,
+        prMergeRefusal: "CI has not passed yet.",
+      }),
+    );
+    const panel = await openActionTab(
+      makeWorkItem({
+        prUrl: "https://git.example/pr/1",
+        permissions: {
+          openPr: "allow",
+          merge: "allow",
+          prComments: "allow",
+          issueComments: "ask",
+          createWorkItems: "ask",
+        },
+      }),
+    );
+
+    expect(panel.querySelector(".wiv2-pr-details-permissions")?.textContent).toContain(
+      "ILD has not merged it: CI has not passed yet.",
+    );
+    expect(within(panel).queryByRole("alert")).toBeNull();
+  });
+
   test("always shows the item's Open PR and Merge states beside the pull request details", async () => {
     mockServices(makeRun({ prSnapshot: snapshot(), prQueuedWrites: [] }));
     const panel = await openActionTab(

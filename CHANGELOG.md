@@ -23,7 +23,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- **With Merge on Allow, ILD merges the pull request itself and never turns on the provider's auto-merge; nothing merges while ILD is down.** The pull request details say why it has not merged yet, such as no CI or a required review.
+- **With Merge on Allow, ILD merges the pull request itself and never turns on the provider's auto-merge; nothing merges while ILD is down.** The pull request details say why it has not merged yet, such as no CI or a required review. A merge the provider refuses is not tried again on that commit, shows the provider's reason, and is tried once more after a new commit.
 - **The shipped `Develop` loop makes sure the developer saved its summary, sends a plan too long to save back to the planner, lets you ask for the pull request description to be written again, and is laid out in two lanes.** An install whose `Develop` loop was changed keeps its own.
 - **A work item's Open PR permission set to Ask stops the run before it opens the pull request, so the `Develop` loop no longer needs a `HIL` step.**
 

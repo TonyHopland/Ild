@@ -1146,6 +1146,10 @@ namespace ILD.Data.Migrations
                     b.Property<string>("PrCommentQueue")
                         .HasColumnType("text");
 
+                    b.Property<string>("PrMergeAttemptHead")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
                     b.Property<string>("PrPolledEdgeStates")
                         .HasMaxLength(512)
                         .HasColumnType("character varying(512)");

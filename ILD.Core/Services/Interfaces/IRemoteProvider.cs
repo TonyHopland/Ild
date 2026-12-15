@@ -26,6 +26,12 @@ public sealed class RemoteMergeQueueRequiredException(string reason)
     public const string ForPerson = "This repository requires the provider's merge queue, which ILD does not use; please merge it yourself.";
 }
 
+/// <summary>The forge refused a merge and said why, in its own words. Nothing was merged.</summary>
+public sealed class RemoteMergeRefusedException(string reason) : Exception(reason)
+{
+    public string Reason { get; } = reason;
+}
+
 public interface IRemoteProvider
 {
     Task<RemotePrResult> CreatePullRequestAsync(string repoUrl, string sourceBranch, string targetBranch, string title, string body);
@@ -39,7 +45,8 @@ public interface IRemoteProvider
     /// <summary>
     /// Merge the pull request. With <paramref name="expectedHeadSha"/> the forge must refuse if the head
     /// is a different commit, reported as <see cref="RemoteHeadMovedException"/> rather than false. A repository
-    /// that requires its merge queue refuses with <see cref="RemoteMergeQueueRequiredException"/>.
+    /// that requires its merge queue refuses with <see cref="RemoteMergeQueueRequiredException"/>, and a refusal the forge
+    /// explains with <see cref="RemoteMergeRefusedException"/>.
     /// </summary>
     Task<bool> MergePullRequestAsync(string repoUrl, string prNumber, string? expectedHeadSha = null);
 

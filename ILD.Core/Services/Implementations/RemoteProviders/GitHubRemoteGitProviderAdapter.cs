@@ -34,18 +34,19 @@ public sealed class GitHubRemoteGitProviderAdapter : RemoteGitProviderAdapterBas
             && refusal.Contains("merge queue", StringComparison.OrdinalIgnoreCase))
             throw new RemoteMergeQueueRequiredException(refusal);
         await ThrowIfHeadMovedAsync(http, repo, prNumber, expectedHeadSha);
-        return false;
+        return await RefusedMergeAsync(resp);
     }
 
     public override async Task<bool> DisablePullRequestAutoMergeAsync(HttpClient http, ResolvedRemoteRepository repo, string prNumber)
     {
         ApplyHeaders(http, repo.Provider);
 
-        using var prResp = await http.GetAsync($"{repo.ApiBase}/repos/{repo.Owner}/{repo.Repo}/pulls/{prNumber}");
-        if (!prResp.IsSuccessStatusCode)
+        var pr = await GetObjectAsync(http, $"{repo.ApiBase}/repos/{repo.Owner}/{repo.Repo}/pulls/{prNumber}");
+        if (pr is not { } read)
             return false;
-        using var prDoc = JsonDocument.Parse(await prResp.Content.ReadAsStringAsync());
-        if (!prDoc.RootElement.TryGetProperty("node_id", out var nodeId) || nodeId.ValueKind != JsonValueKind.String)
+        if (AutoMergeOff(read))
+            return true;
+        if (!read.TryGetProperty("node_id", out var nodeId) || nodeId.ValueKind != JsonValueKind.String)
             return false;
 
         const string mutation = "mutation($pr: ID!) { disablePullRequestAutoMerge(input: { pullRequestId: $pr }) { clientMutationId } }";
@@ -56,10 +57,17 @@ public sealed class GitHubRemoteGitProviderAdapter : RemoteGitProviderAdapterBas
             return false;
 
         using var doc = JsonDocument.Parse(await resp.Content.ReadAsStringAsync());
-        return !doc.RootElement.TryGetProperty("errors", out var errors)
+        if (!doc.RootElement.TryGetProperty("errors", out var errors)
             || errors.ValueKind != JsonValueKind.Array
-            || errors.GetArrayLength() == 0;
+            || errors.GetArrayLength() == 0)
+            return true;
+        // Turned off in the meantime, by a person or the provider.
+        return await GetObjectAsync(http, $"{repo.ApiBase}/repos/{repo.Owner}/{repo.Repo}/pulls/{prNumber}") is { } again
+            && AutoMergeOff(again);
     }
+
+    private static bool AutoMergeOff(JsonElement pr)
+        => pr.TryGetProperty("auto_merge", out var autoMerge) && autoMerge.ValueKind == JsonValueKind.Null;
 
     public override async Task RegisterWebhookAsync(HttpClient http, ResolvedRemoteRepository repo, string callbackUrl)
     {

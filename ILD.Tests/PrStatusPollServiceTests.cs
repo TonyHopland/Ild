@@ -390,13 +390,15 @@ public class PrStatusPollServiceTests
     /// a write lands only when the run still holds what the caller expected.
     /// </summary>
     private static void ClaimsAgainst(Mock<ILoopRunStore> runs, LoopRun run)
-        => runs.Setup(s => s.TrySetPrAutoMergeAsync(run.Id, It.IsAny<PrAutoMerge?>(), It.IsAny<PrAutoMerge?>(), It.IsAny<string?>()))
-            .ReturnsAsync((Guid _, PrAutoMerge? expected, PrAutoMerge? next, string? error) =>
+        => runs.Setup(s => s.TrySetPrAutoMergeAsync(run.Id, It.IsAny<PrAutoMerge?>(), It.IsAny<PrAutoMerge?>(), It.IsAny<string?>(), It.IsAny<string?>()))
+            .ReturnsAsync((Guid _, PrAutoMerge? expected, PrAutoMerge? next, string? error, string? attemptHead) =>
             {
                 if (run.PrAutoMerge != expected)
                     return false;
                 run.PrAutoMerge = next;
                 run.PrAutoMergeError = error;
+                if (attemptHead is not null)
+                    run.PrMergeAttemptHead = attemptHead;
                 return true;
             });
 
@@ -466,7 +468,7 @@ public class PrStatusPollServiceTests
 
         VerifyMergeCalls(h, Times.Never());
         Assert.Null(h.Run.PrAutoMerge);
-        h.Runs.Verify(s => s.TrySetPrAutoMergeAsync(h.Run.Id, null, PrAutoMerge.IldMerging, null), Times.Once);
+        h.Runs.Verify(s => s.TrySetPrAutoMergeAsync(h.Run.Id, null, PrAutoMerge.IldMerging, null, It.IsAny<string?>()), Times.Once);
 
         // Allow again: the next tick merges, with nothing to arm first.
         h.WorkItems.Setup(m => m.IsMergeAllowedAsync("wi-1")).ReturnsAsync(true);
@@ -520,7 +522,88 @@ public class PrStatusPollServiceTests
 
         VerifyMergeCalls(h, Times.Never());
         Assert.Null(h.Run.PrAutoMerge);
-        h.Runs.Verify(s => s.TrySetPrAutoMergeAsync(It.IsAny<Guid>(), It.IsAny<PrAutoMerge?>(), It.IsAny<PrAutoMerge?>(), It.IsAny<string?>()), Times.Never);
+        h.Runs.Verify(s => s.TrySetPrAutoMergeAsync(It.IsAny<Guid>(), It.IsAny<PrAutoMerge?>(), It.IsAny<PrAutoMerge?>(), It.IsAny<string?>(), It.IsAny<string?>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task A_failed_merge_is_never_repeated_on_its_head_and_each_new_head_gets_one_attempt()
+    {
+        using var h = AutoMergeHarness(Green(), null);
+        h.Remote.Setup(r => r.MergePullRequestAsync(It.IsAny<string>(), "7", "head-1")).ReturnsAsync(false);
+        h.Remote.Setup(r => r.MergePullRequestAsync(It.IsAny<string>(), "7", "head-2")).ReturnsAsync(false);
+        h.Remote.Setup(r => r.MergePullRequestAsync(It.IsAny<string>(), "7", "head-3")).ReturnsAsync(true);
+
+        await h.Build().PollOnceAsync(TestContext.Current.CancellationToken);
+        await h.Build().PollOnceAsync(TestContext.Current.CancellationToken);
+        Assert.Equal((PrAutoMerge.IldFailed, "head-1"), (h.Run.PrAutoMerge, h.Run.PrMergeAttemptHead));
+
+        h.Returns(Green() with { HeadSha = "head-2" });
+        await h.Build().PollOnceAsync(TestContext.Current.CancellationToken);
+        await h.Build().PollOnceAsync(TestContext.Current.CancellationToken);
+        Assert.Equal((PrAutoMerge.IldFailed, "head-2"), (h.Run.PrAutoMerge, h.Run.PrMergeAttemptHead));
+
+        h.Returns(Green() with { HeadSha = "head-3" });
+        await h.Build().PollOnceAsync(TestContext.Current.CancellationToken);
+
+        Assert.Equal(PrAutoMerge.IldMerged, h.Run.PrAutoMerge);
+        foreach (var head in new[] { "head-1", "head-2", "head-3" })
+            h.Remote.Verify(r => r.MergePullRequestAsync(It.IsAny<string>(), "7", head), Times.Once);
+        VerifyMergeCalls(h, Times.Exactly(3));
+    }
+
+    [Fact]
+    public async Task A_failure_recorded_without_its_head_is_taken_as_the_current_head_and_only_a_later_head_is_tried()
+    {
+        using var h = AutoMergeHarness(Green(), PrAutoMerge.IldFailed);
+        h.Run.PrAutoMergeError = "refused";
+        h.Remote.Setup(r => r.MergePullRequestAsync(It.IsAny<string>(), "7", It.IsAny<string?>())).ReturnsAsync(true);
+
+        await h.Build().PollOnceAsync(TestContext.Current.CancellationToken);
+
+        VerifyMergeCalls(h, Times.Never());
+        Assert.Equal((PrAutoMerge.IldFailed, "refused", "head-1"), (h.Run.PrAutoMerge, h.Run.PrAutoMergeError, h.Run.PrMergeAttemptHead));
+
+        h.Returns(Green() with { HeadSha = "head-2" });
+        await h.Build().PollOnceAsync(TestContext.Current.CancellationToken);
+
+        h.Remote.Verify(r => r.MergePullRequestAsync(It.IsAny<string>(), "7", "head-2"), Times.Once);
+        Assert.Equal(PrAutoMerge.IldMerged, h.Run.PrAutoMerge);
+    }
+
+    [Fact]
+    public async Task Ask_after_the_claim_on_a_new_head_leaves_that_head_untried()
+    {
+        using var h = AutoMergeHarness(Green() with { HeadSha = "head-2" }, PrAutoMerge.IldFailed);
+        h.Run.PrMergeAttemptHead = "head-1";
+        h.Run.PrAutoMergeError = "refused";
+        h.WorkItems.Setup(m => m.IsMergeAllowedAsync("wi-1")).ReturnsAsync(false);
+        h.Remote.Setup(r => r.MergePullRequestAsync(It.IsAny<string>(), "7", "head-2")).ReturnsAsync(true);
+
+        await h.Build().PollOnceAsync(TestContext.Current.CancellationToken);
+
+        VerifyMergeCalls(h, Times.Never());
+        Assert.Equal((null, null), (h.Run.PrAutoMerge, h.Run.PrAutoMergeError));
+
+        h.WorkItems.Setup(m => m.IsMergeAllowedAsync("wi-1")).ReturnsAsync(true);
+        await h.Build().PollOnceAsync(TestContext.Current.CancellationToken);
+
+        VerifyMergeCalls(h, Times.Once());
+        Assert.Equal(PrAutoMerge.IldMerged, h.Run.PrAutoMerge);
+    }
+
+    [Fact]
+    public async Task A_merge_the_provider_refuses_in_its_own_words_shows_them_to_the_person()
+    {
+        using var h = AutoMergeHarness(Green(), null);
+        h.Remote.Setup(r => r.MergePullRequestAsync(It.IsAny<string>(), "7", "head-1"))
+            .ThrowsAsync(new RemoteMergeRefusedException("At least 1 approving review is required by reviewers with write access."));
+
+        await h.Build().PollOnceAsync(TestContext.Current.CancellationToken);
+
+        Assert.Equal(PrAutoMerge.IldFailed, h.Run.PrAutoMerge);
+        Assert.Equal("the provider refused the merge: At least 1 approving review is required by reviewers with write access.", h.Run.PrAutoMergeError);
+        h.EventLog.Verify(e => e.AppendAsync(h.Run.Id, EventType.PrMergeFailed, It.Is<string>(m => m.Contains("At least 1 approving review is required")),
+            It.IsAny<Guid?>(), It.IsAny<Guid?>(), It.IsAny<string?>()), Times.Once);
     }
 
     [Fact]
@@ -648,7 +731,7 @@ public class PrStatusPollServiceTests
     public async Task AutoMerge_does_not_merge_when_another_writer_holds_the_claim()
     {
         using var h = AutoMergeHarness(Green(), PrAutoMerge.IldPending);
-        h.Runs.Setup(s => s.TrySetPrAutoMergeAsync(h.Run.Id, It.IsAny<PrAutoMerge?>(), It.IsAny<PrAutoMerge?>(), It.IsAny<string?>()))
+        h.Runs.Setup(s => s.TrySetPrAutoMergeAsync(h.Run.Id, It.IsAny<PrAutoMerge?>(), It.IsAny<PrAutoMerge?>(), It.IsAny<string?>(), It.IsAny<string?>()))
             .ReturnsAsync(false);
         h.Remote.Setup(r => r.MergePullRequestAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string?>())).ReturnsAsync(true);
 
@@ -660,7 +743,7 @@ public class PrStatusPollServiceTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task A_failed_AutoMerge_leaves_the_run_parked_asks_a_human_and_is_never_retried(bool throws)
+    public async Task A_failed_AutoMerge_leaves_the_run_parked_asks_a_human_and_is_never_retried_on_its_head(bool throws)
     {
         using var h = AutoMergeHarness(Green(), PrAutoMerge.IldPending,
             LoopOutputs.OnCiFailed, LoopOutputs.OnMerged);

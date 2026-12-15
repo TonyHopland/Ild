@@ -189,6 +189,7 @@ public class LoopRunsController : ControllerBase
 
         var totals = RunCostTotals.From(runNodes);
 
+        var polledSnapshot = PrSnapshotJson.TryParse(run.PrSnapshot);
         return Ok(new
         {
             id = run.Id,
@@ -241,7 +242,11 @@ public class LoopRunsController : ControllerBase
             prAutoMerge = run.PrAutoMerge?.ToString(),
             prAutoMergeError = run.PrAutoMergeError,
             // Why the last read of the pull request may not be merged, which is why ILD has not merged it on Merge = Allow.
-            prMergeRefusal = PrSnapshotJson.TryParse(run.PrSnapshot) is { } polled ? PrMergeGate.Refusal(polled) : null,
+            prMergeRefusal = polledSnapshot is null ? null : PrMergeGate.Refusal(polledSnapshot),
+            prMergeOnNewHead = run.PrAutoMerge == PrAutoMerge.IldFailed
+                && run.PrMergeAttemptHead is { } attempted
+                && polledSnapshot?.HeadSha is { Length: > 0 } head
+                && !string.Equals(attempted, head, StringComparison.OrdinalIgnoreCase),
             totalInputTokens = totals.TotalInputTokens,
             totalOutputTokens = totals.TotalOutputTokens,
             totalCostUsd = totals.TotalCostUsd,

@@ -52,31 +52,40 @@ export function providerMayStillMerge(run: Pick<LoopRun, "prAutoMerge">): boolea
 
 /**
  * Why ILD has not merged a pull request whose Merge permission is Allow, while
- * the run waits on it and ILD has not yet tried: no CI, CI not green, a block
+ * the run waits on it and ILD has not yet tried its head: no CI, CI not green, a block
  * at the provider. Null when nothing stands in the way, or ILD is not the one
  * to merge it.
  */
 export function waitsToMerge(
-  run: Pick<LoopRun, "status" | "prAutoMerge" | "prSnapshot" | "prMergeRefusal">,
+  run: Pick<
+    LoopRun,
+    "status" | "prAutoMerge" | "prSnapshot" | "prMergeRefusal" | "prMergeOnNewHead"
+  >,
   merge: WorkItemPermissionState,
 ): string | null {
   if (merge !== "allow" || run.status !== LoopRunStatus.WaitingHuman) return null;
   if (run.prSnapshot?.state !== "open" || run.prSnapshot.merged) return null;
-  if (run.prAutoMerge && run.prAutoMerge !== "IldPending" && run.prAutoMerge !== "Disarmed")
-    return null;
+  const tries =
+    !run.prAutoMerge ||
+    run.prAutoMerge === "IldPending" ||
+    run.prAutoMerge === "Disarmed" ||
+    (run.prAutoMerge === "IldFailed" && run.prMergeOnNewHead === true);
+  if (!tries) return null;
   return run.prMergeRefusal ?? null;
 }
 
 /**
- * ILD tried to merge the pull request and could not, so a person is
+ * ILD tried to merge the pull request's current head and could not, so a person is
  * asked to. Only while the run still waits on that merge: a pull request closed
- * since, or a run that has moved on, needs no one to merge it.
+ * since, or a run that has moved on, needs no one to merge it, and a new head
+ * gets an attempt of its own.
  */
 export function asksForManualMerge(
-  run: Pick<LoopRun, "status" | "prAutoMerge" | "prSnapshot">,
+  run: Pick<LoopRun, "status" | "prAutoMerge" | "prSnapshot" | "prMergeOnNewHead">,
 ): boolean {
   return (
     run.prAutoMerge === "IldFailed" &&
+    run.prMergeOnNewHead !== true &&
     run.status === LoopRunStatus.WaitingHuman &&
     run.prSnapshot?.state !== "closed"
   );

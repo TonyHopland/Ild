@@ -99,14 +99,16 @@ public class PrAutoMergeStateTests
         var store = new LoopRunStore(db.Fresh());
         var id = seeded.Run.Id;
 
-        Assert.True(await store.TrySetPrAutoMergeAsync(id, null, PrAutoMerge.IldMerging));
+        Assert.True(await store.TrySetPrAutoMergeAsync(id, null, PrAutoMerge.IldMerging, attemptHead: "head-1"));
         // A second claim on the same pull request loses.
-        Assert.False(await store.TrySetPrAutoMergeAsync(id, null, PrAutoMerge.IldMerging));
+        Assert.False(await store.TrySetPrAutoMergeAsync(id, null, PrAutoMerge.IldMerging, attemptHead: "head-2"));
         Assert.True(await store.TrySetPrAutoMergeAsync(id, PrAutoMerge.IldMerging, PrAutoMerge.IldFailed, "Required review missing"));
 
         var reread = await RereadAsync(db, id);
         Assert.Equal(PrAutoMerge.IldFailed, reread.PrAutoMerge);
         Assert.Equal("Required review missing", reread.PrAutoMergeError);
+        // The head the attempt was for stays recorded through the outcome.
+        Assert.Equal("head-1", reread.PrMergeAttemptHead);
         Assert.Equal(PrUrl, reread.PrUrl);
     }
 
@@ -317,16 +319,18 @@ public class PrAutoMergeStateTests
         var stale = await db.LoopRuns.GetByIdAsync(seeded.Run.Id);
 
         Assert.True(await new LoopRunStore(db.Fresh())
-            .TrySetPrAutoMergeAsync(seeded.Run.Id, PrAutoMerge.IldPending, PrAutoMerge.IldFailed, "refused"));
+            .TrySetPrAutoMergeAsync(seeded.Run.Id, PrAutoMerge.IldPending, PrAutoMerge.IldFailed, "refused", "head-1"));
 
         stale!.PrSnapshot = PrSnapshotJson.Serialize(Green());
         stale.PrAutoMerge = PrAutoMerge.IldPending;
         stale.PrAutoMergeError = null;
+        stale.PrMergeAttemptHead = null;
         await db.LoopRuns.UpdateRunAsync(stale);
 
         var reread = await RereadAsync(db, seeded.Run.Id);
         Assert.Equal(PrAutoMerge.IldFailed, reread.PrAutoMerge);
         Assert.Equal("refused", reread.PrAutoMergeError);
+        Assert.Equal("head-1", reread.PrMergeAttemptHead);
         Assert.NotNull(reread.PrSnapshot);
     }
 
@@ -571,5 +575,34 @@ public class PrAutoMergeStateTests
         engine.Verify(e => e.SignalNodeResultAsync(seeded.Run.Id, seeded.RunNode.Id,
             It.Is<NodeSignal>(s => s.EdgeName == LoopOutputs.OnMerged), It.IsAny<bool>()), Times.Once);
         remote.Verify(r => r.MergePullRequestAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string?>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task A_refused_merge_is_not_retried_on_its_head_after_a_restart_and_a_new_head_gets_one_attempt()
+    {
+        using var db = new TestDb();
+        var seeded = await SeedParkedRunAsync(db, state: null, LoopOutputs.OnMerged);
+
+        var remote = new Mock<IRemoteProvider>();
+        remote.Setup(r => r.GetPullRequestSnapshotAsync(RepoUrl, "7")).ReturnsAsync(Green());
+        remote.Setup(r => r.MergePullRequestAsync(It.IsAny<string>(), "7", "head-1")).ReturnsAsync(false);
+        remote.Setup(r => r.MergePullRequestAsync(It.IsAny<string>(), "7", "head-2")).ReturnsAsync(true);
+        var workItems = MergeAllowed();
+
+        PrStatusPollService Service() => new(
+            new LoopRunStore(db.Fresh()), remote.Object, Mock.Of<ILoopEngine>(), Mock.Of<IRunNotifier>(),
+            NullLogger<PrStatusPollService>.Instance, workItems.Object, Mock.Of<IEventLogService>());
+
+        await Service().PollOnceAsync(TestContext.Current.CancellationToken);
+        await Service().PollOnceAsync(TestContext.Current.CancellationToken);
+        var failed = await RereadAsync(db, seeded.Run.Id);
+        Assert.Equal((PrAutoMerge.IldFailed, "head-1"), (failed.PrAutoMerge, failed.PrMergeAttemptHead));
+
+        remote.Setup(r => r.GetPullRequestSnapshotAsync(RepoUrl, "7")).ReturnsAsync(Green() with { HeadSha = "head-2" });
+        await Service().PollOnceAsync(TestContext.Current.CancellationToken);
+
+        Assert.Equal(PrAutoMerge.IldMerged, (await RereadAsync(db, seeded.Run.Id)).PrAutoMerge);
+        remote.Verify(r => r.MergePullRequestAsync(It.IsAny<string>(), "7", "head-1"), Times.Once);
+        remote.Verify(r => r.MergePullRequestAsync(It.IsAny<string>(), "7", "head-2"), Times.Once);
     }
 }

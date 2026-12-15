@@ -1830,7 +1830,13 @@ public class WorkItemManager : IWorkItemManager
         var expectedHeadSha = current!.HeadSha;
 
         bool merged;
+        string? providerRefusal = null;
         try { merged = await _remoteProvider.MergePullRequestAsync(repo.CloneUrl, prNumber, expectedHeadSha); }
+        catch (RemoteMergeRefusedException refused)
+        {
+            merged = false;
+            providerRefusal = refused.Reason;
+        }
         catch (RemoteHeadMovedException)
         {
             return new MergePullRequestResult(false, "The pull request's head moved on before the merge, so CI must pass again on the new head.", false, null);
@@ -1867,8 +1873,9 @@ public class WorkItemManager : IWorkItemManager
         {
             // A pull request merged elsewhere is not a failed merge.
             if (fresh is null || !PrNodeEdges.ActiveStates(fresh).Contains(LoopOutputs.OnMerged))
-                await _eventLog.TryAppendAsync(runId, EventType.PrMergeFailed, $"Merge of {wi.PrUrl} failed", _logger);
-            return await HandleRefusedMergeAsync(wi.Id, runId, fresh, wired, mergedBy);
+                await _eventLog.TryAppendAsync(runId, EventType.PrMergeFailed,
+                    providerRefusal is null ? $"Merge of {wi.PrUrl} failed" : $"Merge of {wi.PrUrl} refused: {providerRefusal}", _logger);
+            return await HandleRefusedMergeAsync(wi.Id, runId, fresh, wired, mergedBy, providerRefusal);
         }
 
         if (_requestEvents is not null)
@@ -1901,11 +1908,12 @@ public class WorkItemManager : IWorkItemManager
     /// are only proposed, because they send the run somewhere the person did not ask to go.
     /// </summary>
     private async Task<MergePullRequestResult> HandleRefusedMergeAsync(
-        string workItemId, Guid runId, RemotePrSnapshot? fresh, PrNodeWiring wired, WorkItemActor? mergedBy)
+        string workItemId, Guid runId, RemotePrSnapshot? fresh, PrNodeWiring wired, WorkItemActor? mergedBy, string? providerRefusal)
     {
+        var refusedWith = providerRefusal is null ? null : $"The provider refused the merge: {providerRefusal}";
         if (fresh is null)
             return new MergePullRequestResult(false,
-                "The pull request was not merged and its state could not be read. Try again.", false, null);
+                refusedWith ?? "The pull request was not merged and its state could not be read. Try again.", false, null);
 
         var states = PrNodeEdges.ActiveStates(fresh);
         var edge = states.Contains(LoopOutputs.OnMerged) ? LoopOutputs.OnMerged
@@ -1917,6 +1925,7 @@ public class WorkItemManager : IWorkItemManager
         }
 
         var reason = states.Contains(LoopOutputs.OnAbandoned) ? "The pull request is closed without being merged."
+            : refusedWith is not null ? refusedWith
             : fresh.ChangesRequested ? "A reviewer requested changes, so the pull request cannot be merged yet."
             : fresh.Ci == RemotePrCiStatus.Pending ? "Required checks are still running, so the pull request cannot be merged yet."
             : !fresh.Approved ? "The pull request is not approved, or branch protection blocks the merge."

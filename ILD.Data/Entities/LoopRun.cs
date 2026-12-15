@@ -279,6 +279,11 @@ public class LoopRun : IHasUpdatedAt
     [MaxLength(1024)]
     public string? PrAutoMergeError { get; set; }
 
+    // The pull request head ILD last claimed a merge attempt for. A failed attempt is not
+    // repeated on that head; a new head gets one attempt of its own. Targeted-only like the columns above.
+    [MaxLength(64)]
+    public string? PrMergeAttemptHead { get; set; }
+
     public DateTime CreatedAt { get; set; }
 
     public DateTime? UpdatedAt { get; set; }

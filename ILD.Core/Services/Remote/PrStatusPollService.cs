@@ -337,11 +337,12 @@ public sealed class PrStatusPollService : IPrStatusPollService
     /// ILD's one merge attempt on a pull request whose work item's Merge permission is Allow, made once the pull request
     /// may be merged (<see cref="PrMergeGate"/>). Reports whether it merged, or that the head moved on before it could.
     ///
-    /// The attempt is claimed on the row before the provider is called, so it happens at most once whatever else runs or
-    /// restarts, and the permission is read again after the claim, right before the merge: a switch to Ask saved before
-    /// that read is honoured and puts the claim back. A failed attempt is never repeated: the run stays parked where it
-    /// is, and a human is asked to merge by hand, which the heartbeat then sees as it sees any merge. A pull request whose
-    /// provider may still hold the auto-merge an earlier version turned on is never merged here.
+    /// The attempt is claimed on the row, with the head it is for, before the provider is called, so it happens at most
+    /// once per head whatever else runs or restarts, and the permission is read again after the claim, right before the
+    /// merge: a switch to Ask saved before that read is honoured and puts the claim back. A failed attempt is never
+    /// repeated on its head: the run stays parked where it is and a human is asked to merge by hand, which the heartbeat
+    /// then sees as it sees any merge, while a new head commit gets one attempt of its own. A pull request whose provider
+    /// may still hold the auto-merge an earlier version turned on is never merged here.
     /// </summary>
     private async Task<AutoMergeOutcome> TryAutoMergeAsync(LoopRun run, RemotePrSnapshot snapshot, string repoUrl, string prNumber)
     {
@@ -351,13 +352,26 @@ public sealed class PrStatusPollService : IPrStatusPollService
             return AutoMergeOutcome.NotMerged;
         }
 
-        if (run.PrAutoMerge is not (null or PrAutoMerge.IldPending or PrAutoMerge.Disarmed) || !PrMergeGate.MayMerge(snapshot) || _workItems is null)
+        if (run.PrAutoMerge is not (null or PrAutoMerge.IldPending or PrAutoMerge.Disarmed or PrAutoMerge.IldFailed)
+            || !PrMergeGate.MayMerge(snapshot) || _workItems is null)
             return AutoMergeOutcome.NotMerged;
 
         // The merge names the commit whose CI this snapshot read, so a forge that did not say which
         // commit that was leaves nothing to name: wait for a snapshot that does.
         if (snapshot.HeadSha is not { Length: > 0 } checkedHead)
             return AutoMergeOutcome.NotMerged;
+
+        if (run.PrAutoMerge == PrAutoMerge.IldFailed)
+        {
+            if (run.PrMergeAttemptHead is null)
+            {
+                // Failed before ILD recorded the head of an attempt: taken to be this head, so only a later one is tried.
+                await _runs.TrySetPrAutoMergeAsync(run.Id, PrAutoMerge.IldFailed, PrAutoMerge.IldFailed, run.PrAutoMergeError, checkedHead);
+                return AutoMergeOutcome.NotMerged;
+            }
+            if (string.Equals(run.PrMergeAttemptHead, checkedHead, StringComparison.OrdinalIgnoreCase))
+                return AutoMergeOutcome.NotMerged;
+        }
 
         WorkItemView? workItem;
         try
@@ -375,8 +389,10 @@ public sealed class PrStatusPollService : IPrStatusPollService
             return AutoMergeOutcome.NotMerged;
 
         var before = run.PrAutoMerge;
-        if (!await _runs.TrySetPrAutoMergeAsync(run.Id, before, PrAutoMerge.IldMerging))
+        if (!await _runs.TrySetPrAutoMergeAsync(run.Id, before, PrAutoMerge.IldMerging, attemptHead: checkedHead))
             return AutoMergeOutcome.NotMerged;
+        // Handing the claim back un-tries this head; a failure on an earlier head is not this head's.
+        var untried = before == PrAutoMerge.IldFailed ? null : before;
 
         bool allowed;
         try
@@ -391,12 +407,12 @@ public sealed class PrStatusPollService : IPrStatusPollService
         }
         catch
         {
-            await TrySetAutoMergeAsync(run.Id, before, null);
+            await TrySetAutoMergeAsync(run.Id, untried, null);
             throw;
         }
         if (!allowed)
         {
-            await TrySetAutoMergeAsync(run.Id, before, null);
+            await TrySetAutoMergeAsync(run.Id, untried, null);
             return AutoMergeOutcome.NotMerged;
         }
 
@@ -413,12 +429,16 @@ public sealed class PrStatusPollService : IPrStatusPollService
             _log.LogInformation(
                 "Merge permission: head of {PrUrl} moved from {Expected} to {Current} before the merge; waiting for CI on the new head",
                 run.PrUrl, moved.Expected, moved.Current ?? "an unknown commit");
-            await TrySetAutoMergeAsync(run.Id, before, null);
+            await TrySetAutoMergeAsync(run.Id, untried, null);
             return AutoMergeOutcome.HeadMoved;
         }
         catch (RemoteMergeQueueRequiredException)
         {
             failure = RemoteMergeQueueRequiredException.ForPerson;
+        }
+        catch (RemoteMergeRefusedException refused)
+        {
+            failure = $"the provider refused the merge: {refused.Reason}";
         }
         catch (Exception ex)
         {

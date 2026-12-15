@@ -75,8 +75,8 @@ public class PrChecksFinishedTests
             var runNode = new LoopRunNode { Id = Guid.NewGuid(), LoopRunId = _run.Id, LoopNodeId = loopNodeId, Status = LoopRunNodeStatus.WaitingHuman };
             var real = new LoopRunStore(_db.Fresh());
             _runs = PrRunSeed.OverRealWrites(real);
-            _runs.Setup(s => s.TrySetPrAutoMergeAsync(It.IsAny<Guid>(), It.IsAny<PrAutoMerge?>(), It.IsAny<PrAutoMerge?>(), It.IsAny<string?>()))
-                .Returns((Guid id, PrAutoMerge? expected, PrAutoMerge? next, string? error) => real.TrySetPrAutoMergeAsync(id, expected, next, error));
+            _runs.Setup(s => s.TrySetPrAutoMergeAsync(It.IsAny<Guid>(), It.IsAny<PrAutoMerge?>(), It.IsAny<PrAutoMerge?>(), It.IsAny<string?>(), It.IsAny<string?>()))
+                .Returns((Guid id, PrAutoMerge? expected, PrAutoMerge? next, string? error, string? attemptHead) => real.TrySetPrAutoMergeAsync(id, expected, next, error, attemptHead));
             _runs.Setup(s => s.GetPrAwaitingMergeRunsAsync()).ReturnsAsync(new[] { _run });
             _runs.Setup(s => s.GetRunNodeAsync(_run.Id, loopNodeId)).ReturnsAsync(runNode);
             _runs.Setup(s => s.GetEdgesForNodeIdsAsync(It.IsAny<IReadOnlyList<Guid>>()))

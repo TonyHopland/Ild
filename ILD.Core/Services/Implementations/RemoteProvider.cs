@@ -64,6 +64,7 @@ public class RemoteProviderService : IRemoteProvider
         try { return await resolved.Adapter.MergePullRequestAsync(_http, resolved, prNumber, expectedHeadSha); }
         catch (RemoteHeadMovedException) { throw; }
         catch (RemoteMergeQueueRequiredException) { throw; }
+        catch (RemoteMergeRefusedException) { throw; }
         catch { return false; }
     }
 
