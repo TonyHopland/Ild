@@ -3272,17 +3272,21 @@ public class WorkItemManagerTests
         var (mgr, db, repoId, _, _) = Setup();
         using var _ = db;
         var ct = TestContext.Current.CancellationToken;
+        var asked = TestActors.Human with { Detail = "edit request 1 by chat 2" };
         var dependency = await mgr.CreateWorkItemAsync(TestActors.Human, "Dependency", "", repoId);
-        var id = await mgr.CreateWorkItemAsync(TestActors.Human, "New title", "New description", repoId, null, false, tags: ["b", "a"], branchNameOverride: "feature/x");
-        await mgr.AddDependencyAsync(TestActors.Human, id, dependency);
+        var id = await mgr.CreateWorkItemAsync(TestActors.Human, "Old title", "", repoId);
+        // What the unanswered write of this request did.
+        await mgr.UpdateAsync(asked, id, "New title", "New description", ["b", "a"], branchNameOverride: "feature/x");
+        await mgr.AddDependencyAsync(asked, id, dependency);
         var snapshot = new RequestPayloads.WorkItemEditSnapshot("Old title", "", [], null, null, false, null, null);
         RequestPayloads.WorkItemEdit Edit(string title = "New title", List<string>? tags = null, string description = "New description") =>
             new(title, description, tags ?? ["b", "a"], "  feature/x ", null, null, null, [dependency], null, null);
 
-        Assert.Equal(WorkItemEditOutcome.Conflict, (await mgr.ApplyEditAsync(TestActors.Human, id, Edit(), snapshot, earlierWriteUnanswered: false, ct)).Outcome);
-        Assert.Equal(WorkItemEditOutcome.Applied, (await mgr.ApplyEditAsync(TestActors.Human, id, Edit(), snapshot, earlierWriteUnanswered: true, ct)).Outcome);
-        Assert.Equal(WorkItemEditOutcome.Conflict, (await mgr.ApplyEditAsync(TestActors.Human, id, Edit(title: "Another title"), snapshot, true, ct)).Outcome);
-        Assert.Equal(WorkItemEditOutcome.Conflict, (await mgr.ApplyEditAsync(TestActors.Human, id, Edit(tags: ["a", "b"]), snapshot, true, ct)).Outcome);
-        Assert.Equal(WorkItemEditOutcome.Conflict, (await mgr.ApplyEditAsync(TestActors.Human, id, Edit(description: "Other"), snapshot, true, ct)).Outcome);
+        Assert.Equal(WorkItemEditOutcome.Conflict, (await mgr.ApplyEditAsync(asked, id, Edit(), snapshot, earlierWriteUnanswered: false, ct)).Outcome);
+        Assert.Equal(WorkItemEditOutcome.Applied, (await mgr.ApplyEditAsync(asked, id, Edit(), snapshot, earlierWriteUnanswered: true, ct)).Outcome);
+        Assert.Equal(WorkItemEditOutcome.Conflict, (await mgr.ApplyEditAsync(TestActors.Human with { Detail = "edit request 3 by chat 2" }, id, Edit(), snapshot, true, ct)).Outcome);
+        Assert.Equal(WorkItemEditOutcome.Conflict, (await mgr.ApplyEditAsync(asked, id, Edit(title: "Another title"), snapshot, true, ct)).Outcome);
+        Assert.Equal(WorkItemEditOutcome.Conflict, (await mgr.ApplyEditAsync(asked, id, Edit(tags: ["a", "b"]), snapshot, true, ct)).Outcome);
+        Assert.Equal(WorkItemEditOutcome.Conflict, (await mgr.ApplyEditAsync(asked, id, Edit(description: "Other"), snapshot, true, ct)).Outcome);
     }
 }
