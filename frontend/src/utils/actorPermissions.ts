@@ -35,7 +35,7 @@ export const ACTOR_PERMISSIONS: readonly ActorPermissionInfo[] = [
     label: "Manage runs",
     means: {
       off: "Cannot queue, start, reorder, pause, resume, stop, answer a run, merge, comment on the pull request or the issue, pull the branch or use the preview.",
-      ask: "Each queue, start, stop, answer, merge or comment is a request a person decides. It pulls the branch and uses the preview inside its scope without asking.",
+      ask: "Asks a person before it queues, starts, reorders, pauses, resumes, stops or answers a run, merges or comments. It pulls the branch and uses the preview inside its scope without asking.",
       allow:
         "Manages runs as each work item's own permissions say. Starting a run spends AI provider money.",
     },

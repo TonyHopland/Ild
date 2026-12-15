@@ -237,8 +237,13 @@ a.proposal-heading {
 
 /* A finger needs more than the compact desktop buttons: 44px high, with room between them. */
 @media (pointer: coarse) {
-  .proposal-card .btn {
+  .proposal-card .btn,
+  .proposal-card button {
     min-height: 44px;
+  }
+
+  .proposal-card .open-pr-edit-tabs {
+    gap: 0.6rem;
   }
 
   .proposal-card .proposal-actions {

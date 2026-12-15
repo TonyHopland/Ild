@@ -284,11 +284,19 @@ export const OnAPhone: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(window.innerWidth);
-    const touch = window.matchMedia("(pointer: coarse)").matches;
-    for (const name of ["Approve", "Reject"]) {
-      const height = canvas.getByRole("button", { name }).getBoundingClientRect().height;
-      // The 44 px rule is for touch screens; a mouse-driven test browser keeps the desktop size.
-      if (touch) await expect(height).toBeGreaterThanOrEqual(44);
-    }
+    // The test browser has a mouse, so the touch rule cannot apply: read the rule itself.
+    const rules = [...document.styleSheets].flatMap((sheet) => [...sheet.cssRules]);
+    const coarse = rules.filter(
+      (r): r is CSSMediaRule =>
+        r instanceof CSSMediaRule && r.conditionText.includes("pointer: coarse"),
+    );
+    const text = coarse.flatMap((m) => [...m.cssRules]).map((r) => r.cssText);
+    await expect(
+      text.some((t) => t.includes(".proposal-card button") && t.includes("min-height: 44px")),
+    ).toBe(true);
+    await expect(
+      text.some((t) => t.includes(".proposal-card .btn") && t.includes("min-height: 44px")),
+    ).toBe(true);
+    await expect(canvas.getByRole("button", { name: "Approve" })).toBeTruthy();
   },
 };

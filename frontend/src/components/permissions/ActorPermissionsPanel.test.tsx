@@ -42,7 +42,7 @@ describe("ActorPermissionsPanel", () => {
     expect(screen.getByText("Creates new work items in the Backlog.")).toBeTruthy();
     expect(
       screen.getByText(
-        "Each queue, start, stop, answer, merge or comment is a request a person decides. It pulls the branch and uses the preview inside its scope without asking.",
+        "Asks a person before it queues, starts, reorders, pauses, resumes, stops or answers a run, merges or comments. It pulls the branch and uses the preview inside its scope without asking.",
       ),
     ).toBeTruthy();
   });
