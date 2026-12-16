@@ -1085,7 +1085,7 @@ public class AgentController : ControllerBase, IAsyncActionFilter
         [FromServices] IPrReviewService reviews,
         [FromBody] AgentPrReviewReplyRequest request)
     {
-        var (forbidden, askFirst) = await PrWriteGateAsync(id);
+        var (forbidden, gate) = await PrWriteGateAsync(id);
         if (forbidden is not null)
             return forbidden;
 
@@ -1096,7 +1096,7 @@ public class AgentController : ControllerBase, IAsyncActionFilter
         if (workItem == null)
             return NotFound();
 
-        var result = await reviews.ReplyAsync(id, request.CommentId, request.Body, Caller.RunId, Caller.ChatSessionId, askFirst, Caller.GrantId);
+        var result = await reviews.ReplyAsync(id, request.CommentId, request.Body, Caller.RunId, Caller.ChatSessionId, gate, Caller.GrantId);
         return Ok(new { ok = result.Ok, commentId = result.Id, writeId = result.Id, message = result.Message });
     }
 
@@ -1107,7 +1107,7 @@ public class AgentController : ControllerBase, IAsyncActionFilter
         [FromServices] IPrReviewService reviews,
         [FromBody] AgentPrReviewResolveRequest request)
     {
-        var (forbidden, askFirst) = await PrWriteGateAsync(id);
+        var (forbidden, gate) = await PrWriteGateAsync(id);
         if (forbidden is not null)
             return forbidden;
 
@@ -1118,7 +1118,7 @@ public class AgentController : ControllerBase, IAsyncActionFilter
         if (workItem == null)
             return NotFound();
 
-        var result = await reviews.ResolveAsync(id, request.ThreadId, Caller.RunId, Caller.ChatSessionId, askFirst, Caller.GrantId);
+        var result = await reviews.ResolveAsync(id, request.ThreadId, Caller.RunId, Caller.ChatSessionId, gate, Caller.GrantId);
         return Ok(new { ok = result.Ok, threadId = request.ThreadId, writeId = result.Id, message = result.Message });
     }
 
@@ -1135,7 +1135,7 @@ public class AgentController : ControllerBase, IAsyncActionFilter
         [FromServices] IPrReviewService reviews,
         [FromBody] AgentPrCommentRequest request)
     {
-        var (forbidden, askFirst) = await PrWriteGateAsync(id);
+        var (forbidden, gate) = await PrWriteGateAsync(id);
         if (forbidden is not null)
             return forbidden;
 
@@ -1146,7 +1146,7 @@ public class AgentController : ControllerBase, IAsyncActionFilter
         if (workItem == null)
             return NotFound();
 
-        var result = await reviews.CommentAsync(id, request.Body, Caller.RunId, Caller.ChatSessionId, askFirst, Caller.GrantId);
+        var result = await reviews.CommentAsync(id, request.Body, Caller.RunId, Caller.ChatSessionId, gate, Caller.GrantId);
         return Ok(new { ok = result.Ok, writeId = result.Id, message = result.Message });
     }
 
@@ -1163,7 +1163,7 @@ public class AgentController : ControllerBase, IAsyncActionFilter
         [FromServices] IPrReviewService reviews,
         [FromBody] AgentPrReviewCloseRequest request)
     {
-        var (forbidden, askFirst) = await PrWriteGateAsync(id);
+        var (forbidden, gate) = await PrWriteGateAsync(id);
         if (forbidden is not null)
             return forbidden;
 
@@ -1174,7 +1174,7 @@ public class AgentController : ControllerBase, IAsyncActionFilter
         if (workItem == null)
             return NotFound();
 
-        var result = await reviews.CloseAsync(id, request.CommentId, request.Resolve, Caller.RunId, Caller.ChatSessionId, askFirst, Caller.GrantId);
+        var result = await reviews.CloseAsync(id, request.CommentId, request.Resolve, Caller.RunId, Caller.ChatSessionId, gate, Caller.GrantId);
         return Ok(new { ok = result.Ok, commentId = request.CommentId, writeId = result.Id, message = result.Message });
     }
 
@@ -2872,18 +2872,19 @@ public class AgentController : ControllerBase, IAsyncActionFilter
 
     /// <summary>
     /// Whether a pull-request write may be queued: not when Manage runs is off for a chat or a grant, and held for a person's approval
-    /// when it asks first or the item is outside its scope; otherwise the item's Comment on PR switch decides. A run reaches only its own item.
+    /// when it asks first or the item is outside its scope; cleared of the item's switch when the policy acts although it says Ask (a chat's override, ADR-0052); otherwise the item's Comment on PR switch decides. A run reaches only its own item.
     /// </summary>
-    private async Task<(IActionResult? Refusal, bool AskFirst)> PrWriteGateAsync(string workItemId)
+    private async Task<(IActionResult? Refusal, PrWriteGate Gate)> PrWriteGateAsync(string workItemId)
     {
         var item = await _workItems.GetWorkItemAsync(workItemId);
         var decision = item is null ? ActorDecision.NotAnActor : await _actors.DecideAsync(Caller, ActorAction.PrComment, item);
         return decision.Kind switch
         {
-            ActorDecisionKind.Refuse => (StatusCode(decision.StatusCode, new { error = decision.Error }), false),
-            ActorDecisionKind.NotAnActor => (await CallerMayTouchAsync(workItemId), false),
-            ActorDecisionKind.Request => (null, true),
-            _ => (null, false),
+            ActorDecisionKind.Refuse => (StatusCode(decision.StatusCode, new { error = decision.Error }), PrWriteGate.BySwitch),
+            ActorDecisionKind.NotAnActor => (await CallerMayTouchAsync(workItemId), PrWriteGate.BySwitch),
+            ActorDecisionKind.Request => (null, PrWriteGate.AskFirst),
+            // The policy only acts over an item that says Ask when the chat's override is on.
+            _ => (null, item?.Permissions?.PrComments == RemoteWorkItemPermissionState.Ask ? PrWriteGate.Cleared : PrWriteGate.BySwitch),
         };
     }
 

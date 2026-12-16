@@ -112,6 +112,43 @@ public sealed class PrCommentsPermissionTests : IDisposable
         await _node.RunAsync();
     }
 
+    // ---- A chat's override of the item's Ask (ADR-0052) ----
+
+    [Fact]
+    public async Task A_write_cleared_by_the_actor_is_queued_with_no_request_and_the_pr_node_sends_it_though_the_item_asks()
+    {
+        Permission(RemoteWorkItemPermissionState.Ask);
+        var queued = await _agent.ReplyAsync("WI-1", "4049159495", "That compiles.", RunId, gate: PrWriteGate.Cleared);
+        Assert.True(queued.Ok, queued.Message);
+
+        var write = Assert.Single(Queue);
+        Assert.True(write.ClearedByActor);
+        Assert.Null(write.RequestId);
+        Assert.Empty(await _store.ListAsync(new RequestQuery(Kind: RequestKinds.PrComment), Ct));
+
+        await DrainAsync();
+
+        Assert.Equal([(PrQueuedWrite.Reply, "4049159495")], _written);
+        Assert.Empty(await _store.ListAsync(new RequestQuery(Kind: RequestKinds.PrComment), Ct));
+        Assert.Null(Row);
+    }
+
+    [Fact]
+    public async Task A_cleared_write_goes_out_beside_one_the_switch_holds_and_that_one_still_waits()
+    {
+        Permission(RemoteWorkItemPermissionState.Ask);
+        var cleared = await _agent.CommentAsync("WI-1", "From the chat.", RunId, gate: PrWriteGate.Cleared);
+        Assert.True(cleared.Ok, cleared.Message);
+        await ReplyAsync("4049159495");
+
+        await DrainAsync();
+
+        Assert.Equal([(PrQueuedWrite.Comment, string.Empty)], _written);
+        var held = Assert.Single(Queue);
+        Assert.Equal(PrQueuedWrite.Reply, held.Kind);
+        Assert.Equal(RequestStates.Pending, (await RequestOfAsync(held)).State);
+    }
+
     // ---- Allow: the queue as it always was ----
 
     [Fact]
@@ -525,7 +562,7 @@ public sealed class PrCommentsPermissionTests : IDisposable
     {
         Permission(RemoteWorkItemPermissionState.Ask);
         var bySwitch = await ReplyAsync("4049159495");
-        var askedFirst = await _agent.ReplyAsync("WI-1", "4051372317", "Asked first.", RunId, askFirst: true);
+        var askedFirst = await _agent.ReplyAsync("WI-1", "4051372317", "Asked first.", RunId, gate: PrWriteGate.AskFirst);
         Assert.True(askedFirst.Ok, askedFirst.Message);
         var older = await _store.CreateAsync(new Request
         {
@@ -548,7 +585,7 @@ public sealed class PrCommentsPermissionTests : IDisposable
     public async Task A_write_that_had_to_ask_first_keeps_that_reason_when_its_request_is_made_after_a_crash()
     {
         Permission(RemoteWorkItemPermissionState.Ask);
-        var askedFirst = await _agent.ReplyAsync("WI-1", "4051372317", "Asked first.", RunId, askFirst: true);
+        var askedFirst = await _agent.ReplyAsync("WI-1", "4051372317", "Asked first.", RunId, gate: PrWriteGate.AskFirst);
         Assert.True(askedFirst.Ok, askedFirst.Message);
         Assert.Equal(RequestPayloads.PrCommentHeldBy.AskFirst, Assert.Single(Queue).HeldBy);
 
@@ -605,7 +642,7 @@ public sealed class PrCommentsPermissionTests : IDisposable
         var grant = Guid.NewGuid();
         var other = Guid.NewGuid();
 
-        var queued = await _agent.ReplyAsync("WI-1", "4049159495", "That compiles.", null, null, askFirst: true, callerGrantId: grant);
+        var queued = await _agent.ReplyAsync("WI-1", "4049159495", "That compiles.", null, null, gate: PrWriteGate.AskFirst, callerGrantId: grant);
 
         Assert.True(queued.Ok, queued.Message);
         var write = Queue.Single();

@@ -588,7 +588,7 @@ public sealed class RequestService : IRequestService
             asking.Clear();
             removed.Clear();
             // A write left at RequestPending long after asking began lost its request when the asking failed; it is asked about again.
-            var unheld = queued.Where(q => !q.IsHeld || (q.RequestId == PrQueuedWrite.RequestPending && (q.AskingSince ?? q.QueuedAt) < DateTime.UtcNow - AskingTakes)).ToList();
+            var unheld = queued.Where(q => (!q.IsHeld && !q.ClearedByActor) || (q.RequestId == PrQueuedWrite.RequestPending && (q.AskingSince ?? q.QueuedAt) < DateTime.UtcNow - AskingTakes)).ToList();
             if (unheld.Count == 0)
                 return null;
             asking.AddRange(unheld.Take(room));

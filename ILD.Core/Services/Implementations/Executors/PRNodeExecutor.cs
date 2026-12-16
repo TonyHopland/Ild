@@ -441,14 +441,14 @@ public sealed class PRNodeExecutor : INodeExecutor
     }
 
     /// <summary>
-    /// A write goes out when its request was approved, or, with no request, when the work item does not ask. A write whose
+    /// A write goes out when its request was approved, or, with no request, when the work item does not ask or a chat's override cleared the write (ADR-0052). A write whose
     /// request is pending, rejected or stale never goes out, and neither does one with no request while the item asks:
     /// that is a write queued before the permission changed, which is asked about instead.
     /// </summary>
     private static async Task<bool> IsSendableAsync(PrQueuedWrite write, IRequestStore? requests, bool asks)
     {
         if (write.RequestId is not { } requestId)
-            return !asks;
+            return !asks || write.ClearedByActor;
         return requestId != PrQueuedWrite.RequestPending
             && requests is not null
             && (await requests.GetAsync(requestId, CancellationToken.None))?.State == RequestStates.Approved;

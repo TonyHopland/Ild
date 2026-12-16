@@ -59,7 +59,7 @@ public class AgentPrReviewApiTests
         }
 
         public Task<RemotePrWriteResult> ReplyAsync(
-            string workItemId, string commentId, string body, Guid? callerRunId, Guid? callerChatSessionId = null, bool askFirst = false, Guid? callerGrantId = null)
+            string workItemId, string commentId, string body, Guid? callerRunId, Guid? callerChatSessionId = null, PrWriteGate gate = PrWriteGate.BySwitch, Guid? callerGrantId = null)
         {
             WorkItemId = workItemId;
             CommentId = commentId;
@@ -70,7 +70,7 @@ public class AgentPrReviewApiTests
         }
 
         public Task<RemotePrWriteResult> ResolveAsync(
-            string workItemId, string threadId, Guid? callerRunId, Guid? callerChatSessionId = null, bool askFirst = false, Guid? callerGrantId = null)
+            string workItemId, string threadId, Guid? callerRunId, Guid? callerChatSessionId = null, PrWriteGate gate = PrWriteGate.BySwitch, Guid? callerGrantId = null)
         {
             WorkItemId = workItemId;
             ThreadId = threadId;
@@ -80,7 +80,7 @@ public class AgentPrReviewApiTests
         }
 
         public Task<RemotePrWriteResult> CommentAsync(
-            string workItemId, string body, Guid? callerRunId, Guid? callerChatSessionId = null, bool askFirst = false, Guid? callerGrantId = null)
+            string workItemId, string body, Guid? callerRunId, Guid? callerChatSessionId = null, PrWriteGate gate = PrWriteGate.BySwitch, Guid? callerGrantId = null)
         {
             WorkItemId = workItemId;
             Body = body;
@@ -92,7 +92,7 @@ public class AgentPrReviewApiTests
         public bool Resolved { get; private set; }
 
         public Task<RemotePrWriteResult> CloseAsync(
-            string workItemId, string commentId, bool resolve, Guid? callerRunId, Guid? callerChatSessionId = null, bool askFirst = false, Guid? callerGrantId = null)
+            string workItemId, string commentId, bool resolve, Guid? callerRunId, Guid? callerChatSessionId = null, PrWriteGate gate = PrWriteGate.BySwitch, Guid? callerGrantId = null)
         {
             WorkItemId = workItemId;
             CommentId = commentId;

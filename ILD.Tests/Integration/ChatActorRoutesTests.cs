@@ -2,10 +2,15 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
+using ILD.Core.Services.Interfaces;
+using ILD.Core.Services.Remote;
+using ILD.Data.DTOs;
 using ILD.Data.Entities;
 using ILD.Data.Enums;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Moq;
 
 namespace ILD.Tests.Integration;
 
@@ -19,9 +24,44 @@ public class ChatActorRoutesTests(ChatActorRoutesTests.Host host) : IClassFixtur
 
     public sealed class Host : IAsyncLifetime
     {
-        public ApiFactory Factory { get; } = new(configureServices: SettlingFinishedRunCleaner.Register);
+        /// <summary>The gate a pull request comment is queued with, and the issue tracker, are recorded, so a comment route is seen to queue or post without a forge.</summary>
+        public List<PrWriteGate> CommentGates { get; } = [];
+        public Mock<IIssueTracker> Issues { get; } = new();
+        public ApiFactory Factory { get; }
+
+        public Host()
+        {
+            Factory = new(configureServices: services =>
+            {
+                SettlingFinishedRunCleaner.Register(services);
+                services.Replace(ServiceDescriptor.Scoped<IPrReviewService>(sp => new GateRecordingReviews(sp.GetRequiredService<PrReviewService>(), CommentGates)));
+                services.Replace(ServiceDescriptor.Singleton(Issues.Object));
+            });
+        }
+
         public HttpClient Operator { get; private set; } = null!;
         public Guid RepositoryId { get; private set; }
+
+        /// <summary>The real service for everything but the general comment, which it answers as queued after noting its gate.</summary>
+        private sealed class GateRecordingReviews(IPrReviewService inner, List<PrWriteGate> gates) : IPrReviewService
+        {
+            public Task<RemotePrReviewLedger> ReadAsync(string workItemId, string? sinceCommit, Guid? callerRunId) => inner.ReadAsync(workItemId, sinceCommit, callerRunId);
+            public Task<RemotePrWriteResult> ReplyAsync(string workItemId, string commentId, string body, Guid? callerRunId, Guid? callerChatSessionId = null, PrWriteGate gate = PrWriteGate.BySwitch, Guid? callerGrantId = null)
+                => inner.ReplyAsync(workItemId, commentId, body, callerRunId, callerChatSessionId, gate, callerGrantId);
+            public Task<RemotePrWriteResult> ResolveAsync(string workItemId, string threadId, Guid? callerRunId, Guid? callerChatSessionId = null, PrWriteGate gate = PrWriteGate.BySwitch, Guid? callerGrantId = null)
+                => inner.ResolveAsync(workItemId, threadId, callerRunId, callerChatSessionId, gate, callerGrantId);
+            public Task<RemotePrWriteResult> CommentAsync(string workItemId, string body, Guid? callerRunId, Guid? callerChatSessionId = null, PrWriteGate gate = PrWriteGate.BySwitch, Guid? callerGrantId = null)
+            {
+                lock (gates) gates.Add(gate);
+                return Task.FromResult(new RemotePrWriteResult(true, "w1", "Queued."));
+            }
+            public Task<RemotePrWriteResult> CloseAsync(string workItemId, string commentId, bool resolve, Guid? callerRunId, Guid? callerChatSessionId = null, PrWriteGate gate = PrWriteGate.BySwitch, Guid? callerGrantId = null)
+                => inner.CloseAsync(workItemId, commentId, resolve, callerRunId, callerChatSessionId, gate, callerGrantId);
+            public Task<RemotePrWriteResult> WithdrawAsync(string workItemId, string writeId, Guid? callerRunId, Guid? callerChatSessionId, Guid? callerGrantId = null)
+                => inner.WithdrawAsync(workItemId, writeId, callerRunId, callerChatSessionId, callerGrantId);
+            public Task<PrQueuedWritesView> ListQueuedAsync(string workItemId, Guid? callerRunId, Guid? callerChatSessionId, Guid? callerGrantId = null)
+                => inner.ListQueuedAsync(workItemId, callerRunId, callerChatSessionId, callerGrantId);
+        }
 
         public async ValueTask InitializeAsync()
         {
@@ -234,6 +274,72 @@ public class ChatActorRoutesTests(ChatActorRoutesTests.Host host) : IClassFixtur
 
         var history = await ReadAsync(await host.Operator.GetAsync($"/api/v1/workitems/{id}/history", Ct));
         Assert.Contains(history.EnumerateArray(), e => e.GetProperty("actorKind").GetString() == "Chat" && e.GetProperty("actorDetail").GetString() == "Release chat (chat)");
+    }
+
+    private async Task<Guid> SeedOperatorsChatAsync(string name = "Release chat")
+    {
+        var chat = await SeedChatAsync(ActorScope.All, name);
+        using var scope = host.Factory.Services.CreateScope();
+        await scope.ServiceProvider.GetRequiredService<AppDbContext>().ChatSessions.Where(c => c.Id == chat)
+            .ExecuteUpdateAsync(s => s.SetProperty(c => c.UserId, host.Factory.AdminUsername), Ct);
+        return chat;
+    }
+
+    private async Task SetOverrideAsync(Guid chat, bool value)
+        => Assert.Equal(HttpStatusCode.NoContent, (await host.Operator.PutAsJsonAsync($"/api/v1/chat/{chat}/settings", new { overrideWorkItemPermissions = value }, Ct)).StatusCode);
+
+    private async Task<string> CreateItemAskingAsync(string? issueUrl = null)
+    {
+        host.Issues.Setup(i => i.CheckUrlAsync(It.IsAny<Guid?>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((Guid? _, string url, CancellationToken _) => new IssueUrlCheck(url, null));
+        var response = await host.Operator.PostAsJsonAsync("/api/v1/workitems",
+            new { title = "asking item", description = "", repositoryId = host.RepositoryId.ToString(), issueUrl }, Ct);
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        var id = (await ReadAsync(response)).GetProperty("id").GetString()!;
+        var put = await host.Operator.PutAsJsonAsync($"/api/v1/workitems/{id}/permissions",
+            new { openPr = "ask", merge = "ask", prComments = "ask", issueComments = "ask", createWorkItems = "ask" }, Ct);
+        Assert.True(put.IsSuccessStatusCode, await put.Content.ReadAsStringAsync(Ct));
+        return id;
+    }
+
+    [Fact]
+    public async Task With_the_override_on_a_pr_comment_the_item_asks_for_is_queued_cleared_and_with_it_off_it_is_held()
+    {
+        var chat = await SeedOperatorsChatAsync();
+        var token = TokenFor(chat);
+        var id = await CreateItemAskingAsync();
+        host.CommentGates.Clear();
+
+        Assert.Equal(HttpStatusCode.OK, (await SendAsync(token, HttpMethod.Post, Route(id, "pr-review/comment"), new { body = "Rebased." })).StatusCode);
+        await SetOverrideAsync(chat, true);
+        Assert.Equal(HttpStatusCode.OK, (await SendAsync(token, HttpMethod.Post, Route(id, "pr-review/comment"), new { body = "Rebased." })).StatusCode);
+        await SetOverrideAsync(chat, false);
+        Assert.Equal(HttpStatusCode.OK, (await SendAsync(token, HttpMethod.Post, Route(id, "pr-review/comment"), new { body = "Rebased." })).StatusCode);
+
+        // The first and last are the item's switch deciding, and so a request; only the middle is cleared.
+        Assert.Equal([PrWriteGate.AskFirst, PrWriteGate.Cleared, PrWriteGate.AskFirst], host.CommentGates);
+    }
+
+    [Fact]
+    public async Task With_the_override_on_an_issue_comment_the_item_asks_for_is_posted_and_with_it_off_it_is_a_request()
+    {
+        var chat = await SeedOperatorsChatAsync();
+        var token = TokenFor(chat);
+        var issue = "https://example.invalid/owner/repo/issues/7";
+        var id = await CreateItemAskingAsync(issue);
+        host.Issues.Setup(i => i.CommentAsync(It.IsAny<Guid?>(), issue, "Fixed in the PR.", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new RemoteIssueCommentResult(true, "https://example.invalid/owner/repo/issues/7#c1", null));
+
+        var asked = await SendAsync(token, HttpMethod.Post, Route(id, "issue-comments"), new { body = "Fixed in the PR." });
+        Assert.Equal(HttpStatusCode.Accepted, asked.StatusCode);
+        host.Issues.Verify(i => i.CommentAsync(It.IsAny<Guid?>(), issue, It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+
+        await SetOverrideAsync(chat, true);
+        var posted = await SendAsync(token, HttpMethod.Post, Route(id, "issue-comments"), new { body = "Fixed in the PR." });
+
+        Assert.Equal(HttpStatusCode.OK, posted.StatusCode);
+        Assert.True((await ReadAsync(posted)).GetProperty("posted").GetBoolean());
+        host.Issues.Verify(i => i.CommentAsync(It.IsAny<Guid?>(), issue, "Fixed in the PR.", It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]
