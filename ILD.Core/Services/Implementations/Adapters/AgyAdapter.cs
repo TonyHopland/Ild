@@ -205,6 +205,7 @@ public sealed class AgyAdapter : CliAgentAdapterBase
         EmptyToolSelectionMeansNone = true,
         SupportsNoTools = false,
         SupportsSessionResume = true,
+        PromptAsArgument = true,
         ExtraCliArgs = ExtraCliArgsRules.None with { ReservedFlags = ReservedCliFlags },
     };
 

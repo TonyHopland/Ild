@@ -29,6 +29,6 @@ public sealed class VariableTools
     [Description("Create or overwrite a loop variable on the current loop run. The name must start with a letter and contain only letters, digits, and underscores. Once set, the value is available to downstream templates as {{Var.<name>}} and to other nodes via get_loop_variables. Use this to hand off text (e.g. a handoff note, summary, or changelog) to a later AI or to the PR node.")]
     public Task<string> SetLoopVariable(
         [Description("Variable name: starts with a letter, then letters/digits/underscores (e.g. handoff, pr_summary).")] string name,
-        [Description("Value to store (up to 8192 chars).")] string value)
+        [Description("Value to store.")] string value)
         => _ild.PutJsonAsync($"api/v1/agent/variables/{Uri.EscapeDataString(name)}", new { value });
 }

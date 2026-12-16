@@ -827,7 +827,7 @@
         "type": "string"
       },
       "input": {
-        "description": "Optional text for the output's successor (up to 8192 chars).",
+        "description": "Optional text for the output's successor.",
         "type": [
           "string",
           "null"
@@ -861,7 +861,7 @@
         "type": "string"
       },
       "input": {
-        "description": "Optional text for the next step (up to 8192 chars).",
+        "description": "Optional text for the next step.",
         "type": [
           "string",
           "null"
@@ -894,7 +894,7 @@
         "type": "string"
       },
       "input": {
-        "description": "Optional reason (up to 8192 chars).",
+        "description": "Optional reason.",
         "type": [
           "string",
           "null"
@@ -927,7 +927,7 @@
         "type": "string"
       },
       "input": {
-        "description": "What to tell the agent (up to 8192 chars).",
+        "description": "What to tell the agent.",
         "type": "string"
       },
       "rationale": {
@@ -1449,7 +1449,7 @@
         "type": "string"
       },
       "value": {
-        "description": "Value to store (up to 8192 chars).",
+        "description": "Value to store.",
         "type": "string"
       }
     },

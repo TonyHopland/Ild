@@ -15,6 +15,7 @@ import { formatDuration } from "../../utils/duration";
 import { nodeIconOf } from "../../utils/nodeStyles";
 import LiveStream from "../NodeTimeline/LiveStream";
 import BackgroundTasks from "../NodeTimeline/BackgroundTasks";
+import { ClippedText } from "../ClippedText";
 import MarkdownRenderer from "../MarkdownRenderer";
 import EdgeArrow from "../NodeTimeline/EdgeArrow";
 import {
@@ -119,10 +120,17 @@ function recordedNodeType(node: LoopRunNode): NodeType | undefined {
 // An AI node's prompt and answer are Markdown. Rendered as such only when the
 // node's type is known to be AI; otherwise shown as recorded.
 function NodeText({ text, nodeType }: { text: string; nodeType: NodeType | undefined }) {
-  return nodeType === NodeType.AI ? (
-    <MarkdownRenderer content={text} className="wiv2-node-markdown" />
-  ) : (
-    <pre className="wiv2-node-pre">{text}</pre>
+  return (
+    <ClippedText
+      text={text}
+      render={(shown) =>
+        nodeType === NodeType.AI ? (
+          <MarkdownRenderer content={shown} className="wiv2-node-markdown" />
+        ) : (
+          <pre className="wiv2-node-pre">{shown}</pre>
+        )
+      }
+    />
   );
 }
 
@@ -178,7 +186,7 @@ function RunConversationHistory({ runId }: { runId: string }) {
                 {message.role === "human" && !message.text ? (
                   "No comment"
                 ) : (
-                  <MarkdownRenderer content={message.text} />
+                  <ClippedText text={message.text} render={(shown) => <MarkdownRenderer content={shown} />} />
                 )}
               </div>
             </div>

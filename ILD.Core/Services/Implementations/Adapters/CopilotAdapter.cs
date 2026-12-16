@@ -183,6 +183,7 @@ public sealed class CopilotAdapter : CliAgentAdapterBase
         EmptyToolSelectionMeansNone = true,
         SupportsNoTools = false,
         SupportsSessionResume = false,
+        PromptAsArgument = true,
         ExtraCliArgs = ExtraCliArgsRules.None with { ReservedFlags = ReservedCliFlags },
     };
 

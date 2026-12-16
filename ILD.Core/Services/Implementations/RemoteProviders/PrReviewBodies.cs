@@ -24,8 +24,8 @@ public static class PrReviewBodies
     /// <summary>
     /// The same budget every other item gets (RemoteGitProviderAdapterBase.
     /// MaxReviewItemLength). A Copilot overview runs to thousands of characters
-    /// and the signal carrying a batch is capped at 8192, so one unshortened
-    /// body would crowd the rest of the review out of it.
+    /// so one unshortened body
+    /// would crowd the rest of the review out of the signal.
     /// </summary>
     private const int MaxBodyLength = 1000;
 

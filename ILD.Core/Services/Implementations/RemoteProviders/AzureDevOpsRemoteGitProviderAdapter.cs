@@ -58,6 +58,7 @@ public sealed partial class AzureDevOpsRemoteGitProviderAdapter : RemoteGitProvi
     };
 
     public override string ProviderType => "AzureDevOps";
+    public override int? MaxPullRequestDescriptionLength => 4000;
     public override string WebhookRouteSegment => "azuredevops";
     protected override string SignatureHeaderName => "Authorization";
 

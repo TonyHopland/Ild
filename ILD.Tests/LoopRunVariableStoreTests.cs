@@ -230,6 +230,24 @@ public class LoopRunVariableStoreTests
     }
 
     [Fact]
+    public async Task A_value_of_200000_characters_survives_set_read_history_and_the_turns_report()
+    {
+        using var db = new TestDb();
+        var run = await SeedRunAsync(db);
+        await NextTurnAsync(db, run);
+        var big = string.Concat(Enumerable.Range(0, 20_000).Select(i => $"line {i:D4}\n"))[..(200_000 - 1)] + "é";
+        Assert.Equal(200_000, big.Length);
+
+        await new LoopRunStore(db.Fresh()).SetVariableAsync(run.Id, "log", big);
+
+        Assert.Equal(big, Assert.Single(await new LoopRunStore(db.Fresh()).GetVariablesAsync(run.Id)).Value);
+        Assert.Equal(big, Assert.Single(await WritesAsync(db, run.WorkItemId)).Value);
+        Assert.Equal(big, Assert.Single(await new LoopRunStore(db.Fresh()).GetTurnVariableChangesForWorkItemAsync(run.WorkItemId)).Value);
+        await new LoopRunStore(db.Fresh()).SetVariableAsync(run.Id, "log", big + "y");
+        Assert.Equal(big, (await WritesAsync(db, run.WorkItemId)).Last().PreviousValue);
+    }
+
+    [Fact]
     public async Task A_turn_reports_the_value_it_left_and_whether_it_created_or_changed_it()
     {
         using var db = new TestDb();

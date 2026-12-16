@@ -372,6 +372,7 @@ public class OpenCodeAdapter : CliAgentAdapterBase
         EmptyToolSelectionMeansNone = false,
         SupportsNoTools = true,
         SupportsSessionResume = true,
+        PromptAsArgument = true,
         ExtraCliArgs = ExtraCliArgsRules.None with { ReservedFlags = ReservedCliFlags, ModelHasShortFlag = true },
     };
 

@@ -222,7 +222,7 @@ public class AgentController : ControllerBase, IAsyncActionFilter
                 reorderWorkItem = "POST workitems/{id}/reorder: aboveId and/or belowId (at least one: the id of the work item this one goes directly after / directly before). With aboveId the item lands directly after that card in the whole board order, otherwise directly before belowId. The item keeps its status; a request that would change it is refused.",
                 waitForChanges = "GET workitems/changes: ids (required: 1-50 work item ids, comma separated), since (the cursor of the last answer; leave out the first time, when every item is reported), waitSeconds (0-300, default 50: how long to wait for a change). It answers {cursor, changed: [{id, status, currentRunId, runStatus, isPaused, parkedNode: {id, label, type} | null, deleted}]} as soon as an item's status, current run, run status, pause or parked node differs from the cursor, or with changed: [] once waitSeconds pass. Always send the cursor of the last answer next, so a change made between two calls is reported at once. If a proxy cuts the connection before the wait ends, lower waitSeconds; the cursor is unaffected. A wait counts once against the request budget. A grant may have 5 waits open at once; a sixth answers 429, so put all the ids in one call. The item is re-read every 5 seconds, so a change made outside a notification is answered within about 5 seconds; an edit to an item (its title, say) also counts as a change.",
                 runControl = "POST workitems/{id}/runs/pause, /resume and /stop: runId (required: the item's current run).",
-                humanFeedback = "runId (required: the run the item is parked on), input (optional text, at most 8192 chars), name (the output name, /edge only).",
+                humanFeedback = "runId (required: the run the item is parked on), input (optional text), name (the output name, /edge only).",
             },
             mcp = new
             {
@@ -1907,8 +1907,6 @@ public class AgentController : ControllerBase, IAsyncActionFilter
         var (actor, error) = await AnswerActorAsync(id, proposer => AnswerAsRequestAsync(id, request.RunId, "OnFailure", request.Input, request.Rationale, proposer));
         if (actor is null)
             return error!;
-        if (request.Input is { Length: > 8192 })
-            return BadRequest(new { error = "Input exceeds 8192 characters" });
 
         return await RunControlHttpResult.AnswerAsync(request.RunId,
             runId => _workItems.RejectHumanFeedbackAsync(id, runId, request.Input, actor));
@@ -1935,10 +1933,8 @@ public class AgentController : ControllerBase, IAsyncActionFilter
         if (runId is not { } run || run == Guid.Empty)
             return Task.FromResult<IActionResult>(BadRequest(new { error = "The answer must name the run it answers (runId)." }));
         var text = AppDbContext.WithoutNul(input ?? string.Empty);
-        return text.Length > Data.Entities.Request.MaxAnswerTextLength
-            ? Task.FromResult<IActionResult>(BadRequest(new { error = $"The text is {text.Length:N0} / {Data.Entities.Request.MaxAnswerTextLength:N0} characters; shorten it." }))
-            : AskHumanInputAsync(id, run, output, text, RationaleOf(rationale), proposer,
-                HttpContext.RequestServices.GetRequiredService<IHumanInputRequestService>(), HttpContext.RequestAborted);
+        return AskHumanInputAsync(id, run, output, text, RationaleOf(rationale), proposer,
+            HttpContext.RequestServices.GetRequiredService<IHumanInputRequestService>(), HttpContext.RequestAborted);
     }
 
 

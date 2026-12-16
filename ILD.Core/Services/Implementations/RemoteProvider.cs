@@ -29,6 +29,9 @@ public class RemoteProviderService : IRemoteProvider
         _log = log;
     }
 
+    public async Task<int?> MaxPullRequestDescriptionLengthAsync(string repoUrl)
+        => (await ResolveAsync(repoUrl))?.Adapter.MaxPullRequestDescriptionLength;
+
     public async Task<RemotePrResult> CreatePullRequestAsync(string repoUrl, string sourceBranch, string targetBranch, string title, string body)
     {
         var resolved = await ResolveAsync(repoUrl);

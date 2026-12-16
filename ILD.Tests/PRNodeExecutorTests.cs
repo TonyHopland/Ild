@@ -445,4 +445,43 @@ public class PRNodeExecutorTests
         Assert.DoesNotContain(outcomes, o => o is NodeOutcome.Retrying);
         b.Remote.Verify(r => r.CreatePullRequestAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>()), Times.Once);
     }
+
+    [Theory]
+    [InlineData(65536, 65537, true)]
+    [InlineData(65536, 65536, false)]
+    [InlineData(null, 500000, false)]
+    public async Task A_description_over_the_providers_maximum_fails_before_anything_is_pushed(int? maximum, int length, bool fails)
+    {
+        var b = PushNode(out var worktree, (string?)null);
+        try
+        {
+            b.Node.Config = """{"prDescriptionTemplate":"{{Var.pr_description}}"}""";
+            var rendering = new Mock<IPromptRenderingService>();
+            rendering.Setup(r => r.RenderAsync(It.IsAny<string>(), It.IsAny<Guid>(), It.IsAny<WorkItemView>(), It.IsAny<string?>()))
+                .ReturnsAsync(new string('d', length));
+            b.Rendering = rendering.Object;
+            b.Remote.Setup(r => r.MaxPullRequestDescriptionLengthAsync(It.IsAny<string>())).ReturnsAsync(maximum);
+
+            var outcomes = await b.RunAsync();
+
+            if (fails)
+            {
+                var fail = Assert.IsType<NodeOutcome.Fail>(outcomes.Last());
+                Assert.Equal(EdgeType.OnFailure, fail.Edge);
+                Assert.Contains($"{length:N0} characters", fail.Reason);
+                Assert.Contains($"{maximum:N0}", fail.Reason);
+                VerifyPushes(b, 0);
+                b.Remote.Verify(r => r.CreatePullRequestAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>()), Times.Never);
+            }
+            else
+            {
+                Assert.DoesNotContain(outcomes, o => o is NodeOutcome.Fail);
+                VerifyPushes(b, 1);
+            }
+        }
+        finally
+        {
+            Directory.Delete(worktree, recursive: true);
+        }
+    }
 }

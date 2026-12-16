@@ -16,9 +16,6 @@ public class Request
     /// <summary>Most a requester may say of why it asks.</summary>
     public const int MaxRationaleLength = 2000;
 
-    /// <summary>Most text an <see cref="RequestKinds.AnswerRun"/> request passes along with its output.</summary>
-    public const int MaxAnswerTextLength = 8192;
-
     /// <summary>Most text kept of what an approved request came to.</summary>
     public const int MaxOutcomeLength = 2048;
 

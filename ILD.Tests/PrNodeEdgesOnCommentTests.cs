@@ -87,43 +87,16 @@ public class PrNodeEdgesOnCommentTests
     }
 
     [Fact]
-    public void A_batch_several_times_the_cap_comes_back_capped_truncated_in_the_middle_and_still_ending_with_the_call()
+    public void A_large_batch_is_delivered_whole_with_the_call_at_its_end()
     {
-        // PR #158's first review alone was eight suppressed findings of several
-        // hundred characters each. Appended without a budget, the pointer is the
-        // first thing the tail-truncation throws away — leaving a half-list and
-        // no way to read the rest.
         var batch = string.Join("\n\n", Enumerable.Range(0, 60).Select(i =>
             $"### src/File{i}.cs:{i} — Copilot\ncomment id: {i}\nthread id: t{i}\n{new string('x', 600)}"));
-        Assert.True(batch.Length > PrNodeEdges.MaxReasonLength * 3);
 
         var reason = PrNodeEdges.Describe(LoopOutputs.OnComment, detail: batch, workItemId: "WI-42");
 
-        Assert.True(reason.Length <= PrNodeEdges.MaxReasonLength, $"reason was {reason.Length} chars");
-        Assert.Contains("truncated", reason, StringComparison.Ordinal);
-        Assert.Contains("WI-42", reason, StringComparison.Ordinal);
-        Assert.True(
-            reason.LastIndexOf("get_pr_review", StringComparison.Ordinal) > reason.IndexOf("truncated", StringComparison.Ordinal),
-            "the get_pr_review call must survive the cut, after the truncation marker");
-        Assert.True(
-            reason.LastIndexOf("get_pr_review", StringComparison.Ordinal) > reason.Length - 400,
-            "the call must be at the end of the reason, where the agent reads it");
-        Assert.Contains("src/File0.cs", reason, StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public void A_capped_batch_never_cuts_a_surrogate_pair_in_half()
-    {
-        // Review bodies carry emoji — the real ones open with one.
-        var reason = PrNodeEdges.Describe(
-            LoopOutputs.OnComment,
-            detail: string.Concat(Enumerable.Repeat("🟡", 8000)),
-            workItemId: "WI-42");
-
-        Assert.True(reason.Length <= PrNodeEdges.MaxReasonLength);
-        foreach (var (c, i) in reason.Select((c, i) => (c, i)))
-            Assert.False(char.IsHighSurrogate(c) && (i + 1 == reason.Length || !char.IsLowSurrogate(reason[i + 1])),
-                $"unpaired high surrogate at index {i}");
+        Assert.DoesNotContain("truncated", reason, StringComparison.Ordinal);
+        Assert.Contains("### src/File59.cs:59", reason, StringComparison.Ordinal);
+        Assert.EndsWith("get_pr_review(workItemId: \"WI-42\").", reason, StringComparison.Ordinal);
     }
 
     [Fact]

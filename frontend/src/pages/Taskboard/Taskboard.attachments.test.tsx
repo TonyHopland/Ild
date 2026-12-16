@@ -239,7 +239,7 @@ describe("a dialog belongs to the work item it was opened for", () => {
     const upload = vi.spyOn(authServices.workItemService, "uploadAttachment");
     const answer = vi
       .spyOn(authServices.workItemService, "humanFeedbackInput")
-      .mockRejectedValue({ status: 400, message: "Input must be 8192 characters or fewer." });
+      .mockRejectedValue({ status: 400, message: "Input is not valid." });
     // A read of the item, held open until item B is up.
     const read = deferred<WorkItem>();
     vi.spyOn(authServices.workItemService, "getById").mockReturnValue(read.promise);
@@ -270,7 +270,7 @@ describe("a dialog belongs to the work item it was opened for", () => {
     expect(answer).toHaveBeenCalledWith("wi-a", "run-1", "Looks good");
     expect(dialog().querySelector<HTMLTextAreaElement>(".wiv2-feedback textarea")?.value).toBe("");
     expect(dialog().textContent).not.toContain("Looks good");
-    expect(dialog().textContent).not.toContain("Input must be 8192 characters or fewer.");
+    expect(dialog().textContent).not.toContain("Input is not valid.");
     expect(upload).not.toHaveBeenCalled();
   });
   test("a reconnect read that lands after an accepted answer does not bring the answered box back", async () => {

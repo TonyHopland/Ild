@@ -630,6 +630,25 @@ var startResp = await client.PostAsync("/api/v1/agent/workitems/" + Guid.NewGuid
     }
 
     [Fact]
+    public async Task A_value_of_200000_characters_set_by_an_agent_is_read_back_whole_by_the_agent_and_the_run_view()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var client = await factory.CreateAuthenticatedClientAsync();
+        var runId = await SeedRunAsync(factory);
+        var big = new string('v', 200_000);
+
+        await PutVariableAsync(client, runId, "log", big);
+
+        var get = new HttpRequestMessage(HttpMethod.Get, "/api/v1/agent/variables");
+        get.ActAsRun(factory.Services, runId);
+        var list = JsonDocument.Parse(await (await client.SendAsync(get, ct)).Content.ReadAsStringAsync(ct)).RootElement;
+        Assert.Equal(big, list[0].GetProperty("value").GetString());
+
+        using var view = JsonDocument.Parse(await client.GetStringAsync($"/api/v1/loopruns/{runId}", ct));
+        Assert.Equal(big, view.RootElement.GetProperty("availableVariables")[0].GetProperty("value").GetString());
+    }
+
+    [Fact]
     public async Task SetVariable_overwrites_an_existing_value()
     {
         var client = await factory.CreateAuthenticatedClientAsync();

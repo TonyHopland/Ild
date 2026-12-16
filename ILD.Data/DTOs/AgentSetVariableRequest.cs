@@ -11,6 +11,5 @@ namespace ILD.Data.DTOs;
 public class AgentSetVariableRequest
 {
     /// <summary>The new value. Empty is allowed (clears the variable's text).</summary>
-    [StringLength(8192)]
     public string Value { get; set; } = string.Empty;
 }

@@ -139,6 +139,15 @@ public sealed class PRNodeExecutor : INodeExecutor
             yield break;
         }
 
+        if (string.IsNullOrEmpty(ctx.Run.PrUrl)
+            && await sp.GetRequiredService<IRemoteProvider>().MaxPullRequestDescriptionLengthAsync(repo.CloneUrl) is { } maxDescription
+            && body.Length > maxDescription)
+        {
+            yield return new NodeOutcome.Fail(EdgeType.OnFailure,
+                $"The pull request description is {body.Length:N0} characters; the provider accepts at most {maxDescription:N0}. Shorten the text and retry. Nothing was pushed.");
+            yield break;
+        }
+
         if (!answeredOpenPrAsk)
             yield return new NodeOutcome.NodeStarting(renderedPrompt);
 

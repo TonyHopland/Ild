@@ -30,7 +30,6 @@ public class LoopRunVariableWrite
     public string Name { get; set; } = string.Empty;
 
     [Required]
-    [MaxLength(8192)]
     public string Value { get; set; } = string.Empty;
 
     /// <summary>
@@ -38,7 +37,6 @@ public class LoopRunVariableWrite
     /// variable. Captured at the write rather than read off the previous history
     /// row, which does not exist for a variable set before history was kept.
     /// </summary>
-    [MaxLength(8192)]
     public string? PreviousValue { get; set; }
 
     public DateTime WrittenAt { get; set; }

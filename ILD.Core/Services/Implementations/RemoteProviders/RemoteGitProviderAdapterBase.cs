@@ -24,6 +24,7 @@ namespace ILD.Core.Services.Implementations.RemoteProviders;
 public abstract partial class RemoteGitProviderAdapterBase : IRemoteGitProviderAdapter
 {
     public abstract string ProviderType { get; }
+    public virtual int? MaxPullRequestDescriptionLength => null;
     public abstract string WebhookRouteSegment { get; }
 
     /// <summary>

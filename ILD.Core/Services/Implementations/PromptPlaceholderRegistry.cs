@@ -89,6 +89,25 @@ public static class PromptPlaceholderRegistry
         return names;
     }
 
+    /// <summary>
+    /// The loop-variable names <paramref name="template"/> uses as <c>{{Var.&lt;name&gt;}}</c>, distinct ignoring case, in order of
+    /// first appearance.
+    /// </summary>
+    public static IReadOnlyList<string> LoopVariableNames(string? template)
+    {
+        if (string.IsNullOrEmpty(template)) return [];
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var names = new List<string>();
+        foreach (Match m in Pattern.Matches(template))
+        {
+            var key = m.Groups[1].Value;
+            if (key.StartsWith(VariablePrefix, StringComparison.OrdinalIgnoreCase)
+                && key[VariablePrefix.Length..] is var name && IsValidVariableName(name) && seen.Add(name))
+                names.Add(name);
+        }
+        return names;
+    }
+
     /// <summary>True when <paramref name="key"/> is <c>Global.&lt;name&gt;</c> with a valid name.</summary>
     public static bool TryGlobalName(string key, out string name)
     {

@@ -44,7 +44,6 @@ public class LoopAuthoringGuideTests
 
         Assert.Contains("config.assignments", line);
         Assert.Contains("before", line);
-        Assert.Contains("8192", line);
         Assert.Contains("input", line);
         Assert.Contains("OnSuccess", line);
     }
