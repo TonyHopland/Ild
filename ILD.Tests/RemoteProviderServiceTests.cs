@@ -136,39 +136,143 @@ public class RemoteProviderServiceTests
         Assert.Equal(expectedBlocked, snapshot.MergeBlocked);
     }
 
-    [Fact]
-    public async Task GetPullRequestSnapshotAsync_forgejo_reads_draft_and_never_reports_a_block()
+    private const string GreenPull = "{\"state\":\"open\",\"merged\":false,\"mergeable\":true,\"mergeable_state\":\"clean\",\"head\":{\"sha\":\"abc\"},\"base\":{\"ref\":\"release/1.0\"}}";
+    private const string GreenRun = "{\"status\":\"completed\",\"conclusion\":\"success\"}";
+
+    /// <summary>One page of a list served the way a forge does: what was asked for, and a Link to the next page while there is one.</summary>
+    private static HttpResponseMessage PageOf(string url, IReadOnlyList<string> items, string? property = null)
     {
-        // Forgejo/Gitea's PullRequest carries `draft` and no mergeable_state
-        // (modules/structs/pull.go). A required approval it is missing is not
-        // detected beforehand: Forgejo refusing the one merge attempt is the
-        // failed path (D12).
-        using var db = new TestDb();
-        db.Context.RemoteProviders.Add(new RemoteProvider
+        var query = new Uri(url).Query.TrimStart('?').Split('&', StringSplitOptions.RemoveEmptyEntries).Select(p => p.Split('=')).ToDictionary(p => p[0], p => p[1]);
+        var size = query.TryGetValue("per_page", out var asked) ? int.Parse(asked) : 30;
+        var page = query.TryGetValue("page", out var number) ? int.Parse(number) : 1;
+        var list = "[" + string.Join(",", items.Skip((page - 1) * size).Take(size)) + "]";
+        var response = new HttpResponseMessage(HttpStatusCode.OK)
         {
-            Id = Guid.NewGuid(),
-            Name = "forgejo",
-            Type = "Forgejo",
-            Url = "https://forge.example",
-            ApiKey = "k",
-        });
+            Content = new StringContent(property is null ? list : "{\"" + property + "\":" + list + "}", Encoding.UTF8, "application/json"),
+        };
+        if (page * size < items.Count)
+            response.Headers.TryAddWithoutValidation("Link", "<https://example.test/x>; rel=\"next\"");
+        return response;
+    }
+
+    private static RoutingHttpHandler GreenGitHubPull() => new RoutingHttpHandler()
+        .Map(u => u.Contains("/reviews") || u.Contains("/comments"), () => "[]")
+        .Map(u => u.Contains("/check-runs"), () => "{\"check_runs\":[" + GreenRun + "]}")
+        .Map(u => u.Contains("/commits/abc/status"), () => "{\"state\":\"success\",\"statuses\":[]}")
+        .Map(u => u.EndsWith("/pulls/7", StringComparison.Ordinal), () => GreenPull);
+
+    private static async Task<RemotePrSnapshot> GitHubSnapshotAsync(RoutingHttpHandler handler)
+    {
+        using var db = new TestDb();
+        AddGitHub(db);
+        return (await CreateService(db, handler).GetPullRequestSnapshotAsync("https://github.com/team/repo", "7"))!;
+    }
+
+    [Theory]
+    [InlineData(30)]
+    [InlineData(150)]
+    public async Task GetPullRequestSnapshotAsync_sees_a_rejection_that_comes_after_many_reviews(int earlier)
+    {
+        var reviews = Enumerable.Repeat("{\"user\":{\"login\":\"bot\"},\"state\":\"COMMENTED\",\"body\":\"\",\"submitted_at\":\"2026-01-01T00:00:00Z\"}", earlier)
+            .Append("{\"user\":{\"login\":\"alice\"},\"state\":\"CHANGES_REQUESTED\",\"body\":\"no\",\"submitted_at\":\"2026-01-02T00:00:00Z\"}").ToList();
+
+        var snapshot = await GitHubSnapshotAsync(GreenGitHubPull().MapUrl(u => u.Contains("/pulls/7/reviews"), u => PageOf(u, reviews)));
+
+        Assert.True(snapshot.ChangesRequested);
+        Assert.False(PrMergeGate.MayMerge(snapshot));
+    }
+
+    [Theory]
+    [InlineData(30)]
+    [InlineData(150)]
+    public async Task GetPullRequestSnapshotAsync_sees_a_failed_check_that_comes_after_many_passed_ones(int earlier)
+    {
+        var runs = Enumerable.Repeat(GreenRun, earlier).Append("{\"name\":\"e2e\",\"status\":\"completed\",\"conclusion\":\"failure\"}").ToList();
+
+        var snapshot = await GitHubSnapshotAsync(GreenGitHubPull().MapUrl(u => u.Contains("/check-runs"), u => PageOf(u, runs, "check_runs")));
+
+        Assert.Equal(RemotePrCiStatus.Failed, snapshot.Ci);
+        Assert.Equal("e2e", Assert.Single(snapshot.FailedChecks).Name);
+    }
+
+    [Theory]
+    [InlineData("/pulls/7/reviews", "reviews")]
+    [InlineData("/check-runs", "CI checks")]
+    [InlineData("/commits/abc/status", "CI checks")]
+    public async Task GetPullRequestSnapshotAsync_that_cannot_read_everything_a_merge_rests_on_does_not_allow_one(string path, string missing)
+    {
+        Assert.True(PrMergeGate.MayMerge(await GitHubSnapshotAsync(GreenGitHubPull())));
+
+        var snapshot = await GitHubSnapshotAsync(GreenGitHubPull().MapUrl(u => u.Contains(path), _ => new HttpResponseMessage(HttpStatusCode.BadGateway)));
+
+        Assert.Equal(missing, snapshot.Unreadable);
+        Assert.False(PrMergeGate.MayMerge(snapshot));
+    }
+
+    private static string ForgejoApproval(string login, bool official = true, bool dismissed = false)
+        => "{\"user\":{\"login\":\"" + login + "\"},\"state\":\"APPROVED\",\"official\":" + (official ? "true" : "false")
+            + ",\"dismissed\":" + (dismissed ? "true" : "false") + ",\"submitted_at\":\"2026-01-01T00:00:00Z\"}";
+
+    private static async Task<RemotePrSnapshot> ForgejoSnapshotAsync(Func<HttpResponseMessage> branch, params string[] reviews)
+    {
+        using var db = new TestDb();
+        db.Context.RemoteProviders.Add(new RemoteProvider { Id = Guid.NewGuid(), Name = "forgejo", Type = "Forgejo", Url = "https://forge.example", ApiKey = "k" });
         db.Context.SaveChanges();
-
         var handler = new RoutingHttpHandler()
-            .Map(u => u.Contains("/reviews") || u.Contains("/comments") || u.Contains("/check-runs"), () => "[]")
-            .Map(u => u.Contains("/branch_protections"), () =>
-                "[{\"branch_name\":\"main\",\"required_approvals\":2,\"block_on_rejected_reviews\":true}]")
-            .Map(u => u.Contains("/commits/abc/status"), () =>
-                "{\"state\":\"success\",\"statuses\":[{\"context\":\"ci/woodpecker\",\"status\":\"success\"}]}")
-            .Map(u => u.EndsWith("/pulls/7", StringComparison.Ordinal), () =>
-                "{\"state\":\"open\",\"merged\":false,\"draft\":true,\"mergeable\":true,\"head\":{\"sha\":\"abc\"},\"base\":{\"ref\":\"main\"}}");
+            .MapUrl(u => u.Contains("/check-runs"), _ => new HttpResponseMessage(HttpStatusCode.NotFound))
+            .MapUrl(u => u.EndsWith("/branches/release/1.0", StringComparison.Ordinal), _ => branch())
+            .Map(u => u.Contains("/reviews"), () => "[" + string.Join(",", reviews) + "]")
+            .Map(u => u.Contains("/comments"), () => "[]")
+            .Map(u => u.Contains("/commits/abc/status"), () => "{\"state\":\"success\",\"statuses\":[{\"context\":\"ci/woodpecker\",\"status\":\"success\"}]}")
+            .Map(u => u.EndsWith("/pulls/7", StringComparison.Ordinal), () => GreenPull.Replace("\"mergeable_state\":\"clean\",", "\"draft\":false,"));
+        return (await CreateService(db, handler).GetPullRequestSnapshotAsync("https://forge.example/team/repo", "7"))!;
+    }
 
-        var snapshot = await CreateService(db, handler)
-            .GetPullRequestSnapshotAsync("https://forge.example/team/repo", "7");
+    [Fact]
+    public async Task GetPullRequestSnapshotAsync_forgejo_sees_a_rejection_past_a_capped_page_that_sends_only_a_total()
+    {
+        using var db = new TestDb();
+        db.Context.RemoteProviders.Add(new RemoteProvider { Id = Guid.NewGuid(), Name = "forgejo", Type = "Forgejo", Url = "https://forge.example", ApiKey = "k" });
+        db.Context.SaveChanges();
+        var reviews = Enumerable.Repeat("{\"user\":{\"login\":\"bot\"},\"state\":\"COMMENT\",\"body\":\"\",\"submitted_at\":\"2026-01-01T00:00:00Z\"}", 50)
+            .Append("{\"user\":{\"login\":\"alice\"},\"state\":\"REQUEST_CHANGES\",\"body\":\"no\",\"submitted_at\":\"2026-01-02T00:00:00Z\"}").ToList();
+        var handler = new RoutingHttpHandler()
+            .MapUrl(u => u.Contains("/pulls/7/reviews"), u =>
+            {
+                var response = PageOf(u.Replace("per_page=100", "per_page=50"), reviews);
+                response.Headers.Remove("Link");
+                response.Headers.Add("X-Total-Count", reviews.Count.ToString());
+                return response;
+            })
+            .Map(u => u.Contains("/comments"), () => "[]")
+            .Map(u => u.Contains("/commits/abc/status"), () => "{\"state\":\"success\",\"statuses\":[{\"context\":\"ci\",\"status\":\"success\"}]}")
+            .Map(u => u.EndsWith("/pulls/7", StringComparison.Ordinal), () => GreenPull);
 
-        Assert.True(snapshot!.Draft);
-        Assert.False(snapshot.MergeBlocked);
-        Assert.Equal("abc", snapshot.HeadSha);
+        var snapshot = await CreateService(db, handler).GetPullRequestSnapshotAsync("https://forge.example/team/repo", "7");
+
+        Assert.True(snapshot!.ChangesRequested);
+        Assert.False(PrMergeGate.MayMerge(snapshot));
+    }
+
+    private static HttpResponseMessage BranchRequiring(int approvals)
+        => new(HttpStatusCode.OK) { Content = new StringContent("{\"name\":\"release/1.0\",\"protected\":true,\"required_approvals\":" + approvals + "}", Encoding.UTF8, "application/json") };
+
+    [Fact]
+    public async Task GetPullRequestSnapshotAsync_forgejo_holds_the_merge_until_the_required_approvals_are_in()
+    {
+        Assert.True(PrMergeGate.MayMerge(await ForgejoSnapshotAsync(() => BranchRequiring(0))));
+        Assert.True((await ForgejoSnapshotAsync(() => BranchRequiring(1))).MergeBlocked);
+        Assert.True((await ForgejoSnapshotAsync(() => BranchRequiring(2), ForgejoApproval("alice"))).MergeBlocked);
+        Assert.True((await ForgejoSnapshotAsync(() => BranchRequiring(1), ForgejoApproval("guest", official: false))).MergeBlocked);
+        Assert.True((await ForgejoSnapshotAsync(() => BranchRequiring(1), ForgejoApproval("alice", dismissed: true))).MergeBlocked);
+        Assert.True(PrMergeGate.MayMerge(await ForgejoSnapshotAsync(() => BranchRequiring(2), ForgejoApproval("alice"), ForgejoApproval("bob"))));
+    }
+
+    [Fact]
+    public async Task GetPullRequestSnapshotAsync_forgejo_waits_when_the_branch_cannot_be_read_but_not_when_it_may_not_be()
+    {
+        Assert.Equal("branch protection", (await ForgejoSnapshotAsync(() => new HttpResponseMessage(HttpStatusCode.BadGateway))).Unreadable);
+        Assert.True(PrMergeGate.MayMerge(await ForgejoSnapshotAsync(() => new HttpResponseMessage(HttpStatusCode.Forbidden))));
     }
 
     [Fact]

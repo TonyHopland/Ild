@@ -28,6 +28,10 @@ public class PrMergeGateTests
     }
 
     [Fact]
+    public void A_pull_request_that_could_not_be_read_in_full_is_refused_and_says_what_is_missing()
+        => Assert.Contains("reviews", PrMergeGate.Refusal(Green() with { Unreadable = "reviews" }));
+
+    [Fact]
     public void A_snapshot_that_names_no_head_commit_cannot_be_pinned_and_is_refused()
     {
         Assert.Contains("cannot be pinned", PrMergeGate.Refusal(Green() with { HeadSha = null }));

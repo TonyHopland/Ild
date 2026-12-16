@@ -308,10 +308,9 @@ public class AINodeExecutorThrottleParkTests
     public async Task Resuming_before_the_limit_resets_re_parks_with_the_session_intact()
     {
         using var db = new TestDb();
-        // The whole workflow leans on a property that is accidental rather than
-        // guaranteed: nothing in the codebase ever clears CurrentAiSessionId, so
-        // resuming too early costs one wasted round-trip and re-parks the same
-        // way — it does NOT degrade to the no-session park.
+        // A node that continues its session keeps CurrentAiSessionId, so resuming
+        // too early costs one wasted round-trip and re-parks the same way — it
+        // does NOT degrade to the no-session park.
         var adapter = new ScriptedAdapter(_ => ThrottledExit(), _ => ThrottledExit())
         {
             SessionIdToReport = "sess-live-3",
@@ -352,6 +351,27 @@ public class AINodeExecutorThrottleParkTests
         Assert.Contains(message, parked.Reason);
         Assert.Contains("press Resume", parked.Reason);
         Assert.DoesNotContain("throttled", parked.Reason);
+    }
+
+    [Fact]
+    public async Task Resume_after_a_park_before_the_node_had_a_session_runs_its_own_prompt_not_the_earlier_nodes_session()
+    {
+        using var db = new TestDb();
+        var adapter = new ScriptedAdapter(
+            _ => NodeExecutionResult.Fail("Sonnet isn't signed in. Open its terminal under AI Providers to sign in.", failure: FailureKind.Interrupted),
+            _ => NodeExecutionResult.Ok("reviewed"));
+        var sp = BuildServices(db, adapter);
+        var run = SeedRun(db, sessionId: "sess-of-the-earlier-node");
+
+        Assert.IsType<NodeOutcome.Interrupted>((await RunAsync(sp, run)).Last());
+        Assert.Null(db.Fresh().LoopRuns.First(r => r.Id == run.Id).CurrentAiSessionId);
+
+        run.SteeringNote = string.Empty;
+        await db.LoopRuns.UpdateRunAsync(run);
+        await RunAsync(sp, run);
+
+        Assert.Null(adapter.Calls.Last().SessionId);
+        Assert.Equal("do the work", RunPromptBlock.Strip(adapter.Calls.Last().Prompt));
     }
 
     [Fact]

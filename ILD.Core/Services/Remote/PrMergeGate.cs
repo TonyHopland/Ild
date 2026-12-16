@@ -13,7 +13,7 @@ public static class PrMergeGate
 
     /// <summary>
     /// Why the pull request may not be merged, or null when it may: no reviewer requested changes, open, not a draft,
-    /// no conflict, every check finished and none failed (and at least one exists), nothing the provider reports
+    /// no conflict, everything the decision rests on read in full, every check finished and none failed (and at least one exists), nothing the provider reports
     /// as still standing in the way, such as a required review, and a head commit to pin the merge to.
     /// </summary>
     public static string? Refusal(RemotePrSnapshot snapshot)
@@ -25,6 +25,8 @@ public static class PrMergeGate
         if (snapshot.Draft) return "The pull request is a draft.";
         if (snapshot.Mergeable == false || string.Equals(snapshot.MergeableState, "dirty", StringComparison.OrdinalIgnoreCase))
             return "The pull request has a merge conflict.";
+        if (snapshot.Unreadable is { } unreadable)
+            return $"ILD could not read all of the pull request's {unreadable} from the provider, so it cannot tell whether a merge is safe.";
         switch (snapshot.Ci)
         {
             case RemotePrCiStatus.Failed: return "CI has failed on the pull request.";

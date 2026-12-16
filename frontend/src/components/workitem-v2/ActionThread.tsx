@@ -387,7 +387,7 @@ function RunThread({
         key={`request:${request.id}`}
         request={request}
         decidable={decidable(request)}
-        itemKnown
+        itemKnown={request.workItemId === workItem.id}
         onSettled={refreshRequests}
         // Revealed once the turns it follows are in place, so none lands above it afterwards.
         reveal={

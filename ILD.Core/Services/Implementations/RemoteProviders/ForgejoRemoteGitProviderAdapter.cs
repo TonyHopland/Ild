@@ -1,3 +1,4 @@
+using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
@@ -49,10 +50,34 @@ public sealed class ForgejoRemoteGitProviderAdapter : RemoteGitProviderAdapterBa
         return normalized == "REQUEST_CHANGES" ? "CHANGES_REQUESTED" : normalized;
     }
 
-    // Forgejo/Gitea has no mergeable_state and reports no block of its own; a
-    // merge its branch protection refuses (a missing approval) is learned from
-    // the refusal itself.
-    protected override bool IsMergeBlocked(JsonElement pr) => false;
+    /// <summary>
+    /// Forgejo/Gitea has no mergeable_state, so an outstanding required approval is worked out from the base branch's
+    /// protection and the approvals that count towards it. Any other rule its protection holds is learned from the refusal itself.
+    /// </summary>
+    protected override async Task<bool?> IsMergeBlockedAsync(
+        HttpClient http, string apiRepo, JsonElement pr, IReadOnlyList<JsonElement> reviews)
+    {
+        if (!string.Equals(ReadString(pr, "state"), "open", StringComparison.OrdinalIgnoreCase)
+            || !pr.TryGetProperty("base", out var target) || ReadString(target, "ref") is not { Length: > 0 } branch)
+            return false;
+
+        var path = string.Join('/', branch.Split('/').Select(Uri.EscapeDataString));
+        var (protection, status) = await ReadObjectAsync(http, $"{apiRepo}/branches/{path}");
+        if (protection is null)
+            return status is HttpStatusCode.NotFound or HttpStatusCode.Forbidden ? false : null;
+        if (!protection.Value.TryGetProperty("required_approvals", out var required)
+            || required.ValueKind != JsonValueKind.Number || !required.TryGetInt32(out var needed))
+            return false;
+
+        return reviews.Count(CountsTowardsApproval) < needed;
+    }
+
+    private bool CountsTowardsApproval(JsonElement review)
+        => NormalizeReviewState(ReadString(review, "state")) == "APPROVED"
+            && IsTrue(review, "official") && !IsTrue(review, "dismissed");
+
+    private static bool IsTrue(JsonElement element, string property)
+        => element.TryGetProperty(property, out var value) && value.ValueKind == JsonValueKind.True;
 
     public override async Task<bool> MergePullRequestAsync(HttpClient http, ResolvedRemoteRepository repo, string prNumber, string? expectedHeadSha = null)
     {

@@ -155,6 +155,15 @@ public sealed class AINodeExecutor : INodeExecutor
         if (isResuming && scopeFactory is not null)
             await ClearSteeringNoteAsync(scopeFactory, ctx.Run.Id);
 
+        // The session on the row belongs to an earlier node until this one reports its own. Left there, a park
+        // before that (a provider not signed in, a throttle) would resume this node inside the earlier conversation.
+        if (!isSteering && ctx.Run.CurrentAiSessionId is not null)
+        {
+            if (scopeFactory is not null)
+                await ClearCurrentAiSessionAsync(scopeFactory, ctx.Run.Id);
+            ctx.Run.CurrentAiSessionId = null;
+        }
+
         yield return new NodeOutcome.NodeStarting(rendered);
 
         NodeExecutionResult result;
@@ -495,6 +504,16 @@ public sealed class AINodeExecutor : INodeExecutor
             using var scope = factory.CreateScope();
             var store = scope.ServiceProvider.GetRequiredService<ILoopRunStore>();
             await store.ClearSteeringNoteAsync(runId);
+        }
+        catch { /* best-effort */ }
+    }
+
+    private static async Task ClearCurrentAiSessionAsync(IServiceScopeFactory factory, Guid runId)
+    {
+        try
+        {
+            using var scope = factory.CreateScope();
+            await scope.ServiceProvider.GetRequiredService<ILoopRunStore>().SetCurrentAiSessionIdAsync(runId, null);
         }
         catch { /* best-effort */ }
     }
