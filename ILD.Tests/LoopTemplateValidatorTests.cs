@@ -311,6 +311,7 @@ public class LoopTemplateValidatorTests
     [InlineData("""[{"name":"phase","value":"{{Bogus.Thing}}"}]""", "Bogus.Thing")]
     [InlineData("""[{"name":"ok"},{"name":"phase","value":3}]""", "assignment 2")]
     [InlineData("""[{"name":"phase","value":"x","mode":"prepend"}]""", "assignment 1")]
+    [InlineData("""[{"name":"phase","value":"x","mode":"Append"}]""", "assignment 1")]
     [InlineData("""[{"name":"phase","value":"x","mode":3}]""", "assignment 1")]
     public void A_set_variable_node_with_invalid_assignments_is_refused(string? assignments, string named)
     {

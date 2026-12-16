@@ -1569,8 +1569,9 @@ public class AgentController : ControllerBase, IAsyncActionFilter
         if (!await _sessions.RunExistsAsync(runId))
             return NotFound(new { error = $"Loop run not found: {runId}" });
 
-        await _runs.SetVariableAsync(runId, name, request.Value ?? string.Empty);
-        return Ok(new { name, value = request.Value ?? string.Empty });
+        var value = request.Value ?? string.Empty;
+        await _runs.SetVariableAsync(runId, name, value);
+        return Ok(new { name, length = value.Length });
     }
 
     [HttpPost("variables/{name}/append")]

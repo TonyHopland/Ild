@@ -70,7 +70,6 @@ public class AgentPromptSizeTests : IDisposable
             [new PromptVariableSize("small", 10), new PromptVariableSize("big", 130_000), new PromptVariableSize("medium", 5_000)]));
 
         Assert.False(result.Success);
-        Assert.True(result.NoRetry);
         Assert.Equal(FailureKind.Failed, result.Failure);
         Assert.Contains("131,072 bytes", result.Error);
         Assert.Contains("131,071 bytes", result.Error);

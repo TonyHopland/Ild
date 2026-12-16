@@ -397,8 +397,7 @@ public static class LoopTemplateValidator
 
             if (assignment["mode"] is { } mode
                 && !(mode is JsonValue m && m.TryGetValue<string>(out var modeText)
-                    && (string.Equals(modeText, SetVariableNodeExecutor.ReplaceMode, StringComparison.OrdinalIgnoreCase)
-                        || string.Equals(modeText, SetVariableNodeExecutor.AppendMode, StringComparison.OrdinalIgnoreCase))))
+                    && (modeText == SetVariableNodeExecutor.ReplaceMode || modeText == SetVariableNodeExecutor.AppendMode)))
                 errors.Add($"SetVariable node {node.Id} assignment {i + 1} mode must be \"{SetVariableNodeExecutor.ReplaceMode}\" or \"{SetVariableNodeExecutor.AppendMode}\".");
 
             switch (assignment["value"])

@@ -637,7 +637,11 @@ var startResp = await client.PostAsync("/api/v1/agent/workitems/" + Guid.NewGuid
         var runId = await SeedRunAsync(factory);
         var big = new string('v', 200_000);
 
-        await PutVariableAsync(client, runId, "log", big);
+        var put = new HttpRequestMessage(HttpMethod.Put, "/api/v1/agent/variables/log") { Content = JsonContent.Create(new { value = big }) };
+        put.ActAsRun(factory.Services, runId);
+        var putAnswer = JsonDocument.Parse(await (await client.SendAsync(put, ct)).Content.ReadAsStringAsync(ct)).RootElement;
+        Assert.Equal(200_000, putAnswer.GetProperty("length").GetInt32());
+        Assert.False(putAnswer.TryGetProperty("value", out _));
 
         var get = new HttpRequestMessage(HttpMethod.Get, "/api/v1/agent/variables");
         get.ActAsRun(factory.Services, runId);

@@ -224,13 +224,19 @@ public sealed class AINodeExecutor : INodeExecutor
 
             // A resume whose session the CLI no longer has fails at startup. Run the node
             // from the beginning instead, once, and say so in the run's events.
-            if (!result.Success && !result.NoRetry && isSteering && AiFailureClassifier.IsSessionNotFound(result.Error))
+            if (!result.Success && isSteering && AiFailureClassifier.IsSessionNotFound(result.Error))
             {
                 fellBackReason = AiFailureClassifier.FirstLine(result.Error, 200) is { Length: > 0 } why ? why : "session not found";
                 var fresh = rendering is null
                     ? cfg.Prompt ?? string.Empty
                     : await rendering.RenderAsync(cfg.Prompt ?? string.Empty, ctx.Run.Id, wi, ctx.Run.PreviousNodeOutput);
-                result = await adapter.ExecuteAsync(agentCtx with { Prompt = WithPermissions(fresh), SessionId = null, IncomingSessionId = null });
+                result = await adapter.ExecuteAsync(agentCtx with
+                {
+                    Prompt = WithPermissions(fresh),
+                    SessionId = null,
+                    IncomingSessionId = null,
+                    PromptVariables = await PromptVariableSizesAsync(sp, ctx.Run.Id, cfg.Prompt),
+                });
             }
         }
         catch (Exception ex)

@@ -482,6 +482,32 @@ public class LoopRunVariableStoreTests
     }
 
     [Fact]
+    public async Task An_append_to_an_empty_variable_adds_no_leading_newline()
+    {
+        using var db = new TestDb();
+        var run = await SeedRunAsync(db);
+        await new LoopRunStore(db.Fresh()).SetVariableAsync(run.Id, "problems", "");
+
+        var length = await new LoopRunStore(db.Fresh()).AppendVariableAsync(run.Id, "problems", "first");
+
+        Assert.Equal("first", Assert.Single(await new LoopRunStore(db.Fresh()).GetVariablesAsync(run.Id)).Value);
+        Assert.Equal(5, length);
+    }
+
+    [Fact]
+    public async Task An_append_reports_the_effect_appended_and_a_create_by_append_reports_created()
+    {
+        using var db = new TestDb();
+        var run = await SeedRunAsync(db);
+
+        var effects = await new LoopRunStore(db.Fresh()).SetVariablesAsync(run.Id, [new VariableAssignment("p", "a", Append: true)]);
+        var again = await new LoopRunStore(db.Fresh()).SetVariablesAsync(run.Id, [new VariableAssignment("p", "b", Append: true)]);
+
+        Assert.Equal(VariableWriteEffect.Created, effects[0]);
+        Assert.Equal(VariableWriteEffect.Appended, again[0]);
+    }
+
+    [Fact]
     public async Task An_append_stores_only_the_added_text_in_the_history_and_marks_it()
     {
         using var db = new TestDb();

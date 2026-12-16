@@ -41,7 +41,7 @@ public sealed class SetVariableNodeExecutor : INodeExecutor
             var value = a.Value ?? string.Empty;
             if (rendering is not null)
                 value = await rendering.RenderAsync(value, ctx.Run.Id, wi, input);
-            assignments.Add(new VariableAssignment(a.Name ?? string.Empty, value, Append: string.Equals(a.Mode, AppendMode, StringComparison.OrdinalIgnoreCase)));
+            assignments.Add(new VariableAssignment(a.Name ?? string.Empty, value, Append: a.Mode == AppendMode));
         }
 
         yield return new NodeOutcome.VariablesAssigned(assignments);

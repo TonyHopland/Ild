@@ -41,13 +41,10 @@ public enum FailureKind
 /// outcome of an inner unit of work (e.g. an LLM call, a process). Executors
 /// translate this into the higher-level <see cref="NodeOutcome"/>.
 /// </summary>
-public sealed record NodeExecutionResult(bool Success, string? Output = null, string? Error = null, string? ResolvedPrompt = null, string? SessionId = null, string? IncomingSessionId = null, ILD.Data.DTOs.TokenUsage? Usage = null, FailureKind Failure = FailureKind.Unknown, RunTermination? Termination = null, bool NoRetry = false)
+public sealed record NodeExecutionResult(bool Success, string? Output = null, string? Error = null, string? ResolvedPrompt = null, string? SessionId = null, string? IncomingSessionId = null, ILD.Data.DTOs.TokenUsage? Usage = null, FailureKind Failure = FailureKind.Unknown, RunTermination? Termination = null)
 {
     public static NodeExecutionResult Ok(string? output = null, string? resolvedPrompt = null, string? sessionId = null, string? incomingSessionId = null, ILD.Data.DTOs.TokenUsage? usage = null) => new(true, output, null, resolvedPrompt, sessionId, incomingSessionId, usage);
     public static NodeExecutionResult Fail(string error, string? output = null, FailureKind failure = FailureKind.Unknown) => new(false, output, error, Failure: failure);
-
-    /// <summary>A failure that running the same call again cannot change: nothing was started, and no fallback may try again.</summary>
-    public static NodeExecutionResult FailWithoutRetry(string error) => new(false, null, error, Failure: FailureKind.Failed, NoRetry: true);
 }
 
 /// <summary>

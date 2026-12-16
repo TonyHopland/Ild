@@ -276,6 +276,8 @@ public class LoopRunStore : ILoopRunStore
 
     private const string AppendSeparator = "\n";
 
+    private static string Joined(string held, string added) => held.Length == 0 ? added : held + AppendSeparator + added;
+
     public async Task<VariableWriteEffect> SetVariableAsync(Guid runId, string name, string value)
         => (await SetVariablesAsync(runId, [new VariableAssignment(name, value)]))[0];
 
@@ -316,7 +318,7 @@ public class LoopRunStore : ILoopRunStore
                     {
                         appended = assignment.Append;
                         (storedName, previousValue) = (pending.Name, appended ? null : pending.Value);
-                        pending.Value = appended ? pending.Value + AppendSeparator + value : value;
+                        pending.Value = appended ? Joined(pending.Value, value) : value;
                         length = pending.Value.Length;
                     }
                     else
@@ -340,7 +342,7 @@ public class LoopRunStore : ILoopRunStore
                                 ? await _db.LoopRunVariables
                                     .Where(v => v.LoopRunId == runId && v.Name == existing.Name)
                                     .ExecuteUpdateAsync(s => s
-                                        .SetProperty(v => v.Value, v => v.Value + AppendSeparator + value)
+                                        .SetProperty(v => v.Value, v => v.Value == "" ? value : v.Value + AppendSeparator + value)
                                         .SetProperty(v => v.UpdatedAt, DateTime.UtcNow)) == 1
                                 : await _db.LoopRunVariables
                                     .Where(v => v.LoopRunId == runId && v.Name == existing.Name && v.Value == existing.Value)
@@ -376,7 +378,8 @@ public class LoopRunStore : ILoopRunStore
                     _db.LoopRunVariableWrites.Add(write);
                     added.Add(write);
                     effects.Add((storedName is null ? VariableWriteEffect.Created
-                        : appended || previousValue != value ? VariableWriteEffect.Changed
+                        : appended ? VariableWriteEffect.Appended
+                        : previousValue != value ? VariableWriteEffect.Changed
                         : VariableWriteEffect.Unchanged, length));
                 }
 
@@ -441,7 +444,7 @@ public class LoopRunStore : ILoopRunStore
                 var (last, lastIndex) = turn.Last();
                 var turnWrites = turn.Select(x => x.w).ToList();
                 var appendedOnly = turnWrites.All(w => w.IsAppend);
-                var value = turnWrites.Aggregate((string?)null, (held, w) => w.IsAppend && held is not null ? held + AppendSeparator + w.Value : w.Value);
+                var value = turnWrites.Aggregate((string?)null, (held, w) => w.IsAppend && held is not null ? Joined(held, w.Value) : w.Value);
                 if (!turnWrites.Any(w => w.IsAppend) && first.PreviousValue is not null && last.Value == first.PreviousValue)
                     continue;
                 changes.Add(new TurnVariableChange(

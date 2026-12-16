@@ -41,7 +41,7 @@ public class LoopRunVariableWrite
 
     /// <summary>
     /// The value this write replaced, or null when the write created the
-    /// variable. Captured at the write rather than read off the previous history
+    /// variable or added to it (<see cref="IsAppend"/>). Captured at the write rather than read off the previous history
     /// row, which does not exist for a variable set before history was kept.
     /// </summary>
     public string? PreviousValue { get; set; }

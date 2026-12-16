@@ -120,6 +120,14 @@ public sealed class PRNodeExecutor : INodeExecutor
             && found.Branch == branch && found.Target == target
                 ? found
                 : null;
+
+        // What a person approved before the provider's maximum was known may be too long for it: it is not reused, so the step asks again
+        // with the description as it renders now, which the person can have shortened.
+        var maxDescription = string.IsNullOrEmpty(ctx.Run.PrUrl)
+            ? await sp.GetRequiredService<IRemoteProvider>().MaxPullRequestDescriptionLengthAsync(repo.CloneUrl)
+            : null;
+        if (approved is not null && maxDescription is { } approvedMax && approved.Body.Length > approvedMax)
+            approved = null;
         var title = approved?.Title ?? wi.Title;
 
         // The description is rendered ahead of the push so that a person asked
@@ -139,12 +147,10 @@ public sealed class PRNodeExecutor : INodeExecutor
             yield break;
         }
 
-        if (string.IsNullOrEmpty(ctx.Run.PrUrl)
-            && await sp.GetRequiredService<IRemoteProvider>().MaxPullRequestDescriptionLengthAsync(repo.CloneUrl) is { } maxDescription
-            && body.Length > maxDescription)
+        if (maxDescription is { } max && body.Length > max)
         {
             yield return new NodeOutcome.Fail(EdgeType.OnFailure,
-                $"The pull request description is {body.Length:N0} characters; the provider accepts at most {maxDescription:N0}. Shorten the text and retry. Nothing was pushed.");
+                $"The pull request description is {body.Length:N0} characters; the provider accepts at most {max:N0}. Shorten the text and retry. Nothing was pushed.");
             yield break;
         }
 

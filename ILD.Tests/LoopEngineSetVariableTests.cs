@@ -245,6 +245,24 @@ public class LoopEngineSetVariableTests
     }
 
     [Fact]
+    public async Task An_append_assignment_adds_a_line_and_the_log_says_it_was_added()
+    {
+        using var h = Harness();
+        Graph(h, """{"assignments":[{"name":"problems","value":"second","mode":"append"},{"name":"fresh","value":"one","mode":"append"}]}""",
+            NodeType.Prompt, """{"prompt":"after"}""");
+        var store = h.Services.GetRequiredService<ILoopRunStore>();
+        await store.SetVariableAsync(h.RunId, "problems", "first");
+
+        await h.RunAsync();
+
+        Assert.Equal(
+            new[] { ("fresh", "one"), ("problems", "first\nsecond") },
+            (await store.GetVariablesAsync(h.RunId)).Select(v => (v.Name, v.Value)));
+        Assert.Equal(new[] { "problems (added)", "fresh (new)" },
+            h.ReloadEvents().Where(e => e.EventType == EventType.VariableSet).Select(e => e.Data));
+    }
+
+    [Fact]
     public async Task A_write_whose_history_cannot_be_kept_fails_the_node_without_leaving_it_to_a_later_save()
     {
         using var h = Harness();

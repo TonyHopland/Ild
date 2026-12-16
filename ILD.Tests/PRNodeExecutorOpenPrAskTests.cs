@@ -256,6 +256,21 @@ public class PRNodeExecutorOpenPrAskTests : IDisposable
     }
 
     [Fact]
+    public async Task An_approved_description_over_the_providers_maximum_is_not_reused_and_the_person_is_asked_again()
+    {
+        var b = Approved("Edited title", new string('d', 5000));
+        b.Remote.Setup(r => r.MaxPullRequestDescriptionLengthAsync(It.IsAny<string>())).ReturnsAsync(4000);
+        var requests = Mock.Get(b.Requests!);
+        requests.Setup(r => r.CreateAsync(It.IsAny<NewRequest>(), It.IsAny<CancellationToken>())).ReturnsAsync(new RequestCreateResult(new Request()));
+
+        var outcomes = await b.RunAsync();
+
+        VerifyNothingLeft(b);
+        Assert.Equal(HumanFeedbackReasons.OpenPrAwaitingApproval, outcomes.OfType<NodeOutcome.WaitingAction>().Single().Reason);
+        requests.Verify(r => r.CreateAsync(It.Is<NewRequest>(n => n.Kind == RequestKinds.OpenPr), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
     public async Task A_yes_with_no_approval_behind_it_asks_again_on_the_same_visit_instead_of_sending_unapproved_text()
     {
         var b = Builder(RemoteWorkItemPermissionState.Ask);
