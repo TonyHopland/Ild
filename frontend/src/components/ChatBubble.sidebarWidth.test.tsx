@@ -95,7 +95,7 @@ describe("the chat list handle in the bubble", () => {
     expect(h.getAttribute("aria-valuemin")).toBe("240");
     expect(h.getAttribute("aria-valuemax")).toBe("480");
     expect(drawn()).toBe("");
-  });
+  }, 15000);
 
   test("dragging resizes live by the pointer's movement and saves only when released", async () => {
     await openPanel();

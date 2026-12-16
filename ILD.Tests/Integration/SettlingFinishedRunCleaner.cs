@@ -32,8 +32,12 @@ internal sealed class SettlingFinishedRunCleaner(IFinishedRunCleaner inner) : IF
 
     /// <summary>
     /// Completes once the cleaner's first call for <paramref name="runId"/> has finished: for a run no drive had touched before
-    /// it was resumed, the end of the drive the resume launched. Throws when that does not happen in time.
+    /// it was resumed, the end of the drive the resume launched, and then every change the drive queued has been handed to the
+    /// change feed, which reads the database on the same connection after the drive. Throws when that does not happen in time.
     /// </summary>
-    public static Task WaitUntilSettledAsync(IServiceProvider services, Guid runId)
-        => ((SettlingFinishedRunCleaner)services.GetRequiredService<IFinishedRunCleaner>()).Cleaned(runId).Task.WaitAsync(TimeSpan.FromSeconds(10));
+    public static async Task WaitUntilSettledAsync(IServiceProvider services, Guid runId)
+    {
+        await ((SettlingFinishedRunCleaner)services.GetRequiredService<IFinishedRunCleaner>()).Cleaned(runId).Task.WaitAsync(TimeSpan.FromSeconds(10));
+        await ((LoopEngine)services.GetRequiredService<ILoopEngine>()).FlushPublishedChangesAsync().WaitAsync(TimeSpan.FromSeconds(10));
+    }
 }
