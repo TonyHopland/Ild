@@ -1,4 +1,5 @@
 import { useCallback, useContext, useState } from "react";
+import { createPortal } from "react-dom";
 import {
   BaseEdge,
   EdgeLabelRenderer,
@@ -9,6 +10,7 @@ import {
 } from "@xyflow/react";
 import { parallelEdgeRoute, parallelLabelOffset } from "../utils/edgeUtils";
 import { LoopEdgeInteractionContext } from "./loopEdgeInteraction";
+import { useEdgeRole, useHighlightOverlay, useLoopHighlightStore } from "./loopHighlight";
 
 // Mirrors the rounded orthogonal routing the editor used before parallel edges
 // existed, so a lone edge between two nodes looks exactly as it always has.
@@ -36,6 +38,9 @@ export default function LoopEdgeComponent({
   label,
 }: EdgeProps) {
   const selectEdge = useContext(LoopEdgeInteractionContext);
+  const highlight = useLoopHighlightStore();
+  const role = useEdgeRole(id);
+  const overlay = useHighlightOverlay();
   const { getEdge } = useReactFlow();
   // Highlight the edge under the cursor — a thicker, more vibrant line makes it
   // obvious which two nodes the hovered connection joins, even where several
@@ -88,12 +93,30 @@ export default function LoopEdgeComponent({
   const hoverStyle = hovered ? { strokeWidth: 3, filter: "brightness(1.4)" } : undefined;
 
   return (
-    <g onMouseEnter={() => setHovered(true)} onMouseLeave={() => setHovered(false)}>
+    <g
+      className="loop-edge"
+      data-hl={role === "none" ? undefined : role}
+      onMouseEnter={() => {
+        setHovered(true);
+        highlight.setHoverEdge(id);
+      }}
+      onMouseLeave={() => {
+        setHovered(false);
+        highlight.setHoverEdge(null);
+      }}
+    >
       <BaseEdge id={id} path={edgePath} markerEnd={markerEnd} style={{ ...style, ...hoverStyle }} />
+      {(role === "out" || role === "in") &&
+        overlay &&
+        createPortal(
+          <HighlightedLine id={id} path={edgePath} role={role} style={style} />,
+          overlay,
+        )}
       {label && (
         <EdgeLabelRenderer>
           <div
             className="nodrag nopan loop-edge-label"
+            data-hl={role === "none" ? undefined : role}
             role="button"
             tabIndex={0}
             onClick={onLabelClick}
@@ -116,6 +139,54 @@ export default function LoopEdgeComponent({
           </div>
         </EdgeLabelRenderer>
       )}
+    </g>
+  );
+}
+
+/**
+ * The line drawn again on the highlight layer above the others. A line leaving the node is solid,
+ * one entering it is dashed, and both end in an arrowhead, so direction does not rest on colour.
+ */
+function HighlightedLine({
+  id,
+  path,
+  role,
+  style,
+}: {
+  id: string;
+  path: string;
+  role: "out" | "in";
+  style: EdgeProps["style"];
+}) {
+  const markerId = `loop-highlight-arrow-${id}`;
+  const colour = style?.stroke ?? "currentColor";
+  return (
+    <g className="loop-edge-highlight" data-direction={role}>
+      <defs>
+        <marker
+          id={markerId}
+          viewBox="0 0 10 10"
+          refX="8"
+          refY="5"
+          markerWidth="5"
+          markerHeight="5"
+          orient="auto"
+        >
+          <path d="M0,0 L10,5 L0,10 z" fill={colour} />
+        </marker>
+      </defs>
+      <path
+        d={path}
+        fill="none"
+        markerEnd={`url(#${markerId})`}
+        style={{
+          ...style,
+          strokeWidth: 3,
+          strokeDasharray: role === "in" ? "2 5" : "none",
+          strokeLinecap: role === "in" ? "round" : "butt",
+          animation: "none",
+        }}
+      />
     </g>
   );
 }

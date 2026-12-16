@@ -19,6 +19,7 @@ import { useIsMobile } from "../../hooks/useIsMobile";
 import LoopNodeComponent from "../../components/LoopNodeComponent";
 import LoopEdgeComponent from "../../components/LoopEdgeComponent";
 import { LoopEdgeInteractionContext } from "../../components/loopEdgeInteraction";
+import { LoopHighlightLayer, LoopHighlightProvider } from "../../components/LoopHighlightLayer";
 import ConfirmModal from "../../components/ConfirmModal";
 import ErrorBanner from "../../components/ErrorBanner";
 import { loopTemplateService, aiProviderService, globalVariableService } from "../../services/auth";
@@ -1315,161 +1316,164 @@ export default function LoopEditor() {
           >
             {selectedTemplate || isNewTemplate ? (
               <LoopEdgeInteractionContext.Provider value={selectEdge}>
-                <ReactFlow
-                  key={canvasKey}
-                  nodes={nodes}
-                  edges={edges}
-                  onNodesChange={onNodesChange}
-                  onEdgesChange={onEdgesChangeCustom}
-                  nodeTypes={nodeTypes}
-                  edgeTypes={edgeTypes}
-                  onInit={onInit}
-                  onNodeClick={onNodeClick}
-                  onConnect={onConnect}
-                  onEdgeClick={onEdgeClick}
-                  fitView
-                  nodesDraggable={!isPhone}
-                  nodesConnectable={!isPhone}
-                  panOnDrag={true}
-                  zoomOnScroll={true}
-                  elementsSelectable={true}
-                >
-                  <Background />
-                  <Controls />
+                <LoopHighlightProvider>
+                  <ReactFlow
+                    key={canvasKey}
+                    nodes={nodes}
+                    edges={edges}
+                    onNodesChange={onNodesChange}
+                    onEdgesChange={onEdgesChangeCustom}
+                    nodeTypes={nodeTypes}
+                    edgeTypes={edgeTypes}
+                    onInit={onInit}
+                    onNodeClick={onNodeClick}
+                    onConnect={onConnect}
+                    onEdgeClick={onEdgeClick}
+                    fitView
+                    nodesDraggable={!isPhone}
+                    nodesConnectable={!isPhone}
+                    panOnDrag={true}
+                    zoomOnScroll={true}
+                    elementsSelectable={true}
+                  >
+                    <Background />
+                    <Controls />
+                    <LoopHighlightLayer />
 
-                  <Panel position="top-right" className="loop-canvas-info">
-                    <span>{selectedTemplateName}</span>
-                    <span>v{selectedTemplate?.version ?? "new"}</span>
-                  </Panel>
-
-                  {validationErrors.length > 0 && (
-                    <Panel position="top-center" className="validation-errors-panel">
-                      <div className="validation-errors-header">Validation Errors</div>
-                      {validationErrors.map((error, index) => (
-                        <div key={index} className="validation-error-badge">
-                          {error}
-                        </div>
-                      ))}
+                    <Panel position="top-right" className="loop-canvas-info">
+                      <span>{selectedTemplateName}</span>
+                      <span>v{selectedTemplate?.version ?? "new"}</span>
                     </Panel>
-                  )}
 
-                  {showNodeSettingsModal && selectedNode && (
-                    <NodeSettingsModal
-                      selectedNode={selectedNode}
-                      labelError={labelError}
-                      nodeLabel={nodeLabel}
-                      cmdCommand={cmdCommand}
-                      aiPrompt={aiPrompt}
-                      aiProviderTag={aiProviderTag}
-                      aiTools={aiTools}
-                      aiMatchRules={aiMatchRules}
-                      outputRows={outputRows}
-                      fixedOutputs={fixedNamedOutputs(
-                        (selectedNode.data as { type: NodeType }).type,
-                        fixedOutputs,
-                      )}
-                      wiredOutputs={wiredOutputsOf(selectedNode.id, edges, nodes)}
-                      wiredSuccessFailure={wiredSuccessFailureOf(selectedNode.id, edges)}
-                      successFailureOutputs={successFailureOutputs(
-                        (selectedNode.data as { type: NodeType }).type,
-                        (selectedNode.data as { config?: Record<string, unknown> }).config,
-                        fixedOutputs,
-                      )}
-                      isOutputVisible={(name) =>
-                        outputChoices.get(name)?.visible ??
-                        outputVisibilityOf(
+                    {validationErrors.length > 0 && (
+                      <Panel position="top-center" className="validation-errors-panel">
+                        <div className="validation-errors-header">Validation Errors</div>
+                        {validationErrors.map((error, index) => (
+                          <div key={index} className="validation-error-badge">
+                            {error}
+                          </div>
+                        ))}
+                      </Panel>
+                    )}
+
+                    {showNodeSettingsModal && selectedNode && (
+                      <NodeSettingsModal
+                        selectedNode={selectedNode}
+                        labelError={labelError}
+                        nodeLabel={nodeLabel}
+                        cmdCommand={cmdCommand}
+                        aiPrompt={aiPrompt}
+                        aiProviderTag={aiProviderTag}
+                        aiTools={aiTools}
+                        aiMatchRules={aiMatchRules}
+                        outputRows={outputRows}
+                        fixedOutputs={fixedNamedOutputs(
+                          (selectedNode.data as { type: NodeType }).type,
+                          fixedOutputs,
+                        )}
+                        wiredOutputs={wiredOutputsOf(selectedNode.id, edges, nodes)}
+                        wiredSuccessFailure={wiredSuccessFailureOf(selectedNode.id, edges)}
+                        successFailureOutputs={successFailureOutputs(
                           (selectedNode.data as { type: NodeType }).type,
                           (selectedNode.data as { config?: Record<string, unknown> }).config,
                           fixedOutputs,
-                        )(name)
-                      }
-                      isOutputConfirmed={(name) =>
-                        outputChoices.get(name)?.confirm ??
-                        outputConfirmationOf(
-                          (selectedNode.data as { config?: Record<string, unknown> }).config,
-                        )(name)
-                      }
-                      isOutputDefault={(name) =>
-                        outputChoices.get(name)?.default ??
-                        outputDefaultOf(
-                          (selectedNode.data as { config?: Record<string, unknown> }).config,
-                        )(name)
-                      }
-                      outputColor={(name) => {
-                        // null is a chosen default, so it must not fall through to the config.
-                        const chosen = outputChoices.get(name)?.color;
-                        return chosen !== undefined
-                          ? chosen
-                          : outputColorOf(
-                              (selectedNode.data as { config?: Record<string, unknown> }).config,
-                            )(name);
-                      }}
-                      aiUseSession={aiUseSession}
-                      aiSessionPlaceholder={aiSessionPlaceholder}
-                      aiForkFromPlaceholder={aiForkFromPlaceholder}
-                      startCreateWorktree={startCreateWorktree}
-                      startRunInstall={startRunInstall}
-                      humanInputLabel={humanInputLabel}
-                      humanPrompt={humanPrompt}
-                      promptNodePrompt={promptNodePrompt}
-                      prDescriptionTemplate={prDescriptionTemplate}
-                      conditionCases={conditionCases}
-                      conditionDefaultEdge={conditionDefaultEdge}
-                      conditionOutput={conditionOutput}
-                      assignments={assignments}
-                      checkNames={checkNames}
-                      aiProviders={aiProviders}
-                      availableAiTools={availableAiTools}
-                      globalNames={globalNames}
-                      sessionPlaceholderUsages={sessionPlaceholderUsages}
-                      selectedPlaceholderUsage={selectedPlaceholderUsage}
-                      onClose={handleCancelNodeSettings}
-                      onDeleteNode={deleteSelectedNode}
-                      onSave={handleSaveNodeSettings}
-                      onValidateLabel={validateLabel}
-                      onNodeLabelChange={setNodeLabel}
-                      onCmdCommandChange={setCmdCommand}
-                      onAiPromptChange={setAiPrompt}
-                      onAiProviderTagChange={draft.changeAiProviderTag}
-                      onAiToolsChange={setAiTools}
-                      onAiMatchRulesChange={setAiMatchRules}
-                      onOutputRowsChange={setOutputRows}
-                      onOutputChoiceChange={draft.changeOutputChoice}
-                      onAiUseSessionChange={setAiUseSession}
-                      onAiSessionPlaceholderChange={setAiSessionPlaceholder}
-                      onAiForkFromPlaceholderChange={setAiForkFromPlaceholder}
-                      onStartCreateWorktreeChange={setStartCreateWorktree}
-                      onStartRunInstallChange={setStartRunInstall}
-                      onHumanInputLabelChange={setHumanInputLabel}
-                      onHumanPromptChange={setHumanPrompt}
-                      onPromptNodePromptChange={setPromptNodePrompt}
-                      onPrDescriptionTemplateChange={setPrDescriptionTemplate}
-                      onConditionCasesChange={setConditionCases}
-                      onConditionDefaultEdgeChange={setConditionDefaultEdge}
-                      onConditionOutputChange={setConditionOutput}
-                      onAssignmentsChange={setAssignments}
-                      onCheckNamesChange={setCheckNames}
-                    />
-                  )}
-
-                  <EdgePanels
-                    pendingConnection={pendingConnection !== null}
-                    edgeType={edgeType}
-                    edgeName={edgeName}
-                    outputOptions={namedOutputNames(
-                      nodes.find((node) => node.id === pendingConnection?.source),
-                      fixedOutputs,
+                        )}
+                        isOutputVisible={(name) =>
+                          outputChoices.get(name)?.visible ??
+                          outputVisibilityOf(
+                            (selectedNode.data as { type: NodeType }).type,
+                            (selectedNode.data as { config?: Record<string, unknown> }).config,
+                            fixedOutputs,
+                          )(name)
+                        }
+                        isOutputConfirmed={(name) =>
+                          outputChoices.get(name)?.confirm ??
+                          outputConfirmationOf(
+                            (selectedNode.data as { config?: Record<string, unknown> }).config,
+                          )(name)
+                        }
+                        isOutputDefault={(name) =>
+                          outputChoices.get(name)?.default ??
+                          outputDefaultOf(
+                            (selectedNode.data as { config?: Record<string, unknown> }).config,
+                          )(name)
+                        }
+                        outputColor={(name) => {
+                          // null is a chosen default, so it must not fall through to the config.
+                          const chosen = outputChoices.get(name)?.color;
+                          return chosen !== undefined
+                            ? chosen
+                            : outputColorOf(
+                                (selectedNode.data as { config?: Record<string, unknown> }).config,
+                              )(name);
+                        }}
+                        aiUseSession={aiUseSession}
+                        aiSessionPlaceholder={aiSessionPlaceholder}
+                        aiForkFromPlaceholder={aiForkFromPlaceholder}
+                        startCreateWorktree={startCreateWorktree}
+                        startRunInstall={startRunInstall}
+                        humanInputLabel={humanInputLabel}
+                        humanPrompt={humanPrompt}
+                        promptNodePrompt={promptNodePrompt}
+                        prDescriptionTemplate={prDescriptionTemplate}
+                        conditionCases={conditionCases}
+                        conditionDefaultEdge={conditionDefaultEdge}
+                        conditionOutput={conditionOutput}
+                        assignments={assignments}
+                        checkNames={checkNames}
+                        aiProviders={aiProviders}
+                        availableAiTools={availableAiTools}
+                        globalNames={globalNames}
+                        sessionPlaceholderUsages={sessionPlaceholderUsages}
+                        selectedPlaceholderUsage={selectedPlaceholderUsage}
+                        onClose={handleCancelNodeSettings}
+                        onDeleteNode={deleteSelectedNode}
+                        onSave={handleSaveNodeSettings}
+                        onValidateLabel={validateLabel}
+                        onNodeLabelChange={setNodeLabel}
+                        onCmdCommandChange={setCmdCommand}
+                        onAiPromptChange={setAiPrompt}
+                        onAiProviderTagChange={draft.changeAiProviderTag}
+                        onAiToolsChange={setAiTools}
+                        onAiMatchRulesChange={setAiMatchRules}
+                        onOutputRowsChange={setOutputRows}
+                        onOutputChoiceChange={draft.changeOutputChoice}
+                        onAiUseSessionChange={setAiUseSession}
+                        onAiSessionPlaceholderChange={setAiSessionPlaceholder}
+                        onAiForkFromPlaceholderChange={setAiForkFromPlaceholder}
+                        onStartCreateWorktreeChange={setStartCreateWorktree}
+                        onStartRunInstallChange={setStartRunInstall}
+                        onHumanInputLabelChange={setHumanInputLabel}
+                        onHumanPromptChange={setHumanPrompt}
+                        onPromptNodePromptChange={setPromptNodePrompt}
+                        onPrDescriptionTemplateChange={setPrDescriptionTemplate}
+                        onConditionCasesChange={setConditionCases}
+                        onConditionDefaultEdgeChange={setConditionDefaultEdge}
+                        onConditionOutputChange={setConditionOutput}
+                        onAssignmentsChange={setAssignments}
+                        onCheckNamesChange={setCheckNames}
+                      />
                     )}
-                    edgeError={edgeError}
-                    showEdgeDeletePanel={showEdgeDeletePanel}
-                    selectedEdge={selectedEdge}
-                    nodes={nodes}
-                    onEdgeNameChange={setEdgeName}
-                    onConfirmEdge={confirmEdge}
-                    onCancelEdge={cancelEdge}
-                    onDeleteEdge={deleteSelectedEdge}
-                  />
-                </ReactFlow>
+
+                    <EdgePanels
+                      pendingConnection={pendingConnection !== null}
+                      edgeType={edgeType}
+                      edgeName={edgeName}
+                      outputOptions={namedOutputNames(
+                        nodes.find((node) => node.id === pendingConnection?.source),
+                        fixedOutputs,
+                      )}
+                      edgeError={edgeError}
+                      showEdgeDeletePanel={showEdgeDeletePanel}
+                      selectedEdge={selectedEdge}
+                      nodes={nodes}
+                      onEdgeNameChange={setEdgeName}
+                      onConfirmEdge={confirmEdge}
+                      onCancelEdge={cancelEdge}
+                      onDeleteEdge={deleteSelectedEdge}
+                    />
+                  </ReactFlow>
+                </LoopHighlightProvider>
               </LoopEdgeInteractionContext.Provider>
             ) : (
               <div className="loop-canvas-empty">Select a template to view its graph</div>
