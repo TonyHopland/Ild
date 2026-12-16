@@ -138,10 +138,9 @@ internal sealed class ScriptedAdapter(IServiceScopeFactory scopes, CountingGatew
             return Task.FromResult(Launch());
         }
 
-        private AgentLaunch Launch(params string[] arguments)
+        private AgentLaunch Launch()
         {
             var psi = new ProcessStartInfo(BinaryPath) { WorkingDirectory = worktreePath };
-            foreach (var argument in arguments) psi.ArgumentList.Add(argument);
             return new AgentLaunch(psi, new Dictionary<string, string?> { ["FROM_TURN"] = "1" });
         }
 
