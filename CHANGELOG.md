@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.31.0] - 2026-12-16
+
 ### Added
 
 - **Hovering or selecting a node in the loop editor highlights the lines that enter and leave it and the nodes at their other ends, and dims the rest.**
