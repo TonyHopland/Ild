@@ -39,6 +39,12 @@ public sealed record AgentAdapterTraits
     /// </summary>
     public required bool SupportsSessionResume { get; init; }
 
+    /// <summary>
+    /// Whether the CLI is given the whole prompt as one command-line argument, which the operating system caps
+    /// (<see cref="AgentPromptLimit.MaxArgumentBytes"/>). False where the prompt goes in over standard input.
+    /// </summary>
+    public bool PromptAsArgument { get; init; }
+
     /// <summary>What the "Extra CLI arguments" value may not contain for this type.</summary>
     public required ExtraCliArgsRules ExtraCliArgs { get; init; }
 

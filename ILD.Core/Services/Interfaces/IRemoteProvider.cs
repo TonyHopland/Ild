@@ -34,6 +34,9 @@ public sealed class RemoteMergeRefusedException(string reason) : Exception(reaso
 
 public interface IRemoteProvider
 {
+    /// <summary>The most characters the provider of <paramref name="repoUrl"/> accepts in a pull request description, or null where it has no known maximum.</summary>
+    Task<int?> MaxPullRequestDescriptionLengthAsync(string repoUrl) => Task.FromResult<int?>(null);
+
     Task<RemotePrResult> CreatePullRequestAsync(string repoUrl, string sourceBranch, string targetBranch, string title, string body);
     /// <summary>
     /// The open pull request whose head is <paramref name="sourceBranch"/>, or

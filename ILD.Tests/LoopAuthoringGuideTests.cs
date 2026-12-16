@@ -43,8 +43,9 @@ public class LoopAuthoringGuideTests
         var line = Line("- SetVariable:");
 
         Assert.Contains("config.assignments", line);
+        Assert.Contains("\"mode\"", line);
+        Assert.Contains("append", line);
         Assert.Contains("before", line);
-        Assert.Contains("8192", line);
         Assert.Contains("input", line);
         Assert.Contains("OnSuccess", line);
     }
@@ -56,6 +57,7 @@ public class LoopAuthoringGuideTests
 
         Assert.Contains("Set Variable node", line);
         Assert.Contains("set_loop_variable", line);
+        Assert.Contains("append_loop_variable", line);
         Assert.DoesNotContain("an AI node writes", line);
     }
 

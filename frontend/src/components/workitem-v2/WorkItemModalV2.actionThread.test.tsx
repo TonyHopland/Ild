@@ -884,6 +884,44 @@ describe("variables a turn set", () => {
     expect(within(first).getByText("changed again later")).toBeTruthy();
     expect(within(first).queryByText("for review")).toBeNull();
   });
+
+  test("an append is labelled added and says the value is only what that turn added", async () => {
+    const appended: TurnVariableChange[] = [
+      { ...writes[1], name: "problems", value: "slow test", change: "changed", appended: true },
+    ];
+    mockServices(run, appended, turns);
+    const panel = await openActionTab(makeWorkItem());
+    const first = row(await within(panel).findByText("first turn"));
+    await waitFor(() =>
+      expect(within(first).getByRole("button", { name: /problems/ })).toBeTruthy(),
+    );
+    expect(within(first).getByRole("button", { name: /problems/ }).textContent).toContain("added");
+
+    await act(async () => {
+      fireEvent.click(within(first).getByRole("button", { name: /problems/ }));
+    });
+
+    expect(within(first).getByText("only the text this step added")).toBeTruthy();
+  });
+
+  test("a value of several hundred kilobytes shows its start with a way to see all of it", async () => {
+    const big = "x".repeat(300_000);
+    mockServices(run, [{ ...writes[1], name: "log", value: big }], turns);
+    const panel = await openActionTab(makeWorkItem());
+    const first = row(await within(panel).findByText("first turn"));
+    await waitFor(() => expect(within(first).getByRole("button", { name: /log/ })).toBeTruthy());
+    await act(async () => {
+      fireEvent.click(within(first).getByRole("button", { name: /log/ }));
+    });
+
+    expect(first.querySelector(".wiv2-turn-var pre")!.textContent!.length).toBeLessThanOrEqual(
+      4000,
+    );
+    await act(async () => {
+      fireEvent.click(within(first).getByRole("button", { name: "Show all (300,000 characters)" }));
+    });
+    expect(first.querySelector(".wiv2-turn-var pre")!.textContent).toBe(big);
+  });
 });
 
 describe("PR details", () => {

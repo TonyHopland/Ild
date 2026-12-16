@@ -166,6 +166,13 @@ public interface ILoopRunStore
     Task<VariableWriteEffect> SetVariableAsync(Guid runId, string name, string value);
 
     /// <summary>
+    /// Adds <paramref name="text"/> on a new line after what the variable holds, or creates the variable holding it. The addition is
+    /// one statement in the database, so appends made at the same moment all end up in the value. The history keeps only the added
+    /// text, marked as an append. Returns the variable's length in characters afterwards.
+    /// </summary>
+    Task<int> AppendVariableAsync(Guid runId, string name, string text);
+
+    /// <summary>
     /// <see cref="SetVariableAsync"/> for several variables at once, in order and
     /// in one transaction: either every variable and its history row is written,
     /// or, when any write fails, none is. A name matches an existing variable

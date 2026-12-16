@@ -139,6 +139,9 @@ public abstract class CliAgentAdapterBase : IAgentAdapter
             return NodeExecutionResult.Fail(
                 $"[{CliName}-error] the {Traits.DisplayName} CLI cannot run without its tools, so it cannot take a call that must have none.");
 
+        if (Traits.PromptAsArgument && AgentPromptLimit.TooLargeMessage(CliName, ctx.Prompt, ctx.PromptVariables) is { } tooLarge)
+            return NodeExecutionResult.Fail(tooLarge, failure: FailureKind.Failed);
+
         CliAgentTurn? turn = null;
         var gateway = new Lazy<ModelGatewayLease?>(() => OpenGateway(ctx));
         try

@@ -287,6 +287,7 @@ public sealed class CodexAdapter : CliAgentAdapterBase
         EmptyToolSelectionMeansNone = true,
         SupportsNoTools = false,
         SupportsSessionResume = true,
+        PromptAsArgument = true,
         ExtraCliArgs = new()
         {
             ReservedFlags = ReservedCliFlags,

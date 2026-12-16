@@ -11,4 +11,7 @@ public enum VariableWriteEffect
 
     /// <summary>The write stored the value the variable already had.</summary>
     Unchanged,
+
+    /// <summary>The write added text after the value the variable held.</summary>
+    Appended,
 }

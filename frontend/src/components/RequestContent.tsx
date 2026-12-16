@@ -8,6 +8,7 @@ import { outputLabel } from "./feedbackAnswers";
 import { DescriptionDiff, TagsChange } from "./FieldChanges";
 import LoopTemplateChangeList from "./LoopTemplateChangeList";
 import LoopTemplateEditList from "./LoopTemplateEditList";
+import { ClippedText } from "./ClippedText";
 import MarkdownRenderer from "./MarkdownRenderer";
 import type { AiRequest, EditProposalDependency, LoopTemplateProposal, Repository } from "../types";
 import "./LoopTemplateChanges.css";
@@ -201,7 +202,11 @@ function AnswerContent({ request }: { request: AiRequest }) {
         Answer: <strong>{outputLabel(payload.output ?? "")}</strong>
       </p>
       <Rationale text={payload.rationale} />
-      {payload.text ? <MarkdownRenderer content={payload.text} /> : <Empty>No comment</Empty>}
+      {payload.text ? (
+        <ClippedText text={payload.text} render={(shown) => <MarkdownRenderer content={shown} />} />
+      ) : (
+        <Empty>No comment</Empty>
+      )}
     </>
   );
 }

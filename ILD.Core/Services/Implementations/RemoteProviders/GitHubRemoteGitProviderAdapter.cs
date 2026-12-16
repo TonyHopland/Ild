@@ -12,6 +12,7 @@ public sealed class GitHubRemoteGitProviderAdapter : RemoteGitProviderAdapterBas
     private const string GitHubApiAcceptHeader = "application/vnd.github+json";
 
     public override string ProviderType => "GitHub";
+    public override int? MaxPullRequestDescriptionLength => 65536;
     public override string WebhookRouteSegment => "github";
     protected override string SignatureHeaderName => "X-Hub-Signature-256";
 

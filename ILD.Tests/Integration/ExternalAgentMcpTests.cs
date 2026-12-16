@@ -312,6 +312,7 @@ public class ExternalAgentMcpTests(ExternalAgentMcpTests.Host host) : IClassFixt
         Assert.Contains("list_repositories", names);
         Assert.DoesNotContain("get_loop_variables", names);
         Assert.DoesNotContain("set_loop_variable", names);
+        Assert.DoesNotContain("append_loop_variable", names);
         Assert.DoesNotContain("get_current_loop", names);
         Assert.DoesNotContain("update_current_loop", names);
         Assert.DoesNotContain("clone_repository", names);

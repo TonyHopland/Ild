@@ -199,8 +199,12 @@ public sealed class IldClient
         using (resp)
         {
             if (!resp.IsSuccessStatusCode)
-                throw new McpException(
-                    $"{method} {url} failed: {(int)resp.StatusCode} {resp.ReasonPhrase} — {await resp.Content.ReadAsStringAsync(ct)}");
+            {
+                var detail = await resp.Content.ReadAsStringAsync(ct);
+                if (resp.StatusCode == System.Net.HttpStatusCode.RequestEntityTooLarge && string.IsNullOrWhiteSpace(detail))
+                    detail = "the request is larger than the server accepts. Send less text.";
+                throw new McpException($"{method} {url} failed: {(int)resp.StatusCode} {resp.ReasonPhrase} — {detail}");
+            }
             return await read(resp, ct);
         }
     }

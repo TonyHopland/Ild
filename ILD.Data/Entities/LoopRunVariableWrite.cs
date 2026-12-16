@@ -30,15 +30,20 @@ public class LoopRunVariableWrite
     public string Name { get; set; } = string.Empty;
 
     [Required]
-    [MaxLength(8192)]
     public string Value { get; set; } = string.Empty;
 
     /// <summary>
+    /// True when the write added <see cref="Value"/> after what the variable held rather than replacing it, so <see cref="Value"/> is
+    /// the added text alone and <see cref="PreviousValue"/> is not kept: a log of appends stays as long as the text appended.
+    /// A write that created the variable is not an append.
+    /// </summary>
+    public bool IsAppend { get; set; }
+
+    /// <summary>
     /// The value this write replaced, or null when the write created the
-    /// variable. Captured at the write rather than read off the previous history
+    /// variable or added to it (<see cref="IsAppend"/>). Captured at the write rather than read off the previous history
     /// row, which does not exist for a variable set before history was kept.
     /// </summary>
-    [MaxLength(8192)]
     public string? PreviousValue { get; set; }
 
     public DateTime WrittenAt { get; set; }

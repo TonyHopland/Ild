@@ -160,37 +160,4 @@ public class PrNodeEdgesTests
         Assert.Contains("the webhook's own comment", reason);
         Assert.DoesNotContain("stale snapshot text", reason);
     }
-
-    [Fact]
-    public void Describe_caps_a_huge_reason()
-    {
-        var reason = PrNodeEdges.Describe(LoopOutputs.OnCiFailed, Snapshot(
-            ci: RemotePrCiStatus.Failed,
-            failedChecks: Enumerable.Range(0, 200)
-                .Select(i => new RemotePrCheck($"check-{i}", "failure", null, new string('x', 900), null))
-                .ToArray()));
-
-        // The cap counts the marker, so it is the length a caller can rely on.
-        Assert.True(reason.Length <= PrNodeEdges.MaxReasonLength, $"reason was {reason.Length} chars");
-        Assert.Contains("truncated", reason);
-        Assert.StartsWith("CI failed", reason);
-    }
-
-    [Fact]
-    public void Describe_never_cuts_a_surrogate_pair_in_half()
-    {
-        // CI output carries emoji; half a pair is an unpaired surrogate that
-        // survives to the agent's prompt as a replacement character.
-        var reason = PrNodeEdges.Describe(LoopOutputs.OnCiFailed, Snapshot(
-            ci: RemotePrCiStatus.Failed,
-            failedChecks: new[]
-            {
-                new RemotePrCheck("build", "failure", null, string.Concat(Enumerable.Repeat("🔥", 6000)), null),
-            }));
-
-        Assert.True(reason.Length <= PrNodeEdges.MaxReasonLength);
-        foreach (var (c, i) in reason.Select((c, i) => (c, i)))
-            Assert.False(char.IsHighSurrogate(c) && (i + 1 == reason.Length || !char.IsLowSurrogate(reason[i + 1])),
-                $"unpaired high surrogate at index {i}");
-    }
 }

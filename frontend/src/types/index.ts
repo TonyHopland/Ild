@@ -703,6 +703,8 @@ export interface TurnVariableChange {
   value: string;
   change: "created" | "changed";
   changedLater: boolean;
+  /** Only added to a variable that already held a value, so `value` is the text added. */
+  appended?: boolean;
 }
 
 /**
@@ -1426,6 +1428,8 @@ export interface ConditionCase {
 export interface VariableAssignment {
   name: string;
   value: string;
+  /** `append` adds the value on a new line after what the variable holds; absent replaces it. */
+  mode?: "replace" | "append";
 }
 
 export interface ApiError {

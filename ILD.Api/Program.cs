@@ -358,6 +358,7 @@ try
     }
     app.UseSecurityHeaders();
     app.UseCors("AllowFrontend");
+    app.UseMiddleware<RequestTooLargeMiddleware>();
     app.UseMiddleware<MaintenanceMiddleware>();
     app.UseMiddleware<RunPodLostMiddleware>();
 

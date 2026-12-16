@@ -1442,8 +1442,7 @@ namespace ILD.Data.Migrations
 
                     b.Property<string>("Value")
                         .IsRequired()
-                        .HasMaxLength(8192)
-                        .HasColumnType("character varying(8192)");
+                        .HasColumnType("text");
 
                     b.HasKey("LoopRunId", "Name");
 
@@ -1458,6 +1457,9 @@ namespace ILD.Data.Migrations
 
                     NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
 
+                    b.Property<bool>("IsAppend")
+                        .HasColumnType("boolean");
+
                     b.Property<Guid>("LoopRunId")
                         .HasColumnType("uuid");
 
@@ -1467,16 +1469,14 @@ namespace ILD.Data.Migrations
                         .HasColumnType("character varying(128)");
 
                     b.Property<string>("PreviousValue")
-                        .HasMaxLength(8192)
-                        .HasColumnType("character varying(8192)");
+                        .HasColumnType("text");
 
                     b.Property<Guid?>("RunNodeId")
                         .HasColumnType("uuid");
 
                     b.Property<string>("Value")
                         .IsRequired()
-                        .HasMaxLength(8192)
-                        .HasColumnType("character varying(8192)");
+                        .HasColumnType("text");
 
                     b.Property<DateTime>("WrittenAt")
                         .HasColumnType("timestamp with time zone");

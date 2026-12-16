@@ -8,6 +8,7 @@ using ILD.Core.Services.Interfaces;
 using ILD.Core.Services.Remote;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using System.Text;
 using System.Text.RegularExpressions;
 
 namespace ILD.Core.Services.Implementations.Executors;
@@ -202,6 +203,7 @@ public sealed class AINodeExecutor : INodeExecutor
                 .ResolveAsync(RunRepository.IdOf(ctx.Run, wi), ctx.CancellationToken);
             feeds = PackageFeedCredentialFiles.Materialize(
                 packageFeeds.Feeds, ctx.Run.Id.ToString("N"), sp.GetService<ILogger<AINodeExecutor>>());
+            var promptVariables = isSteering ? null : await PromptVariableSizesAsync(sp, ctx.Run.Id, cfg.Prompt);
             var runId = ctx.Run.Id;
             var agentTokens = sp.GetService<IAgentTokenService>();
             agentToken = agentTokens is null ? null : await agentTokens.IssueAsync(AgentTokenSource.Run, runId, ct: ctx.CancellationToken);
@@ -216,7 +218,8 @@ public sealed class AINodeExecutor : INodeExecutor
                 AgentFiles: feeds.FilePath is null ? null : [feeds.FilePath],
                 AgentApiToken: agentToken?.Token,
                 NetworkMode: await sp.GetService<IEgressPolicy>().LaunchModeAsync(ctx.CancellationToken),
-                OnBackgroundTasks: ctx.BackgroundTasksCallback);
+                OnBackgroundTasks: ctx.BackgroundTasksCallback,
+                PromptVariables: promptVariables);
             result = await adapter.ExecuteAsync(agentCtx);
 
             // A resume whose session the CLI no longer has fails at startup. Run the node
@@ -227,7 +230,13 @@ public sealed class AINodeExecutor : INodeExecutor
                 var fresh = rendering is null
                     ? cfg.Prompt ?? string.Empty
                     : await rendering.RenderAsync(cfg.Prompt ?? string.Empty, ctx.Run.Id, wi, ctx.Run.PreviousNodeOutput);
-                result = await adapter.ExecuteAsync(agentCtx with { Prompt = WithPermissions(fresh), SessionId = null, IncomingSessionId = null });
+                result = await adapter.ExecuteAsync(agentCtx with
+                {
+                    Prompt = WithPermissions(fresh),
+                    SessionId = null,
+                    IncomingSessionId = null,
+                    PromptVariables = await PromptVariableSizesAsync(sp, ctx.Run.Id, cfg.Prompt),
+                });
             }
         }
         catch (Exception ex)
@@ -316,6 +325,15 @@ public sealed class AINodeExecutor : INodeExecutor
                 : result.Error ?? "AI adapter failed";
             yield return new NodeOutcome.Fail(EdgeType.OnFailure, error, result.Output, result.Termination);
         }
+    }
+
+    private static async Task<IReadOnlyList<PromptVariableSize>?> PromptVariableSizesAsync(IServiceProvider sp, Guid runId, string? template)
+    {
+        var names = PromptPlaceholderRegistry.LoopVariableNames(template);
+        if (names.Count == 0) return null;
+        var values = (await sp.GetRequiredService<ILoopRunStore>().GetVariablesAsync(runId))
+            .ToDictionary(v => v.Name, v => v.Value, StringComparer.OrdinalIgnoreCase);
+        return names.Where(values.ContainsKey).Select(n => new PromptVariableSize(n, Encoding.UTF8.GetByteCount(values[n]))).ToList();
     }
 
     /// <summary>

@@ -124,8 +124,7 @@ public class PrReviewBodyItemTests
     public void A_body_too_long_for_the_signal_is_shortened_like_every_other_item()
     {
         // A Copilot overview runs to thousands of characters and the signal
-        // carrying the batch is capped at 8192: one unshortened body would
-        // crowd out the inline findings it is the verdict on.
+        // carries the batch: one unshortened body would crowd out the inline findings it is the verdict on.
         var overview = new string('x', 5000);
 
         var item = Assert.Single(PrReviewBodies.Include(Ledger(new[] { Review("r1", overview) })).Items);

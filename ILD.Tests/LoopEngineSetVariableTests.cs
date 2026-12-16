@@ -182,46 +182,17 @@ public class LoopEngineSetVariableTests
     private const string Doubled = """{"assignments":[{"name":"kept","value":"set"},{"name":"doubled","value":"{{Var.seed}}{{Var.seed}}"}]}""";
 
     [Fact]
-    public async Task A_value_too_long_for_a_loop_variable_takes_the_failure_edge_and_sets_nothing()
-    {
-        using var h = Harness();
-        Graph(h, Doubled, NodeType.Prompt, """{"prompt":"after"}""", fallback: true);
-        var store = h.Services.GetRequiredService<ILoopRunStore>();
-        await store.SetVariableAsync(h.RunId, "seed", new string('x', 5000));
-
-        await h.RunAsync();
-
-        var set = Assert.Single(h.ReloadRunNodes(), rn => rn.LoopNodeId == h.NodesById["set"].Id);
-        Assert.Equal(LoopRunNodeStatus.Failed, set.Status);
-        Assert.Contains("10000", set.Error);
-        Assert.Contains(h.ReloadRunNodes(), rn => rn.LoopNodeId == h.NodesById["fallback"].Id);
-        Assert.DoesNotContain(h.ReloadEvents(), e => e.EventType == EventType.VariableSet);
-        Assert.Equal(new[] { "seed" }, (await store.GetVariablesAsync(h.RunId)).Select(v => v.Name));
-    }
-
-    [Fact]
-    public async Task Without_a_failure_edge_a_value_too_long_parks_the_run_and_Retry_renders_it_again()
+    public async Task A_value_far_longer_than_the_old_limit_is_assigned_whole()
     {
         using var h = Harness();
         Graph(h, Doubled, NodeType.Prompt, """{"prompt":"after"}""");
         var store = h.Services.GetRequiredService<ILoopRunStore>();
-        await store.SetVariableAsync(h.RunId, "seed", new string('x', 5000));
+        await store.SetVariableAsync(h.RunId, "seed", new string('x', 100_000));
 
         await h.RunAsync();
 
-        Assert.Equal(LoopRunStatus.WaitingHuman, h.ReloadRun().Status);
-        Assert.Equal(h.NodesById["set"].Id, h.ReloadRun().CurrentNodeId);
-        Assert.Equal(new[] { "seed" }, (await store.GetVariablesAsync(h.RunId)).Select(v => v.Name));
-
-        await store.SetVariableAsync(h.RunId, "seed", "ok");
-        var failed = Assert.Single(h.ReloadRunNodes(), rn => rn.LoopNodeId == h.NodesById["set"].Id);
-        await h.Engine.RetryFromNodeAsync(h.RunId, failed.Id);
-        await h.WaitUntilIdleAsync();
-
         Assert.Equal(LoopRunStatus.Completed, h.ReloadRun().Status);
-        Assert.Equal(
-            new[] { ("doubled", "okok"), ("kept", "set"), ("seed", "ok") },
-            (await store.GetVariablesAsync(h.RunId)).Select(v => (v.Name, v.Value)));
+        Assert.Equal(200_000, (await store.GetVariablesAsync(h.RunId)).Single(v => v.Name == "doubled").Value.Length);
     }
 
     [Fact]
@@ -271,6 +242,24 @@ public class LoopEngineSetVariableTests
             Assert.Equal(set.Id, e.RunNodeId);
             Assert.Equal(h.NodesById["set"].Id, e.NodeId);
         });
+    }
+
+    [Fact]
+    public async Task An_append_assignment_adds_a_line_and_the_log_says_it_was_added()
+    {
+        using var h = Harness();
+        Graph(h, """{"assignments":[{"name":"problems","value":"second","mode":"append"},{"name":"fresh","value":"one","mode":"append"}]}""",
+            NodeType.Prompt, """{"prompt":"after"}""");
+        var store = h.Services.GetRequiredService<ILoopRunStore>();
+        await store.SetVariableAsync(h.RunId, "problems", "first");
+
+        await h.RunAsync();
+
+        Assert.Equal(
+            new[] { ("fresh", "one"), ("problems", "first\nsecond") },
+            (await store.GetVariablesAsync(h.RunId)).Select(v => (v.Name, v.Value)));
+        Assert.Equal(new[] { "problems (added)", "fresh (new)" },
+            h.ReloadEvents().Where(e => e.EventType == EventType.VariableSet).Select(e => e.Data));
     }
 
     [Fact]

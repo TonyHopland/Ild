@@ -50,14 +50,6 @@ public static class PrNodeEdges
     }
 
     /// <summary>
-    /// Longest reason <see cref="Describe"/> produces. The text becomes the
-    /// resumed PR node's output, i.e. the next node's
-    /// <c>{{Node.Input}}</c>, so it is held to the same 8192-character
-    /// scale as a loop variable — CI output is otherwise unbounded.
-    /// </summary>
-    public const int MaxReasonLength = 8192;
-
-    /// <summary>
     /// Why a PR node is being resumed, in prose the next node can act on: a
     /// headline for <paramref name="edge"/> plus whatever detail is available —
     /// the failing checks behind <c>on_ci_failed</c>, the review behind
@@ -74,42 +66,18 @@ public static class PrNodeEdges
     /// is spelled into the call so the next step is a tool call it can make
     /// rather than a link it cannot follow.
     ///
-    /// The review edges get the same treatment through
-    /// <c>get_pr_review</c>, and that pointer is budgeted rather than merely
-    /// appended: a batched <c>on_comment</c> reason is the case that overflows,
-    /// and truncation takes the tail, so an appended pointer would be the first
-    /// thing a long batch lost — leaving a half-list and no way to read the rest.
+    /// The review edges get the same treatment through <c>get_pr_review</c>.
     /// </summary>
     public static string Describe(
         string? edge, RemotePrSnapshot? snapshot = null, string? detail = null, string? workItemId = null)
     {
         var body = string.IsNullOrWhiteSpace(detail) ? DetailFor(edge, snapshot, workItemId) : detail.Trim();
         var text = body.Length == 0 ? Headline(edge) : $"{Headline(edge)}\n\n{body}";
-        // A pointer that would leave no room for the reason it points past is
-        // not worth the reason: drop it rather than truncate into the marker.
-        var pointer = ReviewPointer(edge, workItemId);
-        if (pointer.Length > MaxReasonLength / 2) pointer = string.Empty;
-
-        var budget = MaxReasonLength - pointer.Length;
-        return (text.Length <= budget ? text : Truncate(text, budget)) + pointer;
-    }
-
-    private const string TruncationMarker = "\n… (truncated)";
-
-    /// <summary>
-    /// Cut to <paramref name="max"/> characters counting the marker, so the cap
-    /// is a length a caller can rely on, and never between the halves of a
-    /// surrogate pair — CI output and review bodies carry emoji.
-    /// </summary>
-    private static string Truncate(string text, int max)
-    {
-        var cut = max - TruncationMarker.Length;
-        if (char.IsHighSurrogate(text[cut - 1])) cut--;
-        return text[..cut] + TruncationMarker;
+        return text + ReviewPointer(edge, workItemId);
     }
 
     /// <summary>
-    /// The way out of a reason that can only hold so much of a review. Offered
+    /// The way to the whole review, with its thread ids. Offered
     /// on the two review edges only, and only when there is a work item id to
     /// spell into the call — an agent that has to guess it will not make it.
     /// <c>on_rejected</c> gets it too because while changes are requested it

@@ -97,6 +97,9 @@ internal static class NodeConfig
     {
         public string? Name { get; init; }
         public string? Value { get; init; }
+
+        /// <summary><c>replace</c> (the default) or <c>append</c>: add the value on a new line after what the variable holds.</summary>
+        public string? Mode { get; init; }
     }
 
     public sealed record SetVariable

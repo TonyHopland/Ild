@@ -12,11 +12,13 @@ namespace ILD.Core.Services.Implementations.Executors;
 /// command, or touches the worktree. Every value is rendered before the engine
 /// writes any of them, so all of them see the variables as they were before the
 /// node ran; the engine then writes all of them in one transaction, so either all
-/// are assigned or none is and the node fails (one too long for a loop variable
-/// fails here, before any write). Its Output is its input, unchanged.
+/// are assigned or none is and the node fails. Its Output is its input, unchanged.
 /// </summary>
 public sealed class SetVariableNodeExecutor : INodeExecutor
 {
+    public const string AppendMode = "append";
+    public const string ReplaceMode = "replace";
+
     public NodeType NodeType => NodeType.SetVariable;
 
     public async IAsyncEnumerable<NodeOutcome> ExecuteAsync(NodeExecutionContext ctx)
@@ -39,15 +41,7 @@ public sealed class SetVariableNodeExecutor : INodeExecutor
             var value = a.Value ?? string.Empty;
             if (rendering is not null)
                 value = await rendering.RenderAsync(value, ctx.Run.Id, wi, input);
-            assignments.Add(new VariableAssignment(a.Name ?? string.Empty, value));
-        }
-
-        if (assignments.FirstOrDefault(a => a.Value.Length > LoopRunVariable.MaxValueLength) is { } tooLong)
-        {
-            yield return new NodeOutcome.Fail(EdgeType.OnFailure,
-                $"The value for loop variable '{tooLong.Name}' is {tooLong.Value.Length} characters long; " +
-                $"a loop variable holds at most {LoopRunVariable.MaxValueLength}. Nothing was set.");
-            yield break;
+            assignments.Add(new VariableAssignment(a.Name ?? string.Empty, value, Append: a.Mode == AppendMode));
         }
 
         yield return new NodeOutcome.VariablesAssigned(assignments);

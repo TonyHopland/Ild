@@ -56,5 +56,8 @@ public record AgentExecutionContext(
     IReadOnlyList<string>? AgentExecutables = null,
     // The tool groups a chat turn lists, as comma-separated names, none when null or empty (ADR-0050): the actor permissions and scope that are
     // not off. Only what is listed; every call is checked against the chat's permissions when it is made.
-    string? ToolGroups = null
+    string? ToolGroups = null,
+    // The loop variables the node's prompt template uses, with their sizes, so a prompt too large to start the agent with can name
+    // the largest of them. Null where the prompt is not a template.
+    IReadOnlyList<PromptVariableSize>? PromptVariables = null
 );

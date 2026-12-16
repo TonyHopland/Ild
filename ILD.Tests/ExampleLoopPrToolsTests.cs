@@ -90,9 +90,60 @@ public class ExampleLoopPrToolsTests
         Assert.Equal("Clear Summary", Next(person, "try_again").GetProperty("label").GetString());
         Assert.Contains(person.GetProperty("config").GetProperty("outputs").EnumerateArray(), o => o.GetProperty("name").GetString() == "try_again");
 
-        // A plan too long to save goes back to the planner.
-        var tooLong = Next(Labelled("Save Plan"), "OnFailure");
-        Assert.Equal("Plan", Next(tooLong, "OnSuccess").GetProperty("label").GetString());
+    }
+
+    [Fact]
+    public void A_pull_request_step_that_fails_shows_its_error_to_a_person_who_can_shorten_the_description_and_retry()
+    {
+        using var doc = Loop("Develop.json");
+        var nodes = doc.RootElement.GetProperty("nodes").EnumerateArray().ToDictionary(n => n.GetProperty("id").GetString()!);
+        var edges = doc.RootElement.GetProperty("edges").EnumerateArray().ToList();
+        JsonElement Labelled(string label) => nodes.Values.Single(n => n.GetProperty("label").GetString() == label);
+        JsonElement Next(JsonElement from, string edge) => nodes[edges.Single(e =>
+            e.GetProperty("sourceNodeId").GetString() == from.GetProperty("id").GetString()
+            && ((e.TryGetProperty("name", out var name) ? name.GetString() : null) ?? e.GetProperty("edgeType").GetString()) == edge).GetProperty("targetNodeId").GetString()!];
+
+        var failed = Next(Labelled("Pull Request"), "OnFailure");
+
+        Assert.Equal("Human", failed.GetProperty("type").GetString());
+        Assert.Contains("{{Node.Input}}", Prompt(failed.GetProperty("config")));
+        Assert.Equal("Save PR Description", Next(failed, "Answer").GetProperty("label").GetString());
+        Assert.Equal("Pull Request", Next(failed, "try_again").GetProperty("label").GetString());
+        Assert.DoesNotContain(nodes.Values, n => n.GetProperty("label").GetString() == "Plan Too Long");
+    }
+
+    [Fact]
+    public void Every_step_that_does_work_is_told_to_append_its_problems_and_nothing_empties_them()
+    {
+        var briefs = new[] { "Plan Brief", "Develop Brief", "Develop Retry Brief", "Review Brief", "Triage Brief", "Summarize Brief" };
+        var develop = Nodes().Where(n => n.Loop == "Develop.json").ToList();
+
+        foreach (var label in briefs)
+        {
+            var prompt = Prompt(develop.Single(n => n.Label == label).Config);
+            Assert.True(prompt.Contains("append_loop_variable", StringComparison.Ordinal) && prompt.Contains("`problems`", StringComparison.Ordinal),
+                $"'{label}' does not tell the agent to append to problems.");
+        }
+
+        Assert.DoesNotContain(develop.SelectMany(n => n.Config.TryGetProperty("assignments", out var a) ? a.EnumerateArray() : []),
+            a => string.Equals(a.GetProperty("name").GetString(), "problems", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
+    public void The_retro_gets_the_problems_and_may_ask_for_a_work_item_to_fix_one()
+    {
+        var retro = Prompt(Nodes().Single(n => n.Loop == "Develop.json" && n.Label == "Retro Brief").Config);
+
+        Assert.Contains("{{Var.problems}}", retro);
+        Assert.Contains("Nothing between the markers means no step reported a problem", retro);
+        Assert.Contains("create_workitem", retro);
+        Assert.Contains("RETRO_ASK", retro);
+    }
+
+    [Fact]
+    public void The_Develop_loop_no_longer_speaks_of_a_length_limit_on_variables()
+    {
+        Assert.DoesNotContain("8192", RepositoryFiles.ReadAllText(Path.Combine("example-loops", "Develop.json")));
     }
 
     [Theory]

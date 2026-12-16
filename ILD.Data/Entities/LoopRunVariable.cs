@@ -16,8 +16,6 @@ namespace ILD.Data.Entities;
 /// </summary>
 public class LoopRunVariable : IHasUpdatedAt
 {
-    public const int MaxValueLength = 8192;
-
     [Required]
     [ForeignKey(nameof(LoopRun))]
     public Guid LoopRunId { get; set; }
@@ -27,7 +25,6 @@ public class LoopRunVariable : IHasUpdatedAt
     public string Name { get; set; } = string.Empty;
 
     [Required]
-    [MaxLength(MaxValueLength)]
     public string Value { get; set; } = string.Empty;
 
     public DateTime CreatedAt { get; set; }

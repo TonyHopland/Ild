@@ -274,10 +274,20 @@ public class LoopRunStore : ILoopRunStore
             .Select(rn => (Guid?)rn.LoopNodeId)
             .FirstOrDefaultAsync();
 
+    private const string AppendSeparator = "\n";
+
+    private static string Joined(string held, string added) => held.Length == 0 ? added : held + AppendSeparator + added;
+
     public async Task<VariableWriteEffect> SetVariableAsync(Guid runId, string name, string value)
         => (await SetVariablesAsync(runId, [new VariableAssignment(name, value)]))[0];
 
+    public async Task<int> AppendVariableAsync(Guid runId, string name, string text)
+        => (await WriteVariablesAsync(runId, [new VariableAssignment(name, text, Append: true)]))[0].Length;
+
     public async Task<IReadOnlyList<VariableWriteEffect>> SetVariablesAsync(Guid runId, IReadOnlyList<VariableAssignment> assignments)
+        => (await WriteVariablesAsync(runId, assignments)).Select(w => w.Effect).ToList();
+
+    private async Task<IReadOnlyList<(VariableWriteEffect Effect, int Length)>> WriteVariablesAsync(Guid runId, IReadOnlyList<VariableAssignment> assignments)
     {
         var runningNodeId = await GetRunningNodeIdAsync(runId);
 
@@ -296,16 +306,20 @@ public class LoopRunStore : ILoopRunStore
             await using var tx = await _db.Database.BeginTransactionAsync();
             try
             {
-                var effects = new List<VariableWriteEffect>();
+                var effects = new List<(VariableWriteEffect, int)>();
                 foreach (var assignment in assignments)
                 {
                     var value = AppDbContext.WithoutNul(assignment.Value);
                     string? storedName = null;
                     string? previousValue = null;
+                    var appended = false;
+                    var length = value.Length;
                     if (created.TryGetValue(assignment.Name, out var pending))
                     {
-                        (storedName, previousValue) = (pending.Name, pending.Value);
-                        pending.Value = value;
+                        appended = assignment.Append;
+                        (storedName, previousValue) = (pending.Name, appended ? null : pending.Value);
+                        pending.Value = appended ? Joined(pending.Value, value) : value;
+                        length = pending.Value.Length;
                     }
                     else
                     {
@@ -320,13 +334,27 @@ public class LoopRunStore : ILoopRunStore
                             .FirstOrDefaultAsync();
                         if (existing is not null)
                         {
-                            (storedName, previousValue) = (existing.Name, existing.Value);
-                            var swapped = await _db.LoopRunVariables
-                                .Where(v => v.LoopRunId == runId && v.Name == existing.Name && v.Value == existing.Value)
-                                .ExecuteUpdateAsync(s => s
-                                    .SetProperty(v => v.Value, value)
-                                    .SetProperty(v => v.UpdatedAt, DateTime.UtcNow)) == 1;
+                            appended = assignment.Append;
+                            (storedName, previousValue) = (existing.Name, appended ? null : existing.Value);
+                            // An append is one UPDATE that concatenates in the database, so appends made at the same moment all
+                            // land; only a replace has to know the value it replaces.
+                            var swapped = appended
+                                ? await _db.LoopRunVariables
+                                    .Where(v => v.LoopRunId == runId && v.Name == existing.Name)
+                                    .ExecuteUpdateAsync(s => s
+                                        .SetProperty(v => v.Value, v => v.Value == "" ? value : v.Value + AppendSeparator + value)
+                                        .SetProperty(v => v.UpdatedAt, DateTime.UtcNow)) == 1
+                                : await _db.LoopRunVariables
+                                    .Where(v => v.LoopRunId == runId && v.Name == existing.Name && v.Value == existing.Value)
+                                    .ExecuteUpdateAsync(s => s
+                                        .SetProperty(v => v.Value, value)
+                                        .SetProperty(v => v.UpdatedAt, DateTime.UtcNow)) == 1;
                             if (!swapped) throw new VariableChangedUnderneathException();
+                            if (appended)
+                                length = await _db.LoopRunVariables
+                                    .Where(v => v.LoopRunId == runId && v.Name == existing.Name)
+                                    .Select(v => v.Value.Length)
+                                    .FirstAsync();
                         }
                         else
                         {
@@ -344,13 +372,15 @@ public class LoopRunStore : ILoopRunStore
                         Name = storedName ?? assignment.Name,
                         Value = value,
                         PreviousValue = previousValue,
+                        IsAppend = appended,
                         WrittenAt = DateTime.UtcNow,
                     };
                     _db.LoopRunVariableWrites.Add(write);
                     added.Add(write);
-                    effects.Add(storedName is null ? VariableWriteEffect.Created
-                        : previousValue == value ? VariableWriteEffect.Unchanged
-                        : VariableWriteEffect.Changed);
+                    effects.Add((storedName is null ? VariableWriteEffect.Created
+                        : appended ? VariableWriteEffect.Appended
+                        : previousValue != value ? VariableWriteEffect.Changed
+                        : VariableWriteEffect.Unchanged, length));
                 }
 
                 await _db.SaveChangesAsync();
@@ -398,7 +428,7 @@ public class LoopRunStore : ILoopRunStore
             .AsNoTracking()
             .Where(w => w.LoopRun.WorkItemId == workItemId)
             .OrderBy(w => w.Id)
-            .Select(w => new { w.LoopRunId, w.RunNodeId, w.Name, w.Value, w.PreviousValue })
+            .Select(w => new { w.LoopRunId, w.RunNodeId, w.Name, w.Value, w.PreviousValue, w.IsAppend })
             .ToListAsync();
 
         var changes = new List<TurnVariableChange>();
@@ -412,15 +442,19 @@ public class LoopRunStore : ILoopRunStore
             {
                 var first = turn.First().w;
                 var (last, lastIndex) = turn.Last();
-                if (first.PreviousValue is not null && last.Value == first.PreviousValue)
+                var turnWrites = turn.Select(x => x.w).ToList();
+                var appendedOnly = turnWrites.All(w => w.IsAppend);
+                var value = turnWrites.Aggregate((string?)null, (held, w) => w.IsAppend && held is not null ? Joined(held, w.Value) : w.Value);
+                if (!turnWrites.Any(w => w.IsAppend) && first.PreviousValue is not null && last.Value == first.PreviousValue)
                     continue;
                 changes.Add(new TurnVariableChange(
                     last.LoopRunId,
                     turn.Key,
                     last.Name,
-                    last.Value,
-                    Created: first.PreviousValue is null,
-                    ChangedLater: history.Skip(lastIndex + 1).Any(w => w.Value != last.Value)));
+                    value!,
+                    Created: first.PreviousValue is null && !first.IsAppend,
+                    ChangedLater: history.Skip(lastIndex + 1).Any(w => w.IsAppend || last.IsAppend || w.Value != last.Value),
+                    Appended: appendedOnly));
             }
         }
         return changes;

@@ -327,7 +327,7 @@ describe("an answer waiting to be retried", () => {
     const upload = vi.spyOn(authServices.workItemService, "uploadAttachment").mockResolvedValue([]);
     const answer = vi
       .spyOn(authServices.workItemService, "humanFeedbackInput")
-      .mockRejectedValueOnce({ status: 400, message: "Input must be 8192 characters or fewer." })
+      .mockRejectedValueOnce({ status: 400, message: "Input is not valid." })
       .mockResolvedValue(undefined);
     await renderDialog();
     await dialogReady();
@@ -337,9 +337,7 @@ describe("an answer waiting to be retried", () => {
       fireEvent.click(screen.getByRole("button", { name: "Approve" }));
       await Promise.resolve();
     });
-    await waitFor(() =>
-      expect(feedback().textContent).toContain("Input must be 8192 characters or fewer."),
-    );
+    await waitFor(() => expect(feedback().textContent).toContain("Input is not valid."));
 
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "Edit" }));

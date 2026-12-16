@@ -8,6 +8,7 @@ import {
 } from "../../types";
 import { loopRunService } from "../../services/auth";
 import { formatBytes } from "../../utils/attachments";
+import { ClippedText } from "../ClippedText";
 import MarkdownRenderer from "../MarkdownRenderer";
 import NodeEventsSection from "../NodeTimeline/NodeEventsSection";
 
@@ -98,7 +99,10 @@ export function RunVariables({ variables }: { variables: LoopRunVariable[] }) {
               Updated: {formatTimestamp(variable.updatedAt ?? variable.createdAt)}
             </span>
           </div>
-          <MarkdownRenderer content={variable.value} />
+          <ClippedText
+            text={variable.value}
+            render={(shown) => <MarkdownRenderer content={shown} />}
+          />
         </div>
       ))}
     </Collapsible>

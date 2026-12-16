@@ -69,6 +69,23 @@ public class SetVariableNodeExecutorTests
     }
 
     [Fact]
+    public async Task An_assignment_in_append_mode_asks_the_engine_to_append_and_no_mode_replaces()
+    {
+        var node = Node(new object[]
+        {
+            new { name = "problems", value = "{{Node.Input}}", mode = "append" },
+            new { name = "plain", value = "x" },
+            new { name = "explicit", value = "y", mode = "replace" },
+        });
+
+        var outcomes = await RunAsync(node, "line");
+
+        var assigned = Assert.Single(outcomes.OfType<NodeOutcome.VariablesAssigned>());
+        Assert.Equal(new[] { true, false, false }, assigned.Assignments.Select(a => a.Append));
+        Assert.Equal("line", assigned.Assignments[0].Value);
+    }
+
+    [Fact]
     public async Task Fails_and_assigns_nothing_when_the_work_item_is_gone()
     {
         var outcomes = await RunAsync(Node(new[] { new { name = "ticket", value = "{{WorkItem.Title}}" } }), "in", workItemExists: false);
@@ -80,28 +97,9 @@ public class SetVariableNodeExecutorTests
     }
 
     [Fact]
-    public async Task A_value_longer_than_8192_characters_fails_the_node_and_assigns_none_of_them()
+    public async Task A_value_of_200000_characters_is_assigned_whole()
     {
-        var node = Node(new[]
-        {
-            new { name = "short", value = "fine" },
-            new { name = "log", value = "{{Node.Input}}" },
-        });
-
-        var outcomes = await RunAsync(node, new string('x', 8193));
-
-        Assert.DoesNotContain(outcomes, o => o is NodeOutcome.VariablesAssigned);
-        var fail = Assert.IsType<NodeOutcome.Fail>(outcomes[^1]);
-        Assert.Equal(EdgeType.OnFailure, fail.Edge);
-        Assert.Contains("'log'", fail.Reason);
-        Assert.Contains("8193", fail.Reason);
-        Assert.Contains("8192", fail.Reason);
-    }
-
-    [Fact]
-    public async Task A_value_of_exactly_8192_characters_is_assigned_whole()
-    {
-        var input = new string('x', 8192);
+        var input = new string('x', 200_000);
 
         var outcomes = await RunAsync(Node(new[] { new { name = "log", value = "{{Node.Input}}" } }), input);
 

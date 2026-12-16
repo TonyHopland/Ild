@@ -22,6 +22,7 @@ public sealed class ConditionNodeExecutor : INodeExecutor
 
     // Same regex options as AI MatchRules: case-insensitive single-line match.
     private const RegexOptions MatchOptions = RegexOptions.IgnoreCase;
+    private static readonly TimeSpan MatchTimeout = TimeSpan.FromSeconds(5);
 
     public NodeType NodeType => NodeType.Condition;
 
@@ -104,7 +105,11 @@ public sealed class ConditionNodeExecutor : INodeExecutor
             var subject = await RenderAsync(rendering, c.Subject ?? DefaultTemplate, ctx, wi);
             try
             {
-                return (Regex.IsMatch(subject, c.Pattern ?? string.Empty, MatchOptions), null);
+                return (Regex.IsMatch(subject, c.Pattern ?? string.Empty, MatchOptions, MatchTimeout), null);
+            }
+            catch (RegexMatchTimeoutException)
+            {
+                return (false, $"The pattern took longer than {MatchTimeout.TotalSeconds:0} seconds on a subject of {subject.Length:N0} characters. Use a simpler pattern or a shorter subject.");
             }
             catch (ArgumentException ex)
             {

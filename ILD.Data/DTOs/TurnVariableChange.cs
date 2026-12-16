@@ -11,10 +11,14 @@ namespace ILD.Data.DTOs;
 /// no execution is credited with still means the value shown is no longer the
 /// variable's value.
 /// </param>
+/// <param name="Appended">
+/// The execution only added to a variable that already held a value, so <c>Value</c> is the text it added, not the whole variable.
+/// </param>
 public sealed record TurnVariableChange(
     Guid RunId,
     Guid RunNodeId,
     string Name,
     string Value,
     bool Created,
-    bool ChangedLater);
+    bool ChangedLater,
+    bool Appended = false);

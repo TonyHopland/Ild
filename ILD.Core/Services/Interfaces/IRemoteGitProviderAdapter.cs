@@ -8,6 +8,8 @@ public interface IRemoteGitProviderAdapter
 {
     string ProviderType { get; }
     string WebhookRouteSegment { get; }
+    /// <summary>The most characters the provider accepts in a pull request description, or null where it documents no maximum.</summary>
+    int? MaxPullRequestDescriptionLength => null;
     ResolvedRemoteRepository? TryResolve(RemoteProvider provider, Uri repoUri);
     Task<RemotePrResult> CreatePullRequestAsync(HttpClient http, ResolvedRemoteRepository repo, string sourceBranch, string targetBranch, string title, string body);
     /// <summary>

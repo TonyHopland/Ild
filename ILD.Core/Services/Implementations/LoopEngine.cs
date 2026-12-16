@@ -1602,6 +1602,7 @@ public sealed partial class LoopEngine : ILoopEngine
     {
         VariableWriteEffect.Created => "new",
         VariableWriteEffect.Changed => "changed",
+        VariableWriteEffect.Appended => "added",
         _ => "unchanged",
     };
 

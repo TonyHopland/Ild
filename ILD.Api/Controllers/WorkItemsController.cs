@@ -921,6 +921,7 @@ public class WorkItemsController : ControllerBase
             value = c.Value,
             change = c.Created ? "created" : "changed",
             changedLater = c.ChangedLater,
+            appended = c.Appended,
         }));
     }
 
@@ -952,10 +953,6 @@ public class WorkItemsController : ControllerBase
     [HttpPost("{id}/human-feedback/reject")]
     public async Task<IActionResult> HumanFeedbackReject(string id, [FromBody] HumanFeedbackRejectRequest request)
     {
-        // Validate length only when text is supplied; reject without text is valid.
-        if (request.Input is { Length: > 8192 })
-            return BadRequest(new { error = "Input exceeds 8192 characters" });
-
         if (await DecideOpenPrRequestAsync(id, request.RunId, approve: false, request.Input) is { } decided)
             return decided;
 
@@ -1064,7 +1061,6 @@ public class HumanFeedbackInputRequest
     /// the text becomes <c>{{Node.Input}}</c> for the OnSuccess
     /// successor.
     /// </summary>
-    [System.ComponentModel.DataAnnotations.StringLength(8192)]
     public string? Input { get; set; }
 }
 
@@ -1089,7 +1085,6 @@ public class HumanFeedbackEdgeRequest
     /// Optional input that becomes <c>{{Node.Input}}</c> for the
     /// output's successor.
     /// </summary>
-    [System.ComponentModel.DataAnnotations.StringLength(8192)]
     public string? Input { get; set; }
 }
 

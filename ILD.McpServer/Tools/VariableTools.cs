@@ -26,9 +26,16 @@ public sealed class VariableTools
         => _ild.GetRawAsync("api/v1/agent/variables");
 
     [McpServerTool(Name = "set_loop_variable")]
-    [Description("Create or overwrite a loop variable on the current loop run. The name must start with a letter and contain only letters, digits, and underscores. Once set, the value is available to downstream templates as {{Var.<name>}} and to other nodes via get_loop_variables. Use this to hand off text (e.g. a handoff note, summary, or changelog) to a later AI or to the PR node.")]
+    [Description("Create or overwrite a loop variable on the current loop run. The name must start with a letter and contain only letters, digits, and underscores. Once set, the value is available to downstream templates as {{Var.<name>}} and to other nodes via get_loop_variables. Use this to hand off text (e.g. a handoff note, summary, or changelog) to a later AI or to the PR node. The answer gives the new length, not the value.")]
     public Task<string> SetLoopVariable(
         [Description("Variable name: starts with a letter, then letters/digits/underscores (e.g. handoff, pr_summary).")] string name,
-        [Description("Value to store (up to 8192 chars).")] string value)
+        [Description("Value to store.")] string value)
         => _ild.PutJsonAsync($"api/v1/agent/variables/{Uri.EscapeDataString(name)}", new { value });
+
+    [McpServerTool(Name = "append_loop_variable")]
+    [Description("Add text to a loop variable on the current loop run, on a new line after what it holds; the variable is created when it does not exist. Same name rule as set_loop_variable. Appends made at the same moment (by sub-agents, or an agent and a node) all end up in the value, so use this rather than reading the variable and setting it again to collect notes from several steps. The answer gives the variable's new length in characters, not its value.")]
+    public Task<string> AppendLoopVariable(
+        [Description("Variable name: starts with a letter, then letters/digits/underscores (e.g. problems, notes).")] string name,
+        [Description("The text to add after the current value, on a new line.")] string text)
+        => _ild.PostJsonAsync($"api/v1/agent/variables/{Uri.EscapeDataString(name)}/append", new { text });
 }
