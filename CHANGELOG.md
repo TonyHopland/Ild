@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **The Develop loop collects the problems its steps run into, and its retro tells you which are worth fixing.** A pull request step that fails now stops for you to read why, shorten the description and retry.
 - **A Set Variable assignment can add its value as a new line instead of replacing the variable, and an AI can do the same with `append_loop_variable`.** The run view shows an append as an addition.
 - **Loop variables, and the text you or an agent answer a run with, have no length limit.** A prompt too large for an agent to start with, or a pull request description too long for the provider, fails the step with a message that says so.
 - **A chat setting, off by default, lets a chat merge and comment on a work item whose own permission says Ask, without a request.**

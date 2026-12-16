@@ -71,8 +71,9 @@ public class TemplateSeederTests
             && e.TargetNodeId == retroBrief.Id
             && e.EdgeType == "OnSuccess");
 
-        // A PR-node failure must not loop back into the implementation session.
-        Assert.DoesNotContain(graph.Edges, e => e.SourceNodeId == pr.Id && e.EdgeType == "OnFailure");
+        // A PR-node failure must not loop back into the implementation session: a person sees it first.
+        var onFailure = Assert.Single(graph.Edges, e => e.SourceNodeId == pr.Id && e.EdgeType == "OnFailure");
+        Assert.Equal("Human", graph.Nodes.Single(n => n.Id == onFailure.TargetNodeId).NodeType);
     }
 
     [Fact]
