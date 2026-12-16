@@ -74,7 +74,12 @@ export default defineConfig({
     projects: [
       {
         extends: true,
-        test: { name: "jsdom", environment: "jsdom", include: ["src/**/*.test.tsx"] },
+        test: {
+          name: "jsdom",
+          environment: "jsdom",
+          include: ["src/**/*.test.tsx"],
+          setupFiles: ["./src/test-setup.ts", "./src/test-setup.dom.ts"],
+        },
       },
       { extends: true, test: { name: "node", environment: "node", include: ["src/**/*.test.ts"] } },
       // Every story is a test in headless Chrome; its play function is what it checks.

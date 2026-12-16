@@ -1,10 +1,6 @@
-import { configure } from "@testing-library/react";
 import { beforeEach } from "vite-plus/test";
 import { resetChatSettingsWrites } from "./services/chatSettingsWrites";
 import { seedPreferences } from "./utils/userPreferences";
-
-// The checks run beside other suites on one machine, and a render that takes over a second there is slow, not wrong.
-configure({ asyncUtilTimeout: 5000 });
 
 // Global test setup. Runs once per test file before any tests.
 //
