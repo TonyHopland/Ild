@@ -2837,6 +2837,12 @@ public sealed class ContainerRunHostTests : IAsyncLifetime
         await using var terminal = await host.OpenSignInAsync(
             ManagedAgentCatalog.ClaudeCode, "/data/agents/claude/bin/claude", ["setup-token"], 100, 30, TestContext.Current.CancellationToken);
 
+        // The fake engine answers the sign-in's exec on its own task, which may not have run when the terminal is returned.
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        limit.CancelAfter(TimeSpan.FromSeconds(10));
+        while (Volatile.Read(ref seen) is null)
+            await Task.Delay(10, limit.Token);
+
         var name = SignInContainerOf(_api);
         var config = _api.Container(name)!;
         Assert.Null(config["HostConfig"]!["NetworkMode"]);
