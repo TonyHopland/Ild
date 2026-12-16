@@ -146,9 +146,13 @@ describe("chat permissions", () => {
     fireEvent.click(screen.getByRole("button", { name: "Start chat" }));
 
     await waitFor(() =>
-      expect(chatService.start).toHaveBeenCalledWith("p1", ["ild"], held({ scope: "selected" }), [
-        "WI-7",
-      ]),
+      expect(chatService.start).toHaveBeenCalledWith(
+        "p1",
+        ["ild"],
+        held({ scope: "selected" }),
+        ["WI-7"],
+        false,
+      ),
     );
   }, 15000);
 
@@ -284,7 +288,29 @@ describe("chat permissions", () => {
         ["ild"],
         held({ createWorkItems: "off", editWorkItems: "ask", scope: "all" }),
         [],
+        false,
       ),
+    );
+  });
+
+  test("the new chat form shows the override off, and starting with Allow sends it with the request", async () => {
+    services.aiProviderService.getAll.mockResolvedValue([
+      { id: "p1", name: "Claude", type: "claude-code", isDefault: true },
+    ] as never);
+    chatService.start.mockResolvedValue(chatSession({ id: "n", name: null }));
+    await renderChatBubble();
+    await openChatPanel();
+    await startNewChat();
+
+    const override = await screen.findByRole("radiogroup", {
+      name: "Override work item permissions",
+    });
+    expect((within(override).getByLabelText("Off") as HTMLInputElement).checked).toBe(true);
+    fireEvent.click(within(override).getByLabelText("Allow"));
+    fireEvent.click(screen.getByRole("button", { name: "Start chat" }));
+
+    await waitFor(() =>
+      expect(chatService.start).toHaveBeenCalledWith("p1", ["ild"], held({}), [], true),
     );
   });
 

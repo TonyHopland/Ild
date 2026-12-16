@@ -1022,12 +1022,14 @@ export const chatService = {
     tools: string[],
     permissions?: ActorPermissions,
     selectedWorkItemIds?: string[],
+    overrideWorkItemPermissions?: boolean,
   ): Promise<ChatSession> => {
     return api.post<ChatSession>("/chat", {
       aiProviderId,
       tools,
       permissions,
       selectedWorkItemIds,
+      overrideWorkItemPermissions,
     });
   },
 

@@ -125,29 +125,63 @@ describe("the grant presets", () => {
 });
 
 describe("the override of work item permissions", () => {
-  const toggle = () => screen.getByRole("checkbox", { name: "Override work item permissions" });
+  const overrideGroup = () => group("Override work item permissions");
 
   test("is not offered unless the holder takes it, as for a grant or a schedule", () => {
     render(<ActorPermissionsPanel value={GRANT_PERMISSIONS} onChange={vi.fn()} />);
-    expect(screen.queryByRole("checkbox", { name: "Override work item permissions" })).toBeNull();
+    expect(screen.queryByRole("radiogroup", { name: "Override work item permissions" })).toBeNull();
+    cleanup();
+    render(<ActorPermissionsPanel value={SCHEDULE_PERMISSIONS} onChange={vi.fn()} />);
+    expect(screen.queryByRole("radiogroup", { name: "Override work item permissions" })).toBeNull();
   });
 
-  test("shows off with a warning, and a click asks for it on", () => {
+  test("is a switch with Off and Allow only, Off chosen, and Allow asks for it on", () => {
     const onOverrideChange = vi.fn();
     render(
       <ActorPermissionsPanel
-        value={CHAT_PERMISSIONS}
+        value={{ ...CHAT_PERMISSIONS, manageRuns: "allow" }}
         onChange={vi.fn()}
         onOverrideChange={onOverrideChange}
       />,
     );
-    expect((toggle() as HTMLInputElement).checked).toBe(false);
-    expect(screen.getByText(/lets the chat merge and comment without asking/)).toBeTruthy();
-    fireEvent.click(toggle());
+    const radios = within(overrideGroup()).getAllByRole("radio") as HTMLInputElement[];
+    expect(radios.map((r) => r.parentElement!.textContent)).toEqual(["Off", "Allow"]);
+    expect(radios.map((r) => r.checked)).toEqual([true, false]);
+    expect(screen.getByText(/makes a merge or comment a request/)).toBeTruthy();
+    fireEvent.click(within(overrideGroup()).getByLabelText("Allow"));
     expect(onOverrideChange).toHaveBeenCalledWith(true);
   });
 
-  test("shows on and turns off, but a click is ignored while a save is in flight", () => {
+  test("only Allow on this row is red, and only when chosen, also while Manage runs is Off or Ask", () => {
+    const { rerender } = render(
+      <ActorPermissionsPanel
+        value={CHAT_PERMISSIONS}
+        onChange={vi.fn()}
+        onOverrideChange={vi.fn()}
+      />,
+    );
+    const dangerous = () => document.querySelectorAll(".permissions-option.is-danger");
+    expect(dangerous()).toHaveLength(1);
+    expect(dangerous()[0].classList.contains("is-selected")).toBe(false);
+    for (const manageRuns of ["off", "ask", "allow"] as const) {
+      rerender(
+        <ActorPermissionsPanel
+          value={{ ...CHAT_PERMISSIONS, manageRuns }}
+          onChange={vi.fn()}
+          overrideItemPermissions
+          onOverrideChange={vi.fn()}
+        />,
+      );
+      const red = document.querySelectorAll(".permissions-option.is-danger.is-selected");
+      expect(red).toHaveLength(1);
+      expect(red[0].textContent).toBe("Allow");
+      expect(
+        within(group("Manage runs")).getByLabelText("Allow").parentElement!.className,
+      ).not.toContain("is-danger");
+    }
+  });
+
+  test("shows Allow and turns Off, but a click is ignored while a save is in flight", () => {
     const onOverrideChange = vi.fn();
     const { rerender } = render(
       <ActorPermissionsPanel
@@ -157,8 +191,10 @@ describe("the override of work item permissions", () => {
         onOverrideChange={onOverrideChange}
       />,
     );
-    expect((toggle() as HTMLInputElement).checked).toBe(true);
-    fireEvent.click(toggle());
+    expect((within(overrideGroup()).getByLabelText("Allow") as HTMLInputElement).checked).toBe(
+      true,
+    );
+    fireEvent.click(within(overrideGroup()).getByLabelText("Off"));
     expect(onOverrideChange).toHaveBeenCalledWith(false);
     onOverrideChange.mockClear();
     rerender(
@@ -170,9 +206,89 @@ describe("the override of work item permissions", () => {
         busy
       />,
     );
-    fireEvent.click(toggle());
+    fireEvent.click(within(overrideGroup()).getByLabelText("Off"));
     expect(onOverrideChange).not.toHaveBeenCalled();
   });
+
+  test("the texts follow it: Manage runs on Allow says it merges and comments, and with Manage runs on Ask it has no effect", () => {
+    const { rerender } = render(
+      <ActorPermissionsPanel
+        value={{ ...CHAT_PERMISSIONS, manageRuns: "allow" }}
+        onChange={vi.fn()}
+        onOverrideChange={vi.fn()}
+      />,
+    );
+    expect(screen.getByText(/Manages runs as each work item's own permissions say/)).toBeTruthy();
+    rerender(
+      <ActorPermissionsPanel
+        value={{ ...CHAT_PERMISSIONS, manageRuns: "allow" }}
+        onChange={vi.fn()}
+        overrideItemPermissions
+        onOverrideChange={vi.fn()}
+      />,
+    );
+    expect(screen.queryByText(/as each work item's own permissions say/)).toBeNull();
+    expect(screen.getByText(/Manages runs; merges and comments at once/)).toBeTruthy();
+    rerender(
+      <ActorPermissionsPanel
+        value={CHAT_PERMISSIONS}
+        onChange={vi.fn()}
+        overrideItemPermissions
+        onOverrideChange={vi.fn()}
+      />,
+    );
+    expect(screen.getByText("No effect unless Manage runs is Allow.")).toBeTruthy();
+    // The choice is kept while Manage runs is Ask.
+    expect((within(overrideGroup()).getByLabelText("Allow") as HTMLInputElement).checked).toBe(
+      true,
+    );
+  });
+
+  test.each(["own", "selected"] as const)(
+    "sits under Manage runs, and Scope's texts and list stay together with Scope on %s",
+    (scope) => {
+      const { container } = render(
+        <ActorPermissionsPanel
+          value={{ ...CHAT_PERMISSIONS, scope }}
+          onChange={vi.fn()}
+          onOverrideChange={vi.fn()}
+          onAddItem={vi.fn()}
+          onRemoveItem={vi.fn()}
+        />,
+      );
+      const text = (container.textContent ?? "").replace(/\s+/g, " ");
+      const at = (needle: string) => {
+        const i = text.indexOf(needle);
+        expect(i).toBeGreaterThanOrEqual(0);
+        return i;
+      };
+      const manage = at("Manage runs");
+      const override = at("Override work item permissions");
+      const scopeAt = text.indexOf("Scope", override);
+      const outside = at("Outside its scope it can only ask.");
+      const closing = at("Changing variables and loop templates always asks you.");
+      expect(manage).toBeLessThan(override);
+      expect(override).toBeLessThan(scopeAt);
+      expect(scopeAt).toBeLessThan(outside);
+      expect(outside).toBeLessThan(closing);
+      if (scope === "selected") {
+        const list = at("Selected work items");
+        expect(outside).toBeLessThan(list);
+        expect(list).toBeLessThan(closing);
+        // Only Scope's own texts stand between Scope and its list.
+        expect(text.slice(scopeAt, list)).not.toContain("Override");
+        expect(text.slice(scopeAt, list)).not.toContain("Changing variables");
+      }
+      // The override row is the one right after Manage runs' own row.
+      const rows = Array.from(container.querySelectorAll("li.permissions-row"));
+      const index = rows.findIndex((r) =>
+        r.textContent?.includes("Override work item permissions"),
+      );
+      expect(rows[index - 1].textContent).toContain("Manage runs");
+      expect(rows[index].classList.contains("is-sub")).toBe(true);
+      expect(rows[index + 1].textContent).toContain("Scope");
+    },
+  );
 });
 
 describe("PermissionsBadge", () => {

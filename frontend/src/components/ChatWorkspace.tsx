@@ -408,6 +408,7 @@ export default function ChatWorkspace({
   const [tools, setTools] = useState<Set<string>>(DEFAULT_TOOLS);
   const [startPermissions, setStartPermissions] = useState<ActorPermissions>(CHAT_PERMISSIONS);
   const [startItems, setStartItems] = useState<ChatListedItem[]>([]);
+  const [startOverride, setStartOverride] = useState(false);
   const settingsWrites = useChatSettingsWrites();
   const [error, setError] = useState<string | null>(null);
 
@@ -773,6 +774,7 @@ export default function ChatWorkspace({
         Array.from(tools),
         startPermissions,
         startPermissions.scope === "selected" ? startItems.map((i) => i.workItemId) : [],
+        startOverride,
       );
       // The chat exists now whatever became of this view, and the list outlives the
       // view. Starting a chat sends no inbox hint, and a chat with nothing in it yet
@@ -781,6 +783,7 @@ export default function ChatWorkspace({
       if (visitRef.current !== visit) return;
       setStartPermissions(CHAT_PERMISSIONS);
       setStartItems([]);
+      setStartOverride(false);
       if (routesStartedChat) {
         onActiveChatChangeRef.current?.(created.id);
         return;
@@ -925,6 +928,7 @@ export default function ChatWorkspace({
   const leaveChat = useCallback(() => {
     beginVisit();
     setSession(null);
+    setStartOverride(false);
     setMessages([]);
     clearStream();
     applyTurn(null);
@@ -1215,6 +1219,8 @@ export default function ChatWorkspace({
             items={startItems}
             onToggleTool={toggleTool}
             onPermissions={setStartPermissions}
+            overrideItemPermissions={startOverride}
+            onOverrideChange={setStartOverride}
             onAdd={(item) => setStartItems((prev) => addedItem(prev, item))}
             onRemove={(id) => setStartItems((prev) => prev.filter((i) => i.workItemId !== id))}
           />

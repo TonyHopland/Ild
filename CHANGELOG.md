@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A Set Variable step or an agent can add to a loop variable instead of replacing it.**
 - **Loop variables and answers to a run have no length limit.**
 - **A chat setting, off by default, lets a chat merge and comment on a work item whose own permission says Ask, without a request.**
+- **The chat override of work item permissions can be set on the New chat form, and is an Off / Allow switch under Manage runs.**
 - **The Preview tab lets you pick which preview profile to start when a repository defines more than one.**
 - **A `storybook` preview profile that serves the frontend's components on their own, and a `storybook` check that runs their stories in a real browser.**
 - **Link a work item to an issue on its repository's provider, so agents can read it and comment on it.**

@@ -64,7 +64,7 @@ public class ChatController : ControllerBase
         try
         {
             var session = await _chat.StartAsync(
-                userId, providerId, request.Tools, (request.Permissions ?? new ActorPermissionsPatch()).AppliedTo(ActorPermissions.ForNewChat()), request.SelectedWorkItemIds, ct);
+                userId, providerId, request.Tools, (request.Permissions ?? new ActorPermissionsPatch()).AppliedTo(ActorPermissions.ForNewChat()), request.SelectedWorkItemIds, request.OverrideWorkItemPermissions ?? false, ct);
             return Ok(session with { Preparing = _preparations.IsPreparing(session.Id), PreparationError = _preparations.FailureOf(session.Id) });
         }
         catch (InvalidOperationException ex)
@@ -296,6 +296,9 @@ public sealed class StartChatRequest
 
     /// <summary>The work items to put on the chat's selected list.</summary>
     public string[]? SelectedWorkItemIds { get; set; }
+
+    /// <summary>Whether the chat acts on a work item whose own permission says ask (ADR-0052), from its first message; omitted is off. Chat-only: not part of the permissions patch, so a grant or a schedule cannot take it.</summary>
+    public bool? OverrideWorkItemPermissions { get; set; }
 }
 
 public sealed class UpdateChatSettingsRequest
