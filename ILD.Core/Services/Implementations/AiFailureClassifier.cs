@@ -105,7 +105,7 @@ public static class AiFailureClassifier
         // to arrive framed as an error.
         Rule(@"\b(?:api|http|provider|request|server)?\W{0,3}error\W{0,6}(?:code\W{0,6})?429\b"),
         // ILD's own message for a login that went while the agent ran (ModelGatewayMiddleware): signing in and resuming fixes it.
-        Rule(@"isn't signed in\. (?:Open its terminal|Add its API key) under AI Providers"),
+        Rule(ModelGateway.ProviderSignIn.MarkerPattern),
     };
 
     /// <summary>

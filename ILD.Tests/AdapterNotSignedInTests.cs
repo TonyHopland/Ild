@@ -87,7 +87,7 @@ public class AdapterNotSignedInTests
     {
         using var worktree = new TempDirectory();
         var source = new FakeSource();
-        // A key too short to be a login is not what makes these Gateway: only a saved key does, and the source then answers.
+        // The saved key is what makes these providers Gateway; the fake source answering null is what makes them not signed in.
         var provider = Provider(type, key: "k", baseUrl: "http://localhost:1234/v1");
 
         var result = await AdapterFor(type, Scopes(source)).ExecuteAsync(Context(provider, worktree.Path));

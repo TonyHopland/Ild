@@ -31,6 +31,9 @@ public static partial class ProviderSignIn
     public static bool IsNotSignedIn(string? text)
         => !string.IsNullOrEmpty(text) && SignInMarker().IsMatch(text);
 
-    [GeneratedRegex(@"isn't signed in\. (?:Open its terminal|Add its API key) under AI Providers", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 250)]
+    /// <summary>The part of the message every provider shares, for what reads the message back (the failure classifier).</summary>
+    public const string MarkerPattern = @"isn't signed in\. (?:Open its terminal|Add its API key) under AI Providers";
+
+    [GeneratedRegex(MarkerPattern, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 250)]
     private static partial Regex SignInMarker();
 }
