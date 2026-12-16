@@ -77,13 +77,13 @@ const edges = [
   edge("review-plan", "Review", "Plan", "rework", "#f59e0b", { sourceHandle: "respond" }),
 ];
 
-function LoopCanvas() {
+function LoopCanvas({ selectedId }: { selectedId?: string }) {
   return (
     <div style={{ width: 900, height: 360 }}>
       <ReactFlowProvider>
         <LoopHighlightProvider>
           <ReactFlow
-            nodes={nodes}
+            nodes={nodes.map((n) => (n.id === selectedId ? { ...n, selected: true } : n))}
             edges={edges}
             nodeTypes={nodeTypes}
             edgeTypes={edgeTypes}
@@ -148,5 +148,40 @@ export const HoveringANode: Story = {
     await expect(Number(getComputedStyle(dimmed).opacity)).toBeGreaterThan(0.2);
     await userEvent.unhover(plan);
     await waitFor(() => expect(canvasElement.querySelector("[data-highlighting]")).toBeNull());
+  },
+};
+
+/** A selected node keeps its highlight with no pointer on the canvas. */
+export const SelectedNode: Story = {
+  args: { selectedId: "Merge" },
+  play: async ({ canvasElement }) => {
+    await canvasReady(canvasElement);
+    await waitFor(() =>
+      expect(canvasElement.querySelector(".react-flow")).toHaveAttribute(
+        "data-highlighting",
+        "node",
+      ),
+    );
+    await expect(canvasElement.querySelectorAll(".loop-node[data-hl='active']")).toHaveLength(1);
+    await expect(canvasElement.querySelectorAll(".loop-node[data-hl='end']")).toHaveLength(2);
+    await waitFor(() => expect(highlightedLines(canvasElement, "in")).toBe(2));
+    await expect(highlightedLines(canvasElement, "out")).toBe(0);
+  },
+};
+
+/** Focusing a node, as the keyboard does, pins its highlight with no pointer involved. */
+export const FocusedNode: Story = {
+  play: async ({ canvasElement }) => {
+    await canvasReady(canvasElement);
+    const node = canvasElement.querySelector<HTMLElement>(".react-flow__node")!;
+    node.focus();
+    await expect(node).toHaveFocus();
+    await waitFor(() =>
+      expect(canvasElement.querySelector(".react-flow")).toHaveAttribute(
+        "data-highlighting",
+        "node",
+      ),
+    );
+    await expect(node.querySelector(".loop-node")).toHaveAttribute("data-hl", "active");
   },
 };

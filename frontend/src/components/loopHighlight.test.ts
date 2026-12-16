@@ -65,6 +65,22 @@ describe("highlightOf", () => {
     expect(result.nodes.has("c")).toBe(false);
   });
 
+  test("a hovered line leaves the highlight of the selected node and marks its own two nodes", () => {
+    const result = highlightOf(edges, { ...idle, selectedNode: "a", hoverEdge: "cd" });
+    expect(result.mode).toBe("node");
+    expect(result.nodes.get("a")).toBe("active");
+    expect(result.nodes.get("c")).toBe("end");
+    expect(result.nodes.get("d")).toBe("end");
+    expect(result.edges.get("cd")).toBe("hovered");
+    expect(result.edges.get("ab-success")).toBe("out");
+  });
+
+  test("a hovered line that belongs to the node keeps its direction", () => {
+    const result = highlightOf(edges, { ...idle, hoverNode: "a", hoverEdge: "ca" });
+    expect(result.edges.get("ca")).toBe("in");
+    expect(result.nodes.get("a")).toBe("active");
+  });
+
   test("a focused node wins over the selected one", () => {
     const result = highlightOf(edges, { ...idle, selectedNode: "c", focusNode: "d" });
     expect(result.nodes.get("d")).toBe("active");
@@ -80,7 +96,7 @@ describe("createLoopHighlightStore", () => {
   beforeEach(() => vi.useFakeTimers());
   afterEach(() => vi.useRealTimers());
 
-  test("hover-in waits a moment and hover-out clears at once", () => {
+  test("hover-in and hover-out each wait a moment", () => {
     const store = createLoopHighlightStore(80);
     store.setEdges(edges);
     store.setHoverNode("a");
@@ -88,7 +104,42 @@ describe("createLoopHighlightStore", () => {
     vi.advanceTimersByTime(80);
     expect(store.nodeRole("a")).toBe("active");
     store.setHoverNode(null);
+    expect(store.nodeRole("a")).toBe("active");
+    vi.advanceTimersByTime(80);
     expect(store.nodeRole("a")).toBe("none");
+  });
+
+  test("moving from one node to another never falls back to the selection in between", () => {
+    const store = createLoopHighlightStore(80);
+    store.setEdges(edges);
+    store.setSelectedNode("c");
+    store.setHoverNode("a");
+    vi.advanceTimersByTime(80);
+    const seen: string[] = [];
+    store.subscribe(() => seen.push(store.nodeRole("a") + "/" + store.nodeRole("b")));
+    store.setHoverNode(null);
+    vi.advanceTimersByTime(40);
+    store.setHoverNode("b");
+    vi.advanceTimersByTime(80);
+    expect(store.nodeRole("b")).toBe("active");
+    expect(store.nodeRole("c")).toBe("none");
+    expect(seen).toEqual(["end/active"]);
+  });
+
+  test("a pointer crossing lines does not turn the selection's highlight off", () => {
+    const store = createLoopHighlightStore(80);
+    store.setEdges(edges);
+    store.setSelectedNode("a");
+    store.setHoverEdge("cd");
+    vi.advanceTimersByTime(40);
+    store.setHoverEdge(null);
+    vi.advanceTimersByTime(200);
+    expect(store.mode()).toBe("node");
+    store.setHoverEdge("cd");
+    vi.advanceTimersByTime(80);
+    expect(store.mode()).toBe("node");
+    expect(store.nodeRole("d")).toBe("end");
+    expect(store.nodeRole("a")).toBe("active");
   });
 
   test("a pointer that only crosses a node never highlights it", () => {

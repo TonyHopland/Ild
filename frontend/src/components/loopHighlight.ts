@@ -29,17 +29,20 @@ export interface HighlightEdge {
 const NONE: HighlightResult = { mode: "none", nodes: new Map(), edges: new Map() };
 
 /**
- * Which nodes and lines are highlighted. A hovered node wins over a hovered line, which wins
- * over the keyboard-focused node, which wins over the selected one. A line from a node to
- * itself leaves it.
+ * Which nodes and lines are highlighted. A hovered node wins over the keyboard-focused
+ * node, which wins over the selected one. A hovered line does not replace that node's
+ * highlight: its own two nodes are marked as well, and without a node it is highlighted alone.
+ * A line from a node to itself leaves it.
  */
 export function highlightOf(
   edges: readonly HighlightEdge[],
   input: HighlightInput,
 ): HighlightResult {
   if (input.suppressed) return NONE;
-  const nodeId =
-    input.hoverNode ?? (input.hoverEdge ? null : (input.focusNode ?? input.selectedNode));
+  const hoveredLine = input.hoverEdge
+    ? edges.find((edge) => edge.id === input.hoverEdge)
+    : undefined;
+  const nodeId = input.hoverNode ?? input.focusNode ?? input.selectedNode;
   if (nodeId) {
     const nodes = new Map<string, NodeRole>([[nodeId, "active"]]);
     const lines = new Map<string, EdgeRole>();
@@ -50,21 +53,28 @@ export function highlightOf(
       const other = edge.source === nodeId ? edge.target : edge.source;
       if (!nodes.has(other)) nodes.set(other, "end");
     }
+    // A hovered line joins the picture without replacing it: its own two nodes are marked too.
+    if (hoveredLine) {
+      if (!lines.has(hoveredLine.id)) lines.set(hoveredLine.id, "hovered");
+      for (const end of [hoveredLine.source, hoveredLine.target]) {
+        if (!nodes.has(end)) nodes.set(end, "end");
+      }
+    }
     return { mode: "node", nodes, edges: lines };
   }
-  const hovered = input.hoverEdge ? edges.find((edge) => edge.id === input.hoverEdge) : undefined;
-  if (!hovered) return NONE;
+  if (!hoveredLine) return NONE;
   return {
     mode: "edge",
     nodes: new Map<string, NodeRole>([
-      [hovered.source, "end"],
-      [hovered.target, "end"],
+      [hoveredLine.source, "end"],
+      [hoveredLine.target, "end"],
     ]),
-    edges: new Map<string, EdgeRole>([[hovered.id, "hovered"]]),
+    edges: new Map<string, EdgeRole>([[hoveredLine.id, "hovered"]]),
   };
 }
 
-// Moving the pointer across the canvas must not flash a highlight at every node it crosses.
+// A change of the hovered node or line waits this long, so moving the pointer across the canvas
+// neither flashes a highlight at everything it crosses nor drops back to the selection in between.
 export const HOVER_IN_DELAY_MS = 80;
 
 /**
@@ -81,7 +91,7 @@ export function createLoopHighlightStore(hoverDelayMs = HOVER_IN_DELAY_MS) {
     suppressed: false,
   };
   let result = NONE;
-  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timers: { node?: ReturnType<typeof setTimeout>; edge?: ReturnType<typeof setTimeout> } = {};
   let overlay: SVGSVGElement | null = null;
   const listeners = new Set<() => void>();
 
@@ -96,12 +106,13 @@ export function createLoopHighlightStore(hoverDelayMs = HOVER_IN_DELAY_MS) {
     input = next;
     recompute();
   };
-  const setHoverNode = (id: string | null) => {
-    clearTimeout(timer);
-    timer = undefined;
-    if (id === null || hoverDelayMs <= 0) update({ hoverNode: id });
-    else timer = setTimeout(() => update({ hoverNode: id }), hoverDelayMs);
-  };
+  const delayed =
+    (key: "node" | "edge", field: "hoverNode" | "hoverEdge") => (id: string | null) => {
+      clearTimeout(timers[key]);
+      timers[key] = undefined;
+      if (hoverDelayMs <= 0) update({ [field]: id });
+      else timers[key] = setTimeout(() => update({ [field]: id }), hoverDelayMs);
+    };
 
   return {
     subscribe: (listener: () => void) => {
@@ -122,12 +133,15 @@ export function createLoopHighlightStore(hoverDelayMs = HOVER_IN_DELAY_MS) {
       edges = next;
       recompute();
     },
-    setHoverNode,
-    setHoverEdge: (id: string | null) => update({ hoverEdge: id }),
+    setHoverNode: delayed("node", "hoverNode"),
+    setHoverEdge: delayed("edge", "hoverEdge"),
     setFocusNode: (id: string | null) => update({ focusNode: id }),
     setSelectedNode: (id: string | null) => update({ selectedNode: id }),
     setSuppressed: (suppressed: boolean) => update({ suppressed }),
-    dispose: () => clearTimeout(timer),
+    dispose: () => {
+      clearTimeout(timers.node);
+      clearTimeout(timers.edge);
+    },
   };
 }
 

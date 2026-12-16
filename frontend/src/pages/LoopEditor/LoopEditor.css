@@ -1770,7 +1770,6 @@
   height: 1px;
   overflow: visible;
   pointer-events: none;
-  z-index: 5;
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useState, type ReactNode } from "react";
-import { useConnectionStore, useEdgesStore, useNodesStore, ViewportPortal } from "@xyflow/react";
+import { useEffect, useState, type ReactNode } from "react";
+import { useConnectionStore, useEdgesStore, useNodesStore, useOptionsStore } from "@xyflow/react";
 import {
   createLoopHighlightStore,
   LoopHighlightContext,
@@ -14,13 +14,13 @@ export function LoopHighlightProvider({ children }: { children: ReactNode }) {
 }
 
 /**
- * Renders inside `<ReactFlow>`: feeds the canvas's edges, selection, keyboard focus, drags and
+ * Renders inside `<ReactFlow>` (and nothing itself): feeds the canvas's edges, selection, keyboard focus, drags and
  * line drawing into the highlight state, marks the canvas while something is highlighted so CSS
  * can dim the rest, and provides the layer highlighted lines are drawn on, above the others.
  */
 export function LoopHighlightLayer() {
   const store = useLoopHighlightStore();
-  const [canvas, setCanvas] = useState<Element | null>(null);
+  const canvas = useOptionsStore((state) => state.domNode);
 
   const edges = useEdgesStore((state) => state.edges);
   const selectedNode = useNodesStore(
@@ -58,17 +58,21 @@ export function LoopHighlightLayer() {
     };
   }, [canvas, store]);
 
-  const overlayRef = useCallback(
-    (element: SVGSVGElement | null) => {
-      store.setOverlay(element);
-      setCanvas(element?.closest(".react-flow") ?? null);
-    },
-    [store],
-  );
+  // The layer for highlighted lines sits between React Flow's lines and its nodes, so a
+  // highlighted line is drawn above the other lines but never over a node.
+  useEffect(() => {
+    const nodes = canvas?.querySelector(".react-flow__viewport > .react-flow__nodes");
+    if (!nodes?.parentElement) return;
+    const overlay = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    overlay.setAttribute("class", "loop-highlight-overlay");
+    overlay.setAttribute("aria-hidden", "true");
+    nodes.parentElement.insertBefore(overlay, nodes);
+    store.setOverlay(overlay);
+    return () => {
+      store.setOverlay(null);
+      overlay.remove();
+    };
+  }, [canvas, store]);
 
-  return (
-    <ViewportPortal>
-      <svg className="loop-highlight-overlay" aria-hidden="true" ref={overlayRef} />
-    </ViewportPortal>
-  );
+  return null;
 }
