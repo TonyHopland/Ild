@@ -25,6 +25,9 @@ public static class PromptPlaceholderRegistry
             "WorkItem.Id",
             "WorkItem.Title",
             "WorkItem.Description",
+            "WorkItem.IssueUrl",
+            "WorkItem.IssueNumber",
+            "WorkItem.IssueRef",
             "WorkTree.Diff",
             "EventLog.Summary",
             "EventLog.LastN",
@@ -138,6 +141,11 @@ public static class PromptPlaceholderRegistry
         check = rest.Substring(0, dot);
         return PreviewConfigLoader.IsSafeServiceName(check) && CheckResultFields.PerCheck.Contains(field, StringComparer.OrdinalIgnoreCase);
     }
+
+    /// <summary>True when <paramref name="template"/> uses a <c>{{WorkItem.Issue*}}</c> placeholder, so rendering it needs the work item's issue link read.</summary>
+    public static bool UsesIssue(string? template)
+        => !string.IsNullOrEmpty(template)
+           && Pattern.Matches(template).Any(m => m.Groups[1].Value.StartsWith("WorkItem.Issue", StringComparison.OrdinalIgnoreCase));
 
     /// <summary>True when <paramref name="template"/> uses a <c>{{Checks.*}}</c> placeholder, so rendering it needs the checks' results.</summary>
     public static bool UsesChecks(string? template)

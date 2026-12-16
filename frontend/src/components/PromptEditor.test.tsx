@@ -30,6 +30,9 @@ const BUILT_IN = [
   "{{WorkItem.Id}}",
   "{{WorkItem.Title}}",
   "{{WorkItem.Description}}",
+  "{{WorkItem.IssueUrl}}",
+  "{{WorkItem.IssueNumber}}",
+  "{{WorkItem.IssueRef}}",
   "{{EventLog.Summary}}",
   "{{EventLog.LastN}}",
   "{{Node.Input}}",
@@ -52,7 +55,17 @@ describe("PromptEditor", () => {
   test.each([
     ["{{Conversation.", ["Conversation.Full", "Conversation.AI", "Conversation.Human"]],
     ["{{Var", ["{{Var.}}"]],
-    ["{{WorkItem.", ["WorkItem.Id", "WorkItem.Title", "WorkItem.Description"]],
+    [
+      "{{WorkItem.",
+      [
+        "WorkItem.Id",
+        "WorkItem.Title",
+        "WorkItem.Description",
+        "WorkItem.IssueUrl",
+        "WorkItem.IssueNumber",
+        "WorkItem.IssueRef",
+      ],
+    ],
     ["{{Eve", ["EventLog.Summary", "EventLog.LastN"]],
     ["{{Gl", ["{{Global.}}"]],
   ])("typing %s narrows the suggestions in order", (prefix, expected) => {

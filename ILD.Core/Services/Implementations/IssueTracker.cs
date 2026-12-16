@@ -73,6 +73,22 @@ public sealed class IssueTracker : IIssueTracker
         }, new RemoteIssueCommentResult(false, null, ProviderFailed), $"Commenting on issue {issueUrl}", ct);
     }
 
+    public async Task<IssuePlaceholders?> DescribeAsync(Guid? repositoryId, string? issueUrl)
+    {
+        if (string.IsNullOrWhiteSpace(issueUrl)) return null;
+        var url = issueUrl.Trim();
+        var resolved = await ResolveAsync(repositoryId, url);
+        if (resolved.Error is not null) return new IssuePlaceholders(url, "", "");
+
+        var issue = resolved.Issue!;
+        var home = resolved.Home!;
+        // An Azure DevOps work item is mentioned by its id alone, whichever project it is in.
+        var plain = resolved.Adapter!.ProviderType.Equals("AzureDevOps", StringComparison.OrdinalIgnoreCase)
+            || (issue.Owner.Equals(home.Owner, StringComparison.OrdinalIgnoreCase)
+                && issue.Repo.Equals(home.Repo, StringComparison.OrdinalIgnoreCase));
+        return new IssuePlaceholders(issue.WebUrl, issue.Number, plain ? $"#{issue.Number}" : $"{issue.Owner}/{issue.Repo}#{issue.Number}");
+    }
+
     /// <summary>A provider that cannot be reached or answers with something unreadable is an answer for the agent, not a fault.</summary>
     private async Task<T> GuardedAsync<T>(Func<Task<T>> call, T failed, string what, CancellationToken ct)
     {
@@ -87,7 +103,7 @@ public sealed class IssueTracker : IIssueTracker
         }
     }
 
-    private sealed record Resolved(RemoteIssueRef? Issue, RemoteProvider? Provider, IRemoteGitProviderAdapter? Adapter, string? Error);
+    private sealed record Resolved(RemoteIssueRef? Issue, RemoteProvider? Provider, IRemoteGitProviderAdapter? Adapter, string? Error, ResolvedRemoteRepository? Home = null);
 
     private async Task<Resolved> ResolveAsync(Guid? repositoryId, string url)
     {
@@ -102,7 +118,7 @@ public sealed class IssueTracker : IIssueTracker
         if (!Uri.TryCreate(url.Trim(), UriKind.Absolute, out var uri)
             || uri.Scheme is not ("http" or "https"))
             return refused;
-        return adapter.TryParseIssueUrl(provider, uri, home) is { } issue ? new(issue, provider, adapter, null) : refused;
+        return adapter.TryParseIssueUrl(provider, uri, home) is { } issue ? new(issue, provider, adapter, null, home) : refused;
     }
 
     private async Task<(Repository? Repository, RemoteProvider? Provider, IRemoteGitProviderAdapter? Adapter, ResolvedRemoteRepository? Home)>

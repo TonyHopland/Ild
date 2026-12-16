@@ -26,13 +26,13 @@ public class PromptRenderingServiceTests
         public Guid Id { get; }
         public PromptRenderingService Renderer { get; }
 
-        public Run(IRunChecks? checks = null)
+        public Run(IRunChecks? checks = null, IIssueTracker? issues = null)
         {
             _events = new EventLogService(_db.EventLogs, new NoopRunNotifier());
             _versionId = RunTimeline.SeedVersion(_db);
             Id = RunTimeline.SeedRun(_db, "WI-1", _versionId, LoopRunStatus.Running).Id;
             Renderer = new PromptRenderingService(new PromptTemplateResolver(host: LocalRunHost.Shared), _db.EventLogs,
-                new RunConversationService(_db.EventLogs, _db.LoopRuns), _db.LoopRuns, _db.GlobalVariables, checks: checks);
+                new RunConversationService(_db.EventLogs, _db.LoopRuns), _db.LoopRuns, _db.GlobalVariables, checks: checks, issues: issues);
         }
 
         /// <summary>One execution of a fresh node of <paramref name="type"/> completing with <paramref name="output"/>.</summary>
@@ -73,9 +73,72 @@ public class PromptRenderingServiceTests
             db.SaveChanges();
         }
 
+        public Task<string> RenderAsync(string template, WorkItemView workItem) => Renderer.RenderAsync(template, Id, workItem, null);
+
         public Task<string> RenderAsync(string template) => Renderer.RenderAsync(template, Id, WorkItem, null);
 
         public void Dispose() => _db.Dispose();
+    }
+
+    private static readonly WorkItemView Linked = new()
+    {
+        Id = "WI-1",
+        Title = "Title",
+        RepositoryId = Guid.NewGuid(),
+        IssueUrl = "https://github.com/o/r/issues/12",
+    };
+
+    [Fact]
+    public async Task The_issue_placeholders_render_what_the_tracker_describes_for_the_stored_link()
+    {
+        var tracker = new Mock<IIssueTracker>();
+        tracker.Setup(t => t.DescribeAsync(Linked.RepositoryId, Linked.IssueUrl))
+            .ReturnsAsync(new IssuePlaceholders("https://github.com/o/r/issues/12", "12", "#12"));
+        using var run = new Run(issues: tracker.Object);
+
+        var result = await run.RenderAsync("{{WorkItem.IssueUrl}}|{{WorkItem.IssueNumber}}|Closes {{WorkItem.IssueRef}}", Linked);
+
+        Assert.Equal("https://github.com/o/r/issues/12|12|Closes #12", result);
+    }
+
+    [Fact]
+    public async Task The_issue_placeholders_render_empty_for_a_work_item_without_a_link()
+    {
+        var unlinked = new WorkItemView { Id = "WI-1", Title = "Title", RepositoryId = Guid.NewGuid() };
+        var tracker = new Mock<IIssueTracker>();
+        tracker.Setup(t => t.DescribeAsync(unlinked.RepositoryId, null)).ReturnsAsync((IssuePlaceholders?)null);
+        using var run = new Run(issues: tracker.Object);
+
+        Assert.Equal("[][][]", await run.RenderAsync("[{{WorkItem.IssueUrl}}][{{WorkItem.IssueNumber}}][{{WorkItem.IssueRef}}]", unlinked));
+    }
+
+    [Fact]
+    public async Task The_issue_placeholders_render_empty_when_no_tracker_is_available()
+    {
+        using var run = new Run();
+
+        Assert.Equal("Closes ", await run.RenderAsync("Closes {{WorkItem.IssueRef}}", Linked));
+    }
+
+    [Fact]
+    public async Task A_failed_issue_read_fails_the_render_instead_of_rendering_empty()
+    {
+        var tracker = new Mock<IIssueTracker>();
+        tracker.Setup(t => t.DescribeAsync(It.IsAny<Guid?>(), It.IsAny<string?>())).ThrowsAsync(new InvalidOperationException("db down"));
+        using var run = new Run(issues: tracker.Object);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => run.RenderAsync("Closes {{WorkItem.IssueRef}}", Linked));
+    }
+
+    [Fact]
+    public async Task The_tracker_is_not_asked_when_the_template_has_no_issue_placeholder()
+    {
+        var tracker = new Mock<IIssueTracker>();
+        using var run = new Run(issues: tracker.Object);
+
+        await run.RenderAsync("{{WorkItem.Title}}", Linked);
+
+        tracker.Verify(t => t.DescribeAsync(It.IsAny<Guid?>(), It.IsAny<string?>()), Times.Never);
     }
 
     [Fact]
