@@ -467,6 +467,107 @@ public sealed class ChatControlTests : IDisposable
         Assert.Equal(ActorDecisionKind.Request, (await Policy().DecideAsync(ChatCaller(id), ActorAction.Merge, item)).Kind);
     }
 
+    // ── the override of work item permissions (ADR-0052) ─────────────────────
+
+    private static WorkItemView AskingItem(Guid? createdBy = null) => new()
+    {
+        Id = "WI-2", CreatedByChatSessionId = createdBy,
+        Permissions = new RemoteWorkItemPermissions
+        {
+            Merge = RemoteWorkItemPermissionState.Ask, PrComments = RemoteWorkItemPermissionState.Ask, IssueComments = RemoteWorkItemPermissionState.Ask,
+        },
+    };
+
+    private Task SetOverrideAsync(Guid id, bool value)
+        => NewService(_db.Fresh()).UpdateSettingsAsync("alice", id, new ChatSettingsUpdate(OverrideWorkItemPermissions: value), Ct);
+
+    [Theory]
+    [InlineData(ActorAction.Merge)]
+    [InlineData(ActorAction.PrComment)]
+    [InlineData(ActorAction.IssueComment)]
+    public async Task With_the_override_off_an_item_that_asks_makes_the_chat_ask(ActorAction action)
+    {
+        var id = await StartAsync(With(p => { p.Scope = ActorScope.All; p.ManageRuns = ActorPermissionState.Allow; }));
+
+        Assert.False(Stored(id).OverrideWorkItemPermissions);
+        Assert.Equal(ActorDecisionKind.Request, (await Policy().DecideAsync(ChatCaller(id), action, AskingItem())).Kind);
+    }
+
+    [Theory]
+    [InlineData(ActorAction.Merge)]
+    [InlineData(ActorAction.PrComment)]
+    [InlineData(ActorAction.IssueComment)]
+    public async Task With_the_override_on_an_item_that_asks_is_acted_on_inside_the_scope_as_the_chat(ActorAction action)
+    {
+        var id = await StartAsync(With(p => { p.Scope = ActorScope.All; p.ManageRuns = ActorPermissionState.Allow; }));
+        await SetOverrideAsync(id, true);
+
+        var decision = await Policy().DecideAsync(ChatCaller(id), action, AskingItem());
+
+        Assert.Equal(ActorDecisionKind.Act, decision.Kind);
+        if (action == ActorAction.Merge)
+            Assert.Equal(RemoteWorkItemActorKind.Chat, decision.Actor!.Kind);
+    }
+
+    [Fact]
+    public async Task The_override_never_beats_ask_off_or_the_scope()
+    {
+        var asking = await StartAsync(With(p => { p.Scope = ActorScope.All; p.ManageRuns = ActorPermissionState.Ask; }));
+        var off = await StartAsync(With(p => { p.Scope = ActorScope.All; p.ManageRuns = ActorPermissionState.Off; }));
+        var outside = await StartAsync(With(p => { p.Scope = ActorScope.Own; p.ManageRuns = ActorPermissionState.Allow; }));
+        foreach (var id in new[] { asking, off, outside })
+            await SetOverrideAsync(id, true);
+
+        foreach (var action in new[] { ActorAction.Merge, ActorAction.PrComment, ActorAction.IssueComment })
+        {
+            Assert.Equal(ActorDecisionKind.Request, (await Policy().DecideAsync(ChatCaller(asking), action, AskingItem())).Kind);
+            Assert.Equal(ActorDecisionKind.Refuse, (await Policy().DecideAsync(ChatCaller(off), action, AskingItem())).Kind);
+            Assert.Equal(ActorDecisionKind.Request, (await Policy().DecideAsync(ChatCaller(outside), action, AskingItem())).Kind);
+        }
+    }
+
+    [Fact]
+    public async Task Turning_the_override_on_or_off_applies_to_the_very_next_call_and_is_written_into_the_chat()
+    {
+        var id = await StartAsync(With(p => { p.Scope = ActorScope.All; p.ManageRuns = ActorPermissionState.Allow; }));
+        var policy = Policy();
+
+        Assert.Equal(ActorDecisionKind.Request, (await policy.DecideAsync(ChatCaller(id), ActorAction.Merge, AskingItem())).Kind);
+        await SetOverrideAsync(id, true);
+        Assert.Equal(ActorDecisionKind.Act, (await policy.DecideAsync(ChatCaller(id), ActorAction.Merge, AskingItem())).Kind);
+        await SetOverrideAsync(id, true);
+        await SetOverrideAsync(id, false);
+        Assert.Equal(ActorDecisionKind.Request, (await policy.DecideAsync(ChatCaller(id), ActorAction.Merge, AskingItem())).Kind);
+
+        using var ctx = _db.Fresh();
+        var changes = ctx.ChatSettingChanges.Where(c => c.ChatSessionId == id).AsEnumerable().OrderBy(c => c.At).ToList();
+        Assert.Equal([("Override work item permissions", "off", "on"), ("Override work item permissions", "on", "off")],
+            changes.Select(c => (c.Setting, c.OldValue, c.NewValue)));
+    }
+
+    [Fact]
+    public async Task The_operator_reads_the_override_with_the_chats_permissions()
+    {
+        var id = await StartAsync();
+        Assert.False((await NewService().GetPermissionsAsync("alice", id, Ct))!.OverrideWorkItemPermissions);
+
+        await SetOverrideAsync(id, true);
+
+        Assert.True((await NewService().GetPermissionsAsync("alice", id, Ct))!.OverrideWorkItemPermissions);
+        Assert.True((await NewService().GetByIdAsync("alice", id, Ct))!.OverrideWorkItemPermissions);
+    }
+
+    [Fact]
+    public void The_agents_permission_text_says_when_the_override_is_on_and_only_then()
+    {
+        var permissions = ActorPermissions.ForNewChat();
+
+        Assert.DoesNotContain("Override of work item permissions", PermissionsPrompt.ForActor(permissions));
+        var on = PermissionsPrompt.ForActor(permissions, overrideItemPermissions: true);
+        Assert.Contains("Override of work item permissions: ON", on);
+        Assert.Contains("Off and scope still apply", on);
+    }
+
     [Fact]
     public async Task A_change_between_two_checks_takes_effect_at_the_second()
     {

@@ -47,11 +47,12 @@ Short records of architectural decisions that are **hard to reverse, surprising 
 | [0044](./0044-run-agents-may-write-attachments-and-ild-records-who-uploaded-them.md) | Run agents may attach files to their work item; ILD records which ones, and an agent deletes only those |
 | [0045](./0045-test-commands-an-agent-types-go-through-the-check-cache.md) | The test commands an agent types go through the check cache by a `PATH` shim; direct runs past it are counted |
 | [0046](./0046-a-work-item-links-an-issue-and-agents-only-propose-comments.md) | A work item links one issue on its repository's provider; agents read issues through tools and comment as far as `issueComments` allows _(amended by 0048, 0049)_|
-| [0047](./0047-work-item-and-actor-permissions-are-ask-or-allow.md) | What an AI may do is a set of permissions, each Ask or Allow (or Off), each in one place _(amended by 0051)_ |
+| [0047](./0047-work-item-and-actor-permissions-are-ask-or-allow.md) | What an AI may do is a set of permissions, each Ask or Allow (or Off), each in one place _(amended by 0051, 0052)_ |
 | [0048](./0048-every-ask-is-one-request.md) | Every Ask is one request, decided by a human |
 | [0049](./0049-the-ild-block-carries-item-facts-in-the-workitem-server-contract.md) | Item facts that are Ild's own travel in a versioned Ild block of the WorkItem Server contract |
-| [0050](./0050-chats-and-grants-share-one-actor-model-and-the-agent-is-told-its-permissions.md) | Chats and grants share one actor model, and the agent is told its permissions _(amended by 0051)_ |
-| [0051](./0051-three-actor-switches-and-settings-always-ask.md) | Three actor switches, five item switches, and settings always ask |
+| [0050](./0050-chats-and-grants-share-one-actor-model-and-the-agent-is-told-its-permissions.md) | Chats and grants share one actor model, and the agent is told its permissions _(amended by 0051, 0052)_ |
+| [0051](./0051-three-actor-switches-and-settings-always-ask.md) | Three actor switches, five item switches, and settings always ask _(amended by 0052)_ |
+| [0052](./0052-a-chat-can-override-an-items-ask.md) | A chat can override an item's Ask: an operator-set chat setting that merges and comments without a request |
 
 New ADRs use the next sequential number; see the format in `.agents/skills/grill-with-docs/ADR-FORMAT.md`.
 

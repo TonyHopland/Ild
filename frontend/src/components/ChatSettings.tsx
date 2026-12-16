@@ -37,6 +37,8 @@ export default function ChatSettings({
   midChat,
   onToggleTool,
   onPermissions,
+  overrideItemPermissions,
+  onOverrideChange,
   onAdd,
   onRemove,
   followed = [],
@@ -51,6 +53,9 @@ export default function ChatSettings({
   midChat: boolean;
   onToggleTool: (key: string) => void;
   onPermissions: (permissions: ActorPermissions) => void;
+  /** An open chat's override of work item permissions (ADR-0052); the start form has none. */
+  overrideItemPermissions?: boolean;
+  onOverrideChange?: (value: boolean) => void;
   onAdd: (item: WorkItem) => void;
   onRemove: (workItemId: string) => void;
   /** The work items this chat follows (an open chat only). */
@@ -82,6 +87,8 @@ export default function ChatSettings({
       <ActorPermissionsPanel
         value={permissions}
         onChange={onPermissions}
+        overrideItemPermissions={overrideItemPermissions}
+        onOverrideChange={midChat ? onOverrideChange : undefined}
         busy={disabled && !midChat}
         items={items}
         onAddItem={onAdd}

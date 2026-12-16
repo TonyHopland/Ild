@@ -336,7 +336,7 @@ public class AuthorizationPolicyTests(SharedApiFactory factory) : IClassFixture<
         var agent = factory.CreateClient();
         agent.DefaultRequestHeaders.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue(
             "Bearer", factory.Services.IssueAgentToken(ILD.Data.Entities.AgentTokenSource.Chat, chatSessionId));
-        var settings = new { permissions = new { scope = "all" }, tools = new[] { "read" }, addWorkItemIds = new[] { "WI-1" } };
+        var settings = new { permissions = new { scope = "all" }, tools = new[] { "read" }, addWorkItemIds = new[] { "WI-1" }, overrideWorkItemPermissions = true };
 
         var own = await agent.PutAsJsonAsync($"/api/v1/chat/{chatSessionId}/settings", settings, TestContext.Current.CancellationToken);
         var other = await agent.PutAsJsonAsync($"/api/v1/chat/{Guid.NewGuid()}/settings", settings, TestContext.Current.CancellationToken);

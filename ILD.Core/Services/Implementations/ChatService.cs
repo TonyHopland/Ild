@@ -172,8 +172,9 @@ public sealed class ChatService : IChatService
     }
 
     public async Task<ActorPermissionsView?> GetPermissionsAsync(string userId, Guid sessionId, CancellationToken ct = default)
-        => await _db.ChatSessions.AsNoTracking().Where(c => c.Id == sessionId && c.UserId == userId).Select(c => c.Permissions).FirstOrDefaultAsync(ct) is { } permissions
-            ? new ActorPermissionsView(permissions, await ActorSelectedLists.IdsAsync(_db, ActorKey.Chat(sessionId), ct))
+        => await _db.ChatSessions.AsNoTracking().Where(c => c.Id == sessionId && c.UserId == userId)
+            .Select(c => new { c.Permissions, c.OverrideWorkItemPermissions }).FirstOrDefaultAsync(ct) is { } row
+            ? new ActorPermissionsView(row.Permissions, await ActorSelectedLists.IdsAsync(_db, ActorKey.Chat(sessionId), ct), row.OverrideWorkItemPermissions)
             : null;
 
     public async Task<bool> UpdateSettingsAsync(string userId, Guid sessionId, ChatSettingsUpdate update, CancellationToken ct = default)
@@ -190,7 +191,7 @@ public sealed class ChatService : IChatService
 
         var session = await _db.ChatSessions.AsNoTracking()
             .Where(c => c.Id == sessionId && c.UserId == userId)
-            .Select(c => new { c.Permissions, c.ToolAllowlistCsv, c.ProviderType })
+            .Select(c => new { c.Permissions, c.ToolAllowlistCsv, c.ProviderType, c.OverrideWorkItemPermissions })
             .FirstOrDefaultAsync(ct);
         if (session is null) return false;
 
@@ -219,6 +220,12 @@ public sealed class ChatService : IChatService
                 if (newPermissions.Scope != old.Scope) s.SetProperty(c => c.Permissions.Scope, newPermissions.Scope);
             }, ct);
             changes.AddRange(ActorPermissionChanges.Between(session.Permissions, newPermissions).Select(c => Change(c.Setting, c.OldValue, c.NewValue)));
+        }
+        if (update.OverrideWorkItemPermissions is { } newOverride && newOverride != session.OverrideWorkItemPermissions)
+        {
+            await _db.ChatSessions.Where(c => c.Id == sessionId)
+                .ExecuteUpdateAsync(s => s.SetProperty(c => c.OverrideWorkItemPermissions, newOverride), ct);
+            changes.Add(Change("Override work item permissions", session.OverrideWorkItemPermissions ? "on" : "off", newOverride ? "on" : "off"));
         }
         if (newTools is not null)
         {
@@ -493,7 +500,7 @@ public sealed class ChatService : IChatService
 
         var promptForAgent = string.Join("\n\n", new[]
         {
-            PermissionsPrompt.ForActor(session.Permissions, openItem),
+            PermissionsPrompt.ForActor(session.Permissions, openItem, session.OverrideWorkItemPermissions),
             contextPreamble,
             userMessage,
         }.Where(part => part is not null));
@@ -938,5 +945,6 @@ public sealed class ChatService : IChatService
             AiToolCatalog.ParseAllowlist(session.ToolAllowlistCsv),
             session.CreatedAt,
             messages.Select(ToView).ToList(),
-            Permissions: session.Permissions);
+            Permissions: session.Permissions,
+            OverrideWorkItemPermissions: session.OverrideWorkItemPermissions);
 }

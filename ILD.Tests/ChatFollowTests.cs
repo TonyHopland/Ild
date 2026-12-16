@@ -247,6 +247,8 @@ public sealed class ChatFollowTests : IDisposable
 
         public Task<ActorPermissions?> PermissionsOfAsync(AgentCaller caller) => inner.PermissionsOfAsync(caller);
 
+        public Task<bool> OverridesItemPermissionsAsync(AgentCaller caller) => inner.OverridesItemPermissionsAsync(caller);
+
         public Task<ActorDecision> DecideAsync(AgentCaller caller, ActorAction action, WorkItemView? item = null) => inner.DecideAsync(caller, action, item);
 
         public Task<ActorDecision> DecideDirectAsync(AgentCaller caller, string workItemId, bool takingBackOwnWrite = false, WorkItemView? known = null) => inner.DecideDirectAsync(caller, workItemId, takingBackOwnWrite, known);

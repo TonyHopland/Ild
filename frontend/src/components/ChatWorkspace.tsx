@@ -518,6 +518,7 @@ export default function ChatWorkspace({
             ...prev,
             tools: view.tools,
             permissions: view.permissions,
+            overrideWorkItemPermissions: view.overrideWorkItemPermissions,
             selectedItems: view.selectedItems,
             followedItems: view.followedItems,
             settingChanges: view.settingChanges,
@@ -1148,6 +1149,12 @@ export default function ChatWorkspace({
           onPermissions={(next) =>
             void changeSettings({ permissions: changedActorParts(shownPermissions, next) })
           }
+          overrideItemPermissions={
+            waitingChange?.overrideWorkItemPermissions ??
+            session.overrideWorkItemPermissions ??
+            false
+          }
+          onOverrideChange={(value) => void changeSettings({ overrideWorkItemPermissions: value })}
           onAdd={(item) => {
             rememberWaitingItem({
               workItemId: item.id,

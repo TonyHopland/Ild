@@ -27,6 +27,12 @@ interface ActorPermissionsPanelProps {
   onRemoveItem?: (workItemId: string) => void;
   /** Said under the Selected scope instead of the list, for a holder that has no list of its own. */
   selectedNote?: string;
+  /**
+   * A chat's operator-set override of work item permissions (ADR-0052): shown, off unless on, only where an
+   * `onOverrideChange` is given, so a grant or a schedule never has it.
+   */
+  overrideItemPermissions?: boolean;
+  onOverrideChange?: (value: boolean) => void;
 }
 
 /**
@@ -42,6 +48,8 @@ export default function ActorPermissionsPanel({
   onAddItem,
   onRemoveItem,
   selectedNote,
+  overrideItemPermissions = false,
+  onOverrideChange,
 }: ActorPermissionsPanelProps) {
   const id = useId();
   const scopeLabelId = `${id}-scope-label`;
@@ -136,6 +144,26 @@ export default function ActorPermissionsPanel({
           </p>
         </li>
       </ul>
+      {onOverrideChange && (
+        <div className="permissions-row">
+          <label className="permissions-row-head">
+            <span className="permissions-label">Override work item permissions</span>
+            <input
+              type="checkbox"
+              checked={overrideItemPermissions}
+              disabled={disabled}
+              aria-disabled={busy || undefined}
+              aria-describedby={`${id}-override-means`}
+              onChange={(e) => !busy && onOverrideChange(e.target.checked)}
+            />
+          </label>
+          <p id={`${id}-override-means`} className="permissions-means">
+            {overrideItemPermissions
+              ? "On: while Manage runs is Allow, this chat merges the pull request and comments on it and on the issue at once on a work item in its scope, even when the item's own permission says Ask. Merging still needs green CI, no conflict and no requested changes."
+              : "Off: a work item whose own permission says Ask turns the chat's merge or comment into a request you decide. Turning this on lets the chat merge and comment without asking."}
+          </p>
+        </div>
+      )}
       <div className="permissions-fixed">
         {ACTOR_FIXED_LINES.map((line) => (
           <p key={line} className="permissions-means">

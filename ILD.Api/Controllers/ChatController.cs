@@ -155,7 +155,7 @@ public class ChatController : ControllerBase
         try
         {
             var update = new ChatSettingsUpdate(
-                request.Permissions, request.Tools, request.AddWorkItemIds, request.RemoveWorkItemIds);
+                request.Permissions, request.Tools, request.AddWorkItemIds, request.RemoveWorkItemIds, request.OverrideWorkItemPermissions);
             return await _chat.UpdateSettingsAsync(userId, id, update, ct) ? NoContent() : NotFound();
         }
         catch (InvalidOperationException ex)
@@ -305,6 +305,9 @@ public sealed class UpdateChatSettingsRequest
 
     /// <summary>The new tool groups; omitted leaves them.</summary>
     public string[]? Tools { get; set; }
+
+    /// <summary>Whether the chat acts on a work item whose own permission says ask (ADR-0052); omitted leaves it. Chat-only: not part of the permissions patch, so a grant cannot take it.</summary>
+    public bool? OverrideWorkItemPermissions { get; set; }
 
     public string[]? AddWorkItemIds { get; set; }
 

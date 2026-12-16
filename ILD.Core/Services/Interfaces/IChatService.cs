@@ -153,4 +153,5 @@ public sealed record ChatSettingsUpdate(
     ActorPermissionsPatch? Permissions = null,
     IReadOnlyList<string>? Tools = null,
     IReadOnlyList<string>? AddWorkItemIds = null,
-    IReadOnlyList<string>? RemoveWorkItemIds = null);
+    IReadOnlyList<string>? RemoveWorkItemIds = null,
+    bool? OverrideWorkItemPermissions = null);

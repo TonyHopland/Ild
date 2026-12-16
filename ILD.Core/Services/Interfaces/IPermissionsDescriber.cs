@@ -20,9 +20,9 @@ public sealed record WorkItemPermissionsReport(
 /// <summary>The five work item permissions as <c>ask</c> or <c>allow</c>.</summary>
 public sealed record WorkItemPermissionStatesReport(string OpenPr, string Merge, string PrComments, string IssueComments, string CreateWorkItems);
 
-/// <summary>The three actor permissions as <c>off</c>, <c>ask</c> or <c>allow</c>, and the scope as <c>own</c>, <c>selected</c> or <c>all</c>.</summary>
+/// <summary>The three actor permissions as <c>off</c>, <c>ask</c> or <c>allow</c>, and the scope as <c>own</c>, <c>selected</c> or <c>all</c>; a chat also says whether its operator-set override of work item permissions is on (null for a grant).</summary>
 public sealed record ActorPermissionStatesReport(
-    string CreateWorkItems, string EditWorkItems, string ManageRuns, string Scope);
+    string CreateWorkItems, string EditWorkItems, string ManageRuns, string Scope, bool? OverrideWorkItemPermissions = null);
 
 /// <param name="Caller"><c>run</c>, <c>chat</c> or <c>grant</c>.</param>
 /// <param name="Actor">A chat's or a grant's own permissions; null for a run, which has none.</param>

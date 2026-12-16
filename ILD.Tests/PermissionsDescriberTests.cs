@@ -1,3 +1,4 @@
+using Microsoft.EntityFrameworkCore;
 using ILD.Core.Services.Implementations;
 using ILD.Core.Services.Interfaces;
 using ILD.Core.Services.Remote;
@@ -83,6 +84,26 @@ public sealed class PermissionsDescriberTests : IDisposable
         Assert.Equal("grant", report.Caller);
         Assert.Equal(new ActorPermissionStatesReport("off", "allow", "ask", "selected"), report.Actor);
         Assert.Null(report.WorkItem);
+    }
+
+    [Fact]
+    public async Task A_chat_reads_whether_its_override_is_on_and_merges_at_once_when_it_is_and_a_grant_never_has_one()
+    {
+        var chat = await ChatAsync(new ActorPermissions { ManageRuns = ActorPermissionState.Allow, Scope = ActorScope.All });
+        var grant = await GrantAsync(new ActorPermissions { ManageRuns = ActorPermissionState.Allow, Scope = ActorScope.All });
+
+        var before = (await Describer().DescribeAsync(chat, ItemOf(), Ct))!;
+        Assert.False(before.Actor!.OverrideWorkItemPermissions);
+        Assert.Equal("ask", before.WorkItem!.Actions["merge"].Outcome);
+
+        await _db.Context.ChatSessions.Where(c => c.Id == chat.ChatSessionId).ExecuteUpdateAsync(s => s.SetProperty(c => c.OverrideWorkItemPermissions, true), Ct);
+
+        var after = (await Describer().DescribeAsync(chat, ItemOf(), Ct))!;
+        Assert.True(after.Actor!.OverrideWorkItemPermissions);
+        Assert.All(new[] { "merge", "prComment", "issueComment" }, a => Assert.Equal("act", after.WorkItem!.Actions[a].Outcome));
+        var forGrant = (await Describer().DescribeAsync(grant, ItemOf(), Ct))!;
+        Assert.Null(forGrant.Actor!.OverrideWorkItemPermissions);
+        Assert.Equal("ask", forGrant.WorkItem!.Actions["merge"].Outcome);
     }
 
     [Fact]

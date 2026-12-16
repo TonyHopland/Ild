@@ -124,6 +124,57 @@ describe("the grant presets", () => {
   });
 });
 
+describe("the override of work item permissions", () => {
+  const toggle = () => screen.getByRole("checkbox", { name: "Override work item permissions" });
+
+  test("is not offered unless the holder takes it, as for a grant or a schedule", () => {
+    render(<ActorPermissionsPanel value={GRANT_PERMISSIONS} onChange={vi.fn()} />);
+    expect(screen.queryByRole("checkbox", { name: "Override work item permissions" })).toBeNull();
+  });
+
+  test("shows off with a warning, and a click asks for it on", () => {
+    const onOverrideChange = vi.fn();
+    render(
+      <ActorPermissionsPanel
+        value={CHAT_PERMISSIONS}
+        onChange={vi.fn()}
+        onOverrideChange={onOverrideChange}
+      />,
+    );
+    expect((toggle() as HTMLInputElement).checked).toBe(false);
+    expect(screen.getByText(/lets the chat merge and comment without asking/)).toBeTruthy();
+    fireEvent.click(toggle());
+    expect(onOverrideChange).toHaveBeenCalledWith(true);
+  });
+
+  test("shows on and turns off, but a click is ignored while a save is in flight", () => {
+    const onOverrideChange = vi.fn();
+    const { rerender } = render(
+      <ActorPermissionsPanel
+        value={CHAT_PERMISSIONS}
+        onChange={vi.fn()}
+        overrideItemPermissions
+        onOverrideChange={onOverrideChange}
+      />,
+    );
+    expect((toggle() as HTMLInputElement).checked).toBe(true);
+    fireEvent.click(toggle());
+    expect(onOverrideChange).toHaveBeenCalledWith(false);
+    onOverrideChange.mockClear();
+    rerender(
+      <ActorPermissionsPanel
+        value={CHAT_PERMISSIONS}
+        onChange={vi.fn()}
+        overrideItemPermissions
+        onOverrideChange={onOverrideChange}
+        busy
+      />,
+    );
+    fireEvent.click(toggle());
+    expect(onOverrideChange).not.toHaveBeenCalled();
+  });
+});
+
 describe("PermissionsBadge", () => {
   test.each([
     [CHAT_PERMISSIONS, "Edits own · asks to manage runs"],

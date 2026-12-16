@@ -581,6 +581,9 @@ namespace ILD.Data.Migrations
                         .HasMaxLength(120)
                         .HasColumnType("character varying(120)");
 
+                    b.Property<bool>("OverrideWorkItemPermissions")
+                        .HasColumnType("boolean");
+
                     b.Property<string>("ProviderType")
                         .IsRequired()
                         .HasMaxLength(64)

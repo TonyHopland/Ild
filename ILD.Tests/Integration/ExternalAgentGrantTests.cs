@@ -463,6 +463,19 @@ public class ExternalAgentGrantTests(ExternalAgentGrantTests.Host host) : IClass
         return grant;
     }
 
+    [Fact]
+    public async Task A_grants_permissions_cannot_carry_the_chat_only_override()
+    {
+        var grant = await CreateGrantAsync();
+
+        var response = await host.Operator.PutAsJsonAsync($"/api/v1/external-grants/{grant.Id}/permissions",
+            new { permissions = new { manageRuns = "allow", overrideWorkItemPermissions = true }, overrideWorkItemPermissions = true }, Ct);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var view = await ReadAsync(response);
+        Assert.True(!view.TryGetProperty("overrideWorkItemPermissions", out var shown) || shown.ValueKind == JsonValueKind.Null);
+    }
+
     private async Task<bool> RefusedAsync(Issued grant, string route)
         => (await SendAsync(grant, HttpMethod.Get, $"/api/v1/agent/workitems/{route}")).StatusCode == HttpStatusCode.Forbidden;
 

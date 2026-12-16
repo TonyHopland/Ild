@@ -26,4 +26,5 @@ public sealed record ActorPermissionsPatch(
 }
 
 /// <summary>What the operator sees of an actor: its permissions, scope and the work items on its selected list.</summary>
-public sealed record ActorPermissionsView(ActorPermissions Permissions, IReadOnlyList<string> SelectedWorkItemIds);
+public sealed record ActorPermissionsView(ActorPermissions Permissions, IReadOnlyList<string> SelectedWorkItemIds,
+    bool? OverrideWorkItemPermissions = null);

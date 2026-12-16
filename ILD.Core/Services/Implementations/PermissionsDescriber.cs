@@ -27,7 +27,8 @@ public sealed class PermissionsDescriber : IPermissionsDescriber
         if (await _actors.PermissionsOfAsync(caller) is { } permissions)
         {
             var item = workItem is null ? null : await DescribeActorItemAsync(caller, permissions, workItem);
-            return new(caller.GrantId is null ? "chat" : "grant", Report(permissions), item);
+            var overrides = caller.GrantId is null ? await _actors.OverridesItemPermissionsAsync(caller) : (bool?)null;
+            return new(caller.GrantId is null ? "chat" : "grant", Report(permissions, overrides), item);
         }
         if (caller.RunId is not { } runId || await _runs.GetByIdAsync(runId) is not { } run)
             return null;
@@ -109,8 +110,8 @@ public sealed class PermissionsDescriber : IPermissionsDescriber
             ? null
             : new(Word(permissions.OpenPr), Word(permissions.Merge), Word(permissions.PrComments), Word(permissions.IssueComments), Word(permissions.CreateWorkItems));
 
-    private static ActorPermissionStatesReport Report(ActorPermissions p)
-        => new(Word(p.CreateWorkItems), Word(p.EditWorkItems), Word(p.ManageRuns), p.Scope.ToString().ToLowerInvariant());
+    private static ActorPermissionStatesReport Report(ActorPermissions p, bool? overrideItemPermissions)
+        => new(Word(p.CreateWorkItems), Word(p.EditWorkItems), Word(p.ManageRuns), p.Scope.ToString().ToLowerInvariant(), overrideItemPermissions);
 
     private static string Word(ActorPermissionState state) => state.ToString().ToLowerInvariant();
 

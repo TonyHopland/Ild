@@ -46,8 +46,13 @@ public sealed class ActorPolicy : IActorPolicy
         if (state == ActorPermissionState.Ask || !await InScopeAsync(caller, permissions, item))
             return Decision(ActorDecisionKind.Request, actor);
 
-        return Decision(ItemAllows(action, item) ? ActorDecisionKind.Act : ActorDecisionKind.Request, actor);
+        return Decision(ItemAllows(action, item) || await OverridesItemPermissionsAsync(caller) ? ActorDecisionKind.Act : ActorDecisionKind.Request, actor);
     }
+
+    // Read afresh and never tracked, like the permissions. Only a chat has the setting; a grant never does (ADR-0052).
+    public async Task<bool> OverridesItemPermissionsAsync(AgentCaller caller)
+        => caller.ChatSessionId is { } chat
+            && await _db.ChatSessions.AsNoTracking().Where(c => c.Id == chat).Select(c => c.OverrideWorkItemPermissions).FirstOrDefaultAsync();
 
     public async Task<ActorPermissions?> PermissionsOfAsync(AgentCaller caller)
     {

@@ -999,6 +999,8 @@ export const aiProviderService = {
 /** A change to a chat's settings; an omitted part is left alone. */
 export interface ChatSettingsChange {
   permissions?: Partial<ActorPermissions>;
+  /** Chat-only (ADR-0052); not a permission, so a grant cannot be sent it. */
+  overrideWorkItemPermissions?: boolean;
   tools?: string[];
   addWorkItemIds?: string[];
   removeWorkItemIds?: string[];

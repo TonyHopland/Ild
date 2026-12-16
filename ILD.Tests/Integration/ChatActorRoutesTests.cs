@@ -237,6 +237,31 @@ public class ChatActorRoutesTests(ChatActorRoutesTests.Host host) : IClassFixtur
     }
 
     [Fact]
+    public async Task With_the_override_on_a_merge_the_item_asks_for_goes_to_the_merge_and_not_to_a_request()
+    {
+        var chat = await SeedChatAsync(ActorScope.All, "Release chat");
+        using (var scope = host.Factory.Services.CreateScope())
+            await scope.ServiceProvider.GetRequiredService<AppDbContext>().ChatSessions.Where(c => c.Id == chat)
+                .ExecuteUpdateAsync(s => s.SetProperty(c => c.UserId, host.Factory.AdminUsername), Ct);
+        var token = TokenFor(chat);
+        var id = await CreateOperatorItemAsync();
+        var put = await host.Operator.PutAsJsonAsync($"/api/v1/workitems/{id}/permissions", new { openPr = "ask", merge = "ask", prComments = "ask", issueComments = "ask", createWorkItems = "ask" }, Ct);
+        Assert.True(put.IsSuccessStatusCode, await put.Content.ReadAsStringAsync(Ct));
+
+        // Override off: the call is a request, which finds no run parked on its pull request.
+        var asked = await SendAsync(token, HttpMethod.Post, Route(id, "pr/merge"), new { });
+        Assert.Equal(HttpStatusCode.Conflict, asked.StatusCode);
+        Assert.DoesNotContain("(the work item has no run)", (await ReadAsync(asked)).GetProperty("error").GetString());
+
+        Assert.Equal(HttpStatusCode.NoContent, (await host.Operator.PutAsJsonAsync($"/api/v1/chat/{chat}/settings", new { overrideWorkItemPermissions = true }, Ct)).StatusCode);
+
+        // Override on, with no further change: the very next call is the merge itself, through its green-CI gate.
+        var merged = await SendAsync(token, HttpMethod.Post, Route(id, "pr/merge"), new { });
+        Assert.Equal(HttpStatusCode.Conflict, merged.StatusCode);
+        Assert.Contains("(the work item has no run)", (await ReadAsync(merged)).GetProperty("error").GetString());
+    }
+
+    [Fact]
     public async Task A_chat_with_scope_all_reaches_the_start_answer_merge_and_run_routes_on_an_item_it_did_not_create()
     {
         var chat = await SeedChatAsync(ActorScope.All, "Release chat");

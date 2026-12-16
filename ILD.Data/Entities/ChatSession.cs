@@ -59,6 +59,13 @@ public class ChatSession : IHasUpdatedAt
     /// </summary>
     public ActorPermissions Permissions { get; set; } = ActorPermissions.ForNewChat();
 
+    /// <summary>
+    /// Operator-set (ADR-0052): when on, and Manage runs is Allow and the item is in scope, the chat merges and comments on the pull
+    /// request and issue of a work item whose own permission says Ask, without a request. Chat-only, off by default; written like
+    /// <see cref="Permissions"/>, straight to the row, and read afresh at every check.
+    /// </summary>
+    public bool OverrideWorkItemPermissions { get; set; }
+
     /// <summary>The durable scratch directory the agent runs in (acts as the synthesized worktree).</summary>
     [Required]
     [MaxLength(1024)]

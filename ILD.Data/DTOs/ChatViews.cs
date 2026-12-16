@@ -40,7 +40,8 @@ public sealed record ChatSessionView(
     IReadOnlyList<ChatItemView>? SelectedItems = null,
     IReadOnlyList<ChatSettingChangeView>? SettingChanges = null,
     IReadOnlyList<ChatItemView>? FollowedItems = null,
-    ActorPermissions? Permissions = null);
+    ActorPermissions? Permissions = null,
+    bool OverrideWorkItemPermissions = false);
 
 /// <summary>
 /// A lightweight history-list row (ADR-0013): no transcript, just what the chat

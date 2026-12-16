@@ -16,7 +16,7 @@ public static class PermissionsPrompt
     private const string Meaning = "allow: you do it. ask: your call creates a request a person decides; nothing has happened yet, and that is not an error. off: refused, do not try it.";
 
     /// <summary>The block for a chat: the three actor permissions and the scope, and the permissions of the work item it has open, when it has one.</summary>
-    public static string ForActor(ActorPermissions permissions, WorkItemView? openItem = null)
+    public static string ForActor(ActorPermissions permissions, WorkItemView? openItem = null, bool overrideItemPermissions = false)
     {
         var block = new StringBuilder("Your permissions (set by the operator; a change holds from your next call):\n");
         block.Append("- Creating new work items: ").AppendLine(Actor(permissions.CreateWorkItems));
@@ -31,6 +31,8 @@ public static class PermissionsPrompt
         });
         if (openItem?.Permissions is { } item)
             block.Append("- Open work item ").Append(openItem.Id).Append("'s own: ").AppendLine(ItemStates(item));
+        if (overrideItemPermissions)
+            block.AppendLine("- Override of work item permissions: ON (set by the operator). While managing runs is allow, merging the pull request and commenting on it and on the issue act at once on a work item in your scope even when the item's own permission says ask. Off and scope still apply, and a merge still needs CI green with no conflict or requested changes.");
         block.AppendLine("- Branch pull and preview cannot be asked for: refused if managing runs is off or out of scope (a chat on allow: any item).");
         block.Append(Meaning).Append(" get_permissions reads this again; list_requests shows what became of your requests.");
         return block.ToString();

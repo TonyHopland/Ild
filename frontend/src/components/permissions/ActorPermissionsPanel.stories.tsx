@@ -81,6 +81,35 @@ export const SelectedWithoutList: Story = {
   render: (args) => <ActorPermissionsPanel {...args} />,
 };
 
+/** A chat's override of work item permissions, off by default with its warning, and on. */
+export const OverrideOff: Story = {
+  args: { onOverrideChange: fn() },
+  play: async ({ canvasElement, args }) => {
+    const canvas = within(canvasElement);
+    const toggle = canvas.getByRole("checkbox", { name: "Override work item permissions" });
+    await expect((toggle as HTMLInputElement).checked).toBe(false);
+    await expect(canvas.getByText(/lets the chat merge and comment without asking/)).toBeTruthy();
+    await userEvent.click(toggle);
+    await expect(args.onOverrideChange).toHaveBeenCalledWith(true);
+    const panel = canvasElement.querySelector(".permissions-panel")!;
+    await expect(panel.scrollWidth).toBeLessThanOrEqual(panel.clientWidth);
+  },
+};
+
+export const OverrideOn: Story = {
+  args: {
+    value: { ...CHAT_PERMISSIONS, manageRuns: "allow" },
+    overrideItemPermissions: true,
+    onOverrideChange: fn(),
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const toggle = canvas.getByRole("checkbox", { name: "Override work item permissions" });
+    await expect((toggle as HTMLInputElement).checked).toBe(true);
+    await expect(canvas.getByText(/even when the item's own permission says Ask/)).toBeTruthy();
+  },
+};
+
 export const Disabled: Story = { args: { disabled: true } };
 
 export const Narrow: Story = {

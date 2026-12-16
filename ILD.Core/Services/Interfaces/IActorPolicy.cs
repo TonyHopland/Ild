@@ -73,6 +73,9 @@ public interface IActorPolicy
     /// <summary>The caller's actor permissions, or null when it is not a chat or a grant, or no longer exists.</summary>
     Task<ActorPermissions?> PermissionsOfAsync(AgentCaller caller);
 
+    /// <summary>Whether the caller is a chat whose operator-set override of work item permissions is on (ADR-0052); false for a grant.</summary>
+    Task<bool> OverridesItemPermissionsAsync(AgentCaller caller);
+
     /// <summary>Whether <paramref name="item"/> is inside the scope of the chat or grant <paramref name="permissions"/> belong to.</summary>
     Task<bool> InScopeAsync(AgentCaller caller, ActorPermissions permissions, WorkItemView item);
 

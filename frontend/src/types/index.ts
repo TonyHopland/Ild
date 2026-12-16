@@ -1615,6 +1615,8 @@ export interface ActorPermissions {
 export interface ActorPermissionsView {
   permissions: ActorPermissions;
   selectedWorkItemIds: string[];
+  /** A chat's override of work item permissions (ADR-0052); absent for a grant. */
+  overrideWorkItemPermissions?: boolean;
 }
 
 /** One work item on a chat's selected list or follow list; `gone` when it no longer exists. */
@@ -1651,6 +1653,8 @@ export interface ChatSession {
   preparationError?: string | null;
   /** What the chat may do and on which work items; absent reads as a new chat's. */
   permissions?: ActorPermissions;
+  /** The operator lets the chat merge and comment on a work item whose own permission says ask, without a request (ADR-0052). Absent reads as off. */
+  overrideWorkItemPermissions?: boolean;
   /** The chat's selected list, with what each item is now. */
   selectedItems?: ChatListedItem[];
   /** The work items the chat follows: it is woken when their run parks, completes or fails, their status changes to anything but Running or Human Feedback, or they are deleted. */
