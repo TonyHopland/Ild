@@ -4,18 +4,21 @@ namespace ILD.Data.DTOs;
 
 /// <summary>
 /// Request body for the agent-scoped (MCP) update-workitem endpoint
-/// (<c>PUT /api/v1/agent/workitems/{id}</c>). An agent may only edit a work
-/// item its own session created — the item's <c>CreatedByLoopRunId</c> (or
-/// <c>CreatedByChatSessionId</c>) must match the caller's session, otherwise
-/// the endpoint rejects the edit.
+/// (<c>PUT /api/v1/agent/workitems/{id}</c>). Every field is optional and a field left out is left as it is. What the call
+/// comes to follows the caller's permissions: it edits the item at once, or becomes a request a human approves or rejects.
 /// </summary>
 public class AgentWorkItemUpdateRequest
 {
-    [Required]
+    /// <summary>The new title; omit to leave it.</summary>
     [StringLength(512, MinimumLength = 1)]
-    public string Title { get; set; } = string.Empty;
+    public string? Title { get; set; }
 
-    public string Description { get; set; } = string.Empty;
+    /// <summary>The new description; omit to leave it, send an empty string to clear it.</summary>
+    public string? Description { get; set; }
+
+    /// <summary>A short reason, shown to the human deciding when the call becomes a request (up to 2000 chars).</summary>
+    [StringLength(2000)]
+    public string? Rationale { get; set; }
 
     /// <summary>
     /// Optional replacement list of tags. Omit (null) to leave tags unchanged;

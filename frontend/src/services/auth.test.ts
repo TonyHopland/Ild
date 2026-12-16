@@ -237,56 +237,6 @@ describe("workItemService taskboard listing URL contract", () => {
   });
 });
 
-describe("workItemService edit proposal URL contract", () => {
-  test.each([
-    [
-      "listEditProposals",
-      () => workItemService.listEditProposals("wi-1"),
-      "GET",
-      "/edit-proposals",
-    ],
-    [
-      "listRequestedEditProposals",
-      () => workItemService.listRequestedEditProposals("wi-1"),
-      "GET",
-      "/requested-edit-proposals",
-    ],
-    [
-      "approveEditProposal",
-      () => workItemService.approveEditProposal("wi-1", "p-1"),
-      "POST",
-      "/edit-proposals/p-1/approve",
-    ],
-  ] as const)("%s calls %s /api/v1/workitems/wi-1%s", async (_name, call, method, suffix) => {
-    fetchSpy.mockImplementation(async () => okJsonResponse({}));
-
-    await call();
-
-    const [url, init] = fetchSpy.mock.calls[0];
-    expect(url).toBe(`/api/v1/workitems/wi-1${suffix}`);
-    expect(init?.method).toBe(method);
-  });
-
-  test("listEditProposalsFor filters by status and chat session in the query", async () => {
-    await workItemService.listEditProposalsFor({ status: "Pending", chatSessionId: "chat-1" });
-    const [url, init] = fetchSpy.mock.calls[0];
-    const parsed = new URL(url as string, "http://ild");
-    expect(parsed.pathname).toBe("/api/v1/workitems/edit-proposals");
-    expect(parsed.searchParams.get("status")).toBe("Pending");
-    expect(parsed.searchParams.get("chatSessionId")).toBe("chat-1");
-    expect(init?.method).toBe("GET");
-  });
-
-  test("rejectEditProposal POSTs the reason to /api/v1/workitems/:id/edit-proposals/:pid/reject", async () => {
-    fetchSpy.mockResolvedValue(okJsonResponse({}));
-    await workItemService.rejectEditProposal("wi-1", "p-1", "Too vague.");
-    const [url, init] = fetchSpy.mock.calls[0];
-    expect(url).toBe("/api/v1/workitems/wi-1/edit-proposals/p-1/reject");
-    expect(init?.method).toBe("POST");
-    expect(JSON.parse(init?.body as string)).toEqual({ reason: "Too vague." });
-  });
-});
-
 describe("authService.onTokenChange", () => {
   afterEach(() => {
     localStorage.clear();

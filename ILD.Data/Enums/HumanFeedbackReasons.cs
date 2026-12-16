@@ -13,6 +13,9 @@ public static class HumanFeedbackReasons
     /// <summary>Run is parked at a PR node awaiting an external merge / reject signal.</summary>
     public const string PrAwaitingMerge = "PR Awaiting Merge";
 
+    /// <summary>Run is parked before a pull request exists, asking a person whether to open it (Open PR = Ask).</summary>
+    public const string OpenPrAwaitingApproval = "PR Awaiting Approval";
+
     /// <summary>A node failed and there is no on_failure edge to follow.</summary>
     public const string NodeFailed = "Node Failed";
 

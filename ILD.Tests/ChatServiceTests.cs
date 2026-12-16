@@ -110,9 +110,6 @@ public sealed class ChatServiceTests : IDisposable
             return Task.CompletedTask;
         }
 
-        public Task EditProposalsChangedAsync(Guid chatSessionId) => Task.CompletedTask;
-        public Task GlobalVariableProposalsChangedAsync(Guid chatSessionId) => Task.CompletedTask;
-        public Task LoopTemplateProposalsChangedAsync(Guid chatSessionId) => Task.CompletedTask;
 
         // Each unread hint with how many replies had been announced when it went out,
         // so a test can tell a hint sent after the reply from one sent before it.
@@ -457,7 +454,7 @@ public sealed class ChatServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task ExecuteTurnAsync_without_open_work_item_sends_the_raw_message_and_no_extra_dirs()
+    public async Task ExecuteTurnAsync_without_open_work_item_sends_the_permissions_and_the_raw_message_and_no_extra_dirs()
     {
         var provider = await SeedProviderAsync();
         var adapter = new FakeAdapter(_ => Task.FromResult(NodeExecutionResult.Ok("ok")));
@@ -466,7 +463,9 @@ public sealed class ChatServiceTests : IDisposable
 
         await svc.ExecuteTurnAsync(started.Id, Guid.NewGuid(), "plain message", openWorkItemId: null, openLoopDocument: null, CancellationToken.None);
 
-        Assert.Equal("plain message", adapter.LastContext!.Prompt);
+        Assert.StartsWith("Your permissions", adapter.LastContext!.Prompt);
+        Assert.EndsWith("\n\nplain message", adapter.LastContext.Prompt);
+        Assert.DoesNotContain("[Chat Context]", adapter.LastContext.Prompt);
         Assert.Null(adapter.LastContext.AdditionalAllowedDirectories);
     }
 
@@ -748,7 +747,8 @@ public sealed class ChatServiceTests : IDisposable
         const string message = "Why do {{WorkItem.Title}}, {{Var.handoff}} and <Foo.Bar> vanish from my prompt?";
         await svc.ExecuteTurnAsync(started.Id, Guid.NewGuid(), message, CancellationToken.None);
 
-        Assert.Equal(message, cli.CapturedPrompt);
+        Assert.StartsWith("Your permissions", cli.CapturedPrompt);
+        Assert.EndsWith($"\n\n{message}", cli.CapturedPrompt);
         Assert.Equal(adapter.LastContext!.Prompt, cli.CapturedPrompt);
     }
 
@@ -769,7 +769,7 @@ public sealed class ChatServiceTests : IDisposable
 
         // Chat has no file-inlining side channel: the agent already runs with
         // scratch as its cwd and reads files with its own tools.
-        Assert.Equal(message, cli.CapturedPrompt);
+        Assert.EndsWith($"\n\n{message}", cli.CapturedPrompt);
         Assert.DoesNotContain("INLINED-FILE-BODY", cli.CapturedPrompt);
     }
 
@@ -969,6 +969,39 @@ public sealed class ChatServiceTests : IDisposable
         Assert.Equal(newer.Id, history[0].Id);
         Assert.Equal(older.Id, history[1].Id);
         Assert.Equal("second chat", history[0].Name);
+    }
+
+    [Fact]
+    public async Task ListForUserAsync_marks_a_chat_with_a_pending_request_as_needing_the_user()
+    {
+        var provider = await SeedProviderAsync();
+        var svc = NewService(new FakeAdapter(_ => Task.FromResult(NodeExecutionResult.Ok("ok"))));
+        var waiting = await svc.StartAsync("alice", provider.Id, new[] { "ild" }, TestContext.Current.CancellationToken);
+        var decided = await svc.StartAsync("alice", provider.Id, new[] { "ild" }, TestContext.Current.CancellationToken);
+        var quiet = await svc.StartAsync("alice", provider.Id, new[] { "ild" }, TestContext.Current.CancellationToken);
+        var grantsOnly = await svc.StartAsync("alice", provider.Id, new[] { "ild" }, TestContext.Current.CancellationToken);
+        Request Ask(string requesterKind, Guid requesterId, string state) => new()
+        {
+            Id = Guid.NewGuid(),
+            Kind = RequestKinds.WorkItemEdit,
+            WorkItemId = "WI-1",
+            TargetKey = $"{requesterKind}:{requesterId}:{state}",
+            RequesterKind = requesterKind,
+            RequesterId = requesterId,
+            State = state,
+        };
+        _db.Context.Requests.AddRange(
+            Ask(RequesterKinds.Chat, waiting.Id, RequestStates.Pending),
+            Ask(RequesterKinds.Chat, decided.Id, RequestStates.Approved),
+            Ask(RequesterKinds.Grant, grantsOnly.Id, RequestStates.Pending));
+        await _db.Context.SaveChangesAsync(TestContext.Current.CancellationToken);
+
+        var history = await svc.ListForUserAsync("alice", TestContext.Current.CancellationToken);
+
+        Assert.True(history.Single(c => c.Id == waiting.Id).NeedsYou);
+        Assert.False(history.Single(c => c.Id == decided.Id).NeedsYou);
+        Assert.False(history.Single(c => c.Id == quiet.Id).NeedsYou);
+        Assert.False(history.Single(c => c.Id == grantsOnly.Id).NeedsYou);
     }
 
     [Fact]
@@ -1678,6 +1711,24 @@ public sealed class ChatServiceTests : IDisposable
             }
             return result;
         }
+    }
+
+    [Fact]
+    public async Task A_schedule_created_without_permissions_gets_the_chat_defaults_and_one_created_with_them_keeps_them()
+    {
+        var service = NewRecovery(_db.Context, Mock.Of<IChatNotifier>(), Mock.Of<IChatScheduleNotifier>());
+        var request = new ChatScheduleRequest { Name = "Nightly", Prompt = "Look around", CronExpression = "0 3 * * *", TimeZone = "UTC", RepositoryScope = ChatScheduleRepositoryScope.None };
+
+        var plain = await service.CreateAsync("alice", request, TestContext.Current.CancellationToken);
+        request.Permissions = ActorPermissions.AllOff();
+        var explicitOff = await service.CreateAsync("alice", request, TestContext.Current.CancellationToken);
+
+        Assert.NotNull(plain.Value);
+        var defaults = _db.Context.ChatSchedules.AsNoTracking().Single(s => s.Id == plain.Value!.Id).Permissions;
+        Assert.Equal((ActorPermissionState.Allow, ActorPermissionState.Allow, ActorPermissionState.Ask, ActorScope.Own),
+            (defaults.CreateWorkItems, defaults.EditWorkItems, defaults.ManageRuns, defaults.Scope));
+        var off = _db.Context.ChatSchedules.AsNoTracking().Single(s => s.Id == explicitOff.Value!.Id).Permissions;
+        Assert.Equal((ActorPermissionState.Off, ActorPermissionState.Off, ActorPermissionState.Off), (off.CreateWorkItems, off.EditWorkItems, off.ManageRuns));
     }
 
     private ChatScheduleService NewRecovery(AppDbContext db, IChatNotifier chatNotifier, IChatScheduleNotifier scheduleNotifier)

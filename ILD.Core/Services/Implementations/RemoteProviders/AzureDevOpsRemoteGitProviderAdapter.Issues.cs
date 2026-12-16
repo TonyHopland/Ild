@@ -196,6 +196,7 @@ public sealed partial class AzureDevOpsRemoteGitProviderAdapter
     {
         ApplyHeaders(http, provider);
         using var resp = await http.GetAsync(Versioned(WorkItemApi(issue), "fields=System.WorkItemType"), ct);
+        ThrowIfUnavailable(resp);
         if (!Answered(resp))
             return ReadRefusal(resp.StatusCode);
         using var doc = JsonDocument.Parse(await resp.Content.ReadAsStringAsync(ct));

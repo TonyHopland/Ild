@@ -1,5 +1,4 @@
 using ILD.Data.Entities;
-using ILD.Data.Enums;
 using ILD.Data.Stores.Interfaces;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
@@ -9,13 +8,8 @@ namespace ILD.Data.Stores;
 public class LoopTemplateStore : ILoopTemplateStore
 {
     private readonly AppDbContext _db;
-    private readonly AgentProposals<LoopTemplateProposal, LoopTemplateProposalStatus> _proposals;
 
-    public LoopTemplateStore(AppDbContext db)
-    {
-        _db = db;
-        _proposals = new(db);
-    }
+    public LoopTemplateStore(AppDbContext db) => _db = db;
 
     public async Task<LoopTemplate?> GetByIdAsync(Guid id)
         => await _db.LoopTemplates.FindAsync(id).AsTask();
@@ -107,7 +101,7 @@ public class LoopTemplateStore : ILoopTemplateStore
         }
     }
 
-    public async Task<StaledProposals> DeleteTemplateAsync(LoopTemplate template)
+    public async Task<IReadOnlyList<Request>> DeleteTemplateAsync(LoopTemplate template)
     {
         await using var tx = await _db.Database.BeginTransactionAsync();
         _db.LoopTemplates.Remove(template);
@@ -118,13 +112,13 @@ public class LoopTemplateStore : ILoopTemplateStore
     }
 
     public async Task<LoopTemplateVersionSave> AddVersionAsync(
-        LoopTemplateVersionWrite write, Guid? fromProposalId, CancellationToken ct)
+        LoopTemplateVersionWrite write, LoopTemplateRequestSave? from, CancellationToken ct)
     {
         await using var tx = await _db.Database.BeginTransactionAsync(ct);
         if (await WriteTemplateAsync(write, ct) is not { } template)
             return Unsaved(LoopTemplateVersionSaveOutcome.TemplateNotFound);
         var latest = await LatestVersionAsync(template.Id, ct);
-        var proposal = fromProposalId is { } proposalId ? await PendingProposalAsync(proposalId, template.Id, ct) : null;
+        var request = from is { } named ? await PendingRequestAsync(named.RequestId, template.Id, ct) : null;
 
         if (!await InsertVersionAsync(template.Id, write, latest, ct))
         {
@@ -132,36 +126,23 @@ public class LoopTemplateStore : ILoopTemplateStore
             return Unsaved(LoopTemplateVersionSaveOutcome.Conflict);
         }
         var now = DateTime.UtcNow;
-        var applied = proposal is { } applying && applying.BaseVersion == latest && await ApplyAsync(applying, write, now, ct);
-        return await CommitAsync(tx, template.Id, write, applied ? proposal : null, now, ct);
+        var applied = request is { } applying && BaseVersionOf(applying) == latest && await ApplyAsync(applying, from!.DecidedBy, write, now, ct);
+        return await CommitAsync(tx, template.Id, write, applied ? request : null, now, ct);
     }
 
-    public async Task<LoopTemplateVersionSave> SaveProposalAsync(
-        LoopTemplateVersionWrite write, Guid proposalId, CancellationToken ct)
+    public async Task<LoopTemplateVersionSave> SaveClaimedAsync(
+        LoopTemplateVersionWrite write, int baseVersion, CancellationToken ct)
     {
         await using var tx = await _db.Database.BeginTransactionAsync(ct);
         if (await WriteTemplateAsync(write, ct) is not { } template)
             return Unsaved(LoopTemplateVersionSaveOutcome.TemplateNotFound);
         var latest = await LatestVersionAsync(template.Id, ct);
-        if (await PendingProposalAsync(proposalId, template.Id, ct) is not { } proposal)
+        if (baseVersion != latest || !await InsertVersionAsync(template.Id, write, latest, ct))
         {
             await RollBackAsync(tx, template, write);
-            return Unsaved(LoopTemplateVersionSaveOutcome.ProposalNotPending);
+            return Unsaved(LoopTemplateVersionSaveOutcome.Conflict);
         }
-
-        if (proposal.BaseVersion != latest || !await InsertVersionAsync(template.Id, write, latest, ct))
-        {
-            await RollBackAsync(tx, template, write);
-            return await StaleAfterConflictAsync(proposalId);
-        }
-        var now = DateTime.UtcNow;
-        if (!await ApplyAsync(proposal, write, now, ct))
-        {
-            // Decided concurrently: undo the write.
-            await RollBackAsync(tx, template, write);
-            return Unsaved(LoopTemplateVersionSaveOutcome.ProposalNotPending);
-        }
-        return await CommitAsync(tx, template.Id, write, proposal, now, ct);
+        return await CommitAsync(tx, template.Id, write, null, DateTime.UtcNow, ct);
     }
 
     /// <summary>The template with the save's name, description and policy written; null when it is gone.</summary>
@@ -172,7 +153,7 @@ public class LoopTemplateStore : ILoopTemplateStore
             return null;
 
         // Written first: on Postgres the row lock this takes queues the save behind
-        // any other save or proposal of the template still in flight, so the latest
+        // any other save of the template still in flight, so the latest
         // version read after it is the one they committed.
         template.Name = write.Name;
         template.Description = write.Description;
@@ -195,9 +176,14 @@ public class LoopTemplateStore : ILoopTemplateStore
             .Where(v => v.LoopTemplateId == templateId)
             .MaxAsync(v => (int?)v.VersionNumber, ct) ?? 0;
 
-    private Task<LoopTemplateProposal?> PendingProposalAsync(Guid proposalId, Guid templateId, CancellationToken ct)
-        => _db.LoopTemplateProposals.AsNoTracking().FirstOrDefaultAsync(
-            p => p.Id == proposalId && p.LoopTemplateId == templateId && p.Status == LoopTemplateProposalStatus.Pending, ct);
+    private Task<Request?> PendingRequestAsync(Guid requestId, Guid templateId, CancellationToken ct)
+    {
+        var target = RequestTargets.LoopTemplate(templateId);
+        return _db.Requests.AsNoTracking().FirstOrDefaultAsync(
+            r => r.Id == requestId && r.Kind == RequestKinds.LoopTemplate && r.TargetKey == target && r.State == RequestStates.Pending, ct);
+    }
+
+    private static int BaseVersionOf(Request request) => RequestPayloads.LoopTemplateSnapshot.Read(request.Snapshot!).Version;
 
     /// <summary>
     /// Insert the write as the version after <paramref name="latest"/>. False when
@@ -225,55 +211,39 @@ public class LoopTemplateStore : ILoopTemplateStore
         return true;
     }
 
-    /// <summary>Mark the proposal Applied as the version just inserted, only while it is still pending.</summary>
-    private async Task<bool> ApplyAsync(LoopTemplateProposal proposal, LoopTemplateVersionWrite write, DateTime now, CancellationToken ct)
-        => await _proposals.DecideAsync(
-            proposal.Id,
-            LoopTemplateProposalStatus.Applied,
-            null,
-            now,
-            s => s
-                .SetProperty(p => p.EditedBeforeSave, !LoopTemplateChanges.Equivalent(proposal.Document, write.Document))
-                .SetProperty(p => p.AppliedVersion, write.Version.VersionNumber),
-            ct) == 1;
+    /// <summary>Approve the request as the version just inserted, only while it is still pending; false when it was decided meanwhile.</summary>
+    private async Task<bool> ApplyAsync(Request request, string decidedBy, LoopTemplateVersionWrite write, DateTime now, CancellationToken ct)
+    {
+        var edited = !LoopTemplateChanges.Equivalent(RequestPayloads.LoopTemplate.Read(request.Payload).Document, write.Document);
+        var outcome = LoopTemplateOutcome.Format(write.Version.VersionNumber, edited);
+        return await _db.Requests
+            .Where(r => r.Id == request.Id && r.State == RequestStates.Pending)
+            .ExecuteUpdateAsync(s => s
+                .SetProperty(r => r.State, RequestStates.Approved)
+                .SetProperty(r => r.DecidedByKind, DeciderKinds.Human)
+                .SetProperty(r => r.DecidedBy, decidedBy)
+                .SetProperty(r => r.DecidedAt, now)
+                .SetProperty(r => r.Outcome, outcome), ct) == 1;
+    }
 
-    /// <summary>Make every other pending proposal of the template stale, and commit the save.</summary>
+    /// <summary>Make every other pending request of the template stale, and commit the save.</summary>
     private async Task<LoopTemplateVersionSave> CommitAsync(
-        IDbContextTransaction tx, Guid templateId, LoopTemplateVersionWrite write, LoopTemplateProposal? applied, DateTime now, CancellationToken ct)
+        IDbContextTransaction tx, Guid templateId, LoopTemplateVersionWrite write, Request? applied, DateTime now, CancellationToken ct)
     {
         var staled = await StalePendingAsync(templateId, now, ct);
         await tx.CommitAsync(ct);
-        return new(
-            LoopTemplateVersionSaveOutcome.Saved,
-            write.Version.VersionNumber,
-            applied is not null,
-            staled.Count + (applied is not null ? 1 : 0),
-            AgentProposals.ChangedChats(applied, staled));
+        // Read back as stored: the decision was written past the tracked object, and what is announced carries it.
+        var approved = applied is null ? null : await _db.Requests.AsNoTracking().FirstAsync(r => r.Id == applied.Id, ct);
+        return new(LoopTemplateVersionSaveOutcome.Saved, write.Version.VersionNumber, approved, staled);
     }
 
     /// <summary>
-    /// A proposal's own Save lost to another version, so the proposal goes Stale.
-    /// That runs in a statement of its own after the rollback, because Postgres
-    /// aborts a transaction once an insert in it has failed (short of EF's
-    /// savepoint), and the save's template write must be undone anyway.
-    /// </summary>
-    private async Task<LoopTemplateVersionSave> StaleAfterConflictAsync(Guid proposalId)
-    {
-        var staled = await _proposals.DecideAsync(
-            proposalId, LoopTemplateProposalStatus.Stale, null, DateTime.UtcNow, CancellationToken.None);
-        var chat = staled == 0
-            ? null
-            : await _db.LoopTemplateProposals.Where(p => p.Id == proposalId).Select(p => p.CreatedByChatSessionId).FirstOrDefaultAsync();
-        return new(LoopTemplateVersionSaveOutcome.Conflict, null, false, staled, AgentProposals.ChangedChats(chat));
-    }
-
-    /// <summary>
-    /// Mark every pending proposal of the template stale, in the transaction of
+    /// Mark every pending request of the template stale, in the transaction of
     /// the write that moved it on, so none stays pending against a version that
     /// is no longer the latest.
     /// </summary>
-    private Task<StaledProposals> StalePendingAsync(Guid templateId, DateTime now, CancellationToken ct)
-        => _proposals.StalePendingAsync(p => p.LoopTemplateId == templateId, now, ct);
+    private Task<IReadOnlyList<Request>> StalePendingAsync(Guid templateId, DateTime now, CancellationToken ct)
+        => RequestStaling.StalePendingAsync(_db, RequestTargets.LoopTemplate(templateId), "The loop template changed.", now, ct);
 
     /// <summary>Roll back, and forget what was tracked for the save so no later save of this context writes it.</summary>
     private async Task RollBackAsync(IDbContextTransaction tx, LoopTemplate template, LoopTemplateVersionWrite write)
@@ -283,7 +253,7 @@ public class LoopTemplateStore : ILoopTemplateStore
             _db.Entry(entity).State = EntityState.Detached;
     }
 
-    private static LoopTemplateVersionSave Unsaved(LoopTemplateVersionSaveOutcome outcome) => new(outcome, null, false, 0, []);
+    private static LoopTemplateVersionSave Unsaved(LoopTemplateVersionSaveOutcome outcome) => new(outcome, null, null, []);
 
     public Task CreateVersionAsync(LoopTemplateVersion version)
     {

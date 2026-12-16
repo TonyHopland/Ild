@@ -36,6 +36,17 @@ export enum AiProviderOverrideMode {
   OverrideAll = "OverrideAll",
 }
 
+export type WorkItemPermissionState = "ask" | "allow";
+
+/** The five work item permissions (ADR-0047). */
+export interface WorkItemPermissions {
+  openPr: WorkItemPermissionState;
+  merge: WorkItemPermissionState;
+  prComments: WorkItemPermissionState;
+  issueComments: WorkItemPermissionState;
+  createWorkItems: WorkItemPermissionState;
+}
+
 export interface WorkItem {
   id: string;
   title: string;
@@ -144,12 +155,12 @@ export interface WorkItem {
   attachments?: WorkItemAttachment[] | null;
   /** Ids among the attachments that a run agent uploaded, so the list can tell them from a person's. */
   agentUploadedAttachmentIds?: string[] | null;
-  /** Agent-proposed edits to this item still waiting for a human decision. */
-  pendingEditProposalCount?: number;
+  /** Requests of every kind on this item still waiting for a person. */
+  pendingRequestCount?: number;
   /** The issue this work item is linked to, on its repository's provider. */
   issueUrl?: string | null;
-  /** Comment suggestions for the linked issue that wait for a person. */
-  pendingIssueCommentProposalCount?: number;
+  /** The item's permissions, or its repository's defaults until they are written. */
+  permissions?: WorkItemPermissions;
   /**
    * Set on a Ready item the latest scheduler pass held back because its
    * repository had reached its parallelism limit; null otherwise.
@@ -192,24 +203,9 @@ export interface WorkItemHistoryEntry {
   reason?: string | null;
 }
 
-export type WorkItemEditProposalStatus = "Pending" | "Approved" | "Rejected" | "Stale";
-
-/** A work item an edit proposal names as a dependency; title is null once that item no longer exists. */
-export interface EditProposalDependency {
-  id: string;
-  title: string | null;
-}
-
-/**
- * An agent's proposed edit to a work item, applied only when a human approves it.
- * In `proposed`, null or absent means the field is not part of the proposal and a
- * blank override clears it. `snapshot` holds the item's values when it was proposed,
- * and its dependency set only when the proposal changes it.
- */
-export interface WorkItemEditProposal {
-  id: string;
-  workItemId: string;
-  status: WorkItemEditProposalStatus;
+/** What a work item edit request proposes, against the item as it was when proposed. */
+export interface WorkItemEditChanges {
+  /** Null or absent means the field is not part of the proposal; a blank override clears it. */
   proposed: {
     title?: string | null;
     description?: string | null;
@@ -222,6 +218,7 @@ export interface WorkItemEditProposal {
     /** The linked issue URL the proposal sets; empty proposes unlinking it. */
     linkedIssueUrl?: string | null;
   };
+  /** The item's values when it was proposed, and its dependency set only when the proposal changes it. */
   snapshot: {
     title: string | null;
     description: string | null;
@@ -234,17 +231,12 @@ export interface WorkItemEditProposal {
     linkedIssueUrl?: string | null;
   };
   rationale: string | null;
-  rejectionReason: string | null;
-  createdByLoopRunId: string | null;
-  createdByChatSessionId: string | null;
-  /** The loop run step that was running when it was proposed; places its card in the Action tab. */
-  createdByRunNodeId?: string | null;
-  /** The sequence of the chat reply its card follows. */
-  chatReplySequence?: number | null;
-  /** The work item whose loop run made it; null for a chat's, and once that run no longer exists. */
-  requestedByWorkItemId?: string | null;
-  createdAt: string;
-  decidedAt: string | null;
+}
+
+/** A work item an edit proposal names as a dependency; title is null once that item no longer exists. */
+export interface EditProposalDependency {
+  id: string;
+  title: string | null;
 }
 
 /** One file attached to a {@link WorkItem} — its metadata, never its bytes. */
@@ -776,12 +768,28 @@ export interface LoopRun {
   /** What this round intends to write on the PR but has not written yet. */
   prQueuedWrites?: PrQueuedWrite[] | null;
   /**
-   * Who merges an AutoMerge PR: the provider (`Native`) or ILD, which makes one
-   * attempt once CI is green. Null when the work item was not tagged AutoMerge.
+   * Where ILD's merge of the PR stands when the work item's Merge permission is Allow: null
+   * until it claims its one attempt on a head (`IldMerging`), then `IldMerged` or `IldFailed`.
+   * `Native`, `IldPendingUnconfirmed` and `Disarming` come from an earlier version that
+   * turned on the provider's own auto-merge, which ILD is cancelling; `Disarmed` once it has.
+   * `IldPending` is an earlier version's name for null.
    */
-  prAutoMerge?: "Native" | "IldPending" | "IldMerging" | "IldMerged" | "IldFailed" | null;
-  /** Why ILD could not merge an AutoMerge PR, while `prAutoMerge` is `IldFailed`. */
+  prAutoMerge?:
+    | "Native"
+    | "IldPending"
+    | "IldPendingUnconfirmed"
+    | "IldMerging"
+    | "IldMerged"
+    | "IldFailed"
+    | "Disarmed"
+    | "Disarming"
+    | null;
+  /** Why ILD could not merge the PR while `prAutoMerge` is `IldFailed`, or that it could not cancel the provider's auto-merge an earlier version turned on. */
   prAutoMergeError?: string | null;
+  /** Why the last read of the PR may not be merged (no CI, CI not green, a block at the provider); null when it may. */
+  prMergeRefusal?: string | null;
+  /** ILD's failed merge was on an earlier head: the current head gets one attempt of its own. */
+  prMergeOnNewHead?: boolean;
 }
 
 /**
@@ -802,6 +810,11 @@ export interface PrQueuedWrite {
   path?: string | null;
   line?: number | null;
   queuedAt: string;
+  /** True while the write is held for a request, also before the request exists (the PR node makes it when it next runs). */
+  held?: boolean;
+  /** Set when the work item asks before this goes out: the request a person decides. */
+  requestId?: string | null;
+  requestState?: "pending" | "approved" | "rejected" | "stale" | "withdrawn" | null;
 }
 
 /** Aggregate CI verdict for a PR's head commit (mirrors RemotePrCiStatus). */
@@ -1004,6 +1017,8 @@ export interface Repository {
   keepPreviewData?: boolean;
   /** How many of its work items run at once; 0 = unlimited. */
   parallelism?: number;
+  /** What a new work item of this repository starts with. */
+  defaultWorkItemPermissions?: WorkItemPermissions;
   createdAt: string;
   updatedAt?: string | null;
 }
@@ -1040,108 +1055,57 @@ export interface GlobalVariable {
   usedBy: { id: string; name: string }[];
 }
 
-export type HumanInputProposalStatus = "Pending" | "Approved" | "Rejected" | "Stale" | "Superseded";
+export type AiRequestState = "pending" | "approved" | "rejected" | "stale" | "withdrawn";
 
-/**
- * An agent's suggested answer to the question a work item is parked on at a
- * Human or PR node: the output to take and the text to send with it, delivered only
- * when a human approves it. It answers the one visit `runNodeId` of run `runId`.
- */
-export interface HumanInputProposal {
-  id: string;
-  workItemId: string;
-  runId: string;
-  runNodeId: string;
-  /** An outgoing edge name of the node: OnSuccess, OnFailure or a custom edge's name. */
-  output: string;
-  /** Sent with the output; empty when the agent had nothing to add. */
-  text: string;
-  rationale: string;
-  status: HumanInputProposalStatus;
-  rejectionReason: string | null;
-  decidedBy: string | null;
-  createdAt: string;
-  decidedAt: string | null;
-  createdByLoopRunId: string | null;
-  createdByChatSessionId: string | null;
-  createdByExternalGrantId?: string | null;
+/** What a person may change of a pull request before approving its opening. */
+export interface OpenPrEdit {
+  title: string;
+  description: string;
 }
 
-export type IssueCommentProposalStatus =
-  | "Pending"
-  | "Approved"
-  | "Rejected"
-  | "Stale"
-  | "Superseded";
-
-/**
- * An agent's suggested comment for the issue a work item is linked to. Nothing is posted until a human
- * approves it; the body goes to the tracker exactly as written, under the provider's credentials.
- */
-export interface IssueCommentProposal {
+/** What an AI asked a person for, as the requests API shows it (ADR-0048). */
+export interface AiRequest {
   id: string;
-  workItemId: string;
-  /** The issue it targets: the one the work item was linked to when it was proposed. */
-  issueUrl: string;
-  body: string;
-  status: IssueCommentProposalStatus;
-  rejectionReason: string | null;
-  /** Why an approval's post was refused, on the Stale proposal it gave back. */
-  failureMessage: string | null;
-  decidedBy: string | null;
-  /** The posted comment's address, once approved. */
-  postedCommentUrl: string | null;
-  createdAt: string;
-  decidedAt: string | null;
-  createdByLoopRunId: string | null;
-  createdByChatSessionId: string | null;
-  createdByExternalGrantId?: string | null;
-}
-
-export type GlobalVariableProposalStatus =
-  | "Pending"
-  | "Approved"
-  | "Rejected"
-  | "Stale"
-  | "Superseded";
-
-/**
- * An agent's suggested whole new value for a {@link GlobalVariable}, applied only
- * when a human approves it. `currentValue` is the variable as it is now, null when
- * there is none: the suggestion then creates it.
- */
-export interface GlobalVariableProposal {
-  id: string;
-  name: string;
-  value: string;
-  rationale: string;
-  status: GlobalVariableProposalStatus;
-  rejectionReason: string | null;
-  createdAt: string;
-  decidedAt: string | null;
-  snapshotUpdatedAt: string | null;
-  currentValue: string | null;
-  variableExists: boolean;
-  createdByLoopRunId: string | null;
-  /** The loop run step that was running when it was made; places its card in the Action tab. */
-  createdByRunNodeId: string | null;
-  createdByChatSessionId: string | null;
-  createdByExternalGrantId?: string | null;
-  /** The sequence of the chat reply its card follows. */
-  chatReplySequence: number | null;
-  /**
-   * Where it came from while that still exists: a run (with its work item) or a
-   * chat; "deleted" once it does not. A chat is linkable only for its owner.
-   */
-  source: {
-    kind: "run" | "chat" | "external" | "deleted";
+  kind: string;
+  workItemId: string | null;
+  /** The repository of the work item it concerns; null when it concerns no work item (a global variable or loop template change a chat or grant asked for). */
+  repositoryId: string | null;
+  /** The current title of the work item it concerns; null when it concerns none or the item could not be read. */
+  workItemTitle: string | null;
+  requester: {
+    kind: "run" | "chat" | "grant";
+    id: string;
+    detail: string | null;
+    /** The work item of the requesting run. */
     workItemId: string | null;
-    chatSessionId: string | null;
-    /** The external-agent grant, when kind is "external". */
-    grantId?: string | null;
-    grantName?: string | null;
+    /** The run step that was running when it asked. */
+    runNodeId: string | null;
+    /** The sequence of the chat reply it follows. */
+    chatReplySequence: number | null;
+    /** The chat's owner. */
+    ownerName: string | null;
+    grantName: string | null;
+    /** Whether the person reading can open the requester. */
     linkable: boolean;
   };
+  /** What is to be done, by kind. The loop template's `document` only comes when one request is read. */
+  payload: Record<string, unknown>;
+  /** What a person approved instead of the payload, when they edited it first (a pull request's title and description). */
+  approvedPayload?: Record<string, unknown> | null;
+  /** What it was asked against, by kind. */
+  snapshot: Record<string, unknown> | null;
+  /** What the server adds for showing it, by kind. */
+  details: Record<string, unknown> | null;
+  state: AiRequestState;
+  /** Stale because the requester asked again. */
+  superseded: boolean;
+  decidedBy: { kind: string; name: string } | null;
+  decidedAt: string | null;
+  /** Why a person rejected it, or why it went stale. */
+  reason: string | null;
+  outcome: string | null;
+  failureMessage: string | null;
+  createdAt: string;
 }
 
 export type LoopTemplateProposalStatus =
@@ -1520,36 +1484,17 @@ export interface WorkItemStateChangedPayload {
   newStatus: WorkItemStatus;
 }
 
-export interface WorkItemEditProposalsChangedPayload {
-  workItemId: string;
+export interface RequestCreatedPayload {
+  requestId: string;
+  kind: string;
+  workItemId: string | null;
 }
 
-export interface ChatEditProposalsChangedPayload {
-  chatSessionId: string;
-}
-
-export interface GlobalVariableProposalsChangedPayload {
-  name: string;
-}
-
-export interface HumanInputProposalsChangedPayload {
-  workItemId: string;
-}
-
-export interface IssueCommentProposalsChangedPayload {
-  workItemId: string;
-}
-
-export interface ChatGlobalVariableProposalsChangedPayload {
-  chatSessionId: string;
-}
-
-export interface LoopTemplateProposalsChangedPayload {
-  templateId: string;
-}
-
-export interface ChatLoopTemplateProposalsChangedPayload {
-  chatSessionId: string;
+export interface RequestDecidedPayload {
+  requestId: string;
+  kind: string;
+  workItemId: string | null;
+  state: AiRequestState;
 }
 
 export interface ChatUnreadChangedPayload {
@@ -1654,14 +1599,28 @@ export interface ChatMessage {
   createdAt: string;
 }
 
-/**
- * Which work items a chat may fully control: level 1, level 2 (its own and the ones on its list) or
- * level 3 (all). Mirrors ILD.Data.Enums.ChatControlLevel.
- */
-export type ChatControlLevel = "CreateAndPropose" | "OwnAndSelected" | "All";
+export type ActorPermissionState = "off" | "ask" | "allow";
 
-/** One work item on a chat's controlled list; `gone` when it no longer exists. */
-export interface ChatControlledItem {
+export type ActorScope = "own" | "selected" | "all";
+
+/** The three actor permissions and the scope a chat, a grant or a schedule holds. Mirrors ILD.Data.Entities.ActorPermissions. */
+export interface ActorPermissions {
+  createWorkItems: ActorPermissionState;
+  editWorkItems: ActorPermissionState;
+  manageRuns: ActorPermissionState;
+  scope: ActorScope;
+}
+
+/** A grant's permissions with the ids on its selected list. Mirrors ILD.Data.DTOs.ActorPermissionsView. */
+export interface ActorPermissionsView {
+  permissions: ActorPermissions;
+  selectedWorkItemIds: string[];
+  /** A chat's override of work item permissions (ADR-0052); absent for a grant. */
+  overrideWorkItemPermissions?: boolean;
+}
+
+/** One work item on a chat's selected list or follow list; `gone` when it no longer exists. */
+export interface ChatListedItem {
   workItemId: string;
   title: string | null;
   status: string | null;
@@ -1692,13 +1651,14 @@ export interface ChatSession {
   preparing?: boolean;
   /** Why preparing the container failed, or null/absent when it has not. */
   preparationError?: string | null;
-  controlLevel?: ChatControlLevel;
-  /** Whether the chat may create work items; absent means it may. */
-  allowCreateWorkItems?: boolean;
-  /** The chat's controlled list, with what each item is now. */
-  controlledItems?: ChatControlledItem[];
+  /** What the chat may do and on which work items; absent reads as a new chat's. */
+  permissions?: ActorPermissions;
+  /** The operator lets the chat merge and comment on a work item whose own permission says ask, without a request (ADR-0052). Absent reads as off. */
+  overrideWorkItemPermissions?: boolean;
+  /** The chat's selected list, with what each item is now. */
+  selectedItems?: ChatListedItem[];
   /** The work items the chat follows: it is woken when their run parks, completes or fails, their status changes to anything but Running or Human Feedback, or they are deleted. */
-  followedItems?: ChatControlledItem[];
+  followedItems?: ChatListedItem[];
   settingChanges?: ChatSettingChange[];
 }
 
@@ -1717,15 +1677,15 @@ export interface ChatSendAccepted {
 export interface ChatSessionSummary {
   id: string;
   name: string | null;
-  /** Shown as a badge at level 2 and 3; absent means level 1. */
-  controlLevel?: ChatControlLevel;
+  /** What the chat may do, for its badge. */
+  permissions?: ActorPermissions;
   createdAt: string;
   updatedAt: string | null;
   /** Whether it holds a reply the user has not read. */
   hasUnread?: boolean;
   /** Starred by the user, so the list shows it on top. */
   isFavorite?: boolean;
-  /** Waiting on the user rather than merely unread. Nothing on the server sets it yet. */
+  /** Waiting on the user: it has a request nobody has decided. */
   needsYou?: boolean;
   /** Whether the server has a turn in flight for it. */
   isBusy?: boolean;
@@ -1754,6 +1714,8 @@ export interface ChatScheduleInput {
    * picks another provider; off, every firing starts a new chat.
    */
   continueSession: boolean;
+  /** What each chat the schedule starts may do; left out, a saved schedule keeps its own. */
+  permissions?: ActorPermissions;
 }
 
 /** One firing of a schedule. Mirrors ILD.Data.DTOs.ChatScheduleFiringView. */
@@ -2071,15 +2033,13 @@ export interface MergePrResult {
   output?: string;
 }
 
-export type ExternalAgentGrantScope = "Full" | "ReadOnly" | "Control";
-
 export type ExternalAgentGrantStatus = "active" | "expired" | "revoked";
 
 /** Temporary access an operator handed to an AI session outside ILD. The token is never part of it. */
 export interface ExternalAgentGrant {
   id: string;
   name: string;
-  scope: ExternalAgentGrantScope;
+  permissions: ActorPermissions;
   createdBy: string;
   createdAt: string;
   expiresAt: string;
@@ -2095,17 +2055,23 @@ export interface IssuedExternalAgentGrant {
   token: string;
 }
 
-export type ExternalGrantProposalKind =
+export type ExternalGrantRequestKind =
   | "workItemEdit"
   | "globalVariable"
   | "loopTemplate"
-  | "humanInput"
-  | "issueComment";
+  | "answerRun"
+  | "issueComment"
+  | "openPr"
+  | "merge"
+  | "prComment"
+  | "createWorkItem"
+  | "controlRun";
 
-export interface ExternalGrantProposal {
-  kind: ExternalGrantProposalKind;
+export interface ExternalGrantRequest {
+  kind: ExternalGrantRequestKind;
   id: string;
-  target: string;
+  /** The loop template for a loopTemplate request, else the work item; null when there is none. */
+  target: string | null;
   summary: string;
   rationale?: string | null;
   createdAt: string;
@@ -2121,6 +2087,6 @@ export interface ExternalGrantActivity {
 
 export interface ExternalAgentGrantDetail {
   grant: ExternalAgentGrant;
-  pendingProposals: ExternalGrantProposal[];
+  pendingRequests: ExternalGrantRequest[];
   activity: ExternalGrantActivity[];
 }

@@ -40,7 +40,21 @@ public sealed class WorkItemReorderTests : IDisposable
 
     private async Task<string> SeedAsync(double priority, WiStatus status = WiStatus.Backlog)
     {
-        var dto = await _db.Server.Service.CreateAsync(new CreateWorkItemRequest { Title = "w", ForceStatus = status }, Ct);
+        // Already has its permissions, as an item ILD has seen: a read would otherwise write them and move UpdatedAt.
+        var dto = await _db.Server.Service.CreateAsync(new CreateWorkItemRequest
+        {
+            Title = "w", ForceStatus = status,
+            Ild = new IldBlockDto
+            {
+                Version = 1,
+                Permissions = new WorkItemPermissionsDto
+                {
+                    OpenPr = ILD.WorkItemServer.Domain.WorkItemPermissionState.Allow, Merge = ILD.WorkItemServer.Domain.WorkItemPermissionState.Ask,
+                    PrComments = ILD.WorkItemServer.Domain.WorkItemPermissionState.Allow, IssueComments = ILD.WorkItemServer.Domain.WorkItemPermissionState.Ask,
+                    CreateWorkItems = ILD.WorkItemServer.Domain.WorkItemPermissionState.Ask,
+                },
+            },
+        }, Ct);
         await _db.Server.Service.UpdateAsync(dto.Id, new UpdateWorkItemRequest { Priority = priority }, Ct);
         _db.Server.ServerDb.ChangeTracker.Clear();
         return dto.Id;

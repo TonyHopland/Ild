@@ -1,0 +1,209 @@
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { confirmToneOf, outputLabel } from "./feedbackAnswers";
+import type { ApiError } from "../types";
+
+interface RequestDecisionProps {
+  /** Only a pending request offers a decision; an error from one already made stays shown. */
+  pending: boolean;
+  /** Without it there is no approve button, only Reject. */
+  approve?: () => Promise<unknown>;
+  reject: (reason: string | undefined) => Promise<unknown>;
+  /**
+   * Called once an approve or reject has settled, whatever its outcome, so the
+   * owner re-reads; with the server's reason when it was refused because the
+   * request had been decided or gone stale first, or its gate was not met, and
+   * whether the decision landed, and whether a refusal left the request pending (the server
+   * sends the request as it now is with a refusal).
+   */
+  onSettled: (refusal: string | null, decided: boolean, stillPending: boolean) => void;
+  /** What the approve button says. */
+  approveLabel?: string;
+  /** More actions, after Approve and Reject unless placed first. */
+  extraActions?: ReactNode;
+  /** Where the extra actions go among Approve and Reject; last by default. */
+  extraActionsPlacement?: "first" | "last";
+  /** Whether the extra actions only show while it is pending; they do by default. */
+  extraActionsOnlyWhilePending?: boolean;
+}
+
+// The run feedback buttons say the same, so a person answers a request and a question alike.
+const APPROVE = outputLabel("OnSuccess");
+const REJECT = outputLabel("OnFailure");
+
+/** A 409 means it was decided elsewhere first, or could not be done yet: the owner's re-read shows how. */
+function isRefusal(err: unknown): boolean {
+  return (err as Partial<ApiError> | null)?.status === 409;
+}
+
+function failureMessage(err: unknown): string | null {
+  if (isRefusal(err)) return null;
+  return (err as Partial<ApiError> | null)?.message || "The request failed.";
+}
+
+function refusalOf(err: unknown): string | null {
+  return isRefusal(err) ? (err as Partial<ApiError>).message || "It was already decided." : null;
+}
+
+/** Whether a refusal left the request pending, so it can be decided again. */
+function leftPending(err: unknown): boolean {
+  const body = (err as Partial<ApiError> | null)?.details as
+    | { request?: { state?: string } }
+    | undefined;
+  return isRefusal(err) && body?.request?.state === "pending";
+}
+
+/**
+ * Approve (when given), and Reject with an optional reason, for a request a human decides.
+ * Reject asks to be confirmed the way the run feedback buttons do. The busy flags, the
+ * reason being typed and the errors are this component's own.
+ */
+export default function RequestDecision({
+  pending,
+  approve,
+  reject,
+  onSettled,
+  approveLabel = APPROVE,
+  extraActions,
+  extraActionsPlacement = "last",
+  extraActionsOnlyWhilePending = true,
+}: RequestDecisionProps) {
+  const [approveBusy, setApproveBusy] = useState(false);
+  const [approveError, setApproveError] = useState<string | null>(null);
+  const [rejectOpen, setRejectOpen] = useState(false);
+  const [reasonDraft, setReasonDraft] = useState("");
+  const [rejectBusy, setRejectBusy] = useState(false);
+  const [rejectError, setRejectError] = useState<string | null>(null);
+  const decisionBusy = approveBusy || rejectBusy;
+  const extra = pending || !extraActionsOnlyWhilePending ? extraActions : null;
+
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  // The confirmation takes focus, as the run feedback's does.
+  const confirmRef = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => {
+    if (rejectOpen) confirmRef.current?.focus();
+  }, [rejectOpen]);
+
+  const handleApprove = async (approve: () => Promise<unknown>) => {
+    setApproveBusy(true);
+    setApproveError(null);
+    let refusal: string | null = null;
+    let decided = false;
+    let stillPending = false;
+    try {
+      await approve();
+      decided = true;
+    } catch (err) {
+      refusal = refusalOf(err);
+      stillPending = leftPending(err);
+      if (mountedRef.current) setApproveError(failureMessage(err));
+    }
+    // The owner is told even when the card is gone, as a decision that takes the request off its list does.
+    if (mountedRef.current) setApproveBusy(false);
+    onSettled(refusal, decided, stillPending);
+  };
+
+  const handleReject = async () => {
+    setRejectBusy(true);
+    setRejectError(null);
+    const reason = reasonDraft.trim();
+    let refusal: string | null = null;
+    let decided = false;
+    let stillPending = false;
+    try {
+      await reject(reason || undefined);
+      decided = true;
+    } catch (err) {
+      refusal = refusalOf(err);
+      stillPending = leftPending(err);
+      if (mountedRef.current) setRejectError(failureMessage(err));
+    }
+    if (mountedRef.current) setRejectBusy(false);
+    onSettled(refusal, decided, stillPending);
+  };
+
+  return (
+    <>
+      {(pending || extra) && (
+        <div className="proposal-actions">
+          {extraActionsPlacement === "first" && extra}
+          {pending && approve && (
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              onClick={() => void handleApprove(approve)}
+              disabled={decisionBusy}
+            >
+              {approveLabel}
+            </button>
+          )}
+          {pending && !rejectOpen && (
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={() => setRejectOpen(true)}
+              disabled={decisionBusy}
+            >
+              {REJECT}
+            </button>
+          )}
+          {extraActionsPlacement === "last" && extra}
+        </div>
+      )}
+      {pending && rejectOpen && (
+        <div className="proposal-reject" role="dialog" aria-label={`Confirm ${REJECT}`}>
+          <p className="proposal-reject-text">
+            <strong>{REJECT}?</strong> It is not done, and whoever asked is told.
+          </p>
+          <textarea
+            ref={confirmRef}
+            aria-label="Rejection reason (optional)"
+            placeholder="Why not? (optional)"
+            value={reasonDraft}
+            onChange={(e) => setReasonDraft(e.target.value)}
+            maxLength={2000}
+            rows={2}
+            disabled={rejectBusy}
+          />
+          <div className="proposal-actions">
+            <button
+              type="button"
+              className={`btn ${confirmToneOf("OnFailure")} btn-sm`}
+              onClick={() => void handleReject()}
+              disabled={decisionBusy}
+            >
+              {REJECT}
+            </button>
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={() => {
+                setRejectOpen(false);
+                setRejectError(null);
+              }}
+              disabled={rejectBusy}
+            >
+              Cancel
+            </button>
+          </div>
+        </div>
+      )}
+      {approveError && (
+        <p className="proposal-error" role="alert">
+          {approveError}
+        </p>
+      )}
+      {rejectError && (
+        <p className="proposal-error" role="alert">
+          {rejectError}
+        </p>
+      )}
+    </>
+  );
+}

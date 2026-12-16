@@ -118,7 +118,9 @@ public sealed class ChatService : IChatService
                 c.ScheduleId,
                 c.Schedule != null ? c.Schedule.Name : null,
                 IsBusy: false,
-                ControlLevel: c.ControlLevel))
+                Permissions: c.Permissions,
+                NeedsYou: _db.Requests.Any(r =>
+                    r.RequesterKind == RequesterKinds.Chat && r.RequesterId == c.Id && r.State == RequestStates.Pending)))
             .ToListAsync(ct);
     }
 
@@ -169,16 +171,27 @@ public sealed class ChatService : IChatService
         return renamed;
     }
 
+    public async Task<ActorPermissionsView?> GetPermissionsAsync(string userId, Guid sessionId, CancellationToken ct = default)
+        => await _db.ChatSessions.AsNoTracking().Where(c => c.Id == sessionId && c.UserId == userId)
+            .Select(c => new { c.Permissions, c.OverrideWorkItemPermissions }).FirstOrDefaultAsync(ct) is { } row
+            ? new ActorPermissionsView(row.Permissions, await ActorSelectedLists.IdsAsync(_db, ActorKey.Chat(sessionId), ct), row.OverrideWorkItemPermissions)
+            : null;
+
     public async Task<bool> UpdateSettingsAsync(string userId, Guid sessionId, ChatSettingsUpdate update, CancellationToken ct = default)
     {
-        if (update.Level is { } requested && !Enum.IsDefined(requested))
-            throw new InvalidOperationException($"Unknown control level {(int)requested}.");
-        var add = await ValidControlledIdsAsync(update.AddWorkItemIds);
-        var remove = CleanIds(update.RemoveWorkItemIds);
+        if (update.Permissions is { } patch && !patch.IsDefined())
+            throw new InvalidOperationException("Unknown permission state or scope.");
+        var key = ActorKey.Chat(sessionId);
+        var add = await ActorSelectedLists.ValidIdsAsync(_workItems, update.AddWorkItemIds);
+        var remove = ActorSelectedLists.Clean(update.RemoveWorkItemIds);
+
+        // One transaction, so a change is never applied without its transcript line. The row is read inside it, so the patch
+        // is applied to what is stored now and not to a copy another change has since moved on.
+        await using var transaction = await _db.Database.BeginTransactionAsync(ct);
 
         var session = await _db.ChatSessions.AsNoTracking()
             .Where(c => c.Id == sessionId && c.UserId == userId)
-            .Select(c => new { c.ControlLevel, c.AllowCreateWorkItems, c.ToolAllowlistCsv, c.ProviderType })
+            .Select(c => new { c.Permissions, c.ToolAllowlistCsv, c.ProviderType, c.OverrideWorkItemPermissions })
             .FirstOrDefaultAsync(ct);
         if (session is null) return false;
 
@@ -189,27 +202,30 @@ public sealed class ChatService : IChatService
             if (!SameKeys(normalized, session.ToolAllowlistCsv)) newTools = normalized;
         }
 
-        var newLevel = update.Level is { } l && l != session.ControlLevel ? l : (ChatControlLevel?)null;
-        var newAllowCreate = update.AllowCreateWorkItems is { } a && a != session.AllowCreateWorkItems ? a : (bool?)null;
+        var newPermissions = update.Permissions?.AppliedTo(session.Permissions) is { } applied && !applied.SameAs(session.Permissions) ? applied : null;
         var changes = new List<ChatSettingChange>();
         var at = DateTime.UtcNow;
 
-        // One transaction, so a change is never applied without its transcript line.
-        await using var transaction = await _db.Database.BeginTransactionAsync(ct);
-
         // Written straight to the row, never through a tracked copy, so a turn running
         // now cannot save an older value back over it, and the next check reads the new one.
-        if (newLevel is { } level)
+        if (newPermissions is not null)
         {
-            await _db.ChatSessions.Where(c => c.Id == sessionId)
-                .ExecuteUpdateAsync(s => s.SetProperty(c => c.ControlLevel, level), ct);
-            changes.Add(Change("Control level", LevelName(session.ControlLevel), LevelName(level)));
+            // Only the columns that change, so another change to a different one is not written back over.
+            var old = session.Permissions;
+            await _db.ChatSessions.Where(c => c.Id == sessionId).ExecuteUpdateAsync(s =>
+            {
+                if (newPermissions.CreateWorkItems != old.CreateWorkItems) s.SetProperty(c => c.Permissions.CreateWorkItems, newPermissions.CreateWorkItems);
+                if (newPermissions.EditWorkItems != old.EditWorkItems) s.SetProperty(c => c.Permissions.EditWorkItems, newPermissions.EditWorkItems);
+                if (newPermissions.ManageRuns != old.ManageRuns) s.SetProperty(c => c.Permissions.ManageRuns, newPermissions.ManageRuns);
+                if (newPermissions.Scope != old.Scope) s.SetProperty(c => c.Permissions.Scope, newPermissions.Scope);
+            }, ct);
+            changes.AddRange(ActorPermissionChanges.Between(session.Permissions, newPermissions).Select(c => Change(c.Setting, c.OldValue, c.NewValue)));
         }
-        if (newAllowCreate is { } allowCreate)
+        if (update.OverrideWorkItemPermissions is { } newOverride && newOverride != session.OverrideWorkItemPermissions)
         {
             await _db.ChatSessions.Where(c => c.Id == sessionId)
-                .ExecuteUpdateAsync(s => s.SetProperty(c => c.AllowCreateWorkItems, allowCreate), ct);
-            changes.Add(Change("Create work items", AllowedName(session.AllowCreateWorkItems), AllowedName(allowCreate)));
+                .ExecuteUpdateAsync(s => s.SetProperty(c => c.OverrideWorkItemPermissions, newOverride), ct);
+            changes.Add(Change("Override work item permissions", session.OverrideWorkItemPermissions ? "on" : "off", newOverride ? "on" : "off"));
         }
         if (newTools is not null)
         {
@@ -220,35 +236,17 @@ public sealed class ChatService : IChatService
 
         if (add.Count > 0 || remove.Count > 0)
         {
-            var before = await _db.ChatControlledWorkItems.AsNoTracking()
-                .Where(i => i.ChatSessionId == sessionId).OrderBy(i => i.AddedAt).ThenBy(i => i.WorkItemId)
-                .Select(i => i.WorkItemId).ToListAsync(ct);
-            var toAdd = add.Except(before).Except(remove).ToList();
-            var toRemove = remove.Intersect(before).ToList();
-            if (toRemove.Count > 0)
-                await _db.ChatControlledWorkItems
-                    .Where(i => i.ChatSessionId == sessionId && toRemove.Contains(i.WorkItemId))
-                    .ExecuteDeleteAsync(ct);
-            if (toAdd.Count > 0)
-            {
-                _db.ChatControlledWorkItems.AddRange(toAdd.Select(wi => new ChatControlledWorkItem
-                {
-                    Id = Guid.NewGuid(),
-                    ChatSessionId = sessionId,
-                    WorkItemId = wi,
-                    AddedAt = at,
-                }));
-            }
-            if (toAdd.Count > 0 || toRemove.Count > 0)
-                changes.Add(Change("Controlled list", ListName(before), ListName(before.Except(toRemove).Concat(toAdd))));
+            var (before, added, removed) = await ActorSelectedLists.ChangeAsync(_db, key, add, remove, at, ct);
+            if (added.Count > 0 || removed.Count > 0)
+                changes.Add(Change("Selected list", ListName(before), ListName(before.Except(removed).Concat(added))));
         }
 
         if (changes.Count == 0) return true;
         _db.ChatSettingChanges.AddRange(changes);
         await _db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
-        // A lower level, or an item taken off the list, may leave follows the chat can no longer hold (ADR-0043).
-        if (_follows is not null && (newLevel is not null || remove.Count > 0))
+        // A narrower scope, or an item taken off the list, may leave follows the chat can no longer hold (ADR-0043).
+        if (_follows is not null && (newPermissions is not null || remove.Count > 0))
             await _follows.DropUncoveredAsync(sessionId, ct);
         await _notifier.SettingsChangedAsync(userId, sessionId);
         return true;
@@ -263,16 +261,6 @@ public sealed class ChatService : IChatService
             NewValue = newValue,
         };
     }
-
-    private static string LevelName(ChatControlLevel level) => level switch
-    {
-        ChatControlLevel.CreateAndPropose => "Create and propose",
-        ChatControlLevel.OwnAndSelected => "Own and selected",
-        ChatControlLevel.All => "All",
-        _ => level.ToString(),
-    };
-
-    private static string AllowedName(bool allowed) => allowed ? "Allowed" : "Not allowed";
 
     private static string ListName(IEnumerable<string> items)
         => items.ToList() is { Count: > 0 } list ? string.Join(", ", list) : "none";
@@ -292,25 +280,7 @@ public sealed class ChatService : IChatService
         return normalized;
     }
 
-    private static List<string> CleanIds(IReadOnlyList<string>? ids)
-        => (ids ?? []).Select(i => i?.Trim() ?? string.Empty).Where(i => i.Length > 0).Distinct(StringComparer.Ordinal).ToList();
-
-    /// <summary>
-    /// The ids to put on a controlled list: trimmed, without repeats, each naming a work item that exists
-    /// (where the work item server can be asked). Throws <see cref="InvalidOperationException"/> for one that does not.
-    /// </summary>
-    private async Task<List<string>> ValidControlledIdsAsync(IReadOnlyList<string>? ids)
-    {
-        var clean = CleanIds(ids);
-        foreach (var id in clean)
-        {
-            if (id.Length > ChatControlledWorkItem.MaxWorkItemIdLength || (_workItems is not null && await _workItems.GetWorkItemAsync(id) is null))
-                throw new InvalidOperationException($"Work item {id} not found.");
-        }
-        return clean;
-    }
-
-    private Task<IReadOnlyList<ChatControlledItemView>> ItemViewsAsync(IReadOnlyList<string> workItemIds)
+    private Task<IReadOnlyList<ChatItemView>> ItemViewsAsync(IReadOnlyList<string> workItemIds)
         => ChatItemViews.ForAsync(_workItems, workItemIds, _log);
 
     public async Task<ChatSessionView?> GetByIdAsync(string userId, Guid sessionId, CancellationToken ct = default)
@@ -326,7 +296,7 @@ public sealed class ChatService : IChatService
             .ThenBy(m => m.CreatedAt)
             .ToListAsync(ct);
 
-        var controlled = await _db.ChatControlledWorkItems.AsNoTracking()
+        var selected = await _db.ActorSelectedWorkItems.AsNoTracking()
             .Where(i => i.ChatSessionId == session.Id)
             .OrderBy(i => i.AddedAt).ThenBy(i => i.WorkItemId)
             .ToListAsync(ct);
@@ -337,7 +307,7 @@ public sealed class ChatService : IChatService
 
         return ToView(session, messages) with
         {
-            ControlledItems = await ItemViewsAsync(controlled.Select(i => i.WorkItemId).ToList()),
+            SelectedItems = await ItemViewsAsync(selected.Select(i => i.WorkItemId).ToList()),
             FollowedItems = _follows is null ? [] : await _follows.ListAsync(session.Id, ct),
             SettingChanges = changes.Select(c => new ChatSettingChangeView(c.Id, c.Setting, c.OldValue, c.NewValue, c.At)).ToList(),
         };
@@ -350,15 +320,13 @@ public sealed class ChatService : IChatService
         => _db.ChatSessions.AsNoTracking().Where(c => c.Id == sessionId).Select(c => (string?)c.UserId).FirstOrDefaultAsync(ct);
 
     public Task<ChatSessionView> StartAsync(string userId, Guid aiProviderId, IReadOnlyList<string>? tools, CancellationToken ct = default)
-        => StartAsync(userId, aiProviderId, tools, ChatControlLevel.CreateAndPropose, null, allowCreateWorkItems: true, ct);
+        => StartAsync(userId, aiProviderId, tools, ActorPermissions.ForNewChat(), null, ct);
 
     public async Task<ChatSessionView> StartAsync(
         string userId, Guid aiProviderId, IReadOnlyList<string>? tools,
-        ChatControlLevel controlLevel, IReadOnlyList<string>? controlledWorkItemIds, bool allowCreateWorkItems, CancellationToken ct = default)
+        ActorPermissions permissions, IReadOnlyList<string>? selectedWorkItemIds, CancellationToken ct = default)
     {
-        if (!Enum.IsDefined(controlLevel))
-            throw new InvalidOperationException($"Unknown control level {(int)controlLevel}.");
-        var controlledIds = await ValidControlledIdsAsync(controlledWorkItemIds);
+        var selectedIds = await ActorSelectedLists.ValidIdsAsync(_workItems, selectedWorkItemIds);
 
         var provider = await _providers.GetAiProviderByIdAsync(aiProviderId)
             ?? throw new InvalidOperationException($"AiProvider {aiProviderId} not found");
@@ -378,13 +346,12 @@ public sealed class ChatService : IChatService
             AiProviderId = provider.Id,
             ProviderType = provider.Type,
             ToolAllowlistCsv = string.Join(',', normalizedTools),
-            ControlLevel = controlLevel,
-            AllowCreateWorkItems = allowCreateWorkItems,
+            Permissions = permissions.Copy(),
             ScratchPath = scratchPath,
         };
         _db.ChatSessions.Add(session);
         var addedAt = DateTime.UtcNow;
-        _db.ChatControlledWorkItems.AddRange(controlledIds.Select(wi => new ChatControlledWorkItem
+        _db.ActorSelectedWorkItems.AddRange(selectedIds.Select(wi => new ActorSelectedWorkItem
         {
             Id = Guid.NewGuid(),
             ChatSessionId = id,
@@ -395,7 +362,7 @@ public sealed class ChatService : IChatService
 
         _preparations.Begin(id, token => _runHost.CreateChatFolderAsync(id, _options.ScratchRoot, token));
 
-        return ToView(session, Array.Empty<ChatMessage>()) with { ControlledItems = await ItemViewsAsync(controlledIds.ToList()) };
+        return ToView(session, Array.Empty<ChatMessage>()) with { SelectedItems = await ItemViewsAsync(selectedIds.ToList()) };
     }
 
     public Task ExecuteTurnAsync(Guid chatSessionId, Guid turnId, string userMessage, CancellationToken ct)
@@ -524,18 +491,16 @@ public sealed class ChatService : IChatService
         var (contextPreamble, additionalAllowedDirectories) =
             await BuildChatContextAsync(openWorkItemId, loopEditor, tools, session.ScratchPath);
 
-        // Decisions on this chat's edit proposals, global variable suggestions and
-        // loop template proposals ride the prompt until a turn that reached the
-        // agent acknowledges them below.
-        var decidedProposals = await ReadUndeliveredProposalDecisionsAsync(chatSessionId, ct);
-        var decidedSuggestions = await ReadUndeliveredSuggestionDecisionsAsync(chatSessionId, ct);
-        var decidedLoopProposals = await ReadUndeliveredLoopTemplateDecisionsAsync(chatSessionId, ct);
+        WorkItemView? openItem = null;
+        if (!string.IsNullOrWhiteSpace(openWorkItemId) && _workItems is not null)
+        {
+            try { openItem = await _workItems.GetWorkItemAsync(openWorkItemId); }
+            catch (HttpRequestException ex) { _log.LogWarning(ex, "The open work item {WorkItemId} could not be read for the permissions block", openWorkItemId); }
+        }
+
         var promptForAgent = string.Join("\n\n", new[]
         {
-            FormatProposalDecisions(decidedProposals),
-            decidedSuggestions.Format(),
-            decidedLoopProposals.Format(),
-            session.AllowCreateWorkItems ? null : NoCreateWorkItemsNote,
+            PermissionsPrompt.ForActor(session.Permissions, openItem, session.OverrideWorkItemPermissions),
             contextPreamble,
             userMessage,
         }.Where(part => part is not null));
@@ -553,6 +518,7 @@ public sealed class ChatService : IChatService
         var streamed = new System.Text.StringBuilder();
         string? capturedSessionId = null;
 
+        var toolGroups = session.Permissions.ToolGroups();
         var agentCtx = new AgentExecutionContext(
             provider,
             promptForAgent,
@@ -573,7 +539,7 @@ public sealed class ChatService : IChatService
             ChatSessionId: session.Id,
             AdditionalAllowedDirectories: additionalAllowedDirectories,
             NetworkMode: await _egressPolicy.LaunchModeAsync(ct),
-            ChatControlTools: session.ControlLevel >= ChatControlLevel.OwnAndSelected);
+            ToolGroups: string.Join(',', toolGroups));
 
         NodeExecutionResult result;
         IssuedAgentToken? agentToken = null;
@@ -622,16 +588,6 @@ public sealed class ChatService : IChatService
         if (loopEditor == LoopEditorContext.NeedsBriefing && boundThisTurn is not null)
             session.DeliveredBriefings = SessionBriefings.Record(
                 session.DeliveredBriefings, SessionBriefings.LoopAuthoring, boundThisTurn);
-
-        // Same rule for the proposal decisions: acknowledged only once they
-        // reached an agent, so a failed launch announces them again next turn.
-        if (decidedProposals.Count > 0 && boundThisTurn is not null)
-            await MarkProposalDecisionsDeliveredAsync(WorkItemActor.Chat(session.UserId, chatSessionId), decidedProposals);
-        if (boundThisTurn is not null)
-        {
-            await MarkDeliveredAsync(_db.GlobalVariableProposals, decidedSuggestions);
-            await MarkDeliveredAsync(_db.LoopTemplateProposals, decidedLoopProposals);
-        }
 
         // An interrupted turn's usage still counts: the provider billed what it ran.
         (TokenUsage, string)? spent = result is { Success: true, Usage: { HasData: true } usage } ? (usage, provider.Name) : null;
@@ -760,14 +716,6 @@ public sealed class ChatService : IChatService
     }
 
     /// <summary>
-    /// Told on every turn while the operator has turned off creating work items (ADR-0042),
-    /// so the agent proposes instead of trying a create that the server refuses with 403.
-    /// </summary>
-    private const string NoCreateWorkItemsNote =
-        "The operator has not allowed this chat to create work items, so create_workitem will be refused. "
-        + "Propose edits to existing work items instead, or ask the operator to allow creating work items in the chat's settings.";
-
-    /// <summary>
     /// The full loop-editor brief, delivered on the turn that first opens the Loop
     /// Editor in an agent session and immediately followed by
     /// <see cref="LoopAuthoringGuide.Text"/>. Both are constant for the session's
@@ -801,171 +749,6 @@ public sealed class ChatService : IChatService
         + "with the targeted loop tools; edits reach the live canvas immediately but are transient — "
         + "only the human can save. Call get_loop_authoring_guide for the loop model (ild-loop-template/v2, "
         + "with outputs declared in config.outputs), the field semantics and the save-time graph rules.";
-
-    /// <summary>
-    /// The decided edit proposals this chat made and has not been told about.
-    /// The WorkItem server being down or unconfigured costs the chat nothing but
-    /// the notice, which stays owed and is read again next turn.
-    /// </summary>
-    private async Task<IReadOnlyList<RemoteWorkItemEditProposal>> ReadUndeliveredProposalDecisionsAsync(
-        Guid chatSessionId, CancellationToken ct)
-    {
-        if (_workItems is null) return Array.Empty<RemoteWorkItemEditProposal>();
-        try
-        {
-            return await _workItems.QueryEditProposalsAsync(
-                new RemoteEditProposalQuery { CreatedByChatSessionId = chatSessionId, UndeliveredOnly = true }, ct);
-        }
-        catch (Exception ex) when (IsWorkItemServerUnavailable(ex, ct))
-        {
-            _log.LogWarning(ex, "Could not read edit proposal decisions for chat {ChatSessionId}", chatSessionId);
-            return Array.Empty<RemoteWorkItemEditProposal>();
-        }
-    }
-
-    /// <summary>
-    /// Best effort: an acknowledgement that does not land only means the same
-    /// notice is sent once more.
-    /// </summary>
-    private async Task MarkProposalDecisionsDeliveredAsync(WorkItemActor chat, IReadOnlyList<RemoteWorkItemEditProposal> delivered)
-    {
-        try
-        {
-            await _workItems!.MarkEditProposalDecisionsDeliveredAsync(chat,
-                delivered.Select(p => p.Id).ToList(), CancellationToken.None);
-        }
-        catch (Exception ex) when (IsWorkItemServerUnavailable(ex, CancellationToken.None))
-        {
-            _log.LogWarning(ex, "Could not acknowledge {Count} edit proposal decisions", delivered.Count);
-        }
-    }
-
-    /// <summary>
-    /// An unreachable server, one that refused the call, one that timed out, or
-    /// none configured at all — never the turn's own cancellation.
-    /// </summary>
-    private static bool IsWorkItemServerUnavailable(Exception ex, CancellationToken ct)
-        => ex is HttpRequestException or InvalidOperationException
-            || (ex is TaskCanceledException && !ct.IsCancellationRequested);
-
-    private static string? FormatProposalDecisions(IReadOnlyList<RemoteWorkItemEditProposal> decided)
-    {
-        if (decided.Count == 0) return null;
-        var lines = new List<string>
-        {
-            "[Edit proposal decisions]",
-            "A human decided these work item edit proposals you made in this chat since you last heard:",
-        };
-        foreach (var p in decided)
-        {
-            var outcome = p.Status switch
-            {
-                RemoteEditProposalStatus.Approved => "Approved; the proposed fields were applied.",
-                RemoteEditProposalStatus.Rejected => p.RejectionReason is { } reason
-                    ? $"Rejected. Reason: {OneLine(reason)}"
-                    : "Rejected, with no reason given.",
-                _ => "Stale; the work item changed before it was approved, so nothing was applied. "
-                    + "Propose again against its current values if the edit still makes sense.",
-            };
-            lines.Add($"- Proposal {p.Id} on work item {p.WorkItemId}: {outcome}");
-        }
-        return string.Join("\n", lines);
-    }
-
-    /// <summary>
-    /// The decided global variable suggestions this chat made and has not been
-    /// told about. A superseded one was replaced by the chat itself, not decided.
-    /// </summary>
-    private async Task<LocalDecisions> ReadUndeliveredSuggestionDecisionsAsync(Guid chatSessionId, CancellationToken ct)
-    {
-        var decided = await Undelivered(_db.GlobalVariableProposals, chatSessionId)
-            .Where(p => p.Status == GlobalVariableProposalStatus.Approved
-                || p.Status == GlobalVariableProposalStatus.Rejected
-                || p.Status == GlobalVariableProposalStatus.Stale)
-            .OrderBy(p => p.DecidedAt)
-            .ToListAsync(ct);
-        return new(
-            "[Global variable suggestion decisions]",
-            "A human decided these global variable suggestions you made in this chat since you last heard:",
-            decided.Select(p => new DecisionLine(p.Id, $"- Suggestion {p.Id} for {p.Name}: {OutcomeOf(p)}")).ToList());
-    }
-
-    private static string OutcomeOf(GlobalVariableProposal p) => p.Status switch
-    {
-        GlobalVariableProposalStatus.Approved => "Approved; the variable now holds your suggested text.",
-        GlobalVariableProposalStatus.Rejected => RejectedOutcome(p.RejectionReason),
-        _ => "Stale; the variable changed before it was approved, so nothing was applied. "
-            + "Read it again with get_global_variables and suggest again if the change still makes sense.",
-    };
-
-    /// <summary>
-    /// The loop template proposals of this chat a human saved or rejected that it
-    /// has not been told about. Stale and Superseded are no human's decision: a
-    /// proposal can go stale long after the chat ended, and must not bring it back.
-    /// </summary>
-    private async Task<LocalDecisions> ReadUndeliveredLoopTemplateDecisionsAsync(Guid chatSessionId, CancellationToken ct)
-    {
-        var decided = await (
-                from p in Undelivered(_db.LoopTemplateProposals, chatSessionId)
-                where p.Status == LoopTemplateProposalStatus.Applied || p.Status == LoopTemplateProposalStatus.Rejected
-                join t in _db.LoopTemplates.AsNoTracking() on p.LoopTemplateId equals t.Id into templates
-                from t in templates.DefaultIfEmpty()
-                orderby p.DecidedAt
-                select new DecidedLoopTemplateProposal(
-                    p.Id, t != null ? t.Name : null, p.Status, p.EditedBeforeSave, p.AppliedVersion, p.RejectionReason))
-            .ToListAsync(ct);
-        return new(
-            "[Loop template proposal decisions]",
-            "A human decided these loop template changes you proposed in this chat since you last heard:",
-            decided.Select(p => new DecisionLine(
-                p.Id, $"- Proposal {p.Id} for {p.TemplateName ?? "a template since deleted"}: {OutcomeOf(p)}")).ToList());
-    }
-
-    private static string OutcomeOf(DecidedLoopTemplateProposal p) => p.Status switch
-    {
-        LoopTemplateProposalStatus.Applied when p.EditedBeforeSave =>
-            $"Applied as version {p.AppliedVersion}, after the human edited it in the Loop Editor; read it with get_loop_template to see what was saved.",
-        LoopTemplateProposalStatus.Applied => $"Applied as version {p.AppliedVersion}, exactly as you proposed it.",
-        _ => RejectedOutcome(p.RejectionReason),
-    };
-
-    private sealed record DecidedLoopTemplateProposal(
-        Guid Id, string? TemplateName, LoopTemplateProposalStatus Status, bool EditedBeforeSave, int? AppliedVersion, string? RejectionReason);
-
-    private static IQueryable<TProposal> Undelivered<TProposal>(DbSet<TProposal> proposals, Guid chatSessionId)
-        where TProposal : class, IAgentProposal
-        => proposals.AsNoTracking().Where(p => p.CreatedByChatSessionId == chatSessionId && p.DecisionDeliveredAt == null);
-
-    private static string RejectedOutcome(string? reason)
-        => reason is { } given ? $"Rejected. Reason: {OneLine(given)}" : "Rejected, with no reason given.";
-
-    private static async Task MarkDeliveredAsync<TProposal>(DbSet<TProposal> proposals, LocalDecisions delivered)
-        where TProposal : class, IAgentProposal
-    {
-        if (delivered.Lines.Count == 0) return;
-        var ids = delivered.Lines.Select(l => l.ProposalId).ToList();
-        var now = DateTime.UtcNow;
-        await proposals
-            .Where(p => ids.Contains(p.Id) && p.DecisionDeliveredAt == null)
-            .ExecuteUpdateAsync(s => s.SetProperty(p => p.DecisionDeliveredAt, now), CancellationToken.None);
-    }
-
-    /// <summary>
-    /// Decisions on this chat's proposals of one kind kept in ILD's own database
-    /// (global variable suggestions, loop template proposals; edit proposals live
-    /// on the WorkItem server), a line each, as the prompt tells them.
-    /// </summary>
-    private sealed record LocalDecisions(string Header, string Intro, IReadOnlyList<DecisionLine> Lines)
-    {
-        public string? Format()
-            => Lines.Count == 0 ? null : string.Join("\n", new[] { Header, Intro }.Concat(Lines.Select(l => l.Text)));
-    }
-
-    private sealed record DecisionLine(Guid ProposalId, string Text);
-
-    /// <summary>A reason on one line, so each decision stays one line of the notice.</summary>
-    private static string OneLine(string text)
-        => string.Join(' ', text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
 
     public async Task<bool> DeleteAsync(string userId, Guid sessionId, CancellationToken ct = default)
     {
@@ -1162,6 +945,6 @@ public sealed class ChatService : IChatService
             AiToolCatalog.ParseAllowlist(session.ToolAllowlistCsv),
             session.CreatedAt,
             messages.Select(ToView).ToList(),
-            ControlLevel: session.ControlLevel,
-            AllowCreateWorkItems: session.AllowCreateWorkItems);
+            Permissions: session.Permissions,
+            OverrideWorkItemPermissions: session.OverrideWorkItemPermissions);
 }

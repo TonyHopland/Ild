@@ -23,6 +23,8 @@ public enum WorkItemChangeKind
     /// such standing of a head. Not sent while the provider has not yet said whether it can be merged. It carries the PR, the head commit, the result and, on a failure, the failed checks.
     /// </summary>
     PrChecksFinished,
+    /// <summary>A request was decided, or went stale, and its requester is told (ADR-0048). It carries the request, its kind and state, the reason or failure, and the chat that asked when a chat did.</summary>
+    RequestDecided,
 }
 
 /// <summary>
@@ -45,7 +47,12 @@ public sealed record WorkItemChange(
     string? HeadSha = null,
     RemotePrCiStatus? Ci = null,
     string? FailedChecks = null,
-    string? MergeRefusal = null);
+    string? MergeRefusal = null,
+    Guid? RequestId = null,
+    string? RequestKind = null,
+    string? RequestState = null,
+    string? RequestOutcome = null,
+    Guid? RequestChatSessionId = null);
 
 /// <summary>
 /// The one server-side source of "this work item changed" (ADR-0043). A run's parks, completions, failures and cancels, the

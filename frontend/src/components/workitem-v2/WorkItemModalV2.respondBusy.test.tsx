@@ -7,6 +7,7 @@ import { pressEscapeUntil, deferred, stubRunChecks } from "../../test-support";
 import { WorkItem, WorkItemStatus } from "../../types";
 import * as signalRHook from "../../hooks/useSignalR";
 import * as authServices from "../../services/auth";
+import { requestService } from "../../services/requests";
 import { stageParkedNode } from "../../test-support.parkedNode";
 import { WorkItemHubProvider } from "../../hooks/useWorkItemHub";
 
@@ -383,8 +384,7 @@ describe("an answer sent after the run has moved on", () => {
 
   function mockAnswerServices() {
     mockServices();
-    vi.spyOn(authServices.workItemService, "listEditProposals").mockResolvedValue([]);
-    vi.spyOn(authServices.workItemService, "listRequestedEditProposals").mockResolvedValue([]);
+    vi.spyOn(requestService, "list").mockResolvedValue([]);
   }
 
   /** The dialog as the board hosts it: keyed by the item, and what onSave hands back is what it shows next. */

@@ -16,6 +16,7 @@ import {
 } from "../../types";
 import * as signalRHook from "../../hooks/useSignalR";
 import * as authServices from "../../services/auth";
+import { requestService } from "../../services/requests";
 import { stageParkedNode } from "../../test-support.parkedNode";
 import { WorkItemHubProvider } from "../../hooks/useWorkItemHub";
 import { openAppLink, vscodeAttachUri } from "../../utils/vscodeAttachUri";
@@ -922,7 +923,7 @@ describe("WorkItemModalV2", () => {
     const actionPanel = document.getElementById("wiv2-panel-action");
     expect(actionPanel).not.toBeNull();
     expect((actionPanel as HTMLElement).hasAttribute("hidden")).toBe(false);
-    expect(within(actionPanel as HTMLElement).getByText("Needs you")).toBeTruthy();
+    expect(within(actionPanel as HTMLElement).getByText("Waiting for you")).toBeTruthy();
     expect(
       await within(actionPanel as HTMLElement).findByRole("button", { name: "Approve" }),
     ).toBeTruthy();
@@ -931,7 +932,7 @@ describe("WorkItemModalV2", () => {
     expect((actionPanel as HTMLElement).querySelector('input[type="file"]')).toBeNull();
 
     // The feedback card closes the thread, on the human side.
-    const card = within(actionPanel as HTMLElement).getByText("Needs you");
+    const card = within(actionPanel as HTMLElement).getByText("Waiting for you");
     expect(card.closest(".wiv2-bubble-row-human")).not.toBeNull();
   });
 
@@ -2398,8 +2399,7 @@ describe("WorkItemModalV2 creation", () => {
 describe("WorkItemModalV2 files tab", () => {
   test("the Files tab starts clean when the item moves to another worktree", async () => {
     mockServices();
-    vi.spyOn(authServices.workItemService, "listEditProposals").mockResolvedValue([]);
-    vi.spyOn(authServices.workItemService, "listRequestedEditProposals").mockResolvedValue([]);
+    vi.spyOn(requestService, "list").mockResolvedValue([]);
     const getFiles = vi.spyOn(authServices.workItemService, "getFiles").mockResolvedValue({
       worktreePath: "/tmp/wt/a",
       files: [{ path: "a.ts", changeStatus: "modified" }],

@@ -15,7 +15,7 @@ public class ChatWakeUp
     public Guid ChatSessionId { get; set; }
 
     [Required]
-    [MaxLength(ChatControlledWorkItem.MaxWorkItemIdLength)]
+    [MaxLength(ActorSelectedWorkItem.MaxWorkItemIdLength)]
     public string WorkItemId { get; set; } = string.Empty;
 
     public Guid? RunId { get; set; }

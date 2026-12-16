@@ -53,17 +53,18 @@ public class ChatSession : IHasUpdatedAt
     public string ToolAllowlistCsv { get; set; } = string.Empty;
 
     /// <summary>
-    /// Which work items the chat may fully control (ADR-0042). Read from this row at each check,
-    /// never carried in the agent's token. Written directly to the row (ExecuteUpdate), not through a tracked entity, so a turn's
-    /// tracked copy can never write an older level back over the operator's change.
+    /// What the chat may do and on which work items (ADR-0050). Read from this row at each check, never carried in
+    /// the agent's token. Written directly to the row (ExecuteUpdate), not through a tracked entity, so a turn's
+    /// tracked copy can never write older permissions back over the operator's change.
     /// </summary>
-    public ChatControlLevel ControlLevel { get; set; } = ChatControlLevel.CreateAndPropose;
+    public ActorPermissions Permissions { get; set; } = ActorPermissions.ForNewChat();
 
     /// <summary>
-    /// Whether the chat may create work items, at any level (ADR-0042). Read from this row at each create,
-    /// never carried in the agent's token, and written straight to the row like <see cref="ControlLevel"/>.
+    /// Operator-set (ADR-0052): when on, and Manage runs is Allow and the item is in scope, the chat merges and comments on the pull
+    /// request and issue of a work item whose own permission says Ask, without a request. Chat-only, off by default; written like
+    /// <see cref="Permissions"/>, straight to the row, and read afresh at every check.
     /// </summary>
-    public bool AllowCreateWorkItems { get; set; } = true;
+    public bool OverrideWorkItemPermissions { get; set; }
 
     /// <summary>The durable scratch directory the agent runs in (acts as the synthesized worktree).</summary>
     [Required]

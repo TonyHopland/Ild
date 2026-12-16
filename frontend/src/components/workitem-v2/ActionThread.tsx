@@ -1,17 +1,9 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { TurnVariableChange, WorkItem } from "../../types";
-import { useEditProposals } from "../../hooks/useEditProposals";
-import { useGlobalVariableProposals } from "../../hooks/useGlobalVariableProposals";
-import { useHumanInputProposals } from "../../hooks/useHumanInputProposals";
-import { useIssueCommentProposals } from "../../hooks/useIssueCommentProposals";
-import { useLoopTemplateProposals } from "../../hooks/useLoopTemplateProposals";
+import { AiRequest, TurnVariableChange, WorkItem } from "../../types";
+import { useRequests } from "../../hooks/useRequests";
 import { workItemService } from "../../services/auth";
-import EditProposalCard from "../EditProposalCard";
-import GlobalVariableProposalCard from "../GlobalVariableProposalCard";
-import HumanInputProposalCard from "../HumanInputProposalCard";
-import IssueCommentProposalCard from "../IssueCommentProposalCard";
-import LoopTemplateProposalCard from "../LoopTemplateProposalCard";
-import { placeActionProposals, placeHumanInputProposals } from "../editProposalPlacement";
+import RequestCard from "../RequestCard";
+import { placeActionRequests } from "../requestPlacement";
 import { sameData } from "../../utils/sameData";
 import MarkdownRenderer from "../MarkdownRenderer";
 import LiveStream from "../NodeTimeline/LiveStream";
@@ -19,13 +11,47 @@ import BackgroundTasks from "../NodeTimeline/BackgroundTasks";
 import HaltSteerControls from "./HaltSteerControls";
 import { CheckRunCard, useRunChecks } from "./RunChecks";
 import Icon from "../Icon";
-import { asksForManualMerge } from "./offers";
+import {
+  OPEN_PR_AWAITING_APPROVAL,
+  asksForManualMerge,
+  providerMayStillMerge,
+  waitsToMerge,
+} from "./offers";
+import { MergeConfirm } from "../FeedbackActions";
+import { DEFAULT_WORK_ITEM_PERMISSIONS, permissionStateLabel } from "../../utils/permissions";
 import { FeedbackBanner, PrView, QueuedPrWrites, feedbackFor } from "./panels";
 import { variablesSetByTurn } from "./turnVariables";
 import { useRunView } from "./useRunView";
 import type { WorkItemDetail } from "./useWorkItemDetail";
 
 type Side = "ai" | "human";
+
+/** A Merge button that asks whether to delete the branch before it merges. */
+function ManualMerge({ onMerge }: { onMerge: (deleteBranch: boolean) => void }) {
+  const [confirming, setConfirming] = useState(false);
+  return (
+    <>
+      <div className="feedback-actions">
+        <button
+          type="button"
+          className="btn btn-sm btn-primary"
+          onClick={() => setConfirming(true)}
+        >
+          Merge
+        </button>
+      </div>
+      {confirming && (
+        <MergeConfirm
+          onMerge={(deleteBranch) => {
+            setConfirming(false);
+            onMerge(deleteBranch);
+          }}
+          onCancel={() => setConfirming(false)}
+        />
+      )}
+    </>
+  );
+}
 
 function Bubble({
   side,
@@ -156,6 +182,11 @@ function PrDetails({
   const pending = run?.prQueuedWrites?.length ?? 0;
   const open = chosen ?? pending > 0;
   const autoMergeFailed = run ? asksForManualMerge(run) : false;
+  const permissions =
+    workItem.permissions ??
+    detail.repositories.find((r) => r.id === workItem.repositoryId)?.defaultWorkItemPermissions ??
+    DEFAULT_WORK_ITEM_PERMISSIONS;
+  const waitingOn = run ? waitsToMerge(run, permissions.merge) : null;
   if (!hasPrDetails(workItem, detail, runId)) return null;
   return (
     <section ref={panelRef} className="wiv2-pr-details">
@@ -181,12 +212,31 @@ function PrDetails({
           </a>
         )}
       </div>
-      {autoMergeFailed && (
-        <p className="wiv2-pr-details-automerge-failed" role="alert">
-          AutoMerge: ILD could not merge this PR ({run?.prAutoMergeError}). Please merge it
-          manually.
+      <div className="wiv2-pr-details-permissions">
+        <p>
+          Open PR: <strong>{permissionStateLabel(permissions.openPr)}</strong>
+          {" · "}
+          Merge: <strong>{permissionStateLabel(permissions.merge)}</strong>
         </p>
-      )}
+        {run && providerMayStillMerge(run) && (
+          <div className="wiv2-pr-details-automerge-failed" role="alert">
+            <p>
+              An earlier version of ILD turned on the provider's auto-merge for this pull request,
+              so the provider may merge it whatever Merge is set to.{" "}
+              {run.prAutoMergeError
+                ? "ILD could not cancel it: please cancel it at the provider."
+                : "ILD is cancelling it."}
+            </p>
+          </div>
+        )}
+        {waitingOn && <p>ILD has not merged it: {waitingOn}</p>}
+        {autoMergeFailed && (
+          <div className="wiv2-pr-details-automerge-failed" role="alert">
+            <p>Merge was Allow, but ILD could not merge: {run?.prAutoMergeError}</p>
+            <ManualMerge onMerge={detail.handleMerge} />
+          </div>
+        )}
+      </div>
       {open && (
         <div className="wiv2-pr-details-body">
           {snapshot ? (
@@ -266,15 +316,25 @@ function RunThread({
   const checksView = checks && "view" in checks ? checks.view : null;
   const checkRequests = checksView?.requests ?? [];
   const turnVariables = useTurnVariables(workItem.id, messages.length);
-  const { proposals, refresh } = useEditProposals({ requestedByWorkItemId: workItem.id });
-  const suggestions = useGlobalVariableProposals({ workItemId: workItem.id });
-  const loopProposals = useLoopTemplateProposals({ workItemId: workItem.id });
-  const humanInput = useHumanInputProposals(workItem.id);
-  const issueComments = useIssueCommentProposals(workItem.id);
+  // What concerns this item, and what its runs asked for elsewhere, whoever and whatever kind.
+  const concerning = useRequests({ workItemId: workItem.id });
+  const asked = useRequests({ requestedByWorkItemId: workItem.id });
+  const refreshRequests = () => {
+    concerning.refresh();
+    asked.refresh();
+  };
+  const requests = [
+    ...new Map(
+      [...(concerning.requests ?? []), ...(asked.requests ?? [])].map((r) => [r.id, r]),
+    ).values(),
+  ];
   const threadRef = useRef<HTMLDivElement | null>(null);
   const pinnedToBottom = useRef(true);
   const savedScrollTop = useRef(0);
-  const awaitingHuman = feedbackFor(workItem, runId, view.run) !== null;
+  const feedback = feedbackFor(workItem, runId, view.run);
+  const awaitingHuman = feedback !== null;
+  // Whether to open the pull request is asked as a request, whose card is in the thread.
+  const asksToOpen = feedback?.kind === "answer" && feedback.reason === OPEN_PR_AWAITING_APPROVAL;
   // The live output is the current run's, so it belongs here only while that is this run.
   const streaming = detail.shouldStream && workItem.currentLoopRunId === runId;
 
@@ -312,88 +372,39 @@ function RunThread({
     el.scrollIntoView?.({ block: "start" });
   };
 
-  const { afterTurn, live, end } = placeActionProposals(runId, messages, [
-    ...(proposals ?? []).map((proposal) => ({
-      ...proposal,
-      card: (
-        <EditProposalCard key={`proposal:${proposal.id}`} proposal={proposal} onSettled={refresh} />
-      ),
-    })),
-    ...(suggestions.proposals ?? []).map((proposal) => ({
-      ...proposal,
-      card: (
-        <GlobalVariableProposalCard
-          key={`gvproposal:${proposal.id}`}
-          proposal={proposal}
-          onSettled={suggestions.refresh}
-          // Revealed once the turns it follows are in place, so none lands above it afterwards.
-          reveal={
-            view.conversationRead && proposal.id === revealGlobalProposalId
-              ? revealFromTop
-              : undefined
-          }
-        />
-      ),
-    })),
-    ...(loopProposals.proposals ?? []).map((proposal) => ({
-      ...proposal,
-      card: (
-        <LoopTemplateProposalCard
-          key={`ltproposal:${proposal.id}`}
-          proposal={proposal}
-          onSettled={loopProposals.refresh}
-        />
-      ),
-    })),
-  ]);
-  const cards = (list: { card: ReactNode }[] = []) => list.map((placed) => placed.card);
-  // About a question of this run, so by the run they answer and not by the step that made them.
-  const answers = placeHumanInputProposals(
-    messages,
-    (humanInput.proposals ?? [])
-      .filter((proposal) => proposal.runId === runId)
-      .map((proposal) => ({
-        ...proposal,
-        card: (
-          <HumanInputProposalCard
-            key={`hiproposal:${proposal.id}`}
-            proposal={proposal}
-            decidable={proposal.runNodeId === view.run?.waitingRunNodeId}
-            onSettled={humanInput.refresh}
-          />
-        ),
-      })),
-    view.run?.waitingRunNodeId,
-  );
-
-  // About the work item's linked issue, not a step, and the thread is the latest run's, so all of them show here:
-  // a chat's, a grant's and an earlier run's too, whether or not that run is still going.
-  const issueCommentCards = (issueComments.proposals ?? []).map((proposal) => (
-    <IssueCommentProposalCard
-      key={`icproposal:${proposal.id}`}
-      proposal={proposal}
-      onSettled={issueComments.refresh}
-    />
-  ));
+  const { head, afterTurn, live } = placeActionRequests(runId, messages, requests);
+  // A suggested answer is for the question the run waits at; once it has left, there is nothing to answer.
+  const decidable = (request: AiRequest) =>
+    request.kind !== "answerRun" ||
+    (request.payload as { runNodeId?: string }).runNodeId === view.run?.waitingRunNodeId;
+  const cards = (list: AiRequest[] = []) =>
+    list.map((request) => (
+      <RequestCard
+        key={`request:${request.id}`}
+        request={request}
+        decidable={decidable(request)}
+        itemKnown
+        onSettled={refreshRequests}
+        // Revealed once the turns it follows are in place, so none lands above it afterwards.
+        reveal={
+          view.conversationRead && request.id === revealGlobalProposalId ? revealFromTop : undefined
+        }
+      />
+    ));
 
   const isEmpty =
-    issueCommentCards.length === 0 &&
+    requests.length === 0 &&
     messages.length === 0 &&
     checkRequests.length === 0 &&
     !view.error &&
     !streaming &&
     !awaitingHuman &&
     !detail.movedOn &&
-    !hasPrDetails(workItem, detail, runId) &&
-    live.length === 0 &&
-    end.length === 0 &&
-    answers.head.length === 0 &&
-    answers.open.length === 0 &&
-    answers.afterTurn.size === 0;
+    !hasPrDetails(workItem, detail, runId);
 
   // One keyed list, so a card that moves to a new slot (its step's turn
   // arriving) is moved rather than remounted, and keeps a decision in progress.
-  const entries: ReactNode[] = [...cards(answers.head)];
+  const entries: ReactNode[] = [];
   // A test run sits where it happened: before the first turn that came after it.
   let nextRequest = 0;
   const checkCardsBefore = (eventId: number) => {
@@ -412,6 +423,7 @@ function RunThread({
         );
     }
   };
+  entries.push(...cards(head));
   messages.forEach((m, i) => {
     checkCardsBefore(m.id);
     if (m.role === "system") {
@@ -434,7 +446,7 @@ function RunThread({
         </Bubble>,
       );
     }
-    entries.push(...cards(afterTurn.get(i)), ...cards(answers.afterTurn.get(i)));
+    entries.push(...cards(afterTurn.get(i)));
   });
   checkCardsBefore(Infinity);
   // Halt, steer and cleanup act on this run, and wait for any other action on
@@ -470,19 +482,20 @@ function RunThread({
       runId={runId}
       onOpen={revealFromTop}
     />,
-    ...cards(answers.open),
-    <Bubble key="feedback" side="human">
-      <FeedbackBanner
-        workItem={workItem}
-        runId={runId}
-        run={view.run}
-        detail={detail}
-        prompt={feedbackPrompt}
-        onShowRuns={onShowRuns}
-      />
-    </Bubble>,
-    ...cards(end),
-    ...issueCommentCards,
+    ...(asksToOpen
+      ? []
+      : [
+          <Bubble key="feedback" side="human">
+            <FeedbackBanner
+              workItem={workItem}
+              runId={runId}
+              run={view.run}
+              detail={detail}
+              prompt={feedbackPrompt}
+              onShowRuns={onShowRuns}
+            />
+          </Bubble>,
+        ]),
   );
 
   return (

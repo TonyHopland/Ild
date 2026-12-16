@@ -55,7 +55,7 @@ public sealed class WorkItemChangeWatcher(
         EventType.LoopRunCompleted, EventType.LoopRunFailed, EventType.RunPaused, EventType.RunResumed,
     ];
 
-    public async Task<WatchResult> WaitAsync(IReadOnlyList<string> ids, string? since, TimeSpan wait, CancellationToken ct)
+    public async Task<WatchResult> WaitAsync(IReadOnlyList<string> ids, Guid grantId, string? since, TimeSpan wait, CancellationToken ct)
     {
         var seen = since is null ? null : DecodeCursor(since);
         var deadline = DateTime.UtcNow + wait;
@@ -66,7 +66,7 @@ public sealed class WorkItemChangeWatcher(
             var current = new List<(WatchedWorkItem Item, string Fingerprint)>();
             var remotes = await ReadRemotesAsync(ids, ct);
             foreach (var id in ids)
-                current.Add(await ReadAsync(id, remotes[id], ct));
+                current.Add(await ReadAsync(id, grantId, remotes[id], ct));
 
             var changed = current
                 .Where(c => seen is null || !seen.TryGetValue(c.Item.Id, out var known) || known != c.Fingerprint)
@@ -89,7 +89,7 @@ public sealed class WorkItemChangeWatcher(
         return distinct.Zip(reads).ToDictionary(p => p.First, p => p.Second);
     }
 
-    private async Task<(WatchedWorkItem Item, string Fingerprint)> ReadAsync(string id, RemoteWorkItem? remote, CancellationToken ct)
+    private async Task<(WatchedWorkItem Item, string Fingerprint)> ReadAsync(string id, Guid grantId, RemoteWorkItem? remote, CancellationToken ct)
     {
         // The item's own record only: not the merged view, which reads every run, the preview and the pull requests,
         // and not the history. Any save moves UpdatedAt, which is also what a status that went away and came back changes.
@@ -113,12 +113,22 @@ public sealed class WorkItemChangeWatcher(
 
         var item = new WatchedWorkItem(
             id, false, remote.Status.ToString(), run?.Id, run?.Status.ToString(), run?.IsPaused ?? false, parked);
-        return (item, Fingerprint(item, lastEvent, remote.UpdatedAt.Ticks));
+        return (item, Fingerprint(item, lastEvent, remote.UpdatedAt.Ticks, await RequestsOfGrantAsync(id, grantId, ct)));
     }
 
-    private static string Fingerprint(WatchedWorkItem item, long lastEvent, long updatedAt)
+    /// <summary>The grant's own requests on the item with their states, so a decision (ADR-0048) moves the fingerprint.</summary>
+    private async Task<string> RequestsOfGrantAsync(string workItemId, Guid grantId, CancellationToken ct)
     {
-        var text = string.Join('|', item.Status, item.CurrentRunId, item.RunStatus, item.IsPaused, item.ParkedNode?.Id, lastEvent, updatedAt);
+        var requests = await db.Requests.AsNoTracking()
+            .Where(r => r.RequesterKind == RequesterKinds.Grant && r.RequesterId == grantId && r.WorkItemId == workItemId)
+            .Select(r => new { r.Id, r.State, r.DecidedAt })
+            .ToListAsync(ct);
+        return string.Join(',', requests.OrderBy(r => r.Id).Select(r => $"{r.Id}:{r.State}:{r.DecidedAt?.Ticks}"));
+    }
+
+    private static string Fingerprint(WatchedWorkItem item, long lastEvent, long updatedAt, string requests)
+    {
+        var text = string.Join('|', item.Status, item.CurrentRunId, item.RunStatus, item.IsPaused, item.ParkedNode?.Id, lastEvent, updatedAt, requests);
         return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text)), 0, 8);
     }
 

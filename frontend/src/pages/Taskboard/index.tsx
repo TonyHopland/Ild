@@ -9,7 +9,6 @@ import Icon from "../../components/Icon";
 import Sheet from "../../components/Sheet";
 import { useIsMobile } from "../../hooks/useIsMobile";
 import { useFoldedColumns } from "../../hooks/useFoldedColumns";
-import { PreferenceKeys, getPreference } from "../../utils/userPreferences";
 import ErrorBanner from "../../components/ErrorBanner";
 import { useSharedWorkItemHub } from "../../hooks/useWorkItemHub";
 import { useSchedulerState } from "../../hooks/useSchedulerState";
@@ -52,7 +51,7 @@ export default function Taskboard() {
   const tagsRefreshRef = useRef({ inFlight: false, dirty: false });
   const [filter, setFilter] = useState<TaskboardFilter>(EMPTY_TASKBOARD_FILTER);
   // A phone shows one column at a time, picked above the board; it opens on
-  // Needs you, the column a person looks at the board for.
+  // Waiting for you, the column a person looks at the board for.
   const isMobile = useIsMobile();
   const [mobileColumn, setMobileColumn] = useState<TaskboardColumnKey>(
     WorkItemStatus.HumanFeedback,
@@ -167,17 +166,6 @@ export default function Taskboard() {
       }
       syncWorkItem(workItemId, { itemChanged: true });
       delayedTimers.push(setTimeout(() => syncWorkItem(workItemId, { itemChanged: false }), 500));
-
-      const notificationsEnabled = getPreference(PreferenceKeys.NotificationsEnabled) !== "false";
-      if (
-        notificationsEnabled &&
-        typeof Notification !== "undefined" &&
-        Notification.permission === "granted"
-      ) {
-        new Notification("Work Item Needs Attention", {
-          body: reason,
-        });
-      }
     };
 
     const onWorkItemStateChanged = async (message: TypedSignalRMessage<"WorkItemStateChanged">) => {
@@ -227,10 +215,12 @@ export default function Taskboard() {
       }
     };
 
-    const onEditProposalsChanged = (
-      message: TypedSignalRMessage<"WorkItemEditProposalsChanged">,
+    // A request of any kind made or decided changes the item's pending count, and its fields when an edit is approved.
+    const onRequestChanged = (
+      message: TypedSignalRMessage<"RequestCreated"> | TypedSignalRMessage<"RequestDecided">,
     ) => {
-      syncWorkItem(message.payload.workItemId, { itemChanged: false });
+      const { workItemId } = message.payload;
+      if (workItemId) syncWorkItem(workItemId, { itemChanged: false });
     };
 
     on("HumanFeedbackRequired", onHumanFeedback);
@@ -240,7 +230,8 @@ export default function Taskboard() {
     on("WorkItemPrStatusChanged", resyncCard);
     on("WorkItemBoardReordered", onBoardReordered);
     on("WorkItemDeleted", onWorkItemDeleted);
-    on("WorkItemEditProposalsChanged", onEditProposalsChanged);
+    on("RequestCreated", onRequestChanged);
+    on("RequestDecided", onRequestChanged);
 
     return () => {
       off("HumanFeedbackRequired", onHumanFeedback);
@@ -250,7 +241,8 @@ export default function Taskboard() {
       off("WorkItemPrStatusChanged", resyncCard);
       off("WorkItemBoardReordered", onBoardReordered);
       off("WorkItemDeleted", onWorkItemDeleted);
-      off("WorkItemEditProposalsChanged", onEditProposalsChanged);
+      off("RequestCreated", onRequestChanged);
+      off("RequestDecided", onRequestChanged);
       for (const t of delayedTimers) clearTimeout(t);
     };
   }, [on, off]);
@@ -416,6 +408,8 @@ export default function Taskboard() {
 
   const repositoryOptions = [...repositories].sort((a, b) => a.name.localeCompare(b.name));
   const repositoryNameOf = (id: string) => repositoryName(id, repositories, repositoriesLoaded);
+  const repositoryDefaultsOf = (id: string) =>
+    repositories.find((r) => r.id === id)?.defaultWorkItemPermissions;
   // A selected tag keeps its chip after its last use is gone, so it can still be unselected.
   const tagChips = [
     ...tagOptions,
@@ -571,6 +565,7 @@ export default function Taskboard() {
                 onMoveWorkItem={handleMoveWorkItem}
                 loopTemplateNames={loopTemplateNames}
                 repositoryName={repositoryNameOf}
+                repositoryDefaults={repositoryDefaultsOf}
                 onLoadMore={() => loadMore(key)}
                 loadingMore={column.loadingMore}
                 alone={isMobile}
@@ -609,7 +604,7 @@ export default function Taskboard() {
           onClose={() => void navigate("/taskboard")}
           onSave={handleWorkItemUpdate}
           onDelete={handleDeleted}
-          revealGlobalProposalId={searchParams.get("globalProposal")}
+          revealGlobalProposalId={searchParams.get("globalRequest")}
           schedulerPaused={schedulerPaused}
         />
       )}

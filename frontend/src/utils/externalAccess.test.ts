@@ -1,12 +1,22 @@
 import { describe, expect, test } from "vite-plus/test";
+import type { ActorPermissions } from "../types";
+import { GRANT_PERMISSIONS } from "./actorPermissions";
 import { buildAccessInstructions, formatTimeLeft, mcpUrl } from "./externalAccess";
+
+const drivesWork: ActorPermissions = {
+  createWorkItems: "allow",
+  editWorkItems: "allow",
+  manageRuns: "allow",
+  scope: "own",
+};
+const createsOnly: ActorPermissions = { ...GRANT_PERMISSIONS, createWorkItems: "allow" };
 
 describe("buildAccessInstructions", () => {
   const access = {
     baseUrl: "https://ild.example.com",
     token: "ildg_secret",
     expiresAt: "2030-01-01T12:00:00Z",
-    scope: "Full" as const,
+    permissions: createsOnly,
   };
 
   test("names the base URL, the token, both transports and the discovery document", () => {
@@ -21,34 +31,81 @@ describe("buildAccessInstructions", () => {
     expect(text).toContain("2030-01-01T12:00:00.000Z");
   });
 
+  test("lists every permission and the scope the grant holds", () => {
+    const text = buildAccessInstructions({ ...access, permissions: drivesWork });
+    expect(text).toContain("Manage runs: Allow");
+    expect(text).toContain("Edit work items: Allow");
+    expect(text).toContain("Scope: Own");
+  });
+
   test("says what a read-only grant cannot do", () => {
-    expect(buildAccessInstructions({ ...access, scope: "ReadOnly" })).toContain("read-only");
+    expect(buildAccessInstructions({ ...access, permissions: GRANT_PERMISSIONS })).toContain(
+      "read-only",
+    );
     expect(buildAccessInstructions(access)).not.toContain("read-only");
   });
 
-  test("says a Control grant can start and reorder work and a Full one cannot", () => {
-    expect(buildAccessInstructions({ ...access, scope: "Control" })).toContain(
-      "start, queue or reorder any work item",
+  test("says a grant that manages runs can start and reorder work and one that does not cannot", () => {
+    expect(buildAccessInstructions({ ...access, permissions: drivesWork })).toContain(
+      "start, queue or reorder work items",
     );
-    expect(buildAccessInstructions(access)).toContain("cannot start work");
+    expect(buildAccessInstructions(access)).toContain("cannot start, queue, reorder");
   });
 
-  test("says a Control grant's answers never refill the AI step budget", () => {
-    const control = buildAccessInstructions({ ...access, scope: "Control" });
+  test("says the answers of a grant that manages runs never refill the AI step budget", () => {
+    const control = buildAccessInstructions({ ...access, permissions: drivesWork });
     expect(control).toContain("AI step limit");
     expect(buildAccessInstructions(access)).not.toContain("AI step limit");
   });
 
-  test("tells every grant how to wait for a change", () => {
-    for (const scope of ["ReadOnly", "Full", "Control"] as const)
-      expect(buildAccessInstructions({ ...access, scope })).toContain("wait_for_workitem_changes");
+  test("describes control, merging and answering together, from Manage runs alone", () => {
+    const manages = buildAccessInstructions({
+      ...access,
+      permissions: { ...GRANT_PERMISSIONS, manageRuns: "allow" },
+    });
+    expect(manages).toContain("start, queue or reorder work items");
+    expect(manages).toContain("merge_pull_request");
+    expect(manages).toContain("answer human-feedback stops (give input");
+    expect(manages).toContain("AI step limit");
+
+    const editOnly = buildAccessInstructions({
+      ...access,
+      permissions: { ...GRANT_PERMISSIONS, editWorkItems: "allow" },
+    });
+    expect(editOnly).toContain(
+      "cannot start, queue, reorder, pause, resume, stop, merge or answer",
+    );
+    expect(editOnly).not.toContain("merge_pull_request");
+    expect(editOnly).not.toContain("AI step limit");
   });
 
-  test("says a Control grant can read the worktree, review and CI of any item", () => {
-    const control = buildAccessInstructions({ ...access, scope: "Control" });
-    expect(control).toContain("get_worktree_diff");
-    expect(control).toContain("pr.failedChecks");
-    expect(buildAccessInstructions(access)).not.toContain("get_worktree_diff");
+  test("says a variable or template change is always a request", () => {
+    expect(buildAccessInstructions(access)).toContain(
+      "Changing a global variable or a loop template is always a request",
+    );
+  });
+
+  test("tells every grant how a tool answers and where to read its permissions", () => {
+    for (const permissions of [GRANT_PERMISSIONS, createsOnly, drivesWork]) {
+      const text = buildAccessInstructions({ ...access, permissions });
+      expect(text).toContain("get_permissions");
+      expect(text).toContain("creates a request and answers that it is waiting");
+      expect(text).not.toContain("propos");
+    }
+  });
+
+  test("tells every grant how to wait for a change", () => {
+    for (const permissions of [GRANT_PERMISSIONS, createsOnly, drivesWork])
+      expect(buildAccessInstructions({ ...access, permissions })).toContain(
+        "wait_for_workitem_changes",
+      );
+  });
+
+  test("never offers any grant a worktree read", () => {
+    for (const permissions of [GRANT_PERMISSIONS, createsOnly, drivesWork])
+      expect(buildAccessInstructions({ ...access, permissions })).not.toContain(
+        "get_worktree_diff",
+      );
   });
 });
 

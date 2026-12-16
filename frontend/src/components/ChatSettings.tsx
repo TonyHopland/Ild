@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState } from "react";
-import { workItemService } from "../services/auth";
-import type { ChatControlLevel, ChatControlledItem, WorkItem } from "../types";
+import type { ActorPermissions, ChatListedItem, WorkItem } from "../types";
+import ActorPermissionsPanel from "./permissions/ActorPermissionsPanel";
+import { ItemTag, WorkItemPicker } from "./permissions/WorkItemPicker";
 
 // The tool catalog (read/write/execute/ild/repositories). `ild` is the only default-on
 // entry; the backend re-normalizes the selection against the provider type.
@@ -25,182 +25,20 @@ export function toggledTools(tools: ReadonlySet<string>, key: string): Set<strin
   return next;
 }
 
-const LEVELS: { level: ChatControlLevel; label: string; hint: string }[] = [
-  {
-    level: "CreateAndPropose",
-    label: "Create and propose",
-    hint: "Propose edits to work items.",
-  },
-  {
-    level: "OwnAndSelected",
-    label: "Full control: own and selected",
-    hint: "Start, queue, reorder, answer, pause, resume, stop and merge, for the work items this chat created and the ones on its list below. An empty list means its own only.",
-  },
-  { level: "All", label: "Full control: all", hint: "The same, for every work item." },
-];
-
-const BADGES: Partial<Record<ChatControlLevel, { text: string; title: string }>> = {
-  OwnAndSelected: {
-    text: "Control: Limited",
-    title: "Full control of the work items this chat created and the ones on its list",
-  },
-  All: { text: "Control: All", title: "Full control of every work item" },
-};
-
-/** The level of a chat that holds control, for its header and the date line of its row in the list; nothing at level 1. */
-export function ControlBadge({ level }: { level: ChatControlLevel | undefined | null }) {
-  const badge = level ? BADGES[level] : undefined;
-  if (!badge) return null;
-  return (
-    <span className="chat-control-badge" title={badge.title} data-level={level}>
-      {badge.text}
-    </span>
-  );
-}
-
-const SEARCH_DEBOUNCE_MS = 250;
-const SEARCH_TAKE = 20;
-
-function ItemTag({
-  item,
-  disabled,
-  onRemove,
-  removeLabel,
-}: {
-  item: ChatControlledItem;
-  disabled: boolean;
-  onRemove: (workItemId: string) => void;
-  removeLabel: string;
-}) {
-  return (
-    <span
-      className={`dependency-tag chat-controlled-item${item.gone ? " chat-controlled-gone" : ""}`}
-    >
-      <span className="chat-controlled-id">{item.workItemId}</span>
-      {item.gone ? (
-        <span className="chat-controlled-title">gone</span>
-      ) : (
-        <>
-          {item.title && <span className="chat-controlled-title">{item.title}</span>}
-          {item.status && <span className="chat-controlled-status">{item.status}</span>}
-        </>
-      )}
-      <button
-        type="button"
-        className="dependency-remove-btn"
-        disabled={disabled}
-        onClick={() => onRemove(item.workItemId)}
-        aria-label={removeLabel}
-      >
-        ×
-      </button>
-    </span>
-  );
-}
-
 /**
- * Finds work items by id or title one page at a time, so an instance with many of them is never
- * loaded whole. Picking one hands it to `onPick`; the ones in `exclude` are not offered.
- */
-function WorkItemPicker({
-  exclude,
-  onPick,
-  disabled,
-  label = "Search work items to add",
-}: {
-  exclude: ReadonlySet<string>;
-  label?: string;
-  onPick: (item: WorkItem) => void;
-  disabled: boolean;
-}) {
-  const [query, setQuery] = useState("");
-  const [results, setResults] = useState<WorkItem[]>([]);
-  const [failed, setFailed] = useState(false);
-  // Whether the shown results answer the query as typed, rather than an earlier one.
-  const [answered, setAnswered] = useState(false);
-  const latest = useRef(0);
-
-  useEffect(() => {
-    const search = query.trim();
-    const request = ++latest.current;
-    setResults([]);
-    setFailed(false);
-    setAnswered(false);
-    if (!search) return;
-    const timer = setTimeout(() => {
-      workItemService
-        .getPage({ statuses: [], search, skip: 0, take: SEARCH_TAKE })
-        .then((page) => {
-          if (latest.current !== request) return;
-          setResults(page.items);
-          setAnswered(true);
-        })
-        .catch(() => {
-          if (latest.current === request) setFailed(true);
-        });
-    }, SEARCH_DEBOUNCE_MS);
-    return () => clearTimeout(timer);
-  }, [query]);
-
-  const offered = results.filter((w) => !exclude.has(w.id));
-
-  return (
-    <div className="chat-picker">
-      <input
-        type="search"
-        className="chat-input"
-        placeholder="Search work items by id or title…"
-        aria-label={label}
-        value={query}
-        disabled={disabled}
-        onChange={(e) => setQuery(e.target.value)}
-      />
-      {failed && <span className="chat-error">Could not search work items.</span>}
-      {answered && results.length === 0 && (
-        <span className="chat-muted">No matching work items.</span>
-      )}
-      {answered && results.length > 0 && offered.length === 0 && (
-        <span className="chat-muted">Every match is already on the list.</span>
-      )}
-      {offered.length > 0 && (
-        <ul className="chat-picker-results" aria-label="Matching work items">
-          {offered.map((w) => (
-            <li key={w.id}>
-              <button
-                type="button"
-                className="chat-picker-result"
-                disabled={disabled}
-                onClick={() => {
-                  onPick(w);
-                  setQuery("");
-                }}
-              >
-                <span className="chat-picker-id">{w.id}</span>
-                <span className="chat-picker-title">{w.title}</span>
-                <span className="chat-picker-status">{w.status}</span>
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
-    </div>
-  );
-}
-
-/**
- * The chat's settings: tool groups, control level, whether it may create work items and, at level 2,
- * the controlled list. Shown on the start form and, with the changes applied one by one, in the open chat.
+ * The chat's settings: tool groups, the permissions panel (with the selected list at the Selected scope) and, in an open chat,
+ * the work items it follows. Shown on the start form and, with the changes applied one by one, in the open chat.
  */
 export default function ChatSettings({
   tools,
-  level,
-  allowCreate,
+  permissions,
   items,
   disabled = false,
   midChat,
   onToggleTool,
-  onLevel,
-  onAllowCreate,
+  onPermissions,
+  overrideItemPermissions,
+  onOverrideChange,
   onAdd,
   onRemove,
   followed = [],
@@ -208,24 +46,23 @@ export default function ChatSettings({
   onStopFollowing,
 }: {
   tools: ReadonlySet<string>;
-  level: ChatControlLevel;
-  /** Whether the chat may create work items, at any level. */
-  allowCreate: boolean;
-  items: ChatControlledItem[];
+  permissions: ActorPermissions;
+  items: ChatListedItem[];
   disabled?: boolean;
-  /** An open chat: a level or list change holds at once, a tool change from the next message. */
+  /** An open chat: a permission or list change holds at once, a tool change from the next message. */
   midChat: boolean;
   onToggleTool: (key: string) => void;
-  onLevel: (level: ChatControlLevel) => void;
-  onAllowCreate: (allow: boolean) => void;
+  onPermissions: (permissions: ActorPermissions) => void;
+  /** An open chat's override of work item permissions (ADR-0052); the start form has none. */
+  overrideItemPermissions?: boolean;
+  onOverrideChange?: (value: boolean) => void;
   onAdd: (item: WorkItem) => void;
   onRemove: (workItemId: string) => void;
   /** The work items this chat follows (an open chat only). */
-  followed?: ChatControlledItem[];
+  followed?: ChatListedItem[];
   onFollow?: (item: WorkItem) => void;
   onStopFollowing?: (workItemId: string) => void;
 }) {
-  const listed = new Set(items.map((i) => i.workItemId));
   return (
     <div className="chat-settings-body">
       <span className="chat-field-label">Tools</span>
@@ -246,67 +83,20 @@ export default function ChatSettings({
         <span className="chat-muted">Tool changes apply from the following message.</span>
       )}
 
-      <span className="chat-field-label">Control level</span>
-      <div className="chat-levels" role="radiogroup" aria-label="Control level">
-        {LEVELS.map((l) => (
-          <label key={l.level} className="chat-level">
-            <input
-              type="radio"
-              name="chat-control-level"
-              checked={level === l.level}
-              disabled={disabled}
-              onChange={() => onLevel(l.level)}
-            />
-            <span>
-              {l.label}
-              <span className="chat-muted chat-level-hint"> {l.hint}</span>
-            </span>
-          </label>
-        ))}
-      </div>
-      <label className="chat-level">
-        <input
-          type="checkbox"
-          checked={allowCreate}
-          disabled={disabled}
-          onChange={(e) => onAllowCreate(e.target.checked)}
-        />
-        <span>
-          Allow creating work items
-          <span className="chat-muted chat-level-hint">
-            {" "}
-            Works at every control level. When it's off, the chat can still suggest edits and do
-            what its control level allows.
-          </span>
-        </span>
-      </label>
-      {midChat && (
-        <span className="chat-muted">Level, list and creation changes apply at once.</span>
-      )}
+      <span className="chat-field-label">Permissions</span>
+      <ActorPermissionsPanel
+        value={permissions}
+        onChange={onPermissions}
+        overrideItemPermissions={overrideItemPermissions}
+        onOverrideChange={midChat ? onOverrideChange : undefined}
+        busy={disabled && !midChat}
+        items={items}
+        onAddItem={onAdd}
+        onRemoveItem={onRemove}
+      />
+      {midChat && <span className="chat-muted">Permission and list changes apply at once.</span>}
 
-      {level === "OwnAndSelected" && (
-        <>
-          <span className="chat-field-label">Controlled work items</span>
-          <div className="dependency-list chat-controlled-list">
-            {items.length === 0 && (
-              <span className="chat-muted">
-                No items listed, so the chat controls only the work items it created.
-              </span>
-            )}
-            {items.map((item) => (
-              <ItemTag
-                key={item.workItemId}
-                item={item}
-                disabled={disabled}
-                onRemove={onRemove}
-                removeLabel={`Remove ${item.workItemId} from the list`}
-              />
-            ))}
-          </div>
-          <WorkItemPicker exclude={listed} onPick={onAdd} disabled={disabled} />
-        </>
-      )}
-      {midChat && level !== "CreateAndPropose" && onFollow && onStopFollowing && (
+      {midChat && permissions.scope !== "own" && onFollow && onStopFollowing && (
         <>
           <span className="chat-field-label">Following</span>
           <span className="chat-muted">

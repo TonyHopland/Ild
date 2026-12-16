@@ -63,15 +63,21 @@ public class RemoteProviderService : IRemoteProvider
         if (resolved == null) return false;
         try { return await resolved.Adapter.MergePullRequestAsync(_http, resolved, prNumber, expectedHeadSha); }
         catch (RemoteHeadMovedException) { throw; }
+        catch (RemoteMergeQueueRequiredException) { throw; }
+        catch (RemoteMergeRefusedException) { throw; }
         catch { return false; }
     }
 
-    public async Task<bool> EnablePullRequestAutoMergeAsync(string repoUrl, string prNumber)
+    public async Task<bool> DisablePullRequestAutoMergeAsync(string repoUrl, string prNumber)
     {
         var resolved = await ResolveAsync(repoUrl);
         if (resolved == null) return false;
-        try { return await resolved.Adapter.EnablePullRequestAutoMergeAsync(_http, resolved, prNumber); }
-        catch { return false; }
+        try { return await resolved.Adapter.DisablePullRequestAutoMergeAsync(_http, resolved, prNumber); }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or System.Text.Json.JsonException)
+        {
+            _log?.LogWarning(ex, "Cancelling the auto-merge of pull request {PrNumber} failed on {RepoUrl}", prNumber, RepositoryManager.WithoutUserInfo(repoUrl));
+            return false;
+        }
     }
 
     public async Task RegisterWebhookAsync(string repoUrl, string callbackUrl)

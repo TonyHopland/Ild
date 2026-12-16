@@ -51,15 +51,13 @@ public sealed class WorktreeRetentionSweeper : BackgroundService
 
     private readonly IServiceScopeFactory _scopes;
     private readonly ILogger<WorktreeRetentionSweeper> _log;
-    private readonly WorkItemActor _actor;
     private readonly IFinishedRunCleaner _cleaner;
 
     public WorktreeRetentionSweeper(
-        IServiceScopeFactory scopes, BootstrapCredentials instance, IFinishedRunCleaner cleaner, ILogger<WorktreeRetentionSweeper> log)
+        IServiceScopeFactory scopes, IFinishedRunCleaner cleaner, ILogger<WorktreeRetentionSweeper> log)
     {
         _scopes = scopes;
         _cleaner = cleaner;
-        _actor = WorkItemActor.System(instance.Username, "run retention");
         _log = log;
     }
 
@@ -202,16 +200,7 @@ public sealed class WorktreeRetentionSweeper : BackgroundService
             return false;
         }
 
-        try
-        {
-            await workItems.WithdrawPendingProposalsOfRunAsync(_actor, run.Id, ct);
-        }
-        catch (HttpRequestException ex)
-        {
-            _log.LogWarning(ex, "Run {RunId}'s pending edit proposals could not be withdrawn; keeping run row for retry next sweep", run.Id);
-            return false;
-        }
-
+        await workItems.WithdrawPendingRequestsOfRunAsync(run.Id, ct);
         return await workItems.DeleteRunAsync(run.Id);
     }
 }

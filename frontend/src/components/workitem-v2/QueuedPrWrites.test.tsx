@@ -202,3 +202,86 @@ describe("what the round is about to say on the pull request", () => {
     await waitFor(() => expect(refresh).toHaveBeenCalled());
   });
 });
+
+describe("when the item asks before pull-request comments go out", () => {
+  test("a pending write is left to its request card, not queued", () => {
+    const { container } = render(
+      <QueuedPrWrites
+        workItem={workItem()}
+        detail={detail([queued({ requestId: "req-1", requestState: "pending" })])}
+      />,
+    );
+
+    expect(container.textContent).toBe("");
+  });
+
+  test("an approved write says it goes out at the next visit and can still be dropped", () => {
+    render(
+      <QueuedPrWrites
+        workItem={workItem()}
+        detail={detail([
+          queued({ requestId: "req-1", requestState: "approved" }),
+          queued({ id: "wp", requestId: "req-2", requestState: "pending" }),
+        ])}
+      />,
+    );
+
+    expect(screen.getByText("Approved, will be sent at the PR node's next visit")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Approve" })).toBeNull();
+    expect(screen.getAllByRole("button", { name: "Drop" })).toHaveLength(1);
+  });
+});
+
+describe("a write held for a request that is not made yet", () => {
+  test("has no request to decide, so it can only be dropped, and says it waits", () => {
+    render(
+      <QueuedPrWrites
+        workItem={workItem()}
+        detail={detail([queued({ held: true, requestId: null, requestState: null })])}
+      />,
+    );
+
+    expect(screen.queryByRole("button", { name: "Approve" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Reject" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Drop" })).toBeTruthy();
+  });
+
+  test("a pending state without a request id stays queued", () => {
+    render(
+      <QueuedPrWrites
+        workItem={workItem()}
+        detail={detail([queued({ held: true, requestId: null, requestState: "pending" })])}
+      />,
+    );
+
+    expect(screen.getByRole("button", { name: "Drop" })).toBeTruthy();
+  });
+
+  test("a write held for a request that does not exist yet says it waits, can still be dropped, and promises no sending", () => {
+    render(
+      <QueuedPrWrites
+        workItem={workItem()}
+        detail={detail([queued({ held: true, requestId: null, requestState: null })])}
+      />,
+    );
+
+    expect(screen.getByText("Waiting for a request")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Drop" })).toBeTruthy();
+    expect(screen.queryByText(/Sent when the PR node next runs/)).toBeNull();
+  });
+
+  test("a held write beside a plain one: both can be dropped, and only the plain one is promised to go out", () => {
+    render(
+      <QueuedPrWrites
+        workItem={workItem()}
+        detail={detail([
+          queued({ id: "held", held: true }),
+          queued({ id: "plain", body: "Plain." }),
+        ])}
+      />,
+    );
+
+    expect(screen.getAllByRole("button", { name: "Drop" })).toHaveLength(2);
+    expect(screen.getByText(/Sent when the PR node next runs/)).toBeTruthy();
+  });
+});

@@ -1,4 +1,6 @@
+using ILD.Data.DTOs;
 using System.ComponentModel.DataAnnotations;
+using ILD.Api.Contracts;
 using ILD.Core.Services.Interfaces;
 using ILD.Core.Services.Remote;
 using ILD.Data.Entities;
@@ -22,21 +24,15 @@ public class ExternalGrantsController : ControllerBase
 
     private readonly IExternalAgentGrantService _grants;
     private readonly IWorkItemManager _workItems;
-    private readonly IGlobalVariableProposalStore _globalProposals;
-    private readonly ILoopTemplateProposalStore _templateProposals;
     private readonly AppDbContext _db;
 
     public ExternalGrantsController(
         IExternalAgentGrantService grants,
         IWorkItemManager workItems,
-        IGlobalVariableProposalStore globalProposals,
-        ILoopTemplateProposalStore templateProposals,
         AppDbContext db)
     {
         _grants = grants;
         _workItems = workItems;
-        _globalProposals = globalProposals;
-        _templateProposals = templateProposals;
         _db = db;
     }
 
@@ -48,7 +44,8 @@ public class ExternalGrantsController : ControllerBase
         /// <summary>How long the grant lasts, in minutes; at most <see cref="IExternalAgentGrantService.MaxLifetime"/>.</summary>
         public int LifetimeMinutes { get; set; }
 
-        public ExternalAgentGrantScope Scope { get; set; } = ExternalAgentGrantScope.Full;
+        /// <summary>What the grant may do; a new grant with none given has everything off.</summary>
+        public ActorPermissions? Permissions { get; set; }
     }
 
     /// <summary>The token is in the response of this call and of no other, ever.</summary>
@@ -71,7 +68,7 @@ public class ExternalGrantsController : ControllerBase
         if (User.Identity?.Name is not { Length: > 0 } createdBy)
             return Unauthorized();
 
-        var issued = await _grants.CreateAsync(name, lifetime, request.Scope, createdBy, ct);
+        var issued = await _grants.CreateAsync(name, lifetime, request.Permissions ?? ActorPermissions.AllOff(), createdBy, ct);
         return CreatedAtAction(nameof(Get), new { id = issued.Grant.Id }, new { grant = View(issued.Grant), token = issued.Token });
     }
 
@@ -89,7 +86,7 @@ public class ExternalGrantsController : ControllerBase
         return Ok(new
         {
             grant = View(grant),
-            pendingProposals = await PendingProposalsAsync(id, ct),
+            pendingRequests = await PendingRequestsAsync(id, ct),
             activity = activity.Select(a => new { at = a.At, method = a.Method, path = a.Path, statusCode = a.StatusCode, from = a.From }),
         });
     }
@@ -101,10 +98,11 @@ public class ExternalGrantsController : ControllerBase
 
         public int LifetimeMinutes { get; set; }
 
-        public ExternalAgentGrantScope Scope { get; set; } = ExternalAgentGrantScope.Full;
+        /// <summary>What the grant may do from now on; null leaves its permissions as they are.</summary>
+        public ActorPermissions? Permissions { get; set; }
     }
 
-    /// <summary>Replaces the grant's token, scope and lifetime. The new token is in the response of this call and of no other.</summary>
+    /// <summary>Replaces the grant's token and lifetime, and its permissions when given. The new token is in the response of this call and of no other.</summary>
     [HttpPost("{id:guid}/renew")]
     public async Task<IActionResult> Renew(Guid id, [FromBody] RenewGrantRequest request, CancellationToken ct)
     {
@@ -119,9 +117,39 @@ public class ExternalGrantsController : ControllerBase
         if (User.Identity?.Name is not { Length: > 0 } renewedBy)
             return Unauthorized();
 
-        if (await _grants.RenewAsync(id, lifetime, request.Scope, name, renewedBy, ct) is not { } issued)
+        if (await _grants.RenewAsync(id, lifetime, request.Permissions, name, renewedBy, ct) is not { } issued)
             return NotFound(new { error = "No grant has this id." });
         return Ok(new { grant = View(issued.Grant), token = issued.Token });
+    }
+
+    [HttpGet("{id:guid}/permissions")]
+    public async Task<IActionResult> GetPermissions(Guid id, CancellationToken ct)
+        => await _grants.GetPermissionsAsync(id, ct) is { } view ? Ok(view) : NotFound();
+
+    /// <summary>
+    /// Change what a grant may do and on which work items (ADR-0050). Operator-only, so a grant token cannot widen itself. The change is
+    /// written with its entry in the grant's audit trail and holds from the grant's next call.
+    /// </summary>
+    [HttpPut("{id:guid}/permissions")]
+    public async Task<IActionResult> UpdatePermissions(Guid id, [FromBody] ActorPermissionsRequest request, CancellationToken ct)
+    {
+        if (User.Identity?.Name is not { Length: > 0 } changedBy)
+            return Unauthorized();
+
+        try
+        {
+            return await _grants.ChangePermissionsAsync(id, request.Permissions ?? new ActorPermissionsPatch(), request.AddWorkItemIds, request.RemoveWorkItemIds, changedBy, ct) is { } view
+                ? Ok(view)
+                : NotFound(new { error = "No grant has this id." });
+        }
+        catch (InvalidOperationException ex)
+        {
+            return BadRequest(new { error = ex.Message });
+        }
+        catch (HttpRequestException ex)
+        {
+            return StatusCode(503, new { error = "WorkItemServer unreachable", detail = ex.Message });
+        }
     }
 
     [HttpPost("{id:guid}/revoke")]
@@ -139,7 +167,7 @@ public class ExternalGrantsController : ControllerBase
         {
             id = grant.Id,
             name = grant.Name,
-            scope = grant.Scope,
+            permissions = grant.Permissions,
             createdBy = grant.CreatedBy,
             createdAt = grant.CreatedAt,
             expiresAt = grant.ExpiresAt,
@@ -154,72 +182,44 @@ public class ExternalGrantsController : ControllerBase
     /// What the grant proposed that no human has decided yet, of every kind. A grant that ended leaves its pending
     /// proposals here and decidable: nothing about deciding one depends on the grant being live.
     /// </summary>
-    private async Task<IReadOnlyList<object>> PendingProposalsAsync(Guid grantId, CancellationToken ct)
+    private async Task<IReadOnlyList<object>> PendingRequestsAsync(Guid grantId, CancellationToken ct)
     {
-        var proposals = new List<(DateTime CreatedAt, object Item)>();
+        var pending = await _db.Requests.AsNoTracking()
+            .Where(r => r.RequesterKind == RequesterKinds.Grant && r.RequesterId == grantId && r.State == RequestStates.Pending)
+            .OrderByDescending(r => r.CreatedAt)
+            .ToListAsync(ct);
 
-        foreach (var p in await _workItems.QueryEditProposalsAsync(
-                     new RemoteEditProposalQuery { CreatedByExternalGrantId = grantId, Status = RemoteEditProposalStatus.Pending }, ct))
-            proposals.Add((p.CreatedAt, new
-            {
-                kind = "workItemEdit",
-                id = p.Id,
-                target = p.WorkItemId,
-                summary = p.Proposed.Title ?? $"Edit of work item {p.WorkItemId}",
-                rationale = p.Rationale,
-                createdAt = p.CreatedAt,
-            }));
-
-        foreach (var e in await _globalProposals.ListAsync(
-                     new GlobalVariableProposalQuery(Status: GlobalVariableProposalStatus.Pending, CreatedByExternalGrantId: grantId), ct))
-            proposals.Add((e.Proposal.CreatedAt, new
-            {
-                kind = "globalVariable",
-                id = e.Proposal.Id,
-                target = e.Proposal.Name,
-                summary = $"New value for the global variable {e.Proposal.Name}",
-                rationale = e.Proposal.Rationale,
-                createdAt = e.Proposal.CreatedAt,
-            }));
-
-        foreach (var e in await _templateProposals.ListAsync(
-                     new LoopTemplateProposalQuery(Status: LoopTemplateProposalStatus.Pending, CreatedByExternalGrantId: grantId), ct))
-            proposals.Add((e.Proposal.CreatedAt, new
-            {
-                kind = "loopTemplate",
-                id = e.Proposal.Id,
-                target = e.Proposal.LoopTemplateId,
-                summary = $"Change to the loop template {e.Template?.Name ?? e.Proposal.LoopTemplateId.ToString()}",
-                rationale = e.Proposal.Rationale,
-                createdAt = e.Proposal.CreatedAt,
-            }));
-
-        foreach (var p in await _db.HumanInputProposals.AsNoTracking()
-                     .Where(p => p.CreatedByExternalGrantId == grantId && p.Status == HumanInputProposalStatus.Pending)
-                     .ToListAsync(ct))
-            proposals.Add((p.CreatedAt, new
-            {
-                kind = "humanInput",
-                id = p.Id,
-                target = p.WorkItemId,
-                summary = $"Answer {p.Output} for work item {p.WorkItemId}",
-                rationale = p.Rationale,
-                createdAt = p.CreatedAt,
-            }));
-
-        foreach (var p in await _db.IssueCommentProposals.AsNoTracking()
-                     .Where(p => p.CreatedByExternalGrantId == grantId && p.Status == IssueCommentProposalStatus.Pending)
-                     .ToListAsync(ct))
-            proposals.Add((p.CreatedAt, new
-            {
-                kind = "issueComment",
-                id = p.Id,
-                target = p.WorkItemId,
-                summary = $"Comment on the issue of work item {p.WorkItemId}",
-                rationale = (string?)null,
-                createdAt = p.CreatedAt,
-            }));
-
-        return proposals.OrderByDescending(p => p.CreatedAt).Select(p => p.Item).ToList();
+        return pending.Select(r => (object)new
+        {
+            kind = r.Kind,
+            id = r.Id,
+            // What the proposal is about: the loop template when there is no work item, else the work item.
+            target = TargetOf(r),
+            summary = SummaryOf(r),
+            rationale = RationaleOf(r),
+            createdAt = r.CreatedAt,
+        }).ToList();
     }
+
+    private static string? TargetOf(Request r)
+        => r.Kind == RequestKinds.LoopTemplate ? RequestPayloads.LoopTemplate.Read(r.Payload).LoopTemplateId.ToString() : r.WorkItemId;
+
+    private static string SummaryOf(Request r) => r.Kind switch
+    {
+        RequestKinds.IssueComment => $"Comment on the issue of work item {r.WorkItemId}",
+        RequestKinds.AnswerRun => $"Answer for work item {r.WorkItemId}",
+        RequestKinds.GlobalVariable => $"New value for the global variable {RequestPayloads.GlobalVariable.Read(r.Payload).Name}",
+        RequestKinds.LoopTemplate => $"Change to the loop template {RequestPayloads.LoopTemplate.Read(r.Payload).LoopTemplateId}",
+        RequestKinds.WorkItemEdit => RequestPayloads.WorkItemEdit.Read(r.Payload).Title ?? $"Edit of work item {r.WorkItemId}",
+        _ => $"{r.Kind} request for work item {r.WorkItemId}",
+    };
+
+    private static string? RationaleOf(Request r) => r.Kind switch
+    {
+        RequestKinds.AnswerRun => RequestPayloads.AnswerRun.Read(r.Payload).Rationale,
+        RequestKinds.GlobalVariable => RequestPayloads.GlobalVariable.Read(r.Payload).Rationale,
+        RequestKinds.LoopTemplate => RequestPayloads.LoopTemplate.Read(r.Payload).Rationale,
+        RequestKinds.WorkItemEdit => RequestPayloads.WorkItemEdit.Read(r.Payload).Rationale,
+        _ => null,
+    };
 }

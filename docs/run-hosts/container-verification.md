@@ -16,7 +16,7 @@ The tests run against a fake Docker API, which cannot show that Podman or Docker
 2. Set `ILD_CONTAINER_SOCKET_HOST` in `.env` to your engine's socket ([Which socket](../deployment.md#which-socket); a Podman machine's is the path inside its VM), and `GIT_AUTHOR_NAME`, `GIT_AUTHOR_EMAIL`, `GIT_COMMITTER_NAME` and `GIT_COMMITTER_EMAIL`. Start the stack with `podman compose up -d --build`, which also builds the runner image. Expected: `podman images localhost/ild-runner` lists the image.
 
 3. Read ILD's log. Expected: no startup failure and no warning about the socket, and `Container engine socket /run/container.sock: ild can open it through group …`. Open **Settings > General**: no "Run host" warning.
-4. Tag the test work item `HIL`. A Develop run then stops at **Approve PR**, before the PR node pushes a branch and opens a pull request on the repository.
+4. Set the test work item's Open PR permission to Ask. A Develop run then stops at **PR Awaiting Approval**, before the PR node pushes a branch and opens a pull request on the repository.
 5. Stop the engine's socket (`systemctl --user stop podman.socket`) and reload **Settings > General**. Expected: a "Run host" card says ILD cannot reach the engine, and why. Start the socket again and restart ILD; the card is gone.
 
 ## 2. A full Develop run

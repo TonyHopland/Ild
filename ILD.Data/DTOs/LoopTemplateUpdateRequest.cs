@@ -4,8 +4,8 @@ namespace ILD.Data.DTOs;
 public class LoopTemplateUpdateRequest : LoopTemplateCreateRequest
 {
     /// <summary>
-    /// The Loop Template Proposal the saved loop was reviewed from. The save
-    /// marks it Applied while it can still apply, and is a plain save otherwise.
+    /// The loop template request the saved loop was reviewed from (ADR-0048). The save
+    /// approves it while it can still be, and is a plain save otherwise.
     /// </summary>
-    public Guid? FromProposalId { get; set; }
+    public Guid? FromRequestId { get; set; }
 }

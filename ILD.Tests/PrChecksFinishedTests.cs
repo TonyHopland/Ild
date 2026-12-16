@@ -71,15 +71,12 @@ public class PrChecksFinishedTests
                 Status = LoopRunStatus.WaitingHuman,
                 HumanFeedbackReason = HumanFeedbackReasons.PrAwaitingMerge,
                 CurrentNodeId = loopNodeId,
-                PrAutoMerge = autoMerge ? PrAutoMerge.IldPending : PrAutoMerge.Native,
             };
-            if (autoMerge)
-                _db.Fresh().LoopRuns.Where(r => r.Id == _run.Id).ExecuteUpdate(s => s.SetProperty(r => r.PrAutoMerge, PrAutoMerge.IldPending));
             var runNode = new LoopRunNode { Id = Guid.NewGuid(), LoopRunId = _run.Id, LoopNodeId = loopNodeId, Status = LoopRunNodeStatus.WaitingHuman };
             var real = new LoopRunStore(_db.Fresh());
             _runs = PrRunSeed.OverRealWrites(real);
-            _runs.Setup(s => s.TrySetPrAutoMergeAsync(It.IsAny<Guid>(), It.IsAny<PrAutoMerge?>(), It.IsAny<PrAutoMerge>(), It.IsAny<string?>()))
-                .Returns((Guid id, PrAutoMerge? expected, PrAutoMerge next, string? error) => real.TrySetPrAutoMergeAsync(id, expected, next, error));
+            _runs.Setup(s => s.TrySetPrAutoMergeAsync(It.IsAny<Guid>(), It.IsAny<PrAutoMerge?>(), It.IsAny<PrAutoMerge?>(), It.IsAny<string?>(), It.IsAny<string?>()))
+                .Returns((Guid id, PrAutoMerge? expected, PrAutoMerge? next, string? error, string? attemptHead) => real.TrySetPrAutoMergeAsync(id, expected, next, error, attemptHead));
             _runs.Setup(s => s.GetPrAwaitingMergeRunsAsync()).ReturnsAsync(new[] { _run });
             _runs.Setup(s => s.GetRunNodeAsync(_run.Id, loopNodeId)).ReturnsAsync(runNode);
             _runs.Setup(s => s.GetEdgesForNodeIdsAsync(It.IsAny<IReadOnlyList<Guid>>()))
@@ -92,7 +89,8 @@ public class PrChecksFinishedTests
                 .Returns(Task.CompletedTask);
             _remote.Setup(r => r.MergePullRequestAsync(RepoUrl, "7", It.IsAny<string?>())).ReturnsAsync(true);
             _workItems.Setup(w => w.GetWorkItemAsync("wi-1")).ReturnsAsync(
-                new WorkItemView { Id = "wi-1", Tags = new[] { PRNodeExecutor.AutoMergeTag } });
+                new WorkItemView { Id = "wi-1", Permissions = new RemoteWorkItemPermissions { Merge = autoMerge ? RemoteWorkItemPermissionState.Allow : RemoteWorkItemPermissionState.Ask } });
+            _workItems.Setup(w => w.IsMergeAllowedAsync("wi-1")).ReturnsAsync(autoMerge);
         }
 
         public async Task PollAsync(RemotePrSnapshot snapshot)

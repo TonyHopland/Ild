@@ -64,7 +64,7 @@ public class RouteAuthorizationTableTests(RouteAuthorizationTableTests.Host host
     {
         using var scope = services.CreateScope();
         return scope.ServiceProvider.GetRequiredService<ILD.Core.Services.Interfaces.IExternalAgentGrantService>()
-            .CreateAsync("route-table", TimeSpan.FromHours(1), ILD.Data.Entities.ExternalAgentGrantScope.Full, "admin").GetAwaiter().GetResult().Token;
+            .CreateAsync("route-table", TimeSpan.FromHours(1), AgentSessions.FullGrant(), "admin").GetAwaiter().GetResult().Token;
     }
 
     [Fact]

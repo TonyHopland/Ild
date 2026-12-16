@@ -6,6 +6,7 @@ using ILD.Core.Services.Interfaces;
 using ILD.Core.Services.RunHosts;
 using ILD.Core.Services.RunHosts.Container;
 using ILD.Core.Services.RunHosts.Isolated;
+using ILD.Data.DTOs;
 using ILD.Data.Entities;
 using ILD.Data.Enums;
 using ILD.Data.Stores;
@@ -329,7 +330,7 @@ public class LoopRunsControllerTests
     }
 
     private static LoopRunsController BuildController(
-        Mock<ILoopRunStore> store, Mock<IRunReclaimer> reclaimer, IAdapterSessionSnapshotStore? snapshots = null)
+        Mock<ILoopRunStore> store, Mock<IRunReclaimer> reclaimer, IAdapterSessionSnapshotStore? snapshots = null, IRequestStore? requests = null)
     {
         var workItems = new Mock<IWorkItemManager>();
         workItems.Setup(w => w.DeleteRunAsync(It.IsAny<Guid>())).Returns<Guid>(store.Object.DeleteAsync);
@@ -337,7 +338,46 @@ public class LoopRunsControllerTests
             snapshots ?? new Mock<IAdapterSessionSnapshotStore>().Object,
             new InteractiveShellSessionService(NullLogger<InteractiveShellSessionService>.Instance, host: LocalRunHost.Shared),
             reclaimer.Object, workItems.Object, NoPackageFeeds.Resolver, new Mock<IRunConversationService>().Object, Mock.Of<ILoopTemplateStore>(), Mock.Of<IGlobalVariableStore>(),
-            Mock.Of<ISchedulerSettingsService>(), claudeProjects: TestClaudeProjectFolders.Instance));
+            Mock.Of<ISchedulerSettingsService>(), claudeProjects: TestClaudeProjectFolders.Instance, requests: requests));
+    }
+
+    [Fact]
+    public async Task A_queued_write_with_no_request_yet_is_reported_held_without_a_request_state()
+    {
+        var pending = Guid.NewGuid();
+        var run = new LoopRun
+        {
+            Id = Guid.NewGuid(), WorkItemId = "wi-1", Status = LoopRunStatus.Running,
+            PrCommentQueue = PrCommentQueueJson.Serialize(
+            [
+                new PrQueuedWrite("w1", PrQueuedWrite.Reply, "1", "a", null, null, DateTime.UtcNow, RequestId: PrQueuedWrite.RequestPending),
+                new PrQueuedWrite("w2", PrQueuedWrite.Reply, "2", "b", null, null, DateTime.UtcNow, RequestId: pending),
+                new PrQueuedWrite("w3", PrQueuedWrite.Reply, "3", "c", null, null, DateTime.UtcNow, RequestId: Guid.NewGuid()),
+                new PrQueuedWrite("w4", PrQueuedWrite.Reply, "4", "d", null, null, DateTime.UtcNow),
+            ]),
+        };
+        var store = new Mock<ILoopRunStore>();
+        store.Setup(s => s.GetByIdAsync(run.Id)).ReturnsAsync(run);
+        store.Setup(s => s.GetRunNodesWithNodeAsync(run.Id)).ReturnsAsync(Array.Empty<LoopRunNode>());
+        store.Setup(s => s.GetSessionBindingsAsync(run.Id)).ReturnsAsync(Array.Empty<LoopRunSessionBinding>());
+        store.Setup(s => s.GetVariablesAsync(run.Id)).ReturnsAsync(Array.Empty<LoopRunVariable>());
+        var snapshots = new Mock<IAdapterSessionSnapshotStore>();
+        snapshots.Setup(s => s.ListMetadataForRunAsync(run.Id, It.IsAny<CancellationToken>())).ReturnsAsync([]);
+        var requests = new Mock<IRequestStore>();
+        requests.Setup(r => r.GetAsync(pending, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new Request { Id = pending, State = RequestStates.Pending });
+
+        var result = await BuildController(store, new Mock<IRunReclaimer>(), snapshots.Object, requests.Object).GetById(run.Id.ToString());
+
+        var payload = Assert.IsType<OkObjectResult>(result).Value!;
+        var writes = ((System.Collections.IEnumerable)payload.GetType().GetProperty("prQueuedWrites")!.GetValue(payload)!).Cast<object>().ToList();
+        object? Field(object item, string name) => item.GetType().GetProperty(name)!.GetValue(item);
+        Assert.All([writes[0], writes[2], writes[3]], w => Assert.Null(Field(w, "requestState")));
+        Assert.All([writes[0], writes[3]], w => Assert.Null(Field(w, "requestId")));
+        Assert.Equal(pending, Field(writes[1], "requestId"));
+        Assert.Equal(RequestStates.Pending, Field(writes[1], "requestState"));
+        Assert.All([writes[0], writes[1], writes[2]], w => Assert.Equal(true, Field(w, "held")));
+        Assert.Equal(false, Field(writes[3], "held"));
     }
 
     [Fact]

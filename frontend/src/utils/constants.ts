@@ -16,6 +16,7 @@ export const ROUTES = {
   HOME: "/",
   LOGIN: "/login",
   TASKBOARD: "/taskboard",
+  NEEDS_YOU: "/needs-you",
   LOOP_EDITOR: "/loop-editor",
   ANALYTICS: "/analytics",
   CHAT: "/chat",
@@ -33,6 +34,7 @@ export const ROUTES = {
  */
 export const NAV_ITEMS: readonly { label: string; path: string; icon: IconName; tab?: string }[] = [
   { label: "Taskboard", path: ROUTES.TASKBOARD, icon: "board", tab: "Taskboard" },
+  { label: "Needs you", path: ROUTES.NEEDS_YOU, icon: "bell", tab: "Needs you" },
   { label: "Loop Editor", path: ROUTES.LOOP_EDITOR, icon: "loop", tab: "Loops" },
   { label: "Analytics", path: ROUTES.ANALYTICS, icon: "chart", tab: "Analytics" },
   { label: "Chat", path: ROUTES.CHAT, icon: "chat", tab: "Chat" },

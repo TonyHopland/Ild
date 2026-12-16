@@ -73,7 +73,8 @@ public sealed class ContainerRunHostTests : IAsyncLifetime
             Credentials = EgressProxyTests.Creds,
             ReadyPollInterval = TimeSpan.FromMilliseconds(10),
             CpuSampleInterval = TimeSpan.FromMilliseconds(10),
-            ExitStatusTimeout = TimeSpan.FromMilliseconds(400),
+            // Long enough for the fake engine to answer on a machine busy with the whole suite; only a command it never ends waits it out.
+            ExitStatusTimeout = TimeSpan.FromSeconds(3),
             Agents = () => agents ?? [],
             ChatToolsRoot = () => Path.Combine(_scratch, "chat-tools"),
         };
@@ -2918,7 +2919,14 @@ public sealed class ContainerRunHostTests : IAsyncLifetime
         await terminal.DisposeAsync();
         _api.Down = false;
 
-        var leftovers = await host.ListLeftoversAsync(new HashSet<Guid>(), TestContext.Current.CancellationToken);
+        // A sweep that meets the engine failing lists nothing and the next one tries again; a connection the engine closed
+        // after refusing a request can fail the first listing, so ask as the sweep does.
+        IReadOnlyList<RunLeftover> leftovers = [];
+        for (var attempt = 0; attempt < 10 && !leftovers.Any(l => l.Location == name); attempt++)
+        {
+            if (attempt > 0) await Task.Delay(50, TestContext.Current.CancellationToken);
+            leftovers = await host.ListLeftoversAsync(new HashSet<Guid>(), TestContext.Current.CancellationToken);
+        }
         Assert.Contains(leftovers, l => l.Location == name);
     }
 

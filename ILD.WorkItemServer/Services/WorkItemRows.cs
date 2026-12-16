@@ -4,7 +4,7 @@ namespace ILD.WorkItemServer.Services;
 
 /// <summary>
 /// Reads and locks on a work item's row for the services that hang rows off it
-/// (attachments, edit proposals) and address it by its textual id.
+/// (attachments) and address it by its textual id.
 /// </summary>
 internal static class WorkItemRows
 {

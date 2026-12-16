@@ -1,8 +1,10 @@
 using ILD.Tests.Fakes;
 using ILD.Core.Services.RunHosts.Local;
+using ILD.Api.Contracts;
 using ILD.Api.Controllers;
 using ILD.Core.Services.Implementations;
 using ILD.Core.Services.Interfaces;
+using ILD.Core.Services.Remote;
 using ILD.Data.DTOs;
 using ILD.Data.Entities;
 using ILD.Data.Enums;
@@ -137,7 +139,7 @@ public class WorkItemsControllerBranchNameTests
         db.Context.AiProviders.Add(new AiProvider { Id = provider, Name = "p", Type = "claude-code", Model = "m" });
         db.Context.SaveChanges();
 
-        var result = await controller.Create(new WorkItemCreateRequest
+        var result = await controller.Create(new WorkItemCreateBody
         {
             Title = "t",
             RepositoryId = repoId.ToString(),
@@ -150,6 +152,63 @@ public class WorkItemsControllerBranchNameTests
         Assert.Equal(provider, stored.AiProviderOverrideId);
     }
 
+
+    [Fact]
+    public async Task Create_gives_the_item_the_permissions_it_is_sent()
+    {
+        var (controller, mgr, db, repoId) = Setup();
+        using var _db = db;
+        var request = Request("branch", repoId, "feature/foo");
+        request.BranchNameOverride = null;
+        request.Permissions = new WorkItemPermissionsRequest
+        {
+            OpenPr = RemoteWorkItemPermissionState.Ask,
+            Merge = RemoteWorkItemPermissionState.Allow,
+            PrComments = RemoteWorkItemPermissionState.Ask,
+            IssueComments = RemoteWorkItemPermissionState.Allow,
+            CreateWorkItems = RemoteWorkItemPermissionState.Allow,
+        };
+
+        var result = await controller.Create(request);
+
+        var id = Assert.IsType<WorkItemView>(Assert.IsType<CreatedAtActionResult>(result).Value).Id;
+        var stored = (await mgr.GetWorkItemAsync(id))!.Permissions!;
+        Assert.Equal(RemoteWorkItemPermissionState.Ask, stored.OpenPr);
+        Assert.Equal(RemoteWorkItemPermissionState.Allow, stored.Merge);
+        Assert.Equal(RemoteWorkItemPermissionState.Ask, stored.PrComments);
+        Assert.Equal(RemoteWorkItemPermissionState.Allow, stored.IssueComments);
+        Assert.Equal(RemoteWorkItemPermissionState.Allow, stored.CreateWorkItems);
+    }
+
+    [Fact]
+    public async Task Create_without_permissions_gives_the_item_the_repository_defaults()
+    {
+        var (controller, mgr, db, repoId) = Setup();
+        using var _db = db;
+        var request = Request("branch", repoId, "feature/foo");
+        request.BranchNameOverride = null;
+
+        var result = await controller.Create(request);
+
+        var id = Assert.IsType<WorkItemView>(Assert.IsType<CreatedAtActionResult>(result).Value).Id;
+        var stored = (await mgr.GetWorkItemAsync(id))!.Permissions!;
+        Assert.Equal(RemoteWorkItemPermissionState.Allow, stored.OpenPr);
+        Assert.Equal(RemoteWorkItemPermissionState.Ask, stored.Merge);
+    }
+
+    [Fact]
+    public async Task Create_refuses_incomplete_permissions()
+    {
+        var (controller, _, db, repoId) = Setup();
+        using var _db = db;
+        var request = Request("branch", repoId, "feature/foo");
+        request.BranchNameOverride = null;
+        request.Permissions = new WorkItemPermissionsRequest { Merge = RemoteWorkItemPermissionState.Allow };
+
+        var bad = Assert.IsType<BadRequestObjectResult>(await controller.Create(request));
+
+        Assert.Contains("all required", Read(bad.Value!, "error"));
+    }
     [Theory]
     [MemberData(nameof(FieldNames))]
     public async Task Update_rejects_an_illegal_name(string field)
@@ -194,7 +253,7 @@ public class WorkItemsControllerBranchNameTests
         Assert.Contains("already exists on origin", Read(payload, "warning"));
     }
 
-    private static WorkItemCreateRequest Request(string field, Guid repoId, string value) => new()
+    private static WorkItemCreateBody Request(string field, Guid repoId, string value) => new()
     {
         Title = "t",
         RepositoryId = repoId.ToString(),

@@ -1,3 +1,4 @@
+using ILD.Data;
 using ILD.Data.DTOs;
 using ILD.Data.Entities;
 using ILD.Data.Enums;
@@ -12,14 +13,6 @@ namespace ILD.Core.Services.Implementations.Executors;
 
 public sealed class PRNodeExecutor : INodeExecutor
 {
-    /// <summary>
-    /// Work-item tag that opts a run into having the PR this node creates merged
-    /// once its CI is green: by the provider's own auto-merge where it can be
-    /// turned on, otherwise by the PR heartbeat. Matched case-insensitively, like
-    /// Condition node tag checks.
-    /// </summary>
-    public const string AutoMergeTag = "AutoMerge";
-
     public NodeType NodeType => NodeType.PR;
 
     /// <summary>
@@ -57,23 +50,52 @@ public sealed class PRNodeExecutor : INodeExecutor
             yield break;
         }
 
+        var branch = ctx.Run.BranchName ?? RunWorktreeNaming.BranchFor(wi.Id, ctx.Run.Id);
+        // The PR targets the branch the run was built from, not the repository
+        // default: an item that continues or hotfixes a branch is asking for its
+        // work to go back to that branch, and the "no commits ahead" guard below
+        // is only meaningful against the ref the worktree was rebased onto.
+        var target = RunBaseBranch.Resolve(ctx.Run, repo);
+
         // Re-entry path: signal arrived. Skip NodeStarting to avoid creating
         // a second LoopRunNode — the existing WaitingHuman node covers this visit.
+        var answeredOpenPrAsk = false;
         if (ctx.Run.ExternalActionResult is not null)
         {
-            // A signal with no text of its own (a human firing the edge from the
-            // feedback UI) would hand the next node an empty
-            // {{Node.Input}} — an agent wired to on_ci_failed would be
-            // told nothing at all. Describe the edge from the last polled
-            // snapshot instead, which is the same detail the heartbeat would
-            // have sent had it got there first.
-            var result = string.IsNullOrWhiteSpace(ctx.Run.ExternalActionResult)
-                ? PrNodeEdges.Describe(ctx.Run.ExternalActionEdgeName, PrSnapshotJson.TryParse(ctx.Run.PrSnapshot),
-                    workItemId: ctx.Run.WorkItemId)
-                : ctx.Run.ExternalActionResult;
-            yield return NodeOutcome.FromExternalAction(
-                result, ctx.Run.ExternalActionResultType, ctx.Run.ExternalActionEdgeName, "PR rejected");
-            yield break;
+            // No pull request yet: the signal answers the ask to open one. A no
+            // leaves through on_rejected, as a review asking for changes does,
+            // with the reason as its feedback; a yes carries on to open it.
+            if (string.IsNullOrEmpty(ctx.Run.PrUrl))
+            {
+                if (ctx.Run.ExternalActionResultType == ExternalActionResultType.Reject)
+                {
+                    // A reject with no reason arrives as the signal's own error text.
+                    var reason = string.IsNullOrWhiteSpace(ctx.Run.ExternalActionResult)
+                        || ctx.Run.ExternalActionResult == NodeSignal.RejectedByUser
+                        ? "No reason was given."
+                        : ctx.Run.ExternalActionResult;
+                    yield return new NodeOutcome.Success(EdgeType.Custom,
+                        $"A person declined to open the pull request: {reason}", LoopOutputs.OnRejected);
+                    yield break;
+                }
+                answeredOpenPrAsk = true;
+            }
+            else
+            {
+                // A signal with no text of its own (a human firing the edge from the
+                // feedback UI) would hand the next node an empty
+                // {{Node.Input}} — an agent wired to on_ci_failed would be
+                // told nothing at all. Describe the edge from the last polled
+                // snapshot instead, which is the same detail the heartbeat would
+                // have sent had it got there first.
+                var result = string.IsNullOrWhiteSpace(ctx.Run.ExternalActionResult)
+                    ? PrNodeEdges.Describe(ctx.Run.ExternalActionEdgeName, PrSnapshotJson.TryParse(ctx.Run.PrSnapshot),
+                        workItemId: ctx.Run.WorkItemId)
+                    : ctx.Run.ExternalActionResult;
+                yield return NodeOutcome.FromExternalAction(
+                    result, ctx.Run.ExternalActionResultType, ctx.Run.ExternalActionEdgeName, "PR rejected");
+                yield break;
+            }
         }
 
         var rendering = sp.GetService<IPromptRenderingService>();
@@ -91,16 +113,57 @@ public sealed class PRNodeExecutor : INodeExecutor
             yield break;
         }
 
-        yield return new NodeOutcome.NodeStarting(renderedPrompt);
+        // Once a person has approved opening the pull request, what they approved is what is sent: nothing is rendered or
+        // read from the work item again, whether the answer just arrived or the step runs again after a retry or a restart.
+        var approved = string.IsNullOrEmpty(ctx.Run.PrUrl) && sp.GetService<IRequestService>() is { } requestService
+            && await requestService.ApprovedOpenPrAsync(wi.Id, ctx.Run.Id, ctx.Node.Id, ctx.CancellationToken) is { } found
+            && found.Branch == branch && found.Target == target
+                ? found
+                : null;
+        var title = approved?.Title ?? wi.Title;
+
+        // The description is rendered ahead of the push so that a person asked
+        // to open the pull request sees what would be sent, and so that a
+        // template that cannot be rendered fails before anything leaves.
+        var body = approved?.Body ?? wi.Description ?? string.Empty;
+        if (approved is null && string.IsNullOrEmpty(ctx.Run.PrUrl)
+            && !string.IsNullOrEmpty(cfg.PrDescriptionTemplate) && rendering is not null)
+        {
+            try { body = await rendering.RenderAsync(cfg.PrDescriptionTemplate, ctx.Run.Id, wi, ctx.Run.PreviousNodeOutput); }
+            catch (Exception ex) when (UsesGlobals(cfg.PrDescriptionTemplate)) { renderError = ex.Message; }
+            catch { }
+        }
+        if (renderError is not null)
+        {
+            yield return new NodeOutcome.Fail(EdgeType.OnFailure, $"Could not render the PR description: {renderError}");
+            yield break;
+        }
+
+        if (!answeredOpenPrAsk)
+            yield return new NodeOutcome.NodeStarting(renderedPrompt);
+
+        // A yes with no approval that still holds behind it (an answer given to the run without its request) asks again
+        // rather than sending text nobody approved.
+        if (approved is null && OpenPrAsk.Applies(ctx.Run, wi))
+        {
+            var preview = new OpenPrPreview(branch, target, title, body);
+            await sp.GetRequiredService<IRequestService>().CreateAsync(new NewRequest(
+                RequestKinds.OpenPr, wi.Id, $"{RequestKinds.OpenPr}:{wi.Id}",
+                new RequestPayloads.OpenPr(ctx.Run.Id, branch, target, title, body).ToJson(), null,
+                RequesterKinds.Run, ctx.Run.Id, $"{ctx.Node.Label} (run {ctx.Run.Id})",
+                RunNodeId: await sp.GetRequiredService<ILoopRunStore>().GetRunningNodeIdAsync(ctx.Run.Id)), ctx.CancellationToken);
+
+            // Before the commit, the push and the pull request: until a person
+            // says yes nothing of this run has left for the remote.
+            yield return new NodeOutcome.WaitingAction(
+                HumanFeedbackReasons.OpenPrAwaitingApproval,
+                preview.ToMarkdown(),
+                $"{nameof(EdgeType.OnSuccess)},{nameof(EdgeType.OnFailure)}");
+            yield break;
+        }
 
         var remoteProvider = await providerStore.GetRemoteProviderByIdAsync(repo.RemoteProviderId);
         var gitAuth = new GitAuthOptions(repo.CloneUrl, remoteProvider?.ApiKey, remoteProvider?.Type);
-        var branch = ctx.Run.BranchName ?? RunWorktreeNaming.BranchFor(wi.Id, ctx.Run.Id);
-        // The PR targets the branch the run was built from, not the repository
-        // default: an item that continues or hotfixes a branch is asking for its
-        // work to go back to that branch, and the "no commits ahead" guard below
-        // is only meaningful against the ref the worktree was rebased onto.
-        var target = RunBaseBranch.Resolve(ctx.Run, repo);
         var repoManager = sp.GetRequiredService<IRepositoryManager>();
 
         if (!string.IsNullOrEmpty(ctx.Run.WorktreePath) && await sp.GetRunFiles().DirectoryExistsAsync(ctx.Run.WorktreePath, ctx.CancellationToken))
@@ -112,7 +175,7 @@ public sealed class PRNodeExecutor : INodeExecutor
             {
                 var dirty = await repoManager.HasUncommittedChangesAsync(ctx.Run.WorktreePath);
                 if (dirty
-                    && !await repoManager.CommitAsync(ctx.Run.WorktreePath, wi.Title))
+                    && !await repoManager.CommitAsync(ctx.Run.WorktreePath, title))
                 {
                     prepError = "Failed to commit uncommitted changes";
                 }
@@ -181,18 +244,6 @@ public sealed class PRNodeExecutor : INodeExecutor
         if (string.IsNullOrEmpty(prUrl))
         {
             var remote = sp.GetRequiredService<IRemoteProvider>();
-            string body = wi.Description ?? string.Empty;
-            if (!string.IsNullOrEmpty(cfg.PrDescriptionTemplate) && rendering is not null)
-            {
-                try { body = await rendering.RenderAsync(cfg.PrDescriptionTemplate, ctx.Run.Id, wi, ctx.Run.PreviousNodeOutput); }
-                catch (Exception ex) when (UsesGlobals(cfg.PrDescriptionTemplate)) { renderError = ex.Message; }
-                catch { }
-            }
-            if (renderError is not null)
-            {
-                yield return new NodeOutcome.Fail(EdgeType.OnFailure, $"Could not render the PR description: {renderError}");
-                yield break;
-            }
             RemotePrResult? prResult = null;
             string? err = null;
             // Before the call, so the window it opens cannot start after a
@@ -226,7 +277,7 @@ public sealed class PRNodeExecutor : INodeExecutor
                 var transient = false;
                 try
                 {
-                    prResult = await remote.CreatePullRequestAsync(repo.CloneUrl, branch, target, wi.Title, body);
+                    prResult = await remote.CreatePullRequestAsync(repo.CloneUrl, branch, target, title, body);
                     if (!string.IsNullOrEmpty(prResult.Error))
                         transient = RemoteFailureClassifier.IsTransient(prResult.Error);
                 }
@@ -266,32 +317,6 @@ public sealed class PRNodeExecutor : INodeExecutor
             {
                 await PrCommentLedgerWriter.MutateAsync(opening, ctx.Run.Id, state =>
                     state ?? PrCommentLedger.Empty with { WatchedFrom = openedAt });
-            }
-
-            // Opt-in auto-merge: when the work item carries the AutoMerge tag, ask
-            // the provider to merge the PR once its checks pass. Where it cannot
-            // (the repository or plan lacks the feature, the call fails) the PR
-            // heartbeat takes over and makes ONE merge attempt of its own once
-            // every check is complete and green and the PR is mergeable. Neither
-            // outcome fails the node. Which of the two merges is recorded on the
-            // run, so ILD never races the provider's own merge; and an ILD
-            // attempt that fails leaves the run parked here for a human to merge.
-            if (wi.Tags.Any(t => string.Equals(t, AutoMergeTag, StringComparison.OrdinalIgnoreCase)))
-            {
-                var prNumber = RemotePrUrl.ExtractPrNumber(prUrl);
-                if (!string.IsNullOrEmpty(prNumber))
-                {
-                    var native = false;
-                    try { native = await remote.EnablePullRequestAutoMergeAsync(repo.CloneUrl, prNumber); }
-                    catch (Exception ex)
-                    {
-                        sp.GetService<ILogger<PRNodeExecutor>>()?.LogWarning(
-                            ex, "Could not turn on auto-merge for {PrUrl}; ILD will merge it", prUrl);
-                    }
-
-                    if (sp.GetService<ILoopRunStore>() is { } runs)
-                        await runs.TrySetPrAutoMergeAsync(ctx.Run.Id, null, native ? PrAutoMerge.Native : PrAutoMerge.IldPending);
-                }
             }
         }
         else if (await HasQueuedWritesAsync(ctx, sp))
@@ -391,7 +416,7 @@ public sealed class PRNodeExecutor : INodeExecutor
     /// review raising the finding again.
     /// </summary>
     private static async Task<IReadOnlyList<PrQueuedWrite>> ClaimQueuedWritesAsync(
-        ILoopRunStore runs, LoopRun run)
+        ILoopRunStore runs, IRequestStore? requests, LoopRun run, bool asks)
     {
         for (var attempt = 0; attempt < QueueClaimAttempts; attempt++)
         {
@@ -400,11 +425,33 @@ public sealed class PRNodeExecutor : INodeExecutor
             if (queued.Count == 0)
                 return queued;
 
-            if (await runs.TrySetPrCommentQueueAsync(run.Id, current, null))
-                return queued;
+            // What stays is left exactly as it is, in the same compare-and-set that takes the rest.
+            var sendable = new List<PrQueuedWrite>();
+            var held = new List<PrQueuedWrite>();
+            foreach (var write in queued)
+                (await IsSendableAsync(write, requests, asks) ? sendable : held).Add(write);
+            if (sendable.Count == 0)
+                return sendable;
+
+            if (await runs.TrySetPrCommentQueueAsync(run.Id, current, held.Count == 0 ? null : PrCommentQueueJson.Serialize(held)))
+                return sendable;
         }
 
         return Array.Empty<PrQueuedWrite>();
+    }
+
+    /// <summary>
+    /// A write goes out when its request was approved, or, with no request, when the work item does not ask or a chat's override cleared the write (ADR-0052). A write whose
+    /// request is pending, rejected or stale never goes out, and neither does one with no request while the item asks:
+    /// that is a write queued before the permission changed, which is asked about instead.
+    /// </summary>
+    private static async Task<bool> IsSendableAsync(PrQueuedWrite write, IRequestStore? requests, bool asks)
+    {
+        if (write.RequestId is not { } requestId)
+            return !asks || write.ClearedByActor;
+        return requestId != PrQueuedWrite.RequestPending
+            && requests is not null
+            && (await requests.GetAsync(requestId, CancellationToken.None))?.State == RequestStates.Approved;
     }
 
     /// <summary>
@@ -496,7 +543,15 @@ public sealed class PRNodeExecutor : INodeExecutor
         if (sp.GetService<ILoopRunStore>() is not { } runs)
             return;
 
-        var queued = await ClaimQueuedWritesAsync(runs, ctx.Run);
+        // Read again here, not taken from the start of the node: the permission may have changed since.
+        var asks = (await sp.GetRequiredService<IWorkItemManager>().GetWorkItemAsync(ctx.Run.WorkItemId))?.Permissions?.PrComments
+            == RemoteWorkItemPermissionState.Ask;
+        var queued = await ClaimQueuedWritesAsync(runs, sp.GetService<IRequestStore>(), ctx.Run, asks);
+
+        // Writes left behind with no request (queued before the permission changed) are asked about, not sent.
+        if (asks && sp.GetService<IRequestService>() is { } requestService)
+            await requestService.HoldQueuedPrWritesAsync(ctx.Run.WorkItemId, CancellationToken.None);
+
         if (queued.Count == 0)
             return;
 

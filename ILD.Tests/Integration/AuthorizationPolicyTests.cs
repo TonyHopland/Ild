@@ -327,26 +327,26 @@ public class AuthorizationPolicyTests(SharedApiFactory factory) : IClassFixture<
     }
 
     /// <summary>
-    /// A chat's own agent token cannot start a chat or change what a chat may do, its own or another's (ADR-0042).
+    /// A chat's own agent token cannot start a chat or change what a chat may do, its own or another's (ADR-0050).
     /// </summary>
     [Fact]
-    public async Task An_agent_token_cannot_start_a_chat_or_change_a_chats_control_level_list_or_tools()
+    public async Task An_agent_token_cannot_start_a_chat_or_change_a_chats_permissions_list_or_tools()
     {
         var chatSessionId = Guid.NewGuid();
         var agent = factory.CreateClient();
         agent.DefaultRequestHeaders.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue(
             "Bearer", factory.Services.IssueAgentToken(ILD.Data.Entities.AgentTokenSource.Chat, chatSessionId));
-        var settings = new { controlLevel = "All", tools = new[] { "read" }, addWorkItemIds = new[] { "WI-1" } };
+        var settings = new { permissions = new { scope = "all" }, tools = new[] { "read" }, addWorkItemIds = new[] { "WI-1" }, overrideWorkItemPermissions = true };
 
         var own = await agent.PutAsJsonAsync($"/api/v1/chat/{chatSessionId}/settings", settings, TestContext.Current.CancellationToken);
         var other = await agent.PutAsJsonAsync($"/api/v1/chat/{Guid.NewGuid()}/settings", settings, TestContext.Current.CancellationToken);
-        var start = await agent.PostAsJsonAsync("/api/v1/chat", new { aiProviderId = Guid.NewGuid(), controlLevel = "All" }, TestContext.Current.CancellationToken);
+        var start = await agent.PostAsJsonAsync("/api/v1/chat", new { aiProviderId = Guid.NewGuid(), permissions = new { scope = "all" } }, TestContext.Current.CancellationToken);
 
         Assert.All([own, other, start], r => Assert.Contains(r.StatusCode, new[] { HttpStatusCode.Unauthorized, HttpStatusCode.Forbidden }));
 
         // The same request from the operator reaches the action: a chat that is not theirs is its 404.
         var user = await factory.CreateAuthenticatedClientAsync();
-        var asUser = await user.PutAsJsonAsync($"/api/v1/chat/{chatSessionId}/settings", new { controlLevel = "All" }, TestContext.Current.CancellationToken);
+        var asUser = await user.PutAsJsonAsync($"/api/v1/chat/{chatSessionId}/settings", new { permissions = new { scope = "all" } }, TestContext.Current.CancellationToken);
         Assert.Equal(HttpStatusCode.NotFound, asUser.StatusCode);
     }
 

@@ -345,7 +345,7 @@ public sealed partial class LoopEngine : ILoopEngine
         run.CompletedAt ??= DateTime.UtcNow;
         run.HumanFeedbackReason = reason;
         await loopRunStore.UpdateRunAsync(run);
-        await StaleHumanInputProposalsAsync(scope.ServiceProvider, run, runNodeId: null);
+        await StaleHumanInputRequestsAsync(scope.ServiceProvider, run, runNodeId: null);
         _progressBuffer.Clear(runId);
         if (scope.ServiceProvider.GetService<IEventLogService>() is { } eventLog)
             await TrySafe(runId, () => eventLog.AppendAsync(runId, EventType.LoopRunCancelled, reason));
@@ -688,7 +688,7 @@ public sealed partial class LoopEngine : ILoopEngine
             answeredBy?.Kind.ToString() ?? nameof(RemoteWorkItemActorKind.Human));
 
         await _notifier.RunStateChangedAsync(runId, LoopRunStatus.WaitingHuman, LoopRunStatus.Running);
-        await StaleHumanInputProposalsAsync(sp, run, runNodeId);
+        await StaleHumanInputRequestsAsync(sp, run, runNodeId);
         try
         {
             await sp.GetRequiredService<IWorkItemManager>().TransitionAsync(
@@ -706,26 +706,31 @@ public sealed partial class LoopEngine : ILoopEngine
     }
 
     /// <summary>
-    /// The pending suggestions for a question the run has left can no longer be
+    /// The pending answers to a question the run has left, and the pending ask to open its pull request, can no longer be
     /// delivered: those of the answered visit <paramref name="runNodeId"/>, or of
     /// every question of the run when it is null (cancelled, retried). Best
     /// effort: the move is committed, and an approval that finds one still
     /// pending is refused and marks it stale itself.
     /// </summary>
-    private async Task StaleHumanInputProposalsAsync(IServiceProvider sp, LoopRun run, Guid? runNodeId)
+    private async Task StaleHumanInputRequestsAsync(IServiceProvider sp, LoopRun run, Guid? runNodeId)
     {
         try
         {
-            if (sp.GetService<IHumanInputProposalStore>() is not { } proposals) return;
-            var staled = runNodeId is { } visit
-                ? await proposals.StalePendingForVisitAsync(visit, CancellationToken.None)
-                : await proposals.StalePendingForRunAsync(run.Id, CancellationToken.None);
-            if (staled > 0)
-                await _workItemNotifier.HumanInputProposalsChangedAsync(run.WorkItemId);
+            if (sp.GetService<IRequestEvents>() is not { } events) return;
+            await events.StaleAsync(
+                RequestKinds.AnswerRun, run.WorkItemId,
+                r => runNodeId is { } visit
+                    ? RequestPayloads.AnswerRun.Read(r.Payload).RunNodeId == visit
+                    : RequestPayloads.AnswerRun.Read(r.Payload).RunId == run.Id,
+                "The question this answered is no longer open.");
+            await events.StaleAsync(
+                RequestKinds.OpenPr, run.WorkItemId,
+                r => r.RequesterId == run.Id && (runNodeId is not { } visit || r.RunNodeId == visit || r.RunNodeId is null),
+                "The run left the question this asked.");
         }
         catch (Exception ex)
         {
-            _logger.LogWarning(ex, "Run {RunId} left a question unanswered, but its pending human input suggestions could not be marked stale", run.Id);
+            _logger.LogWarning(ex, "Run {RunId} left a question unanswered, but the pending answers to it could not be marked stale", run.Id);
         }
     }
 
@@ -859,7 +864,7 @@ public sealed partial class LoopEngine : ILoopEngine
             }
             await loopRunStore.UpdateRunAsync(run);
         }
-        await StaleHumanInputProposalsAsync(scope.ServiceProvider, run, runNodeId: null);
+        await StaleHumanInputRequestsAsync(scope.ServiceProvider, run, runNodeId: null);
         if (onAccepted is not null)
             await onAccepted(scope.ServiceProvider);
         try
@@ -1377,7 +1382,8 @@ public sealed partial class LoopEngine : ILoopEngine
                         var outEdges = await loopRunStore.GetEdgesForNodeIdsAsync(new[] { node.Id });
                         // Custom edges surface by their name (the Human node's button
                         // labels); default/fallback edges surface by their role name.
-                        var actions = string.Join(",", ParkedNode.Outputs(node.Id, outEdges));
+                        var offered = wa.Actions is { Length: > 0 } fixedActions ? fixedActions.Split(',') : ParkedNode.Outputs(node.Id, outEdges);
+                        var actions = string.Join(",", offered);
                         // The item waits on a person before the run will take an
                         // answer, so an answer's move back to Running always lands
                         // after this one.
@@ -1390,7 +1396,7 @@ public sealed partial class LoopEngine : ILoopEngine
                         await _notifier.NodeStateChangedAsync(run.Id, node.Id, LoopRunNodeStatus.Running, LoopRunNodeStatus.WaitingHuman);
                         await _notifier.RunStateChangedAsync(run.Id, oldStatus, LoopRunStatus.WaitingHuman);
                         QueueChange(new WorkItemChange(run.WorkItemId, run.Id, WorkItemChangeKind.Parked, wa.Reason,
-                            node.Label, node.NodeType.ToString(), wa.Output, ParkedNode.Outputs(node.Id, outEdges)));
+                            node.Label, node.NodeType.ToString(), wa.Output, offered));
                         return ParkResult.Stop;
                     }
                     case NodeOutcome.WaitingIld wi:
@@ -1525,6 +1531,12 @@ public sealed partial class LoopEngine : ILoopEngine
             if (run.Status != entryStatus) return false;
             run.Status = LoopRunStatus.WaitingHuman;
             run.HumanFeedbackReason = wa.Reason;
+            // The answer this visit was entered with is spent: a node that parks again
+            // (the PR node, after being told to open its pull request) must not hand it
+            // to the next answer's visit as if it were that one's.
+            run.ExternalActionResult = null;
+            run.ExternalActionResultType = ExternalActionResultType.Success;
+            run.ExternalActionEdgeName = null;
             // Parking does not refill the AI traversal budget: only a person's answer does (ADR-0018),
             // so a chat or a grant answering stops unattended still reaches the limit.
             // Reset the PR heartbeat baseline so the poller treats a state already

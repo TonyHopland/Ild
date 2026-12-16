@@ -3,7 +3,7 @@ import { render, screen, cleanup, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { AuthContext } from "../hooks/useAuth";
 import Header from "./Header";
-import { WorkItemHubProvider } from "../hooks/useWorkItemHub";
+import { NeedsYouProviders } from "../test-support.needsYou";
 
 afterEach(cleanup);
 
@@ -23,7 +23,7 @@ function renderHeader() {
         <Header />
       </AuthContext.Provider>
     </MemoryRouter>,
-    { wrapper: WorkItemHubProvider },
+    { wrapper: NeedsYouProviders },
   );
 }
 
@@ -34,6 +34,7 @@ describe("Header nav items", () => {
     const nav = within(screen.getByRole("navigation"));
     expect(nav.getAllByRole("link").map((l) => l.textContent)).toEqual([
       "Taskboard",
+      "Needs you",
       "Loop Editor",
       "Analytics",
       "Chat",

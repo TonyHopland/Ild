@@ -1,13 +1,14 @@
 using System.Security.Cryptography;
 using ILD.Core.Services.Interfaces;
 using ILD.Data;
+using ILD.Data.DTOs;
 using ILD.Data.Entities;
 using ILD.Data.Security;
 using Microsoft.EntityFrameworkCore;
 
 namespace ILD.Core.Services.Implementations;
 
-public sealed class ExternalAgentGrantService(AppDbContext db) : IExternalAgentGrantService
+public sealed class ExternalAgentGrantService(AppDbContext db, IWorkItemManager? workItems = null) : IExternalAgentGrantService
 {
     public const string TokenPrefix = "ildg_";
 
@@ -15,7 +16,7 @@ public sealed class ExternalAgentGrantService(AppDbContext db) : IExternalAgentG
     private static readonly TimeSpan ActivityRetention = TimeSpan.FromDays(30);
 
     public async Task<IssuedExternalAgentGrant> CreateAsync(
-        string name, TimeSpan lifetime, ExternalAgentGrantScope scope, string createdBy, CancellationToken ct = default)
+        string name, TimeSpan lifetime, ActorPermissions permissions, string createdBy, CancellationToken ct = default)
     {
         if (IExternalAgentGrantService.ValidateLifetime(lifetime) is { } problem)
             throw new ArgumentOutOfRangeException(nameof(lifetime), problem);
@@ -35,7 +36,7 @@ public sealed class ExternalAgentGrantService(AppDbContext db) : IExternalAgentG
             CreatedBy = createdBy,
             CreatedAt = now,
             ExpiresAt = now + lifetime,
-            Scope = scope,
+            Permissions = permissions.Copy(),
         };
         db.ExternalAgentGrants.Add(grant);
         await db.SaveChangesAsync(ct);
@@ -46,7 +47,7 @@ public sealed class ExternalAgentGrantService(AppDbContext db) : IExternalAgentG
     }
 
     public async Task<IssuedExternalAgentGrant?> RenewAsync(
-        Guid id, TimeSpan lifetime, ExternalAgentGrantScope scope, string? newName, string renewedBy, CancellationToken ct = default)
+        Guid id, TimeSpan lifetime, ActorPermissions? permissions, string? newName, string renewedBy, CancellationToken ct = default)
     {
         if (IExternalAgentGrantService.ValidateLifetime(lifetime) is { } problem)
             throw new ArgumentOutOfRangeException(nameof(lifetime), problem);
@@ -65,11 +66,14 @@ public sealed class ExternalAgentGrantService(AppDbContext db) : IExternalAgentG
             grant.Name = trimmed;
         grant.TokenHash = SessionTokenHasher.Hash(token);
         grant.ExpiresAt = now + lifetime;
-        grant.Scope = scope;
+        var changes = permissions is null ? [] : ActorPermissionChanges.Between(grant.Permissions, permissions);
+        if (permissions is not null)
+            grant.Permissions.CopyFrom(permissions);
         grant.RevokedAt = null;
 
-        var summary = $"renewed by {renewedBy}: expires {grant.ExpiresAt:O}, scope {scope}"
-            + (previous == ExternalAgentGrantStatus.Active ? "" : $", reactivated from {previous.ToString().ToLowerInvariant()}");
+        var summary = $"renewed by {renewedBy}: expires {grant.ExpiresAt:O}"
+            + (previous == ExternalAgentGrantStatus.Active ? "" : $", reactivated from {previous.ToString().ToLowerInvariant()}")
+            + (changes.Count == 0 ? "" : $", permissions: {string.Join("; ", changes.Select(c => $"{c.Setting} {c.OldValue} -> {c.NewValue}"))}");
         db.ExternalAgentGrantActivities.Add(new ExternalAgentGrantActivity
         {
             Id = Guid.NewGuid(),
@@ -93,7 +97,7 @@ public sealed class ExternalAgentGrantService(AppDbContext db) : IExternalAgentG
         var now = DateTime.UtcNow;
         return await db.ExternalAgentGrants.AsNoTracking()
             .Where(g => g.TokenHash == hash && g.RevokedAt == null && g.ExpiresAt > now)
-            .Select(g => new ExternalAgentGrantIdentity(g.Id, g.Name, g.Scope))
+            .Select(g => new ExternalAgentGrantIdentity(g.Id, g.Name))
             .FirstOrDefaultAsync(ct);
     }
 
@@ -109,6 +113,61 @@ public sealed class ExternalAgentGrantService(AppDbContext db) : IExternalAgentG
 
     public Task<ExternalAgentGrant?> GetAsync(Guid id, CancellationToken ct = default)
         => db.ExternalAgentGrants.AsNoTracking().FirstOrDefaultAsync(g => g.Id == id, ct);
+
+    public async Task<ActorPermissionsView?> GetPermissionsAsync(Guid id, CancellationToken ct = default)
+        => await db.ExternalAgentGrants.AsNoTracking().Where(g => g.Id == id).Select(g => g.Permissions).FirstOrDefaultAsync(ct) is { } permissions
+            ? new ActorPermissionsView(permissions, await ActorSelectedLists.IdsAsync(db, ActorKey.Grant(id), ct))
+            : null;
+
+    public async Task<ActorPermissionsView?> ChangePermissionsAsync(
+        Guid id, ActorPermissionsPatch patch, IReadOnlyList<string>? addWorkItemIds, IReadOnlyList<string>? removeWorkItemIds,
+        string changedBy, CancellationToken ct = default)
+    {
+        if (!patch.IsDefined())
+            throw new InvalidOperationException("Unknown permission state or scope.");
+        var add = await ActorSelectedLists.ValidIdsAsync(workItems, addWorkItemIds);
+        var remove = ActorSelectedLists.Clean(removeWorkItemIds);
+
+        // One transaction, so a change is never applied without its audit entry. The row is read inside it, so the patch is
+        // applied to what is stored now, and only the columns it changes are written.
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        var before = await db.ExternalAgentGrants.AsNoTracking().Where(g => g.Id == id).Select(g => g.Permissions).FirstOrDefaultAsync(ct);
+        if (before is null)
+            return null;
+
+        var after = patch.AppliedTo(before);
+        var now = DateTime.UtcNow;
+        var changes = ActorPermissionChanges.Between(before, after).Select(c => $"{c.Setting} {c.OldValue} -> {c.NewValue}").ToList();
+        if (changes.Count > 0)
+            await db.ExternalAgentGrants.Where(g => g.Id == id).ExecuteUpdateAsync(s =>
+            {
+                if (after.CreateWorkItems != before.CreateWorkItems) s.SetProperty(g => g.Permissions.CreateWorkItems, after.CreateWorkItems);
+                if (after.EditWorkItems != before.EditWorkItems) s.SetProperty(g => g.Permissions.EditWorkItems, after.EditWorkItems);
+                if (after.ManageRuns != before.ManageRuns) s.SetProperty(g => g.Permissions.ManageRuns, after.ManageRuns);
+                if (after.Scope != before.Scope) s.SetProperty(g => g.Permissions.Scope, after.Scope);
+            }, ct);
+        if (add.Count > 0 || remove.Count > 0)
+        {
+            var (list, added, removed) = await ActorSelectedLists.ChangeAsync(db, ActorKey.Grant(id), add, remove, now, ct);
+            if (added.Count > 0 || removed.Count > 0)
+                changes.Add($"Selected list {ListName(list)} -> {ListName(list.Except(removed).Concat(added))}");
+        }
+        if (changes.Count > 0)
+        {
+            db.ExternalAgentGrantActivities.Add(new ExternalAgentGrantActivity
+            {
+                Id = Guid.NewGuid(),
+                GrantId = id,
+                At = now,
+                Method = "PERMISSIONS",
+                Path = Truncate($"changed by {changedBy}: {string.Join("; ", changes)}", 512),
+                StatusCode = 200,
+            });
+            await db.SaveChangesAsync(ct);
+        }
+        await transaction.CommitAsync(ct);
+        return new ActorPermissionsView(after, await ActorSelectedLists.IdsAsync(db, ActorKey.Grant(id), ct));
+    }
 
     public async Task<bool> RevokeAsync(Guid id, CancellationToken ct = default)
     {
@@ -156,6 +215,9 @@ public sealed class ExternalAgentGrantService(AppDbContext db) : IExternalAgentG
             .OrderByDescending(a => a.At)
             .Take(take)
             .ToListAsync(ct);
+
+    private static string ListName(IEnumerable<string> items)
+        => items.ToList() is { Count: > 0 } list ? string.Join(", ", list) : "none";
 
     private static string Truncate(string value, int max) => value.Length <= max ? value : value[..max];
 }

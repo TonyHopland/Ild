@@ -34,6 +34,11 @@ public sealed class WorkItemsController : ControllerBase
         return Ok(await _svc.PollAsync(ids, ct));
     }
 
+    /// <summary>The title and repository of each item in <c>ids</c> (comma-separated) that exists.</summary>
+    [HttpGet("brief")]
+    public async Task<ActionResult<IReadOnlyList<WorkItemBriefDto>>> Briefs([FromQuery] string? ids, CancellationToken ct)
+        => Ok(await _svc.GetBriefsAsync(ParseIdList(ids), ct));
+
     [HttpGet("{id}")]
     public async Task<ActionResult<WorkItemDto>> Get(string id, CancellationToken ct)
     {
@@ -42,19 +47,54 @@ public sealed class WorkItemsController : ControllerBase
     }
 
     [HttpPost]
-    public async Task<ActionResult<WorkItemDto>> Create([FromBody] CreateWorkItemRequest req, CancellationToken ct)
+    public async Task<ActionResult<WorkItemDto>> Create(
+        [FromBody] CreateWorkItemRequest req, [FromHeader(Name = "Idempotency-Key")] string? idempotencyKey, CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(req.Title))
             return BadRequest("Title is required");
-        var dto = await _svc.CreateAsync(req, ct);
-        return CreatedAtAction(nameof(Get), new { id = dto.Id }, dto);
+        if (WorkItemMapper.ValidateIld(req.Ild) is { } ildError)
+            return BadRequest(new { error = ildError });
+        if (idempotencyKey is null)
+        {
+            var dto = await _svc.CreateAsync(req, ct);
+            return CreatedAtAction(nameof(Get), new { id = dto.Id }, dto);
+        }
+        if (string.IsNullOrWhiteSpace(idempotencyKey) || idempotencyKey.Length > WorkItem.IdempotencyKeyMaxLength)
+            return BadRequest(new { error = $"The Idempotency-Key must be 1 to {WorkItem.IdempotencyKeyMaxLength} characters." });
+        var (item, created) = await _svc.CreateOnceAsync(req, idempotencyKey, ct);
+        return created ? CreatedAtAction(nameof(Get), new { id = item.Id }, item) : Ok(item);
     }
 
     [HttpPut("{id}")]
     public async Task<ActionResult<WorkItemDto>> Update(string id, [FromBody] UpdateWorkItemRequest req, CancellationToken ct)
     {
-        var dto = await _svc.UpdateAsync(id, req, ct);
-        return dto == null ? NotFound() : Ok(dto);
+        if (WorkItemMapper.ValidateIld(req.Ild) is { } ildError)
+            return BadRequest(new { error = ildError });
+        if (req.ExpectedIld != null && req.ExpectNoIld)
+            return BadRequest(new { error = "Give an expected Ild block or expect none, not both." });
+        try
+        {
+            var dto = await _svc.UpdateAsync(id, req, ct);
+            return dto == null ? NotFound() : Ok(dto);
+        }
+        catch (Exception ex) when (ex is IldBlockConflictException or WorkItemFieldsConflictException)
+        {
+            return Conflict(new { error = ex.Message });
+        }
+        catch (InvalidIldBlockException ex)
+        {
+            return BadRequest(new { error = ex.Message });
+        }
+    }
+
+    /// <summary>Gives a batch of items their Ild block where they have none, leaving no trace in <c>UpdatedAt</c> or the history.</summary>
+    [HttpPost("ild/defaults")]
+    public async Task<ActionResult<IldDefaultsResponse>> WriteIldDefaults([FromBody] List<IldDefaultDto> defaults, CancellationToken ct)
+    {
+        foreach (var d in defaults)
+            if (WorkItemMapper.ValidateIld(d.Ild) is { } error)
+                return BadRequest(new { error });
+        return Ok(new IldDefaultsResponse { Written = await _svc.WriteIldDefaultsAsync(defaults, ct) });
     }
 
     [HttpDelete("{id}")]

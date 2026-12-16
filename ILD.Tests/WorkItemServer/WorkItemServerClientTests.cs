@@ -37,6 +37,40 @@ public sealed class WorkItemServerClientTests : IClassFixture<WorkItemServerClie
     }
 
     [Fact]
+    public async Task The_briefs_of_many_items_come_in_one_call_and_leave_out_an_id_with_no_item()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var first = await _client.CreateAsync(_opts, new RemoteCreateWorkItemRequest { Title = "brief one", RepositoryId = Guid.NewGuid() }, TestActors.Human, ct);
+        var second = await _client.CreateAsync(_opts, new RemoteCreateWorkItemRequest { Title = "brief two" }, TestActors.Human, ct);
+
+        var briefs = await _client.GetBriefsAsync(_opts, [first.Id, second.Id, "WI-none"], ct);
+
+        Assert.Equal(["brief one", "brief two"], briefs.OrderBy(b => b.Title).Select(b => b.Title));
+        Assert.Equal(first.RepositoryId, briefs.Single(b => b.Id == first.Id).RepositoryId);
+        Assert.Empty(await _client.GetBriefsAsync(_opts, [], ct));
+    }
+
+    [Fact]
+    public async Task A_create_sent_again_with_its_idempotency_key_answers_the_item_the_first_one_made()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var key = $"request:{Guid.NewGuid()}";
+
+        var first = await _client.CreateAsync(_opts, new RemoteCreateWorkItemRequest { Title = "once", IdempotencyKey = key }, TestActors.Human, ct);
+        var history = (await _client.GetHistoryAsync(_opts, first.Id, ct))!.Count;
+        var again = await _client.CreateAsync(_opts, new RemoteCreateWorkItemRequest { Title = "once, retried", IdempotencyKey = key }, TestActors.Human, ct);
+        var unkeyed = await _client.CreateAsync(_opts, new RemoteCreateWorkItemRequest { Title = "once" }, TestActors.Human, ct);
+
+        Assert.Equal(first.Id, again.Id);
+        Assert.Equal("once", again.Title);
+        Assert.NotEqual(first.Id, unkeyed.Id);
+        Assert.Equal(history, (await _client.GetHistoryAsync(_opts, first.Id, ct))!.Count);
+        var tooLong = await Assert.ThrowsAsync<HttpRequestException>(() => _client.CreateAsync(_opts,
+            new RemoteCreateWorkItemRequest { Title = "long key", IdempotencyKey = new string('k', 257) }, TestActors.Human, ct));
+        Assert.Equal(HttpStatusCode.BadRequest, tooLong.StatusCode);
+    }
+
+    [Fact]
     public async Task The_order_value_round_trips_through_create_and_update()
     {
         var ct = TestContext.Current.CancellationToken;
@@ -278,5 +312,69 @@ public sealed class WorkItemServerClientTests : IClassFixture<WorkItemServerClie
         Assert.Equal(HttpStatusCode.Unauthorized, ex.StatusCode);
         Assert.Contains($"{_opts.BaseUrl}/workitems", ex.Message);
         Assert.Contains("WORKITEM_API_KEYS", ex.Message);
+    }
+
+    [Fact]
+    public async Task The_Ild_block_round_trips_through_create_get_and_update()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var created = await _client.CreateAsync(_opts, new RemoteCreateWorkItemRequest
+        {
+            Title = "with-permissions",
+            Ild = new RemoteIldBlock
+            {
+                Version = 1,
+                Permissions = new RemoteWorkItemPermissions
+                {
+                    OpenPr = RemoteWorkItemPermissionState.Allow,
+                    Merge = RemoteWorkItemPermissionState.Ask,
+                    PrComments = RemoteWorkItemPermissionState.Allow,
+                    IssueComments = RemoteWorkItemPermissionState.Ask,
+                    CreateWorkItems = RemoteWorkItemPermissionState.Allow,
+                },
+            },
+        }, TestActors.Human, ct);
+
+        var fetched = (await _client.GetAsync(_opts, created.Id, ct))!.Ild!.Permissions!;
+        Assert.Equal(RemoteWorkItemPermissionState.Allow, fetched.OpenPr);
+        Assert.Equal(RemoteWorkItemPermissionState.Ask, fetched.Merge);
+        Assert.Equal(RemoteWorkItemPermissionState.Allow, fetched.CreateWorkItems);
+
+        fetched.Merge = RemoteWorkItemPermissionState.Allow;
+        var updated = await _client.UpdateAsync(_opts, created.Id, new RemoteUpdateWorkItemRequest { Ild = new RemoteIldBlock { Version = 1, Permissions = fetched } }, TestActors.Human, ct);
+        Assert.Equal(RemoteWorkItemPermissionState.Allow, updated!.Ild!.Permissions!.Merge);
+
+        var plain = await _client.CreateAsync(_opts, new RemoteCreateWorkItemRequest { Title = "without" }, TestActors.Human, ct);
+        Assert.Null((await _client.GetAsync(_opts, plain.Id, ct))!.Ild);
+    }
+
+    [Fact]
+    public async Task A_compare_and_set_on_the_Ild_block_writes_when_it_matches_and_throws_a_typed_conflict_when_it_does_not()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        RemoteIldBlock Block(RemoteWorkItemPermissionState s) => new()
+        {
+            Version = 1,
+            Permissions = new RemoteWorkItemPermissions
+            {
+                OpenPr = s, Merge = s, PrComments = s, IssueComments = s, CreateWorkItems = s,
+            },
+        };
+        var item = await _client.CreateAsync(_opts, new RemoteCreateWorkItemRequest { Title = "cas" }, TestActors.Human, ct);
+
+        var first = await _client.UpdateAsync(_opts, item.Id, new RemoteUpdateWorkItemRequest { Ild = Block(RemoteWorkItemPermissionState.Ask), ExpectNoIld = true }, TestActors.Human, ct);
+        Assert.Equal(RemoteWorkItemPermissionState.Ask, first!.Ild!.Permissions!.Merge);
+
+        var lost = await Assert.ThrowsAsync<WorkItemIldConflictException>(() => _client.UpdateAsync(_opts, item.Id,
+            new RemoteUpdateWorkItemRequest { Ild = Block(RemoteWorkItemPermissionState.Allow), ExpectNoIld = true }, TestActors.Human, ct));
+        Assert.Equal(item.Id, lost.WorkItemId);
+        Assert.Equal(RemoteWorkItemPermissionState.Ask, (await _client.GetAsync(_opts, item.Id, ct))!.Ild!.Permissions!.Merge);
+
+        var second = await _client.UpdateAsync(_opts, item.Id, new RemoteUpdateWorkItemRequest
+        {
+            Ild = Block(RemoteWorkItemPermissionState.Allow),
+            ExpectedIld = Block(RemoteWorkItemPermissionState.Ask),
+        }, TestActors.Human, ct);
+        Assert.Equal(RemoteWorkItemPermissionState.Allow, second!.Ild!.Permissions!.Merge);
     }
 }

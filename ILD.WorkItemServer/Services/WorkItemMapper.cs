@@ -62,8 +62,7 @@ internal static class WorkItemMapper
         => w.TagsJson = SerializeTags(tags);
 
     /// <summary>
-    /// The serialized column value, for an edit proposal: it holds proposed tags
-    /// in the column's own form and approving writes them straight to the row.
+    /// The serialized column value for a tag list.
     /// </summary>
     public static string SerializeTags(IReadOnlyList<string> tags)
         => JsonSerializer.Serialize(tags, JsonOpts);
@@ -73,10 +72,7 @@ internal static class WorkItemMapper
 
     /// <summary>
     /// A list of work item ids in the form <see cref="WorkItem.DependenciesJson"/>
-    /// stores. Used for the item's own dependency list, and separately for each
-    /// edit proposal column that holds ids (the additions, the removals and the
-    /// snapshot set), so an approve can compare against and write the item's
-    /// column directly.
+    /// stores.
     /// </summary>
     public static string SerializeDependencies(IReadOnlyList<string> deps)
         => JsonSerializer.Serialize(deps, JsonOpts);
@@ -91,6 +87,88 @@ internal static class WorkItemMapper
     /// </summary>
     public static string SerializePullRequests(IReadOnlyList<WorkItemPullRequest> prs)
         => JsonSerializer.Serialize(prs, JsonOpts);
+
+    /// <summary>
+    /// The item's Ild block, or null when it has none. A value that cannot be read is corrupt data and throws:
+    /// reading it as null would report "no permissions yet", the state in which ILD writes the repository defaults
+    /// over whatever the item had. The column is only written from a validated block.
+    /// </summary>
+    public static IldBlockDto? ReadIld(WorkItem w)
+    {
+        if (string.IsNullOrEmpty(w.IldJson)) return null;
+        return ReadingDefaults(JsonSerializer.Deserialize<IldBlockDto>(w.IldJson, JsonOpts));
+    }
+
+    /// <summary>The block with its missing permissions filled with their defaults and the retired "edit" key dropped; the same block it is given.</summary>
+    public static IldBlockDto? ReadingDefaults(IldBlockDto? ild)
+    {
+        if (ild?.Permissions is { } p)
+        {
+            // A block written before a permission existed lacks it (or holds it as null): it reads as that
+            // permission's default. The retired "edit" key (ADR-0051) is dropped, never answered or written back.
+            p.OpenPr ??= WorkItemPermissionState.Allow;
+            p.Merge ??= WorkItemPermissionState.Ask;
+            p.PrComments ??= WorkItemPermissionState.Allow;
+            p.IssueComments ??= WorkItemPermissionState.Ask;
+            p.CreateWorkItems ??= WorkItemPermissionState.Allow;
+            p.Extra?.Remove("edit");
+            if (p.Extra is { Count: 0 }) p.Extra = null;
+        }
+        return ild;
+    }
+
+    /// <summary>Whether two blocks mean the same: the version, the five permissions after defaults and the extra members, whatever their text.</summary>
+    public static bool SameIld(IldBlockDto? a, IldBlockDto? b)
+    {
+        if (a == null || b == null) return a == null && b == null;
+        return a.Version == b.Version
+            && SamePermissions(a.Permissions, b.Permissions)
+            && SameMembers(a.Extra, b.Extra);
+    }
+
+    private static bool SamePermissions(WorkItemPermissionsDto? a, WorkItemPermissionsDto? b)
+    {
+        if (a == null || b == null) return a == null && b == null;
+        return a.OpenPr == b.OpenPr && a.Merge == b.Merge && a.PrComments == b.PrComments
+            && a.IssueComments == b.IssueComments && a.CreateWorkItems == b.CreateWorkItems
+            && SameMembers(a.Extra, b.Extra);
+    }
+
+    private static bool SameMembers(Dictionary<string, JsonElement>? a, Dictionary<string, JsonElement>? b)
+    {
+        a ??= new(); b ??= new();
+        return a.Count == b.Count
+            && a.All(kv => b.TryGetValue(kv.Key, out var other) && JsonElement.DeepEquals(kv.Value, other));
+    }
+
+    /// <summary>The column value for a block, always in the form the typed DTO serializes to.</summary>
+    public static string? SerializeIld(IldBlockDto? ild)
+        => ild == null ? null : JsonSerializer.Serialize(ild, JsonOpts);
+
+    public static void WriteIld(WorkItem w, IldBlockDto? ild) => w.IldJson = SerializeIld(ild);
+
+    /// <summary>
+    /// Why a block cannot be stored, or null: its version is at least 1, and its permissions, when present, give
+    /// all five values (ADR-0049).
+    /// </summary>
+    public static string? ValidateIld(IldBlockDto? ild)
+    {
+        if (ild == null) return null;
+        if (ild.Version < 1) return "The Ild block's version must be at least 1.";
+        if (ild.Permissions is { } p
+            && (p.OpenPr == null || p.Merge == null || p.PrComments == null || p.IssueComments == null || p.CreateWorkItems == null))
+            return "Permissions must give all of openPr, merge, prComments, issueComments and createWorkItems as \"ask\" or \"allow\".";
+        return null;
+    }
+
+    /// <summary>Why <paramref name="next"/> cannot take the place of the stored block, or null: it keeps the permissions the stored one has, and its version is not lower (ADR-0049).</summary>
+    public static string? ValidateIldReplacement(IldBlockDto? stored, IldBlockDto next)
+    {
+        if (stored == null) return null;
+        if (next.Version < stored.Version) return $"The Ild block's version cannot go down from {stored.Version} to {next.Version}.";
+        if (stored.Permissions != null && next.Permissions == null) return "The Ild block cannot drop its permissions.";
+        return null;
+    }
 
     public static WorkItemDto ToDto(WorkItem w) => new()
     {
@@ -116,6 +194,7 @@ internal static class WorkItemMapper
         BaseBranchOverride = w.BaseBranchOverride,
         UseExistingBranch = w.UseExistingBranch,
         LinkedIssueUrl = w.LinkedIssueUrl,
+        Ild = ReadIld(w),
     };
 
     /// <summary>

@@ -106,8 +106,11 @@ public abstract record NodeOutcome
     /// engine parks the run in <c>WaitingHuman</c> and the work item in
     /// <c>HumanFeedback</c>. When the signal arrives the engine re-enters
     /// the node and the node consumes <c>Run.ExternalActionResult</c>.
+    /// <paramref name="Actions"/>, when set, is the comma-separated list of answers on
+    /// offer in place of the node's outgoing edges (the ask to open a pull request
+    /// takes only a yes or a no).
     /// </summary>
-    public sealed record WaitingAction(string Reason, string? Output = null) : NodeOutcome;
+    public sealed record WaitingAction(string Reason, string? Output = null, string? Actions = null) : NodeOutcome;
 
     /// <summary>
     /// Node could not proceed because an internal resource (e.g. AI provider

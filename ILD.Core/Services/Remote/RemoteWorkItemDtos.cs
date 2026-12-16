@@ -1,3 +1,5 @@
+using System.Net;
+using System.Text.Json;
 using System.Text.Json.Serialization;
 
 namespace ILD.Core.Services.Remote;
@@ -30,6 +32,85 @@ public enum RemoteAiProviderOverrideMode
     None = 0,
     OverrideDefault = 1,
     OverrideAll = 2,
+}
+
+/// <summary>Mirrors the server's WorkItemPermissionState; serialized as <c>"ask"</c> or <c>"allow"</c>.</summary>
+[JsonConverter(typeof(RemoteWorkItemPermissionStateConverter))]
+public enum RemoteWorkItemPermissionState
+{
+    Ask = 0,
+    Allow = 1,
+}
+
+public sealed class RemoteWorkItemPermissionStateConverter : JsonStringEnumConverter<RemoteWorkItemPermissionState>
+{
+    public RemoteWorkItemPermissionStateConverter() : base(JsonNamingPolicy.CamelCase, allowIntegerValues: false) { }
+}
+
+/// <summary>Reads a permission written as null (a block stored before the permission existed) as the permission's default.</summary>
+public abstract class RemoteNullAsDefaultPermissionConverter(RemoteWorkItemPermissionState fallback) : JsonConverter<RemoteWorkItemPermissionState>
+{
+    public override bool HandleNull => true;
+
+    public override RemoteWorkItemPermissionState Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+    {
+        if (reader.TokenType == JsonTokenType.Null) return fallback;
+        if (reader.TokenType == JsonTokenType.String
+            && Enum.TryParse<RemoteWorkItemPermissionState>(reader.GetString(), ignoreCase: true, out var state)
+            && Enum.IsDefined(state))
+            return state;
+        throw new JsonException("A permission must be \"ask\" or \"allow\".");
+    }
+
+    public override void Write(Utf8JsonWriter writer, RemoteWorkItemPermissionState value, JsonSerializerOptions options)
+        => writer.WriteStringValue(value == RemoteWorkItemPermissionState.Allow ? "allow" : "ask");
+}
+
+public sealed class RemoteNullAsAllowConverter() : RemoteNullAsDefaultPermissionConverter(RemoteWorkItemPermissionState.Allow);
+
+public sealed class RemoteNullAsAskConverter() : RemoteNullAsDefaultPermissionConverter(RemoteWorkItemPermissionState.Ask);
+
+/// <summary>Mirrors the server's IldBlockDto; keys this version does not know are kept in <see cref="Extra"/> and sent back.</summary>
+public sealed class RemoteIldBlock
+{
+    /// <summary>The version this ILD writes: 2 added createWorkItems and dropped edit from the permissions (ADR-0051).</summary>
+    public const int CurrentVersion = 2;
+
+    public int Version { get; set; }
+
+    /// <summary>Null when the block carries no permissions yet.</summary>
+    public RemoteWorkItemPermissions? Permissions { get; set; }
+
+    [JsonExtensionData]
+    public Dictionary<string, JsonElement>? Extra { get; set; }
+}
+
+/// <summary>The five work item permissions (ADR-0047); a block holds all of them or none.</summary>
+public sealed class RemoteWorkItemPermissions
+{
+    [JsonConverter(typeof(RemoteNullAsAllowConverter))]
+    public RemoteWorkItemPermissionState OpenPr { get; set; }
+    [JsonConverter(typeof(RemoteNullAsAskConverter))]
+    public RemoteWorkItemPermissionState Merge { get; set; }
+    [JsonConverter(typeof(RemoteNullAsAllowConverter))]
+    public RemoteWorkItemPermissionState PrComments { get; set; }
+    [JsonConverter(typeof(RemoteNullAsAskConverter))]
+    public RemoteWorkItemPermissionState IssueComments { get; set; }
+    [JsonConverter(typeof(RemoteNullAsAllowConverter))]
+    public RemoteWorkItemPermissionState CreateWorkItems { get; set; } = RemoteWorkItemPermissionState.Allow;
+
+    /// <summary>What an item with no permission block reads as (ADR-0047): the one table every reader of a missing block uses.</summary>
+    public static RemoteWorkItemPermissions ReadAsDefaults() => new()
+    {
+        OpenPr = RemoteWorkItemPermissionState.Allow,
+        Merge = RemoteWorkItemPermissionState.Ask,
+        PrComments = RemoteWorkItemPermissionState.Allow,
+        IssueComments = RemoteWorkItemPermissionState.Ask,
+        CreateWorkItems = RemoteWorkItemPermissionState.Allow,
+    };
+
+    [JsonExtensionData]
+    public Dictionary<string, JsonElement>? Extra { get; set; }
 }
 
 /// <summary>
@@ -119,8 +200,9 @@ public sealed class RemoteWorkItem
     /// <summary>The issue this work item is linked to, on the provider of its repository, or null (ADR-0046).</summary>
     public string? LinkedIssueUrl { get; set; }
 
-    /// <summary>How many edit proposals on this item still wait for a human. Zero on a poll.</summary>
-    public int PendingEditProposalCount { get; set; }
+    /// <summary>The item's Ild block (ADR-0049); null when it has none, so no permissions yet.</summary>
+    public RemoteIldBlock? Ild { get; set; }
+
 }
 
 public sealed class RemoteCreateWorkItemRequest
@@ -147,6 +229,16 @@ public sealed class RemoteCreateWorkItemRequest
 
     /// <summary>The issue the new item is linked to, already validated against its repository's provider; blank/null = none.</summary>
     public string? LinkedIssueUrl { get; set; }
+
+    /// <summary>The new item's Ild block; null leaves it without one.</summary>
+    public RemoteIldBlock? Ild { get; set; }
+
+    /// <summary>
+    /// Sent as the <c>Idempotency-Key</c> header, not in the body: a create with a key the server has seen answers the item
+    /// that create made instead of making another. Null makes a new item every time.
+    /// </summary>
+    [JsonIgnore]
+    public string? IdempotencyKey { get; set; }
 }
 
 public sealed class RemoteUpdateWorkItemRequest
@@ -175,6 +267,33 @@ public sealed class RemoteUpdateWorkItemRequest
 
     /// <summary>Replaces the linked issue, already validated; null leaves it untouched, blank removes it.</summary>
     public string? LinkedIssueUrl { get; set; }
+
+    /// <summary>Replaces the item's whole Ild block; null leaves it untouched.</summary>
+    public RemoteIldBlock? Ild { get; set; }
+
+    /// <summary>
+    /// Compare-and-set: the update is made only if the item's stored block is this one. When it is not, the client
+    /// throws <see cref="WorkItemIldConflictException"/> and nothing changed. Null makes the update unconditional.
+    /// </summary>
+    public RemoteIldBlock? ExpectedIld { get; set; }
+
+    /// <summary>Compare-and-set expecting the item to have no block yet. Not with <see cref="ExpectedIld"/>.</summary>
+    public bool ExpectNoIld { get; set; }
+
+    /// <summary>
+    /// Compare-and-set on the item's fields: the update, with the dependency changes below, is made only if the item still holds
+    /// these. When it does not, the client throws <see cref="WorkItemEditConflictException"/> and nothing changed.
+    /// </summary>
+    public RemoteExpectedWorkItem? Expected { get; set; }
+
+    /// <summary>Why the item changes, kept as the reason of its history entries.</summary>
+    public string? Reason { get; set; }
+
+    /// <summary>Work items to add to the item's dependencies; ones it has already are left.</summary>
+    public IReadOnlyList<string>? AddDependencies { get; set; }
+
+    /// <summary>Work items to remove from the item's dependencies; ones it does not have are left.</summary>
+    public IReadOnlyList<string>? RemoveDependencies { get; set; }
 
     /// <summary>Replaces the repository the item's next run works in; null leaves it untouched.</summary>
     public Guid? RepositoryId { get; set; }
@@ -233,6 +352,9 @@ public sealed class RemoteReorderWorkItemResponse
     public string? Reason { get; set; }
 }
 
+/// <summary>The title and repository of a work item, as the WorkItem server gives them without the rest of the item.</summary>
+public sealed record RemoteWorkItemBrief(string Id, string Title, Guid? RepositoryId);
+
 public sealed class RemotePollResponse
 {
     public IReadOnlyList<RemoteWorkItem> ActiveItems { get; set; } = Array.Empty<RemoteWorkItem>();
@@ -274,171 +396,92 @@ public sealed class RemoteWorkItemHistoryEntry
     public string? Reason { get; set; }
 }
 
-/// <summary>Mirrors the WorkItem server's WorkItemEditProposalStatus.</summary>
-public enum RemoteEditProposalStatus
-{
-    Pending = 0,
-    Approved = 1,
-    Rejected = 2,
-    Stale = 3,
-}
-
 /// <summary>
-/// The five editable fields of a work item, and its dependencies. On a
-/// proposal's <see cref="RemoteWorkItemEditProposal.Proposed"/> side null means
-/// "not proposed", a blank branch override means "clear it", and the
-/// dependencies are the ones to add and to remove; on its
-/// <see cref="RemoteWorkItemEditProposal.Snapshot"/> side they are the item's
-/// values when the proposal was made, the dependency set only when the
-/// proposal changes it.
+/// What an edit expects the item to still hold (the WorkItem server's ExpectedWorkItemDto): its five fields and link, and its
+/// dependency set when the edit changes it. Compared as the item shows them; the dependency set as a set.
 /// </summary>
-public sealed class RemoteEditProposalFields
+public sealed class RemoteExpectedWorkItem
 {
     public string? Title { get; set; }
     public string? Description { get; set; }
-    public IReadOnlyList<string>? Tags { get; set; }
+    public IReadOnlyList<string> Tags { get; set; } = Array.Empty<string>();
     public string? BranchNameOverride { get; set; }
     public string? BaseBranchOverride { get; set; }
-
-    /// <summary>Proposed side: null = not proposed, blank = remove the link.</summary>
+    public bool UseExistingBranch { get; set; }
     public string? LinkedIssueUrl { get; set; }
 
-    /// <summary>Proposed side: null = not proposed.</summary>
-    public bool? UseExistingBranch { get; set; }
-
-    /// <summary>Proposed side only.</summary>
-    public IReadOnlyList<RemoteEditProposalDependency>? AddDependencies { get; set; }
-
-    /// <summary>Proposed side only.</summary>
-    public IReadOnlyList<RemoteEditProposalDependency>? RemoveDependencies { get; set; }
-
-    /// <summary>Snapshot side only.</summary>
+    /// <summary>Null leaves the dependency set out of the comparison.</summary>
     public IReadOnlyList<string>? Dependencies { get; set; }
 }
 
-/// <summary>A work item a proposal names as a dependency. Title is null once that item no longer exists.</summary>
-public sealed class RemoteEditProposalDependency
-{
-    public string Id { get; set; } = string.Empty;
-    public string? Title { get; set; }
-}
-
-/// <summary>
-/// A Work Item Edit Proposal: an agent's suggested edit to a work item, held on
-/// the WorkItem server and applied only when a human approves it.
-/// </summary>
-public sealed class RemoteWorkItemEditProposal
+/// <summary>One edit request the WorkItem server held as a proposal, handed over to be a request on Ild (HTTP <c>/handover/edit-requests</c>).</summary>
+public sealed class RemoteEditRequestHandover
 {
     public Guid Id { get; set; }
+
+    /// <summary>The work item's public id.</summary>
     public string WorkItemId { get; set; } = string.Empty;
-    public RemoteEditProposalStatus Status { get; set; }
-    public RemoteEditProposalFields Proposed { get; set; } = new();
-    public RemoteEditProposalFields Snapshot { get; set; } = new();
-    public string? Rationale { get; set; }
-    public Guid? CreatedByLoopRunId { get; set; }
-    public Guid? CreatedByChatSessionId { get; set; }
-    public Guid? CreatedByExternalGrantId { get; set; }
 
-    /// <summary>The loop run's step that was running when it was proposed; places its card in the Action tab.</summary>
-    public Guid? CreatedByRunNodeId { get; set; }
+    /// <summary>One of <see cref="ILD.Data.Entities.RequestStates"/>.</summary>
+    public string State { get; set; } = string.Empty;
 
-    /// <summary>The sequence of the chat reply its card follows.</summary>
+    public JsonElement Payload { get; set; }
+    public JsonElement Snapshot { get; set; }
+    public string RequesterKind { get; set; } = string.Empty;
+    public Guid RequesterId { get; set; }
+    public Guid? RunNodeId { get; set; }
     public int? ChatReplySequence { get; set; }
-
-    public string? RejectionReason { get; set; }
+    public string? Reason { get; set; }
     public DateTime CreatedAt { get; set; }
     public DateTime? DecidedAt { get; set; }
-
-    /// <summary>
-    /// The work item whose loop run made it, filled in by ILD from the run; the
-    /// WorkItem server never sends it. Null for a chat's proposal and when the
-    /// run no longer exists.
-    /// </summary>
-    public string? RequestedByWorkItemId { get; set; }
+    public DateTime? DecisionDeliveredAt { get; set; }
 }
 
-public sealed class RemoteCreateEditProposalRequest
+/// <summary>An update expected other values than the item holds (HTTP 409); nothing was written.</summary>
+public sealed class WorkItemEditConflictException(string workItemId)
+    : Exception($"Work item {workItemId} no longer holds the values the edit expected.")
 {
-    public string? Title { get; set; }
-    public string? Description { get; set; }
-    public IReadOnlyList<string>? Tags { get; set; }
-    public string? BranchNameOverride { get; set; }
-    public string? BaseBranchOverride { get; set; }
-    public bool? UseExistingBranch { get; set; }
+    public string WorkItemId { get; } = workItemId;
+}
 
-    /// <summary>The issue address the proposal sets, already validated; blank removes the link, null leaves it out.</summary>
-    public string? LinkedIssueUrl { get; set; }
+/// <summary>An update expected a different Ild block than the item holds (HTTP 409); nothing was written.</summary>
+public sealed class WorkItemIldConflictException(string workItemId)
+    : Exception($"Work item {workItemId} no longer has the Ild block the update expected.")
+{
+    public string WorkItemId { get; } = workItemId;
+}
 
-    public IReadOnlyList<string>? AddDependencies { get; set; }
-    public IReadOnlyList<string>? RemoveDependencies { get; set; }
-    public string? Rationale { get; set; }
-    public Guid? CreatedByLoopRunId { get; set; }
-    public Guid? CreatedByChatSessionId { get; set; }
-    public Guid? CreatedByExternalGrantId { get; set; }
-    public Guid? CreatedByRunNodeId { get; set; }
-    public int? ChatReplySequence { get; set; }
+/// <summary>The block to give one item that has none, in a batch sent to <see cref="IWorkItemServerClient.WriteIldDefaultsAsync"/>.</summary>
+public sealed record RemoteIldDefault(string Id, RemoteIldBlock Ild);
+
+public sealed class RemoteIldDefaultsResponse
+{
+    public int Written { get; set; }
+}
+
+/// <summary>A create failed before it reached the WorkItem server, so no work item was made.</summary>
+public sealed class WorkItemCreateNotSentException(HttpRequestException inner)
+    : HttpRequestException(inner.HttpRequestError, inner.Message, inner, inner.StatusCode);
+
+/// <summary>
+/// The WorkItem server answered a create with a refusal (a 4xx other than a timeout or a rate limit, such as 400 or 401):
+/// it was answered, so this create made nothing. Not an <see cref="HttpRequestException"/>, so it is not taken for an outage.
+/// </summary>
+public sealed class WorkItemCreateRefusedException(HttpRequestException inner) : Exception(inner.Message, inner)
+{
+    public HttpStatusCode? StatusCode { get; } = inner.StatusCode;
+
+    public static bool IsRefusal(HttpRequestException ex)
+        => ex.StatusCode is { } code && (int)code is >= 400 and < 500
+            && code is not (HttpStatusCode.RequestTimeout or HttpStatusCode.TooManyRequests);
 }
 
 /// <summary>
-/// What the WorkItem server made of a proposal. A refusal is not an outage: it
-/// carries the server's reason back to the agent that proposed.
+/// A keyed create that may have reached the WorkItem server but got no answer, so the work item may exist. Carries the issue
+/// address the create sent, as the provider names it, so a retry of the same key sends the same one without checking it again.
 /// </summary>
-public enum EditProposalCreateOutcome
+public sealed class WorkItemCreateUnansweredException(string? issueLink, Exception inner)
+    : HttpRequestException(inner.Message, inner, (inner as HttpRequestException)?.StatusCode)
 {
-    Created = 0,
-    NotFound = 1,
-
-    /// <summary>The proposal broke a rule; <c>Error</c> says which.</summary>
-    Invalid = 2,
-
-    /// <summary>The item already has as many pending proposals as it may.</summary>
-    TooManyPending = 3,
-}
-
-public sealed record EditProposalCreateResult(
-    EditProposalCreateOutcome Outcome,
-    string? Error,
-    RemoteWorkItemEditProposal? Proposal);
-
-/// <summary>Mirrors the WorkItem server's outcome of an approve or reject.</summary>
-public enum EditProposalDecisionOutcome
-{
-    Applied = 0,
-    Rejected = 1,
-
-    /// <summary>The item changed after the proposal was made; nothing was applied and the proposal is Stale.</summary>
-    Stale = 2,
-
-    /// <summary>The proposal had already been decided.</summary>
-    NotPending = 3,
-
-    /// <summary>No such proposal on that work item.</summary>
-    NotFound = 4,
-
-    /// <summary>
-    /// ILD's own refusal, never sent by the WorkItem server: applying the
-    /// proposal's dependency additions would close a cycle or name an item that
-    /// no longer exists, so nothing was sent and the proposal stays Pending.
-    /// </summary>
-    Refused = 5,
-}
-
-/// <param name="Proposal">The proposal as it now stands; null only for <see cref="EditProposalDecisionOutcome.NotFound"/>.</param>
-/// <param name="WorkItem">The updated item, for <see cref="EditProposalDecisionOutcome.Applied"/> only.</param>
-public sealed record EditProposalDecisionResult(
-    EditProposalDecisionOutcome Outcome,
-    RemoteWorkItemEditProposal? Proposal,
-    RemoteWorkItem? WorkItem);
-
-public sealed class RemoteEditProposalQuery
-{
-    public RemoteEditProposalStatus? Status { get; set; }
-    public Guid? CreatedByChatSessionId { get; set; }
-    public Guid? CreatedByExternalGrantId { get; set; }
-
-    /// <summary>Only decided proposals whose decision the proposing chat has not been told.</summary>
-    public bool UndeliveredOnly { get; set; }
-
-    /// <summary>Only proposals made by one of these loop runs; null does not filter, and an empty list matches nothing.</summary>
-    public IReadOnlyList<Guid>? CreatedByLoopRunIds { get; set; }
+    public string? IssueLink { get; } = issueLink;
 }

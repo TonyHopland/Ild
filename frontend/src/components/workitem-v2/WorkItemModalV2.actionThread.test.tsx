@@ -14,9 +14,12 @@ import {
   NodeType,
   TurnVariableChange,
   RemotePrSnapshot,
+  type Repository,
 } from "../../types";
 import * as signalRHook from "../../hooks/useSignalR";
 import * as authServices from "../../services/auth";
+import { requestService } from "../../services/requests";
+import { makeRequest, requestOfEdit } from "../../test-support.requests";
 import { stageParkedNode, parkedRun } from "../../test-support.parkedNode";
 import { WorkItemHubProvider } from "../../hooks/useWorkItemHub";
 import {
@@ -349,7 +352,7 @@ describe("the Action tab thread", () => {
       }),
     );
 
-    const card = row(await within(panel).findByText("Needs you"));
+    const card = row(await within(panel).findByText("Waiting for you"));
     expect(card.classList.contains("wiv2-bubble-row-human")).toBe(true);
     const rows = [...panel.querySelectorAll(".wiv2-bubble-row")];
     expect(rows[rows.length - 1]).toBe(card);
@@ -537,22 +540,32 @@ describe("the run the thread shows", () => {
     },
   );
 
-  test("cards a different run asked for close the thread, after the shown run's own", async () => {
+  test("cards a different run asked for sit where they were asked, by time, not after the shown run's own", async () => {
     const run = makeRun({ id: "run-B", status: LoopRunStatus.Failed });
-    mockServices(run, [], [msg(4, "run-B", "ai", "B's turn", { runNodeId: "exec-B1" })]);
-    const card = (title: string, runId: string, runNodeId: string) =>
+    mockServices(
+      run,
+      [],
+      [
+        msg(4, "run-B", "ai", "B's turn", { runNodeId: "exec-B1" }),
+        msg(5, "run-B", "ai", "B's later turn", { runNodeId: "exec-B2" }),
+      ],
+    );
+    const card = (title: string, runId: string, runNodeId: string, createdAt: string) =>
       makeEditProposal({
         id: `p-${title}`,
         proposed: { title },
         createdByLoopRunId: runId,
         createdByRunNodeId: runNodeId,
-        createdAt: "2026-09-24T10:00:00Z",
+        createdAt,
       });
-    vi.spyOn(authServices.workItemService, "listEditProposals").mockResolvedValue([]);
-    vi.spyOn(authServices.workItemService, "listRequestedEditProposals").mockResolvedValue([
-      card("From run A", "run-A", "exec-A1"),
-      card("From run B", "run-B", "exec-B1"),
-    ]);
+    vi.spyOn(requestService, "list").mockImplementation(async (filter) =>
+      filter.requestedByWorkItemId
+        ? [
+            card("From run A", "run-A", "exec-A1", "2026-09-24T09:04:30Z"),
+            card("From run B", "run-B", "exec-B1", "2026-09-24T10:00:00Z"),
+          ].map(requestOfEdit)
+        : [],
+    );
     const panel = await openActionTab(
       makeWorkItem({
         status: WorkItemStatus.HumanFeedback,
@@ -566,14 +579,48 @@ describe("the run the thread shows", () => {
 
     const order = [
       within(panel).getByText("B's turn"),
-      within(panel).getByText("From run B"),
-      within(panel).getByRole("button", { name: /PR details/ }),
       within(panel).getByText("From run A"),
+      within(panel).getByText("From run B"),
+      within(panel).getByText("B's later turn"),
+      within(panel).getByRole("button", { name: /PR details/ }),
     ];
     for (let i = 1; i < order.length; i++)
       expect(
         order[i - 1].compareDocumentPosition(order[i]) & Node.DOCUMENT_POSITION_FOLLOWING,
       ).toBeTruthy();
+  });
+
+  test("a Control a run request from a chat sits above the turns that came after it, not at the bottom", async () => {
+    const run = makeRun({ id: "run-B", status: LoopRunStatus.Failed });
+    mockServices(
+      run,
+      [],
+      [msg(4, "run-B", "ai", "Early turn"), msg(6, "run-B", "ai", "Latest turn")],
+    );
+    const control = makeRequest({
+      id: "control-1",
+      kind: "controlRun",
+      payload: { action: "pause" },
+      createdAt: "2026-09-24T09:05:00Z",
+      requester: { ...makeRequest().requester, kind: "chat", id: "s1", runNodeId: null },
+    });
+    vi.spyOn(requestService, "list").mockImplementation(async (filter) =>
+      filter.requestedByWorkItemId ? [control] : [],
+    );
+    const panel = await openActionTab(
+      makeWorkItem({
+        status: WorkItemStatus.HumanFeedback,
+        currentLoopRunId: "run-B",
+        latestLoopRunId: "run-B",
+      }),
+    );
+    await waitFor(() => expect(within(panel).getByText("Pause the run")).toBeTruthy());
+
+    const card = within(panel).getByText("Pause the run");
+    const follows = (a: Element, b: Element) =>
+      a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING;
+    expect(follows(within(panel).getByText("Early turn"), card)).toBeTruthy();
+    expect(follows(card, within(panel).getByText("Latest turn"))).toBeTruthy();
   });
 });
 
@@ -952,7 +999,7 @@ describe("PR details", () => {
     expect(within(panel).getByRole("button", { name: /PR details/ })).toBeTruthy();
   });
 
-  test("says ILD could not merge an AutoMerge pull request, and asks for a manual merge, while the panel is shut", async () => {
+  test("says ILD could not merge the pull request, with a Merge button beside it, while the panel is shut", async () => {
     mockServices(
       makeRun({
         prSnapshot: snapshot(),
@@ -961,16 +1008,148 @@ describe("PR details", () => {
         prAutoMergeError: "At least 1 approving review is required",
       }),
     );
-    const panel = await openActionTab(makeWorkItem({ prUrl: "https://git.example/pr/1" }));
+    const panel = await openActionTab(
+      makeWorkItem({
+        prUrl: "https://git.example/pr/1",
+        permissions: {
+          openPr: "allow",
+          merge: "allow",
+          prComments: "allow",
+          issueComments: "ask",
+          createWorkItems: "ask",
+        },
+      }),
+    );
 
     expect(
       within(panel)
         .getByRole("button", { name: /PR details/ })
         .getAttribute("aria-expanded"),
     ).toBe("false");
-    expect(panel.textContent).toContain(
-      "AutoMerge: ILD could not merge this PR (At least 1 approving review is required). Please merge it manually.",
+    const failure = within(panel).getByRole("alert");
+    expect(failure.textContent).toContain(
+      "Merge was Allow, but ILD could not merge: At least 1 approving review is required",
     );
+    expect(within(failure).getByRole("button", { name: "Merge" })).toBeTruthy();
+    expect(
+      within(failure)
+        .getAllByRole("button")
+        .map((b) => b.textContent),
+    ).toEqual(["Merge"]);
+  });
+
+  test.each([
+    [null, "ILD is cancelling it."],
+    [
+      "ILD could not cancel the provider's auto-merge, which an earlier version turned on.",
+      "ILD could not cancel it: please cancel it at the provider.",
+    ],
+  ])(
+    "on Ask, warns that an earlier version's auto-merge may still merge (error %s)",
+    async (error, says) => {
+      mockServices(
+        makeRun({
+          prSnapshot: snapshot(),
+          prQueuedWrites: [],
+          prAutoMerge: "Native",
+          prAutoMergeError: error,
+        }),
+      );
+      const panel = await openActionTab(
+        makeWorkItem({
+          prUrl: "https://git.example/pr/1",
+          permissions: {
+            openPr: "allow",
+            merge: "ask",
+            prComments: "allow",
+            issueComments: "ask",
+            createWorkItems: "ask",
+          },
+        }),
+      );
+
+      const alert = within(panel).getByRole("alert").textContent;
+      expect(alert).toContain("so the provider may merge it whatever Merge is set to.");
+      expect(alert).toContain(says);
+    },
+  );
+
+  test("on Allow, says why ILD has not merged a pull request it may not merge yet", async () => {
+    mockServices(
+      makeRun({
+        prSnapshot: snapshot(),
+        prQueuedWrites: [],
+        prMergeRefusal: "The pull request has no CI checks, so there is no green CI to merge on.",
+      }),
+    );
+    const panel = await openActionTab(
+      makeWorkItem({
+        prUrl: "https://git.example/pr/1",
+        permissions: {
+          openPr: "allow",
+          merge: "allow",
+          prComments: "allow",
+          issueComments: "ask",
+          createWorkItems: "ask",
+        },
+      }),
+    );
+
+    expect(panel.querySelector(".wiv2-pr-details-permissions")?.textContent).toContain(
+      "ILD has not merged it: The pull request has no CI checks, so there is no green CI to merge on.",
+    );
+    expect(within(panel).queryByRole("alert")).toBeNull();
+  });
+
+  test("after a failed merge, a new head is waited on rather than handed to a person", async () => {
+    mockServices(
+      makeRun({
+        prSnapshot: snapshot(),
+        prQueuedWrites: [],
+        prAutoMerge: "IldFailed",
+        prAutoMergeError: "At least 1 approving review is required",
+        prMergeOnNewHead: true,
+        prMergeRefusal: "CI has not passed yet.",
+      }),
+    );
+    const panel = await openActionTab(
+      makeWorkItem({
+        prUrl: "https://git.example/pr/1",
+        permissions: {
+          openPr: "allow",
+          merge: "allow",
+          prComments: "allow",
+          issueComments: "ask",
+          createWorkItems: "ask",
+        },
+      }),
+    );
+
+    expect(panel.querySelector(".wiv2-pr-details-permissions")?.textContent).toContain(
+      "ILD has not merged it: CI has not passed yet.",
+    );
+    expect(within(panel).queryByRole("alert")).toBeNull();
+  });
+
+  test("always shows the item's Open PR and Merge states beside the pull request details", async () => {
+    mockServices(makeRun({ prSnapshot: snapshot(), prQueuedWrites: [] }));
+    const panel = await openActionTab(
+      makeWorkItem({
+        prUrl: "https://git.example/pr/1",
+        permissions: {
+          openPr: "ask",
+          merge: "allow",
+          prComments: "allow",
+          issueComments: "ask",
+          createWorkItems: "ask",
+        },
+      }),
+    );
+
+    expect(panel.querySelector(".wiv2-pr-details-permissions")?.textContent).toBe(
+      "Open PR: Ask · Merge: Allow",
+    );
+    expect(within(panel).queryByRole("alert")).toBeNull();
   });
 
   test("asks for no manual merge when the pull request has since been merged", async () => {
@@ -1363,5 +1542,29 @@ describe("test runs in the thread", () => {
     await hub.emit("EventLogged", eventLogged("run-1", 10, "ChecksRequested"));
 
     await waitFor(() => expect(within(panel).getByLabelText("Test run")).toBeTruthy());
+  });
+
+  test("shows the repository's defaults beside the pull request while the item has no permissions of its own", async () => {
+    mockServices(makeRun({ prSnapshot: snapshot(), prQueuedWrites: [] }));
+    vi.spyOn(authServices.repositoryService, "getAll").mockResolvedValue([
+      {
+        id: "repo-1",
+        name: "alpha",
+        defaultWorkItemPermissions: {
+          openPr: "ask",
+          merge: "allow",
+          prComments: "allow",
+          issueComments: "ask",
+          createWorkItems: "ask",
+        },
+      } as unknown as Repository,
+    ]);
+    const panel = await openActionTab(
+      makeWorkItem({ prUrl: "https://git.example/pr/1", permissions: undefined }),
+    );
+
+    expect(panel.querySelector(".wiv2-pr-details-permissions")?.textContent).toBe(
+      "Open PR: Ask · Merge: Allow",
+    );
   });
 });

@@ -5,8 +5,11 @@ using ModelContextProtocol;
 namespace ILD.McpServer;
 
 /// <summary>Where the server calls the ILD API, with which token, and for which run or chat.</summary>
-public sealed record IldClientOptions(string ApiUrl, string ApiToken, string? LoopRunId, string? ChatSessionId = null, string? WorkItemId = null, bool ConcealApiUrl = false, bool ChatControlTools = false)
+public sealed record IldClientOptions(string ApiUrl, string ApiToken, string? LoopRunId, string? ChatSessionId = null, string? WorkItemId = null, bool ConcealApiUrl = false)
 {
+    /// <summary>The comma-separated tool groups a chat turn lists (<see cref="ExternalAgentTools.AllGroups"/>): the actor permissions and scope that are not off; empty when none.</summary>
+    public string ToolGroups { get; init; } = string.Empty;
+
     /// <summary>Names a JSON object holding the settings, for an agent CLI that cannot set a server's environment.</summary>
     public const string EnvFileVariable = "ILD_MCP_ENV_FILE";
 
@@ -33,13 +36,22 @@ public sealed record IldClientOptions(string ApiUrl, string ApiToken, string? Lo
     }
 
     private static IldClientOptions FromSettings(Func<string, string?> get)
-        => new(
+    {
+        var groups = string.IsNullOrEmpty(get("ILD_CHAT_SESSION_ID")) ? [] : GroupsOf(get("ILD_TOOL_GROUPS"));
+        return new(
             get("ILD_API_URL") ?? DefaultApiUrl,
             get("ILD_API_TOKEN") ?? "",
             get("ILD_LOOP_RUN_ID"),
             get("ILD_CHAT_SESSION_ID"),
-            get("ILD_WORK_ITEM_ID"),
-            ChatControlTools: get("ILD_CHAT_CONTROL_TOOLS") == "1" && !string.IsNullOrEmpty(get("ILD_CHAT_SESSION_ID")));
+            get("ILD_WORK_ITEM_ID"))
+        {
+            ToolGroups = string.Join(',', groups),
+        };
+    }
+
+    /// <summary>The comma-separated group names, of which only the known ones count.</summary>
+    private static HashSet<string> GroupsOf(string? value)
+        => [.. (value ?? string.Empty).Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Where(ExternalAgentTools.AllGroups.Contains)];
 
     private static Dictionary<string, string>? ReadSettingsFile(string path, out string problem)
     {

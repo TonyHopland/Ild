@@ -23,6 +23,9 @@ public static class AppSettingKeys
     public const int DefaultRunRetentionDays = 14;
 
     // WorkItem server connection settings (previously stored per RemoteProvider).
+    /// <summary>When the permissions arrived (ISO 8601, UTC), recorded once: only a work item created before it has its <c>AutoMerge</c> and <c>HIL</c> tags carried over (ADR-0047).</summary>
+    public const string WorkItemPermissionsCarryOverCutoff = "workItemPermissions.carryOverCutoff";
+
     public const string WorkItemServerUrl = "workItemServer.url";
     public const string WorkItemServerApiKey = "workItemServer.apiKey";
     public const string WorkItemServerPollIntervalSeconds = "workItemServer.pollIntervalSeconds";

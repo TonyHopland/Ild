@@ -21,7 +21,7 @@ public static class ChatWakeUpText
         text.Append(wakeUps.Count == 1
             ? "A work item you follow changed."
             : $"{wakeUps.Count} changes to work items you follow, oldest first.");
-        text.Append(" You may review and answer it with your tools, as your control level allows.");
+        text.Append(" You may review and answer it with your tools, as your permissions allow (get_permissions tells you); an answer that needs a person's approval becomes a request and says it is waiting.");
         foreach (var wakeUp in wakeUps.OrderBy(w => w.CreatedAt))
         {
             text.Append("\n\n");
@@ -34,7 +34,9 @@ public static class ChatWakeUpText
     {
         var change = Read(wakeUp);
         var run = change.RunId is { } runId ? $", run {runId}" : string.Empty;
-        text.Append($"Work item {wakeUp.WorkItemId}{run} ({wakeUp.CreatedAt:yyyy-MM-dd HH:mm:ss} UTC): ");
+        // A request about no work item (a global variable, a loop template) has none to name.
+        var subject = wakeUp.WorkItemId.Length == 0 ? "Request" : $"Work item {wakeUp.WorkItemId}";
+        text.Append($"{subject}{run} ({wakeUp.CreatedAt:yyyy-MM-dd HH:mm:ss} UTC): ");
         switch (change.Kind)
         {
             case WorkItemChangeKind.Parked when change.NodeLabel is not null:
@@ -60,6 +62,9 @@ public static class ChatWakeUpText
                 if (!string.IsNullOrWhiteSpace(change.FailedChecks))
                     text.Append("\nFailed checks:\n").Append(change.FailedChecks.Trim());
                 break;
+            case WorkItemChangeKind.RequestDecided:
+                text.Append(RequestDecidedSentence(change));
+                break;
             case WorkItemChangeKind.Deleted:
                 text.Append("the work item was deleted.");
                 break;
@@ -68,7 +73,7 @@ public static class ChatWakeUpText
                 break;
         }
 
-        if (!string.IsNullOrWhiteSpace(change.Reason) && change.Kind is not (WorkItemChangeKind.Completed or WorkItemChangeKind.Deleted))
+        if (!string.IsNullOrWhiteSpace(change.Reason) && change.Kind is not (WorkItemChangeKind.Completed or WorkItemChangeKind.Deleted or WorkItemChangeKind.RequestDecided))
             text.Append($"\nReason: {change.Reason.Trim()}");
         if (!string.IsNullOrWhiteSpace(change.Prompt))
         {
@@ -81,6 +86,18 @@ public static class ChatWakeUpText
             text.Append("\nOutputs you can answer with: ").Append(string.Join(", ", outputs));
         if (change.HaltReason == nameof(Data.Enums.HaltReason.MaxAiTraversals))
             text.Append("\nThis stop is the AI step limit: only the operator can continue it, so report it and wait.");
+    }
+
+    private static string RequestDecidedSentence(WorkItemChange change)
+    {
+        var request = $"your request {change.RequestId} ({change.RequestKind})";
+        var reason = string.IsNullOrWhiteSpace(change.Reason) ? null : change.Reason.Trim();
+        return change.RequestState switch
+        {
+            RequestStates.Approved => $"a person approved {request}." + (string.IsNullOrWhiteSpace(change.RequestOutcome) ? string.Empty : $" Result: {change.RequestOutcome.Trim()}"),
+            RequestStates.Rejected => $"a person rejected {request}. " + (reason is null ? "No reason was given." : $"Reason: {reason}"),
+            _ => $"{request} is stale and nothing was done." + (reason is null ? string.Empty : $" Why: {reason}") + " Ask again if it still matters.",
+        };
     }
 
     private static WorkItemChange Read(ChatWakeUp wakeUp)

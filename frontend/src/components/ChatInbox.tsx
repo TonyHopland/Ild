@@ -8,6 +8,7 @@ import {
   useState,
 } from "react";
 import { useSignalR } from "../hooks/useSignalR";
+import { useOptionalWorkItemHub } from "../hooks/useWorkItemHub";
 import { chatService } from "../services/auth";
 import type { ChatSessionSummary, ChatSettingsChangedPayload } from "../types";
 import type { RenameChat } from "./ChatRename";
@@ -104,6 +105,7 @@ export function ChatInboxProvider({ children }: { children: React.ReactNode }) {
   } = useChatClaims();
 
   const { connectionState, on, off, invoke } = useSignalR("/hubs/chat");
+  const workItemHub = useOptionalWorkItemHub();
 
   // History reads are ordered the same way as a chat's state reads: an answer
   // lands only if no newer read has landed first. On top of that, a read taken
@@ -187,6 +189,20 @@ export function ChatInboxProvider({ children }: { children: React.ReactNode }) {
       off("ChatSettingsChanged", onSettingsChanged);
     };
   }, [on, off, refreshHistory]);
+
+  // A request made or decided changes which chats need the user, which the history carries.
+  useEffect(() => {
+    if (!workItemHub) return;
+    const onRequestChanged = () => {
+      void refreshHistory().catch((err) => console.error(err));
+    };
+    workItemHub.on("RequestCreated", onRequestChanged);
+    workItemHub.on("RequestDecided", onRequestChanged);
+    return () => {
+      workItemHub.off("RequestCreated", onRequestChanged);
+      workItemHub.off("RequestDecided", onRequestChanged);
+    };
+  }, [workItemHub, refreshHistory]);
 
   // The newest sequence each chat has been marked read up to, or has a request
   // out for, so every message is reported once. A request that fails gives its

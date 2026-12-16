@@ -15,8 +15,8 @@ namespace ILD.Core.Services.Implementations.Adapters;
 /// </summary>
 public static class IldMcpServer
 {
-    /// <summary>Set to <c>1</c> for a chat turn whose chat is at control level 2 or 3: the MCP server then lists the control tools (ADR-0042).</summary>
-    public const string ChatControlToolsVariable = "ILD_CHAT_CONTROL_TOOLS";
+    /// <summary>Set for a chat turn: the comma-separated tool groups whose permission is not off (act, create, control, answer, variables, templates, follow) so the server lists only those tools (ADR-0050).</summary>
+    public const string ToolGroupsVariable = "ILD_TOOL_GROUPS";
 
     private const string DllName = "ild-mcp-server.dll";
     private const string ConfigDirectorySegment = "ild-mcp-config";
@@ -144,8 +144,8 @@ public static class IldMcpServer
         if (chatSessionId is { } chatId)
         {
             env["ILD_CHAT_SESSION_ID"] = chatId.ToString();
-            if (environment.Get(ChatControlToolsVariable) == "1")
-                env[ChatControlToolsVariable] = "1";
+            if (environment.Get(ToolGroupsVariable) is { Length: > 0 } groups)
+                env[ToolGroupsVariable] = groups;
         }
         else if (runContext != null)
         {

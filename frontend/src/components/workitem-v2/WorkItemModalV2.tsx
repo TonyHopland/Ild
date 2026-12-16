@@ -9,8 +9,8 @@ import { useWorkItemDetail } from "./useWorkItemDetail";
 import { PreviewPanel, MetaPanel, DescriptionPanel } from "./panels";
 import RunsPanel from "./RunsPanel";
 import ActionThread from "./ActionThread";
-import PendingEditProposals from "./PendingEditProposals";
 import EditPanel from "./EditPanel";
+import ItemPermissionsPanel from "./ItemPermissionsPanel";
 import FilesPanel, { workItemKey } from "./FilesPanel";
 import HistoryPanel from "./HistoryPanel";
 import Icon from "../Icon";
@@ -26,7 +26,7 @@ import {
 } from "../../utils/labels";
 import { repositoryName } from "../../utils/repositoryName";
 import { openAppLink, vscodeAttachUri } from "../../utils/vscodeAttachUri";
-import { repositoryHoldOf, startOfferOf } from "./offers";
+import { OPEN_PR_AWAITING_APPROVAL, repositoryHoldOf, startOfferOf } from "./offers";
 
 type TabId = "overview" | "action" | "runs" | "files" | "preview" | "container" | "history";
 
@@ -330,6 +330,7 @@ export default function WorkItemModalV2({
   // waiting on a human. The Action tab flags this with the same ● indicator the
   // Preview tab uses for a running preview.
   const actionRequired = awaitingHumanAction(workItem);
+  const pendingRequests = workItem.pendingRequestCount ?? 0;
 
   // Files and Preview read the run's worktree; without one they stay in the
   // strip, disabled with a reason, instead of opening onto an empty panel.
@@ -345,7 +346,7 @@ export default function WorkItemModalV2({
   // A tab's dot says what is going on there; screen readers hear it in words.
   const tabs: { id: TabId; label: string; dot?: string | false; disabledReason?: string }[] = [
     { id: "overview", label: "Overview" },
-    { id: "action", label: "Action", dot: actionRequired && "needs you" },
+    { id: "action", label: "Action", dot: (actionRequired || pendingRequests > 0) && "needs you" },
     { id: "runs", label: `Runs${detail.runs.length > 0 ? ` (${detail.runs.length})` : ""}` },
     { id: "files", label: "Files", disabledReason: hasWorktree ? undefined : noWorktree },
     {
@@ -367,7 +368,8 @@ export default function WorkItemModalV2({
     workItem.status === WorkItemStatus.HumanFeedback &&
     (currentRunFinished ||
       (workItem.humanFeedbackReason !== "Human Input Needed" &&
-        workItem.humanFeedbackReason !== "PR Awaiting Merge"));
+        workItem.humanFeedbackReason !== "PR Awaiting Merge" &&
+        workItem.humanFeedbackReason !== OPEN_PR_AWAITING_APPROVAL));
   // The footer's cleanup acts on the current run, so it waits for any other
   // action on that run, wherever in the dialog that was started.
   const currentRunBlocked = detail.runLock.pendingOf(workItem.currentLoopRunId) !== null;
@@ -407,10 +409,10 @@ export default function WorkItemModalV2({
           <div className="wiv2-overview-main">
             <span className="detail-label">Description</span>
             <DescriptionPanel workItem={workItem} />
-            <PendingEditProposals workItemId={workItem.id} />
           </div>
           <aside className="wiv2-overview-aside">
             <MetaPanel workItem={workItem} detail={detail} />
+            <ItemPermissionsPanel workItem={workItem} detail={detail} />
           </aside>
         </div>
       </section>

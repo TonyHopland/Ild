@@ -9,9 +9,61 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **A chat setting, off by default, lets a chat merge and comment on a work item whose own permission says Ask, without a request.**
 - **The Preview tab lets you pick which preview profile to start when a repository defines more than one.**
 - **A `storybook` preview profile that serves the frontend's components on their own, and a `storybook` check that runs their stories in a real browser.**
-- **Link a work item to an issue on its repository's provider, so agents can read it and propose comments that you approve before they are posted.**
+- **Link a work item to an issue on its repository's provider, so agents can read it and comment on it.**
+- **What an AI may do is a permission, Off, Ask or Allow, instead of the `AutoMerge` and `HIL` tags, a chat's control level and a grant's scope.** Work items carry five (Open PR, Merge PR, Comment on PR, Comment on issue, Create follow-up work items); chats, chat schedules and grants carry three (Create new work items, Edit work items, Manage runs) and a scope of own, selected or all items.
+- **Set permissions in one Permissions panel for work items, repositories, chats, schedules and shared grants.**
+- **Everything an AI asks you for is one request that you approve or reject, and the AI is told what you decided.**
+- **A Needs you page lists every request and every run waiting for you, with a count in the header and a browser notification for each new one.**
+- **An AI is told its permissions at the start of every turn, can read them with `get_permissions`, and is offered only the tools its permissions allow.**
+- **Merging by hand refuses a draft, red, conflicted or change-requested pull request and says why.**
+- **Edit a pull request's title and description before you approve opening it.**
+- **An AI can withdraw a request it made.**
+
+### Changed
+
+- **The shipped `Develop` loop's prompts are shorter and no longer repeat the pull request activity.**
+- **The Needs you badge and request list fetch far less, so the app sends fewer requests while items change.**
+- **With Merge on Allow, ILD merges the pull request itself and never turns on the provider's auto-merge; nothing merges while ILD is down.** The pull request details say why it has not merged yet, such as no CI or a required review. A merge the provider refuses is not tried again on that commit, shows the provider's reason, and is tried once more after a new commit.
+- **The shipped `Develop` loop makes sure the developer saved its summary, sends a plan too long to save back to the planner, lets you ask for the pull request description to be written again, and is laid out in two lanes.** An install whose `Develop` loop was changed keeps its own.
+- **A work item's Open PR permission set to Ask stops the run before it opens the pull request, so the `Develop` loop no longer needs a `HIL` step.**
+- **A request card leads with the work item's number and title (or the new item, variable or template) and shows its type as a small label, and the board column for items waiting on you is called "Waiting for you".**
+- **On a phone, Approve and Reject are at least 44 px high, and a shared access's texts take the full width with its buttons below; the permission texts read on their own, the chat list marks only chats with other than the default permissions, and the permission help text is easier to read.**
+
+### Fixed
+
+- **Requests from chats, grants and other runs, such as Control a run, sit in the Action thread where they were asked, not at the bottom.**
+- **A timeout reaching the WorkItem server while you approve a request of any kind leaves it pending so you can decide again, instead of marking it stale.**
+- **Rejecting a leftover request to open a pull request no longer answers a different question the run is waiting on.**
+- **Needs you no longer shows an old refusal after a later decision went through, and still lists a run waiting for a person while a merge request for its item is pending.**
+- **A failed save in an item's Permissions panel keeps its message.**
+- **A permission change in a chat is no longer lost when you change another chat's while both are saving, and a failed save shows the saved value and its message, also after you opened another chat on the Chat page.**
+- **Approving a create request again after a timeout no longer creates a second work item.**
+- **An edit request is no longer counted as applied because someone else made the same change.**
+- **Approving a create request while the linked issue's provider is down keeps it pending, and approving again after a timeout finishes it with its dependencies.**
+- **Switching Comment on PR to Allow sends only the comments that switch held, not those an AI had to ask you about anyway.**
+- **A run whose Open PR asks always has a request for you to approve, however many requests its item has waiting.**
+- **The needs-you mark in the chat list updates when a request is made or decided.**
+- **An AI can have at most 20 create requests waiting, an answer meant for an earlier run is refused, and a request you approved is no longer shown as stale a moment later.**
+- **An edit request approved again after a proxy's gateway error finishes the edit, and the board shows it.**
+- **An AI can withdraw a pull-request comment it queued even when its Manage runs is Off.**
+- **An answer you approve is recorded as yours, not the run's.**
+- **A pending merge request no longer goes stale when the provider leaves the pull request's head out of its answer.**
+
+### Upgrade notes
+
+- **Existing chats, grants, schedules, pending proposals and `AutoMerge` and `HIL` tags are carried over to the new permissions and requests.**
+- **Edit is no longer a work item setting, and a run can be set to ask before it creates follow-up work items.**
+- **Manage runs joins control, answer and acting for chats, schedules and grants, and takes the strictest of the three old values.**
+- **A chat or grant that could change global variables or loop templates directly now asks you every time.**
+- **Upgrading from a release, an existing chat, schedule or grant with scope selected or all asks before it edits a work item; set its Edit to Allow to let it edit those items at once.**
+- **Update the WorkItem Server before ILD: an older one ignores the key that keeps a create request approved twice from making two work items.**
+- **Auto-merge an earlier version turned on at the provider is cancelled once, and you are told if the provider keeps refusing.**
+- **Going back to an earlier version is not supported once items hold the new permissions block.**
+- **An old Control grant or chat now asks before it merges unless the work item's Merge is Allow, and the `AutoMerge` and `HIL` tags grant nothing on new items.**
+- **An unmodified `Develop` loop is updated to the one that no longer asks twice; if you changed yours, delete its "HIL?" and "Approve PR" steps yourself, or a work item with Open PR set to Ask is asked twice.**
 
 ## [0.30.0] - 2026-12-12
 

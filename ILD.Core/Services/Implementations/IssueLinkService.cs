@@ -1,4 +1,5 @@
 using ILD.Core.Services.Interfaces;
+using ILD.Data.Entities;
 using ILD.Data.Stores.Interfaces;
 
 namespace ILD.Core.Services.Implementations;
@@ -6,19 +7,15 @@ namespace ILD.Core.Services.Implementations;
 public sealed class IssueLinkService : IIssueLinkService
 {
     private readonly IIssueTracker _tracker;
-    private readonly IIssueCommentProposalStore _commentProposals;
-    private readonly IWorkItemNotifier _notifier;
+    private readonly IRequestStore _requests;
+    private readonly IRequestEvents _events;
 
-    public IssueLinkService(IIssueTracker tracker, IIssueCommentProposalStore commentProposals, IWorkItemNotifier notifier)
+    public IssueLinkService(IIssueTracker tracker, IRequestStore requests, IRequestEvents events)
     {
         _tracker = tracker;
-        _commentProposals = commentProposals;
-        _notifier = notifier;
+        _requests = requests;
+        _events = events;
     }
-
-    public async Task<IReadOnlyDictionary<string, int>> PendingCommentsAsync(IReadOnlyCollection<string> workItemIds, CancellationToken ct = default)
-        => (await _commentProposals.ListPendingForWorkItemsAsync(workItemIds, ct))
-            .GroupBy(p => p.WorkItemId).ToDictionary(g => g.Key, g => g.Count());
 
     public async Task<string?> ValidateNewAsync(Guid? repositoryId, string? issueUrl, CancellationToken ct = default)
         => string.IsNullOrWhiteSpace(issueUrl) ? null : await RequireValidAsync(repositoryId, issueUrl, ct);
@@ -50,15 +47,16 @@ public sealed class IssueLinkService : IIssueLinkService
     public async Task<string?> CheckApprovalAsync(Guid? repositoryId, string proposedUrl, CancellationToken ct = default)
         => proposedUrl.Length == 0 ? null : (await _tracker.CheckUrlAsync(repositoryId, proposedUrl, ct)).Error;
 
-    public async Task StaleCommentProposalsAsync(string workItemId, string? currentUrl, CancellationToken ct = default)
-    {
-        if (await _commentProposals.StalePendingExceptForUrlAsync(workItemId, currentUrl, ct) > 0)
-            await _notifier.IssueCommentProposalsChangedAsync(workItemId);
-    }
+    public Task StaleCommentRequestsAsync(string workItemId, string? currentUrl, CancellationToken ct = default)
+        => _events.StaleAsync(
+            RequestKinds.IssueComment, workItemId,
+            r => RequestPayloads.IssueComment.Read(r.Payload).IssueUrl != currentUrl,
+            "The work item's linked issue changed.", ct);
 
     private async Task<string> RequireValidAsync(Guid? repositoryId, string issueUrl, CancellationToken ct)
     {
         var check = await _tracker.CheckUrlAsync(repositoryId, issueUrl, ct);
+        if (check.Unreachable) throw new IssueProviderUnreachableException(check.Error!);
         return check.Url ?? throw new IssueLinkRefusedException(check.Error!);
     }
 }

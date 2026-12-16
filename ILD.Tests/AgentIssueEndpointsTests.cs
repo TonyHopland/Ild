@@ -8,6 +8,7 @@ using ILD.Data.DTOs;
 using ILD.Data.Entities;
 using ILD.Data.Enums;
 using ILD.Data.Stores;
+using ILD.Data.Stores.Interfaces;
 using ILD.Tests.Fakes;
 using ILD.Tests.Integration;
 using Microsoft.AspNetCore.Mvc;
@@ -26,8 +27,10 @@ public sealed class AgentIssueEndpointsTests : IDisposable
     private readonly TestDb _db = new();
     private readonly RoutingHttpHandler _http = new();
     private readonly WorkItemManager _manager;
-    private readonly IssueCommentProposalService _comments;
-    private readonly WorkItemEditProposalService _editProposals;
+    private readonly RequestService _requests;
+    private RequestAsker Asker => new(_requests, _sessions, _db.LoopRuns);
+    private readonly RequestStore _requestStore;
+    private readonly WorkItemEditRequestService _editRequests;
     private readonly IssueTracker _tracker;
     private readonly IAgentSessionResolver _sessions;
     private readonly Guid _repositoryId = Guid.NewGuid();
@@ -51,27 +54,26 @@ public sealed class AgentIssueEndpointsTests : IDisposable
 
         var notifier = new Mock<IWorkItemNotifier>().Object;
         _http.Map(u => System.Text.RegularExpressions.Regex.IsMatch(u, @"/repos/[^/]+/[^/]+/issues/\d+$"), () => """{"number":1,"state":"open"}""");
-        var commentStore = new IssueCommentProposalStore(_db.Context);
+        _requestStore = new RequestStore(_db.Context);
+        var events = new RequestEvents(_requestStore, notifier);
         _tracker = new IssueTracker(_db.Providers, [new GitHubRemoteGitProviderAdapter()], new HttpClient(_http));
-        var links = new IssueLinkService(_tracker, commentStore, notifier);
+        var links = new IssueLinkService(_tracker, _requestStore, events);
         _manager = new WorkItemManager(
             new Mock<IRepositoryManager>().Object, _db.Providers, new Mock<IEventLogService>().Object, _db.LoopRuns,
             _db.ServerClient, _db.ServerOptions, TestActors.Instance, runHost: LocalRunHost.Shared, issueLinks: links,
             notifier: notifier);
-        _comments = new IssueCommentProposalService(commentStore, _manager, _tracker, notifier);
+        _requests = new RequestService(
+            _requestStore, events, _manager, _tracker, new Mock<IGlobalVariableStore>().Object, new Mock<ILoopTemplateManager>().Object, _db.LoopRuns);
         _sessions = AgentSessions.Resolver(_db, _manager);
-        _editProposals = new WorkItemEditProposalService(_manager, _sessions, new Mock<IChatNotifier>().Object, links);
+        _editRequests = new WorkItemEditRequestService(_manager, new RequestAsker(_requests, _sessions, _db.LoopRuns), links);
 
-        var control = new Mock<IChatControlPolicy>();
-        control.Setup(c => c.MayCreateWorkItemsAsync(It.IsAny<AgentCaller>())).ReturnsAsync(true);
-        _control = control.Object;
-
-        _db.Context.LoopRuns.Add(Run(_runId, Guid.NewGuid().ToString(), version.Id));
-        _db.Context.LoopRuns.Add(Run(_otherRunId, Guid.NewGuid().ToString(), version.Id));
+        // A run works on an item that exists: a run whose item cannot be read asks before it creates.
+        var ownItem = _manager.CreateWorkItemAsync(TestActors.Human, "The run's own", "", _repositoryId).GetAwaiter().GetResult();
+        var otherItem = _manager.CreateWorkItemAsync(TestActors.Human, "The other run's own", "", _repositoryId).GetAwaiter().GetResult();
+        _db.Context.LoopRuns.Add(Run(_runId, ownItem, version.Id));
+        _db.Context.LoopRuns.Add(Run(_otherRunId, otherItem, version.Id));
         _db.Context.SaveChanges();
     }
-
-    private readonly IChatControlPolicy _control;
 
     public void Dispose() => _db.Dispose();
 
@@ -86,7 +88,7 @@ public sealed class AgentIssueEndpointsTests : IDisposable
     {
         var controller = new AgentController(
             _manager, new Mock<ILoopTemplateManager>().Object, _db.LoopRuns, _db.Context, new Mock<IWorkItemPreview>().Object,
-            new Mock<IChatLoopScratchpad>().Object, new Mock<IChatNotifier>().Object, _sessions, new Mock<IWorkControlPolicy>().Object);
+            new Mock<IChatLoopScratchpad>().Object, new Mock<IChatNotifier>().Object, _sessions, AgentSessions.Actors(_db, _manager));
         controller.ControllerContext = new ControllerContext
         {
             HttpContext = new Microsoft.AspNetCore.Http.DefaultHttpContext { User = AgentTokenTestExtensions.AgentPrincipal(AgentTokenSource.Run, runId) },
@@ -100,7 +102,7 @@ public sealed class AgentIssueEndpointsTests : IDisposable
     private async Task<string> RunOwnedItemAsync(string? issueUrl = null)
     {
         var result = Assert.IsType<CreatedAtActionResult>(await As(_runId).CreateWorkItem(
-            new AgentWorkItemCreateRequest { Title = "Mine", RepositoryId = _repositoryId.ToString(), IssueUrl = issueUrl }, _control));
+            new AgentWorkItemCreateRequest { Title = "Mine", RepositoryId = _repositoryId.ToString(), IssueUrl = issueUrl }, Mock.Of<IRequestAsker>()));
         return Json(result.Value).GetProperty("id").GetString()!;
     }
 
@@ -130,16 +132,16 @@ public sealed class AgentIssueEndpointsTests : IDisposable
     }
 
     [Fact]
-    public async Task propose_issue_comment_refuses_an_item_with_no_linked_issue_and_stores_nothing()
+    public async Task comment_on_issue_refuses_an_item_with_no_linked_issue_and_stores_nothing()
     {
         var id = await MakeItemAsync();
         await PointRunAtAsync(_runId, id);
 
-        var result = await As(_runId).ProposeIssueComment(id, new AgentIssueCommentProposalRequest { Body = "hello" }, _comments, Ct);
+        var result = await As(_runId).CommentOnIssue(id, new AgentIssueCommentRequest { Body = "hello" }, Asker, _tracker, Ct);
 
         Assert.Equal(409, Assert.IsAssignableFrom<ObjectResult>(result).StatusCode);
         Assert.Contains("no linked issue", ErrorOf(result));
-        Assert.Empty(await new IssueCommentProposalStore(_db.Context).ListForWorkItemAsync(id, null, Ct));
+        Assert.Empty(await _requestStore.ListAsync(new RequestQuery(id), Ct));
     }
 
     [Fact]
@@ -150,14 +152,14 @@ public sealed class AgentIssueEndpointsTests : IDisposable
         await PointRunAtAsync(_runId, own);
         var calls = _http.Calls.Count;
 
-        var refused = await As(_runId).ProposeIssueComment(someoneElses, new AgentIssueCommentProposalRequest { Body = "hello" }, _comments, Ct);
-        var accepted = await As(_runId).ProposeIssueComment(own, new AgentIssueCommentProposalRequest { Body = "hello" }, _comments, Ct);
+        var refused = await As(_runId).CommentOnIssue(someoneElses, new AgentIssueCommentRequest { Body = "hello" }, Asker, _tracker, Ct);
+        var accepted = await As(_runId).CommentOnIssue(own, new AgentIssueCommentRequest { Body = "hello" }, Asker, _tracker, Ct);
 
         Assert.Equal(403, Assert.IsAssignableFrom<ObjectResult>(refused).StatusCode);
         Assert.Contains("another run", ErrorOf(refused));
-        Assert.Equal(201, Assert.IsAssignableFrom<ObjectResult>(accepted).StatusCode);
-        Assert.Contains("Nothing was posted", Json(((ObjectResult)accepted).Value).GetProperty("note").GetString());
-        Assert.Empty(await new IssueCommentProposalStore(_db.Context).ListForWorkItemAsync(someoneElses, null, Ct));
+        Assert.Equal(202, Assert.IsAssignableFrom<ObjectResult>(accepted).StatusCode);
+        Assert.Contains("nothing was posted", Json(((ObjectResult)accepted).Value).GetProperty("note").GetString());
+        Assert.Empty(await _requestStore.ListAsync(new RequestQuery(someoneElses), Ct));
         Assert.Equal(calls, _http.Calls.Count);
     }
 
@@ -174,13 +176,14 @@ public sealed class AgentIssueEndpointsTests : IDisposable
     }
 
     [Fact]
-    public async Task A_grant_cannot_read_or_propose_on_a_work_item_it_cannot_reach()
+    public async Task A_grant_cannot_read_and_only_asks_to_comment_on_a_work_item_outside_its_scope()
     {
         var grant = new ExternalAgentGrant
         {
             Id = Guid.NewGuid(), Name = "ext", TokenHash = "h", CreatedBy = "ada", CreatedAt = DateTime.UtcNow,
-            ExpiresAt = DateTime.UtcNow.AddDays(1), Scope = ExternalAgentGrantScope.Full,
+            ExpiresAt = DateTime.UtcNow.AddDays(1), Permissions = AgentSessions.FullGrant(),
         };
+        grant.Permissions.ManageRuns = ActorPermissionState.Ask;
         _db.Context.ExternalAgentGrants.Add(grant);
         await _db.Context.SaveChangesAsync(Ct);
         var id = await MakeItemAsync(Issue);
@@ -190,16 +193,16 @@ public sealed class AgentIssueEndpointsTests : IDisposable
                 new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.Role, ILD.Api.Authentication.IldAuthentication.ExternalAgentRole),
                 new System.Security.Claims.Claim(ILD.Api.Authentication.IldAuthentication.SessionSourceClaim, "grant"),
                 new System.Security.Claims.Claim(ILD.Api.Authentication.IldAuthentication.SessionIdClaim, grant.Id.ToString()),
-                new System.Security.Claims.Claim(ILD.Api.Authentication.IldAuthentication.GrantScopeClaim, nameof(ExternalAgentGrantScope.Full)),
             ],
             "ILD", System.Security.Claims.ClaimTypes.Name, System.Security.Claims.ClaimTypes.Role));
 
         var read = await controller.GetIssue(_tracker, workItemId: id, cancellationToken: Ct);
-        var proposed = await controller.ProposeIssueComment(id, new AgentIssueCommentProposalRequest { Body = "hello" }, _comments, Ct);
+        var proposed = await controller.CommentOnIssue(id, new AgentIssueCommentRequest { Body = "hello" }, Asker, _tracker, Ct);
 
         Assert.Equal(403, Assert.IsAssignableFrom<ObjectResult>(read).StatusCode);
-        Assert.Equal(403, Assert.IsAssignableFrom<ObjectResult>(proposed).StatusCode);
-        Assert.Empty(await new IssueCommentProposalStore(_db.Context).ListForWorkItemAsync(id, null, Ct));
+        // Outside its scope the comment is not posted: it is asked for, and a person decides.
+        Assert.Equal(202, Assert.IsAssignableFrom<ObjectResult>(proposed).StatusCode);
+        Assert.Single(await _requestStore.ListAsync(new RequestQuery(id), Ct));
     }
 
     [Fact]
@@ -232,24 +235,24 @@ public sealed class AgentIssueEndpointsTests : IDisposable
     [Theory]
     [InlineData("https://gitlab.test/o/tracker/issues/12")]
     [InlineData("https://github.com/o/tracker/pull/12")]
-    public async Task A_link_outside_the_repositorys_provider_is_refused_by_create_update_and_propose_edit(string url)
+    public async Task A_link_outside_the_repositorys_provider_is_refused_by_create_update_and_an_update_that_asks(string url)
     {
         var created = await As(_runId).CreateWorkItem(
-            new AgentWorkItemCreateRequest { Title = "Mine", RepositoryId = _repositoryId.ToString(), IssueUrl = url }, _control);
+            new AgentWorkItemCreateRequest { Title = "Mine", RepositoryId = _repositoryId.ToString(), IssueUrl = url }, Mock.Of<IRequestAsker>());
         Assert.Equal(400, Assert.IsAssignableFrom<ObjectResult>(created).StatusCode);
         Assert.Contains("not on GitHub", ErrorOf(created));
 
         var own = await RunOwnedItemAsync();
-        var updated = await As(_runId).UpdateWorkItem(own, new AgentWorkItemUpdateRequest { Title = "Mine", IssueUrl = url });
+        var updated = await As(_runId).UpdateWorkItem(own, new AgentWorkItemUpdateRequest { Title = "Mine", IssueUrl = url }, _editRequests, Ct);
         Assert.Equal(400, Assert.IsAssignableFrom<ObjectResult>(updated).StatusCode);
         Assert.Contains("not on GitHub", ErrorOf(updated));
 
         var other = await MakeItemAsync();
-        var proposed = await As(_runId).ProposeWorkItemEdit(other, new AgentWorkItemEditProposalRequest { IssueUrl = url }, _editProposals, Ct);
+        var proposed = await As(_runId).UpdateWorkItem(other, new AgentWorkItemUpdateRequest { IssueUrl = url }, _editRequests, Ct);
         Assert.Equal(400, Assert.IsAssignableFrom<ObjectResult>(proposed).StatusCode);
         Assert.Contains("not on GitHub", ErrorOf(proposed));
         Assert.Null((await _manager.GetWorkItemAsync(own))!.IssueUrl);
-        Assert.Empty(await _manager.ListEditProposalsAsync(other, Ct) ?? []);
+        Assert.Empty(await _requestStore.ListAsync(new RequestQuery(other, Kind: RequestKinds.WorkItemEdit), Ct));
     }
 
     [Fact]
@@ -257,22 +260,22 @@ public sealed class AgentIssueEndpointsTests : IDisposable
     {
         var id = await RunOwnedItemAsync(Issue);
 
-        Assert.IsType<OkObjectResult>(await As(_runId).UpdateWorkItem(id, new AgentWorkItemUpdateRequest { Title = "Renamed" }));
+        Assert.IsType<OkObjectResult>(await As(_runId).UpdateWorkItem(id, new AgentWorkItemUpdateRequest { Title = "Renamed" }, _editRequests, Ct));
         Assert.Equal(Issue, (await _manager.GetWorkItemAsync(id))!.IssueUrl);
 
-        Assert.IsType<OkObjectResult>(await As(_runId).UpdateWorkItem(id, new AgentWorkItemUpdateRequest { Title = "Renamed", IssueUrl = "" }));
+        Assert.IsType<OkObjectResult>(await As(_runId).UpdateWorkItem(id, new AgentWorkItemUpdateRequest { Title = "Renamed", IssueUrl = "" }, _editRequests, Ct));
         Assert.Null((await _manager.GetWorkItemAsync(id))!.IssueUrl);
     }
 
     [Fact]
-    public async Task propose_workitem_edit_with_an_issue_url_waits_for_a_human_and_leaves_the_link_alone()
+    public async Task An_update_with_an_issue_url_on_another_item_waits_for_a_human_and_leaves_the_link_alone()
     {
         var id = await MakeItemAsync();
 
-        var result = await As(_runId).ProposeWorkItemEdit(id, new AgentWorkItemEditProposalRequest { IssueUrl = Issue }, _editProposals, Ct);
+        var result = await As(_runId).UpdateWorkItem(id, new AgentWorkItemUpdateRequest { IssueUrl = Issue }, _editRequests, Ct);
 
-        Assert.Equal(201, Assert.IsAssignableFrom<ObjectResult>(result).StatusCode);
+        Assert.Equal(202, Assert.IsAssignableFrom<ObjectResult>(result).StatusCode);
         Assert.Null((await _manager.GetWorkItemAsync(id))!.IssueUrl);
-        Assert.Single(await _manager.ListEditProposalsAsync(id, Ct) ?? []);
+        Assert.Single(await _requestStore.ListAsync(new RequestQuery(id, Kind: RequestKinds.WorkItemEdit), Ct));
     }
 }

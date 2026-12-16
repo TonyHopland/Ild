@@ -10,6 +10,7 @@ using ILD.Core.Services.RunHosts.Container;
 using ILD.Core.Services.RunHosts.Isolated;
 using ILD.Core.Services.Remote;
 using ILD.Data.DTOs;
+using ILD.Data.Entities;
 using ILD.Data.Enums;
 using ILD.Data.Stores;
 using ILD.Data.Stores.Interfaces;
@@ -34,6 +35,7 @@ public class LoopRunsController : ControllerBase
     private readonly IGlobalVariableStore _globals;
     private readonly ISchedulerSettingsService _settings;
     private readonly ClaudeProjectFolders _claudeProjects;
+    private readonly IRequestStore? _requests;
 
     public LoopRunsController(
         ILoopEngine loopEngine,
@@ -48,8 +50,10 @@ public class LoopRunsController : ControllerBase
         ILoopTemplateStore templates,
         IGlobalVariableStore globals,
         ISchedulerSettingsService settings,
-        ClaudeProjectFolders claudeProjects)
+        ClaudeProjectFolders claudeProjects,
+        IRequestStore? requests = null)
     {
+        _requests = requests;
         _loopEngine = loopEngine;
         _eventLogService = eventLogService;
         _loopRunStore = loopRunStore;
@@ -180,8 +184,12 @@ public class LoopRunsController : ControllerBase
         var currentSessionIds = sessionBindings
             .Select(b => $"{b.AdapterName}\n{b.SessionId}")
             .ToHashSet(StringComparer.Ordinal);
+        var queuedWrites = PrCommentQueueJson.TryParse(run.PrCommentQueue);
+        var requestStates = await RequestStatesAsync(queuedWrites);
+
         var totals = RunCostTotals.From(runNodes);
 
+        var polledSnapshot = PrSnapshotJson.TryParse(run.PrSnapshot);
         return Ok(new
         {
             id = run.Id,
@@ -216,8 +224,13 @@ public class LoopRunsController : ControllerBase
             // written yet. Visible from the moment an agent queues it until the
             // PR node drains it, which is the window a person has to drop any of
             // it — so it is sent whatever the run's status.
-            prQueuedWrites = PrCommentQueueJson.TryParse(run.PrCommentQueue).Select(q => new
+            prQueuedWrites = queuedWrites.Select(q => new
             {
+                // Set when the work item asks before this goes out (prComments = ask): the request a person decides, and where it stands.
+                // True while the write is held for a request, also before the request exists (the PR node makes it when it next runs).
+                held = q.RequestId is not null,
+                requestId = q.RequestId == PrQueuedWrite.RequestPending ? null : q.RequestId,
+                requestState = q.RequestId is { } held && requestStates.TryGetValue(held, out var heldState) ? heldState : null,
                 id = q.Id,
                 kind = q.Kind,
                 targetId = q.TargetId,
@@ -228,6 +241,12 @@ public class LoopRunsController : ControllerBase
             }),
             prAutoMerge = run.PrAutoMerge?.ToString(),
             prAutoMergeError = run.PrAutoMergeError,
+            // Why the last read of the pull request may not be merged, which is why ILD has not merged it on Merge = Allow.
+            prMergeRefusal = polledSnapshot is null ? null : PrMergeGate.Refusal(polledSnapshot),
+            prMergeOnNewHead = run.PrAutoMerge == PrAutoMerge.IldFailed
+                && run.PrMergeAttemptHead is { } attempted
+                && polledSnapshot?.HeadSha is { Length: > 0 } head
+                && !string.Equals(attempted, head, StringComparison.OrdinalIgnoreCase),
             totalInputTokens = totals.TotalInputTokens,
             totalOutputTokens = totals.TotalOutputTokens,
             totalCostUsd = totals.TotalCostUsd,
@@ -290,6 +309,18 @@ public class LoopRunsController : ControllerBase
         catch (JsonException) { return null; }
     }
 
+    /// <summary>The state of the request each held write waits on. A write with no request yet, or whose request cannot be read, has none; it is reported held and can only be dropped, not decided.</summary>
+    private async Task<Dictionary<Guid, string>> RequestStatesAsync(IReadOnlyList<PrQueuedWrite> writes)
+    {
+        var states = new Dictionary<Guid, string>();
+        if (_requests is null)
+            return states;
+        foreach (var id in writes.Select(w => w.RequestId).OfType<Guid>().Where(id => id != PrQueuedWrite.RequestPending))
+            if (await _requests.GetAsync(id, HttpContext.RequestAborted) is { } request)
+                states[id] = request.State;
+        return states;
+    }
+
     /// <summary>
     /// Drop one of the pull-request writes this round intends to make, before
     /// the PR node makes it. Nothing is lost by dropping: the thread stays open
@@ -302,7 +333,10 @@ public class LoopRunsController : ControllerBase
         if (!Guid.TryParse(id, out var guid))
             return BadRequest(new { error = "Invalid GUID" });
 
-        return await queue.DropQueuedAsync(guid, writeId)
+        if (User.Identity?.Name is not { Length: > 0 } name)
+            return Unauthorized();
+
+        return await queue.DropQueuedAsync(guid, writeId, WorkItemActor.Human(name))
             ? Ok(new { dropped = writeId })
             : NotFound(new { error = $"No queued pull-request write '{writeId}' on this run." });
     }
@@ -416,9 +450,8 @@ public class LoopRunsController : ControllerBase
         if (run == null) return NotFound();
         if (run.Status == ILD.Data.Enums.LoopRunStatus.Running)
             return BadRequest(new { error = "Cannot delete a running loop. Cancel it first." });
-        if (User.Identity?.Name is not { Length: > 0 } username)
+        if (User.Identity?.Name is not { Length: > 0 })
             return Unauthorized();
-        var user = WorkItemActor.Human(username);
 
         // The row may only go once the git state it names is verifiably gone —
         // a deleted row would leave the leftovers orphaned with nothing
@@ -426,15 +459,8 @@ public class LoopRunsController : ControllerBase
         if (!await _runReclaimer.ReclaimLocalStateAsync(run))
             return Conflict(new { error = "Could not reclaim the run's worktree/branch; the run was not deleted. Retry, or check server logs." });
 
-        // Its pending edit proposals go with it, or nothing would ever decide them.
-        try
-        {
-            await _workItemManager.WithdrawPendingProposalsOfRunAsync(user, guid, cancellationToken);
-        }
-        catch (HttpRequestException ex)
-        {
-            return StatusCode(503, new { error = "WorkItemServer unreachable: the run's pending edit proposals could not be withdrawn, so the run was not deleted. Retry later.", detail = ex.Message });
-        }
+        // Its pending edit requests go with it, or nothing would ever decide them.
+        await _workItemManager.WithdrawPendingRequestsOfRunAsync(guid, cancellationToken);
 
         var deleted = await _workItemManager.DeleteRunAsync(guid);
         return deleted ? NoContent() : NotFound();

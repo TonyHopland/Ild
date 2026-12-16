@@ -3,13 +3,7 @@ import { render, screen, within, cleanup, waitFor, act, fireEvent } from "@testi
 import { MemoryRouter, Routes, Route, useLocation } from "react-router";
 import Taskboard from "./index";
 import { foldedColumnKey } from "../../hooks/useFoldedColumns";
-import {
-  PreferenceKeys,
-  clearPreferences,
-  getPreference,
-  seedPreferences,
-  setPreference,
-} from "../../utils/userPreferences";
+import { clearPreferences, getPreference, seedPreferences } from "../../utils/userPreferences";
 import {
   mockTaskboardServer,
   pressEscapeUntil,
@@ -20,6 +14,7 @@ import {
 import { NodeType, WorkItemStatus, WorkItem, Repository, LoopTemplate } from "../../types";
 import { stageParkedNode } from "../../test-support.parkedNode";
 import * as authServices from "../../services/auth";
+import { requestService } from "../../services/requests";
 import { WorkItemHubProvider } from "../../hooks/useWorkItemHub";
 
 vi.mock("../../hooks/useSignalR", async () =>
@@ -125,7 +120,14 @@ function makeRepo(overrides: Partial<Repository> = {}): Repository {
   };
 }
 
-const COLUMN_TITLES = ["Backlog", "Work queue", "Running", "Needs you", "Waiting for ILD", "Done"];
+const COLUMN_TITLES = [
+  "Backlog",
+  "Work queue",
+  "Running",
+  "Waiting for you",
+  "Waiting for ILD",
+  "Done",
+];
 
 /** The board's search debounce, as Taskboard/index.tsx holds it. */
 const SEARCH_DEBOUNCE_MS = 300;
@@ -432,64 +434,6 @@ describe("Taskboard SignalR", () => {
       expect(screen.getByLabelText(/Test Item, status Done/)).toBeTruthy();
     });
   });
-
-  test("fires browser notification when HumanFeedbackRequired event arrives", async () => {
-    const notificationCalls: Array<[string, NotificationOptions]> = [];
-    class MockNotification {
-      static permission = "granted";
-      constructor(title: string, options?: NotificationOptions) {
-        notificationCalls.push([title, options!]);
-      }
-    }
-    vi.stubGlobal("Notification", MockNotification);
-
-    mockTaskboardServer([makeItem()]);
-
-    renderTaskboard();
-
-    await waitFor(() => {
-      expect(screen.getByText("Test Item")).toBeTruthy();
-    });
-
-    await signalRHub.emit("HumanFeedbackRequired", {
-      workItemId: "wi-1",
-      reason: "Node Failed",
-    });
-
-    await waitFor(() => {
-      expect(notificationCalls).toHaveLength(1);
-      expect(notificationCalls[0][0]).toBe("Work Item Needs Attention");
-      expect(notificationCalls[0][1].body).toBe("Node Failed");
-    });
-  });
-
-  test("skips notification when notifications disabled in settings", async () => {
-    setPreference(PreferenceKeys.NotificationsEnabled, "false");
-
-    const notificationCalls: Array<[string, NotificationOptions]> = [];
-    class MockNotification {
-      static permission = "granted";
-      constructor(title: string, options?: NotificationOptions) {
-        notificationCalls.push([title, options!]);
-      }
-    }
-    vi.stubGlobal("Notification", MockNotification);
-
-    mockTaskboardServer([makeItem()]);
-
-    renderTaskboard();
-
-    await waitFor(() => {
-      expect(screen.getByText("Test Item")).toBeTruthy();
-    });
-
-    await signalRHub.emit("HumanFeedbackRequired", {
-      workItemId: "wi-1",
-      reason: "Node Failed",
-    });
-
-    expect(notificationCalls).toHaveLength(0);
-  });
 });
 
 describe("Taskboard reconnect", () => {
@@ -590,8 +534,7 @@ describe("Taskboard reconnect with a work item open", () => {
       key: "scheduler.isPaused",
       value: "false",
     });
-    vi.spyOn(authServices.workItemService, "listEditProposals").mockResolvedValue([]);
-    vi.spyOn(authServices.workItemService, "listRequestedEditProposals").mockResolvedValue([]);
+    vi.spyOn(requestService, "list").mockResolvedValue([]);
     vi.spyOn(authServices.loopRunService, "getConversation").mockImplementation(async (runId) => ({
       runId,
       messages: [],
@@ -1455,9 +1398,9 @@ describe("Taskboard on a phone", () => {
     expect(screen.queryByText("Not started")).toBeNull();
 
     const picker = within(screen.getByRole("tablist", { name: "Columns" }));
-    const needsYou = picker.getByRole("tab", { name: /Needs you/ });
+    const needsYou = picker.getByRole("tab", { name: /Waiting for you/ });
     expect(needsYou.getAttribute("aria-selected")).toBe("true");
-    expect(needsYou.textContent).toBe("Needs you1");
+    expect(needsYou.textContent).toBe("Waiting for you1");
 
     fireEvent.click(picker.getByRole("tab", { name: /Backlog/ }));
     expect(await screen.findByText("Not started")).toBeTruthy();
@@ -1479,7 +1422,7 @@ describe("Taskboard on a phone", () => {
         "Backlog1",
         "Work queue2",
         "Running0",
-        "Needs you1",
+        "Waiting for you1",
         "Waiting for ILD0",
         "Done0",
       ]),

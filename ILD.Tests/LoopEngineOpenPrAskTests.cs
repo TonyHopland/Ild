@@ -1,0 +1,146 @@
+using ILD.Core.Services.Implementations;
+using ILD.Core.Services.Interfaces;
+using ILD.Core.Services.Remote;
+using ILD.Data;
+using ILD.Data.Entities;
+using ILD.Data.Enums;
+using ILD.Data.Stores;
+using ILD.Data.Stores.Interfaces;
+using Microsoft.Extensions.DependencyInjection;
+using Moq;
+
+namespace ILD.Tests;
+
+/// <summary>The park the PR node makes to ask whether to open a pull request, as the engine records it and takes its answer.</summary>
+public class LoopEngineOpenPrAskTests
+{
+    private static async Task<LoopEngineHarness> ParkedOnTheAskAsync()
+    {
+        var h = new LoopEngineHarness(configure: services => services.AddSingleton<IRequestEvents>(sp =>
+            new RequestEvents(new RequestStore(sp.GetRequiredService<AppDbContext>()), sp.GetRequiredService<IWorkItemNotifier>())));
+        h.AddNode("pr", NodeType.PR);
+        h.AddNode("fix", NodeType.AI);
+        h.AddEdge("pr", "fix", EdgeType.Custom, "on_rejected");
+        h.AddEdge("pr", "fix", EdgeType.Custom, "send_back");
+        var pr = new ScriptedExecutor(NodeType.PR);
+        pr.Then(new NodeOutcome.NodeStarting("open"),
+            new NodeOutcome.WaitingAction(HumanFeedbackReasons.OpenPrAwaitingApproval, "preview", "OnSuccess,OnFailure"));
+        pr.Then(new NodeOutcome.WaitingAction(HumanFeedbackReasons.PrAwaitingMerge, "merge"));
+        h.Registry.Register(pr);
+        h.SeedRun("pr");
+        await h.RunAsync();
+        return h;
+    }
+
+    [Fact]
+    public async Task The_ask_parks_the_run_under_its_own_reason_with_the_preview_as_its_content()
+    {
+        using var h = await ParkedOnTheAskAsync();
+
+        var run = h.ReloadRun();
+        Assert.Equal(LoopRunStatus.WaitingHuman, run.Status);
+        Assert.Equal(HumanFeedbackReasons.OpenPrAwaitingApproval, run.HumanFeedbackReason);
+        var visit = Assert.Single(h.ReloadRunNodes());
+        Assert.Equal("preview", visit.Output);
+        // The PR node's own outputs (send_back, on_rejected) are not answers to this question.
+        h.WorkItemsMock.Verify(m => m.TransitionAsync(
+            It.IsAny<ILD.Core.Services.Remote.WorkItemActor>(), It.IsAny<string>(),
+            ILD.Core.Services.Remote.RemoteWorkItemStatus.HumanFeedback,
+            It.IsAny<string?>(), "OnSuccess,OnFailure", It.IsAny<Guid?>(), HumanFeedbackReasons.OpenPrAwaitingApproval), Times.Once);
+    }
+
+    [Fact]
+    public async Task The_answer_that_opened_the_pull_request_does_not_reach_the_merge_park()
+    {
+        using var h = await ParkedOnTheAskAsync();
+        var waiting = h.ReloadRunNodes().Single(rn => rn.Status == LoopRunNodeStatus.WaitingHuman);
+
+        await h.Engine.DeliverHumanFeedbackAsync(h.RunId, waiting.Id, NodeSignal.Success("go"), "go", null, null);
+        await h.WaitUntilIdleAsync();
+
+        var run = h.ReloadRun();
+        Assert.Equal(HumanFeedbackReasons.PrAwaitingMerge, run.HumanFeedbackReason);
+        Assert.Null(run.ExternalActionResult);
+        Assert.Equal(ExternalActionResultType.Success, run.ExternalActionResultType);
+        Assert.Null(run.ExternalActionEdgeName);
+    }
+
+    private static async Task<Request> AskedAtAsync(LoopEngineHarness h, bool recordVisit = true)
+    {
+        var visit = h.ReloadRunNodes().Single(rn => rn.Status == LoopRunNodeStatus.WaitingHuman);
+        var service = ServiceOver(h, new Mock<IWorkItemManager>());
+        return (await service.CreateAsync(new NewRequest(
+            RequestKinds.OpenPr, h.WorkItemId, $"{RequestKinds.OpenPr}:{h.WorkItemId}", new RequestPayloads.OpenPr(h.RunId, "b", "main", "t", "d").ToJson(), null,
+            RequesterKinds.Run, h.RunId, null, RunNodeId: recordVisit ? visit.Id : null), TestContext.Current.CancellationToken)).Request!;
+    }
+
+    private static RequestService ServiceOver(LoopEngineHarness h, Mock<IWorkItemManager> manager)
+        => new(new RequestStore(h.Db.Context), h.Services.GetRequiredService<IRequestEvents>(), manager.Object, new Mock<IIssueTracker>().Object,
+            new Mock<IGlobalVariableStore>().Object, new Mock<ILoopTemplateManager>().Object, h.Db.LoopRuns);
+
+    private static async Task<string> StateOfAsync(LoopEngineHarness h, Guid id)
+        => (await new RequestStore(h.Db.Context).GetAsync(id, TestContext.Current.CancellationToken))!.State;
+
+    [Fact]
+    public async Task Retrying_the_run_from_a_node_makes_the_pending_ask_stale()
+    {
+        using var h = await ParkedOnTheAskAsync();
+        var asked = await AskedAtAsync(h);
+        var visit = h.ReloadRunNodes().Single();
+
+        await h.Engine.RetryFromNodeAsync(h.RunId, visit.Id);
+        await h.WaitUntilIdleAsync();
+
+        Assert.Equal(RequestStates.Stale, await StateOfAsync(h, asked.Id));
+    }
+
+    [Fact]
+    public async Task An_answer_given_to_the_ask_without_its_request_makes_the_request_stale()
+    {
+        using var h = await ParkedOnTheAskAsync();
+        var asked = await AskedAtAsync(h);
+        var visit = h.ReloadRunNodes().Single();
+
+        await h.Engine.DeliverHumanFeedbackAsync(h.RunId, visit.Id, NodeSignal.Success("go"), "go", null, null);
+        await h.WaitUntilIdleAsync();
+
+        Assert.Equal(RequestStates.Stale, await StateOfAsync(h, asked.Id));
+    }
+
+    [Fact]
+    public async Task An_answer_given_to_the_ask_makes_a_request_with_no_visit_id_stale_too()
+    {
+        using var h = await ParkedOnTheAskAsync();
+        var asked = await AskedAtAsync(h, recordVisit: false);
+        var visit = h.ReloadRunNodes().Single();
+
+        await h.Engine.DeliverHumanFeedbackAsync(h.RunId, visit.Id, NodeSignal.Success("go"), "go", null, null);
+        await h.WaitUntilIdleAsync();
+
+        Assert.Equal(RequestStates.Stale, await StateOfAsync(h, asked.Id));
+    }
+
+    [Fact]
+    public async Task After_a_restart_the_run_stays_parked_on_the_ask_and_approving_it_still_delivers()
+    {
+        using var h = await ParkedOnTheAskAsync();
+        var asked = await AskedAtAsync(h);
+        var visit = h.ReloadRunNodes().Single();
+        var manager = new Mock<IWorkItemManager>();
+        manager.Setup(m => m.SubmitHumanFeedbackAnswerAsync(h.WorkItemId, h.RunId, visit.Id, "OnSuccess", string.Empty, TestActors.Human)).ReturnsAsync(true);
+        var service = ServiceOver(h, manager);
+        var recovery = new RecoveryManager(h.WorkItemsMock.Object, h.Db.LoopRuns, h.Db.Providers,
+            new Mock<IRepositoryManager>().Object, h.Engine, h.Services.GetRequiredService<IEventLogService>(), TestActors.Instance);
+
+        Assert.DoesNotContain(h.RunId, await recovery.GetRecoverableRunIdsAsync());
+        Assert.False(await recovery.RecoverRunAsync(h.RunId));
+        await h.WaitUntilIdleAsync();
+
+        Assert.Equal(RequestStates.Pending, await StateOfAsync(h, asked.Id));
+        Assert.Equal(HumanFeedbackReasons.OpenPrAwaitingApproval, h.ReloadRun().HumanFeedbackReason);
+        Assert.Equal(asked.Id, (await service.PendingOpenPrAsync(h.WorkItemId, h.RunId, TestContext.Current.CancellationToken))?.Id);
+        var decision = await service.ApproveAsync(asked.Id, TestActors.Human, TestContext.Current.CancellationToken);
+        Assert.Equal(RequestDecisionOutcome.Approved, decision.Outcome);
+        manager.Verify(m => m.SubmitHumanFeedbackAnswerAsync(h.WorkItemId, h.RunId, visit.Id, "OnSuccess", string.Empty, TestActors.Human), Times.Once);
+    }
+}

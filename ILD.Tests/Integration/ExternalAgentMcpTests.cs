@@ -3,6 +3,7 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
 using ILD.Data.Entities;
+using ILD.Tests.Fakes;
 using ILD.Data.Enums;
 using Microsoft.Extensions.DependencyInjection;
 using ModelContextProtocol.Client;
@@ -49,7 +50,7 @@ public class ExternalAgentMcpTests(ExternalAgentMcpTests.Host host) : IClassFixt
 
     private async Task<(Guid Id, string Token)> CreateGrantAsync(string scope = "Full")
     {
-        var response = await host.Operator.PostAsJsonAsync("/api/v1/external-grants", new { name = "mcp-client", lifetimeMinutes = 60, scope }, Ct);
+        var response = await host.Operator.PostAsJsonAsync("/api/v1/external-grants", new { name = "mcp-client", lifetimeMinutes = 60, permissions = GrantPresets.Of(scope) }, Ct);
         var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync(Ct)).RootElement;
         return (json.GetProperty("grant").GetProperty("id").GetGuid(), json.GetProperty("token").GetString()!);
     }
@@ -88,7 +89,7 @@ public class ExternalAgentMcpTests(ExternalAgentMcpTests.Host host) : IClassFixt
     public async Task A_renewed_token_works_on_the_endpoint_and_the_old_one_is_refused()
     {
         var (id, oldToken) = await CreateGrantAsync();
-        var response = await host.Operator.PostAsJsonAsync($"/api/v1/external-grants/{id}/renew", new { lifetimeMinutes = 60, scope = "Full" }, Ct);
+        var response = await host.Operator.PostAsJsonAsync($"/api/v1/external-grants/{id}/renew", new { lifetimeMinutes = 60, permissions = GrantPresets.Of("Full") }, Ct);
         var newToken = JsonDocument.Parse(await response.Content.ReadAsStringAsync(Ct)).RootElement.GetProperty("token").GetString()!;
 
         var old = host.Factory.CreateClient();
@@ -127,7 +128,7 @@ public class ExternalAgentMcpTests(ExternalAgentMcpTests.Host host) : IClassFixt
         foreach (var (tool, arguments) in new (string, Dictionary<string, object?>)[]
                  {
                      ("get_preview", new() { ["workItemId"] = id }),
-                     ("update_workitem", new() { ["id"] = id, ["title"] = "x" }),
+                     ("delete_workitem", new() { ["id"] = id }),
                  })
         {
             var result = await client.CallToolAsync(tool, arguments, cancellationToken: Ct);
@@ -168,7 +169,7 @@ public class ExternalAgentMcpTests(ExternalAgentMcpTests.Host host) : IClassFixt
     [InlineData("Full", false)]
     [InlineData("ReadOnly", false)]
     [InlineData("Control", true)]
-    public async Task The_control_tools_are_listed_to_a_Control_grant_only(string scope, bool offered)
+    public async Task The_control_tools_are_listed_by_the_permission_that_decides_each(string scope, bool offered)
     {
         var (_, token) = await CreateGrantAsync(scope);
         await using var client = await ConnectAsync(token);
@@ -177,9 +178,54 @@ public class ExternalAgentMcpTests(ExternalAgentMcpTests.Host host) : IClassFixt
 
         foreach (var tool in ControlTools)
             Assert.Equal(offered, names.Contains(tool));
-        Assert.Contains("create_workitem", names);
     }
 
+
+    [Fact]
+    public async Task A_grant_with_everything_off_is_listed_no_tool_that_writes_and_still_every_read_and_the_permissions_tool()
+    {
+        var (_, token) = await CreateGrantAsync("ReadOnly");
+        await using var client = await ConnectAsync(token);
+
+        var names = (await client.ListToolsAsync(cancellationToken: Ct)).Select(t => t.Name).ToHashSet();
+
+        Assert.Empty(names.Intersect(ILD.McpServer.ExternalAgentTools.PermissionOf.Keys));
+        Assert.Contains("list_workitems", names);
+        Assert.Contains("get_global_variables", names);
+        Assert.Contains("get_permissions", names);
+        Assert.Contains("list_requests", names);
+        Assert.Contains("get_request", names);
+    }
+
+    [Theory]
+    [InlineData("Full")]
+    [InlineData("Control")]
+    public async Task A_grant_is_listed_the_tools_of_each_permission_that_is_not_off(string scope)
+    {
+        var (_, token) = await CreateGrantAsync(scope);
+        await using var client = await ConnectAsync(token);
+
+        var names = (await client.ListToolsAsync(cancellationToken: Ct)).Select(t => t.Name).ToHashSet();
+
+        Assert.True(names.IsSupersetOf(["create_workitem", "update_workitem", "add_workitem_dependency"]));
+        Assert.Equal(scope == "Control", names.Contains("comment_on_issue"));
+        Assert.Contains("set_global_variable", names);
+        Assert.Contains("change_loop_template", names);
+        Assert.DoesNotContain(names, n => n.StartsWith("propose_", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task A_grant_is_listed_a_tool_again_once_the_operator_turns_its_permission_on()
+    {
+        var (id, token) = await CreateGrantAsync("ReadOnly");
+        await using var client = await ConnectAsync(token);
+        Assert.DoesNotContain("create_workitem", (await client.ListToolsAsync(cancellationToken: Ct)).Select(t => t.Name));
+
+        var changed = await host.Operator.PutAsJsonAsync($"/api/v1/external-grants/{id}/permissions", new { permissions = new { createWorkItems = "ask" } }, Ct);
+        changed.EnsureSuccessStatusCode();
+
+        Assert.Contains("create_workitem", (await client.ListToolsAsync(cancellationToken: Ct)).Select(t => t.Name));
+    }
 
     [Theory]
     [InlineData("ReadOnly")]
@@ -233,11 +279,22 @@ public class ExternalAgentMcpTests(ExternalAgentMcpTests.Host host) : IClassFixt
         Assert.Empty(JsonDocument.Parse(TextOf(second)).RootElement.GetProperty("changed").EnumerateArray());
     }
     [Fact]
-    public void ILDs_own_agents_are_not_given_the_control_tools()
+    public void ILDs_own_agents_are_not_given_the_control_tools_but_a_run_is_given_the_answer_tools()
     {
-        Assert.DoesNotContain(typeof(ILD.McpServer.Tools.WorkItemControlTools), ILD.McpServer.ExternalAgentTools.RunAndChatToolTypes);
-        Assert.DoesNotContain(typeof(ILD.McpServer.Tools.WorkItemControlTools), ILD.McpServer.ExternalAgentTools.ToolTypes);
-        Assert.Equal(ControlTools.OrderBy(n => n), ILD.McpServer.ExternalAgentTools.ControlToolNames.OrderBy(n => n));
+        var control = typeof(ILD.McpServer.Tools.WorkItemControlTools);
+        Assert.DoesNotContain(control, ILD.McpServer.ExternalAgentTools.RunToolTypes);
+        Assert.Contains(control, ILD.McpServer.ExternalAgentTools.ChatToolTypes);
+        Assert.Contains(control, ILD.McpServer.ExternalAgentTools.ToolTypes);
+        Assert.Equal(
+            ControlTools.Where(n => !n.StartsWith("human_feedback_", StringComparison.Ordinal)).OrderBy(n => n),
+            McpToolInvoker.Names(control).OrderBy(n => n));
+
+        var answers = typeof(ILD.McpServer.Tools.HumanFeedbackTools);
+        Assert.Contains(answers, ILD.McpServer.ExternalAgentTools.RunToolTypes);
+        Assert.Contains(answers, ILD.McpServer.ExternalAgentTools.ToolTypes);
+        Assert.Equal(
+            ControlTools.Where(n => n.StartsWith("human_feedback_", StringComparison.Ordinal)).OrderBy(n => n),
+            McpToolInvoker.Names(answers).OrderBy(n => n));
     }
 
     [Fact]
@@ -250,7 +307,7 @@ public class ExternalAgentMcpTests(ExternalAgentMcpTests.Host host) : IClassFixt
 
         Assert.Contains("list_workitems", names);
         Assert.Contains("create_workitem", names);
-        Assert.Contains("propose_workitem_edit", names);
+        Assert.Contains("update_workitem", names);
         Assert.Contains("get_loop_authoring_guide", names);
         Assert.Contains("list_repositories", names);
         Assert.DoesNotContain("get_loop_variables", names);
@@ -261,7 +318,7 @@ public class ExternalAgentMcpTests(ExternalAgentMcpTests.Host host) : IClassFixt
     }
 
     [Fact]
-    public async Task A_client_lists_creates_and_proposes_and_the_proposal_waits_for_the_operator()
+    public async Task A_client_lists_creates_and_edits_and_an_edit_of_an_item_it_did_not_create_waits_for_the_operator()
     {
         var (grantId, token) = await CreateGrantAsync();
         var existing = await host.Operator.PostAsJsonAsync("/api/v1/workitems",
@@ -286,7 +343,7 @@ public class ExternalAgentMcpTests(ExternalAgentMcpTests.Host host) : IClassFixt
         var item = JsonDocument.Parse(await host.Operator.GetStringAsync($"/api/v1/workitems/{createdId}", Ct)).RootElement;
         Assert.Equal(grantId, item.GetProperty("createdByExternalGrantId").GetGuid());
 
-        var proposed = await client.CallToolAsync("propose_workitem_edit", new Dictionary<string, object?>
+        var proposed = await client.CallToolAsync("update_workitem", new Dictionary<string, object?>
         {
             ["id"] = existingId,
             ["description"] = "new",
@@ -295,7 +352,7 @@ public class ExternalAgentMcpTests(ExternalAgentMcpTests.Host host) : IClassFixt
         Assert.NotEqual(true, proposed.IsError);
 
         var detail = JsonDocument.Parse(await host.Operator.GetStringAsync($"/api/v1/external-grants/{grantId}", Ct)).RootElement;
-        Assert.Equal(existingId, Assert.Single(detail.GetProperty("pendingProposals").EnumerateArray()).GetProperty("target").GetString());
+        Assert.Equal(existingId, Assert.Single(detail.GetProperty("pendingRequests").EnumerateArray()).GetProperty("target").GetString());
         var paths = detail.GetProperty("activity").EnumerateArray().Select(a => a.GetProperty("path").GetString()).ToList();
         Assert.Contains("/mcp", paths);
         Assert.Contains("/api/v1/agent/workitems", paths);
@@ -315,6 +372,6 @@ public class ExternalAgentMcpTests(ExternalAgentMcpTests.Host host) : IClassFixt
         }, cancellationToken: Ct);
 
         Assert.True(result.IsError);
-        Assert.Contains("read-only", TextOf(result));
+        Assert.Contains("Creating work items is off", TextOf(result));
     }
 }

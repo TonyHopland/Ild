@@ -19,7 +19,7 @@ namespace ILD.Tests;
 /// </summary>
 public class AINodeExecutorSteeringTests
 {
-    private static (IServiceProvider sp, CapturingAdapter adapter) BuildServices(TestDb db, string workItemTitle = "")
+    private static (IServiceProvider sp, CapturingAdapter adapter) BuildServices(TestDb db, string workItemTitle = "", ILD.Core.Services.Remote.RemoteWorkItemPermissions? permissions = null)
     {
         var provider = new AiProvider
         {
@@ -34,7 +34,7 @@ public class AINodeExecutorSteeringTests
 
         var wim = Mock.Of<IWorkItemManager>(m =>
             m.GetWorkItemAsync(It.IsAny<string>())
-                == Task.FromResult<WorkItemView?>(new WorkItemView { Id = "WI-1", Title = workItemTitle, RepositoryId = null }));
+                == Task.FromResult<WorkItemView?>(new WorkItemView { Id = "WI-1", Title = workItemTitle, RepositoryId = null, Permissions = permissions }));
 
         var adapter = new CapturingAdapter();
         var services = new ServiceCollection();
@@ -98,7 +98,7 @@ public class AINodeExecutorSteeringTests
 
         Assert.NotNull(adapter.Captured);
         Assert.Equal("sess-live-1", adapter.Captured!.SessionId);
-        Assert.Equal("focus on the bug, ignore docs", adapter.Captured.Prompt);
+        Assert.Equal("focus on the bug, ignore docs", RunPromptBlock.Strip(adapter.Captured.Prompt));
 
         // The note is one-shot: cleared in the DB once consumed.
         var reloaded = db.Fresh().LoopRuns.First(r => r.Id == run.Id);
@@ -118,7 +118,7 @@ public class AINodeExecutorSteeringTests
 
         Assert.NotNull(adapter.Captured);
         Assert.Equal("sess-live-2", adapter.Captured!.SessionId);
-        Assert.Equal("Continue where you left off.", adapter.Captured.Prompt);
+        Assert.Equal("Continue where you left off.", RunPromptBlock.Strip(adapter.Captured.Prompt));
 
         var reloaded = db.Fresh().LoopRuns.First(r => r.Id == run.Id);
         Assert.Null(reloaded.SteeringNote);
@@ -138,8 +138,8 @@ public class AINodeExecutorSteeringTests
 
         await DrainAsync(new AINodeExecutor(), ctx);
 
-        Assert.Equal(note, adapter.Captured!.Prompt);
-        Assert.DoesNotContain("Fix the widget", adapter.Captured.Prompt);
+        Assert.Equal(note, RunPromptBlock.Strip(adapter.Captured!.Prompt));
+        Assert.DoesNotContain("Fix the widget", RunPromptBlock.Strip(adapter.Captured.Prompt));
     }
 
     [Fact]
@@ -155,7 +155,36 @@ public class AINodeExecutorSteeringTests
 
         // The configured prompt IS a template field — not rendering it would be
         // the opposite mistake.
-        Assert.Equal("Work on Fix the widget", adapter.Captured!.Prompt);
+        Assert.Equal("Work on Fix the widget", RunPromptBlock.Strip(adapter.Captured!.Prompt));
+    }
+
+    [Fact]
+    public async Task Each_node_opens_its_prompt_with_the_permissions_of_the_work_item_as_they_are_when_it_starts()
+    {
+        using var db = new TestDb();
+        var allowing = new ILD.Core.Services.Remote.RemoteWorkItemPermissions
+        {
+            OpenPr = ILD.Core.Services.Remote.RemoteWorkItemPermissionState.Allow, Merge = ILD.Core.Services.Remote.RemoteWorkItemPermissionState.Allow,
+            PrComments = ILD.Core.Services.Remote.RemoteWorkItemPermissionState.Ask, IssueComments = ILD.Core.Services.Remote.RemoteWorkItemPermissionState.Allow,
+            CreateWorkItems = ILD.Core.Services.Remote.RemoteWorkItemPermissionState.Ask,
+        };
+        var (first, firstAdapter) = BuildServices(db, permissions: allowing);
+        var (second, secondAdapter) = BuildServices(db);
+        var node = AiNode("{\"useSession\":false,\"prompt\":\"original prompt\"}");
+
+        var run = SeedRun(db, null, null);
+        await DrainAsync(new AINodeExecutor(), new NodeExecutionContext(run, node, first, CancellationToken.None));
+        await DrainAsync(new AINodeExecutor(), new NodeExecutionContext(run, node, second, CancellationToken.None));
+
+        var prompt = firstAdapter.Captured!.Prompt;
+        Assert.StartsWith("Permissions of this work item", prompt);
+        Assert.Contains("- Merging the pull request: allow", prompt);
+        Assert.Contains("- Commenting on the pull request: ask", prompt);
+        Assert.Contains("- Commenting on the linked issue: allow", prompt);
+        Assert.EndsWith("original prompt", prompt);
+        // A work item that carries no permissions reads as the defaults, and the block is built again for each node.
+        Assert.Contains("- Merging the pull request: ask", secondAdapter.Captured!.Prompt);
+        Assert.Contains("- Commenting on the linked issue: ask", secondAdapter.Captured.Prompt);
     }
 
     [Fact]
@@ -172,7 +201,7 @@ public class AINodeExecutorSteeringTests
         Assert.NotNull(adapter.Captured);
         // Without a steer, the node uses its configured prompt and does NOT
         // resume the captured session (UseSession is off).
-        Assert.Equal("original prompt", adapter.Captured!.Prompt);
+        Assert.Equal("original prompt", RunPromptBlock.Strip(adapter.Captured!.Prompt));
         Assert.Null(adapter.Captured.SessionId);
     }
 }

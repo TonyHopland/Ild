@@ -18,7 +18,8 @@ public interface IRemoteGitProviderAdapter
     /// </summary>
     Task<RemotePrResult?> FindOpenPullRequestAsync(HttpClient http, ResolvedRemoteRepository repo, string sourceBranch);
     Task<bool> MergePullRequestAsync(HttpClient http, ResolvedRemoteRepository repo, string prNumber, string? expectedHeadSha = null);
-    Task<bool> EnablePullRequestAutoMergeAsync(HttpClient http, ResolvedRemoteRepository repo, string prNumber);
+    /// <summary>Cancel the auto-merge an earlier version of ILD turned on. True when the provider no longer has it armed.</summary>
+    Task<bool> DisablePullRequestAutoMergeAsync(HttpClient http, ResolvedRemoteRepository repo, string prNumber);
     Task RegisterWebhookAsync(HttpClient http, ResolvedRemoteRepository repo, string callbackUrl);
     Task UnregisterWebhookAsync(HttpClient http, ResolvedRemoteRepository repo, string callbackUrl);
     Task<RemotePrStatus> GetPullRequestStatusAsync(HttpClient http, ResolvedRemoteRepository repo, string prNumber);
@@ -88,7 +89,8 @@ public interface IRemoteGitProviderAdapter
 
     /// <summary>
     /// Null when the issue exists, is readable and is an issue (not a pull request, and on Azure DevOps a User Story or
-    /// Bug); otherwise why not.
+    /// Bug); otherwise why not. Throws <see cref="HttpRequestException"/> when the provider is unavailable (a server error, a
+    /// rate limit or no answer), which is not an answer about the issue.
     /// </summary>
     Task<string?> CheckIssueAsync(HttpClient http, RemoteProvider provider, RemoteIssueRef issue, CancellationToken ct);
 

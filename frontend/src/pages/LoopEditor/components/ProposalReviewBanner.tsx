@@ -1,11 +1,28 @@
 import LoopTemplateChangeList from "../../../components/LoopTemplateChangeList";
 import LoopTemplateEditList from "../../../components/LoopTemplateEditList";
-import { LoopTemplateProposalSource } from "../../../components/LoopTemplateProposalCard";
-import ProposalDecision from "../../../components/ProposalDecision";
+import { Link } from "react-router";
+import RequestDecision from "../../../components/RequestDecision";
 import { loopTemplateProposalService } from "../../../services/auth";
 import type { LoopTemplateProposal } from "../../../types";
-import "../../../components/ProposalCard.css";
-import "../../../components/LoopTemplateProposalCard.css";
+import { ROUTES } from "../../../utils/constants";
+import "../../../components/RequestCard.css";
+import "../../../components/LoopTemplateChanges.css";
+
+/** Who asked, worded as the request cards word it, linked while it still exists and is the viewer's to open. */
+function LoopTemplateProposalSource({ proposal }: { proposal: LoopTemplateProposal }) {
+  const { source } = proposal;
+  if (source.kind === "run" && source.workItemId)
+    return (
+      <Link to={`${ROUTES.TASKBOARD}/${encodeURIComponent(source.workItemId)}`}>
+        Run on #{source.workItemId}
+      </Link>
+    );
+  if (source.kind === "chat" && source.chatSessionId && source.linkable)
+    return <Link to={`${ROUTES.CHAT}/${encodeURIComponent(source.chatSessionId)}`}>A chat</Link>;
+  if (source.kind === "chat") return <>Another user's chat</>;
+  if (source.kind === "external") return <>External agent “{source.grantName ?? "unknown"}”</>;
+  return <>A deleted run or chat</>;
+}
 
 interface ProposalReviewBannerProps {
   proposal: LoopTemplateProposal;
@@ -39,7 +56,7 @@ export default function ProposalReviewBanner({
           until you save it.
         </span>
         <span className="proposal-source proposal-review-source">
-          <LoopTemplateProposalSource proposal={proposal} />
+          Asked by <LoopTemplateProposalSource proposal={proposal} />
         </span>
       </div>
       <p className="proposal-rationale">{proposal.rationale}</p>
@@ -53,7 +70,7 @@ export default function ProposalReviewBanner({
       <LoopTemplateChangeList changes={proposal.changes} />
       <LoopTemplateEditList proposal={proposal} />
       <div className="proposal-review-actions">
-        <ProposalDecision
+        <RequestDecision
           pending={pending}
           extraActions={
             <button type="button" className="btn btn-secondary btn-sm" onClick={onDiscard}>

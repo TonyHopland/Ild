@@ -12,7 +12,6 @@ public sealed record AgentCaller(
     bool IsExternalAgent,
     string? SessionSource,
     Guid? SessionId,
-    string? GrantScope,
     string? UserName)
 {
     public Guid? RunId => SessionClaim(AgentTokenSource.Run);
@@ -21,62 +20,36 @@ public sealed record AgentCaller(
 
     public Guid? GrantId => SessionClaim(AgentTokenSource.Grant);
 
-    public bool HasControlGrant => IsExternalAgent && GrantScope == nameof(ExternalAgentGrantScope.Control);
-
     /// <summary>The id the token names for <paramref name="source"/>, or null when its session is of another kind.</summary>
     public Guid? SessionClaim(AgentTokenSource source)
         => (IsAgent || IsExternalAgent) && SessionSource == source.ToString().ToLowerInvariant() ? SessionId : null;
 }
 
-/// <summary>The session a proposal comes from: the run, the chat or the grant, never more than one.</summary>
-public sealed record AgentProposer(Guid? RunId, Guid? ChatSessionId, Guid? GrantId);
+/// <summary>The session a request comes from: the run, the chat or the grant, never more than one.</summary>
+public sealed record AgentRequester(Guid? RunId, Guid? ChatSessionId, Guid? GrantId)
+{
+    /// <summary>Who this is, for a record of what it did: the kind of session and its id.</summary>
+    public string Describe() => RunId is { } run ? $"run {run}" : ChatSessionId is { } chat ? $"chat {chat}" : GrantId is { } grant ? $"grant {grant}" : "an unknown session";
+}
 
-public enum ProposerOutcome
+public enum RequesterOutcome
 {
     Resolved,
 
     /// <summary>The token names a session that does not exist.</summary>
     Unknown,
 
-    /// <summary>The caller has no session to propose as.</summary>
+    /// <summary>The caller has no session to ask as.</summary>
     NoSession,
 }
 
-public sealed record ProposerResolution(ProposerOutcome Outcome, AgentProposer? Proposer, string? Error);
+public sealed record RequesterResolution(RequesterOutcome Outcome, AgentRequester? Requester, string? Error);
 
 /// <summary>
-/// What every proposal carries about where it came from: its session, the step the run was at and the chat reply it follows.
+/// What every request carries about where it came from: its session, the step the run was at and the chat reply it follows.
 /// </summary>
-public sealed record ProposalStamp(
-    Guid? RunId, Guid? ChatSessionId, Guid? GrantId, Guid? RunNodeId, int? ChatReplySequence)
-{
-    public void ApplyTo(GlobalVariableProposal proposal)
-    {
-        proposal.CreatedByLoopRunId = RunId;
-        proposal.CreatedByChatSessionId = ChatSessionId;
-        proposal.CreatedByExternalGrantId = GrantId;
-        proposal.CreatedByRunNodeId = RunNodeId;
-        proposal.ChatReplySequence = ChatReplySequence;
-    }
-
-    public void ApplyTo(LoopTemplateProposal proposal)
-    {
-        proposal.CreatedByLoopRunId = RunId;
-        proposal.CreatedByChatSessionId = ChatSessionId;
-        proposal.CreatedByExternalGrantId = GrantId;
-        proposal.CreatedByRunNodeId = RunNodeId;
-        proposal.ChatReplySequence = ChatReplySequence;
-    }
-
-    public void ApplyTo(RemoteCreateEditProposalRequest request)
-    {
-        request.CreatedByLoopRunId = RunId;
-        request.CreatedByChatSessionId = ChatSessionId;
-        request.CreatedByExternalGrantId = GrantId;
-        request.CreatedByRunNodeId = RunNodeId;
-        request.ChatReplySequence = ChatReplySequence;
-    }
-}
+public sealed record RequestStamp(
+    Guid? RunId, Guid? ChatSessionId, Guid? GrantId, Guid? RunNodeId, int? ChatReplySequence);
 
 /// <summary>
 /// Who the caller of the agent API is, what it owns and what it may reach.
@@ -97,26 +70,19 @@ public interface IAgentSessionResolver
     bool Owns(AgentCaller caller, WorkItemView workItem);
 
     /// <summary>
-    /// Null when the caller may act on the work item's worktree, preview, pull request, conversation or attachments,
+    /// Null when the caller may reach the work item's preview, pull request, conversation or attachments, or act on its pull request,
     /// else why not. A run reaches only its own run's work item and the items that run created, a grant only the items
     /// it created; a chat, driven by the operator, and a user reach any. An unknown item passes, for the route to answer 404.
     /// </summary>
     Task<string?> ReachRefusalAsync(AgentCaller caller, string workItemId);
 
     /// <summary>
-    /// As <see cref="ReachRefusalAsync"/>, for the read-only routes a grant with control of work may use on any item it
-    /// may answer: the worktree, the conversation, the pull request review and the CI log. Every other caller and grant
-    /// level keeps the rules of <see cref="ReachRefusalAsync"/>.
+    /// The session a request is stamped with, required to exist: the decision is fed back to that session, so a
+    /// request from nowhere would have nowhere to go. The run wins over a chat, and a chat over a grant.
     /// </summary>
-    Task<string?> ReadReachRefusalAsync(AgentCaller caller, string workItemId);
+    Task<RequesterResolution> ResolveRequesterAsync(AgentCaller caller);
 
-    /// <summary>
-    /// The session a proposal is stamped with, required to exist: the decision is fed back to that session, so a
-    /// proposal from nowhere would have nowhere to go. The run wins over a chat, and a chat over a grant.
-    /// </summary>
-    Task<ProposerResolution> ResolveProposerAsync(AgentCaller caller);
-
-    Task<ProposalStamp> StampAsync(AgentProposer proposer);
+    Task<RequestStamp> StampAsync(AgentRequester requester);
 
     Task<bool> RunExistsAsync(Guid runId);
 

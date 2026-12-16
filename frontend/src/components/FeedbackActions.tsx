@@ -11,6 +11,41 @@ import {
   type Tone,
 } from "./feedbackAnswers";
 
+/** The confirmation behind a Merge button: whether to delete the branch, then the merge itself. */
+export function MergeConfirm({
+  onMerge,
+  onCancel,
+}: {
+  onMerge: (deleteBranch: boolean) => void;
+  onCancel: () => void;
+}) {
+  const [deleteBranch, setDeleteBranch] = useState(true);
+  return (
+    <div className="merge-confirm" role="dialog" aria-label="Confirm merge">
+      <label className="merge-confirm-option">
+        <input
+          type="checkbox"
+          checked={deleteBranch}
+          onChange={(e) => setDeleteBranch(e.target.checked)}
+        />
+        Delete branch after merge
+      </label>
+      <div className="merge-confirm-actions">
+        <button
+          type="button"
+          className="btn btn-sm btn-primary"
+          onClick={() => onMerge(deleteBranch)}
+        >
+          Confirm Merge
+        </button>
+        <button type="button" className="btn btn-sm btn-secondary" onClick={onCancel}>
+          Cancel
+        </button>
+      </div>
+    </div>
+  );
+}
+
 /**
  * An answer waiting on the person to confirm it: the button they pressed and
  * its colour, what it sends, and the `needsConfirm` it was asked under.
@@ -104,7 +139,6 @@ export default function FeedbackActions({
   // The answer was for the node as it was then; confirming it now could send it to another one.
   const pending = asked?.askedUnder === needsConfirm ? asked : null;
   const [confirmingMerge, setConfirmingMerge] = useState(false);
-  const [deleteBranch, setDeleteBranch] = useState(true);
 
   const actionList = visibleAnswersOf(actions, isVisible);
 
@@ -271,35 +305,13 @@ export default function FeedbackActions({
             </span>
           )}
           {onMerge && confirmingMerge && (
-            <div className="merge-confirm" role="dialog" aria-label="Confirm merge">
-              <label className="merge-confirm-option">
-                <input
-                  type="checkbox"
-                  checked={deleteBranch}
-                  onChange={(e) => setDeleteBranch(e.target.checked)}
-                />
-                Delete branch after merge
-              </label>
-              <div className="merge-confirm-actions">
-                <button
-                  type="button"
-                  className="btn btn-sm btn-primary"
-                  onClick={() => {
-                    setConfirmingMerge(false);
-                    onMerge(deleteBranch);
-                  }}
-                >
-                  Confirm Merge
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-sm btn-secondary"
-                  onClick={() => setConfirmingMerge(false)}
-                >
-                  Cancel
-                </button>
-              </div>
-            </div>
+            <MergeConfirm
+              onMerge={(deleteBranch) => {
+                setConfirmingMerge(false);
+                onMerge(deleteBranch);
+              }}
+              onCancel={() => setConfirmingMerge(false)}
+            />
           )}
         </div>
       )}

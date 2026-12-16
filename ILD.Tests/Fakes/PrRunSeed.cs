@@ -82,10 +82,17 @@ internal static class PrRunSeed
         return run;
     }
 
-    /// <summary>Lets the heartbeat's targeted write through to <paramref name="real"/>, which lands it only on a run parked on that node.</summary>
+    /// <summary>
+    /// Lets the heartbeat's targeted write through to <paramref name="real"/>, which lands it only on a run parked on that node,
+    /// and its read of the runs whose provider may still hold an earlier version's auto-merge.
+    /// </summary>
     public static void RecordPollsOn(this Mock<ILoopRunStore> runs, ILoopRunStore real)
-        => runs.Setup(s => s.TryRecordPrPollAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<string?>(), It.IsAny<string?>()))
+    {
+        runs.Setup(s => s.TryRecordPrPollAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<string?>(), It.IsAny<string?>()))
             .Returns((Guid run, Guid node, string? snapshot, string? states) => real.TryRecordPrPollAsync(run, node, snapshot, states));
+        runs.Setup(s => s.GetWithPrAutoMergeAsync(It.IsAny<IReadOnlyCollection<PrAutoMerge>>()))
+            .Returns((IReadOnlyCollection<PrAutoMerge> states) => real.GetWithPrAutoMergeAsync(states));
+    }
 
     /// <summary>
     /// A store mock whose PR queue, ledger and poll writes go through to <paramref name="real"/>.

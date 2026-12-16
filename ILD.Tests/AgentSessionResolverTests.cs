@@ -30,20 +30,10 @@ public sealed class AgentSessionResolverTests : IDisposable
     [Fact]
     public void A_user_has_no_session_whatever_its_claims_say()
     {
-        var user = new AgentCaller(false, false, "run", Guid.NewGuid(), null, "tester");
+        var user = new AgentCaller(false, false, "run", Guid.NewGuid(), "tester");
 
         Assert.Null(user.RunId);
         Assert.Null(user.SessionClaim(AgentTokenSource.Run));
-    }
-
-    [Theory]
-    [InlineData(ExternalAgentGrantScope.Control, true)]
-    [InlineData(ExternalAgentGrantScope.Full, false)]
-    [InlineData(ExternalAgentGrantScope.ReadOnly, false)]
-    public void Only_a_grant_at_the_control_level_controls_work(ExternalAgentGrantScope scope, bool expected)
-    {
-        Assert.Equal(expected, AgentSessionWorld.Grant(Guid.NewGuid(), scope).HasControlGrant);
-        Assert.False(new AgentCaller(true, false, null, null, nameof(ExternalAgentGrantScope.Control), null).HasControlGrant);
     }
 
     // -- Who a change is for ----------------------------------------------------------
@@ -166,26 +156,6 @@ public sealed class AgentSessionResolverTests : IDisposable
     }
 
     [Fact]
-    public async Task A_Control_grant_reads_any_item_and_the_other_levels_read_only_their_own()
-    {
-        var grant = Guid.NewGuid();
-        _world.WorkItem("WI-made", grant: grant);
-        _world.WorkItem("WI-other", grant: Guid.NewGuid());
-        _world.WorkItem("WI-pre-existing");
-
-        foreach (var id in new[] { "WI-made", "WI-other", "WI-pre-existing" })
-            Assert.Null(await _world.Resolver.ReadReachRefusalAsync(AgentSessionWorld.Grant(grant, ExternalAgentGrantScope.Control), id));
-
-        foreach (var scope in new[] { ExternalAgentGrantScope.Full, ExternalAgentGrantScope.ReadOnly })
-        {
-            var caller = AgentSessionWorld.Grant(grant, scope);
-            Assert.Null(await _world.Resolver.ReadReachRefusalAsync(caller, "WI-made"));
-            Assert.NotNull(await _world.Resolver.ReadReachRefusalAsync(caller, "WI-other"));
-            Assert.NotNull(await _world.Resolver.ReadReachRefusalAsync(caller, "WI-pre-existing"));
-        }
-    }
-
-    [Fact]
     public async Task A_chat_and_a_user_reach_any_item_and_an_unknown_item_passes_for_the_route_to_answer_404()
     {
         _world.WorkItem("WI-1");
@@ -219,9 +189,9 @@ public sealed class AgentSessionResolverTests : IDisposable
         var chatId = await _world.SeedChatAsync();
         var grantId = await _world.SeedGrantAsync();
 
-        Assert.Equal(new AgentProposer(runId, null, null), (await _world.Resolver.ResolveProposerAsync(AgentSessionWorld.Run(runId))).Proposer);
-        Assert.Equal(new AgentProposer(null, chatId, null), (await _world.Resolver.ResolveProposerAsync(AgentSessionWorld.Chat(chatId))).Proposer);
-        Assert.Equal(new AgentProposer(null, null, grantId), (await _world.Resolver.ResolveProposerAsync(AgentSessionWorld.Grant(grantId))).Proposer);
+        Assert.Equal(new AgentRequester(runId, null, null), (await _world.Resolver.ResolveRequesterAsync(AgentSessionWorld.Run(runId))).Requester);
+        Assert.Equal(new AgentRequester(null, chatId, null), (await _world.Resolver.ResolveRequesterAsync(AgentSessionWorld.Chat(chatId))).Requester);
+        Assert.Equal(new AgentRequester(null, null, grantId), (await _world.Resolver.ResolveRequesterAsync(AgentSessionWorld.Grant(grantId))).Requester);
     }
 
     [Theory]
@@ -238,10 +208,10 @@ public sealed class AgentSessionResolverTests : IDisposable
             _ => AgentSessionWorld.Grant(id),
         };
 
-        var resolution = await _world.Resolver.ResolveProposerAsync(caller);
+        var resolution = await _world.Resolver.ResolveRequesterAsync(caller);
 
-        Assert.Equal(ProposerOutcome.Unknown, resolution.Outcome);
-        Assert.Null(resolution.Proposer);
+        Assert.Equal(RequesterOutcome.Unknown, resolution.Outcome);
+        Assert.Null(resolution.Requester);
         Assert.Equal(error, resolution.Error);
     }
 
@@ -250,10 +220,10 @@ public sealed class AgentSessionResolverTests : IDisposable
     {
         foreach (var caller in new[] { AgentSessionWorld.Human(), AgentSessionWorld.AgentWithoutSession() })
         {
-            var resolution = await _world.Resolver.ResolveProposerAsync(caller);
+            var resolution = await _world.Resolver.ResolveRequesterAsync(caller);
 
-            Assert.Equal(ProposerOutcome.NoSession, resolution.Outcome);
-            Assert.StartsWith("A proposal needs the proposing session.", resolution.Error);
+            Assert.Equal(RequesterOutcome.NoSession, resolution.Outcome);
+            Assert.StartsWith("A request needs the requesting session.", resolution.Error);
         }
     }
 
@@ -267,9 +237,9 @@ public sealed class AgentSessionResolverTests : IDisposable
         var (runId, runningNodeId) = await _world.SeedRunAsync(stepRunning: stepRunning);
         await _world.SeedRunAsync(stepRunning: true);
 
-        var stamp = await _world.Resolver.StampAsync(new AgentProposer(runId, null, null));
+        var stamp = await _world.Resolver.StampAsync(new AgentRequester(runId, null, null));
 
-        Assert.Equal(new ProposalStamp(runId, null, null, runningNodeId, null), stamp);
+        Assert.Equal(new RequestStamp(runId, null, null, runningNodeId, null), stamp);
     }
 
     public static TheoryData<string, string[], int?> ChatTranscripts => new()
@@ -288,9 +258,9 @@ public sealed class AgentSessionResolverTests : IDisposable
         var chatId = await _world.SeedChatAsync("owner", roles);
         await _world.SeedChatAsync("owner", Enumerable.Repeat("assistant", 12).Prepend("user").ToArray());
 
-        var stamp = await _world.Resolver.StampAsync(new AgentProposer(null, chatId, null));
+        var stamp = await _world.Resolver.StampAsync(new AgentRequester(null, chatId, null));
 
-        Assert.Equal(new ProposalStamp(null, chatId, null, null, expected), stamp);
+        Assert.Equal(new RequestStamp(null, chatId, null, null, expected), stamp);
     }
 
     [Fact]
@@ -298,6 +268,6 @@ public sealed class AgentSessionResolverTests : IDisposable
     {
         var grantId = await _world.SeedGrantAsync();
 
-        Assert.Equal(new ProposalStamp(null, null, grantId, null, null), await _world.Resolver.StampAsync(new AgentProposer(null, null, grantId)));
+        Assert.Equal(new RequestStamp(null, null, grantId, null, null), await _world.Resolver.StampAsync(new AgentRequester(null, null, grantId)));
     }
 }

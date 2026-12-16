@@ -45,25 +45,13 @@ public class SignalRWorkItemNotifier : IWorkItemNotifier
         => _hub.Clients.Group(WorkItemGroup)
             .SendAsync("WorkItemBoardReordered", new WorkItemBoardReorderedPayload(workItemId));
 
-    public Task WorkItemEditProposalsChangedAsync(string workItemId)
+    public Task RequestCreatedAsync(Guid requestId, string kind, string? workItemId)
         => _hub.Clients.Group(WorkItemGroup)
-            .SendAsync("WorkItemEditProposalsChanged", new WorkItemEditProposalsChangedPayload(workItemId));
+            .SendAsync("RequestCreated", new RequestCreatedPayload(requestId, kind, workItemId));
 
-    public Task GlobalVariableProposalsChangedAsync(string name)
+    public Task RequestDecidedAsync(Guid requestId, string kind, string? workItemId, string state)
         => _hub.Clients.Group(WorkItemGroup)
-            .SendAsync("GlobalVariableProposalsChanged", new GlobalVariableProposalsChangedPayload(name));
-
-    public Task LoopTemplateProposalsChangedAsync(Guid templateId)
-        => _hub.Clients.Group(WorkItemGroup)
-            .SendAsync("LoopTemplateProposalsChanged", new LoopTemplateProposalsChangedPayload(templateId));
-
-    public Task HumanInputProposalsChangedAsync(string workItemId)
-        => _hub.Clients.Group(WorkItemGroup)
-            .SendAsync("HumanInputProposalsChanged", new HumanInputProposalsChangedPayload(workItemId));
-
-    public Task IssueCommentProposalsChangedAsync(string workItemId)
-        => _hub.Clients.Group(WorkItemGroup)
-            .SendAsync("IssueCommentProposalsChanged", new IssueCommentProposalsChangedPayload(workItemId));
+            .SendAsync("RequestDecided", new RequestDecidedPayload(requestId, kind, workItemId, state));
 
     public Task WorkItemDeletedAsync(string workItemId, IReadOnlyList<string> affectedIds)
         => _hub.Clients.Group(WorkItemGroup)

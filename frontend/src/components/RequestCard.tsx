@@ -1,0 +1,242 @@
+import { useEffect, useRef, useState } from "react";
+import { Link } from "react-router";
+import { requestService } from "../services/requests";
+import { formatRelativeTime } from "../utils/relativeTime";
+import { requesterOf, requestKindLabel, requestSubjectOf } from "../utils/requests";
+import RequestDecision from "./RequestDecision";
+import { openPrPayloadOf, slotOf, type RepositoryLookup } from "./RequestContent";
+import OpenPrEditForm from "./OpenPrEditForm";
+import type { AiRequest, OpenPrEdit } from "../types";
+import "./RequestCard.css";
+
+interface RequestCardProps {
+  request: AiRequest;
+  /**
+   * Called once an approve or reject has settled, whatever its outcome, for an owner that re-reads;
+   * with the server's reason when it was refused (decided or gone stale first, or not doable yet)
+   * and whether the decision landed, and whether a refusal left the request pending.
+   */
+  onSettled?: (refusal: string | null, decided: boolean, stillPending: boolean) => void;
+  /**
+   * Whether a pending request can still be decided here; false shows it without buttons, as for a
+   * suggested answer to a question the run has since left, which could only be refused.
+   */
+  decidable?: boolean;
+  /** Given while this card is the one a link points at: called with the card once it is shown. */
+  reveal?: (card: HTMLElement) => void;
+  /** The repositories the owner has already read, for a card that names one; it reads them itself without. */
+  repositories?: RepositoryLookup;
+  /** Whether the work item is already the page's subject (its Action tab): the type leads and the item is not named. */
+  itemKnown?: boolean;
+}
+
+const STATE_LABELS: Record<string, string> = {
+  pending: "Pending",
+  approved: "Approved",
+  rejected: "Rejected",
+  stale: "Stale",
+  withdrawn: "Withdrawn",
+};
+
+/** The state as the card shows it: a request its requester replaced is Superseded, not just Stale. */
+function displayStateOf(request: AiRequest): string {
+  return request.superseded ? "superseded" : request.state;
+}
+
+function When({ at }: { at: string }) {
+  return (
+    <time dateTime={at} title={new Date(at).toLocaleString()}>
+      {formatRelativeTime(at, Date.now())}
+    </time>
+  );
+}
+
+/** How it ended, once it is no longer pending: who decided and why, or why it was not done. */
+function FinalState({ request, outcome }: { request: AiRequest; outcome?: React.ReactNode }) {
+  const who = request.decidedBy?.name;
+  switch (displayStateOf(request)) {
+    case "approved":
+      return (
+        <p className="proposal-reason">
+          Approved{who ? ` by ${who}` : ""}
+          {request.decidedAt && (
+            <>
+              {" "}
+              <When at={request.decidedAt} />
+            </>
+          )}
+          {outcome && <>. {outcome}</>}
+        </p>
+      );
+    case "rejected":
+      return (
+        <p className="proposal-reason">
+          Rejected{who ? ` by ${who}` : ""}
+          {request.reason ? `: ${request.reason}` : ""}
+        </p>
+      );
+    case "superseded":
+      return (
+        <p className="proposal-reason">
+          Not done. A newer request from the same source replaced this one.
+        </p>
+      );
+    case "stale":
+      return (
+        <p className="proposal-reason">
+          Not done. {request.failureMessage ?? request.reason ?? "It no longer applies."}
+        </p>
+      );
+    case "withdrawn":
+      return <p className="proposal-reason">Withdrawn by whoever asked. Nothing was done.</p>;
+    default:
+      return null;
+  }
+}
+
+/**
+ * One request an AI made and a person decides, whatever its kind: what is asked, who asked and
+ * when, the content the kind fills in, Approve and Reject with an optional reason, and once
+ * decided how it ended and who decided. A request that could not be done yet stays pending with
+ * the reason shown.
+ */
+export default function RequestCard({
+  request,
+  onSettled,
+  reveal,
+  decidable = true,
+  repositories,
+  itemKnown = false,
+}: RequestCardProps) {
+  const state = displayStateOf(request);
+  const slot = slotOf(request, repositories);
+  const requester = requesterOf(request);
+  const subject = requestSubjectOf(request, itemKnown);
+  // Why the last decision was refused; a request that went stale says so itself, one still pending needs this.
+  const [refusal, setRefusal] = useState<string | null>(null);
+  // What the person is making of a pull request they are asked to open, for this request only; a refresh of the
+  // same request keeps it.
+  const [openPrDraft, setOpenPrDraft] = useState<(OpenPrEdit & { requestId: string }) | null>(null);
+  const asked = request.kind === "openPr" ? openPrPayloadOf(request) : null;
+  const editing =
+    asked !== null &&
+    request.state === "pending" &&
+    decidable &&
+    openPrDraft?.requestId === request.id
+      ? openPrDraft
+      : null;
+  const edited =
+    editing !== null &&
+    (editing.title !== (asked?.title ?? "") || editing.description !== (asked?.body ?? ""));
+
+  // Once each time a link starts pointing at this card, not on every render.
+  const cardRef = useRef<HTMLDivElement>(null);
+  const revealedRef = useRef(false);
+  useEffect(() => {
+    if (!reveal) {
+      revealedRef.current = false;
+      return;
+    }
+    if (revealedRef.current || !cardRef.current) return;
+    revealedRef.current = true;
+    reveal(cardRef.current);
+  }, [reveal]);
+
+  return (
+    <div
+      ref={cardRef}
+      className={`proposal-card proposal-card--${state}`}
+      data-testid="request-card"
+      data-request-kind={request.kind}
+    >
+      <div className="proposal-header">
+        <div className="proposal-title">
+          <span className={subject ? "proposal-kind" : "proposal-heading"}>
+            {requestKindLabel(request.kind)}
+          </span>
+          {subject &&
+            (subject.to ? (
+              <Link className="proposal-heading" to={subject.to}>
+                {subject.text}
+              </Link>
+            ) : (
+              <span className="proposal-heading">{subject.text}</span>
+            ))}
+        </div>
+        <span className={`proposal-status proposal-status--${state}`}>
+          {request.superseded ? "Superseded" : (STATE_LABELS[request.state] ?? request.state)}
+        </span>
+      </div>
+
+      <p className="proposal-source" data-testid="request-source">
+        Asked by {requester.to ? <Link to={requester.to}>{requester.text}</Link> : requester.text}{" "}
+        <When at={request.createdAt} />
+      </p>
+
+      {editing && asked ? (
+        <OpenPrEditForm
+          branch={asked.branch ?? ""}
+          target={asked.target ?? ""}
+          draft={editing}
+          onChange={(draft) => setOpenPrDraft({ ...draft, requestId: request.id })}
+        />
+      ) : (
+        slot.content
+      )}
+
+      <FinalState request={request} outcome={slot.outcome} />
+      {state === "pending" && refusal && (
+        <p className="proposal-error" role="alert">
+          {refusal}
+        </p>
+      )}
+
+      <RequestDecision
+        pending={request.state === "pending" && decidable}
+        approve={() =>
+          edited && editing
+            ? requestService.approve(request.id, {
+                title: editing.title,
+                description: editing.description,
+              })
+            : requestService.approve(request.id)
+        }
+        reject={(reason) => requestService.reject(request.id, reason)}
+        approveLabel={slot.approveLabel}
+        extraActions={
+          asked ? (
+            editing ? (
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={() => setOpenPrDraft(null)}
+              >
+                Discard edits
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={() =>
+                  setOpenPrDraft({
+                    requestId: request.id,
+                    title: asked.title ?? "",
+                    description: asked.body ?? "",
+                  })
+                }
+              >
+                Edit
+              </button>
+            )
+          ) : (
+            slot.extraActions
+          )
+        }
+        onSettled={(reason, decided, stillPending) => {
+          setRefusal(reason);
+          onSettled?.(reason, decided, stillPending);
+        }}
+      />
+    </div>
+  );
+}

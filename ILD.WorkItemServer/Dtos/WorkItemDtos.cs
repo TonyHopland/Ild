@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Text.Json.Serialization;
 using ILD.WorkItemServer.Domain;
 
@@ -46,11 +47,39 @@ public sealed class WorkItemDto
     /// <summary>The issue the item is linked to, or null.</summary>
     public string? LinkedIssueUrl { get; set; }
 
-    /// <summary>
-    /// How many edit proposals on this item still wait for a human. Zero on the
-    /// poll response, which stays bodiless.
-    /// </summary>
-    public int PendingEditProposalCount { get; set; }
+    /// <summary>The item's Ild block (ADR-0049). Null when it has none, which is not the same as any permission value.</summary>
+    public IldBlockDto? Ild { get; set; }
+}
+
+/// <summary>
+/// The Ild block of a work item (ADR-0049). A reader ignores keys it does not know and a writer keeps them, so
+/// <see cref="Extra"/> carries the ones this version does not define through a read and a write unchanged.
+/// </summary>
+public sealed class IldBlockDto
+{
+    public int Version { get; set; }
+
+    /// <summary>Null when the block carries no permissions yet.</summary>
+    public WorkItemPermissionsDto? Permissions { get; set; }
+
+    [JsonExtensionData]
+    public Dictionary<string, JsonElement>? Extra { get; set; }
+}
+
+/// <summary>
+/// The five work item permissions (ADR-0047). A block holds all of them or none, so each is nullable here
+/// only to let a request that leaves one out be told apart and refused.
+/// </summary>
+public sealed class WorkItemPermissionsDto
+{
+    public WorkItemPermissionState? OpenPr { get; set; }
+    public WorkItemPermissionState? Merge { get; set; }
+    public WorkItemPermissionState? PrComments { get; set; }
+    public WorkItemPermissionState? IssueComments { get; set; }
+    public WorkItemPermissionState? CreateWorkItems { get; set; }
+
+    [JsonExtensionData]
+    public Dictionary<string, JsonElement>? Extra { get; set; }
 }
 
 public sealed class WorkItemAttachmentDto
@@ -92,6 +121,9 @@ public sealed class CreateWorkItemRequest
 
     /// <summary>The issue the new item is linked to. Blank/null leaves it unlinked.</summary>
     public string? LinkedIssueUrl { get; set; }
+
+    /// <summary>The new item's Ild block. Null leaves it without one.</summary>
+    public IldBlockDto? Ild { get; set; }
 }
 
 public sealed class UpdateWorkItemRequest
@@ -126,6 +158,35 @@ public sealed class UpdateWorkItemRequest
 
     /// <summary>Replaces the issue the item is linked to under the same null-means-unchanged / blank-means-clear convention as <see cref="BranchNameOverride"/>.</summary>
     public string? LinkedIssueUrl { get; set; }
+
+    /// <summary>Replaces the item's whole Ild block. Null leaves it untouched; a block cannot be removed once set.</summary>
+    public IldBlockDto? Ild { get; set; }
+
+    /// <summary>
+    /// Compare-and-set (ADR-0049): when given, the update is made only if the item's stored block is this one,
+    /// compared in its canonical form; otherwise it answers 409 and changes nothing, history included.
+    /// Omitted, the update is unconditional.
+    /// </summary>
+    public IldBlockDto? ExpectedIld { get; set; }
+
+    /// <summary>Compare-and-set as <see cref="ExpectedIld"/>, expecting the item to have no block. Not with <see cref="ExpectedIld"/>.</summary>
+    public bool ExpectNoIld { get; set; }
+
+    /// <summary>
+    /// Compare-and-set on the item's editable fields (ADR-0048): when given, the whole update is made only if the item
+    /// still has these values, otherwise it answers 409 and changes nothing, history included. May be combined with
+    /// <see cref="ExpectedIld"/>; every condition must hold.
+    /// </summary>
+    public ExpectedWorkItemDto? Expected { get; set; }
+
+    /// <summary>Why the item is changed, recorded on each history row the update writes.</summary>
+    public string? Reason { get; set; }
+
+    /// <summary>Ids to add to the item's dependencies. One it already has is left as it is.</summary>
+    public IReadOnlyList<string>? AddDependencies { get; set; }
+
+    /// <summary>Ids to remove from the item's dependencies. One it does not have is left as it is.</summary>
+    public IReadOnlyList<string>? RemoveDependencies { get; set; }
 
     /// <summary>
     /// Replaces the repository the item's runs work in. Null leaves it
@@ -261,6 +322,9 @@ public sealed class AddDependencyRequest
     public string DependencyId { get; set; } = string.Empty;
 }
 
+/// <summary>The little of an item a list of requests needs to name it and place it: its title and repository.</summary>
+public sealed record WorkItemBriefDto(string Id, string Title, Guid? RepositoryId);
+
 public sealed class PollResponse
 {
     public IReadOnlyList<WorkItemDto> ActiveItems { get; set; } = Array.Empty<WorkItemDto>();
@@ -294,140 +358,31 @@ public sealed class WorkItemHistoryEntryDto
 }
 
 /// <summary>
-/// The five editable fields of a work item, and its dependencies. On a
-/// proposal's <c>Proposed</c> side a null field was not proposed and a blank
-/// branch override clears it, and the dependencies are the ones to add and to
-/// remove; on its <c>Snapshot</c> side they are the item's values when it was
-/// proposed, the dependency set only when the proposal changes it.
+/// What an update expects the item to hold (<see cref="UpdateWorkItemRequest.Expected"/>), as a read shows it:
+/// a missing string is compared as null, the dependencies as a set and only when given.
 /// </summary>
-public sealed class EditProposalFieldsDto
+public sealed class ExpectedWorkItemDto
 {
     public string? Title { get; set; }
     public string? Description { get; set; }
     public IReadOnlyList<string>? Tags { get; set; }
     public string? BranchNameOverride { get; set; }
     public string? BaseBranchOverride { get; set; }
-
-    /// <summary>Proposed side: null = not proposed, blank = remove the link.</summary>
+    public bool UseExistingBranch { get; set; }
     public string? LinkedIssueUrl { get; set; }
 
-    /// <summary>Proposed side: null = not proposed.</summary>
-    public bool? UseExistingBranch { get; set; }
-
-    /// <summary>Proposed side only.</summary>
-    public IReadOnlyList<EditProposalDependencyDto>? AddDependencies { get; set; }
-
-    /// <summary>Proposed side only.</summary>
-    public IReadOnlyList<EditProposalDependencyDto>? RemoveDependencies { get; set; }
-
-    /// <summary>Snapshot side only.</summary>
+    /// <summary>Null leaves the dependencies out of the comparison.</summary>
     public IReadOnlyList<string>? Dependencies { get; set; }
 }
 
-/// <summary>A work item a proposal names as a dependency. Title is null once that item no longer exists.</summary>
-public sealed class EditProposalDependencyDto
+/// <summary>The block to give one item that has none (see <c>POST /workitems/ild/defaults</c>).</summary>
+public sealed class IldDefaultDto
 {
-    public string Id { get; set; } = string.Empty;
-    public string? Title { get; set; }
+    public string Id { get; set; } = "";
+    public IldBlockDto? Ild { get; set; }
 }
 
-public sealed class WorkItemEditProposalDto
+public sealed class IldDefaultsResponse
 {
-    public Guid Id { get; set; }
-    public string WorkItemId { get; set; } = string.Empty;
-    public WorkItemEditProposalStatus Status { get; set; }
-    public EditProposalFieldsDto Proposed { get; set; } = new();
-    public EditProposalFieldsDto Snapshot { get; set; } = new();
-    public string? Rationale { get; set; }
-    public Guid? CreatedByLoopRunId { get; set; }
-    public Guid? CreatedByChatSessionId { get; set; }
-    public Guid? CreatedByExternalGrantId { get; set; }
-    public Guid? CreatedByRunNodeId { get; set; }
-    public int? ChatReplySequence { get; set; }
-    public string? RejectionReason { get; set; }
-    public DateTime CreatedAt { get; set; }
-    public DateTime? DecidedAt { get; set; }
-}
-
-public sealed class CreateEditProposalRequest
-{
-    /// <summary>Null = not proposed. Blank is refused: a work item always has a title.</summary>
-    public string? Title { get; set; }
-    public string? Description { get; set; }
-    public IReadOnlyList<string>? Tags { get; set; }
-
-    /// <summary>Null = not proposed; blank = a proposal to clear it.</summary>
-    public string? BranchNameOverride { get; set; }
-
-    /// <summary>Null = not proposed; blank = a proposal to clear it.</summary>
-    public string? BaseBranchOverride { get; set; }
-
-    /// <summary>Null = not proposed; blank = a proposal to remove the link.</summary>
-    public string? LinkedIssueUrl { get; set; }
-
-    /// <summary>Null = not proposed.</summary>
-    public bool? UseExistingBranch { get; set; }
-
-    /// <summary>Ids of items to add as dependencies. Null = none.</summary>
-    public IReadOnlyList<string>? AddDependencies { get; set; }
-
-    /// <summary>Ids of current dependencies to remove. Null = none.</summary>
-    public IReadOnlyList<string>? RemoveDependencies { get; set; }
-
-    public string? Rationale { get; set; }
-    public Guid? CreatedByLoopRunId { get; set; }
-    public Guid? CreatedByChatSessionId { get; set; }
-    public Guid? CreatedByExternalGrantId { get; set; }
-
-    /// <summary>Only with <see cref="CreatedByLoopRunId"/>.</summary>
-    public Guid? CreatedByRunNodeId { get; set; }
-
-    /// <summary>Only with <see cref="CreatedByChatSessionId"/>, and never negative.</summary>
-    public int? ChatReplySequence { get; set; }
-}
-
-public sealed class RejectEditProposalRequest
-{
-    public string? Reason { get; set; }
-}
-
-public sealed class MarkEditProposalsDeliveredRequest
-{
-    public IReadOnlyList<Guid> Ids { get; set; } = Array.Empty<Guid>();
-}
-
-/// <summary>
-/// The answer to an approve or reject: what came of it, the proposal as it now
-/// stands, and — for an applied approve — the updated work item.
-/// </summary>
-public sealed class EditProposalDecisionResponse
-{
-    public EditProposalDecisionOutcome Outcome { get; set; }
-    public string? Error { get; set; }
-    public WorkItemEditProposalDto? Proposal { get; set; }
-    public WorkItemDto? WorkItem { get; set; }
-}
-
-public enum EditProposalCreateOutcome
-{
-    Created = 0,
-    NotFound = 1,
-
-    /// <summary>The request broke a rule; the result's error says which.</summary>
-    Invalid = 2,
-
-    TooManyPending = 3,
-}
-
-/// <summary>
-/// What came of deciding a proposal. Stale and NotPending are both refusals,
-/// but only Stale means the human's edit is why nothing was applied.
-/// </summary>
-public enum EditProposalDecisionOutcome
-{
-    Applied = 0,
-    Rejected = 1,
-    Stale = 2,
-    NotPending = 3,
-    NotFound = 4,
+    public int Written { get; set; }
 }

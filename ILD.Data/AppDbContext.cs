@@ -40,7 +40,7 @@ public class AppDbContext : DbContext
     public DbSet<AppSetting> AppSettings => Set<AppSetting>();
     public DbSet<ChatSession> ChatSessions => Set<ChatSession>();
     public DbSet<ChatMessage> ChatMessages => Set<ChatMessage>();
-    public DbSet<ChatControlledWorkItem> ChatControlledWorkItems => Set<ChatControlledWorkItem>();
+    public DbSet<ActorSelectedWorkItem> ActorSelectedWorkItems => Set<ActorSelectedWorkItem>();
     public DbSet<ChatFollowedWorkItem> ChatFollowedWorkItems => Set<ChatFollowedWorkItem>();
     public DbSet<AgentAttachment> AgentAttachments => Set<AgentAttachment>();
     public DbSet<ChatWakeUp> ChatWakeUps => Set<ChatWakeUp>();
@@ -55,10 +55,7 @@ public class AppDbContext : DbContext
     public DbSet<PackageFeed> PackageFeeds => Set<PackageFeed>();
     public DbSet<RepositoryPackageFeed> RepositoryPackageFeeds => Set<RepositoryPackageFeed>();
     public DbSet<GlobalVariable> GlobalVariables => Set<GlobalVariable>();
-    public DbSet<GlobalVariableProposal> GlobalVariableProposals => Set<GlobalVariableProposal>();
-    public DbSet<HumanInputProposal> HumanInputProposals => Set<HumanInputProposal>();
-    public DbSet<IssueCommentProposal> IssueCommentProposals => Set<IssueCommentProposal>();
-    public DbSet<LoopTemplateProposal> LoopTemplateProposals => Set<LoopTemplateProposal>();
+    public DbSet<Request> Requests => Set<Request>();
     public DbSet<CheckExecution> CheckExecutions => Set<CheckExecution>();
     public DbSet<CheckTestResult> CheckTestResults => Set<CheckTestResult>();
 
@@ -102,7 +99,7 @@ public class AppDbContext : DbContext
         modelBuilder.Entity<LoopRun>()
             .Property(r => r.PrCommentLedger)
             .Metadata.SetAfterSaveBehavior(PropertySaveBehavior.Ignore);
-        // Who merges an AutoMerge pull request is claimed the same way: the
+        // Who merges a pull request is claimed the same way: the
         // heartbeat takes its one merge attempt by compare-and-set, and a stale
         // instance saved afterwards must not hand the attempt back.
         modelBuilder.Entity<LoopRun>()
@@ -110,6 +107,9 @@ public class AppDbContext : DbContext
             .Metadata.SetAfterSaveBehavior(PropertySaveBehavior.Ignore);
         modelBuilder.Entity<LoopRun>()
             .Property(r => r.PrAutoMergeError)
+            .Metadata.SetAfterSaveBehavior(PropertySaveBehavior.Ignore);
+        modelBuilder.Entity<LoopRun>()
+            .Property(r => r.PrMergeAttemptHead)
             .Metadata.SetAfterSaveBehavior(PropertySaveBehavior.Ignore);
         // The commit a push is waiting for the forge to report is cleared by the
         // heartbeat that sees it; a stale instance saved afterwards must not restore it.
@@ -163,8 +163,54 @@ public class AppDbContext : DbContext
         });
     }
 
+    private static void PermissionColumn(Microsoft.EntityFrameworkCore.Metadata.Builders.PropertyBuilder<WorkItemPermissionState> property, WorkItemPermissionState fallback)
+        => property
+            .HasConversion(v => v == WorkItemPermissionState.Allow ? "allow" : "ask", v => v == "allow" ? WorkItemPermissionState.Allow : WorkItemPermissionState.Ask)
+            .HasMaxLength(8)
+            // The default fills rows from before the column. No value of the enum is the sentinel, so an
+            // explicit Ask or Allow is always written, never left to the default.
+            .HasDefaultValue(fallback)
+            .HasSentinel((WorkItemPermissionState)(-1));
+
+    private static void ActorPermissionColumns<TOwner>(Microsoft.EntityFrameworkCore.Metadata.Builders.OwnedNavigationBuilder<TOwner, ActorPermissions> p)
+        where TOwner : class
+    {
+        ActorStateColumn(p.Property(x => x.CreateWorkItems));
+        ActorStateColumn(p.Property(x => x.EditWorkItems));
+        ActorStateColumn(p.Property(x => x.ManageRuns));
+        p.Property(x => x.Scope)
+            .HasConversion(v => v.ToString().ToLowerInvariant(), v => Enum.Parse<ActorScope>(v, true))
+            .HasMaxLength(8)
+            .HasDefaultValue(ActorScope.Own)
+            .HasSentinel((ActorScope)(-1));
+    }
+
+    // The default fills rows from before the column; no value of the enum is the sentinel, so an explicit state is always written.
+    private static void ActorStateColumn(Microsoft.EntityFrameworkCore.Metadata.Builders.PropertyBuilder<ActorPermissionState> property)
+        => property
+            .HasConversion(v => v.ToString().ToLowerInvariant(), v => Enum.Parse<ActorPermissionState>(v, true))
+            .HasMaxLength(8)
+            .HasDefaultValue(ActorPermissionState.Off)
+            .HasSentinel((ActorPermissionState)(-1));
+
     private void ConfigureEnumConversions(ModelBuilder modelBuilder)
     {
+        // ADR-0047: stored as the lowercase words, as in JSON. The migration gives existing rows the table's defaults.
+        modelBuilder.Entity<Repository>().OwnsOne(r => r.DefaultWorkItemPermissions, p =>
+        {
+            PermissionColumn(p.Property(x => x.OpenPr), WorkItemPermissionState.Allow);
+            PermissionColumn(p.Property(x => x.Merge), WorkItemPermissionState.Ask);
+            PermissionColumn(p.Property(x => x.PrComments), WorkItemPermissionState.Allow);
+            PermissionColumn(p.Property(x => x.IssueComments), WorkItemPermissionState.Ask);
+            PermissionColumn(p.Property(x => x.CreateWorkItems), WorkItemPermissionState.Allow);
+        });
+        modelBuilder.Entity<Repository>().Navigation(r => r.DefaultWorkItemPermissions).IsRequired();
+        modelBuilder.Entity<ChatSession>().OwnsOne(c => c.Permissions, ActorPermissionColumns);
+        modelBuilder.Entity<ChatSession>().Navigation(c => c.Permissions).IsRequired();
+        modelBuilder.Entity<ExternalAgentGrant>().OwnsOne(g => g.Permissions, ActorPermissionColumns);
+        modelBuilder.Entity<ExternalAgentGrant>().Navigation(g => g.Permissions).IsRequired();
+        modelBuilder.Entity<ChatSchedule>().OwnsOne(s => s.Permissions, ActorPermissionColumns);
+        modelBuilder.Entity<ChatSchedule>().Navigation(s => s.Permissions).IsRequired();
         // AI cost is money: fix the precision so Postgres stores a numeric(18,6)
         // rather than defaulting to a lossy/ambiguous column.
         modelBuilder.Entity<LoopRunNode>()
@@ -308,9 +354,6 @@ public class AppDbContext : DbContext
             // UserId is a non-unique lookup for the history list, not a one-per-user
             // constraint.
             e.HasIndex(c => c.UserId);
-            e.Property(c => c.ControlLevel).HasDefaultValue(ChatControlLevel.CreateAndPropose);
-            // The sentinel is true, so EF writes an explicit false rather than leaving it to the database default.
-            e.Property(c => c.AllowCreateWorkItems).HasDefaultValue(true).HasSentinel(true);
         });
 
         modelBuilder.Entity<ChatMessage>(e =>
@@ -318,10 +361,12 @@ public class AppDbContext : DbContext
             e.HasIndex(m => new { m.ChatSessionId, m.Sequence });
         });
 
-        modelBuilder.Entity<ChatControlledWorkItem>(e =>
+        modelBuilder.Entity<ActorSelectedWorkItem>(e =>
         {
             e.HasIndex(i => new { i.ChatSessionId, i.WorkItemId }).IsUnique();
+            e.HasIndex(i => new { i.ExternalAgentGrantId, i.WorkItemId }).IsUnique();
             e.HasOne<ChatSession>().WithMany().HasForeignKey(i => i.ChatSessionId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<ExternalAgentGrant>().WithMany().HasForeignKey(i => i.ExternalAgentGrantId).OnDelete(DeleteBehavior.Cascade);
         });
 
         modelBuilder.Entity<AgentAttachment>(e => e.HasIndex(a => a.WorkItemId));
@@ -504,84 +549,15 @@ public class AppDbContext : DbContext
             e.HasIndex(g => g.NormalizedName).IsUnique();
         });
 
-        modelBuilder.Entity<GlobalVariableProposal>(e =>
+        modelBuilder.Entity<Request>(e =>
         {
-            e.HasIndex(p => p.NormalizedName);
-            e.HasIndex(p => p.CreatedByLoopRunId);
-            e.HasIndex(p => p.CreatedByChatSessionId);
-            e.HasIndex(p => p.CreatedByExternalGrantId);
-            // One pending suggestion per source per variable, enforced where the
-            // race is: two suggestions that both pass the supersede step must not
-            // both stay pending. The filter is GlobalVariableProposalStatus.Pending (0).
-            e.HasIndex(p => new { p.CreatedByLoopRunId, p.NormalizedName }, "IX_GlobalVariableProposals_LoopRun_Pending")
+            e.HasIndex(r => r.WorkItemId);
+            e.HasIndex(r => new { r.RequesterKind, r.RequesterId });
+            e.HasIndex(r => r.State);
+            // One pending request per requester per target, enforced where the race is.
+            e.HasIndex(r => new { r.RequesterKind, r.RequesterId, r.TargetKey }, "IX_Requests_Requester_Target_Pending")
                 .IsUnique()
-                .HasFilter("\"Status\" = 0");
-            e.HasIndex(p => new { p.CreatedByChatSessionId, p.NormalizedName }, "IX_GlobalVariableProposals_ChatSession_Pending")
-                .IsUnique()
-                .HasFilter("\"Status\" = 0");
-            e.HasIndex(p => new { p.CreatedByExternalGrantId, p.NormalizedName }, "IX_GlobalVariableProposals_Grant_Pending")
-                .IsUnique()
-                .HasFilter("\"Status\" = 0");
-        });
-
-        modelBuilder.Entity<HumanInputProposal>(e =>
-        {
-            e.HasIndex(p => p.WorkItemId);
-            e.HasIndex(p => p.RunNodeId);
-            e.HasIndex(p => p.CreatedByLoopRunId);
-            e.HasIndex(p => p.CreatedByChatSessionId);
-            e.HasIndex(p => p.CreatedByExternalGrantId);
-            // One pending suggestion per source per work item, enforced where the
-            // race is: two suggestions that both pass the supersede step must not
-            // both stay pending. The filter is HumanInputProposalStatus.Pending (0).
-            e.HasIndex(p => new { p.CreatedByLoopRunId, p.WorkItemId }, "IX_HumanInputProposals_LoopRun_Pending")
-                .IsUnique()
-                .HasFilter("\"Status\" = 0");
-            e.HasIndex(p => new { p.CreatedByChatSessionId, p.WorkItemId }, "IX_HumanInputProposals_ChatSession_Pending")
-                .IsUnique()
-                .HasFilter("\"Status\" = 0");
-            e.HasIndex(p => new { p.CreatedByExternalGrantId, p.WorkItemId }, "IX_HumanInputProposals_Grant_Pending")
-                .IsUnique()
-                .HasFilter("\"Status\" = 0");
-        });
-
-        modelBuilder.Entity<IssueCommentProposal>(e =>
-        {
-            e.HasIndex(p => p.WorkItemId);
-            e.HasIndex(p => p.CreatedByLoopRunId);
-            e.HasIndex(p => p.CreatedByChatSessionId);
-            e.HasIndex(p => p.CreatedByExternalGrantId);
-            // One pending proposal per source per work item, enforced where the
-            // race is. The filter is IssueCommentProposalStatus.Pending (0).
-            e.HasIndex(p => new { p.CreatedByLoopRunId, p.WorkItemId }, "IX_IssueCommentProposals_LoopRun_Pending")
-                .IsUnique()
-                .HasFilter("\"Status\" = 0");
-            e.HasIndex(p => new { p.CreatedByChatSessionId, p.WorkItemId }, "IX_IssueCommentProposals_ChatSession_Pending")
-                .IsUnique()
-                .HasFilter("\"Status\" = 0");
-            e.HasIndex(p => new { p.CreatedByExternalGrantId, p.WorkItemId }, "IX_IssueCommentProposals_Grant_Pending")
-                .IsUnique()
-                .HasFilter("\"Status\" = 0");
-        });
-
-        modelBuilder.Entity<LoopTemplateProposal>(e =>
-        {
-            e.HasIndex(p => p.LoopTemplateId);
-            e.HasIndex(p => p.CreatedByLoopRunId);
-            e.HasIndex(p => p.CreatedByChatSessionId);
-            e.HasIndex(p => p.CreatedByExternalGrantId);
-            // One pending proposal per source per template, enforced where the
-            // race is: two proposals that both pass the supersede step must not
-            // both stay pending. The filter is LoopTemplateProposalStatus.Pending (0).
-            e.HasIndex(p => new { p.CreatedByLoopRunId, p.LoopTemplateId }, "IX_LoopTemplateProposals_LoopRun_Pending")
-                .IsUnique()
-                .HasFilter("\"Status\" = 0");
-            e.HasIndex(p => new { p.CreatedByChatSessionId, p.LoopTemplateId }, "IX_LoopTemplateProposals_ChatSession_Pending")
-                .IsUnique()
-                .HasFilter("\"Status\" = 0");
-            e.HasIndex(p => new { p.CreatedByExternalGrantId, p.LoopTemplateId }, "IX_LoopTemplateProposals_Grant_Pending")
-                .IsUnique()
-                .HasFilter("\"Status\" = 0");
+                .HasFilter("\"State\" = 'pending'");
         });
     }
 

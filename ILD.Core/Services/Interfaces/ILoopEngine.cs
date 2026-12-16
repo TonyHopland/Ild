@@ -12,6 +12,9 @@ namespace ILD.Core.Services.Interfaces;
 public sealed record NodeSignal(ExternalActionResultType Type, string? Output = null, string? Error = null, string? EdgeName = null)
 {
     public static NodeSignal Success(string? output = null) => new(ExternalActionResultType.Success, output);
+    /// <summary>The error a person's Reject carries, which is what a node reads when they gave no reason.</summary>
+    public const string RejectedByUser = "Rejected by user";
+
     public static NodeSignal Reject(string error, string? output = null) => new(ExternalActionResultType.Reject, output, error);
 
     /// <summary>Route to one of a node's named outputs (e.g. a Human node button).</summary>

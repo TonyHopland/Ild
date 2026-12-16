@@ -141,7 +141,7 @@ internal static class TestHostServiceCollectionExtensions
         public Task<bool> MergePullRequestAsync(string repoUrl, string prNumber, string? expectedHeadSha = null)
             => throw Unexpected(nameof(IRemoteProvider));
 
-        public Task<bool> EnablePullRequestAutoMergeAsync(string repoUrl, string prNumber)
+        public Task<bool> DisablePullRequestAutoMergeAsync(string repoUrl, string prNumber)
             => throw Unexpected(nameof(IRemoteProvider));
 
 

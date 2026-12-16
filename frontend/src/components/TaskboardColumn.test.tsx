@@ -659,17 +659,17 @@ describe("TaskboardColumn folding and Needs you", () => {
   });
 
   test("a folded Needs you with something waiting is still marked", () => {
-    const { container } = column(WorkItemStatus.HumanFeedback, "Needs you", [
+    const { container } = column(WorkItemStatus.HumanFeedback, "Waiting for you", [
       makeItem({ status: WorkItemStatus.HumanFeedback }),
     ]);
-    fireEvent.click(screen.getByRole("button", { name: "Fold Needs you" }));
+    fireEvent.click(screen.getByRole("button", { name: "Fold Waiting for you" }));
     expect(
       container.querySelector(".taskboard-column--collapsed.taskboard-column--needs"),
     ).not.toBeNull();
   });
 
   test("Needs you is marked while something waits in it", () => {
-    const { container } = column(WorkItemStatus.HumanFeedback, "Needs you", [
+    const { container } = column(WorkItemStatus.HumanFeedback, "Waiting for you", [
       makeItem({ status: WorkItemStatus.HumanFeedback }),
     ]);
     expect(container.querySelector(".taskboard-column--needs")).not.toBeNull();

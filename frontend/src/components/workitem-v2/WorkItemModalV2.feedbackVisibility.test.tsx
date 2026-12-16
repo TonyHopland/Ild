@@ -1,11 +1,13 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vite-plus/test";
-import { render, fireEvent, cleanup, act, waitFor, within } from "@testing-library/react";
+import { render, fireEvent, cleanup, act, waitFor, within, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import WorkItemModalV2 from "./WorkItemModalV2";
 import { NodeType, WorkItem, WorkItemStatus } from "../../types";
 import type { LoopRun } from "../../types";
 import * as signalRHook from "../../hooks/useSignalR";
 import * as authServices from "../../services/auth";
+import { requestService } from "../../services/requests";
+import { makeRequest } from "../../test-support.requests";
 import { setSubmitDefaultOnEnter } from "../../hooks/useSubmitDefaultOnEnter";
 import {
   FIXED_NODE_OUTPUTS,
@@ -72,8 +74,7 @@ function mockDialogServices() {
   vi.spyOn(authServices.workItemService, "getDependencies").mockResolvedValue([]);
   vi.spyOn(authServices.workItemService, "getAll").mockResolvedValue([]);
   vi.spyOn(authServices.workItemService, "getById").mockResolvedValue(makeParkedWorkItem());
-  vi.spyOn(authServices.workItemService, "listEditProposals").mockResolvedValue([]);
-  vi.spyOn(authServices.workItemService, "listRequestedEditProposals").mockResolvedValue([]);
+  vi.spyOn(requestService, "list").mockResolvedValue([]);
   vi.spyOn(authServices.loopRunService, "getConversation").mockImplementation(async (runId) => ({
     runId,
     messages: [],
@@ -759,5 +760,60 @@ describe("the feedback pane shows the check warnings before an approval", () => 
       "boom",
     );
     expectButtons(["Approve", "Reject"]);
+  });
+});
+
+describe("the ask to open a pull request", () => {
+  const ASK_REASON = "PR Awaiting Approval";
+
+  test("is decided on its request card in the thread, not on the feedback banner", async () => {
+    mockDialogServices();
+    stageParkedNode(pr(STORED_PR_OUTPUTS.map((output) => ({ ...output, visible: false }))));
+    vi.spyOn(requestService, "list").mockResolvedValue([
+      makeRequest({
+        id: "open-pr",
+        kind: "openPr",
+        payload: {
+          runId: "run-1",
+          branch: "feature",
+          target: "main",
+          title: "Add the thing",
+          body: "",
+        },
+      }),
+    ]);
+    await renderDialog(
+      makeParkedWorkItem({
+        humanFeedbackReason: ASK_REASON,
+        humanFeedbackActions: "OnSuccess,OnFailure",
+      }),
+    );
+
+    const card = await screen.findByTestId("request-card");
+    expect(within(card).getByText("Open the pull request")).toBeTruthy();
+    expect(within(card).getByText("Add the thing")).toBeTruthy();
+    expect(within(card).getByRole("button", { name: "Approve" })).toBeTruthy();
+    expect(within(card).getByRole("button", { name: "Reject" })).toBeTruthy();
+    expect(pane()).toBeNull();
+  });
+});
+
+describe("the ask to merge a pull request", () => {
+  test("is decided with Approve and Reject on its request card in the thread", async () => {
+    mockDialogServices();
+    stageParkedNode(pr(STORED_PR_OUTPUTS.map((output) => ({ ...output, visible: false }))));
+    vi.spyOn(requestService, "list").mockResolvedValue([
+      makeRequest({
+        id: "merge-1",
+        kind: "merge",
+        payload: { prUrl: "https://forge.test/o/r/pull/3", headSha: "abcdef0123456789" },
+      }),
+    ]);
+    await renderDialog(makeParkedWorkItem({ humanFeedbackReason: "Merge Awaiting Approval" }));
+
+    const card = await screen.findByTestId("request-card");
+    expect(card.getAttribute("data-request-kind")).toBe("merge");
+    expect(within(card).getByRole("button", { name: "Approve" })).toBeTruthy();
+    expect(within(card).getByRole("button", { name: "Reject" })).toBeTruthy();
   });
 });

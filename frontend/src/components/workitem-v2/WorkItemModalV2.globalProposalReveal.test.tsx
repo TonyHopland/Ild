@@ -11,6 +11,8 @@ import {
 } from "../../types";
 import * as signalRHook from "../../hooks/useSignalR";
 import * as authServices from "../../services/auth";
+import { requestService } from "../../services/requests";
+import { requestOfGlobalVariable } from "../../test-support.requests";
 import {
   fakeHub,
   makeGlobalVariableProposal,
@@ -100,14 +102,14 @@ describe("a link to a suggestion in the Action tab", () => {
       entries: [],
       nextCursor: 0,
     } as unknown as Awaited<ReturnType<typeof authServices.loopRunService.getEvents>>);
-    vi.spyOn(authServices.workItemService, "listEditProposals").mockResolvedValue([]);
-    vi.spyOn(authServices.workItemService, "listRequestedEditProposals").mockResolvedValue([]);
     vi.spyOn(authServices.settingsService, "getAttachmentLimits").mockResolvedValue({
       maxBytesPerFile: 1,
       maxFilesPerRequest: 1,
       maxTotalBytesPerWorkItem: 1,
     });
-    vi.spyOn(authServices.globalVariableService, "listProposals").mockResolvedValue([linked]);
+    vi.spyOn(requestService, "list").mockImplementation(async (filter) =>
+      filter.workItemId ? [requestOfGlobalVariable(linked)] : [],
+    );
     let answerConversation: () => void = () => {};
     vi.spyOn(authServices.loopRunService, "getConversation").mockImplementation(
       (runId: string, after?: number) =>

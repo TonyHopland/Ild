@@ -19,7 +19,7 @@ const WORK_ITEM_STATUS: Record<WorkItemStatus, { label: string; tone: Tone }> = 
   [WorkItemStatus.WorkQueue]: { label: "Work queue", tone: "muted" },
   [WorkItemStatus.Ready]: { label: "Ready", tone: "info" },
   [WorkItemStatus.Running]: { label: "Running", tone: "accent" },
-  [WorkItemStatus.HumanFeedback]: { label: "Needs you", tone: "attention" },
+  [WorkItemStatus.HumanFeedback]: { label: "Waiting for you", tone: "attention" },
   [WorkItemStatus.WaitingForIld]: { label: "Waiting for ILD", tone: "info" },
   [WorkItemStatus.Done]: { label: "Done", tone: "success" },
 };
@@ -66,6 +66,7 @@ const FEEDBACK_REASON_DISPLAY: Record<string, { label: string; tone: Tone }> = {
   [FEEDBACK_REASON.DeadEnd]: { label: "Dead end", tone: "danger" },
   [FEEDBACK_REASON.OutOfMemory]: { label: "Out of memory", tone: "danger" },
   "PR Awaiting Merge": { label: "PR awaiting merge", tone: "info" },
+  "PR Awaiting Approval": { label: "PR awaiting approval", tone: "attention" },
   "Rebase Conflict": { label: "Rebase conflict", tone: "attention" },
   "Waiting for ILD": { label: "Waiting for ILD", tone: "info" },
 };

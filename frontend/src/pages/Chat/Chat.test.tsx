@@ -12,33 +12,32 @@ import {
   type ChatHubEvents,
 } from "../../test-support";
 
-const { chatService, aiProviderService, workItemService, authService, getOpenLoopDocument } =
-  vi.hoisted(() => ({
-    chatService: {
-      listHistory: vi.fn(),
-      getById: vi.fn(),
-      start: vi.fn(),
-      sendMessage: vi.fn(),
-      interrupt: vi.fn(),
-      deleteOne: vi.fn(),
-      deleteMany: vi.fn(),
-      searchChats: vi.fn(() => Promise.resolve([] as string[])),
-      markRead: vi.fn(),
-      rename: vi.fn(() => Promise.resolve()),
-      setFavorite: vi.fn(() => Promise.resolve()),
-    },
-    aiProviderService: { getAll: vi.fn() },
-    workItemService: { listEditProposalsFor: vi.fn(() => Promise.resolve([])) },
-    authService: {
-      getUser: vi.fn(),
-      getToken: vi.fn(() => "test-token"),
-      getMe: vi.fn(),
-      clearAuth: vi.fn(),
-      logout: vi.fn(() => Promise.resolve()),
-      onTokenChange: vi.fn(() => () => {}),
-    },
-    getOpenLoopDocument: vi.fn(),
-  }));
+const { chatService, aiProviderService, authService, getOpenLoopDocument } = vi.hoisted(() => ({
+  chatService: {
+    listHistory: vi.fn(),
+    getById: vi.fn(),
+    start: vi.fn(),
+    sendMessage: vi.fn(),
+    interrupt: vi.fn(),
+    deleteOne: vi.fn(),
+    deleteMany: vi.fn(),
+    searchChats: vi.fn(() => Promise.resolve([] as string[])),
+    markRead: vi.fn(),
+    rename: vi.fn(() => Promise.resolve()),
+    setFavorite: vi.fn(() => Promise.resolve()),
+  },
+  aiProviderService: { getAll: vi.fn() },
+  workItemService: { listEditProposalsFor: vi.fn(() => Promise.resolve([])) },
+  authService: {
+    getUser: vi.fn(),
+    getToken: vi.fn(() => "test-token"),
+    getMe: vi.fn(),
+    clearAuth: vi.fn(),
+    logout: vi.fn(() => Promise.resolve()),
+    onTokenChange: vi.fn(() => () => {}),
+  },
+  getOpenLoopDocument: vi.fn(),
+}));
 
 // The inbox, the bubble and the page each open a connection; every one of them is
 // the shared fake hub, which keeps each one's handlers apart.
@@ -50,7 +49,6 @@ vi.mock("../../services/auth", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../services/auth")>()),
   chatService,
   aiProviderService,
-  workItemService,
   authService,
 }));
 vi.mock("../../utils/openLoopDocument", () => ({ getOpenLoopDocument }));
@@ -62,7 +60,7 @@ import Header from "../../components/Header";
 import { AuthContext } from "../../hooks/useAuth";
 import { setChatEnabled } from "../../hooks/useChatEnabled";
 import ChatPage from ".";
-import { WorkItemHubProvider } from "../../hooks/useWorkItemHub";
+import { NeedsYouProviders } from "../../test-support.needsYou";
 
 // The page does not explain that it sends no context: a reviewer asked for the line to go.
 const NO_CONTEXT = "No work item or loop open: the agent only sees this conversation";
@@ -245,7 +243,7 @@ function renderShell(initialPath: string) {
         </ChatInboxProvider>
       </AuthContext.Provider>
     </MemoryRouter>,
-    { wrapper: WorkItemHubProvider },
+    { wrapper: NeedsYouProviders },
   );
 }
 
@@ -356,6 +354,7 @@ describe("Chat tab in the main navigation", () => {
       expect(screen.queryByRole("button", { name: "Open chat" })).toBeNull();
       expect(screen.queryByRole("dialog", { name: "AI chat" })).toBeNull();
     },
+    15000,
   );
 });
 

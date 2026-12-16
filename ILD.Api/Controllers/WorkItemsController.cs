@@ -29,8 +29,9 @@ public class WorkItemsController : ControllerBase
     private readonly IProviderStore _providerStore;
     private readonly IBranchNameOverrideService _branchNames;
     private readonly AttachmentLimits _attachmentLimits;
+    private readonly IRequestService? _requests;
 
-    public WorkItemsController(IWorkItemManager workItemManager, ILoopEngine engine, IWorkItemPreview preview, IRepositoryManager repositoryManager, ILoopRunStore loopRunStore, IProviderStore providerStore, IBranchNameOverrideService branchNames, AttachmentLimits attachmentLimits, ILogger<WorkItemsController> logger)
+    public WorkItemsController(IWorkItemManager workItemManager, ILoopEngine engine, IWorkItemPreview preview, IRepositoryManager repositoryManager, ILoopRunStore loopRunStore, IProviderStore providerStore, IBranchNameOverrideService branchNames, AttachmentLimits attachmentLimits, ILogger<WorkItemsController> logger, IRequestService? requests = null)
     {
         _workItemManager = workItemManager;
         _engine = engine;
@@ -41,6 +42,7 @@ public class WorkItemsController : ControllerBase
         _logger = logger;
         _branchNames = branchNames;
         _attachmentLimits = attachmentLimits;
+        _requests = requests;
     }
 
     // The branch the worktree diff forks from — resolved here rather than left
@@ -112,11 +114,12 @@ public class WorkItemsController : ControllerBase
     /// One taskboard column: a page of the items in any of the given
     /// <paramref name="status"/> values (every status when none is given) in
     /// board order, carrying every requested tag, with the total across pages.
+    /// With <paramref name="brief"/> an item is only what the Needs you count reads of it: no description, runs or permissions.
     /// A status or repository that does not parse is refused rather than
     /// widened to every item.
     /// </summary>
     [HttpGet("page")]
-    public async Task<IActionResult> GetPage([FromQuery] string[]? status = null, [FromQuery] string? repositoryId = null, [FromQuery] string? search = null, [FromQuery] string[]? tags = null, [FromQuery] int skip = 0, [FromQuery] int take = 100)
+    public async Task<IActionResult> GetPage([FromQuery] string[]? status = null, [FromQuery] string? repositoryId = null, [FromQuery] string? search = null, [FromQuery] string[]? tags = null, [FromQuery] int skip = 0, [FromQuery] int take = 100, [FromQuery] bool brief = false)
     {
         if (skip < 0) skip = 0;
         if (take <= 0) take = 100;
@@ -137,6 +140,8 @@ public class WorkItemsController : ControllerBase
         return await ListFromServerAsync(nameof(IWorkItemManager.ListPageAsync), async () =>
         {
             var page = await _workItemManager.ListPageAsync(query);
+            if (brief)
+                return new { items = page.Items.Select(i => new { i.Id, i.HumanFeedbackReason, i.StatusReasonAt, i.UpdatedAt, i.CreatedAt, i.RepositoryId }).ToList(), total = page.Total };
             return new { items = page.Items, total = page.Total };
         });
     }
@@ -232,7 +237,7 @@ public class WorkItemsController : ControllerBase
     }
 
     [HttpPost]
-    public async Task<IActionResult> Create([FromBody] WorkItemCreateRequest request)
+    public async Task<IActionResult> Create([FromBody] WorkItemCreateBody request)
     {
         if (!ModelState.IsValid)
             return BadRequest(ModelState);
@@ -258,6 +263,14 @@ public class WorkItemsController : ControllerBase
         var branchNameOverride = BranchNameRules.Normalize(request.BranchNameOverride);
         var baseBranchOverride = BranchNameRules.Normalize(request.BaseBranchOverride);
 
+        RemoteWorkItemPermissions? permissions = null;
+        if (request.Permissions is not null)
+        {
+            permissions = request.Permissions.ToPermissions();
+            if (permissions is null)
+                return BadRequest(new { error = WorkItemPermissionsRequest.Incomplete });
+        }
+
         string id;
         try
         {
@@ -270,7 +283,8 @@ public class WorkItemsController : ControllerBase
                 branchNameOverride: branchNameOverride,
                 baseBranchOverride: baseBranchOverride,
                 useExistingBranch: request.UseExistingBranch == true,
-                issueUrl: request.IssueUrl);
+                issueUrl: request.IssueUrl,
+                permissions: permissions);
         }
         catch (IssueLinkRefusedException ex)
         {
@@ -683,11 +697,72 @@ public class WorkItemsController : ControllerBase
     }
 
     /// <summary>
+    /// A run parked on the ask to open its pull request has a request, which the Approve and Reject of the Action tab decide. Null when
+    /// the run has none, so any other answer goes to the run as before.
+    /// </summary>
+    private async Task<IActionResult?> DecideOpenPrRequestAsync(string id, Guid? runId, bool approve, string? input)
+    {
+        if (_requests is null || runId is not { } run || SignedInUser is not { } user) return null;
+        var ct = HttpContext?.RequestAborted ?? CancellationToken.None;
+        if (await _requests.PendingOpenPrAsync(id, run, ct) is not { } pending) return null;
+
+        var decision = approve
+            ? await _requests.ApproveAsync(pending.Id, user, input, ct)
+            : await _requests.RejectAsync(pending.Id, input, user, ct);
+        return decision.Outcome is RequestDecisionOutcome.Approved or RequestDecisionOutcome.Rejected
+            ? Ok()
+            : Conflict(new { error = decision.Error ?? "The request is no longer waiting for an answer." });
+    }
+
+    /// <summary>
     /// The person signed in to the UI, as the actor of the changes they make. Null
     /// for a session whose user can no longer be resolved, which is refused as
     /// unauthorized: a change nobody can be named for is not made.
     /// </summary>
-    private WorkItemActor? SignedInUser => User.Identity?.Name is { Length: > 0 } name ? WorkItemActor.Human(name) : null;
+    private WorkItemActor? SignedInUser => User?.Identity?.Name is { Length: > 0 } name ? WorkItemActor.Human(name) : null;
+
+    /// <summary>What the item may do without asking (ADR-0047). Only a person reads or sets it here; no agent route does.</summary>
+    [HttpGet("{id}/permissions")]
+    public async Task<IActionResult> GetPermissions(string id)
+        => await _workItemManager.GetWorkItemAsync(id) is { } workItem && workItem.Permissions is { } permissions
+            ? Ok(permissions)
+            : NotFound();
+
+    [HttpPut("{id}/permissions")]
+    public Task<IActionResult> SetPermissions(string id, [FromBody] WorkItemPermissionsRequest request)
+        => ForwardToWorkItemServerAsync(async () =>
+        {
+            if (SignedInUser is not { } user)
+                return Unauthorized();
+            if (request.ToPermissions() is not { } requested)
+                return BadRequest(new { error = WorkItemPermissionsRequest.Incomplete });
+            try
+            {
+                var before = (await _workItemManager.GetWorkItemAsync(id))?.Permissions?.PrComments;
+                if (await _workItemManager.SetPermissionsAsync(user, id, requested) is not { } set)
+                    return NotFound();
+                await ApplyPrCommentsChangeAsync(id, before, set.PrComments, user);
+                return Ok(set);
+            }
+            catch (WorkItemIldConflictException)
+            {
+                return Conflict(new { error = "The work item's permissions changed meanwhile. Read them again." });
+            }
+        });
+
+    /// <summary>
+    /// A change of the PR comments permission applies to the writes already queued as they stand: to Ask they become requests,
+    /// to Allow the pending requests are released. Done here and not in the manager, which the request service depends on.
+    /// </summary>
+    private async Task ApplyPrCommentsChangeAsync(string id, RemoteWorkItemPermissionState? before, RemoteWorkItemPermissionState now, WorkItemActor user)
+    {
+        if (_requests is null || before == now)
+            return;
+        if (now == RemoteWorkItemPermissionState.Ask)
+            await _requests.HoldQueuedPrWritesAsync(id, CancellationToken.None);
+        else
+            await _requests.ReleasePendingPrWritesAsync(id, user, CancellationToken.None);
+    }
 
     [HttpGet("{id}/history")]
     public Task<IActionResult> GetHistory(string id, CancellationToken cancellationToken)
@@ -748,115 +823,6 @@ public class WorkItemsController : ControllerBase
                 : NotFound();
         });
 
-    // -- Work Item Edit Proposals (ADR-0022) -----------------------------------
-    //
-    // Deciding a proposal is human-only: these routes sit behind the user-only
-    // fallback policy, and the agent surface has no route that decides one.
-
-    [HttpGet("{id}/edit-proposals")]
-    public Task<IActionResult> ListEditProposals(string id, CancellationToken cancellationToken)
-        => ForwardToWorkItemServerAsync(async () =>
-        {
-            var proposals = await _workItemManager.ListEditProposalsAsync(id, cancellationToken);
-            return proposals == null ? NotFound() : (IActionResult)Ok(proposals);
-        });
-
-    /// <summary>What the item's loop runs proposed, on whichever item: the cards its Action tab decides.</summary>
-    [HttpGet("{id}/requested-edit-proposals")]
-    public Task<IActionResult> ListRequestedEditProposals(string id, CancellationToken cancellationToken)
-        => ForwardToWorkItemServerAsync(async () =>
-            Ok(await _workItemManager.ListRequestedEditProposalsAsync(id, cancellationToken)));
-
-    [HttpGet("edit-proposals")]
-    public Task<IActionResult> QueryEditProposals(
-        [FromQuery] string? status, [FromQuery] string? chatSessionId, CancellationToken cancellationToken)
-    {
-        var query = new RemoteEditProposalQuery();
-        if (!string.IsNullOrEmpty(status))
-        {
-            if (!Enum.TryParse<RemoteEditProposalStatus>(status, ignoreCase: true, out var parsedStatus))
-                return Task.FromResult<IActionResult>(BadRequest(new { error = $"Unknown proposal status: {status}" }));
-            query.Status = parsedStatus;
-        }
-        if (!string.IsNullOrEmpty(chatSessionId))
-        {
-            if (!Guid.TryParse(chatSessionId, out var parsedChat))
-                return Task.FromResult<IActionResult>(BadRequest(new { error = "chatSessionId must be a GUID." }));
-            query.CreatedByChatSessionId = parsedChat;
-        }
-        return ForwardToWorkItemServerAsync(async () =>
-            Ok(await _workItemManager.QueryEditProposalsAsync(query, cancellationToken)));
-    }
-
-    [HttpPost("{id}/edit-proposals/{proposalId:guid}/approve")]
-    public Task<IActionResult> ApproveEditProposal(
-        string id, Guid proposalId, [FromServices] IChatNotifier chatNotifier, CancellationToken cancellationToken)
-        => ForwardToWorkItemServerAsync(async () =>
-        {
-            if (SignedInUser is not { } user)
-                return Unauthorized();
-            var result = await _workItemManager.ApproveEditProposalAsync(user, id, proposalId, cancellationToken);
-            switch (result.Outcome)
-            {
-                case EditProposalDecisionOutcome.Applied:
-                    await HintProposingChatsAsync(id, chatNotifier, cancellationToken);
-                    return Ok(new { proposal = result.Proposal, workItem = result.WorkItem });
-                case EditProposalDecisionOutcome.Stale:
-                    await HintProposingChatsAsync(id, chatNotifier, cancellationToken);
-                    return Conflict(new
-                    {
-                        error = "The work item changed after this proposal was made, so nothing was applied. The proposal is now stale.",
-                        proposal = result.Proposal,
-                    });
-                case EditProposalDecisionOutcome.Refused:
-                    return UnprocessableEntity(new { error = result.Error, proposal = result.Proposal });
-                default:
-                    return DecisionRefused(result.Outcome, result.Proposal);
-            }
-        });
-
-    [HttpPost("{id}/edit-proposals/{proposalId:guid}/reject")]
-    public Task<IActionResult> RejectEditProposal(
-        string id, Guid proposalId, [FromBody] RejectEditProposalRequest request,
-        [FromServices] IChatNotifier chatNotifier, CancellationToken cancellationToken)
-        => ForwardToWorkItemServerAsync(async () =>
-        {
-            if (SignedInUser is not { } user)
-                return Unauthorized();
-            var result = await _workItemManager.RejectEditProposalAsync(user, id, proposalId, request.Reason, cancellationToken);
-            if (result.Outcome != EditProposalDecisionOutcome.Rejected)
-                return DecisionRefused(result.Outcome, result.Proposal);
-            await HintProposingChatsAsync(id, chatNotifier, cancellationToken);
-            return Ok(result.Proposal);
-        });
-
-    private IActionResult DecisionRefused(EditProposalDecisionOutcome outcome, RemoteWorkItemEditProposal? proposal)
-        => outcome == EditProposalDecisionOutcome.NotPending
-            ? Conflict(new { error = $"This proposal was already decided ({proposal?.Status}).", proposal })
-            : NotFound();
-
-    /// <summary>
-    /// Tell every chat with a proposal on the item to re-read: a decision on one
-    /// proposal can also have made the item's other pending ones stale. Hints
-    /// only, so a chat told needlessly just re-reads — and one that is never
-    /// told re-reads on its next reconnect. The decision has already landed, so
-    /// failing to read who to tell must not report it as failed.
-    /// </summary>
-    private async Task HintProposingChatsAsync(string workItemId, IChatNotifier chatNotifier, CancellationToken cancellationToken)
-    {
-        IReadOnlyList<RemoteWorkItemEditProposal> proposals;
-        try
-        {
-            proposals = await _workItemManager.ListEditProposalsAsync(workItemId, cancellationToken) ?? [];
-        }
-        catch (HttpRequestException ex)
-        {
-            _logger.LogWarning(ex, "Could not read work item {WorkItemId}'s edit proposals to hint their chats", workItemId);
-            return;
-        }
-        foreach (var chat in proposals.Select(p => p.CreatedByChatSessionId).OfType<Guid>().Distinct())
-            await chatNotifier.EditProposalsChangedAsync(chat);
-    }
 
     private static RemoteWorkItemStatus? ParseTargetStatus(string? value)
         => Enum.TryParse<WorkItemStatus>(value, true, out var parsed) ? (RemoteWorkItemStatus)(int)parsed : null;
@@ -976,6 +942,9 @@ public class WorkItemsController : ControllerBase
         if (!ModelState.IsValid)
             return BadRequest(ModelState);
 
+        if (await DecideOpenPrRequestAsync(id, request.RunId, approve: true, request.Input) is { } decided)
+            return decided;
+
         return await RunControlHttpResult.AnswerAsync(request.RunId,
             runId => _workItemManager.SubmitHumanFeedbackInputAsync(id, runId, request.Input ?? string.Empty));
     }
@@ -986,6 +955,9 @@ public class WorkItemsController : ControllerBase
         // Validate length only when text is supplied; reject without text is valid.
         if (request.Input is { Length: > 8192 })
             return BadRequest(new { error = "Input exceeds 8192 characters" });
+
+        if (await DecideOpenPrRequestAsync(id, request.RunId, approve: false, request.Input) is { } decided)
+            return decided;
 
         return await RunControlHttpResult.AnswerAsync(request.RunId,
             runId => _workItemManager.RejectHumanFeedbackAsync(id, runId, request.Input));
@@ -1016,7 +988,9 @@ public class WorkItemsController : ControllerBase
     [HttpPost("{id}/pr/merge")]
     public async Task<IActionResult> MergePr(string id, [FromBody] MergePrRequest? request = null)
     {
-        var result = await _workItemManager.MergePullRequestAsync(id, request?.DeleteBranch ?? true);
+        if (SignedInUser is not { } user)
+            return Unauthorized();
+        var result = await _workItemManager.MergePullRequestAsync(user, id, request?.DeleteBranch ?? true);
         if (result == null) return NotFound();
         // Refused, but the pull request's state still decided the run's next step.
         if (!result.Merged && result.FiredEdge is { } edge)
@@ -1077,6 +1051,10 @@ public class AddDependencyRequest
 
 public class HumanFeedbackInputRequest
 {
+    /// <summary>Why an agent answers this way (up to 2000 chars), shown to the person deciding when the answer becomes a request. Agents only.</summary>
+    [System.ComponentModel.DataAnnotations.StringLength(ILD.Data.Entities.Request.MaxRationaleLength)]
+    public string? Rationale { get; set; }
+
     /// <summary>The run the person is answering: the run the UI shows.</summary>
     public Guid? RunId { get; set; }
 
@@ -1092,6 +1070,10 @@ public class HumanFeedbackInputRequest
 
 public class HumanFeedbackEdgeRequest
 {
+    /// <summary>Why an agent answers this way (up to 2000 chars), shown to the person deciding when the answer becomes a request. Agents only.</summary>
+    [System.ComponentModel.DataAnnotations.StringLength(ILD.Data.Entities.Request.MaxRationaleLength)]
+    public string? Rationale { get; set; }
+
     /// <summary>The run the person is answering: the run the UI shows.</summary>
     public Guid? RunId { get; set; }
 
@@ -1123,6 +1105,10 @@ public class MergePrRequest
 
 public class HumanFeedbackRejectRequest
 {
+    /// <summary>Why an agent answers this way (up to 2000 chars), shown to the person deciding when the answer becomes a request. Agents only.</summary>
+    [System.ComponentModel.DataAnnotations.StringLength(ILD.Data.Entities.Request.MaxRationaleLength)]
+    public string? Rationale { get; set; }
+
     /// <summary>The run the person is answering: the run the UI shows.</summary>
     public Guid? RunId { get; set; }
 
@@ -1132,11 +1118,4 @@ public class HumanFeedbackRejectRequest
     /// read it via <c>{{Node.Input}}</c>.
     /// </summary>
     public string? Input { get; set; }
-}
-
-public class RejectEditProposalRequest
-{
-    /// <summary>Optional reason, handed back to the agent that proposed it.</summary>
-    [System.ComponentModel.DataAnnotations.StringLength(2000)]
-    public string? Reason { get; set; }
 }

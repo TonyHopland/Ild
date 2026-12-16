@@ -423,6 +423,19 @@ public class RepositoriesIntegrationTests(SharedApiFactory factory) : IClassFixt
     }
 
     [Fact]
+    public async Task Permission_states_are_sent_in_lower_case()
+    {
+        var client = await factory.CreateAuthenticatedClientAsync();
+        var providerId = await SeedProviderAsync(factory);
+        var createResponse = await client.PostAsJsonAsync("/api/v1/repositories", NewRepoPayload(providerId), cancellationToken: TestContext.Current.CancellationToken);
+        var created = await createResponse.Content.ReadFromJsonAsync<JsonElement>(TestContext.Current.CancellationToken);
+
+        var permissions = created.GetProperty("defaultWorkItemPermissions");
+        Assert.Equal("allow", permissions.GetProperty("openPr").GetString());
+        Assert.Equal("ask", permissions.GetProperty("merge").GetString());
+    }
+
+    [Fact]
     public async Task GetAll_pages_repositories_with_the_same_name_in_a_stable_order()
     {
         // Own host: the page order is asserted over every row the host holds.

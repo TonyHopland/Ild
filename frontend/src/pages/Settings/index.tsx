@@ -7,7 +7,6 @@ import LoggingSettings from "./sections/LoggingSettings";
 import WorkItemServerSettings from "./sections/WorkItemServerSettings";
 import StorageSettings from "./sections/StorageSettings";
 import GlobalVariables from "../GlobalVariables";
-import { usePendingGlobalVariableProposalCount } from "../../hooks/usePendingGlobalVariableProposalCount";
 import ExternalAccessSettings from "./sections/ExternalAccessSettings";
 import "./Settings.css";
 
@@ -95,7 +94,6 @@ export default function Settings() {
   const { section } = useParams<{ section?: string }>();
   const active = SECTIONS.find((s) => s.id === section) ?? SECTIONS[0];
   const Section = active.Component;
-  const pendingSuggestions = usePendingGlobalVariableProposalCount();
 
   return (
     <div className="page-container">
@@ -116,12 +114,6 @@ export default function Settings() {
             >
               <Icon path={s.icon} />
               {s.label}
-              {s.id === "global-variables" && pendingSuggestions > 0 && (
-                <span className="settings-nav-badge">
-                  {pendingSuggestions}
-                  <span className="sr-only"> suggestions waiting</span>
-                </span>
-              )}
             </Link>
           ))}
         </nav>

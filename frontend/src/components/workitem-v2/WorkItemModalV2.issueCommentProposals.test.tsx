@@ -3,7 +3,7 @@ import { render, cleanup, waitFor, within, fireEvent, screen } from "@testing-li
 import { MemoryRouter } from "react-router";
 import WorkItemModalV2 from "./WorkItemModalV2";
 import { LoopRun, LoopRunStatus, WorkItem, WorkItemStatus } from "../../types";
-import type { IssueCommentProposal } from "../../types";
+import type { AiRequest } from "../../types";
 import * as signalRHook from "../../hooks/useSignalR";
 import * as authServices from "../../services/auth";
 import { fakeHub, reply, stubFetch, routeEveryHub, stubRunChecks } from "../../test-support";
@@ -19,7 +19,7 @@ afterEach(() => {
 });
 
 const MB = 1024 * 1024;
-const LIST = "/api/v1/issue-comment-proposals";
+const LIST = "/api/v1/requests";
 
 function makeWorkItem(): WorkItem {
   return {
@@ -65,24 +65,39 @@ function finishedRun(): LoopRun {
   } as unknown as LoopRun;
 }
 
-function comment(
-  body: string,
-  overrides: Partial<IssueCommentProposal> = {},
-): IssueCommentProposal {
+function requester(kind: "run" | "chat", id: string): AiRequest["requester"] {
+  return {
+    kind,
+    id,
+    detail: null,
+    workItemId: null,
+    runNodeId: null,
+    chatReplySequence: null,
+    ownerName: null,
+    grantName: null,
+    linkable: false,
+  };
+}
+
+function comment(body: string, overrides: Partial<AiRequest> = {}): AiRequest {
   return {
     id: `ic-${body}`,
+    kind: "issueComment",
     workItemId: "wi-1",
-    issueUrl: "https://github.example.test/o/r/issues/7",
-    body,
-    status: "Pending",
-    rejectionReason: null,
-    failureMessage: null,
+    repositoryId: null,
+    workItemTitle: null,
+    requester: requester("chat", "chat-1"),
+    payload: { issueUrl: "https://github.example.test/o/r/issues/7", body },
+    snapshot: null,
+    details: null,
+    state: "pending",
+    superseded: false,
     decidedBy: null,
-    postedCommentUrl: null,
-    createdAt: "2026-10-01T10:00:00Z",
     decidedAt: null,
-    createdByLoopRunId: null,
-    createdByChatSessionId: "chat-1",
+    reason: null,
+    outcome: null,
+    failureMessage: null,
+    createdAt: "2026-10-01T10:00:00Z",
     ...overrides,
   };
 }
@@ -107,8 +122,6 @@ function mockServices() {
     entries: [],
     nextCursor: 0,
   } as unknown as Awaited<ReturnType<typeof authServices.loopRunService.getEvents>>);
-  vi.spyOn(authServices.workItemService, "listEditProposals").mockResolvedValue([]);
-  vi.spyOn(authServices.workItemService, "listRequestedEditProposals").mockResolvedValue([]);
   vi.spyOn(authServices.settingsService, "getAttachmentLimits").mockResolvedValue({
     maxBytesPerFile: 25 * MB,
     maxFilesPerRequest: 10,
@@ -124,11 +137,10 @@ describe("issue comment suggestions in the Action tab of a work item whose runs 
         return reply(200, [
           comment("From a chat"),
           comment("From an earlier run", {
-            status: "Approved",
-            decidedBy: "ada",
-            postedCommentUrl: "https://github.example.test/o/r/issues/7#issuecomment-1",
-            createdByLoopRunId: "run-0",
-            createdByChatSessionId: null,
+            state: "approved",
+            decidedBy: { kind: "human", name: "ada" },
+            outcome: "https://github.example.test/o/r/issues/7#issuecomment-1",
+            requester: requester("run", "run-0"),
           }),
         ]);
       if (call.method === "POST" && call.path === `${LIST}/ic-From a chat/approve`)
@@ -147,7 +159,7 @@ describe("issue comment suggestions in the Action tab of a work item whose runs 
     const action = () => document.getElementById("wiv2-panel-action") as HTMLElement;
     await waitFor(() => expect(action().textContent).toContain("From a chat"));
     expect(action().textContent).toContain("From an earlier run");
-    expect(action().textContent).toContain("Posted by ada");
+    expect(action().textContent).toContain("Approved by ada");
     expect(within(action()).queryByText("No action required.")).toBeNull();
 
     fireEvent.click(within(action()).getByRole("button", { name: "Approve" }));

@@ -37,11 +37,12 @@ public sealed class ChangeSignalingWorkItemNotifier(IWorkItemNotifier inner, IWo
     public Task SchedulerStateChangedAsync(bool isPaused, int maxConcurrent) => inner.SchedulerStateChangedAsync(isPaused, maxConcurrent);
     public Task PrStatusChangedAsync(string workItemId) => inner.PrStatusChangedAsync(workItemId);
     public Task WorkItemBoardReorderedAsync(string workItemId) => inner.WorkItemBoardReorderedAsync(workItemId);
-    public Task WorkItemEditProposalsChangedAsync(string workItemId) => inner.WorkItemEditProposalsChangedAsync(workItemId);
-    public Task GlobalVariableProposalsChangedAsync(string name) => inner.GlobalVariableProposalsChangedAsync(name);
-    public Task LoopTemplateProposalsChangedAsync(Guid templateId) => inner.LoopTemplateProposalsChangedAsync(templateId);
-    public Task HumanInputProposalsChangedAsync(string workItemId) => inner.HumanInputProposalsChangedAsync(workItemId);
-    public Task IssueCommentProposalsChangedAsync(string workItemId) => inner.IssueCommentProposalsChangedAsync(workItemId);
+    public Task RequestCreatedAsync(Guid requestId, string kind, string? workItemId) => inner.RequestCreatedAsync(requestId, kind, workItemId);
+    public Task RequestDecidedAsync(Guid requestId, string kind, string? workItemId, string state)
+    {
+        feed.Pulse();
+        return inner.RequestDecidedAsync(requestId, kind, workItemId, state);
+    }
 }
 
 /// <summary>Pulses <see cref="IWorkItemChangeFeed"/> when a run changes state, pauses, resumes or halts, then passes every call on.</summary>

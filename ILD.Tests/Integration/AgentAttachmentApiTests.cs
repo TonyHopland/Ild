@@ -141,6 +141,8 @@ public class AgentAttachmentApiTests(SharedApiFactory factory) : IClassFixture<S
 
     private async Task<Guid> SeedRunAsync(string? workItemId = null)
     {
+        // A run works on an item that exists: a run whose item cannot be read asks before it creates.
+        var ownItem = workItemId ?? await CreateWorkItemAsync(factory, await factory.CreateAuthenticatedClientAsync());
         using var scope = factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         var template = new LoopTemplate { Id = Guid.NewGuid(), Name = "agent-attachment-template" };
@@ -148,7 +150,7 @@ public class AgentAttachmentApiTests(SharedApiFactory factory) : IClassFixture<S
         var run = new LoopRun
         {
             Id = Guid.NewGuid(),
-            WorkItemId = workItemId ?? Guid.NewGuid().ToString(),
+            WorkItemId = workItemId ?? ownItem,
             LoopTemplateVersionId = version.Id,
             Status = LoopRunStatus.Running,
             RecoveryPolicy = RecoveryPolicy.AutoResume,
@@ -228,7 +230,7 @@ public class AgentAttachmentApiTests(SharedApiFactory factory) : IClassFixture<S
         var id = await RunCreatedItemAsync(runToken);
         var otherRunToken = RunToken(await SeedRunAsync());
         var chatToken = factory.Services.IssueAgentToken(AgentTokenSource.Chat, Guid.NewGuid());
-        var grant = await human.PostAsJsonAsync("/api/v1/external-grants", new { name = "attach", lifetimeMinutes = 60, scope = "Full" }, Ct);
+        var grant = await human.PostAsJsonAsync("/api/v1/external-grants", new { name = "attach", lifetimeMinutes = 60, permissions = GrantPresets.Of("Full") }, Ct);
         var grantToken = JsonDocument.Parse(await grant.Content.ReadAsStringAsync(Ct)).RootElement.GetProperty("token").GetString()!;
 
         foreach (var token in new[] { otherRunToken, chatToken, grantToken })

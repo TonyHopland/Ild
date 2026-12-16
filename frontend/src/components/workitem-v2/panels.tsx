@@ -31,7 +31,7 @@ import { feedbackReasonLabel, pillClass, type Tone } from "../../utils/labels";
 import { failureMessage } from "./RunDetailSections";
 import { CheckWarnings } from "./RunChecks";
 import { repositoryName } from "../../utils/repositoryName";
-import { PR_AWAITING_MERGE } from "./offers";
+import { OPEN_PR_AWAITING_APPROVAL, PR_AWAITING_MERGE } from "./offers";
 import { RestorePod } from "./RestorePodButton";
 import {
   NODE_FAILED,
@@ -51,6 +51,10 @@ import {
  *
  * Dropping loses nothing: the thread stays open and the finding stays
  * undelivered, so the next review raises it again.
+ *
+ * When the item asks before pull-request comments go out (PR comments = Ask),
+ * each write here is a request: it waits for Approve or Reject, and approving it
+ * only releases it to the PR node's next visit — nothing is sent at that moment.
  */
 export function QueuedPrWrites({
   workItem,
@@ -59,30 +63,30 @@ export function QueuedPrWrites({
   workItem: WorkItem;
   detail: Pick<WorkItemDetail, "currentRun" | "refreshCurrentRun">;
 }) {
-  const [dropping, setDropping] = useState<string | null>(null);
-  const [dropError, setDropError] = useState<string | null>(null);
-  const queued = detail.currentRun?.prQueuedWrites ?? [];
+  const [busyAction, setBusyAction] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+  // A write still awaiting a decision is a request, decided on its own card in the thread; the queue holds what will go out.
+  const queued = (detail.currentRun?.prQueuedWrites ?? []).filter(
+    (write) => !awaitsDecision(write),
+  );
   // The refusal outlives the list it came from: the usual reason a drop is
   // refused is that the round reached the PR node and sent everything, which
   // empties the queue. Returning early on that would swallow the one message
   // saying the comment is already public.
-  if (queued.length === 0 && !dropError) return null;
+  if (queued.length === 0 && !actionError) return null;
 
   const runId = workItem.currentLoopRunId;
-  const busy = dropping !== null;
-  const drop = async (writeId: string) => {
+  const busy = busyAction !== null;
+  const act = async (writeId: string, run: () => Promise<unknown>, failure: string) => {
     if (!runId || busy) return;
-    setDropping(writeId);
-    setDropError(null);
+    setBusyAction(writeId);
+    setActionError(null);
     try {
-      await loopRunService.dropQueuedPrWrite(runId, writeId);
+      await run();
     } catch (error) {
-      setDropError(
-        (error as { message?: string })?.message ??
-          "Could not drop this. It may already have gone out on the pull request.",
-      );
+      setActionError((error as { message?: string })?.message ?? failure);
     } finally {
-      setDropping(null);
+      setBusyAction(null);
     }
     // On either outcome, and the queue lives on the current run rather than the
     // runs list. A refusal is itself evidence this panel is stale, so it is the
@@ -91,9 +95,15 @@ export function QueuedPrWrites({
     try {
       await detail.refreshCurrentRun();
     } catch {
-      setDropError((prev) => prev ?? "Could not re-read the run; this list may be out of date.");
+      setActionError((prev) => prev ?? "Could not re-read the run; this list may be out of date.");
     }
   };
+  const drop = (writeId: string) =>
+    act(
+      writeId,
+      () => loopRunService.dropQueuedPrWrite(runId!, writeId),
+      "Could not drop this. It may already have gone out on the pull request.",
+    );
 
   return (
     <div className="wiv2-pr-queue">
@@ -102,19 +112,21 @@ export function QueuedPrWrites({
           <div className="wiv2-pr-queue-title">
             Waiting to go out on the pull request ({queued.length})
           </div>
-          <div className="wiv2-pr-queue-hint">
-            Sent when the PR node next runs. Drop anything you do not want said — the thread stays
-            open and the finding comes back on the next review.
-          </div>
+          {queued.some((write) => !waitsForRequest(write)) && (
+            <div className="wiv2-pr-queue-hint">
+              Sent when the PR node next runs. Drop anything you do not want said — the thread stays
+              open and the finding comes back on the next review.
+            </div>
+          )}
         </>
       )}
-      {dropError && (
+      {actionError && (
         <div className="wiv2-pr-queue-error" role="alert">
-          {dropError}
+          {actionError}
           <button
             type="button"
             className="wiv2-pr-queue-dismiss"
-            onClick={() => setDropError(null)}
+            onClick={() => setActionError(null)}
           >
             Dismiss
           </button>
@@ -127,18 +139,39 @@ export function QueuedPrWrites({
             {write.path ? ` · ${write.path}${write.line ? `:${write.line}` : ""}` : ""}
           </div>
           {write.body && <div className="wiv2-pr-queue-body">{write.body}</div>}
+          {write.requestState === "approved" && (
+            <div className="wiv2-pr-queue-state">
+              Approved, will be sent at the PR node's next visit
+            </div>
+          )}
+          {waitsForRequest(write) && (
+            <div className="wiv2-pr-queue-state">Waiting for a request</div>
+          )}
           <button
             type="button"
             className="wiv2-pr-queue-drop"
             disabled={busy}
             onClick={() => void drop(write.id)}
           >
-            {dropping === write.id ? "Dropping…" : "Drop"}
+            {busyAction === write.id ? "Dropping…" : "Drop"}
           </button>
         </div>
       ))}
     </div>
   );
+}
+
+/** A write held for a request the PR node has not made yet: there is nothing to decide until it does, but it can be dropped. */
+function waitsForRequest(write: { held?: boolean; requestId?: string | null }): boolean {
+  return !!write.held && !write.requestId;
+}
+
+/** A write a person can approve or reject: its request exists and is pending. Every write can be dropped. */
+function awaitsDecision(write: {
+  requestId?: string | null;
+  requestState?: string | null;
+}): boolean {
+  return write.requestState === "pending" && !!write.requestId;
 }
 
 /**
@@ -160,7 +193,10 @@ export type Feedback =
   | { kind: "reason"; reason: string }
   | {
       kind: "answer";
-      reason: typeof HUMAN_INPUT_NEEDED | typeof PR_AWAITING_MERGE;
+      reason:
+        | typeof HUMAN_INPUT_NEEDED
+        | typeof PR_AWAITING_MERGE
+        | typeof OPEN_PR_AWAITING_APPROVAL;
       /** The run the answer goes to. */
       runId: string;
     };
@@ -192,7 +228,11 @@ export function feedbackFor(
   }
   const reason = workItem.humanFeedbackReason;
   if (!runId || !reason || workItem.currentLoopRunId !== runId) return null;
-  if (reason !== HUMAN_INPUT_NEEDED && reason !== PR_AWAITING_MERGE)
+  if (
+    reason !== HUMAN_INPUT_NEEDED &&
+    reason !== PR_AWAITING_MERGE &&
+    reason !== OPEN_PR_AWAITING_APPROVAL
+  )
     return { kind: "reason", reason };
   return run && !waitsForAnswer(run) ? null : { kind: "answer", reason, runId };
 }
@@ -373,7 +413,7 @@ export function FeedbackBanner({
       );
     return (
       <div className="wiv2-feedback">
-        <div className="wiv2-feedback-title">Needs you</div>
+        <div className="wiv2-feedback-title">Waiting for you</div>
         <div className="feedback-reason">{feedbackReasonLabel(feedback.reason)}</div>
       </div>
     );
@@ -388,7 +428,7 @@ export function FeedbackBanner({
 
   return (
     <div className="wiv2-feedback">
-      <div className="wiv2-feedback-title">{isPr ? "PR feedback" : "Needs you"}</div>
+      <div className="wiv2-feedback-title">{isPr ? "PR feedback" : "Waiting for you"}</div>
       {prompt && (
         <div className="feedback-scroll">
           <div className="markdown-container">

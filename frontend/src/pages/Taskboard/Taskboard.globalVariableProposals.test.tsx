@@ -13,6 +13,7 @@ import {
   stubFetch,
   routeEveryHub,
 } from "../../test-support";
+import { requestOfGlobalVariable } from "../../test-support.requests";
 import { WorkItemHubProvider } from "../../hooks/useWorkItemHub";
 
 afterEach(() => {
@@ -73,19 +74,22 @@ function mockDialogServices(item: WorkItem) {
   vi.spyOn(authServices.workItemService, "getRuns").mockResolvedValue([]);
   vi.spyOn(authServices.workItemService, "getDependencies").mockResolvedValue([]);
   vi.spyOn(authServices.workItemService, "getTurnVariables").mockResolvedValue([]);
-  vi.spyOn(authServices.workItemService, "listEditProposals").mockResolvedValue([]);
-  vi.spyOn(authServices.workItemService, "listRequestedEditProposals").mockResolvedValue([]);
   vi.spyOn(authServices.settingsService, "getAttachmentLimits").mockResolvedValue({
     maxBytesPerFile: 25 * MB,
     maxFilesPerRequest: 10,
     maxTotalBytesPerWorkItem: 250 * MB,
   });
   stubFetch((call) =>
-    call.path === "/api/v1/global-variables/proposals" && call.query.get("workItemId") === item.id
-      ? reply(200, [
-          suggestion("gp-other", "Another suggestion"),
-          suggestion("gp-7", "The linked suggestion"),
-        ])
+    call.path === "/api/v1/requests"
+      ? reply(
+          200,
+          call.query.get("workItemId") === item.id
+            ? [
+                suggestion("gp-other", "Another suggestion"),
+                suggestion("gp-7", "The linked suggestion"),
+              ].map(requestOfGlobalVariable)
+            : [],
+        )
       : reply(404, { error: "not stubbed" }),
   );
 }
@@ -100,7 +104,7 @@ describe("a link to a suggestion made by a work item's run", () => {
     });
     try {
       render(
-        <MemoryRouter initialEntries={["/taskboard/wi-1?globalProposal=gp-7"]}>
+        <MemoryRouter initialEntries={["/taskboard/wi-1?globalRequest=gp-7"]}>
           <Routes>
             <Route path="/taskboard" element={<Taskboard />} />
             <Route path="/taskboard/:workItemId" element={<Taskboard />} />

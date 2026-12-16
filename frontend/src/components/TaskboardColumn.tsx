@@ -1,5 +1,5 @@
 import { useEffect, useId, useState } from "react";
-import { WorkItem, WorkItemStatus } from "../types";
+import { WorkItem, WorkItemPermissions, WorkItemStatus } from "../types";
 import { columnOf, type TaskboardColumnKey } from "../utils/taskboardColumns";
 import { workItemService } from "../services/auth";
 import WorkItemCard, { WORK_ITEM_DRAG_TYPE } from "./WorkItemCard";
@@ -44,6 +44,8 @@ interface TaskboardColumnProps {
   loopTemplateNames?: string[];
   // A repository id in words, so each card can show which repository it is on.
   repositoryName?: (id: string) => string | null;
+  // A repository's default permissions, so each card can mark where its item departs from them.
+  repositoryDefaults?: (id: string) => WorkItemPermissions | undefined;
   // Shown on its own, as on a phone, where a picker above names the column and
   // counts it: no header, and an empty column says what lands there instead of folding.
   alone?: boolean;
@@ -69,6 +71,7 @@ export default function TaskboardColumn({
   loadingMore = false,
   loopTemplateNames,
   repositoryName,
+  repositoryDefaults,
   alone = false,
   foldChoice,
   onFoldChange,
@@ -298,6 +301,7 @@ export default function TaskboardColumn({
             onMove={onMoveWorkItem}
             loopTemplateNames={loopTemplateNames}
             repositoryName={repositoryName?.(item.repositoryId) ?? undefined}
+            defaultPermissions={repositoryDefaults?.(item.repositoryId)}
             schedulerPaused={schedulerPaused}
           />
         ))}

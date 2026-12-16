@@ -1,5 +1,6 @@
 using System.Net;
 using ILD.Api.Controllers;
+using ILD.Api.Services;
 using ILD.Core.Services.Implementations;
 using ILD.Core.Services.Implementations.RemoteProviders;
 using ILD.Core.Services.Interfaces;
@@ -8,13 +9,14 @@ using ILD.Core.Services.RunHosts.Local;
 using ILD.Data.Entities;
 using ILD.Data.Enums;
 using ILD.Data.Stores;
+using ILD.Data.Stores.Interfaces;
 using ILD.Tests.Fakes;
 using Moq;
 
 namespace ILD.Tests;
 
 /// <summary>
-/// A work item's link to an issue, the edit proposals that change it, and the comment proposals that
+/// A work item's link to an issue, the edit proposals that change it, and the comment requests that
 /// target it (ADR-0046), through the real manager and services over the in-memory WorkItem server.
 /// </summary>
 public sealed class IssueLinkTests : IDisposable
@@ -27,7 +29,8 @@ public sealed class IssueLinkTests : IDisposable
     private readonly Mock<IWorkItemNotifier> _notifier = new();
     private readonly WorkItemManager _manager;
     private readonly IssueLinkService _links;
-    private readonly IssueCommentProposalService _comments;
+    private readonly RequestService _requests;
+    private readonly RequestStore _requestStore;
     private readonly Guid _repositoryId = Guid.NewGuid();
     private readonly Guid _runId = Guid.NewGuid();
 
@@ -42,14 +45,16 @@ public sealed class IssueLinkTests : IDisposable
         _db.Context.SaveChanges();
 
         _http.Map(u => System.Text.RegularExpressions.Regex.IsMatch(u, @"/repos/[^/]+/[^/]+/issues/\d+$"), () => """{"number":1,"state":"open"}""");
-        var commentStore = new IssueCommentProposalStore(_db.Context);
+        _requestStore = new RequestStore(_db.Context);
+        var events = new RequestEvents(_requestStore, _notifier.Object);
         var tracker = new IssueTracker(_db.Providers, [new GitHubRemoteGitProviderAdapter(), new ForgejoRemoteGitProviderAdapter()], new HttpClient(_http));
-        _links = new IssueLinkService(tracker, commentStore, _notifier.Object);
+        _links = new IssueLinkService(tracker, _requestStore, events);
         _manager = new WorkItemManager(
             new Mock<IRepositoryManager>().Object, _db.Providers, new Mock<IEventLogService>().Object, _db.LoopRuns,
-            _db.ServerClient, _db.ServerOptions, TestActors.Instance, runHost: LocalRunHost.Shared, issueLinks: _links,
+            _db.ServerClient, _db.ServerOptions, TestActors.Instance, runHost: LocalRunHost.Shared, issueLinks: _links, requests: _requestStore,
             notifier: _notifier.Object);
-        _comments = new IssueCommentProposalService(commentStore, _manager, tracker, _notifier.Object);
+        _requests = new RequestService(
+            _requestStore, events, _manager, tracker, new Mock<IGlobalVariableStore>().Object, new Mock<ILoopTemplateManager>().Object, _db.LoopRuns);
     }
 
     public void Dispose() => _db.Dispose();
@@ -140,137 +145,151 @@ public sealed class IssueLinkTests : IDisposable
     public async Task Deleting_the_work_item_stales_the_comments_that_were_pending()
     {
         var id = await CreateAsync(Linked);
-        var proposed = await _comments.ProposeAsync(id, "hello", _runId, null, null, Ct);
+        var proposed = await AskAsync(id, "hello", run: _runId);
 
         await _manager.DeleteAsync(TestActors.Human, id);
 
-        Assert.Equal(IssueCommentProposalStatus.Stale, (await new IssueCommentProposalStore(_db.Context).GetAsync(proposed.Proposal!.Id, Ct))!.Status);
+        Assert.Equal(RequestStates.Stale, (await StoredAsync(proposed.Id)).State);
     }
 
-    // ---- edit proposals that carry the link ----
+    // ---- edit requests that carry the link ----
 
-    private async Task<RemoteWorkItemEditProposal> ProposeEditAsync(string id, string? issueUrl, string? title = null)
+
+    [Fact]
+    public async Task A_work_item_counts_its_pending_requests_of_every_kind()
     {
-        var result = await _manager.ProposeEditAsync(TestActors.Human, id, new RemoteCreateEditProposalRequest { LinkedIssueUrl = issueUrl, Title = title, CreatedByLoopRunId = _runId }, Ct);
-        Assert.Equal(EditProposalCreateOutcome.Created, result.Outcome);
-        return result.Proposal!;
+        var id = await CreateAsync(Linked);
+        await AskAsync(id, "a comment", run: _runId);
+        await AskEditAsync(id, Other);
+
+        Assert.Equal(2, (await ReadAsync(id)).PendingRequestCount);
+    }
+
+    private async Task<Request> AskEditAsync(string id, string? issueUrl, string? title = null)
+    {
+        var item = await ReadAsync(id);
+        var payload = new RequestPayloads.WorkItemEdit(title, null, null, null, null, null, issueUrl, null, null, null);
+        var snapshot = new RequestPayloads.WorkItemEditSnapshot(
+            item.Title, item.Description, item.Tags.ToList(), item.BranchNameOverride, item.BaseBranchOverride, item.UseExistingBranch, item.IssueUrl, null);
+        var created = await _requests.CreateAsync(new NewRequest(
+            RequestKinds.WorkItemEdit, id, RequestTargets.WorkItemEdit(id), payload.ToJson(), snapshot.ToJson(),
+            RequesterKinds.Run, _runId, null), Ct);
+        return created.Request!;
     }
 
     [Fact]
-    public async Task A_proposal_that_only_changes_the_link_shows_the_old_and_new_url_and_applies_on_approval()
+    public async Task An_edit_request_that_only_changes_the_link_applies_on_approval()
     {
         var id = await CreateAsync(Linked);
 
-        var proposal = await ProposeEditAsync(id, Other);
+        var request = await AskEditAsync(id, Other);
 
-        var listed = Assert.Single((await _manager.ListEditProposalsAsync(id, Ct))!);
-        Assert.Equal((Other, Linked), (listed.Proposed.LinkedIssueUrl, listed.Snapshot.LinkedIssueUrl));
         Assert.Equal(Linked, (await ReadAsync(id)).IssueUrl);
+        var approval = await _requests.ApproveAsync(request.Id, TestActors.Human, Ct);
 
-        var approval = await _manager.ApproveEditProposalAsync(TestActors.Human, id, proposal.Id, Ct);
-
-        Assert.Equal(EditProposalDecisionOutcome.Applied, approval.Outcome);
+        Assert.Equal(RequestDecisionOutcome.Approved, approval.Outcome);
         Assert.Equal(Other, (await ReadAsync(id)).IssueUrl);
     }
 
     [Fact]
-    public async Task A_proposal_that_unlinks_applies_with_the_other_fields_it_carries()
+    public async Task An_edit_request_that_unlinks_applies_with_the_other_fields_it_carries()
     {
         var id = await CreateAsync(Linked);
-        var proposal = await ProposeEditAsync(id, "", title: "Retitled");
+        var request = await AskEditAsync(id, "", title: "Retitled");
 
-        var approval = await _manager.ApproveEditProposalAsync(TestActors.Human, id, proposal.Id, Ct);
+        var approval = await _requests.ApproveAsync(request.Id, TestActors.Human, Ct);
 
-        Assert.Equal(EditProposalDecisionOutcome.Applied, approval.Outcome);
+        Assert.Equal(RequestDecisionOutcome.Approved, approval.Outcome);
         var view = await ReadAsync(id);
         Assert.Equal(("Retitled", null), (view.Title, view.IssueUrl));
     }
 
     [Fact]
-    public async Task A_link_a_human_changed_since_the_proposal_makes_it_stale_and_applies_none_of_it()
+    public async Task A_link_a_human_changed_since_the_request_makes_it_stale_and_applies_none_of_it()
     {
         var id = await CreateAsync(Linked);
-        var proposal = await ProposeEditAsync(id, Other, title: "Retitled");
+        var request = await AskEditAsync(id, Other, title: "Retitled");
         await _manager.UpdateAsync(TestActors.Human, id, "Fix it", "body", issueUrl: "https://github.com/o/tracker/issues/99");
 
-        var approval = await _manager.ApproveEditProposalAsync(TestActors.Human, id, proposal.Id, Ct);
+        var approval = await _requests.ApproveAsync(request.Id, TestActors.Human, Ct);
 
-        Assert.Equal(EditProposalDecisionOutcome.Stale, approval.Outcome);
-        Assert.Equal(RemoteEditProposalStatus.Stale, approval.Proposal!.Status);
+        Assert.Equal(RequestDecisionOutcome.Stale, approval.Outcome);
+        Assert.Equal(RequestStates.Stale, (await StoredAsync(request.Id)).State);
         var view = await ReadAsync(id);
         Assert.Equal(("Fix it", "https://github.com/o/tracker/issues/99"), (view.Title, view.IssueUrl));
     }
 
     [Fact]
-    public async Task A_field_a_human_changed_since_the_proposal_leaves_the_link_alone_too()
+    public async Task A_field_a_human_changed_since_the_request_leaves_the_link_alone_too()
     {
         var id = await CreateAsync(Linked);
-        var proposal = await ProposeEditAsync(id, Other, title: "Retitled");
+        var request = await AskEditAsync(id, Other, title: "Retitled");
         await _manager.UpdateAsync(TestActors.Human, id, "Human title", "body");
 
-        var approval = await _manager.ApproveEditProposalAsync(TestActors.Human, id, proposal.Id, Ct);
+        var approval = await _requests.ApproveAsync(request.Id, TestActors.Human, Ct);
 
-        Assert.Equal(EditProposalDecisionOutcome.Stale, approval.Outcome);
+        Assert.Equal(RequestDecisionOutcome.Stale, approval.Outcome);
         Assert.Equal(Linked, (await ReadAsync(id)).IssueUrl);
     }
 
     [Fact]
-    public async Task A_proposed_url_that_is_no_longer_on_the_repositorys_provider_is_refused_and_stays_pending()
+    public async Task A_requested_url_that_is_no_longer_on_the_repositorys_provider_is_refused_and_stays_pending()
     {
         var id = await CreateAsync(Linked);
-        var proposal = await ProposeEditAsync(id, Other);
+        var request = await AskEditAsync(id, Other);
         var provider = _db.Context.RemoteProviders.Single();
         provider.Url = "https://ghe.example";
         _db.Context.Repositories.Single().CloneUrl = "https://ghe.example/o/r.git";
         await _db.Context.SaveChangesAsync(Ct);
 
-        var approval = await _manager.ApproveEditProposalAsync(TestActors.Human, id, proposal.Id, Ct);
+        var approval = await _requests.ApproveAsync(request.Id, TestActors.Human, Ct);
 
-        Assert.Equal(EditProposalDecisionOutcome.Refused, approval.Outcome);
+        Assert.Equal(RequestDecisionOutcome.StillPending, approval.Outcome);
         Assert.Contains("main-repo", approval.Error);
-        Assert.Equal(RemoteEditProposalStatus.Pending, (await _manager.ListEditProposalsAsync(id, Ct))!.Single().Status);
+        Assert.Equal(RequestStates.Pending, (await StoredAsync(request.Id)).State);
         Assert.Equal(Linked, (await ReadAsync(id)).IssueUrl);
     }
 
-    // ---- comment proposals ----
+    // ---- comment requests ----
 
-    [Fact]
-    public async Task Proposing_a_comment_for_an_unlinked_work_item_is_refused()
+    private async Task<Request> AskAsync(string id, string body, Guid? run = null, Guid? chat = null)
     {
-        var id = await CreateAsync();
-
-        var result = await _comments.ProposeAsync(id, "hello", _runId, null, null, Ct);
-
-        Assert.Equal(IssueCommentProposalOutcome.NotLinked, result.Outcome);
+        var url = (await ReadAsync(id)).IssueUrl!;
+        var created = await _requests.CreateAsync(new NewRequest(
+            RequestKinds.IssueComment, id, $"{RequestKinds.IssueComment}:{id}", new RequestPayloads.IssueComment(url, body).ToJson(), null,
+            chat is null ? RequesterKinds.Run : RequesterKinds.Chat, chat ?? run ?? Guid.NewGuid(), null), Ct);
+        return created.Request!;
     }
 
+    private async Task<Request> StoredAsync(Guid id) => (await _requestStore.GetAsync(id, Ct))!;
+
     [Fact]
-    public async Task A_newer_proposal_from_the_same_source_supersedes_the_earlier_one()
+    public async Task A_newer_request_from_the_same_requester_supersedes_the_earlier_one()
     {
         var id = await CreateAsync(Linked);
-        var first = (await _comments.ProposeAsync(id, "one", _runId, null, null, Ct)).Proposal!;
-        var second = (await _comments.ProposeAsync(id, "two", _runId, null, null, Ct)).Proposal!;
-        var fromAChat = (await _comments.ProposeAsync(id, "three", null, Guid.NewGuid(), null, Ct)).Proposal!;
+        var first = await AskAsync(id, "one", run: _runId);
+        var second = await AskAsync(id, "two", run: _runId);
+        var fromAChat = await AskAsync(id, "three", chat: Guid.NewGuid());
 
-        var store = new IssueCommentProposalStore(_db.Context);
-        Assert.Equal(IssueCommentProposalStatus.Superseded, (await store.GetAsync(first.Id, Ct))!.Status);
-        Assert.Equal(IssueCommentProposalStatus.Pending, (await store.GetAsync(second.Id, Ct))!.Status);
-        Assert.Equal(IssueCommentProposalStatus.Pending, (await store.GetAsync(fromAChat.Id, Ct))!.Status);
-        Assert.Equal(2, (await ReadAsync(id)).PendingIssueCommentProposalCount);
+        Assert.Equal(RequestStates.Stale, (await StoredAsync(first.Id)).State);
+        Assert.Contains("Superseded", (await StoredAsync(first.Id)).Reason);
+        Assert.Equal(RequestStates.Pending, (await StoredAsync(second.Id)).State);
+        Assert.Equal(RequestStates.Pending, (await StoredAsync(fromAChat.Id)).State);
+        Assert.Equal(2, (await ReadAsync(id)).PendingRequestCount);
     }
 
     [Fact]
-    public async Task Approving_posts_the_comment_exactly_as_proposed_once_and_keeps_where_it_landed()
+    public async Task Approving_posts_the_comment_exactly_as_requested_once_and_keeps_where_it_landed()
     {
         var id = await CreateAsync(Linked);
         AnswerComments();
-        var proposal = (await _comments.ProposeAsync(id, "Tested on 2.1: fixed.", _runId, null, null, Ct)).Proposal!;
+        var request = await AskAsync(id, "Tested on 2.1: fixed.", run: _runId);
         Assert.Equal(0, Posts);
 
-        var decision = await _comments.ApproveAsync(proposal.Id, "alice", Ct);
+        var decision = await _requests.ApproveAsync(request.Id, TestActors.Human, Ct);
 
-        Assert.Equal(IssueCommentDecisionOutcome.Approved, decision.Outcome);
-        Assert.Equal(("alice", "https://github.com/o/tracker/issues/12#issuecomment-1"), (decision.Proposal!.DecidedBy, decision.Proposal.PostedCommentUrl));
+        Assert.Equal(RequestDecisionOutcome.Approved, decision.Outcome);
+        Assert.Equal((TestActors.Human.Username, "https://github.com/o/tracker/issues/12#issuecomment-1"), (decision.Request!.DecidedBy, decision.Request.Outcome));
         var post = Assert.Single(_http.Bodies, c => c.Method == HttpMethod.Post);
         Assert.Contains("\"body\":\"Tested on 2.1: fixed.\"", post.Body);
     }
@@ -280,12 +299,13 @@ public sealed class IssueLinkTests : IDisposable
     {
         var id = await CreateAsync(Linked);
         AnswerComments();
-        var proposal = (await _comments.ProposeAsync(id, "once", _runId, null, null, Ct)).Proposal!;
+        var request = await AskAsync(id, "once", run: _runId);
 
-        var decisions = await Task.WhenAll(_comments.ApproveAsync(proposal.Id, "a", Ct), _comments.ApproveAsync(proposal.Id, "b", Ct));
+        var decisions = await Task.WhenAll(
+            _requests.ApproveAsync(request.Id, TestActors.Human, Ct), _requests.ApproveAsync(request.Id, TestActors.Human, Ct));
 
         Assert.Equal(1, Posts);
-        Assert.Equal([IssueCommentDecisionOutcome.Approved, IssueCommentDecisionOutcome.NotPending], decisions.Select(d => d.Outcome).Order());
+        Assert.Equal([RequestDecisionOutcome.Approved, RequestDecisionOutcome.NotPending], decisions.Select(d => d.Outcome).Order());
     }
 
     [Fact]
@@ -293,62 +313,61 @@ public sealed class IssueLinkTests : IDisposable
     {
         var id = await CreateAsync(Linked);
         AnswerComments(HttpStatusCode.Forbidden);
-        var proposal = (await _comments.ProposeAsync(id, "nope", _runId, null, null, Ct)).Proposal!;
+        var request = await AskAsync(id, "nope", run: _runId);
 
-        var decision = await _comments.ApproveAsync(proposal.Id, "alice", Ct);
+        var decision = await _requests.ApproveAsync(request.Id, TestActors.Human, Ct);
 
-        Assert.Equal(IssueCommentDecisionOutcome.Stale, decision.Outcome);
+        Assert.Equal(RequestDecisionOutcome.Stale, decision.Outcome);
         Assert.Contains("HTTP 403", decision.Error);
-        Assert.Equal(IssueCommentProposalStatus.Stale, decision.Proposal!.Status);
-        Assert.Contains("HTTP 403", decision.Proposal.FailureMessage);
-        Assert.Null(decision.Proposal.DecidedBy);
+        Assert.Equal(RequestStates.Stale, decision.Request!.State);
+        Assert.Contains("HTTP 403", decision.Request.FailureMessage);
+        Assert.Null(decision.Request.DecidedBy);
     }
 
     [Fact]
     public async Task Rejecting_posts_nothing_and_keeps_the_reason()
     {
         var id = await CreateAsync(Linked);
-        var proposal = (await _comments.ProposeAsync(id, "no", _runId, null, null, Ct)).Proposal!;
+        var request = await AskAsync(id, "no", run: _runId);
 
-        var decision = await _comments.RejectAsync(proposal.Id, "  not now ", "alice", Ct);
+        var decision = await _requests.RejectAsync(request.Id, "  not now ", TestActors.Human, Ct);
 
-        Assert.Equal(IssueCommentDecisionOutcome.Rejected, decision.Outcome);
-        Assert.Equal("not now", decision.Proposal!.RejectionReason);
+        Assert.Equal(RequestDecisionOutcome.Rejected, decision.Outcome);
+        Assert.Equal("not now", decision.Request!.Reason);
         Assert.Equal(0, Posts);
-        Assert.Equal(IssueCommentDecisionOutcome.NotPending, (await _comments.ApproveAsync(proposal.Id, "alice", Ct)).Outcome);
+        Assert.Equal(RequestDecisionOutcome.NotPending, (await _requests.ApproveAsync(request.Id, TestActors.Human, Ct)).Outcome);
     }
 
     [Fact]
-    public async Task Changing_or_removing_the_link_makes_a_pending_proposal_stale_and_it_can_no_longer_be_posted()
+    public async Task Changing_or_removing_the_link_makes_a_pending_request_stale_and_it_can_no_longer_be_posted()
     {
         var id = await CreateAsync(Linked);
         AnswerComments();
-        var changed = (await _comments.ProposeAsync(id, "a", _runId, null, null, Ct)).Proposal!;
-        var removed = (await _comments.ProposeAsync(id, "b", null, Guid.NewGuid(), null, Ct)).Proposal!;
+        var changed = await AskAsync(id, "a", run: _runId);
+        var removed = await AskAsync(id, "b", chat: Guid.NewGuid());
 
         await _manager.UpdateAsync(TestActors.Human, id, "Fix it", "body", issueUrl: Other);
 
-        var store = new IssueCommentProposalStore(_db.Context);
-        Assert.Equal(IssueCommentProposalStatus.Stale, (await store.GetAsync(changed.Id, Ct))!.Status);
-        Assert.Equal(IssueCommentProposalStatus.Stale, (await store.GetAsync(removed.Id, Ct))!.Status);
-        Assert.Equal(IssueCommentDecisionOutcome.NotPending, (await _comments.ApproveAsync(changed.Id, "alice", Ct)).Outcome);
+        Assert.Equal(RequestStates.Stale, (await StoredAsync(changed.Id)).State);
+        Assert.Equal(RequestStates.Stale, (await StoredAsync(removed.Id)).State);
+        Assert.Equal(RequestDecisionOutcome.NotPending, (await _requests.ApproveAsync(changed.Id, TestActors.Human, Ct)).Outcome);
         Assert.Equal(0, Posts);
-        _notifier.Verify(n => n.IssueCommentProposalsChangedAsync(id), Times.AtLeastOnce);
+        _notifier.Verify(n => n.RequestDecidedAsync(changed.Id, RequestKinds.IssueComment, id, RequestStates.Stale), Times.Once);
 
-        var afterRemoval = (await _comments.ProposeAsync(id, "c", _runId, null, null, Ct)).Proposal!;
+        var afterRemoval = await AskAsync(id, "c", run: _runId);
         await _manager.UpdateAsync(TestActors.Human, id, "Fix it", "body", issueUrl: "");
-        Assert.Equal(IssueCommentProposalStatus.Stale, (await store.GetAsync(afterRemoval.Id, Ct))!.Status);
+        Assert.Equal(RequestStates.Stale, (await StoredAsync(afterRemoval.Id)).State);
     }
 
     [Fact]
-    public async Task Setting_the_same_link_again_leaves_a_pending_proposal_pending()
+    public async Task Setting_the_same_link_again_leaves_a_pending_request_pending()
     {
         var id = await CreateAsync(Linked);
-        var proposal = (await _comments.ProposeAsync(id, "still worth it", _runId, null, null, Ct)).Proposal!;
+        var request = await AskAsync(id, "still worth it", run: _runId);
 
         await _manager.UpdateAsync(TestActors.Human, id, "Fix it", "body", issueUrl: Linked);
 
-        Assert.Equal(IssueCommentProposalStatus.Pending, (await new IssueCommentProposalStore(_db.Context).GetAsync(proposal.Id, Ct))!.Status);
+        Assert.Equal(RequestStates.Pending, (await StoredAsync(request.Id)).State);
     }
 
     [Fact]
@@ -356,47 +375,54 @@ public sealed class IssueLinkTests : IDisposable
     {
         var id = await CreateAsync(Linked);
         AnswerComments();
-        var proposal = (await _comments.ProposeAsync(id, "once", _runId, null, null, Ct)).Proposal!;
-        var store = new IssueCommentProposalStore(_db.Context);
-        var racing = new ClaimedAfterRead(store, "the other approver");
-        var service = new IssueCommentProposalService(
-            racing, _manager,
-            new IssueTracker(_db.Providers, [new GitHubRemoteGitProviderAdapter()], new HttpClient(_http)), _notifier.Object);
+        var request = await AskAsync(id, "once", run: _runId);
+        var racing = new ClaimedAfterRead(_requestStore, "the other approver");
+        var service = new RequestService(
+            racing, new RequestEvents(_requestStore, _notifier.Object), _manager,
+            new IssueTracker(_db.Providers, [new GitHubRemoteGitProviderAdapter()], new HttpClient(_http)),
+            new Mock<IGlobalVariableStore>().Object, new Mock<ILoopTemplateManager>().Object, _db.LoopRuns);
 
-        var decision = await service.ApproveAsync(proposal.Id, "me", Ct);
+        var decision = await service.ApproveAsync(request.Id, TestActors.Human, Ct);
 
-        Assert.Equal(IssueCommentDecisionOutcome.NotPending, decision.Outcome);
+        Assert.Equal(RequestDecisionOutcome.NotPending, decision.Outcome);
         Assert.Equal(0, Posts);
-        var stored = (await store.GetAsync(proposal.Id, Ct))!;
-        Assert.Equal((IssueCommentProposalStatus.Approved, "the other approver"), (stored.Status, stored.DecidedBy));
+        var stored = await StoredAsync(request.Id);
+        Assert.Equal((RequestStates.Approved, "the other approver"), (stored.State, stored.DecidedBy));
     }
 
-    /// <summary>Hands out the proposal as it was, then lets another approver claim it before the caller does.</summary>
-    private sealed class ClaimedAfterRead(IssueCommentProposalStore inner, string rival) : ILD.Data.Stores.Interfaces.IIssueCommentProposalStore
+    /// <summary>Hands out the request as it was, then lets another approver claim it before the caller does.</summary>
+    private sealed class ClaimedAfterRead(RequestStore inner, string rival) : IRequestStore
     {
-        public async Task<IssueCommentProposal?> GetAsync(Guid id, CancellationToken ct)
+        public Task<IReadOnlyList<Guid>> ImportAsync(IReadOnlyList<Request> requests, CancellationToken ct) => inner.ImportAsync(requests, ct);
+
+        public async Task<Request?> GetAsync(Guid id, CancellationToken ct)
         {
             var seen = await inner.GetAsync(id, ct);
-            var snapshot = seen is null ? null : new IssueCommentProposal { Id = seen.Id, WorkItemId = seen.WorkItemId, IssueUrl = seen.IssueUrl, Body = seen.Body, Status = seen.Status };
-            await inner.ClaimApprovalAsync(id, rival, ct);
-            return snapshot;
+            await inner.ClaimApprovalAsync(id, rival, null, ct);
+            return seen;
         }
 
-        public Task<IssueCommentProposal> ProposeAsync(IssueCommentProposal proposal, CancellationToken ct) => inner.ProposeAsync(proposal, ct);
-        public Task<IReadOnlyList<IssueCommentProposal>> ListForWorkItemAsync(string workItemId, IssueCommentProposalStatus? status, CancellationToken ct) => inner.ListForWorkItemAsync(workItemId, status, ct);
-        public Task<IReadOnlyList<IssueCommentProposal>> ListPendingForWorkItemsAsync(IReadOnlyCollection<string> workItemIds, CancellationToken ct) => inner.ListPendingForWorkItemsAsync(workItemIds, ct);
-        public Task<int> ClaimApprovalAsync(Guid id, string decidedBy, CancellationToken ct) => inner.ClaimApprovalAsync(id, decidedBy, ct);
-        public Task<int> RecordPostedAsync(Guid id, string? commentUrl, CancellationToken ct) => inner.RecordPostedAsync(id, commentUrl, ct);
+        public Task<RequestCreation> CreateAsync(Request request, CancellationToken ct) => inner.CreateAsync(request, ct);
+        public Task<IReadOnlyList<Request>> ListAsync(RequestQuery query, CancellationToken ct) => inner.ListAsync(query, ct);
+        public Task<IReadOnlyDictionary<string, int>> PendingCountsAsync(IReadOnlyCollection<string> workItemIds, CancellationToken ct) => inner.PendingCountsAsync(workItemIds, ct);
+        public Task<int> ClaimApprovalAsync(Guid id, string decidedBy, string? approvedPayload, CancellationToken ct) => inner.ClaimApprovalAsync(id, decidedBy, approvedPayload, ct);
+        public Task<int> RecordOutcomeAsync(Guid id, string? outcome, CancellationToken ct) => inner.RecordOutcomeAsync(id, outcome, ct);
         public Task<int> RevertToStaleAsync(Guid id, string? failureMessage, CancellationToken ct) => inner.RevertToStaleAsync(id, failureMessage, ct);
+        public Task<int> MarkWriteUnansweredAsync(Guid id, DateTime at, CancellationToken ct) => inner.MarkWriteUnansweredAsync(id, at, ct);
+        public Task<int> MarkWriteUnansweredAsync(Guid id, DateTime at, string payload, CancellationToken ct) => inner.MarkWriteUnansweredAsync(id, at, payload, ct);
+        public Task<int> RevertToPendingAsync(Guid id, string? reason, CancellationToken ct) => inner.RevertToPendingAsync(id, reason, ct);
+        public Task<int> ReopenRejectedAsync(Guid id, string? reason, CancellationToken ct) => inner.ReopenRejectedAsync(id, reason, ct);
         public Task<int> RejectAsync(Guid id, string? reason, string decidedBy, CancellationToken ct) => inner.RejectAsync(id, reason, decidedBy, ct);
-        public Task<int> StalePendingExceptForUrlAsync(string workItemId, string? currentUrl, CancellationToken ct) => inner.StalePendingExceptForUrlAsync(workItemId, currentUrl, ct);
+        public Task<int> WithdrawAsync(Guid id, string requesterKind, Guid requesterId, CancellationToken ct) => inner.WithdrawAsync(id, requesterKind, requesterId, ct);
+        public Task<IReadOnlyList<Request>> StalePendingAsync(string kind, string? workItemId, Func<Request, bool> movedOn, string reason, CancellationToken ct) => inner.StalePendingAsync(kind, workItemId, movedOn, reason, ct);
     }
+
 
     [Fact]
     public async Task Approving_a_link_proposal_asks_the_provider_once_and_the_server_applies_the_link_with_the_other_fields()
     {
         var id = await CreateAsync(Linked);
-        var proposal = await ProposeEditAsync(id, Other, title: "Retitled");
+        var proposal = await AskEditAsync(id, Other, title: "Retitled");
         var reads = 0;
         _http.MapUrl(u => u.EndsWith("/issues/13", StringComparison.Ordinal),
             _ => new HttpResponseMessage(++reads == 1 ? HttpStatusCode.OK : HttpStatusCode.NotFound)
@@ -404,9 +430,9 @@ public sealed class IssueLinkTests : IDisposable
                 Content = new StringContent("""{"number":13,"state":"open"}"""),
             }, HttpMethod.Get);
 
-        var approval = await _manager.ApproveEditProposalAsync(TestActors.Human, id, proposal.Id, Ct);
+        var approval = await _requests.ApproveAsync(proposal.Id, TestActors.Human, Ct);
 
-        Assert.Equal(EditProposalDecisionOutcome.Applied, approval.Outcome);
+        Assert.Equal(RequestDecisionOutcome.Approved, approval.Outcome);
         Assert.Equal(1, reads);
         var view = await ReadAsync(id);
         Assert.Equal(("Retitled", Other), (view.Title, view.IssueUrl));
@@ -450,10 +476,11 @@ public sealed class IssueLinkTests : IDisposable
         links.Verify(l => l.CheckUpdateAsync(It.IsAny<Guid?>(), It.IsAny<string?>(), It.IsAny<Guid?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
-    // ---- the people's side of comment proposals ----
 
-    private IssueCommentProposalsController Decisions()
-        => new(_comments, new IssueCommentProposalStore(_db.Context))
+    // ---- the people's side of comment requests ----
+
+    private RequestsController Decisions()
+        => new(_requests, _requestStore, _db.LoopRuns, new RequestViewer(_db.Context, _db.LoopTemplates, _manager, Microsoft.Extensions.Logging.Abstractions.NullLogger<RequestViewer>.Instance))
         {
             ControllerContext = new Microsoft.AspNetCore.Mvc.ControllerContext
             {
@@ -469,27 +496,42 @@ public sealed class IssueLinkTests : IDisposable
         => System.Text.Json.JsonSerializer.SerializeToElement(Assert.IsAssignableFrom<Microsoft.AspNetCore.Mvc.ObjectResult>(result).Value);
 
     [Fact]
-    public async Task The_list_needs_a_work_item_and_a_known_status_and_the_decisions_answer_as_a_person_would_expect()
+    public async Task The_list_needs_a_filter_and_a_known_state_and_the_decisions_answer_as_a_person_would_expect()
     {
         var id = await CreateAsync(Linked);
         AnswerComments();
-        var proposal = (await _comments.ProposeAsync(id, "text", _runId, null, null, Ct)).Proposal!;
+        var request = await AskAsync(id, "text", run: _runId);
         var controller = Decisions();
 
-        Assert.IsType<Microsoft.AspNetCore.Mvc.BadRequestObjectResult>(await controller.List(null, null, Ct));
-        Assert.IsType<Microsoft.AspNetCore.Mvc.BadRequestObjectResult>(await controller.List(id, "Nonsense", Ct));
-        var listed = Body(await controller.List(id, "pending", Ct));
-        Assert.Equal("text", Assert.Single(listed.EnumerateArray()).GetProperty("body").GetString());
+        Assert.IsType<Microsoft.AspNetCore.Mvc.BadRequestObjectResult>(await controller.List(null, null, null, null, null, null, Ct));
+        Assert.IsType<Microsoft.AspNetCore.Mvc.BadRequestObjectResult>(await controller.List(id, null, null, "Nonsense", null, null, Ct));
+        var listed = Body(await controller.List(id, null, null, "pending", RequestKinds.IssueComment, null, Ct));
+        Assert.Equal("text", Assert.Single(listed.EnumerateArray()).GetProperty("payload").GetProperty("body").GetString());
+        var pending = Assert.Single(Body(await controller.List(null, null, null, "pending", null, null, Ct)).EnumerateArray());
+        Assert.Equal(_repositoryId, pending.GetProperty("repositoryId").GetGuid());
 
-        var approved = Body(await controller.Approve(proposal.Id, Ct));
-        Assert.Equal("ada", approved.GetProperty("proposal").GetProperty("decidedBy").GetString());
-        Assert.Equal("https://github.com/o/tracker/issues/12#issuecomment-1", approved.GetProperty("proposal").GetProperty("postedCommentUrl").GetString());
+        var approved = Body(await controller.Approve(request.Id, null, Ct));
+        Assert.Equal("ada", approved.GetProperty("decidedBy").GetProperty("name").GetString());
+        Assert.Equal("https://github.com/o/tracker/issues/12#issuecomment-1", approved.GetProperty("outcome").GetString());
 
-        var again = Assert.IsType<Microsoft.AspNetCore.Mvc.ConflictObjectResult>(await controller.Approve(proposal.Id, Ct));
+        var again = Assert.IsType<Microsoft.AspNetCore.Mvc.ConflictObjectResult>(await controller.Approve(request.Id, null, Ct));
         Assert.Contains("already decided", Body(again).GetProperty("error").GetString());
-        Assert.IsType<Microsoft.AspNetCore.Mvc.ConflictObjectResult>(await controller.Reject(proposal.Id, new RejectIssueCommentRequest(), Ct));
-        Assert.IsType<Microsoft.AspNetCore.Mvc.NotFoundObjectResult>(await controller.Approve(Guid.NewGuid(), Ct));
+        Assert.IsType<Microsoft.AspNetCore.Mvc.ConflictObjectResult>(await controller.Reject(request.Id, new ILD.Api.Contracts.RejectRequestRequest(), Ct));
+        Assert.IsType<Microsoft.AspNetCore.Mvc.NotFoundObjectResult>(await controller.Approve(Guid.NewGuid(), null, Ct));
         Assert.Equal(1, Posts);
+    }
+
+    [Fact]
+    public async Task A_brief_list_is_only_each_requests_id_kind_work_item_and_time()
+    {
+        var id = await CreateAsync(Linked);
+        AnswerComments();
+        var request = await AskAsync(id, "text", run: _runId);
+
+        var listed = Assert.Single(Body(await Decisions().List(null, null, null, "pending", null, null, Ct, brief: true)).EnumerateArray());
+
+        Assert.Equal(["CreatedAt", "Id", "Kind", "WorkItemId"], listed.EnumerateObject().Select(p => p.Name).Order());
+        Assert.Equal(request.Id, listed.GetProperty("Id").GetGuid());
     }
 
     [Fact]
@@ -497,23 +539,23 @@ public sealed class IssueLinkTests : IDisposable
     {
         var id = await CreateAsync(Linked);
         AnswerComments(HttpStatusCode.Forbidden);
-        var proposal = (await _comments.ProposeAsync(id, "text", _runId, null, null, Ct)).Proposal!;
+        var request = await AskAsync(id, "text", run: _runId);
 
-        var result = Assert.IsType<Microsoft.AspNetCore.Mvc.ConflictObjectResult>(await Decisions().Approve(proposal.Id, Ct));
+        var result = Assert.IsType<Microsoft.AspNetCore.Mvc.ConflictObjectResult>(await Decisions().Approve(request.Id, null, Ct));
 
         Assert.Contains("HTTP 403", Body(result).GetProperty("error").GetString());
-        Assert.Equal("Stale", Body(result).GetProperty("proposal").GetProperty("status").GetString());
+        Assert.Equal("stale", Body(result).GetProperty("request").GetProperty("state").GetString());
     }
 
     [Fact]
     public async Task Rejecting_through_the_endpoint_keeps_the_reason_and_posts_nothing()
     {
         var id = await CreateAsync(Linked);
-        var proposal = (await _comments.ProposeAsync(id, "text", _runId, null, null, Ct)).Proposal!;
+        var request = await AskAsync(id, "text", run: _runId);
 
-        var result = Body(await Decisions().Reject(proposal.Id, new RejectIssueCommentRequest { Reason = "Not now" }, Ct));
+        var result = Body(await Decisions().Reject(request.Id, new ILD.Api.Contracts.RejectRequestRequest { Reason = "Not now" }, Ct));
 
-        Assert.Equal(("Rejected", "Not now", "ada"), (result.GetProperty("status").GetString(), result.GetProperty("rejectionReason").GetString(), result.GetProperty("decidedBy").GetString()));
+        Assert.Equal(("rejected", "Not now", "ada"), (result.GetProperty("state").GetString(), result.GetProperty("reason").GetString(), result.GetProperty("decidedBy").GetProperty("name").GetString()));
         Assert.Equal(0, Posts);
     }
 
@@ -521,29 +563,29 @@ public sealed class IssueLinkTests : IDisposable
     public async Task Approving_a_proposal_that_changes_the_link_makes_the_pending_comments_stale_and_keeps_the_ones_for_the_new_link()
     {
         var id = await CreateAsync(Linked);
-        var comment = (await _comments.ProposeAsync(id, "about the old link", _runId, null, null, Ct)).Proposal!;
-        var proposal = await ProposeEditAsync(id, Other);
+        var comment = await AskAsync(id, "about the old link", run: _runId);
+        var proposal = await AskEditAsync(id, Other);
 
-        var approval = await _manager.ApproveEditProposalAsync(TestActors.Human, id, proposal.Id, Ct);
+        var approval = await _requests.ApproveAsync(proposal.Id, TestActors.Human, Ct);
 
-        Assert.Equal(EditProposalDecisionOutcome.Applied, approval.Outcome);
-        Assert.Equal(IssueCommentProposalStatus.Stale, (await new IssueCommentProposalStore(_db.Context).GetAsync(comment.Id, Ct))!.Status);
-        Assert.Equal(0, (await ReadAsync(id)).PendingIssueCommentProposalCount);
-        var next = (await _comments.ProposeAsync(id, "about the new one", _runId, null, null, Ct)).Proposal!;
-        Assert.Equal(Other, next.IssueUrl);
+        Assert.Equal(RequestDecisionOutcome.Approved, approval.Outcome);
+        Assert.Equal(RequestStates.Stale, (await StoredAsync(comment.Id)).State);
+        Assert.Equal(0, (await ReadAsync(id)).PendingRequestCount);
+        var next = await AskAsync(id, "about the new one", run: _runId);
+        Assert.Equal(Other, RequestPayloads.IssueComment.Read(next.Payload).IssueUrl);
     }
 
     [Fact]
-    public async Task A_comment_proposed_before_the_link_changed_is_not_posted_even_if_it_was_still_pending()
+    public async Task A_comment_requested_before_the_link_changed_is_not_posted_even_if_it_was_still_pending()
     {
         var id = await CreateAsync(Linked);
         AnswerComments();
-        var comment = (await _comments.ProposeAsync(id, "old", _runId, null, null, Ct)).Proposal!;
+        var comment = await AskAsync(id, "old", run: _runId);
         await _db.ServerClient.UpdateAsync(await _db.ServerOptions.ResolveForWorkItemAsync(id, Ct), id, new RemoteUpdateWorkItemRequest { LinkedIssueUrl = Other }, TestActors.Human, Ct);
 
-        var decision = await _comments.ApproveAsync(comment.Id, "alice", Ct);
+        var decision = await _requests.ApproveAsync(comment.Id, TestActors.Human, Ct);
 
-        Assert.Equal(IssueCommentDecisionOutcome.Stale, decision.Outcome);
+        Assert.Equal(RequestDecisionOutcome.Stale, decision.Outcome);
         Assert.Contains("linked issue changed", decision.Error);
         Assert.Equal(0, Posts);
     }
@@ -572,16 +614,16 @@ public sealed class IssueLinkTests : IDisposable
     public async Task An_invalid_proposed_url_on_an_item_whose_fields_changed_is_stale_not_refused()
     {
         var id = await CreateAsync(Linked);
-        var proposal = await ProposeEditAsync(id, Other, title: "Retitled");
+        var proposal = await AskEditAsync(id, Other, title: "Retitled");
         await _manager.UpdateAsync(TestActors.Human, id, "Changed by a person", "body");
         _db.Context.RemoteProviders.Single().Url = "https://ghe.example";
         _db.Context.Repositories.Single().CloneUrl = "https://ghe.example/o/r.git";
         await _db.Context.SaveChangesAsync(Ct);
 
-        var approval = await _manager.ApproveEditProposalAsync(TestActors.Human, id, proposal.Id, Ct);
+        var approval = await _requests.ApproveAsync(proposal.Id, TestActors.Human, Ct);
 
-        Assert.Equal(EditProposalDecisionOutcome.Stale, approval.Outcome);
-        Assert.Equal(RemoteEditProposalStatus.Stale, (await _manager.ListEditProposalsAsync(id, Ct))!.Single().Status);
+        Assert.Equal(RequestDecisionOutcome.Stale, approval.Outcome);
+        Assert.Equal(RequestStates.Stale, (await StoredAsync(proposal.Id)).State);
         Assert.Equal(("Changed by a person", Linked), ((await ReadAsync(id)).Title, (await ReadAsync(id)).IssueUrl));
     }
 

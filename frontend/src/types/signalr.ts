@@ -38,14 +38,8 @@ import type {
   NetworkLogAppendedPayload,
   NetworkLogClearedPayload,
   LogEntryAppendedPayload,
-  WorkItemEditProposalsChangedPayload,
-  ChatEditProposalsChangedPayload,
-  GlobalVariableProposalsChangedPayload,
-  HumanInputProposalsChangedPayload,
-  IssueCommentProposalsChangedPayload,
-  ChatGlobalVariableProposalsChangedPayload,
-  LoopTemplateProposalsChangedPayload,
-  ChatLoopTemplateProposalsChangedPayload,
+  RequestCreatedPayload,
+  RequestDecidedPayload,
   ChatUnreadChangedPayload,
   ChatTitleChangedPayload,
   ChatActivityChangedPayload,
@@ -84,14 +78,8 @@ export interface SignalREventPayloads {
   NetworkLogAppended: NetworkLogAppendedPayload;
   NetworkLogCleared: NetworkLogClearedPayload;
   LogEntryAppended: LogEntryAppendedPayload;
-  WorkItemEditProposalsChanged: WorkItemEditProposalsChangedPayload;
-  ChatEditProposalsChanged: ChatEditProposalsChangedPayload;
-  GlobalVariableProposalsChanged: GlobalVariableProposalsChangedPayload;
-  HumanInputProposalsChanged: HumanInputProposalsChangedPayload;
-  IssueCommentProposalsChanged: IssueCommentProposalsChangedPayload;
-  ChatGlobalVariableProposalsChanged: ChatGlobalVariableProposalsChangedPayload;
-  LoopTemplateProposalsChanged: LoopTemplateProposalsChangedPayload;
-  ChatLoopTemplateProposalsChanged: ChatLoopTemplateProposalsChangedPayload;
+  RequestCreated: RequestCreatedPayload;
+  RequestDecided: RequestDecidedPayload;
   ChatUnreadChanged: ChatUnreadChangedPayload;
   ChatTitleChanged: ChatTitleChangedPayload;
   ChatActivityChanged: ChatActivityChangedPayload;

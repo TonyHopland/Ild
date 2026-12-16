@@ -99,18 +99,200 @@ public class PrAutoMergeStateTests
         var store = new LoopRunStore(db.Fresh());
         var id = seeded.Run.Id;
 
-        Assert.True(await store.TrySetPrAutoMergeAsync(id, null, PrAutoMerge.IldPending));
-        // A second PR-node write finds the state already set.
-        Assert.False(await store.TrySetPrAutoMergeAsync(id, null, PrAutoMerge.Native));
-        Assert.True(await store.TrySetPrAutoMergeAsync(id, PrAutoMerge.IldPending, PrAutoMerge.IldMerging));
+        Assert.True(await store.TrySetPrAutoMergeAsync(id, null, PrAutoMerge.IldMerging, attemptHead: "head-1"));
         // A second claim on the same pull request loses.
-        Assert.False(await store.TrySetPrAutoMergeAsync(id, PrAutoMerge.IldPending, PrAutoMerge.IldMerging));
+        Assert.False(await store.TrySetPrAutoMergeAsync(id, null, PrAutoMerge.IldMerging, attemptHead: "head-2"));
         Assert.True(await store.TrySetPrAutoMergeAsync(id, PrAutoMerge.IldMerging, PrAutoMerge.IldFailed, "Required review missing"));
 
         var reread = await RereadAsync(db, id);
         Assert.Equal(PrAutoMerge.IldFailed, reread.PrAutoMerge);
         Assert.Equal("Required review missing", reread.PrAutoMergeError);
+        // The head the attempt was for stays recorded through the outcome.
+        Assert.Equal("head-1", reread.PrMergeAttemptHead);
         Assert.Equal(PrUrl, reread.PrUrl);
+    }
+
+    private static Mock<IWorkItemManager> MergeAllowed(bool allowed = true)
+    {
+        var workItems = new Mock<IWorkItemManager>();
+        workItems.Setup(m => m.GetWorkItemAsync("wi-1")).ReturnsAsync(new WorkItemView
+        {
+            Id = "wi-1", Title = "T",
+            Permissions = new RemoteWorkItemPermissions { Merge = allowed ? RemoteWorkItemPermissionState.Allow : RemoteWorkItemPermissionState.Ask },
+        });
+        workItems.Setup(m => m.IsMergeAllowedAsync("wi-1")).ReturnsAsync(allowed);
+        return workItems;
+    }
+
+    private static PrStatusPollService Poller(TestDb db, IRemoteProvider remote, IWorkItemManager workItems,
+        IEventLogService? events = null, ILoopEngine? engine = null, ProviderAutoMergeCancels? cancels = null)
+        => new(new LoopRunStore(db.Fresh()), remote, engine ?? Mock.Of<ILoopEngine>(), Mock.Of<IRunNotifier>(),
+            NullLogger<PrStatusPollService>.Instance, workItems, events ?? Mock.Of<IEventLogService>(), cancels: cancels);
+
+    private static void VerifyAsked(Mock<IEventLogService> events, Times times)
+        => events.Verify(e => e.AppendAsync(It.IsAny<Guid>(), EventType.PrMergeFailed, It.IsAny<string>(),
+            It.IsAny<Guid?>(), It.IsAny<Guid?>(), It.IsAny<string?>()), times);
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_restart_between_the_claim_and_the_merge_never_merges_again_and_leaves_the_run_settled(bool mergedMeanwhile)
+    {
+        using var db = new TestDb();
+        // The pass that claimed the attempt ended without recording what came of it.
+        var seeded = await SeedParkedRunAsync(db, PrAutoMerge.IldMerging, LoopOutputs.OnMerged);
+        var remote = new Mock<IRemoteProvider>();
+        remote.Setup(r => r.GetPullRequestSnapshotAsync(RepoUrl, "7"))
+            .ReturnsAsync(mergedMeanwhile ? Green() with { State = "closed", Merged = true } : Green());
+        var events = new Mock<IEventLogService>();
+        var engine = new Mock<ILoopEngine>();
+
+        await Poller(db, remote.Object, MergeAllowed().Object, events.Object, engine.Object).PollOnceAsync(TestContext.Current.CancellationToken);
+        await Poller(db, remote.Object, MergeAllowed().Object, events.Object, engine.Object).PollOnceAsync(TestContext.Current.CancellationToken);
+
+        remote.Verify(r => r.MergePullRequestAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string?>()), Times.Never);
+        var reread = await RereadAsync(db, seeded.Run.Id);
+        if (mergedMeanwhile)
+        {
+            Assert.Equal(PrAutoMerge.IldMerged, reread.PrAutoMerge);
+            engine.Verify(e => e.SignalNodeResultAsync(seeded.Run.Id, seeded.RunNode.Id,
+                It.Is<NodeSignal>(s => s.EdgeName == LoopOutputs.OnMerged), It.IsAny<bool>()), Times.Once);
+            VerifyAsked(events, Times.Never());
+        }
+        else
+        {
+            // Left to a person, who is asked once, as after any failed attempt.
+            Assert.Equal(PrAutoMerge.IldFailed, reread.PrAutoMerge);
+            Assert.Contains("ILD stopped during its merge", reread.PrAutoMergeError);
+            VerifyAsked(events, Times.Once());
+        }
+    }
+
+    [Fact]
+    public async Task A_switch_to_Ask_read_after_the_claim_puts_the_claim_back_and_merges_nothing()
+    {
+        using var db = new TestDb();
+        var seeded = await SeedParkedRunAsync(db, null);
+        var remote = new Mock<IRemoteProvider>();
+        remote.Setup(r => r.GetPullRequestSnapshotAsync(RepoUrl, "7")).ReturnsAsync(Green());
+        var workItems = MergeAllowed();
+        PrAutoMerge? whenRead = null;
+        var reads = 0;
+        workItems.Setup(m => m.IsMergeAllowedAsync("wi-1")).Returns(async () =>
+        {
+            // The first read, before the claim, lets it go on; the one after the claim says Ask.
+            if (++reads == 1) return true;
+            whenRead = (await RereadAsync(db, seeded.Run.Id)).PrAutoMerge;
+            return false;
+        });
+
+        await Poller(db, remote.Object, workItems.Object).PollOnceAsync(TestContext.Current.CancellationToken);
+
+        Assert.Equal(PrAutoMerge.IldMerging, whenRead);
+        Assert.Null((await RereadAsync(db, seeded.Run.Id)).PrAutoMerge);
+        remote.Verify(r => r.MergePullRequestAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string?>()), Times.Never);
+    }
+
+    [Theory]
+    [InlineData(PrAutoMerge.Native)]
+    [InlineData(PrAutoMerge.IldPendingUnconfirmed)]
+    [InlineData(PrAutoMerge.Disarming)]
+    public async Task The_providers_auto_merge_an_earlier_version_turned_on_is_cancelled_once_and_ILD_merges_after(PrAutoMerge armed)
+    {
+        using var db = new TestDb();
+        var seeded = await SeedParkedRunAsync(db, armed);
+        var remote = new Mock<IRemoteProvider>();
+        remote.Setup(r => r.GetPullRequestSnapshotAsync(RepoUrl, "7")).ReturnsAsync(Green());
+        remote.Setup(r => r.GetPullRequestStatusAsync(RepoUrl, "7")).ReturnsAsync(RemotePrStatus.Open);
+        remote.Setup(r => r.DisablePullRequestAutoMergeAsync(RepoUrl, "7")).ReturnsAsync(true);
+        remote.Setup(r => r.MergePullRequestAsync(RepoUrl, "7", "head-1")).ReturnsAsync(true);
+        var events = new Mock<IEventLogService>();
+
+        await Poller(db, remote.Object, MergeAllowed().Object, events.Object).PollOnceAsync(TestContext.Current.CancellationToken);
+        await Poller(db, remote.Object, MergeAllowed().Object, events.Object).PollOnceAsync(TestContext.Current.CancellationToken);
+
+        remote.Verify(r => r.DisablePullRequestAutoMergeAsync(RepoUrl, "7"), Times.Once);
+        remote.Verify(r => r.MergePullRequestAsync(RepoUrl, "7", "head-1"), Times.Once);
+        Assert.Equal(PrAutoMerge.IldMerged, (await RereadAsync(db, seeded.Run.Id)).PrAutoMerge);
+        VerifyAsked(events, Times.Never());
+    }
+
+    [Theory]
+    [InlineData(RemotePrStatus.Merged)]
+    [InlineData(RemotePrStatus.Closed)]
+    public async Task An_armed_pull_request_that_is_merged_or_closed_is_settled_without_a_word(RemotePrStatus status)
+    {
+        using var db = new TestDb();
+        // An ended run's pull request may be armed too, and is settled like a parked one.
+        var seeded = await SeedParkedRunAsync(db, PrAutoMerge.Native);
+        await db.Context.LoopRuns.Where(r => r.Id == seeded.Run.Id).ExecuteUpdateAsync(u => u
+            .SetProperty(r => r.Status, LoopRunStatus.Completed), TestContext.Current.CancellationToken);
+        var remote = new Mock<IRemoteProvider>();
+        remote.Setup(r => r.GetPullRequestStatusAsync(RepoUrl, "7")).ReturnsAsync(status);
+        var events = new Mock<IEventLogService>();
+
+        await Poller(db, remote.Object, MergeAllowed().Object, events.Object).PollOnceAsync(TestContext.Current.CancellationToken);
+
+        Assert.Equal(PrAutoMerge.Disarmed, (await RereadAsync(db, seeded.Run.Id)).PrAutoMerge);
+        remote.Verify(r => r.DisablePullRequestAutoMergeAsync(It.IsAny<string>(), It.IsAny<string>()), Times.Never);
+        VerifyAsked(events, Times.Never());
+    }
+
+    [Fact]
+    public async Task A_cancel_that_keeps_failing_is_retried_never_merged_by_ILD_and_a_person_is_told_once()
+    {
+        using var db = new TestDb();
+        var parked = await SeedParkedRunAsync(db, PrAutoMerge.Native);
+        var remote = new Mock<IRemoteProvider>();
+        remote.Setup(r => r.GetPullRequestSnapshotAsync(RepoUrl, "7")).ReturnsAsync(Green());
+        remote.Setup(r => r.GetPullRequestStatusAsync(RepoUrl, "7")).ReturnsAsync(RemotePrStatus.Open);
+        remote.Setup(r => r.DisablePullRequestAutoMergeAsync(RepoUrl, "7")).ReturnsAsync(false);
+        var events = new Mock<IEventLogService>();
+        var cancels = new ProviderAutoMergeCancels();
+
+        for (var pass = 1; pass <= ProviderAutoMergeCancels.FailuresBeforeAsking + 2; pass++)
+        {
+            await Poller(db, remote.Object, MergeAllowed().Object, events.Object, cancels: cancels).PollOnceAsync(TestContext.Current.CancellationToken);
+            VerifyAsked(events, pass < ProviderAutoMergeCancels.FailuresBeforeAsking ? Times.Never() : Times.Once());
+        }
+
+        remote.Verify(r => r.DisablePullRequestAutoMergeAsync(RepoUrl, "7"), Times.Exactly(ProviderAutoMergeCancels.FailuresBeforeAsking + 2));
+        remote.Verify(r => r.MergePullRequestAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string?>()), Times.Never);
+        var reread = await RereadAsync(db, parked.Run.Id);
+        Assert.Equal(PrAutoMerge.Native, reread.PrAutoMerge);
+        Assert.NotNull(reread.PrAutoMergeError);
+
+        // A restart counts again, but a person who was told is not told again.
+        for (var pass = 0; pass < ProviderAutoMergeCancels.FailuresBeforeAsking; pass++)
+            await Poller(db, remote.Object, MergeAllowed().Object, events.Object).PollOnceAsync(TestContext.Current.CancellationToken);
+        VerifyAsked(events, Times.Once());
+
+        // Once the provider takes the cancel, it is settled.
+        remote.Setup(r => r.DisablePullRequestAutoMergeAsync(RepoUrl, "7")).ReturnsAsync(true);
+        remote.Setup(r => r.GetPullRequestSnapshotAsync(RepoUrl, "7")).ReturnsAsync(Green() with { Ci = RemotePrCiStatus.Pending });
+        await Poller(db, remote.Object, MergeAllowed().Object, events.Object).PollOnceAsync(TestContext.Current.CancellationToken);
+        reread = await RereadAsync(db, parked.Run.Id);
+        Assert.Equal((PrAutoMerge.Disarmed, (string?)null), (reread.PrAutoMerge, reread.PrAutoMergeError));
+    }
+
+    [Fact]
+    public async Task A_cancel_that_fails_while_the_pull_request_closes_ends_in_silence()
+    {
+        using var db = new TestDb();
+        var seeded = await SeedParkedRunAsync(db, PrAutoMerge.IldPendingUnconfirmed);
+        var remote = new Mock<IRemoteProvider>();
+        remote.Setup(r => r.GetPullRequestSnapshotAsync(RepoUrl, "7")).ReturnsAsync(Green() with { Ci = RemotePrCiStatus.Pending });
+        remote.SetupSequence(r => r.GetPullRequestStatusAsync(RepoUrl, "7"))
+            .ReturnsAsync(RemotePrStatus.Open).ReturnsAsync(RemotePrStatus.Open).ReturnsAsync(RemotePrStatus.Merged);
+        remote.Setup(r => r.DisablePullRequestAutoMergeAsync(RepoUrl, "7")).ReturnsAsync(false);
+        var events = new Mock<IEventLogService>();
+        var cancels = new ProviderAutoMergeCancels();
+
+        for (var pass = 0; pass < 3; pass++)
+            await Poller(db, remote.Object, MergeAllowed().Object, events.Object, cancels: cancels).PollOnceAsync(TestContext.Current.CancellationToken);
+
+        Assert.Equal(PrAutoMerge.Disarmed, (await RereadAsync(db, seeded.Run.Id)).PrAutoMerge);
+        VerifyAsked(events, Times.Never());
     }
 
     [Theory]
@@ -140,16 +322,18 @@ public class PrAutoMergeStateTests
         var stale = await db.LoopRuns.GetByIdAsync(seeded.Run.Id);
 
         Assert.True(await new LoopRunStore(db.Fresh())
-            .TrySetPrAutoMergeAsync(seeded.Run.Id, PrAutoMerge.IldPending, PrAutoMerge.IldFailed, "refused"));
+            .TrySetPrAutoMergeAsync(seeded.Run.Id, PrAutoMerge.IldPending, PrAutoMerge.IldFailed, "refused", "head-1"));
 
         stale!.PrSnapshot = PrSnapshotJson.Serialize(Green());
         stale.PrAutoMerge = PrAutoMerge.IldPending;
         stale.PrAutoMergeError = null;
+        stale.PrMergeAttemptHead = null;
         await db.LoopRuns.UpdateRunAsync(stale);
 
         var reread = await RereadAsync(db, seeded.Run.Id);
         Assert.Equal(PrAutoMerge.IldFailed, reread.PrAutoMerge);
         Assert.Equal("refused", reread.PrAutoMergeError);
+        Assert.Equal("head-1", reread.PrMergeAttemptHead);
         Assert.NotNull(reread.PrSnapshot);
     }
 
@@ -225,9 +409,7 @@ public class PrAutoMergeStateTests
         var engine = new Mock<ILoopEngine>();
         var notifier = new Mock<IRunNotifier>();
         var board = new Mock<IWorkItemNotifier>();
-        var workItems = new Mock<IWorkItemManager>();
-        workItems.Setup(m => m.GetWorkItemAsync("wi-1"))
-            .ReturnsAsync(new WorkItemView { Id = "wi-1", Title = "T", Tags = new[] { "AutoMerge" } });
+        var workItems = MergeAllowed();
         return new Pass(remote, engine, notifier, board, () => new PrStatusPollService(
             new LoopRunStore(db.Fresh()), remote.Object, engine.Object, notifier.Object,
             NullLogger<PrStatusPollService>.Instance, workItems.Object, Mock.Of<IEventLogService>(), board.Object)
@@ -297,7 +479,7 @@ public class PrAutoMergeStateTests
         using var db = new TestDb();
         var seeded = await SeedParkedRunAsync(db, null);
         var pass = NewPass(db);
-        pass.Remote.Setup(r => r.GetPullRequestSnapshotAsync(RepoUrl, "7")).ReturnsAsync(Green());
+        pass.Remote.Setup(r => r.GetPullRequestSnapshotAsync(RepoUrl, "7")).ReturnsAsync(Green() with { Ci = RemotePrCiStatus.Pending });
 
         await pass.Poll();
 
@@ -334,18 +516,19 @@ public class PrAutoMergeStateTests
         Assert.Equal("Question", reread.HumanFeedbackReason);
     }
 
-    [Fact]
-    public async Task A_merge_refused_because_the_head_moved_is_put_back_to_pending_not_failed()
+    [Theory]
+    [InlineData(null)]
+    [InlineData(PrAutoMerge.IldPending)]
+    [InlineData(PrAutoMerge.Disarmed)]
+    public async Task A_merge_refused_because_the_head_moved_is_put_back_to_pending_not_failed(PrAutoMerge? pending)
     {
         using var db = new TestDb();
-        var seeded = await SeedParkedRunAsync(db, PrAutoMerge.IldPending);
+        var seeded = await SeedParkedRunAsync(db, pending);
         var remote = new Mock<IRemoteProvider>();
         remote.Setup(r => r.GetPullRequestSnapshotAsync(RepoUrl, "7")).ReturnsAsync(Green());
         remote.Setup(r => r.MergePullRequestAsync(It.IsAny<string>(), "7", "head-1"))
             .ThrowsAsync(new RemoteHeadMovedException("head-1", "head-2"));
-        var workItems = new Mock<IWorkItemManager>();
-        workItems.Setup(m => m.GetWorkItemAsync("wi-1"))
-            .ReturnsAsync(new WorkItemView { Id = "wi-1", Title = "T", Tags = new[] { "AutoMerge" } });
+        var workItems = MergeAllowed();
 
         await new PrStatusPollService(
             new LoopRunStore(db.Fresh()), remote.Object, Mock.Of<ILoopEngine>(), Mock.Of<IRunNotifier>(),
@@ -353,7 +536,7 @@ public class PrAutoMergeStateTests
             .PollOnceAsync(TestContext.Current.CancellationToken);
 
         var reread = await RereadAsync(db, seeded.Run.Id);
-        Assert.Equal(PrAutoMerge.IldPending, reread.PrAutoMerge);
+        Assert.Equal(pending, reread.PrAutoMerge);
         Assert.Null(reread.PrAutoMergeError);
     }
 
@@ -366,9 +549,7 @@ public class PrAutoMergeStateTests
         var remote = new Mock<IRemoteProvider>();
         remote.Setup(r => r.GetPullRequestSnapshotAsync(RepoUrl, "7")).ReturnsAsync(Green());
         remote.Setup(r => r.MergePullRequestAsync(It.IsAny<string>(), "7", It.IsAny<string?>())).ReturnsAsync(false);
-        var workItems = new Mock<IWorkItemManager>();
-        workItems.Setup(m => m.GetWorkItemAsync("wi-1"))
-            .ReturnsAsync(new WorkItemView { Id = "wi-1", Title = "T", Tags = new[] { "AutoMerge" } });
+        var workItems = MergeAllowed();
         var engine = new Mock<ILoopEngine>();
 
         // Each pass on its own store and service, as each heartbeat scope — and a restart — gets.
@@ -397,5 +578,34 @@ public class PrAutoMergeStateTests
         engine.Verify(e => e.SignalNodeResultAsync(seeded.Run.Id, seeded.RunNode.Id,
             It.Is<NodeSignal>(s => s.EdgeName == LoopOutputs.OnMerged), It.IsAny<bool>()), Times.Once);
         remote.Verify(r => r.MergePullRequestAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string?>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task A_refused_merge_is_not_retried_on_its_head_after_a_restart_and_a_new_head_gets_one_attempt()
+    {
+        using var db = new TestDb();
+        var seeded = await SeedParkedRunAsync(db, state: null, LoopOutputs.OnMerged);
+
+        var remote = new Mock<IRemoteProvider>();
+        remote.Setup(r => r.GetPullRequestSnapshotAsync(RepoUrl, "7")).ReturnsAsync(Green());
+        remote.Setup(r => r.MergePullRequestAsync(It.IsAny<string>(), "7", "head-1")).ReturnsAsync(false);
+        remote.Setup(r => r.MergePullRequestAsync(It.IsAny<string>(), "7", "head-2")).ReturnsAsync(true);
+        var workItems = MergeAllowed();
+
+        PrStatusPollService Service() => new(
+            new LoopRunStore(db.Fresh()), remote.Object, Mock.Of<ILoopEngine>(), Mock.Of<IRunNotifier>(),
+            NullLogger<PrStatusPollService>.Instance, workItems.Object, Mock.Of<IEventLogService>());
+
+        await Service().PollOnceAsync(TestContext.Current.CancellationToken);
+        await Service().PollOnceAsync(TestContext.Current.CancellationToken);
+        var failed = await RereadAsync(db, seeded.Run.Id);
+        Assert.Equal((PrAutoMerge.IldFailed, "head-1"), (failed.PrAutoMerge, failed.PrMergeAttemptHead));
+
+        remote.Setup(r => r.GetPullRequestSnapshotAsync(RepoUrl, "7")).ReturnsAsync(Green() with { HeadSha = "head-2" });
+        await Service().PollOnceAsync(TestContext.Current.CancellationToken);
+
+        Assert.Equal(PrAutoMerge.IldMerged, (await RereadAsync(db, seeded.Run.Id)).PrAutoMerge);
+        remote.Verify(r => r.MergePullRequestAsync(It.IsAny<string>(), "7", "head-1"), Times.Once);
+        remote.Verify(r => r.MergePullRequestAsync(It.IsAny<string>(), "7", "head-2"), Times.Once);
     }
 }

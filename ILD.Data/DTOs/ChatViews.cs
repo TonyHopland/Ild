@@ -1,4 +1,4 @@
-using ILD.Data.Enums;
+using ILD.Data.Entities;
 
 namespace ILD.Data.DTOs;
 
@@ -12,10 +12,10 @@ public sealed record ChatMessageView(
     DateTime CreatedAt);
 
 /// <summary>
-/// One work item on a chat's controlled list, with what the picker shows of it; <paramref name="Gone"/>
+/// One work item on a chat's selected list, with what the picker shows of it; <paramref name="Gone"/>
 /// when the work item no longer exists, in which case the title and status are null.
 /// </summary>
-public sealed record ChatControlledItemView(string WorkItemId, string? Title, string? Status, bool Gone);
+public sealed record ChatItemView(string WorkItemId, string? Title, string? Status, bool Gone);
 
 /// <summary>A change to a chat's settings, shown as a line in its transcript.</summary>
 public sealed record ChatSettingChangeView(Guid Id, string Setting, string OldValue, string NewValue, DateTime At);
@@ -37,11 +37,11 @@ public sealed record ChatSessionView(
     Guid? ActiveTurnId = null,
     bool Preparing = false,
     string? PreparationError = null,
-    ChatControlLevel ControlLevel = ChatControlLevel.CreateAndPropose,
-    IReadOnlyList<ChatControlledItemView>? ControlledItems = null,
+    IReadOnlyList<ChatItemView>? SelectedItems = null,
     IReadOnlyList<ChatSettingChangeView>? SettingChanges = null,
-    IReadOnlyList<ChatControlledItemView>? FollowedItems = null,
-    bool AllowCreateWorkItems = true);
+    IReadOnlyList<ChatItemView>? FollowedItems = null,
+    ActorPermissions? Permissions = null,
+    bool OverrideWorkItemPermissions = false);
 
 /// <summary>
 /// A lightweight history-list row (ADR-0013): no transcript, just what the chat
@@ -51,6 +51,7 @@ public sealed record ChatSessionView(
 /// that started it, if one did and still exists.
 /// <paramref name="IsBusy"/> is whether the turn runner has a turn in flight for
 /// it, filled in by the controller like <see cref="ChatSessionView.ActiveTurnId"/>.
+/// <paramref name="NeedsYou"/> is whether the chat has a request waiting for a person to decide.
 /// </summary>
 public sealed record ChatSessionSummaryView(
     Guid Id,
@@ -62,7 +63,8 @@ public sealed record ChatSessionSummaryView(
     Guid? ScheduleId = null,
     string? ScheduleName = null,
     bool IsBusy = false,
-    ChatControlLevel ControlLevel = ChatControlLevel.CreateAndPropose);
+    ActorPermissions? Permissions = null,
+    bool NeedsYou = false);
 
 /// <summary>
 /// The answer to a message that has been accepted: the turn it started. A client

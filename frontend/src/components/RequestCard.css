@@ -1,0 +1,253 @@
+.proposal-card {
+  background: #22223a;
+  border: 1px solid #3a3a5c;
+  border-left: 3px solid #d97706;
+  border-radius: 0.375rem;
+  padding: 0.6rem 0.75rem;
+  margin-bottom: 0.6rem;
+  font-size: 0.8rem;
+  color: #e0e0e0;
+}
+
+.proposal-card--approved,
+.proposal-card--applied {
+  border-left-color: #059669;
+}
+
+.proposal-card--rejected,
+.proposal-card--stale,
+.proposal-card--superseded {
+  border-left-color: #6b6b85;
+}
+
+.proposal-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-bottom: 0.4rem;
+}
+
+.proposal-title {
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+  min-width: 0;
+  flex: 1;
+}
+
+.proposal-heading {
+  font-weight: 600;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+a.proposal-heading {
+  color: #a5b4fc;
+}
+
+.proposal-kind {
+  font-size: 0.675rem;
+  color: #a0a0b0;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+.proposal-status {
+  flex-shrink: 0;
+  font-size: 0.675rem;
+  font-weight: 600;
+  padding: 0.1rem 0.4rem;
+  border-radius: 0.25rem;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  background: #2d2a1a;
+  color: #fbbf24;
+}
+
+.proposal-status--approved,
+.proposal-status--applied {
+  background: #1a2d2a;
+  color: #34d399;
+}
+
+.proposal-status--rejected {
+  background: #2d1a1a;
+  color: #f87171;
+}
+
+.proposal-status--stale,
+.proposal-status--superseded {
+  background: #2d2d44;
+  color: #a0a0b0;
+}
+
+.proposal-rationale {
+  margin: 0 0 0.5rem;
+  color: #c0c0d0;
+  font-style: italic;
+}
+
+.proposal-empty {
+  margin: 0;
+  color: #a0a0b0;
+  font-style: italic;
+}
+
+.proposal-reason {
+  margin: 0.5rem 0 0;
+  color: #c0c0d0;
+}
+
+.proposal-source {
+  margin-top: 0.5rem;
+  color: #a0a0b0;
+}
+
+.proposal-source a {
+  color: #a5b4fc;
+}
+
+.proposal-actions {
+  display: flex;
+  gap: 0.4rem;
+  margin-top: 0.5rem;
+}
+
+.proposal-reject textarea {
+  width: 100%;
+  margin-top: 0.5rem;
+  box-sizing: border-box;
+  resize: vertical;
+}
+
+.proposal-error {
+  margin: 0.4rem 0 0;
+  color: #f87171;
+}
+.edit-proposal-fields {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 0.35rem 0.75rem;
+  margin: 0;
+}
+
+.edit-proposal-fields dt {
+  color: #7f849c;
+}
+
+.edit-proposal-fields dd {
+  margin: 0;
+  min-width: 0;
+}
+
+.edit-proposal-dependencies {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.edit-proposal-values {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.4rem;
+  word-break: break-word;
+}
+
+.edit-proposal-old {
+  color: #f85149;
+  text-decoration: line-through;
+}
+
+.edit-proposal-new {
+  color: #56d364;
+}
+
+.edit-proposal-cleared {
+  font-style: italic;
+}
+.gv-proposal-new {
+  margin: 0 0 0.35rem;
+  color: #56d364;
+  font-weight: 600;
+}
+
+.request-subject {
+  margin: 0 0 0.4rem;
+  color: #c0c0d0;
+}
+
+.proposal-reject-text {
+  margin: 0.5rem 0 0;
+}
+
+.open-pr-edit .form-group input,
+.open-pr-edit .form-group textarea {
+  box-sizing: border-box;
+}
+
+.open-pr-edit .form-group textarea {
+  resize: vertical;
+}
+
+.open-pr-edit-description-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 0.25rem;
+}
+
+.open-pr-edit-description-head label {
+  margin-bottom: 0;
+}
+
+.open-pr-edit-tabs {
+  display: flex;
+  gap: 0.25rem;
+}
+
+.open-pr-edit-tabs button {
+  background: none;
+  border: 1px solid #3a3a5c;
+  border-radius: 0.25rem;
+  color: #a0a0b0;
+  font-size: 0.75rem;
+  padding: 0.1rem 0.5rem;
+  cursor: pointer;
+}
+
+.open-pr-edit-tabs button.active {
+  background: #2d2d44;
+  color: #e0e0e0;
+}
+
+.open-pr-edit-preview {
+  border: 1px solid #3a3a5c;
+  border-radius: 0.25rem;
+  padding: 0.4rem 0.6rem;
+  min-height: 4rem;
+}
+
+.open-pr-approved-as {
+  margin-top: 0.5rem;
+  padding-top: 0.4rem;
+  border-top: 1px dashed #3a3a5c;
+}
+
+/* A finger needs more than the compact desktop buttons: 44px high, with room between them. */
+@media (pointer: coarse) {
+  .proposal-card .btn,
+  .proposal-card button {
+    min-height: 44px;
+  }
+
+  .proposal-card .open-pr-edit-tabs {
+    gap: 0.6rem;
+  }
+
+  .proposal-card .proposal-actions {
+    flex-wrap: wrap;
+    gap: 0.6rem;
+  }
+}

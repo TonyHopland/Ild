@@ -1,9 +1,12 @@
 import { api } from "./api";
+import { resetChatSettingsWrites } from "./chatSettingsWrites";
+import { loopTemplateFromRequest, requestService, requestStateOf } from "./requests";
+import type { NeedsYouParked } from "../utils/needsYou";
 import {
   User,
   WorkItem,
-  WorkItemEditProposal,
-  WorkItemEditProposalStatus,
+  WorkItemStatus,
+  WorkItemPermissions,
   WorkItemHistoryEntry,
   WorkItemAttachment,
   AttachmentLimits,
@@ -17,10 +20,7 @@ import {
   RepositoryInput,
   PackageFeed,
   GlobalVariable,
-  GlobalVariableProposal,
-  GlobalVariableProposalStatus,
-  HumanInputProposal,
-  IssueCommentProposal,
+  AiRequest,
   LoopTemplateProposal,
   LoopTemplateProposalStatus,
   RemoteProvider,
@@ -30,7 +30,7 @@ import {
   ChatSession,
   ChatSendAccepted,
   ChatSessionSummary,
-  ChatControlLevel,
+  ActorPermissions,
   ChatSchedule,
   ChatScheduleFiring,
   ChatScheduleInput,
@@ -127,6 +127,8 @@ function listFilterParams(filter: WorkItemListFilter): URLSearchParams {
 
 const tokenListeners = new Set<(token: string | null) => void>();
 function notifyTokenListeners(token: string | null) {
+  // Signed out: what the person was still saving in a chat's settings is neither shown to nor sent as the next one.
+  if (token === null) resetChatSettingsWrites();
   tokenListeners.forEach((cb) => {
     try {
       cb(token);
@@ -242,6 +244,24 @@ export const workItemService = {
   /** Every work item, newest first, read page by page past the server's per-request cap. */
   getEvery: async (): Promise<WorkItem[]> => readEveryPage((opts) => workItemService.getAll(opts)),
 
+  /** Every item in one status, read page by page. */
+  getEveryInStatus: async (status: WorkItemStatus): Promise<WorkItem[]> =>
+    readEveryPage(
+      async (opts) => (await workItemService.getPage({ statuses: [status], ...opts })).items,
+    ),
+
+  /** Every item in one status as only what the Needs you number reads of it: no description, runs or permissions. */
+  getEveryInStatusBrief: async (status: WorkItemStatus): Promise<NeedsYouParked[]> =>
+    readEveryPage(async ({ skip, take }) => {
+      const params = new URLSearchParams({
+        status,
+        skip: String(skip),
+        take: String(take),
+        brief: "true",
+      });
+      return (await api.get<{ items: NeedsYouParked[] }>(`/workitems/page?${params}`)).items;
+    }),
+
   /** One taskboard column: a window of the items in any of its statuses under the board filter. */
   getPage: async (query: WorkItemPageQuery): Promise<WorkItemPage> => {
     const params = listFilterParams(query);
@@ -305,6 +325,13 @@ export const workItemService = {
     return api.put<WorkItem>(`/workitems/${id}`, data);
   },
 
+  setPermissions: async (
+    id: string,
+    permissions: WorkItemPermissions,
+  ): Promise<WorkItemPermissions> => {
+    return api.put<WorkItemPermissions>(`/workitems/${id}/permissions`, permissions);
+  },
+
   delete: async (id: string): Promise<void> => {
     return api.delete<void>(`/workitems/${id}`);
   },
@@ -339,47 +366,6 @@ export const workItemService = {
   /** The item's change history, newest first, with each old value paired. */
   getHistory: async (id: string): Promise<WorkItemHistoryEntry[]> => {
     return api.get<WorkItemHistoryEntry[]>(`/workitems/${id}/history`);
-  },
-
-  listEditProposals: async (id: string): Promise<WorkItemEditProposal[]> => {
-    return api.get<WorkItemEditProposal[]>(`/workitems/${id}/edit-proposals`);
-  },
-
-  /** What the item's loop runs proposed, on any item: the cards its Action tab decides. */
-  listRequestedEditProposals: async (id: string): Promise<WorkItemEditProposal[]> => {
-    return api.get<WorkItemEditProposal[]>(`/workitems/${id}/requested-edit-proposals`);
-  },
-
-  listEditProposalsFor: async (filter: {
-    status?: WorkItemEditProposalStatus;
-    chatSessionId?: string;
-  }): Promise<WorkItemEditProposal[]> => {
-    const params = new URLSearchParams();
-    if (filter.status) params.set("status", filter.status);
-    if (filter.chatSessionId) params.set("chatSessionId", filter.chatSessionId);
-    const query = params.toString();
-    return api.get<WorkItemEditProposal[]>(`/workitems/edit-proposals${query ? `?${query}` : ""}`);
-  },
-
-  approveEditProposal: async (
-    id: string,
-    proposalId: string,
-  ): Promise<{ proposal: WorkItemEditProposal; workItem: WorkItem }> => {
-    return api.post<{ proposal: WorkItemEditProposal; workItem: WorkItem }>(
-      `/workitems/${id}/edit-proposals/${proposalId}/approve`,
-      {},
-    );
-  },
-
-  rejectEditProposal: async (
-    id: string,
-    proposalId: string,
-    reason?: string,
-  ): Promise<WorkItemEditProposal> => {
-    return api.post<WorkItemEditProposal>(
-      `/workitems/${id}/edit-proposals/${proposalId}/reject`,
-      reason ? { reason } : {},
-    );
   },
 
   getTurnVariables: async (id: string): Promise<TurnVariableChange[]> => {
@@ -637,14 +623,14 @@ export const loopTemplateService = {
   },
 
   /**
-   * Saves the next version. Naming the proposal the loop was reviewed from marks
-   * it Applied when it still can be; `proposalApplied` says whether it was.
+   * Saves the next version. Naming the request the loop was reviewed from approves
+   * it when it still can be; `requestApplied` says whether it was.
    */
   update: async (
     id: string,
-    data: Partial<LoopTemplate> & { fromProposalId?: string | null },
-  ): Promise<{ id: string; version: number; proposalApplied: boolean }> => {
-    return api.put<{ id: string; version: number; proposalApplied: boolean }>(
+    data: Partial<LoopTemplate> & { fromRequestId?: string | null },
+  ): Promise<{ id: string; version: number; requestApplied: boolean }> => {
+    return api.put<{ id: string; version: number; requestApplied: boolean }>(
       `/looptemplates/${id}`,
       data,
     );
@@ -914,91 +900,6 @@ export const globalVariableService = {
   delete: async (id: string): Promise<void> => {
     return api.delete<void>(`/global-variables/${id}`);
   },
-
-  /** Newest first. */
-  listProposals: async (filter: {
-    status?: GlobalVariableProposalStatus;
-    workItemId?: string;
-    chatSessionId?: string;
-  }): Promise<GlobalVariableProposal[]> => {
-    const params = new URLSearchParams();
-    if (filter.status) params.set("status", filter.status);
-    if (filter.workItemId) params.set("workItemId", filter.workItemId);
-    if (filter.chatSessionId) params.set("chatSessionId", filter.chatSessionId);
-    const query = params.toString();
-    return api.get<GlobalVariableProposal[]>(
-      `/global-variables/proposals${query ? `?${query}` : ""}`,
-    );
-  },
-
-  pendingProposalCount: async (): Promise<number> => {
-    return (await api.get<{ count: number }>("/global-variables/proposals/pending-count")).count;
-  },
-
-  /** Applies the suggested text exactly as it was made. */
-  approveProposal: async (
-    proposalId: string,
-  ): Promise<{ proposal: GlobalVariableProposal; variable: GlobalVariable | null }> => {
-    return api.post<{ proposal: GlobalVariableProposal; variable: GlobalVariable | null }>(
-      `/global-variables/proposals/${proposalId}/approve`,
-      {},
-    );
-  },
-
-  rejectProposal: async (proposalId: string, reason?: string): Promise<GlobalVariableProposal> => {
-    return api.post<GlobalVariableProposal>(
-      `/global-variables/proposals/${proposalId}/reject`,
-      reason ? { reason } : {},
-    );
-  },
-};
-
-export const humanInputProposalService = {
-  /** Newest first. */
-  list: async (workItemId: string): Promise<HumanInputProposal[]> => {
-    return api.get<HumanInputProposal[]>(
-      `/human-input-proposals?workItemId=${encodeURIComponent(workItemId)}`,
-    );
-  },
-
-  /** Sends the suggested output and text exactly as they were made. */
-  approve: async (proposalId: string): Promise<{ proposal: HumanInputProposal }> => {
-    return api.post<{ proposal: HumanInputProposal }>(
-      `/human-input-proposals/${proposalId}/approve`,
-      {},
-    );
-  },
-
-  reject: async (proposalId: string, reason?: string): Promise<HumanInputProposal> => {
-    return api.post<HumanInputProposal>(
-      `/human-input-proposals/${proposalId}/reject`,
-      reason ? { reason } : {},
-    );
-  },
-};
-
-export const issueCommentProposalService = {
-  /** Newest first. */
-  list: async (workItemId: string): Promise<IssueCommentProposal[]> => {
-    return api.get<IssueCommentProposal[]>(
-      `/issue-comment-proposals?workItemId=${encodeURIComponent(workItemId)}`,
-    );
-  },
-
-  /** Posts the comment to the tracker exactly as it was proposed. */
-  approve: async (proposalId: string): Promise<{ proposal: IssueCommentProposal }> => {
-    return api.post<{ proposal: IssueCommentProposal }>(
-      `/issue-comment-proposals/${proposalId}/approve`,
-      {},
-    );
-  },
-
-  reject: async (proposalId: string, reason?: string): Promise<IssueCommentProposal> => {
-    return api.post<IssueCommentProposal>(
-      `/issue-comment-proposals/${proposalId}/reject`,
-      reason ? { reason } : {},
-    );
-  },
 };
 
 export const loopTemplateProposalService = {
@@ -1009,41 +910,32 @@ export const loopTemplateProposalService = {
     workItemId?: string;
     chatSessionId?: string;
   }): Promise<LoopTemplateProposal[]> => {
-    const params = new URLSearchParams();
-    if (filter.status) params.set("status", filter.status);
-    if (filter.templateId) params.set("templateId", filter.templateId);
-    if (filter.workItemId) params.set("workItemId", filter.workItemId);
-    if (filter.chatSessionId) params.set("chatSessionId", filter.chatSessionId);
-    const query = params.toString();
-    return api.get<LoopTemplateProposal[]>(`/loop-template-proposals${query ? `?${query}` : ""}`);
+    const scoped = filter.workItemId || filter.chatSessionId;
+    const requests = await requestService.list({
+      kind: "loopTemplate",
+      workItemId: filter.workItemId,
+      chatSessionId: filter.chatSessionId,
+      state: filter.status ? requestStateOf(filter.status) : scoped ? undefined : "pending",
+    });
+    return requests
+      .map(loopTemplateFromRequest)
+      .filter((proposal) => !filter.templateId || proposal.templateId === filter.templateId);
   },
 
   /** With the whole proposed document. */
-  get: async (proposalId: string): Promise<LoopTemplateProposal> => {
-    return api.get<LoopTemplateProposal>(`/loop-template-proposals/${proposalId}`);
-  },
+  get: async (requestId: string): Promise<LoopTemplateProposal> =>
+    loopTemplateFromRequest(await requestService.get(requestId)),
 
-  /** Pending proposals per template id; a template with none is absent. */
+  /** Pending requests per template id; a template with none is absent. */
   pendingCounts: async (): Promise<Record<string, number>> => {
-    return api.get<Record<string, number>>("/loop-template-proposals/pending-counts");
+    const counts: Record<string, number> = {};
+    for (const proposal of await loopTemplateProposalService.list({ status: "Pending" }))
+      counts[proposal.templateId] = (counts[proposal.templateId] ?? 0) + 1;
+    return counts;
   },
 
-  /** Saves the proposed document exactly as it was proposed, as the next version. */
-  save: async (
-    proposalId: string,
-  ): Promise<{ proposal: LoopTemplateProposal; version: number }> => {
-    return api.post<{ proposal: LoopTemplateProposal; version: number }>(
-      `/loop-template-proposals/${proposalId}/save`,
-      {},
-    );
-  },
-
-  reject: async (proposalId: string, reason?: string): Promise<LoopTemplateProposal> => {
-    return api.post<LoopTemplateProposal>(
-      `/loop-template-proposals/${proposalId}/reject`,
-      reason ? { reason } : {},
-    );
-  },
+  reject: async (requestId: string, reason?: string): Promise<AiRequest> =>
+    requestService.reject(requestId, reason),
 };
 
 export const remoteProviderService = {
@@ -1106,11 +998,12 @@ export const aiProviderService = {
 
 /** A change to a chat's settings; an omitted part is left alone. */
 export interface ChatSettingsChange {
-  controlLevel?: ChatControlLevel;
+  permissions?: Partial<ActorPermissions>;
+  /** Chat-only (ADR-0052); not a permission, so a grant cannot be sent it. */
+  overrideWorkItemPermissions?: boolean;
   tools?: string[];
   addWorkItemIds?: string[];
   removeWorkItemIds?: string[];
-  allowCreateWorkItems?: boolean;
 }
 
 export const chatService = {
@@ -1127,30 +1020,28 @@ export const chatService = {
   start: async (
     aiProviderId: string,
     tools: string[],
-    controlLevel?: ChatControlLevel,
-    controlledWorkItemIds?: string[],
-    allowCreateWorkItems?: boolean,
+    permissions?: ActorPermissions,
+    selectedWorkItemIds?: string[],
   ): Promise<ChatSession> => {
     return api.post<ChatSession>("/chat", {
       aiProviderId,
       tools,
-      controlLevel,
-      controlledWorkItemIds,
-      allowCreateWorkItems,
+      permissions,
+      selectedWorkItemIds,
     });
   },
 
   /**
-   * Change the chat's tool groups, control level, controlled list or whether it may create work items;
+   * Change the chat's tool groups, permissions, scope or selected list;
    * an omitted part is left alone.
-   * Only the operator can: the route is not open to an agent. A level or list change holds at once,
+   * Only the operator can: the route is not open to an agent. A permission or list change holds at once,
    * a tool change from the next turn.
    */
   updateSettings: async (id: string, change: ChatSettingsChange): Promise<void> => {
     await api.put<void>(`/chat/${id}/settings`, change);
   },
 
-  /** Make the chat follow a work item its control level covers; it is woken when its run parks, completes or fails, its status changes to anything but Running or Human Feedback, or it is deleted. */
+  /** Make the chat follow a work item inside its scope; it is woken when its run parks, completes or fails, its status changes to anything but Running or Human Feedback, or it is deleted. */
   follow: async (id: string, workItemId: string): Promise<void> => {
     await api.post<void>(`/chat/${id}/follows`, { workItemId });
   },

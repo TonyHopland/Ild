@@ -4,12 +4,12 @@ using Microsoft.Extensions.Logging;
 
 namespace ILD.Core.Services.Implementations;
 
-/// <summary>What a chat's settings panel shows of the work items it lists: the controlled list and the followed items.</summary>
+/// <summary>What a chat's settings panel shows of the work items it lists: the selected list and the followed items.</summary>
 internal static class ChatItemViews
 {
-    public static async Task<IReadOnlyList<ChatControlledItemView>> ForAsync(IWorkItemManager? workItems, IReadOnlyList<string> ids, ILogger log)
+    public static async Task<IReadOnlyList<ChatItemView>> ForAsync(IWorkItemManager? workItems, IReadOnlyList<string> ids, ILogger log)
     {
-        var views = new List<ChatControlledItemView>(ids.Count);
+        var views = new List<ChatItemView>(ids.Count);
         foreach (var id in ids)
         {
             try

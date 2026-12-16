@@ -14,4 +14,4 @@ An agent had no way to show a human a screenshot that proves a fix or a design i
 
 ## Amends
 
-[ADR-0037](0037-external-agents-use-expiring-revocable-grants.md) and [ADR-0039](0039-a-grant-can-be-given-control-of-work.md): a grant still only reads attachments, for the items its level reaches; the write routes and tools are a run's alone.
+[ADR-0037](0037-external-agents-use-expiring-revocable-grants.md): a grant still only reads attachments, for the items its scope reaches; the write routes and tools are a run's alone.

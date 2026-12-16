@@ -1,11 +1,20 @@
 using ILD.Core.Services.Remote;
+using ILD.Data.Entities;
 
 namespace ILD.Core.Services.Interfaces;
+
+/// <summary>An item's title and repository, without the rest of it.</summary>
+public sealed record WorkItemBrief(string Title, Guid? RepositoryId);
 
 public interface IWorkItemManager
 {
     Task<string> CreateWorkItemAsync(WorkItemActor actor, string title, string description, Guid? repositoryId);
-    Task<string> CreateWorkItemAsync(WorkItemActor actor, string title, string description, Guid? repositoryId, Guid? createdByLoopRunId, bool forceBacklog, IEnumerable<string>? tags = null, Guid? createdByChatSessionId = null, string? branchNameOverride = null, string? baseBranchOverride = null, Guid? createdByExternalGrantId = null, bool useExistingBranch = false, string? issueUrl = null);
+    /// <param name="issueLinkChecked">
+    /// <paramref name="issueUrl"/> is the address an earlier attempt of this keyed create checked and sent, as the provider names it,
+    /// before its answer was lost: it goes as given, so a create
+    /// the server already made is finished whether or not the issue's provider answers now.
+    /// </param>
+    Task<string> CreateWorkItemAsync(WorkItemActor actor, string title, string description, Guid? repositoryId, Guid? createdByLoopRunId, bool forceBacklog, IEnumerable<string>? tags = null, Guid? createdByChatSessionId = null, string? branchNameOverride = null, string? baseBranchOverride = null, Guid? createdByExternalGrantId = null, bool useExistingBranch = false, string? issueUrl = null, RemoteWorkItemPermissions? permissions = null, string? idempotencyKey = null, bool issueLinkChecked = false);
 
     /// <summary>
     /// Edit the server-held fields of a work item. <paramref name="branchNameOverride"/>
@@ -18,6 +27,18 @@ public interface IWorkItemManager
     /// </summary>
     Task<bool> UpdateAsync(WorkItemActor actor, string workItemId, string title, string description, IEnumerable<string>? tags = null, RemoteAiProviderOverrideMode? aiProviderOverride = null, Guid? aiProviderOverrideId = null, string? branchNameOverride = null, string? baseBranchOverride = null, Guid? repositoryId = null, bool? useExistingBranch = null, string? issueUrl = null);
     Task<WorkItemView?> GetWorkItemAsync(string workItemId);
+
+    /// <summary>
+    /// The title and repository of each given item, in one call to the WorkItem server however many there are. An item that
+    /// does not exist is left out. Throws <see cref="HttpRequestException"/> when the server cannot be reached.
+    /// </summary>
+    Task<IReadOnlyDictionary<string, WorkItemBrief>> GetBriefsAsync(IReadOnlyCollection<string> ids);
+
+    /// <summary>Whether the item's Merge permission is Allow, read without building the item's view; false when the item does not exist.</summary>
+    Task<bool> IsMergeAllowedAsync(string workItemId);
+
+    /// <summary>Sets the item's permissions as <paramref name="actor"/> (a human). Null when the item does not exist; throws <see cref="WorkItemIldConflictException"/> when the item's block changed meanwhile.</summary>
+    Task<RemoteWorkItemPermissions?> SetPermissionsAsync(WorkItemActor actor, string workItemId, RemoteWorkItemPermissions permissions);
 
     /// <summary>
     /// Move a card to a drop spot on the board, given the cards directly above
@@ -228,26 +249,26 @@ public interface IWorkItemManager
     /// <paramref name="input"/>. Refused like the answers above, and also when
     /// the waiting execution is a different one.
     /// </summary>
-    Task<bool> SubmitHumanFeedbackAnswerAsync(string workItemId, Guid runId, Guid runNodeId, string output, string input);
+    Task<bool> SubmitHumanFeedbackAnswerAsync(string workItemId, Guid runId, Guid runNodeId, string output, string input, WorkItemActor? answeredBy = null);
 
     /// <summary>
     /// Merge the pull request linked to the work item's current run on the
-    /// remote provider and, when <paramref name="deleteBranch"/> is set, delete
-    /// the source branch afterwards (best effort). On a successful merge the
-    /// loop is advanced along the <c>OnSuccess</c> edge — the same continuation
-    /// the Approve action uses. A failed merge leaves the work item parked and
-    /// does not advance the loop. Returns <c>null</c> when the work item or its
-    /// current run cannot be found.
+    /// remote provider as <paramref name="mergedBy"/>, through the same gate as every merge
+    /// (<see cref="Remote.PrMergeGate"/>), pinned to the head commit that was read; a refusal is returned with its
+    /// reason and nothing is merged. When <paramref name="deleteBranch"/> is set, delete the source branch afterwards
+    /// (best effort). On a successful merge the loop is advanced along the <c>OnMerged</c> edge and the merge is
+    /// recorded under <paramref name="mergedBy"/>. A merge the forge refuses after the gate passed may move the run along
+    /// the edge for why. Returns <c>null</c> when the work item or its current run cannot be found.
     /// </summary>
-    Task<MergePullRequestResult?> MergePullRequestAsync(string workItemId, bool deleteBranch);
+    Task<MergePullRequestResult?> MergePullRequestAsync(WorkItemActor mergedBy, string workItemId, bool deleteBranch, string? pinnedHeadSha = null);
+
+    /// <summary>The work item's pull request and the head commit the provider reports for it now. Null when the work item does not exist.</summary>
+    Task<PullRequestHeadRead?> ReadPullRequestHeadAsync(string workItemId);
 
     /// <summary>
-    /// Merge on behalf of a grant with control of work. Unlike the operator's merge, the run and pull request
-    /// are checked first: when the run is not parked on its PR node, CI has not passed, or the pull request has
-    /// changes requested or a conflict, nothing is merged and the reason is returned with no edge fired. If the
-    /// checks pass and the forge still refuses, the operator's refusal handling applies: the run may move along
-    /// <c>on_merge_conflict</c>, <c>on_ci_failed</c> or <c>on_merged</c> (<see cref="MergePullRequestResult.FiredEdge"/>).
-    /// A merge is recorded under <paramref name="mergedBy"/>. Null when the work item does not exist.
+    /// Merge on behalf of a grant with control of work. Unlike the operator's merge, the run must also be parked on its PR node;
+    /// otherwise it is the same gate and the same handling of a forge refusal (<see cref="MergePullRequestResult.FiredEdge"/>).
+    /// Null when the work item does not exist.
     /// </summary>
     Task<MergePullRequestResult?> MergeGreenPullRequestAsync(WorkItemActor mergedBy, string workItemId, bool deleteBranch);
     Task<bool> DeleteAsync(WorkItemActor actor, string workItemId);
@@ -273,75 +294,50 @@ public interface IWorkItemManager
     Task<bool> DeleteAttachmentAsync(WorkItemActor actor, string workItemId, Guid attachmentId, CancellationToken ct = default);
 
     /// <summary>
-    /// Propose an edit to any work item (a Work Item Edit Proposal). Nothing on
-    /// the item changes until a human approves it. The WorkItem server has the
-    /// last word on the proposal's limits, so a refusal is an outcome carrying
-    /// its reason.
-    /// </summary>
-    Task<EditProposalCreateResult> ProposeEditAsync(WorkItemActor actor, string workItemId, RemoteCreateEditProposalRequest request, CancellationToken ct = default);
-
-    /// <summary>The work item's edit proposals, newest first. Null when there is no such work item.</summary>
-    Task<IReadOnlyList<RemoteWorkItemEditProposal>?> ListEditProposalsAsync(string workItemId, CancellationToken ct = default);
-
-    /// <summary>Edit proposals across work items, newest first.</summary>
-    Task<IReadOnlyList<RemoteWorkItemEditProposal>> QueryEditProposalsAsync(RemoteEditProposalQuery query, CancellationToken ct = default);
-
-    /// <summary>
-    /// The edit proposals the work item's loop runs made, on any work item itself
-    /// included, newest first. The work item asked for them, so their decisions
-    /// are made from its Action tab.
-    /// </summary>
-    Task<IReadOnlyList<RemoteWorkItemEditProposal>> ListRequestedEditProposalsAsync(string workItemId, CancellationToken ct = default);
-
-    /// <summary>
     /// Delete the run row, as <see cref="ILD.Data.Stores.Interfaces.ILoopRunStore.DeleteAsync"/> does, and
-    /// mark the pending human input suggestions for its questions Stale. False when the run is not deleted.
+    /// make the pending answers to its questions stale. False when the run is not deleted.
     /// </summary>
     Task<bool> DeleteRunAsync(Guid runId);
 
     /// <summary>
-    /// Reject the loop run's still-pending edit proposals because the run is being
-    /// deleted; decided ones stay as they are. Nothing to do when no WorkItem
-    /// server is configured. Throws <see cref="HttpRequestException"/> when the
-    /// server cannot be reached, and the caller then keeps the run so it can retry.
+    /// Withdraw the loop run's still-pending edit requests because the run is being deleted; decided ones stay as
+    /// they are.
     /// </summary>
-    Task WithdrawPendingProposalsOfRunAsync(WorkItemActor actor, Guid runId, CancellationToken ct = default);
+    Task WithdrawPendingRequestsOfRunAsync(Guid runId, CancellationToken ct = default);
 
     /// <summary>
-    /// A human's approve: applies exactly the proposed fields if the item's
-    /// editable fields (and, for a proposal that changes them, its dependencies)
-    /// still equal the proposal's snapshot, atomically on the WorkItem server;
-    /// otherwise the proposal goes Stale and nothing changes. A proposal whose
-    /// item still matches but whose additions would now close a cycle or name a
-    /// missing item is <see cref="EditProposalDecisionOutcome.Refused"/>: nothing
-    /// changes and it stays Pending.
-    /// <para>
-    /// History records the applied change as <paramref name="approver"/>'s, naming
-    /// the proposal and who proposed it, and the work item of a proposing loop run.
-    /// </para>
+    /// Applies a work item edit request exactly as asked if the item's fields (and, for an edit that changes them, its
+    /// dependencies) still equal <paramref name="expected"/>, atomically on the WorkItem server; otherwise nothing changes and
+    /// the outcome is <see cref="WorkItemEditOutcome.Conflict"/>. An edit whose item still matches but whose additions
+    /// would now close a cycle, name a missing item or link an issue the provider refuses is
+    /// <see cref="WorkItemEditOutcome.Refused"/>: nothing changes. History records the change as <paramref name="actor"/>'s.
+    /// A write sent without an answer is <see cref="WorkItemEditOutcome.Unanswered"/>.
     /// </summary>
-    Task<EditProposalApproval> ApproveEditProposalAsync(WorkItemActor approver, string workItemId, Guid proposalId, CancellationToken ct = default);
-
-    Task<EditProposalDecisionResult> RejectEditProposalAsync(WorkItemActor actor, string workItemId, Guid proposalId, string? reason, CancellationToken ct = default);
-
-    /// <summary>Record that the proposing chat has been told these decisions.</summary>
-    Task MarkEditProposalDecisionsDeliveredAsync(WorkItemActor actor, IReadOnlyList<Guid> proposalIds, CancellationToken ct = default);
+    /// <param name="earlierWriteUnanswered">
+    /// An earlier attempt sent this edit and got no answer: an item that no longer equals <paramref name="expected"/> but holds
+    /// what the edit asks for, as the server stores it, is then that attempt's write and the edit counts as applied.
+    /// </param>
+    Task<WorkItemEditResult> ApplyEditAsync(
+        WorkItemActor actor, string workItemId, RequestPayloads.WorkItemEdit edit, RequestPayloads.WorkItemEditSnapshot expected,
+        bool earlierWriteUnanswered = false, CancellationToken ct = default);
 }
 
-/// <summary>
-/// Outcome of <see cref="IWorkItemManager.ApproveEditProposalAsync"/>. An applied
-/// approve carries the updated item as a work item read shows it, built from what
-/// the approve itself returned: the edit has landed by then, so no further read of
-/// the WorkItem server may turn it into a reported failure.
-/// </summary>
-/// <param name="Proposal">The proposal as it now stands; null only for <see cref="EditProposalDecisionOutcome.NotFound"/>.</param>
-/// <param name="WorkItem">The updated item, for <see cref="EditProposalDecisionOutcome.Applied"/> only.</param>
-/// <param name="Error">Why it was refused, for <see cref="EditProposalDecisionOutcome.Refused"/> only.</param>
-public sealed record EditProposalApproval(
-    EditProposalDecisionOutcome Outcome,
-    RemoteWorkItemEditProposal? Proposal,
-    WorkItemView? WorkItem,
-    string? Error = null);
+public enum WorkItemEditOutcome
+{
+    Applied,
+
+    /// <summary>The item changed since the request was made, or no longer exists; nothing was applied.</summary>
+    Conflict,
+
+    /// <summary>The item matches but a part of the edit cannot be done now; nothing was applied and the request may be tried again.</summary>
+    Refused,
+
+    /// <summary>The write was sent and no answer came, so it may have been made.</summary>
+    Unanswered,
+}
+
+/// <param name="Error">Why nothing was applied.</param>
+public sealed record WorkItemEditResult(WorkItemEditOutcome Outcome, string? Error = null);
 
 /// <summary>
 /// Outcome of a <see cref="IWorkItemManager.MergePullRequestAsync"/> call.
@@ -357,6 +353,9 @@ public sealed record MergePullRequestResult(
     bool BranchDeleted,
     string? BranchWarning)
 {
+    /// <summary>The pull request is closed or merged, or its head moved past the pinned commit: what was asked to be merged is gone.</summary>
+    public bool NoLongerHolds { get; init; }
+
     /// <summary>The reserved PR edge the click fired when the merge was refused but the pull request's state still decided the run's next step.</summary>
     public string? FiredEdge { get; init; }
 
@@ -440,3 +439,6 @@ public sealed record PullBranchResult(
         or PullBranchOutcome.AlreadyUpToDate
         or PullBranchOutcome.NoRemoteBranch;
 }
+
+/// <param name="Error">Why the pull request could not be read; null when <paramref name="PrUrl"/> and <paramref name="HeadSha"/> are its.</param>
+public sealed record PullRequestHeadRead(string? PrUrl, string? HeadSha, string? Error);

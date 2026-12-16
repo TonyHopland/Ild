@@ -499,19 +499,66 @@ describe("a Work queue column card's accessible name", () => {
   );
 });
 
-describe("WorkItemCard issue comment proposals", () => {
+describe("WorkItemCard pending requests", () => {
   test.each([
-    [1, "1 proposed issue comment"],
-    [3, "3 proposed issue comments"],
+    [1, "1 request"],
+    [3, "3 requests"],
   ])("%i pending shows %s", (count, label) => {
-    render(<WorkItemCard workItem={makeItem({ pendingIssueCommentProposalCount: count })} />);
+    render(<WorkItemCard workItem={makeItem({ pendingRequestCount: count })} />);
 
     expect(screen.getByText(label)).toBeTruthy();
   });
 
   test("none pending shows no badge", () => {
-    render(<WorkItemCard workItem={makeItem({ pendingIssueCommentProposalCount: 0 })} />);
+    render(<WorkItemCard workItem={makeItem({ pendingRequestCount: 0 })} />);
 
-    expect(screen.queryByText(/proposed issue comment/)).toBeNull();
+    expect(screen.queryByText(/requests?$/)).toBeNull();
+  });
+});
+
+describe("WorkItemCard permissions", () => {
+  const defaults = {
+    openPr: "allow",
+    merge: "ask",
+    prComments: "allow",
+    issueComments: "ask",
+    createWorkItems: "ask",
+  } as const;
+
+  test("names Merge and Open PR when the item's differ from the repository's", () => {
+    render(
+      <WorkItemCard
+        workItem={makeItem({ permissions: { ...defaults, merge: "allow", openPr: "ask" } })}
+        defaultPermissions={defaults}
+      />,
+    );
+
+    expect(screen.getByText("Merge PR: Allow")).toBeTruthy();
+    expect(screen.getByText("Open PR: Ask")).toBeTruthy();
+  });
+
+  test("shows nothing for an item on the defaults, or for a permission the card does not name", () => {
+    const { container, rerender } = render(
+      <WorkItemCard
+        workItem={makeItem({ permissions: { ...defaults } })}
+        defaultPermissions={defaults}
+      />,
+    );
+    expect(container.querySelector(".work-item-permissions")).toBeNull();
+
+    rerender(
+      <WorkItemCard
+        workItem={makeItem({ permissions: { ...defaults, createWorkItems: "allow" } })}
+        defaultPermissions={defaults}
+      />,
+    );
+    expect(container.querySelector(".work-item-permissions")).toBeNull();
+  });
+
+  test("shows nothing while the repository's defaults are not known", () => {
+    const { container } = render(
+      <WorkItemCard workItem={makeItem({ permissions: { ...defaults, merge: "allow" } })} />,
+    );
+    expect(container.querySelector(".work-item-permissions")).toBeNull();
   });
 });

@@ -1,0 +1,154 @@
+import type { ActorPermissions, ActorPermissionState, ActorScope } from "../types";
+
+export type ActorPermissionKey = Exclude<keyof ActorPermissions, "scope">;
+
+export interface ActorPermissionInfo {
+  key: ActorPermissionKey;
+  label: string;
+  /** What each state means for this permission, one line each. */
+  means: Record<ActorPermissionState, string>;
+}
+
+/** The three actor permissions in the order they are shown (ADR-0047, ADR-0050, ADR-0051). */
+export const ACTOR_PERMISSIONS: readonly ActorPermissionInfo[] = [
+  {
+    key: "createWorkItems",
+    label: "Create new work items",
+    means: {
+      off: "Cannot create work items.",
+      ask: "Each new work item in the Backlog is a request a person approves.",
+      allow: "Creates new work items in the Backlog.",
+    },
+  },
+  {
+    key: "editWorkItems",
+    label: "Edit work items",
+    means: {
+      off: "Cannot edit work items.",
+      ask: "Each change to a title, description, tag or dependency, and each delete of an item it created, is a request.",
+      allow:
+        "Changes titles, descriptions, tags and dependencies, and deletes the items it created.",
+    },
+  },
+  {
+    key: "manageRuns",
+    label: "Manage runs",
+    means: {
+      off: "Cannot queue, start, reorder, pause, resume, stop, answer a run, merge, comment on the pull request or the issue, pull the branch or use the preview.",
+      ask: "Asks a person before it queues, starts, reorders, pauses, resumes, stops or answers a run, merges or comments. It pulls the branch and uses the preview inside its scope without asking.",
+      allow:
+        "Manages runs as each work item's own permissions say. Starting a run spends AI provider money.",
+    },
+  },
+];
+
+/** Said under the panel: what no switch changes (ADR-0051). */
+export const ACTOR_FIXED_LINES: readonly string[] = [
+  "Outside its scope it can only ask.",
+  "Changing variables and loop templates always asks you.",
+];
+
+export const ACTOR_SCOPES: { value: ActorScope; label: string; means: string }[] = [
+  { value: "own", label: "Own", means: "Reaches only the work items it created." },
+  {
+    value: "selected",
+    label: "Selected",
+    means: "Reaches its own work items and the ones on the list below.",
+  },
+  { value: "all", label: "All", means: "Reaches every work item." },
+];
+
+export function actorStateLabel(state: ActorPermissionState): string {
+  return state === "off" ? "Off" : state === "ask" ? "Ask" : "Allow";
+}
+
+const permissions = (
+  create: ActorPermissionState,
+  edit: ActorPermissionState,
+  manage: ActorPermissionState,
+  scope: ActorScope,
+): ActorPermissions => ({
+  createWorkItems: create,
+  editWorkItems: edit,
+  manageRuns: manage,
+  scope,
+});
+
+/** What a new chat or schedule starts with (ADR-0051). */
+export const CHAT_PERMISSIONS: ActorPermissions = permissions("allow", "allow", "ask", "own");
+
+/** What a schedule's chats start with: the same as a new chat. */
+export const SCHEDULE_PERMISSIONS: ActorPermissions = CHAT_PERMISSIONS;
+
+/** What a new grant starts with, until the operator picks (ADR-0051). */
+export const GRANT_PERMISSIONS: ActorPermissions = permissions("off", "off", "off", "own");
+
+/** The presets the grant form offers; each only fills in the panel. */
+export const GRANT_PRESETS: { label: string; permissions: ActorPermissions }[] = [
+  { label: "Read only", permissions: GRANT_PERMISSIONS },
+  { label: "Drive work", permissions: permissions("allow", "allow", "allow", "own") },
+];
+
+const SCOPE_WORDS: Record<ActorScope, string> = {
+  own: "own",
+  selected: "own and selected",
+  all: "all",
+};
+
+/** In a few words, what `held` may do, for a badge: "Edits own · asks to manage runs". */
+export function actorSummary(held: ActorPermissions): string {
+  const parts: string[] = [];
+  const scope = SCOPE_WORDS[held.scope];
+  if (held.editWorkItems === "allow") parts.push(`edits ${scope}`);
+  else if (held.editWorkItems === "ask") parts.push(`asks to edit ${scope}`);
+  if (held.manageRuns === "allow") parts.push("manages runs");
+  else if (held.manageRuns === "ask") parts.push("asks to manage runs");
+  if (parts.length === 0) {
+    // Creating is what is left to say; with nothing on, a settings change is still a request the actor may make.
+    if (held.createWorkItems === "allow") return "Creates work items";
+    if (held.createWorkItems === "ask") return "Asks to create work items";
+    return "Reads · asks for settings changes";
+  }
+  const text = parts.join(" · ");
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
+/** Every permission and the scope of `held` in one line each, for a title. */
+export function actorDetails(held: ActorPermissions): string {
+  return [
+    ...ACTOR_PERMISSIONS.map((p) => `${p.label}: ${actorStateLabel(held[p.key])}`),
+    `Scope: ${ACTOR_SCOPES.find((s) => s.value === held.scope)?.label ?? held.scope}`,
+  ].join("\n");
+}
+
+/** Whether `a` and `b` hold the same permissions and scope. */
+export function sameActorPermissions(a: ActorPermissions, b: ActorPermissions): boolean {
+  return a.scope === b.scope && ACTOR_PERMISSIONS.every((p) => a[p.key] === b[p.key]);
+}
+
+/** Only the permissions of `next` that differ from `held`, so a change never overwrites what someone else changed meanwhile. */
+export function changedActorParts(
+  held: ActorPermissions,
+  next: ActorPermissions,
+): Partial<ActorPermissions> {
+  const changed: Record<string, unknown> = {};
+  for (const key of Object.keys(next) as (keyof ActorPermissions)[]) {
+    if (held[key] !== next[key]) changed[key] = next[key];
+  }
+  return changed as Partial<ActorPermissions>;
+}
+
+/** The work item ids a save adds to and takes off an actor's selected list. */
+export interface ListChange {
+  add: string[];
+  remove: string[];
+}
+
+/** Two list changes made one after the other as one: an id added then removed, or the reverse, is not sent. */
+export function mergedListChange(first: ListChange, next: ListChange): ListChange {
+  const without = (ids: string[], gone: string[]) => ids.filter((id) => !gone.includes(id));
+  return {
+    add: [...without(first.add, next.remove), ...without(next.add, first.add)],
+    remove: [...without(first.remove, next.add), ...without(next.remove, first.remove)],
+  };
+}

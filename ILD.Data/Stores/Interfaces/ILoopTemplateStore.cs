@@ -17,7 +17,7 @@ public sealed record LatestNodeConfig(Guid TemplateId, string TemplateName, stri
 /// a save writes alongside it. <see cref="Version"/>, <see cref="Nodes"/> and
 /// <see cref="Edges"/> are ready to insert except for the version number, which
 /// the store assigns; <see cref="Document"/> is the same loop as an
-/// <c>ild-loop-template/v2</c> document, to compare with a proposal.
+/// <c>ild-loop-template/v2</c> document, to compare with a request.
 /// </summary>
 public sealed record LoopTemplateVersionWrite(
     Guid TemplateId,
@@ -28,6 +28,9 @@ public sealed record LoopTemplateVersionWrite(
     IReadOnlyList<LoopNode> Nodes,
     IReadOnlyList<LoopNodeEdge> Edges,
     string Document);
+
+/// <summary>The loop template request a Loop Editor save was reviewed from, and who saved it.</summary>
+public sealed record LoopTemplateRequestSave(Guid RequestId, string DecidedBy);
 
 public interface ILoopTemplateStore
 {
@@ -52,31 +55,29 @@ public interface ILoopTemplateStore
     Task SetArchivedAsync(Guid templateId, bool archived);
 
     /// <summary>
-    /// Delete the template and make its pending proposals stale, in one
+    /// Delete the template and make its pending requests stale, in one
     /// transaction: with no template left to save to they could never be decided.
     /// </summary>
-    Task<StaledProposals> DeleteTemplateAsync(LoopTemplate template);
+    Task<IReadOnlyList<Request>> DeleteTemplateAsync(LoopTemplate template);
 
     /// <summary>
     /// Save <paramref name="write"/> as the template's next version and make every
-    /// pending proposal of the template stale, except the one it applies, in one
-    /// transaction. Every save of a new version of an existing template other than
-    /// a proposal's own Save goes through here. <paramref name="fromProposalId"/>
-    /// names the Loop Template Proposal the save comes from: it is marked Applied
-    /// only while it is pending, of this template, and based on the version this
-    /// save follows; otherwise the save is a plain save and leaves it alone.
+    /// pending request of the template stale, except the one it approves, in one
+    /// transaction. Every save of a new version of an existing template goes through here.
+    /// <paramref name="from"/> names the request the save comes from: it is approved
+    /// only while it is pending, of this template, and made against the version this
+    /// save follows; otherwise the save is a plain save and the request goes stale with the rest.
     /// </summary>
     Task<LoopTemplateVersionSave> AddVersionAsync(
-        LoopTemplateVersionWrite write, Guid? fromProposalId, CancellationToken ct);
+        LoopTemplateVersionWrite write, LoopTemplateRequestSave? from, CancellationToken ct);
 
     /// <summary>
-    /// A proposal's own Save: <paramref name="write"/> as the template's next
-    /// version, marking the proposal Applied, as <see cref="AddVersionAsync"/>
-    /// does. Nothing is written unless the proposal is pending and based on the
-    /// latest version; when the template has moved on past it the proposal goes Stale.
+    /// A request's own approval, which has claimed the request already: <paramref name="write"/> as the
+    /// template's next version, only while that is the one after <paramref name="baseVersion"/>. Otherwise
+    /// nothing is written and the outcome is a conflict.
     /// </summary>
-    Task<LoopTemplateVersionSave> SaveProposalAsync(
-        LoopTemplateVersionWrite write, Guid proposalId, CancellationToken ct);
+    Task<LoopTemplateVersionSave> SaveClaimedAsync(
+        LoopTemplateVersionWrite write, int baseVersion, CancellationToken ct);
     Task CreateVersionAsync(LoopTemplateVersion version);
     Task CreateNodesAsync(IReadOnlyList<LoopNode> nodes);
     Task CreateEdgesAsync(IReadOnlyList<LoopNodeEdge> edges);

@@ -5,7 +5,6 @@ import Settings from "./index";
 import { globalVariablesRedirect } from "../../utils/legacyRoutes";
 import * as useAuthHook from "../../hooks/useAuth";
 import * as signalRHook from "../../hooks/useSignalR";
-import * as pendingHook from "../../hooks/usePendingGlobalVariableProposalCount";
 import * as services from "../../services/auth";
 import { WorkItemHubProvider } from "../../hooks/useWorkItemHub";
 
@@ -150,26 +149,5 @@ describe("the old Global Variables address", () => {
       </MemoryRouter>,
     );
     expect(screen.getByTestId("where").textContent).toBe("/settings/global-variables");
-  });
-});
-
-describe("the pending suggestions badge in the Settings menu", () => {
-  const pending = (count: number) =>
-    vi.spyOn(pendingHook, "usePendingGlobalVariableProposalCount").mockReturnValue(count);
-  const link = () =>
-    within(screen.getByRole("navigation", { name: /settings sections/i })).getByRole("link", {
-      name: /Global variables/,
-    });
-
-  test("shows the count on Global variables, and nothing at zero", () => {
-    pending(3);
-    renderAt("/settings/ild");
-    expect(link().textContent).toContain("3");
-    expect(link().textContent).toContain("suggestions waiting");
-    cleanup();
-
-    pending(0);
-    renderAt("/settings/ild");
-    expect(link().textContent).toBe("Global variables");
   });
 });

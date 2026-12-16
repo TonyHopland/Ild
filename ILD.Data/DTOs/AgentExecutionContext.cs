@@ -52,9 +52,9 @@ public record AgentExecutionContext(
     // Called with the whole set of background work the CLI is waiting for each time it changes, when the CLI reports it (empty when
     // it ends). For the run's live view only; never part of the result.
     Func<IReadOnlyList<RunBackgroundTask>, Task>? OnBackgroundTasks = null,
-    // A chat turn whose chat is at control level 2 or 3 (ADR-0042): the MCP server then lists the control tools. Only what is listed;
-    // every call is checked against the chat's level at that moment.
-    bool ChatControlTools = false,
     // The files among AgentFiles that are programs (the check shim's wrappers), which a host that copies them into the run makes executable.
-    IReadOnlyList<string>? AgentExecutables = null
+    IReadOnlyList<string>? AgentExecutables = null,
+    // The tool groups a chat turn lists, as comma-separated names, none when null or empty (ADR-0050): the actor permissions and scope that are
+    // not off. Only what is listed; every call is checked against the chat's permissions when it is made.
+    string? ToolGroups = null
 );

@@ -117,6 +117,19 @@ public static class PrCommentMarker
         => item.PostedByIld || IsStamped(item.Body);
 }
 
+/// <summary>How a pull-request write is gated when it is queued, as the actor policy decided it.</summary>
+public enum PrWriteGate
+{
+    /// <summary>The work item's Comment on PR switch decides: held while it is Ask. A run's own write.</summary>
+    BySwitch,
+
+    /// <summary>The actor has to ask first, whatever the switch says.</summary>
+    AskFirst,
+
+    /// <summary>The actor's decision was to act although the item's switch says Ask (a chat's override, ADR-0052): not held when queued, nor when sent.</summary>
+    Cleared,
+}
+
 /// <summary>
 /// Something a round intends to write on the pull request, recorded rather than
 /// done. Agents never post: they queue, and the PR node drains the queue at the
@@ -138,10 +151,16 @@ public static class PrCommentMarker
 /// pending answer instead of joining it. The id alone is not enough: a review
 /// body is named by its review id and a comment by its comment id, and those
 /// are separate counters that can hand out the same number.
-/// <see cref="QueuedByRunId"/> and <see cref="QueuedByChatSessionId"/> are who
+/// <see cref="QueuedByRunId"/>, <see cref="QueuedByChatSessionId"/> and <see cref="QueuedByGrantId"/> are who
 /// queued it, and only that caller may replace or withdraw it. All of these are
 /// null on a queue written before they existed, which is therefore nobody's to
 /// change but a human's.
+/// <see cref="AskingSince"/> is when the write was marked <see cref="RequestPending"/>, which is not when it was queued: a write
+/// may wait minutes for the permission to turn to Ask.
+/// <see cref="HeldBy"/> is why it is held (a <see cref="ILD.Data.Entities.RequestPayloads.PrCommentHeldBy"/> value), set together with the hold, so
+/// a request made for it later, after a crash, says what the first would have said. Null on a write held before it existed.
+/// <see cref="ClearedByActor"/> is set on a write queued under a chat's override of the item's Ask (ADR-0052): neither the queue nor the
+/// PR node holds it for the item's Comment on PR switch.
 /// </summary>
 public record PrQueuedWrite(
     string Id,
@@ -155,7 +174,12 @@ public record PrQueuedWrite(
     string? ItemId = null,
     Guid? QueuedByRunId = null,
     Guid? QueuedByChatSessionId = null,
-    string? ItemKind = null
+    string? ItemKind = null,
+    Guid? RequestId = null,
+    Guid? QueuedByGrantId = null,
+    DateTime? AskingSince = null,
+    string? HeldBy = null,
+    bool ClearedByActor = false
 )
 {
     public const string Reply = "reply";
@@ -168,18 +192,29 @@ public record PrQueuedWrite(
     /// </summary>
     public const string Comment = "comment";
 
+    /// <summary>
+    /// Stands in for <see cref="RequestId"/> while the request a write waits on is being made, so the write is held from
+    /// the moment it is queued. No request has this id, so nothing sends it.
+    /// </summary>
+    public static readonly Guid RequestPending = Guid.Empty;
+
+    /// <summary>Whether the write waits on a decision (<c>prComments = ask</c>) and not only on the PR node's next visit.</summary>
+    public bool IsHeld => RequestId is not null;
+
     /// <summary>Cap on one run's queue, so a looping agent cannot grow the column without bound.</summary>
     public const int MaxQueued = 100;
 
     /// <summary>
     /// Whether the caller queued this: the run when there is one, otherwise the
-    /// chat session — never both, as a work item an agent created is stamped.
+    /// chat session, otherwise the grant: never more than one, as a work item an agent created is stamped.
     /// A caller with neither owns nothing.
     /// </summary>
-    public bool IsQueuedBy(Guid? runId, Guid? chatSessionId)
+    public bool IsQueuedBy(Guid? runId, Guid? chatSessionId, Guid? grantId = null)
         => runId is not null
             ? QueuedByRunId == runId
-            : chatSessionId is not null && QueuedByRunId is null && QueuedByChatSessionId == chatSessionId;
+            : chatSessionId is not null
+                ? QueuedByRunId is null && QueuedByChatSessionId == chatSessionId
+                : grantId is not null && QueuedByRunId is null && QueuedByChatSessionId is null && QueuedByGrantId == grantId;
 }
 
 /// <summary>

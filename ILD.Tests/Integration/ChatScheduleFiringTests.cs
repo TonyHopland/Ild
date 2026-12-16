@@ -69,7 +69,13 @@ public sealed class ChatScheduleFiringTests
         var chat = await host.ChatAsync(chatId);
         Assert.Equal(AllToolGroups.ToHashSet(), chat.GetProperty("tools").EnumerateArray().Select(t => t.GetString()!).ToHashSet());
         var userMessage = chat.GetProperty("messages").EnumerateArray().Single(m => m.GetProperty("role").GetString() == "user");
-        Assert.Equal(turn.Prompt, userMessage.GetProperty("content").GetString());
+        Assert.EndsWith(userMessage.GetProperty("content").GetString()!, turn.Prompt);
+        Assert.StartsWith("Your permissions", turn.Prompt);
+        // A schedule made without permissions fires its chat with a new chat's defaults.
+        Assert.Contains("- Creating new work items: allow\n", turn.Prompt);
+        Assert.Contains("- Editing work items: allow\n", turn.Prompt);
+        Assert.Contains("- Managing runs (start, answer, merge, comment, preview): ask\n", turn.Prompt);
+        Assert.Contains("- Scope: the work items you created;", turn.Prompt);
     }
 
     [Fact]

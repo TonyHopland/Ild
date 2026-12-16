@@ -35,8 +35,8 @@ release. Add a tool name to select part of the graph. For example, run
 `vp` is a **global** CLI — invoke it directly. Do NOT reach into `node_modules`
 (`node_modules/.bin/vite-plus`, `node_modules/vite-plus/dist/cli.js`) and do NOT
 use `pnpm vite-plus`/`npm test`/`npx vitest` — those paths do not exist or are
-not wired up here and will only waste time. In an ILD run, use the `frontend` and
-`dotnet` checks (`run_checks`), which install what they need.
+not wired up here and will only waste time. In an ILD run, use the `frontend`,
+`lint` and `dotnet` checks (`run_checks`), which install what they need; `lint` is `vp check`.
 
 ```bash
 cd frontend && vp test                 # watch mode
@@ -55,7 +55,7 @@ cd frontend && vp run build-storybook      # static build into frontend/storyboo
 cd frontend && vp test --run --project storybook   # the story tests (the `storybook` check)
 ```
 
-- **Where:** `Component.stories.tsx` next to the component, CSF3 with typed `Meta`/`StoryObj`. `.storybook/preview.tsx` loads the app's CSS and wraps every story in a `MemoryRouter`, the auth context, `ChatInboxProvider` and `WorkItemHubProvider`. SignalR is replaced by a stub that is always connected and hears nothing (`.storybook/main.ts`).
+- **Where:** `Component.stories.tsx` next to the component, CSF3 with typed `Meta`/`StoryObj`. `.storybook/preview.tsx` loads the app's CSS and wraps every story in a `MemoryRouter`, the auth context, `WorkItemHubProvider` and, inside it, `ChatInboxProvider` (`src/AppProviders.tsx`, as the app nests them). SignalR is replaced by a stub that is always connected and hears nothing (`.storybook/main.ts`).
 - **Mocking:** stub a service in the story's `beforeEach` with `spyOn` from `storybook/test` (for example `spyOn(workItemService, "getPage").mockResolvedValue(...)`), the way the jsdom tests use `vi.spyOn`. The spy is restored after the story.
 - **When:** write a story for any new or changed visual component, with one story per state that matters (empty, loading, error, long content, many items, narrow width). Put what must hold, such as "the list scrolls and stays in the viewport", in a `play` function: layout and overflow cannot be checked in jsdom.
 - **Browser:** the story tests use the system Chrome (`/usr/bin/google-chrome`; set `CHROME_PATH` where it is elsewhere) and never download one. Do not run `playwright install`; installs set `PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1`.
@@ -153,4 +153,4 @@ accounts. Use reserved example names instead (`example.com`, `*.example`,
 
 ## WorkItem Server contract
 
-The WorkItem Server API is a contract that may be implemented over external trackers (GitHub Issues, Azure DevOps). Do not add fields, columns or endpoints for Ild-specific data to it. Store such data on the Ild instance, keyed by work item ID. It does carry each item's change history, with every mutation naming its actor in `X-ILD-Actor`; history reads return the actor's kind, detail and work item only as optional attribution, and a transition's reason is optional. See [ADR-0025](docs/adr/0025-workitem-server-contract-is-tracker-mappable.md).
+The WorkItem Server API is a contract that may be implemented over external trackers (GitHub Issues, Azure DevOps). The rule is a split by kind of fact. **Item facts** that are Ild's own (today the work item permissions) belong in the versioned **Ild block** of the work item; an adapter maps the block or keeps it in its own side table. Adding a field to the Ild block is allowed and is not a reason to refuse a change; keep it additive (readers ignore unknown keys, writers keep keys they do not know) and bump the block's `version`. **Session facts** (runs, chats, follows, requests, attachment records) stay on the Ild instance, keyed by work item ID: do not add them to the contract. Do not add other fields, columns or endpoints for Ild-specific data outside the block. Only a human sets permissions: no agent route or tool writes them. The contract also carries each item's change history, with every mutation naming its actor in `X-ILD-Actor`; history reads return the actor's kind, detail and work item only as optional attribution, and a transition's reason is optional. See [ADR-0025](docs/adr/0025-workitem-server-contract-is-tracker-mappable.md) and [ADR-0049](docs/adr/0049-the-ild-block-carries-item-facts-in-the-workitem-server-contract.md).

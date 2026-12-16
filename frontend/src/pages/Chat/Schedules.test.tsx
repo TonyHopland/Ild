@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vite-plus/tes
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router";
 import type { User } from "../../types";
+import { SCHEDULE_PERMISSIONS } from "../../utils/actorPermissions";
 import { emitHubEvent, openChatList, signalRHub } from "../../test-support";
 
 vi.mock("../../hooks/useSignalR", async () =>
@@ -505,6 +506,44 @@ describe("The schedules list in the Chat tab", () => {
     fireEvent.click(within(dialog).getByRole("button", { name: /^(save|create)/i }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     await scheduleRow("Docs drift");
+  });
+
+  test("the form sets what each chat the schedule starts may do, with no picker for the Selected scope", async () => {
+    seed();
+    renderSchedules();
+    await scheduleRow("Weekly retro");
+
+    fireEvent.click(
+      screen.getByRole("button", { name: /new schedule|add schedule|create schedule/i }),
+    );
+    const dialog = await screen.findByRole("dialog");
+    const group = (name: string) => within(dialog).getByRole("radiogroup", { name });
+    const checked = (name: string) =>
+      within(group(name))
+        .getAllByRole("radio")
+        .find((r) => (r as HTMLInputElement).checked)!.parentElement!.textContent;
+    expect(checked("Create new work items")).toBe("Allow");
+    expect(checked("Edit work items")).toBe("Allow");
+    expect(checked("Manage runs")).toBe("Ask");
+    expect(checked("Scope")).toBe("Own");
+
+    fireEvent.click(within(group("Manage runs")).getByLabelText("Allow"));
+    fireEvent.click(within(group("Scope")).getByLabelText("Selected"));
+    expect(within(dialog).getByText(/Each chat starts with an empty list/)).toBeTruthy();
+    expect(within(dialog).queryByLabelText("Search work items to add")).toBeNull();
+
+    fireEvent.change(within(dialog).getByLabelText(/^name/i), { target: { value: "Docs drift" } });
+    fireEvent.change(within(dialog).getByLabelText(/prompt/i), {
+      target: { value: "Check the docs." },
+    });
+    fireEvent.click(within(dialog).getByRole("button", { name: /^(save|create)/i }));
+    await waitFor(() => expect(lastRequest("POST", "/api/v1/chat/schedules")).toBeTruthy());
+
+    expect(lastRequest("POST", "/api/v1/chat/schedules")!.body!.permissions).toEqual({
+      ...SCHEDULE_PERMISSIONS,
+      manageRuns: "allow",
+      scope: "selected",
+    });
   });
 
   test("a schedule is edited in the form and deleted only once confirmed", async () => {

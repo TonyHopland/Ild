@@ -1,6 +1,6 @@
 # ADR-0025: The WorkItem Server API is a contract an external tracker can implement
 
-`ILD.WorkItemServer` is a self-contained server with its own database, and it stays one ([ADR-0001](./0001-standalone-workitem-server.md)). Its API, though, is a **contract**, and the built-in server is only one implementation of it. Another may implement it as a thin adapter over an external planning tool, such as GitHub Issues or Azure DevOps Boards. We design the contract as if that is the norm. Every field or endpoint has to map onto such a tool: one the tool has no native concept for is expensive or impossible for an adapter to provide. So the contract stays small, and Ild-specific data lives on the Ild instance.
+`ILD.WorkItemServer` is a self-contained server with its own database, and it stays one ([ADR-0001](./0001-standalone-workitem-server.md)). Its API, though, is a **contract**, and the built-in server is only one implementation of it. Another may implement it as a thin adapter over an external planning tool, such as GitHub Issues or Azure DevOps Boards. We design the contract as if that is the norm. Every field or endpoint has to map onto such a tool: one the tool has no native concept for is expensive or impossible for an adapter to provide. So the contract stays small: Ild-specific item facts travel in one versioned Ild block ([ADR-0049](0049-the-ild-block-carries-item-facts-in-the-workitem-server-contract.md)), and everything else lives on the Ild instance.
 
 ## What the contract may carry
 
@@ -14,10 +14,12 @@ Only concepts that typical trackers support natively:
 - linked pull requests (GitHub development links, Azure DevOps artifact links)
 - attachments
 - the claiming / assignment that instances need to coordinate with each other
+- the linked issue
+- the optional Ild block, which an adapter over a tracker keeps in a side table
 
 ## What it may not
 
-Everything Ild-specific lives on the **Ild instance**, keyed by work item id: loop runs, conversations, schedules, chat sessions, run settings and similar state. When a feature needs to associate Ild data with a work item, it stores that link on the Ild side. It does not add a field, column or endpoint to the WorkItem Server contract. That the built-in server _could_ store something easily is not a reason to put it there.
+Session facts live on the **Ild instance**, keyed by work item id: loop runs, conversations, schedules, chat sessions, requests, run settings and similar state. When a feature needs to associate such data with a work item, it stores that link on the Ild side. It does not add a field, column or endpoint to the WorkItem Server contract. An item fact that is Ild's own goes in the Ild block, not in a new field. That the built-in server _could_ store something easily is not a reason to put it there.
 
 ## Considered options
 
@@ -25,8 +27,8 @@ Everything Ild-specific lives on the **Ild instance**, keyed by work item id: lo
 
 ## Consequences
 
-- Several existing fields do not fit this model: `CreatedByLoopRunId`, `CreatedByChatSessionId`, `HumanFeedbackActions`, `LastHeartbeatAt`, `RepositoryId` (a GitHub issue lives in one repository, but an Azure DevOps work item belongs to a project, not a repository), the AI provider override, the branch overrides (`BranchNameOverride`, `BaseBranchOverride`) and Work Item Edit Proposals ([ADR-0022](./0022-agent-edits-are-human-approved-proposals.md)). They are subject to a later audit and are left as they are by this decision. `ConversationJson` is being removed by #286.
-- New features that need per-work-item Ild state add it to `ILD.Data`, keyed by work item id, rather than to the WorkItem Server.
+- Several existing fields do not fit this model: `CreatedByLoopRunId`, `CreatedByChatSessionId`, `HumanFeedbackActions`, `LastHeartbeatAt`, `RepositoryId` (a GitHub issue lives in one repository, but an Azure DevOps work item belongs to a project, not a repository), the AI provider override and the branch overrides (`BranchNameOverride`, `BaseBranchOverride`). They are subject to a later audit and are left as they are by this decision. `ConversationJson` is being removed by #286.
+- New features that need per-work-item session state add it to `ILD.Data`, keyed by work item id, rather than to the WorkItem Server.
 
 ## Amendment: change history
 
@@ -37,4 +39,4 @@ The contract now carries a work item's change history, because trackers keep one
 
 ## Amendment: the linked issue ([ADR-0046](./0046-a-work-item-links-an-issue-and-agents-only-propose-comments.md))
 
-A work item's linked issue is stored with the work item on the WorkItem Server (`linkedIssueUrl`), as the first Ild-specific fact kept there, so that it takes part in the work item's history and in the compare-and-apply of its edit proposals ([ADR-0022](./0022-agent-edits-are-human-approved-proposals.md)). An adapter over an external tracker has to carry it. A later ADR will supersede this one with a clean split between work item facts and Ild session facts.
+A work item's linked issue is stored with the work item on the WorkItem Server (`linkedIssueUrl`), so that it takes part in the work item's history and in the compare-and-apply of its edit requests ([ADR-0022](./0022-agent-edits-are-human-approved-proposals.md)). An adapter over an external tracker has to carry it.

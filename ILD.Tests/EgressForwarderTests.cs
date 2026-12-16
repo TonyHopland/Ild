@@ -158,6 +158,29 @@ public sealed class EgressForwarderTests : IAsyncLifetime
         return forward;
     }
 
+    /// <summary>A closed listener's port stays held until its pending accept unwinds; declaring it again waits for that.</summary>
+    private static async Task WaitUntilPortIsFreeAsync(int port)
+    {
+        using var cts = new CancellationTokenSource(Timeout);
+        while (true)
+        {
+            var probe = new TcpListener(IPAddress.Loopback, port);
+            try
+            {
+                probe.Start();
+                return;
+            }
+            catch (SocketException)
+            {
+                await Task.Delay(10, cts.Token);
+            }
+            finally
+            {
+                probe.Stop();
+            }
+        }
+    }
+
     private static async Task<TcpClient> DialAsync(int localPort)
     {
         var client = new TcpClient();
@@ -426,6 +449,7 @@ public sealed class EgressForwarderTests : IAsyncLifetime
         Assert.True(await _db.NetworkForwards.DeleteForwardAsync(first.Id, TestContext.Current.CancellationToken));
         await _forwarder!.ReconcileAsync(TestContext.Current.CancellationToken);
         Assert.DoesNotContain(localPort, _forwarder.ListeningPorts);
+        await WaitUntilPortIsFreeAsync(localPort);
 
         await DeclareAsync(name: "again", localPort: localPort);
         using (var client = await DialAsync(localPort))

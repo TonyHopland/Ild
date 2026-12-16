@@ -2,12 +2,13 @@ import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, fn, spyOn, userEvent, waitFor, within } from "storybook/test";
 import ChatSettings, { DEFAULT_TOOLS } from "./ChatSettings";
 import { workItemService } from "../services/auth";
-import type { ChatControlledItem, WorkItem } from "../types";
+import type { ChatListedItem, WorkItem } from "../types";
 import { WorkItemStatus } from "../types";
+import { CHAT_PERMISSIONS } from "../utils/actorPermissions";
 import { ChatPanelStage } from "./ChatWorkspace";
 import "./ChatBubble.css";
 
-const listed = (count: number, prefix: string): ChatControlledItem[] =>
+const listed = (count: number, prefix: string): ChatListedItem[] =>
   Array.from({ length: count }, (_, i) => ({
     workItemId: `${prefix}-${i + 1}`,
     title: `${prefix} work item ${i + 1} with a title long enough to wrap in a narrow panel`,
@@ -32,14 +33,12 @@ const meta = {
   decorators: [(Story) => <div style={{ width: 420 }}>{Story()}</div>],
   args: {
     tools: DEFAULT_TOOLS(),
-    level: "OwnAndSelected",
-    allowCreate: true,
+    permissions: { ...CHAT_PERMISSIONS, manageRuns: "allow", scope: "selected" },
     items: [],
     midChat: true,
     followed: [],
     onToggleTool: fn(),
-    onLevel: fn(),
-    onAllowCreate: fn(),
+    onPermissions: fn(),
     onAdd: fn(),
     onRemove: fn(),
     onFollow: fn(),
@@ -58,7 +57,7 @@ export const Empty: Story = {};
 
 export const StartForm: Story = { args: { midChat: false } };
 
-export const ManyControlledAndFollowed: Story = {
+export const ManySelectedAndFollowed: Story = {
   args: { items: listed(25, "ctl"), followed: listed(25, "fol") },
 };
 

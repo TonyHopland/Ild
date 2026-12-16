@@ -39,6 +39,12 @@ public interface ILoopRunStore
     Task<IReadOnlyList<LoopRun>> GetByWorkItemPagedAsync(string workItemId, int skip, int take);
 
     /// <summary>
+    /// Every run, ended ones included, with a pull request whose auto-merge is in one of
+    /// <paramref name="states"/>, read fresh from the database.
+    /// </summary>
+    Task<IReadOnlyList<LoopRun>> GetWithPrAutoMergeAsync(IReadOnlyCollection<PrAutoMerge> states);
+
+    /// <summary>
     /// The work item's single active run, if any: the most recent run whose
     /// status the engine considers alive (<c>Running</c> or <c>WaitingHuman</c>).
     /// Used to enforce the at-most-one-active-run-per-work-item invariant, and by
@@ -311,9 +317,10 @@ public interface ILoopRunStore
     /// second pass, a restart or a stale full-row write can never make it twice.
     /// That claim (<paramref name="next"/> <see cref="PrAutoMerge.IldMerging"/>)
     /// also lands only while the run is still parked awaiting the merge: a run
-    /// stopped or moved on since the heartbeat loaded it is not merged.
+    /// stopped or moved on since the heartbeat loaded it is not merged. A non-null
+    /// <paramref name="attemptHead"/> is recorded as the head the attempt is for.
     /// </summary>
-    Task<bool> TrySetPrAutoMergeAsync(Guid runId, PrAutoMerge? expected, PrAutoMerge next, string? error = null);
+    Task<bool> TrySetPrAutoMergeAsync(Guid runId, PrAutoMerge? expected, PrAutoMerge? next, string? error = null, string? attemptHead = null);
 
     /// <summary>
     /// After the PR node pushed to a pull request that already exists: drops the

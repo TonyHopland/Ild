@@ -124,6 +124,8 @@ public sealed class ChatScheduleService
 
         var now = UtcNow;
         var schedule = new ChatSchedule { Id = Guid.NewGuid(), UserId = userId, CreatedAt = now };
+        // A schedule created without permissions starts as a new chat does (ADR-0051); the request overrides them.
+        schedule.Permissions.CopyFrom(ActorPermissions.ForNewChat());
         Apply(schedule, valid);
         schedule.NextFireAt = valid.Enabled ? valid.Cron.Next(now, valid.Zone) : null;
         _db.ChatSchedules.Add(schedule);
@@ -432,8 +434,8 @@ public sealed class ChatScheduleService
         ChatSessionView chat;
         try
         {
-            // A schedule carries no control level: its chats start at level 1 and the operator can raise it (ADR-0042).
-            chat = await _chat.StartAsync(schedule.UserId, provider.Id, ToolGroups, ChatControlLevel.CreateAndPropose, null, allowCreateWorkItems: true, ct);
+            // A schedule's chats start with the permissions the schedule holds, which are all off unless it was given some (ADR-0050).
+            chat = await _chat.StartAsync(schedule.UserId, provider.Id, ToolGroups, schedule.Permissions, null, ct);
         }
         catch (InvalidOperationException ex)
         {
@@ -470,7 +472,7 @@ public sealed class ChatScheduleService
         return string.Join("\n",
             "[Scheduled job]",
             $"This turn was started by the schedule \"{schedule.Name}\", not by a person, and nothing is open in the UI.",
-            "A scheduled job only checks: it changes no code and no loop template. It files a work item for anything that needs changing, or proposes a loop template change with propose_loop_template_change for a person to save or reject.",
+            "A scheduled job only checks: it changes no code. What it may do about a finding follows its permissions (get_permissions tells you): create_workitem files a work item for anything that needs changing, change_loop_template asks for a loop template change, and a call that needs a person's approval becomes a request.",
             $"This firing: {When(firedAt, zone)}",
             $"Previous firing: {(previous is { } at ? When(at, zone) : "none")}",
             $"Repositories it may use: {repositories}");
@@ -546,7 +548,7 @@ public sealed class ChatScheduleService
         }
 
         return (new ValidSchedule(name, prompt, tag, cronExpression, cron, request.TimeZone!.Trim(), zone, request.Enabled,
-            request.RepositoryScope, repositoryIds, request.ContinueSession), null);
+            request.RepositoryScope, repositoryIds, request.ContinueSession, request.Permissions), null);
     }
 
     private static void Apply(ChatSchedule schedule, ValidSchedule valid)
@@ -560,6 +562,8 @@ public sealed class ChatScheduleService
         schedule.RepositoryScope = valid.RepositoryScope;
         schedule.RepositoryIdsCsv = string.Join(',', valid.RepositoryIds);
         schedule.ContinueSession = valid.ContinueSession;
+        if (valid.Permissions is { } permissions)
+            schedule.Permissions.CopyFrom(permissions);
     }
 
     private static DateTime NextFireAt(ChatSchedule schedule, DateTime afterUtc)
@@ -597,7 +601,7 @@ public sealed class ChatScheduleService
     private static ChatScheduleView ToView(ChatSchedule s, IReadOnlySet<Guid> existingRepositories, ChatScheduleFiring? lastFiring, Guid? latestChat)
         => new(s.Id, s.Name, s.Prompt, s.AiTag, s.CronExpression, s.TimeZone, s.Enabled, s.RepositoryScope,
             RepositoryIdsOf(s).Where(existingRepositories.Contains).ToList(), s.ContinueSession, Utc(s.NextFireAt),
-            lastFiring is null ? null : ToView(lastFiring), latestChat);
+            lastFiring is null ? null : ToView(lastFiring), latestChat, s.Permissions);
 
     private static ChatScheduleFiringView ToView(ChatScheduleFiring f)
         => new(f.Id, f.Trigger, Utc(f.FiredAt), f.Outcome, f.Reason, f.ChatSessionId);
@@ -609,5 +613,5 @@ public sealed class ChatScheduleService
     private sealed record ValidSchedule(
         string Name, string Prompt, string? AiTag, string CronExpression, ChatScheduleCron Cron,
         string TimeZone, TimeZoneInfo Zone, bool Enabled,
-        ChatScheduleRepositoryScope RepositoryScope, IReadOnlyList<Guid> RepositoryIds, bool ContinueSession);
+        ChatScheduleRepositoryScope RepositoryScope, IReadOnlyList<Guid> RepositoryIds, bool ContinueSession, ActorPermissions? Permissions);
 }

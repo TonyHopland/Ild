@@ -1,9 +1,10 @@
+using ILD.Data.DTOs;
 using ILD.Data.Entities;
 
 namespace ILD.Core.Services.Interfaces;
 
 /// <summary>A live grant's identity, as authentication resolves it from its token.</summary>
-public sealed record ExternalAgentGrantIdentity(Guid Id, string Name, ExternalAgentGrantScope Scope);
+public sealed record ExternalAgentGrantIdentity(Guid Id, string Name);
 
 public sealed record IssuedExternalAgentGrant(ExternalAgentGrant Grant, string Token);
 
@@ -33,14 +34,14 @@ public interface IExternalAgentGrantService
             : null;
 
     Task<IssuedExternalAgentGrant> CreateAsync(
-        string name, TimeSpan lifetime, ExternalAgentGrantScope scope, string createdBy, CancellationToken ct = default);
+        string name, TimeSpan lifetime, ActorPermissions permissions, string createdBy, CancellationToken ct = default);
 
     /// <summary>
-    /// Gives the grant a new token, scope and lifetime, keeping its id, name (unless <paramref name="newName"/> is
+    /// Gives the grant a new token and lifetime, and new <paramref name="permissions"/> unless they are null, keeping its id, name (unless <paramref name="newName"/> is
     /// given), ownership, history and last-used info. Reactivates a revoked or expired grant. Null when no grant has this id.
     /// </summary>
     Task<IssuedExternalAgentGrant?> RenewAsync(
-        Guid id, TimeSpan lifetime, ExternalAgentGrantScope scope, string? newName, string renewedBy, CancellationToken ct = default);
+        Guid id, TimeSpan lifetime, ActorPermissions? permissions, string? newName, string renewedBy, CancellationToken ct = default);
 
     /// <summary>The grant a token belongs to when it is neither revoked nor expired, else null.</summary>
     Task<ExternalAgentGrantIdentity?> AuthenticateAsync(string token, CancellationToken ct = default);
@@ -49,6 +50,17 @@ public interface IExternalAgentGrantService
     Task<IReadOnlyList<ExternalAgentGrant>> ListAsync(CancellationToken ct = default);
 
     Task<ExternalAgentGrant?> GetAsync(Guid id, CancellationToken ct = default);
+
+    /// <summary>The grant's permissions, scope and selected list, or null when no grant has this id.</summary>
+    Task<ActorPermissionsView?> GetPermissionsAsync(Guid id, CancellationToken ct = default);
+
+    /// <summary>
+    /// Changes the grant's permissions and selected list in one transaction with the entry in its audit trail, and holds from the
+    /// grant's next call. Null when no grant has this id; throws <see cref="InvalidOperationException"/> for a work item to add that does not exist.
+    /// </summary>
+    Task<ActorPermissionsView?> ChangePermissionsAsync(
+        Guid id, ActorPermissionsPatch patch, IReadOnlyList<string>? addWorkItemIds, IReadOnlyList<string>? removeWorkItemIds,
+        string changedBy, CancellationToken ct = default);
 
     /// <summary>False when no live grant has this id.</summary>
     Task<bool> RevokeAsync(Guid id, CancellationToken ct = default);

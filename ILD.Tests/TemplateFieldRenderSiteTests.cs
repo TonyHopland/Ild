@@ -94,7 +94,7 @@ public class TemplateFieldRenderSiteTests
             new LoopRun { Id = Guid.NewGuid(), WorkItemId = "WI-1" },
             services.BuildServiceProvider());
 
-        Assert.Equal($"Work on {Title}", adapter.Captured?.Prompt);
+        Assert.Equal($"Work on {Title}", RunPromptBlock.Strip(adapter.Captured!.Prompt));
     }
 
     // ---- 2. Prompt node ----------------------------------------------------

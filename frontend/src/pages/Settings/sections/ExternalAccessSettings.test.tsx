@@ -1,16 +1,42 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vite-plus/test";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import ExternalAccessSettings from "./ExternalAccessSettings";
 import { externalGrantService } from "../../../services/externalGrants";
-import type { ExternalAgentGrant, ExternalAgentGrantDetail } from "../../../types";
+import { GRANT_PERMISSIONS, GRANT_PRESETS } from "../../../utils/actorPermissions";
+import { WorkItemStatus } from "../../../types";
+import { workItemService } from "../../../services/auth";
+import type {
+  ActorPermissions,
+  ExternalAgentGrant,
+  ExternalAgentGrantDetail,
+  WorkItem,
+} from "../../../types";
+
+const readOnly = GRANT_PRESETS[0].permissions;
+const drivesWork = GRANT_PRESETS[1].permissions;
+const createsAndAsks: ActorPermissions = {
+  ...GRANT_PERMISSIONS,
+  createWorkItems: "allow",
+  editWorkItems: "allow",
+  manageRuns: "ask",
+};
+
+const group = (name: string) => screen.getByRole("radiogroup", { name });
+const detailGroup = (name: string) =>
+  within(screen.getByRole("heading", { name: "Permissions", level: 4 }).parentElement!).getByRole(
+    "radiogroup",
+    { name },
+  );
+const pick = (permission: string, state: string) =>
+  fireEvent.click(within(group(permission)).getByLabelText(state));
 
 const inOneHour = () => new Date(Date.now() + 60 * 60_000).toISOString();
 
 const grant = (overrides: Partial<ExternalAgentGrant> = {}): ExternalAgentGrant => ({
   id: "g1",
   name: "Claude Code",
-  scope: "Full",
+  permissions: createsAndAsks,
   createdBy: "admin",
   createdAt: new Date().toISOString(),
   expiresAt: inOneHour(),
@@ -50,7 +76,7 @@ describe("Share access with an AI", () => {
     fireEvent.click(screen.getByRole("button", { name: "Create access" }));
 
     await screen.findByText("Access for Claude Code");
-    expect(create).toHaveBeenCalledWith("Claude Code", 1440, "Full");
+    expect(create).toHaveBeenCalledWith("Claude Code", 1440, GRANT_PERMISSIONS);
     expect(screen.getByText("ildg_abc123")).toBeTruthy();
     expect(screen.getByText(`${window.location.origin}/mcp`)).toBeTruthy();
     const instructions = screen.getByLabelText("Instructions for the AI") as HTMLTextAreaElement;
@@ -60,29 +86,129 @@ describe("Share access with an AI", () => {
     await waitFor(() => expect(writeText).toHaveBeenCalledWith(instructions.value));
   });
 
-  test("offers control of work, says what it allows before it is picked, and creates with it", async () => {
-    const create = vi
-      .spyOn(externalGrantService, "create")
-      .mockResolvedValue({ grant: grant({ name: "Driver", scope: "Control" }), token: "ildg_ctl" });
+  test("starts with everything off and own, and creates with what was picked", async () => {
+    const create = vi.spyOn(externalGrantService, "create").mockResolvedValue({
+      grant: grant({ name: "Picker" }),
+      token: "ildg_pick",
+    });
     renderPage();
 
-    expect(screen.queryByText(/answer its human-feedback questions/)).toBeNull();
-    expect(screen.getByRole("option", { name: "Control of work" })).toBeTruthy();
-    fireEvent.change(screen.getByLabelText("Rights"), { target: { value: "Control" } });
-    expect(screen.getByText(/answer its human-feedback questions/)).toBeTruthy();
-    expect(screen.getByText(/spends AI provider money/)).toBeTruthy();
+    for (const name of ["Create new work items", "Edit work items", "Manage runs"])
+      expect((within(group(name)).getByLabelText("Off") as HTMLInputElement).checked).toBe(true);
+    expect((within(group("Scope")).getByLabelText("Own") as HTMLInputElement).checked).toBe(true);
+    expect(screen.queryByLabelText("Search work items to add")).toBeNull();
 
+    pick("Manage runs", "Ask");
+    fireEvent.click(within(group("Scope")).getByLabelText("All"));
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Picker" } });
+    fireEvent.click(screen.getByRole("button", { name: "Create access" }));
+
+    await screen.findByText("Access for Picker");
+    expect(create).toHaveBeenCalledWith("Picker", expect.any(Number), {
+      ...GRANT_PERMISSIONS,
+      manageRuns: "ask",
+      scope: "all",
+    });
+  });
+
+  test("the presets fill in the panel, and a choice after one changes only that choice", async () => {
+    const create = vi.spyOn(externalGrantService, "create").mockResolvedValue({
+      grant: grant({ name: "Driver", permissions: drivesWork }),
+      token: "ildg_ctl",
+    });
+    renderPage();
+    const checked = (permission: string) =>
+      within(group(permission))
+        .getAllByRole("radio")
+        .find((r) => (r as HTMLInputElement).checked)!.parentElement!.textContent;
+
+    fireEvent.click(screen.getByRole("button", { name: "Drive work" }));
+    expect(checked("Create new work items")).toBe("Allow");
+    expect(checked("Edit work items")).toBe("Allow");
+    expect(checked("Manage runs")).toBe("Allow");
+    expect(checked("Scope")).toBe("Own");
+    expect(screen.getByText(/Starting a run spends AI provider money/)).toBeTruthy();
+
+    pick("Manage runs", "Ask");
+    fireEvent.click(screen.getByRole("button", { name: "Read only" }));
+    for (const name of ["Create new work items", "Edit work items", "Manage runs"])
+      expect(checked(name)).toBe("Off");
+
+    fireEvent.click(screen.getByRole("button", { name: "Drive work" }));
     fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Driver" } });
     fireEvent.click(screen.getByRole("button", { name: "Create access" }));
     await screen.findByText("Access for Driver");
-    expect(create).toHaveBeenCalledWith("Driver", expect.any(Number), "Control");
+    expect(create).toHaveBeenCalledWith("Driver", expect.any(Number), drivesWork);
   });
 
-  test("badges a Control grant on its row", async () => {
-    vi.spyOn(externalGrantService, "list").mockResolvedValue([grant({ scope: "Control" })]);
+  test("a selected list picked while creating is saved on the new grant", async () => {
+    vi.spyOn(workItemService, "getPage").mockResolvedValue({
+      items: [{ id: "WI-7", title: "Fix login", status: WorkItemStatus.Ready } as WorkItem],
+      total: 1,
+    });
+    vi.spyOn(externalGrantService, "create").mockResolvedValue({
+      grant: grant({ id: "g9", name: "Lister" }),
+      token: "ildg_list",
+    });
+    const setPermissions = vi.spyOn(externalGrantService, "setPermissions").mockResolvedValue({
+      permissions: createsAndAsks,
+      selectedWorkItemIds: ["WI-7"],
+    });
     renderPage();
 
-    expect(await screen.findByText("control of work")).toBeTruthy();
+    fireEvent.click(within(group("Scope")).getByLabelText("Selected"));
+    fireEvent.change(screen.getByLabelText("Search work items to add"), {
+      target: { value: "login" },
+    });
+    fireEvent.click(await screen.findByRole("button", { name: /WI-7/ }));
+    expect(screen.getByRole("button", { name: "Remove WI-7 from the list" })).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Lister" } });
+    fireEvent.click(screen.getByRole("button", { name: "Create access" }));
+
+    await screen.findByText("Access for Lister");
+    expect(setPermissions).toHaveBeenCalledWith("g9", {}, ["WI-7"]);
+  });
+
+  test("says the list was not saved, with the reason, and clears the form, when the new grant's selected list could not be saved", async () => {
+    vi.spyOn(workItemService, "getPage").mockResolvedValue({
+      items: [{ id: "WI-7", title: "Fix login", status: WorkItemStatus.Ready } as WorkItem],
+      total: 1,
+    });
+    vi.spyOn(externalGrantService, "create").mockResolvedValue({
+      grant: grant({ id: "g9", name: "Lister" }),
+      token: "ildg_list",
+    });
+    vi.spyOn(externalGrantService, "setPermissions").mockRejectedValue(new Error("list refused"));
+    renderPage();
+
+    fireEvent.click(within(group("Scope")).getByLabelText("Selected"));
+    fireEvent.change(screen.getByLabelText("Search work items to add"), {
+      target: { value: "login" },
+    });
+    fireEvent.click(await screen.findByRole("button", { name: /WI-7/ }));
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Lister" } });
+    fireEvent.click(screen.getByRole("button", { name: "Create access" }));
+
+    await screen.findByText("Access for Lister");
+    expect(
+      await screen.findByText(
+        "The access was created, but its selected list was not saved (list refused). Add the items in the grant's details.",
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Remove WI-7 from the list" })).toBeNull();
+  });
+
+  test("says in a few words what a grant may do on its row", async () => {
+    vi.spyOn(externalGrantService, "list").mockResolvedValue([
+      grant({ permissions: drivesWork }),
+      grant({ id: "g2", name: "Reader", permissions: readOnly }),
+    ]);
+    renderPage();
+
+    expect(await screen.findByText("Edits own · manages runs")).toBeTruthy();
+    expect(
+      screen.getByText("Reads · asks for settings changes", { selector: ".settings-badge" }),
+    ).toBeTruthy();
   });
 
   test("will not create an access with no name", () => {
@@ -129,9 +255,338 @@ describe("Share access with an AI", () => {
     expect(screen.queryByRole("button", { name: "Revoke Old session" })).toBeNull();
 
     fireEvent.click(screen.getByRole("button", { name: "Revoke Claude Code" }));
+    const dialog = await screen.findByRole("dialog", { name: "Revoke Claude Code" });
+    expect(revoke).not.toHaveBeenCalled();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Revoke" }));
 
     await waitFor(() => expect(revoke).toHaveBeenCalledWith("g1"));
     await waitFor(() => expect(list).toHaveBeenCalledTimes(2));
+  });
+
+  test("cancelling the confirmation leaves the grant live", async () => {
+    vi.spyOn(externalGrantService, "list").mockResolvedValue([grant()]);
+    const revoke = vi.spyOn(externalGrantService, "revoke").mockResolvedValue(undefined);
+    renderPage();
+    await screen.findByText("Claude Code");
+
+    fireEvent.click(screen.getByRole("button", { name: "Revoke Claude Code" }));
+    fireEvent.click(
+      within(await screen.findByRole("dialog")).getByRole("button", { name: "Cancel" }),
+    );
+
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(revoke).not.toHaveBeenCalled();
+  });
+
+  test("a grant's permissions show in its details and a change is saved", async () => {
+    vi.spyOn(externalGrantService, "list").mockResolvedValue([grant()]);
+    vi.spyOn(externalGrantService, "get").mockResolvedValue({
+      grant: grant(),
+      pendingRequests: [],
+      activity: [],
+    });
+    vi.spyOn(externalGrantService, "getPermissions").mockResolvedValue({
+      permissions: { ...createsAndAsks, scope: "selected" },
+      selectedWorkItemIds: ["WI-3"],
+    });
+    const setPermissions = vi.spyOn(externalGrantService, "setPermissions").mockResolvedValue({
+      permissions: { ...createsAndAsks, manageRuns: "allow", scope: "selected" },
+      selectedWorkItemIds: ["WI-3"],
+    });
+    renderPage();
+    await screen.findByText("Claude Code");
+
+    fireEvent.click(screen.getByRole("button", { name: "Details" }));
+    await screen.findByRole("button", { name: "Remove WI-3 from the list" });
+    expect(
+      (within(detailGroup("Manage runs")).getByLabelText("Ask") as HTMLInputElement).checked,
+    ).toBe(true);
+
+    fireEvent.click(within(detailGroup("Manage runs")).getByLabelText("Allow"));
+    await waitFor(() =>
+      expect(setPermissions).toHaveBeenCalledWith("g1", { manageRuns: "allow" }, [], []),
+    );
+    await waitFor(() =>
+      expect(
+        (within(detailGroup("Manage runs")).getByLabelText("Allow") as HTMLInputElement).checked,
+      ).toBe(true),
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Remove WI-3 from the list" }));
+    await waitFor(() => expect(setPermissions).toHaveBeenLastCalledWith("g1", {}, [], ["WI-3"]));
+  });
+
+  test("keeps the title of an item just added, reads again after a failed add, and drops a deleted item from the list", async () => {
+    vi.spyOn(externalGrantService, "list").mockResolvedValue([grant()]);
+    vi.spyOn(externalGrantService, "get").mockResolvedValue({
+      grant: grant(),
+      pendingRequests: [],
+      activity: [],
+    });
+    const selected = { ...createsAndAsks, scope: "selected" as const };
+    const getPermissions = vi
+      .spyOn(externalGrantService, "getPermissions")
+      .mockResolvedValue({ permissions: selected, selectedWorkItemIds: ["WI-3", "WI-9"] });
+    vi.spyOn(workItemService, "getById").mockImplementation(async (id) => {
+      if (id === "WI-9") throw { status: 404, message: "gone" };
+      return { id, title: "Fix the login", status: WorkItemStatus.Ready } as WorkItem;
+    });
+    vi.spyOn(workItemService, "getPage").mockResolvedValue({
+      items: [{ id: "WI-5", title: "Add a report", status: WorkItemStatus.Ready } as WorkItem],
+      total: 1,
+    });
+    vi.spyOn(externalGrantService, "setPermissions").mockRejectedValue(new Error("refused"));
+    renderPage();
+    await screen.findByText("Claude Code");
+
+    fireEvent.click(screen.getByRole("button", { name: "Details" }));
+    await screen.findByText("Fix the login");
+    expect(screen.queryByText("gone")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Remove WI-9 from the list" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Remove WI-3 from the list" })).toBeTruthy();
+
+    getPermissions.mockClear();
+    fireEvent.change(screen.getByLabelText("Search work items to add"), {
+      target: { value: "report" },
+    });
+    fireEvent.click(await screen.findByRole("button", { name: /WI-5/ }));
+    await screen.findByText("refused");
+    await waitFor(() => expect(getPermissions).toHaveBeenCalled());
+    await waitFor(() => expect(screen.queryByText("Add a report")).toBeNull());
+  });
+
+  describe("a failed save's message", () => {
+    const view = (permissions: ActorPermissions) => ({ permissions, selectedWorkItemIds: [] });
+
+    async function openWithSaves(saves: string[]) {
+      vi.spyOn(externalGrantService, "list").mockResolvedValue([grant()]);
+      const get = vi.spyOn(externalGrantService, "get").mockResolvedValue({
+        grant: grant(),
+        pendingRequests: [],
+        activity: [],
+      });
+      vi.spyOn(externalGrantService, "getPermissions").mockResolvedValue(view(createsAndAsks));
+      const setPermissions = vi.spyOn(externalGrantService, "setPermissions");
+      for (const save of saves) {
+        if (save !== "ok") setPermissions.mockRejectedValueOnce(new Error(save));
+        else setPermissions.mockResolvedValueOnce(view(createsAndAsks));
+      }
+      renderPage();
+      await screen.findByText("Claude Code");
+      fireEvent.click(screen.getByRole("button", { name: "Details" }));
+      await screen.findByRole("heading", { name: "Permissions", level: 4 });
+      return { get };
+    }
+
+    const choose = async (group: string, label: string, calls: number) => {
+      fireEvent.click(within(detailGroup(group)).getByLabelText(label));
+      await waitFor(() => expect(externalGrantService.setPermissions).toHaveBeenCalledTimes(calls));
+    };
+
+    test("stays across a poll that succeeds and a save of another switch, and goes on Dismiss", async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      try {
+        const { get } = await openWithSaves(["refused", "ok"]);
+        await choose("Manage runs", "Allow", 1);
+        expect(await screen.findByText(/refused/)).toBeTruthy();
+
+        const polls = get.mock.calls.length;
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(15_000);
+        });
+        expect(get.mock.calls.length).toBeGreaterThan(polls);
+        expect(screen.getByText(/refused/)).toBeTruthy();
+
+        await choose("Create new work items", "Off", 2);
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(100);
+        });
+        expect(screen.getByText(/refused/)).toBeTruthy();
+
+        fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+        expect(screen.queryByText(/refused/)).toBeNull();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    test("keeps one message per switch: a second failure does not replace the first, and a save of a switch clears only its own", async () => {
+      await openWithSaves(["manage refused", "create refused", "ok"]);
+      await choose("Manage runs", "Allow", 1);
+      await screen.findByText(/manage refused/);
+      await choose("Create new work items", "Off", 2);
+      await screen.findByText(/create refused/);
+      expect(screen.getByText(/manage refused/)).toBeTruthy();
+
+      await choose("Manage runs", "Allow", 3);
+      await waitFor(() => expect(screen.queryByText(/manage refused/)).toBeNull());
+      expect(screen.getByText(/create refused/)).toBeTruthy();
+    });
+  });
+
+  test("a choice made while a change saves is kept, sent after it, and focus stays", async () => {
+    vi.spyOn(externalGrantService, "list").mockResolvedValue([grant()]);
+    vi.spyOn(externalGrantService, "get").mockResolvedValue({
+      grant: grant(),
+      pendingRequests: [],
+      activity: [],
+    });
+    vi.spyOn(externalGrantService, "getPermissions").mockResolvedValue({
+      permissions: createsAndAsks,
+      selectedWorkItemIds: [],
+    });
+    let finish: (view: {
+      permissions: ActorPermissions;
+      selectedWorkItemIds: string[];
+    }) => void = () => {};
+    const setPermissions = vi
+      .spyOn(externalGrantService, "setPermissions")
+      .mockReturnValueOnce(new Promise((resolve) => (finish = resolve)))
+      .mockResolvedValue({ permissions: createsAndAsks, selectedWorkItemIds: [] });
+    renderPage();
+    await screen.findByText("Claude Code");
+    fireEvent.click(screen.getByRole("button", { name: "Details" }));
+    await screen.findByRole("heading", { name: "Permissions", level: 4 });
+
+    const allow = within(detailGroup("Manage runs")).getByLabelText("Allow") as HTMLInputElement;
+    allow.focus();
+    fireEvent.click(allow);
+    fireEvent.click(within(detailGroup("Manage runs")).getByLabelText("Ask"));
+
+    expect(allow.disabled).toBe(false);
+    expect(document.activeElement).toBe(allow);
+    expect(setPermissions).toHaveBeenCalledTimes(1);
+    finish({ permissions: { ...createsAndAsks, manageRuns: "allow" }, selectedWorkItemIds: [] });
+    await waitFor(() => expect(setPermissions).toHaveBeenCalledTimes(2));
+    expect(setPermissions).toHaveBeenLastCalledWith("g1", { manageRuns: "ask" }, [], []);
+  });
+
+  test("when the save and the read back both fail, the choice is rolled back and the message says so", async () => {
+    vi.spyOn(externalGrantService, "list").mockResolvedValue([grant()]);
+    vi.spyOn(externalGrantService, "get").mockResolvedValue({
+      grant: grant(),
+      pendingRequests: [],
+      activity: [],
+    });
+    vi.spyOn(externalGrantService, "getPermissions")
+      .mockResolvedValueOnce({ permissions: createsAndAsks, selectedWorkItemIds: [] })
+      .mockRejectedValue(new Error("down"));
+    vi.spyOn(externalGrantService, "setPermissions").mockRejectedValue(new Error("refused"));
+    renderPage();
+    await screen.findByText("Claude Code");
+    fireEvent.click(screen.getByRole("button", { name: "Details" }));
+    await screen.findByRole("heading", { name: "Permissions", level: 4 });
+
+    fireEvent.click(within(detailGroup("Manage runs")).getByLabelText("Allow"));
+
+    expect(
+      await screen.findByText(/could not be read back, so the last saved settings/),
+    ).toBeTruthy();
+    expect(
+      (within(detailGroup("Manage runs")).getByLabelText("Ask") as HTMLInputElement).checked,
+    ).toBe(true);
+    expect(
+      (within(detailGroup("Manage runs")).getByLabelText("Allow") as HTMLInputElement).checked,
+    ).toBe(false);
+  });
+
+  test("when a later save and its read back fail, the screen falls back to what an earlier save left", async () => {
+    vi.spyOn(externalGrantService, "list").mockResolvedValue([grant()]);
+    vi.spyOn(externalGrantService, "get").mockResolvedValue({
+      grant: grant(),
+      pendingRequests: [],
+      activity: [],
+    });
+    vi.spyOn(externalGrantService, "getPermissions")
+      .mockResolvedValueOnce({ permissions: createsAndAsks, selectedWorkItemIds: [] })
+      .mockRejectedValue(new Error("down"));
+    let finish: (view: {
+      permissions: ActorPermissions;
+      selectedWorkItemIds: string[];
+    }) => void = () => {};
+    vi.spyOn(externalGrantService, "setPermissions")
+      .mockReturnValueOnce(new Promise((resolve) => (finish = resolve)))
+      .mockRejectedValue(new Error("refused"));
+    renderPage();
+    await screen.findByText("Claude Code");
+    fireEvent.click(screen.getByRole("button", { name: "Details" }));
+    await screen.findByRole("heading", { name: "Permissions", level: 4 });
+
+    fireEvent.click(within(detailGroup("Manage runs")).getByLabelText("Allow"));
+    fireEvent.click(within(detailGroup("Edit work items")).getByLabelText("Ask"));
+    finish({ permissions: { ...createsAndAsks, manageRuns: "allow" }, selectedWorkItemIds: [] });
+
+    expect(await screen.findByText(/could not be read back/)).toBeTruthy();
+    expect(
+      (within(detailGroup("Manage runs")).getByLabelText("Allow") as HTMLInputElement).checked,
+    ).toBe(true);
+    expect(
+      (within(detailGroup("Edit work items")).getByLabelText("Allow") as HTMLInputElement).checked,
+    ).toBe(true);
+  });
+
+  test("reads a grant's permissions again once it is renewed", async () => {
+    const later = new Date(Date.now() + 3 * 60 * 60_000).toISOString();
+    vi.spyOn(externalGrantService, "list")
+      .mockResolvedValueOnce([grant()])
+      .mockResolvedValue([grant({ expiresAt: later })]);
+    vi.spyOn(externalGrantService, "get").mockResolvedValue({
+      grant: grant(),
+      pendingRequests: [],
+      activity: [],
+    });
+    const getPermissions = vi
+      .spyOn(externalGrantService, "getPermissions")
+      .mockResolvedValueOnce({ permissions: createsAndAsks, selectedWorkItemIds: [] })
+      .mockResolvedValue({ permissions: readOnly, selectedWorkItemIds: [] });
+    vi.spyOn(externalGrantService, "renew").mockResolvedValue({
+      grant: grant({ expiresAt: later, permissions: readOnly }),
+      token: "ildg_renewed",
+    });
+    renderPage();
+    await screen.findByText("Claude Code");
+    fireEvent.click(screen.getByRole("button", { name: "Details" }));
+    await waitFor(() =>
+      expect(
+        (within(detailGroup("Manage runs")).getByLabelText("Ask") as HTMLInputElement).checked,
+      ).toBe(true),
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Renew Claude Code" }));
+    const dialog = await screen.findByRole("dialog", { name: "Renew Claude Code" });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Renew and show new token" }));
+
+    await screen.findByText("ildg_renewed");
+    await waitFor(() => expect(getPermissions).toHaveBeenCalledTimes(2));
+    await waitFor(() =>
+      expect(
+        (within(detailGroup("Manage runs")).getByLabelText("Off") as HTMLInputElement).checked,
+      ).toBe(true),
+    );
+  });
+
+  test("the permissions of a grant that is no longer live cannot be changed", async () => {
+    vi.spyOn(externalGrantService, "list").mockResolvedValue([
+      grant({ status: "revoked", revokedAt: new Date().toISOString() }),
+    ]);
+    vi.spyOn(externalGrantService, "get").mockResolvedValue({
+      grant: grant(),
+      pendingRequests: [],
+      activity: [],
+    });
+    vi.spyOn(externalGrantService, "getPermissions").mockResolvedValue({
+      permissions: createsAndAsks,
+      selectedWorkItemIds: [],
+    });
+    renderPage();
+    await screen.findByText("Claude Code");
+
+    fireEvent.click(screen.getByRole("button", { name: "Details" }));
+    await waitFor(() =>
+      expect(
+        (within(detailGroup("Manage runs")).getByLabelText("Allow") as HTMLInputElement).disabled,
+      ).toBe(true),
+    );
   });
 
   test("revokes everything at once", async () => {
@@ -145,11 +600,11 @@ describe("Share access with an AI", () => {
     await waitFor(() => expect(revokeAll).toHaveBeenCalled());
   });
 
-  test("shows a grant's pending proposals, linked to where they are decided, and its activity", async () => {
+  test("shows a grant's pending requests, linked to where they are decided, and its activity", async () => {
     vi.spyOn(externalGrantService, "list").mockResolvedValue([grant()]);
     const detail: ExternalAgentGrantDetail = {
       grant: grant(),
-      pendingProposals: [
+      pendingRequests: [
         {
           kind: "workItemEdit",
           id: "p1",
@@ -170,6 +625,10 @@ describe("Share access with an AI", () => {
       ],
     };
     vi.spyOn(externalGrantService, "get").mockResolvedValue(detail);
+    vi.spyOn(externalGrantService, "getPermissions").mockResolvedValue({
+      permissions: createsAndAsks,
+      selectedWorkItemIds: [],
+    });
     renderPage();
     await screen.findByText("Claude Code");
 
@@ -181,15 +640,59 @@ describe("Share access with an AI", () => {
     expect(within(activity).getByText("403")).toBeTruthy();
   });
 
-  test("renews a grant with a new lifetime and rights and shows the new token once", async () => {
+  test("links a pending proposal only where its target says where it is decided", async () => {
+    vi.spyOn(externalGrantService, "list").mockResolvedValue([grant()]);
+    const at = new Date().toISOString();
+    const make = (kind: string, id: string, target: string | null, summary: string) =>
+      ({ kind, id, target, summary, rationale: null, createdAt: at }) as never;
+    vi.spyOn(externalGrantService, "get").mockResolvedValue({
+      grant: grant(),
+      pendingRequests: [
+        make("merge", "a", "WI-1", "Merge WI-1"),
+        make("openPr", "b", "WI-2", "Open PR WI-2"),
+        make("prComment", "c", "WI-3", "Comment WI-3"),
+        make("controlRun", "d", "WI-4", "Stop WI-4"),
+        make("loopTemplate", "e", "tpl-9", "Change template"),
+        make("createWorkItem", "f", null, "Create a work item"),
+        make("somethingNew", "g", "WI-5", "Unknown kind"),
+        make("loopTemplate", "h", null, "Template without target"),
+      ],
+      activity: [],
+    });
+    vi.spyOn(externalGrantService, "getPermissions").mockResolvedValue({
+      permissions: createsAndAsks,
+      selectedWorkItemIds: [],
+    });
+    renderPage();
+    await screen.findByText("Claude Code");
+    fireEvent.click(screen.getByRole("button", { name: "Details" }));
+
+    const href = async (name: string) =>
+      (await screen.findByRole("link", { name })).getAttribute("href");
+    expect(await href("Merge WI-1")).toBe("/taskboard/WI-1");
+    expect(await href("Open PR WI-2")).toBe("/taskboard/WI-2");
+    expect(await href("Comment WI-3")).toBe("/taskboard/WI-3");
+    expect(await href("Stop WI-4")).toBe("/taskboard/WI-4");
+    expect(await href("Change template")).toBe("/loop-editor/tpl-9");
+    for (const name of ["Create a work item", "Unknown kind", "Template without target"]) {
+      expect(screen.getByText(name)).toBeTruthy();
+      expect(screen.queryByRole("link", { name })).toBeNull();
+    }
+  });
+
+  test("renews a grant with a new lifetime and permissions and shows the new token once", async () => {
     const list = vi
       .spyOn(externalGrantService, "list")
       .mockResolvedValueOnce([
-        grant({ status: "revoked", revokedAt: new Date().toISOString(), scope: "Full" }),
+        grant({
+          status: "revoked",
+          revokedAt: new Date().toISOString(),
+          permissions: createsAndAsks,
+        }),
       ])
-      .mockResolvedValue([grant({ scope: "ReadOnly" })]);
+      .mockResolvedValue([grant({ permissions: readOnly })]);
     const renew = vi.spyOn(externalGrantService, "renew").mockResolvedValue({
-      grant: grant({ scope: "ReadOnly" }),
+      grant: grant({ permissions: readOnly }),
       token: "ildg_renewed",
     });
     renderPage();
@@ -199,11 +702,14 @@ describe("Share access with an AI", () => {
     const dialog = await screen.findByRole("dialog", { name: "Renew Claude Code" });
     expect(within(dialog).getByText(/previous token stops working immediately/)).toBeTruthy();
     fireEvent.change(within(dialog).getByLabelText("Lasts"), { target: { value: "10080" } });
-    fireEvent.change(within(dialog).getByLabelText("Rights"), { target: { value: "ReadOnly" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Read only" }));
     fireEvent.click(within(dialog).getByRole("button", { name: "Renew and show new token" }));
 
     await screen.findByText("ildg_renewed");
-    expect(renew).toHaveBeenCalledWith("g1", { lifetimeMinutes: 10080, scope: "ReadOnly" });
+    expect(renew).toHaveBeenCalledWith("g1", {
+      lifetimeMinutes: 10080,
+      permissions: readOnly,
+    });
     expect(screen.queryByRole("dialog")).toBeNull();
     await waitFor(() => expect(list).toHaveBeenCalledTimes(2));
     await waitFor(() => expect(screen.getByText("active")).toBeTruthy());

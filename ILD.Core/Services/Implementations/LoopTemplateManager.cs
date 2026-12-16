@@ -57,28 +57,29 @@ public class LoopTemplateManager : ILoopTemplateManager
         => await _store.GetAllAsync(skip, take, includeArchived);
 
     public async Task<LoopTemplateVersionSave> SaveNewVersionAsync(
-        Guid templateId, string name, string description, LoopTemplateGraph graph, RecoveryPolicy recoveryPolicy, Guid? fromProposalId = null)
+        Guid templateId, string name, string description, LoopTemplateGraph graph, RecoveryPolicy recoveryPolicy, LoopTemplateRequestSave? fromRequest = null)
     {
         NormalizeOutputs(graph);
         var errors = LoopTemplateValidator.Validate(graph);
         if (errors.Count > 0)
             throw new InvalidOperationException("Invalid loop template graph: " + string.Join("; ", errors));
-        return await _store.AddVersionAsync(WriteOf(templateId, name, description, recoveryPolicy, graph), fromProposalId, CancellationToken.None);
+        return await _store.AddVersionAsync(WriteOf(templateId, name, description, recoveryPolicy, graph), fromRequest, CancellationToken.None);
     }
 
-    public async Task<LoopTemplateVersionSave> SaveProposalAsync(LoopTemplateProposal proposal)
+    public async Task<LoopTemplateVersionSave> SaveRequestAsync(Request request)
     {
-        var checkedDocument = CheckProposedDocument(proposal.Document);
-        if (checkedDocument.Request is not { } request)
+        var payload = RequestPayloads.LoopTemplate.Read(request.Payload);
+        var checkedDocument = CheckProposedDocument(payload.Document);
+        if (checkedDocument.Request is not { } save)
             throw new InvalidOperationException("The proposed loop no longer passes a save's checks: "
                 + string.Join("; ", checkedDocument.ValidationErrors.Prepend(checkedDocument.Error).OfType<string>()));
         var write = WriteOf(
-            proposal.LoopTemplateId,
-            request.Name,
-            request.Description,
-            request.RecoveryPolicy,
-            new LoopTemplateGraph(Guid.Empty, request.Nodes, request.Edges));
-        return await _store.SaveProposalAsync(write, proposal.Id, CancellationToken.None);
+            payload.LoopTemplateId,
+            save.Name,
+            save.Description,
+            save.RecoveryPolicy,
+            new LoopTemplateGraph(Guid.Empty, save.Nodes, save.Edges));
+        return await _store.SaveClaimedAsync(write, payload.BaseVersion, CancellationToken.None);
     }
 
     public ProposedLoopDocument CheckProposedDocument(string document)
@@ -181,10 +182,10 @@ public class LoopTemplateManager : ILoopTemplateManager
         return Task.FromResult((errors.Count == 0, errors));
     }
 
-    public async Task<StaledProposals> DeleteLoopTemplateAsync(Guid templateId)
+    public async Task<IReadOnlyList<Request>> DeleteLoopTemplateAsync(Guid templateId)
     {
         var template = await _store.GetByIdAsync(templateId);
-        if (template == null) return StaledProposals.None;
+        if (template == null) return [];
         return await _store.DeleteTemplateAsync(template);
     }
 

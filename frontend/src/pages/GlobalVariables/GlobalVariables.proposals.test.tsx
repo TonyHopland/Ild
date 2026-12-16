@@ -12,7 +12,7 @@ import {
   type Call,
   routeEveryHub,
 } from "../../test-support";
-import type { GlobalVariableProposal } from "../../types";
+import { requestOfGlobalVariable, type GlobalVariableProposal } from "../../test-support.requests";
 import { WorkItemHubProvider } from "../../hooks/useWorkItemHub";
 
 afterEach(() => {
@@ -69,24 +69,20 @@ function suggestion(
  * `status` filter. `write` answers every POST, PUT and DELETE.
  */
 function stubApi(
-  server: { variables: unknown[]; proposals: { status: string }[] },
+  server: { variables: unknown[]; proposals: GlobalVariableProposal[] },
   write: (call: Call) => Response = () => reply(404, { error: "not stubbed" }),
 ) {
   return stubFetch((call) => {
     const { method, path, query } = call;
     if (method === "GET" && path === "/api/v1/global-variables")
       return reply(200, server.variables);
-    if (method === "GET" && path === "/api/v1/global-variables/proposals") {
-      const status = query.get("status");
+    if (method === "GET" && path === "/api/v1/requests" && query.get("kind") === "globalVariable") {
+      const state = query.get("state");
       return reply(
         200,
-        server.proposals.filter((p) => !status || p.status === status),
+        server.proposals.map(requestOfGlobalVariable).filter((r) => !state || r.state === state),
       );
     }
-    if (method === "GET" && path === "/api/v1/global-variables/proposals/pending-count")
-      return reply(200, {
-        count: server.proposals.filter((p) => p.status === "Pending").length,
-      });
     if (method === "GET" && path === "/api/v1/settings/globalVariables.maxLength")
       return reply(200, { key: "globalVariables.maxLength", value: "4000" });
     if (method !== "GET") return write(call);
@@ -153,7 +149,7 @@ describe("suggestions on the Global Variables page", () => {
     renderPage();
 
     const card = await cardOf("From an outside AI.");
-    expect(card.textContent).toContain("Suggested by external AI grant «Claude Code»");
+    expect(card.textContent).toContain("Asked by External agent “Claude Code”");
     expect(within(card).queryAllByRole("link")).toHaveLength(0);
   });
 
@@ -204,16 +200,16 @@ describe("suggestions on the Global Variables page", () => {
     expect(follows(editWriting, await cardOf("From someone else's chat."))).toBe(true);
 
     expect(fromRun.textContent).toContain("Suggested text from gp-run.");
-    expect(within(fromRun).getByRole("link").getAttribute("href")).toBe(
-      "/taskboard/wi-7?globalProposal=gp-run",
+    expect(within(fromRun).getAllByRole("link")[0].getAttribute("href")).toBe(
+      "/taskboard/wi-7?globalRequest=gp-run",
     );
     expect(
       within(await cardOf("From my chat."))
-        .getByRole("link")
+        .getAllByRole("link")[0]
         .getAttribute("href"),
-    ).toBe("/chat/c-1?globalProposal=gp-chat");
+    ).toBe("/chat/c-1?globalRequest=gp-chat");
     const gone = await cardOf("From a deleted run.");
-    expect(gone.textContent).toMatch(/source deleted/i);
+    expect(gone.textContent).toMatch(/deleted run/i);
     expect(within(gone).queryAllByRole("link")).toHaveLength(0);
     expect(within(await cardOf("From someone else's chat.")).queryAllByRole("link")).toHaveLength(
       0,
@@ -222,8 +218,8 @@ describe("suggestions on the Global Variables page", () => {
     const fresh = await cardOf("Nothing says this yet.");
     expect(fresh.textContent).toMatch(/new variable/i);
     expect(fresh.textContent).toContain("commit_style");
-    expect(within(fresh).getByRole("link").getAttribute("href")).toBe(
-      "/taskboard/wi-8?globalProposal=gp-new",
+    expect(within(fresh).getAllByRole("link")[0].getAttribute("href")).toBe(
+      "/taskboard/wi-8?globalRequest=gp-new",
     );
 
     expect(screen.queryByText("Already approved.", { exact: false })).toBeNull();
@@ -251,7 +247,7 @@ describe("suggestions on the Global Variables page", () => {
     renderPage();
     const card = await cardOf("From the loop run.");
     const variableReads = reads(calls, "/api/v1/global-variables");
-    const proposalReads = reads(calls, "/api/v1/global-variables/proposals");
+    const proposalReads = reads(calls, "/api/v1/requests");
 
     fireEvent.click(within(card).getByRole("button", { name: "Approve" }));
 
@@ -259,16 +255,16 @@ describe("suggestions on the Global Variables page", () => {
       expect(screen.queryByText("From the loop run.", { exact: false })).toBeNull(),
     );
     expect(calls.filter((c) => c.method === "POST").map((c) => c.path)).toEqual([
-      "/api/v1/global-variables/proposals/gp-run/approve",
+      "/api/v1/requests/gp-run/approve",
     ]);
     expect(reads(calls, "/api/v1/global-variables")).toBeGreaterThan(variableReads);
-    expect(reads(calls, "/api/v1/global-variables/proposals")).toBeGreaterThan(proposalReads);
+    expect(reads(calls, "/api/v1/requests")).toBeGreaterThan(proposalReads);
     expect(document.body.textContent).toContain("Suggested text from gp-run.");
   });
 
   test("a hint that suggestions changed brings in a new one and the variable's value without a reload", async () => {
     const { emit: hint } = mockHub();
-    const server = { variables: [rules] as unknown[], proposals: [] as { status: string }[] };
+    const server = { variables: [rules] as unknown[], proposals: [] as GlobalVariableProposal[] };
     stubApi(server);
     renderPage();
     await screen.findByRole("button", { name: /edit/i });
@@ -282,7 +278,7 @@ describe("suggestions on the Global Variables page", () => {
         linkable: true,
       }),
     ];
-    await hint("GlobalVariableProposalsChanged", { name: "review_rules" });
+    await hint("RequestCreated", { requestId: "r-1", kind: "globalVariable", workItemId: null });
 
     await cardOf("Made just now.");
     await waitFor(() => expect(document.body.textContent).toContain("Edited elsewhere."));
@@ -290,12 +286,14 @@ describe("suggestions on the Global Variables page", () => {
 
   test("leaving the page takes its listener off the shared hub", async () => {
     const hub = mockHub();
-    stubApi({ variables: [rules] as unknown[], proposals: [] as { status: string }[] });
+    stubApi({ variables: [rules] as unknown[], proposals: [] as GlobalVariableProposal[] });
     const { unmount } = renderPage();
-    await waitFor(() => expect(hub.handlers["GlobalVariableProposalsChanged"]?.size).toBe(1));
+    await waitFor(() => expect(hub.handlers["RequestCreated"]?.size).toBe(1));
+    expect(hub.handlers["RequestDecided"]?.size).toBe(1);
 
     unmount();
 
-    expect(hub.handlers["GlobalVariableProposalsChanged"]?.size ?? 0).toBe(0);
+    expect(hub.handlers["RequestCreated"]?.size ?? 0).toBe(0);
+    expect(hub.handlers["RequestDecided"]?.size ?? 0).toBe(0);
   });
 });

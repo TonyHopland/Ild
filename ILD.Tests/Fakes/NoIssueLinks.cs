@@ -7,9 +7,6 @@ internal sealed class NoIssueLinks : IIssueLinkService
 {
     public static readonly NoIssueLinks Instance = new();
 
-    public Task<IReadOnlyDictionary<string, int>> PendingCommentsAsync(IReadOnlyCollection<string> workItemIds, CancellationToken ct = default)
-        => Task.FromResult<IReadOnlyDictionary<string, int>>(new Dictionary<string, int>());
-
     public Task<string?> ValidateNewAsync(Guid? repositoryId, string? issueUrl, CancellationToken ct = default)
         => string.IsNullOrWhiteSpace(issueUrl) ? Task.FromResult<string?>(null) : throw new IssueLinkRefusedException("Issue links are not available.");
 
@@ -21,5 +18,5 @@ internal sealed class NoIssueLinks : IIssueLinkService
 
     public Task<string?> CheckApprovalAsync(Guid? repositoryId, string proposedUrl, CancellationToken ct = default) => Task.FromResult<string?>(null);
 
-    public Task StaleCommentProposalsAsync(string workItemId, string? currentUrl, CancellationToken ct = default) => Task.CompletedTask;
+    public Task StaleCommentRequestsAsync(string workItemId, string? currentUrl, CancellationToken ct = default) => Task.CompletedTask;
 }

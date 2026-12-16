@@ -3,15 +3,15 @@ import { NavLink } from "react-router";
 import { useAuth } from "../hooks/useAuth";
 import { NAV_ITEMS, APP_NAME, ROUTES } from "../utils/constants";
 import { useChatInbox } from "./ChatInbox";
-import { usePendingGlobalVariableProposalCount } from "../hooks/usePendingGlobalVariableProposalCount";
+import { useNeedsYouCount } from "../hooks/useNeedsYou";
 import SchedulerChip from "./SchedulerChip";
 
 export default function Header() {
   const { user, logout } = useAuth();
   const { unreadCount } = useChatInbox();
   const unreadBadgeId = useId();
-  const pendingSuggestions = usePendingGlobalVariableProposalCount();
-  const suggestionsBadgeId = useId();
+  const needsYou = useNeedsYouCount();
+  const needsYouBadgeId = useId();
 
   return (
     <header className="header">
@@ -28,8 +28,8 @@ export default function Header() {
             const badge =
               item.path === ROUTES.CHAT && unreadCount > 0
                 ? { id: unreadBadgeId, count: unreadCount }
-                : item.path === ROUTES.SETTINGS && pendingSuggestions > 0
-                  ? { id: suggestionsBadgeId, count: pendingSuggestions }
+                : item.path === ROUTES.NEEDS_YOU && needsYou !== null && needsYou > 0
+                  ? { id: needsYouBadgeId, count: needsYou }
                   : null;
             return (
               <NavLink

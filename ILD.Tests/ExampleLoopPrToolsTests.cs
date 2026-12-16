@@ -69,7 +69,7 @@ public class ExampleLoopPrToolsTests
         JsonElement Labelled(string label) => nodes.Values.Single(n => n.GetProperty("label").GetString() == label);
         JsonElement Next(JsonElement from, string edge) => nodes[edges.Single(e =>
             e.GetProperty("sourceNodeId").GetString() == from.GetProperty("id").GetString()
-            && (e.GetProperty("name").GetString() ?? e.GetProperty("edgeType").GetString()) == edge).GetProperty("targetNodeId").GetString()!];
+            && ((e.TryGetProperty("name", out var name) ? name.GetString() : null) ?? e.GetProperty("edgeType").GetString()) == edge).GetProperty("targetNodeId").GetString()!];
         string? Assigned(JsonElement setVariable, string name) => setVariable.GetProperty("config").GetProperty("assignments").EnumerateArray()
             .Where(a => a.GetProperty("name").GetString() == name).Select(a => a.GetProperty("value").GetString()).SingleOrDefault();
 
@@ -84,7 +84,15 @@ public class ExampleLoopPrToolsTests
         Assert.Equal("Human", person.GetProperty("type").GetString());
         var save = Next(person, "Answer");
         Assert.Equal("{{Node.Input}}", Assigned(save, "pr_description"));
-        Assert.Equal("HIL?", Next(save, "OnSuccess").GetProperty("label").GetString());
+        Assert.Equal("Pull Request", Next(save, "OnSuccess").GetProperty("label").GetString());
+
+        // A person who would rather the agent wrote it again sends it back to start over.
+        Assert.Equal("Clear Summary", Next(person, "try_again").GetProperty("label").GetString());
+        Assert.Contains(person.GetProperty("config").GetProperty("outputs").EnumerateArray(), o => o.GetProperty("name").GetString() == "try_again");
+
+        // A plan too long to save goes back to the planner.
+        var tooLong = Next(Labelled("Save Plan"), "OnFailure");
+        Assert.Equal("Plan", Next(tooLong, "OnSuccess").GetProperty("label").GetString());
     }
 
     [Theory]
@@ -100,6 +108,29 @@ public class ExampleLoopPrToolsTests
         Assert.DoesNotMatch(@"https?://", text);
         Assert.DoesNotMatch(@"(?<![\w.>])/(home|Users|root|tmp|var|etc|mnt|data|worktrees)/", text);
         Assert.DoesNotMatch(@"\b[A-Za-z]:\\\\", text);
+    }
+
+    /// <summary>The most room a node takes in the editor, measured from its position.</summary>
+    private const int NodeWidth = 170, NodeHeight = 70;
+
+    [Theory]
+    [InlineData("Develop.json")]
+    [InlineData("Prototype.json")]
+    [InlineData("Q&A.json")]
+    public void No_two_nodes_of_a_shipped_loop_overlap(string file)
+    {
+        using var doc = Loop(file);
+        var placed = doc.RootElement.GetProperty("nodes").EnumerateArray()
+            .Select(n => (Label: n.GetProperty("label").GetString(), Pos: n.GetProperty("config").GetProperty("__pos")))
+            .Select(n => (n.Label, X: n.Pos.GetProperty("x").GetDouble(), Y: n.Pos.GetProperty("y").GetDouble()))
+            .ToList();
+
+        var overlapping = placed.SelectMany((a, i) => placed.Skip(i + 1)
+                .Where(b => Math.Abs(a.X - b.X) < NodeWidth && Math.Abs(a.Y - b.Y) < NodeHeight)
+                .Select(b => $"{a.Label} and {b.Label}"))
+            .ToList();
+
+        Assert.Empty(overlapping);
     }
 
     [Fact]

@@ -28,37 +28,46 @@ public sealed class GitHubRemoteGitProviderAdapter : RemoteGitProviderAdapterBas
             return true;
         if (expectedHeadSha is not null && resp.StatusCode == System.Net.HttpStatusCode.Conflict)
             throw new RemoteHeadMovedException(expectedHeadSha, null);
+        // A repository rule that requires the merge queue refuses a direct merge with 405 and says so.
+        if (resp.StatusCode == System.Net.HttpStatusCode.MethodNotAllowed
+            && await resp.Content.ReadAsStringAsync() is var refusal
+            && refusal.Contains("merge queue", StringComparison.OrdinalIgnoreCase))
+            throw new RemoteMergeQueueRequiredException(refusal);
         await ThrowIfHeadMovedAsync(http, repo, prNumber, expectedHeadSha);
-        return false;
+        return await RefusedMergeAsync(resp);
     }
 
-    public override async Task<bool> EnablePullRequestAutoMergeAsync(HttpClient http, ResolvedRemoteRepository repo, string prNumber)
+    public override async Task<bool> DisablePullRequestAutoMergeAsync(HttpClient http, ResolvedRemoteRepository repo, string prNumber)
     {
         ApplyHeaders(http, repo.Provider);
 
-        // Auto-merge is a GraphQL-only mutation keyed by the PR's global node id,
-        // which the REST PR resource carries as "node_id".
-        using var prResp = await http.GetAsync($"{repo.ApiBase}/repos/{repo.Owner}/{repo.Repo}/pulls/{prNumber}");
-        if (!prResp.IsSuccessStatusCode)
+        var pr = await GetObjectAsync(http, $"{repo.ApiBase}/repos/{repo.Owner}/{repo.Repo}/pulls/{prNumber}");
+        if (pr is not { } read)
             return false;
-        using var prDoc = JsonDocument.Parse(await prResp.Content.ReadAsStringAsync());
-        if (!prDoc.RootElement.TryGetProperty("node_id", out var nodeId) || nodeId.ValueKind != JsonValueKind.String)
+        if (AutoMergeOff(read))
+            return true;
+        if (!read.TryGetProperty("node_id", out var nodeId) || nodeId.ValueKind != JsonValueKind.String)
             return false;
 
-        const string mutation = "mutation($pr: ID!) { enablePullRequestAutoMerge(input: { pullRequestId: $pr }) { clientMutationId } }";
+        const string mutation = "mutation($pr: ID!) { disablePullRequestAutoMerge(input: { pullRequestId: $pr }) { clientMutationId } }";
         using var resp = await http.PostAsJsonAsync(
             GraphQlEndpoint(repo.ApiBase),
             new { query = mutation, variables = new { pr = nodeId.GetString() } });
         if (!resp.IsSuccessStatusCode)
             return false;
 
-        // GitHub returns HTTP 200 with an "errors" array when the repository has
-        // auto-merge disabled; treat that as "not supported" rather than success.
         using var doc = JsonDocument.Parse(await resp.Content.ReadAsStringAsync());
-        return !doc.RootElement.TryGetProperty("errors", out var errors)
+        if (!doc.RootElement.TryGetProperty("errors", out var errors)
             || errors.ValueKind != JsonValueKind.Array
-            || errors.GetArrayLength() == 0;
+            || errors.GetArrayLength() == 0)
+            return true;
+        // Turned off in the meantime, by a person or the provider.
+        return await GetObjectAsync(http, $"{repo.ApiBase}/repos/{repo.Owner}/{repo.Repo}/pulls/{prNumber}") is { } again
+            && AutoMergeOff(again);
     }
+
+    private static bool AutoMergeOff(JsonElement pr)
+        => pr.TryGetProperty("auto_merge", out var autoMerge) && autoMerge.ValueKind == JsonValueKind.Null;
 
     public override async Task RegisterWebhookAsync(HttpClient http, ResolvedRemoteRepository repo, string callbackUrl)
     {

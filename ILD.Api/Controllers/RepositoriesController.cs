@@ -1,5 +1,7 @@
+using ILD.Api.Contracts;
 using ILD.Core.Services.Implementations;
 using ILD.Core.Services.Interfaces;
+using ILD.Core.Services.Remote;
 using ILD.Data.DTOs;
 using ILD.Data.Entities;
 using Microsoft.AspNetCore.Mvc;
@@ -44,6 +46,7 @@ public class RepositoriesController : ControllerBase
         hasPreviewEnv = !string.IsNullOrEmpty(r.PreviewEnv),
         keepPreviewData = r.KeepPreviewData,
         parallelism = r.Parallelism,
+        defaultWorkItemPermissions = WorkItemPermissionMapping.ToRemote(r.DefaultWorkItemPermissions),
         packageFeeds = r.PackageFeeds
             .OrderBy(s => s.Name, StringComparer.OrdinalIgnoreCase)
             .Select(s => new { name = s.Name, missing = !existingFeeds.Contains(s.NormalizedName) }),
@@ -101,12 +104,14 @@ public class RepositoriesController : ControllerBase
     }
 
     [HttpPost]
-    public async Task<IActionResult> Create([FromBody] RepositoryDto request)
+    public async Task<IActionResult> Create([FromBody] RepositorySaveRequest request)
     {
         if (!Guid.TryParse(request.RemoteProviderId, out var providerId))
             return BadRequest(new { error = "Invalid RemoteProviderId" });
         if (HasCredentials(request.CloneUrl))
             return BadRequest(new { error = CredentialsInUrlError });
+        if (request.DefaultWorkItemPermissions is { } sent && sent.ToPermissions() is null)
+            return BadRequest(new { error = WorkItemPermissionsRequest.Incomplete });
         var repo = new Repository
         {
             Id = Guid.NewGuid(),
@@ -123,13 +128,15 @@ public class RepositoriesController : ControllerBase
         };
         if (await SelectFeedsAsync(repo, request.PackageFeeds) is { } feedsError)
             return BadRequest(new { error = feedsError });
+        if (request.DefaultWorkItemPermissions?.ToPermissions() is { } defaults)
+            repo.DefaultWorkItemPermissions = WorkItemPermissionMapping.ToEntity(defaults);
         _db.Repositories.Add(repo);
         await _db.SaveChangesAsync();
         return CreatedAtAction(nameof(GetById), new { id = repo.Id }, await ResponseAsync(repo));
     }
 
     [HttpPut("{id}")]
-    public async Task<IActionResult> Update(string id, [FromBody] RepositoryDto request)
+    public async Task<IActionResult> Update(string id, [FromBody] RepositorySaveRequest request)
     {
         if (!Guid.TryParse(id, out var guid)) return BadRequest();
         var repo = await FindWithFeedsAsync(guid);
@@ -140,9 +147,13 @@ public class RepositoriesController : ControllerBase
             || request.CloneUrl == RepositoryManager.WithoutUserInfo(repo.CloneUrl);
         if (!urlUnchanged && HasCredentials(request.CloneUrl))
             return BadRequest(new { error = CredentialsInUrlError });
+        if (request.DefaultWorkItemPermissions is { } sent && sent.ToPermissions() is null)
+            return BadRequest(new { error = WorkItemPermissionsRequest.Incomplete });
         if (await SelectFeedsAsync(repo, request.PackageFeeds) is { } feedsError)
             return BadRequest(new { error = feedsError });
         repo.Name = request.Name;
+        if (request.DefaultWorkItemPermissions?.ToPermissions() is { } defaults)
+            repo.DefaultWorkItemPermissions = WorkItemPermissionMapping.ToEntity(defaults);
         if (!urlUnchanged) repo.CloneUrl = request.CloneUrl;
         repo.DefaultBranch = request.DefaultBranch;
         repo.WorktreesPath = request.WorktreesPath;

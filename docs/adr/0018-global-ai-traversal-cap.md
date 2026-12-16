@@ -1,5 +1,10 @@
 # The runaway-graph safety net counts AI steps between human interactions, globally
 
+> **Amended by [ADR-0051](./0051-three-actor-switches-and-settings-always-ask.md).** `answerRuns` is now Manage runs: a chat or grant whose Manage runs is Allow may answer a stop.
+
+> **Related to [ADR-0047](0047-work-item-and-actor-permissions-are-ask-or-allow.md) / [ADR-0048](0048-every-ask-is-one-request.md) (2026-12-12):** unchanged. Only a person deciding an `openPr`, `merge` or `answerRun` request on the run's own item refills the count, as the matching person actions do today; other kinds refill nothing. A run parked on `openPr = ask` does not count toward the cap while parked.
+
+
 The loop engine bounds a runaway graph with **one** number per run: how many AI
 nodes it has executed since a human last touched it, capped by the
 `ai.maxTraversals` app setting (default 25). Reaching the cap **parks** the run
@@ -73,7 +78,7 @@ you have it the count no longer needs to be per-edge to be safe.
 
 ## Amendment: only a human answer refills the budget (ADR-0043)
 
-A chat with control (ADR-0042) and a grant with control (ADR-0039) can now answer a stop without a person, and a chat can be woken by the run it follows (ADR-0043). Counting parks and answers from them as "a person was here" would let them run a graph for ever, so the budget, still `ai.maxTraversals` applied to each run's own `AiTraversalCount`, is now refilled by a person only:
+A chat or a grant whose `answerRuns` is `allow` (ADR-0050) can now answer a stop without a person, and a chat can be woken by the run it follows (ADR-0043). Counting parks and answers from them as "a person was here" would let them run a graph for ever, so the budget, still `ai.maxTraversals` applied to each run's own `AiTraversalCount`, is now refilled by a person only:
 
 - **Parking no longer refills it.** A run that parks at a Human or PR node keeps its count. This replaces the bullet "A PR awaiting merge counts as human interaction": a PR node looping through a fix cycle (`on_ci_failed` → AI → PR → …) is now capped like any other unattended stretch.
 - **An answer from a person refills it.** The operator's answer to a Human node, and the operator's merge, in ILD. An answer from a chat or from an external-agent grant does not, and neither does a merge either of them makes. `answeredBy` is null for the operator, `Human` for a person acting through ILD, and `Chat` or `ExternalAgent` for the others.

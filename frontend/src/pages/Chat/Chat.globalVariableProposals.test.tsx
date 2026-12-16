@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vite-plus/test";
 import { render, screen, cleanup, waitFor } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router";
-import type { AiProvider, ChatMessage, ChatSession, User, WorkItemEditProposal } from "../../types";
+import type { AiProvider, ChatMessage, ChatSession, User } from "../../types";
 
-const { chatService, aiProviderService, workItemService, authService } = vi.hoisted(() => ({
+const { chatService, aiProviderService, authService } = vi.hoisted(() => ({
   chatService: {
     listHistory: vi.fn(),
     getById: vi.fn(),
@@ -18,7 +18,6 @@ const { chatService, aiProviderService, workItemService, authService } = vi.hois
     setFavorite: vi.fn(() => Promise.resolve()),
   },
   aiProviderService: { getAll: vi.fn() },
-  workItemService: { listEditProposalsFor: vi.fn() },
   authService: {
     getUser: vi.fn(),
     getToken: vi.fn(() => "test-token"),
@@ -37,7 +36,6 @@ vi.mock("../../services/auth", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../services/auth")>()),
   chatService,
   aiProviderService,
-  workItemService,
   authService,
 }));
 vi.mock("../../utils/openLoopDocument", () => ({ getOpenLoopDocument: vi.fn(() => null) }));
@@ -53,6 +51,12 @@ import {
   stubFetch,
   makeEditProposal,
 } from "../../test-support";
+import {
+  requestOfEdit,
+  requestOfGlobalVariable,
+  type GlobalVariableProposal,
+  type WorkItemEditProposal,
+} from "../../test-support.requests";
 import { WorkItemHubProvider } from "../../hooks/useWorkItemHub";
 
 const user: User = { id: "1", username: "test", createdAt: "" };
@@ -126,12 +130,14 @@ function editProposal(title: string, anchor: number, createdAt: string): WorkIte
   });
 }
 
-/** What GET /global-variables/proposals?chatSessionId=s1 answers; a test changes it. */
-let served: unknown[] = [];
+/** What GET /requests?kind=globalVariable&chatSessionId=s1 answers; a test changes it. */
+let served: GlobalVariableProposal[] = [];
+let edits: WorkItemEditProposal[] = [];
 const askedFor: (string | null)[] = [];
 
 beforeEach(() => {
   served = [];
+  edits = [];
   askedFor.length = 0;
   chatService.listHistory.mockResolvedValue([
     {
@@ -144,13 +150,17 @@ beforeEach(() => {
   ]);
   chatService.getById.mockImplementation(() => Promise.resolve(structuredClone(chat)));
   aiProviderService.getAll.mockResolvedValue([provider]);
-  workItemService.listEditProposalsFor.mockResolvedValue([]);
   authService.getUser.mockReturnValue(user);
   authService.getMe.mockResolvedValue(user);
   stubFetch((call) => {
-    if (call.path !== "/api/v1/global-variables/proposals") throw new Error("offline");
+    if (call.path !== "/api/v1/requests") throw new Error("offline");
     askedFor.push(call.query.get("chatSessionId"));
-    return reply(200, call.query.get("chatSessionId") === "s1" ? served : []);
+    return reply(
+      200,
+      call.query.get("chatSessionId") === "s1"
+        ? [...served.map(requestOfGlobalVariable), ...edits.map(requestOfEdit)]
+        : [],
+    );
   });
 });
 
@@ -192,9 +202,7 @@ describe("global variable suggestions in a chat", () => {
       suggestion("Later after reply one", 1, "2026-09-26T10:05:00Z"),
       suggestion("Earlier after reply one", 1, "2026-09-26T09:55:00Z"),
     ];
-    workItemService.listEditProposalsFor.mockResolvedValue([
-      editProposal("Edit proposal title", 1, "2026-09-26T10:00:00Z"),
-    ]);
+    edits = [editProposal("Edit proposal title", 1, "2026-09-26T10:00:00Z")];
 
     renderChat("/chat/s1");
 
@@ -214,8 +222,11 @@ describe("global variable suggestions in a chat", () => {
     expect(documentOrder(expected)).toEqual(expected);
 
     served = [...served, suggestion("Made just now", 3, "2026-09-26T10:40:00Z")];
-    await signalRHub.emit("ChatGlobalVariableProposalsChanged", { chatSessionId: "s1-other" });
-    await signalRHub.emit("ChatGlobalVariableProposalsChanged", { chatSessionId: "s1" });
+    await signalRHub.emit("RequestCreated", {
+      requestId: "r-1",
+      kind: "globalVariable",
+      workItemId: null,
+    });
 
     await screen.findByText("Made just now", { exact: false });
   });
@@ -229,7 +240,7 @@ describe("global variable suggestions in a chat", () => {
       scrolled.push(this);
     });
     try {
-      renderChat(`/chat/s1?globalProposal=${target.id}`);
+      renderChat(`/chat/s1?globalRequest=${target.id}`);
 
       const rationale = await screen.findByText("The linked suggestion", { exact: false });
       await waitFor(() =>

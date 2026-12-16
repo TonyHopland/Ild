@@ -36,37 +36,14 @@ public interface IWorkItemNotifier
     Task WorkItemBoardReorderedAsync(string workItemId);
 
     /// <summary>
-    /// Signals that a work item's edit proposals changed — one was made,
-    /// approved, rejected or went stale — so an open detail view and the board
-    /// card re-read them. A hint only: listeners re-fetch.
+    /// Signals that a request was made (ADR-0048), so inboxes and the work item's Action tab re-read them. A hint only: listeners re-fetch.
     /// </summary>
-    Task WorkItemEditProposalsChangedAsync(string workItemId);
+    Task RequestCreatedAsync(Guid requestId, string kind, string? workItemId);
 
     /// <summary>
-    /// Signals that suggestions for a global variable changed — one was made,
-    /// decided, or went stale — so the Global Variables page, the work items'
-    /// Action tabs and the menu badge re-read them. A hint only: listeners re-fetch.
+    /// Signals that a request was decided, went stale or was withdrawn, with the state it is in now. A hint only: listeners re-fetch.
     /// </summary>
-    Task GlobalVariableProposalsChangedAsync(string name);
-
-    /// <summary>
-    /// Signals that a loop template's proposals changed — one was made, saved,
-    /// rejected or went stale — so the Loop Editor, the work items' Action tabs
-    /// and the template list's counts re-read them. A hint only: listeners re-fetch.
-    /// </summary>
-    Task LoopTemplateProposalsChangedAsync(Guid templateId);
-
-    /// <summary>
-    /// Signals that the human input suggestions for a work item changed — one was
-    /// made, decided, or went stale — so its Action tab re-reads them. A hint only: listeners re-fetch.
-    /// </summary>
-    Task HumanInputProposalsChangedAsync(string workItemId);
-
-    /// <summary>
-    /// Signals that the issue comment proposals for a work item changed — one was made, decided, or went
-    /// stale — so its Action tab and board card re-read them. A hint only: listeners re-fetch.
-    /// </summary>
-    Task IssueCommentProposalsChangedAsync(string workItemId);
+    Task RequestDecidedAsync(Guid requestId, string kind, string? workItemId, string state);
 
     /// <summary>
     /// Signals that a work item was deleted, so boards drop its card. <paramref name="affectedIds"/>
@@ -86,10 +63,7 @@ public sealed class NoopWorkItemNotifier : IWorkItemNotifier
     public Task RunProgressedAsync(string workItemId) => Task.CompletedTask;
     public Task PrStatusChangedAsync(string workItemId) => Task.CompletedTask;
     public Task WorkItemBoardReorderedAsync(string workItemId) => Task.CompletedTask;
-    public Task WorkItemEditProposalsChangedAsync(string workItemId) => Task.CompletedTask;
-    public Task GlobalVariableProposalsChangedAsync(string name) => Task.CompletedTask;
-    public Task LoopTemplateProposalsChangedAsync(Guid templateId) => Task.CompletedTask;
-    public Task HumanInputProposalsChangedAsync(string workItemId) => Task.CompletedTask;
-    public Task IssueCommentProposalsChangedAsync(string workItemId) => Task.CompletedTask;
+    public Task RequestCreatedAsync(Guid requestId, string kind, string? workItemId) => Task.CompletedTask;
+    public Task RequestDecidedAsync(Guid requestId, string kind, string? workItemId, string state) => Task.CompletedTask;
     public Task WorkItemDeletedAsync(string workItemId, IReadOnlyList<string> affectedIds) => Task.CompletedTask;
 }

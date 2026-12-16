@@ -7,7 +7,6 @@ import {
   RunConversationMessage,
   LoopRunStatus,
   WorkItem,
-  WorkItemEditProposal,
   WorkItemStatus,
 } from "../../types";
 import * as signalRHook from "../../hooks/useSignalR";
@@ -22,6 +21,12 @@ import {
   routeEveryHub,
   stubRunChecks,
 } from "../../test-support";
+import {
+  requestOfEdit,
+  requestOfGlobalVariable,
+  type GlobalVariableProposal,
+  type WorkItemEditProposal,
+} from "../../test-support.requests";
 import { WorkItemHubProvider } from "../../hooks/useWorkItemHub";
 
 beforeEach(stubRunChecks);
@@ -138,14 +143,23 @@ function suggestion(
  * Answers the suggestions listing per work item with `answer`, which may hold
  * its answer back; everything else the dialog fetches past the mocked services fails.
  */
-function stubSuggestions(answer: (workItemId: string | null) => Promise<unknown[]> | unknown[]) {
+/** The edit proposals the item's runs made, as the requests list answers them. */
+let servedEdits: WorkItemEditProposal[] = [];
+
+function stubSuggestions(
+  answer: (
+    workItemId: string | null,
+  ) => Promise<GlobalVariableProposal[]> | GlobalVariableProposal[],
+) {
   const asked: (string | null)[] = [];
   stubFetch(async (call) => {
-    if (call.method !== "GET" || call.path !== "/api/v1/global-variables/proposals")
+    if (call.method !== "GET" || call.path !== "/api/v1/requests")
       return reply(404, { error: "not stubbed" });
+    // What the item's runs asked for on other items: its edit proposals.
+    if (call.query.get("requestedByWorkItemId")) return reply(200, servedEdits.map(requestOfEdit));
     const workItemId = call.query.get("workItemId");
     asked.push(workItemId);
-    return reply(200, await answer(workItemId));
+    return reply(200, (await answer(workItemId)).map(requestOfGlobalVariable));
   });
   return asked;
 }
@@ -176,8 +190,7 @@ function mockServices(
     entries: [],
     nextCursor: 0,
   } as unknown as Awaited<ReturnType<typeof authServices.loopRunService.getEvents>>);
-  vi.spyOn(authServices.workItemService, "listEditProposals").mockResolvedValue([]);
-  vi.spyOn(authServices.workItemService, "listRequestedEditProposals").mockResolvedValue(edits);
+  servedEdits = edits;
   vi.spyOn(authServices.settingsService, "getAttachmentLimits").mockResolvedValue({
     maxBytesPerFile: 25 * MB,
     maxFilesPerRequest: 10,
@@ -197,7 +210,7 @@ function dialog(workItem: WorkItem) {
 const action = () => document.getElementById("wiv2-panel-action") as HTMLElement;
 
 describe("global variable suggestions in the Action tab", () => {
-  test("the item's runs' suggestions sit after the turn that made them, in time order with its edit proposals, and one without a step closes the thread", async () => {
+  test("the item's runs' suggestions sit after the turn that made them, in time order with its edit proposals, and one without a step by its time", async () => {
     mockServices(
       makeRun(),
       [aiTurn(1, "Planned it.", "exec-1"), aiTurn(2, "Coded it.", "exec-2")],
@@ -221,13 +234,13 @@ describe("global variable suggestions in the Action tab", () => {
     await waitFor(() => expect(action().textContent).toContain("Edit proposal title"));
     expect(asked).toContain("wi-1");
     const expected = [
+      "Loose suggestion",
       "Planned it.",
       "Earlier at step one",
       "Edit proposal title",
       "Later at step one",
       "Coded it.",
       "At step two",
-      "Loose suggestion",
     ];
     expect(documentOrder(expected, action())).toEqual(expected);
     expect(action().textContent).toContain("review_rules");
@@ -235,7 +248,7 @@ describe("global variable suggestions in the Action tab", () => {
 
   test("a hint that suggestions changed brings in a new card without a reload", async () => {
     const hint = mockServices();
-    let served: unknown[] = [];
+    let served: GlobalVariableProposal[] = [];
     stubSuggestions(() => served);
     render(dialog(makeWorkItem()), { wrapper: WorkItemHubProvider });
     await act(async () => {
@@ -244,17 +257,17 @@ describe("global variable suggestions in the Action tab", () => {
     expect(action().textContent).not.toContain("Made just now");
 
     served = [suggestion("Made just now", null, "2026-09-26T10:00:00Z")];
-    await hint("GlobalVariableProposalsChanged", { name: "review_rules" });
+    await hint("RequestCreated", { requestId: "r-1", kind: "globalVariable", workItemId: null });
 
     await waitFor(() => expect(action().textContent).toContain("Made just now"));
   });
 
   test("after switching items, a late answer for the old item never shows its cards", async () => {
     mockServices();
-    let answerFirstItem: (cards: unknown[]) => void = () => {};
+    let answerFirstItem: (cards: GlobalVariableProposal[]) => void = () => {};
     const asked = stubSuggestions((workItemId) =>
       workItemId === "wi-1"
-        ? new Promise<unknown[]>((resolve) => {
+        ? new Promise<GlobalVariableProposal[]>((resolve) => {
             answerFirstItem = resolve;
           })
         : [suggestion("Second item's suggestion", null, "2026-09-26T10:00:00Z", "wi-2")],

@@ -54,22 +54,31 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<LoginThrottle>();
         services.AddSingleton(TrustedProxies.Parse(Environment.GetEnvironmentVariable(TrustedProxies.EnvVar)));
         services.AddScoped<IWorkItemManager, WorkItemManager>();
+        services.AddSingleton<WorkItemPermissionCutoff>();
+        services.AddSingleton<WorkItemDefaultsWriter>();
+        services.AddSingleton<IWorkItemDefaultsWriter>(sp => sp.GetRequiredService<WorkItemDefaultsWriter>());
+        services.AddHostedService(sp => sp.GetRequiredService<WorkItemDefaultsWriter>());
         services.AddScoped<ILoopTemplateManager, LoopTemplateManager>();
-        services.AddScoped<IHumanInputProposalService, HumanInputProposalService>();
+        services.AddScoped<IHumanInputRequestService, HumanInputRequestService>();
         services.AddScoped<IIssueTracker, IssueTracker>();
         services.AddScoped<IIssueLinkService, IssueLinkService>();
-        services.AddScoped<IIssueCommentProposalService, IssueCommentProposalService>();
+        services.AddScoped<IRequestEvents, RequestEvents>();
+        services.AddScoped<IRequestService, RequestService>();
+        services.AddScoped<IRequestAsker, RequestAsker>();
+        services.AddScoped<RequestViewer>();
+        services.AddHostedService<RequestChangeRecorder>();
+        services.AddHostedService<EditRequestHandoverImporter>();
         services.AddScoped<IAgentSessionResolver, AgentSessionResolver>();
-        services.AddScoped<IChatControlPolicy, ChatControlPolicy>();
         services.AddScoped<IChatFollowService, ChatFollowService>();
         services.AddHostedService<ChatFollowRecorder>();
         services.AddHostedService<ChatWakeUpDispatcher>();
-        services.AddScoped<IWorkControlPolicy, WorkControlPolicy>();
+        services.AddScoped<IActorPolicy, ActorPolicy>();
+        services.AddScoped<IPermissionsDescriber, PermissionsDescriber>();
         services.AddScoped<IRunControl, RunControl>();
-        services.AddScoped<IGlobalVariableProposalService, GlobalVariableProposalService>();
+        services.AddScoped<IGlobalVariableRequestService, GlobalVariableRequestService>();
         services.AddScoped<ILoopTemplateLookup, LoopTemplateLookup>();
-        services.AddScoped<ILoopTemplateProposalService, LoopTemplateProposalService>();
-        services.AddScoped<IWorkItemEditProposalService, WorkItemEditProposalService>();
+        services.AddScoped<ILoopTemplateRequestService, LoopTemplateRequestService>();
+        services.AddScoped<IWorkItemEditRequestService, WorkItemEditRequestService>();
         services.AddSingleton<IRepositoryManager>(sp =>
         {
             var runner = sp.GetRequiredService<IProcessRunner>();
@@ -376,6 +385,7 @@ public static class ServiceCollectionExtensions
         // PR heartbeat poller: refreshes the persisted PR snapshot and fires
         // PR-node custom edges on state transitions while a run is parked at a
         // PR node awaiting merge.
+        services.AddSingleton<ProviderAutoMergeCancels>();
         services.AddScoped<IPrStatusPollService, PrStatusPollService>();
 
         // The read side of a CI failure: the agent tool that pulls a failing

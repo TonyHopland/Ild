@@ -4,7 +4,8 @@ import { chatService } from "../services/auth";
 import type { ChatSessionSummary } from "../types";
 import { formatRelativeTime } from "../utils/relativeTime";
 import Icon from "./Icon";
-import { ControlBadge } from "./ChatSettings";
+import { CHAT_PERMISSIONS, sameActorPermissions } from "../utils/actorPermissions";
+import PermissionsBadge from "./permissions/PermissionsBadge";
 import { RenameForm, UnreadDot, useTitleEdit, type RenameChat } from "./ChatRename";
 import {
   DEFAULT_SIDEBAR_WIDTH,
@@ -120,7 +121,9 @@ function ChatSessionRow({
         <span className="chat-history-date" title={new Date(lastActivity).toLocaleString()}>
           {formatRelativeTime(lastActivity, now)}
         </span>
-        <ControlBadge level={chat.controlLevel} />
+        {chat.permissions && !sameActorPermissions(chat.permissions, CHAT_PERMISSIONS) && (
+          <PermissionsBadge permissions={chat.permissions} />
+        )}
       </span>
     </>
   );
