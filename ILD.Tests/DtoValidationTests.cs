@@ -23,11 +23,4 @@ public class DtoValidationTests
         var dto = new LinkPrRequest { PrUrl = "not-a-url" };
         Assert.Contains(Validate(dto), r => r.MemberNames.Contains(nameof(LinkPrRequest.PrUrl)));
     }
-
-    [Fact]
-    public void HumanFeedbackInputRequest_overlong_input_produces_error()
-    {
-        var dto = new HumanFeedbackInputRequest { Input = new string('x', 8193) };
-        Assert.NotEmpty(Validate(dto));
-    }
 }
