@@ -102,15 +102,32 @@ public class PromptRenderingServiceTests
     }
 
     [Fact]
-    public async Task The_issue_placeholders_render_empty_without_a_link_or_when_the_tracker_fails()
+    public async Task The_issue_placeholders_render_empty_for_a_work_item_without_a_link()
+    {
+        var unlinked = new WorkItemView { Id = "WI-1", Title = "Title", RepositoryId = Guid.NewGuid() };
+        var tracker = new Mock<IIssueTracker>();
+        tracker.Setup(t => t.DescribeAsync(unlinked.RepositoryId, null)).ReturnsAsync((IssuePlaceholders?)null);
+        using var run = new Run(issues: tracker.Object);
+
+        Assert.Equal("[][][]", await run.RenderAsync("[{{WorkItem.IssueUrl}}][{{WorkItem.IssueNumber}}][{{WorkItem.IssueRef}}]", unlinked));
+    }
+
+    [Fact]
+    public async Task The_issue_placeholders_render_empty_when_no_tracker_is_available()
+    {
+        using var run = new Run();
+
+        Assert.Equal("Closes ", await run.RenderAsync("Closes {{WorkItem.IssueRef}}", Linked));
+    }
+
+    [Fact]
+    public async Task A_failed_issue_read_fails_the_render_instead_of_rendering_empty()
     {
         var tracker = new Mock<IIssueTracker>();
         tracker.Setup(t => t.DescribeAsync(It.IsAny<Guid?>(), It.IsAny<string?>())).ThrowsAsync(new InvalidOperationException("db down"));
         using var run = new Run(issues: tracker.Object);
 
-        Assert.Equal("Closes ", await run.RenderAsync("Closes {{WorkItem.IssueRef}}", Linked));
-        using var plain = new Run();
-        Assert.Equal("Closes ", await plain.RenderAsync("Closes {{WorkItem.IssueRef}}", Linked));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => run.RenderAsync("Closes {{WorkItem.IssueRef}}", Linked));
     }
 
     [Fact]

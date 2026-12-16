@@ -100,16 +100,11 @@ public sealed class PromptRenderingService : IPromptRenderingService
             }
         }
 
-        // Read from what is stored, never from the provider; a failure renders the placeholders empty and never halts the node.
+        // Read from what is stored, never from the provider. Not best-effort, like the globals: a failed read must not
+        // quietly hand the node an empty reference.
         IssuePlaceholders? issue = null;
         if (_issues is not null && PromptPlaceholderRegistry.UsesIssue(template))
-        {
-            try { issue = await _issues.DescribeAsync(workItem.RepositoryId, workItem.IssueUrl); }
-            catch (Exception ex)
-            {
-                _logger?.LogWarning(ex, "Run {RunId}: the work item's issue link could not be read; WorkItem.Issue placeholders render empty", runId);
-            }
-        }
+            issue = await _issues.DescribeAsync(workItem.RepositoryId, workItem.IssueUrl);
 
         var workTreeFiles = await _resolver.ReadWorkTreeFilesAsync(template, workItem.WorktreePath);
 
