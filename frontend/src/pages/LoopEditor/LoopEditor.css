@@ -1725,3 +1725,57 @@
 .assignment-name select {
   flex: 0 0 auto;
 }
+
+/* Highlight of a node's lines: hovering or selecting a node (or hovering a line) marks the lines and
+   the nodes at the other end; in node mode everything else is dimmed but stays readable. */
+.loop-node,
+.loop-edge,
+.loop-edge-label {
+  transition: opacity 0.15s ease-out;
+}
+
+.react-flow[data-highlighting="node"] .loop-node:not([data-hl]),
+.react-flow[data-highlighting="node"] .loop-edge:not([data-hl]),
+.react-flow[data-highlighting="node"] .loop-edge-label:not([data-hl]) {
+  opacity: 0.35;
+}
+
+.loop-node[data-hl="active"] {
+  box-shadow: 0 0 0 3px rgba(224, 224, 240, 0.9);
+}
+
+.loop-node[data-hl="end"] {
+  box-shadow: 0 0 0 2px rgba(224, 224, 240, 0.55);
+}
+
+.loop-edge-label[data-hl] {
+  z-index: 1000;
+  outline: 1px solid #e0e0f0;
+  color: #f0f0ff !important;
+}
+
+.loop-edge-label[data-hl="out"]::before {
+  content: "→ ";
+}
+
+.loop-edge-label[data-hl="in"]::before {
+  content: "← ";
+}
+
+.loop-highlight-overlay {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 1px;
+  height: 1px;
+  overflow: visible;
+  pointer-events: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .loop-node,
+  .loop-edge,
+  .loop-edge-label {
+    transition: none;
+  }
+}

@@ -2,6 +2,7 @@ import { Handle, Position, type NodeProps } from "@xyflow/react";
 import { NodeType } from "../types";
 import { nodeHasNamedOutputs } from "../utils/edgeUtils";
 import { nodeStyleOf } from "../utils/nodeStyles";
+import { useLoopHighlightStore, useNodeRole } from "./loopHighlight";
 
 const handleStyles = {
   success: { background: "#10b981", borderColor: "#059669" },
@@ -9,7 +10,9 @@ const handleStyles = {
   respond: { background: "#f59e0b", borderColor: "#d97706" },
 };
 
-export default function LoopNodeComponent({ data }: NodeProps) {
+export default function LoopNodeComponent({ id, data }: NodeProps) {
+  const highlight = useLoopHighlightStore();
+  const role = useNodeRole(id);
   const nodeData = data as { label: string; type: string };
   const style = nodeStyleOf(nodeData.type);
   // The top handle is the single "custom" outlet; the Custom edge of every named
@@ -24,6 +27,9 @@ export default function LoopNodeComponent({ data }: NodeProps) {
   return (
     <div
       className="loop-node"
+      data-hl={role === "none" ? undefined : role}
+      onMouseEnter={() => highlight.setHoverNode(id)}
+      onMouseLeave={() => highlight.setHoverNode(null)}
       style={{
         background: style.bg,
         border: `2px solid ${style.border}`,

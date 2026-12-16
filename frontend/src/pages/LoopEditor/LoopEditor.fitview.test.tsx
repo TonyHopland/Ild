@@ -43,6 +43,12 @@ vi.mock("@xyflow/react", async (importOriginal) => {
   };
 });
 
+// The highlight layer reads React Flow's stores, which this stand-in canvas does not have.
+vi.mock("../../components/LoopHighlightLayer", () => ({
+  LoopHighlightProvider: ({ children }: any) => children,
+  LoopHighlightLayer: () => null,
+}));
+
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
