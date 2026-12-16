@@ -190,8 +190,10 @@ public abstract partial class RemoteGitProviderAdapterBase : IRemoteGitProviderA
     /// branch protection), <c>behind</c>, <c>draft</c>, and <c>unknown</c>
     /// while it is still working mergeability out.
     /// </summary>
-    protected virtual bool IsMergeBlocked(JsonElement pr)
-        => ReadString(pr, "mergeable_state")?.ToLowerInvariant() is "blocked" or "behind" or "draft" or "unknown";
+    /// <returns>The answer, or null when the provider would not say.</returns>
+    protected virtual Task<bool?> IsMergeBlockedAsync(
+        HttpClient http, string apiRepo, JsonElement pr, IReadOnlyList<JsonElement> reviews)
+        => Task.FromResult<bool?>(ReadString(pr, "mergeable_state")?.ToLowerInvariant() is "blocked" or "behind" or "draft" or "unknown");
 
     public virtual async Task<RemotePrSnapshot?> GetPullRequestSnapshotAsync(HttpClient http, ResolvedRemoteRepository repo, string prNumber)
     {
@@ -231,10 +233,12 @@ public abstract partial class RemoteGitProviderAdapterBase : IRemoteGitProviderA
         var mergeableState = ReadString(pr, "mergeable_state");
         var headSha = pr.TryGetProperty("head", out var head) ? ReadString(head, "sha") : null;
 
-        var (approved, changesRequested, reviewEntries) = await ReadReviewsAsync(http, apiRepo, prNumber);
-        var (ci, failedChecks) = headSha is null
-            ? (RemotePrCiStatus.None, (IReadOnlyList<RemotePrCheck>)Array.Empty<RemotePrCheck>())
+        var reviews = await ReadAllPagesAsync(http, $"{apiRepo}/pulls/{prNumber}/reviews");
+        var (approved, changesRequested, reviewEntries) = ReadReviews(reviews ?? []);
+        var (ci, failedChecks, checksRead) = headSha is null
+            ? (RemotePrCiStatus.None, Array.Empty<RemotePrCheck>(), true)
             : await ReadCiStatusAsync(http, apiRepo, headSha);
+        var mergeBlocked = await IsMergeBlockedAsync(http, apiRepo, pr, reviews ?? []);
         var conversation = await ReadConversationAsync(http, apiRepo, prNumber, reviewEntries);
 
         return new RemotePrSnapshot(
@@ -252,15 +256,15 @@ public abstract partial class RemoteGitProviderAdapterBase : IRemoteGitProviderA
             DateTime.UtcNow)
         {
             Draft = pr.TryGetProperty("draft", out var draft) && draft.ValueKind == JsonValueKind.True,
-            MergeBlocked = IsMergeBlocked(pr),
+            MergeBlocked = mergeBlocked ?? false,
+            Unreadable = reviews is null ? "reviews" : !checksRead ? "CI checks" : mergeBlocked is null ? "branch protection" : null,
             HeadSha = headSha,
         };
     }
 
-    private async Task<(bool Approved, bool ChangesRequested, List<RemotePrConversationEntry> Reviews)> ReadReviewsAsync(
-        HttpClient http, string apiRepo, string prNumber)
+    private (bool Approved, bool ChangesRequested, List<RemotePrConversationEntry> Reviews) ReadReviews(
+        IReadOnlyList<JsonElement> reviews)
     {
-        var reviews = await GetArrayAsync(http, $"{apiRepo}/pulls/{prNumber}/reviews");
         var entries = new List<RemotePrConversationEntry>();
         // A reviewer's stance is their latest *decisive* review (APPROVED /
         // CHANGES_REQUESTED / DISMISSED). COMMENTED and PENDING reviews never
@@ -300,11 +304,13 @@ public abstract partial class RemoteGitProviderAdapterBase : IRemoteGitProviderA
     /// <summary>
     /// The head commit's CI verdict together with the detail behind a red one:
     /// every failing check run and commit status, flattened into
-    /// <see cref="RemotePrCheck"/>. Both are read from the two responses this
-    /// already fetches — no extra round-trip, and deliberately no fetch of full
-    /// job logs, which the <c>details_url</c> links to instead.
+    /// <see cref="RemotePrCheck"/>. Both are read from the two resources this
+    /// already fetches — deliberately no fetch of full job logs, which the
+    /// <c>details_url</c> links to instead. <c>Read</c> is false when either
+    /// could not be read to its end, and the verdict is then never a pass: a
+    /// failed check may be among what is missing.
     /// </summary>
-    private async Task<(RemotePrCiStatus Status, IReadOnlyList<RemotePrCheck> FailedChecks)> ReadCiStatusAsync(
+    private async Task<(RemotePrCiStatus Status, IReadOnlyList<RemotePrCheck> FailedChecks, bool Read)> ReadCiStatusAsync(
         HttpClient http, string apiRepo, string headSha)
     {
         var sha = Uri.EscapeDataString(headSha);
@@ -312,7 +318,11 @@ public abstract partial class RemoteGitProviderAdapterBase : IRemoteGitProviderA
         var anyPending = false;
         var failed = new List<RemotePrCheck>();
 
-        foreach (var run in await GetArrayAsync(http, $"{apiRepo}/commits/{sha}/check-runs", "check_runs"))
+        // Forgejo has no check-runs endpoint and answers 404, which says there are none.
+        var (checkRuns, checkRunsFailure) = await ReadPagesAsync(http, $"{apiRepo}/commits/{sha}/check-runs", "check_runs");
+        var read = checkRuns is not null || checkRunsFailure == HttpStatusCode.NotFound;
+
+        foreach (var run in checkRuns ?? [])
         {
             anyPresent = true;
             var status = (ReadString(run, "status") ?? string.Empty).ToLowerInvariant();
@@ -336,7 +346,8 @@ public abstract partial class RemoteGitProviderAdapterBase : IRemoteGitProviderA
         // Combined commit status (the legacy statuses API): state is the rollup
         // of all contexts (success | pending | failure | error), and the
         // individual contexts carry the detail for the failing ones.
-        var combined = await GetObjectAsync(http, $"{apiRepo}/commits/{sha}/status");
+        var (combined, combinedFailure) = await ReadObjectAsync(http, $"{apiRepo}/commits/{sha}/status");
+        read &= combined is not null || combinedFailure == HttpStatusCode.NotFound;
         if (combined.HasValue
             && combined.Value.TryGetProperty("statuses", out var statuses)
             && statuses.ValueKind == JsonValueKind.Array
@@ -374,9 +385,10 @@ public abstract partial class RemoteGitProviderAdapterBase : IRemoteGitProviderA
                 anyPending = true;
         }
 
-        if (failed.Count > 0) return (RemotePrCiStatus.Failed, failed);
-        if (!anyPresent) return (RemotePrCiStatus.None, Array.Empty<RemotePrCheck>());
-        return (anyPending ? RemotePrCiStatus.Pending : RemotePrCiStatus.Passed, Array.Empty<RemotePrCheck>());
+        if (failed.Count > 0) return (RemotePrCiStatus.Failed, failed, read);
+        if (!read) return (RemotePrCiStatus.Pending, Array.Empty<RemotePrCheck>(), false);
+        if (!anyPresent) return (RemotePrCiStatus.None, Array.Empty<RemotePrCheck>(), true);
+        return (anyPending ? RemotePrCiStatus.Pending : RemotePrCiStatus.Passed, Array.Empty<RemotePrCheck>(), true);
     }
 
     /// <summary>
@@ -822,6 +834,23 @@ public abstract partial class RemoteGitProviderAdapterBase : IRemoteGitProviderA
         }
     }
 
+    /// <summary>GET a JSON object, or null with the status the provider answered instead of serving it.</summary>
+    protected static async Task<(JsonElement? Value, HttpStatusCode Status)> ReadObjectAsync(HttpClient http, string url)
+    {
+        using var resp = await http.GetAsync(url);
+        if (!resp.IsSuccessStatusCode)
+            return (null, resp.StatusCode);
+        try
+        {
+            using var doc = JsonDocument.Parse(await resp.Content.ReadAsStringAsync());
+            return (doc.RootElement.ValueKind == JsonValueKind.Object ? doc.RootElement.Clone() : null, resp.StatusCode);
+        }
+        catch (JsonException)
+        {
+            return (null, resp.StatusCode);
+        }
+    }
+
     /// <summary>GET a JSON object, returning a cloned element; null on any failure.</summary>
     protected static async Task<JsonElement?> GetObjectAsync(HttpClient http, string url)
     {
@@ -1015,47 +1044,61 @@ public abstract partial class RemoteGitProviderAdapterBase : IRemoteGitProviderA
     /// short page is NOT taken as the end on its own, because a forge is free to
     /// cap what it was asked for: Gitea clamps to its <c>MAX_RESPONSE_ITEMS</c>,
     /// 50 by default, so "shorter than the 100 I wanted" is its every page. The
-    /// walk follows the <c>Link</c> header's <c>rel="next"</c>, which both
-    /// families send on paged list routes and which says exactly whether more
-    /// exists; a response with no <c>Link</c> at all is the one case left to a
-    /// short page, and neither supported forge both caps and omits it.
+    /// walk follows the <c>Link</c> header's <c>rel="next"</c> where there is
+    /// one. Forgejo's review list caps its pages and sends no <c>Link</c>, only
+    /// <c>X-Total-Count</c>, so without a <c>Link</c> the walk goes on until
+    /// that many are read; a short page decides only when neither is sent.
     /// </summary>
     protected static async Task<IReadOnlyList<JsonElement>?> ReadAllPagesAsync(HttpClient http, string url)
+        => (await ReadPagesAsync(http, url)).Items;
+
+    /// <summary>
+    /// <see cref="ReadAllPagesAsync"/>, for a collection wrapped in <paramref name="property"/>
+    /// and for a caller that must tell "there is no such collection" from "it could not be read":
+    /// when the items are null, the status is what the page that failed answered.
+    /// </summary>
+    private static async Task<(IReadOnlyList<JsonElement>? Items, HttpStatusCode Status)> ReadPagesAsync(
+        HttpClient http, string url, string? property = null)
     {
+        var status = HttpStatusCode.OK;
         var all = new List<JsonElement>();
         var separator = url.Contains('?', StringComparison.Ordinal) ? '&' : '?';
 
         for (var page = 1; page <= MaxListPages; page++)
         {
             using var resp = await http.GetAsync($"{url}{separator}per_page={ListPageSize}&limit={ListPageSize}&page={page}");
+            status = resp.StatusCode;
             if (!resp.IsSuccessStatusCode)
-                return null;
+                return (null, status);
 
             List<JsonElement> batch;
             try
             {
                 using var doc = JsonDocument.Parse(await resp.Content.ReadAsStringAsync());
-                if (doc.RootElement.ValueKind != JsonValueKind.Array)
-                    return null;
-                batch = doc.RootElement.EnumerateArray().Select(e => e.Clone()).ToList();
+                var items = doc.RootElement;
+                if (property is not null && (items.ValueKind != JsonValueKind.Object || !items.TryGetProperty(property, out items)))
+                    return (null, status);
+                if (items.ValueKind != JsonValueKind.Array)
+                    return (null, status);
+                batch = items.EnumerateArray().Select(e => e.Clone()).ToList();
             }
             catch (JsonException)
             {
-                return null;
+                return (null, status);
             }
 
             all.AddRange(batch);
             if (batch.Count == 0)
-                return all;
+                return (all, status);
 
             var link = resp.Headers.TryGetValues("Link", out var values) ? string.Join(",", values) : null;
             if (link is not null)
             {
-                if (!HasNextPage(link)) return all;
+                if (!HasNextPage(link)) return (all, status);
             }
-            else if (batch.Count < ListPageSize)
+            else if (TotalCount(resp) is { } total ? all.Count >= total : batch.Count < ListPageSize)
             {
-                return all;
+                return (all, status);
             }
         }
 
@@ -1065,8 +1108,11 @@ public abstract partial class RemoteGitProviderAdapterBase : IRemoteGitProviderA
         // comments, so a pull request past 2,000 entries would report a valid
         // ledger that can never deliver its most recent review. "Could not read"
         // is the honest answer, and it changes no delivery state.
-        return null;
+        return (null, status);
     }
+
+    private static int? TotalCount(HttpResponseMessage response)
+        => response.Headers.TryGetValues("X-Total-Count", out var values) && int.TryParse(values.FirstOrDefault(), out var total) ? total : null;
 
     /// <summary>Whether a <c>Link</c> header offers a next page (RFC 5988, as both forge families send it).</summary>
     private static bool HasNextPage(string link)

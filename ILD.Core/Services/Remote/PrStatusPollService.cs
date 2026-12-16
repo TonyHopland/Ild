@@ -301,7 +301,7 @@ public sealed class PrStatusPollService : IPrStatusPollService
     private static string? ChecksStanding(RemotePrSnapshot snapshot)
     {
         if (snapshot.Ci == RemotePrCiStatus.Failed) return "failed";
-        if (snapshot.Ci != RemotePrCiStatus.Passed) return null;
+        if (snapshot.Ci != RemotePrCiStatus.Passed || snapshot.Unreadable is not null) return null;
         return PrMergeGate.Refusal(snapshot) switch
         {
             null => "mergeable",

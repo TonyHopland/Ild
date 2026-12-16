@@ -1911,7 +1911,7 @@ public class AgentController : ControllerBase, IAsyncActionFilter
     [HttpPost("workitems/{id}/human-feedback/respond")]
     public async Task<IActionResult> HumanFeedbackRespond(string id, [FromBody] HumanFeedbackInputRequest request)
     {
-        var (actor, error) = await AnswerActorAsync(id, proposer => AnswerAsRequestAsync(id, request.RunId, "OnSuccess", request.Input, request.Rationale, proposer));
+        var (actor, error) = await AnswerActorAsync(id, proposer => AnswerAsRequestAsync(id, request.RunId, "Respond", request.Input, request.Rationale, proposer));
         if (actor is null)
             return error!;
         if (!ModelState.IsValid)

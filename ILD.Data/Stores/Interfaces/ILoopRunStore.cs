@@ -208,9 +208,10 @@ public interface ILoopRunStore
     /// only that column. Used by the AI node executor's <c>OnSessionId</c>
     /// callback, which runs on the adapter's stream task in its own DI scope —
     /// a single-column write avoids clobbering concurrent control-plane writes
-    /// (halt, pause, cancel) on the same run.
+    /// (halt, pause, cancel) on the same run. Null clears it, when a node starts
+    /// a conversation of its own.
     /// </summary>
-    Task SetCurrentAiSessionIdAsync(Guid runId, string sessionId);
+    Task SetCurrentAiSessionIdAsync(Guid runId, string? sessionId);
 
     /// <summary>
     /// Record the session id on the AI node visit now executing (the newest Running

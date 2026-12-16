@@ -154,7 +154,14 @@ public sealed class EgressForwarderTests : IAsyncLifetime
         };
         await _db.NetworkForwards.AddForwardAsync(forward);
         await _forwarder!.ReconcileAsync(default);
-        Assert.Contains(forward.LocalPort, _forwarder.ListeningPorts);
+        // A process another test starts while a port is probed holds a copy of the probe's socket until it execs,
+        // which on a loaded machine outlasts the probe. The forwarder retries such a bind, so this does too.
+        for (var attempt = 0; attempt < 50 && !_forwarder.ListeningPorts.Contains(forward.LocalPort); attempt++)
+        {
+            await Task.Delay(100);
+            await _forwarder.ReconcileAsync(default);
+        }
+        Assert.True(_forwarder.ListeningPorts.Contains(forward.LocalPort), _forwarder.ListenErrorFor(forward.Id) ?? $"Nothing listens on {forward.LocalPort}");
         return forward;
     }
 

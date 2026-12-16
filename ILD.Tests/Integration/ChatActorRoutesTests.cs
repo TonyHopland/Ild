@@ -402,6 +402,44 @@ public class ChatActorRoutesTests(ChatActorRoutesTests.Host host) : IClassFixtur
         Assert.Equal("Backlog", (await ReadAsync(stopped)).GetProperty("status").GetString());
     }
 
+    [Theory]
+    [InlineData("human-feedback/respond", "Respond")]
+    [InlineData("human-feedback/input", "OnSuccess")]
+    [InlineData("human-feedback/reject", "OnFailure")]
+    public async Task An_answer_asked_for_takes_the_output_its_route_stands_for(string suffix, string output)
+    {
+        var token = TokenFor(await SeedChatAsync(ActorScope.Own));
+        var id = await CreateOperatorItemAsync();
+        var runId = await SeedRunAtQuestionAsync(id);
+
+        var asked = await SendAsync(token, HttpMethod.Post, Route(id, suffix), new { runId, input = "go on" });
+
+        Assert.Equal(HttpStatusCode.Accepted, asked.StatusCode);
+        using var scope = host.Factory.Services.CreateScope();
+        var stored = await scope.ServiceProvider.GetRequiredService<AppDbContext>().Requests.AsNoTracking().SingleAsync(r => r.WorkItemId == id, Ct);
+        Assert.Equal(output, JsonDocument.Parse(stored.Payload).RootElement.GetProperty("output").GetString());
+    }
+
+    /// <summary>A run waiting at a Human node that offers OnSuccess, OnFailure and Respond.</summary>
+    private async Task<Guid> SeedRunAtQuestionAsync(string workItemId)
+    {
+        var runId = await SeedRunAsync(workItemId, LoopRunStatus.WaitingHuman);
+        using var scope = host.Factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var run = await db.LoopRuns.SingleAsync(r => r.Id == runId, Ct);
+        var human = new LoopNode { Id = Guid.NewGuid(), LoopTemplateVersionId = run.LoopTemplateVersionId, NodeType = NodeType.Human, Label = "Question", Config = "{}" };
+        var next = new LoopNode { Id = Guid.NewGuid(), LoopTemplateVersionId = run.LoopTemplateVersionId, NodeType = NodeType.Cleanup, Label = "Done", Config = "{}" };
+        db.AddRange(human, next);
+        foreach (var (type, name) in new (EdgeType, string?)[] { (EdgeType.OnSuccess, null), (EdgeType.OnFailure, null), (EdgeType.Custom, "Respond") })
+            db.Add(new LoopNodeEdge { Id = Guid.NewGuid(), SourceNodeId = human.Id, TargetNodeId = next.Id, EdgeType = type, Name = name });
+        db.Add(new LoopRunNode { Id = Guid.NewGuid(), LoopRunId = runId, LoopNodeId = human.Id, Status = LoopRunNodeStatus.WaitingHuman, StartedAt = DateTime.UtcNow });
+        await db.SaveChangesAsync(Ct);
+        run.CurrentNodeId = human.Id;
+        run.HumanFeedbackReason = HumanFeedbackReasons.HumanInputNeeded;
+        await db.SaveChangesAsync(Ct);
+        return runId;
+    }
+
     [Fact]
     public async Task A_chat_cannot_answer_resume_or_stop_the_AI_step_limit_stop_and_is_told_why()
     {

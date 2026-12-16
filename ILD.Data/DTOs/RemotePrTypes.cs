@@ -159,6 +159,14 @@ public record RemotePrSnapshot(
     public bool MergeBlocked { get; init; }
 
     /// <summary>
+    /// What a merge rests on that the provider would not serve in full this
+    /// time ("reviews", "CI checks", "branch protection"), or null when all of
+    /// it was read. While set, nothing is known about what is missing, so no
+    /// merge may go ahead.
+    /// </summary>
+    public string? Unreadable { get; init; }
+
+    /// <summary>
     /// The commit the pull request's head pointed at when this snapshot was read,
     /// and the one <see cref="Ci"/> belongs to. Null on a snapshot persisted before
     /// the field existed, or when the provider did not report one.

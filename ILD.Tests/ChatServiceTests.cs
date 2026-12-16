@@ -835,6 +835,23 @@ public sealed class ChatServiceTests : IDisposable
         Assert.Equal(new[] { (chat.Id, (string?)"WI-7", 1, true, 1), (chat.Id, (string?)"WI-7", 3, true, 2) }, titles.Scheduled);
     }
 
+    [Fact]
+    public async Task A_turn_still_gets_its_reply_when_reading_the_open_work_item_times_out()
+    {
+        var provider = await SeedProviderAsync();
+        var workItems = new Mock<IWorkItemManager>();
+        workItems.Setup(m => m.GetWorkItemAsync("WI-7"))
+            .ThrowsAsync(new TaskCanceledException("The request was canceled due to the configured HttpClient.Timeout elapsing.", new TimeoutException()));
+        var svc = new ChatService(_db.Context, _db.Providers,
+            RegistryFor(new FakeAdapter(_ => Task.FromResult(NodeExecutionResult.Ok("reply")))),
+            _notifier, Options, _db.LoopRuns, _loopScratchpad, _chatClones, workItems: workItems.Object, claudeProjects: TestClaudeProjectFolders.Instance, runHost: LocalRunHost.Shared);
+        var chat = await svc.StartAsync("alice", provider.Id, new[] { "ild" }, TestContext.Current.CancellationToken);
+
+        await svc.ExecuteTurnAsync(chat.Id, Guid.NewGuid(), "hi", openWorkItemId: "WI-7", openLoopDocument: null, CancellationToken.None);
+
+        Assert.Equal("reply", _notifier.Appended.Last().Message.Content);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

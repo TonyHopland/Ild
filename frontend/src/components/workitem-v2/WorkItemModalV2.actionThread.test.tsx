@@ -359,6 +359,23 @@ describe("the Action tab thread", () => {
   });
 });
 
+describe("a request card in the thread", () => {
+  test.each([
+    ["wi-2", true],
+    ["wi-1", false],
+  ])("for item %s: names the item is %s", async (workItemId, named) => {
+    mockServices(makeRun(), [], []);
+    const edit = makeRequest({ workItemId, workItemTitle: "Fix the sidebar" });
+    vi.spyOn(requestService, "list").mockImplementation(async (filter) =>
+      filter.requestedByWorkItemId ? [edit] : [],
+    );
+    const panel = await openActionTab(makeWorkItem());
+    await waitFor(() => expect(within(panel).getByText("A sharper title")).toBeTruthy());
+
+    expect(within(panel).queryByText(`#${workItemId} Fix the sidebar`) !== null).toBe(named);
+  });
+});
+
 describe("the run the thread shows", () => {
   test("a new run replaces the old run's messages at once, and nothing the old run sends late reaches it", async () => {
     const hub = mockHub();

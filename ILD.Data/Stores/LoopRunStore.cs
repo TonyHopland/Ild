@@ -524,7 +524,7 @@ public class LoopRunStore : ILoopRunStore
         await _db.SaveChangesAsync();
     }
 
-    public async Task SetCurrentAiSessionIdAsync(Guid runId, string sessionId)
+    public async Task SetCurrentAiSessionIdAsync(Guid runId, string? sessionId)
         => await _db.LoopRuns
             .Where(r => r.Id == runId)
             .ExecuteUpdateAsync(s => s.SetProperty(r => r.CurrentAiSessionId, sessionId));

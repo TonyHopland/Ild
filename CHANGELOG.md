@@ -40,6 +40,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **ILD no longer merges a pull request whose rejection or failed check comes after many earlier reviews or checks, or could not be read.**
+- **Approving an AI's response to a waiting run sends the response instead of approving the step.**
+- **A request card on an item's Action tab names the work item when the request is for another one.**
+- **Resume after a missing sign-in runs the step that stopped, instead of continuing an earlier step's conversation.**
+- **A chat with a work item open still answers when the WorkItem server does not.**
+- **On Forgejo, ILD waits for the required approvals before it merges, instead of trying too early and giving up.**
 - **A chat or an AI step on a provider that is not signed in ends at once and says to sign in, instead of showing "Thinking" for minutes and ending with a misleading 502.**
 - **A chat shows "Provider error, retrying (3 of 10)" while Claude Code waits to retry a temporary provider fault.**
 - **Open in VS Code attaches to the container when VS Code uses Podman.**
