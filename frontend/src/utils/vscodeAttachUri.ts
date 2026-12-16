@@ -1,9 +1,10 @@
 /**
  * The link that opens VS Code attached to a running container (Dev Containers' "Attach to Running Container"), with
- * `folder` open. VS Code names the container by the hex of its JSON description, and the name keeps its leading slash.
+ * `folder` open. VS Code names the container by the hex of its JSON description. The name is written without a leading
+ * slash, as Podman reports it (`podman inspect` does not find the slashed name) and Docker accepts it too.
  */
 export function vscodeAttachUri(containerName: string, folder: string): string {
-  const description = JSON.stringify({ containerName: `/${containerName.replace(/^\//, "")}` });
+  const description = JSON.stringify({ containerName: containerName.replace(/^\/+/, "") });
   const hex = Array.from(new TextEncoder().encode(description), (b) =>
     b.toString(16).padStart(2, "0"),
   ).join("");
