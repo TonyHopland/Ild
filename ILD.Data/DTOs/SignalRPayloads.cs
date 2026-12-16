@@ -56,6 +56,7 @@ public record ChatMessageAppendedPayload(Guid ChatSessionId, Guid TurnId, ChatMe
 
 /// <summary>A streamed delta, tagged with the turn that produced it.</summary>
 public record ChatTurnProgressPayload(Guid ChatSessionId, Guid TurnId, string Delta);
+public record ChatTurnRetryingPayload(Guid ChatSessionId, Guid TurnId, int Attempt, int MaxAttempts);
 
 /// <summary>
 /// <paramref name="TurnId"/> identifies one run of the agent for that chat. A

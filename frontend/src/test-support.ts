@@ -14,6 +14,7 @@ import type {
   ChatPreparedPayload,
   ChatPreparationFailedPayload,
   ChatTurnProgressPayload,
+  ChatTurnRetryingPayload,
   ChatTurnStartedPayload,
   LoopTemplateProposal,
   WorkItem,
@@ -88,6 +89,7 @@ export async function pressEscapeUntil(settled: () => void): Promise<void> {
 export interface ChatHubEvents {
   ChatTurnStarted: ChatTurnStartedPayload;
   ChatTurnProgress: ChatTurnProgressPayload;
+  ChatTurnRetrying: ChatTurnRetryingPayload;
   ChatMessageAppended: ChatMessageAppendedPayload;
   ChatTurnCompleted: ChatTurnCompletedPayload;
   ChatPrepared: ChatPreparedPayload;

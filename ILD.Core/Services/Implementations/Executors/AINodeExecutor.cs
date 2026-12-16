@@ -1,3 +1,4 @@
+using ILD.Core.Services.Implementations.ModelGateway;
 using ILD.Data.DTOs;
 using ILD.Data.Entities;
 using ILD.Data.Enums;
@@ -317,7 +318,7 @@ public sealed class AINodeExecutor : INodeExecutor
                     ? parsed
                     : (DateTime?)null;
                 yield return new NodeOutcome.Interrupted(
-                    InterruptedReason(ctx.Run.CurrentAiSessionId, result.Error), result.Output, resetAt);
+                    InterruptedReason(ctx.Run.CurrentAiSessionId, result.Error, result.Output), result.Output, resetAt);
                 yield break;
             }
             var error = AiFailureClassifier.IsResumeMarkerMissing(result.Error)
@@ -344,8 +345,13 @@ public sealed class AINodeExecutor : INodeExecutor
     /// parks either way — the value the park buys is control over <em>when</em>
     /// the next attempt fires, and that survives losing the session.
     /// </summary>
-    private static string InterruptedReason(string? sessionId, string? adapterError)
+    private static string InterruptedReason(string? sessionId, string? adapterError, string? output = null)
     {
+        // A login that is missing is not a throttle: say what to do, and that Resume works once it is done.
+        if (ProviderSignIn.IsNotSignedIn(adapterError))
+            return $"{adapterError!.Trim()} Then press Resume to run this node again.";
+        if (ProviderSignIn.IsNotSignedIn(output))
+            return "The provider was signed out while this node ran — sign in under AI Providers, then press Resume to run this node again.";
         var message = string.IsNullOrWhiteSpace(sessionId)
             ? "Provider throttled before the session started — Resume will restart this node from the beginning."
             : "Provider throttled this AI node — Resume will continue the same agent session where it left off.";

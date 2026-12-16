@@ -56,3 +56,7 @@ The rootless engine's cgroup controllers are not delegated. Set `ILD_RUN_CPU_LIM
 **Open in VS Code does nothing, or VS Code cannot find the container**
 
 The button on a work item's **Container** tab (which also holds the terminal and shows the container's live CPU, memory, network and disk use) opens VS Code attached to the run's container, with the worktree open. It is there only when runs execute in Docker or Podman containers, and not while the run is executing. The browser hands the link to VS Code on the machine you browse from, so that machine must run the container engine ILD uses and have VS Code with the Dev Containers extension. With Podman, set `dev.containers.dockerPath` to `podman` in VS Code's settings. A stopped container is started again when you press the button.
+
+**A chat or an AI step says a provider "isn't signed in"**
+
+ILD holds no login for that provider, so it did not start the agent. Open the provider's terminal under AI Providers and sign in (Claude, Codex, Copilot), or add its API key (Antigravity, OpenCode, Pi), then send the message again or press Resume on the parked step. If the login goes while an agent runs, the gateway answers 403 with the same message and the step parks the same way.

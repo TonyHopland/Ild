@@ -531,6 +531,7 @@ public sealed class ChatService : IChatService
                 streamed.Append(chunk);
                 await _notifier.TurnProgressAsync(chatSessionId, turnId, chunk);
             },
+            OnProviderRetry: (attempt, maxAttempts) => _notifier.TurnRetryingAsync(chatSessionId, turnId, attempt, maxAttempts),
             ToolAllowlist: tools,
             SessionId: session.CurrentSessionId,
             IncomingSessionId: session.CurrentSessionId,

@@ -142,6 +142,10 @@ public abstract class CliAgentAdapterBase : IAgentAdapter
         if (Traits.PromptAsArgument && AgentPromptLimit.TooLargeMessage(CliName, ctx.Prompt, ctx.PromptVariables) is { } tooLarge)
             return NodeExecutionResult.Fail(tooLarge, failure: FailureKind.Failed);
 
+        // Started anyway, the agent's first call is refused and the CLI retries it for minutes, telling no one why.
+        if (await NotSignedInMessageAsync(ctx.Provider, ctx.Cancel) is { } notSignedIn)
+            return NodeExecutionResult.Fail(notSignedIn, failure: FailureKind.Interrupted);
+
         CliAgentTurn? turn = null;
         var gateway = new Lazy<ModelGatewayLease?>(() => OpenGateway(ctx));
         try
@@ -371,6 +375,22 @@ public abstract class CliAgentAdapterBase : IAgentAdapter
     }
 
     public virtual CredentialPath? CredentialPathFor(AiProvider provider) => null;
+
+    /// <summary>
+    /// The message that says the provider is not signed in, when ILD would have to supply its login through the gateway and holds none;
+    /// null otherwise. Asks the same <see cref="IModelCredentialSource"/> the gateway asks, so a provider that needs no saved key
+    /// (a base-URL server without one, a login the CLI reads from a read-only copy) is never held back.
+    /// </summary>
+    private async Task<string?> NotSignedInMessageAsync(AiProvider provider, CancellationToken ct)
+    {
+        if (ScopeFactory is null || CredentialPathFor(provider) != CredentialPath.Gateway) return null;
+        var route = GatewayRoutes.RouteFor(provider.Type);
+        if (route is null) return null;
+        await using var scope = ScopeFactory.CreateAsyncScope();
+        var source = scope.ServiceProvider.GetService<IModelCredentialSource>();
+        if (source is null) return null;
+        return await source.ResolveAsync(provider, route, ct) is null ? ProviderSignIn.NotSignedInMessage(provider) : null;
+    }
 
     /// <summary>
     /// Opens the execution's right to use the model gateway (ADR-0031): the CLI is then given the lease's

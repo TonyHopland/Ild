@@ -40,6 +40,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A chat or an AI step on a provider that is not signed in ends at once and says to sign in, instead of showing "Thinking" for minutes and ending with a misleading 502.**
+- **A chat shows "Provider error, retrying (3 of 10)" while Claude Code waits to retry a temporary provider fault.**
+
 - **Open in VS Code attaches to the container when VS Code uses Podman.**
 - **Requests from chats, grants and other runs, such as Control a run, sit in the Action thread where they were asked, not at the bottom.**
 - **A timeout reaching the WorkItem server while you approve a request of any kind leaves it pending so you can decide again, instead of marking it stale.**

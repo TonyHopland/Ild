@@ -406,6 +406,46 @@ public class ModelGatewayTests : IAsyncLifetime
         Assert.Equal(HttpStatusCode.BadGateway, response.StatusCode);
     }
 
+    private sealed class NoLoginSource : IModelCredentialSource
+    {
+        public Task<ModelCredential?> ResolveAsync(AiProvider provider, string route, CancellationToken ct) => Task.FromResult<ModelCredential?>(null);
+        public void Rejected(AiProvider provider, string route) { }
+    }
+
+    [Fact]
+    public async Task A_provider_without_a_login_is_refused_with_a_403_the_agent_does_not_retry_and_the_message()
+    {
+        await using var factory = new ApiFactory(configureServices: services => services.AddSingleton<IModelCredentialSource>(new NoLoginSource()));
+        var provider = new AiProvider { Id = Guid.NewGuid(), Name = "Sonnet", Type = "claude-code", BaseUrl = "", Model = "m" };
+        await using (var scope = factory.Services.CreateAsyncScope())
+            await scope.ServiceProvider.GetRequiredService<IProviderStore>().CreateAiProviderAsync(provider);
+        using var lease = factory.Services.GetRequiredService<IModelGatewayRegistry>()
+            .Open(provider.Id, Guid.NewGuid(), "http://localhost", GatewayRoutes.ModelHosts(provider));
+
+        using var response = await factory.CreateClient()
+            .SendAsync(Get("/gateway/anthropic/v1/messages", lease.Token), TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        var body = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
+        Assert.Contains("Sonnet isn't signed in. Open its terminal under AI Providers to sign in.", body);
+        Assert.DoesNotContain(lease.Token, body);
+    }
+
+    [Fact]
+    public async Task A_provider_that_cannot_be_reached_is_still_a_502()
+    {
+        var provider = await SeedProviderAsync();
+        provider.BaseUrl = "http://127.0.0.1:1/v1";
+        await using (var scope = _factory.Services.CreateAsyncScope())
+            await scope.ServiceProvider.GetRequiredService<IProviderStore>().UpdateAiProviderAsync(provider);
+        using var lease = Open(provider);
+
+        using var response = await _factory.CreateClient()
+            .SendAsync(Get("/gateway/upstream/models", lease.Token), TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.BadGateway, response.StatusCode);
+    }
+
     [Fact]
     public async Task A_streamed_answer_reaches_the_client_before_the_upstream_has_finished()
     {

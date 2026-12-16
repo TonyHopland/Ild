@@ -114,4 +114,25 @@ public class ClaudeStreamParsingTests
         Assert.Equal(155, usage!.InputTokens);
         Assert.Equal(40, usage.OutputTokens);
     }
+
+    [Fact]
+    public async Task An_api_retry_event_is_reported_with_the_attempt_and_the_most_attempts_and_is_not_text()
+    {
+        var retries = new List<(int Attempt, int Max)>();
+        var progress = new List<string>();
+        var output = await ClaudeCodeAdapter.ReadStreamJsonAsync(
+            AdapterStreamReaders.Of(
+                Init,
+                "{\"type\":\"system\",\"subtype\":\"api_retry\",\"attempt\":3,\"max_retries\":10,\"retry_delay_ms\":2276,\"error_status\":502,\"error\":\"server_error\",\"session_id\":\"sess-abc\"}",
+                Assistant("sess-abc", "{\"type\":\"text\",\"text\":\"ok\"}"),
+                Result("sess-abc", false, "ok")),
+            line => { progress.Add(line); return Task.CompletedTask; },
+            onSessionId: null,
+            TestContext.Current.CancellationToken,
+            onProviderRetry: (attempt, max) => { retries.Add((attempt, max)); return Task.CompletedTask; });
+
+        Assert.Equal([(3, 10)], retries);
+        Assert.Equal("ok", output.Text);
+        Assert.Equal(["ok"], progress);
+    }
 }

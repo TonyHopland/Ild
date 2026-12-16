@@ -59,5 +59,8 @@ public record AgentExecutionContext(
     string? ToolGroups = null,
     // The loop variables the node's prompt template uses, with their sizes, so a prompt too large to start the agent with can name
     // the largest of them. Null where the prompt is not a template.
-    IReadOnlyList<PromptVariableSize>? PromptVariables = null
+    IReadOnlyList<PromptVariableSize>? PromptVariables = null,
+    // Called when the CLI says it is waiting to retry a temporary provider fault: which attempt is next and how many it makes (Claude Code's
+    // `api_retry`). For the chat's live view only; never part of the result.
+    Func<int, int, Task>? OnProviderRetry = null
 );

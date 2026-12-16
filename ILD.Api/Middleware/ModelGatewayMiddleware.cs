@@ -95,7 +95,16 @@ public sealed partial class ModelGatewayMiddleware
         var credential = provider is null ? null : await source.ResolveAsync(provider, route, context.RequestAborted);
         if (provider is null || credential is null)
         {
-            await RefuseAsync(context, StatusCodes.Status502BadGateway, "ILD holds no credential for this provider and route.");
+            // A base-URL provider needs no login: it has no credential only when its base URL is unusable, which no sign-in mends.
+            if (provider is not null && route != GatewayRoutes.Upstream)
+            {
+                // Not a 502: the agent CLIs retry that for minutes as a temporary fault, and no retry brings a login back. A 403 is final
+                // for them, and they show this message as it is.
+                await RefuseAsync(context, ProviderSignIn.GatewayStatus, ProviderSignIn.NotSignedInMessage(provider));
+                return;
+            }
+            await RefuseAsync(context, provider is null ? ProviderSignIn.GatewayStatus : StatusCodes.Status502BadGateway,
+                provider is null ? ProviderSignIn.UnknownProviderMessage : "ILD holds no usable base URL for this provider.");
             return;
         }
 

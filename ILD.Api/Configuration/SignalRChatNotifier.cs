@@ -28,6 +28,9 @@ public class SignalRChatNotifier : IChatNotifier, IChatScheduleNotifier
     public Task TurnProgressAsync(Guid chatSessionId, Guid turnId, string delta)
         => SendAsync(chatSessionId, "ChatTurnProgress", new ChatTurnProgressPayload(chatSessionId, turnId, delta));
 
+    public Task TurnRetryingAsync(Guid chatSessionId, Guid turnId, int attempt, int maxAttempts)
+        => SendAsync(chatSessionId, "ChatTurnRetrying", new ChatTurnRetryingPayload(chatSessionId, turnId, attempt, maxAttempts));
+
     public Task TurnStartedAsync(Guid chatSessionId, Guid turnId)
         => SendAsync(chatSessionId, "ChatTurnStarted", new ChatTurnStartedPayload(chatSessionId, turnId));
 
