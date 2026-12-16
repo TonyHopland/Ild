@@ -1764,6 +1764,14 @@ export interface ChatTurnProgressPayload {
   delta: string;
 }
 
+/** The agent is waiting to retry a temporary provider fault; attempt `attempt` of `maxAttempts` is next. */
+export interface ChatTurnRetryingPayload {
+  chatSessionId: string;
+  turnId: string;
+  attempt: number;
+  maxAttempts: number;
+}
+
 /**
  * A turn started for the chat. `turnId` identifies one run of the agent: a
  * message interrupts rather than queues, so it is what tells a turn's own

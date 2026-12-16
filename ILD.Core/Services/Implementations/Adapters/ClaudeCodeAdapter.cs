@@ -140,7 +140,7 @@ public sealed class ClaudeCodeAdapter : CliAgentAdapterBase
         }
 
         public override async Task ReadStdoutAsync(StreamReader stdout)
-            => _stdout = await ReadStreamJsonAsync(stdout, ctx.ProgressCallback, ctx.OnSessionId, ctx.Cancel, ctx.OnBackgroundTasks);
+            => _stdout = await ReadStreamJsonAsync(stdout, ctx.ProgressCallback, ctx.OnSessionId, ctx.Cancel, ctx.OnBackgroundTasks, ctx.OnProviderRetry);
 
         public override StreamResult ParseStream() => _stdout!;
 
@@ -324,7 +324,8 @@ public sealed class ClaudeCodeAdapter : CliAgentAdapterBase
         Func<string, Task>? progressCallback,
         Action<string>? onSessionId,
         CancellationToken ct,
-        Func<IReadOnlyList<RunBackgroundTask>, Task>? onBackgroundTasks = null)
+        Func<IReadOnlyList<RunBackgroundTask>, Task>? onBackgroundTasks = null,
+        Func<int, int, Task>? onProviderRetry = null)
     {
         var raw = new StringBuilder();
         var content = new StringBuilder();
@@ -390,6 +391,13 @@ public sealed class ClaudeCodeAdapter : CliAgentAdapterBase
                     && root.TryGetProperty("tasks", out var tasks) && tasks.ValueKind == JsonValueKind.Array)
                 {
                     await onBackgroundTasks(ReadBackgroundTasks(tasks)).ConfigureAwait(false);
+                }
+                else if (systemSubtype == "api_retry" && onProviderRetry is not null
+                    && root.TryGetProperty("attempt", out var attempt) && attempt.TryGetInt32(out var attemptNumber)
+                    && root.TryGetProperty("max_retries", out var maxRetries) && maxRetries.TryGetInt32(out var maxAttempts))
+                {
+                    // { "type": "system", "subtype": "api_retry", "attempt": 3, "max_retries": 10, "retry_delay_ms": 2276, "error_status": 502, "error": "..." }
+                    await onProviderRetry(attemptNumber, maxAttempts).ConfigureAwait(false);
                 }
             }
             else if (string.Equals(eventType, "assistant", StringComparison.OrdinalIgnoreCase)

@@ -29,6 +29,7 @@ import type {
   SchedulerStateChangedPayload,
   ChatMessageAppendedPayload,
   ChatTurnProgressPayload,
+  ChatTurnRetryingPayload,
   ChatTurnStartedPayload,
   ChatTurnCompletedPayload,
   ChatPreparedPayload,
@@ -69,6 +70,7 @@ export interface SignalREventPayloads {
   SchedulerStateChanged: SchedulerStateChangedPayload;
   ChatMessageAppended: ChatMessageAppendedPayload;
   ChatTurnProgress: ChatTurnProgressPayload;
+  ChatTurnRetrying: ChatTurnRetryingPayload;
   ChatTurnStarted: ChatTurnStartedPayload;
   ChatTurnCompleted: ChatTurnCompletedPayload;
   ChatPrepared: ChatPreparedPayload;

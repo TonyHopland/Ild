@@ -11,6 +11,7 @@ import type {
   ChatListedItem,
   ChatMessageAppendedPayload,
   ChatTurnProgressPayload,
+  ChatTurnRetryingPayload,
   ChatTurnStartedPayload,
   ChatTurnCompletedPayload,
   ChatPreparedPayload,
@@ -99,6 +100,7 @@ function ChatConversation({
   covered,
   messages,
   streaming,
+  retry,
   revealGlobalProposalId,
   busy,
   stopping,
@@ -116,6 +118,8 @@ function ChatConversation({
   covered: boolean;
   messages: ChatMessage[];
   streaming: string;
+  /** The agent is waiting to retry a temporary provider fault, until text arrives or the turn ends. */
+  retry: { attempt: number; maxAttempts: number } | null;
   revealGlobalProposalId: string | null;
   busy: boolean;
   stopping: boolean;
@@ -178,7 +182,11 @@ function ChatConversation({
           )}
           {busy && (
             <div className="chat-muted chat-typing" role="status">
-              {streaming ? "Responding" : "Thinking"}
+              {streaming
+                ? "Responding"
+                : retry
+                  ? `Provider error, retrying (${retry.attempt} of ${retry.maxAttempts})`
+                  : "Thinking"}
               <span className="chat-typing-dots" aria-hidden="true" />
             </div>
           )}
@@ -317,6 +325,7 @@ export default function ChatWorkspace({
   const [session, setSession] = useState<ChatSession | null>(null);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [streaming, setStreaming] = useState("");
+  const [retry, setRetry] = useState<{ attempt: number; maxAttempts: number } | null>(null);
   // Which turn wrote what is in the streamed buffer, so a delta from another turn
   // replaces it instead of appending to it.
   const streamingTurnRef = useRef<string | null>(null);
@@ -485,6 +494,7 @@ export default function ChatWorkspace({
   const streamDelta = useCallback((turnId: string, delta: string) => {
     const carryOn = streamingTurnRef.current === turnId;
     streamingTurnRef.current = turnId;
+    setRetry(null);
     setStreaming((prev) => (carryOn ? prev + delta : delta));
   }, []);
 
@@ -492,6 +502,7 @@ export default function ChatWorkspace({
   const clearStream = useCallback(() => {
     streamingTurnRef.current = null;
     setStreaming("");
+    setRetry(null);
   }, []);
 
   // Drops a partial written by any turn other than this one, and keeps one written
@@ -675,6 +686,11 @@ export default function ChatWorkspace({
       if (!isCurrentTurn(msg.payload.turnId)) return;
       streamDelta(msg.payload.turnId, msg.payload.delta);
     };
+    const onRetrying = (msg: { payload: ChatTurnRetryingPayload }) => {
+      if (msg.payload.chatSessionId !== sessionIdRef.current) return;
+      if (!isCurrentTurn(msg.payload.turnId)) return;
+      setRetry({ attempt: msg.payload.attempt, maxAttempts: msg.payload.maxAttempts });
+    };
     const onStarted = (msg: { payload: ChatTurnStartedPayload }) => {
       if (msg.payload.chatSessionId !== sessionIdRef.current) return;
       // The streamed buffer holds whatever arrived while the turn being replaced
@@ -685,6 +701,7 @@ export default function ChatWorkspace({
       // keeps it. Dropped only when the turn really changes, so a start that
       // merely confirms the turn we are already on leaves its text alone.
       clearStreamUnlessFrom(msg.payload.turnId);
+      setRetry(null);
       const outgoing = turnRef.current;
       if (outgoing !== null && outgoing !== PENDING_TURN && outgoing !== msg.payload.turnId) {
         replacedTurnsRef.current.add(outgoing);
@@ -712,6 +729,7 @@ export default function ChatWorkspace({
 
     on("ChatMessageAppended", onAppended);
     on("ChatTurnProgress", onProgress);
+    on("ChatTurnRetrying", onRetrying);
     on("ChatTurnStarted", onStarted);
     on("ChatTurnCompleted", onCompleted);
     on("ChatPrepared", onPrepared);
@@ -719,6 +737,7 @@ export default function ChatWorkspace({
     return () => {
       off("ChatMessageAppended", onAppended);
       off("ChatTurnProgress", onProgress);
+      off("ChatTurnRetrying", onRetrying);
       off("ChatTurnStarted", onStarted);
       off("ChatTurnCompleted", onCompleted);
       off("ChatPrepared", onPrepared);
@@ -1130,6 +1149,7 @@ export default function ChatWorkspace({
       covered={covered}
       messages={messages}
       streaming={streaming}
+      retry={retry}
       revealGlobalProposalId={revealGlobalProposalId}
       busy={busy}
       stopping={stopping}

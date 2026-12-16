@@ -338,4 +338,34 @@ public class AINodeExecutorThrottleParkTests
         // ...and the resumed turn really did continue that session.
         Assert.Equal("sess-live-3", adapter.Calls.Last().SessionId);
     }
+
+    [Fact]
+    public async Task A_provider_that_is_not_signed_in_parks_with_its_message_and_a_resume_hint()
+    {
+        using var db = new TestDb();
+        var message = "Sonnet isn't signed in. Open its terminal under AI Providers to sign in.";
+        var sp = BuildServices(db, new ScriptedAdapter(_ => NodeExecutionResult.Fail(message, failure: FailureKind.Interrupted)));
+
+        var outcomes = await RunAsync(sp, SeedRun(db));
+
+        var parked = Assert.IsType<NodeOutcome.Interrupted>(outcomes.Last());
+        Assert.Contains(message, parked.Reason);
+        Assert.Contains("press Resume", parked.Reason);
+        Assert.DoesNotContain("throttled", parked.Reason);
+    }
+
+    [Fact]
+    public async Task A_login_lost_mid_run_parks_with_a_sign_in_reason_not_a_throttle_one()
+    {
+        using var db = new TestDb();
+        var notice = "API Error: 403 Sonnet isn't signed in. Open its terminal under AI Providers to sign in.";
+        var sp = BuildServices(db, new ScriptedAdapter(_ => NodeExecutionResult.Fail("exit=1 stderr=", notice)));
+
+        var outcomes = await RunAsync(sp, SeedRun(db));
+
+        var parked = Assert.IsType<NodeOutcome.Interrupted>(outcomes.Last());
+        Assert.Contains("signed out", parked.Reason);
+        Assert.Contains("press Resume", parked.Reason);
+        Assert.DoesNotContain("throttled", parked.Reason);
+    }
 }

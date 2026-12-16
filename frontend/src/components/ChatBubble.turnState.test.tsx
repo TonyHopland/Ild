@@ -452,6 +452,29 @@ describe("ChatBubble turn state", () => {
     expect(document.querySelector(".chat-msg-streaming")?.textContent).toBe("a fresh reply");
   });
 
+  test("a provider retry replaces Thinking, and text or the end of the turn takes it away", async () => {
+    await openResumed(chatSession({ activeTurnId: "t1" }));
+    expect(screen.getByRole("status").textContent).toContain("Thinking");
+
+    emit("ChatTurnRetrying", { chatSessionId: "s1", turnId: "t1", attempt: 3, maxAttempts: 10 });
+    expect(screen.getByRole("status").textContent).toContain("Provider error, retrying (3 of 10)");
+    expect(screen.getByRole("status").textContent).not.toContain("Thinking");
+
+    // A retry of a turn that is no longer current says nothing about this one.
+    emit("ChatTurnRetrying", { chatSessionId: "s1", turnId: "old", attempt: 9, maxAttempts: 10 });
+    expect(screen.getByRole("status").textContent).toContain("(3 of 10)");
+
+    emit("ChatTurnProgress", { chatSessionId: "s1", turnId: "t1", delta: "back" });
+    expect(screen.getByRole("status").textContent).toContain("Responding");
+    expect(screen.getByRole("status").textContent).not.toContain("retrying");
+
+    emit("ChatTurnRetrying", { chatSessionId: "s1", turnId: "t1", attempt: 1, maxAttempts: 10 });
+    emit("ChatTurnCompleted", { chatSessionId: "s1", turnId: "t1", interrupted: false });
+    expect(screen.queryByRole("status")).toBeNull();
+    emit("ChatTurnStarted", { chatSessionId: "s1", turnId: "t2" });
+    expect(screen.getByRole("status").textContent).toContain("Thinking");
+  });
+
   test("the interrupted reply arriving late is transcript, not the new turn's text", async () => {
     await openResumed(chatSession({ activeTurnId: "t1" }));
     emit("ChatTurnProgress", { chatSessionId: "s1", turnId: "t1", delta: "half an answer" });

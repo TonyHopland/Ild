@@ -104,6 +104,8 @@ public static class AiFailureClassifier
         // stack trace or a file:line citation carries plenty of them), so it has
         // to arrive framed as an error.
         Rule(@"\b(?:api|http|provider|request|server)?\W{0,3}error\W{0,6}(?:code\W{0,6})?429\b"),
+        // ILD's own message for a login that went while the agent ran (ModelGatewayMiddleware): signing in and resuming fixes it.
+        Rule(ModelGateway.ProviderSignIn.MarkerPattern),
     };
 
     /// <summary>

@@ -19,6 +19,9 @@ public interface IChatNotifier
     /// <summary>A streamed delta of the reply the turn named by <paramref name="turnId"/> is writing.</summary>
     Task TurnProgressAsync(Guid chatSessionId, Guid turnId, string delta);
 
+    /// <summary>The agent is waiting to retry a temporary provider fault: attempt <paramref name="attempt"/> of <paramref name="maxAttempts"/> is next. Cleared by the next progress delta or the end of the turn.</summary>
+    Task TurnRetryingAsync(Guid chatSessionId, Guid turnId, int attempt, int maxAttempts) => Task.CompletedTask;
+
     /// <summary>
     /// A turn started for the session. Announced by whoever starts it, before any
     /// turn it replaces is cancelled, so the bubble never sees a busy chat go quiet
