@@ -19,7 +19,7 @@ import {
 import * as signalRHook from "../../hooks/useSignalR";
 import * as authServices from "../../services/auth";
 import { requestService } from "../../services/requests";
-import { requestOfEdit } from "../../test-support.requests";
+import { makeRequest, requestOfEdit } from "../../test-support.requests";
 import { stageParkedNode, parkedRun } from "../../test-support.parkedNode";
 import { WorkItemHubProvider } from "../../hooks/useWorkItemHub";
 import {
@@ -540,22 +540,30 @@ describe("the run the thread shows", () => {
     },
   );
 
-  test("cards a different run asked for close the thread, after the shown run's own", async () => {
+  test("cards a different run asked for sit where they were asked, by time, not after the shown run's own", async () => {
     const run = makeRun({ id: "run-B", status: LoopRunStatus.Failed });
-    mockServices(run, [], [msg(4, "run-B", "ai", "B's turn", { runNodeId: "exec-B1" })]);
-    const card = (title: string, runId: string, runNodeId: string) =>
+    mockServices(
+      run,
+      [],
+      [
+        msg(4, "run-B", "ai", "B's turn", { runNodeId: "exec-B1" }),
+        msg(5, "run-B", "ai", "B's later turn", { runNodeId: "exec-B2" }),
+      ],
+    );
+    const card = (title: string, runId: string, runNodeId: string, createdAt: string) =>
       makeEditProposal({
         id: `p-${title}`,
         proposed: { title },
         createdByLoopRunId: runId,
         createdByRunNodeId: runNodeId,
-        createdAt: "2026-09-24T10:00:00Z",
+        createdAt,
       });
     vi.spyOn(requestService, "list").mockImplementation(async (filter) =>
       filter.requestedByWorkItemId
-        ? [card("From run A", "run-A", "exec-A1"), card("From run B", "run-B", "exec-B1")].map(
-            requestOfEdit,
-          )
+        ? [
+            card("From run A", "run-A", "exec-A1", "2026-09-24T09:04:30Z"),
+            card("From run B", "run-B", "exec-B1", "2026-09-24T10:00:00Z"),
+          ].map(requestOfEdit)
         : [],
     );
     const panel = await openActionTab(
@@ -571,14 +579,48 @@ describe("the run the thread shows", () => {
 
     const order = [
       within(panel).getByText("B's turn"),
-      within(panel).getByText("From run B"),
-      within(panel).getByRole("button", { name: /PR details/ }),
       within(panel).getByText("From run A"),
+      within(panel).getByText("From run B"),
+      within(panel).getByText("B's later turn"),
+      within(panel).getByRole("button", { name: /PR details/ }),
     ];
     for (let i = 1; i < order.length; i++)
       expect(
         order[i - 1].compareDocumentPosition(order[i]) & Node.DOCUMENT_POSITION_FOLLOWING,
       ).toBeTruthy();
+  });
+
+  test("a Control a run request from a chat sits above the turns that came after it, not at the bottom", async () => {
+    const run = makeRun({ id: "run-B", status: LoopRunStatus.Failed });
+    mockServices(
+      run,
+      [],
+      [msg(4, "run-B", "ai", "Early turn"), msg(6, "run-B", "ai", "Latest turn")],
+    );
+    const control = makeRequest({
+      id: "control-1",
+      kind: "controlRun",
+      payload: { action: "pause" },
+      createdAt: "2026-09-24T09:05:00Z",
+      requester: { ...makeRequest().requester, kind: "chat", id: "s1", runNodeId: null },
+    });
+    vi.spyOn(requestService, "list").mockImplementation(async (filter) =>
+      filter.requestedByWorkItemId ? [control] : [],
+    );
+    const panel = await openActionTab(
+      makeWorkItem({
+        status: WorkItemStatus.HumanFeedback,
+        currentLoopRunId: "run-B",
+        latestLoopRunId: "run-B",
+      }),
+    );
+    await waitFor(() => expect(within(panel).getByText("Pause the run")).toBeTruthy());
+
+    const card = within(panel).getByText("Pause the run");
+    const follows = (a: Element, b: Element) =>
+      a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING;
+    expect(follows(within(panel).getByText("Early turn"), card)).toBeTruthy();
+    expect(follows(card, within(panel).getByText("Latest turn"))).toBeTruthy();
   });
 });
 

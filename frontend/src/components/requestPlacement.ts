@@ -65,40 +65,50 @@ export function placeChatRequests(messages: ChatMessage[], requests: AiRequest[]
 }
 
 export interface ActionPlacement {
+  /** The cards older than every turn: before the thread. */
+  head: AiRequest[];
   /** The cards that follow each conversation turn, by its index. */
   afterTurn: Map<number, AiRequest[]>;
-  /** The cards whose step has no turn yet: they follow the live bubble. */
+  /**
+   * The cards that follow the live bubble: those whose step has no turn yet,
+   * and those that name no step of this run and are newer than every turn.
+   */
   live: AiRequest[];
-  /** The cards that name no step of this run: they close the thread. */
-  end: AiRequest[];
 }
 
 /**
  * Where the requests about a work item, or that its runs asked, go in the Action
  * thread of run `runId`, whose conversation is `messages`. A card follows the
- * last turn of the step of this run that asked. Every other request has no turn
- * here (another run's, a chat's, a grant's), so it closes the thread, where it
- * can still be decided.
+ * last turn of the step of this run that asked. Every other request has no step
+ * here (another run's, a chat's, a grant's), so it goes where it was created:
+ * after the last turn that came before it, and stays above the turns that
+ * arrive later.
  */
 export function placeActionRequests(
   runId: string | null,
   messages: RunConversationMessage[],
   requests: AiRequest[],
 ): ActionPlacement {
+  const head: AiRequest[] = [];
   const afterTurn = new Map<number, AiRequest[]>();
   const live: AiRequest[] = [];
-  const end: AiRequest[] = [];
   for (const request of requests) {
     const { requester } = request;
     const step = requester.runNodeId;
-    if (requester.kind !== "run" || !step || requester.id !== runId) {
-      end.push(request);
+    if (requester.kind === "run" && step && requester.id === runId) {
+      const turn = lastIndexWhere(messages, (m) => m.runNodeId === step);
+      if (turn >= 0) push(afterTurn, turn, request);
+      else live.push(request);
       continue;
     }
-    const turn = lastIndexWhere(messages, (m) => m.runNodeId === step);
-    if (turn >= 0) push(afterTurn, turn, request);
+    const at = lastIndexWhere(
+      messages,
+      (m) => compareCreatedAt(m.timestamp, request.createdAt) <= 0,
+    );
+    if (at < 0 && messages.length > 0) head.push(request);
+    else if (at >= 0 && at < messages.length - 1) push(afterTurn, at, request);
     else live.push(request);
   }
   sortSlots(afterTurn);
-  return { afterTurn, live: live.sort(byCreation), end: end.sort(byCreation) };
+  return { head: head.sort(byCreation), afterTurn, live: live.sort(byCreation) };
 }

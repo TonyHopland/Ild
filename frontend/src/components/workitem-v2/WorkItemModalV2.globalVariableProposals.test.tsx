@@ -210,7 +210,7 @@ function dialog(workItem: WorkItem) {
 const action = () => document.getElementById("wiv2-panel-action") as HTMLElement;
 
 describe("global variable suggestions in the Action tab", () => {
-  test("the item's runs' suggestions sit after the turn that made them, in time order with its edit proposals, and one without a step closes the thread", async () => {
+  test("the item's runs' suggestions sit after the turn that made them, in time order with its edit proposals, and one without a step by its time", async () => {
     mockServices(
       makeRun(),
       [aiTurn(1, "Planned it.", "exec-1"), aiTurn(2, "Coded it.", "exec-2")],
@@ -234,13 +234,13 @@ describe("global variable suggestions in the Action tab", () => {
     await waitFor(() => expect(action().textContent).toContain("Edit proposal title"));
     expect(asked).toContain("wi-1");
     const expected = [
+      "Loose suggestion",
       "Planned it.",
       "Earlier at step one",
       "Edit proposal title",
       "Later at step one",
       "Coded it.",
       "At step two",
-      "Loose suggestion",
     ];
     expect(documentOrder(expected, action())).toEqual(expected);
     expect(action().textContent).toContain("review_rules");

@@ -372,7 +372,7 @@ function RunThread({
     el.scrollIntoView?.({ block: "start" });
   };
 
-  const { afterTurn, live, end } = placeActionRequests(runId, messages, requests);
+  const { head, afterTurn, live } = placeActionRequests(runId, messages, requests);
   // A suggested answer is for the question the run waits at; once it has left, there is nothing to answer.
   const decidable = (request: AiRequest) =>
     request.kind !== "answerRun" ||
@@ -423,6 +423,7 @@ function RunThread({
         );
     }
   };
+  entries.push(...cards(head));
   messages.forEach((m, i) => {
     checkCardsBefore(m.id);
     if (m.role === "system") {
@@ -495,7 +496,6 @@ function RunThread({
             />
           </Bubble>,
         ]),
-    ...cards(end),
   );
 
   return (
