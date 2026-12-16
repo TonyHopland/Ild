@@ -291,16 +291,14 @@ public class OpenCodeAdapterTests
             prompt: "prompt text",
             opencodeModel: "provider/model",
             opencodeConfigJson: "{\"config\":true}",
-            sessionId: "session-123",
-            useWorktreeAsWorkingDirectory: false);
+            sessionId: "session-123");
 
-        Assert.True(string.IsNullOrEmpty(psi.WorkingDirectory));
+        Assert.Equal("/tmp/worktree", psi.WorkingDirectory);
         Assert.Equal("{\"config\":true}", OpenCodeAdapter.BuildRunEnvironment("{\"config\":true}")["OPENCODE_CONFIG_CONTENT"]);
         Assert.Equal(new[]
         {
             "run",
-            "--dir",
-            "/tmp/worktree",
+            "--standalone",
             "--model",
             "provider/model",
             "--format",
@@ -322,9 +320,9 @@ public class OpenCodeAdapterTests
         // export only has it once the run has happened.
         File.WriteAllText(scriptPath,
             "#!/bin/sh\n" +
-            $"printf '%s\\n' \"$@\" > '{worktreeDir}/argv-'\"$1\".txt\n" +
-            "case \"$1\" in\n" +
-            "  run) echo '{\"text\":\"hello\",\"sessionId\":\"managed-session\"}' ;;\n" +
+            $"k=$1; [ \"$1\" = session ] && k=$2; printf '%s\\n' \"$@\" > '{worktreeDir}/argv-'\"$k\".txt\n" +
+            "case \"$k\" in\n" +
+            "  run) echo '{\"text\":\"hello\",\"sessionID\":\"managed-session\"}' ;;\n" +
             $"  export) [ -f '{worktreeDir}/argv-run.txt' ] && printf '%s' '{{\"id\":\"managed-session\",\"messages\":[2]}}' ;;\n" +
             "esac\n");
         MakeExecutable(scriptPath);
@@ -350,50 +348,18 @@ public class OpenCodeAdapterTests
             var run = File.ReadAllLines(Path.Combine(worktreeDir, "argv-run.txt"));
             Assert.Equal(["--variant", "high", "--title", "a b", "--", "do it"], run[^6..]);
             var firstExtra = run.Length - 6;
-            foreach (var ildFlag in new[] { "--dir", "--model", "--format", "--session" })
+            foreach (var ildFlag in new[] { "--standalone", "--model", "--format", "--session" })
                 Assert.InRange(Array.IndexOf(run, ildFlag), 0, firstExtra - 1);
 
             var import = File.ReadAllLines(Path.Combine(worktreeDir, "argv-import.txt"));
-            Assert.Equal("import", import[0]);
-            Assert.Equal(2, import.Length);
-            Assert.Equal(["export", "managed-session"], File.ReadAllLines(Path.Combine(worktreeDir, "argv-export.txt")));
+            Assert.Equal(["session", "import", "--standalone", "--directory", worktreeDir], import[..5]);
+            Assert.Equal(6, import.Length);
+            Assert.Equal(["session", "export", "--standalone", "managed-session"], File.ReadAllLines(Path.Combine(worktreeDir, "argv-export.txt")));
         }
         finally
         {
             Directory.Delete(worktreeDir, true);
         }
-    }
-
-    [Fact]
-    public void BuildRunProcessStartInfo_for_the_retry_without_a_working_directory_keeps_the_extra_arguments_before_the_prompt()
-    {
-        var psi = OpenCodeAdapter.BuildRunProcessStartInfo(
-            binaryPath: "opencode",
-            worktreePath: "/tmp/worktree",
-            prompt: "prompt text",
-            opencodeModel: "provider/model",
-            opencodeConfigJson: "{}",
-            sessionId: "session-123",
-            useWorktreeAsWorkingDirectory: false,
-            extraArgs: ["--variant", "high"]);
-
-        Assert.True(string.IsNullOrEmpty(psi.WorkingDirectory));
-        Assert.Equal(new[]
-        {
-            "run",
-            "--dir",
-            "/tmp/worktree",
-            "--model",
-            "provider/model",
-            "--format",
-            "json",
-            "--session",
-            "session-123",
-            "--variant",
-            "high",
-            "--",
-            "prompt text",
-        }, psi.ArgumentList);
     }
 
     [Fact]
@@ -554,7 +520,7 @@ public class OpenCodeAdapterTests
         };
         File.WriteAllText(scriptPath,
             "#!/bin/sh\n" +
-            $"if [ \"$1\" = session ]; then echo \"$2 $3\" >> '{deleted}'; exit 0; fi\n" +
+            $"if [ \"$1\" = session ]; then echo \"$2 $4\" >> '{deleted}'; exit 0; fi\n" +
             "echo '{\"type\":\"step_start\",\"sessionID\":\"ses_plain\"}'\n" +
             ending);
         MakeExecutable(scriptPath);
@@ -606,7 +572,7 @@ public class OpenCodeAdapterTests
         // held in the progress callback, so it is still unread when the call times out.
         File.WriteAllText(scriptPath,
             "#!/bin/sh\n" +
-            $"if [ \"$1\" = session ]; then echo \"$2 $3\" >> '{deleted}'; exit 0; fi\n" +
+            $"if [ \"$1\" = session ]; then echo \"$2 $4\" >> '{deleted}'; exit 0; fi\n" +
             "echo '{\"type\":\"text\",\"part\":{\"type\":\"text\",\"text\":\"first\"}}'\n" +
             $"read released < '{go}'\n" +
             "echo '{\"type\":\"step_start\",\"sessionID\":\"ses_unread\"}'\n" +
@@ -697,7 +663,7 @@ public class OpenCodeAdapterTests
     }
 
     [Theory]
-    [InlineData("{\"type\":\"text\",\"text\":\"hello\",\"sessionId\":\"streamed\"}", "streamed")]
+    [InlineData("{\"type\":\"text\",\"text\":\"hello\",\"sessionID\":\"streamed\"}", "streamed")]
     [InlineData("{\"type\":\"text\",\"text\":\"hello\"}", "given")]
     public async Task ExecuteAsync_ends_on_the_session_its_stream_names_else_the_given_one_and_passes_the_incoming_one_on(string line, string expected)
     {
@@ -734,8 +700,8 @@ public class OpenCodeAdapterTests
         // Two events carry the session id; the callback must fire only once.
         File.WriteAllText(scriptPath,
             "#!/bin/sh\n" +
-            "echo '{\"type\":\"step_start\",\"sessionId\":\"oc-live\"}'\n" +
-            "echo '{\"type\":\"text\",\"text\":\"hello\",\"sessionId\":\"oc-live\"}'\n");
+            "echo '{\"type\":\"step_start\",\"sessionID\":\"oc-live\"}'\n" +
+            "echo '{\"type\":\"text\",\"text\":\"hello\",\"sessionID\":\"oc-live\"}'\n");
         MakeExecutable(scriptPath);
 
         try
@@ -771,10 +737,11 @@ public class OpenCodeAdapterTests
             "#!/bin/sh\n" +
             "cmd=\"$1\"\n" +
             "shift\n" +
+            "if [ \"$cmd\" = session ]; then cmd=\"$1\"; shift 2; [ \"$1\" = --directory ] && shift 2; fi\n" +
             "case \"$cmd\" in\n" +
             "  run)\n" +
             "    printf 'run %s\\n' \"$*\" >> \"$ILD_TEST_LOG\"\n" +
-            "    echo '{\"text\":\"hello\",\"sessionId\":\"managed-session\"}'\n" +
+            "    echo '{\"text\":\"hello\",\"sessionID\":\"managed-session\"}'\n" +
             "    ;;\n" +
             "  export)\n" +
             "    printf 'export %s\\n' \"$1\" >> \"$ILD_TEST_LOG\"\n" +
@@ -851,10 +818,11 @@ public class OpenCodeAdapterTests
             "#!/bin/sh\n" +
             "cmd=\"$1\"\n" +
             "shift\n" +
+            "if [ \"$cmd\" = session ]; then cmd=\"$1\"; shift 2; [ \"$1\" = --directory ] && shift 2; fi\n" +
             "case \"$cmd\" in\n" +
             "  run)\n" +
             "    printf 'run %s\\n' \"$*\" >> \"$ILD_TEST_LOG\"\n" +
-            "    echo '{\"text\":\"hello\",\"sessionId\":\"large-session\"}'\n" +
+            "    echo '{\"text\":\"hello\",\"sessionID\":\"large-session\"}'\n" +
             "    ;;\n" +
             "  export)\n" +
             "    printf 'export %s\\n' \"$1\" >> \"$ILD_TEST_LOG\"\n" +
@@ -916,10 +884,11 @@ public class OpenCodeAdapterTests
             "#!/bin/sh\n" +
             "cmd=\"$1\"\n" +
             "shift\n" +
+            "if [ \"$cmd\" = session ]; then cmd=\"$1\"; shift 2; [ \"$1\" = --directory ] && shift 2; fi\n" +
             "case \"$cmd\" in\n" +
             "  run)\n" +
             "    printf 'run %s\\n' \"$*\" >> \"$ILD_TEST_LOG\"\n" +
-            "    echo '{\"text\":\"hello\",\"sessionId\":\"managed-session\"}'\n" +
+            "    echo '{\"text\":\"hello\",\"sessionID\":\"managed-session\"}'\n" +
             "    ;;\n" +
             "  export)\n" +
             "    printf 'export %s\\n' \"$1\" >> \"$ILD_TEST_LOG\"\n" +
@@ -975,6 +944,7 @@ public class OpenCodeAdapterTests
             "#!/bin/sh\n" +
             "cmd=\"$1\"\n" +
             "shift\n" +
+            "if [ \"$cmd\" = session ]; then cmd=\"$1\"; shift 2; [ \"$1\" = --directory ] && shift 2; fi\n" +
             "case \"$cmd\" in\n" +
             "  import)\n" +
             "    printf 'import %s\\n' \"$1\" >> \"$ILD_TEST_LOG\"\n" +
@@ -1025,7 +995,7 @@ public class OpenCodeAdapterTests
             var log = File.ReadAllLines(logPath);
             var importedFile = Assert.Single(log, line => line.StartsWith("import ", StringComparison.Ordinal))["import ".Length..];
             Assert.False(File.Exists(importedFile), "the import temp file is deleted afterwards");
-            Assert.Contains(log, line => line.StartsWith("run --dir", StringComparison.Ordinal) && line.Contains("--session resume-session"));
+            Assert.Contains(log, line => line.StartsWith("run --standalone", StringComparison.Ordinal) && line.Contains("--session resume-session"));
             Assert.Contains("export resume-session", log);
 
             Assert.Equal("{\"id\":\"resume-session\",\"messages\":[2]}", Encoding.UTF8.GetString((await harness.SnapshotContentAsync(runId, "resume-session"))!));
@@ -1162,6 +1132,7 @@ public class OpenCodeAdapterTests
             "#!/bin/sh\n" +
             "cmd=\"$1\"\n" +
             "shift\n" +
+            "if [ \"$cmd\" = session ]; then cmd=\"$1\"; shift 2; [ \"$1\" = --directory ] && shift 2; fi\n" +
             "case \"$cmd\" in\n" +
             "  import)\n" +
             "    printf 'import %s\\n' \"$1\" >> \"$ILD_TEST_LOG\"\n" +
@@ -1170,7 +1141,7 @@ public class OpenCodeAdapterTests
             "  run)\n" +
             "    printf 'run %s\\n' \"$*\" >> \"$ILD_TEST_LOG\"\n" +
             "    touch \"$ILD_TEST_READY\"\n" +
-            "    echo '{\"text\":\"fresh start\",\"sessionId\":\"fresh-session\"}'\n" +
+            "    echo '{\"text\":\"fresh start\",\"sessionID\":\"fresh-session\"}'\n" +
             "    ;;\n" +
             "  export)\n" +
             "    printf 'export %s\\n' \"$1\" >> \"$ILD_TEST_LOG\"\n" +
@@ -1205,7 +1176,7 @@ public class OpenCodeAdapterTests
 
             var log = File.ReadAllText(logPath);
             Assert.Contains("import ", log);
-            Assert.Contains("run --dir", log);
+            Assert.Contains("run --standalone", log);
             Assert.DoesNotContain("--session resume-session", log);
             Assert.Contains("export fresh-session", log);
 
@@ -1231,6 +1202,7 @@ public class OpenCodeAdapterTests
             "#!/bin/sh\n" +
             "cmd=\"$1\"\n" +
             "shift\n" +
+            "if [ \"$cmd\" = session ]; then cmd=\"$1\"; shift 2; [ \"$1\" = --directory ] && shift 2; fi\n" +
             "case \"$cmd\" in\n" +
             "  import)\n" +
             "    printf 'import %s\\n' \"$1\" >> \"$ILD_TEST_LOG\"\n" +
@@ -1285,6 +1257,7 @@ public class OpenCodeAdapterTests
             "#!/bin/sh\n" +
             "cmd=\"$1\"\n" +
             "shift\n" +
+            "if [ \"$cmd\" = session ]; then cmd=\"$1\"; shift 2; [ \"$1\" = --directory ] && shift 2; fi\n" +
             "case \"$cmd\" in\n" +
             "  import)\n" +
             "    printf 'import %s\\n' \"$1\" >> \"$ILD_TEST_LOG\"\n" +
@@ -1296,7 +1269,7 @@ public class OpenCodeAdapterTests
             "    ;;\n" +
             "  export)\n" +
             "    printf 'export %s\\n' \"$1\" >> \"$ILD_TEST_LOG\"\n" +
-            "    printf '%s' '{\"id\":\"resume-session\",\"messages\":[{\"role\":\"assistant\",\"parts\":[{\"type\":\"reasoning\",\"text\":\"hidden\"},{\"type\":\"text\",\"text\":\"Recovered from session export.\"}]}]}'\n" +
+            "    printf '%s' '{\"id\":\"resume-session\",\"messages\":[{\"type\":\"assistant\",\"content\":[{\"type\":\"reasoning\",\"text\":\"hidden\"},{\"type\":\"text\",\"text\":\"Recovered from session export.\"}]}]}'\n" +
             "    ;;\n" +
             "esac\n");
         MakeExecutable(scriptPath);
@@ -1338,7 +1311,7 @@ public class OpenCodeAdapterTests
         Directory.CreateDirectory(worktreeDir);
         var journalPath = Path.Combine(worktreeDir, "journal.log");
         var scriptPath = Path.Combine(worktreeDir, "journal.sh");
-        File.WriteAllText(scriptPath, $"#!/bin/sh\necho \"$1\" >> '{journalPath}'\nexit 0\n");
+        File.WriteAllText(scriptPath, $"#!/bin/sh\nk=\"$1\"; [ \"$1\" = session ] && k=\"$2\"; echo \"$k\" >> '{journalPath}'\nexit 0\n");
         MakeExecutable(scriptPath);
 
         try

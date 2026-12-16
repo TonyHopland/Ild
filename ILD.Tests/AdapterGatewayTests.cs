@@ -131,6 +131,18 @@ public class AdapterGatewayTests
         Assert.False(environment.ContainsKey("GH_HOST"));
     }
 
+    [Theory]
+    [InlineData("read")]
+    [InlineData("read,write,execute,ild")]
+    public void OpenCode_never_offers_the_code_mode_execute_tool_since_its_fetch_goes_around_the_webfetch_deny(string tools)
+    {
+        var (_, json) = OpenCodeAdapter.BuildOpenCodeConfig(Provider("opencode", null, "http://models.example.test/v1"), new TestProcessEnvironment(), selectedToolKeys: tools.Split(','));
+
+        var permission = JsonDocument.Parse(json).RootElement.GetProperty("permission");
+        Assert.Equal("deny", permission.GetProperty("execute").GetString());
+        Assert.Equal("deny", permission.GetProperty("webfetch").GetString());
+    }
+
     [Fact]
     public void OpenCode_gets_the_gateway_url_and_a_placeholder_key_in_its_config()
     {

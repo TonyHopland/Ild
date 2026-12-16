@@ -236,9 +236,9 @@ public sealed class ManagedAgentAutoUpdaterTests : IDisposable
     {
         UseCooldown(0);
         _npm.Installed[Pi.BinaryName] = "1.0.0";
-        _npm.Installed[OpenCode.BinaryName] = "1.0.0";
+        _npm.Installed[OpenCode.BinaryName] = "2.0.0";
         Publish(Pi, "2.0.0", ("2.0.0", 5));
-        Publish(OpenCode, "2.0.0", ("2.0.0", 5));
+        Publish(OpenCode, "3.0.0", ("3.0.0", 5));
         _npm.FailingPackages.Add(Pi.NpmPackage!);
 
         await PassAsync();
@@ -407,9 +407,9 @@ public sealed class ManagedAgentAutoUpdaterTests : IDisposable
     {
         UseCooldown(0);
         _npm.Installed[Pi.BinaryName] = "1.0.0";
-        _npm.Installed[OpenCode.BinaryName] = "1.0.0";
+        _npm.Installed[OpenCode.BinaryName] = "2.0.0";
         Publish(Pi, "2.0.0", ("2.0.0", 5));
-        Publish(OpenCode, "2.0.0", ("2.0.0", 5));
+        Publish(OpenCode, "3.0.0", ("3.0.0", 5));
         using var piLease = _usage.Acquire(Pi.Key);
         IDisposable? openCodeLease = null;
         _npm.OnInstall = package => { if (package == OpenCode.NpmPackage) openCodeLease = _usage.Acquire(OpenCode.Key); };

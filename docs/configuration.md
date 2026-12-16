@@ -915,6 +915,7 @@ preview's own `env` overrides them. Run containers and pods are not given these
 variables.
 
 The coding agents (Pi, OpenCode, Claude Code, GitHub Copilot, Codex) are **not** baked into the image.
+OpenCode is installed from the npm package `@opencode/cli` (OpenCode 2); OpenCode 1 is not supported, and an OpenCode 1 install left on `/data` is replaced by it.
 They install on demand onto the persistent `/data` volume, with the image's
 Node and npm, and are updated there without rebuilding the image; a run gets the
 same versions in its container or pod ([Run toolchains](#run-toolchains)). The
@@ -1343,7 +1344,7 @@ Saving is refused, with a message naming the problem, when the value has an
 unbalanced quote, a bare `--`, the model flag (`--model`, `--model=…`, and `-m`
 for OpenCode and Codex — set the model with the **Model** field instead), or any
 other flag ILD already sets for that CLI (for example `--print` or `--resume` for
-Claude Code). Codex also refuses `-C`/`--cd`, which would move it out of the
+Claude Code; `--standalone` for OpenCode). Codex also refuses `-C`/`--cd`, which would move it out of the
 worktree, and `-s`/`--sandbox`, which contradicts how ILD runs it. Its config
 overrides `-c`/`--config` are allowed, e.g. `-c model_reasoning_effort=high`,
 except for the keys ILD sets itself: `mcp_servers`, `sandbox_mode`,

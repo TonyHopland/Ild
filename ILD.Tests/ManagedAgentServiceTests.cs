@@ -370,6 +370,43 @@ public class ManagedAgentServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task An_OpenCode_1_install_counts_as_not_installed_and_is_offered_the_install()
+    {
+        var runner = new FakeRunner { BinaryName = "opencode", InstalledVersion = "1.19.6" };
+        var service = CreateService(runner, new RegistryHandler { Version = "2.5.1" });
+
+        var status = await service.GetStatusAsync(ManagedAgentCatalog.OpenCode, TestContext.Current.CancellationToken);
+
+        Assert.Null(status.InstalledVersion);
+        Assert.Equal("2.5.1", status.LatestVersion);
+        Assert.True(status.UpdateAvailable);
+    }
+
+    [Fact]
+    public async Task EnsureInstalled_replaces_an_OpenCode_1_install_with_the_current_package()
+    {
+        var runner = new FakeRunner { BinaryName = "opencode", InstalledVersion = "1.19.6", VersionAfterInstall = "2.5.1" };
+        var service = CreateService(runner, new RegistryHandler { Version = "2.5.1" });
+
+        var status = await service.EnsureInstalledAsync(ManagedAgentCatalog.OpenCode.Key, TestContext.Current.CancellationToken);
+
+        Assert.Equal("2.5.1", status.InstalledVersion);
+        Assert.Contains(runner.Calls, c => c.Contains("install") && c.Contains("@opencode/cli@latest"));
+    }
+
+    [Fact]
+    public async Task An_OpenCode_2_install_is_kept()
+    {
+        var runner = new FakeRunner { BinaryName = "opencode", InstalledVersion = "2.0.0" };
+        var service = CreateService(runner, new RegistryHandler { Version = "2.0.0" });
+
+        var status = await service.EnsureInstalledAsync(ManagedAgentCatalog.OpenCode.Key, TestContext.Current.CancellationToken);
+
+        Assert.Equal("2.0.0", status.InstalledVersion);
+        Assert.DoesNotContain(runner.Calls, c => c.Contains("install"));
+    }
+
+    [Fact]
     public async Task EnsureInstalled_installs_when_missing()
     {
         // Nothing installed yet → ensure must install it.

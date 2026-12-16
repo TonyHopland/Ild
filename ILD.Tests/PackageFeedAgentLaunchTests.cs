@@ -42,7 +42,7 @@ public sealed class PackageFeedAgentLaunchTests : IDisposable
     private string Log => Path.Combine(_dir, "launches.log");
 
     private const string Record =
-        "printf '%s|%s|%s\\n' \"$1\" \"$NPM_CONFIG_USERCONFIG\" \"$VSS_NUGET_EXTERNAL_FEED_ENDPOINTS\"";
+        "k=$1; [ \"$1\" = session ] && k=$2; printf '%s|%s|%s\\n' \"$k\" \"$NPM_CONFIG_USERCONFIG\" \"$VSS_NUGET_EXTERNAL_FEED_ENDPOINTS\"";
 
     private string WriteCli(string body)
     {
@@ -117,8 +117,9 @@ public sealed class PackageFeedAgentLaunchTests : IDisposable
             $"{Record} >> '{Log}'\n"
             + "cmd=\"$1\"\n"
             + "shift\n"
+            + "if [ \"$cmd\" = session ]; then cmd=\"$1\"; shift; fi\n"
             + "case \"$cmd\" in\n"
-            + "  import) cat \"$1\" > /dev/null ;;\n"
+            + "  import) for last; do :; done; cat \"$last\" > /dev/null ;;\n"
             + $"  run) touch '{ready}'; echo '{{\"text\":\"still here\"}}' ;;\n"
             + $"  export) if [ ! -f '{ready}' ]; then exit 1; fi; printf '%s' '{{\"id\":\"resume-session\",\"messages\":[2]}}' ;;\n"
             + "esac\n");

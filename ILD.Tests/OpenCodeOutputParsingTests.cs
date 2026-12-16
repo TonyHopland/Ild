@@ -16,20 +16,21 @@ public class OpenCodeOutputParsingTests
     private static string Events(params string[] lines) => string.Join("\n", lines);
 
     [Theory]
-    [InlineData("{\"text\":\"hello\",\"sessionId\":\"session-from-output\"}", "session-from-output")]
-    [InlineData("{\"text\":\"hello\",\"session\":{\"id\":\"nested-session\"}}", "nested-session")]
+    [InlineData("{\"text\":\"hello\",\"sessionID\":\"session-from-output\"}", "session-from-output")]
+    [InlineData("{\"text\":\"hello\",\"session\":{\"id\":\"nested-session\"}}", null)]
+    [InlineData("{\"type\":\"text\",\"part\":{\"sessionID\":\"only-nested\"}}", null)]
     [InlineData("{\"type\":\"text\",\"sessionID\":\"ses_x\",\"part\":{\"text\":\"a\"}}", "ses_x")]
     [InlineData("{\"type\":\"step_start\"}", null)]
     [InlineData("not json", null)]
     [InlineData("", null)]
-    public void The_session_id_is_found_at_the_root_or_nested_in_a_session_object(string line, string? expected)
+    public void The_session_id_is_the_sessionID_at_the_root_of_an_event(string line, string? expected)
         => Assert.Equal(expected, OpenCodeAdapter.ExtractSessionIdFromLine(line));
 
     [Fact]
     public void The_last_session_id_seen_in_the_stream_is_the_sessions()
     {
         var (_, sessionId, _, _) = OpenCodeAdapter.ExtractTextAndSessionIdFromJsonEvents(
-            Events("{\"text\":\"a\",\"sessionId\":\"first\"}", "{\"text\":\"b\",\"sessionId\":\"second\"}"));
+            Events("{\"text\":\"a\",\"sessionID\":\"first\"}", "{\"text\":\"b\",\"sessionID\":\"second\"}"));
 
         Assert.Equal("second", sessionId);
     }
@@ -39,6 +40,8 @@ public class OpenCodeOutputParsingTests
     [InlineData("{\"type\":\"text\",\"text\":\"reading file...\"}", "reading file...")]
     [InlineData("{\"type\":\"step_start\"}", "[step_start]")]
     [InlineData("{\"type\":\"step_finish\"}", "[step_finish]")]
+    [InlineData("{\"type\":\"retry\",\"sessionID\":\"ses_x\",\"error\":{\"message\":\"connection refused\"}}", "[retry] connection refused")]
+    [InlineData("{\"type\":\"retry\"}", "[retry]")]
     [InlineData("{\"type\":\"text\",\"text\":\"\"}", "[text]")]
     [InlineData("line one", "line one")]
     [InlineData("   ", null)]
@@ -62,8 +65,8 @@ public class OpenCodeOutputParsingTests
     }
 
     [Fact]
-    public void A_flat_tool_event_without_arguments_shows_the_bare_tool_name()
-        => Assert.Equal("[tool: read]", OpenCodeAdapter.ExtractTextFromJsonLine("{\"type\":\"tool_use\",\"tool\":\"read\"}"));
+    public void A_tool_event_without_arguments_shows_the_bare_tool_name()
+        => Assert.Equal("[tool: read]", OpenCodeAdapter.ExtractTextFromJsonLine("{\"type\":\"tool_use\",\"part\":{\"tool\":\"read\"}}"));
 
     [Fact]
     public void Text_comes_from_the_text_parts_and_boundary_events_add_nothing()
@@ -126,23 +129,62 @@ public class OpenCodeOutputParsingTests
     }
 
     [Fact]
+    public void A_retry_event_is_not_the_runs_error()
+    {
+        var events = OpenCodeAdapter.ExtractTextAndSessionIdFromJsonEvents(Events(
+            "{\"type\":\"retry\",\"sessionID\":\"ses_x\",\"error\":{\"message\":\"connection refused\"}}",
+            TextEvent));
+
+        Assert.Null(events.Error);
+        Assert.Equal("final answer", events.Text);
+    }
+
+    [Fact]
     public void The_latest_assistant_text_of_the_exported_session_stands_in_when_stdout_has_none()
     {
-        var export = "{\"messages\":[{\"role\":\"assistant\",\"parts\":[{\"type\":\"text\",\"text\":\"from the export\"}]}]}";
+        var export = "{\"info\":{},\"messages\":[{\"type\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"question\"}]},{\"type\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"from the export\"}]}]}";
 
         Assert.Equal("from the export", OpenCodeAdapter.ExtractLatestAssistantTextFromSessionJson(export));
+    }
+
+    [Fact]
+    public void An_export_whose_last_message_is_the_users_has_the_assistant_text_before_it()
+    {
+        var export = "{\"messages\":[{\"type\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"earlier answer\"}]},{\"type\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"the next question\"}]}]}";
+
+        Assert.Equal("earlier answer", OpenCodeAdapter.ExtractLatestAssistantTextFromSessionJson(export));
+    }
+
+    [Fact]
+    public void An_export_with_no_assistant_text_has_no_answer()
+    {
+        var export = "{\"messages\":[{\"type\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"question\"}]}]}";
+
+        Assert.Null(OpenCodeAdapter.ExtractLatestAssistantTextFromSessionJson(export));
+    }
+
+    [Fact]
+    public void Tool_calls_in_an_assistant_message_are_not_its_text()
+    {
+        var export = "{\"messages\":[{\"type\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"I wrote it. \"},{\"type\":\"tool\",\"name\":\"edit\",\"input\":{\"text\":\"file body\",\"content\":\"more\"}},{\"type\":\"text\",\"text\":\"Done.\"}]}]}";
+
+        Assert.Equal("I wrote it. Done.", OpenCodeAdapter.ExtractLatestAssistantTextFromSessionJson(export));
     }
 }
 
 public class OpenCodeRunArgumentsTests
 {
     [Fact]
-    public void The_worktree_is_passed_with_dir_and_the_session_only_when_there_is_one()
+    public void The_run_is_standalone_in_the_worktree_and_resumes_a_session_only_when_there_is_one()
     {
+        var psi = OpenCodeAdapter.BuildRunProcessStartInfo("opencode", "/tmp/wt", "my prompt", "p/m", "{}", "test-session-abc");
         var withSession = OpenCodeAdapter.BuildRunProcessStartInfo("opencode", "/tmp/wt", "my prompt", "p/m", "{}", "test-session-abc").ArgumentList;
         var without = OpenCodeAdapter.BuildRunProcessStartInfo("opencode", "/tmp/wt", "my prompt", "p/m", "{}", null).ArgumentList;
 
-        Assert.Equal("/tmp/wt", withSession[withSession.IndexOf("--dir") + 1]);
+        Assert.Equal("/tmp/wt", psi.WorkingDirectory);
+        Assert.DoesNotContain("--dir", withSession);
+        Assert.Equal("--standalone", withSession[1]);
+        Assert.Contains("--standalone", OpenCodeAdapter.ReservedCliFlags);
         Assert.Equal("test-session-abc", withSession[withSession.IndexOf("--session") + 1]);
         Assert.DoesNotContain("--session", without);
     }

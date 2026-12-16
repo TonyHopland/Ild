@@ -60,7 +60,7 @@ public class OpenCodeAdapter : CliAgentAdapterBase
             using var timeout = new CancellationTokenSource(SessionDeleteTimeout);
             var result = await RunOpencodeCommandAsync(
                 ResolveBinaryPath(ctx), ctx.RunContext.WorktreePath, ctx with { Cancel = timeout.Token },
-                ["session", "delete", sessionId]);
+                ["session", "delete", Standalone, sessionId]);
             if (result.ExitCode != 0)
                 _logger.LogWarning("Could not delete opencode session {SessionId}: exit {ExitCode} {Stderr}",
                     sessionId, result.ExitCode, result.Stderr.Trim());
@@ -116,23 +116,17 @@ public class OpenCodeAdapter : CliAgentAdapterBase
                 : null;
         }
 
-        public override Task<AgentLaunch> LaunchAsync() => Task.FromResult(Launch(useWorktreeAsWorkingDirectory: true));
-
-        public override async Task<AgentLaunch?> RetryLaunchAsync(Exception failure)
-            => await adapter.ShouldRetryWithoutWorkingDirectoryAsync(failure, worktreePath, ctx.Cancel)
-                ? Launch(useWorktreeAsWorkingDirectory: false)
-                : null;
+        public override Task<AgentLaunch> LaunchAsync() => Task.FromResult(Launch());
 
         // The config carries the gateway lease, which is first read here: the fork and the restore before the launch hold none.
-        private AgentLaunch Launch(bool useWorktreeAsWorkingDirectory)
+        private AgentLaunch Launch()
         {
             var (model, configJson) = _config ??= BuildOpenCodeConfig(
                 ctx.Provider, adapter.RunFacingEnvironmentFor(ctx), ctx.RunContext, ctx.ToolAllowlist, ctx.ChatSessionId,
                 ctx.AdditionalAllowedDirectories, ctx.NoTools, gateway.Value);
             return new(
                 BuildRunProcessStartInfo(
-                    BinaryPath, worktreePath, ctx.Prompt, model, configJson, ResumeSessionId,
-                    useWorktreeAsWorkingDirectory: useWorktreeAsWorkingDirectory, extraArgs: _extraArgs),
+                    BinaryPath, worktreePath, ctx.Prompt, model, configJson, ResumeSessionId, extraArgs: _extraArgs),
                 BuildRunEnvironment(configJson));
         }
 
@@ -198,7 +192,7 @@ public class OpenCodeAdapter : CliAgentAdapterBase
         if (stored is null || stored.ByteLength == 0)
             return ManagedSessionRestoreResult.Use(sessionId);
 
-        var localSession = await RunOpencodeCommandAsync(binaryPath, worktreePath, ctx, ["export", sessionId]);
+        var localSession = await RunOpencodeCommandAsync(binaryPath, worktreePath, ctx, ["session", "export", Standalone, sessionId]);
         if (localSession.ExitCode == 0 && !string.IsNullOrWhiteSpace(localSession.Stdout))
             return ManagedSessionRestoreResult.Use(sessionId);
 
@@ -220,7 +214,7 @@ public class OpenCodeAdapter : CliAgentAdapterBase
 
         try
         {
-            var importResult = await RunOpencodeCommandAsync(binaryPath, worktreePath, ctx, ["import", importFile], [importFile]);
+            var importResult = await RunOpencodeCommandAsync(binaryPath, worktreePath, ctx, ["session", "import", Standalone, "--directory", worktreePath, importFile], [importFile]);
             if (importResult.ExitCode != 0)
                 return ManagedSessionRestoreResult.StartFresh();
         }
@@ -242,7 +236,7 @@ public class OpenCodeAdapter : CliAgentAdapterBase
         if (ScopeFactory is null)
             return (null, null);
 
-        var exportResult = await RunOpencodeCommandAsync(binaryPath, worktreePath, ctx, ["export", sessionId]);
+        var exportResult = await RunOpencodeCommandAsync(binaryPath, worktreePath, ctx, ["session", "export", Standalone, sessionId]);
         if (exportResult.ExitCode != 0)
             return ($"[opencode-error] failed to export managed session '{sessionId}': {BuildCommandFailure(exportResult)}", null);
         if (string.IsNullOrWhiteSpace(exportResult.Stdout))
@@ -268,33 +262,14 @@ public class OpenCodeAdapter : CliAgentAdapterBase
         IReadOnlyList<string> arguments,
         IReadOnlyList<string>? agentFiles = null)
     {
-        IRunProcess? proc = null;
-        try
-        {
-            var psi = BuildProcessStartInfo(binaryPath, worktreePath);
-            foreach (var argument in arguments)
-                psi.ArgumentList.Add(argument);
+        var psi = BuildProcessStartInfo(binaryPath, worktreePath);
+        foreach (var argument in arguments)
+            psi.ArgumentList.Add(argument);
 
-            // Session export/import must run as the same agent user as the run
-            // itself, or it would look for the session under the wrong home.
-            proc = await StartAgentProcessAsync(psi, ctx, agentFiles: agentFiles, readOnce: true);
-        }
-        catch (Exception ex) when (ex is InvalidOperationException or IOException)
-        {
-            if (await ShouldRetryWithoutWorkingDirectoryAsync(ex, worktreePath, ctx.Cancel))
-            {
-                var retryPsi = BuildProcessStartInfo(binaryPath, worktreePath, useWorktreeAsWorkingDirectory: false);
-                foreach (var argument in arguments)
-                    retryPsi.ArgumentList.Add(argument);
-                proc = await StartAgentProcessAsync(retryPsi, ctx, agentFiles: agentFiles, readOnce: true);
-            }
-            else
-            {
-                throw;
-            }
-        }
-
-        using var process = proc ?? throw new InvalidOperationException("Process.Start returned null");
+        // Session export/import must run as the same agent user as the run
+        // itself, or it would look for the session under the wrong home.
+        using var process = await StartAgentProcessAsync(psi, ctx, agentFiles: agentFiles, readOnce: true)
+            ?? throw new InvalidOperationException("Process.Start returned null");
 
         var stdoutTask = ReadAllFromStreamAsync(process.StandardOutput, ctx.Cancel);
         var stderrTask = ReadAllFromStreamAsync(process.StandardError, ctx.Cancel);
@@ -358,7 +333,10 @@ public class OpenCodeAdapter : CliAgentAdapterBase
     }
 
     /// <summary>The flags <see cref="BuildRunProcessStartInfo"/> sets, which a provider's extra CLI arguments may not repeat.</summary>
-    internal static readonly string[] ReservedCliFlags = ["--dir", "--format", "--session", "-s"];
+    /// <summary>Keeps opencode off its shared background server, which would ignore the per-run config in <c>OPENCODE_CONFIG_CONTENT</c>; passed to <c>run</c> and every <c>session</c> command.</summary>
+    private const string Standalone = "--standalone";
+
+    internal static readonly string[] ReservedCliFlags = ["--standalone", "--format", "--session", "-s"];
 
     /// <summary>
     /// OpenCode connects with a Base URL and API key, offers every workspace tool,
@@ -387,13 +365,11 @@ public class OpenCodeAdapter : CliAgentAdapterBase
         string opencodeModel,
         string opencodeConfigJson,
         string? sessionId,
-        bool useWorktreeAsWorkingDirectory = true,
         IReadOnlyList<string>? extraArgs = null)
     {
-        var psi = BuildProcessStartInfo(binaryPath, worktreePath, useWorktreeAsWorkingDirectory);
+        var psi = BuildProcessStartInfo(binaryPath, worktreePath);
         psi.ArgumentList.Add("run");
-        psi.ArgumentList.Add("--dir");
-        psi.ArgumentList.Add(worktreePath);
+        psi.ArgumentList.Add(Standalone);
         psi.ArgumentList.Add("--model");
         psi.ArgumentList.Add(opencodeModel);
         psi.ArgumentList.Add("--format");
@@ -410,7 +386,7 @@ public class OpenCodeAdapter : CliAgentAdapterBase
         return psi;
     }
 
-    private static ProcessStartInfo BuildProcessStartInfo(string binaryPath, string worktreePath, bool useWorktreeAsWorkingDirectory = true)
+    private static ProcessStartInfo BuildProcessStartInfo(string binaryPath, string worktreePath)
     {
         var psi = new ProcessStartInfo(binaryPath)
         {
@@ -419,26 +395,10 @@ public class OpenCodeAdapter : CliAgentAdapterBase
             RedirectStandardInput = false,
             UseShellExecute = false,
             CreateNoWindow = true,
+            WorkingDirectory = worktreePath,
         };
 
-        if (useWorktreeAsWorkingDirectory)
-            psi.WorkingDirectory = worktreePath;
-
         return psi;
-    }
-
-    private async Task<bool> ShouldRetryWithoutWorkingDirectoryAsync(Exception ex, string worktreePath, CancellationToken ct)
-    {
-        // Without a working directory a command starts on this machine, which on a container or Kubernetes host is not the run.
-        if (RunHost.Kind != RunHostKind.Local)
-            return false;
-
-        if (!await RunHost.DirectoryExistsAsync(worktreePath, ct))
-            return false;
-
-        var message = ex.Message;
-        return message.Contains("working directory", StringComparison.OrdinalIgnoreCase)
-            || message.Contains(worktreePath, StringComparison.Ordinal);
     }
 
     static string ExtractTextFromJsonEvents(string raw)
@@ -496,10 +456,6 @@ public class OpenCodeAdapter : CliAgentAdapterBase
                 {
                     ExtractTextFromElement(doc.RootElement, sb);
                 }
-                // opencode's JSON output may carry the session id at the
-                // root (`{"sessionId": "..."}`) or nested under a `session`
-                // object (`{"session":{"id":"..."}}`). Walk the tree so we
-                // pick it up regardless of the event shape.
                 var found = ExtractSessionIdFromElement(doc.RootElement);
                 if (!string.IsNullOrEmpty(found)) lastSessionId = found;
 
@@ -541,43 +497,14 @@ public class OpenCodeAdapter : CliAgentAdapterBase
         return null;
     }
 
+    /// <summary>The session an event names: <c>sessionID</c> at the root of every event opencode emits.</summary>
     static string? ExtractSessionIdFromElement(JsonElement element)
-    {
-        if (element.ValueKind == JsonValueKind.Object)
-        {
-            foreach (var prop in element.EnumerateObject())
-            {
-                if (string.Equals(prop.Name, "sessionId", StringComparison.OrdinalIgnoreCase)
-                    && prop.Value.ValueKind == JsonValueKind.String)
-                {
-                    var v = prop.Value.GetString();
-                    if (!string.IsNullOrEmpty(v)) return v;
-                }
-                if (string.Equals(prop.Name, "session", StringComparison.OrdinalIgnoreCase)
-                    && prop.Value.ValueKind == JsonValueKind.Object
-                    && prop.Value.TryGetProperty("id", out var sid)
-                    && sid.ValueKind == JsonValueKind.String)
-                {
-                    var v = sid.GetString();
-                    if (!string.IsNullOrEmpty(v)) return v;
-                }
-                if (prop.Value.ValueKind is JsonValueKind.Object or JsonValueKind.Array)
-                {
-                    var nested = ExtractSessionIdFromElement(prop.Value);
-                    if (!string.IsNullOrEmpty(nested)) return nested;
-                }
-            }
-        }
-        else if (element.ValueKind == JsonValueKind.Array)
-        {
-            foreach (var item in element.EnumerateArray())
-            {
-                var nested = ExtractSessionIdFromElement(item);
-                if (!string.IsNullOrEmpty(nested)) return nested;
-            }
-        }
-        return null;
-    }
+        => element.ValueKind == JsonValueKind.Object
+            && element.TryGetProperty("sessionID", out var sid)
+            && sid.ValueKind == JsonValueKind.String
+            && sid.GetString() is { Length: > 0 } id
+            ? id
+            : null;
 
     static void ExtractTextFromElement(JsonElement element, StringBuilder sb)
     {
@@ -615,21 +542,18 @@ public class OpenCodeAdapter : CliAgentAdapterBase
         try
         {
             using var doc = JsonDocument.Parse(sessionJson);
-            if (doc.RootElement.ValueKind != JsonValueKind.Object)
-                return null;
-            if (!doc.RootElement.TryGetProperty("messages", out var messages)
+            if (doc.RootElement.ValueKind != JsonValueKind.Object
+                || !doc.RootElement.TryGetProperty("messages", out var messages)
                 || messages.ValueKind != JsonValueKind.Array)
                 return null;
 
             for (var i = messages.GetArrayLength() - 1; i >= 0; i--)
             {
                 var message = messages[i];
-                var role = GetString(message, "role");
-                if (!string.IsNullOrEmpty(role)
-                    && !string.Equals(role, "assistant", StringComparison.OrdinalIgnoreCase))
+                if (message.ValueKind != JsonValueKind.Object || GetString(message, "type") != "assistant")
                     continue;
 
-                var text = ExtractVisibleTextFromSessionMessage(message);
+                var text = ExtractAssistantText(message);
                 if (!string.IsNullOrWhiteSpace(text))
                     return text;
             }
@@ -641,39 +565,20 @@ public class OpenCodeAdapter : CliAgentAdapterBase
         return null;
     }
 
-    static string? ExtractVisibleTextFromSessionMessage(JsonElement message)
+    /// <summary>The text of an exported assistant message: its <c>text</c> content entries, which leave out tool calls and the rest.</summary>
+    private static string? ExtractAssistantText(JsonElement message)
     {
-        if (message.ValueKind != JsonValueKind.Object)
+        if (!message.TryGetProperty("content", out var content) || content.ValueKind != JsonValueKind.Array)
             return null;
 
-        if (message.TryGetProperty("parts", out var parts) && parts.ValueKind == JsonValueKind.Array)
+        var sb = new StringBuilder();
+        foreach (var entry in content.EnumerateArray())
         {
-            var sb = new StringBuilder();
-            foreach (var part in parts.EnumerateArray())
-            {
-                if (part.ValueKind != JsonValueKind.Object)
-                    continue;
-
-                var partType = GetString(part, "type");
-                if (!string.IsNullOrEmpty(partType)
-                    && !string.Equals(partType, "text", StringComparison.OrdinalIgnoreCase))
-                    continue;
-
-                var text = GetString(part, "text")
-                    ?? GetString(part, "content")
-                    ?? GetString(part, "delta")
-                    ?? GetString(part, "body");
-                if (!string.IsNullOrWhiteSpace(text))
-                    sb.Append(text);
-            }
-
-            if (sb.Length > 0)
-                return sb.ToString().Trim();
+            if (entry.ValueKind == JsonValueKind.Object && GetString(entry, "type") == "text"
+                && GetString(entry, "text") is { Length: > 0 } text)
+                sb.Append(text);
         }
-
-        var fallback = new StringBuilder();
-        ExtractTextFromElement(message, fallback);
-        return fallback.Length > 0 ? fallback.ToString().Trim() : null;
+        return sb.Length > 0 ? sb.ToString().Trim() : null;
     }
 
     internal static (string ModelRef, string ConfigJson) BuildOpenCodeConfig(AiProvider provider, IProcessEnvironment environment, LoopRunContext? runContext = null, IReadOnlyList<string>? selectedToolKeys = null, Guid? chatSessionId = null, IReadOnlyList<string>? additionalAllowedDirectories = null, bool noTools = false, ModelGatewayLease? gateway = null)
@@ -691,7 +596,7 @@ public class OpenCodeAdapter : CliAgentAdapterBase
             apiKey = gateway.Token;
         }
 
-        // opencode runs with `--dir <cwd>`; reads outside that root are gated by
+        // opencode runs in the worktree as its working directory; reads outside that root are gated by
         // the `external_directory` permission. This is opencode's equivalent of
         // claude's `--add-dir` (ADR-0011 parity): when the Chat Context grants an
         // extra worktree path, allow external-directory access so the agent can
@@ -778,6 +683,8 @@ public class OpenCodeAdapter : CliAgentAdapterBase
             ["task"] = "deny",
             ["skill"] = "deny",
             ["question"] = "deny",
+            // Code Mode runs JavaScript with a built-in fetch, which would get around the webfetch deny.
+            ["execute"] = "deny",
             ["webfetch"] = "deny",
             ["websearch"] = "deny",
             ["external_directory"] = grantExternalDirectory ? "allow" : "deny",
@@ -901,6 +808,12 @@ public class OpenCodeAdapter : CliAgentAdapterBase
             if (type == "tool_use")
                 return FormatToolMarker(doc.RootElement);
 
+            // opencode retries an unreachable model for a while before it gives up: progress, not the run's error.
+            if (type == "retry")
+                return doc.RootElement.TryGetProperty("error", out var retryError) && ExtractErrorMessage(retryError) is { Length: > 0 } retryMessage
+                    ? $"[retry] {retryMessage}"
+                    : "[retry]";
+
             var sb = new StringBuilder();
             ExtractTextFromElement(doc.RootElement, sb);
             if (sb.Length > 0) return sb.ToString();
@@ -918,23 +831,18 @@ public class OpenCodeAdapter : CliAgentAdapterBase
 
     /// <summary>
     /// `opencode run --format json` emits a tool call as its SDK part wrapped in
-    /// the event envelope: the tool name sits at <c>part.tool</c> and the call's
-    /// arguments at <c>part.state.input</c>. Older/flatter shapes carrying the
-    /// name and arguments at the root are read the same way.
+    /// arguments at <c>part.state.input</c>.
     /// </summary>
     private static string FormatToolMarker(JsonElement root)
     {
-        var part = root.TryGetProperty("part", out var wrapped) && wrapped.ValueKind == JsonValueKind.Object
-            ? wrapped
-            : root;
+        if (!root.TryGetProperty("part", out var part) || part.ValueKind != JsonValueKind.Object)
+            return ToolMarkerFormatter.Format(null);
 
         JsonElement arguments = default;
         if (part.TryGetProperty("state", out var state)
             && state.ValueKind == JsonValueKind.Object
             && state.TryGetProperty("input", out var stateInput))
             arguments = stateInput;
-        else if (part.TryGetProperty("input", out var directInput))
-            arguments = directInput;
 
         return ToolMarkerFormatter.Format(GetString(part, "tool"), arguments);
     }

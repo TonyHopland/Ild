@@ -15,13 +15,15 @@ namespace ILD.Core.Services.Implementations.Adapters;
 /// otherwise the launch fails until the user installs it from the AI Provider page.
 /// </param>
 /// <param name="Release">Where a downloaded binary comes from, for an agent that is not an npm package.</param>
+/// <param name="MinimumVersion">The oldest version ILD can launch. An install below it (OpenCode 1.x left on <c>/data</c>, say) counts as not installed, so it is replaced instead of launched with arguments it does not know.</param>
 public sealed record ManagedAgent(
     string Key,
     string DisplayName,
     string? NpmPackage,
     string BinaryName,
     string Command,
-    AgentRelease? Release = null);
+    AgentRelease? Release = null,
+    string? MinimumVersion = null);
 
 /// <summary>
 /// Where an agent shipped as a binary is downloaded from: a JSON manifest per platform that names the latest
@@ -45,7 +47,7 @@ public static class ManagedAgentCatalog
         new("pi", "Pi", "@earendil-works/pi-coding-agent", "pi", "pi");
 
     public static readonly ManagedAgent OpenCode =
-        new("opencode", "OpenCode", "opencode-ai", "opencode", "opencode");
+        new("opencode", "OpenCode", "@opencode/cli", "opencode", "opencode", MinimumVersion: "2.0.0");
 
     public static readonly ManagedAgent ClaudeCode =
         new("claude-code", "Claude Code", "@anthropic-ai/claude-code", "claude", "claude");
