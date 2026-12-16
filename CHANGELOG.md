@@ -10,7 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - **The Develop loop collects the problems its steps run into for the retro to judge.**
-- **A Set Variable step can add to a loop variable instead of replacing it, and an agent can do the same with `append_loop_variable`.**
+- **A Set Variable step or an agent can add to a loop variable instead of replacing it.**
 - **Loop variables and answers to a run have no length limit.**
 - **A chat setting, off by default, lets a chat merge and comment on a work item whose own permission says Ask, without a request.**
 - **The Preview tab lets you pick which preview profile to start when a repository defines more than one.**
