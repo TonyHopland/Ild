@@ -99,7 +99,10 @@ export function RunVariables({ variables }: { variables: LoopRunVariable[] }) {
               Updated: {formatTimestamp(variable.updatedAt ?? variable.createdAt)}
             </span>
           </div>
-          <ClippedText text={variable.value} render={(shown) => <MarkdownRenderer content={shown} />} />
+          <ClippedText
+            text={variable.value}
+            render={(shown) => <MarkdownRenderer content={shown} />}
+          />
         </div>
       ))}
     </Collapsible>

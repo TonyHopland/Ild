@@ -16,6 +16,9 @@ namespace ILD.Core.Services.Implementations.Executors;
 /// </summary>
 public sealed class SetVariableNodeExecutor : INodeExecutor
 {
+    public const string AppendMode = "append";
+    public const string ReplaceMode = "replace";
+
     public NodeType NodeType => NodeType.SetVariable;
 
     public async IAsyncEnumerable<NodeOutcome> ExecuteAsync(NodeExecutionContext ctx)
@@ -38,7 +41,7 @@ public sealed class SetVariableNodeExecutor : INodeExecutor
             var value = a.Value ?? string.Empty;
             if (rendering is not null)
                 value = await rendering.RenderAsync(value, ctx.Run.Id, wi, input);
-            assignments.Add(new VariableAssignment(a.Name ?? string.Empty, value));
+            assignments.Add(new VariableAssignment(a.Name ?? string.Empty, value, Append: string.Equals(a.Mode, AppendMode, StringComparison.OrdinalIgnoreCase)));
         }
 
         yield return new NodeOutcome.VariablesAssigned(assignments);

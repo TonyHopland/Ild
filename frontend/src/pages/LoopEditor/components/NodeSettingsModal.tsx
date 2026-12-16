@@ -740,8 +740,9 @@ function AssignmentsEditor({
       <label>Assignments</label>
       <small className="config-help-text">
         Each value is rendered once, against the variables as they were before this node ran, and
-        stored exactly as rendered. No AI, command, or worktree access; the node passes its input on
-        unchanged.
+        stored exactly as rendered. Add as a new line puts it after what the variable holds and
+        creates the variable when it is new. No AI, command, or worktree access; the node passes its
+        input on unchanged.
       </small>
       {assignments.map((assignment, index) => (
         <div key={index} className="assignment-row">
@@ -753,6 +754,16 @@ function AssignmentsEditor({
               onChange={(event) => update(index, { name: event.target.value })}
               placeholder="Variable name"
             />
+            <select
+              aria-label={`Assignment ${index + 1} mode`}
+              value={assignment.mode === "append" ? "append" : "replace"}
+              onChange={(event) =>
+                update(index, { mode: event.target.value === "append" ? "append" : undefined })
+              }
+            >
+              <option value="replace">Replace the value</option>
+              <option value="append">Add as a new line</option>
+            </select>
             <button
               type="button"
               className="assignment-remove"

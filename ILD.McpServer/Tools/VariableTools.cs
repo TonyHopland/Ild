@@ -31,4 +31,11 @@ public sealed class VariableTools
         [Description("Variable name: starts with a letter, then letters/digits/underscores (e.g. handoff, pr_summary).")] string name,
         [Description("Value to store.")] string value)
         => _ild.PutJsonAsync($"api/v1/agent/variables/{Uri.EscapeDataString(name)}", new { value });
+
+    [McpServerTool(Name = "append_loop_variable")]
+    [Description("Add text to a loop variable on the current loop run, on a new line after what it holds; the variable is created when it does not exist. Same name rule as set_loop_variable. Appends made at the same moment (by sub-agents, or an agent and a node) all end up in the value, so use this rather than reading the variable and setting it again to collect notes from several steps. The answer gives the variable's new length in characters, not its value.")]
+    public Task<string> AppendLoopVariable(
+        [Description("Variable name: starts with a letter, then letters/digits/underscores (e.g. problems, notes).")] string name,
+        [Description("The text to add after the current value, on a new line.")] string text)
+        => _ild.PostJsonAsync($"api/v1/agent/variables/{Uri.EscapeDataString(name)}/append", new { text });
 }

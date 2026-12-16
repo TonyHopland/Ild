@@ -202,7 +202,11 @@ function AnswerContent({ request }: { request: AiRequest }) {
         Answer: <strong>{outputLabel(payload.output ?? "")}</strong>
       </p>
       <Rationale text={payload.rationale} />
-      {payload.text ? <ClippedText text={payload.text} render={(shown) => <MarkdownRenderer content={shown} />} /> : <Empty>No comment</Empty>}
+      {payload.text ? (
+        <ClippedText text={payload.text} render={(shown) => <MarkdownRenderer content={shown} />} />
+      ) : (
+        <Empty>No comment</Empty>
+      )}
     </>
   );
 }

@@ -1573,6 +1573,25 @@ public class AgentController : ControllerBase, IAsyncActionFilter
         return Ok(new { name, value = request.Value ?? string.Empty });
     }
 
+    [HttpPost("variables/{name}/append")]
+    public async Task<IActionResult> AppendVariable(string name, [FromBody] AgentAppendVariableRequest request)
+    {
+        if (!ModelState.IsValid)
+            return BadRequest(ModelState);
+
+        if (Caller.RunId is not { } runId)
+            return BadRequest(new { error = "A loop-run id is required. Only an agent launched for a run has one." });
+
+        if (!PromptPlaceholderRegistry.IsValidVariableName(name))
+            return BadRequest(new { error = "Variable name must start with a letter and contain only letters, digits, and underscores." });
+
+        if (!await _sessions.RunExistsAsync(runId))
+            return NotFound(new { error = $"Loop run not found: {runId}" });
+
+        var length = await _runs.AppendVariableAsync(runId, name, request.Text ?? string.Empty);
+        return Ok(new { name, length });
+    }
+
     // -- Control of work (ADR-0037, ADR-0050) --------------------------
     //
     // A chat or a grant drives the work it is handed as far as its actor permissions say, read at every call: it starts a

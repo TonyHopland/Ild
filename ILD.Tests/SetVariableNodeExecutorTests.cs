@@ -69,6 +69,23 @@ public class SetVariableNodeExecutorTests
     }
 
     [Fact]
+    public async Task An_assignment_in_append_mode_asks_the_engine_to_append_and_no_mode_replaces()
+    {
+        var node = Node(new object[]
+        {
+            new { name = "problems", value = "{{Node.Input}}", mode = "append" },
+            new { name = "plain", value = "x" },
+            new { name = "explicit", value = "y", mode = "replace" },
+        });
+
+        var outcomes = await RunAsync(node, "line");
+
+        var assigned = Assert.Single(outcomes.OfType<NodeOutcome.VariablesAssigned>());
+        Assert.Equal(new[] { true, false, false }, assigned.Assignments.Select(a => a.Append));
+        Assert.Equal("line", assigned.Assignments[0].Value);
+    }
+
+    [Fact]
     public async Task Fails_and_assigns_nothing_when_the_work_item_is_gone()
     {
         var outcomes = await RunAsync(Node(new[] { new { name = "ticket", value = "{{WorkItem.Title}}" } }), "in", workItemExists: false);

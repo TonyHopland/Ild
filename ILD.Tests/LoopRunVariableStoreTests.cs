@@ -427,6 +427,105 @@ public class LoopRunVariableStoreTests
         Assert.Equal("z", Assert.Single(await new LoopRunStore(db.Fresh()).GetVariablesAsync(run.Id)).Value);
     }
 
+    private sealed class AppendCommittedAfterFirstVariableRead : DbCommandInterceptor
+    {
+        private int _fired;
+
+        public override async ValueTask<InterceptionResult> DataReaderClosingAsync(
+            DbCommand command, DataReaderClosingEventData eventData, InterceptionResult result)
+        {
+            if (command.CommandText.Contains("\"LoopRunVariables\"", StringComparison.Ordinal)
+                && !command.CommandText.StartsWith("UPDATE", StringComparison.Ordinal)
+                && Interlocked.Exchange(ref _fired, 1) == 0)
+            {
+                await using var competitor = command.Connection!.CreateCommand();
+                competitor.Transaction = command.Transaction;
+                competitor.CommandText = "UPDATE \"LoopRunVariables\" SET \"Value\" = \"Value\" || char(10) || 'from the other'";
+                await competitor.ExecuteNonQueryAsync();
+            }
+            return result;
+        }
+    }
+
+    [Fact]
+    public async Task An_append_creates_the_variable_and_a_later_one_adds_a_line_after_it()
+    {
+        using var db = new TestDb();
+        var run = await SeedRunAsync(db);
+
+        var created = await new LoopRunStore(db.Fresh()).AppendVariableAsync(run.Id, "problems", "first");
+        var added = await new LoopRunStore(db.Fresh()).AppendVariableAsync(run.Id, "PROBLEMS", "second");
+
+        Assert.Equal("first".Length, created);
+        Assert.Equal("first\nsecond".Length, added);
+        var variable = Assert.Single(await new LoopRunStore(db.Fresh()).GetVariablesAsync(run.Id));
+        Assert.Equal(("problems", "first\nsecond"), (variable.Name, variable.Value));
+    }
+
+    [Fact]
+    public async Task An_append_made_while_another_lands_keeps_both()
+    {
+        using var db = new TestDb();
+        var run = await SeedRunAsync(db);
+        await new LoopRunStore(db.Fresh()).SetVariableAsync(run.Id, "problems", "base");
+        var writer = new LoopRunStore(new AppDbContext(new DbContextOptionsBuilder<AppDbContext>()
+            .UseSqlite(db.Context.Database.GetDbConnection())
+            .WithPostgresSemantics()
+            .AddInterceptors(new AppendCommittedAfterFirstVariableRead())
+            .Options));
+
+        var length = await writer.AppendVariableAsync(run.Id, "problems", "mine");
+
+        const string expected = "base\nfrom the other\nmine";
+        Assert.Equal(expected, Assert.Single(await new LoopRunStore(db.Fresh()).GetVariablesAsync(run.Id)).Value);
+        Assert.Equal(expected.Length, length);
+    }
+
+    [Fact]
+    public async Task An_append_stores_only_the_added_text_in_the_history_and_marks_it()
+    {
+        using var db = new TestDb();
+        var run = await SeedRunAsync(db);
+        var big = new string('x', 50_000);
+        await new LoopRunStore(db.Fresh()).SetVariableAsync(run.Id, "problems", big);
+
+        await new LoopRunStore(db.Fresh()).AppendVariableAsync(run.Id, "problems", "one more");
+
+        var writes = await WritesAsync(db, run.WorkItemId);
+        Assert.Equal(new[] { false, true }, writes.Select(w => w.IsAppend));
+        Assert.Equal("one more", writes[1].Value);
+        Assert.Null(writes[1].PreviousValue);
+    }
+
+    [Fact]
+    public async Task A_turn_that_only_appended_reports_what_it_added()
+    {
+        using var db = new TestDb();
+        var run = await SeedRunAsync(db);
+        await new LoopRunStore(db.Fresh()).SetVariableAsync(run.Id, "problems", "earlier");
+        await NextTurnAsync(db, run);
+        await new LoopRunStore(db.Fresh()).AppendVariableAsync(run.Id, "problems", "line a");
+        await new LoopRunStore(db.Fresh()).AppendVariableAsync(run.Id, "problems", "line b");
+
+        var change = Assert.Single(await new LoopRunStore(db.Fresh()).GetTurnVariableChangesForWorkItemAsync(run.WorkItemId));
+
+        Assert.Equal(("line a\nline b", false, true), (change.Value, change.Created, change.Appended));
+    }
+
+    [Fact]
+    public async Task A_turn_that_created_the_variable_by_appending_reports_it_created()
+    {
+        using var db = new TestDb();
+        var run = await SeedRunAsync(db);
+        await NextTurnAsync(db, run);
+        await new LoopRunStore(db.Fresh()).AppendVariableAsync(run.Id, "problems", "line a");
+        await new LoopRunStore(db.Fresh()).AppendVariableAsync(run.Id, "problems", "line b");
+
+        var change = Assert.Single(await new LoopRunStore(db.Fresh()).GetTurnVariableChangesForWorkItemAsync(run.WorkItemId));
+
+        Assert.Equal(("line a\nline b", true, false), (change.Value, change.Created, change.Appended));
+    }
+
     [Fact]
     public async Task A_write_is_attributed_to_the_node_execution_running_when_it_landed()
     {

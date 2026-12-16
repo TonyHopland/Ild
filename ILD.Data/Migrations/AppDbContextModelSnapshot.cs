@@ -1457,6 +1457,9 @@ namespace ILD.Data.Migrations
 
                     NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
 
+                    b.Property<bool>("IsAppend")
+                        .HasColumnType("boolean");
+
                     b.Property<Guid>("LoopRunId")
                         .HasColumnType("uuid");
 

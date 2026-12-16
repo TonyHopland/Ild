@@ -186,7 +186,10 @@ function RunConversationHistory({ runId }: { runId: string }) {
                 {message.role === "human" && !message.text ? (
                   "No comment"
                 ) : (
-                  <ClippedText text={message.text} render={(shown) => <MarkdownRenderer content={shown} />} />
+                  <ClippedText
+                    text={message.text}
+                    render={(shown) => <MarkdownRenderer content={shown} />}
+                  />
                 )}
               </div>
             </div>

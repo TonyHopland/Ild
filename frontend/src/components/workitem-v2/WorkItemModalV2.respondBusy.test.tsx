@@ -337,9 +337,7 @@ describe("an answer waiting to be retried", () => {
       fireEvent.click(screen.getByRole("button", { name: "Approve" }));
       await Promise.resolve();
     });
-    await waitFor(() =>
-      expect(feedback().textContent).toContain("Input is not valid."),
-    );
+    await waitFor(() => expect(feedback().textContent).toContain("Input is not valid."));
 
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "Edit" }));

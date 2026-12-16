@@ -649,6 +649,52 @@ var startResp = await client.PostAsync("/api/v1/agent/workitems/" + Guid.NewGuid
     }
 
     [Fact]
+    public async Task AppendVariable_creates_adds_a_line_and_answers_the_length_not_the_value()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var client = await factory.CreateAuthenticatedClientAsync();
+        var runId = await SeedRunAsync(factory);
+
+        async Task<JsonElement> AppendAsync(string name, string text)
+        {
+            var post = new HttpRequestMessage(HttpMethod.Post, $"/api/v1/agent/variables/{name}/append")
+            {
+                Content = JsonContent.Create(new { text }),
+            };
+            post.ActAsRun(factory.Services, runId);
+            var resp = await client.SendAsync(post, ct);
+            resp.EnsureSuccessStatusCode();
+            return JsonDocument.Parse(await resp.Content.ReadAsStringAsync(ct)).RootElement;
+        }
+
+        var first = await AppendAsync("problems", "one");
+        var second = await AppendAsync("problems", "two");
+
+        Assert.Equal(3, first.GetProperty("length").GetInt32());
+        Assert.Equal(7, second.GetProperty("length").GetInt32());
+        Assert.False(second.TryGetProperty("value", out _));
+        var get = new HttpRequestMessage(HttpMethod.Get, "/api/v1/agent/variables");
+        get.ActAsRun(factory.Services, runId);
+        var list = JsonDocument.Parse(await (await client.SendAsync(get, ct)).Content.ReadAsStringAsync(ct)).RootElement;
+        Assert.Equal("one\ntwo", list[0].GetProperty("value").GetString());
+    }
+
+    [Fact]
+    public async Task AppendVariable_rejects_an_illegal_name()
+    {
+        var client = await factory.CreateAuthenticatedClientAsync();
+        var runId = await SeedRunAsync(factory);
+
+        var post = new HttpRequestMessage(HttpMethod.Post, "/api/v1/agent/variables/bad-name/append")
+        {
+            Content = JsonContent.Create(new { text = "x" }),
+        };
+        post.ActAsRun(factory.Services, runId);
+
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.SendAsync(post, TestContext.Current.CancellationToken)).StatusCode);
+    }
+
+    [Fact]
     public async Task SetVariable_overwrites_an_existing_value()
     {
         var client = await factory.CreateAuthenticatedClientAsync();

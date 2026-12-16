@@ -1721,3 +1721,7 @@
     min-height: 60vh;
   }
 }
+
+.assignment-name select {
+  flex: 0 0 auto;
+}

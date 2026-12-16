@@ -395,6 +395,12 @@ public static class LoopTemplateValidator
             else if (!seen.Add(name))
                 errors.Add($"SetVariable node {node.Id} assignment {i + 1} sets '{name}' again; each variable may be assigned once per node (names ignore case).");
 
+            if (assignment["mode"] is { } mode
+                && !(mode is JsonValue m && m.TryGetValue<string>(out var modeText)
+                    && (string.Equals(modeText, SetVariableNodeExecutor.ReplaceMode, StringComparison.OrdinalIgnoreCase)
+                        || string.Equals(modeText, SetVariableNodeExecutor.AppendMode, StringComparison.OrdinalIgnoreCase))))
+                errors.Add($"SetVariable node {node.Id} assignment {i + 1} mode must be \"{SetVariableNodeExecutor.ReplaceMode}\" or \"{SetVariableNodeExecutor.AppendMode}\".");
+
             switch (assignment["value"])
             {
                 case null:

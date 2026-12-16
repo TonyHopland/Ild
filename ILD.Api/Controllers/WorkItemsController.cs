@@ -921,6 +921,7 @@ public class WorkItemsController : ControllerBase
             value = c.Value,
             change = c.Created ? "created" : "changed",
             changedLater = c.ChangedLater,
+            appended = c.Appended,
         }));
     }
 

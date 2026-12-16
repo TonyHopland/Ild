@@ -16,6 +16,23 @@
       "dependsOnWorkItemId"
     ]
   },
+  "append_loop_variable": {
+    "type": "object",
+    "properties": {
+      "name": {
+        "description": "Variable name: starts with a letter, then letters/digits/underscores (e.g. problems, notes).",
+        "type": "string"
+      },
+      "text": {
+        "description": "The text to add after the current value, on a new line.",
+        "type": "string"
+      }
+    },
+    "required": [
+      "name",
+      "text"
+    ]
+  },
   "change_loop_template": {
     "type": "object",
     "properties": {

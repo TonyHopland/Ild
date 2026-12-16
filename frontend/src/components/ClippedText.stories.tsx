@@ -19,8 +19,6 @@ export const ThreeHundredKilobytes: Story = {
     const pre = canvasElement.querySelector("pre")!;
     await expect(pre.textContent!.length).toBeLessThanOrEqual(4000);
     await userEvent.click(canvas.getByRole("button", { name: /Show all \(/ }));
-    await expect(canvasElement.querySelector("pre")!.textContent!.length).toBe(
-      line.length * 5500,
-    );
+    await expect(canvasElement.querySelector("pre")!.textContent!.length).toBe(line.length * 5500);
   },
 };

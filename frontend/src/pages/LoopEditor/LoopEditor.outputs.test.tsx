@@ -2016,6 +2016,23 @@ describe("Loop Editor — Set Variable node", () => {
     expect(outputsOf(saved, "n-keep")).toEqual(SUCCESS_AND_FAILURE);
   });
 
+  test("an assignment can add its value as a new line, which is saved as its mode and reopens chosen", async () => {
+    const { calls, dialog } = await openNode({ template: templateWith(twoAssignments()) }, "Keep");
+    expect((within(dialog).getByLabelText("Assignment 1 mode") as HTMLSelectElement).value).toBe(
+      "replace",
+    );
+
+    fireEvent.change(within(dialog).getByLabelText("Assignment 2 mode"), {
+      target: { value: "append" },
+    });
+    const saved = await saveLoop(dialog, calls);
+
+    expect(configOf(saved, "n-keep").assignments).toEqual([
+      { name: "handoff", value: "{{Node.Input}}" },
+      { name: "phase", value: "review", mode: "append" },
+    ]);
+  });
+
   test("a save the server refuses for a bad assignment shows its reason", async () => {
     const reason = "SetVariable node n-keep assignment 1 name '' is not a valid loop variable name";
     const { calls, dialog } = await openNode(

@@ -83,6 +83,7 @@ function readAssignments(config: Record<string, unknown>): VariableAssignment[] 
     return raw.map((a) => ({
       name: String((a as VariableAssignment)?.name ?? ""),
       value: String((a as VariableAssignment)?.value ?? ""),
+      ...((a as VariableAssignment)?.mode === "append" ? { mode: "append" as const } : {}),
     }));
   }
   return [{ name: "", value: "" }];
@@ -351,7 +352,9 @@ export function useNodeSettingsDraft(aiProviders: AiProvider[], fixedOutputs: Fi
       config.pattern = undefined;
       config.tag = undefined;
     } else if (type === NodeType.SetVariable) {
-      config.assignments = assignments.map(({ name, value }) => ({ name, value }));
+      config.assignments = assignments.map(({ name, value, mode }) =>
+        mode === "append" ? { name, value, mode } : { name, value },
+      );
     } else if (type === NodeType.Check) {
       config.checks = parseCheckNames(checkNames);
     }

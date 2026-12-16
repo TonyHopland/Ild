@@ -117,7 +117,7 @@ function TurnVariables({ variables }: { variables: TurnVariableChange[] }) {
             <span className="wiv2-turn-vars-icon">{"{x}"}</span>
             {v.name}
             <span className={`wiv2-turn-var-tag wiv2-turn-var-${v.change}`}>
-              {v.change === "created" ? "new" : "changed"}
+              {v.appended ? "added" : v.change === "created" ? "new" : "changed"}
             </span>
             <span className="wiv2-turn-vars-chevron">{open.has(v.name) ? "▾" : "▸"}</span>
           </button>
@@ -129,6 +129,9 @@ function TurnVariables({ variables }: { variables: TurnVariableChange[] }) {
           <div key={v.name} className="wiv2-turn-var">
             <div className="wiv2-turn-var-head">
               {v.name}
+              {v.appended && (
+                <span className="wiv2-turn-var-later">only the text this step added</span>
+              )}
               {v.changedLater && <span className="wiv2-turn-var-later">changed again later</span>}
             </div>
             <ClippedText text={v.value} />
@@ -442,7 +445,11 @@ function RunThread({
           footer={variables.length > 0 && <TurnVariables variables={variables} />}
         >
           <div className="conversation-message-content">
-            {m.role === "human" && !m.text ? "No comment" : <ClippedText text={m.text} render={(shown) => <MarkdownRenderer content={shown} />} />}
+            {m.role === "human" && !m.text ? (
+              "No comment"
+            ) : (
+              <ClippedText text={m.text} render={(shown) => <MarkdownRenderer content={shown} />} />
+            )}
           </div>
         </Bubble>,
       );

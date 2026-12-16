@@ -284,6 +284,20 @@ public class LoopTemplateValidatorTests
     }
 
     [Theory]
+    [InlineData("""[{"name":"phase","value":"x"}]""")]
+    [InlineData("""[{"name":"phase","value":"x","mode":"replace"}]""")]
+    [InlineData("""[{"name":"phase","value":"x","mode":"append"}]""")]
+    public void A_set_variable_node_accepts_replace_and_append_or_no_mode(string assignments)
+    {
+        var node = WithRawConfig(Node("keep", "SetVariable"), "assignments", assignments);
+        var g = new LoopTemplateGraph(Guid.NewGuid(),
+            new() { Node("s", "Start"), node, Node("c", "Cleanup") },
+            new() { Edge("s", "keep"), Edge("keep", "c") });
+
+        Assert.DoesNotContain(LoopTemplateValidator.Validate(g), e => e.Contains("keep"));
+    }
+
+    [Theory]
     [InlineData(null, "at least one assignment")]
     [InlineData("\"phase\"", "at least one assignment")]
     [InlineData("[]", "at least one assignment")]
@@ -296,6 +310,8 @@ public class LoopTemplateValidatorTests
     [InlineData("""[{"name":"Phase","value":"a"},{"name":"phase","value":"b"}]""", "assignment 2")]
     [InlineData("""[{"name":"phase","value":"{{Bogus.Thing}}"}]""", "Bogus.Thing")]
     [InlineData("""[{"name":"ok"},{"name":"phase","value":3}]""", "assignment 2")]
+    [InlineData("""[{"name":"phase","value":"x","mode":"prepend"}]""", "assignment 1")]
+    [InlineData("""[{"name":"phase","value":"x","mode":3}]""", "assignment 1")]
     public void A_set_variable_node_with_invalid_assignments_is_refused(string? assignments, string named)
     {
         var keep = Node("keep", "SetVariable");
