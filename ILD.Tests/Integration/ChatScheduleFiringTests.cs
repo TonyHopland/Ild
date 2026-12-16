@@ -30,9 +30,13 @@ public sealed class ChatScheduleFiringTests
         var repo = await host.SeedRepositoryAsync("example-repo");
         await host.SeedRepositoryAsync("other-repo");
         const string prompt = "Review how the loops performed and file what needs fixing.";
-        var id = await host.CreateAsync(Body(
+        // A schedule cannot be given the chat override of work item permissions, at the top or inside its permissions.
+        var scheduleBody = Body(
             name: "Weekly retro", prompt: prompt, cron: "0 8 * * 1", timeZone: "Europe/Oslo",
-            repositoryScope: "Selected", repositoryIds: [repo]));
+            repositoryScope: "Selected", repositoryIds: [repo]);
+        scheduleBody["overrideWorkItemPermissions"] = true;
+        scheduleBody["permissions"] = new { createWorkItems = "allow", editWorkItems = "allow", manageRuns = "ask", scope = "own", overrideWorkItemPermissions = true };
+        var id = await host.CreateAsync(scheduleBody);
 
         await host.RunDueAsync();
         Assert.Equal(JsonValueKind.Null, (await host.LastFiringAsync(id)).ValueKind);

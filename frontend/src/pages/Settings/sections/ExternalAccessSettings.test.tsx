@@ -97,6 +97,8 @@ describe("Share access with an AI", () => {
       expect((within(group(name)).getByLabelText("Off") as HTMLInputElement).checked).toBe(true);
     expect((within(group("Scope")).getByLabelText("Own") as HTMLInputElement).checked).toBe(true);
     expect(screen.queryByLabelText("Search work items to add")).toBeNull();
+    // A grant never has the override of work item permissions.
+    expect(screen.queryByRole("radiogroup", { name: "Override work item permissions" })).toBeNull();
 
     pick("Manage runs", "Ask");
     fireEvent.click(within(group("Scope")).getByLabelText("All"));

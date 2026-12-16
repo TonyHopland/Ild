@@ -529,6 +529,10 @@ describe("The schedules list in the Chat tab", () => {
 
     fireEvent.click(within(group("Manage runs")).getByLabelText("Allow"));
     fireEvent.click(within(group("Scope")).getByLabelText("Selected"));
+    // A schedule's chats never have the override of work item permissions.
+    expect(
+      within(dialog).queryByRole("radiogroup", { name: "Override work item permissions" }),
+    ).toBeNull();
     expect(within(dialog).getByText(/Each chat starts with an empty list/)).toBeTruthy();
     expect(within(dialog).queryByLabelText("Search work items to add")).toBeNull();
 
