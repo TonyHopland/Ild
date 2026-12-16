@@ -117,6 +117,19 @@ public static class PrCommentMarker
         => item.PostedByIld || IsStamped(item.Body);
 }
 
+/// <summary>How a pull-request write is gated when it is queued, as the actor policy decided it.</summary>
+public enum PrWriteGate
+{
+    /// <summary>The work item's Comment on PR switch decides: held while it is Ask. A run's own write.</summary>
+    BySwitch,
+
+    /// <summary>The actor has to ask first, whatever the switch says.</summary>
+    AskFirst,
+
+    /// <summary>The actor's decision was to act although the item's switch says Ask (a chat's override, ADR-0052): not held when queued, nor when sent.</summary>
+    Cleared,
+}
+
 /// <summary>
 /// Something a round intends to write on the pull request, recorded rather than
 /// done. Agents never post: they queue, and the PR node drains the queue at the
@@ -146,20 +159,9 @@ public static class PrCommentMarker
 /// may wait minutes for the permission to turn to Ask.
 /// <see cref="HeldBy"/> is why it is held (a <see cref="ILD.Data.Entities.RequestPayloads.PrCommentHeldBy"/> value), set together with the hold, so
 /// a request made for it later, after a crash, says what the first would have said. Null on a write held before it existed.
+/// <see cref="ClearedByActor"/> is set on a write queued under a chat's override of the item's Ask (ADR-0052): neither the queue nor the
+/// PR node holds it for the item's Comment on PR switch.
 /// </summary>
-/// <summary>How a pull-request write is gated when it is queued, as the actor policy decided it.</summary>
-public enum PrWriteGate
-{
-    /// <summary>The work item's Comment on PR switch decides: held while it is Ask. A run's own write.</summary>
-    BySwitch,
-
-    /// <summary>The actor has to ask first, whatever the switch says.</summary>
-    AskFirst,
-
-    /// <summary>The actor's decision was to act although the item's switch says Ask (a chat's override, ADR-0052): not held when queued, nor when sent.</summary>
-    Cleared,
-}
-
 public record PrQueuedWrite(
     string Id,
     string Kind,
@@ -195,8 +197,6 @@ public record PrQueuedWrite(
     /// the moment it is queued. No request has this id, so nothing sends it.
     /// </summary>
     public static readonly Guid RequestPending = Guid.Empty;
-
-    // ClearedByActor: queued under a chat's override of the item's Ask (ADR-0052); neither the queue nor the PR node holds it for the switch.
 
     /// <summary>Whether the write waits on a decision (<c>prComments = ask</c>) and not only on the PR node's next visit.</summary>
     public bool IsHeld => RequestId is not null;
