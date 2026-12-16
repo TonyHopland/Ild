@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Loop templates can use `{{WorkItem.IssueUrl}}`, `{{WorkItem.IssueNumber}}` and `{{WorkItem.IssueRef}}` for the work item's linked issue.** They render empty when no issue is linked.
 - **The Develop loop collects the problems its steps run into for the retro to judge.**
 - **A Set Variable step or an agent can add to a loop variable instead of replacing it.**
 - **Loop variables and answers to a run have no length limit.**

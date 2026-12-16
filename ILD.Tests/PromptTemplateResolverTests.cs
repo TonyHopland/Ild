@@ -13,6 +13,43 @@ public class PromptTemplateResolverTests
     private static readonly PromptTemplateResolver Resolver = new(host: LocalRunHost.Shared);
 
     [Fact]
+    public void Render_substitutes_the_linked_issue()
+    {
+        var ctx = new PromptContext(
+            WorkItemIssueUrl: "https://github.com/o/r/issues/12", WorkItemIssueNumber: "12", WorkItemIssueRef: "#12");
+
+        var result = Resolver.Render("{{WorkItem.IssueUrl}}|{{WorkItem.IssueNumber}}|Closes {{WorkItem.IssueRef}}", ctx);
+
+        Assert.Equal("https://github.com/o/r/issues/12|12|Closes #12", result);
+    }
+
+    [Fact]
+    public void Render_leaves_the_issue_placeholders_empty_without_a_linked_issue()
+    {
+        var result = Resolver.Render("[{{WorkItem.IssueUrl}}][{{WorkItem.IssueNumber}}][{{WorkItem.IssueRef}}]", new PromptContext());
+
+        Assert.Equal("[][][]", result);
+    }
+
+    [Fact]
+    public void Render_does_not_scan_an_issue_value_again()
+    {
+        var ctx = new PromptContext(WorkItemTitle: "T", WorkItemIssueRef: "{{WorkItem.Title}}");
+
+        Assert.Equal("{{WorkItem.Title}}", Resolver.Render("{{WorkItem.IssueRef}}", ctx));
+    }
+
+    [Theory]
+    [InlineData("WorkItem.IssueUrl")]
+    [InlineData("WorkItem.IssueNumber")]
+    [InlineData("WorkItem.IssueRef")]
+    public void The_issue_placeholders_are_known_names(string name)
+    {
+        Assert.True(PromptPlaceholderRegistry.IsKnown(name));
+        Assert.True(PromptPlaceholderRegistry.UsesIssue("x {{" + name + "}}"));
+    }
+
+    [Fact]
     public void Render_substitutes_a_loop_variable()
     {
         var ctx = new PromptContext(RunVariables: new Dictionary<string, string>

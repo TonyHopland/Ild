@@ -13,6 +13,7 @@ public sealed class PromptRenderingService : IPromptRenderingService
     private readonly ILoopRunStore _runs;
     private readonly IGlobalVariableStore _globals;
     private readonly IRunChecks? _checks;
+    private readonly IIssueTracker? _issues;
     private readonly ILogger<PromptRenderingService>? _logger;
 
     public PromptRenderingService(
@@ -22,7 +23,8 @@ public sealed class PromptRenderingService : IPromptRenderingService
         ILoopRunStore runs,
         IGlobalVariableStore globals,
         ILogger<PromptRenderingService>? logger = null,
-        IRunChecks? checks = null)
+        IRunChecks? checks = null,
+        IIssueTracker? issues = null)
     {
         _resolver = resolver;
         _eventLog = eventLog;
@@ -31,6 +33,7 @@ public sealed class PromptRenderingService : IPromptRenderingService
         _globals = globals;
         _logger = logger;
         _checks = checks;
+        _issues = issues;
     }
 
     public async Task<string> RenderAsync(
@@ -97,12 +100,26 @@ public sealed class PromptRenderingService : IPromptRenderingService
             }
         }
 
+        // Read from what is stored, never from the provider; a failure renders the placeholders empty and never halts the node.
+        IssuePlaceholders? issue = null;
+        if (_issues is not null && PromptPlaceholderRegistry.UsesIssue(template))
+        {
+            try { issue = await _issues.DescribeAsync(workItem.RepositoryId, workItem.IssueUrl); }
+            catch (Exception ex)
+            {
+                _logger?.LogWarning(ex, "Run {RunId}: the work item's issue link could not be read; WorkItem.Issue placeholders render empty", runId);
+            }
+        }
+
         var workTreeFiles = await _resolver.ReadWorkTreeFilesAsync(template, workItem.WorktreePath);
 
         return _resolver.Render(template, new PromptContext(
             WorkItemId: workItem.Id,
             WorkItemTitle: workItem.Title,
             WorkItemDescription: workItem.Description,
+            WorkItemIssueUrl: issue?.Url,
+            WorkItemIssueNumber: issue?.Number,
+            WorkItemIssueRef: issue?.Ref,
             PreviousNodeOutput: previousNodeOutput,
             EventLogSummary: summary,
             WorktreePath: workItem.WorktreePath,

@@ -13,6 +13,21 @@ const PLACEHOLDERS = [
     label: "WorkItem.Description",
     desc: "Description of the work item",
   },
+  {
+    key: "WorkItem.IssueUrl",
+    label: "WorkItem.IssueUrl",
+    desc: "Web address of the linked issue (empty when none)",
+  },
+  {
+    key: "WorkItem.IssueNumber",
+    label: "WorkItem.IssueNumber",
+    desc: "Number of the linked issue (empty when none)",
+  },
+  {
+    key: "WorkItem.IssueRef",
+    label: "WorkItem.IssueRef",
+    desc: "Mention of the linked issue, e.g. #123 (empty when none)",
+  },
   { key: "EventLog.Summary", label: "EventLog.Summary", desc: "All event log entries" },
   { key: "EventLog.LastN", label: "EventLog.LastN", desc: "Last 10 event log entries" },
   { key: "Node.Input", label: "Node.Input", desc: "Input received by this node" },

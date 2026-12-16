@@ -449,4 +449,50 @@ public class IssueTrackerTests : IDisposable
 
         Assert.Equal("42", Assert.Single(listed.Value!.Issues).Number);
     }
+
+    // ---- the work item's {{WorkItem.Issue*}} placeholders, from what is stored ----
+
+    public static TheoryData<string, string, string, string, string, string, string> Described => new()
+    {
+        { "GitHub", "https://github.com", "https://github.com/o/main-repo.git", "https://github.com/o/main-repo/issues/12", "https://github.com/o/main-repo/issues/12", "12", "#12" },
+        { "GitHub", "https://github.com", "https://github.com/o/main-repo.git", "https://github.com/O/Main-Repo/issues/12", "https://github.com/O/Main-Repo/issues/12", "12", "#12" },
+        { "GitHub", "https://github.com", "https://github.com/o/main-repo.git", "https://github.com/other/tracker/issues/12", "https://github.com/other/tracker/issues/12", "12", "other/tracker#12" },
+        { "Forgejo", "https://forge.test", "https://forge.test/o/main-repo.git", "https://forge.test/o/main-repo/issues/7", "https://forge.test/o/main-repo/issues/7", "7", "#7" },
+        { "Forgejo", "https://forge.test", "https://forge.test/o/main-repo.git", "https://forge.test/o/tracker/issues/7", "https://forge.test/o/tracker/issues/7", "7", "o/tracker#7" },
+        { "AzureDevOps", "https://dev.azure.com", "https://dev.azure.com/contoso/proj/_git/main-repo", "https://dev.azure.com/contoso/proj/_workitems/edit/345", "https://dev.azure.com/contoso/proj/_workitems/edit/345", "345", "#345" },
+        { "AzureDevOps", "https://dev.azure.com", "https://dev.azure.com/contoso/proj/_git/main-repo", "https://dev.azure.com/contoso/other/_workitems/edit/345", "https://dev.azure.com/contoso/other/_workitems/edit/345", "345", "#345" },
+    };
+
+    [Theory]
+    [MemberData(nameof(Described))]
+    public async Task A_stored_link_describes_its_url_number_and_mention_without_calling_the_provider(
+        string type, string providerUrl, string cloneUrl, string stored, string url, string number, string reference)
+    {
+        var handler = new RoutingHttpHandler();
+        var tracker = Tracker(handler, type, providerUrl, cloneUrl);
+
+        var described = await tracker.DescribeAsync(_repositoryId, stored);
+
+        Assert.Equal(new IssuePlaceholders(url, number, reference), described);
+        Assert.Empty(handler.Calls);
+    }
+
+    [Fact]
+    public async Task A_work_item_without_a_link_has_no_description()
+    {
+        var tracker = Tracker(new RoutingHttpHandler(), "GitHub", "https://github.com", "https://github.com/o/main-repo.git");
+
+        Assert.Null(await tracker.DescribeAsync(_repositoryId, null));
+        Assert.Null(await tracker.DescribeAsync(_repositoryId, "  "));
+    }
+
+    [Fact]
+    public async Task A_link_that_no_longer_parses_keeps_only_its_url()
+    {
+        var tracker = Tracker(new RoutingHttpHandler(), "GitHub", "https://github.com", "https://github.com/o/main-repo.git");
+
+        var described = await tracker.DescribeAsync(_repositoryId, "https://dev.azure.com/contoso/proj/_workitems/edit/345");
+
+        Assert.Equal(new IssuePlaceholders("https://dev.azure.com/contoso/proj/_workitems/edit/345", "", ""), described);
+    }
 }
