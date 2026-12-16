@@ -30,12 +30,11 @@ public sealed class ChatScheduleFiringTests
         var repo = await host.SeedRepositoryAsync("example-repo");
         await host.SeedRepositoryAsync("other-repo");
         const string prompt = "Review how the loops performed and file what needs fixing.";
-        // A schedule cannot be given the chat override of work item permissions, at the top or inside its permissions.
+        // A schedule cannot be given the chat override of work item permissions.
         var scheduleBody = Body(
             name: "Weekly retro", prompt: prompt, cron: "0 8 * * 1", timeZone: "Europe/Oslo",
             repositoryScope: "Selected", repositoryIds: [repo]);
         scheduleBody["overrideWorkItemPermissions"] = true;
-        scheduleBody["permissions"] = new { createWorkItems = "allow", editWorkItems = "allow", manageRuns = "ask", scope = "own", overrideWorkItemPermissions = true };
         var id = await host.CreateAsync(scheduleBody);
 
         await host.RunDueAsync();
@@ -81,6 +80,24 @@ public sealed class ChatScheduleFiringTests
         Assert.Contains("- Editing work items: allow\n", turn.Prompt);
         Assert.Contains("- Managing runs (start, answer, merge, comment, preview): ask\n", turn.Prompt);
         Assert.Contains("- Scope: the work items you created;", turn.Prompt);
+    }
+
+    [Fact]
+    public async Task A_schedule_given_the_override_inside_its_permissions_fires_a_chat_that_has_it_off()
+    {
+        await using var host = await StartAsync("2026-07-06T05:59:00Z");
+        await host.SeedProviderAsync("main", isDefault: true);
+        host.Adapter.Behaviour = ScriptedChatAdapter.Mode.Hang;
+        var body = Body(continueSession: false);
+        body["permissions"] = new { createWorkItems = "allow", editWorkItems = "allow", manageRuns = "allow", scope = "own", overrideWorkItemPermissions = true };
+        var id = await host.CreateAsync(body);
+
+        await host.RunNowAsync(id);
+        var turn = await host.Adapter.NextTurnAsync();
+
+        var chat = await host.ChatAsync(turn.ChatSessionId!.Value);
+        Assert.False(chat.GetProperty("overrideWorkItemPermissions").GetBoolean());
+        Assert.Contains("- Managing runs (start, answer, merge, comment, preview): allow\n", turn.Prompt);
     }
 
     [Fact]
