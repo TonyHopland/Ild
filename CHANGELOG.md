@@ -32,6 +32,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Requests from chats, grants and other runs, such as Control a run, sit in the Action thread where they were asked, not at the bottom.**
 - **A timeout reaching the WorkItem server while you approve a request of any kind leaves it pending so you can decide again, instead of marking it stale.**
 - **Rejecting a leftover request to open a pull request no longer answers a different question the run is waiting on.**
 - **Needs you no longer shows an old refusal after a later decision went through, and still lists a run waiting for a person while a merge request for its item is pending.**

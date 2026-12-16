@@ -77,7 +77,7 @@ describe("placeActionRequests", () => {
     const placed = placeActionRequests("run-1", turns, [fromRun("p", "run-1", "exec-1")]);
 
     expect(ids(placed.afterTurn.get(2))).toEqual(["p"]);
-    expect(placed.end).toEqual([]);
+    expect(placed.head).toEqual([]);
   });
 
   test("a request whose step has no turn yet follows the live bubble", () => {
@@ -86,14 +86,46 @@ describe("placeActionRequests", () => {
     expect(ids(placed.live)).toEqual(["p"]);
   });
 
-  test("a request from another run, a chat or a grant, or naming no step, closes the thread", () => {
-    const placed = placeActionRequests("run-1", turns, [
-      fromRun("other-run", "run-2", "exec-1"),
-      fromRun("no-step", "run-1", null),
-      fromChat("chat", 1),
+  const timed = (id: string, createdAt: string, request: AiRequest = fromChat(id, null)) => ({
+    ...request,
+    id,
+    createdAt,
+  });
+
+  test("a request that names no step goes after the last turn older than it, among later turns", () => {
+    const timedTurns = turns.map((t, i) => ({ ...t, timestamp: `2026-10-01T09:0${i}:00Z` }));
+    const between = placeActionRequests("run-1", timedTurns, [
+      timed("chat", "2026-10-01T09:00:30Z"),
+      timed("other-run", "2026-10-01T09:00:30Z", fromRun("x", "run-2", "exec-1")),
+      timed("no-step", "2026-10-01T09:00:30Z", fromRun("x", "run-1", null)),
+    ]);
+    expect(ids(between.afterTurn.get(0)).sort()).toEqual(["chat", "no-step", "other-run"]);
+    expect(between.live).toEqual([]);
+    expect(between.head).toEqual([]);
+  });
+
+  test("a request older than every turn goes in the head", () => {
+    const placed = placeActionRequests("run-1", turns, [timed("old", "2026-10-01T08:00:00Z")]);
+
+    expect(ids(placed.head)).toEqual(["old"]);
+  });
+
+  test("a request newer than every turn, or in a thread with no turns, follows the live bubble", () => {
+    const newer = timed("new", "2026-10-01T10:00:00Z");
+
+    expect(ids(placeActionRequests("run-1", turns, [newer]).live)).toEqual(["new"]);
+    expect(ids(placeActionRequests("run-1", [], [newer]).live)).toEqual(["new"]);
+  });
+
+  test("times that differ only below the millisecond still order correctly", () => {
+    const sub = [
+      { ...turn(1, "exec-1"), timestamp: "2026-10-01T09:00:00.0004001Z" },
+      { ...turn(2, "exec-2"), timestamp: "2026-10-01T09:00:00.0004003Z" },
+    ];
+    const placed = placeActionRequests("run-1", sub, [
+      timed("between", "2026-10-01T09:00:00.0004002Z"),
     ]);
 
-    expect(ids(placed.end).sort()).toEqual(["chat", "no-step", "other-run"]);
-    expect(placed.afterTurn.size).toBe(0);
+    expect(ids(placed.afterTurn.get(0))).toEqual(["between"]);
   });
 });

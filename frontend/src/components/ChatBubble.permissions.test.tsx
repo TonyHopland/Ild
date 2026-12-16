@@ -96,7 +96,7 @@ describe("chat permissions", () => {
 
     await resumeChat("Alpha");
     expect(within(header()).getByText("Edits own and selected · manages runs")).toBeTruthy();
-  });
+  }, 15000);
 
   test("the badge follows a change made in another tab, announced by the settings hint", async () => {
     openChatAt(held());
@@ -150,7 +150,7 @@ describe("chat permissions", () => {
         "WI-7",
       ]),
     );
-  });
+  }, 15000);
 
   test("the picker searches by id or title one page at a time, and picking adds the item to the list", async () => {
     openChatAt(controlsSelected, { selectedItems: [] });

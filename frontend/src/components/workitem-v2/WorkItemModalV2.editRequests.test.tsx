@@ -233,7 +233,7 @@ describe("edit proposals in the detail view", () => {
     expect(within(overview()).queryByRole("button", { name: "Approve" })).toBeNull();
   });
 
-  test("a card follows its step's last turn, sits under the live bubble while its step has none, and goes last without a step", async () => {
+  test("a card follows its step's last turn, sits under the live bubble while its step has none, and a card without a step goes by its time", async () => {
     mockServices(makeRun(), [
       aiTurn(1, "Planning.", "exec-1"),
       aiTurn(2, "Plan written.", "exec-1"),
@@ -264,6 +264,8 @@ describe("edit proposals in the detail view", () => {
     await waitFor(() => expect(action().textContent).toContain("Coded it."));
 
     const expected = [
+      "End first",
+      "End second",
       "Planning.",
       "Plan written.",
       "Step one first",
@@ -275,13 +277,11 @@ describe("edit proposals in the detail view", () => {
       "Live Output",
       "Live card",
       "PR details",
-      "End first",
-      "End second",
     ];
     expect(documentOrder(expected, action())).toEqual(expected);
   });
 
-  test("while the item waits on a human, a card whose step wrote no turn sits above the feedback card and one without a step below it", async () => {
+  test("while the item waits on a human, a card whose step wrote no turn and one without a step, newer than every turn, sit above the feedback card", async () => {
     mockServices(makeRun({ status: LoopRunStatus.WaitingHuman }), [aiTurn(1, "Done.", "exec-1")]);
     serve(
       askedByItem([
@@ -302,7 +302,7 @@ describe("edit proposals in the detail view", () => {
     await waitFor(() => expect(action().textContent).toContain("Loose card"));
     await waitFor(() => expect(action().textContent).toContain("Waiting for you"));
 
-    const expected = ["Done.", "Step card", "Halted one", "Waiting for you", "Loose card"];
+    const expected = ["Done.", "Step card", "Halted one", "Loose card", "Waiting for you"];
     expect(documentOrder(expected, action())).toEqual(expected);
   });
 
