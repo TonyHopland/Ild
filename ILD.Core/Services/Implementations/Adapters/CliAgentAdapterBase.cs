@@ -194,16 +194,7 @@ public abstract class CliAgentAdapterBase : IAgentAdapter
         }
         catch (Exception ex) when (ex is InvalidOperationException or IOException)
         {
-            if (await turn.RetryLaunchAsync(ex) is not { } retry)
-                return NodeExecutionResult.Fail(CannotStart(turn, ex));
-            try
-            {
-                started = await StartAsync(turn, retry, ctx);
-            }
-            catch (Exception retryEx) when (retryEx is InvalidOperationException or IOException)
-            {
-                return NodeExecutionResult.Fail(CannotStart(turn, retryEx));
-            }
+            return NodeExecutionResult.Fail(CannotStart(turn, ex));
         }
 
         using var process = started ?? throw new InvalidOperationException("Process.Start returned null");

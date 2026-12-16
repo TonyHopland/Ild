@@ -178,7 +178,7 @@ public class OpenCodeRunArgumentsTests
     public void The_run_is_standalone_in_the_worktree_and_resumes_a_session_only_when_there_is_one()
     {
         var psi = OpenCodeAdapter.BuildRunProcessStartInfo("opencode", "/tmp/wt", "my prompt", "p/m", "{}", "test-session-abc");
-        var withSession = OpenCodeAdapter.BuildRunProcessStartInfo("opencode", "/tmp/wt", "my prompt", "p/m", "{}", "test-session-abc").ArgumentList;
+        var withSession = psi.ArgumentList;
         var without = OpenCodeAdapter.BuildRunProcessStartInfo("opencode", "/tmp/wt", "my prompt", "p/m", "{}", null).ArgumentList;
 
         Assert.Equal("/tmp/wt", psi.WorkingDirectory);

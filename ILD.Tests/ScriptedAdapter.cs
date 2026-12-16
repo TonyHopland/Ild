@@ -42,7 +42,6 @@ internal sealed class ScriptedAdapter(IServiceScopeFactory scopes, CountingGatew
 
     public bool SupportsNoTools { get; set; } = true;
     public bool SupportsSessionResume { get; set; } = true;
-    public bool OffersRetry { get; set; }
     public BlankOutput BlankOutput { get; set; }
     public bool ProviderErrorIsTheFailure { get; set; }
     public bool RawEventsExplainFailure { get; set; }
@@ -138,9 +137,6 @@ internal sealed class ScriptedAdapter(IServiceScopeFactory scopes, CountingGatew
             LeasesOpened.Add($"launch:{adapter.Gateway.Opened}");
             return Task.FromResult(Launch());
         }
-
-        public override Task<AgentLaunch?> RetryLaunchAsync(Exception failure)
-            => Task.FromResult(adapter.OffersRetry ? Launch("retry") : null);
 
         private AgentLaunch Launch(params string[] arguments)
         {

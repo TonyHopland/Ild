@@ -627,7 +627,7 @@ public class OpenCodeAdapterTests
     {
         // ADR-0011 parity: opencode's equivalent of claude's --add-dir is flipping
         // the external_directory permission so the Chat Context's worktree path
-        // (outside the agent's --dir cwd) becomes reachable.
+        // (outside its working directory, the worktree) becomes reachable.
         var worktreeDir = Path.Combine(Path.GetTempPath(), $"ild-opencode-extdir-{Guid.NewGuid():N}");
         Directory.CreateDirectory(worktreeDir);
         var scriptPath = Path.Combine(worktreeDir, "emit.sh");
@@ -1161,7 +1161,8 @@ public class OpenCodeAdapterTests
             await harness.SeedRunAsync(runId);
             await harness.SeedSnapshotAsync(runId, "OpenCode", "resume-session", "{\"info\":\"truncated");
 
-            var adapter = new OpenCodeAdapter(harness.Services.GetRequiredService<IServiceScopeFactory>());
+            var logger = new ListLogger<OpenCodeAdapter>();
+            var adapter = new OpenCodeAdapter(harness.Services.GetRequiredService<IServiceScopeFactory>(), logger);
             var result = await adapter.ExecuteAsync(BuildContext(
                 binaryPath: scriptPath,
                 prompt: "ignored",
@@ -1173,6 +1174,7 @@ public class OpenCodeAdapterTests
 
             Assert.True(result.Success);
             Assert.Equal("fresh-session", result.SessionId);
+            Assert.Contains(logger.Entries, e => e.Level == Microsoft.Extensions.Logging.LogLevel.Warning && e.Message.Contains("resume-session", StringComparison.Ordinal) && e.Message.Contains("exit 99", StringComparison.Ordinal));
 
             var log = File.ReadAllText(logPath);
             Assert.Contains("import ", log);

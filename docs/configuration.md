@@ -915,7 +915,6 @@ preview's own `env` overrides them. Run containers and pods are not given these
 variables.
 
 The coding agents (Pi, OpenCode, Claude Code, GitHub Copilot, Codex) are **not** baked into the image.
-OpenCode is installed from the npm package `@opencode/cli` (OpenCode 2); OpenCode 1 is not supported, and an OpenCode 1 install left on `/data` is replaced by it.
 They install on demand onto the persistent `/data` volume, with the image's
 Node and npm, and are updated there without rebuilding the image; a run gets the
 same versions in its container or pod ([Run toolchains](#run-toolchains)). The
@@ -926,6 +925,8 @@ upgraded deployment doesn't fail its first AI run on a missing CLI. Installs run
 in the background; the **AI Provider** page shows each agent's current/latest
 version, lets you trigger an install or update manually, and reports failures
 (e.g. the npm registry being unreachable).
+
+OpenCode is installed from the npm package `@opencode/cli` (OpenCode 2); OpenCode 1 is not supported, and an OpenCode 1 install left on `/data` is replaced by it.
 
 The image installs Node `NODE_RUNTIME_VERSION` (26.15.0 by default, `latest`
 for the newest) and then npm `NPM_VERSION` (12.2.3 by default) in place of the

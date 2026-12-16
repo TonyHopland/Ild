@@ -216,7 +216,10 @@ public class OpenCodeAdapter : CliAgentAdapterBase
         {
             var importResult = await RunOpencodeCommandAsync(binaryPath, worktreePath, ctx, ["session", "import", Standalone, "--directory", worktreePath, importFile], [importFile]);
             if (importResult.ExitCode != 0)
+            {
+                _logger.LogWarning("Could not import the stored opencode session {SessionId}, so it starts a new one: exit {ExitCode} {Stderr}", sessionId, importResult.ExitCode, importResult.Stderr.Trim());
                 return ManagedSessionRestoreResult.StartFresh();
+            }
         }
         catch (RunFileDoesNotFitException ex)
         {
@@ -332,10 +335,10 @@ public class OpenCodeAdapter : CliAgentAdapterBase
         }
     }
 
-    /// <summary>The flags <see cref="BuildRunProcessStartInfo"/> sets, which a provider's extra CLI arguments may not repeat.</summary>
     /// <summary>Keeps opencode off its shared background server, which would ignore the per-run config in <c>OPENCODE_CONFIG_CONTENT</c>; passed to <c>run</c> and every <c>session</c> command.</summary>
     private const string Standalone = "--standalone";
 
+    /// <summary>The flags <see cref="BuildRunProcessStartInfo"/> sets, which a provider's extra CLI arguments may not repeat.</summary>
     internal static readonly string[] ReservedCliFlags = ["--standalone", "--format", "--session", "-s"];
 
     /// <summary>
@@ -831,6 +834,7 @@ public class OpenCodeAdapter : CliAgentAdapterBase
 
     /// <summary>
     /// `opencode run --format json` emits a tool call as its SDK part wrapped in
+    /// the event envelope: the tool name sits at <c>part.tool</c> and the call's
     /// arguments at <c>part.state.input</c>.
     /// </summary>
     private static string FormatToolMarker(JsonElement root)
