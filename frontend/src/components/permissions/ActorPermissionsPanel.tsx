@@ -1,10 +1,21 @@
 import { useId } from "react";
-import type { ActorPermissions, ActorScope, ChatListedItem, WorkItem } from "../../types";
+import type {
+  ActorPermissions,
+  ActorPermissionState,
+  ActorScope,
+  ChatListedItem,
+  WorkItem,
+} from "../../types";
 import {
-  ACTOR_FIXED_LINES,
+  ACTOR_CLOSING_LINE,
   ACTOR_PERMISSIONS,
+  ACTOR_SCOPE_LINE,
   ACTOR_SCOPES,
   actorStateLabel,
+  MANAGE_RUNS_ALLOW_OVERRIDDEN,
+  OVERRIDE_MEANS,
+  OVERRIDE_MEANS_NEEDS_ALLOW,
+  OVERRIDE_OPTIONS,
   type ActorPermissionKey,
 } from "../../utils/actorPermissions";
 import "../workitem-v2/PermissionsPanel.css";
@@ -59,19 +70,24 @@ export default function ActorPermissionsPanel({
     if (!busy) onChange(next);
   };
 
-  const row = (permission: {
-    key: ActorPermissionKey;
+  /** One labelled switch with a line saying what the choice means; `danger` marks the option that turns red when chosen. */
+  const choiceRow = (r: {
+    rowKey: string;
     label: string;
-    means: Record<string, string>;
+    means: string;
+    selected: string;
+    options: readonly { value: string; label: string }[];
+    onSelect: (value: string) => void;
+    danger?: string;
+    sub?: boolean;
   }) => {
-    const state = value[permission.key];
-    const labelId = `${id}-${permission.key}-label`;
-    const meansId = `${id}-${permission.key}-means`;
+    const labelId = `${id}-${r.rowKey}-label`;
+    const meansId = `${id}-${r.rowKey}-means`;
     return (
-      <li key={permission.key} className="permissions-row">
+      <li key={r.rowKey} className={`permissions-row${r.sub ? " is-sub" : ""}`}>
         <div className="permissions-row-head">
           <span id={labelId} className="permissions-label">
-            {permission.label}
+            {r.label}
           </span>
           <div
             className="permissions-toggle"
@@ -79,36 +95,80 @@ export default function ActorPermissionsPanel({
             aria-labelledby={labelId}
             aria-describedby={meansId}
           >
-            {STATES.map((option) => (
-              <label
-                key={option}
-                className={`permissions-option${state === option ? " is-selected" : ""}`}
-              >
-                <input
-                  type="radio"
-                  name={`${id}-${permission.key}`}
-                  value={option}
-                  checked={state === option}
-                  disabled={disabled}
-                  aria-disabled={busy || undefined}
-                  onChange={() => change({ ...value, [permission.key]: option })}
-                />
-                {actorStateLabel(option)}
-              </label>
-            ))}
+            {r.options.map((option) => {
+              const chosen = r.selected === option.value;
+              return (
+                <label
+                  key={option.value}
+                  className={`permissions-option${chosen ? " is-selected" : ""}${option.value === r.danger ? " is-danger" : ""}`}
+                >
+                  <input
+                    type="radio"
+                    name={`${id}-${r.rowKey}`}
+                    value={option.value}
+                    checked={chosen}
+                    disabled={disabled}
+                    aria-disabled={busy || undefined}
+                    onChange={() => r.onSelect(option.value)}
+                  />
+                  {option.label}
+                </label>
+              );
+            })}
           </div>
         </div>
         <p id={meansId} className="permissions-means">
-          {permission.means[state]}
+          {r.means}
         </p>
       </li>
     );
   };
 
+  const permissionRow = (permission: {
+    key: ActorPermissionKey;
+    label: string;
+    means: Record<string, string>;
+  }) => {
+    const state = value[permission.key];
+    const overridden =
+      permission.key === "manageRuns" &&
+      state === "allow" &&
+      !!onOverrideChange &&
+      overrideItemPermissions;
+    return choiceRow({
+      rowKey: permission.key,
+      label: permission.label,
+      means: overridden ? MANAGE_RUNS_ALLOW_OVERRIDDEN : permission.means[state],
+      selected: state,
+      options: STATES.map((option) => ({ value: option, label: actorStateLabel(option) })),
+      onSelect: (option) => change({ ...value, [permission.key]: option as ActorPermissionState }),
+    });
+  };
+
+  const overrideRow = () =>
+    choiceRow({
+      rowKey: "override",
+      label: "Override work item permissions",
+      sub: true,
+      means:
+        value.manageRuns !== "allow"
+          ? OVERRIDE_MEANS_NEEDS_ALLOW
+          : overrideItemPermissions
+            ? OVERRIDE_MEANS.on
+            : OVERRIDE_MEANS.off,
+      selected: overrideItemPermissions ? "allow" : "off",
+      options: OVERRIDE_OPTIONS,
+      danger: "allow",
+      onSelect: (option) => !busy && onOverrideChange?.(option === "allow"),
+    });
+
   return (
     <div className="permissions-panel">
       <ul className="permissions-list">
-        {ACTOR_PERMISSIONS.map(row)}
+        {ACTOR_PERMISSIONS.flatMap((permission) => [
+          permissionRow(permission),
+          ...(permission.key === "manageRuns" && onOverrideChange ? [overrideRow()] : []),
+        ])}
         <li className="permissions-row">
           <div className="permissions-row-head">
             <span id={scopeLabelId} className="permissions-label">
@@ -142,35 +202,9 @@ export default function ActorPermissionsPanel({
           <p id={scopeMeansId} className="permissions-means">
             {ACTOR_SCOPES.find((s) => s.value === value.scope)?.means}
           </p>
+          <p className="permissions-means">{ACTOR_SCOPE_LINE}</p>
         </li>
       </ul>
-      {onOverrideChange && (
-        <div className="permissions-row">
-          <label className="permissions-row-head">
-            <span className="permissions-label">Override work item permissions</span>
-            <input
-              type="checkbox"
-              checked={overrideItemPermissions}
-              disabled={disabled}
-              aria-disabled={busy || undefined}
-              aria-describedby={`${id}-override-means`}
-              onChange={(e) => !busy && onOverrideChange(e.target.checked)}
-            />
-          </label>
-          <p id={`${id}-override-means`} className="permissions-means">
-            {overrideItemPermissions
-              ? "On: while Manage runs is Allow, this chat merges the pull request and comments on it and on the issue at once on a work item in its scope, even when the item's own permission says Ask. Merging still needs green CI, no conflict and no requested changes."
-              : "Off: a work item whose own permission says Ask turns the chat's merge or comment into a request you decide. Turning this on lets the chat merge and comment without asking."}
-          </p>
-        </div>
-      )}
-      <div className="permissions-fixed">
-        {ACTOR_FIXED_LINES.map((line) => (
-          <p key={line} className="permissions-means">
-            {line}
-          </p>
-        ))}
-      </div>
       {value.scope === "selected" &&
         (onAddItem && onRemoveItem ? (
           <>
@@ -200,6 +234,7 @@ export default function ActorPermissionsPanel({
         ) : (
           selectedNote && <span className="chat-muted">{selectedNote}</span>
         ))}
+      <p className="permissions-means">{ACTOR_CLOSING_LINE}</p>
     </div>
   );
 }

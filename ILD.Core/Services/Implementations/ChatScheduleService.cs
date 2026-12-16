@@ -435,7 +435,7 @@ public sealed class ChatScheduleService
         try
         {
             // A schedule's chats start with the permissions the schedule holds, which are all off unless it was given some (ADR-0050).
-            chat = await _chat.StartAsync(schedule.UserId, provider.Id, ToolGroups, schedule.Permissions, null, ct);
+            chat = await _chat.StartAsync(schedule.UserId, provider.Id, ToolGroups, schedule.Permissions, null, false, ct);
         }
         catch (InvalidOperationException ex)
         {

@@ -67,6 +67,7 @@ public sealed class ChatScheduleFiringTests
         Assert.Equal(id, listed.GetProperty("scheduleId").GetGuid());
         Assert.Equal("Weekly retro", listed.GetProperty("scheduleName").GetString());
         var chat = await host.ChatAsync(chatId);
+        Assert.False(chat.GetProperty("overrideWorkItemPermissions").GetBoolean());
         Assert.Equal(AllToolGroups.ToHashSet(), chat.GetProperty("tools").EnumerateArray().Select(t => t.GetString()!).ToHashSet());
         var userMessage = chat.GetProperty("messages").EnumerateArray().Single(m => m.GetProperty("role").GetString() == "user");
         Assert.EndsWith(userMessage.GetProperty("content").GetString()!, turn.Prompt);

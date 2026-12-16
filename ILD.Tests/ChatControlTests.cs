@@ -58,10 +58,10 @@ public sealed class ChatControlTests : IDisposable
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
 
-    private async Task<Guid> StartAsync(ActorPermissions? permissions = null, string[]? list = null, string[]? tools = null)
+    private async Task<Guid> StartAsync(ActorPermissions? permissions = null, string[]? list = null, string[]? tools = null, bool overrideItemPermissions = false)
     {
         var provider = await SeedProviderAsync();
-        return (await NewService().StartAsync("alice", provider.Id, tools ?? ["read", "ild"], permissions ?? ActorPermissions.ForNewChat(), list, Ct)).Id;
+        return (await NewService().StartAsync("alice", provider.Id, tools ?? ["read", "ild"], permissions ?? ActorPermissions.ForNewChat(), list, overrideItemPermissions, Ct)).Id;
     }
 
     private static ActorPermissions With(Action<ActorPermissions> change)
@@ -121,7 +121,7 @@ public sealed class ChatControlTests : IDisposable
         var svc = NewService();
 
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            svc.StartAsync("alice", provider.Id, null, With(p => p.Scope = ActorScope.Selected), ["WI-404"], Ct));
+            svc.StartAsync("alice", provider.Id, null, With(p => p.Scope = ActorScope.Selected), ["WI-404"], false, Ct));
         Assert.Empty(_db.Context.ChatSessions);
     }
 
@@ -541,8 +541,27 @@ public sealed class ChatControlTests : IDisposable
 
         using var ctx = _db.Fresh();
         var changes = ctx.ChatSettingChanges.Where(c => c.ChatSessionId == id).AsEnumerable().OrderBy(c => c.At).ToList();
-        Assert.Equal([("Override work item permissions", "off", "on"), ("Override work item permissions", "on", "off")],
+        Assert.Equal([("Override work item permissions", "Off", "Allow"), ("Override work item permissions", "Allow", "Off")],
             changes.Select(c => (c.Setting, c.OldValue, c.NewValue)));
+    }
+
+    [Fact]
+    public async Task A_chat_started_with_the_override_has_it_on_before_its_first_message()
+    {
+        var id = await StartAsync(overrideItemPermissions: true);
+
+        Assert.True((await NewService().GetPermissionsAsync("alice", id, Ct))!.OverrideWorkItemPermissions);
+        using var ctx = _db.Fresh();
+        Assert.Empty(ctx.ChatSettingChanges.Where(c => c.ChatSessionId == id));
+        Assert.Empty(ctx.ChatMessages.Where(m => m.ChatSessionId == id));
+    }
+
+    [Fact]
+    public async Task A_chat_started_without_the_override_has_it_off()
+    {
+        var id = await StartAsync();
+
+        Assert.False((await NewService().GetPermissionsAsync("alice", id, Ct))!.OverrideWorkItemPermissions);
     }
 
     [Fact]

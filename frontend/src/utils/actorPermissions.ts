@@ -42,11 +42,29 @@ export const ACTOR_PERMISSIONS: readonly ActorPermissionInfo[] = [
   },
 ];
 
-/** Said under the panel: what no switch changes (ADR-0051). */
-export const ACTOR_FIXED_LINES: readonly string[] = [
-  "Outside its scope it can only ask.",
-  "Changing variables and loop templates always asks you.",
+/** Said under Scope: what no choice changes (ADR-0051). */
+export const ACTOR_SCOPE_LINE = "Outside its scope it can only ask.";
+
+/** Said last in the panel: what no choice changes (ADR-0051). */
+export const ACTOR_CLOSING_LINE = "Changing variables and loop templates always asks you.";
+
+/** The override of work item permissions (ADR-0052) is Off or Allow, never Ask; the stored setting stays true/false. */
+export const OVERRIDE_OPTIONS: readonly { value: string; label: string }[] = [
+  { value: "off", label: "Off" },
+  { value: "allow", label: "Allow" },
 ];
+
+export const OVERRIDE_MEANS = {
+  off: "A work item that says Ask makes a merge or comment a request you decide.",
+  on: "Merges and comments at once, even where a work item says Ask. Merging still needs green CI, no conflict and no requested changes.",
+};
+
+/** Said at the override while Manage runs is not Allow: the choice is kept, it just does nothing. */
+export const OVERRIDE_MEANS_NEEDS_ALLOW = "No effect unless Manage runs is Allow.";
+
+/** What Manage runs on Allow means while the override is on. */
+export const MANAGE_RUNS_ALLOW_OVERRIDDEN =
+  "Manages runs; merges and comments at once, even where a work item says Ask. Starting a run spends AI provider money.";
 
 export const ACTOR_SCOPES: { value: ActorScope; label: string; means: string }[] = [
   { value: "own", label: "Own", means: "Reaches only the work items it created." },

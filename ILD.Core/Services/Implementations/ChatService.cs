@@ -225,7 +225,7 @@ public sealed class ChatService : IChatService
         {
             await _db.ChatSessions.Where(c => c.Id == sessionId)
                 .ExecuteUpdateAsync(s => s.SetProperty(c => c.OverrideWorkItemPermissions, newOverride), ct);
-            changes.Add(Change("Override work item permissions", session.OverrideWorkItemPermissions ? "on" : "off", newOverride ? "on" : "off"));
+            changes.Add(Change("Override work item permissions", session.OverrideWorkItemPermissions ? "Allow" : "Off", newOverride ? "Allow" : "Off"));
         }
         if (newTools is not null)
         {
@@ -320,11 +320,11 @@ public sealed class ChatService : IChatService
         => _db.ChatSessions.AsNoTracking().Where(c => c.Id == sessionId).Select(c => (string?)c.UserId).FirstOrDefaultAsync(ct);
 
     public Task<ChatSessionView> StartAsync(string userId, Guid aiProviderId, IReadOnlyList<string>? tools, CancellationToken ct = default)
-        => StartAsync(userId, aiProviderId, tools, ActorPermissions.ForNewChat(), null, ct);
+        => StartAsync(userId, aiProviderId, tools, ActorPermissions.ForNewChat(), null, false, ct);
 
     public async Task<ChatSessionView> StartAsync(
         string userId, Guid aiProviderId, IReadOnlyList<string>? tools,
-        ActorPermissions permissions, IReadOnlyList<string>? selectedWorkItemIds, CancellationToken ct = default)
+        ActorPermissions permissions, IReadOnlyList<string>? selectedWorkItemIds, bool overrideWorkItemPermissions, CancellationToken ct = default)
     {
         var selectedIds = await ActorSelectedLists.ValidIdsAsync(_workItems, selectedWorkItemIds);
 
@@ -347,6 +347,7 @@ public sealed class ChatService : IChatService
             ProviderType = provider.Type,
             ToolAllowlistCsv = string.Join(',', normalizedTools),
             Permissions = permissions.Copy(),
+            OverrideWorkItemPermissions = overrideWorkItemPermissions,
             ScratchPath = scratchPath,
         };
         _db.ChatSessions.Add(session);

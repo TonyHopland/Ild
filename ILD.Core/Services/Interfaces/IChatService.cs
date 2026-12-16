@@ -68,11 +68,11 @@ public interface IChatService
     Task<ChatSessionView> StartAsync(string userId, Guid aiProviderId, IReadOnlyList<string>? tools, CancellationToken ct = default);
 
     /// <summary>
-    /// As above, with <paramref name="permissions"/> and <paramref name="selectedWorkItemIds"/> on the
-    /// selected list.
+    /// As above, with <paramref name="permissions"/>, <paramref name="selectedWorkItemIds"/> on the
+    /// selected list and the operator-set <paramref name="overrideWorkItemPermissions"/> (ADR-0052), stored with the chat so it holds from the first message.
     /// Throws <see cref="InvalidOperationException"/> for a work item that does not exist.
     /// </summary>
-    Task<ChatSessionView> StartAsync(string userId, Guid aiProviderId, IReadOnlyList<string>? tools, ActorPermissions permissions, IReadOnlyList<string>? selectedWorkItemIds, CancellationToken ct = default);
+    Task<ChatSessionView> StartAsync(string userId, Guid aiProviderId, IReadOnlyList<string>? tools, ActorPermissions permissions, IReadOnlyList<string>? selectedWorkItemIds, bool overrideWorkItemPermissions, CancellationToken ct = default);
 
     /// <summary>
     /// Change one of the user's chat's settings mid-chat; a null part is left alone. The permissions, the scope and the selected list

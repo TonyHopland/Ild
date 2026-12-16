@@ -6,7 +6,8 @@ import { workItemService } from "../../services/auth";
 import type { ActorPermissions, ChatListedItem, WorkItem } from "../../types";
 import { WorkItemStatus } from "../../types";
 import {
-  ACTOR_FIXED_LINES,
+  ACTOR_CLOSING_LINE,
+  ACTOR_SCOPE_LINE,
   CHAT_PERMISSIONS,
   GRANT_PERMISSIONS,
 } from "../../utils/actorPermissions";
@@ -81,15 +82,18 @@ export const SelectedWithoutList: Story = {
   render: (args) => <ActorPermissionsPanel {...args} />,
 };
 
-/** A chat's override of work item permissions, off by default with its warning, and on. */
+/** A chat's override of work item permissions: an Off / Allow switch under Manage runs, Off by default. */
 export const OverrideOff: Story = {
-  args: { onOverrideChange: fn() },
+  args: { value: { ...CHAT_PERMISSIONS, manageRuns: "allow" }, onOverrideChange: fn() },
   play: async ({ canvasElement, args }) => {
     const canvas = within(canvasElement);
-    const toggle = canvas.getByRole("checkbox", { name: "Override work item permissions" });
-    await expect((toggle as HTMLInputElement).checked).toBe(false);
-    await expect(canvas.getByText(/lets the chat merge and comment without asking/)).toBeTruthy();
-    await userEvent.click(toggle);
+    const group = canvas.getByRole("radiogroup", { name: "Override work item permissions" });
+    await expect(within(group).getAllByRole("radio")).toHaveLength(2);
+    await expect((within(group).getByLabelText("Off") as HTMLInputElement).checked).toBe(true);
+    await expect(
+      canvasElement.querySelector(".permissions-option.is-danger.is-selected"),
+    ).toBeNull();
+    await userEvent.click(within(group).getByLabelText("Allow"));
     await expect(args.onOverrideChange).toHaveBeenCalledWith(true);
     const panel = canvasElement.querySelector(".permissions-panel")!;
     await expect(panel.scrollWidth).toBeLessThanOrEqual(panel.clientWidth);
@@ -104,9 +108,48 @@ export const OverrideOn: Story = {
   },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    const toggle = canvas.getByRole("checkbox", { name: "Override work item permissions" });
-    await expect((toggle as HTMLInputElement).checked).toBe(true);
-    await expect(canvas.getByText(/even when the item's own permission says Ask/)).toBeTruthy();
+    const group = canvas.getByRole("radiogroup", { name: "Override work item permissions" });
+    await expect((within(group).getByLabelText("Allow") as HTMLInputElement).checked).toBe(true);
+    const red = canvasElement.querySelector(".permissions-option.is-danger.is-selected")!;
+    await expect(red.textContent).toBe("Allow");
+    await expect(canvas.getByText(/Manages runs; merges and comments at once/)).toBeTruthy();
+  },
+};
+
+/** On while Manage runs is Ask: still red and kept, with a few words saying it does nothing yet. */
+export const OverrideOnWhileManageRunsAsks: Story = {
+  args: { overrideItemPermissions: true, onOverrideChange: fn() },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(
+      canvasElement.querySelector(".permissions-option.is-danger.is-selected"),
+    ).not.toBeNull();
+    await expect(canvas.getByText("No effect unless Manage runs is Allow.")).toBeTruthy();
+  },
+};
+
+/** A phone: no sideways scrolling, and each option of the switch is easy to press. */
+export const OverridePhoneWidth: Story = {
+  args: {
+    value: { ...CHAT_PERMISSIONS, manageRuns: "allow", scope: "selected" },
+    items: selectedItems,
+    overrideItemPermissions: true,
+    onOverrideChange: fn(),
+  },
+  decorators: [(Story) => <div style={{ width: 340 }}>{Story()}</div>],
+  play: async ({ canvasElement }) => {
+    const panel = canvasElement.querySelector(".permissions-panel")!;
+    await expect(panel.scrollWidth).toBeLessThanOrEqual(panel.clientWidth);
+    await expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(
+      document.documentElement.clientWidth,
+    );
+    const group = within(canvasElement).getByRole("radiogroup", {
+      name: "Override work item permissions",
+    });
+    for (const option of Array.from(group.querySelectorAll("label"))) {
+      await expect(option.getBoundingClientRect().height).toBeGreaterThanOrEqual(24);
+      await expect(option.getBoundingClientRect().width).toBeGreaterThanOrEqual(24);
+    }
   },
 };
 
@@ -117,7 +160,7 @@ export const Narrow: Story = {
   decorators: [(Story) => <div style={{ width: 260 }}>{Story()}</div>],
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    for (const line of ACTOR_FIXED_LINES) {
+    for (const line of [ACTOR_SCOPE_LINE, ACTOR_CLOSING_LINE]) {
       const text = canvas.getByText(line);
       await expect(text.scrollWidth).toBeLessThanOrEqual(text.clientWidth);
     }
