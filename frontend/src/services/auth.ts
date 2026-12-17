@@ -376,6 +376,11 @@ export const workItemService = {
     return api.post<void>(`/workitems/${id}/link-pr`, { prUrl });
   },
 
+  // An empty address unlinks. A refusal comes back as the server's error message.
+  linkIssue: async (id: string, issueUrl: string): Promise<void> => {
+    return api.post<void>(`/workitems/${id}/link-issue`, { issueUrl });
+  },
+
   // Every answer names the run it answers, the one the dialog is showing: the
   // server refuses an answer for any run but the one waiting on it.
   humanFeedbackInput: async (id: string, runId: string, input: string): Promise<void> => {

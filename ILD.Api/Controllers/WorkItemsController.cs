@@ -937,6 +937,21 @@ public class WorkItemsController : ControllerBase
         return ok ? Ok() : NotFound();
     }
 
+    [HttpPost("{id}/link-issue")]
+    public async Task<IActionResult> LinkIssue(string id, [FromBody] LinkIssueRequest request)
+    {
+        if (SignedInUser is not { } user)
+            return Unauthorized();
+        try
+        {
+            return await _workItemManager.LinkIssueAsync(user, id, request.IssueUrl?.Trim() ?? string.Empty) ? Ok() : NotFound();
+        }
+        catch (IssueLinkRefusedException ex)
+        {
+            return BadRequest(new { error = ex.Message });
+        }
+    }
+
     [HttpPost("{id}/human-feedback/input")]
     public async Task<IActionResult> HumanFeedbackInput(string id, [FromBody] HumanFeedbackInputRequest request)
     {

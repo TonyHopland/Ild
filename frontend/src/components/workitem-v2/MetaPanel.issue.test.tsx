@@ -1,5 +1,5 @@
-import { afterEach, describe, expect, test } from "vite-plus/test";
-import { render, screen, cleanup } from "@testing-library/react";
+import { afterEach, describe, expect, test, vi } from "vite-plus/test";
+import { render, screen, cleanup, fireEvent, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { MetaPanel } from "./panels";
 import { WorkItemStatus, type WorkItem } from "../../types";
@@ -42,7 +42,7 @@ const detail = {
 } as unknown as Parameters<typeof MetaPanel>[0]["detail"];
 
 describe("MetaPanel linked issue", () => {
-  test("a linked issue is an external link, and an unlinked item has no Issue row", () => {
+  test("a linked issue is an external link, and an unlinked item says so", () => {
     const { rerender } = render(
       <MemoryRouter>
         <MetaPanel
@@ -61,6 +61,48 @@ describe("MetaPanel linked issue", () => {
         <MetaPanel workItem={item()} detail={detail} />
       </MemoryRouter>,
     );
-    expect(screen.queryByText("Issue")).toBeNull();
+    expect(screen.getByText("No issue linked")).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Link issue/ })).toBeTruthy();
+  });
+
+  function withHandler(handleLinkIssue: (url: string) => Promise<void>, issueUrl?: string) {
+    const d = { ...detail, handleLinkIssue } as unknown as typeof detail;
+    render(
+      <MemoryRouter>
+        <MetaPanel workItem={item({ issueUrl })} detail={d} />
+      </MemoryRouter>,
+    );
+  }
+
+  test("submitting the form links the trimmed address", async () => {
+    const link = vi.fn().mockResolvedValue(undefined);
+    withHandler(link);
+    fireEvent.click(screen.getByRole("button", { name: /Link issue/ }));
+    fireEvent.change(screen.getByLabelText("Issue URL"), {
+      target: { value: "  https://github.example.test/o/r/issues/9 " },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Link" }));
+    await waitFor(() =>
+      expect(link).toHaveBeenCalledWith("https://github.example.test/o/r/issues/9"),
+    );
+    await waitFor(() => expect(screen.queryByLabelText("Issue URL")).toBeNull());
+  });
+
+  test("a refusal is shown and the form stays open", async () => {
+    withHandler(vi.fn().mockRejectedValue({ message: "Wrong provider" }));
+    fireEvent.click(screen.getByRole("button", { name: /Link issue/ }));
+    fireEvent.change(screen.getByLabelText("Issue URL"), {
+      target: { value: "https://other.example.test/i/1" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Link" }));
+    expect((await screen.findByRole("alert")).textContent).toBe("Wrong provider");
+    expect(screen.getByLabelText("Issue URL")).toBeTruthy();
+  });
+
+  test("Unlink links an empty address", async () => {
+    const link = vi.fn().mockResolvedValue(undefined);
+    withHandler(link, "https://github.example.test/o/r/issues/7");
+    fireEvent.click(screen.getByRole("button", { name: "Unlink" }));
+    await waitFor(() => expect(link).toHaveBeenCalledWith(""));
   });
 });
