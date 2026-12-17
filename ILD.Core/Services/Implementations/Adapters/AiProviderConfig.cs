@@ -28,6 +28,9 @@ public sealed record AiProviderConfig
     /// </summary>
     public string? CustomMcpServersJson { get; init; }
 
+    /// <summary>Raw JSON of the opencode-only "Custom OpenCode config (JSON)" field; the adapter parses it fail-open.</summary>
+    public string? OpencodeConfigJson { get; init; }
+
     public string? ExtraArgs { get; init; }
 
     /// <summary>Parse a provider config blob. Returns an empty config when the JSON is null, blank, or malformed.</summary>
@@ -55,6 +58,7 @@ public sealed record AiProviderConfig
         ApiKey = Blank(ApiKey),
         Api = Blank(Api),
         CustomMcpServersJson = Blank(CustomMcpServersJson),
+        OpencodeConfigJson = Blank(OpencodeConfigJson),
         ExtraArgs = Blank(ExtraArgs),
     };
 

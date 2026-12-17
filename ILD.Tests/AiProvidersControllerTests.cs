@@ -275,6 +275,8 @@ public class AiProvidersControllerTests : IDisposable
     [InlineData("EXTRAARGS", "extraArgs", "--effort low")]
     [InlineData("CustomMcpServersJson", "customMcpServersJson", "")]
     [InlineData("CUSTOMMCPSERVERSJSON", "customMcpServersJson", "{}")]
+    [InlineData("OpencodeConfigJson", "opencodeConfigJson", "")]
+    [InlineData("OPENCODECONFIGJSON", "opencodeConfigJson", "{\"instructions\":[]}")]
     public async Task A_managed_field_replaces_the_key_whatever_its_casing_in_the_stored_config(
         string storedKey, string key, string sent)
     {
@@ -297,6 +299,7 @@ public class AiProvidersControllerTests : IDisposable
             Model = string.Empty,
             ExtraArgs = key == "extraArgs" ? sent : null,
             CustomMcpServersJson = key == "customMcpServersJson" ? sent : null,
+            OpencodeConfigJson = key == "opencodeConfigJson" ? sent : null,
         }));
 
         var stored = System.Text.Json.Nodes.JsonNode.Parse(

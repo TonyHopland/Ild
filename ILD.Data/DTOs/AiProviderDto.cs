@@ -50,6 +50,9 @@ public class AiProviderDto
     /// </summary>
     public string? ExtraArgs { get; set; }
 
+    /// <summary>The UI-managed "Custom OpenCode config (JSON)" value, folded into <see cref="Config"/> like <see cref="ExtraArgs"/>.</summary>
+    public string? OpencodeConfigJson { get; set; }
+
     /// <summary>The provider's tags. Null on update leaves them unchanged.</summary>
     public List<string>? Tags { get; set; }
 

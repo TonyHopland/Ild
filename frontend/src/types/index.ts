@@ -1319,6 +1319,8 @@ export interface AiProvider {
    * round-tripped like {@link customMcpServersJson}.
    */
   extraArgs?: string | null;
+  /** The "Custom OpenCode config (JSON)" value (opencode providers), round-tripped like {@link extraArgs}. */
+  opencodeConfigJson?: string | null;
   /** Labels AI nodes name to run on this provider; each is held by at most one provider. */
   tags?: string[];
   supportedTools?: AiToolDefinition[];

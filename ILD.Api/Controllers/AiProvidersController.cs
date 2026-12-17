@@ -64,8 +64,10 @@ public class AiProvidersController : ControllerBase
 
     private static string? ApplyManagedConfigFields(string? configJson, AiProviderDto request)
         => ApplyConfigField(
-            ApplyConfigField(configJson, "customMcpServersJson", request.CustomMcpServersJson),
-            "extraArgs", request.ExtraArgs);
+            ApplyConfigField(
+                ApplyConfigField(configJson, "customMcpServersJson", request.CustomMcpServersJson),
+                "extraArgs", request.ExtraArgs),
+            "opencodeConfigJson", request.OpencodeConfigJson);
 
     /// <summary>
     /// Fold one UI-managed value into a provider's config blob under
@@ -201,6 +203,7 @@ public class AiProvidersController : ControllerBase
             // the blob.
             customMcpServersJson = AiProviderConfig.Parse(p.Config).CustomMcpServersJson,
             extraArgs = AiProviderConfig.Parse(p.Config).ExtraArgs,
+            opencodeConfigJson = AiProviderConfig.Parse(p.Config).OpencodeConfigJson,
             tags = p.Tags.Select(t => t.Name).Order(StringComparer.OrdinalIgnoreCase).ToList(),
             // What the type declares about tools, so the loop editor and the chat
             // titles card read the same answer as the backend.

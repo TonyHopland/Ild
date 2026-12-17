@@ -24,12 +24,22 @@ public class AdapterConfigSchemaTests
         Assert.False(string.IsNullOrWhiteSpace(field.Description));
     }
 
+    [Fact]
+    public void OpenCodeAdapter_custom_config_field_is_a_textarea()
+    {
+        var field = Assert.Single(new OpenCodeAdapter().ConfigSchema, f => f.Name == "opencodeConfigJson");
+        Assert.Equal(ConfigFieldType.Textarea, field.Type);
+        Assert.Equal("Custom OpenCode config (JSON)", field.Label);
+        Assert.False(field.Required);
+        Assert.False(string.IsNullOrWhiteSpace(field.Description));
+    }
+
     [Theory]
     [InlineData("claude-code", new[] { "customMcpServersJson", "extraArgs" })]
     [InlineData("copilot", new[] { "customMcpServersJson", "extraArgs" })]
     [InlineData("codex", new[] { "customMcpServersJson", "extraArgs" })]
     [InlineData("agy", new[] { "customMcpServersJson", "extraArgs" })]
-    [InlineData("opencode", new[] { "customMcpServersJson", "extraArgs" })]
+    [InlineData("opencode", new[] { "customMcpServersJson", "opencodeConfigJson", "extraArgs" })]
     [InlineData("pi", new[] { "extraArgs" })]
     public void Every_agent_adapter_offers_extra_cli_arguments_and_only_the_mcp_capable_ones_custom_mcp_servers(
         string type, string[] expectedNames)
