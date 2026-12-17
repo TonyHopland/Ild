@@ -1326,6 +1326,44 @@ MCP servers and does not expose this field.
 > `dotnet run`, they must be on your machine. `--no-sandbox` is required because
 > agents run as a non-root user.
 
+### Custom OpenCode config (JSON)
+
+The **OpenCode** adapter also exposes an `opencodeConfigJson` field: an
+`opencode.json` fragment that ILD merges into the config it generates for each
+run. Use it for what ILD does not set itself, such as model options, `instructions`
+or agents. The user's own `~/.config/opencode/opencode.json` is still not read:
+only this field and the generated config reach opencode.
+
+```json
+{
+  "instructions": ["AGENTS.md"],
+  "provider": {
+    "my-provider": {
+      "models": {
+        "my-model": { "options": { "reasoningEffort": "high" } }
+      }
+    }
+  }
+}
+```
+
+The provider key is the provider's name in lowercase, with spaces and dots turned into `-`.
+
+- Objects are merged deeply, so `provider.<id>.models.<model>.options` and other
+  keys beside what ILD sets are kept. Arrays and scalars are replaced.
+- ILD wins on `model`, `small_model`, `provider.<id>.npm`,
+  `provider.<id>.options.baseURL` and `apiKey` (the model gateway URL and token),
+  and `mcp.ild`.
+- `permission` is ILD-only: your `permission` key is dropped, so the field cannot
+  switch on `webfetch`, `websearch`, `execute`, `external_directory` or `task`, or
+  weaken a run without tools. `permission` and `tools` inside `agent.*` and
+  `mode.*` are ignored too, because opencode applies those after the global rules;
+  other agent settings such as `prompt` are kept.
+- `mcp` entries are allowed. A same-named entry from **Custom MCP servers (JSON)**
+  replaces yours; `ild` is reserved.
+- Invalid JSON, or JSON that is not an object, is ignored with a warning in the
+  ILD log and never fails a run. Don't put secrets here.
+
 ### Extra CLI arguments
 
 Every agent provider (**Claude Code**, **GitHub Copilot**, **Codex**, **OpenCode** and **Pi**)

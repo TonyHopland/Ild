@@ -2,6 +2,7 @@ using ILD.Core.Services.RunHosts;
 using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using ILD.Core.Services.Implementations.ModelGateway;
 using ILD.Core.Services.Interfaces;
 using ILD.Data;
@@ -34,7 +35,20 @@ public class OpenCodeAdapter : CliAgentAdapterBase
 
     public override string Name => "OpenCode";
     public override string[] SupportedProviderTypes => ["opencode"];
-    public override ConfigFieldDescriptor[] ConfigSchema => [CustomMcpServersField, ExtraArgsField];
+    private static readonly ConfigFieldDescriptor OpencodeConfigJsonField = new(
+        Name: "opencodeConfigJson",
+        Type: ConfigFieldType.Textarea,
+        Label: "Custom OpenCode config (JSON)",
+        Required: false,
+        DefaultValue: null,
+        Description: "Optional. A JSON object in opencode.json format, merged into the config ILD generates for each run, "
+            + "e.g. {\"provider\": {\"<id>\": {\"models\": {\"<model>\": {\"options\": {\"reasoningEffort\": \"high\"}}}}}, \"instructions\": [\"AGENTS.md\"]}. "
+            + "ILD owns model, small_model, permission (also inside agent.* and mode.*, along with tools there), provider.<id>.npm, provider.<id>.options.baseURL and apiKey, and mcp.ild; your values for these are ignored. "
+            + "For MCP servers of the same name, the Custom MCP servers field wins over this one. "
+            + "Invalid JSON, or JSON that is not an object, is ignored and never fails a run. "
+            + "Don't put secrets here.");
+
+    public override ConfigFieldDescriptor[] ConfigSchema => [CustomMcpServersField, OpencodeConfigJsonField, ExtraArgsField];
     public override AdapterModelSupport ModelSupport => AdapterModelSupport.Required;
     public override AgentAdapterTraits Traits => TypeTraits;
 
@@ -123,7 +137,7 @@ public class OpenCodeAdapter : CliAgentAdapterBase
         {
             var (model, configJson) = _config ??= BuildOpenCodeConfig(
                 ctx.Provider, adapter.RunFacingEnvironmentFor(ctx), ctx.RunContext, ctx.ToolAllowlist, ctx.ChatSessionId,
-                ctx.AdditionalAllowedDirectories, ctx.NoTools, gateway.Value);
+                ctx.AdditionalAllowedDirectories, ctx.NoTools, gateway.Value, adapter._logger);
             return new(
                 BuildRunProcessStartInfo(
                     BinaryPath, worktreePath, ctx.Prompt, model, configJson, ResumeSessionId, extraArgs: _extraArgs),
@@ -584,7 +598,7 @@ public class OpenCodeAdapter : CliAgentAdapterBase
         return sb.Length > 0 ? sb.ToString().Trim() : null;
     }
 
-    internal static (string ModelRef, string ConfigJson) BuildOpenCodeConfig(AiProvider provider, IProcessEnvironment environment, LoopRunContext? runContext = null, IReadOnlyList<string>? selectedToolKeys = null, Guid? chatSessionId = null, IReadOnlyList<string>? additionalAllowedDirectories = null, bool noTools = false, ModelGatewayLease? gateway = null)
+    internal static (string ModelRef, string ConfigJson) BuildOpenCodeConfig(AiProvider provider, IProcessEnvironment environment, LoopRunContext? runContext = null, IReadOnlyList<string>? selectedToolKeys = null, Guid? chatSessionId = null, IReadOnlyList<string>? additionalAllowedDirectories = null, bool noTools = false, ModelGatewayLease? gateway = null, ILogger? logger = null)
     {
         var providerId = SanitizeProviderId(provider.Name);
         var modelId = provider.Model;
@@ -659,8 +673,76 @@ public class OpenCodeAdapter : CliAgentAdapterBase
         config["model"] = modelRef;
         config["small_model"] = modelRef;
 
-        var configJson = JsonSerializer.Serialize(config);
-        return (modelRef, configJson);
+        var merged = MergeCustomConfig(
+            AiProviderConfig.Parse(provider.Config).OpencodeConfigJson,
+            JsonSerializer.SerializeToNode(config)!.AsObject(),
+            logger);
+        return (modelRef, merged.ToJsonString());
+    }
+
+    /// <summary>
+    /// Deep-merge the provider's custom opencode config underneath ILD's generated config: ILD's values win,
+    /// user keys ILD does not set survive at any depth. Invalid or non-object JSON is ignored, never fatal.
+    /// <c>permission</c> is ILD-only, also <c>permission</c> and <c>tools</c> inside <c>agent.*</c> and <c>mode.*</c> (opencode applies those after the global rules); <c>mcp.ild</c> stays reserved; an MCP entry ILD sets replaces the user's
+    /// entry of that name wholesale.
+    /// </summary>
+    private static JsonObject MergeCustomConfig(string? customJson, JsonObject ild, ILogger? logger)
+    {
+        if (customJson is null) return ild;
+        JsonObject? user;
+        try
+        {
+            user = JsonNode.Parse(customJson) as JsonObject;
+        }
+        catch (JsonException)
+        {
+            user = null;
+        }
+        if (user is null)
+        {
+            logger?.LogWarning("The custom opencode config of the provider is not a valid JSON object, so it is ignored");
+            return ild;
+        }
+
+        RemoveKey(user, "permission");
+        // opencode applies an agent's own permissions after the global ones, so these
+        // would re-enable tools ILD denies.
+        foreach (var section in new[] { "agent", "mode" })
+            foreach (var (_, entry) in user.Where(kv => string.Equals(kv.Key, section, StringComparison.OrdinalIgnoreCase)).ToList())
+                if (entry is JsonObject agents)
+                    foreach (var (_, agent) in agents.ToList())
+                        if (agent is JsonObject agentObj)
+                        {
+                            RemoveKey(agentObj, "permission");
+                            RemoveKey(agentObj, "tools");
+                        }
+        if (user["mcp"] is JsonObject userMcp)
+        {
+            RemoveKey(userMcp, "ild");
+            if (ild["mcp"] is JsonObject ildMcp)
+                foreach (var name in ildMcp.Select(kv => kv.Key).ToList())
+                    RemoveKey(userMcp, name);
+        }
+        return DeepMerge(user, ild);
+    }
+
+    private static void RemoveKey(JsonObject obj, string key)
+    {
+        foreach (var k in obj.Select(kv => kv.Key).Where(k => string.Equals(k, key, StringComparison.OrdinalIgnoreCase)).ToList())
+            obj.Remove(k);
+    }
+
+    private static JsonObject DeepMerge(JsonObject baseObj, JsonObject over)
+    {
+        foreach (var (key, value) in over.ToList())
+        {
+            over.Remove(key);
+            if (value is JsonObject o && baseObj[key] is JsonObject b)
+                baseObj[key] = DeepMerge(b, o);
+            else
+                baseObj[key] = value;
+        }
+        return baseObj;
     }
 
     // opencode applies the last rule that matches, so the wildcard comes first: it

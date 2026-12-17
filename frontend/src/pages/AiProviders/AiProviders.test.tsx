@@ -1204,6 +1204,60 @@ describe("AI Providers page", () => {
     expect(body.customMcpServersJson).toBe('{"a":{"command":["npx"]}}');
   });
 
+  test("edit modal renders the Custom OpenCode config field, seeds it and sends the edited value", async () => {
+    const opencodeConfigField = {
+      name: "opencodeConfigJson",
+      type: ConfigFieldType.Textarea,
+      label: "Custom OpenCode config (JSON)",
+      required: false,
+      defaultValue: null,
+      description: "Optional. Merged into the generated config.",
+      options: null,
+    };
+    const providers = [
+      {
+        id: "ai-1",
+        name: "Coder",
+        type: "opencode",
+        baseUrl: "https://models.example.com/v1",
+        model: "m",
+        isDefault: false,
+        opencodeConfigJson: '{"instructions":["AGENTS.md"]}',
+        createdAt: "2025-02-01T00:00:00Z",
+      },
+    ];
+
+    const requests: Array<{ url: string; method: string; body: unknown }> = [];
+    renderRouted(
+      routingFetch({
+        providers,
+        types: ["opencode"],
+        schema: [opencodeConfigField],
+        onWrite: () => providers[0],
+        requests,
+      }),
+    );
+
+    await waitFor(() => expect(screen.getByText("AI Providers")).toBeTruthy());
+
+    fireEvent.click(screen.getByText("Edit"));
+
+    const textarea = (await screen.findByLabelText(
+      "Custom OpenCode config (JSON)",
+    )) as HTMLTextAreaElement;
+    expect(textarea.value).toBe('{"instructions":["AGENTS.md"]}');
+    const newValue = '{"instructions":["docs/rules.md"]}';
+    fireEvent.change(textarea, { target: { value: newValue } });
+
+    fireEvent.click(screen.getByText("Update"));
+
+    await waitFor(() => expect(screen.queryByText("Edit Provider")).toBeFalsy());
+
+    const putReq = requests.find((r) => r.method === "PUT" && r.url.includes("/aiproviders/ai-1"));
+    expect(putReq).toBeTruthy();
+    expect((putReq!.body as { opencodeConfigJson?: string }).opencodeConfigJson).toBe(newValue);
+  });
+
   test("saving a claude-code provider keeps its model instead of wiping it", async () => {
     const providers = [
       {

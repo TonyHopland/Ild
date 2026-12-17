@@ -31,7 +31,11 @@ const CREDENTIAL_PATH_HINTS: Record<CredentialPath, string> = {
 };
 
 /** The schema fields the server round-trips as dedicated, non-secret values. */
-const PERSISTED_CONFIG_FIELDS = ["customMcpServersJson", "extraArgs"] as const;
+const PERSISTED_CONFIG_FIELDS = [
+  "customMcpServersJson",
+  "opencodeConfigJson",
+  "extraArgs",
+] as const;
 const isPersistedConfigField = (name: string) =>
   (PERSISTED_CONFIG_FIELDS as readonly string[]).includes(name);
 
