@@ -1356,7 +1356,9 @@ The provider key is the provider's name in lowercase, with spaces and dots turne
   and `mcp.ild`.
 - `permission` is ILD-only: your `permission` key is dropped, so the field cannot
   switch on `webfetch`, `websearch`, `execute`, `external_directory` or `task`, or
-  weaken a run without tools.
+  weaken a run without tools. `permission` and `tools` inside `agent.*` and
+  `mode.*` are ignored too, because opencode applies those after the global rules;
+  other agent settings such as `prompt` are kept.
 - `mcp` entries are allowed. A same-named entry from **Custom MCP servers (JSON)**
   replaces yours; `ild` is reserved.
 - Invalid JSON, or JSON that is not an object, is ignored with a warning in the

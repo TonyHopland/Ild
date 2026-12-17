@@ -43,7 +43,7 @@ public class OpenCodeAdapter : CliAgentAdapterBase
         DefaultValue: null,
         Description: "Optional. A JSON object in opencode.json format, merged into the config ILD generates for each run, "
             + "e.g. {\"provider\": {\"<id>\": {\"models\": {\"<model>\": {\"options\": {\"reasoningEffort\": \"high\"}}}}}, \"instructions\": [\"AGENTS.md\"]}. "
-            + "ILD owns model, small_model, permission, provider.<id>.npm, provider.<id>.options.baseURL and apiKey, and mcp.ild; your values for these are ignored. "
+            + "ILD owns model, small_model, permission (also inside agent.* and mode.*, along with tools there), provider.<id>.npm, provider.<id>.options.baseURL and apiKey, and mcp.ild; your values for these are ignored. "
             + "For MCP servers of the same name, the Custom MCP servers field wins over this one. "
             + "Invalid JSON, or JSON that is not an object, is ignored and never fails a run. "
             + "Don't put secrets here.");
@@ -683,7 +683,7 @@ public class OpenCodeAdapter : CliAgentAdapterBase
     /// <summary>
     /// Deep-merge the provider's custom opencode config underneath ILD's generated config: ILD's values win,
     /// user keys ILD does not set survive at any depth. Invalid or non-object JSON is ignored, never fatal.
-    /// <c>permission</c> is ILD-only and <c>mcp.ild</c> stays reserved; an MCP entry ILD sets replaces the user's
+    /// <c>permission</c> is ILD-only, also <c>permission</c> and <c>tools</c> inside <c>agent.*</c> and <c>mode.*</c> (opencode applies those after the global rules); <c>mcp.ild</c> stays reserved; an MCP entry ILD sets replaces the user's
     /// entry of that name wholesale.
     /// </summary>
     private static JsonObject MergeCustomConfig(string? customJson, JsonObject ild, ILogger? logger)
@@ -705,6 +705,17 @@ public class OpenCodeAdapter : CliAgentAdapterBase
         }
 
         RemoveKey(user, "permission");
+        // opencode applies an agent's own permissions after the global ones, so these
+        // would re-enable tools ILD denies.
+        foreach (var section in new[] { "agent", "mode" })
+            foreach (var (_, entry) in user.Where(kv => string.Equals(kv.Key, section, StringComparison.OrdinalIgnoreCase)).ToList())
+                if (entry is JsonObject agents)
+                    foreach (var (_, agent) in agents.ToList())
+                        if (agent is JsonObject agentObj)
+                        {
+                            RemoveKey(agentObj, "permission");
+                            RemoveKey(agentObj, "tools");
+                        }
         if (user["mcp"] is JsonObject userMcp)
         {
             RemoveKey(userMcp, "ild");

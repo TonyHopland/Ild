@@ -131,6 +131,23 @@ public class OpenCodeAdapterCustomConfigTests : IDisposable
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Agent_and_mode_permissions_and_tools_are_dropped(bool noTools)
+    {
+        var withUser = Build(Provider("""{"agent":{"build":{"prompt":"hi","permission":{"webfetch":"allow","bash":"allow","*":"allow"},"Tools":{"webfetch":true}}},"mode":{"build":{"tools":{"webfetch":true},"model":"x"}}}"""), noTools);
+        var without = Build(Provider(null), noTools);
+
+        Assert.Equal(without["permission"]!.ToJsonString(), withUser["permission"]!.ToJsonString());
+        var agent = withUser["agent"]!["build"]!.AsObject();
+        Assert.Equal("hi", agent["prompt"]!.GetValue<string>());
+        Assert.Single(agent);
+        var mode = withUser["mode"]!["build"]!.AsObject();
+        Assert.Equal("x", mode["model"]!.GetValue<string>());
+        Assert.Single(mode);
+    }
+
+    [Theory]
     [InlineData("{not json")]
     [InlineData("[1,2]")]
     [InlineData("\"text\"")]
