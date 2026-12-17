@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, fn, userEvent, within } from "storybook/test";
+import { expect, userEvent, within } from "storybook/test";
 import { MetaPanel } from "./panels";
 import { WorkItemStatus, type WorkItem } from "../../types";
 import type { WorkItemDetail } from "./useWorkItemDetail";
@@ -39,7 +39,7 @@ function detailOf(handleLinkIssue: (url: string) => Promise<void>) {
 const meta = {
   title: "WorkItem/MetaPanel issue",
   component: MetaPanel,
-  args: { workItem, detail: detailOf(fn().mockResolvedValue(undefined)) },
+  args: { workItem, detail: detailOf(async () => {}) },
 } satisfies Meta<typeof MetaPanel>;
 
 export default meta;
@@ -75,14 +75,16 @@ export const FormOpen: Story = {
 
 export const RefusalShown: Story = {
   args: {
-    detail: detailOf(fn().mockRejectedValue({ message: "This issue is not on GitHub." })),
+    detail: detailOf(() => Promise.reject({ message: "This issue is not on GitHub." })),
   },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await userEvent.click(canvas.getByRole("button", { name: /Link issue/ }));
     await userEvent.type(canvas.getByLabelText("Issue URL"), "https://elsewhere.test/i/1");
     await userEvent.click(canvas.getByRole("button", { name: "Link" }));
-    await expect(await canvas.findByRole("alert")).toHaveTextContent("This issue is not on GitHub.");
+    await expect(await canvas.findByRole("alert")).toHaveTextContent(
+      "This issue is not on GitHub.",
+    );
     await expect(canvas.getByLabelText("Issue URL")).toBeVisible();
   },
 };
