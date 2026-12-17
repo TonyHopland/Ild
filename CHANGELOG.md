@@ -19,7 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 
-- **A TLS connection through the egress proxy must name the host it asked for.** The server name in the ClientHello has to equal the `CONNECT` host, so a host on the list can no longer be used to reach another site behind the same CDN; in `monitor` it is logged as advisory. A client that uses an encrypted server name (ECH) is refused for a host name.
+- **A TLS connection through the egress proxy must name the host it asked for.** A client that uses an encrypted server name (ECH) is refused for a host name.
 - **OpenCode's Code Mode `execute` tool is denied in every run.** It can run JavaScript with a built-in `fetch`, which would get around the `webfetch` deny of a read-only run.
 
 ## [0.31.0] - 2026-12-16

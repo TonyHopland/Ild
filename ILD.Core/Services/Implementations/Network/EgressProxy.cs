@@ -40,6 +40,10 @@ namespace ILD.Core.Services.Implementations.Network;
 public sealed class EgressProxy : BackgroundService
 {
     internal const int MaxHeadBytes = 64 * 1024;
+
+    /// <summary>The access_denied alert: the only refusal a TLS client can read.</summary>
+    internal static readonly byte[] TlsAccessDeniedAlert = [0x15, 0x03, 0x01, 0x00, 0x02, 0x02, 0x31];
+
     private const int InitialHeadBytes = 4 * 1024;
     private const int TlsDefaultPort = 443;
     private const int HttpDefaultPort = 80;
@@ -379,7 +383,7 @@ public sealed class EgressProxy : BackgroundService
         if (request.Kind == RequestKind.Tls)
         {
             // access_denied alert: the only refusal a TLS client can read.
-            await client.WriteAsync(new byte[] { 0x15, 0x03, 0x01, 0x00, 0x02, 0x02, 0x31 }, ct).ConfigureAwait(false);
+            await client.WriteAsync(TlsAccessDeniedAlert, ct).ConfigureAwait(false);
             return;
         }
         await WriteResponseAsync(client, "403 Forbidden", reason, ct).ConfigureAwait(false);

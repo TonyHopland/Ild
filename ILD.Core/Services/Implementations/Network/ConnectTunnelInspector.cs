@@ -12,8 +12,6 @@ namespace ILD.Core.Services.Implementations.Network;
 /// </summary>
 internal sealed class ConnectTunnelInspector
 {
-    private static readonly byte[] AccessDenied = [0x15, 0x03, 0x01, 0x00, 0x02, 0x02, 0x31];
-
     private readonly EgressPolicySnapshot _snapshot;
     private readonly INetworkLogRecorder _log;
     private readonly string _host;
@@ -66,7 +64,8 @@ internal sealed class ConnectTunnelInspector
             }
 
             var read = await client.ReadAsync(buffer.AsMemory(filled), ct).ConfigureAwait(false);
-            if (read == 0) break;
+            // The client ended before the record did: what it held was never classified, so none of it goes on.
+            if (read == 0) return;
             touch();
             filled += read;
         }
@@ -123,7 +122,7 @@ internal sealed class ConnectTunnelInspector
 
     private static async Task ResetAsync(NetworkStream client, CancellationToken ct)
     {
-        await client.WriteAsync(AccessDenied, ct).ConfigureAwait(false);
+        await client.WriteAsync(EgressProxy.TlsAccessDeniedAlert, ct).ConfigureAwait(false);
         throw new InvalidOperationException("The TLS name inside the tunnel was refused.");
     }
 }

@@ -6,7 +6,7 @@ namespace ILD.Tests;
 public class TlsClientHelloTests
 {
     /// <summary>A minimal but well-formed TLS 1.2 ClientHello record.</summary>
-    internal static byte[] Build(string? serverName, bool extraExtensionFirst = false)
+    internal static byte[] Build(string? serverName, bool extraExtensionFirst = false, int padding = 0)
     {
         var hello = new List<byte> { 0x03, 0x03 };
         hello.AddRange(new byte[32]);                 // random
@@ -28,6 +28,12 @@ public class TlsClientHelloTests
             extensions.AddRange(new byte[] { 0x00, 0x00 });
             extensions.AddRange(BigEndian16(body.Count));
             extensions.AddRange(body);
+        }
+        if (padding > 0)
+        {
+            extensions.AddRange(new byte[] { 0x00, 0x15 });
+            extensions.AddRange(BigEndian16(padding));
+            extensions.AddRange(new byte[padding]);
         }
         hello.AddRange(BigEndian16(extensions.Count));
         hello.AddRange(extensions);

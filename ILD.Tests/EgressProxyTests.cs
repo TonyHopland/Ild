@@ -1576,11 +1576,10 @@ public sealed class EgressProxyTests : IAsyncLifetime
     {
         var closing = await ReadToEndAsync(client.GetStream());
         Assert.Equal('\u0015', closing[0]);
-        foreach (var connection in upstream.Connections)
-        {
-            await connection.Closed.WaitAsync(Timeout);
-            Assert.Equal(string.Empty, connection.Received);
-        }
+        await WaitUntilAsync(() => upstream.Connections.Count == 1);
+        var connection = upstream.Connections[0];
+        await connection.Closed.WaitAsync(Timeout);
+        Assert.Equal(string.Empty, connection.Received);
     }
 
     public static TheoryData<string> Deliveries => new() { "one write", "two writes", "with the CONNECT" };
@@ -1742,6 +1741,54 @@ public sealed class EgressProxyTests : IAsyncLifetime
             Assert.Equal("220 hello", await ReadLineAsync(client.GetStream()));
             Assert.Equal(1, _proxy!.OpenTunnelCount);
         }
+    }
+
+    [Fact]
+    public async Task A_client_hello_larger_than_the_first_read_buffer_passes_over_several_writes()
+    {
+        await SetModeAsync(NetworkMode.Whitelist);
+        await ListAsync("api.example", NetworkListKind.Whitelist);
+        var upstream = HoldingUpstream();
+        var hello = TlsClientHelloTests.Build("api.example", padding: 9000);
+        Assert.True(hello.Length > 8192);
+
+        var (client, _) = await TunnelAsync("api.example", upstream.Port);
+        using (client)
+        {
+            var stream = client.GetStream();
+            for (var offset = 0; offset < hello.Length; offset += 3000)
+            {
+                await stream.WriteAsync(hello.AsMemory(offset, Math.Min(3000, hello.Length - offset)), TestContext.Current.CancellationToken);
+                await stream.FlushAsync(TestContext.Current.CancellationToken);
+                await Task.Delay(50, TestContext.Current.CancellationToken);
+            }
+            await WaitUntilAsync(() => upstream.Connections.Count == 1 && upstream.Connections[0].Received.Length == hello.Length);
+            Assert.Equal(Encoding.Latin1.GetString(hello), upstream.Connections[0].Received);
+        }
+    }
+
+    [Fact]
+    public async Task A_client_that_half_closes_inside_a_hello_sends_nothing_of_it_to_the_upstream()
+    {
+        await SetModeAsync(NetworkMode.Whitelist);
+        await ListAsync("api.example", NetworkListKind.Whitelist);
+        var upstream = HoldingUpstream();
+        var hello = TlsClientHelloTests.Build("other.example");
+
+        var (client, _) = await TunnelAsync("api.example", upstream.Port);
+        using (client)
+        {
+            await client.GetStream().WriteAsync(hello.AsMemory(0, hello.Length - 10), TestContext.Current.CancellationToken);
+            await Task.Delay(100, TestContext.Current.CancellationToken);
+            client.Client.Shutdown(SocketShutdown.Send);
+
+            await WaitUntilAsync(() => upstream.Connections.Count == 1);
+            await Task.Delay(200, TestContext.Current.CancellationToken);
+            Assert.Equal(string.Empty, upstream.Connections[0].Received);
+        }
+
+        await upstream.Connections[0].Closed.WaitAsync(Timeout, TestContext.Current.CancellationToken);
+        Assert.Equal(string.Empty, upstream.Connections[0].Received);
     }
 
     [Fact]
