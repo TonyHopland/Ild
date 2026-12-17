@@ -54,7 +54,11 @@ public static class EgressDestinationGuard
     /// unspecified addresses as input, so an IP literal is taken as it stands.
     /// </summary>
     public static Task<IPAddress[]> ResolveAsync(string host, CancellationToken ct)
-        => IPAddress.TryParse(host.Trim('[', ']'), out var literal) ? Task.FromResult(new[] { literal }) : Dns.GetHostAddressesAsync(host, ct);
+        => TryParseLiteral(host, out var literal) ? Task.FromResult(new[] { literal }) : Dns.GetHostAddressesAsync(host, ct);
+
+    /// <summary>Whether <paramref name="host"/> is an IP literal, as written in a URL or <c>CONNECT</c> target (an IPv6 one in brackets).</summary>
+    public static bool TryParseLiteral(string host, out IPAddress literal)
+        => IPAddress.TryParse(host.Trim('[', ']'), out literal!);
 
     public static async Task<TcpClient> ConnectAsync(IPAddress[] addresses, int port, CancellationToken ct)
     {

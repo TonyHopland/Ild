@@ -228,9 +228,8 @@ public sealed class EgressProxy : BackgroundService
 
                 // A host the agent wrote as a suffix pattern (".example.com", "*.com") names no machine; logged as sent, whitelisting the
                 // row would turn it into a rule covering every subdomain, so it is refused and never reaches a list.
-                if (EgressRules.LooksLikePattern(request.Host))
+                if (HostJudgement.RefuseMalformed(_log, request.Host, request))
                 {
-                    _log.Record(request.Host, request.Port, NetworkDecision.Blocked, request.AiProviderId, "malformed host name", request.Installer);
                     if (request.Kind == RequestKind.Tls)
                         await RefuseAsync(stream, request, string.Empty, stoppingToken).ConfigureAwait(false);
                     else
@@ -257,16 +256,15 @@ public sealed class EgressProxy : BackgroundService
                         return;
                     }
                     var handOff = ParseRequest(head.Value, request.Host)! with { Port = webPort };
-                    await RelayAsync(stream, handOff, [IPAddress.Loopback], head.Value, stoppingToken).ConfigureAwait(false);
+                    await RelayAsync(stream, handOff, [IPAddress.Loopback], head.Value, null, stoppingToken).ConfigureAwait(false);
                     return;
                 }
 
                 var snapshot = await _policy.GetAsync(stoppingToken).ConfigureAwait(false);
-                var decision = snapshot.Decide(request.Host, request.AiProviderId, installer: request.Installer);
+                var decision = HostJudgement.Judge(snapshot, _log, request.Host, request);
 
                 if (decision == NetworkDecision.Blocked)
                 {
-                    _log.Record(request.Host, request.Port, decision, request.AiProviderId, installer: request.Installer);
                     await RefuseAsync(stream, request, "ILD network policy blocks " + request.Host + ".", stoppingToken).ConfigureAwait(false);
                     return;
                 }
@@ -305,7 +303,7 @@ public sealed class EgressProxy : BackgroundService
                 var inspector = request.Kind == RequestKind.Connect && !isForward
                     ? new ConnectTunnelInspector(snapshot, _log, request, decision, head.Value.AsSpan(request.BodyStart))
                     : null;
-                await RelayAsync(stream, request, addresses, head.Value, stoppingToken, inspector).ConfigureAwait(false);
+                await RelayAsync(stream, request, addresses, head.Value, inspector, stoppingToken).ConfigureAwait(false);
             }
             catch (OperationCanceledException) { }
             catch (IOException) { }
@@ -317,7 +315,7 @@ public sealed class EgressProxy : BackgroundService
         }
     }
 
-    private async Task RelayAsync(NetworkStream client, ProxyRequest request, IPAddress[] addresses, ArraySegment<byte> head, CancellationToken stoppingToken, ConnectTunnelInspector? inspector = null)
+    private async Task RelayAsync(NetworkStream client, ProxyRequest request, IPAddress[] addresses, ArraySegment<byte> head, ConnectTunnelInspector? inspector, CancellationToken stoppingToken)
     {
         TcpClient upstream;
         try
@@ -338,7 +336,8 @@ public sealed class EgressProxy : BackgroundService
                 token => SendHeadAsync(client, upstreamStream, request, head, inspector is not null, token),
                 inspector is not null ? inspector.CopyRequestAsync : exchange is null ? null : exchange.CopyRequestAsync,
                 exchange is null ? null : exchange.CopyResponseAsync,
-                request.Installer).ConfigureAwait(false);
+                request.Installer,
+                inspector?.Tunnel).ConfigureAwait(false);
         }
         finally
         {

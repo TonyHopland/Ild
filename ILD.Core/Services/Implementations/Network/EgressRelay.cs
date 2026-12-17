@@ -53,6 +53,10 @@ public sealed class EgressRelay
     /// </para>
     ///
     /// <para>
+    /// <paramref name="handle"/> lets the caller re-key the open relay to another host and reset it.
+    /// </para>
+    ///
+    /// <para>
     /// <paramref name="copyRequest"/> and <paramref name="copyResponse"/> replace
     /// the byte-for-byte copy of one direction (from, to, token) for a caller that
     /// must look at what it relays; null copies untouched.
@@ -68,11 +72,13 @@ public sealed class EgressRelay
         Func<CancellationToken, Task>? onOpen = null,
         Func<NetworkStream, NetworkStream, CancellationToken, Action, Task>? copyRequest = null,
         Func<NetworkStream, NetworkStream, CancellationToken, Action, Task>? copyResponse = null,
-        string? installer = null)
+        string? installer = null,
+        TunnelHandle? handle = null)
     {
         var id = Interlocked.Increment(ref _nextTunnelId);
         using var tunnel = new Tunnel(host, port, aiProviderId, installer, _idleTimeout, _time, stoppingToken);
         _tunnels[id] = tunnel;
+        handle?.Bind(rekeyed => { tunnel.Host = rekeyed; _ = ResetNewlyBlockedAsync(); }, tunnel.Reset);
         try
         {
             if (onOpen is not null)
@@ -162,14 +168,16 @@ public sealed class EgressRelay
         {
             _idle = idleTimeout;
             _idleTimer = new CancellationTokenSource(idleTimeout, time);
-            Host = host;
+            _host = host;
             Port = port;
             AiProviderId = aiProviderId;
             Installer = installer;
             _cts = CancellationTokenSource.CreateLinkedTokenSource(stopping, _idleTimer.Token);
         }
 
-        public string Host { get; }
+        private volatile string _host;
+
+        public string Host { get => _host; set => _host = value; }
         public int Port { get; }
         public Guid? AiProviderId { get; }
         public string? Installer { get; }
@@ -192,4 +200,25 @@ public sealed class EgressRelay
             _idleTimer.Dispose();
         }
     }
+}
+
+/// <summary>
+/// What a caller that looks inside a relay may do to it: name the host it is really going to, so the policy re-judges
+/// the relay under that name, and end it. Bound to the relay once it is open; before that, and after it ends, it does nothing.
+/// </summary>
+public sealed class TunnelHandle
+{
+    private volatile Action<string>? _rekey;
+    private volatile Action? _reset;
+
+    internal void Bind(Action<string> rekey, Action reset)
+    {
+        _rekey = rekey;
+        _reset = reset;
+    }
+
+    /// <summary>From now on the policy judges this relay under <paramref name="host"/>, and a host already blocked resets it.</summary>
+    public void Rekey(string host) => _rekey?.Invoke(host);
+
+    public void Reset() => _reset?.Invoke();
 }
