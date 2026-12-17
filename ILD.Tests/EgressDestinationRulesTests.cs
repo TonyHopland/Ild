@@ -241,6 +241,21 @@ public sealed class EgressDestinationRulesTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task The_tls_name_inside_a_declared_forwards_tunnel_is_not_inspected()
+    {
+        await ForwardAsync("db.internal.example", 5432);
+        using var client = new TcpClient();
+        await client.ConnectAsync(IPAddress.Loopback, _proxyPort, TestContext.Current.CancellationToken);
+        var stream = client.GetStream();
+        var request = EgressProxyTests.Authed("CONNECT db.internal.example:5432 HTTP/1.1\r\nHost: db.internal.example:5432\r\n\r\n");
+        await stream.WriteAsync(Encoding.ASCII.GetBytes(request).Concat(TlsClientHelloTests.Build("other.example")).ToArray(), TestContext.Current.CancellationToken);
+
+        await EgressProxyTests.WaitUntilAsync(() => { lock (_upstreamHeads) return _upstreamHeads.Count == 1; });
+        lock (_upstreamHeads) Assert.Contains("other.example", _upstreamHeads[0]);
+        Assert.Null(Assert.Single(_log.Reasons));
+    }
+
+    [Fact]
     public async Task A_plain_http_request_to_a_declared_forward_is_exempt_from_the_protection_too()
     {
         await ForwardAsync("db.internal.example", 5432);

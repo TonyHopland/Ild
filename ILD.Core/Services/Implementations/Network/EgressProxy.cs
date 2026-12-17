@@ -297,7 +297,11 @@ public sealed class EgressProxy : BackgroundService
                         await WriteResponseAsync(stream, "503 Service Unavailable", "The egress proxy could not log this connection; try again shortly.", stoppingToken).ConfigureAwait(false);
                     return;
                 }
-                await RelayAsync(stream, request, addresses, head.Value, stoppingToken).ConfigureAwait(false);
+                // A declared forward tunnels raw TCP through CONNECT by design (ADR-0020); any other tunnel is held to the host it was approved for.
+                var inspector = request.Kind == RequestKind.Connect && !isForward
+                    ? new ConnectTunnelInspector(snapshot, _log, request, decision, head.Value.AsSpan(request.BodyStart))
+                    : null;
+                await RelayAsync(stream, request, addresses, head.Value, stoppingToken, inspector).ConfigureAwait(false);
             }
             catch (OperationCanceledException) { }
             catch (IOException) { }
@@ -309,7 +313,7 @@ public sealed class EgressProxy : BackgroundService
         }
     }
 
-    private async Task RelayAsync(NetworkStream client, ProxyRequest request, IPAddress[] addresses, ArraySegment<byte> head, CancellationToken stoppingToken)
+    private async Task RelayAsync(NetworkStream client, ProxyRequest request, IPAddress[] addresses, ArraySegment<byte> head, CancellationToken stoppingToken, ConnectTunnelInspector? inspector = null)
     {
         TcpClient upstream;
         try
@@ -327,8 +331,8 @@ public sealed class EgressProxy : BackgroundService
         try
         {
             await _relay.RelayAsync(client, upstreamStream, request.Host, request.Port, request.AiProviderId, stoppingToken,
-                token => SendHeadAsync(client, upstreamStream, request, head, token),
-                exchange is null ? null : exchange.CopyRequestAsync,
+                token => SendHeadAsync(client, upstreamStream, request, head, inspector is not null, token),
+                inspector is not null ? inspector.CopyRequestAsync : exchange is null ? null : exchange.CopyRequestAsync,
                 exchange is null ? null : exchange.CopyResponseAsync,
                 request.Installer).ConfigureAwait(false);
         }
@@ -345,13 +349,14 @@ public sealed class EgressProxy : BackgroundService
     /// ClientHello a redirected flow arrived with, or the rewritten origin-form
     /// head, whose body <see cref="PlainHttpExchange"/> sends on.
     /// </summary>
-    private static async Task SendHeadAsync(NetworkStream client, NetworkStream upstream, ProxyRequest request, ArraySegment<byte> head, CancellationToken ct)
+    private static async Task SendHeadAsync(NetworkStream client, NetworkStream upstream, ProxyRequest request, ArraySegment<byte> head, bool inspected, CancellationToken ct)
     {
         switch (request.Kind)
         {
             case RequestKind.Connect:
                 await client.WriteAsync(Encoding.ASCII.GetBytes("HTTP/1.1 200 Connection Established\r\n\r\n"), ct).ConfigureAwait(false);
-                if (request.BodyStart < head.Count)
+                // An inspected tunnel's inspector holds these bytes until it has classified them.
+                if (!inspected && request.BodyStart < head.Count)
                     await upstream.WriteAsync(head.AsMemory(request.BodyStart), ct).ConfigureAwait(false);
                 break;
             case RequestKind.Tls:
