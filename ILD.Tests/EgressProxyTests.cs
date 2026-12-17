@@ -1736,6 +1736,35 @@ public sealed class EgressProxyTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_tunnel_judged_under_its_server_name_is_still_reset_when_its_ip_is_delisted()
+    {
+        await SetModeAsync(NetworkMode.Whitelist);
+        var ip = await ListAsync("203.0.113.50", NetworkListKind.Whitelist);
+        await ListAsync("listed.example", NetworkListKind.Whitelist);
+        var upstream = HoldingUpstream();
+        var hello = TlsClientHelloTests.Build("listed.example");
+
+        var (client, _) = await TunnelAsync("203.0.113.50", upstream.Port);
+        using (client)
+        {
+            await client.GetStream().WriteAsync(hello, TestContext.Current.CancellationToken);
+            await WaitUntilAsync(() => upstream.Connections.Count == 1 && upstream.Connections[0].Received.Length == hello.Length);
+            await WaitUntilAsync(() => _log.Entries.Count == 2);
+
+            await _db.Network.DeleteEntryAsync(ip.Id, TestContext.Current.CancellationToken);
+            _policy.Invalidate();
+
+            var buffer = new byte[16];
+            using var cts = new CancellationTokenSource(Timeout);
+            try { Assert.Equal(0, await client.GetStream().ReadAsync(buffer, cts.Token)); }
+            catch (IOException) { }
+        }
+
+        await WaitUntilAsync(() => _proxy!.OpenTunnelCount == 0);
+        Assert.Single(_log.Entries, e => e.Decision == NetworkDecision.Blocked && e.Host == "203.0.113.50");
+    }
+
+    [Fact]
     public async Task Bytes_that_are_not_tls_pass_unchanged()
     {
         await SetModeAsync(NetworkMode.Whitelist);

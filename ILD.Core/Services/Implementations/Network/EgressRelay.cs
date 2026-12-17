@@ -53,7 +53,7 @@ public sealed class EgressRelay
     /// </para>
     ///
     /// <para>
-    /// <paramref name="handle"/> lets the caller re-key the open relay to another host and reset it.
+    /// <paramref name="handle"/> lets the caller have the open relay judged under another host as well, and reset it.
     /// </para>
     ///
     /// <para>
@@ -78,7 +78,7 @@ public sealed class EgressRelay
         var id = Interlocked.Increment(ref _nextTunnelId);
         using var tunnel = new Tunnel(host, port, aiProviderId, installer, _idleTimeout, _time, stoppingToken);
         _tunnels[id] = tunnel;
-        handle?.Bind(rekeyed => { tunnel.Host = rekeyed; _ = ResetNewlyBlockedAsync(); }, tunnel.Reset);
+        handle?.Bind(name => { tunnel.Named = name; _ = ResetIfBlockedAsync(tunnel); }, tunnel.Reset);
         try
         {
             if (onOpen is not null)
@@ -109,16 +109,37 @@ public sealed class EgressRelay
         {
             var snapshot = await _policy.GetAsync().ConfigureAwait(false);
             foreach (var tunnel in _tunnels.Values)
-            {
-                if (snapshot.Decide(tunnel.Host, tunnel.AiProviderId, tunnel.Installer) != NetworkDecision.Blocked)
-                    continue;
-                _log.Record(tunnel.Host, tunnel.Port, NetworkDecision.Blocked, tunnel.AiProviderId, installer: tunnel.Installer);
-                tunnel.Reset();
-            }
+                ResetIfBlocked(snapshot, tunnel);
         }
         catch (Exception ex)
         {
             _logger.LogWarning(ex, "Could not re-judge open tunnels after a policy change");
+        }
+    }
+
+    /// <summary>Re-judges one relay, as it was named to the policy by the caller that opened it and by a name found inside it.</summary>
+    private async Task ResetIfBlockedAsync(Tunnel tunnel)
+    {
+        try
+        {
+            ResetIfBlocked(await _policy.GetAsync().ConfigureAwait(false), tunnel);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Could not re-judge a tunnel after it was named");
+        }
+    }
+
+    /// <summary>Resets the relay when either host it is judged under is blocked, recording the row under that host.</summary>
+    private void ResetIfBlocked(EgressPolicySnapshot snapshot, Tunnel tunnel)
+    {
+        foreach (var host in tunnel.Hosts)
+        {
+            if (snapshot.Decide(host, tunnel.AiProviderId, tunnel.Installer) != NetworkDecision.Blocked)
+                continue;
+            _log.Record(host, tunnel.Port, NetworkDecision.Blocked, tunnel.AiProviderId, installer: tunnel.Installer);
+            tunnel.Reset();
+            return;
         }
     }
 
@@ -168,16 +189,21 @@ public sealed class EgressRelay
         {
             _idle = idleTimeout;
             _idleTimer = new CancellationTokenSource(idleTimeout, time);
-            _host = host;
+            Host = host;
             Port = port;
             AiProviderId = aiProviderId;
             Installer = installer;
             _cts = CancellationTokenSource.CreateLinkedTokenSource(stopping, _idleTimer.Token);
         }
 
-        private volatile string _host;
+        private volatile string? _named;
 
-        public string Host { get => _host; set => _host = value; }
+        public string Host { get; }
+
+        /// <summary>A host name the relay turned out to be going to, judged as well as <see cref="Host"/>.</summary>
+        public string? Named { get => _named; set => _named = value; }
+
+        public IEnumerable<string> Hosts => Named is { } named ? [Host, named] : [Host];
         public int Port { get; }
         public Guid? AiProviderId { get; }
         public string? Installer { get; }
@@ -203,22 +229,22 @@ public sealed class EgressRelay
 }
 
 /// <summary>
-/// What a caller that looks inside a relay may do to it: name the host it is really going to, so the policy re-judges
-/// the relay under that name, and end it. Bound to the relay once it is open; before that, and after it ends, it does nothing.
+/// What a caller that looks inside a relay may do to it: name the host it is really going to, so the policy judges
+/// the relay under that name too, and end it. Bound to the relay once it is open; before that, and after it ends, it does nothing.
 /// </summary>
 public sealed class TunnelHandle
 {
-    private volatile Action<string>? _rekey;
+    private volatile Action<string>? _name;
     private volatile Action? _reset;
 
-    internal void Bind(Action<string> rekey, Action reset)
+    internal void Bind(Action<string> name, Action reset)
     {
-        _rekey = rekey;
+        _name = name;
         _reset = reset;
     }
 
-    /// <summary>From now on the policy judges this relay under <paramref name="host"/>, and a host already blocked resets it.</summary>
-    public void Rekey(string host) => _rekey?.Invoke(host);
+    /// <summary>From now on the policy judges this relay under <paramref name="host"/> as well as the host it was opened for, and either being blocked resets it.</summary>
+    public void AlsoJudgeAs(string host) => _name?.Invoke(host);
 
     public void Reset() => _reset?.Invoke();
 }

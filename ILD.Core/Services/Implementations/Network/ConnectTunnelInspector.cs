@@ -33,7 +33,7 @@ internal sealed class ConnectTunnelInspector
         _hostIsAddress = EgressDestinationGuard.TryParseLiteral(request.Host, out _);
     }
 
-    /// <summary>The tunnel this inspector sits in: it is re-keyed to a name found inside it and reset when the name is refused.</summary>
+    /// <summary>The tunnel this inspector sits in: it is also judged under a name found inside it and reset when the name is refused.</summary>
     public TunnelHandle Tunnel { get; } = new();
 
     /// <summary>The client-to-upstream copy of the tunnel: classify the first bytes, then pass everything on.</summary>
@@ -92,7 +92,7 @@ internal sealed class ConnectTunnelInspector
         return name == _request.Host ? null : Mismatch($"TLS name {name} differs from the host asked for");
     }
 
-    /// <summary>A client sends no name for an address, so a name here is judged as if it had been asked for, and the tunnel is kept under it.</summary>
+    /// <summary>A client sends no name for an address, so a name here is judged as if it had been asked for, and the tunnel is judged under it as well as the address.</summary>
     private Refusal? JudgeName(string name)
     {
         var decision = HostJudgement.Judge(_snapshot, _log, name, _request);
@@ -100,7 +100,7 @@ internal sealed class ConnectTunnelInspector
             return new Refusal(name, null, Logged: true);
         if (!_log.Record(name, _request.Port, decision, _request.AiProviderId, installer: _request.Installer))
             return new Refusal(name, "the connection could not be logged");
-        Tunnel.Rekey(name);
+        Tunnel.AlsoJudgeAs(name);
         return null;
     }
 
