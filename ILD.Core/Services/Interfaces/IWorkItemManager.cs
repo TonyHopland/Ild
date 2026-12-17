@@ -173,6 +173,12 @@ public interface IWorkItemManager
     Task<bool> LinkPullRequestAsync(WorkItemActor actor, string workItemId, string prUrl);
 
     /// <summary>
+    /// Set the work item's linked issue by hand, leaving every other field alone; an empty address unlinks.
+    /// False when there is no such work item. Refuses with <see cref="IssueLinkRefusedException"/>.
+    /// </summary>
+    Task<bool> LinkIssueAsync(WorkItemActor actor, string workItemId, string issueUrl);
+
+    /// <summary>
     /// Record a PR against the work item on the WorkItem server, which is where
     /// a work item's PRs live: a run's worktree, branch and PR snapshot are
     /// throwaway ILD-local state, but the PR touches the repository and belongs

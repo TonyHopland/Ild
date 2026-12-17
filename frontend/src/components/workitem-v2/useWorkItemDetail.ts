@@ -388,6 +388,15 @@ export function useWorkItemDetail(workItem: WorkItem | null, onSave: (wi: WorkIt
   const handleLinkPr = async (prUrl: string) =>
     runAction((id) => workItemService.linkPr(id, prUrl), "link PR");
 
+  // Unlike linking a PR, a refusal (say, an issue on another provider) is for
+  // the form that asked to show, so the failure goes to the caller. The refetch
+  // after a saved link never fails the call.
+  const handleLinkIssue = async (issueUrl: string) => {
+    if (!workItem) return;
+    await workItemService.linkIssue(workItem.id, issueUrl);
+    await refetchWorkItem();
+  };
+
   const handleAddDependency = async (depId: string) => {
     if (!workItem || !depId) return;
     try {
@@ -464,6 +473,7 @@ export function useWorkItemDetail(workItem: WorkItem | null, onSave: (wi: WorkIt
     handleCancelRun,
     handleDeleteRun,
     handleLinkPr,
+    handleLinkIssue,
     handleAddDependency,
     handleRemoveDependency,
   };

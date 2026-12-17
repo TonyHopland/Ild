@@ -1212,6 +1212,7 @@ export function MetaPanel({
       | "dependencies"
       | "editAttachments"
       | "handleAddDependency"
+      | "handleLinkIssue"
       | "handleLinkPr"
       | "handleRemoveDependency"
       | "refetchWorkItem"
@@ -1222,6 +1223,9 @@ export function MetaPanel({
 }) {
   const [showLinkPr, setShowLinkPr] = useState(false);
   const [prUrlInput, setPrUrlInput] = useState("");
+  const [showLinkIssue, setShowLinkIssue] = useState(false);
+  const [issueUrlInput, setIssueUrlInput] = useState("");
+  const [issueError, setIssueError] = useState<string | null>(null);
   const [showAddDep, setShowAddDep] = useState(false);
   const [selectedDepId, setSelectedDepId] = useState("");
 
@@ -1364,6 +1368,105 @@ export function MetaPanel({
         )}
       </div>
       <div className="wiv2-meta-row wiv2-meta-col">
+        <span className="detail-label">Issue</span>
+        {workItem.issueUrl ? (
+          <a
+            href={workItem.issueUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="detail-value wiv2-meta-mono pr-link"
+          >
+            {workItem.issueUrl}
+          </a>
+        ) : (
+          <span className="detail-value pr-none">No issue linked</span>
+        )}
+        {showLinkIssue ? (
+          <div className="link-pr-form">
+            <input
+              type="url"
+              value={issueUrlInput}
+              onChange={(e) => setIssueUrlInput(e.target.value)}
+              placeholder="https://github.com/owner/repo/issues/..."
+              className="pr-input"
+              aria-label="Issue URL"
+            />
+            {issueError && (
+              <span className="detail-value" role="alert">
+                {issueError}
+              </span>
+            )}
+            <div className="link-pr-actions">
+              <button
+                type="button"
+                className="btn btn-sm btn-primary"
+                onClick={() => {
+                  if (!issueUrlInput.trim()) return;
+                  setIssueError(null);
+                  detail.handleLinkIssue(issueUrlInput.trim()).then(
+                    () => {
+                      setShowLinkIssue(false);
+                      setIssueUrlInput("");
+                    },
+                    (error: unknown) =>
+                      setIssueError(
+                        (error as { message?: string })?.message ?? "Could not link the issue",
+                      ),
+                  );
+                }}
+              >
+                Link
+              </button>
+              <button
+                type="button"
+                className="btn btn-sm btn-secondary"
+                onClick={() => {
+                  setShowLinkIssue(false);
+                  setIssueError(null);
+                }}
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        ) : (
+          <div className="link-pr-actions">
+            <button
+              type="button"
+              className="btn btn-sm btn-ghost wiv2-meta-btn"
+              onClick={() => {
+                setIssueUrlInput(workItem.issueUrl ?? "");
+                setShowLinkIssue(true);
+              }}
+            >
+              <Icon name="plus" size={14} />
+              {workItem.issueUrl ? "Change" : "Link issue"}
+            </button>
+            {workItem.issueUrl && (
+              <button
+                type="button"
+                className="btn btn-sm btn-ghost wiv2-meta-btn"
+                onClick={() => {
+                  setIssueError(null);
+                  detail.handleLinkIssue("").catch((error: unknown) => {
+                    setIssueError(
+                      (error as { message?: string })?.message ?? "Could not unlink the issue",
+                    );
+                  });
+                }}
+              >
+                Unlink
+              </button>
+            )}
+          </div>
+        )}
+        {!showLinkIssue && issueError && (
+          <span className="detail-value" role="alert">
+            {issueError}
+          </span>
+        )}
+      </div>
+      <div className="wiv2-meta-row wiv2-meta-col">
         <span className="detail-label">Attachments</span>
         <AttachmentList
           workItem={workItem}
@@ -1471,19 +1574,6 @@ export function MetaPanel({
         <span className="detail-label">Completed</span>
         <span className="detail-value wiv2-meta-date">{fmt(workItem.completedAt)}</span>
       </div>
-      {workItem.issueUrl && (
-        <div className="wiv2-meta-row wiv2-meta-col">
-          <span className="detail-label">Issue</span>
-          <a
-            href={workItem.issueUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="detail-value wiv2-meta-mono pr-link"
-          >
-            {workItem.issueUrl}
-          </a>
-        </div>
-      )}
       {workItem.branchName && (
         <div className="wiv2-meta-row wiv2-meta-col">
           <span className="detail-label">Branch</span>

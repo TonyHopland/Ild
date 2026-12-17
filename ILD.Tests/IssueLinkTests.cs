@@ -112,6 +112,37 @@ public sealed class IssueLinkTests : IDisposable
     }
 
     [Fact]
+    public async Task LinkIssue_replaces_the_link_and_removes_it_with_an_empty_string_leaving_the_rest_alone()
+    {
+        var id = await CreateAsync(Linked);
+
+        Assert.True(await _manager.LinkIssueAsync(TestActors.Human, id, Other));
+        var view = await ReadAsync(id);
+        Assert.Equal(Other, view.IssueUrl);
+        Assert.Equal("Fix it", view.Title);
+
+        Assert.True(await _manager.LinkIssueAsync(TestActors.Human, id, ""));
+        Assert.Null((await ReadAsync(id)).IssueUrl);
+    }
+
+    [Fact]
+    public async Task LinkIssue_with_a_url_on_another_provider_is_refused_and_keeps_the_link()
+    {
+        var id = await CreateAsync(Linked);
+
+        await Assert.ThrowsAsync<IssueLinkRefusedException>(
+            () => _manager.LinkIssueAsync(TestActors.Human, id, "https://elsewhere.test/o/r/issues/1"));
+
+        Assert.Equal(Linked, (await ReadAsync(id)).IssueUrl);
+    }
+
+    [Fact]
+    public async Task LinkIssue_for_an_unknown_work_item_is_false()
+    {
+        Assert.False(await _manager.LinkIssueAsync(TestActors.Human, "no-such-item", Linked));
+    }
+
+    [Fact]
     public async Task An_update_with_a_url_on_another_provider_is_refused_before_anything_is_written()
     {
         var id = await CreateAsync(Linked);
