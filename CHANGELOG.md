@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- **Link an issue from the Overview**, the same way as a pull request: the Issue block always shows, with Link issue, Change and Unlink.
+- **Link an issue from the Overview**, the same way as a pull request.
 
 ### Changed
 
