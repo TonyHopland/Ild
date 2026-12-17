@@ -370,6 +370,70 @@ public class ManagedAgentServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task An_OpenCode_1_install_counts_as_not_installed_and_is_offered_the_install()
+    {
+        var runner = new FakeRunner { BinaryName = "opencode", InstalledVersion = "1.19.6" };
+        var service = CreateService(runner, new RegistryHandler { Version = "2.5.1" });
+
+        var status = await service.GetStatusAsync(ManagedAgentCatalog.OpenCode, TestContext.Current.CancellationToken);
+
+        Assert.Null(status.InstalledVersion);
+        Assert.Equal("2.5.1", status.LatestVersion);
+        Assert.True(status.UpdateAvailable);
+    }
+
+    [Fact]
+    public async Task EnsureInstalled_replaces_an_OpenCode_1_install_with_the_current_package()
+    {
+        var runner = new FakeRunner { BinaryName = "opencode", InstalledVersion = "1.19.6", VersionAfterInstall = "2.5.1" };
+        var service = CreateService(runner, new RegistryHandler { Version = "2.5.1" });
+
+        var status = await service.EnsureInstalledAsync(ManagedAgentCatalog.OpenCode.Key, TestContext.Current.CancellationToken);
+
+        Assert.Equal("2.5.1", status.InstalledVersion);
+        Assert.Contains(runner.Calls, c => c.Contains("install") && c.Contains("@opencode/cli@latest"));
+    }
+
+    [Fact]
+    public async Task A_previous_install_of_the_old_OpenCode_package_cannot_be_rolled_back_to()
+    {
+        var agent = ManagedAgentCatalog.OpenCode;
+        var oldPackage = "opencode" + "-ai";
+        var oldId = Guid.NewGuid().ToString("N");
+        var currentId = Guid.NewGuid().ToString("N");
+        foreach (var id in new[] { oldId, currentId })
+        {
+            var bin = Path.Combine(ManagedAgentInstall.VersionDir(_dataRoot, agent, id), "node_modules", ".bin");
+            Directory.CreateDirectory(bin);
+            File.WriteAllText(Path.Combine(bin, agent.BinaryName), "#!/bin/sh\n");
+        }
+        var oldPackageDir = Path.Combine(ManagedAgentInstall.VersionDir(_dataRoot, agent, oldId), "node_modules", oldPackage);
+        Directory.CreateDirectory(oldPackageDir);
+        File.WriteAllText(Path.Combine(oldPackageDir, "package.json"), "{\"version\":\"1.19.6\"}");
+        File.WriteAllText(ManagedAgentInstall.PointerFile(_dataRoot, agent), currentId);
+        File.WriteAllText(ManagedAgentInstall.PreviousFile(_dataRoot, agent), JsonSerializer.Serialize(new { VersionId = oldId }));
+        var service = CreateService(new FakeRunner { BinaryName = "opencode", InstalledVersion = "2.5.1" }, new RegistryHandler { Version = "2.5.1" });
+
+        var status = await service.GetStatusAsync(agent, TestContext.Current.CancellationToken);
+
+        Assert.Null(status.PreviousVersion);
+        await Assert.ThrowsAsync<InvalidOperationException>(
+            () => service.RollbackAsync(agent.Key, ct: TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
+    public async Task An_OpenCode_2_install_is_kept()
+    {
+        var runner = new FakeRunner { BinaryName = "opencode", InstalledVersion = "2.0.0" };
+        var service = CreateService(runner, new RegistryHandler { Version = "2.0.0" });
+
+        var status = await service.EnsureInstalledAsync(ManagedAgentCatalog.OpenCode.Key, TestContext.Current.CancellationToken);
+
+        Assert.Equal("2.0.0", status.InstalledVersion);
+        Assert.DoesNotContain(runner.Calls, c => c.Contains("install"));
+    }
+
+    [Fact]
     public async Task EnsureInstalled_installs_when_missing()
     {
         // Nothing installed yet → ensure must install it.

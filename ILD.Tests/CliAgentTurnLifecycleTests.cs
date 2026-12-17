@@ -93,33 +93,6 @@ public class CliAgentTurnLifecycleTests
     }
 
     [Fact]
-    public async Task A_launch_the_turn_offers_after_a_failed_start_is_tried_once()
-    {
-        _host.Script = command => command.Start.ArgumentList.Contains("retry")
-            ? FakeCommandScript.Prints("second")
-            : throw new IOException("first failed");
-        var adapter = Adapter();
-        adapter.OffersRetry = true;
-
-        var result = await adapter.ExecuteAsync(Context());
-
-        Assert.True(result.Success);
-        Assert.Equal("second", result.Output);
-    }
-
-    [Fact]
-    public async Task A_retry_that_does_not_start_either_reports_its_own_failure()
-    {
-        _host.Script = _ => throw new IOException("still failing");
-        var adapter = Adapter();
-        adapter.OffersRetry = true;
-
-        var result = await adapter.ExecuteAsync(Context());
-
-        Assert.Equal("[scripted-error] cannot start '/bin/scripted' — install it. Details: still failing", result.Error);
-    }
-
-    [Fact]
     public async Task A_cli_that_outlives_the_turn_is_killed_and_the_turn_is_told()
     {
         _host.Script = _ => FakeCommandScript.Hangs();

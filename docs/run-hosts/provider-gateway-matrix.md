@@ -165,7 +165,7 @@ Config as `OpenCodeAdapter.BuildOpenCodeConfig` writes it, passed in `OPENCODE_C
 {"provider":{"ildlm":{"npm":"@ai-sdk/openai-compatible","name":"ildlm",
   "options":{"baseURL":"http://127.0.0.1:4011/v1","apiKey":"ild-placeholder-apikey"},
   "models":{"qwen3.8-27b":{"name":"qwen3.8-27b"}}}}, "permission":{…allow…}}
-opencode run --dir <worktree> --model ildlm/qwen3.8-27b --format json "…"
+(cd <worktree> && opencode run --standalone --model ildlm/qwen3.8-27b --format json "…")
 ```
 
 ```

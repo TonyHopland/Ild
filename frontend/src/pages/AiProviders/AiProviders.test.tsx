@@ -843,9 +843,9 @@ describe("AI Providers page", () => {
       {
         key: "opencode",
         displayName: "OpenCode",
-        npmPackage: "opencode-ai",
-        installedVersion: "1.17.9",
-        latestVersion: "1.17.9",
+        npmPackage: "@opencode/cli",
+        installedVersion: "2.5.1",
+        latestVersion: "2.5.1",
         updateAvailable: false,
         error: null,
       },

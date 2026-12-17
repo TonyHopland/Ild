@@ -567,7 +567,9 @@ public sealed partial class ManagedAgentService : IManagedAgentService
             cts.CancelAfter(VersionLookupTimeout);
             var result = await _runner.RunAsync(command, ["--version"], ct: cts.Token);
             if (!result.Success) return null;
-            return ParseVersion(result.StdOut) ?? ParseVersion(result.StdErr);
+            var version = ParseVersion(result.StdOut) ?? ParseVersion(result.StdErr);
+            // Below the oldest launchable version counts as not installed, so it gets replaced.
+            return version is not null && agent.MinimumVersion is { } minimum && IsNewer(minimum, version) ? null : version;
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {

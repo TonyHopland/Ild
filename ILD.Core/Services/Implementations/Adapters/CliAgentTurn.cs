@@ -83,9 +83,6 @@ public abstract class CliAgentTurn : IAsyncDisposable
     /// <summary>The launch. A failure to build it is reported as a failure to start the CLI.</summary>
     public abstract Task<AgentLaunch> LaunchAsync();
 
-    /// <summary>Another launch to try after <paramref name="failure"/> stopped the first from starting, or null to give up.</summary>
-    public virtual Task<AgentLaunch?> RetryLaunchAsync(Exception failure) => Task.FromResult<AgentLaunch?>(null);
-
     /// <summary>Writes what the CLI reads from standard input, and closes it where the CLI waits for that.</summary>
     public virtual Task SendInputAsync(IRunProcess process) => Task.CompletedTask;
 

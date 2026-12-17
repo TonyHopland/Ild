@@ -926,6 +926,8 @@ in the background; the **AI Provider** page shows each agent's current/latest
 version, lets you trigger an install or update manually, and reports failures
 (e.g. the npm registry being unreachable).
 
+OpenCode is installed from the npm package `@opencode/cli` (OpenCode 2); OpenCode 1 is not supported, and an OpenCode 1 install left on `/data` is replaced by it.
+
 The image installs Node `NODE_RUNTIME_VERSION` (26.15.0 by default, `latest`
 for the newest) and then npm `NPM_VERSION` (12.2.3 by default) in place of the
 npm that Node ships. `NPM_VERSION` takes an exact version, not a range or
@@ -1343,7 +1345,7 @@ Saving is refused, with a message naming the problem, when the value has an
 unbalanced quote, a bare `--`, the model flag (`--model`, `--model=…`, and `-m`
 for OpenCode and Codex — set the model with the **Model** field instead), or any
 other flag ILD already sets for that CLI (for example `--print` or `--resume` for
-Claude Code). Codex also refuses `-C`/`--cd`, which would move it out of the
+Claude Code; `--standalone` for OpenCode). Codex also refuses `-C`/`--cd`, which would move it out of the
 worktree, and `-s`/`--sandbox`, which contradicts how ILD runs it. Its config
 overrides `-c`/`--config` are allowed, e.g. `-c model_reasoning_effort=high`,
 except for the keys ILD sets itself: `mcp_servers`, `sandbox_mode`,
