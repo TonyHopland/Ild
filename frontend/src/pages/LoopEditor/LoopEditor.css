@@ -1754,8 +1754,9 @@
   color: #f0f0ff !important;
 }
 
-.loop-edge-label[data-hl="out"]::before {
-  content: "→ ";
+/* Outgoing labels get their arrow on the right, incoming on the left. */
+.loop-edge-label[data-hl="out"]::after {
+  content: " →";
 }
 
 .loop-edge-label[data-hl="in"]::before {
