@@ -1683,7 +1683,7 @@ export interface ChatSendAccepted {
 export interface ChatSessionSummary {
   id: string;
   name: string | null;
-  /** What the chat may do, for its badge. */
+  /** What the chat may do, for its permission icon. */
   permissions?: ActorPermissions;
   /** How many work items it follows, for its eye icon. */
   followedCount?: number;

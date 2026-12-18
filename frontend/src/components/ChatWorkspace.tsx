@@ -254,7 +254,7 @@ function ChatConversation({
 export interface ChatWorkspaceView {
   /** The server's current title for the open chat, or null when none is open. */
   title: string | null;
-  /** The open chat's permissions, for the badge in the frame's header; null when none is open. */
+  /** The open chat's permissions, for the status icons in the frame's header; null when none is open. */
   permissions: ActorPermissions | null;
   /** How many work items the open chat follows; 0 when none is open. */
   followedCount: number;
