@@ -210,8 +210,9 @@ degradation is never silent.
   not on the list (domain fronting) while the log showed only the approved name. After the upstream is dialled the proxy now holds
   the client's first bytes (not the upstream's, so a server that speaks first is not stalled), and a TLS ClientHello must carry a
   server name equal to the `CONNECT` host. A different name ends the tunnel with a Blocked row for the `CONNECT` host that gives
-  both names; in `monitor` the tunnel passes and the row is advisory. A ClientHello with no readable name (none, or an encrypted
-  one) is refused for a host name and allowed for an IP literal, which a client sends no name for. A ClientHello larger than the
+  both names; in `monitor` the tunnel passes and the row is advisory. A ClientHello with no name is refused for a host name and
+  allowed for an IP literal, which a client sends no name for. An encrypted ClientHello (ECH) carries its provider's public name in
+  the clear, which differs from the `CONNECT` host, so it is refused as a different name. A ClientHello larger than the
   proxy reads for a redirected flow is refused. Bytes that are not TLS pass unchanged, and a declared forward is exempt
   (ADR-0020). What it does not cover: the HTTP `Host` header inside the encrypted stream can still differ from the TLS name, and
   closing that needs TLS interception, which ADR-0031 rejected; a plain HTTP request sent inside a `CONNECT` tunnel with a

@@ -84,7 +84,7 @@ internal sealed class ConnectTunnelInspector
     private Refusal? Classify(string? serverName)
     {
         if (serverName is null)
-            return _hostIsAddress ? null : Mismatch("TLS ClientHello names no server (an encrypted server name is not accepted)");
+            return _hostIsAddress ? null : Mismatch("TLS ClientHello names no server");
 
         var name = EgressRules.NormalizeHost(serverName);
         if (_hostIsAddress)
