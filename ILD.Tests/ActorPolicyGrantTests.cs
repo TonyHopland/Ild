@@ -44,7 +44,7 @@ public sealed class ActorPolicyGrantTests : IDisposable
 
     private static RemoteWorkItemPermissions Allowing() => new()
     {
-        CreateWorkItems = RemoteWorkItemPermissionState.Allow, Merge = RemoteWorkItemPermissionState.Allow,
+        OpenPr = RemoteWorkItemPermissionState.Allow, CreateWorkItems = RemoteWorkItemPermissionState.Allow, Merge = RemoteWorkItemPermissionState.Allow,
         PrComments = RemoteWorkItemPermissionState.Allow, IssueComments = RemoteWorkItemPermissionState.Allow,
     };
 
@@ -64,7 +64,7 @@ public sealed class ActorPolicyGrantTests : IDisposable
         foreach (var action in new[]
         {
             ActorAction.CreateWorkItem, ActorAction.Edit, ActorAction.ControlRuns, ActorAction.AnswerRun,
-            ActorAction.PrComment, ActorAction.IssueComment, ActorAction.Merge,
+            ActorAction.PrComment, ActorAction.IssueComment, ActorAction.Merge, ActorAction.OpenPr,
         })
         {
             data.Add(action, ActorPermissionState.Off, ActorDecisionKind.Refuse);
@@ -85,10 +85,19 @@ public sealed class ActorPolicyGrantTests : IDisposable
         Assert.Equal(expected, decision.Kind);
     }
 
+    [Fact]
+    public async Task A_grant_never_opens_a_pull_request_the_item_asks_about_for_it_has_no_override()
+    {
+        var grant = await GrantAsync(p => { p.ManageRuns = ActorPermissionState.Allow; p.Scope = ActorScope.All; });
+        var item = new WorkItemView { Id = "WI-1", Permissions = new RemoteWorkItemPermissions { OpenPr = RemoteWorkItemPermissionState.Ask } };
+
+        Assert.Equal(ActorDecisionKind.Request, (await Policy().DecideAsync(grant, ActorAction.OpenPr, item)).Kind);
+    }
+
     public static TheoryData<ActorAction, ActorScope, string, ActorDecisionKind> EveryActionInEveryScope()
     {
         var data = new TheoryData<ActorAction, ActorScope, string, ActorDecisionKind>();
-        foreach (var action in new[] { ActorAction.Edit, ActorAction.ControlRuns, ActorAction.AnswerRun, ActorAction.Merge, ActorAction.PrComment, ActorAction.IssueComment })
+        foreach (var action in new[] { ActorAction.Edit, ActorAction.ControlRuns, ActorAction.AnswerRun, ActorAction.Merge, ActorAction.OpenPr, ActorAction.PrComment, ActorAction.IssueComment })
         {
             data.Add(action, ActorScope.Own, "own", ActorDecisionKind.Act);
             data.Add(action, ActorScope.Own, "listed", ActorDecisionKind.Request);

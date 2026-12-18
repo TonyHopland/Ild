@@ -126,10 +126,10 @@ public sealed class ActorPolicy : IActorPolicy
         _ => permissions.ManageRuns,
     };
 
-    private static bool IsControl(ActorAction action) => action is ActorAction.ControlRuns or ActorAction.AnswerRun or ActorAction.Merge;
+    private static bool IsControl(ActorAction action) => action is ActorAction.ControlRuns or ActorAction.AnswerRun or ActorAction.Merge or ActorAction.OpenPr;
 
     /// <summary>
-    /// Whether the item's own permission lets the actor act without asking: only merge and the two comments have one, and a missing
+    /// Whether the item's own permission lets the actor act without asking: only merge, opening the pull request and the two comments have one, and a missing
     /// permission block reads as the defaults of ADR-0047. The other actions act.
     /// </summary>
     private static bool ItemAllows(ActorAction action, WorkItemView item)
@@ -138,6 +138,7 @@ public sealed class ActorPolicy : IActorPolicy
         var state = action switch
         {
             ActorAction.Merge => permissions.Merge,
+            ActorAction.OpenPr => permissions.OpenPr,
             ActorAction.PrComment => permissions.PrComments,
             ActorAction.IssueComment => permissions.IssueComments,
             _ => RemoteWorkItemPermissionState.Allow,
@@ -161,6 +162,6 @@ public sealed class ActorPolicy : IActorPolicy
     {
         ActorAction.CreateWorkItem => "Creating work items is off for this actor. The operator can change it in its settings.",
         ActorAction.Edit => "Editing work items is off for this actor. The operator can change it in its settings.",
-        _ => "Managing runs (queue, start, reorder, pause, resume, stop, answer, merge, comment, branch and preview) is off for this actor. The operator can change it in its settings.",
+        _ => "Managing runs (queue, start, reorder, pause, resume, stop, answer, merge, open a pull request, comment, branch and preview) is off for this actor. The operator can change it in its settings.",
     };
 }

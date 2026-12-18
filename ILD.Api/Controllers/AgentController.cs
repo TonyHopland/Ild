@@ -1898,6 +1898,8 @@ public class AgentController : ControllerBase, IAsyncActionFilter
     [HttpPost("workitems/{id}/human-feedback/input")]
     public async Task<IActionResult> HumanFeedbackInput(string id, [FromBody] HumanFeedbackInputRequest request)
     {
+        if (await DecideOpenPrAsync(id, request.RunId, LoopOutputs.OnSuccess, request.Input) is { } openPr)
+            return openPr;
         var (actor, error) = await AnswerActorAsync(id, proposer => AnswerAsRequestAsync(id, request.RunId, "OnSuccess", request.Input, request.Rationale, proposer));
         if (actor is null)
             return error!;
@@ -1924,6 +1926,8 @@ public class AgentController : ControllerBase, IAsyncActionFilter
     [HttpPost("workitems/{id}/human-feedback/reject")]
     public async Task<IActionResult> HumanFeedbackReject(string id, [FromBody] HumanFeedbackRejectRequest request)
     {
+        if (await DecideOpenPrAsync(id, request.RunId, LoopOutputs.OnFailure, request.Input) is { } openPr)
+            return openPr;
         var (actor, error) = await AnswerActorAsync(id, proposer => AnswerAsRequestAsync(id, request.RunId, "OnFailure", request.Input, request.Rationale, proposer));
         if (actor is null)
             return error!;
@@ -1935,6 +1939,9 @@ public class AgentController : ControllerBase, IAsyncActionFilter
     [HttpPost("workitems/{id}/human-feedback/edge")]
     public async Task<IActionResult> HumanFeedbackEdge(string id, [FromBody] HumanFeedbackEdgeRequest request)
     {
+        if (request.Name is LoopOutputs.OnSuccess or LoopOutputs.OnFailure
+            && await DecideOpenPrAsync(id, request.RunId, request.Name, request.Input) is { } openPr)
+            return openPr;
         var (actor, error) = await AnswerActorAsync(id, proposer => AnswerAsRequestAsync(id, request.RunId, request.Name ?? string.Empty, request.Input, request.Rationale, proposer));
         if (actor is null)
             return error!;
@@ -1945,6 +1952,54 @@ public class AgentController : ControllerBase, IAsyncActionFilter
 
         return await RunControlHttpResult.AnswerAsync(request.RunId,
             runId => _workItems.SubmitHumanFeedbackEdgeAsync(id, runId, request.Name, request.Input ?? string.Empty, actor));
+    }
+
+    /// <summary>
+    /// A run parked on its ask to open the pull request has the request the Action tab decides, and an answer to it is a decision on
+    /// that request (ADR-0048, amended). Sending it back (OnFailure) is an answer to the run, governed by Manage runs; approving it opens
+    /// a pull request, so the item's Open PR permission applies too, as for a merge. Null when the run has no such request or the
+    /// answer is one the caller makes as a request: the human-feedback routes go on as for any other answer.
+    /// </summary>
+    private async Task<IActionResult?> DecideOpenPrAsync(string id, Guid? runId, string output, string? input)
+    {
+        if (runId is not { } run || run == Guid.Empty)
+            return null;
+        if (HttpContext.RequestServices?.GetService<IRequestService>() is not { } requests
+            || await requests.PendingOpenPrAsync(id, run, HttpContext.RequestAborted) is not { } pending)
+            return null;
+
+        var approve = output == LoopOutputs.OnSuccess;
+        var (decision, unreachable) = await DecideAsync(approve ? ActorAction.OpenPr : ActorAction.AnswerRun, id);
+        if (decision is null)
+            return unreachable;
+        switch (decision)
+        {
+            case { Kind: ActorDecisionKind.Refuse }:
+                return StatusCode(decision.StatusCode, new { error = decision.Error });
+            case { Kind: ActorDecisionKind.Request } when approve:
+                // The pending request is the one a person decides, so approving it asks nothing new.
+                return StatusCode(StatusCodes.Status202Accepted, new
+                {
+                    requestId = pending.Id,
+                    kind = pending.Kind,
+                    workItemId = pending.WorkItemId,
+                    state = pending.State,
+                    note = "nothing was done: the run's own request to open the pull request is waiting for a person to approve or reject it. It is the run's, so you cannot withdraw it.",
+                });
+            case { Kind: ActorDecisionKind.Act, Actor: { } actor }:
+                var decided = approve
+                    ? await requests.ApproveAsync(pending.Id, actor, input, HttpContext.RequestAborted)
+                    : await requests.RejectAsync(pending.Id, input, actor, HttpContext.RequestAborted);
+                return decided.Outcome switch
+                {
+                    RequestDecisionOutcome.Approved or RequestDecisionOutcome.Rejected => Ok(),
+                    RequestDecisionOutcome.StillPending => StatusCode(StatusCodes.Status503ServiceUnavailable, new { error = decided.Error }),
+                    _ => Conflict(new { error = decided.Error ?? "The request is no longer waiting for an answer." }),
+                };
+            default:
+                // A send back that needs a person's approval is the answer request of the routes; a run or another caller is not an actor here.
+                return null;
+        }
     }
 
     /// <summary>An answer that needs a person's approval is the human input request a person decides, along the output the route stands for.</summary>

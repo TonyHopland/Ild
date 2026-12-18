@@ -156,6 +156,12 @@ public static class RequestStates
 public static class DeciderKinds
 {
     public const string Human = "human";
+
+    /// <summary>A chat with Manage runs, deciding a request to open a pull request (ADR-0048, amended).</summary>
+    public const string Chat = "chat";
+
+    /// <summary>An external-agent grant, deciding a request to open a pull request.</summary>
+    public const string ExternalAgent = "externalAgent";
 }
 
 /// <summary>What a requester has at most one pending request for, per kind (<see cref="Request.TargetKey"/>).</summary>

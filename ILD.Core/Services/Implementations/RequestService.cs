@@ -72,6 +72,25 @@ public sealed class RequestService : IRequestService
         ChatReplySequence = request.ChatReplySequence,
     };
 
+    /// <summary>
+    /// A person decides a request. The one exception is the ask to open a pull request, which a chat or a grant may decide once
+    /// the actor policy has let it (ADR-0048, amended): the caller asks the policy, this only keeps every other kind human.
+    /// </summary>
+    private static bool MayDecide(Request? request, WorkItemActor decider)
+        => decider.Kind == RemoteWorkItemActorKind.Human
+            || (request?.Kind == RequestKinds.OpenPr && decider.Kind is RemoteWorkItemActorKind.Chat or RemoteWorkItemActorKind.ExternalAgent);
+
+    private static string DeciderKind(WorkItemActor decider) => decider.Kind switch
+    {
+        RemoteWorkItemActorKind.Chat => DeciderKinds.Chat,
+        RemoteWorkItemActorKind.ExternalAgent => DeciderKinds.ExternalAgent,
+        _ => DeciderKinds.Human,
+    };
+
+    /// <summary>A person by their username; a chat or a grant by its name, without the ids its history detail carries.</summary>
+    private static string DeciderName(WorkItemActor decider)
+        => decider.Kind == RemoteWorkItemActorKind.Human ? decider.Username : decider.Name ?? decider.Detail ?? decider.Username;
+
     public Task<RequestDecision> ApproveAsync(Guid id, WorkItemActor decider, CancellationToken ct)
         => ApproveCoreAsync(id, decider, null, null, null, ct);
 
@@ -85,9 +104,10 @@ public sealed class RequestService : IRequestService
     private async Task<RequestDecision> ApproveCoreAsync(
         Guid id, WorkItemActor decider, string? releasedBy, string? input, OpenPrEdit? edit, CancellationToken ct)
     {
-        if (decider.Kind != RemoteWorkItemActorKind.Human)
-            return new(RequestDecisionOutcome.NotHuman, await _requests.GetAsync(id, ct));
-        if (await _requests.GetAsync(id, ct) is not { } request)
+        var found = await _requests.GetAsync(id, ct);
+        if (!MayDecide(found, decider))
+            return new(RequestDecisionOutcome.NotHuman, found);
+        if (found is not { } request)
             return new(RequestDecisionOutcome.NotFound, null);
         string? approvedPayload = null;
         if (edit is not null)
@@ -101,7 +121,7 @@ public sealed class RequestService : IRequestService
             return new(RequestDecisionOutcome.NotPending, request);
 
         // Claimed before acting so that of two approvals only one acts; a refused or failed action gives the claim back.
-        if (await _requests.ClaimApprovalAsync(id, decider.Username, approvedPayload, ct) == 0)
+        if (await _requests.ClaimApprovalAsync(id, DeciderName(decider), approvedPayload, ct, DeciderKind(decider)) == 0)
             return await RefusedAsync(id, ct);
 
         // The claim is held, so what follows does not stop for a caller that went away.
@@ -139,11 +159,12 @@ public sealed class RequestService : IRequestService
 
     public async Task<RequestDecision> RejectAsync(Guid id, string? reason, WorkItemActor decider, CancellationToken ct)
     {
-        if (decider.Kind != RemoteWorkItemActorKind.Human)
-            return new(RequestDecisionOutcome.NotHuman, await _requests.GetAsync(id, ct));
-        if (await _requests.GetAsync(id, ct) is not { } request)
+        var found = await _requests.GetAsync(id, ct);
+        if (!MayDecide(found, decider))
+            return new(RequestDecisionOutcome.NotHuman, found);
+        if (found is not { } request)
             return new(RequestDecisionOutcome.NotFound, null);
-        if (await _requests.RejectAsync(id, reason, decider.Username, ct) == 0)
+        if (await _requests.RejectAsync(id, reason, DeciderName(decider), ct, DeciderKind(decider)) == 0)
             return await RefusedAsync(id, ct);
 
         // The no is written: what follows does not stop for a caller that went away.
@@ -276,7 +297,7 @@ public sealed class RequestService : IRequestService
         try
         {
             return await _workItems.SubmitHumanFeedbackAnswerAsync(
-                    request.WorkItemId, request.RequesterId, visit, nameof(EdgeType.OnSuccess), input ?? string.Empty, decider)
+                    request.WorkItemId, request.RequesterId, visit, nameof(EdgeType.OnSuccess), input ?? string.Empty, decider, decidesOpenPrRequest: true)
                 ? new(null)
                 : new("The work item no longer exists.");
         }
@@ -303,7 +324,7 @@ public sealed class RequestService : IRequestService
     }
 
     /// <summary>
-    /// A no from a person leaves the run through on_rejected. A run that left the ask has nothing to leave, so the request
+    /// A no leaves the run through OnFailure, with the reason as its feedback. A run that left the ask has nothing to leave, so the request
     /// stays rejected. Answers why the no could not be delivered when the request is to be asked again; otherwise null.
     /// </summary>
     private async Task<string?> RejectOpenPrAsync(Request request, string? reason, WorkItemActor decider)
@@ -315,7 +336,7 @@ public sealed class RequestService : IRequestService
             // the pull request; a run that went on to the merge wait or another Human node is not answered for it.
             if (await AskedVisitAsync(request) is { } answered)
                 await _workItems.SubmitHumanFeedbackAnswerAsync(
-                    request.WorkItemId, request.RequesterId, answered, nameof(EdgeType.OnFailure), reason ?? string.Empty, decider);
+                    request.WorkItemId, request.RequesterId, answered, nameof(EdgeType.OnFailure), reason ?? string.Empty, decider, decidesOpenPrRequest: true);
             return null;
         }
         catch (Exception ex) when (ex is HumanFeedbackRefusedException or RunClosedException)
@@ -361,6 +382,25 @@ public sealed class RequestService : IRequestService
         var payload = RequestPayloads.AnswerRun.Read(request.Payload);
         try
         {
+            // On the run's ask to open its pull request an answer is only ever the person's no to that request, which sends the run
+            // back; it is never delivered beside the request, which may be in the middle of opening the pull request.
+            if (request.WorkItemId is not null
+                && await _runs.GetByIdAsync(payload.RunId) is { HumanFeedbackReason: HumanFeedbackReasons.OpenPrAwaitingApproval })
+            {
+                if (payload.Output != nameof(EdgeType.OnFailure))
+                    return new("The question this answer was for is no longer open, so nothing was sent.");
+                if (await PendingOpenPrAsync(request.WorkItemId, payload.RunId, CancellationToken.None) is not { } openPr)
+                    return new("The ask to open the pull request is being decided right now, so nothing was sent; approve this again once it is settled.", KeepPending: true);
+                if (openPr.RunNodeId is { } asked && asked != payload.RunNodeId)
+                    return new("The question this answer was for is no longer open, so nothing was sent.");
+                var rejected = await RejectAsync(openPr.Id, payload.Text, decider, CancellationToken.None);
+                return rejected.Outcome switch
+                {
+                    RequestDecisionOutcome.Rejected => new(null),
+                    RequestDecisionOutcome.StillPending => new(rejected.Error, KeepPending: true),
+                    _ => new(rejected.Error ?? "The question this answer was for is no longer open, so nothing was sent."),
+                };
+            }
             return request.WorkItemId is not null
                 && await _workItems.SubmitHumanFeedbackAnswerAsync(request.WorkItemId, payload.RunId, payload.RunNodeId, payload.Output, payload.Text,
                     decider with { Detail = $"answer request {request.Id} by {request.RequesterKind} {request.RequesterId}" })

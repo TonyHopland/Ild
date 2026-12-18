@@ -127,7 +127,7 @@ public class LoopEngineOpenPrAskTests
         var asked = await AskedAtAsync(h);
         var visit = h.ReloadRunNodes().Single();
         var manager = new Mock<IWorkItemManager>();
-        manager.Setup(m => m.SubmitHumanFeedbackAnswerAsync(h.WorkItemId, h.RunId, visit.Id, "OnSuccess", string.Empty, TestActors.Human)).ReturnsAsync(true);
+        manager.Setup(m => m.SubmitHumanFeedbackAnswerAsync(h.WorkItemId, h.RunId, visit.Id, "OnSuccess", string.Empty, TestActors.Human, true)).ReturnsAsync(true);
         var service = ServiceOver(h, manager);
         var recovery = new RecoveryManager(h.WorkItemsMock.Object, h.Db.LoopRuns, h.Db.Providers,
             new Mock<IRepositoryManager>().Object, h.Engine, h.Services.GetRequiredService<IEventLogService>(), TestActors.Instance);
@@ -141,6 +141,6 @@ public class LoopEngineOpenPrAskTests
         Assert.Equal(asked.Id, (await service.PendingOpenPrAsync(h.WorkItemId, h.RunId, TestContext.Current.CancellationToken))?.Id);
         var decision = await service.ApproveAsync(asked.Id, TestActors.Human, TestContext.Current.CancellationToken);
         Assert.Equal(RequestDecisionOutcome.Approved, decision.Outcome);
-        manager.Verify(m => m.SubmitHumanFeedbackAnswerAsync(h.WorkItemId, h.RunId, visit.Id, "OnSuccess", string.Empty, TestActors.Human), Times.Once);
+        manager.Verify(m => m.SubmitHumanFeedbackAnswerAsync(h.WorkItemId, h.RunId, visit.Id, "OnSuccess", string.Empty, TestActors.Human, true), Times.Once);
     }
 }

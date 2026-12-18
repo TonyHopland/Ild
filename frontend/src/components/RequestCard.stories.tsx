@@ -53,6 +53,20 @@ export const Rejected: Story = {
   },
 };
 
+export const RejectedByChat: Story = {
+  args: {
+    request: {
+      ...makeRequest({
+        kind: "openPr",
+        payload: { branch: "feature/x", target: "main", title: "Add x", body: "Adds x." },
+      }),
+      state: "rejected",
+      decidedBy: { kind: "chat", name: "Follow 806 (chat)" },
+      reason: "The failing test needs a fix",
+    },
+  },
+};
+
 export const Stale: Story = {
   args: {
     request: {
