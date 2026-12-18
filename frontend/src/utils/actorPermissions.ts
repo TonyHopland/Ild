@@ -1,5 +1,14 @@
 import type { ActorPermissions, ActorPermissionState, ActorScope } from "../types";
 
+const STATE_RANK: Record<ActorPermissionState, number> = { off: 0, ask: 1, allow: 2 };
+
+/** The highest state across Create, Edit and Manage runs (off < ask < allow). */
+export function highestActorState(p: ActorPermissions): ActorPermissionState {
+  return [p.createWorkItems, p.editWorkItems, p.manageRuns].reduce((a, b) =>
+    STATE_RANK[b] > STATE_RANK[a] ? b : a,
+  );
+}
+
 export type ActorPermissionKey = Exclude<keyof ActorPermissions, "scope">;
 
 export interface ActorPermissionInfo {

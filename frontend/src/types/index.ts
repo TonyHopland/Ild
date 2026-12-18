@@ -1685,6 +1685,8 @@ export interface ChatSessionSummary {
   name: string | null;
   /** What the chat may do, for its badge. */
   permissions?: ActorPermissions;
+  /** How many work items it follows, for its eye icon. */
+  followedCount?: number;
   createdAt: string;
   updatedAt: string | null;
   /** Whether it holds a reply the user has not read. */
