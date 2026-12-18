@@ -148,6 +148,20 @@ describe("a pending request", () => {
     expect(approve).toHaveBeenCalledWith("r-1");
   });
 
+  test("Reject of a kind without its own text says it is not done and whoever asked is told", () => {
+    renderCard(
+      makeRequest({
+        kind: "merge",
+        payload: { prUrl: "https://example.test/pr/1", deleteBranch: false },
+      }),
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Reject" }));
+    const confirm = screen.getByRole("dialog", { name: "Confirm Reject" });
+    expect(confirm.textContent).toContain("It is not done, and whoever asked is told.");
+    expect(within(confirm).getByPlaceholderText("Why not? (optional)")).toBeTruthy();
+  });
+
   test("Reject asks to be confirmed, with an optional reason", async () => {
     const reject = vi.spyOn(requestService, "reject").mockResolvedValue(makeRequest());
     const onSettled = renderCard(makeRequest());
@@ -201,6 +215,20 @@ describe("a request that is no longer pending", () => {
     expect(within(card()).getByText("Approved", { selector: ".proposal-status" })).toBeTruthy();
     expect(card().textContent).toContain("Approved by ada");
     expect(buttons()).toEqual([]);
+  });
+
+  test("rejected by a chat names the chat, not a person", () => {
+    renderCard(
+      makeRequest({
+        kind: "openPr",
+        payload: { branch: "f", target: "main", title: "t", body: "" },
+        state: "rejected",
+        decidedBy: { kind: "chat", name: "Plan 806 (chat)" },
+        reason: "Fix the failing test",
+      }),
+    );
+
+    expect(card().textContent).toContain("Rejected by Plan 806 (chat): Fix the failing test");
   });
 
   test("rejected shows who rejected it and why", () => {
@@ -571,6 +599,18 @@ describe("a request to open a pull request", () => {
         </MemoryRouter>,
       );
   }
+
+  test("Reject says the run is sent back along OnFailure with the reason as feedback", () => {
+    renderWith(openPr());
+
+    fireEvent.click(screen.getByRole("button", { name: "Reject" }));
+    const confirm = screen.getByRole("dialog", { name: "Confirm Reject" });
+    expect(confirm.textContent).toContain(
+      "The pull request is not opened, and the run continues along OnFailure with your reason as feedback.",
+    );
+    expect(confirm.textContent).not.toContain("whoever asked is told");
+    expect(within(confirm).getByPlaceholderText("What should be fixed?")).toBeTruthy();
+  });
 
   test("approving without editing is one click and sends no title or description", async () => {
     const approve = vi.spyOn(requestService, "approve").mockResolvedValue(openPr());

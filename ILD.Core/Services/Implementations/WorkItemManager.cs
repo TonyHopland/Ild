@@ -1710,13 +1710,13 @@ public class WorkItemManager : IWorkItemManager
     public Task<bool> SubmitHumanFeedbackEdgeAsync(string workItemId, Guid runId, string edgeName, string input, WorkItemActor? answeredBy = null)
         => DeliverHumanFeedbackAsync(workItemId, runId, HumanAnswer.Edge(edgeName, input), answeredBy: answeredBy);
 
-    public Task<bool> SubmitHumanFeedbackAnswerAsync(string workItemId, Guid runId, Guid runNodeId, string output, string input, WorkItemActor? answeredBy = null)
+    public Task<bool> SubmitHumanFeedbackAnswerAsync(string workItemId, Guid runId, Guid runNodeId, string output, string input, WorkItemActor? answeredBy = null, bool decidesOpenPrRequest = false)
         => DeliverHumanFeedbackAsync(workItemId, runId, output switch
         {
             nameof(EdgeType.OnSuccess) => HumanAnswer.Approval(input),
             nameof(EdgeType.OnFailure) => HumanAnswer.Rejection(input),
             _ => HumanAnswer.Edge(output, input),
-        }, runNodeId, answeredBy);
+        }, runNodeId, answeredBy, decidesOpenPrRequest);
 
     /// <summary>Why a chat or a grant is told no at the AI step limit: the stop is the operator's to answer (ADR-0018).</summary>
     public static string StepLimitReason(LoopRun run)
@@ -1744,7 +1744,7 @@ public class WorkItemManager : IWorkItemManager
     /// node may be the one waiting: an answer to one visit never lands on a later one.
     /// </summary>
     private async Task<bool> DeliverHumanFeedbackAsync(
-        string workItemId, Guid runId, HumanAnswer answer, Guid? expectedRunNodeId = null, WorkItemActor? answeredBy = null)
+        string workItemId, Guid runId, HumanAnswer answer, Guid? expectedRunNodeId = null, WorkItemActor? answeredBy = null, bool decidesOpenPrRequest = false)
     {
         if (await GetWorkItemAsync(workItemId) is null) return false;
 
@@ -1760,8 +1760,8 @@ public class WorkItemManager : IWorkItemManager
                 : "The run is halted, not waiting for an answer; resume it instead.");
         if (active.HumanFeedbackReason == HumanFeedbackReasons.OpenPrAwaitingApproval)
         {
-            // Only a person decides whether a pull request is opened (ADR-0048): a chat or a grant may ask, never answer.
-            if (answeredBy is { Kind: not RemoteWorkItemActorKind.Human })
+            // Only a person answers the run directly (ADR-0048): a chat or a grant decides the open-PR request, which then delivers the answer.
+            if (!decidesOpenPrRequest && answeredBy is { Kind: not RemoteWorkItemActorKind.Human })
                 throw new HumanFeedbackRefusedException("Only a person can decide whether the pull request is opened.");
             if (answer.EdgeName is not null)
                 throw new HumanFeedbackRefusedException("The pull request can only be approved or rejected.");

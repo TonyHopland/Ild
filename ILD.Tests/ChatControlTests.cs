@@ -454,7 +454,7 @@ public sealed class ChatControlTests : IDisposable
 
     private static RemoteWorkItemPermissions Allowing() => new()
     {
-        CreateWorkItems = RemoteWorkItemPermissionState.Allow, Merge = RemoteWorkItemPermissionState.Allow,
+        OpenPr = RemoteWorkItemPermissionState.Allow, CreateWorkItems = RemoteWorkItemPermissionState.Allow, Merge = RemoteWorkItemPermissionState.Allow,
         PrComments = RemoteWorkItemPermissionState.Allow, IssueComments = RemoteWorkItemPermissionState.Allow,
     };
 
@@ -474,7 +474,7 @@ public sealed class ChatControlTests : IDisposable
         Id = "WI-2", CreatedByChatSessionId = createdBy,
         Permissions = new RemoteWorkItemPermissions
         {
-            Merge = RemoteWorkItemPermissionState.Ask, PrComments = RemoteWorkItemPermissionState.Ask, IssueComments = RemoteWorkItemPermissionState.Ask,
+            OpenPr = RemoteWorkItemPermissionState.Ask, Merge = RemoteWorkItemPermissionState.Ask, PrComments = RemoteWorkItemPermissionState.Ask, IssueComments = RemoteWorkItemPermissionState.Ask,
         },
     };
 
@@ -483,6 +483,7 @@ public sealed class ChatControlTests : IDisposable
 
     [Theory]
     [InlineData(ActorAction.Merge)]
+    [InlineData(ActorAction.OpenPr)]
     [InlineData(ActorAction.PrComment)]
     [InlineData(ActorAction.IssueComment)]
     public async Task With_the_override_off_an_item_that_asks_makes_the_chat_ask(ActorAction action)
@@ -495,6 +496,7 @@ public sealed class ChatControlTests : IDisposable
 
     [Theory]
     [InlineData(ActorAction.Merge)]
+    [InlineData(ActorAction.OpenPr)]
     [InlineData(ActorAction.PrComment)]
     [InlineData(ActorAction.IssueComment)]
     public async Task With_the_override_on_an_item_that_asks_is_acted_on_inside_the_scope_as_the_chat(ActorAction action)
@@ -518,7 +520,7 @@ public sealed class ChatControlTests : IDisposable
         foreach (var id in new[] { asking, off, outside })
             await SetOverrideAsync(id, true);
 
-        foreach (var action in new[] { ActorAction.Merge, ActorAction.PrComment, ActorAction.IssueComment })
+        foreach (var action in new[] { ActorAction.Merge, ActorAction.OpenPr, ActorAction.PrComment, ActorAction.IssueComment })
         {
             Assert.Equal(ActorDecisionKind.Request, (await Policy().DecideAsync(ChatCaller(asking), action, AskingItem())).Kind);
             Assert.Equal(ActorDecisionKind.Refuse, (await Policy().DecideAsync(ChatCaller(off), action, AskingItem())).Kind);

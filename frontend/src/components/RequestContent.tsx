@@ -24,6 +24,10 @@ export interface RequestSlot {
   content: React.ReactNode;
   /** What Approve says when the kind is not just "Approve". */
   approveLabel?: string;
+  /** What the Reject confirmation says, when the kind does more than tell whoever asked. */
+  rejectConfirm?: string;
+  /** The placeholder of the Reject reason, when the kind does not take a reason why not. */
+  rejectPlaceholder?: string;
   /** More actions beside Approve and Reject. */
   extraActions?: React.ReactNode;
   /** What an approved request came to, shown with who decided. */
@@ -518,7 +522,12 @@ export function slotOf(request: AiRequest, repositories?: RepositoryLookup): Req
           ) : undefined,
       };
     case "openPr":
-      return { content: <OpenPrContent request={request} /> };
+      return {
+        content: <OpenPrContent request={request} />,
+        rejectConfirm:
+          "The pull request is not opened, and the run continues along OnFailure with your reason as feedback.",
+        rejectPlaceholder: "What should be fixed?",
+      };
     case "merge":
       return { content: <MergeContent request={request} /> };
     case "prComment":

@@ -36,7 +36,7 @@ public interface IRequestStore
     /// Pending to approved for the human, once, keeping <paramref name="approvedPayload"/> as what they approved when they edited
     /// it: the rows written (0 when it was no longer pending). Going back to pending or stale drops it.
     /// </summary>
-    Task<int> ClaimApprovalAsync(Guid id, string decidedBy, string? approvedPayload, CancellationToken ct);
+    Task<int> ClaimApprovalAsync(Guid id, string decidedBy, string? approvedPayload, CancellationToken ct, string decidedByKind = DeciderKinds.Human);
 
     /// <summary>Records what the approved request came to. The rows written.</summary>
     Task<int> RecordOutcomeAsync(Guid id, string? outcome, CancellationToken ct);
@@ -60,7 +60,7 @@ public interface IRequestStore
     Task<int> ReopenRejectedAsync(Guid id, string? reason, CancellationToken ct);
 
     /// <summary>Pending to rejected, keeping the trimmed reason (null when empty). The rows written.</summary>
-    Task<int> RejectAsync(Guid id, string? reason, string decidedBy, CancellationToken ct);
+    Task<int> RejectAsync(Guid id, string? reason, string decidedBy, CancellationToken ct, string decidedByKind = DeciderKinds.Human);
 
     /// <summary>Pending to withdrawn, by the requester that made it. The rows written.</summary>
     Task<int> WithdrawAsync(Guid id, string requesterKind, Guid requesterId, CancellationToken ct);

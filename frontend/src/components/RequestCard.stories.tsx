@@ -53,6 +53,17 @@ export const Rejected: Story = {
   },
 };
 
+export const RejectedByChat: Story = {
+  args: {
+    request: {
+      ...edit,
+      state: "rejected",
+      decidedBy: { kind: "chat", name: "Follow 806 (chat)" },
+      reason: "What should be fixed: the failing test",
+    },
+  },
+};
+
 export const Stale: Story = {
   args: {
     request: {

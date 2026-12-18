@@ -309,7 +309,7 @@ public class PRNodeExecutorOpenPrAskTests : IDisposable
         await db.Context.SaveChangesAsync(TestContext.Current.CancellationToken);
 
         var manager = new Mock<IWorkItemManager>();
-        manager.Setup(m => m.SubmitHumanFeedbackAnswerAsync("WI-1", run.Id, visit.Id, "OnSuccess", string.Empty, TestActors.Human)).ReturnsAsync(true);
+        manager.Setup(m => m.SubmitHumanFeedbackAnswerAsync("WI-1", run.Id, visit.Id, "OnSuccess", string.Empty, TestActors.Human, true)).ReturnsAsync(true);
         var before = ServiceOver(db.Context, manager.Object);
         var asked = (await before.CreateAsync(new NewRequest(
             RequestKinds.OpenPr, "WI-1", $"{RequestKinds.OpenPr}:WI-1", new RequestPayloads.OpenPr(run.Id, Branch, "release/1.0", "T", "About T").ToJson(), null,

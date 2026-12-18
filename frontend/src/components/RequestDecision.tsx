@@ -18,6 +18,10 @@ interface RequestDecisionProps {
   onSettled: (refusal: string | null, decided: boolean, stillPending: boolean) => void;
   /** What the approve button says. */
   approveLabel?: string;
+  /** What Reject asks to be confirmed with, after its name. */
+  rejectConfirm?: string;
+  /** What the reason box says before anything is typed. */
+  rejectPlaceholder?: string;
   /** More actions, after Approve and Reject unless placed first. */
   extraActions?: ReactNode;
   /** Where the extra actions go among Approve and Reject; last by default. */
@@ -63,6 +67,8 @@ export default function RequestDecision({
   reject,
   onSettled,
   approveLabel = APPROVE,
+  rejectConfirm = "It is not done, and whoever asked is told.",
+  rejectPlaceholder = "Why not? (optional)",
   extraActions,
   extraActionsPlacement = "last",
   extraActionsOnlyWhilePending = true,
@@ -159,12 +165,12 @@ export default function RequestDecision({
       {pending && rejectOpen && (
         <div className="proposal-reject" role="dialog" aria-label={`Confirm ${REJECT}`}>
           <p className="proposal-reject-text">
-            <strong>{REJECT}?</strong> It is not done, and whoever asked is told.
+            <strong>{REJECT}?</strong> {rejectConfirm}
           </p>
           <textarea
             ref={confirmRef}
             aria-label="Rejection reason (optional)"
-            placeholder="Why not? (optional)"
+            placeholder={rejectPlaceholder}
             value={reasonDraft}
             onChange={(e) => setReasonDraft(e.target.value)}
             maxLength={2000}

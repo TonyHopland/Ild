@@ -15,6 +15,9 @@ public enum ActorAction
     PrComment,
     IssueComment,
     Merge,
+
+    /// <summary>Approving the ask to open the pull request; the item's Open PR permission applies.</summary>
+    OpenPr,
 }
 
 public enum ActorDecisionKind

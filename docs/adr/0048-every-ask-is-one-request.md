@@ -32,3 +32,12 @@ There were five proposal kinds with five tables, five approve/reject flows and f
 
 - A human sees every Ask in one inbox and the item shows its pending requests.
 - The PR write queue is the Allow form of `prComments` only.
+
+## Amendment: an `openPr` request may be decided by a chat or a grant
+
+"Only a human decides" holds for every kind but `openPr`. The ask to open a pull request parks its run, so leaving it to a person blocked a chat that followed the item from sending the run back for fixes. A chat or a grant may now decide a pending `openPr` request, as the actor policy of ADR-0050 and ADR-0052 allows:
+
+- **Send back** (`human_feedback_reject`, or `human_feedback_edge` with `OnFailure`) rejects the request and answers the run along `OnFailure` with the agent's text. It is an answer to the run, so only Manage runs and its scope govern it. On Ask or outside the scope it is an `answerRun` request, and approving that rejects the `openPr` request.
+- **Approve** opens a pull request, so it follows merge: Manage runs first, then the item's Open PR permission, which a chat's override (ADR-0052) replaces. A grant has no override. Where the policy does not act, the pending `openPr` request is what a person decides.
+
+The request records the chat or grant as its decider (`decidedBy.kind` `chat` or `externalAgent`). Every other kind stays human-decided.
