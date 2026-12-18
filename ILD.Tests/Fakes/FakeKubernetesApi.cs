@@ -80,6 +80,9 @@ internal sealed class FakeKubernetesApi : IAsyncDisposable
     /// <summary>What a command does; every command ends at once with code 0 until this is set.</summary>
     public Func<FakeExec, Task> OnExec { get; set; } = exec => exec.ExitAsync(0);
 
+    /// <summary>Awaited once the client has its websocket, before the command runs; a test holds it to stand for a server slow to go on.</summary>
+    public Func<Task> AfterHandshake { get; set; } = () => Task.CompletedTask;
+
     private readonly HashSet<string> _checkedOut = [];
 
     public List<V1StorageClass> StorageClasses { get; } = [];
@@ -364,10 +367,20 @@ internal sealed class FakeKubernetesApi : IAsyncDisposable
         }
 
         var offered = http.WebSockets.WebSocketRequestedProtocols;
-        var socket = await http.WebSockets.AcceptWebSocketAsync(_offerV5 ? offered.FirstOrDefault(p => p == "v5.channel.k8s.io") ?? offered.First() : null);
-        var exec = new FakeExec(pod, http.Request.Query["command"].Select(c => c!).ToList(), Flag(http, "stdin"), Flag(http, "tty"), socket);
-        exec.Protocol = socket.SubProtocol ?? string.Empty;
+        var protocol = _offerV5 ? offered.FirstOrDefault(p => p == "v5.channel.k8s.io") ?? offered.First() : null;
+        // Listed before the handshake: a client holds an open exec from the handshake on, so a test that looks then finds it.
+        var exec = new FakeExec(pod, http.Request.Query["command"].Select(c => c!).ToList(), Flag(http, "stdin"), Flag(http, "tty")) { Protocol = protocol ?? string.Empty };
         lock (_gate) _execs.Add(exec);
+        try
+        {
+            exec.Attach(await http.WebSockets.AcceptWebSocketAsync(protocol));
+        }
+        catch (Exception ex)
+        {
+            exec.Fail(ex);
+            throw;
+        }
+        await AfterHandshake();
         var receive = exec.ReceiveAsync();
         try
         {
@@ -403,8 +416,14 @@ internal sealed class FakeKubernetesApi : IAsyncDisposable
 }
 
 /// <summary>One command exec'd in a fake pod, from the pod's side of the websocket.</summary>
-internal sealed class FakeExec(string pod, IReadOnlyList<string> command, bool wantsStdin, bool tty, WebSocket socket)
+internal sealed class FakeExec(string pod, IReadOnlyList<string> command, bool wantsStdin, bool tty)
 {
+    private readonly TaskCompletionSource<WebSocket> _socket = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    internal void Attach(WebSocket socket) => _socket.SetResult(socket);
+
+    internal void Fail(Exception handshake) => _socket.SetException(handshake);
+
     private readonly MemoryStream _stdin = new();
     private readonly TaskCompletionSource _stdinClosed = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly SemaphoreSlim _send = new(1, 1);
@@ -457,6 +476,7 @@ internal sealed class FakeExec(string pod, IReadOnlyList<string> command, bool w
 
     public async Task CloseAsync()
     {
+        var socket = await _socket.Task;
         try
         {
             if (socket.State is WebSocketState.Open or WebSocketState.CloseReceived)
@@ -467,6 +487,7 @@ internal sealed class FakeExec(string pod, IReadOnlyList<string> command, bool w
 
     internal async Task ReceiveAsync()
     {
+        var socket = await _socket.Task;
         var buffer = new byte[64 * 1024];
         try
         {
@@ -501,6 +522,7 @@ internal sealed class FakeExec(string pod, IReadOnlyList<string> command, bool w
         var frame = new byte[payload.Length + 1];
         frame[0] = channel;
         payload.CopyTo(frame, 1);
+        var socket = await _socket.Task;
         await _send.WaitAsync();
         try { await socket.SendAsync(frame, WebSocketMessageType.Binary, true, CancellationToken.None); }
         finally { _send.Release(); }

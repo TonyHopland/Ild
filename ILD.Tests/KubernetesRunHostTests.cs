@@ -347,6 +347,21 @@ public sealed class KubernetesRunHostTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_terminal_is_listed_by_the_time_it_opens_however_slow_the_server_is_to_go_on()
+    {
+        _api.OnExec = async e =>
+        {
+            if (e.WantsStdin && !e.Tty) await e.ReadStdinToEndAsync();
+            if (!e.Tty) await e.ExitAsync(0);
+        };
+        _api.AfterHandshake = () => Task.Delay(TimeSpan.FromMilliseconds(300));
+
+        await using var terminal = await _host.OpenSignInAsync(null, "claude", [], 80, 24, TestContext.Current.CancellationToken);
+
+        Assert.Single(_api.Execs, e => e.Pod == SignInPod() && e.Tty);
+    }
+
+    [Fact]
     public async Task A_sign_in_pod_left_behind_is_swept_and_one_still_open_is_not()
     {
         _api.OnExec = e => e.Tty ? Task.CompletedTask : e.ExitAsync(0);
@@ -1297,10 +1312,6 @@ public sealed class KubernetesRunHostTests : IAsyncLifetime
         };
 
         var pty = await _host.OpenTerminalAsync(Terminal(), NetworkMode.Monitor, TestContext.Current.CancellationToken);
-        // The fake lists an exec once its socket is accepted, a moment after the client sees the open; under load the test got there first.
-        var seen = DateTime.UtcNow.AddSeconds(10);
-        while (!_api.Execs.Any(e => e.Tty) && DateTime.UtcNow < seen)
-            await Task.Delay(20, TestContext.Current.CancellationToken);
         var shell = _api.Execs.Last(e => e.Tty);
         var session = shell.Command[^2];
         Assert.StartsWith("terminals/", session);
@@ -1356,10 +1367,6 @@ public sealed class KubernetesRunHostTests : IAsyncLifetime
                 Environment = new Dictionary<string, string> { ["ILD_API_TOKEN"] = ApiToken },
             }, NetworkMode.Monitor, TestContext.Current.CancellationToken);
 
-        // The terminal is opened on its own connection, which the fake registers a moment after the host returns.
-        var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(10);
-        while (!_api.Execs.Any(e => e.Tty) && DateTime.UtcNow < deadline)
-            await Task.Delay(5, TestContext.Current.CancellationToken);
         var terminal = Assert.Single(_api.Execs, e => e.Tty);
         var write = Assert.Single(_api.Execs, e => e.Command.Contains(ExecRunHost.WriteEnvironmentFileScript));
         Assert.Contains($"export ILD_API_TOKEN='{ApiToken}'", write.StdinSoFar());
