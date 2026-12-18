@@ -9,6 +9,7 @@ import {
   openChatFromList,
   openChatList,
   signalRHub,
+  sendFirstMessage,
 } from "../test-support";
 import {
   chatMessage,
@@ -159,7 +160,7 @@ describe("chat permissions", () => {
       target: { value: "login" },
     });
     fireEvent.click(await screen.findByRole("button", { name: /WI-7/ }));
-    fireEvent.click(screen.getByRole("button", { name: "Start chat" }));
+    sendFirstMessage();
 
     await waitFor(() =>
       expect(chatService.start).toHaveBeenCalledWith(
@@ -302,7 +303,7 @@ describe("chat permissions", () => {
     fireEvent.click(within(permissionGroup("Create new work items")).getByLabelText("Off"));
     fireEvent.click(within(permissionGroup("Edit work items")).getByLabelText("Ask"));
     fireEvent.click(within(scopeGroup()).getByLabelText("All"));
-    fireEvent.click(screen.getByRole("button", { name: "Start chat" }));
+    sendFirstMessage();
 
     await waitFor(() =>
       expect(chatService.start).toHaveBeenCalledWith(
@@ -329,7 +330,7 @@ describe("chat permissions", () => {
     });
     expect((within(override).getByLabelText("Off") as HTMLInputElement).checked).toBe(true);
     fireEvent.click(within(override).getByLabelText("Allow"));
-    fireEvent.click(screen.getByRole("button", { name: "Start chat" }));
+    sendFirstMessage();
 
     await waitFor(() =>
       expect(chatService.start).toHaveBeenCalledWith("p1", false, held({}), [], true),

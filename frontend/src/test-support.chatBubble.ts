@@ -254,6 +254,6 @@ export async function startNewChat(): Promise<void> {
 /** Leaves the open chat, then shows the list again. */
 export async function backToChatList(): Promise<void> {
   await startNewChat();
-  await screen.findByText("Start chat");
+  await screen.findByRole("group", { name: "New chat" });
   await openChatList();
 }

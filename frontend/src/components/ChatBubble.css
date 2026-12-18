@@ -151,10 +151,6 @@
   font-size: 0.85rem;
 }
 
-.chat-start {
-  gap: 0.4rem;
-}
-
 .chat-field-label {
   color: #a0a0b0;
   font-size: 0.8rem;
@@ -899,4 +895,17 @@ textarea.chat-input {
   border: 1px dashed #4a4a68;
   color: #b8b8c8;
   font-size: 0.82rem;
+}
+
+/* The provider picker beside a new chat's message box: just the name, never wider than a third of the row. */
+.chat-provider-select {
+  flex: 0 1 auto;
+  max-width: 35%;
+  min-width: 0;
+  text-overflow: ellipsis;
+}
+
+.chat-start-hint {
+  padding: 0.85rem;
+  border-top: 1px solid #2a2a40;
 }

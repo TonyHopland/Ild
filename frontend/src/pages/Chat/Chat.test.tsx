@@ -6,6 +6,7 @@ import {
   emitHubEvent,
   openChatFromList,
   openChatList,
+  sendFirstMessage,
   settle,
   showChatActions,
   signalRHub,
@@ -339,7 +340,7 @@ describe("Chat tab in the main navigation", () => {
 
   test.each([
     ["/chat/s1", () => screen.findByText("s1 reply")],
-    ["/chat", () => screen.findByText("Start chat")],
+    ["/chat", () => screen.findByRole("group", { name: "New chat" })],
     ["/chat/schedules", () => screen.findByRole("heading", { name: "Schedules" })],
   ])(
     "App renders %s as the Chat page inside the signed-in shell, without the bubble",
@@ -430,15 +431,15 @@ describe("Opening the Chat tab", () => {
     });
     renderShell("/chat");
 
-    const start = await screen.findByRole("button", { name: "Start chat" });
-    expect(screen.getByLabelText("AI provider")).toBeTruthy();
+    await screen.findByRole("group", { name: "New chat" });
+    expect(screen.getByRole("group", { name: "New chat" })).toBeTruthy();
     expect(screen.queryByText(NO_CONTEXT)).toBeNull();
     await waitFor(() =>
       expect((screen.getByLabelText("AI provider") as HTMLSelectElement).value).toBe("p1"),
     );
     expect(currentPath()).toBe("/chat");
 
-    fireEvent.click(start);
+    sendFirstMessage();
 
     await waitFor(() => expect(currentPath()).toBe("/chat/s9"));
     expect(await screen.findByText("Hello there")).toBeTruthy();
@@ -448,7 +449,7 @@ describe("Opening the Chat tab", () => {
     fireEvent.click(within(pageSidebar()).getByRole("button", { name: "New chat" }));
 
     await waitFor(() => expect(currentPath()).toBe("/chat"));
-    expect(await screen.findByRole("button", { name: "Start chat" })).toBeTruthy();
+    expect(await screen.findByRole("group", { name: "New chat" })).toBeTruthy();
     await settle(3);
     // The start form stays: leaving a chat is not a reason to open another one.
     expect(currentPath()).toBe("/chat");
@@ -477,7 +478,7 @@ describe("Opening a chat by URL", () => {
     renderShell("/chat/gone");
 
     expect(await screen.findByText("Chat not found.")).toBeTruthy();
-    expect(await screen.findByRole("button", { name: "Start chat" })).toBeTruthy();
+    expect(await screen.findByRole("group", { name: "New chat" })).toBeTruthy();
     await settle(3);
     expect(screen.queryByText("s1 reply")).toBeNull();
     expect(screen.queryByText("s2 reply")).toBeNull();
@@ -707,11 +708,11 @@ describe("The open chat and what is shown", () => {
     });
     renderShell("/chat");
 
-    const start = await screen.findByRole("button", { name: "Start chat" });
+    await screen.findByRole("group", { name: "New chat" });
     await waitFor(() =>
       expect((screen.getByLabelText("AI provider") as HTMLSelectElement).value).toBe("p1"),
     );
-    fireEvent.click(start);
+    sendFirstMessage();
 
     await waitFor(() => expect(currentPath()).toBe("/chat/s9"));
     expect(await within(pageSidebar()).findByText("Fresh")).toBeTruthy();
@@ -734,7 +735,7 @@ describe("The open chat and what is shown", () => {
 
     fireEvent.click(within(await openChatList()).getByRole("button", { name: "New chat" }));
 
-    expect(await screen.findByRole("button", { name: "Start chat" })).toBeTruthy();
+    expect(await screen.findByRole("group", { name: "New chat" })).toBeTruthy();
     await waitFor(() =>
       expect((screen.getByLabelText("AI provider") as HTMLSelectElement).value).toBe("p1"),
     );
@@ -748,23 +749,23 @@ describe("The open chat and what is shown", () => {
     });
     renderShell("/chat");
 
-    const start = await screen.findByRole("button", { name: "Start chat" });
+    await screen.findByRole("group", { name: "New chat" });
     await waitFor(() =>
       expect((screen.getByLabelText("AI provider") as HTMLSelectElement).value).toBe("p1"),
     );
-    fireEvent.click(start);
+    sendFirstMessage();
     expect(await screen.findByText("Hello there")).toBeTruthy();
 
     fireEvent.click(screen.getByRole("button", { name: "History back" }));
     await waitFor(() => expect(currentPath()).toBe("/chat"));
-    expect(await screen.findByRole("button", { name: "Start chat" })).toBeTruthy();
+    expect(await screen.findByRole("group", { name: "New chat" })).toBeTruthy();
 
     fireEvent.click(
       within(screen.getByRole("navigation")).getByRole("link", { name: "Taskboard" }),
     );
     fireEvent.click(await screen.findByRole("button", { name: "Open chat" }));
     const bubble = await screen.findByRole("dialog", { name: "AI chat" });
-    expect(await within(bubble).findByRole("button", { name: "Start chat" })).toBeTruthy();
+    expect(await within(bubble).findByRole("group", { name: "New chat" })).toBeTruthy();
     await settle(3);
     expect(within(bubble).queryByText("Hello there")).toBeNull();
   });
@@ -785,11 +786,11 @@ describe("The open chat and what is shown", () => {
           };
         }),
     );
-    const start = await screen.findByRole("button", { name: "Start chat" });
+    await screen.findByRole("group", { name: "New chat" });
     await waitFor(() =>
       expect((screen.getByLabelText("AI provider") as HTMLSelectElement).value).toBe("p1"),
     );
-    fireEvent.click(start);
+    sendFirstMessage();
     await waitFor(() => expect(chatService.start).toHaveBeenCalledTimes(1));
 
     const listReads = chatService.listHistory.mock.calls.length;
@@ -799,6 +800,11 @@ describe("The open chat and what is shown", () => {
       for (let i = 0; i < 50 && chatService.listHistory.mock.calls.length === listReads; i++)
         await Promise.resolve();
       expect(chatService.listHistory.mock.calls.length).toBeGreaterThan(listReads);
+      // The first message follows the start, and the move to the new chat follows that.
+      for (let i = 0; i < 50 && chatService.sendMessage.mock.calls.length === 0; i++)
+        await Promise.resolve();
+      expect(chatService.sendMessage).toHaveBeenCalled();
+      for (let i = 0; i < 20; i++) await Promise.resolve();
       fireEvent.click(screen.getByRole("button", { name: "History back" }));
     });
     await settle(3);
@@ -806,7 +812,7 @@ describe("The open chat and what is shown", () => {
 
   async function startFormIsShownAndNotTheNewChat() {
     expect(currentPath()).toBe("/chat");
-    expect(screen.getByRole("button", { name: "Start chat" })).toBeTruthy();
+    expect(screen.getByRole("group", { name: "New chat" })).toBeTruthy();
     expect(screen.queryByText("Hello there")).toBeNull();
 
     fireEvent.click(
@@ -814,7 +820,7 @@ describe("The open chat and what is shown", () => {
     );
     fireEvent.click(await screen.findByRole("button", { name: "Open chat" }));
     const bubble = await screen.findByRole("dialog", { name: "AI chat" });
-    expect(await within(bubble).findByRole("button", { name: "Start chat" })).toBeTruthy();
+    expect(await within(bubble).findByRole("group", { name: "New chat" })).toBeTruthy();
     await settle(3);
     expect(within(bubble).queryByText("Hello there")).toBeNull();
   }
@@ -832,11 +838,11 @@ describe("The open chat and what is shown", () => {
     renderShell("/chat/s1");
     expect(await screen.findByText("s1 reply")).toBeTruthy();
     fireEvent.click(within(pageSidebar()).getByRole("button", { name: "New chat" }));
-    expect(await screen.findByRole("button", { name: "Start chat" })).toBeTruthy();
+    expect(await screen.findByRole("group", { name: "New chat" })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "History back" }));
     expect(await screen.findByText("s1 reply")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "History forward" }));
-    expect(await screen.findByRole("button", { name: "Start chat" })).toBeTruthy();
+    expect(await screen.findByRole("group", { name: "New chat" })).toBeTruthy();
     expect(currentPath()).toBe("/chat");
 
     await startAnswersAndBackLandsAtOnce();
@@ -848,15 +854,39 @@ describe("The open chat and what is shown", () => {
     chatService.start.mockRejectedValue({ message: "No capacity for another chat." });
     renderShell("/chat");
 
-    const start = await screen.findByRole("button", { name: "Start chat" });
+    await screen.findByRole("group", { name: "New chat" });
     await waitFor(() =>
       expect((screen.getByLabelText("AI provider") as HTMLSelectElement).value).toBe("p1"),
     );
-    fireEvent.click(start);
+    sendFirstMessage();
 
     expect(await screen.findByText("No capacity for another chat.")).toBeTruthy();
     expect(currentPath()).toBe("/chat");
-    expect(screen.getByRole("button", { name: "Start chat" })).toBeTruthy();
+    expect(screen.getByRole("group", { name: "New chat" })).toBeTruthy();
+  });
+
+  test("a first message that cannot be sent opens the new chat with the error and the message back in its box", async () => {
+    sessions.s9 = session("s9", "Fresh", []);
+    chatService.start.mockImplementation(() => {
+      server = [summary("s9", "Fresh", "2026-01-04T00:00:00Z")];
+      return Promise.resolve(structuredClone(sessions.s9));
+    });
+    chatService.sendMessage.mockRejectedValue({ message: "Runner unavailable." });
+    renderShell("/chat");
+
+    await screen.findByRole("group", { name: "New chat" });
+    await waitFor(() =>
+      expect((screen.getByLabelText("AI provider") as HTMLSelectElement).value).toBe("p1"),
+    );
+    sendFirstMessage("Do not lose me");
+
+    await waitFor(() => expect(currentPath()).toBe("/chat/s9"));
+    expect(await screen.findByText("Runner unavailable.")).toBeTruthy();
+    await waitFor(() =>
+      expect((screen.getByLabelText("Chat message") as HTMLTextAreaElement).value).toBe(
+        "Do not lose me",
+      ),
+    );
   });
 
   test("a chat the page cannot open is not left as the bubble's chat", async () => {
@@ -868,14 +898,14 @@ describe("The open chat and what is shown", () => {
     delete sessions.s2;
     fireEvent.click(within(pageSidebar()).getByText("Second"));
     expect(await screen.findByText("Chat not found.")).toBeTruthy();
-    expect(await screen.findByRole("button", { name: "Start chat" })).toBeTruthy();
+    expect(await screen.findByRole("group", { name: "New chat" })).toBeTruthy();
 
     fireEvent.click(
       within(screen.getByRole("navigation")).getByRole("link", { name: "Taskboard" }),
     );
     fireEvent.click(await screen.findByRole("button", { name: "Open chat" }));
     const bubble = await screen.findByRole("dialog", { name: "AI chat" });
-    expect(await within(bubble).findByRole("button", { name: "Start chat" })).toBeTruthy();
+    expect(await within(bubble).findByRole("group", { name: "New chat" })).toBeTruthy();
     await settle(3);
     expect(within(bubble).queryByText("s1 reply")).toBeNull();
   });
@@ -898,7 +928,7 @@ describe("The open chat and what is shown", () => {
     fireEvent.click(screen.getByRole("button", { name: "Delete chat Second" }));
 
     await waitFor(() => expect(currentPath()).toBe("/chat"));
-    expect(await screen.findByRole("button", { name: "Start chat" })).toBeTruthy();
+    expect(await screen.findByRole("group", { name: "New chat" })).toBeTruthy();
     expect(chatService.deleteOne).toHaveBeenCalledWith("s2");
 
     fireEvent.click(
@@ -906,7 +936,7 @@ describe("The open chat and what is shown", () => {
     );
     fireEvent.click(await screen.findByRole("button", { name: "Open chat" }));
     const bubble = await screen.findByRole("dialog", { name: "AI chat" });
-    expect(await within(bubble).findByRole("button", { name: "Start chat" })).toBeTruthy();
+    expect(await within(bubble).findByRole("group", { name: "New chat" })).toBeTruthy();
     await settle(3);
     expect(within(bubble).queryByText("s1 reply")).toBeNull();
   });
@@ -925,11 +955,11 @@ describe("The open chat and what is shown", () => {
     );
     renderShell("/chat");
 
-    const start = await screen.findByRole("button", { name: "Start chat" });
+    await screen.findByRole("group", { name: "New chat" });
     await waitFor(() =>
       expect((screen.getByLabelText("AI provider") as HTMLSelectElement).value).toBe("p1"),
     );
-    fireEvent.click(start);
+    sendFirstMessage();
     await waitFor(() => expect(chatService.start).toHaveBeenCalledTimes(1));
 
     fireEvent.click(
@@ -958,7 +988,7 @@ describe("The open chat and what is shown", () => {
     });
     renderShell("/chat/s1");
     expect(await screen.findByText("Could not reach the server.")).toBeTruthy();
-    expect(await screen.findByRole("button", { name: "Start chat" })).toBeTruthy();
+    expect(await screen.findByRole("group", { name: "New chat" })).toBeTruthy();
 
     fireEvent.click(within(pageSidebar()).getByText("First"));
 
@@ -1014,7 +1044,7 @@ describe("the Chat tab on a phone", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "New chat" }));
     await waitFor(() => expect(currentPath()).toBe("/chat"));
-    expect(await screen.findByText("Start chat")).toBeTruthy();
+    expect(await screen.findByRole("group", { name: "New chat" })).toBeTruthy();
   });
 });
 
