@@ -3,7 +3,7 @@ import ActorPermissionsPanel from "./permissions/ActorPermissionsPanel";
 import { ItemTag, WorkItemPicker } from "./permissions/WorkItemPicker";
 
 /**
- * The chat's settings: the permissions panel (with Repositories) (with the selected list at the Selected scope) and, in an open chat,
+ * The chat's settings: the permissions panel (with Repositories, and the selected list at the Selected scope) and, in an open chat,
  * the work items it follows. Shown on the start form and, with the changes applied one by one, in the open chat.
  */
 export default function ChatSettings({

@@ -14,7 +14,7 @@ namespace ILD.Tests;
 
 /// <summary>
 /// A chat's permissions, scope and selected list (ADR-0050): starting with them, changing them
-/// and the list and the tool groups mid-chat, the transcript lines each change leaves, and the
+/// and the list and the Repositories permission mid-chat, the transcript lines each change leaves, and the
 /// one policy that answers whether a chat may do a thing.
 /// </summary>
 public sealed class ChatControlTests : IDisposable
@@ -294,7 +294,8 @@ public sealed class ChatControlTests : IDisposable
         var id = await StartAsync();
         await SetToolsAsync(id, "read");
 
-        await NewService().UpdateSettingsAsync("alice", id, new ChatSettingsUpdate(Repositories: true), Ct);
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            NewService().UpdateSettingsAsync("alice", id, new ChatSettingsUpdate(Repositories: true), Ct));
 
         Assert.Equal("read", Stored(id).ToolAllowlistCsv);
         using var ctx = _db.Fresh();

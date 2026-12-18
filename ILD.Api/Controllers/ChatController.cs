@@ -144,7 +144,7 @@ public class ChatController : ControllerBase
     }
 
     /// <summary>
-    /// Change a chat's tool groups, permissions, scope or selected list. Operator-only like every route here: the
+    /// Change a chat's Repositories permission, permissions, scope or selected list. Operator-only like every route here: the
     /// fallback policy turns an agent token away, so an agent cannot change what its own chat may do (ADR-0050).
     /// </summary>
     [HttpPut("{id:guid}/settings")]

@@ -204,7 +204,9 @@ public sealed class ChatService : IChatService
         {
             if (!wantRepositories)
                 newTools = string.Join(',', stored.Where(k => !string.Equals(k, AiToolCatalog.Repositories, StringComparison.OrdinalIgnoreCase)));
-            else if (stored.Contains(AiToolCatalog.Ild, StringComparer.OrdinalIgnoreCase))
+            else if (!stored.Contains(AiToolCatalog.Ild, StringComparer.OrdinalIgnoreCase))
+                throw new InvalidOperationException("Repositories needs the chat's ild tool.");
+            else
                 newTools = string.Join(',', stored.Append(AiToolCatalog.Repositories));
         }
 
