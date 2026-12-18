@@ -1254,7 +1254,7 @@ public sealed class EgressProxyTests : IAsyncLifetime
         }
     }
 
-    private static async Task WaitUntilAsync(Func<bool> condition)
+    internal static async Task WaitUntilAsync(Func<bool> condition)
     {
         var deadline = DateTime.UtcNow + Timeout;
         while (!condition())
@@ -1546,6 +1546,325 @@ public sealed class EgressProxyTests : IAsyncLifetime
 
         Assert.StartsWith("HTTP/1.1 502", status);
         Assert.Equal(("gone.example", 443, NetworkDecision.Advisory, (Guid?)null), Assert.Single(_log.Entries));
+    }
+
+    private async Task<(TcpClient Client, string Status)> TunnelAsync(string host, int port, byte[]? sameWrite = null)
+    {
+        var client = new TcpClient { NoDelay = true };
+        await client.ConnectAsync(IPAddress.Loopback, _proxyPort, TestContext.Current.CancellationToken);
+        var stream = client.GetStream();
+        var head = Encoding.ASCII.GetBytes(Authed($"CONNECT {host}:{port} HTTP/1.1\r\nHost: {host}:{port}\r\n\r\n"));
+        await stream.WriteAsync(sameWrite is null ? head : head.Concat(sameWrite).ToArray(), TestContext.Current.CancellationToken);
+        var status = await ReadLineAsync(stream);
+        while ((await ReadLineAsync(stream)).Length > 0) { }
+        return (client, status);
+    }
+
+    private static async Task WriteInPiecesAsync(TcpClient client, byte[] bytes, int firstPiece)
+    {
+        var stream = client.GetStream();
+        await stream.WriteAsync(bytes.AsMemory(0, firstPiece), TestContext.Current.CancellationToken);
+        await stream.FlushAsync(TestContext.Current.CancellationToken);
+        await Task.Delay(100, TestContext.Current.CancellationToken);
+        await stream.WriteAsync(bytes.AsMemory(firstPiece), TestContext.Current.CancellationToken);
+    }
+
+    private ScriptedUpstream HoldingUpstream() => StartUpstream(connection => connection.Closed);
+
+    /// <summary>The client's tunnel ends with the TLS access_denied alert, and the upstream has been sent nothing.</summary>
+    private static async Task AssertRefusedAsync(TcpClient client, ScriptedUpstream upstream)
+    {
+        var closing = await ReadToEndAsync(client.GetStream());
+        Assert.Equal('\u0015', closing[0]);
+        await WaitUntilAsync(() => upstream.Connections.Count == 1);
+        var connection = upstream.Connections[0];
+        await connection.Closed.WaitAsync(Timeout);
+        Assert.Equal(string.Empty, connection.Received);
+    }
+
+    public static TheoryData<string> Deliveries => new() { "one write", "two writes", "with the CONNECT" };
+
+    [Theory]
+    [MemberData(nameof(Deliveries))]
+    public async Task A_tls_name_matching_the_connect_host_passes_and_reaches_the_upstream_unchanged(string delivery)
+    {
+        await SetModeAsync(NetworkMode.Whitelist);
+        await ListAsync("api.example", NetworkListKind.Whitelist);
+        var upstream = HoldingUpstream();
+        var hello = TlsClientHelloTests.Build("API.example");
+
+        var (client, status) = await TunnelAsync("api.example", upstream.Port, delivery == "with the CONNECT" ? hello : null);
+        using (client)
+        {
+            Assert.StartsWith("HTTP/1.1 200", status);
+            if (delivery == "two writes") await WriteInPiecesAsync(client, hello, 7);
+            else if (delivery == "one write") await client.GetStream().WriteAsync(hello, TestContext.Current.CancellationToken);
+
+            await WaitUntilAsync(() => upstream.Connections.Count == 1 && upstream.Connections[0].Received.Length == hello.Length);
+            Assert.Equal(Encoding.Latin1.GetString(hello), upstream.Connections[0].Received);
+        }
+
+        Assert.Equal(("api.example", upstream.Port, NetworkDecision.Allowed, (Guid?)null), Assert.Single(_log.Entries));
+    }
+
+    [Theory]
+    [InlineData(NetworkMode.Whitelist)]
+    [InlineData(NetworkMode.Blacklist)]
+    public async Task A_tls_name_other_than_the_connect_host_is_refused_and_none_of_the_hello_reaches_the_upstream(NetworkMode mode)
+    {
+        await SetModeAsync(mode);
+        if (mode == NetworkMode.Whitelist) await ListAsync("api.example", NetworkListKind.Whitelist);
+        var upstream = HoldingUpstream();
+
+        var (client, status) = await TunnelAsync("api.example", upstream.Port);
+        using (client)
+        {
+            Assert.StartsWith("HTTP/1.1 200", status);
+            await client.GetStream().WriteAsync(TlsClientHelloTests.Build("other.example"), TestContext.Current.CancellationToken);
+            await AssertRefusedAsync(client, upstream);
+        }
+
+        await WaitUntilAsync(() => _log.Entries.Count == 2);
+        Assert.Equal(("api.example", upstream.Port, NetworkDecision.Blocked, (Guid?)null), _log.Entries[1]);
+        Assert.Equal("TLS name other.example differs from the host asked for", _log.Reasons[1]);
+    }
+
+    [Fact]
+    public async Task A_differing_tls_name_in_monitor_mode_passes_and_is_recorded_as_advisory_with_the_reason()
+    {
+        await SetModeAsync(NetworkMode.Monitor);
+        var upstream = HoldingUpstream();
+        var hello = TlsClientHelloTests.Build("other.example");
+
+        var (client, _) = await TunnelAsync("api.example", upstream.Port);
+        using (client)
+        {
+            await client.GetStream().WriteAsync(hello, TestContext.Current.CancellationToken);
+            await WaitUntilAsync(() => upstream.Connections.Count == 1 && upstream.Connections[0].Received.Length == hello.Length);
+        }
+
+        await WaitUntilAsync(() => _log.Entries.Count == 2);
+        Assert.Equal(("api.example", upstream.Port, NetworkDecision.Advisory, (Guid?)null), _log.Entries[1]);
+        Assert.Equal("TLS name other.example differs from the host asked for", _log.Reasons[1]);
+    }
+
+    [Fact]
+    public async Task A_hello_with_no_server_name_is_refused_for_a_host_name()
+    {
+        await SetModeAsync(NetworkMode.Blacklist);
+        var upstream = HoldingUpstream();
+
+        var (client, _) = await TunnelAsync("api.example", upstream.Port);
+        using (client)
+        {
+            await client.GetStream().WriteAsync(TlsClientHelloTests.Build(null), TestContext.Current.CancellationToken);
+            await AssertRefusedAsync(client, upstream);
+        }
+
+        await WaitUntilAsync(() => _log.Entries.Count == 2);
+        Assert.Equal(NetworkDecision.Blocked, _log.Entries[1].Decision);
+        Assert.Contains("names no server", _log.Reasons[1]);
+    }
+
+    [Fact]
+    public async Task A_hello_with_no_server_name_is_allowed_for_an_ip_literal()
+    {
+        var upstream = HoldingUpstream();
+        var hello = TlsClientHelloTests.Build(null);
+
+        var (client, _) = await TunnelAsync("203.0.113.50", upstream.Port);
+        using (client)
+        {
+            await client.GetStream().WriteAsync(hello, TestContext.Current.CancellationToken);
+            await WaitUntilAsync(() => upstream.Connections.Count == 1 && upstream.Connections[0].Received.Length == hello.Length);
+        }
+
+        Assert.Equal("203.0.113.50", Assert.Single(_log.Entries).Host);
+    }
+
+    [Theory]
+    [InlineData("listed.example", true)]
+    [InlineData("unlisted.example", false)]
+    public async Task A_server_name_sent_to_an_ip_literal_is_judged_by_the_lists_under_that_name(string name, bool passes)
+    {
+        await SetModeAsync(NetworkMode.Whitelist);
+        await ListAsync("203.0.113.50", NetworkListKind.Whitelist);
+        await ListAsync("listed.example", NetworkListKind.Whitelist);
+        var upstream = HoldingUpstream();
+        var hello = TlsClientHelloTests.Build(name);
+
+        var (client, _) = await TunnelAsync("203.0.113.50", upstream.Port);
+        using (client)
+        {
+            await client.GetStream().WriteAsync(hello, TestContext.Current.CancellationToken);
+            if (passes)
+                await WaitUntilAsync(() => upstream.Connections.Count == 1 && upstream.Connections[0].Received.Length == hello.Length);
+            else
+                await AssertRefusedAsync(client, upstream);
+        }
+
+        await WaitUntilAsync(() => _log.Entries.Count == 2);
+        Assert.Equal((name, upstream.Port, passes ? NetworkDecision.Allowed : NetworkDecision.Blocked, (Guid?)null), _log.Entries[1]);
+    }
+
+    [Fact]
+    public async Task A_tunnel_to_an_ip_literal_is_judged_under_its_server_name_when_the_lists_change()
+    {
+        await SetModeAsync(NetworkMode.Whitelist);
+        await ListAsync("203.0.113.50", NetworkListKind.Whitelist);
+        await ListAsync("listed.example", NetworkListKind.Whitelist);
+        var upstream = HoldingUpstream();
+        var hello = TlsClientHelloTests.Build("listed.example");
+
+        var (client, _) = await TunnelAsync("203.0.113.50", upstream.Port);
+        using (client)
+        {
+            await client.GetStream().WriteAsync(hello, TestContext.Current.CancellationToken);
+            await WaitUntilAsync(() => upstream.Connections.Count == 1 && upstream.Connections[0].Received.Length == hello.Length);
+
+            await SetModeAsync(NetworkMode.Blacklist);
+            await ListAsync("listed.example", NetworkListKind.Blacklist);
+
+            var buffer = new byte[16];
+            using var cts = new CancellationTokenSource(Timeout);
+            try { Assert.Equal(0, await client.GetStream().ReadAsync(buffer, cts.Token)); }
+            catch (IOException) { }
+        }
+
+        await WaitUntilAsync(() => _proxy!.OpenTunnelCount == 0);
+        Assert.Contains(_log.Entries, e => e.Decision == NetworkDecision.Blocked && e.Host == "listed.example");
+    }
+
+    [Fact]
+    public async Task A_tunnel_judged_under_its_server_name_is_still_reset_when_its_ip_is_delisted()
+    {
+        await SetModeAsync(NetworkMode.Whitelist);
+        var ip = await ListAsync("203.0.113.50", NetworkListKind.Whitelist);
+        await ListAsync("listed.example", NetworkListKind.Whitelist);
+        var upstream = HoldingUpstream();
+        var hello = TlsClientHelloTests.Build("listed.example");
+
+        var (client, _) = await TunnelAsync("203.0.113.50", upstream.Port);
+        using (client)
+        {
+            await client.GetStream().WriteAsync(hello, TestContext.Current.CancellationToken);
+            await WaitUntilAsync(() => upstream.Connections.Count == 1 && upstream.Connections[0].Received.Length == hello.Length);
+            await WaitUntilAsync(() => _log.Entries.Count == 2);
+
+            await _db.Network.DeleteEntryAsync(ip.Id, TestContext.Current.CancellationToken);
+            _policy.Invalidate();
+
+            var buffer = new byte[16];
+            using var cts = new CancellationTokenSource(Timeout);
+            try { Assert.Equal(0, await client.GetStream().ReadAsync(buffer, cts.Token)); }
+            catch (IOException) { }
+        }
+
+        await WaitUntilAsync(() => _proxy!.OpenTunnelCount == 0);
+        Assert.Single(_log.Entries, e => e.Decision == NetworkDecision.Blocked && e.Host == "203.0.113.50");
+    }
+
+    [Fact]
+    public async Task Bytes_that_are_not_tls_pass_unchanged()
+    {
+        await SetModeAsync(NetworkMode.Whitelist);
+        await ListAsync("db.example", NetworkListKind.Whitelist);
+        var upstream = HoldingUpstream();
+
+        var (client, _) = await TunnelAsync("db.example", upstream.Port);
+        using (client)
+        {
+            await client.GetStream().WriteAsync("PING\r\n"u8.ToArray(), TestContext.Current.CancellationToken);
+            await WaitUntilAsync(() => upstream.Connections.Count == 1);
+            await upstream.Connections[0].WaitForAsync("PING\r\n");
+        }
+
+        Assert.Equal(NetworkDecision.Allowed, Assert.Single(_log.Entries).Decision);
+    }
+
+    [Fact]
+    public async Task A_server_that_speaks_first_reaches_the_client_before_the_client_sends_anything()
+    {
+        await SetModeAsync(NetworkMode.Whitelist);
+        await ListAsync("mail.example", NetworkListKind.Whitelist);
+        var upstream = StartUpstream(async connection =>
+        {
+            await connection.SendAsync("220 hello\r\n");
+            await connection.Closed;
+        });
+
+        var (client, _) = await TunnelAsync("mail.example", upstream.Port);
+        using (client)
+        {
+            Assert.Equal("220 hello", await ReadLineAsync(client.GetStream()));
+            Assert.Equal(1, _proxy!.OpenTunnelCount);
+        }
+    }
+
+    [Fact]
+    public async Task A_client_hello_larger_than_the_first_read_buffer_passes_over_several_writes()
+    {
+        await SetModeAsync(NetworkMode.Whitelist);
+        await ListAsync("api.example", NetworkListKind.Whitelist);
+        var upstream = HoldingUpstream();
+        var hello = TlsClientHelloTests.Build("api.example", padding: 9000);
+        Assert.True(hello.Length > 8192);
+
+        var (client, _) = await TunnelAsync("api.example", upstream.Port);
+        using (client)
+        {
+            var stream = client.GetStream();
+            for (var offset = 0; offset < hello.Length; offset += 3000)
+            {
+                await stream.WriteAsync(hello.AsMemory(offset, Math.Min(3000, hello.Length - offset)), TestContext.Current.CancellationToken);
+                await stream.FlushAsync(TestContext.Current.CancellationToken);
+                await Task.Delay(50, TestContext.Current.CancellationToken);
+            }
+            await WaitUntilAsync(() => upstream.Connections.Count == 1 && upstream.Connections[0].Received.Length == hello.Length);
+            Assert.Equal(Encoding.Latin1.GetString(hello), upstream.Connections[0].Received);
+        }
+    }
+
+    [Fact]
+    public async Task A_client_that_half_closes_inside_a_hello_sends_nothing_of_it_to_the_upstream()
+    {
+        await SetModeAsync(NetworkMode.Whitelist);
+        await ListAsync("api.example", NetworkListKind.Whitelist);
+        var upstream = HoldingUpstream();
+        var hello = TlsClientHelloTests.Build("other.example");
+
+        var (client, _) = await TunnelAsync("api.example", upstream.Port);
+        using (client)
+        {
+            await client.GetStream().WriteAsync(hello.AsMemory(0, hello.Length - 10), TestContext.Current.CancellationToken);
+            await Task.Delay(100, TestContext.Current.CancellationToken);
+            client.Client.Shutdown(SocketShutdown.Send);
+
+            await WaitUntilAsync(() => upstream.Connections.Count == 1);
+            await Task.Delay(200, TestContext.Current.CancellationToken);
+            Assert.Equal(string.Empty, upstream.Connections[0].Received);
+        }
+
+        await upstream.Connections[0].Closed.WaitAsync(Timeout, TestContext.Current.CancellationToken);
+        Assert.Equal(string.Empty, upstream.Connections[0].Received);
+    }
+
+    [Fact]
+    public async Task A_client_hello_larger_than_the_proxy_reads_is_refused()
+    {
+        await SetModeAsync(NetworkMode.Whitelist);
+        await ListAsync("api.example", NetworkListKind.Whitelist);
+        var upstream = HoldingUpstream();
+
+        var (client, _) = await TunnelAsync("api.example", upstream.Port);
+        using (client)
+        {
+            await client.GetStream().WriteAsync(new byte[] { 0x16, 0x03, 0x01, 0xFF, 0xFF }, TestContext.Current.CancellationToken);
+            await AssertRefusedAsync(client, upstream);
+        }
+
+        await WaitUntilAsync(() => _log.Entries.Count == 2);
+        Assert.Contains("larger", _log.Reasons[1]);
     }
 
     private sealed class RecordingLog : INetworkLogRecorder

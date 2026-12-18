@@ -962,6 +962,15 @@ is blocked only if a matching blacklist entry does; `monitor` logs everything an
 blocks nothing. Edits apply to the agent's **next connection** — no restart, and
 a host that is newly blacklisted has its open connections reset.
 
+**The TLS name inside a tunnel.** A TLS connection through the proxy must name the host it asked for: the server name in its
+ClientHello has to equal the host of the `CONNECT`, or the tunnel is closed and the Network Log shows a blocked row for that host
+with the reason `TLS name <name> differs from the host asked for`. A client that uses an encrypted server name (ECH) shows its
+provider's public name in the clear, so it is refused with that reason too. A ClientHello with no server name is refused with
+`TLS ClientHello names no server` when the host is a name; for an IP literal it is allowed, and a name it does carry is judged by the lists and logged under that
+name. In `monitor` nothing is closed and the row is advisory with the same reason. Declared forwards and traffic that is not TLS
+are not inspected. The HTTP `Host` header inside the encrypted stream is not visible to the proxy (see
+[ADR-0019](adr/0019-agent-egress-through-in-container-proxy.md)).
+
 **How it is enforced.** A run's or chat's container (or pod) is on a network that
 reaches only ILD: an `internal` network on Docker or Podman, a NetworkPolicy on
 Kubernetes. In a proxied mode the egress proxy is therefore its only way out, and a client that

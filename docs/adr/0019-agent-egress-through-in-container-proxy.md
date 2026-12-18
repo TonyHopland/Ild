@@ -205,6 +205,18 @@ degradation is never silent.
 - **The proxy is the hostname oracle.** A tool that connects to an IP literal
   through the proxy is logged and judged by that literal; the lists can name IP
   literals exactly for that case.
+  **Amendment: the TLS name inside a `CONNECT` tunnel must be the host asked for.** The proxy used to judge the `CONNECT` host and
+  relay the tunnel unread, so a client could start TLS with another server name and, behind a shared CDN, reach a site that was
+  not on the list (domain fronting) while the log showed only the approved name. After the upstream is dialled the proxy now holds
+  the client's first bytes (not the upstream's, so a server that speaks first is not stalled), and a TLS ClientHello must carry a
+  server name equal to the `CONNECT` host. A different name ends the tunnel with a Blocked row for the `CONNECT` host that gives
+  both names; in `monitor` the tunnel passes and the row is advisory. A ClientHello with no name is refused for a host name and
+  allowed for an IP literal, which a client sends no name for. An encrypted ClientHello (ECH) carries its provider's public name in
+  the clear, which differs from the `CONNECT` host, so it is refused as a different name. A ClientHello larger than the
+  proxy reads for a redirected flow is refused. Bytes that are not TLS pass unchanged, and a declared forward is exempt
+  (ADR-0020). What it does not cover: the HTTP `Host` header inside the encrypted stream can still differ from the TLS name, and
+  closing that needs TLS interception, which ADR-0031 rejected; a plain HTTP request sent inside a `CONNECT` tunnel with a
+  different `Host` header is a known gap; a ClientHello split over several TLS records is judged by its first record alone, so one whose server name lies past the first record shows no name: it is refused for a host name and, for an IP literal, passes with the name unjudged, as a ClientHello with no name does.
 - **Loopback is open, not just the proxy port.** The MCP server the agent CLI
   spawns must reach ILD's API, and previews are served on loopback; both are the
   agent's own. The agent uid has no DNS at all, loopback resolvers

@@ -40,6 +40,10 @@ namespace ILD.Core.Services.Implementations.Network;
 public sealed class EgressProxy : BackgroundService
 {
     internal const int MaxHeadBytes = 64 * 1024;
+
+    /// <summary>The access_denied alert: the only refusal a TLS client can read.</summary>
+    internal static readonly byte[] TlsAccessDeniedAlert = [0x15, 0x03, 0x01, 0x00, 0x02, 0x02, 0x31];
+
     private const int InitialHeadBytes = 4 * 1024;
     private const int TlsDefaultPort = 443;
     private const int HttpDefaultPort = 80;
@@ -224,9 +228,8 @@ public sealed class EgressProxy : BackgroundService
 
                 // A host the agent wrote as a suffix pattern (".example.com", "*.com") names no machine; logged as sent, whitelisting the
                 // row would turn it into a rule covering every subdomain, so it is refused and never reaches a list.
-                if (EgressRules.LooksLikePattern(request.Host))
+                if (HostJudgement.RefuseMalformed(_log, request.Host, request))
                 {
-                    _log.Record(request.Host, request.Port, NetworkDecision.Blocked, request.AiProviderId, "malformed host name", request.Installer);
                     if (request.Kind == RequestKind.Tls)
                         await RefuseAsync(stream, request, string.Empty, stoppingToken).ConfigureAwait(false);
                     else
@@ -253,16 +256,15 @@ public sealed class EgressProxy : BackgroundService
                         return;
                     }
                     var handOff = ParseRequest(head.Value, request.Host)! with { Port = webPort };
-                    await RelayAsync(stream, handOff, [IPAddress.Loopback], head.Value, stoppingToken).ConfigureAwait(false);
+                    await RelayAsync(stream, handOff, [IPAddress.Loopback], head.Value, null, stoppingToken).ConfigureAwait(false);
                     return;
                 }
 
                 var snapshot = await _policy.GetAsync(stoppingToken).ConfigureAwait(false);
-                var decision = snapshot.Decide(request.Host, request.AiProviderId, installer: request.Installer);
+                var decision = HostJudgement.Judge(snapshot, _log, request.Host, request);
 
                 if (decision == NetworkDecision.Blocked)
                 {
-                    _log.Record(request.Host, request.Port, decision, request.AiProviderId, installer: request.Installer);
                     await RefuseAsync(stream, request, "ILD network policy blocks " + request.Host + ".", stoppingToken).ConfigureAwait(false);
                     return;
                 }
@@ -297,7 +299,11 @@ public sealed class EgressProxy : BackgroundService
                         await WriteResponseAsync(stream, "503 Service Unavailable", "The egress proxy could not log this connection; try again shortly.", stoppingToken).ConfigureAwait(false);
                     return;
                 }
-                await RelayAsync(stream, request, addresses, head.Value, stoppingToken).ConfigureAwait(false);
+                // A declared forward tunnels raw TCP through CONNECT by design (ADR-0020); any other tunnel is held to the host it was approved for.
+                var inspector = request.Kind == RequestKind.Connect && !isForward
+                    ? new ConnectTunnelInspector(snapshot, _log, request, decision, head.Value.AsSpan(request.BodyStart))
+                    : null;
+                await RelayAsync(stream, request, addresses, head.Value, inspector, stoppingToken).ConfigureAwait(false);
             }
             catch (OperationCanceledException) { }
             catch (IOException) { }
@@ -309,7 +315,7 @@ public sealed class EgressProxy : BackgroundService
         }
     }
 
-    private async Task RelayAsync(NetworkStream client, ProxyRequest request, IPAddress[] addresses, ArraySegment<byte> head, CancellationToken stoppingToken)
+    private async Task RelayAsync(NetworkStream client, ProxyRequest request, IPAddress[] addresses, ArraySegment<byte> head, ConnectTunnelInspector? inspector, CancellationToken stoppingToken)
     {
         TcpClient upstream;
         try
@@ -327,10 +333,11 @@ public sealed class EgressProxy : BackgroundService
         try
         {
             await _relay.RelayAsync(client, upstreamStream, request.Host, request.Port, request.AiProviderId, stoppingToken,
-                token => SendHeadAsync(client, upstreamStream, request, head, token),
-                exchange is null ? null : exchange.CopyRequestAsync,
+                token => SendHeadAsync(client, upstreamStream, request, head, inspector is not null, token),
+                inspector is not null ? inspector.CopyRequestAsync : exchange is null ? null : exchange.CopyRequestAsync,
                 exchange is null ? null : exchange.CopyResponseAsync,
-                request.Installer).ConfigureAwait(false);
+                request.Installer,
+                inspector?.Tunnel).ConfigureAwait(false);
         }
         finally
         {
@@ -345,13 +352,14 @@ public sealed class EgressProxy : BackgroundService
     /// ClientHello a redirected flow arrived with, or the rewritten origin-form
     /// head, whose body <see cref="PlainHttpExchange"/> sends on.
     /// </summary>
-    private static async Task SendHeadAsync(NetworkStream client, NetworkStream upstream, ProxyRequest request, ArraySegment<byte> head, CancellationToken ct)
+    private static async Task SendHeadAsync(NetworkStream client, NetworkStream upstream, ProxyRequest request, ArraySegment<byte> head, bool inspected, CancellationToken ct)
     {
         switch (request.Kind)
         {
             case RequestKind.Connect:
                 await client.WriteAsync(Encoding.ASCII.GetBytes("HTTP/1.1 200 Connection Established\r\n\r\n"), ct).ConfigureAwait(false);
-                if (request.BodyStart < head.Count)
+                // An inspected tunnel's inspector holds these bytes until it has classified them.
+                if (!inspected && request.BodyStart < head.Count)
                     await upstream.WriteAsync(head.AsMemory(request.BodyStart), ct).ConfigureAwait(false);
                 break;
             case RequestKind.Tls:
@@ -374,7 +382,7 @@ public sealed class EgressProxy : BackgroundService
         if (request.Kind == RequestKind.Tls)
         {
             // access_denied alert: the only refusal a TLS client can read.
-            await client.WriteAsync(new byte[] { 0x15, 0x03, 0x01, 0x00, 0x02, 0x02, 0x31 }, ct).ConfigureAwait(false);
+            await client.WriteAsync(TlsAccessDeniedAlert, ct).ConfigureAwait(false);
             return;
         }
         await WriteResponseAsync(client, "403 Forbidden", reason, ct).ConfigureAwait(false);
