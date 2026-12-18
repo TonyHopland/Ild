@@ -445,6 +445,19 @@ public sealed class RequestTests : IDisposable
     }
 
     [Fact]
+    public async Task A_grant_deciding_an_open_pr_request_is_recorded_by_its_name_without_its_id()
+    {
+        var parked = await ParkedOnTheAskAsync();
+        var grant = WorkItemActor.External("tester", "release grant", Guid.NewGuid());
+        _manager.Setup(m => m.SubmitHumanFeedbackAnswerAsync(Item, parked.Run, parked.Visit, "OnFailure", "fix the test", grant, true)).ReturnsAsync(true);
+
+        await _service.RejectAsync(parked.Asked.Id, "fix the test", grant, Ct);
+
+        var stored = await StoredAsync(parked.Asked.Id);
+        Assert.Equal((DeciderKinds.ExternalAgent, "release grant (grant)"), (stored.DecidedByKind, stored.DecidedBy));
+    }
+
+    [Fact]
     public async Task A_chat_does_not_decide_any_other_kind_of_request()
     {
         var created = (await AskAsync(RequestKinds.Merge, "{}")).Request!;
@@ -482,6 +495,21 @@ public sealed class RequestTests : IDisposable
 
         Assert.Equal(RequestStates.Pending, (await StoredAsync(parked.Asked.Id)).State);
         Assert.Equal(await PendingAsync(parked), parked.Asked.Id);
+    }
+
+    [Fact]
+    public async Task Approving_a_send_back_while_the_open_pr_request_is_being_approved_sends_nothing_and_stays_pending()
+    {
+        var parked = await ParkedOnTheAskAsync();
+        var sendBack = await SendBackRequestAsync(parked);
+        await _store.ClaimApprovalAsync(parked.Asked.Id, "ada", null, Ct);
+
+        var decision = await _service.ApproveAsync(sendBack.Id, TestActors.Human, Ct);
+
+        Assert.Equal(RequestDecisionOutcome.StillPending, decision.Outcome);
+        Assert.Equal(RequestStates.Pending, (await StoredAsync(sendBack.Id)).State);
+        _manager.Verify(m => m.SubmitHumanFeedbackAnswerAsync(
+            It.IsAny<string>(), It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<WorkItemActor?>(), It.IsAny<bool>()), Times.Never);
     }
 
     [Fact]

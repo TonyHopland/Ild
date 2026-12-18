@@ -1,3 +1,4 @@
+using System.Text.Json;
 using ILD.Api.Controllers;
 using ILD.Core.Services.Implementations;
 using ILD.Core.Services.Interfaces;
@@ -188,6 +189,9 @@ public sealed class AgentOpenPrDecisionTests : IDisposable
         var result = await ApproveAsync(await ChatAsync(ActorPermissionState.Allow));
 
         Assert.Equal(202, StatusOf(result));
+        var body = JsonSerializer.SerializeToElement(((ObjectResult)result).Value);
+        Assert.Equal(_asked.Id, body.GetProperty("requestId").GetGuid());
+        Assert.StartsWith("nothing was done: the run's own request", body.GetProperty("note").GetString());
         Assert.Equal(RequestStates.Pending, (await StoredAsync(_asked.Id)).State);
         VerifyDelivered("OnSuccess", Times.Never());
     }

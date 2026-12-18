@@ -19,7 +19,8 @@ public enum RemoteWorkItemActorKind
 /// </summary>
 /// <param name="Detail">What acted on the user's behalf: a loop run's step, a chat, a system process, an edit request.</param>
 /// <param name="WorkItemId">The work item the acting loop run belongs to.</param>
-public sealed record WorkItemActor(string Username, RemoteWorkItemActorKind Kind, string? Detail = null, string? WorkItemId = null, Guid? ChatSessionId = null)
+/// <param name="Name">What a person reads as the decider of a request, for a chat or a grant: its name and kind, without ids.</param>
+public sealed record WorkItemActor(string Username, RemoteWorkItemActorKind Kind, string? Detail = null, string? WorkItemId = null, Guid? ChatSessionId = null, string? Name = null)
 {
     public const string HeaderName = "X-ILD-Actor";
 
@@ -43,11 +44,14 @@ public sealed record WorkItemActor(string Username, RemoteWorkItemActorKind Kind
 
     /// <summary>A chat session with control of work, acting as the user it belongs to and named by the chat's title.</summary>
     public static WorkItemActor ChatControl(string username, string? chatName, Guid chatSessionId)
-        => new(username, RemoteWorkItemActorKind.Chat, $"{(string.IsNullOrWhiteSpace(chatName) ? "Untitled chat" : chatName.Trim())} (chat)", ChatSessionId: chatSessionId);
+    {
+        var named = $"{(string.IsNullOrWhiteSpace(chatName) ? "Untitled chat" : chatName.Trim())} (chat)";
+        return new(username, RemoteWorkItemActorKind.Chat, named, ChatSessionId: chatSessionId, Name: named);
+    }
 
     /// <summary>An external agent holding an access grant, acting as the instance's user and named by the grant.</summary>
     public static WorkItemActor External(string instanceUsername, string grantName, Guid grantId)
-        => new(instanceUsername, RemoteWorkItemActorKind.ExternalAgent, $"{grantName} (grant {grantId})");
+        => new(instanceUsername, RemoteWorkItemActorKind.ExternalAgent, $"{grantName} (grant {grantId})", Name: $"{grantName} (grant)");
 
     /// <summary>A process of this instance with no person or agent behind it, acting as the instance's user.</summary>
     public static WorkItemActor System(string instanceUsername, string reason)

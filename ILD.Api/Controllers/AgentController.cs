@@ -1978,7 +1978,14 @@ public class AgentController : ControllerBase, IAsyncActionFilter
                 return StatusCode(decision.StatusCode, new { error = decision.Error });
             case { Kind: ActorDecisionKind.Request } when approve:
                 // The pending request is the one a person decides, so approving it asks nothing new.
-                return StatusCode(StatusCodes.Status202Accepted, CreatedRequest(pending));
+                return StatusCode(StatusCodes.Status202Accepted, new
+                {
+                    requestId = pending.Id,
+                    kind = pending.Kind,
+                    workItemId = pending.WorkItemId,
+                    state = pending.State,
+                    note = "nothing was done: the run's own request to open the pull request is waiting for a person to approve or reject it. It is the run's, so you cannot withdraw it.",
+                });
             case { Kind: ActorDecisionKind.Act, Actor: { } actor }:
                 var decided = approve
                     ? await requests.ApproveAsync(pending.Id, actor, input, HttpContext.RequestAborted)

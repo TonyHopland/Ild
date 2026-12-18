@@ -87,9 +87,9 @@ public sealed class RequestService : IRequestService
         _ => DeciderKinds.Human,
     };
 
-    /// <summary>A person by their username; a chat or a grant by the name it acts under.</summary>
+    /// <summary>A person by their username; a chat or a grant by its name, without the ids its history detail carries.</summary>
     private static string DeciderName(WorkItemActor decider)
-        => decider.Kind == RemoteWorkItemActorKind.Human || string.IsNullOrWhiteSpace(decider.Detail) ? decider.Username : decider.Detail;
+        => decider.Kind == RemoteWorkItemActorKind.Human ? decider.Username : decider.Name ?? decider.Detail ?? decider.Username;
 
     public Task<RequestDecision> ApproveAsync(Guid id, WorkItemActor decider, CancellationToken ct)
         => ApproveCoreAsync(id, decider, null, null, null, ct);
@@ -382,11 +382,17 @@ public sealed class RequestService : IRequestService
         var payload = RequestPayloads.AnswerRun.Read(request.Payload);
         try
         {
-            // A no to the run's ask to open its pull request is the person's no to that request, which sends the run back.
-            if (request.WorkItemId is not null && payload.Output == nameof(EdgeType.OnFailure)
-                && await PendingOpenPrAsync(request.WorkItemId, payload.RunId, CancellationToken.None) is { } openPr
-                && (openPr.RunNodeId is null || openPr.RunNodeId == payload.RunNodeId))
+            // On the run's ask to open its pull request an answer is only ever the person's no to that request, which sends the run
+            // back; it is never delivered beside the request, which may be in the middle of opening the pull request.
+            if (request.WorkItemId is not null
+                && await _runs.GetByIdAsync(payload.RunId) is { HumanFeedbackReason: HumanFeedbackReasons.OpenPrAwaitingApproval })
             {
+                if (payload.Output != nameof(EdgeType.OnFailure))
+                    return new("The question this answer was for is no longer open, so nothing was sent.");
+                if (await PendingOpenPrAsync(request.WorkItemId, payload.RunId, CancellationToken.None) is not { } openPr)
+                    return new("The ask to open the pull request is being decided right now, so nothing was sent; approve this again once it is settled.", KeepPending: true);
+                if (openPr.RunNodeId is { } asked && asked != payload.RunNodeId)
+                    return new("The question this answer was for is no longer open, so nothing was sent.");
                 var rejected = await RejectAsync(openPr.Id, payload.Text, decider, CancellationToken.None);
                 return rejected.Outcome switch
                 {
