@@ -146,6 +146,17 @@ export const HoveringANode: Story = {
     const dimmed = canvasElement.querySelector<HTMLElement>(".loop-edge:not([data-hl])")!;
     await waitFor(() => expect(Number(getComputedStyle(dimmed).opacity)).toBeLessThan(0.5));
     await expect(Number(getComputedStyle(dimmed).opacity)).toBeGreaterThan(0.2);
+    // Forward arrow sits right of the label text, backward arrow left of it.
+    const outLabel = await waitFor(() => {
+      const el = canvasElement.querySelector<HTMLElement>(".loop-edge-label[data-hl='out']");
+      expect(el).not.toBeNull();
+      return el!;
+    });
+    await expect(getComputedStyle(outLabel, "::after").content).toContain("→");
+    await expect(getComputedStyle(outLabel, "::before").content).not.toContain("→");
+    const inLabel = canvasElement.querySelector<HTMLElement>(".loop-edge-label[data-hl='in']")!;
+    await expect(getComputedStyle(inLabel, "::before").content).toContain("←");
+    await expect(getComputedStyle(inLabel, "::after").content).not.toContain("←");
     await userEvent.unhover(plan);
     await waitFor(() => expect(canvasElement.querySelector("[data-highlighting]")).toBeNull());
   },
