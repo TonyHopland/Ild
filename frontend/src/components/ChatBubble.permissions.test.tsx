@@ -62,61 +62,77 @@ const permission = (group: string, label: string) =>
   within(permissionGroup(group)).getByLabelText(label) as HTMLInputElement;
 
 describe("chat permissions", () => {
-  test("a chat shows what it may do in the header and in the list", async () => {
+  test("a chat shows what it may do and what it follows in the header and in the list", async () => {
     server.chats = [
-      chatSummary("a", "Alpha", { permissions: controlsSelected }),
-      chatSummary("b", "Beta", { permissions: controlsAll }),
+      chatSummary("a", "Alpha", { permissions: controlsSelected, followedCount: 2 }),
+      chatSummary("b", "Beta", {
+        permissions: held({ editWorkItems: "ask", createWorkItems: "ask" }),
+      }),
       chatSummary("c", "Gamma", { permissions: held() }),
       chatSummary("d", "Delta"),
-      chatSummary("e", "Epsilon", { permissions: held({ createWorkItems: "off" }) }),
+      chatSummary("e", "Epsilon", {
+        permissions: held({ createWorkItems: "off", editWorkItems: "off", manageRuns: "off" }),
+      }),
     ];
-    server.sessions.a = chatSession({ id: "a", name: "Alpha", permissions: controlsSelected });
+    server.sessions.a = chatSession({
+      id: "a",
+      name: "Alpha",
+      permissions: controlsSelected,
+      followedItems: [
+        { workItemId: "w1", title: "One", status: "Ready", gone: false },
+        { workItemId: "w2", title: "Two", status: "Ready", gone: false },
+      ],
+    });
     await renderChatBubble();
     await openChatPanel();
     await openChatList();
 
-    const badges = (name: string) =>
-      within(screen.getByText(name).closest("li")!).queryAllByText(/^Edits/);
-    expect(badges("Alpha").map((b) => b.textContent)).toEqual([
-      "Edits own and selected · manages runs",
+    const icons = (name: string) =>
+      within(screen.getByText(name).closest("li")!).queryAllByRole("img");
+    const labels = (name: string) => icons(name).map((i) => i.getAttribute("aria-label"));
+    expect(labels("Alpha")).toEqual([
+      expect.stringContaining("Scope: Selected"),
+      "Following 2 work items",
     ]);
-    expect(badges("Beta").map((b) => b.textContent)).toEqual(["Edits all · manages runs"]);
-    // The default for a new chat is not worth a badge in the list; only a chat that may do more or less is marked.
-    expect(badges("Gamma")).toHaveLength(0);
-    expect(badges("Epsilon").map((b) => b.textContent)).toEqual([
-      "Edits own · asks to manage runs",
-    ]);
-    expect(badges("Delta")).toHaveLength(0);
+    expect(icons("Alpha")[0].getAttribute("data-highest")).toBe("allow");
+    expect(icons("Alpha")[0].getAttribute("title")).toContain("Manage runs: Allow");
+    // Every chat shows its icons, not only one that differs from the default.
+    expect(icons("Gamma").map((i) => i.getAttribute("data-highest"))).toEqual(["allow"]);
+    expect(icons("Beta").map((i) => i.getAttribute("data-highest"))).toEqual(["ask"]);
+    expect(icons("Delta")).toHaveLength(0);
+    expect(icons("Epsilon")).toHaveLength(0);
     // On the date line, not beside the name, so a long title is not squeezed by it.
-    const [badge] = badges("Alpha");
-    expect(badge.closest(".chat-history-title")).toBeNull();
-    expect(badge.parentElement!.querySelector(".chat-history-date")).not.toBeNull();
-    expect(badge.getAttribute("title")).toContain("Manage runs: Allow");
-    expect(badge.getAttribute("title")).toContain("Scope: Selected");
+    const [icon] = icons("Alpha");
+    expect(icon.closest(".chat-history-title")).toBeNull();
+    expect(icon.closest(".chat-history-meta")!.querySelector(".chat-history-date")).not.toBeNull();
 
     await resumeChat("Alpha");
-    expect(within(header()).getByText("Edits own and selected · manages runs")).toBeTruthy();
+    expect(within(header()).getByRole("img", { name: /Scope: Selected/ })).toBeTruthy();
+    expect(within(header()).getByRole("img", { name: "Following 2 work items" })).toBeTruthy();
   }, 15000);
 
-  test("the badge follows a change made in another tab, announced by the settings hint", async () => {
+  test("the icons follow a change made in another tab, announced by the settings hint", async () => {
     openChatAt(held());
     await renderChatBubble();
     await openChatPanel();
     await resumeChat("Alpha");
-    expect(within(header()).getByText("Edits own · asks to manage runs")).toBeTruthy();
+    expect(within(header()).getByRole("img", { name: /Scope: Own/ })).toBeTruthy();
+    expect(within(header()).queryByRole("img", { name: /Following/ })).toBeNull();
 
     server.update("a", { permissions: controlsAll });
     server.sessions.a = { ...server.sessions.a, permissions: controlsAll };
     emitHubEvent("ChatSettingsChanged", { chatSessionId: "a" });
     await waitFor(() =>
-      expect(within(header()).getByText("Edits all · manages runs")).toBeTruthy(),
+      expect(within(header()).getByRole("img", { name: /Scope: All/ })).toBeTruthy(),
     );
 
-    server.update("a", { permissions: held() });
-    server.sessions.a = { ...server.sessions.a, permissions: held() };
+    server.sessions.a = {
+      ...server.sessions.a,
+      followedItems: [{ workItemId: "w1", title: "One", status: "Ready", gone: false }],
+    };
     emitHubEvent("ChatSettingsChanged", { chatSessionId: "a" });
     await waitFor(() =>
-      expect(within(header()).getByText("Edits own · asks to manage runs")).toBeTruthy(),
+      expect(within(header()).getByRole("img", { name: "Following 1 work item" })).toBeTruthy(),
     );
   });
 

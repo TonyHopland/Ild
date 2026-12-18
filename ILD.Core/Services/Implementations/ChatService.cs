@@ -120,7 +120,8 @@ public sealed class ChatService : IChatService
                 IsBusy: false,
                 Permissions: c.Permissions,
                 NeedsYou: _db.Requests.Any(r =>
-                    r.RequesterKind == RequesterKinds.Chat && r.RequesterId == c.Id && r.State == RequestStates.Pending)))
+                    r.RequesterKind == RequesterKinds.Chat && r.RequesterId == c.Id && r.State == RequestStates.Pending),
+                FollowedCount: _db.ChatFollowedWorkItems.Count(f => f.ChatSessionId == c.Id)))
             .ToListAsync(ct);
     }
 

@@ -172,7 +172,7 @@ export function ChatInboxProvider({ children }: { children: React.ReactNode }) {
     on("ChatTitleChanged", onHistoryChanged);
     on("ChatActivityChanged", onHistoryChanged);
     on("ChatSchedulesChanged", onHistoryChanged);
-    // The badge in the list follows the history; the open chat re-reads its own settings from this.
+    // The icons in the list follow the history; the open chat re-reads its own settings from this.
     const onSettingsChanged = (msg: { payload: ChatSettingsChangedPayload }) => {
       setSettingsChanged((prev) => ({
         chatSessionId: msg.payload.chatSessionId,

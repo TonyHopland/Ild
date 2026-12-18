@@ -26,7 +26,7 @@ import {
 import { useChatInbox } from "./ChatInbox";
 import { UnreadDot } from "./ChatRename";
 import ChatWorkspace from "./ChatWorkspace";
-import PermissionsBadge from "./permissions/PermissionsBadge";
+import ChatStatusIcons from "./ChatStatusIcons";
 import Icon from "./Icon";
 import "./ChatBubble.css";
 
@@ -215,7 +215,7 @@ function ChatBubbleFrame() {
       sidebarPlace="bubble"
       onChatShown={foldNarrowList}
     >
-      {({ title, permissions, error, sidebar, content }) => {
+      {({ title, permissions, followedCount, error, sidebar, content }) => {
         if (!chatEnabled) {
           return null;
         }
@@ -277,7 +277,7 @@ function ChatBubbleFrame() {
               </button>
               <div className="chat-panel-heading">
                 <span className="chat-panel-title">{title ?? "AI Chat"}</span>
-                <PermissionsBadge permissions={permissions} />
+                <ChatStatusIcons permissions={permissions} followedCount={followedCount} />
               </div>
               <div className="chat-panel-header-actions">
                 <button

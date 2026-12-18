@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { NavLink, useLocation, useNavigate, useParams, useSearchParams } from "react-router";
 import { useChatInbox } from "../../components/ChatInbox";
 import ChatWorkspace from "../../components/ChatWorkspace";
-import PermissionsBadge from "../../components/permissions/PermissionsBadge";
+import ChatStatusIcons from "../../components/ChatStatusIcons";
 import { ROUTES } from "../../utils/constants";
 import { useIsMobile } from "../../hooks/useIsMobile";
 import ChatsBackButton from "./ChatsBackButton";
@@ -121,7 +121,7 @@ export default function Chat({ view = "chat" }: { view?: "chat" | "schedules" })
       scheduleMarks
       revealGlobalProposalId={schedules ? null : searchParams.get("globalRequest")}
     >
-      {({ title, permissions, error, sidebar, content }) => (
+      {({ title, permissions, followedCount, error, sidebar, content }) => (
         <div className={`chat-page${isMobile && listShown ? " chat-page--list" : ""}`}>
           {loaded ? (
             <>
@@ -133,7 +133,7 @@ export default function Chat({ view = "chat" }: { view?: "chat" | "schedules" })
                   <header className="chat-page-header">
                     {isMobile && <ChatsBackButton onClick={showList} />}
                     <h1 className="chat-page-title">{title ?? "AI Chat"}</h1>
-                    <PermissionsBadge permissions={permissions} />
+                    <ChatStatusIcons permissions={permissions} followedCount={followedCount} />
                   </header>
                   {error && <div className="chat-error">{error}</div>}
                   {content}

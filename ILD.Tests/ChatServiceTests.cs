@@ -956,6 +956,26 @@ public sealed class ChatServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task ListForUserAsync_counts_the_work_items_each_chat_follows()
+    {
+        var provider = await SeedProviderAsync();
+        var svc = NewService(new FakeAdapter(_ => Task.FromResult(NodeExecutionResult.Ok("ok"))));
+        var following = await svc.StartAsync("alice", provider.Id, false, TestContext.Current.CancellationToken);
+        var idle = await svc.StartAsync("alice", provider.Id, false, TestContext.Current.CancellationToken);
+        foreach (var id in new[] { "wi-1", "wi-2" })
+            _db.Context.ChatFollowedWorkItems.Add(new ChatFollowedWorkItem
+            {
+                Id = Guid.NewGuid(), ChatSessionId = following.Id, WorkItemId = id, FollowedAt = DateTime.UtcNow,
+            });
+        await _db.Context.SaveChangesAsync(TestContext.Current.CancellationToken);
+
+        var history = await svc.ListForUserAsync("alice", TestContext.Current.CancellationToken);
+
+        Assert.Equal(2, history.Single(c => c.Id == following.Id).FollowedCount);
+        Assert.Equal(0, history.Single(c => c.Id == idle.Id).FollowedCount);
+    }
+
+    [Fact]
     public async Task ListForUserAsync_returns_only_the_users_chats_newest_activity_first()
     {
         var provider = await SeedProviderAsync();
