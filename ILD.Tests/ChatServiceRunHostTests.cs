@@ -48,7 +48,7 @@ public sealed class ChatServiceRunHostTests : IDisposable
     {
         _host.ChatFolderFor = (id, _) => RunPaths.ChatRoot(id);
 
-        var started = await NewService().StartAsync("alice", await SeedProviderAsync(), null, Ct);
+        var started = await NewService().StartAsync("alice", await SeedProviderAsync(), false, Ct);
 
         var stored = await _db.Context.ChatSessions.AsNoTracking().SingleAsync(c => c.Id == started.Id, Ct);
         Assert.Equal([started.Id], _host.ChatFolders);
@@ -93,7 +93,7 @@ public sealed class ChatServiceRunHostTests : IDisposable
     {
         _host.ChatFolderFor = (id, _) => RunPaths.ChatRoot(id);
         var service = NewService();
-        var started = await service.StartAsync("alice", await SeedProviderAsync(), null, Ct);
+        var started = await service.StartAsync("alice", await SeedProviderAsync(), false, Ct);
 
         Assert.True(await service.DeleteAsync("alice", started.Id, Ct));
 
@@ -105,7 +105,7 @@ public sealed class ChatServiceRunHostTests : IDisposable
     public async Task A_chat_folder_that_cannot_be_deleted_because_the_container_is_unreachable_does_not_fail_the_delete()
     {
         var service = NewService();
-        var started = await service.StartAsync("alice", await SeedProviderAsync(), null, Ct);
+        var started = await service.StartAsync("alice", await SeedProviderAsync(), false, Ct);
         var broken = new Mock<ILD.Core.Services.RunHosts.IRunHost>();
         broken.Setup(h => h.DeleteAsync(It.IsAny<IEnumerable<string>>(), It.IsAny<CancellationToken>()))
             .ThrowsAsync(new InvalidOperationException("could not run a command in the container"));

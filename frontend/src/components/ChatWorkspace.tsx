@@ -19,7 +19,7 @@ import type {
 } from "../types";
 import type { RenameChat } from "./ChatRename";
 import { useChatInbox } from "./ChatInbox";
-import ChatSettings, { DEFAULT_TOOLS, toggledTools } from "./ChatSettings";
+import ChatSettings from "./ChatSettings";
 import ChatSidebar from "./ChatSidebar";
 import type { SidebarPlace } from "./chatPlacement";
 import ChatTranscript from "./ChatTranscript";
@@ -414,7 +414,7 @@ export default function ChatWorkspace({
   // Start form
   const [providers, setProviders] = useState<AiProvider[]>([]);
   const [providerId, setProviderId] = useState("");
-  const [tools, setTools] = useState<Set<string>>(DEFAULT_TOOLS);
+  const [startRepositories, setStartRepositories] = useState(false);
   const [startPermissions, setStartPermissions] = useState<ActorPermissions>(CHAT_PERMISSIONS);
   const [startItems, setStartItems] = useState<ChatListedItem[]>([]);
   const [startOverride, setStartOverride] = useState(false);
@@ -778,8 +778,6 @@ export default function ChatWorkspace({
     };
   }, [shown, session, openingInitial, providers.length]);
 
-  const toggleTool = (key: string) => setTools((prev) => toggledTools(prev, key));
-
   const startChat = async () => {
     if (!providerId) {
       setError("Pick an AI provider first.");
@@ -790,7 +788,7 @@ export default function ChatWorkspace({
     try {
       const created = await chatService.start(
         providerId,
-        Array.from(tools),
+        startRepositories,
         startPermissions,
         startPermissions.scope === "selected" ? startItems.map((i) => i.workItemId) : [],
         startOverride,
@@ -1164,12 +1162,10 @@ export default function ChatWorkspace({
         <ChatSettings
           midChat
           disabled={settingsWrites.busy.has(session.id)}
-          tools={new Set(session.tools)}
           permissions={shownPermissions}
           items={shownItems}
-          onToggleTool={(key) =>
-            void changeSettings({ tools: Array.from(toggledTools(new Set(session.tools), key)) })
-          }
+          repositories={waitingChange?.repositories ?? session.tools.includes("repositories")}
+          onRepositoriesChange={(value) => void changeSettings({ repositories: value })}
           onPermissions={(next) =>
             void changeSettings({ permissions: changedActorParts(shownPermissions, next) })
           }
@@ -1234,10 +1230,10 @@ export default function ChatWorkspace({
 
           <ChatSettings
             midChat={false}
-            tools={tools}
             permissions={startPermissions}
             items={startItems}
-            onToggleTool={toggleTool}
+            repositories={startRepositories}
+            onRepositoriesChange={setStartRepositories}
             onPermissions={setStartPermissions}
             overrideItemPermissions={startOverride}
             onOverrideChange={setStartOverride}

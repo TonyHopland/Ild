@@ -133,12 +133,12 @@ public class ChatControllerTests
     public async Task Start_hands_the_override_to_the_service_so_the_chat_has_it_from_its_first_message(bool? sent, bool expected)
     {
         var providerId = Guid.NewGuid();
-        _chat.Setup(c => c.StartAsync("tony", providerId, It.IsAny<IReadOnlyList<string>?>(), It.IsAny<ActorPermissions>(), It.IsAny<IReadOnlyList<string>?>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+        _chat.Setup(c => c.StartAsync("tony", providerId, It.IsAny<bool>(), It.IsAny<ActorPermissions>(), It.IsAny<IReadOnlyList<string>?>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(SessionView(Guid.NewGuid()));
 
         await CreateController().Start(new StartChatRequest { AiProviderId = providerId.ToString(), OverrideWorkItemPermissions = sent }, CancellationToken.None);
 
-        _chat.Verify(c => c.StartAsync("tony", providerId, It.IsAny<IReadOnlyList<string>?>(), It.IsAny<ActorPermissions>(), It.IsAny<IReadOnlyList<string>?>(), expected, It.IsAny<CancellationToken>()), Times.Once);
+        _chat.Verify(c => c.StartAsync("tony", providerId, It.IsAny<bool>(), It.IsAny<ActorPermissions>(), It.IsAny<IReadOnlyList<string>?>(), expected, It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]

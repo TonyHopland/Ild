@@ -124,6 +124,30 @@ describe("the grant presets", () => {
   });
 });
 
+describe("the Repositories permission", () => {
+  test("is shown only where a handler is given, Off unless on, and sends Off or Allow", () => {
+    const { unmount } = render(
+      <ActorPermissionsPanel value={CHAT_PERMISSIONS} onChange={vi.fn()} />,
+    );
+    expect(screen.queryByRole("radiogroup", { name: "Repositories" })).toBeNull();
+    unmount();
+
+    const onRepositoriesChange = vi.fn();
+    render(
+      <ActorPermissionsPanel
+        value={CHAT_PERMISSIONS}
+        onChange={vi.fn()}
+        onRepositoriesChange={onRepositoriesChange}
+      />,
+    );
+    const repositories = screen.getByRole("radiogroup", { name: "Repositories" });
+    expect((within(repositories).getByLabelText("Off") as HTMLInputElement).checked).toBe(true);
+    expect(screen.getByText("Cannot clone repositories.")).toBeTruthy();
+    fireEvent.click(within(repositories).getByLabelText("Allow"));
+    expect(onRepositoriesChange).toHaveBeenCalledWith(true);
+  });
+});
+
 describe("the override of work item permissions", () => {
   const overrideGroup = () => group("Override work item permissions");
 

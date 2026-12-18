@@ -148,7 +148,7 @@ describe("chat permissions", () => {
     await waitFor(() =>
       expect(chatService.start).toHaveBeenCalledWith(
         "p1",
-        ["ild"],
+        false,
         held({ scope: "selected" }),
         ["WI-7"],
         false,
@@ -213,7 +213,7 @@ describe("chat permissions", () => {
     );
   });
 
-  test("a change of permissions or tools is sent from the open chat, and each change shows as a line in the transcript", async () => {
+  test("a change of permissions or Repositories is sent from the open chat, and each change shows as a line in the transcript", async () => {
     openChatAt(held());
     // The server records each change as it takes it, as the real one does.
     chatService.updateSettings.mockImplementation((_id, change) => {
@@ -230,12 +230,17 @@ describe("chat permissions", () => {
         permissions: change.permissions
           ? { ...session.permissions!, ...change.permissions }
           : session.permissions,
-        tools: change.tools ?? session.tools,
+        tools:
+          change.repositories === undefined
+            ? session.tools
+            : change.repositories
+              ? [...session.tools, "repositories"]
+              : session.tools.filter((t) => t !== "repositories"),
         settingChanges: [
           ...(session.settingChanges ?? []),
           ...(change.permissions
             ? [line("Scope", "Own", "All")]
-            : [line("Tools", "ild", "ild, read")]),
+            : [line("Repositories", "Off", "Allow")]),
         ],
       };
       return Promise.resolve();
@@ -251,12 +256,13 @@ describe("chat permissions", () => {
       permissions: { scope: "all" },
     });
 
-    await waitFor(() =>
-      expect((within(panel()).getByLabelText("Read") as HTMLInputElement).disabled).toBe(false),
+    fireEvent.click(
+      within(within(panel()).getByRole("radiogroup", { name: "Repositories" })).getByLabelText(
+        "Allow",
+      ),
     );
-    fireEvent.click(within(panel()).getByLabelText("Read"));
-    await within(panel()).findByText(/Tools: ild → ild, read/);
-    expect(chatService.updateSettings).toHaveBeenCalledWith("a", { tools: ["ild", "read"] });
+    await within(panel()).findByText(/Repositories: Off → Allow/);
+    expect(chatService.updateSettings).toHaveBeenCalledWith("a", { repositories: true });
   });
 
   test("a new chat starts with the new-chat defaults, and each permission and the scope can be set before starting", async () => {
@@ -285,7 +291,7 @@ describe("chat permissions", () => {
     await waitFor(() =>
       expect(chatService.start).toHaveBeenCalledWith(
         "p1",
-        ["ild"],
+        false,
         held({ createWorkItems: "off", editWorkItems: "ask", scope: "all" }),
         [],
         false,
@@ -310,7 +316,7 @@ describe("chat permissions", () => {
     fireEvent.click(screen.getByRole("button", { name: "Start chat" }));
 
     await waitFor(() =>
-      expect(chatService.start).toHaveBeenCalledWith("p1", ["ild"], held({}), [], true),
+      expect(chatService.start).toHaveBeenCalledWith("p1", false, held({}), [], true),
     );
   });
 
@@ -517,55 +523,32 @@ describe("chat permissions", () => {
     await waitFor(() => expect(permission("Create new work items", "Allow").checked).toBe(true));
   });
 
-  test("the settings are off while a change is on its way, so two quick tool changes cannot overwrite each other", async () => {
+  const repositoriesChoice = (label: "Off" | "Allow") =>
+    within(within(panel()).getByRole("radiogroup", { name: "Repositories" })).getByLabelText(
+      label,
+    ) as HTMLInputElement;
+
+  test("a second Repositories choice made while the first is on its way waits for it and is then sent", async () => {
     openChatAt(held());
     const release = deferred<void>();
-    chatService.updateSettings.mockReturnValue(release.promise);
+    chatService.updateSettings.mockReturnValueOnce(release.promise);
     await renderChatBubble();
     await openChatPanel();
     await resumeChat("Alpha");
 
-    fireEvent.click(within(panel()).getByLabelText("Read"));
+    expect(repositoriesChoice("Off").checked).toBe(true);
+    fireEvent.click(repositoriesChoice("Allow"));
     await waitFor(() =>
-      expect((within(panel()).getByLabelText("Write") as HTMLInputElement).disabled).toBe(true),
+      expect(chatService.updateSettings).toHaveBeenCalledWith("a", { repositories: true }),
     );
-    release.resolve();
-    await waitFor(() =>
-      expect((within(panel()).getByLabelText("Write") as HTMLInputElement).disabled).toBe(false),
-    );
-  });
-
-  test("a change still on its way locks only its own chat's settings, until it has been read back", async () => {
-    openChatAt(held());
-    server.chats = [...server.chats, chatSummary("b", "Bravo")];
-    server.sessions.b = chatSession({ id: "b", name: "Bravo" });
-    const release = deferred<void>();
-    chatService.updateSettings.mockReturnValue(release.promise);
-    await renderChatBubble();
-    await openChatPanel();
-    await resumeChat("Alpha");
-
-    fireEvent.click(within(panel()).getByLabelText("Read"));
-    await waitFor(() =>
-      expect((within(panel()).getByLabelText("Write") as HTMLInputElement).disabled).toBe(true),
-    );
-    await resumeChat("Bravo");
-    expect((within(panel()).getByLabelText("Write") as HTMLInputElement).disabled).toBe(false);
-
-    const bravoRelease = deferred<void>();
-    chatService.updateSettings.mockReturnValue(bravoRelease.promise);
-    fireEvent.click(within(panel()).getByLabelText("Read"));
-    await waitFor(() =>
-      expect((within(panel()).getByLabelText("Write") as HTMLInputElement).disabled).toBe(true),
-    );
-    await resumeChat("Alpha");
-    expect((within(panel()).getByLabelText("Write") as HTMLInputElement).disabled).toBe(true);
+    fireEvent.click(repositoriesChoice("Off"));
+    expect(chatService.updateSettings).toHaveBeenCalledTimes(1);
 
     release.resolve();
     await waitFor(() =>
-      expect((within(panel()).getByLabelText("Write") as HTMLInputElement).disabled).toBe(false),
+      expect(chatService.updateSettings).toHaveBeenLastCalledWith("a", { repositories: false }),
     );
-    bravoRelease.resolve();
+    expect(chatService.updateSettings).toHaveBeenCalledTimes(2);
   });
 
   test("each chat's waiting choice is sent after its own save, also while another chat is open, and the panel shows what the server holds", async () => {

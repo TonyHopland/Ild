@@ -94,7 +94,7 @@ public sealed class ChatRepositoryCloner : IChatRepositoryCloner
             : null;
         if (schedule is null && !AiToolCatalog.ParseAllowlist(chat.ToolAllowlistCsv).Contains(AiToolCatalog.Repositories, StringComparer.OrdinalIgnoreCase))
             return Refused(ChatRepositoryCloneOutcome.RepositoriesNotEnabled,
-                "This chat cannot clone repositories: it needs the Repositories option, ticked when the chat starts, or a chat schedule whose repository allowlist decides which.");
+                "This chat cannot clone repositories: it needs the Repositories permission, or a chat schedule whose repository allowlist decides which.");
 
         if (!Guid.TryParse(repositoryId, out var id) || await _providers.GetRepositoryByIdAsync(id) is not { } repo)
             return Refused(ChatRepositoryCloneOutcome.UnknownRepository,

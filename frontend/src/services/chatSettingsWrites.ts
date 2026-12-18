@@ -22,7 +22,7 @@ interface QueuedChange {
 }
 
 export interface ChatSettingsWrites {
-  // Why a settings change failed, kept per switch (a permission key, or "settings" for tools and lists) until the person has dismissed it
+  // Why a settings change failed, kept per switch (a permission key, or "settings" for the repositories permission and lists) until the person has dismissed it
   // or that same switch is saved: a later save of another switch does not clear it.
   errors: Readonly<Record<string, Readonly<Record<string, string>>>>;
   // Permission choices made and not yet read back or failed, shown as made so the panel never shows the old value while a save runs.
@@ -111,12 +111,17 @@ export function resetChatSettingsWrites() {
   for (const listener of listeners) listener();
 }
 
-/** The switches a settings change touches: each permission it names, and "settings" for the tools and lists. */
+/** The switches a settings change touches: each permission it names, and "settings" for the repositories permission and lists. */
 function keysOf(change: ChatSettingsChange): string[] {
   const keys = Object.keys(change.permissions ?? {});
   if (change.overrideWorkItemPermissions !== undefined) keys.push("overrideWorkItemPermissions");
-  // Tools, lists, and a follow or unfollow (which carries no change) share one key.
-  if (keys.length === 0 || change.tools || change.addWorkItemIds || change.removeWorkItemIds)
+  // Repositories, lists, and a follow or unfollow (which carries no change) share one key.
+  if (
+    keys.length === 0 ||
+    change.repositories !== undefined ||
+    change.addWorkItemIds ||
+    change.removeWorkItemIds
+  )
     keys.push("settings");
   return keys;
 }

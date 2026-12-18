@@ -59,6 +59,12 @@ export const OVERRIDE_MEANS = {
   on: "Merges and comments at once, even where a work item says Ask. Merging still needs green CI, no conflict and no requested changes.",
 };
 
+/** A chat's Repositories permission is Off or Allow (the repositories key in its tool allowlist). */
+export const REPOSITORIES_MEANS = {
+  off: "Cannot clone repositories.",
+  on: "Clones any repository into the chat's folder.",
+};
+
 /** Said at the override while Manage runs is not Allow: the choice is kept, it just does nothing. */
 export const OVERRIDE_MEANS_NEEDS_ALLOW = "No effect unless Manage runs is Allow.";
 

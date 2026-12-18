@@ -2,60 +2,38 @@ import type { ActorPermissions, ChatListedItem, WorkItem } from "../types";
 import ActorPermissionsPanel from "./permissions/ActorPermissionsPanel";
 import { ItemTag, WorkItemPicker } from "./permissions/WorkItemPicker";
 
-// The tool catalog (read/write/execute/ild/repositories). `ild` is the only default-on
-// entry; the backend re-normalizes the selection against the provider type.
-const TOOL_OPTIONS: { key: string; label: string; defaultOn: boolean }[] = [
-  { key: "ild", label: "ILD features", defaultOn: true },
-  { key: "read", label: "Read", defaultOn: false },
-  { key: "write", label: "Write", defaultOn: false },
-  { key: "execute", label: "Execute", defaultOn: false },
-  // Chat-only; works through the ild tool, so it needs "ILD features".
-  { key: "repositories", label: "Repositories", defaultOn: false },
-];
-
-export const DEFAULT_TOOLS = (): Set<string> =>
-  new Set(TOOL_OPTIONS.filter((t) => t.defaultOn).map((t) => t.key));
-
-/** `tools` with `key` switched, dropping Repositories along with ILD features, which it works through. */
-export function toggledTools(tools: ReadonlySet<string>, key: string): Set<string> {
-  const next = new Set(tools);
-  if (next.has(key)) next.delete(key);
-  else next.add(key);
-  if (key === "ild" && !next.has("ild")) next.delete("repositories");
-  return next;
-}
-
 /**
- * The chat's settings: tool groups, the permissions panel (with the selected list at the Selected scope) and, in an open chat,
+ * The chat's settings: the permissions panel (with Repositories) (with the selected list at the Selected scope) and, in an open chat,
  * the work items it follows. Shown on the start form and, with the changes applied one by one, in the open chat.
  */
 export default function ChatSettings({
-  tools,
   permissions,
   items,
   disabled = false,
   midChat,
-  onToggleTool,
   onPermissions,
   overrideItemPermissions,
   onOverrideChange,
+  repositories,
+  onRepositoriesChange,
   onAdd,
   onRemove,
   followed = [],
   onFollow,
   onStopFollowing,
 }: {
-  tools: ReadonlySet<string>;
   permissions: ActorPermissions;
   items: ChatListedItem[];
   disabled?: boolean;
-  /** An open chat: a permission or list change holds at once, a tool change from the next message. */
+  /** An open chat: a permission or list change holds at once. */
   midChat: boolean;
-  onToggleTool: (key: string) => void;
   onPermissions: (permissions: ActorPermissions) => void;
   /** The chat's operator-set override of work item permissions (ADR-0052), on the start form and in an open chat. */
   overrideItemPermissions?: boolean;
   onOverrideChange?: (value: boolean) => void;
+  /** The chat's Repositories permission (the repositories tool), on the start form and in an open chat. */
+  repositories?: boolean;
+  onRepositoriesChange?: (value: boolean) => void;
   onAdd: (item: WorkItem) => void;
   onRemove: (workItemId: string) => void;
   /** The work items this chat follows (an open chat only). */
@@ -65,30 +43,14 @@ export default function ChatSettings({
 }) {
   return (
     <div className="chat-settings-body">
-      <span className="chat-field-label">Tools</span>
-      <div className="chat-tools">
-        {TOOL_OPTIONS.map((t) => (
-          <label key={t.key} className="chat-tool">
-            <input
-              type="checkbox"
-              checked={tools.has(t.key)}
-              disabled={disabled || (t.key === "repositories" && !tools.has("ild"))}
-              onChange={() => onToggleTool(t.key)}
-            />
-            {t.label}
-          </label>
-        ))}
-      </div>
-      {midChat && (
-        <span className="chat-muted">Tool changes apply from the following message.</span>
-      )}
-
       <span className="chat-field-label">Permissions</span>
       <ActorPermissionsPanel
         value={permissions}
         onChange={onPermissions}
         overrideItemPermissions={overrideItemPermissions}
         onOverrideChange={onOverrideChange}
+        repositories={repositories}
+        onRepositoriesChange={onRepositoriesChange}
         busy={disabled && !midChat}
         items={items}
         onAddItem={onAdd}

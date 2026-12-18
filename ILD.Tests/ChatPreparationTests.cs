@@ -73,7 +73,7 @@ public sealed class ChatPreparationTests : IDisposable
         var provider = await SeedProviderAsync();
         var svc = NewService();
 
-        var view = await svc.StartAsync("alice", provider.Id, null, TestContext.Current.CancellationToken);
+        var view = await svc.StartAsync("alice", provider.Id, false, TestContext.Current.CancellationToken);
 
         Assert.True(_preparations.IsPreparing(view.Id));
         Assert.Empty(_host.ChatFolders);
@@ -91,7 +91,7 @@ public sealed class ChatPreparationTests : IDisposable
         _host.ChatFolderGate = gate.Task;
         var provider = await SeedProviderAsync();
         var svc = NewService();
-        var view = await svc.StartAsync("alice", provider.Id, null, TestContext.Current.CancellationToken);
+        var view = await svc.StartAsync("alice", provider.Id, false, TestContext.Current.CancellationToken);
 
         var turn = svc.ExecuteTurnAsync(view.Id, Guid.NewGuid(), "hello", CancellationToken.None);
         await Task.Delay(100, TestContext.Current.CancellationToken);
@@ -113,7 +113,7 @@ public sealed class ChatPreparationTests : IDisposable
         _host.ChatFolderFailure = new IOException("no room");
         var provider = await SeedProviderAsync();
         var svc = NewService();
-        var view = await svc.StartAsync("alice", provider.Id, null, TestContext.Current.CancellationToken);
+        var view = await svc.StartAsync("alice", provider.Id, false, TestContext.Current.CancellationToken);
         Assert.Equal("no room", _preparations.FailureOf(view.Id));
         _notifier.Verify(n => n.ChatPreparationFailedAsync(view.Id, "no room"), Times.Once);
 
@@ -139,7 +139,7 @@ public sealed class ChatPreparationTests : IDisposable
         _host.ChatFolderGate = gate.Task;
         var provider = await SeedProviderAsync();
         var svc = NewService();
-        var view = await svc.StartAsync("alice", provider.Id, null, TestContext.Current.CancellationToken);
+        var view = await svc.StartAsync("alice", provider.Id, false, TestContext.Current.CancellationToken);
         using var cts = new CancellationTokenSource();
 
         var turn = svc.ExecuteTurnAsync(view.Id, Guid.NewGuid(), "hello", cts.Token);
@@ -160,7 +160,7 @@ public sealed class ChatPreparationTests : IDisposable
         _host.ChatFolderGate = gate.Task;
         var provider = await SeedProviderAsync();
         var svc = NewService();
-        var view = await svc.StartAsync("alice", provider.Id, null, TestContext.Current.CancellationToken);
+        var view = await svc.StartAsync("alice", provider.Id, false, TestContext.Current.CancellationToken);
 
         var delete = svc.DeleteAsync("alice", view.Id, TestContext.Current.CancellationToken);
         await Task.Delay(100, TestContext.Current.CancellationToken);

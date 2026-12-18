@@ -64,7 +64,7 @@ public class ChatController : ControllerBase
         try
         {
             var session = await _chat.StartAsync(
-                userId, providerId, request.Tools, (request.Permissions ?? new ActorPermissionsPatch()).AppliedTo(ActorPermissions.ForNewChat()), request.SelectedWorkItemIds, request.OverrideWorkItemPermissions ?? false, ct);
+                userId, providerId, request.Repositories ?? false, (request.Permissions ?? new ActorPermissionsPatch()).AppliedTo(ActorPermissions.ForNewChat()), request.SelectedWorkItemIds, request.OverrideWorkItemPermissions ?? false, ct);
             return Ok(session with { Preparing = _preparations.IsPreparing(session.Id), PreparationError = _preparations.FailureOf(session.Id) });
         }
         catch (InvalidOperationException ex)
@@ -155,7 +155,7 @@ public class ChatController : ControllerBase
         try
         {
             var update = new ChatSettingsUpdate(
-                request.Permissions, request.Tools, request.AddWorkItemIds, request.RemoveWorkItemIds, request.OverrideWorkItemPermissions);
+                request.Permissions, request.Repositories, request.AddWorkItemIds, request.RemoveWorkItemIds, request.OverrideWorkItemPermissions);
             return await _chat.UpdateSettingsAsync(userId, id, update, ct) ? NoContent() : NotFound();
         }
         catch (InvalidOperationException ex)
@@ -289,7 +289,9 @@ public class ChatController : ControllerBase
 public sealed class StartChatRequest
 {
     public string AiProviderId { get; set; } = string.Empty;
-    public string[]? Tools { get; set; }
+
+    /// <summary>Whether the chat may clone repositories (the repositories tool); omitted is off. Every chat gets the read, write, execute and ild tools whatever is sent.</summary>
+    public bool? Repositories { get; set; }
 
     /// <summary>Changes to what a new chat starts with (own scope, acting and creating allowed, everything else ask); omitted starts with that.</summary>
     public ActorPermissionsPatch? Permissions { get; set; }
@@ -306,8 +308,8 @@ public sealed class UpdateChatSettingsRequest
     /// <summary>The changes to the chat's permissions and scope; omitted leaves them.</summary>
     public ActorPermissionsPatch? Permissions { get; set; }
 
-    /// <summary>The new tool groups; omitted leaves them.</summary>
-    public string[]? Tools { get; set; }
+    /// <summary>Whether the chat may clone repositories; omitted leaves it. Only the repositories tool changes; the chat's other tools stay.</summary>
+    public bool? Repositories { get; set; }
 
     /// <summary>Whether the chat acts on a work item whose own permission says ask (ADR-0052); omitted leaves it. Chat-only: not part of the permissions patch, so a grant cannot take it.</summary>
     public bool? OverrideWorkItemPermissions { get; set; }

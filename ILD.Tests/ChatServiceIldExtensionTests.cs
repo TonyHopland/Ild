@@ -177,7 +177,7 @@ public sealed class ChatServiceIldExtensionTests : IDisposable
         };
         _db.Context.AiProviders.Add(provider);
         await _db.Context.SaveChangesAsync();
-        return (await svc.StartAsync("alice", provider.Id, null)).Id;
+        return (await svc.StartAsync("alice", provider.Id, false)).Id;
     }
 
     private (string Extension, string AgentDir, string SessionDir) WritePiFiles(Guid chatId)

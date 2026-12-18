@@ -123,7 +123,7 @@ public sealed class ChatTitleRetryTests : IDisposable
         using var scheduler = ActivatorUtilities.CreateInstance<ChatTitleScheduler>(serviceProvider);
         var titles = new RecordingScheduler(scheduler);
         var chat = NewChatService(titles);
-        var started = await chat.StartAsync("alice", provider.Id, ["ild"], ct);
+        var started = await chat.StartAsync("alice", provider.Id, false, ct);
 
         await TurnAsync(chat, started.Id, "Why does the login page break?");
         Assert.Empty(titles.Jobs);
@@ -155,7 +155,7 @@ public sealed class ChatTitleRetryTests : IDisposable
         // Jobs that never title the chat, so it stays on its fallback.
         var titles = new RecordingScheduler(inner: null);
         var chat = NewChatService(titles);
-        var started = await chat.StartAsync("alice", provider.Id, ["ild"], ct);
+        var started = await chat.StartAsync("alice", provider.Id, false, ct);
 
         for (var message = 1; message <= 5; message++)
             await TurnAsync(chat, started.Id, $"message {message}");
@@ -172,7 +172,7 @@ public sealed class ChatTitleRetryTests : IDisposable
         var provider = await SeedProviderAsync();
         var titles = new RecordingScheduler(inner: null);
         var chat = NewChatService(titles);
-        var started = await chat.StartAsync("alice", provider.Id, ["ild"], ct);
+        var started = await chat.StartAsync("alice", provider.Id, false, ct);
         using (var ctx = _db.Fresh())
         {
             await ctx.ChatSessions.Where(c => c.Id == started.Id)

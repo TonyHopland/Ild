@@ -58,10 +58,10 @@ public sealed class ChatControlTests : IDisposable
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
 
-    private async Task<Guid> StartAsync(ActorPermissions? permissions = null, string[]? list = null, string[]? tools = null, bool overrideItemPermissions = false)
+    private async Task<Guid> StartAsync(ActorPermissions? permissions = null, string[]? list = null, bool overrideItemPermissions = false)
     {
         var provider = await SeedProviderAsync();
-        return (await NewService().StartAsync("alice", provider.Id, tools ?? ["read", "ild"], permissions ?? ActorPermissions.ForNewChat(), list, overrideItemPermissions, Ct)).Id;
+        return (await NewService().StartAsync("alice", provider.Id, false, permissions ?? ActorPermissions.ForNewChat(), list, overrideItemPermissions, Ct)).Id;
     }
 
     private static ActorPermissions With(Action<ActorPermissions> change)
@@ -88,7 +88,7 @@ public sealed class ChatControlTests : IDisposable
     {
         var provider = await SeedProviderAsync();
 
-        var view = await NewService().StartAsync("alice", provider.Id, ["read"], Ct);
+        var view = await NewService().StartAsync("alice", provider.Id, false, Ct);
 
         Assert.True(Stored(view.Id).Permissions.SameAs(ActorPermissions.ForNewChat()));
         Assert.True(view.Permissions!.SameAs(ActorPermissions.ForNewChat()));
@@ -121,7 +121,7 @@ public sealed class ChatControlTests : IDisposable
         var svc = NewService();
 
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            svc.StartAsync("alice", provider.Id, null, With(p => p.Scope = ActorScope.Selected), ["WI-404"], false, Ct));
+            svc.StartAsync("alice", provider.Id, false, With(p => p.Scope = ActorScope.Selected), ["WI-404"], false, Ct));
         Assert.Empty(_db.Context.ChatSessions);
     }
 
@@ -178,10 +178,10 @@ public sealed class ChatControlTests : IDisposable
     [Fact]
     public async Task Saying_what_it_already_is_changes_and_records_nothing()
     {
-        var id = await StartAsync(With(p => p.Scope = ActorScope.Selected), ["WI-1"], ["read", "ild"]);
+        var id = await StartAsync(With(p => p.Scope = ActorScope.Selected), ["WI-1"]);
 
         await NewService().UpdateSettingsAsync("alice", id,
-            new ChatSettingsUpdate(new ActorPermissionsPatch(ManageRuns: ActorPermissionState.Ask, Scope: ActorScope.Selected), ["ild", "read"], ["WI-1"], ["WI-3"]), Ct);
+            new ChatSettingsUpdate(new ActorPermissionsPatch(ManageRuns: ActorPermissionState.Ask, Scope: ActorScope.Selected), null, ["WI-1"], ["WI-3"]), Ct);
 
         using var ctx = _db.Fresh();
         Assert.Empty(ctx.ChatSettingChanges);
@@ -247,17 +247,58 @@ public sealed class ChatControlTests : IDisposable
         Assert.Empty(StoredList(id));
     }
 
-    [Fact]
-    public async Task Changing_the_tool_groups_is_stored_and_recorded()
+    /// <summary>Stores the chat's tool list as an older chat may hold it.</summary>
+    private async Task SetToolsAsync(Guid id, string csv)
     {
-        var id = await StartAsync(tools: ["read", "ild"]);
-
-        await NewService().UpdateSettingsAsync("alice", id, new ChatSettingsUpdate(Tools: ["read", "write", "ild", "repositories"]), Ct);
-
-        Assert.Equal("read,write,ild,repositories", Stored(id).ToolAllowlistCsv);
         using var ctx = _db.Fresh();
-        var change = Assert.Single(ctx.ChatSettingChanges);
-        Assert.Equal(("Tools", "read, ild", "read, write, ild, repositories"), (change.Setting, change.OldValue, change.NewValue));
+        await ctx.ChatSessions.Where(c => c.Id == id).ExecuteUpdateAsync(s => s.SetProperty(c => c.ToolAllowlistCsv, csv), Ct);
+    }
+
+    [Fact]
+    public async Task Changing_Repositories_touches_only_that_key_and_is_recorded_once()
+    {
+        var id = await StartAsync();
+        await SetToolsAsync(id, "read,ild");
+
+        await NewService().UpdateSettingsAsync("alice", id, new ChatSettingsUpdate(Repositories: true), Ct);
+
+        Assert.Equal("read,ild,repositories", Stored(id).ToolAllowlistCsv);
+        using (var ctx = _db.Fresh())
+        {
+            var change = Assert.Single(ctx.ChatSettingChanges);
+            Assert.Equal(("Repositories", "Off", "Allow"), (change.Setting, change.OldValue, change.NewValue));
+        }
+
+        await NewService().UpdateSettingsAsync("alice", id, new ChatSettingsUpdate(Repositories: false), Ct);
+
+        Assert.Equal("read,ild", Stored(id).ToolAllowlistCsv);
+        using var after = _db.Fresh();
+        Assert.Equal(new[] { "Repositories", "Repositories" }, after.ChatSettingChanges.Select(c => c.Setting).ToArray());
+    }
+
+    [Fact]
+    public async Task Saying_what_Repositories_already_is_changes_and_records_nothing()
+    {
+        var id = await StartAsync();
+
+        await NewService().UpdateSettingsAsync("alice", id, new ChatSettingsUpdate(Repositories: false), Ct);
+
+        Assert.Equal("read,write,execute,ild", Stored(id).ToolAllowlistCsv);
+        using var ctx = _db.Fresh();
+        Assert.Empty(ctx.ChatSettingChanges);
+    }
+
+    [Fact]
+    public async Task A_chat_without_ild_cannot_turn_Repositories_on()
+    {
+        var id = await StartAsync();
+        await SetToolsAsync(id, "read");
+
+        await NewService().UpdateSettingsAsync("alice", id, new ChatSettingsUpdate(Repositories: true), Ct);
+
+        Assert.Equal("read", Stored(id).ToolAllowlistCsv);
+        using var ctx = _db.Fresh();
+        Assert.Empty(ctx.ChatSettingChanges);
     }
 
     [Fact]
@@ -281,14 +322,14 @@ public sealed class ChatControlTests : IDisposable
         using var requestContext = _db.Fresh();
 
         await NewService(requestContext).UpdateSettingsAsync("alice", id,
-            new ChatSettingsUpdate(new ActorPermissionsPatch(ManageRuns: ActorPermissionState.Allow, Scope: ActorScope.All), ["read"]), Ct);
+            new ChatSettingsUpdate(new ActorPermissionsPatch(ManageRuns: ActorPermissionState.Allow, Scope: ActorScope.All), true), Ct);
         turnCopy.UpdatedAt = DateTime.UtcNow;
         await _db.Context.SaveChangesAsync(Ct);
 
         var stored = Stored(id);
         Assert.Equal(ActorPermissionState.Allow, stored.Permissions.ManageRuns);
         Assert.Equal(ActorScope.All, stored.Permissions.Scope);
-        Assert.Equal("read", stored.ToolAllowlistCsv);
+        Assert.Equal("read,write,execute,ild,repositories", stored.ToolAllowlistCsv);
     }
 
     [Fact]

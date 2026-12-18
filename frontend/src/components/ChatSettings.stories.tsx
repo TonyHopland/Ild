@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, fn, spyOn, userEvent, waitFor, within } from "storybook/test";
-import ChatSettings, { DEFAULT_TOOLS } from "./ChatSettings";
+import ChatSettings from "./ChatSettings";
 import { workItemService } from "../services/auth";
 import type { ChatListedItem, WorkItem } from "../types";
 import { WorkItemStatus } from "../types";
@@ -32,12 +32,11 @@ const meta = {
   component: ChatSettings,
   decorators: [(Story) => <div style={{ width: 420 }}>{Story()}</div>],
   args: {
-    tools: DEFAULT_TOOLS(),
     permissions: { ...CHAT_PERMISSIONS, manageRuns: "allow", scope: "selected" },
     items: [],
     midChat: true,
     followed: [],
-    onToggleTool: fn(),
+    onRepositoriesChange: fn(),
     onPermissions: fn(),
     onAdd: fn(),
     onRemove: fn(),
@@ -54,6 +53,28 @@ export default meta;
 type Story = StoryObj<typeof meta>;
 
 export const Empty: Story = {};
+
+/** An open chat with the Repositories permission Off: the row says it cannot clone. */
+export const RepositoriesOff: Story = {
+  args: { repositories: false },
+  play: async ({ canvasElement }) => {
+    const row = within(canvasElement).getByRole("radiogroup", { name: "Repositories" });
+    await expect(within(row).getByLabelText("Off")).toBeChecked();
+    await expect(within(canvasElement).getByText("Cannot clone repositories.")).toBeVisible();
+  },
+};
+
+/** An open chat with Repositories Allow. */
+export const RepositoriesAllow: Story = {
+  args: { repositories: true },
+  play: async ({ canvasElement }) => {
+    const row = within(canvasElement).getByRole("radiogroup", { name: "Repositories" });
+    await expect(within(row).getByLabelText("Allow")).toBeChecked();
+    await expect(
+      within(canvasElement).getByText("Clones any repository into the chat's folder."),
+    ).toBeVisible();
+  },
+};
 
 export const StartForm: Story = { args: { midChat: false } };
 
