@@ -147,9 +147,9 @@ export const HoveringANode: Story = {
     await waitFor(() => expect(Number(getComputedStyle(dimmed).opacity)).toBeLessThan(0.5));
     await expect(Number(getComputedStyle(dimmed).opacity)).toBeGreaterThan(0.2);
     // Forward arrow sits right of the label text, backward arrow left of it.
-    const outLabel = await waitFor(() => {
+    const outLabel = await waitFor(async () => {
       const el = canvasElement.querySelector<HTMLElement>(".loop-edge-label[data-hl='out']");
-      expect(el).not.toBeNull();
+      await expect(el).not.toBeNull();
       return el!;
     });
     await expect(getComputedStyle(outLabel, "::after").content).toContain("→");
