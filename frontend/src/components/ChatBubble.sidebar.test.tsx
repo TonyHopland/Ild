@@ -145,7 +145,7 @@ describe("chat sidebar layout", () => {
     // Open by default on a wide panel, beside the start form.
     expect(toggle().getAttribute("aria-expanded")).toBe("true");
     expect(querySidebar()).not.toBeNull();
-    expect(screen.getByText("Start chat")).toBeTruthy();
+    expect(screen.getByRole("group", { name: "New chat" })).toBeTruthy();
 
     await pick("Alpha");
     // Picking a row keeps the list open, and the chat beside it works.
@@ -173,7 +173,7 @@ describe("chat sidebar layout", () => {
     fireEvent.click(toggle());
     expect(querySidebar()).not.toBeNull();
     fireEvent.click(within(sidebar()).getByRole("button", { name: "New chat" }));
-    expect(await screen.findByText("Start chat")).toBeTruthy();
+    expect(await screen.findByRole("group", { name: "New chat" })).toBeTruthy();
     expect(querySidebar()).not.toBeNull();
   });
 
@@ -190,11 +190,11 @@ describe("chat sidebar layout", () => {
     // Closed by default on a narrow panel: the start form is shown, no list.
     expect(toggle().getAttribute("aria-expanded")).toBe("false");
     expect(querySidebar()).toBeNull();
-    expect(screen.getByText("Start chat")).toBeTruthy();
+    expect(screen.getByRole("group", { name: "New chat" })).toBeTruthy();
 
     fireEvent.click(toggle());
     expect(querySidebar()).not.toBeNull();
-    expect(screen.queryByText("Start chat")).toBeNull();
+    expect(screen.queryByRole("group", { name: "New chat" })).toBeNull();
 
     await pick("Alpha");
     expect(querySidebar()).toBeNull();
@@ -208,7 +208,7 @@ describe("chat sidebar layout", () => {
 
     // New chat leaves the open chat the way Back did: nothing deleted, group left.
     fireEvent.click(within(sidebar()).getByRole("button", { name: "New chat" }));
-    expect(await screen.findByText("Start chat")).toBeTruthy();
+    expect(await screen.findByRole("group", { name: "New chat" })).toBeTruthy();
     expect(querySidebar()).toBeNull();
     expect(screen.queryByLabelText("Chat message")).toBeNull();
     expect(setCurrentChatSessionId).toHaveBeenLastCalledWith(null);
@@ -396,7 +396,7 @@ describe("chat sidebar list", () => {
 
     showChatActions("Alpha");
     fireEvent.click(within(sidebar()).getByRole("button", { name: "Delete chat Alpha" }));
-    expect(await screen.findByText("Start chat")).toBeTruthy();
+    expect(await screen.findByRole("group", { name: "New chat" })).toBeTruthy();
     expect(screen.queryByLabelText("Chat message")).toBeNull();
     expect(within(sidebar()).queryByText("Alpha")).toBeNull();
     expect(chatService.deleteOne).toHaveBeenCalledWith("a");
@@ -909,7 +909,7 @@ describe("bulk delete mode", () => {
       within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Delete" }),
     );
 
-    expect(await screen.findByText("Start chat")).toBeTruthy();
+    expect(await screen.findByRole("group", { name: "New chat" })).toBeTruthy();
     expect(screen.queryByLabelText("Chat message")).toBeNull();
     expect(setCurrentChatSessionId).toHaveBeenLastCalledWith(null);
     expect(chatService.deleteMany).toHaveBeenCalledTimes(2);

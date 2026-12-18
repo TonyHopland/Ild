@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useMatch } from "react-router";
+import { Link, useMatch } from "react-router";
 import { useSignalR } from "../hooks/useSignalR";
 import { aiProviderService, chatService, type ChatSettingsChange } from "../services/auth";
 import type {
@@ -37,6 +37,7 @@ import {
   writeChatSettings,
   type ChatSettingsIo,
 } from "../services/chatSettingsWrites";
+import { ROUTES } from "../utils/constants";
 import { addedItem } from "./permissions/WorkItemPicker";
 import { CHAT_PERMISSIONS, changedActorParts } from "../utils/actorPermissions";
 import "./ChatBubble.css";
@@ -45,6 +46,12 @@ import "./ChatBubble.css";
 // server naming that turn. A message interrupts rather than queues, so whatever
 // turn id we were holding is already stale — and the chat is busy either way.
 const PENDING_TURN = "pending";
+
+/** A first message that could not be sent to the chat it started. */
+export interface StartFailure {
+  draft: string;
+  error: string;
+}
 
 /**
  * The frame of the transcript, with the chat's settings behind a toggle at its top. Open, the settings lie
@@ -90,6 +97,156 @@ export function ChatPanelStage({
 }
 
 /**
+ * The message box and its buttons, the same in the open chat and in the new chat.
+ * Grows with what is typed; Enter sends, Shift+Enter adds a line, as in a run's
+ * feedback box.
+ */
+function ChatComposer({
+  draft,
+  setDraft,
+  onSend,
+  sendDisabled = false,
+  leading,
+  stop,
+}: {
+  draft: string;
+  setDraft: (draft: string) => void;
+  /** Called with the trimmed message; the caller decides what becomes of the draft. */
+  onSend: (content: string) => void;
+  sendDisabled?: boolean;
+  /** Something small before the box, such as the provider picker of a new chat. */
+  leading?: React.ReactNode;
+  /** The Stop button, offered only while a turn is in flight. */
+  stop?: { stopping: boolean; onStop: () => void };
+}) {
+  return (
+    <form
+      className="chat-input-row"
+      onSubmit={(e) => {
+        e.preventDefault();
+        const content = draft.trim();
+        if (!content || sendDisabled) return;
+        onSend(content);
+      }}
+    >
+      {leading}
+      <textarea
+        className="chat-input"
+        placeholder="Message…"
+        value={draft}
+        rows={1}
+        ref={(box) => {
+          // Sent, the draft is empty and the box goes back to one line.
+          if (box && draft === "") box.style.height = "";
+        }}
+        onChange={(e) => {
+          setDraft(e.target.value);
+          e.target.style.height = "auto";
+          e.target.style.height = `${Math.min(e.target.scrollHeight, 160)}px`;
+        }}
+        onKeyDown={(e) => {
+          const composing = e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229;
+          if (e.key !== "Enter" || e.shiftKey || composing) return;
+          e.preventDefault();
+          e.currentTarget.form?.requestSubmit();
+        }}
+        aria-label="Chat message"
+      />
+      {stop && (
+        <button
+          type="button"
+          className="chat-stop-btn"
+          aria-label="Stop"
+          disabled={stop.stopping}
+          onClick={stop.onStop}
+        >
+          <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true">
+            <rect x="0" y="0" width="16" height="16" rx="2" />
+          </svg>
+        </button>
+      )}
+      <button type="submit" className="btn btn-primary" disabled={!draft.trim() || sendDisabled}>
+        Send
+      </button>
+    </form>
+  );
+}
+
+/**
+ * A new chat, laid out like an open one: an empty transcript, the message box and the
+ * settings folded behind their toggle. Sending the first message starts the chat.
+ */
+export function ChatStart({
+  settings,
+  providers,
+  providersLoaded,
+  providerId,
+  onProviderChange,
+  error,
+  starting,
+  onStart,
+}: {
+  settings: React.ReactNode;
+  providers: AiProvider[];
+  /** Whether the providers have been fetched, so an empty list means none are set up. */
+  providersLoaded: boolean;
+  providerId: string;
+  onProviderChange: (id: string) => void;
+  error: string | null;
+  starting: boolean;
+  /** Starts the chat and sends the message; resolves true once it has, so the draft can go. */
+  onStart: (content: string) => Promise<boolean>;
+}) {
+  const [draft, setDraft] = useState("");
+  const noProviders = providersLoaded && providers.length === 0;
+
+  return (
+    <div className="chat-panel-content" role="group" aria-label="New chat">
+      <ChatPanelStage settings={settings}>
+        <div className="chat-panel-body" />
+      </ChatPanelStage>
+      {error && (
+        <div className="chat-error" role="alert">
+          {error}
+        </div>
+      )}
+      {noProviders ? (
+        <div className="chat-muted chat-start-hint">
+          No AI providers configured. <Link to={ROUTES.AI_PROVIDERS}>Set one up</Link> to start a
+          chat.
+        </div>
+      ) : (
+        <ChatComposer
+          draft={draft}
+          setDraft={setDraft}
+          sendDisabled={starting}
+          onSend={(content) =>
+            void onStart(content).then((started) => {
+              if (started) setDraft("");
+            })
+          }
+          leading={
+            <select
+              className="chat-select chat-provider-select"
+              aria-label="AI provider"
+              value={providerId}
+              onChange={(e) => onProviderChange(e.target.value)}
+            >
+              <option value="">Provider…</option>
+              {providers.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name}
+                </option>
+              ))}
+            </select>
+          }
+        />
+      )}
+    </div>
+  );
+}
+
+/**
  * The open chat: its transcript and the message being typed. Keyed by the chat, so
  * a draft belongs to the chat it was typed in and goes when the user leaves it. It
  * stays mounted, showing nothing, while the chat list covers a narrow panel, so a
@@ -113,6 +270,7 @@ function ChatConversation({
   scrollRef,
   onSend,
   onStop,
+  restoredDraft,
 }: {
   chatSessionId: string;
   covered: boolean;
@@ -134,9 +292,15 @@ function ChatConversation({
   scrollRef: React.RefObject<HTMLDivElement | null>;
   onSend: (content: string) => void;
   onStop: () => void;
+  /** A first message that could not be sent, put back into the box if it is empty. */
+  restoredDraft: string | null;
 }) {
   const [draft, setDraft] = useState("");
   const lastSent = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (restoredDraft !== null) setDraft((current) => (current === "" ? restoredDraft : current));
+  }, [restoredDraft]);
 
   // A message the failed preparation could not carry goes back into an empty box to be sent again.
   useEffect(() => {
@@ -193,59 +357,16 @@ function ChatConversation({
         </div>
       </ChatPanelStage>
 
-      <form
-        className="chat-input-row"
-        onSubmit={(e) => {
-          e.preventDefault();
-          const content = draft.trim();
-          if (!content) return;
+      <ChatComposer
+        draft={draft}
+        setDraft={setDraft}
+        onSend={(content) => {
           setDraft("");
-          // The box grew with the message; sent, it goes back to one line.
-          const box = e.currentTarget.querySelector<HTMLTextAreaElement>("textarea.chat-input");
-          if (box) box.style.height = "";
           lastSent.current = content;
           onSend(content);
         }}
-      >
-        {/* Grows with what is typed. Enter sends, Shift+Enter adds a line, as
-            in a run's feedback box. */}
-        <textarea
-          className="chat-input"
-          placeholder="Message…"
-          value={draft}
-          rows={1}
-          onChange={(e) => {
-            setDraft(e.target.value);
-            e.target.style.height = "auto";
-            e.target.style.height = `${Math.min(e.target.scrollHeight, 160)}px`;
-          }}
-          onKeyDown={(e) => {
-            const composing = e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229;
-            if (e.key !== "Enter" || e.shiftKey || composing) return;
-            e.preventDefault();
-            e.currentTarget.form?.requestSubmit();
-          }}
-          aria-label="Chat message"
-        />
-        {/* Only offered while a turn is in flight — the same window the
-            Thinking/Responding indicator covers. */}
-        {busy && (
-          <button
-            type="button"
-            className="chat-stop-btn"
-            aria-label="Stop"
-            disabled={stopping}
-            onClick={onStop}
-          >
-            <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true">
-              <rect x="0" y="0" width="16" height="16" rx="2" />
-            </svg>
-          </button>
-        )}
-        <button type="submit" className="btn btn-primary" disabled={!draft.trim()}>
-          Send
-        </button>
-      </form>
+        stop={busy ? { stopping, onStop } : undefined}
+      />
     </div>
   );
 }
@@ -279,6 +400,7 @@ export default function ChatWorkspace({
   sidebarPlace,
   onActiveChatChange,
   routesStartedChat = false,
+  initialFailure = null,
   onChatShown,
   onOpenChat,
   sidebarExtras,
@@ -304,12 +426,14 @@ export default function ChatWorkspace({
    * Told the chat this view has installed, or null when it has left for the start
    * form. Told a chat it started without installing it when routesStartedChat.
    */
-  onActiveChatChange?: (chatSessionId: string | null) => void;
+  onActiveChatChange?: (chatSessionId: string | null, failure?: StartFailure) => void;
   /**
    * Whether the frame shows a chat started here by routing to it, so the start
    * form leaves it to the view the route brings rather than opening it in place.
    */
   routesStartedChat?: boolean;
+  /** The first message of the chat this view opens that could not be sent, and why. Read once. */
+  initialFailure?: StartFailure | null;
   /** A chat picked from the list, or the start form, has been put on screen. */
   onChatShown?: () => void;
   /** Opens a chat picked from the list in place of opening it here. */
@@ -415,13 +539,26 @@ export default function ChatWorkspace({
 
   // Start form
   const [providers, setProviders] = useState<AiProvider[]>([]);
+  const [providersLoaded, setProvidersLoaded] = useState(false);
   const [providerId, setProviderId] = useState("");
+  const [startError, setStartError] = useState<string | null>(null);
+  const [starting, setStarting] = useState(false);
+  const startingRef = useRef(false);
+  // A first message that could not be sent, put back into the new chat's empty box.
+  const [restoredDraft, setRestoredDraft] = useState<{
+    chatSessionId: string;
+    draft: string;
+  } | null>(
+    initialFailure && initialChat
+      ? { chatSessionId: initialChat, draft: initialFailure.draft }
+      : null,
+  );
   const [startRepositories, setStartRepositories] = useState(false);
   const [startPermissions, setStartPermissions] = useState<ActorPermissions>(CHAT_PERMISSIONS);
   const [startItems, setStartItems] = useState<ChatListedItem[]>([]);
   const [startOverride, setStartOverride] = useState(false);
   const settingsWrites = useChatSettingsWrites();
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(initialFailure?.error ?? null);
 
   const { connectionState, on, off, invoke } = useSignalR("/hubs/chat");
   const sessionIdRef = useRef<string | null>(null);
@@ -768,6 +905,7 @@ export default function ChatWorkspace({
         const loaded = await aiProviderService.getAll();
         if (cancelled) return;
         setProviders(loaded);
+        setProvidersLoaded(true);
         // Pre-select the default provider so a new chat is ready to start.
         const fallback = loaded.find((p) => p.isDefault);
         if (fallback) setProviderId(fallback.id);
@@ -780,13 +918,31 @@ export default function ChatWorkspace({
     };
   }, [shown, session, openingInitial, providers.length]);
 
-  const startChat = async () => {
+  // What a message carries besides its text: the work item open on the taskboard and
+  // the open Loop Editor's live, possibly-unsaved document, so the agent can read and
+  // edit what the user is looking at (ADR-0011). Serialized to the same JSON the
+  // editor's import/export use.
+  const messageContext = (): [string | null, string | null] => {
+    const openLoop = routeContext ? getOpenLoopDocument() : null;
+    return [
+      routeContext ? openWorkItemIdRef.current : null,
+      openLoop ? JSON.stringify(openLoop) : null,
+    ];
+  };
+
+  // Sending the first message starts the chat: it is created with the settings chosen
+  // in the folded panel, then the message goes to it. Resolves true once the chat is
+  // started, so the box can let go of the draft; false keeps it, with the error shown.
+  const startChat = async (content: string): Promise<boolean> => {
+    if (startingRef.current) return false;
     if (!providerId) {
-      setError("Pick an AI provider first.");
-      return;
+      setStartError("Pick an AI provider first.");
+      return false;
     }
+    startingRef.current = true;
+    setStarting(true);
     const visit = beginVisit();
-    setError(null);
+    setStartError(null);
     try {
       const created = await chatService.start(
         providerId,
@@ -799,13 +955,37 @@ export default function ChatWorkspace({
       // view. Starting a chat sends no inbox hint, and a chat with nothing in it yet
       // has nothing to mark read, so nothing else would put it in the list.
       void refreshHistory().catch((err) => console.error(err));
-      if (visitRef.current !== visit) return;
+      if (visitRef.current !== visit) {
+        // The user has gone to another chat while this one was starting. The chat stands
+        // in the list and the message still goes to it; nothing is installed or routed.
+        try {
+          await chatService.sendMessage(created.id, content, ...messageContext());
+        } catch (e) {
+          console.error(e);
+          setRestoredDraft({ chatSessionId: created.id, draft: content });
+        }
+        return true;
+      }
       setStartPermissions(CHAT_PERMISSIONS);
       setStartItems([]);
       setStartOverride(false);
       if (routesStartedChat) {
-        onActiveChatChangeRef.current?.(created.id);
-        return;
+        // The view the route brings reads the chat, turn included. A message that
+        // could not be sent goes with the visit, back into the new chat's box.
+        let failure: StartFailure | undefined;
+        try {
+          await chatService.sendMessage(created.id, content, ...messageContext());
+        } catch (e) {
+          failure = {
+            draft: content,
+            error: (e as { message?: string })?.message ?? "Could not send message.",
+          };
+        }
+        // Left for another view while the message was on its way: the chat stands in the
+        // list, and the route is not moved back to it.
+        if (visitRef.current !== visit) return true;
+        onActiveChatChangeRef.current?.(created.id, failure);
+        return true;
       }
       setSession(created);
       setMessages(created.messages);
@@ -815,19 +995,27 @@ export default function ChatWorkspace({
       releaseRequestClaims();
       setActiveChatId(created.id);
       onActiveChatChangeRef.current?.(created.id);
+      if (!(await send(content, created)))
+        setRestoredDraft({ chatSessionId: created.id, draft: content });
+      return true;
     } catch (e) {
-      if (visitRef.current !== visit) return;
-      setError((e as { message?: string })?.message ?? "Could not start chat.");
+      if (visitRef.current === visit) {
+        setStartError((e as { message?: string })?.message ?? "Could not start chat.");
+      }
+      return false;
+    } finally {
+      startingRef.current = false;
+      setStarting(false);
     }
   };
 
-  const send = async (content: string) => {
-    if (!session) return;
+  const send = async (content: string, target: ChatSession | null = session): Promise<boolean> => {
+    if (!target) return false;
     // The message interrupts whatever was running, so the chat is busy from here
     // whichever turn the server ends up naming. The turn being displaced is kept:
     // a send that never reaches the server displaces nothing, and only the turn
     // value from before it can say so.
-    if (session.preparationError) setPreparation(session.id, true, null);
+    if (target.preparationError) setPreparation(target.id, true, null);
     const displaced = turnRef.current;
     const visit = visitRef.current;
     applyTurn(PENDING_TURN);
@@ -838,19 +1026,9 @@ export default function ChatWorkspace({
     // read the chat before the server has registered this turn, and an idle answer
     // would take the controls away while the message is still on its way.
     const mySend = ++sendRef.current;
-    pendingSendRef.current = { chatSessionId: session.id, send: mySend };
+    pendingSendRef.current = { chatSessionId: target.id, send: mySend };
     try {
-      // The open Loop Editor's live, possibly-unsaved document travels with each
-      // message so the agent can read and edit the loop the user is looking at
-      // (ADR-0011). Serialized to the same JSON the editor's import/export use.
-      const openLoop = routeContext ? getOpenLoopDocument() : null;
-      const openLoopDocument = openLoop ? JSON.stringify(openLoop) : null;
-      const startedTurn = await chatService.sendMessage(
-        session.id,
-        content,
-        routeContext ? openWorkItemIdRef.current : null,
-        openLoopDocument,
-      );
+      const startedTurn = await chatService.sendMessage(target.id, content, ...messageContext());
       // The answer names the turn it started, which retires the placeholder as soon
       // as the request comes back: from here the view knows its turn by id, so the
       // events of the turn this one displaced — still finalizing its own reply — are
@@ -866,7 +1044,7 @@ export default function ChatWorkspace({
       // the turn.
       if (
         startedTurn &&
-        sessionIdRef.current === session.id &&
+        sessionIdRef.current === target.id &&
         visitRef.current === visit &&
         sendRef.current === mySend &&
         epochRef.current === pendingEpoch
@@ -881,11 +1059,12 @@ export default function ChatWorkspace({
       // has since ended without this client hearing would leave a stop button on an
       // idle chat. The read carries the same guards as any other, so it cannot undo
       // a turn learned since it was issued.
-      await refreshActiveState(session.id, mySend).catch((err) => console.error(err));
+      await refreshActiveState(target.id, mySend).catch((err) => console.error(err));
+      return true;
     } catch (e) {
       // Only where it happened: this send belongs to a chat the user may have left
       // by now, and its failure is not news in whatever chat is open instead.
-      if (sessionIdRef.current === session.id) {
+      if (sessionIdRef.current === target.id) {
         setError((e as { message?: string })?.message ?? "Could not send message.");
       }
       // Put back the turn this send claimed to replace before anything reads the
@@ -900,10 +1079,11 @@ export default function ChatWorkspace({
       // reach may be running regardless — so ask the server rather than trusting
       // either guess. On failure the view keeps the turn it had before the send.
       try {
-        await refreshActiveState(session.id, mySend);
+        await refreshActiveState(target.id, mySend);
       } catch (err) {
         console.error(err);
       }
+      return false;
     } finally {
       // Released only by the send that claimed it, so a later send that has already
       // taken over keeps its own claim.
@@ -966,7 +1146,8 @@ export default function ChatWorkspace({
   const resumeChat = async (id: string, initial = false) => {
     const visit = initial ? ++visitRef.current : beginVisit();
     openingRef.current = { chatSessionId: id, visit };
-    setError(null);
+    // The open this view was mounted on keeps the error it was handed: a first message that could not be sent.
+    if (!initial) setError(null);
     const writesEnded = endedChatSettingsWrites(id);
     try {
       const resumed = await chatService.getById(id);
@@ -1213,29 +1394,20 @@ export default function ChatWorkspace({
       scrollRef={scrollRef}
       onSend={(content) => void send(content)}
       onStop={() => void stop()}
+      restoredDraft={restoredDraft?.chatSessionId === session.id ? restoredDraft.draft : null}
     />
   ) : (
     !covered &&
     !openingInitial && (
-      <div className="chat-panel-content">
-        <div className="chat-panel-body chat-start">
-          <label className="chat-field-label" htmlFor="chat-provider">
-            AI provider
-          </label>
-          <select
-            id="chat-provider"
-            className="chat-select"
-            value={providerId}
-            onChange={(e) => setProviderId(e.target.value)}
-          >
-            <option value="">Select a provider…</option>
-            {providers.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.name} ({p.type})
-              </option>
-            ))}
-          </select>
-
+      <ChatStart
+        providers={providers}
+        providersLoaded={providersLoaded}
+        providerId={providerId}
+        onProviderChange={setProviderId}
+        error={startError}
+        starting={starting}
+        onStart={startChat}
+        settings={
           <ChatSettings
             midChat={false}
             permissions={startPermissions}
@@ -1248,12 +1420,8 @@ export default function ChatWorkspace({
             onAdd={(item) => setStartItems((prev) => addedItem(prev, item))}
             onRemove={(id) => setStartItems((prev) => prev.filter((i) => i.workItemId !== id))}
           />
-
-          <button type="button" className="btn btn-primary" onClick={() => void startChat()}>
-            Start chat
-          </button>
-        </div>
-      </div>
+        }
+      />
     )
   );
 
