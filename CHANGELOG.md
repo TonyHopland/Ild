@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Chats always have read, write, execute and ILD tools; Repositories is now an Off/Allow permission.**
 - **OpenCode 2 replaces OpenCode 1, which is no longer supported.** The OpenCode agent is installed from the `@opencode/cli` npm package, which is OpenCode 2, and an OpenCode 1 install under `/data` is treated as not installed and replaced at startup or from the AI Providers page. OpenCode runs in the worktree as its working directory, with its own per-run server (`--standalone`). The `.devcontainer` OpenCode feature installs the same package.
 - **Existing OpenCode chats lose their context once after the upgrade.** The sessions stored by OpenCode 1 cannot be imported into OpenCode 2, so the next message of such a chat starts a new session (a warning is logged).
 

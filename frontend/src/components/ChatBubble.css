@@ -171,20 +171,6 @@
   font-size: 0.9rem;
 }
 
-.chat-tools {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.6rem;
-}
-
-.chat-tool {
-  display: flex;
-  align-items: center;
-  gap: 0.3rem;
-  color: #c0c0d0;
-  font-size: 0.85rem;
-}
-
 /* Cancels the in-flight turn. Sits left of Send and matches its height and
    radius so the input row does not jump when it appears; the red square is the
    only colour it carries. */

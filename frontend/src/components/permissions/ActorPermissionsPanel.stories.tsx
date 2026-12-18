@@ -128,6 +128,40 @@ export const OverrideOnWhileManageRunsAsks: Story = {
   },
 };
 
+/** A chat's Repositories permission: an Off / Allow row, Off by default. */
+export const RepositoriesOff: Story = {
+  args: { onRepositoriesChange: fn() },
+  play: async ({ canvasElement, args }) => {
+    const canvas = within(canvasElement);
+    const group = canvas.getByRole("radiogroup", { name: "Repositories" });
+    await expect(within(group).getAllByRole("radio")).toHaveLength(2);
+    await expect((within(group).getByLabelText("Off") as HTMLInputElement).checked).toBe(true);
+    await expect(canvas.getByText("Cannot clone repositories.")).toBeTruthy();
+    await userEvent.click(within(group).getByLabelText("Allow"));
+    await expect(args.onRepositoriesChange).toHaveBeenCalledWith(true);
+  },
+};
+
+export const RepositoriesAllow: Story = {
+  args: { repositories: true, onRepositoriesChange: fn() },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const group = canvas.getByRole("radiogroup", { name: "Repositories" });
+    await expect((within(group).getByLabelText("Allow") as HTMLInputElement).checked).toBe(true);
+    await expect(canvas.getByText("Clones any repository into the chat's folder.")).toBeTruthy();
+  },
+};
+
+/** A grant has no Repositories row: only a chat, which passes a handler, does. */
+export const GrantHasNoRepositoriesRow: Story = {
+  args: { value: GRANT_PERMISSIONS },
+  play: async ({ canvasElement }) => {
+    await expect(
+      within(canvasElement).queryByRole("radiogroup", { name: "Repositories" }),
+    ).toBeNull();
+  },
+};
+
 /** A phone: no sideways scrolling, and each option of the switch is easy to press. */
 export const OverridePhoneWidth: Story = {
   args: {

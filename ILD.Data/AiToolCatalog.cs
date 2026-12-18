@@ -16,6 +16,9 @@ public static class AiToolCatalog
     /// </summary>
     public const string Repositories = "repositories";
 
+    /// <summary>The tools every chat starts with, whatever its client sends; its provider type keeps those it supports.</summary>
+    public static readonly IReadOnlyList<string> ChatTools = [Read, Write, Execute, Ild];
+
     private static readonly AiToolDefinition IldTool =
         new(Ild, "Ild", "Use ILD-specific tools such as work item and loop APIs.");
 

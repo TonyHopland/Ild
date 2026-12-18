@@ -59,25 +59,25 @@ public interface IChatService
     Task<bool> SetFavoriteAsync(string userId, Guid sessionId, bool favorite, CancellationToken ct = default);
 
     /// <summary>
-    /// Start a new chat session for the user, with the permissions of a new chat. The provider is fixed for its life; the tools, the
-    /// permissions and the selected list can be changed with <see cref="UpdateSettingsAsync"/>. A user may hold many retained chats (ADR-0013), so this no longer
+    /// Start a new chat session for the user, with the permissions of a new chat. The provider is fixed for its life; the repositories
+    /// permission, the permissions and the selected list can be changed with <see cref="UpdateSettingsAsync"/>. A user may hold many retained chats (ADR-0013), so this no longer
     /// rejects a second session. Throws <see cref="InvalidOperationException"/>
     /// when the provider is unknown or no adapter handles the provider type.
-    /// Null <paramref name="tools"/> means the provider's default tools.
+    /// Every chat gets the read, write, execute and ild tools its provider type supports; <paramref name="repositories"/> adds the repositories permission.
     /// </summary>
-    Task<ChatSessionView> StartAsync(string userId, Guid aiProviderId, IReadOnlyList<string>? tools, CancellationToken ct = default);
+    Task<ChatSessionView> StartAsync(string userId, Guid aiProviderId, bool repositories, CancellationToken ct = default);
 
     /// <summary>
     /// As above, with <paramref name="permissions"/>, <paramref name="selectedWorkItemIds"/> on the
     /// selected list and the operator-set <paramref name="overrideWorkItemPermissions"/> (ADR-0052), stored with the chat so it holds from the first message.
     /// Throws <see cref="InvalidOperationException"/> for a work item that does not exist.
     /// </summary>
-    Task<ChatSessionView> StartAsync(string userId, Guid aiProviderId, IReadOnlyList<string>? tools, ActorPermissions permissions, IReadOnlyList<string>? selectedWorkItemIds, bool overrideWorkItemPermissions, CancellationToken ct = default);
+    Task<ChatSessionView> StartAsync(string userId, Guid aiProviderId, bool repositories, ActorPermissions permissions, IReadOnlyList<string>? selectedWorkItemIds, bool overrideWorkItemPermissions, CancellationToken ct = default);
 
     /// <summary>
     /// Change one of the user's chat's settings mid-chat; a null part is left alone. The permissions, the scope and the selected list
     /// are written straight to the chat's rows and hold from the next check, also for a turn already running; a change of
-    /// tools holds from the next turn. Each change is recorded as a line in the transcript, and the owner's inbox is
+    /// repositories holds from the next turn. Each change is recorded as a line in the transcript, and the owner's inbox is
     /// hinted. Returns false when the chat is not the user's or does not exist; throws
     /// <see cref="InvalidOperationException"/> for an unknown state or scope or a work item to add that does not exist.
     /// </summary>
@@ -151,7 +151,7 @@ public interface IChatService
 /// </summary>
 public sealed record ChatSettingsUpdate(
     ActorPermissionsPatch? Permissions = null,
-    IReadOnlyList<string>? Tools = null,
+    bool? Repositories = null,
     IReadOnlyList<string>? AddWorkItemIds = null,
     IReadOnlyList<string>? RemoveWorkItemIds = null,
     bool? OverrideWorkItemPermissions = null);

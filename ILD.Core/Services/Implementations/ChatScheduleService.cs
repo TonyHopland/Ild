@@ -48,8 +48,6 @@ public sealed class ChatScheduleService
     public const string NoResultReason = "The turn ended without a result.";
     public const string BusyError = "The schedule is firing or being changed right now; try again in a moment.";
 
-    private static readonly string[] ToolGroups = [AiToolCatalog.Read, AiToolCatalog.Write, AiToolCatalog.Execute, AiToolCatalog.Ild];
-
     private readonly AppDbContext _db;
     private readonly IProviderStore _providers;
     private readonly IChatService _chat;
@@ -435,7 +433,7 @@ public sealed class ChatScheduleService
         try
         {
             // A schedule's chats start with the permissions the schedule holds, which are all off unless it was given some (ADR-0050).
-            chat = await _chat.StartAsync(schedule.UserId, provider.Id, ToolGroups, schedule.Permissions, null, false, ct);
+            chat = await _chat.StartAsync(schedule.UserId, provider.Id, false, schedule.Permissions, null, false, ct);
         }
         catch (InvalidOperationException ex)
         {

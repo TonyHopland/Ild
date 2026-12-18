@@ -228,7 +228,7 @@ public sealed class ChatServiceTests : IDisposable
         var provider = await SeedProviderAsync();
         var svc = NewService(new FakeAdapter(_ => Task.FromResult(NodeExecutionResult.Ok())));
 
-        var view = await svc.StartAsync("alice", provider.Id, new[] { "ild", "read" }, TestContext.Current.CancellationToken);
+        var view = await svc.StartAsync("alice", provider.Id, false, TestContext.Current.CancellationToken);
 
         Assert.Equal(provider.Id, view.AiProviderId);
         Assert.Contains("ild", view.Tools);
@@ -238,27 +238,36 @@ public sealed class ChatServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task StartAsync_keeps_repositories_only_together_with_ild()
+    public async Task StartAsync_gives_every_chat_read_write_execute_and_ild_and_repositories_only_on_allow()
     {
         var provider = await SeedProviderAsync();
         var svc = NewService(new FakeAdapter(_ => Task.FromResult(NodeExecutionResult.Ok())));
 
-        var with = await svc.StartAsync("alice", provider.Id, new[] { "ild", "repositories" }, TestContext.Current.CancellationToken);
-        var without = await svc.StartAsync("alice", provider.Id, new[] { "read", "repositories" }, TestContext.Current.CancellationToken);
-        var absent = await svc.StartAsync("alice", provider.Id, new[] { "ild" }, TestContext.Current.CancellationToken);
+        var off = await svc.StartAsync("alice", provider.Id, false, TestContext.Current.CancellationToken);
+        var allow = await svc.StartAsync("alice", provider.Id, true, TestContext.Current.CancellationToken);
 
-        Assert.Contains("repositories", with.Tools);
-        Assert.DoesNotContain("repositories", without.Tools);
-        Assert.DoesNotContain("repositories", absent.Tools);
+        Assert.Equal(new[] { "read", "write", "execute", "ild" }, off.Tools);
+        Assert.Equal(new[] { "read", "write", "execute", "ild", "repositories" }, allow.Tools);
     }
 
     [Fact]
-    public async Task StartAsync_for_copilot_with_omitted_tools_turns_ild_on()
+    public async Task StartAsync_for_an_ild_only_provider_type_keeps_ild_and_adds_repositories_on_allow()
     {
         var provider = await SeedProviderAsync("copilot");
         var svc = NewService(new FakeAdapter(_ => Task.FromResult(NodeExecutionResult.Ok())));
 
-        var view = await svc.StartAsync("alice", provider.Id, null, TestContext.Current.CancellationToken);
+        var view = await svc.StartAsync("alice", provider.Id, true, TestContext.Current.CancellationToken);
+
+        Assert.Equal(new[] { "ild", "repositories" }, view.Tools);
+    }
+
+    [Fact]
+    public async Task StartAsync_for_copilot_turns_ild_on()
+    {
+        var provider = await SeedProviderAsync("copilot");
+        var svc = NewService(new FakeAdapter(_ => Task.FromResult(NodeExecutionResult.Ok())));
+
+        var view = await svc.StartAsync("alice", provider.Id, false, TestContext.Current.CancellationToken);
 
         Assert.Equal(new[] { "ild" }, view.Tools);
         Assert.Equal("ild", _db.Context.ChatSessions.Single().ToolAllowlistCsv);
@@ -271,7 +280,7 @@ public sealed class ChatServiceTests : IDisposable
         var adapter = new FakeAdapter(_ => Task.FromResult(NodeExecutionResult.Ok("ok")));
         var svc = NewService(adapter);
 
-        var view = await svc.StartAsync("alice", provider.Id, new[] { "ild" }, TestContext.Current.CancellationToken);
+        var view = await svc.StartAsync("alice", provider.Id, false, TestContext.Current.CancellationToken);
         await svc.ExecuteTurnAsync(view.Id, Guid.NewGuid(), "hi", openWorkItemId: null, openLoopDocument: null, CancellationToken.None);
 
         Assert.Equal(new[] { "ild" }, view.Tools);
@@ -287,7 +296,7 @@ public sealed class ChatServiceTests : IDisposable
         var adapter = new FakeAdapter(_ => Task.FromResult(NodeExecutionResult.Ok()));
         var svc = NewService(adapter, EgressPolicies.Reporting(mode));
 
-        var view = await svc.StartAsync("alice", provider.Id, null, TestContext.Current.CancellationToken);
+        var view = await svc.StartAsync("alice", provider.Id, false, TestContext.Current.CancellationToken);
         await svc.ExecuteTurnAsync(view.Id, Guid.NewGuid(), "hi", openWorkItemId: null, openLoopDocument: null, CancellationToken.None);
 
         Assert.Equal(mode, adapter.LastContext!.NetworkMode);
@@ -300,27 +309,10 @@ public sealed class ChatServiceTests : IDisposable
         var adapter = new FakeAdapter(_ => Task.FromResult(NodeExecutionResult.Ok()));
         var svc = NewService(adapter);
 
-        var view = await svc.StartAsync("alice", provider.Id, null, TestContext.Current.CancellationToken);
+        var view = await svc.StartAsync("alice", provider.Id, false, TestContext.Current.CancellationToken);
         await svc.ExecuteTurnAsync(view.Id, Guid.NewGuid(), "hi", openWorkItemId: null, openLoopDocument: null, CancellationToken.None);
 
         Assert.Equal(NetworkMode.Monitor, adapter.LastContext!.NetworkMode);
-    }
-
-    [Fact]
-    public async Task StartAsync_for_copilot_with_an_empty_selection_keeps_ild_off_for_every_turn()
-    {
-        var provider = await SeedProviderAsync("copilot");
-        var adapter = new FakeAdapter(_ => Task.FromResult(NodeExecutionResult.Ok("ok")));
-        var svc = NewService(adapter);
-
-        var view = await svc.StartAsync("alice", provider.Id, Array.Empty<string>(), TestContext.Current.CancellationToken);
-        await svc.ExecuteTurnAsync(view.Id, Guid.NewGuid(), "hi", openWorkItemId: null, openLoopDocument: null, CancellationToken.None);
-
-        Assert.Empty(view.Tools);
-        Assert.Equal(string.Empty, _db.Context.ChatSessions.Single().ToolAllowlistCsv);
-        // An explicit empty list, not null: null would mean "defaults" (ILD on).
-        Assert.NotNull(adapter.LastContext!.ToolAllowlist);
-        Assert.Empty(adapter.LastContext.ToolAllowlist!);
     }
 
     [Fact]
@@ -329,8 +321,8 @@ public sealed class ChatServiceTests : IDisposable
         var provider = await SeedProviderAsync();
         var svc = NewService(new FakeAdapter(_ => Task.FromResult(NodeExecutionResult.Ok())));
 
-        var first = await svc.StartAsync("alice", provider.Id, new[] { "ild" }, TestContext.Current.CancellationToken);
-        var second = await svc.StartAsync("alice", provider.Id, new[] { "ild" }, TestContext.Current.CancellationToken);
+        var first = await svc.StartAsync("alice", provider.Id, false, TestContext.Current.CancellationToken);
+        var second = await svc.StartAsync("alice", provider.Id, false, TestContext.Current.CancellationToken);
 
         Assert.NotEqual(first.Id, second.Id);
         Assert.Equal(2, _db.Context.ChatSessions.Count(c => c.UserId == "alice"));
@@ -342,7 +334,7 @@ public sealed class ChatServiceTests : IDisposable
         var provider = await SeedProviderAsync();
         var adapter = new FakeAdapter(_ => Task.FromResult(NodeExecutionResult.Ok("Looking at it.", sessionId: "sess-1")));
         var svc = NewService(adapter);
-        var started = await svc.StartAsync("alice", provider.Id, new[] { "ild" }, TestContext.Current.CancellationToken);
+        var started = await svc.StartAsync("alice", provider.Id, false, TestContext.Current.CancellationToken);
 
         var turnId = Guid.NewGuid();
         await svc.ExecuteEventTurnAsync(started.Id, turnId, "Work item WI-5: the run completed.", CancellationToken.None);
@@ -367,7 +359,7 @@ public sealed class ChatServiceTests : IDisposable
             return NodeExecutionResult.Ok("hello world", sessionId: "sess-1");
         });
         var svc = NewService(adapter);
-        var started = await svc.StartAsync("alice", provider.Id, new[] { "ild" }, TestContext.Current.CancellationToken);
+        var started = await svc.StartAsync("alice", provider.Id, false, TestContext.Current.CancellationToken);
 
         var turnId = Guid.NewGuid();
         await svc.ExecuteTurnAsync(started.Id, turnId, "hi there", CancellationToken.None);
@@ -417,7 +409,7 @@ public sealed class ChatServiceTests : IDisposable
         var adapter = new FakeAdapter(ctx =>
             Task.FromResult(NodeExecutionResult.Ok("ok", sessionId: "sess-1")));
         var svc = NewService(adapter);
-        var started = await svc.StartAsync("alice", provider.Id, new[] { "ild" }, TestContext.Current.CancellationToken);
+        var started = await svc.StartAsync("alice", provider.Id, false, TestContext.Current.CancellationToken);
 
         await svc.ExecuteTurnAsync(started.Id, Guid.NewGuid(), "first", CancellationToken.None);
         await svc.ExecuteTurnAsync(started.Id, Guid.NewGuid(), "second", CancellationToken.None);
@@ -440,7 +432,7 @@ public sealed class ChatServiceTests : IDisposable
             return NodeExecutionResult.Fail("interrupted");
         });
         var svc = NewService(adapter);
-        var started = await svc.StartAsync("alice", provider.Id, new[] { "ild" }, TestContext.Current.CancellationToken);
+        var started = await svc.StartAsync("alice", provider.Id, false, TestContext.Current.CancellationToken);
 
         await svc.ExecuteTurnAsync(started.Id, Guid.NewGuid(), "go", cts.Token);
 
@@ -459,7 +451,7 @@ public sealed class ChatServiceTests : IDisposable
         var provider = await SeedProviderAsync();
         var adapter = new FakeAdapter(_ => Task.FromResult(NodeExecutionResult.Ok("ok")));
         var svc = NewService(adapter);
-        var started = await svc.StartAsync("alice", provider.Id, new[] { "ild", "read" }, TestContext.Current.CancellationToken);
+        var started = await svc.StartAsync("alice", provider.Id, false, TestContext.Current.CancellationToken);
 
         await svc.ExecuteTurnAsync(started.Id, Guid.NewGuid(), "plain message", openWorkItemId: null, openLoopDocument: null, CancellationToken.None);
 
@@ -476,7 +468,7 @@ public sealed class ChatServiceTests : IDisposable
         var adapter = new FakeAdapter(_ => Task.FromResult(NodeExecutionResult.Ok("ok")));
         var svc = NewService(adapter);
         // No filesystem grant and no active run: id-only context, scratch alone.
-        var started = await svc.StartAsync("alice", provider.Id, new[] { "ild" }, TestContext.Current.CancellationToken);
+        var started = await svc.StartAsync("alice", provider.Id, false, TestContext.Current.CancellationToken);
 
         await svc.ExecuteTurnAsync(started.Id, Guid.NewGuid(), "what is open?", "wi-42", openLoopDocument: null, CancellationToken.None);
 
@@ -500,7 +492,7 @@ public sealed class ChatServiceTests : IDisposable
         var provider = await SeedProviderAsync();
         var adapter = new FakeAdapter(_ => Task.FromResult(NodeExecutionResult.Ok("ok")));
         var svc = NewService(adapter);
-        var started = await svc.StartAsync("alice", provider.Id, new[] { "ild", "write" }, TestContext.Current.CancellationToken);
+        var started = await svc.StartAsync("alice", provider.Id, false, TestContext.Current.CancellationToken);
         var worktreePath = await SeedActiveRunAsync("wi-99");
 
         await svc.ExecuteTurnAsync(started.Id, Guid.NewGuid(), "edit it", "wi-99", openLoopDocument: null, CancellationToken.None);
@@ -519,7 +511,7 @@ public sealed class ChatServiceTests : IDisposable
         var adapter = new FakeAdapter(_ => Task.FromResult(NodeExecutionResult.Ok("ok")));
         var runHost = new FakeRunHost();
         var svc = new ChatService(_db.Context, _db.Providers, RegistryFor(adapter), _notifier, Options, _db.LoopRuns, _loopScratchpad, _chatClones, claudeProjects: TestClaudeProjectFolders.Instance, runHost: runHost);
-        var started = await svc.StartAsync("alice", provider.Id, new[] { "ild", "write" }, TestContext.Current.CancellationToken);
+        var started = await svc.StartAsync("alice", provider.Id, false, TestContext.Current.CancellationToken);
         string worktreePath;
         if (containerRun)
         {
@@ -549,7 +541,7 @@ public sealed class ChatServiceTests : IDisposable
         var provider = await SeedProviderAsync();
         var adapter = new FakeAdapter(_ => Task.FromResult(NodeExecutionResult.Ok("ok")));
         var svc = NewService(adapter);
-        var started = await svc.StartAsync("alice", provider.Id, new[] { "ild", "write" }, TestContext.Current.CancellationToken);
+        var started = await svc.StartAsync("alice", provider.Id, false, TestContext.Current.CancellationToken);
         await SeedActiveRunAsync("wi-99", path: $"/ild-run/{Guid.NewGuid():N}/repo");
 
         await svc.ExecuteTurnAsync(started.Id, Guid.NewGuid(), "edit it", "wi-99", openLoopDocument: null, CancellationToken.None);
@@ -564,9 +556,12 @@ public sealed class ChatServiceTests : IDisposable
         var provider = await SeedProviderAsync();
         var adapter = new FakeAdapter(_ => Task.FromResult(NodeExecutionResult.Ok("ok")));
         var svc = NewService(adapter);
-        // Only the `ild` tool — no read/write/execute, so the worktree stays hidden
-        // even though the open item has an active run.
-        var started = await svc.StartAsync("alice", provider.Id, new[] { "ild" }, TestContext.Current.CancellationToken);
+        // A chat that holds only the `ild` tool (an older chat) — no read/write/execute, so the worktree
+        // stays hidden even though the open item has an active run.
+        var started = await svc.StartAsync("alice", provider.Id, false, TestContext.Current.CancellationToken);
+        await _db.Context.ChatSessions.Where(c => c.Id == started.Id)
+            .ExecuteUpdateAsync(u => u.SetProperty(c => c.ToolAllowlistCsv, "ild"), TestContext.Current.CancellationToken);
+        _db.Context.ChangeTracker.Clear();
         var worktreePath = await SeedActiveRunAsync("wi-99");
 
         await svc.ExecuteTurnAsync(started.Id, Guid.NewGuid(), "edit it", "wi-99", openLoopDocument: null, CancellationToken.None);
@@ -581,7 +576,7 @@ public sealed class ChatServiceTests : IDisposable
         var provider = await SeedProviderAsync();
         var adapter = new FakeAdapter(_ => Task.FromResult(NodeExecutionResult.Ok("ok")));
         var svc = NewService(adapter);
-        var started = await svc.StartAsync("alice", provider.Id, new[] { "ild", "read" }, TestContext.Current.CancellationToken);
+        var started = await svc.StartAsync("alice", provider.Id, false, TestContext.Current.CancellationToken);
         // A completed run keeps its worktree on disk (ADR-0008) but is not active,
         // so the chat must not expose it (ADR-0011 active-run-only).
         await SeedActiveRunAsync("wi-7", LoopRunStatus.Completed);
@@ -597,7 +592,7 @@ public sealed class ChatServiceTests : IDisposable
         var provider = await SeedProviderAsync();
         var adapter = new FakeAdapter(_ => Task.FromResult(NodeExecutionResult.Ok("ok")));
         var svc = NewService(adapter);
-        var started = await svc.StartAsync("alice", provider.Id, new[] { "ild" }, TestContext.Current.CancellationToken);
+        var started = await svc.StartAsync("alice", provider.Id, false, TestContext.Current.CancellationToken);
 
         const string document = "{\"$schema\":\"ild-loop-template/v2\",\"name\":\"My Loop\",\"nodes\":[]}";
         await svc.ExecuteTurnAsync(started.Id, Guid.NewGuid(), "tidy this loop", openWorkItemId: null, document, CancellationToken.None);
@@ -622,7 +617,7 @@ public sealed class ChatServiceTests : IDisposable
         var provider = await SeedProviderAsync();
         var adapter = new FakeAdapter(_ => Task.FromResult(NodeExecutionResult.Ok("ok")));
         var svc = NewService(adapter);
-        var started = await svc.StartAsync("alice", provider.Id, new[] { "ild" }, TestContext.Current.CancellationToken);
+        var started = await svc.StartAsync("alice", provider.Id, false, TestContext.Current.CancellationToken);
 
         // An editor tab opened before the upgrade still sends the old format.
         const string legacy =
@@ -644,7 +639,7 @@ public sealed class ChatServiceTests : IDisposable
         var provider = await SeedProviderAsync();
         var adapter = new FakeAdapter(_ => Task.FromResult(NodeExecutionResult.Ok("ok")));
         var svc = NewService(adapter);
-        var started = await svc.StartAsync("alice", provider.Id, new[] { "ild" }, TestContext.Current.CancellationToken);
+        var started = await svc.StartAsync("alice", provider.Id, false, TestContext.Current.CancellationToken);
 
         const string document = "{\"$schema\":\"ild-loop-template/v2\",\"name\":\"L\",\"nodes\":[]}";
         await svc.ExecuteTurnAsync(started.Id, Guid.NewGuid(), "help me wire this up", openWorkItemId: null, document, CancellationToken.None);
@@ -673,7 +668,7 @@ public sealed class ChatServiceTests : IDisposable
         var provider = await SeedProviderAsync();
         var adapter = new FakeAdapter(_ => Task.FromResult(NodeExecutionResult.Ok("ok")));
         var svc = NewService(adapter);
-        var started = await svc.StartAsync("alice", provider.Id, new[] { "ild" }, TestContext.Current.CancellationToken);
+        var started = await svc.StartAsync("alice", provider.Id, false, TestContext.Current.CancellationToken);
 
         await svc.ExecuteTurnAsync(started.Id, Guid.NewGuid(), "what is open?", "wi-42", openLoopDocument: null, CancellationToken.None);
 
@@ -695,7 +690,7 @@ public sealed class ChatServiceTests : IDisposable
         var provider = await SeedProviderAsync();
         var adapter = new FakeAdapter(_ => Task.FromResult(NodeExecutionResult.Ok("ok")));
         var svc = NewService(adapter);
-        var started = await svc.StartAsync("alice", provider.Id, new[] { "ild" }, TestContext.Current.CancellationToken);
+        var started = await svc.StartAsync("alice", provider.Id, false, TestContext.Current.CancellationToken);
 
         await svc.ExecuteTurnAsync(started.Id, Guid.NewGuid(), "hi", CancellationToken.None);
 
@@ -714,7 +709,7 @@ public sealed class ChatServiceTests : IDisposable
         var provider = await SeedProviderAsync(config: cli.ProviderConfigJson);
         var adapter = new RecordingAdapter(new ClaudeCodeAdapter());
         var svc = NewService(adapter);
-        var started = await svc.StartAsync("alice", provider.Id, new[] { "ild" }, TestContext.Current.CancellationToken);
+        var started = await svc.StartAsync("alice", provider.Id, false, TestContext.Current.CancellationToken);
 
         const string document = "{\"$schema\":\"ild-loop-template/v2\",\"name\":\"L\",\"nodes\":[]}";
         await svc.ExecuteTurnAsync(started.Id, Guid.NewGuid(), "how do loop variables work?", openWorkItemId: null, document, CancellationToken.None);
@@ -739,7 +734,7 @@ public sealed class ChatServiceTests : IDisposable
         var provider = await SeedProviderAsync(config: cli.ProviderConfigJson);
         var adapter = new RecordingAdapter(new ClaudeCodeAdapter());
         var svc = NewService(adapter);
-        var started = await svc.StartAsync("alice", provider.Id, new[] { "ild" }, TestContext.Current.CancellationToken);
+        var started = await svc.StartAsync("alice", provider.Id, false, TestContext.Current.CancellationToken);
 
         // The reported symptom: a human asking about the syntax had their own
         // question rewritten before the agent ever saw it. The angle-bracket
@@ -759,7 +754,7 @@ public sealed class ChatServiceTests : IDisposable
         var provider = await SeedProviderAsync(config: cli.ProviderConfigJson);
         var adapter = new RecordingAdapter(new ClaudeCodeAdapter());
         var svc = NewService(adapter);
-        var started = await svc.StartAsync("alice", provider.Id, new[] { "ild", "read" }, TestContext.Current.CancellationToken);
+        var started = await svc.StartAsync("alice", provider.Id, false, TestContext.Current.CancellationToken);
 
         var scratchPath = _db.Context.ChatSessions.Single().ScratchPath;
         File.WriteAllText(Path.Combine(scratchPath, "notes.txt"), "INLINED-FILE-BODY");
@@ -779,7 +774,7 @@ public sealed class ChatServiceTests : IDisposable
         var provider = await SeedProviderAsync();
         var adapter = new FakeAdapter(_ => Task.FromResult(NodeExecutionResult.Ok("ok")));
         var svc = NewService(adapter);
-        var started = await svc.StartAsync("alice", provider.Id, new[] { "ild" }, TestContext.Current.CancellationToken);
+        var started = await svc.StartAsync("alice", provider.Id, false, TestContext.Current.CancellationToken);
 
         const string first = "{\"$schema\":\"ild-loop-template/v2\",\"name\":\"v1\",\"nodes\":[]}";
         const string second = "{\"$schema\":\"ild-loop-template/v2\",\"name\":\"v2\",\"nodes\":[]}";
@@ -803,7 +798,7 @@ public sealed class ChatServiceTests : IDisposable
     {
         var provider = await SeedProviderAsync();
         var svc = NewService(new FakeAdapter(_ => Task.FromResult(NodeExecutionResult.Ok("ok"))));
-        var started = await svc.StartAsync("alice", provider.Id, new[] { "ild" }, TestContext.Current.CancellationToken);
+        var started = await svc.StartAsync("alice", provider.Id, false, TestContext.Current.CancellationToken);
         Assert.Null(started.Name);
 
         await svc.ExecuteTurnAsync(started.Id, Guid.NewGuid(), "Help me wire up a deploy loop", CancellationToken.None);
@@ -823,7 +818,7 @@ public sealed class ChatServiceTests : IDisposable
         var svc = new ChatService(_db.Context, _db.Providers,
             RegistryFor(new FakeAdapter(_ => Task.FromResult(NodeExecutionResult.Ok("reply")))),
             _notifier, Options, _db.LoopRuns, _loopScratchpad, _chatClones, titles: titles, claudeProjects: TestClaudeProjectFolders.Instance, runHost: LocalRunHost.Shared);
-        var chat = await svc.StartAsync("alice", provider.Id, new[] { "ild" }, TestContext.Current.CancellationToken);
+        var chat = await svc.StartAsync("alice", provider.Id, false, TestContext.Current.CancellationToken);
 
         // The job handed off never finishes; the turn must end regardless.
         await svc.ExecuteTurnAsync(chat.Id, Guid.NewGuid(), "first", openWorkItemId: "WI-7", openLoopDocument: null, CancellationToken.None)
@@ -845,7 +840,7 @@ public sealed class ChatServiceTests : IDisposable
         var svc = new ChatService(_db.Context, _db.Providers,
             RegistryFor(new FakeAdapter(_ => Task.FromResult(NodeExecutionResult.Ok("reply")))),
             _notifier, Options, _db.LoopRuns, _loopScratchpad, _chatClones, workItems: workItems.Object, claudeProjects: TestClaudeProjectFolders.Instance, runHost: LocalRunHost.Shared);
-        var chat = await svc.StartAsync("alice", provider.Id, new[] { "ild" }, TestContext.Current.CancellationToken);
+        var chat = await svc.StartAsync("alice", provider.Id, false, TestContext.Current.CancellationToken);
 
         await svc.ExecuteTurnAsync(chat.Id, Guid.NewGuid(), "hi", openWorkItemId: "WI-7", openLoopDocument: null, CancellationToken.None);
 
@@ -867,7 +862,7 @@ public sealed class ChatServiceTests : IDisposable
                 return Task.FromResult(NodeExecutionResult.Fail(interrupted ? "interrupted" : "provider unavailable"));
             })),
             _notifier, Options, _db.LoopRuns, _loopScratchpad, _chatClones, titles: titles, claudeProjects: TestClaudeProjectFolders.Instance, runHost: LocalRunHost.Shared);
-        var chat = await svc.StartAsync("alice", provider.Id, new[] { "ild" }, TestContext.Current.CancellationToken);
+        var chat = await svc.StartAsync("alice", provider.Id, false, TestContext.Current.CancellationToken);
 
         await svc.ExecuteTurnAsync(chat.Id, Guid.NewGuid(), "first", cts.Token);
 
@@ -892,7 +887,7 @@ public sealed class ChatServiceTests : IDisposable
                 return adapterThrows ? throw new InvalidOperationException("boom") : NodeExecutionResult.Ok("reply");
             })),
             _notifier, Options, _db.LoopRuns, _loopScratchpad, _chatClones, claudeProjects: TestClaudeProjectFolders.Instance, runHost: LocalRunHost.Shared, agentTokens: tokens);
-        var chat = await svc.StartAsync("alice", provider.Id, new[] { "ild" }, TestContext.Current.CancellationToken);
+        var chat = await svc.StartAsync("alice", provider.Id, false, TestContext.Current.CancellationToken);
 
         await svc.ExecuteTurnAsync(chat.Id, Guid.NewGuid(), "hello", CancellationToken.None);
 
@@ -905,7 +900,7 @@ public sealed class ChatServiceTests : IDisposable
     {
         var provider = await SeedProviderAsync();
         var svc = NewService(new FakeAdapter(_ => Task.FromResult(NodeExecutionResult.Ok("ok"))));
-        var chat = await svc.StartAsync("alice", provider.Id, new[] { "ild" }, TestContext.Current.CancellationToken);
+        var chat = await svc.StartAsync("alice", provider.Id, false, TestContext.Current.CancellationToken);
         await svc.ExecuteTurnAsync(chat.Id, Guid.NewGuid(), "hello there", CancellationToken.None);
 
         Assert.False(await svc.RenameAsync("bob", chat.Id, "Bob's name", TestContext.Current.CancellationToken));
@@ -927,7 +922,7 @@ public sealed class ChatServiceTests : IDisposable
     {
         var provider = await SeedProviderAsync();
         var svc = NewService(new FakeAdapter(_ => Task.FromResult(NodeExecutionResult.Ok("ok"))));
-        var chat = await svc.StartAsync("alice", provider.Id, new[] { "ild" }, TestContext.Current.CancellationToken);
+        var chat = await svc.StartAsync("alice", provider.Id, false, TestContext.Current.CancellationToken);
 
         Assert.True(await svc.RenameAsync("alice", chat.Id, "My own name", TestContext.Current.CancellationToken));
         await svc.ExecuteTurnAsync(chat.Id, Guid.NewGuid(), "hello there", CancellationToken.None);
@@ -951,7 +946,7 @@ public sealed class ChatServiceTests : IDisposable
             Assert.True(await otherRequest.RenameAsync("alice", ctx.ChatSessionId!.Value, "My own name", CancellationToken.None));
             return NodeExecutionResult.Ok("reply");
         }));
-        var chat = await svc.StartAsync("alice", provider.Id, new[] { "ild" }, TestContext.Current.CancellationToken);
+        var chat = await svc.StartAsync("alice", provider.Id, false, TestContext.Current.CancellationToken);
 
         await svc.ExecuteTurnAsync(chat.Id, Guid.NewGuid(), "hello there", CancellationToken.None);
 
@@ -966,12 +961,12 @@ public sealed class ChatServiceTests : IDisposable
         var provider = await SeedProviderAsync();
         var svc = NewService(new FakeAdapter(_ => Task.FromResult(NodeExecutionResult.Ok("ok"))));
 
-        var older = await svc.StartAsync("alice", provider.Id, new[] { "ild" }, TestContext.Current.CancellationToken);
+        var older = await svc.StartAsync("alice", provider.Id, false, TestContext.Current.CancellationToken);
         await svc.ExecuteTurnAsync(older.Id, Guid.NewGuid(), "first chat", CancellationToken.None);
-        var newer = await svc.StartAsync("alice", provider.Id, new[] { "ild" }, TestContext.Current.CancellationToken);
+        var newer = await svc.StartAsync("alice", provider.Id, false, TestContext.Current.CancellationToken);
         await svc.ExecuteTurnAsync(newer.Id, Guid.NewGuid(), "second chat", CancellationToken.None);
         // A different user's chat must never leak into alice's history.
-        var bobs = await svc.StartAsync("bob", provider.Id, new[] { "ild" }, TestContext.Current.CancellationToken);
+        var bobs = await svc.StartAsync("bob", provider.Id, false, TestContext.Current.CancellationToken);
         await svc.ExecuteTurnAsync(bobs.Id, Guid.NewGuid(), "bob chat", CancellationToken.None);
 
         // Force the newer chat to have the most recent activity timestamp.
@@ -993,10 +988,10 @@ public sealed class ChatServiceTests : IDisposable
     {
         var provider = await SeedProviderAsync();
         var svc = NewService(new FakeAdapter(_ => Task.FromResult(NodeExecutionResult.Ok("ok"))));
-        var waiting = await svc.StartAsync("alice", provider.Id, new[] { "ild" }, TestContext.Current.CancellationToken);
-        var decided = await svc.StartAsync("alice", provider.Id, new[] { "ild" }, TestContext.Current.CancellationToken);
-        var quiet = await svc.StartAsync("alice", provider.Id, new[] { "ild" }, TestContext.Current.CancellationToken);
-        var grantsOnly = await svc.StartAsync("alice", provider.Id, new[] { "ild" }, TestContext.Current.CancellationToken);
+        var waiting = await svc.StartAsync("alice", provider.Id, false, TestContext.Current.CancellationToken);
+        var decided = await svc.StartAsync("alice", provider.Id, false, TestContext.Current.CancellationToken);
+        var quiet = await svc.StartAsync("alice", provider.Id, false, TestContext.Current.CancellationToken);
+        var grantsOnly = await svc.StartAsync("alice", provider.Id, false, TestContext.Current.CancellationToken);
         Request Ask(string requesterKind, Guid requesterId, string state) => new()
         {
             Id = Guid.NewGuid(),
@@ -1026,7 +1021,7 @@ public sealed class ChatServiceTests : IDisposable
     {
         var provider = await SeedProviderAsync();
         var svc = NewService(new FakeAdapter(_ => Task.FromResult(NodeExecutionResult.Ok("ok"))));
-        var started = await svc.StartAsync("alice", provider.Id, new[] { "ild" }, TestContext.Current.CancellationToken);
+        var started = await svc.StartAsync("alice", provider.Id, false, TestContext.Current.CancellationToken);
         await svc.ExecuteTurnAsync(started.Id, Guid.NewGuid(), "hi there", CancellationToken.None);
 
         var owner = await svc.GetByIdAsync("alice", started.Id, TestContext.Current.CancellationToken);
@@ -1042,7 +1037,7 @@ public sealed class ChatServiceTests : IDisposable
     {
         var provider = await SeedProviderAsync();
         var svc = NewService(new FakeAdapter(_ => Task.FromResult(NodeExecutionResult.Ok("ok"))));
-        var started = await svc.StartAsync("alice", provider.Id, new[] { "ild" }, TestContext.Current.CancellationToken);
+        var started = await svc.StartAsync("alice", provider.Id, false, TestContext.Current.CancellationToken);
 
         Assert.True(await svc.ExistsForUserAsync("alice", started.Id, TestContext.Current.CancellationToken));
         // A different user, and a missing id, are both unauthorized/absent.
@@ -1055,8 +1050,8 @@ public sealed class ChatServiceTests : IDisposable
     {
         var provider = await SeedProviderAsync();
         var svc = NewService(new FakeAdapter(_ => Task.FromResult(NodeExecutionResult.Ok("ok"))));
-        var alices = await svc.StartAsync("alice", provider.Id, new[] { "ild" }, TestContext.Current.CancellationToken);
-        var bobs = await svc.StartAsync("bob", provider.Id, new[] { "ild" }, TestContext.Current.CancellationToken);
+        var alices = await svc.StartAsync("alice", provider.Id, false, TestContext.Current.CancellationToken);
+        var bobs = await svc.StartAsync("bob", provider.Id, false, TestContext.Current.CancellationToken);
 
         Assert.Equal("alice", await svc.GetOwnerAsync(alices.Id, TestContext.Current.CancellationToken));
         Assert.Equal("bob", await svc.GetOwnerAsync(bobs.Id, TestContext.Current.CancellationToken));
@@ -1071,7 +1066,7 @@ public sealed class ChatServiceTests : IDisposable
     {
         var provider = await SeedProviderAsync();
         var svc = NewService(new FakeAdapter(_ => Task.FromResult(NodeExecutionResult.Ok("x"))));
-        var started = await svc.StartAsync("alice", provider.Id, new[] { "ild" }, TestContext.Current.CancellationToken);
+        var started = await svc.StartAsync("alice", provider.Id, false, TestContext.Current.CancellationToken);
         await svc.ExecuteTurnAsync(started.Id, Guid.NewGuid(), "hi", CancellationToken.None);
 
         // Bind a snapshot to the chat session so we can prove the cascade.
@@ -1101,7 +1096,7 @@ public sealed class ChatServiceTests : IDisposable
     {
         var provider = await SeedProviderAsync();
         var svc = NewService(new FakeAdapter(_ => Task.FromResult(NodeExecutionResult.Ok("x"))));
-        var started = await svc.StartAsync("alice", provider.Id, new[] { "ild" }, TestContext.Current.CancellationToken);
+        var started = await svc.StartAsync("alice", provider.Id, false, TestContext.Current.CancellationToken);
         await svc.ExecuteTurnAsync(started.Id, Guid.NewGuid(), "hi", CancellationToken.None);
         // Opened up front: a context cannot first open the connection while the sweep's read is still on it.
         using var starring = _db.Fresh();
@@ -1148,7 +1143,7 @@ public sealed class ChatServiceTests : IDisposable
     {
         var provider = await SeedProviderAsync();
         var svc = NewService(new FakeAdapter(_ => Task.FromResult(NodeExecutionResult.Ok("x"))));
-        var started = await svc.StartAsync("alice", provider.Id, new[] { "ild" }, TestContext.Current.CancellationToken);
+        var started = await svc.StartAsync("alice", provider.Id, false, TestContext.Current.CancellationToken);
         _db.Context.ChatUsages.Add(new ChatUsage
         {
             Id = Guid.NewGuid(),
@@ -1207,7 +1202,7 @@ public sealed class ChatServiceTests : IDisposable
             unreadWhileWaitingForReply.Add(await HasUnreadAsync(svc!, "alice", ctx.ChatSessionId!.Value));
             return NodeExecutionResult.Ok("reply");
         }));
-        var chat = await svc.StartAsync("alice", provider.Id, new[] { "ild" }, TestContext.Current.CancellationToken);
+        var chat = await svc.StartAsync("alice", provider.Id, false, TestContext.Current.CancellationToken);
 
         await svc.ExecuteTurnAsync(chat.Id, Guid.NewGuid(), "first", CancellationToken.None);
         Assert.True(await HasUnreadAsync(svc, "alice", chat.Id));
@@ -1249,7 +1244,7 @@ public sealed class ChatServiceTests : IDisposable
     {
         var provider = await SeedProviderAsync();
         var svc = NewService(new FakeAdapter(_ => Task.FromResult(NodeExecutionResult.Ok("reply"))));
-        var chat = await svc.StartAsync("alice", provider.Id, new[] { "ild" }, TestContext.Current.CancellationToken);
+        var chat = await svc.StartAsync("alice", provider.Id, false, TestContext.Current.CancellationToken);
         await svc.ExecuteTurnAsync(chat.Id, Guid.NewGuid(), "hi", CancellationToken.None);
         _notifier.UnreadChanged.Clear();
 
@@ -1279,7 +1274,7 @@ public sealed class ChatServiceTests : IDisposable
     {
         var provider = await SeedProviderAsync();
         var svc = NewService(new FakeAdapter(_ => Task.FromResult(NodeExecutionResult.Ok("reply"))));
-        var chat = await svc.StartAsync("alice", provider.Id, new[] { "ild" }, TestContext.Current.CancellationToken);
+        var chat = await svc.StartAsync("alice", provider.Id, false, TestContext.Current.CancellationToken);
         await svc.ExecuteTurnAsync(chat.Id, Guid.NewGuid(), "first", CancellationToken.None);
         Assert.True(await HasUnreadAsync(svc, "alice", chat.Id));
         _notifier.UnreadChanged.Clear();
@@ -1304,9 +1299,9 @@ public sealed class ChatServiceTests : IDisposable
     {
         var provider = await SeedProviderAsync();
         var svc = NewService(new FakeAdapter(_ => Task.FromResult(NodeExecutionResult.Ok("reply"))));
-        var one = await svc.StartAsync("alice", provider.Id, new[] { "ild" }, TestContext.Current.CancellationToken);
-        var two = await svc.StartAsync("alice", provider.Id, new[] { "ild" }, TestContext.Current.CancellationToken);
-        var three = await svc.StartAsync("alice", provider.Id, new[] { "ild" }, TestContext.Current.CancellationToken);
+        var one = await svc.StartAsync("alice", provider.Id, false, TestContext.Current.CancellationToken);
+        var two = await svc.StartAsync("alice", provider.Id, false, TestContext.Current.CancellationToken);
+        var three = await svc.StartAsync("alice", provider.Id, false, TestContext.Current.CancellationToken);
         await svc.ExecuteTurnAsync(one.Id, Guid.NewGuid(), "hi", CancellationToken.None);
         _notifier.UnreadChanged.Clear();
 
@@ -1339,7 +1334,7 @@ public sealed class ChatServiceTests : IDisposable
             Assert.True(await otherRequest.MarkReadAsync("alice", ctx.ChatSessionId!.Value, 1, CancellationToken.None));
             return NodeExecutionResult.Ok("reply");
         }));
-        var chat = await svc.StartAsync("alice", provider.Id, new[] { "ild" }, TestContext.Current.CancellationToken);
+        var chat = await svc.StartAsync("alice", provider.Id, false, TestContext.Current.CancellationToken);
 
         await svc.ExecuteTurnAsync(chat.Id, Guid.NewGuid(), "hi", CancellationToken.None);
 
@@ -1360,7 +1355,7 @@ public sealed class ChatServiceTests : IDisposable
             cts.Cancel();
             return NodeExecutionResult.Fail("interrupted");
         }));
-        var chat = await svc.StartAsync("alice", provider.Id, new[] { "ild" }, TestContext.Current.CancellationToken);
+        var chat = await svc.StartAsync("alice", provider.Id, false, TestContext.Current.CancellationToken);
 
         await svc.ExecuteTurnAsync(chat.Id, Guid.NewGuid(), "hi", cts.Token);
 
@@ -1374,7 +1369,7 @@ public sealed class ChatServiceTests : IDisposable
     {
         var provider = await SeedProviderAsync();
         var svc = NewService(new FakeAdapter(_ => Task.FromResult(NodeExecutionResult.Ok("ok"))));
-        var chat = await svc.StartAsync("alice", provider.Id, new[] { "ild" }, TestContext.Current.CancellationToken);
+        var chat = await svc.StartAsync("alice", provider.Id, false, TestContext.Current.CancellationToken);
         var saved = new DateTime(2026, 10, 9, 8, 0, 0, DateTimeKind.Utc);
         // The later one is stored first, in a save of its own, so row order alone would put it first.
         _db.Context.ChatMessages.Add(new ChatMessage { Id = Guid.NewGuid(), ChatSessionId = chat.Id, Role = "assistant", Content = "later", Sequence = 1, CreatedAt = saved.AddSeconds(1) });
@@ -1395,7 +1390,7 @@ public sealed class ChatServiceTests : IDisposable
         var svc = new ChatService(_db.Context, _db.Providers,
             RegistryFor(new FakeAdapter(_ => Task.FromResult(NodeExecutionResult.Fail("raw\0 terminal output")))),
             _notifier, Options, _db.LoopRuns, _loopScratchpad, _chatClones, schedules: schedules.Object, claudeProjects: TestClaudeProjectFolders.Instance, runHost: LocalRunHost.Shared);
-        var chat = await svc.StartAsync("alice", provider.Id, new[] { "ild" }, TestContext.Current.CancellationToken);
+        var chat = await svc.StartAsync("alice", provider.Id, false, TestContext.Current.CancellationToken);
         var turnId = Guid.NewGuid();
         var firingId = await SeedRunningFiringAsync(chat.Id, turnId);
 
@@ -1413,7 +1408,7 @@ public sealed class ChatServiceTests : IDisposable
     {
         var provider = await SeedProviderAsync();
         var chat = await NewService(new FakeAdapter(_ => Task.FromResult(NodeExecutionResult.Ok())))
-            .StartAsync("alice", provider.Id, new[] { "ild" }, TestContext.Current.CancellationToken);
+            .StartAsync("alice", provider.Id, false, TestContext.Current.CancellationToken);
         var firingId = await SeedRunningFiringAsync(chat.Id, Guid.NewGuid());
         var connection = _db.Context.Database.GetDbConnection();
         var chatNotifier = new Mock<IChatNotifier>();
@@ -1450,7 +1445,7 @@ public sealed class ChatServiceTests : IDisposable
     {
         var provider = await SeedProviderAsync();
         var chat = await NewService(new FakeAdapter(_ => Task.FromResult(NodeExecutionResult.Ok())))
-            .StartAsync("alice", provider.Id, new[] { "ild" }, TestContext.Current.CancellationToken);
+            .StartAsync("alice", provider.Id, false, TestContext.Current.CancellationToken);
         var turnId = Guid.NewGuid();
         await SeedRunningFiringAsync(chat.Id, turnId);
         var chatNotifier = new Mock<IChatNotifier>();
@@ -1503,7 +1498,7 @@ public sealed class ChatServiceTests : IDisposable
             if (interrupted) cts.Cancel();
             return NodeExecutionResult.Ok("reply", usage: new TokenUsage(120, 30, costUsd, AiProvider: "claude-code"));
         }));
-        var chat = await svc.StartAsync("alice", provider.Id, new[] { "ild" }, TestContext.Current.CancellationToken);
+        var chat = await svc.StartAsync("alice", provider.Id, false, TestContext.Current.CancellationToken);
 
         await svc.ExecuteTurnAsync(chat.Id, Guid.NewGuid(), "hi", cts.Token);
 
@@ -1552,7 +1547,7 @@ public sealed class ChatServiceTests : IDisposable
             ? Mock.Of<IAgentAdapterRegistry>(r => r.ResolveForProvider(It.IsAny<AiProvider>()) == noAdapter).WithDeclaredTraits()
             : RegistryFor(adapter);
         var svc = new ChatService(_db.Context, _db.Providers, registry, _notifier, Options, _db.LoopRuns, _loopScratchpad, _chatClones, claudeProjects: TestClaudeProjectFolders.Instance, runHost: LocalRunHost.Shared);
-        var chat = await svc.StartAsync("alice", provider.Id, new[] { "ild" }, TestContext.Current.CancellationToken);
+        var chat = await svc.StartAsync("alice", provider.Id, false, TestContext.Current.CancellationToken);
         if (turn == NothingToRecord.ProviderGone)
         {
             _db.Context.AiProviders.Remove(provider);
@@ -1575,7 +1570,7 @@ public sealed class ChatServiceTests : IDisposable
         var provider = await SeedProviderAsync();
         var svc = NewService(new FakeAdapter(_ =>
             Task.FromResult(NodeExecutionResult.Ok("reply", usage: new TokenUsage(100, 10, 0.10m)))));
-        var chat = await svc.StartAsync("alice", provider.Id, new[] { "ild" }, TestContext.Current.CancellationToken);
+        var chat = await svc.StartAsync("alice", provider.Id, false, TestContext.Current.CancellationToken);
         var schedule = new ChatSchedule
         {
             Id = Guid.NewGuid(),
@@ -1625,10 +1620,10 @@ public sealed class ChatServiceTests : IDisposable
         var svc = NewService(new FakeAdapter(_ =>
             Task.FromResult(NodeExecutionResult.Ok("reply", usage: turnUsage.Dequeue()))));
         // Two plain chats and a scheduled one of alice's on the same day and provider, and one of bob's.
-        var first = await svc.StartAsync("alice", provider.Id, new[] { "ild" }, TestContext.Current.CancellationToken);
-        var second = await svc.StartAsync("alice", provider.Id, new[] { "ild" }, TestContext.Current.CancellationToken);
-        var scheduled = await svc.StartAsync("alice", provider.Id, new[] { "ild" }, TestContext.Current.CancellationToken);
-        var bobs = await svc.StartAsync("bob", provider.Id, new[] { "ild" }, TestContext.Current.CancellationToken);
+        var first = await svc.StartAsync("alice", provider.Id, false, TestContext.Current.CancellationToken);
+        var second = await svc.StartAsync("alice", provider.Id, false, TestContext.Current.CancellationToken);
+        var scheduled = await svc.StartAsync("alice", provider.Id, false, TestContext.Current.CancellationToken);
+        var bobs = await svc.StartAsync("bob", provider.Id, false, TestContext.Current.CancellationToken);
         var schedule = new ChatSchedule
         {
             Id = Guid.NewGuid(),
@@ -1695,7 +1690,7 @@ public sealed class ChatServiceTests : IDisposable
         var svc = new ChatService(deleting, _db.Providers, RegistryFor(new FakeAdapter(_ =>
             Task.FromResult(NodeExecutionResult.Ok("reply", usage: new TokenUsage(100, 10, 0.10m))))),
             _notifier, Options, _db.LoopRuns, _loopScratchpad, _chatClones, claudeProjects: TestClaudeProjectFolders.Instance, runHost: LocalRunHost.Shared);
-        var chat = await svc.StartAsync("alice", provider.Id, new[] { "ild" }, TestContext.Current.CancellationToken);
+        var chat = await svc.StartAsync("alice", provider.Id, false, TestContext.Current.CancellationToken);
         await svc.ExecuteTurnAsync(chat.Id, Guid.NewGuid(), "hi", CancellationToken.None);
 
         Assert.True(await svc.DeleteAsync("alice", chat.Id, TestContext.Current.CancellationToken));

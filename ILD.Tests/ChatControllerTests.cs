@@ -133,12 +133,43 @@ public class ChatControllerTests
     public async Task Start_hands_the_override_to_the_service_so_the_chat_has_it_from_its_first_message(bool? sent, bool expected)
     {
         var providerId = Guid.NewGuid();
-        _chat.Setup(c => c.StartAsync("tony", providerId, It.IsAny<IReadOnlyList<string>?>(), It.IsAny<ActorPermissions>(), It.IsAny<IReadOnlyList<string>?>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+        _chat.Setup(c => c.StartAsync("tony", providerId, It.IsAny<bool>(), It.IsAny<ActorPermissions>(), It.IsAny<IReadOnlyList<string>?>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(SessionView(Guid.NewGuid()));
 
         await CreateController().Start(new StartChatRequest { AiProviderId = providerId.ToString(), OverrideWorkItemPermissions = sent }, CancellationToken.None);
 
-        _chat.Verify(c => c.StartAsync("tony", providerId, It.IsAny<IReadOnlyList<string>?>(), It.IsAny<ActorPermissions>(), It.IsAny<IReadOnlyList<string>?>(), expected, It.IsAny<CancellationToken>()), Times.Once);
+        _chat.Verify(c => c.StartAsync("tony", providerId, It.IsAny<bool>(), It.IsAny<ActorPermissions>(), It.IsAny<IReadOnlyList<string>?>(), expected, It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    [InlineData(null, false)]
+    public async Task Start_hands_Repositories_to_the_service_and_omitted_means_off(bool? sent, bool expected)
+    {
+        var providerId = Guid.NewGuid();
+        _chat.Setup(c => c.StartAsync("tony", providerId, It.IsAny<bool>(), It.IsAny<ActorPermissions>(), It.IsAny<IReadOnlyList<string>?>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(SessionView(Guid.NewGuid()));
+
+        await CreateController().Start(new StartChatRequest { AiProviderId = providerId.ToString(), Repositories = sent }, CancellationToken.None);
+
+        _chat.Verify(c => c.StartAsync("tony", providerId, expected, It.IsAny<ActorPermissions>(), It.IsAny<IReadOnlyList<string>?>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task UpdateSettings_hands_Repositories_to_the_service_and_a_refusal_is_a_400()
+    {
+        var id = Guid.NewGuid();
+        _chat.Setup(c => c.UpdateSettingsAsync("tony", id, It.Is<ChatSettingsUpdate>(u => u.Repositories == true), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new InvalidOperationException("Repositories needs the chat's ild tool."));
+        _chat.Setup(c => c.UpdateSettingsAsync("tony", id, It.Is<ChatSettingsUpdate>(u => u.Repositories == false), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(true);
+
+        var refused = await CreateController().UpdateSettings(id, new UpdateChatSettingsRequest { Repositories = true }, CancellationToken.None);
+        var accepted = await CreateController().UpdateSettings(id, new UpdateChatSettingsRequest { Repositories = false }, CancellationToken.None);
+
+        Assert.IsType<BadRequestObjectResult>(refused);
+        Assert.IsType<NoContentResult>(accepted);
     }
 
     [Fact]

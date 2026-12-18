@@ -53,7 +53,7 @@ afterEach(() => {
 });
 
 describe("ChatBubble", () => {
-  test("opening with no session prompts for a provider with ILD tools pre-checked", async () => {
+  test("opening with no session prompts for a provider with Repositories off and no tool checkboxes", async () => {
     chatService.listHistory.mockResolvedValue([]);
     aiProviderService.getAll.mockResolvedValue([provider]);
 
@@ -61,10 +61,12 @@ describe("ChatBubble", () => {
     fireEvent.click(await screen.findByLabelText("Open chat"));
 
     expect(await screen.findByText("Claude (claude-code)")).toBeTruthy();
-    // `ild` is the only default-on entry; the toggle is labelled "ILD features".
-    const ildBox = screen.getByLabelText("ILD features") as HTMLInputElement;
-    expect(ildBox.checked).toBe(true);
-    expect((screen.getByLabelText("Read") as HTMLInputElement).checked).toBe(false);
+    // Every chat has read, write, execute and ild; only Repositories is chosen.
+    expect(screen.queryByLabelText("ILD features")).toBeNull();
+    expect(screen.queryByLabelText("Read")).toBeNull();
+    const repositories = screen.getByRole("radiogroup", { name: "Repositories" });
+    expect((within(repositories).getByLabelText("Off") as HTMLInputElement).checked).toBe(true);
+    expect(screen.getByText("Cannot clone repositories.")).toBeTruthy();
   });
 
   const PROVIDER_SELECTION_CASES: Array<{
@@ -179,7 +181,7 @@ describe("ChatBubble", () => {
     );
   });
 
-  test("the Repositories option is off by default, needs ILD features and is sent when ticked", async () => {
+  test("the Repositories permission is off by default and is sent when set to Allow", async () => {
     chatService.listHistory.mockResolvedValue([]);
     aiProviderService.getAll.mockResolvedValue([provider]);
     chatService.start.mockResolvedValue(chatSession({ name: null }));
@@ -188,26 +190,15 @@ describe("ChatBubble", () => {
     await renderChatBubble();
     fireEvent.click(await screen.findByLabelText("Open chat"));
     fireEvent.change(await screen.findByLabelText("AI provider"), { target: { value: "p1" } });
-    const repositories = screen.getByLabelText("Repositories") as HTMLInputElement;
-    expect(repositories.checked).toBe(false);
+    const repositories = screen.getByRole("radiogroup", { name: "Repositories" });
+    expect((within(repositories).getByLabelText("Off") as HTMLInputElement).checked).toBe(true);
 
-    fireEvent.click(repositories);
-    expect(repositories.checked).toBe(true);
-
-    // Without ILD features the option is unticked and disabled, and stays off when they return.
-    fireEvent.click(screen.getByLabelText("ILD features"));
-    expect(repositories.checked).toBe(false);
-    expect(repositories.disabled).toBe(true);
-    fireEvent.click(screen.getByLabelText("ILD features"));
-    expect(repositories.disabled).toBe(false);
-    expect(repositories.checked).toBe(false);
-
-    fireEvent.click(repositories);
+    fireEvent.click(within(repositories).getByLabelText("Allow"));
+    expect(screen.getByText("Clones any repository into the chat's folder.")).toBeTruthy();
     fireEvent.click(screen.getByText("Start chat"));
 
     await waitFor(() => expect(chatService.start).toHaveBeenCalled());
-    const [, sent] = chatService.start.mock.calls[0] as [string, string[]];
-    expect([...sent].sort()).toEqual(["ild", "repositories"]);
+    expect(chatService.start.mock.calls[0]![1]).toBe(true);
   });
 
   test("starting a chat locks in the session and reveals the input box", async () => {
@@ -224,7 +215,7 @@ describe("ChatBubble", () => {
 
     const input = await screen.findByLabelText("Chat message");
     expect(input).toBeTruthy();
-    expect(chatService.start).toHaveBeenCalledWith("p1", ["ild"], CHAT_PERMISSIONS, [], false);
+    expect(chatService.start).toHaveBeenCalledWith("p1", false, CHAT_PERMISSIONS, [], false);
 
     // A chat that has never run a turn is idle: nothing to stop, nothing working.
     expect(screen.queryByLabelText("Stop")).toBeNull();

@@ -1006,7 +1006,7 @@ export interface ChatSettingsChange {
   permissions?: Partial<ActorPermissions>;
   /** Chat-only (ADR-0052); not a permission, so a grant cannot be sent it. */
   overrideWorkItemPermissions?: boolean;
-  tools?: string[];
+  repositories?: boolean;
   addWorkItemIds?: string[];
   removeWorkItemIds?: string[];
 }
@@ -1024,14 +1024,14 @@ export const chatService = {
 
   start: async (
     aiProviderId: string,
-    tools: string[],
+    repositories: boolean,
     permissions?: ActorPermissions,
     selectedWorkItemIds?: string[],
     overrideWorkItemPermissions?: boolean,
   ): Promise<ChatSession> => {
     return api.post<ChatSession>("/chat", {
       aiProviderId,
-      tools,
+      repositories,
       permissions,
       selectedWorkItemIds,
       overrideWorkItemPermissions,
@@ -1039,10 +1039,10 @@ export const chatService = {
   },
 
   /**
-   * Change the chat's tool groups, permissions, scope or selected list;
+   * Change the chat's repositories permission, permissions, scope or selected list;
    * an omitted part is left alone.
    * Only the operator can: the route is not open to an agent. A permission or list change holds at once,
-   * a tool change from the next turn.
+   * a repositories change from the next turn.
    */
   updateSettings: async (id: string, change: ChatSettingsChange): Promise<void> => {
     await api.put<void>(`/chat/${id}/settings`, change);

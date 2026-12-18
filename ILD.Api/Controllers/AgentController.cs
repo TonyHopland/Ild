@@ -819,7 +819,7 @@ public class AgentController : ControllerBase, IAsyncActionFilter
     /// <summary>
     /// Clone a repository into the calling chat's <c>repos/</c> folder,
     /// or update the clone made there before, if the chat was started with the
-    /// Repositories option or its schedule allows it. The git
+    /// Repositories permission or its schedule allows it. The git
     /// work outlives a cancelled request, so a caller that timed out calls again
     /// and finds it done.
     /// </summary>
