@@ -215,7 +215,7 @@ degradation is never silent.
   proxy reads for a redirected flow is refused. Bytes that are not TLS pass unchanged, and a declared forward is exempt
   (ADR-0020). What it does not cover: the HTTP `Host` header inside the encrypted stream can still differ from the TLS name, and
   closing that needs TLS interception, which ADR-0031 rejected; a plain HTTP request sent inside a `CONNECT` tunnel with a
-  different `Host` header is a known gap; a TLS 1.3 ClientHello split over several records shows no name and is refused.
+  different `Host` header is a known gap; a ClientHello split over several TLS records is judged by its first record alone, so one whose server name lies past the first record shows no name and is refused.
 - **Loopback is open, not just the proxy port.** The MCP server the agent CLI
   spawns must reach ILD's API, and previews are served on loopback; both are the
   agent's own. The agent uid has no DNS at all, loopback resolvers
