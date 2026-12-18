@@ -545,7 +545,14 @@ export default function ChatWorkspace({
   const [starting, setStarting] = useState(false);
   const startingRef = useRef(false);
   // A first message that could not be sent, put back into the new chat's empty box.
-  const [restoredDraft, setRestoredDraft] = useState<string | null>(initialFailure?.draft ?? null);
+  const [restoredDraft, setRestoredDraft] = useState<{
+    chatSessionId: string;
+    draft: string;
+  } | null>(
+    initialFailure && initialChat
+      ? { chatSessionId: initialChat, draft: initialFailure.draft }
+      : null,
+  );
   const [startRepositories, setStartRepositories] = useState(false);
   const [startPermissions, setStartPermissions] = useState<ActorPermissions>(CHAT_PERMISSIONS);
   const [startItems, setStartItems] = useState<ChatListedItem[]>([]);
@@ -948,7 +955,14 @@ export default function ChatWorkspace({
       // view. Starting a chat sends no inbox hint, and a chat with nothing in it yet
       // has nothing to mark read, so nothing else would put it in the list.
       void refreshHistory().catch((err) => console.error(err));
-      if (visitRef.current !== visit) return true;
+      if (visitRef.current !== visit) {
+        // The user has gone to another chat while this one was starting. The chat stands
+        // in the list and the message still goes to it; nothing is installed or routed.
+        await chatService
+          .sendMessage(created.id, content, ...messageContext())
+          .catch((err) => console.error(err));
+        return true;
+      }
       setStartPermissions(CHAT_PERMISSIONS);
       setStartItems([]);
       setStartOverride(false);
@@ -978,7 +992,8 @@ export default function ChatWorkspace({
       releaseRequestClaims();
       setActiveChatId(created.id);
       onActiveChatChangeRef.current?.(created.id);
-      if (!(await send(content, created))) setRestoredDraft(content);
+      if (!(await send(content, created)))
+        setRestoredDraft({ chatSessionId: created.id, draft: content });
       return true;
     } catch (e) {
       if (visitRef.current === visit) {
@@ -1128,7 +1143,8 @@ export default function ChatWorkspace({
   const resumeChat = async (id: string, initial = false) => {
     const visit = initial ? ++visitRef.current : beginVisit();
     openingRef.current = { chatSessionId: id, visit };
-    setError(null);
+    // The open this view was mounted on keeps the error it was handed: a first message that could not be sent.
+    if (!initial) setError(null);
     const writesEnded = endedChatSettingsWrites(id);
     try {
       const resumed = await chatService.getById(id);
@@ -1375,7 +1391,7 @@ export default function ChatWorkspace({
       scrollRef={scrollRef}
       onSend={(content) => void send(content)}
       onStop={() => void stop()}
-      restoredDraft={restoredDraft}
+      restoredDraft={restoredDraft?.chatSessionId === session.id ? restoredDraft.draft : null}
     />
   ) : (
     !covered &&

@@ -219,6 +219,71 @@ describe("ChatBubble", () => {
     expect(chatService.start).toHaveBeenCalledTimes(1);
   });
 
+  test("a first message that cannot be sent opens the new chat with the error and the message in its box", async () => {
+    chatService.listHistory.mockResolvedValue([]);
+    aiProviderService.getAll.mockResolvedValue([provider]);
+    chatService.start.mockResolvedValue(chatSession({ id: "new1", name: null }));
+    chatService.getById.mockResolvedValue(chatSession({ id: "new1", name: null }));
+    chatService.sendMessage.mockRejectedValue(new Error("Runner unavailable."));
+
+    await renderChatBubble();
+    fireEvent.click(await screen.findByLabelText("Open chat"));
+    await screen.findByLabelText("AI provider");
+    sendFirstMessage("Do not lose me");
+
+    expect(await screen.findByText("Runner unavailable.")).toBeTruthy();
+    await waitFor(() =>
+      expect((screen.getByLabelText("Chat message") as HTMLTextAreaElement).value).toBe(
+        "Do not lose me",
+      ),
+    );
+  });
+
+  test("a message that could not be sent is not put in the box of another chat", async () => {
+    chatService.listHistory.mockResolvedValue([chatSummary("s2", "Other chat")]);
+    aiProviderService.getAll.mockResolvedValue([provider]);
+    chatService.start.mockResolvedValue(chatSession({ id: "new1", name: null }));
+    chatService.getById.mockImplementation(async (id: string) =>
+      chatSession({ id, name: id === "s2" ? "Other chat" : null }),
+    );
+    chatService.sendMessage.mockRejectedValue(new Error("Runner unavailable."));
+
+    await renderChatBubble();
+    fireEvent.click(await screen.findByLabelText("Open chat"));
+    await startNewChat();
+    await screen.findByLabelText("AI provider");
+    sendFirstMessage("Do not lose me");
+    await screen.findByText("Runner unavailable.");
+
+    await openChatFromList("Other chat");
+    await waitFor(() =>
+      expect((screen.getByLabelText("Chat message") as HTMLTextAreaElement).value).toBe(""),
+    );
+  });
+
+  test("leaving the new chat while it starts still sends the message to it", async () => {
+    chatService.listHistory.mockResolvedValue([chatSummary("s2", "Other chat")]);
+    aiProviderService.getAll.mockResolvedValue([provider]);
+    let created: (session: ReturnType<typeof chatSession>) => void = () => {};
+    chatService.start.mockReturnValue(new Promise((resolve) => (created = resolve)));
+    chatService.getById.mockResolvedValue(chatSession({ id: "s2", name: "Other chat" }));
+    chatService.sendMessage.mockResolvedValue("t1");
+
+    await renderChatBubble();
+    fireEvent.click(await screen.findByLabelText("Open chat"));
+    await startNewChat();
+    await screen.findByLabelText("AI provider");
+    sendFirstMessage("Still sent");
+    await waitFor(() => expect(chatService.start).toHaveBeenCalled());
+
+    await openChatFromList("Other chat");
+    created(chatSession({ id: "new1", name: null }));
+
+    await waitFor(() =>
+      expect(chatService.sendMessage).toHaveBeenCalledWith("new1", "Still sent", null, null),
+    );
+  });
+
   test("a failed start keeps the draft and shows the error", async () => {
     chatService.listHistory.mockResolvedValue([]);
     aiProviderService.getAll.mockResolvedValue([provider]);
