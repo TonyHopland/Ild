@@ -889,6 +889,34 @@ describe("The open chat and what is shown", () => {
     );
   });
 
+  test("the failure of a first message is shown once: coming back to the chat shows no error and an empty box", async () => {
+    sessions.s9 = session("s9", "Fresh", []);
+    chatService.start.mockImplementation(() => {
+      server = [summary("s9", "Fresh", "2026-01-04T00:00:00Z")];
+      return Promise.resolve(structuredClone(sessions.s9));
+    });
+    chatService.sendMessage.mockRejectedValueOnce({ message: "Runner unavailable." });
+    renderShell("/chat");
+
+    await screen.findByRole("group", { name: "New chat" });
+    await waitFor(() =>
+      expect((screen.getByLabelText("AI provider") as HTMLSelectElement).value).toBe("p1"),
+    );
+    sendFirstMessage("Do not lose me");
+    expect(await screen.findByText("Runner unavailable.")).toBeTruthy();
+    await settle(3);
+
+    fireEvent.click(screen.getByRole("button", { name: "History back" }));
+    await waitFor(() => expect(currentPath()).toBe("/chat"));
+    fireEvent.click(screen.getByRole("button", { name: "History forward" }));
+    await waitFor(() => expect(currentPath()).toBe("/chat/s9"));
+
+    await screen.findByLabelText("Chat message");
+    await settle(3);
+    expect(screen.queryByText("Runner unavailable.")).toBeNull();
+    expect((screen.getByLabelText("Chat message") as HTMLTextAreaElement).value).toBe("");
+  });
+
   test("a chat the page cannot open is not left as the bubble's chat", async () => {
     seedTwoChats();
     renderShell("/chat/s1");

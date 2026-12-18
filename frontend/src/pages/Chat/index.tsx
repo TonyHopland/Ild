@@ -40,6 +40,15 @@ export default function Chat({ view = "chat" }: { view?: "chat" | "schedules" })
     failure?: StartFailure;
   } | null;
   const startForm = visit?.startForm === true;
+
+  // The failure is read once, by the view it opens: dropped from the visit so a reload or
+  // a return to this chat does not show it again.
+  const failureShown = visit?.failure !== undefined;
+  useEffect(() => {
+    if (!failureShown) return;
+    const { failure: _failure, ...rest } = visit ?? {};
+    void navigate(`${location.pathname}${location.search}`, { replace: true, state: rest });
+  }, [failureShown, location.key]);
   // A phone shows the chat list or the open chat, one at a time. The list shows
   // for a visit to the tab itself, and when asked for with Chats; picking a chat
   // from it, or starting one, shows that chat.

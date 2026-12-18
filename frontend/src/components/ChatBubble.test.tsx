@@ -2,7 +2,13 @@ import { afterEach, describe, expect, test, vi } from "vite-plus/test";
 import { screen, fireEvent, waitFor, within, act } from "@testing-library/react";
 import { setPreference, getPreference, PreferenceKeys } from "../utils/userPreferences";
 import type { AiProvider } from "../types";
-import { openChatFromList, openChatList, sendFirstMessage, signalRHub } from "../test-support";
+import {
+  openChatFromList,
+  openChatList,
+  sendFirstMessage,
+  settle,
+  signalRHub,
+} from "../test-support";
 import {
   chatMessage as msg,
   chatSession,
@@ -281,6 +287,38 @@ describe("ChatBubble", () => {
 
     await waitFor(() =>
       expect(chatService.sendMessage).toHaveBeenCalledWith("new1", "Still sent", null, null),
+    );
+  });
+
+  test("leaving the new chat while it starts puts the message back in its box when it cannot be sent", async () => {
+    chatService.listHistory.mockResolvedValue([chatSummary("s2", "Other chat")]);
+    aiProviderService.getAll.mockResolvedValue([provider]);
+    let created: (session: ReturnType<typeof chatSession>) => void = () => {};
+    chatService.start.mockReturnValue(new Promise((resolve) => (created = resolve)));
+    chatService.getById.mockImplementation(async (id: string) =>
+      chatSession({ id, name: id === "s2" ? "Other chat" : null }),
+    );
+    chatService.sendMessage.mockRejectedValue(new Error("Runner unavailable."));
+
+    await renderChatBubble();
+    fireEvent.click(await screen.findByLabelText("Open chat"));
+    await startNewChat();
+    await screen.findByLabelText("AI provider");
+    sendFirstMessage("Not lost");
+    await waitFor(() => expect(chatService.start).toHaveBeenCalled());
+
+    await openChatFromList("Other chat");
+    chatService.listHistory.mockResolvedValue([
+      chatSummary("s2", "Other chat"),
+      chatSummary("new1", "Brand new"),
+    ]);
+    created(chatSession({ id: "new1", name: null }));
+    await waitFor(() => expect(chatService.sendMessage).toHaveBeenCalled());
+    await settle(3);
+
+    await openChatFromList("Brand new");
+    await waitFor(() =>
+      expect((screen.getByLabelText("Chat message") as HTMLTextAreaElement).value).toBe("Not lost"),
     );
   });
 

@@ -958,9 +958,12 @@ export default function ChatWorkspace({
       if (visitRef.current !== visit) {
         // The user has gone to another chat while this one was starting. The chat stands
         // in the list and the message still goes to it; nothing is installed or routed.
-        await chatService
-          .sendMessage(created.id, content, ...messageContext())
-          .catch((err) => console.error(err));
+        try {
+          await chatService.sendMessage(created.id, content, ...messageContext());
+        } catch (e) {
+          console.error(e);
+          setRestoredDraft({ chatSessionId: created.id, draft: content });
+        }
         return true;
       }
       setStartPermissions(CHAT_PERMISSIONS);
