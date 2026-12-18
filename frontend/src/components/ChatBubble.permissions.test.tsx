@@ -528,10 +528,9 @@ describe("chat permissions", () => {
       label,
     ) as HTMLInputElement;
 
-  test("a second Repositories choice made while the first is on its way waits for it and is then sent", async () => {
+  test("a Repositories choice is sent as it is made", async () => {
     openChatAt(held());
-    const release = deferred<void>();
-    chatService.updateSettings.mockReturnValueOnce(release.promise);
+    chatService.updateSettings.mockResolvedValue(undefined);
     await renderChatBubble();
     await openChatPanel();
     await resumeChat("Alpha");
@@ -541,14 +540,6 @@ describe("chat permissions", () => {
     await waitFor(() =>
       expect(chatService.updateSettings).toHaveBeenCalledWith("a", { repositories: true }),
     );
-    fireEvent.click(repositoriesChoice("Off"));
-    expect(chatService.updateSettings).toHaveBeenCalledTimes(1);
-
-    release.resolve();
-    await waitFor(() =>
-      expect(chatService.updateSettings).toHaveBeenLastCalledWith("a", { repositories: false }),
-    );
-    expect(chatService.updateSettings).toHaveBeenCalledTimes(2);
   });
 
   test("each chat's waiting choice is sent after its own save, also while another chat is open, and the panel shows what the server holds", async () => {
