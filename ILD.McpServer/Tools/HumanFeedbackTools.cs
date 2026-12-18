@@ -23,7 +23,7 @@ public sealed class HumanFeedbackTools
 
     [McpServerTool(Name = "human_feedback_input")]
     [ToolPermission(ToolPermissions.Manage)]
-    [Description("Answer a work item parked in Human Feedback by approving: the run continues along its success edge with your optional text as the node's input. Needs the manage runs permission: allowed, it acts on a work item inside your scope; set to ask, or on a work item outside your scope, it makes a request the operator decides and answers that it did; off, it is refused; a run's answer is always a request a person decides. The run is named by runId (get_workitem shows the current run). Refused when that run is not the item's current run or is not waiting for an answer, or when it stopped at the AI step limit (Max AI Steps Reached), which only the operator can continue.")]
+    [Description("Answer a work item parked in Human Feedback by approving: the run continues along its success edge with your optional text as the node's input. On the ask to open a pull request, approving opens it, so it also needs the item's Open PR permission to allow or your chat's override of work item permissions; otherwise it answers 202 with the pending openPr request a person decides. Needs the manage runs permission: allowed, it acts on a work item inside your scope; set to ask, or on a work item outside your scope, it makes a request the operator decides and answers that it did; off, it is refused; a run's answer is always a request a person decides. The run is named by runId (get_workitem shows the current run). Refused when that run is not the item's current run or is not waiting for an answer, or when it stopped at the AI step limit (Max AI Steps Reached), which only the operator can continue.")]
     public Task<string> HumanFeedbackInput(
         [Description("The work item waiting for an answer.")] string workItemId,
         [Description("The run the item is parked on.")] string runId,
@@ -43,7 +43,7 @@ public sealed class HumanFeedbackTools
 
     [McpServerTool(Name = "human_feedback_reject")]
     [ToolPermission(ToolPermissions.Manage)]
-    [Description("Answer a work item parked in Human Feedback by rejecting: the run continues along its failure edge with your optional reason. Needs the manage runs permission: allowed, it acts on a work item inside your scope; set to ask, or on a work item outside your scope, it makes a request the operator decides and answers that it did; off, it is refused; a run's answer is always a request a person decides. The run is named by runId. Refused like human_feedback_input (including at the AI step limit).")]
+    [Description("Answer a work item parked in Human Feedback by rejecting: the run continues along its failure edge with your optional reason. On the ask to open a pull request this rejects that request and the run continues along OnFailure with your reason, needing only the manage runs permission. Needs the manage runs permission: allowed, it acts on a work item inside your scope; set to ask, or on a work item outside your scope, it makes a request the operator decides and answers that it did; off, it is refused; a run's answer is always a request a person decides. The run is named by runId. Refused like human_feedback_input (including at the AI step limit).")]
     public Task<string> HumanFeedbackReject(
         [Description("The work item waiting for an answer.")] string workItemId,
         [Description("The run the item is parked on.")] string runId,

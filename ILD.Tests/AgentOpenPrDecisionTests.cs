@@ -215,7 +215,7 @@ public sealed class AgentOpenPrDecisionTests : IDisposable
     }
 
     [Fact]
-    public async Task A_decision_after_the_run_left_the_ask_is_a_conflict_as_for_a_person()
+    public async Task A_send_back_after_the_run_left_the_ask_is_kept_and_nothing_is_delivered()
     {
         await ParkAsync();
         _manager.Setup(m => m.SubmitHumanFeedbackAnswerAsync(Item, _run, _visit, "OnFailure", It.IsAny<string>(), It.IsAny<WorkItemActor?>(), true))
@@ -225,6 +225,19 @@ public sealed class AgentOpenPrDecisionTests : IDisposable
 
         // The run left the ask, so the no is kept and nothing else is sent.
         Assert.Equal(200, StatusOf(result));
+    }
+
+    [Fact]
+    public async Task An_approval_by_a_chat_with_the_override_after_the_run_left_the_ask_is_a_conflict_and_the_request_goes_stale()
+    {
+        await ParkAsync();
+        _manager.Setup(m => m.SubmitHumanFeedbackAnswerAsync(Item, _run, _visit, "OnSuccess", It.IsAny<string>(), It.IsAny<WorkItemActor?>(), true))
+            .ThrowsAsync(new HumanFeedbackRefusedException("The question this answer is for is no longer open."));
+
+        var result = await ApproveAsync(await ChatAsync(ActorPermissionState.Allow, overrides: true));
+
+        Assert.Equal(409, StatusOf(result));
+        Assert.Equal(RequestStates.Stale, (await StoredAsync(_asked.Id)).State);
     }
 
     [Fact]

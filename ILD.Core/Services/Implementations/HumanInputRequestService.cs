@@ -42,7 +42,7 @@ public sealed class HumanInputRequestService : IHumanInputRequestService
 
     /// <summary>
     /// The work item's active run and its waiting visit, when the run is parked
-    /// for human input at a Human node or awaiting merge at a PR node, with the outputs that node offers.
+    /// for human input at a Human node, awaiting merge at a PR node, or awaiting approval to open the pull request at a PR node, with the outputs that node offers (the last offers only OnFailure: approving it is the pending openPr request).
     /// </summary>
     private async Task<(LoopRun Run, LoopRunNode Visit, IReadOnlyList<string> Offered)?> ParkedVisitAsync(string workItemId)
     {
@@ -52,7 +52,7 @@ public sealed class HumanInputRequestService : IHumanInputRequestService
         if (ParkedNode.WaitingVisitOf(run, await _runs.GetRunNodesAsync(run.Id)) is not { } visit)
             return null;
         var node = (await _runs.GetNodesForVersionAsync(run.LoopTemplateVersionId)).FirstOrDefault(n => n.Id == run.CurrentNodeId);
-        // The reason must belong to the node kind, so the two cannot be mixed.
+        // The reason must belong to the node kind, so the three cannot be mixed.
         var expected = run.HumanFeedbackReason == HumanFeedbackReasons.HumanInputNeeded ? NodeType.Human : NodeType.PR;
         if (node is null || node.NodeType != expected)
             return null;
