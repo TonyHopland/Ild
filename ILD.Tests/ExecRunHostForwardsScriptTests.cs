@@ -186,7 +186,10 @@ public sealed class ExecRunHostForwardsScriptTests : IDisposable
         Assert.False(Alive(old));
         Assert.False(Alive(deleted));
         Assert.True(Alive(Pid(15432)));
-        Assert.Contains("TCP-LISTEN:15432,bind=127.0.0.1,reuseaddr,fork PROXY:ild:db.internal:5432,proxyport=3128", Started());
+        // The log already holds the first run's two lines, so Run's wait does not cover the new relay's line.
+        const string changed = "TCP-LISTEN:15432,bind=127.0.0.1,reuseaddr,fork PROXY:ild:db.internal:5432,proxyport=3128";
+        for (var i = 0; i < 100 && !Started().Contains(changed); i++) Thread.Sleep(50);
+        Assert.Contains(changed, Started());
     }
 
     [Fact]
