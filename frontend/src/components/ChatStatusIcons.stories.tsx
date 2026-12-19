@@ -43,7 +43,7 @@ export const Asks: Story = {
 
 export const EditSelected: Story = {
   args: {
-    permissions: { ...CHAT_PERMISSIONS, scope: "selected" as const, manageRuns: "allow" as const },
+    permissions: { ...CHAT_PERMISSIONS, scope: "selected" as const },
   },
   play: async ({ canvasElement }) => {
     await expect(reachOf(canvasElement)).toEqual(["edit-selected"]);
@@ -165,7 +165,10 @@ export const SidebarRowsLineUp: Story = {
         history={[
           row({ followedCount: 0 }, "c1", "New chat defaults"),
           row(
-            { followedCount: 2, permissions: { ...CHAT_PERMISSIONS, scope: "all" } },
+            {
+              followedCount: 2,
+              permissions: { ...CHAT_PERMISSIONS, scope: "all", manageRuns: "allow" },
+            },
             "c2",
             "Edits any item",
           ),
