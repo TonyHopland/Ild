@@ -379,6 +379,8 @@ export interface ChatWorkspaceView {
   permissions: ActorPermissions | null;
   /** How many work items the open chat follows; 0 when none is open. */
   followedCount: number;
+  /** Whether the open chat overrides work item permissions, for the colour of its ILD flame; false when none is open. */
+  overrideWorkItemPermissions: boolean;
   error: string | null;
   /** The chat list, or nothing while the frame has it closed. */
   sidebar: React.ReactNode;
@@ -1297,6 +1299,12 @@ export default function ChatWorkspace({
       CHAT_PERMISSIONS)
     : null;
 
+  const overrideWorkItemPermissions = session
+    ? (session.overrideWorkItemPermissions ??
+      history.find((c) => c.id === session.id)?.overrideWorkItemPermissions ??
+      false)
+    : false;
+
   const followedCount = session
     ? (session.followedItems?.length ??
       history.find((c) => c.id === session.id)?.followedCount ??
@@ -1425,5 +1433,13 @@ export default function ChatWorkspace({
     )
   );
 
-  return children({ title, permissions, followedCount, error, sidebar, content });
+  return children({
+    title,
+    permissions,
+    followedCount,
+    overrideWorkItemPermissions,
+    error,
+    sidebar,
+    content,
+  });
 }

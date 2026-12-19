@@ -976,6 +976,21 @@ public sealed class ChatServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task ListForUserAsync_carries_each_chats_override_of_work_item_permissions()
+    {
+        var provider = await SeedProviderAsync();
+        var svc = NewService(new FakeAdapter(_ => Task.FromResult(NodeExecutionResult.Ok("ok"))));
+        var overriding = await svc.StartAsync(
+            "alice", provider.Id, false, ActorPermissions.ForNewChat(), null, true, TestContext.Current.CancellationToken);
+        var plain = await svc.StartAsync("alice", provider.Id, false, TestContext.Current.CancellationToken);
+
+        var history = await svc.ListForUserAsync("alice", TestContext.Current.CancellationToken);
+
+        Assert.True(history.Single(c => c.Id == overriding.Id).OverrideWorkItemPermissions);
+        Assert.False(history.Single(c => c.Id == plain.Id).OverrideWorkItemPermissions);
+    }
+
+    [Fact]
     public async Task ListForUserAsync_returns_only_the_users_chats_newest_activity_first()
     {
         var provider = await SeedProviderAsync();

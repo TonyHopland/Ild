@@ -120,7 +120,12 @@ function ChatSessionRow({
         <span className="chat-history-date" title={new Date(lastActivity).toLocaleString()}>
           {formatRelativeTime(lastActivity, now)}
         </span>
-        <ChatStatusIcons permissions={chat.permissions} followedCount={chat.followedCount ?? 0} />
+        <ChatStatusIcons
+          permissions={chat.permissions}
+          followedCount={chat.followedCount ?? 0}
+          overrideWorkItemPermissions={chat.overrideWorkItemPermissions ?? false}
+          slots
+        />
       </span>
     </>
   );

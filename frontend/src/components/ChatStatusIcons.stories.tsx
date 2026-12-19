@@ -22,20 +22,38 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-export const HighestAllow: Story = {
+const reachOf = (canvasElement: HTMLElement) =>
+  within(canvasElement)
+    .getAllByRole("img")
+    .map((i) => i.getAttribute("data-reach"));
+
+/** A new chat: creates work items and edits only its own. */
+export const Create: Story = {
   play: async ({ canvasElement }) => {
-    const icons = within(canvasElement).getAllByRole("img");
-    await expect(icons).toHaveLength(1);
-    await expect(icons[0]).toHaveAttribute("data-highest", "allow");
+    await expect(reachOf(canvasElement)).toEqual(["create"]);
   },
 };
 
-export const HighestAsk: Story = {
+export const Asks: Story = {
   args: { permissions: { ...ALL_OFF, manageRuns: "ask" } },
   play: async ({ canvasElement }) => {
-    const icons = within(canvasElement).getAllByRole("img");
-    await expect(icons).toHaveLength(1);
-    await expect(icons[0]).toHaveAttribute("data-highest", "ask");
+    await expect(reachOf(canvasElement)).toEqual(["asks"]);
+  },
+};
+
+export const EditSelected: Story = {
+  args: {
+    permissions: { ...CHAT_PERMISSIONS, scope: "selected" as const },
+  },
+  play: async ({ canvasElement }) => {
+    await expect(reachOf(canvasElement)).toEqual(["edit-selected"]);
+  },
+};
+
+export const EditAll: Story = {
+  args: { permissions: { ...CHAT_PERMISSIONS, scope: "all" as const } },
+  play: async ({ canvasElement }) => {
+    await expect(reachOf(canvasElement)).toEqual(["edit-all"]);
   },
 };
 
@@ -55,10 +73,32 @@ export const Following: Story = {
   },
 };
 
-export const PencilAndEye: Story = {
+/** Manage runs on Allow: the grey ILD flame, between the eye and the reach icon. */
+export const ManagesRuns: Story = {
+  args: { permissions: { ...CHAT_PERMISSIONS, manageRuns: "allow" as const }, followedCount: 2 },
+  play: async ({ canvasElement }) => {
+    const icons = within(canvasElement).getAllByRole("img");
+    await expect(icons.map((i) => i.getAttribute("data-runs"))).toEqual([null, "runs", null]);
+  },
+};
+
+/** Manage runs on Allow and the override on: the flame in the logo's own colours. */
+export const OverridesItemPermissions: Story = {
+  args: {
+    permissions: { ...CHAT_PERMISSIONS, manageRuns: "allow" as const },
+    followedCount: 0,
+    overrideWorkItemPermissions: true,
+  },
+  play: async ({ canvasElement }) => {
+    await expect(canvasElement.querySelector("[data-runs=override]")).not.toBeNull();
+  },
+};
+
+/** The eye comes first, so the permission icon stays at the end of the row. */
+export const EyeThenPermission: Story = {
   args: { followedCount: 3 },
   play: async ({ canvasElement }) => {
-    await expect(within(canvasElement).getAllByRole("img")).toHaveLength(2);
+    await expect(reachOf(canvasElement)).toEqual([null, "create"]);
   },
 };
 
@@ -95,7 +135,7 @@ export const SidebarRowNarrow: Story = {
   play: async ({ canvasElement }) => {
     const meta = canvasElement.querySelector<HTMLElement>(".chat-history-meta")!;
     const date = meta.querySelector<HTMLElement>(".chat-history-date")!;
-    const icons = [...meta.querySelectorAll<HTMLElement>(".chat-status-icon")];
+    const icons = [...meta.querySelectorAll<HTMLElement>(".chat-status-icon[role=img]")];
     await expect(icons).toHaveLength(2);
     for (const icon of icons) {
       // One line: the icon's middle is within the date's own line, not on a line below it.
@@ -110,5 +150,63 @@ export const SidebarRowNarrow: Story = {
     }
     const row = canvasElement.querySelector<HTMLElement>(".chat-history-open")!;
     await expect(row.scrollWidth).toBeLessThanOrEqual(row.clientWidth);
+  },
+};
+
+const row = (over: Partial<ChatSessionSummary>, id: string, name: string) =>
+  chat({ ...over, id, name });
+
+/** Several rows: the permission icons line up at the end whether or not a chat follows anything. */
+export const SidebarRowsLineUp: Story = {
+  render: () => (
+    <div style={{ width: 260 }}>
+      <ChatSidebar
+        place="bubble"
+        history={[
+          row({ followedCount: 0 }, "c1", "New chat defaults"),
+          row(
+            {
+              followedCount: 2,
+              permissions: { ...CHAT_PERMISSIONS, scope: "all", manageRuns: "allow" },
+            },
+            "c2",
+            "Edits any item",
+          ),
+          row(
+            {
+              followedCount: 1,
+              permissions: { ...CHAT_PERMISSIONS, scope: "selected", manageRuns: "allow" },
+              overrideWorkItemPermissions: true,
+            },
+            "c3",
+            "Edits its list",
+          ),
+          row(
+            { followedCount: 0, permissions: { ...ALL_OFF, manageRuns: "ask" } },
+            "c4",
+            "Only asks",
+          ),
+        ]}
+        currentChatId={null}
+        full
+        onOpen={fn()}
+        onNewChat={fn()}
+        onDelete={fn()}
+        onDeleteMany={fn()}
+        renameChat={fn()}
+        renamesInFlight={new Set()}
+        onFavorite={fn()}
+        favoritesInFlight={new Set()}
+      />
+    </div>
+  ),
+  play: async ({ canvasElement }) => {
+    for (const selector of ["[data-reach]", "[data-runs]", ".chat-status-icon--follow"]) {
+      const lefts = [...canvasElement.querySelectorAll<HTMLElement>(selector)].map(
+        (icon) => icon.getBoundingClientRect().left,
+      );
+      await expect(lefts.length).toBeGreaterThan(1);
+      for (const left of lefts) await expect(Math.abs(left - lefts[0])).toBeLessThan(0.5);
+    }
   },
 };

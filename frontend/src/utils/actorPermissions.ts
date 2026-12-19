@@ -1,13 +1,46 @@
 import type { ActorPermissions, ActorPermissionState, ActorScope } from "../types";
 
-const STATE_RANK: Record<ActorPermissionState, number> = { off: 0, ask: 1, allow: 2 };
+/**
+ * How far a chat reaches into work items it did not create, for its status icon:
+ * - `edit-all` / `edit-selected`: Edit is Allow and the scope reaches past its own items;
+ * - `create`: it creates work items, but edits others only by asking (the new-chat default);
+ * - `asks`: some permission is Ask, and nothing edits past its own items without asking;
+ * - `none`: nothing to show (every permission Off, or only Manage runs on Allow, which `chatRuns` shows).
+ */
+export type ChatReach = "none" | "asks" | "create" | "edit-selected" | "edit-all";
 
-/** The highest state across Create, Edit and Manage runs (off < ask < allow). */
-export function highestActorState(p: ActorPermissions): ActorPermissionState {
-  return [p.createWorkItems, p.editWorkItems, p.manageRuns].reduce((a, b) =>
-    STATE_RANK[b] > STATE_RANK[a] ? b : a,
-  );
+export function chatReach(p: ActorPermissions): ChatReach {
+  if (p.editWorkItems === "allow" && p.scope !== "own")
+    return p.scope === "all" ? "edit-all" : "edit-selected";
+  if (p.createWorkItems === "allow") return "create";
+  const states = [p.createWorkItems, p.editWorkItems, p.manageRuns];
+  if (states.includes("ask") || p.editWorkItems === "allow") return "asks";
+  return "none";
 }
+
+/** One line per reach, said first in the reach icon's label and tooltip. */
+export const CHAT_REACH_LINES: Record<Exclude<ChatReach, "none">, string> = {
+  asks: "Asks before it edits work items it did not create",
+  create: "Creates work items; edits others only by asking",
+  "edit-selected": "Edits the work items on its selected list",
+  "edit-all": "Edits any work item",
+};
+
+/**
+ * Whether a chat manages runs on its own, for the ILD flame: `runs` when Manage runs is Allow,
+ * `override` when the override of work item permissions (ADR-0052) is on as well, which only then has an effect.
+ */
+export type ChatRuns = "none" | "runs" | "override";
+
+export function chatRuns(p: ActorPermissions, overrideWorkItemPermissions: boolean): ChatRuns {
+  if (p.manageRuns !== "allow") return "none";
+  return overrideWorkItemPermissions ? "override" : "runs";
+}
+
+export const CHAT_RUNS_LINES: Record<Exclude<ChatRuns, "none">, string> = {
+  runs: "Manages runs as each work item's own permissions say",
+  override: "Manages runs; merges and comments even where a work item says Ask",
+};
 
 export type ActorPermissionKey = Exclude<keyof ActorPermissions, "scope">;
 
