@@ -94,6 +94,16 @@ export const OverridesItemPermissions: Story = {
   },
 };
 
+/** A chat a schedule started: the clock comes first, naming the schedule. */
+export const Scheduled: Story = {
+  args: { followedCount: 1, scheduleName: "Morning digest" },
+  play: async ({ canvasElement }) => {
+    const icons = within(canvasElement).getAllByRole("img");
+    await expect(icons[0]).toHaveAccessibleName("Started by the schedule Morning digest");
+    await expect(reachOf(canvasElement)).toEqual([null, null, "create"]);
+  },
+};
+
 /** The eye comes first, so the permission icon stays at the end of the row. */
 export const EyeThenPermission: Story = {
   args: { followedCount: 3 },
@@ -156,14 +166,19 @@ export const SidebarRowNarrow: Story = {
 const row = (over: Partial<ChatSessionSummary>, id: string, name: string) =>
   chat({ ...over, id, name });
 
-/** Several rows: the permission icons line up at the end whether or not a chat follows anything. */
-export const SidebarRowsLineUp: Story = {
+/** Several rows: each shows only the icons it has, with no gaps, always clock, eye, flame, then permission. */
+export const SidebarRowsInOrder: Story = {
   render: () => (
     <div style={{ width: 260 }}>
       <ChatSidebar
         place="bubble"
         history={[
           row({ followedCount: 0 }, "c1", "New chat defaults"),
+          row(
+            { followedCount: 1, scheduleId: "s1", scheduleName: "Morning digest" },
+            "c5",
+            "Started by a schedule",
+          ),
           row(
             {
               followedCount: 2,
@@ -182,7 +197,12 @@ export const SidebarRowsLineUp: Story = {
             "Edits its list",
           ),
           row(
-            { followedCount: 0, permissions: { ...ALL_OFF, manageRuns: "ask" } },
+            {
+              followedCount: 0,
+              permissions: { ...ALL_OFF, manageRuns: "ask" },
+              scheduleId: "s2",
+              scheduleName: "Weekly report",
+            },
             "c4",
             "Only asks",
           ),
@@ -201,12 +221,28 @@ export const SidebarRowsLineUp: Story = {
     </div>
   ),
   play: async ({ canvasElement }) => {
-    for (const selector of ["[data-reach]", "[data-runs]", ".chat-status-icon--follow"]) {
-      const lefts = [...canvasElement.querySelectorAll<HTMLElement>(selector)].map(
-        (icon) => icon.getBoundingClientRect().left,
-      );
-      await expect(lefts.length).toBeGreaterThan(1);
-      for (const left of lefts) await expect(Math.abs(left - lefts[0])).toBeLessThan(0.5);
+    const kind = (icon: Element) =>
+      icon.classList.contains("chat-status-icon--schedule")
+        ? 0
+        : icon.classList.contains("chat-status-icon--follow")
+          ? 1
+          : icon.hasAttribute("data-runs")
+            ? 2
+            : 3;
+    const rows = [...canvasElement.querySelectorAll<HTMLElement>(".chat-status-icons")];
+    await expect(rows.length).toBeGreaterThan(1);
+    for (const row of rows) {
+      const icons = [...row.children];
+      // No empty placeholders: every child is a real icon.
+      for (const icon of icons) await expect(icon.getAttribute("role")).toBe("img");
+      const kinds = icons.map(kind);
+      await expect(kinds).toEqual([...kinds].sort((a, b) => a - b));
+      // Neighbours sit next to each other, the row's gap apart and no more.
+      for (let n = 1; n < icons.length; n++) {
+        const gap =
+          icons[n].getBoundingClientRect().left - icons[n - 1].getBoundingClientRect().right;
+        await expect(gap).toBeLessThan(6);
+      }
     }
   },
 };

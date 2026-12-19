@@ -627,13 +627,6 @@
   font-size: 0.78rem;
 }
 
-/* Only the Chat tab's list draws it: the bubble's has no room. */
-.chat-scheduled {
-  flex-shrink: 0;
-  display: inline-flex;
-  color: #a5b4fc;
-}
-
 /* The chat stays on top of a dialog, since it can be asked about the work item
    open in it. In its default corner the icon would sit on the dialog's footer,
    so the footer keeps that corner clear. */
@@ -736,7 +729,8 @@ textarea.chat-input {
   flex-shrink: 0;
 }
 
-.chat-status-icon--follow {
+.chat-status-icon--follow,
+.chat-status-icon--schedule {
   color: #a5b4fc;
 }
 
@@ -747,12 +741,6 @@ textarea.chat-input {
 
 .chat-status-icon[data-reach="edit-all"] {
   color: #d97e6c;
-}
-
-/* In the list every kind keeps its place, so the eyes, flames and reach icons each line up from row to row. */
-.chat-status-icons--slots .chat-status-icon {
-  width: 14px;
-  justify-content: center;
 }
 
 /* The ILD logo: grey when the chat manages runs, in its own colours when it also overrides work item permissions. */

@@ -406,7 +406,6 @@ export default function ChatWorkspace({
   onChatShown,
   onOpenChat,
   sidebarExtras,
-  scheduleMarks = false,
   revealGlobalProposalId = null,
   children,
 }: {
@@ -442,8 +441,6 @@ export default function ChatWorkspace({
   onOpenChat?: (chatSessionId: string) => void;
   /** Entries the frame adds to the chat list. */
   sidebarExtras?: React.ReactNode;
-  /** Whether the chat list marks the chats a schedule started. */
-  scheduleMarks?: boolean;
   /** The global variable suggestion a link points at, scrolled to once its card shows. */
   revealGlobalProposalId?: string | null;
   children: (view: ChatWorkspaceView) => React.ReactNode;
@@ -1333,7 +1330,6 @@ export default function ChatWorkspace({
       onFavorite={(id, favorite) => void inbox.setFavorite(id, favorite)}
       favoritesInFlight={inbox.favoritesInFlight}
       extras={sidebarExtras}
-      scheduleMarks={scheduleMarks}
     />
   );
 

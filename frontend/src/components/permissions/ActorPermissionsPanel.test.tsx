@@ -450,13 +450,26 @@ describe("ChatStatusIcons", () => {
     expect(screen.getAllByRole("img").map((i) => i.getAttribute("data-runs"))).toEqual(["runs"]);
   });
 
-  test("in the list every kind keeps its place", () => {
+  test("an icon a chat does not have leaves no gap", () => {
     const { container } = render(
-      <ChatStatusIcons permissions={CHAT_PERMISSIONS} followedCount={0} slots />,
+      <ChatStatusIcons permissions={CHAT_PERMISSIONS} followedCount={0} />,
     );
     const kids = [...container.querySelector(".chat-status-icons")!.children];
-    expect(kids).toHaveLength(3);
-    expect(kids.map((k) => k.getAttribute("aria-hidden"))).toEqual(["true", "true", null]);
+    expect(kids).toHaveLength(1);
+    expect(kids[0].getAttribute("data-reach")).toBe("create");
+  });
+
+  test("a schedule's chat shows the clock naming it first, even with nothing else to show", () => {
+    const { rerender } = render(
+      <ChatStatusIcons permissions={CHAT_PERMISSIONS} followedCount={1} scheduleName="Nightly" />,
+    );
+    const icons = screen.getAllByRole("img");
+    expect(icons[0].getAttribute("aria-label")).toBe("Started by the schedule Nightly");
+    expect(icons).toHaveLength(3);
+    rerender(<ChatStatusIcons permissions={ALL_OFF} followedCount={0} scheduleName="Nightly" />);
+    expect(screen.getAllByRole("img").map((i) => i.getAttribute("aria-label"))).toEqual([
+      "Started by the schedule Nightly",
+    ]);
   });
 
   test("all Off and no follows shows nothing", () => {
