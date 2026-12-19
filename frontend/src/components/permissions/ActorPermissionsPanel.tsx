@@ -16,6 +16,7 @@ import {
   OVERRIDE_MEANS,
   OVERRIDE_MEANS_NEEDS_ALLOW,
   OVERRIDE_OPTIONS,
+  REPOSITORIES_MEANS,
   type ActorPermissionKey,
 } from "../../utils/actorPermissions";
 import "../workitem-v2/PermissionsPanel.css";
@@ -44,6 +45,9 @@ interface ActorPermissionsPanelProps {
    */
   overrideItemPermissions?: boolean;
   onOverrideChange?: (value: boolean) => void;
+  /** A chat's Repositories permission: shown, off unless on, only where an `onRepositoriesChange` is given, so a grant or a schedule never has it. */
+  repositories?: boolean;
+  onRepositoriesChange?: (value: boolean) => void;
 }
 
 /**
@@ -61,6 +65,8 @@ export default function ActorPermissionsPanel({
   selectedNote,
   overrideItemPermissions = false,
   onOverrideChange,
+  repositories = false,
+  onRepositoriesChange,
 }: ActorPermissionsPanelProps) {
   const id = useId();
   const scopeLabelId = `${id}-scope-label`;
@@ -162,6 +168,17 @@ export default function ActorPermissionsPanel({
       onSelect: (option) => !busy && onOverrideChange?.(option === "allow"),
     });
 
+  const repositoriesRow = () =>
+    choiceRow({
+      rowKey: "repositories",
+      label: "Repositories",
+      means: repositories ? REPOSITORIES_MEANS.on : REPOSITORIES_MEANS.off,
+      selected: repositories ? "allow" : "off",
+      options: OVERRIDE_OPTIONS,
+      danger: "allow",
+      onSelect: (option) => !busy && onRepositoriesChange?.(option === "allow"),
+    });
+
   return (
     <div className="permissions-panel">
       <ul className="permissions-list">
@@ -169,6 +186,7 @@ export default function ActorPermissionsPanel({
           permissionRow(permission),
           ...(permission.key === "manageRuns" && onOverrideChange ? [overrideRow()] : []),
         ])}
+        {onRepositoriesChange && repositoriesRow()}
         <li className="permissions-row">
           <div className="permissions-row-head">
             <span id={scopeLabelId} className="permissions-label">

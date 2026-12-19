@@ -120,7 +120,9 @@ public sealed class ChatService : IChatService
                 IsBusy: false,
                 Permissions: c.Permissions,
                 NeedsYou: _db.Requests.Any(r =>
-                    r.RequesterKind == RequesterKinds.Chat && r.RequesterId == c.Id && r.State == RequestStates.Pending)))
+                    r.RequesterKind == RequesterKinds.Chat && r.RequesterId == c.Id && r.State == RequestStates.Pending),
+                FollowedCount: _db.ChatFollowedWorkItems.Count(f => f.ChatSessionId == c.Id),
+                OverrideWorkItemPermissions: c.OverrideWorkItemPermissions))
             .ToListAsync(ct);
     }
 
@@ -195,11 +197,19 @@ public sealed class ChatService : IChatService
             .FirstOrDefaultAsync(ct);
         if (session is null) return false;
 
+        // Only the repositories key is touched; the other stored tools stay as they are. Repository access works through
+        // the ild tool's MCP server, so it can be turned on only for a chat that has it.
         string? newTools = null;
-        if (update.Tools is not null)
+        var stored = AiToolCatalog.ParseAllowlist(session.ToolAllowlistCsv);
+        var hasRepositories = stored.Contains(AiToolCatalog.Repositories, StringComparer.OrdinalIgnoreCase);
+        if (update.Repositories is { } wantRepositories && wantRepositories != hasRepositories)
         {
-            var normalized = string.Join(',', NormalizeTools(session.ProviderType, update.Tools));
-            if (!SameKeys(normalized, session.ToolAllowlistCsv)) newTools = normalized;
+            if (!wantRepositories)
+                newTools = string.Join(',', stored.Where(k => !string.Equals(k, AiToolCatalog.Repositories, StringComparison.OrdinalIgnoreCase)));
+            else if (!stored.Contains(AiToolCatalog.Ild, StringComparer.OrdinalIgnoreCase))
+                throw new InvalidOperationException("Repositories needs the chat's ild tool.");
+            else
+                newTools = string.Join(',', stored.Append(AiToolCatalog.Repositories));
         }
 
         var newPermissions = update.Permissions?.AppliedTo(session.Permissions) is { } applied && !applied.SameAs(session.Permissions) ? applied : null;
@@ -231,7 +241,7 @@ public sealed class ChatService : IChatService
         {
             await _db.ChatSessions.Where(c => c.Id == sessionId)
                 .ExecuteUpdateAsync(s => s.SetProperty(c => c.ToolAllowlistCsv, newTools), ct);
-            changes.Add(Change("Tools", ListName(AiToolCatalog.ParseAllowlist(session.ToolAllowlistCsv)), ListName(AiToolCatalog.ParseAllowlist(newTools))));
+            changes.Add(Change("Repositories", hasRepositories ? "Allow" : "Off", hasRepositories ? "Off" : "Allow"));
         }
 
         if (add.Count > 0 || remove.Count > 0)
@@ -264,21 +274,6 @@ public sealed class ChatService : IChatService
 
     private static string ListName(IEnumerable<string> items)
         => items.ToList() is { Count: > 0 } list ? string.Join(", ", list) : "none";
-
-    private static bool SameKeys(string a, string b)
-        => AiToolCatalog.ParseAllowlist(a).ToHashSet(StringComparer.OrdinalIgnoreCase)
-            .SetEquals(AiToolCatalog.ParseAllowlist(b));
-
-    /// <summary>The tool keys the provider type supports out of <paramref name="tools"/>; null means its defaults.</summary>
-    private List<string> NormalizeTools(string providerType, IReadOnlyList<string>? tools)
-    {
-        var normalized = AiToolCatalog.NormalizeSelectedToolKeys(_registry.GetTraits(providerType), tools).ToList();
-        // Repository access works through the ild tool's MCP server, so it is kept only with it.
-        if (tools?.Contains(AiToolCatalog.Repositories, StringComparer.OrdinalIgnoreCase) == true
-            && normalized.Contains(AiToolCatalog.Ild, StringComparer.OrdinalIgnoreCase))
-            normalized.Add(AiToolCatalog.Repositories);
-        return normalized;
-    }
 
     private Task<IReadOnlyList<ChatItemView>> ItemViewsAsync(IReadOnlyList<string> workItemIds)
         => ChatItemViews.ForAsync(_workItems, workItemIds, _log);
@@ -319,11 +314,11 @@ public sealed class ChatService : IChatService
     public Task<string?> GetOwnerAsync(Guid sessionId, CancellationToken ct = default)
         => _db.ChatSessions.AsNoTracking().Where(c => c.Id == sessionId).Select(c => (string?)c.UserId).FirstOrDefaultAsync(ct);
 
-    public Task<ChatSessionView> StartAsync(string userId, Guid aiProviderId, IReadOnlyList<string>? tools, CancellationToken ct = default)
-        => StartAsync(userId, aiProviderId, tools, ActorPermissions.ForNewChat(), null, false, ct);
+    public Task<ChatSessionView> StartAsync(string userId, Guid aiProviderId, bool repositories, CancellationToken ct = default)
+        => StartAsync(userId, aiProviderId, repositories, ActorPermissions.ForNewChat(), null, false, ct);
 
     public async Task<ChatSessionView> StartAsync(
-        string userId, Guid aiProviderId, IReadOnlyList<string>? tools,
+        string userId, Guid aiProviderId, bool repositories,
         ActorPermissions permissions, IReadOnlyList<string>? selectedWorkItemIds, bool overrideWorkItemPermissions, CancellationToken ct = default)
     {
         var selectedIds = await ActorSelectedLists.ValidIdsAsync(_workItems, selectedWorkItemIds);
@@ -334,7 +329,10 @@ public sealed class ChatService : IChatService
         // Fail fast if no adapter handles the provider type.
         _ = _registry.ResolveForProvider(provider);
 
-        var normalizedTools = NormalizeTools(provider.Type, tools);
+        // Every chat gets the base tools its provider type supports; Repositories is added beside ild (it works through the ild MCP server).
+        var normalizedTools = AiToolCatalog.NormalizeSelectedToolKeys(_registry.GetTraits(provider.Type), AiToolCatalog.ChatTools).ToList();
+        if (repositories && normalizedTools.Contains(AiToolCatalog.Ild, StringComparer.OrdinalIgnoreCase))
+            normalizedTools.Add(AiToolCatalog.Repositories);
 
         var id = Guid.NewGuid();
         var scratchPath = _runHost.ChatFolderPath(id, _options.ScratchRoot);

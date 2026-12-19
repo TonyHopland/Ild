@@ -82,7 +82,7 @@ public sealed class ChatFollowTests : IDisposable
         _db.Context.AiProviders.Add(provider);
         await _db.Context.SaveChangesAsync(Ct);
         foreach (var id in listed) Item(id);
-        return (await Chats().StartAsync("alice", provider.Id, ["ild"], With(scope), listed, false, Ct)).Id;
+        return (await Chats().StartAsync("alice", provider.Id, false, With(scope), listed, false, Ct)).Id;
     }
 
     private List<string> Followed(Guid chat)

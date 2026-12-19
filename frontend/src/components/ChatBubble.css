@@ -151,10 +151,6 @@
   font-size: 0.85rem;
 }
 
-.chat-start {
-  gap: 0.4rem;
-}
-
 .chat-field-label {
   color: #a0a0b0;
   font-size: 0.8rem;
@@ -169,20 +165,6 @@
   color: #e0e0e0;
   padding: 0.45rem 0.55rem;
   font-size: 0.9rem;
-}
-
-.chat-tools {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.6rem;
-}
-
-.chat-tool {
-  display: flex;
-  align-items: center;
-  gap: 0.3rem;
-  color: #c0c0d0;
-  font-size: 0.85rem;
 }
 
 /* Cancels the in-flight turn. Sits left of Send and matches its height and
@@ -610,21 +592,13 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 0.15rem 0.25rem;
+  gap: 0.25rem;
   min-width: 0;
 }
 
 .chat-history-meta .chat-history-date {
   flex-shrink: 0;
   white-space: nowrap;
-}
-
-.chat-history-meta .permissions-badge {
-  max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  padding: 0.05rem 0.3rem;
 }
 
 .chat-rename {
@@ -747,25 +721,54 @@ textarea.chat-input {
   background: rgba(99, 102, 241, 0.5);
 }
 
-/* A chat says what it may do in the header beside its name and in the list beside its date. */
-.permissions-badge {
+/* A chat says what it may do and whether it follows work items, in the header beside its name and in the list beside its date. */
+.chat-status-icons {
   flex-shrink: 0;
-  display: inline-block;
-  padding: 0.05rem 0.4rem;
-  border-radius: 999px;
-  background: rgba(251, 191, 36, 0.15);
-  border: 1px solid rgba(251, 191, 36, 0.45);
-  color: #fcd34d;
-  font-size: 0.68rem;
-  font-weight: 500;
-  line-height: 1.4;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
   white-space: nowrap;
+  color: #fcd34d;
 }
 
-.permissions-badge[data-scope="all"] {
-  background: rgba(248, 113, 113, 0.15);
-  border-color: rgba(248, 113, 113, 0.5);
-  color: #fca5a5;
+.chat-status-icon {
+  display: inline-flex;
+  flex-shrink: 0;
+}
+
+.chat-status-icon--follow {
+  color: #a5b4fc;
+}
+
+/* Reach icons are grey; only editing any work item stands out, in the ILD logo's colour (the middle of its gradient). */
+.chat-status-icon[data-reach] {
+  color: #b8b8c8;
+}
+
+.chat-status-icon[data-reach="edit-all"] {
+  color: #d97e6c;
+}
+
+/* In the list every kind keeps its place, so the eyes, flames and reach icons each line up from row to row. */
+.chat-status-icons--slots .chat-status-icon {
+  width: 14px;
+  justify-content: center;
+}
+
+/* The ILD logo: grey when the chat manages runs, in its own colours when it also overrides work item permissions. */
+.chat-status-flame {
+  display: inline-block;
+  width: 14px;
+  height: 14px;
+}
+
+.chat-status-icon[data-runs="runs"] .chat-status-flame {
+  background-color: #9a9aac;
+  mask: url("/ild.svg") center / contain no-repeat;
+}
+
+.chat-status-icon[data-runs="override"] .chat-status-flame {
+  background: url("/ild.svg") center / contain no-repeat;
 }
 
 /* The settings of the open chat: a toggle above its transcript that opens them over it. */
@@ -923,4 +926,17 @@ textarea.chat-input {
   border: 1px dashed #4a4a68;
   color: #b8b8c8;
   font-size: 0.82rem;
+}
+
+/* The provider picker beside a new chat's message box: just the name, never wider than a third of the row. */
+.chat-provider-select {
+  flex: 0 1 auto;
+  max-width: 35%;
+  min-width: 0;
+  text-overflow: ellipsis;
+}
+
+.chat-start-hint {
+  padding: 0.85rem;
+  border-top: 1px solid #2a2a40;
 }

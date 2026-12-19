@@ -1,5 +1,47 @@
 import type { ActorPermissions, ActorPermissionState, ActorScope } from "../types";
 
+/**
+ * How far a chat reaches into work items it did not create, for its status icon:
+ * - `edit-all` / `edit-selected`: Edit is Allow and the scope reaches past its own items;
+ * - `create`: it creates work items, but edits others only by asking (the new-chat default);
+ * - `asks`: some permission is Ask, and nothing edits past its own items without asking;
+ * - `none`: nothing to show (every permission Off, or only Manage runs on Allow, which `chatRuns` shows).
+ */
+export type ChatReach = "none" | "asks" | "create" | "edit-selected" | "edit-all";
+
+export function chatReach(p: ActorPermissions): ChatReach {
+  if (p.editWorkItems === "allow" && p.scope !== "own")
+    return p.scope === "all" ? "edit-all" : "edit-selected";
+  if (p.createWorkItems === "allow") return "create";
+  const states = [p.createWorkItems, p.editWorkItems, p.manageRuns];
+  if (states.includes("ask") || p.editWorkItems === "allow") return "asks";
+  return "none";
+}
+
+/** One line per reach, said first in the reach icon's label and tooltip. */
+export const CHAT_REACH_LINES: Record<Exclude<ChatReach, "none">, string> = {
+  asks: "Asks before it edits work items it did not create",
+  create: "Creates work items; edits others only by asking",
+  "edit-selected": "Edits the work items on its selected list",
+  "edit-all": "Edits any work item",
+};
+
+/**
+ * Whether a chat manages runs on its own, for the ILD flame: `runs` when Manage runs is Allow,
+ * `override` when the override of work item permissions (ADR-0052) is on as well, which only then has an effect.
+ */
+export type ChatRuns = "none" | "runs" | "override";
+
+export function chatRuns(p: ActorPermissions, overrideWorkItemPermissions: boolean): ChatRuns {
+  if (p.manageRuns !== "allow") return "none";
+  return overrideWorkItemPermissions ? "override" : "runs";
+}
+
+export const CHAT_RUNS_LINES: Record<Exclude<ChatRuns, "none">, string> = {
+  runs: "Manages runs as each work item's own permissions say",
+  override: "Manages runs; merges and comments even where a work item says Ask",
+};
+
 export type ActorPermissionKey = Exclude<keyof ActorPermissions, "scope">;
 
 export interface ActorPermissionInfo {
@@ -57,6 +99,12 @@ export const OVERRIDE_OPTIONS: readonly { value: string; label: string }[] = [
 export const OVERRIDE_MEANS = {
   off: "A work item that says Ask makes a merge or comment a request you decide.",
   on: "Merges and comments at once, even where a work item says Ask. Merging still needs green CI, no conflict and no requested changes.",
+};
+
+/** A chat's Repositories permission is Off or Allow (the repositories key in its tool allowlist). */
+export const REPOSITORIES_MEANS = {
+  off: "Cannot clone repositories.",
+  on: "Clones any repository into the chat's folder.",
 };
 
 /** Said at the override while Manage runs is not Allow: the choice is kept, it just does nothing. */

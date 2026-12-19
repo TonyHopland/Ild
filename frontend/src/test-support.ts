@@ -554,3 +554,9 @@ export async function withFakeDebounceClock(
     vi.useRealTimers();
   }
 }
+
+/** Types the first message of a new chat and sends it, which starts the chat. */
+export function sendFirstMessage(text = "Hello there"): void {
+  fireEvent.change(screen.getByLabelText("Chat message"), { target: { value: text } });
+  fireEvent.click(screen.getByRole("button", { name: "Send" }));
+}

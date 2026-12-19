@@ -1,9 +1,11 @@
 import { afterEach, describe, expect, test, vi } from "vite-plus/test";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import ActorPermissionsPanel from "./ActorPermissionsPanel";
-import PermissionsBadge from "./PermissionsBadge";
+import ChatStatusIcons from "../ChatStatusIcons";
 import type { ActorPermissions } from "../../types";
 import {
+  chatReach,
+  chatRuns,
   ACTOR_PERMISSIONS,
   CHAT_PERMISSIONS,
   GRANT_PERMISSIONS,
@@ -121,6 +123,30 @@ describe("the grant presets", () => {
       manageRuns: "allow",
       scope: "own",
     });
+  });
+});
+
+describe("the Repositories permission", () => {
+  test("is shown only where a handler is given, Off unless on, and sends Off or Allow", () => {
+    const { unmount } = render(
+      <ActorPermissionsPanel value={CHAT_PERMISSIONS} onChange={vi.fn()} />,
+    );
+    expect(screen.queryByRole("radiogroup", { name: "Repositories" })).toBeNull();
+    unmount();
+
+    const onRepositoriesChange = vi.fn();
+    render(
+      <ActorPermissionsPanel
+        value={CHAT_PERMISSIONS}
+        onChange={vi.fn()}
+        onRepositoriesChange={onRepositoriesChange}
+      />,
+    );
+    const repositories = screen.getByRole("radiogroup", { name: "Repositories" });
+    expect((within(repositories).getByLabelText("Off") as HTMLInputElement).checked).toBe(true);
+    expect(screen.getByText("Cannot clone repositories.")).toBeTruthy();
+    fireEvent.click(within(repositories).getByLabelText("Allow"));
+    expect(onRepositoriesChange).toHaveBeenCalledWith(true);
   });
 });
 
@@ -291,7 +317,7 @@ describe("the override of work item permissions", () => {
   );
 });
 
-describe("PermissionsBadge", () => {
+describe("actorSummary", () => {
   test.each([
     [CHAT_PERMISSIONS, "Edits own · asks to manage runs"],
     [
@@ -306,21 +332,156 @@ describe("PermissionsBadge", () => {
     [GRANT_PERMISSIONS, "Reads · asks for settings changes"],
   ] as [ActorPermissions, string][])("%j reads %s", (permissions, text) => {
     expect(actorSummary(permissions)).toBe(text);
-    render(<PermissionsBadge permissions={permissions} />);
-    expect(screen.getByText(text)).toBeTruthy();
-    cleanup();
+  });
+});
+
+const ALL_OFF: ActorPermissions = {
+  ...CHAT_PERMISSIONS,
+  createWorkItems: "off",
+  editWorkItems: "off",
+  manageRuns: "off",
+};
+
+describe("ChatStatusIcons", () => {
+  test.each([
+    [ALL_OFF, "none"],
+    [CHAT_PERMISSIONS, "create"],
+    [{ ...CHAT_PERMISSIONS, scope: "selected", editWorkItems: "ask" }, "create"],
+    [{ ...CHAT_PERMISSIONS, scope: "all", editWorkItems: "ask" }, "create"],
+    [{ ...CHAT_PERMISSIONS, createWorkItems: "ask", editWorkItems: "ask" }, "asks"],
+    [{ ...ALL_OFF, editWorkItems: "allow" }, "asks"],
+    [{ ...ALL_OFF, manageRuns: "allow", scope: "selected" }, "none"],
+    [{ ...CHAT_PERMISSIONS, scope: "selected", editWorkItems: "allow" }, "edit-selected"],
+    [{ ...CHAT_PERMISSIONS, scope: "all" }, "edit-all"],
+    [{ ...ALL_OFF, manageRuns: "allow", scope: "all" }, "none"],
+    [{ ...ALL_OFF, editWorkItems: "allow", scope: "all" }, "edit-all"],
+    [{ ...ALL_OFF, manageRuns: "ask", scope: "all" }, "asks"],
+  ] as [ActorPermissions, string][])("%j reaches %s", (permissions, reach) => {
+    expect(chatReach(permissions)).toBe(reach);
   });
 
-  test("the title lists every permission and the scope", () => {
-    render(<PermissionsBadge permissions={{ ...CHAT_PERMISSIONS, scope: "all" }} />);
-    const title = screen.getByText(/^Edits all/).getAttribute("title")!;
-    for (const permission of ACTOR_PERMISSIONS) expect(title).toContain(`${permission.label}: `);
-    expect(title).toContain("Scope: All");
+  test("a new chat shows the create icon", () => {
+    const { container } = render(
+      <ChatStatusIcons permissions={CHAT_PERMISSIONS} followedCount={0} />,
+    );
+    expect(container.querySelectorAll("[role=img]")).toHaveLength(1);
+    expect(container.querySelector("[data-reach=create]")).toBeTruthy();
   });
 
-  test("a chat without permissions shows no badge", () => {
-    const { container } = render(<PermissionsBadge permissions={undefined} />);
+  test("editing past its own items shows the pencil, marked for scope all", () => {
+    const { container } = render(
+      <ChatStatusIcons permissions={{ ...CHAT_PERMISSIONS, scope: "all" }} followedCount={0} />,
+    );
+    expect(container.querySelector("[data-reach=edit-all]")).toBeTruthy();
+  });
+
+  test("only asking shows the speech bubble", () => {
+    const { container } = render(
+      <ChatStatusIcons permissions={{ ...ALL_OFF, manageRuns: "ask" }} followedCount={0} />,
+    );
+    expect(container.querySelector("[data-reach=asks]")).toBeTruthy();
+    expect(container.querySelectorAll("[role=img]")).toHaveLength(1);
+  });
+
+  test("the permission icon says its reach first, then every permission and the scope", () => {
+    render(
+      <ChatStatusIcons permissions={{ ...CHAT_PERMISSIONS, scope: "all" }} followedCount={0} />,
+    );
+    const icon = screen.getByRole("img");
+    expect(icon.getAttribute("title")).toBe(icon.getAttribute("aria-label"));
+    const label = icon.getAttribute("aria-label")!;
+    expect(label.split("\n")[0]).toBe("Edits any work item");
+    for (const permission of ACTOR_PERMISSIONS) expect(label).toContain(`${permission.label}: `);
+    expect(label).toContain("Scope: All");
+  });
+
+  test.each([
+    [ALL_OFF, false, "none"],
+    [CHAT_PERMISSIONS, false, "none"],
+    [CHAT_PERMISSIONS, true, "none"],
+    [{ ...CHAT_PERMISSIONS, manageRuns: "allow" }, false, "runs"],
+    [{ ...CHAT_PERMISSIONS, manageRuns: "allow" }, true, "override"],
+  ] as [ActorPermissions, boolean, string][])(
+    "%j with override %s runs %s",
+    (p, override, runs) => {
+      expect(chatRuns(p, override)).toBe(runs);
+    },
+  );
+
+  test("managing runs shows the grey flame between the eye and the reach icon", () => {
+    render(
+      <ChatStatusIcons
+        permissions={{ ...CHAT_PERMISSIONS, manageRuns: "allow" }}
+        followedCount={1}
+      />,
+    );
+    const icons = screen.getAllByRole("img");
+    expect(icons.map((i) => i.getAttribute("data-runs") ?? i.getAttribute("data-reach"))).toEqual([
+      null,
+      "runs",
+      "create",
+    ]);
+    expect(icons[1].getAttribute("aria-label")).toBe(
+      "Manages runs as each work item's own permissions say",
+    );
+  });
+
+  test("the override colours the flame, and does nothing to it without Manage runs on Allow", () => {
+    const { container, rerender } = render(
+      <ChatStatusIcons
+        permissions={{ ...CHAT_PERMISSIONS, manageRuns: "allow" }}
+        followedCount={0}
+        overrideWorkItemPermissions
+      />,
+    );
+    expect(container.querySelector("[data-runs=override]")).toBeTruthy();
+    rerender(
+      <ChatStatusIcons
+        permissions={CHAT_PERMISSIONS}
+        followedCount={0}
+        overrideWorkItemPermissions
+      />,
+    );
+    expect(container.querySelector("[data-runs]")).toBeNull();
+  });
+
+  test("only Manage runs on Allow shows the flame alone", () => {
+    render(<ChatStatusIcons permissions={{ ...ALL_OFF, manageRuns: "allow" }} followedCount={0} />);
+    expect(screen.getAllByRole("img").map((i) => i.getAttribute("data-runs"))).toEqual(["runs"]);
+  });
+
+  test("in the list every kind keeps its place", () => {
+    const { container } = render(
+      <ChatStatusIcons permissions={CHAT_PERMISSIONS} followedCount={0} slots />,
+    );
+    const kids = [...container.querySelector(".chat-status-icons")!.children];
+    expect(kids).toHaveLength(3);
+    expect(kids.map((k) => k.getAttribute("aria-hidden"))).toEqual(["true", "true", null]);
+  });
+
+  test("all Off and no follows shows nothing", () => {
+    const { container } = render(<ChatStatusIcons permissions={ALL_OFF} followedCount={0} />);
     expect(container.firstChild).toBeNull();
+  });
+
+  test("a chat without permissions shows no permission icon", () => {
+    const { container } = render(<ChatStatusIcons permissions={undefined} followedCount={0} />);
+    expect(container.firstChild).toBeNull();
+  });
+
+  test("following shows the eye, alone when everything is Off", () => {
+    render(<ChatStatusIcons permissions={ALL_OFF} followedCount={3} />);
+    const eye = screen.getByRole("img", { name: "Following 3 work items" });
+    expect(eye.getAttribute("title")).toBe("Following 3 work items");
+    expect(screen.getAllByRole("img")).toHaveLength(1);
+  });
+
+  test("the eye comes before the permission icon, and one item reads in the singular", () => {
+    render(<ChatStatusIcons permissions={CHAT_PERMISSIONS} followedCount={1} />);
+    const icons = screen.getAllByRole("img");
+    expect(icons).toHaveLength(2);
+    expect(icons[0].getAttribute("aria-label")).toBe("Following 1 work item");
+    expect(icons[1].getAttribute("data-reach")).toBe("create");
   });
 });
 

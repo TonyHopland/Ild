@@ -2,7 +2,13 @@ import { afterEach, describe, expect, test, vi } from "vite-plus/test";
 import { screen, fireEvent, waitFor, within, act } from "@testing-library/react";
 import { setPreference, getPreference, PreferenceKeys } from "../utils/userPreferences";
 import type { AiProvider } from "../types";
-import { openChatFromList, openChatList, signalRHub } from "../test-support";
+import {
+  openChatFromList,
+  openChatList,
+  sendFirstMessage,
+  settle,
+  signalRHub,
+} from "../test-support";
 import {
   chatMessage as msg,
   chatSession,
@@ -53,18 +59,20 @@ afterEach(() => {
 });
 
 describe("ChatBubble", () => {
-  test("opening with no session prompts for a provider with ILD tools pre-checked", async () => {
+  test("opening with no session prompts for a provider with Repositories off and no tool checkboxes", async () => {
     chatService.listHistory.mockResolvedValue([]);
     aiProviderService.getAll.mockResolvedValue([provider]);
 
     await renderChatBubble();
     fireEvent.click(await screen.findByLabelText("Open chat"));
 
-    expect(await screen.findByText("Claude (claude-code)")).toBeTruthy();
-    // `ild` is the only default-on entry; the toggle is labelled "ILD features".
-    const ildBox = screen.getByLabelText("ILD features") as HTMLInputElement;
-    expect(ildBox.checked).toBe(true);
-    expect((screen.getByLabelText("Read") as HTMLInputElement).checked).toBe(false);
+    expect(await screen.findByRole("option", { name: "Claude" })).toBeTruthy();
+    // Every chat has read, write, execute and ild; only Repositories is chosen.
+    expect(screen.queryByLabelText("ILD features")).toBeNull();
+    expect(screen.queryByLabelText("Read")).toBeNull();
+    const repositories = screen.getByRole("radiogroup", { name: "Repositories" });
+    expect((within(repositories).getByLabelText("Off") as HTMLInputElement).checked).toBe(true);
+    expect(screen.getByText("Cannot clone repositories.")).toBeTruthy();
   });
 
   const PROVIDER_SELECTION_CASES: Array<{
@@ -179,7 +187,7 @@ describe("ChatBubble", () => {
     );
   });
 
-  test("the Repositories option is off by default, needs ILD features and is sent when ticked", async () => {
+  test("the Repositories permission is off by default and is sent when set to Allow", async () => {
     chatService.listHistory.mockResolvedValue([]);
     aiProviderService.getAll.mockResolvedValue([provider]);
     chatService.start.mockResolvedValue(chatSession({ name: null }));
@@ -188,26 +196,170 @@ describe("ChatBubble", () => {
     await renderChatBubble();
     fireEvent.click(await screen.findByLabelText("Open chat"));
     fireEvent.change(await screen.findByLabelText("AI provider"), { target: { value: "p1" } });
-    const repositories = screen.getByLabelText("Repositories") as HTMLInputElement;
-    expect(repositories.checked).toBe(false);
+    const repositories = screen.getByRole("radiogroup", { name: "Repositories" });
+    expect((within(repositories).getByLabelText("Off") as HTMLInputElement).checked).toBe(true);
 
-    fireEvent.click(repositories);
-    expect(repositories.checked).toBe(true);
-
-    // Without ILD features the option is unticked and disabled, and stays off when they return.
-    fireEvent.click(screen.getByLabelText("ILD features"));
-    expect(repositories.checked).toBe(false);
-    expect(repositories.disabled).toBe(true);
-    fireEvent.click(screen.getByLabelText("ILD features"));
-    expect(repositories.disabled).toBe(false);
-    expect(repositories.checked).toBe(false);
-
-    fireEvent.click(repositories);
-    fireEvent.click(screen.getByText("Start chat"));
+    fireEvent.click(within(repositories).getByLabelText("Allow"));
+    expect(screen.getByText("Clones any repository into the chat's folder.")).toBeTruthy();
+    sendFirstMessage();
 
     await waitFor(() => expect(chatService.start).toHaveBeenCalled());
-    const [, sent] = chatService.start.mock.calls[0] as [string, string[]];
-    expect([...sent].sort()).toEqual(["ild", "repositories"]);
+    expect(chatService.start.mock.calls[0]![1]).toBe(true);
+  });
+
+  test("sending the first message starts the chat, then sends the message to it", async () => {
+    chatService.listHistory.mockResolvedValue([]);
+    aiProviderService.getAll.mockResolvedValue([provider]);
+    chatService.start.mockResolvedValue(chatSession({ id: "new1", name: null }));
+    chatService.getById.mockResolvedValue(chatSession({ id: "new1", name: null }));
+    chatService.sendMessage.mockResolvedValue("t1");
+
+    await renderChatBubble();
+    fireEvent.click(await screen.findByLabelText("Open chat"));
+    await screen.findByLabelText("AI provider");
+    sendFirstMessage("First words");
+
+    await waitFor(() =>
+      expect(chatService.sendMessage).toHaveBeenCalledWith("new1", "First words", null, null),
+    );
+    expect(chatService.start).toHaveBeenCalledTimes(1);
+  });
+
+  test("a first message that cannot be sent opens the new chat with the error and the message in its box", async () => {
+    chatService.listHistory.mockResolvedValue([]);
+    aiProviderService.getAll.mockResolvedValue([provider]);
+    chatService.start.mockResolvedValue(chatSession({ id: "new1", name: null }));
+    chatService.getById.mockResolvedValue(chatSession({ id: "new1", name: null }));
+    chatService.sendMessage.mockRejectedValue(new Error("Runner unavailable."));
+
+    await renderChatBubble();
+    fireEvent.click(await screen.findByLabelText("Open chat"));
+    await screen.findByLabelText("AI provider");
+    sendFirstMessage("Do not lose me");
+
+    expect(await screen.findByText("Runner unavailable.")).toBeTruthy();
+    await waitFor(() =>
+      expect((screen.getByLabelText("Chat message") as HTMLTextAreaElement).value).toBe(
+        "Do not lose me",
+      ),
+    );
+  });
+
+  test("a message that could not be sent is not put in the box of another chat", async () => {
+    chatService.listHistory.mockResolvedValue([chatSummary("s2", "Other chat")]);
+    aiProviderService.getAll.mockResolvedValue([provider]);
+    chatService.start.mockResolvedValue(chatSession({ id: "new1", name: null }));
+    chatService.getById.mockImplementation(async (id: string) =>
+      chatSession({ id, name: id === "s2" ? "Other chat" : null }),
+    );
+    chatService.sendMessage.mockRejectedValue(new Error("Runner unavailable."));
+
+    await renderChatBubble();
+    fireEvent.click(await screen.findByLabelText("Open chat"));
+    await startNewChat();
+    await screen.findByLabelText("AI provider");
+    sendFirstMessage("Do not lose me");
+    await screen.findByText("Runner unavailable.");
+
+    await openChatFromList("Other chat");
+    await waitFor(() =>
+      expect((screen.getByLabelText("Chat message") as HTMLTextAreaElement).value).toBe(""),
+    );
+  });
+
+  test("leaving the new chat while it starts still sends the message to it", async () => {
+    chatService.listHistory.mockResolvedValue([chatSummary("s2", "Other chat")]);
+    aiProviderService.getAll.mockResolvedValue([provider]);
+    let created: (session: ReturnType<typeof chatSession>) => void = () => {};
+    chatService.start.mockReturnValue(new Promise((resolve) => (created = resolve)));
+    chatService.getById.mockResolvedValue(chatSession({ id: "s2", name: "Other chat" }));
+    chatService.sendMessage.mockResolvedValue("t1");
+
+    await renderChatBubble();
+    fireEvent.click(await screen.findByLabelText("Open chat"));
+    await startNewChat();
+    await screen.findByLabelText("AI provider");
+    sendFirstMessage("Still sent");
+    await waitFor(() => expect(chatService.start).toHaveBeenCalled());
+
+    await openChatFromList("Other chat");
+    created(chatSession({ id: "new1", name: null }));
+
+    await waitFor(() =>
+      expect(chatService.sendMessage).toHaveBeenCalledWith("new1", "Still sent", null, null),
+    );
+  });
+
+  test("leaving the new chat while it starts puts the message back in its box when it cannot be sent", async () => {
+    chatService.listHistory.mockResolvedValue([chatSummary("s2", "Other chat")]);
+    aiProviderService.getAll.mockResolvedValue([provider]);
+    let created: (session: ReturnType<typeof chatSession>) => void = () => {};
+    chatService.start.mockReturnValue(new Promise((resolve) => (created = resolve)));
+    chatService.getById.mockImplementation(async (id: string) =>
+      chatSession({ id, name: id === "s2" ? "Other chat" : null }),
+    );
+    chatService.sendMessage.mockRejectedValue(new Error("Runner unavailable."));
+
+    await renderChatBubble();
+    fireEvent.click(await screen.findByLabelText("Open chat"));
+    await startNewChat();
+    await screen.findByLabelText("AI provider");
+    sendFirstMessage("Not lost");
+    await waitFor(() => expect(chatService.start).toHaveBeenCalled());
+
+    await openChatFromList("Other chat");
+    chatService.listHistory.mockResolvedValue([
+      chatSummary("s2", "Other chat"),
+      chatSummary("new1", "Brand new"),
+    ]);
+    created(chatSession({ id: "new1", name: null }));
+    await waitFor(() => expect(chatService.sendMessage).toHaveBeenCalled());
+    await settle(3);
+
+    await openChatFromList("Brand new");
+    await waitFor(() =>
+      expect((screen.getByLabelText("Chat message") as HTMLTextAreaElement).value).toBe("Not lost"),
+    );
+  });
+
+  test("a failed start keeps the draft and shows the error", async () => {
+    chatService.listHistory.mockResolvedValue([]);
+    aiProviderService.getAll.mockResolvedValue([provider]);
+    chatService.start.mockRejectedValue(new Error("No capacity for another chat."));
+
+    await renderChatBubble();
+    fireEvent.click(await screen.findByLabelText("Open chat"));
+    await screen.findByLabelText("AI provider");
+    sendFirstMessage("Keep me");
+
+    expect((await screen.findByRole("alert")).textContent).toContain("No capacity");
+    expect((screen.getByLabelText("Chat message") as HTMLTextAreaElement).value).toBe("Keep me");
+    expect(chatService.sendMessage).not.toHaveBeenCalled();
+  });
+
+  test("a message sent twice at once starts one chat", async () => {
+    chatService.listHistory.mockResolvedValue([]);
+    aiProviderService.getAll.mockResolvedValue([provider]);
+    chatService.start.mockReturnValue(new Promise(() => {}));
+
+    await renderChatBubble();
+    fireEvent.click(await screen.findByLabelText("Open chat"));
+    await screen.findByLabelText("AI provider");
+    sendFirstMessage("Once");
+    fireEvent.submit(screen.getByLabelText("Chat message").closest("form")!);
+
+    expect(chatService.start).toHaveBeenCalledTimes(1);
+  });
+
+  test("with no AI providers, a link to set one up replaces the message box", async () => {
+    chatService.listHistory.mockResolvedValue([]);
+    aiProviderService.getAll.mockResolvedValue([]);
+
+    await renderChatBubble();
+    fireEvent.click(await screen.findByLabelText("Open chat"));
+
+    expect(await screen.findByRole("link", { name: "Set one up" })).toBeTruthy();
+    expect(screen.queryByLabelText("Chat message")).toBeNull();
   });
 
   test("starting a chat locks in the session and reveals the input box", async () => {
@@ -220,11 +372,11 @@ describe("ChatBubble", () => {
     await renderChatBubble();
     fireEvent.click(await screen.findByLabelText("Open chat"));
     fireEvent.change(await screen.findByLabelText("AI provider"), { target: { value: "p1" } });
-    fireEvent.click(screen.getByText("Start chat"));
+    sendFirstMessage();
 
     const input = await screen.findByLabelText("Chat message");
     expect(input).toBeTruthy();
-    expect(chatService.start).toHaveBeenCalledWith("p1", ["ild"], CHAT_PERMISSIONS, [], false);
+    expect(chatService.start).toHaveBeenCalledWith("p1", false, CHAT_PERMISSIONS, [], false);
 
     // A chat that has never run a turn is idle: nothing to stop, nothing working.
     expect(screen.queryByLabelText("Stop")).toBeNull();
@@ -353,8 +505,7 @@ describe("ChatBubble", () => {
     await startNewChat();
 
     // The start form is shown and the chat was not deleted.
-    expect(await screen.findByText("Start chat")).toBeTruthy();
-    expect(screen.queryByLabelText("Chat message")).toBeNull();
+    expect(await screen.findByRole("group", { name: "New chat" })).toBeTruthy();
     expect(chatService.deleteOne).not.toHaveBeenCalled();
     expect(chatService.deleteMany).not.toHaveBeenCalled();
   });
@@ -382,7 +533,7 @@ describe("ChatBubble", () => {
     fireEvent.change(draft(), { target: { value: "meant for the other chat" } });
 
     await startNewChat();
-    expect(await screen.findByText("Start chat")).toBeTruthy();
+    expect(await screen.findByLabelText("AI provider")).toBeTruthy();
     await openChatFromList("Other chat");
     await screen.findByLabelText("Chat message");
     expect(draft().value).toBe("");
@@ -405,7 +556,7 @@ describe("ChatBubble", () => {
     await startNewChat();
 
     // The provider list fills without having to close and reopen the panel.
-    expect(await screen.findByText("Claude (claude-code)")).toBeTruthy();
+    expect(await screen.findByRole("option", { name: "Claude" })).toBeTruthy();
   });
 
   test("publishes the chat session id so the loop editor can join the same group", async () => {

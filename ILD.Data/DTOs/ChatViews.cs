@@ -52,6 +52,9 @@ public sealed record ChatSessionView(
 /// <paramref name="IsBusy"/> is whether the turn runner has a turn in flight for
 /// it, filled in by the controller like <see cref="ChatSessionView.ActiveTurnId"/>.
 /// <paramref name="NeedsYou"/> is whether the chat has a request waiting for a person to decide.
+/// <paramref name="FollowedCount"/> is the number of work items the chat follows: every follow row of the chat,
+/// whether or not the item still exists (a follow ends when its item is completed, set to Done or deleted).
+/// <paramref name="OverrideWorkItemPermissions"/> is the chat's operator-set override of work item permissions (ADR-0052).
 /// </summary>
 public sealed record ChatSessionSummaryView(
     Guid Id,
@@ -64,7 +67,9 @@ public sealed record ChatSessionSummaryView(
     string? ScheduleName = null,
     bool IsBusy = false,
     ActorPermissions? Permissions = null,
-    bool NeedsYou = false);
+    bool NeedsYou = false,
+    int FollowedCount = 0,
+    bool OverrideWorkItemPermissions = false);
 
 /// <summary>
 /// The answer to a message that has been accepted: the turn it started. A client
