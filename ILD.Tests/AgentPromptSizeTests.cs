@@ -148,6 +148,40 @@ public class AgentPromptSizeTests : IDisposable
         Assert.True(result.Success, result.Error);
     }
 
+    [Fact]
+    public async Task A_turn_that_times_out_while_its_prompt_is_unread_is_killed_and_reported_as_timed_out()
+    {
+        _host.StdinFactory = () => new UnreadStdin();
+        _host.Script = _ => FakeCommandScript.Hangs();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromMilliseconds(200));
+
+        var result = await new ClaudeCodeAdapter(_scopes, environment: _environment).ExecuteAsync(
+            Context("claude-code", new string('x', 500_000)) with { Cancel = timeout.Token });
+
+        Assert.False(result.Success);
+        Assert.Contains("timed out", result.Error);
+        Assert.True(Assert.Single(_host.StartedProcesses).WasKilled);
+    }
+
+    /// <summary>A stdin the child never reads: a write waits until it is cancelled, as one into a full pipe does.</summary>
+    private sealed class UnreadStdin : Stream
+    {
+        public override bool CanRead => false;
+        public override bool CanSeek => false;
+        public override bool CanWrite => true;
+        public override long Length => throw new NotSupportedException();
+        public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+        public override void Flush() { }
+        public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+        public override async ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken cancellationToken = default)
+            => await Task.Delay(Timeout.Infinite, cancellationToken);
+        public override Task WriteAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken)
+            => Task.Delay(Timeout.Infinite, cancellationToken);
+    }
+
     /// <summary>An exec stdin whose socket the far end already closed: every write and flush fails as the exec stream does.</summary>
     private sealed class ClosedExecStdin : Stream
     {

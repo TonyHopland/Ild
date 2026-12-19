@@ -630,9 +630,9 @@ public sealed class KubernetesRunHostTests : IAsyncLifetime
     {
         await CreateRunAsync();
         var prompt = new string('p', 500_000);
-        var services = new Microsoft.Extensions.DependencyInjection.ServiceCollection();
+        var services = new ServiceCollection();
         services.AddSingleton<IRunHost>(_host);
-        var scopes = services.BuildServiceProvider().GetRequiredService<Microsoft.Extensions.DependencyInjection.IServiceScopeFactory>();
+        var scopes = services.BuildServiceProvider().GetRequiredService<IServiceScopeFactory>();
         var agentSeen = false;
         _api.OnExec = async e =>
         {

@@ -88,7 +88,9 @@ public abstract class CliAgentTurn : IAsyncDisposable
 
     /// <summary>
     /// Writes <paramref name="prompt"/> to the CLI's standard input and closes it. A child that closed stdin early (it consumed enough
-    /// and exited, or the exec stream dropped) is not an error: its stdout is kept and its exit code and output decide the turn.
+    /// and exited, or the exec stream dropped) is not an error: its stdout is kept and its exit code and output decide the turn. A write
+    /// cut short by <paramref name="ct"/> ends quietly too, without closing stdin (which would wait on the same full pipe), so the
+    /// caller's timeout path kills the process.
     /// </summary>
     protected static async Task WritePromptAsync(IRunProcess process, string prompt, CancellationToken ct)
     {
@@ -96,6 +98,10 @@ public abstract class CliAgentTurn : IAsyncDisposable
         {
             await process.StandardInput.WriteAsync(prompt.AsMemory(), ct);
             await process.StandardInput.FlushAsync(ct);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            return;
         }
         catch (Exception ex) when (ex is IOException or ObjectDisposedException or System.Net.WebSockets.WebSocketException)
         {
