@@ -65,12 +65,14 @@ export function BranchRenameOffer({
 export function BranchRenameStatus({
   pendingBranchName,
   note,
+  dropped = false,
 }: {
   pendingBranchName?: string | null;
   note?: string | null;
+  /** The server says the last request was dropped; the note's wording is for a person and is not read here. */
+  dropped?: boolean | null;
 }) {
   if (!pendingBranchName && !note) return null;
-  const dropped = note?.startsWith("Dropped:") ?? false;
   return (
     <div className="wiv2-branch-rename">
       {pendingBranchName && (

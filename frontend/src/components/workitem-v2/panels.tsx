@@ -1593,6 +1593,7 @@ export function MetaPanel({
           <BranchRenameStatus
             pendingBranchName={detail.currentRun?.pendingBranchName}
             note={detail.currentRun?.branchRenameNote}
+            dropped={detail.currentRun?.branchRenameDropped}
           />
           {detail.worktreeProblem && (
             <span className="preview-message preview-error" role="alert">

@@ -213,7 +213,7 @@ public sealed class RunBranchRenameService : IRunBranchRenameService
         var requested = run.PendingBranchName;
         try
         {
-            await _runs.RecordBranchRenameAsync(run.Id, null, $"Dropped: {reason}");
+            await _runs.RecordBranchRenameAsync(run.Id, null, BranchRenameNotes.Dropped(reason));
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {

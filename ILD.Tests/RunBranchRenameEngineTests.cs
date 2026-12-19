@@ -199,6 +199,50 @@ public class RunBranchRenameEngineTests
     }
 
     [Fact]
+    public async Task A_parked_run_cancelled_while_its_rename_runs_has_its_worktree_removed_once_the_rename_lets_it_go()
+    {
+        var service = new Mock<IRunBranchRenameService>();
+        var cleaner = new Mock<IFinishedRunCleaner>();
+        var h = new LoopEngineHarness(configure: s => s.AddSingleton(service.Object).AddSingleton(cleaner.Object));
+        using var _ = h;
+        h.AddNode("a", NodeType.AI);
+        Seed(h, LoopRunStatus.WaitingHuman, pending: New);
+        var entered = new TaskCompletionSource();
+        var release = new TaskCompletionSource();
+        service.Setup(s => s.ApplyPendingAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+            .Returns(async (Guid _, CancellationToken _) => { entered.SetResult(); await release.Task; });
+        // Whether the engine still owned the run each time it asked for the worktree to go: the cleaner skips a run that is owned.
+        var ownedAtCleanup = new List<bool>();
+        cleaner.Setup(c => c.RemoveLocalStateAsync(h.RunId, It.IsAny<bool>()))
+            .Returns(async (Guid id, bool _) => { ownedAtCleanup.Add((await h.Engine.GetActiveRunIdsAsync()).Contains(id)); return true; });
+
+        var applying = h.Engine.ApplyPendingBranchRenameAsync(h.RunId);
+        await entered.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+        await h.Engine.StopRunAsync(h.RunId, "cancelled");
+        release.SetResult();
+        await applying;
+
+        Assert.Contains(false, ownedAtCleanup);
+    }
+
+    [Fact]
+    public async Task A_pending_rename_with_no_service_to_apply_it_stops_the_drive_instead_of_running_on_under_the_old_name()
+    {
+        var h = new LoopEngineHarness();
+        using var _ = h;
+        h.AddNode("a", NodeType.AI);
+        var watcher = new BranchWatcher();
+        h.Registry.Register(watcher);
+        Seed(h, pending: New);
+
+        await h.LaunchAsync();
+        await h.WaitUntilIdleAsync();
+
+        Assert.Empty(watcher.Branches);
+        Assert.NotEqual(LoopRunStatus.Running, h.ReloadRun().Status);
+    }
+
+    [Fact]
     public async Task A_running_run_is_left_pending_for_its_driver()
     {
         var (h, service) = Harness();

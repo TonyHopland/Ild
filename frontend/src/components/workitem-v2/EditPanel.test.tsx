@@ -482,6 +482,7 @@ describe("EditPanel current run's branch", () => {
     lockedMessage: null,
     pendingBranchName: null,
     lastRenameNote: null,
+    lastRenameDropped: false,
   } as const;
 
   function setup(state: Awaited<ReturnType<typeof authServices.loopRunService.getBranchRename>>) {

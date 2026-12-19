@@ -15,6 +15,22 @@ public sealed record BranchRenameLock(string Code, string Message)
 public sealed record BranchRenameState(BranchRenameLock? Lock, string? PendingBranchName, string? LastRenameNote)
 {
     public bool Eligible => Lock is null;
+
+    /// <summary>Whether <see cref="LastRenameNote"/> says the last request was dropped rather than applied.</summary>
+    public bool LastRenameDropped => BranchRenameNotes.IsDropped(LastRenameNote);
+}
+
+/// <summary>
+/// The note a settled rename leaves on the run (<c>LoopRun.BranchRenameNote</c>). Its wording is for a person; clients are told whether
+/// it is a drop by <see cref="IsDropped"/>, which is the only reader of the prefix, so the text can change without breaking them.
+/// </summary>
+public static class BranchRenameNotes
+{
+    private const string DroppedPrefix = "Dropped: ";
+
+    public static string Dropped(string reason) => DroppedPrefix + reason;
+
+    public static bool IsDropped(string? note) => note?.StartsWith(DroppedPrefix, StringComparison.Ordinal) == true;
 }
 
 public enum BranchRenameOutcome

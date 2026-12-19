@@ -10,6 +10,7 @@ const eligible: RunBranchRenameState = {
   lockedMessage: null,
   pendingBranchName: null,
   lastRenameNote: null,
+  lastRenameDropped: false,
 };
 
 function locked(
@@ -114,7 +115,10 @@ export const Applied: Story = {
 export const Dropped: Story = {
   args: { state: eligible },
   render: () => (
-    <BranchRenameStatus note="Dropped: The branch is already pushed to origin, so its name is locked." />
+    <BranchRenameStatus
+      dropped
+      note="Dropped: The branch is already pushed to origin, so its name is locked."
+    />
   ),
   play: async ({ canvasElement }) => {
     await expect(within(canvasElement).getByRole("alert")).toHaveTextContent("Dropped:");

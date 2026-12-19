@@ -211,6 +211,7 @@ public class LoopRunsController : ControllerBase
             // The rename of the branch waiting for the next node boundary, and how the last request ended (applied, or dropped and why).
             pendingBranchName = run.PendingBranchName,
             branchRenameNote = run.BranchRenameNote,
+            branchRenameDropped = BranchRenameNotes.IsDropped(run.BranchRenameNote),
             hasLocalGitState = HasLocalGitState(run),
             nodeExecutionCount = run.NodeExecutionCount,
             // AI nodes run since the last human touch. The steer window shows it
@@ -351,6 +352,7 @@ public class LoopRunsController : ControllerBase
         lockedMessage = state.Lock?.Message,
         pendingBranchName = state.PendingBranchName,
         lastRenameNote = state.LastRenameNote,
+        lastRenameDropped = state.LastRenameDropped,
     };
 
     /// <summary>

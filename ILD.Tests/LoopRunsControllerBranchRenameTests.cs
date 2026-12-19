@@ -136,5 +136,6 @@ public class LoopRunsControllerBranchRenameTests : IDisposable
         Assert.Contains("lockedReason = pushed", text);
         Assert.Contains("pendingBranchName = next", text);
         Assert.Contains("lastRenameNote = Dropped: x", text);
+        Assert.Contains("lastRenameDropped = True", text);
     }
 }

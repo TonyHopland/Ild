@@ -748,6 +748,8 @@ export interface LoopRun {
   pendingBranchName?: string | null;
   /** How the last rename request ended: "Branch renamed `a` → `b`", or "Dropped: …" with the reason. */
   branchRenameNote?: string | null;
+  /** Whether {@link branchRenameNote} tells of a dropped request rather than an applied one. */
+  branchRenameDropped?: boolean;
   /** Whether the run still owns a worktree or local branch to reclaim. */
   hasLocalGitState?: boolean;
   nodeExecutionCount: number;
@@ -2125,6 +2127,8 @@ export interface RunBranchRenameState {
   lockedMessage: string | null;
   pendingBranchName: string | null;
   lastRenameNote: string | null;
+  /** Whether {@link lastRenameNote} tells of a dropped request rather than an applied one. */
+  lastRenameDropped: boolean;
 }
 
 /** The answer to asking for a rename: `pending` when it waits for the next node boundary, otherwise it is done. */
