@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.32.0] - 2026-12-19
+
 ### Added
 
 - **Rename a running run's branch until it is pushed** from the work item's edit form ("Also rename the current run's branch").
@@ -20,12 +22,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Chats show icons for followed work items, for managing runs and for how far they edit work items they did not create, instead of a text badge.**
 - **Chats always have read, write, execute and ILD tools; Repositories is now an Off/Allow permission.**
 - **OpenCode 2 replaces OpenCode 1, which is no longer supported.** The OpenCode agent is installed from the `@opencode/cli` npm package, which is OpenCode 2, and an OpenCode 1 install under `/data` is treated as not installed and replaced at startup or from the AI Providers page. OpenCode runs in the worktree as its working directory, with its own per-run server (`--standalone`). The `.devcontainer` OpenCode feature installs the same package.
-- **Existing OpenCode chats lose their context once after the upgrade.** The sessions stored by OpenCode 1 cannot be imported into OpenCode 2, so the next message of such a chat starts a new session (a warning is logged).
+- **The shipped `Develop` loop's steps say more briefly what to report to the retro, and its retro keeps fixes that concern one repository out of the template.**
 
 ### Security
 
 - **A TLS connection through the egress proxy must name the host it asked for.** A client that uses an encrypted server name (ECH) is refused, because the name it shows is its provider's, not the host.
 - **OpenCode's Code Mode `execute` tool is denied in every run.** It can run JavaScript with a built-in `fetch`, which would get around the `webfetch` deny of a read-only run.
+
+### Upgrade notes
+
+- **Existing OpenCode chats lose their context once after the upgrade.** The sessions stored by OpenCode 1 cannot be imported into OpenCode 2, so the next message of such a chat starts a new session (a warning is logged).
 
 ## [0.31.0] - 2026-12-16
 
