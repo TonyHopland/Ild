@@ -326,6 +326,43 @@ public class RunBranchRenameServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task A_drive_stopped_after_git_renamed_still_finishes_the_rename()
+    {
+        var run = Seed(r => r.PendingBranchName = New);
+        using var stop = new CancellationTokenSource();
+        // A pause or a cancel lands while git renames: the host and the row must still follow, or the run names a branch git no longer has.
+        _git.Setup(g => g.RenameBranchAsync(run.WorktreePath!, Old, New, It.IsAny<CancellationToken>()))
+            .Callback(() => stop.Cancel()).ReturnsAsync((true, null));
+        _host.Setup(h => h.RenameBranchAsync(run.Id, New, It.IsAny<CancellationToken>()))
+            .Returns((Guid _, string _, CancellationToken ct) => { ct.ThrowIfCancellationRequested(); return Task.CompletedTask; });
+
+        await _svc.ApplyPendingAsync(run.Id, stop.Token);
+
+        var after = Reload(run.Id);
+        Assert.Equal(New, after.BranchName);
+        Assert.Null(after.PendingBranchName);
+        _host.Verify(h => h.RenameBranchAsync(run.Id, New, It.IsAny<CancellationToken>()), Times.Once);
+        _git.Verify(g => g.RenameBranchAsync(run.WorktreePath!, New, Old, It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task A_drive_stopped_before_git_renamed_changes_nothing()
+    {
+        var run = Seed(r => r.PendingBranchName = New);
+        using var stop = new CancellationTokenSource();
+        // The last check before git, origin's answer, is where the stop lands.
+        _git.Setup(g => g.RemoteHasBranchAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>(), It.IsAny<GitAuthOptions?>()))
+            .Callback(() => stop.Cancel()).ReturnsAsync(false);
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => _svc.ApplyPendingAsync(run.Id, stop.Token));
+
+        var after = Reload(run.Id);
+        Assert.Equal(Old, after.BranchName);
+        Assert.Equal(New, after.PendingBranchName);
+        _git.Verify(g => g.RenameBranchAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
     public async Task A_failed_row_update_renames_git_and_the_host_back()
     {
         var run = Seed(r => r.PendingBranchName = New);

@@ -406,7 +406,8 @@ public class LoopRunsController : ControllerBase
         if (await _workItemManager.GetWorkItemAsync(workItemId) is not { } item
             || string.Equals(item.BranchNameOverride ?? string.Empty, branchName ?? string.Empty, StringComparison.Ordinal))
             return;
-        await _workItemManager.UpdateAsync(actor, workItemId, item.Title, item.Description ?? string.Empty, branchNameOverride: branchName);
+        // Only the branch name is written, so an edit to another field made meanwhile is not overwritten with what was read here.
+        await _workItemManager.SetBranchNameOverrideAsync(actor, workItemId, branchName ?? string.Empty);
     }
 
     [HttpPost("{id}/pause")]

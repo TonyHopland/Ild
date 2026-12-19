@@ -935,6 +935,18 @@ public class WorkItemManager : IWorkItemManager
         return true;
     }
 
+    public async Task<bool> SetBranchNameOverrideAsync(WorkItemActor actor, string workItemId, string branchName)
+    {
+        var opts = await _options.ResolveForWorkItemAsync(workItemId);
+        var updated = await _server.UpdateAsync(opts, workItemId, new RemoteUpdateWorkItemRequest
+        {
+            BranchNameOverride = branchName,
+        }, actor);
+        if (updated == null) return false;
+        await _notifier.WorkItemStateChangedAsync(updated.Id, updated.Status, updated.Status);
+        return true;
+    }
+
     public async Task<ReorderOutcome> ReorderAsync(
         WorkItemActor actor, string workItemId, string? aboveId, string? belowId, RemoteWorkItemStatus? targetStatus = null)
     {

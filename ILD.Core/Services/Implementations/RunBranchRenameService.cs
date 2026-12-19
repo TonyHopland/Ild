@@ -123,7 +123,10 @@ public sealed class RunBranchRenameService : IRunBranchRenameService
             return;
         }
 
-        var renamed = await _git.RenameBranchAsync(run.WorktreePath!, current, target, ct);
+        // From the git rename on, a pause or a cancel of the drive does not cut the steps off: stopped halfway, the run would keep the
+        // old name for a branch git no longer has. They finish, or fail and rename back. A stop asked for before this point is honoured.
+        ct.ThrowIfCancellationRequested();
+        var renamed = await _git.RenameBranchAsync(run.WorktreePath!, current, target, CancellationToken.None);
         if (!renamed.Success)
         {
             await DropAsync(run, $"git could not rename the branch: {renamed.Error}");
@@ -132,9 +135,9 @@ public sealed class RunBranchRenameService : IRunBranchRenameService
 
         try
         {
-            await _host.RenameBranchAsync(run.Id, target, ct);
+            await _host.RenameBranchAsync(run.Id, target, CancellationToken.None);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex)
         {
             await RenameBackAsync(run, current, target, hostMoved: false);
             await DropAsync(run, $"the run host could not follow the rename: {ex.Message}");
@@ -146,7 +149,7 @@ public sealed class RunBranchRenameService : IRunBranchRenameService
         {
             await _runs.RecordBranchRenameAsync(run.Id, target, note);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex)
         {
             _log?.LogError(ex, "Could not record the rename of run {RunId}'s branch {Old} to {New}; renaming it back", run.Id, current, target);
             await RenameBackAsync(run, current, target, hostMoved: true);

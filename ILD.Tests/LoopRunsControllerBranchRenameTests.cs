@@ -80,6 +80,7 @@ public class LoopRunsControllerBranchRenameTests : IDisposable
         Assert.Contains("because", conflict.Value!.ToString());
         _workItems.Verify(w => w.UpdateAsync(It.IsAny<WorkItemActor>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<IEnumerable<string>?>(),
             It.IsAny<RemoteAiProviderOverrideMode?>(), It.IsAny<Guid?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<Guid?>(), It.IsAny<bool?>(), It.IsAny<string?>()), Times.Never);
+        _workItems.Verify(w => w.SetBranchNameOverrideAsync(It.IsAny<WorkItemActor>(), It.IsAny<string>(), It.IsAny<string>()), Times.Never);
     }
 
     [Fact]
@@ -98,7 +99,10 @@ public class LoopRunsControllerBranchRenameTests : IDisposable
         var result = Assert.IsType<AcceptedResult>(await Post("new"));
 
         Assert.NotNull(result.Value);
-        _workItems.Verify(w => w.UpdateAsync(It.IsAny<WorkItemActor>(), "WI-1", "T", "D", null, null, null, "new", null, null, null, null), Times.Once);
+        _workItems.Verify(w => w.SetBranchNameOverrideAsync(It.IsAny<WorkItemActor>(), "WI-1", "new"), Times.Once);
+        // Title and description are not written back: an edit to them made meanwhile would be lost.
+        _workItems.Verify(w => w.UpdateAsync(It.IsAny<WorkItemActor>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<IEnumerable<string>?>(),
+            It.IsAny<RemoteAiProviderOverrideMode?>(), It.IsAny<Guid?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<Guid?>(), It.IsAny<bool?>(), It.IsAny<string?>()), Times.Never);
     }
 
     [Fact]
@@ -116,7 +120,7 @@ public class LoopRunsControllerBranchRenameTests : IDisposable
 
         await Post("");
 
-        _workItems.Verify(w => w.UpdateAsync(It.IsAny<WorkItemActor>(), "WI-1", "T", "D", null, null, null, "", null, null, null, null), Times.Once);
+        _workItems.Verify(w => w.SetBranchNameOverrideAsync(It.IsAny<WorkItemActor>(), "WI-1", ""), Times.Once);
     }
 
     [Fact]

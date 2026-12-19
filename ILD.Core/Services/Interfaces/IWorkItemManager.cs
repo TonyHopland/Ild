@@ -179,6 +179,12 @@ public interface IWorkItemManager
     Task<bool> LinkIssueAsync(WorkItemActor actor, string workItemId, string issueUrl);
 
     /// <summary>
+    /// Set the work item's branch name for its next runs, leaving every other field alone; blank clears it back to the generated
+    /// name. False when there is no such work item.
+    /// </summary>
+    Task<bool> SetBranchNameOverrideAsync(WorkItemActor actor, string workItemId, string branchName);
+
+    /// <summary>
     /// Record a PR against the work item on the WorkItem server, which is where
     /// a work item's PRs live: a run's worktree, branch and PR snapshot are
     /// throwaway ILD-local state, but the PR touches the repository and belongs
