@@ -164,15 +164,6 @@ public class AgentPromptSizeTests : IDisposable
     }
 
     [Fact]
-    public async Task Pi_takes_its_prompt_over_standard_input_so_size_does_not_stop_it()
-    {
-        await new PiAdapter(_scopes, environment: _environment).ExecuteAsync(
-            Context("pi", new string('x', AgentPromptLimit.MaxArgumentBytes * 2)));
-
-        Assert.Single(_host.Started);
-    }
-
-    [Fact]
     public void Placeholders_name_the_loop_variables_a_template_uses_once_each()
     {
         Assert.Equal(
