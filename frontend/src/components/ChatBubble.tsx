@@ -215,7 +215,15 @@ function ChatBubbleFrame() {
       sidebarPlace="bubble"
       onChatShown={foldNarrowList}
     >
-      {({ title, permissions, followedCount, error, sidebar, content }) => {
+      {({
+        title,
+        permissions,
+        followedCount,
+        overrideWorkItemPermissions,
+        error,
+        sidebar,
+        content,
+      }) => {
         if (!chatEnabled) {
           return null;
         }
@@ -277,7 +285,11 @@ function ChatBubbleFrame() {
               </button>
               <div className="chat-panel-heading">
                 <span className="chat-panel-title">{title ?? "AI Chat"}</span>
-                <ChatStatusIcons permissions={permissions} followedCount={followedCount} />
+                <ChatStatusIcons
+                  permissions={permissions}
+                  followedCount={followedCount}
+                  overrideWorkItemPermissions={overrideWorkItemPermissions}
+                />
               </div>
               <div className="chat-panel-header-actions">
                 <button

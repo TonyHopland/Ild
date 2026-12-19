@@ -135,7 +135,15 @@ export default function Chat({ view = "chat" }: { view?: "chat" | "schedules" })
       scheduleMarks
       revealGlobalProposalId={schedules ? null : searchParams.get("globalRequest")}
     >
-      {({ title, permissions, followedCount, error, sidebar, content }) => (
+      {({
+        title,
+        permissions,
+        followedCount,
+        overrideWorkItemPermissions,
+        error,
+        sidebar,
+        content,
+      }) => (
         <div className={`chat-page${isMobile && listShown ? " chat-page--list" : ""}`}>
           {loaded ? (
             <>
@@ -147,7 +155,11 @@ export default function Chat({ view = "chat" }: { view?: "chat" | "schedules" })
                   <header className="chat-page-header">
                     {isMobile && <ChatsBackButton onClick={showList} />}
                     <h1 className="chat-page-title">{title ?? "AI Chat"}</h1>
-                    <ChatStatusIcons permissions={permissions} followedCount={followedCount} />
+                    <ChatStatusIcons
+                      permissions={permissions}
+                      followedCount={followedCount}
+                      overrideWorkItemPermissions={overrideWorkItemPermissions}
+                    />
                   </header>
                   {error && <div className="chat-error">{error}</div>}
                   {content}

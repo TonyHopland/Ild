@@ -121,7 +121,8 @@ public sealed class ChatService : IChatService
                 Permissions: c.Permissions,
                 NeedsYou: _db.Requests.Any(r =>
                     r.RequesterKind == RequesterKinds.Chat && r.RequesterId == c.Id && r.State == RequestStates.Pending),
-                FollowedCount: _db.ChatFollowedWorkItems.Count(f => f.ChatSessionId == c.Id)))
+                FollowedCount: _db.ChatFollowedWorkItems.Count(f => f.ChatSessionId == c.Id),
+                OverrideWorkItemPermissions: c.OverrideWorkItemPermissions))
             .ToListAsync(ct);
     }
 

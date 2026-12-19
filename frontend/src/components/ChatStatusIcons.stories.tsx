@@ -73,6 +73,27 @@ export const Following: Story = {
   },
 };
 
+/** Manage runs on Allow: the grey ILD flame, between the eye and the reach icon. */
+export const ManagesRuns: Story = {
+  args: { permissions: { ...CHAT_PERMISSIONS, manageRuns: "allow" as const }, followedCount: 2 },
+  play: async ({ canvasElement }) => {
+    const icons = within(canvasElement).getAllByRole("img");
+    await expect(icons.map((i) => i.getAttribute("data-runs"))).toEqual([null, "runs", null]);
+  },
+};
+
+/** Manage runs on Allow and the override on: the flame in the logo's own colours. */
+export const OverridesItemPermissions: Story = {
+  args: {
+    permissions: { ...CHAT_PERMISSIONS, manageRuns: "allow" as const },
+    followedCount: 0,
+    overrideWorkItemPermissions: true,
+  },
+  play: async ({ canvasElement }) => {
+    await expect(canvasElement.querySelector("[data-runs=override]")).not.toBeNull();
+  },
+};
+
 /** The eye comes first, so the permission icon stays at the end of the row. */
 export const EyeThenPermission: Story = {
   args: { followedCount: 3 },
@@ -114,7 +135,7 @@ export const SidebarRowNarrow: Story = {
   play: async ({ canvasElement }) => {
     const meta = canvasElement.querySelector<HTMLElement>(".chat-history-meta")!;
     const date = meta.querySelector<HTMLElement>(".chat-history-date")!;
-    const icons = [...meta.querySelectorAll<HTMLElement>(".chat-status-icon")];
+    const icons = [...meta.querySelectorAll<HTMLElement>(".chat-status-icon[role=img]")];
     await expect(icons).toHaveLength(2);
     for (const icon of icons) {
       // One line: the icon's middle is within the date's own line, not on a line below it.
@@ -152,6 +173,7 @@ export const SidebarRowsLineUp: Story = {
             {
               followedCount: 1,
               permissions: { ...CHAT_PERMISSIONS, scope: "selected", manageRuns: "allow" },
+              overrideWorkItemPermissions: true,
             },
             "c3",
             "Edits its list",
@@ -176,10 +198,12 @@ export const SidebarRowsLineUp: Story = {
     </div>
   ),
   play: async ({ canvasElement }) => {
-    const rights = [...canvasElement.querySelectorAll<HTMLElement>("[data-reach]")].map(
-      (icon) => icon.getBoundingClientRect().right,
-    );
-    await expect(rights).toHaveLength(4);
-    for (const right of rights) await expect(Math.abs(right - rights[0])).toBeLessThan(0.5);
+    for (const selector of ["[data-reach]", "[data-runs]", ".chat-status-icon--follow"]) {
+      const lefts = [...canvasElement.querySelectorAll<HTMLElement>(selector)].map(
+        (icon) => icon.getBoundingClientRect().left,
+      );
+      await expect(lefts.length).toBeGreaterThan(1);
+      for (const left of lefts) await expect(Math.abs(left - lefts[0])).toBeLessThan(0.5);
+    }
   },
 };

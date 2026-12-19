@@ -750,6 +750,28 @@ textarea.chat-input {
   color: #fca5a5;
 }
 
+/* In the list every kind keeps its place, so the eyes, flames and reach icons each line up from row to row. */
+.chat-status-icons--slots .chat-status-icon {
+  width: 14px;
+  justify-content: center;
+}
+
+/* The ILD logo: grey when the chat manages runs, in its own colours when it also overrides work item permissions. */
+.chat-status-flame {
+  display: inline-block;
+  width: 14px;
+  height: 14px;
+}
+
+.chat-status-icon[data-runs="runs"] .chat-status-flame {
+  background-color: #9a9aac;
+  mask: url("/ild.svg") center / contain no-repeat;
+}
+
+.chat-status-icon[data-runs="override"] .chat-status-flame {
+  background: url("/ild.svg") center / contain no-repeat;
+}
+
 /* The settings of the open chat: a toggle above its transcript that opens them over it. */
 .chat-settings {
   border-bottom: 1px solid #2d2d44;

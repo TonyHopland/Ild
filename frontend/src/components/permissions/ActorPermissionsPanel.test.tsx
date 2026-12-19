@@ -5,6 +5,7 @@ import ChatStatusIcons from "../ChatStatusIcons";
 import type { ActorPermissions } from "../../types";
 import {
   chatReach,
+  chatRuns,
   ACTOR_PERMISSIONS,
   CHAT_PERMISSIONS,
   GRANT_PERMISSIONS,
@@ -349,10 +350,11 @@ describe("ChatStatusIcons", () => {
     [{ ...CHAT_PERMISSIONS, scope: "all", editWorkItems: "ask" }, "create"],
     [{ ...CHAT_PERMISSIONS, createWorkItems: "ask", editWorkItems: "ask" }, "asks"],
     [{ ...ALL_OFF, editWorkItems: "allow" }, "asks"],
-    [{ ...ALL_OFF, manageRuns: "allow", scope: "selected" }, "edit-selected"],
+    [{ ...ALL_OFF, manageRuns: "allow", scope: "selected" }, "none"],
     [{ ...CHAT_PERMISSIONS, scope: "selected", editWorkItems: "allow" }, "edit-selected"],
     [{ ...CHAT_PERMISSIONS, scope: "all" }, "edit-all"],
-    [{ ...ALL_OFF, manageRuns: "allow", scope: "all" }, "edit-all"],
+    [{ ...ALL_OFF, manageRuns: "allow", scope: "all" }, "none"],
+    [{ ...ALL_OFF, editWorkItems: "allow", scope: "all" }, "edit-all"],
     [{ ...ALL_OFF, manageRuns: "ask", scope: "all" }, "asks"],
   ] as [ActorPermissions, string][])("%j reaches %s", (permissions, reach) => {
     expect(chatReach(permissions)).toBe(reach);
@@ -388,9 +390,73 @@ describe("ChatStatusIcons", () => {
     const icon = screen.getByRole("img");
     expect(icon.getAttribute("title")).toBe(icon.getAttribute("aria-label"));
     const label = icon.getAttribute("aria-label")!;
-    expect(label.split("\n")[0]).toBe("Changes any work item");
+    expect(label.split("\n")[0]).toBe("Edits any work item");
     for (const permission of ACTOR_PERMISSIONS) expect(label).toContain(`${permission.label}: `);
     expect(label).toContain("Scope: All");
+  });
+
+  test.each([
+    [ALL_OFF, false, "none"],
+    [CHAT_PERMISSIONS, false, "none"],
+    [CHAT_PERMISSIONS, true, "none"],
+    [{ ...CHAT_PERMISSIONS, manageRuns: "allow" }, false, "runs"],
+    [{ ...CHAT_PERMISSIONS, manageRuns: "allow" }, true, "override"],
+  ] as [ActorPermissions, boolean, string][])(
+    "%j with override %s runs %s",
+    (p, override, runs) => {
+      expect(chatRuns(p, override)).toBe(runs);
+    },
+  );
+
+  test("managing runs shows the grey flame between the eye and the reach icon", () => {
+    render(
+      <ChatStatusIcons
+        permissions={{ ...CHAT_PERMISSIONS, manageRuns: "allow" }}
+        followedCount={1}
+      />,
+    );
+    const icons = screen.getAllByRole("img");
+    expect(icons.map((i) => i.getAttribute("data-runs") ?? i.getAttribute("data-reach"))).toEqual([
+      null,
+      "runs",
+      "create",
+    ]);
+    expect(icons[1].getAttribute("aria-label")).toBe(
+      "Manages runs as each work item's own permissions say",
+    );
+  });
+
+  test("the override colours the flame, and does nothing to it without Manage runs on Allow", () => {
+    const { container, rerender } = render(
+      <ChatStatusIcons
+        permissions={{ ...CHAT_PERMISSIONS, manageRuns: "allow" }}
+        followedCount={0}
+        overrideWorkItemPermissions
+      />,
+    );
+    expect(container.querySelector("[data-runs=override]")).toBeTruthy();
+    rerender(
+      <ChatStatusIcons
+        permissions={CHAT_PERMISSIONS}
+        followedCount={0}
+        overrideWorkItemPermissions
+      />,
+    );
+    expect(container.querySelector("[data-runs]")).toBeNull();
+  });
+
+  test("only Manage runs on Allow shows the flame alone", () => {
+    render(<ChatStatusIcons permissions={{ ...ALL_OFF, manageRuns: "allow" }} followedCount={0} />);
+    expect(screen.getAllByRole("img").map((i) => i.getAttribute("data-runs"))).toEqual(["runs"]);
+  });
+
+  test("in the list every kind keeps its place", () => {
+    const { container } = render(
+      <ChatStatusIcons permissions={CHAT_PERMISSIONS} followedCount={0} slots />,
+    );
+    const kids = [...container.querySelector(".chat-status-icons")!.children];
+    expect(kids).toHaveLength(3);
+    expect(kids.map((k) => k.getAttribute("aria-hidden"))).toEqual(["true", "true", null]);
   });
 
   test("all Off and no follows shows nothing", () => {
