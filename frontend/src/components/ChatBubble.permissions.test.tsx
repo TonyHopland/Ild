@@ -91,19 +91,20 @@ describe("chat permissions", () => {
     const icons = (name: string) =>
       within(screen.getByText(name).closest("li")!).queryAllByRole("img");
     const labels = (name: string) => icons(name).map((i) => i.getAttribute("aria-label"));
+    // The eye first, so the permission icon lines up at the end of every row.
     expect(labels("Alpha")).toEqual([
-      expect.stringContaining("Scope: Selected"),
       "Following 2 work items",
+      expect.stringContaining("Scope: Selected"),
     ]);
-    expect(icons("Alpha")[0].getAttribute("data-highest")).toBe("allow");
-    expect(icons("Alpha")[0].getAttribute("title")).toContain("Manage runs: Allow");
+    expect(icons("Alpha")[1].getAttribute("data-reach")).toBe("edit-selected");
+    expect(icons("Alpha")[1].getAttribute("title")).toContain("Manage runs: Allow");
     // Every chat shows its icons, not only one that differs from the default.
-    expect(icons("Gamma").map((i) => i.getAttribute("data-highest"))).toEqual(["allow"]);
-    expect(icons("Beta").map((i) => i.getAttribute("data-highest"))).toEqual(["ask"]);
+    expect(icons("Gamma").map((i) => i.getAttribute("data-reach"))).toEqual(["create"]);
+    expect(icons("Beta").map((i) => i.getAttribute("data-reach"))).toEqual(["asks"]);
     expect(icons("Delta")).toHaveLength(0);
     expect(icons("Epsilon")).toHaveLength(0);
     // On the date line, not beside the name, so a long title is not squeezed by it.
-    const [icon] = icons("Alpha");
+    const icon = icons("Alpha")[1];
     expect(icon.closest(".chat-history-title")).toBeNull();
     expect(icon.closest(".chat-history-meta")!.querySelector(".chat-history-date")).not.toBeNull();
 

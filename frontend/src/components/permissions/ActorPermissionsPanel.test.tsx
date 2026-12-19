@@ -4,7 +4,7 @@ import ActorPermissionsPanel from "./ActorPermissionsPanel";
 import ChatStatusIcons from "../ChatStatusIcons";
 import type { ActorPermissions } from "../../types";
 import {
-  highestActorState,
+  chatReach,
   ACTOR_PERMISSIONS,
   CHAT_PERMISSIONS,
   GRANT_PERMISSIONS,
@@ -342,38 +342,53 @@ const ALL_OFF: ActorPermissions = {
 };
 
 describe("ChatStatusIcons", () => {
-  test("the highest permission is the highest of the three", () => {
-    expect(highestActorState(ALL_OFF)).toBe("off");
-    expect(highestActorState({ ...ALL_OFF, createWorkItems: "ask" })).toBe("ask");
-    expect(highestActorState({ ...ALL_OFF, manageRuns: "allow" })).toBe("allow");
-    expect(highestActorState({ ...ALL_OFF, editWorkItems: "allow", manageRuns: "ask" })).toBe(
-      "allow",
-    );
+  test.each([
+    [ALL_OFF, "none"],
+    [CHAT_PERMISSIONS, "create"],
+    [{ ...CHAT_PERMISSIONS, scope: "selected", editWorkItems: "ask" }, "create"],
+    [{ ...CHAT_PERMISSIONS, scope: "all", editWorkItems: "ask" }, "create"],
+    [{ ...CHAT_PERMISSIONS, createWorkItems: "ask", editWorkItems: "ask" }, "asks"],
+    [{ ...ALL_OFF, editWorkItems: "allow" }, "asks"],
+    [{ ...ALL_OFF, manageRuns: "allow", scope: "selected" }, "edit-selected"],
+    [{ ...CHAT_PERMISSIONS, scope: "selected", editWorkItems: "allow" }, "edit-selected"],
+    [{ ...CHAT_PERMISSIONS, scope: "all" }, "edit-all"],
+    [{ ...ALL_OFF, manageRuns: "allow", scope: "all" }, "edit-all"],
+    [{ ...ALL_OFF, manageRuns: "ask", scope: "all" }, "asks"],
+  ] as [ActorPermissions, string][])("%j reaches %s", (permissions, reach) => {
+    expect(chatReach(permissions)).toBe(reach);
   });
 
-  test("Allow shows the pencil and no speech bubble", () => {
+  test("a new chat shows the create icon", () => {
     const { container } = render(
-      <ChatStatusIcons permissions={{ ...ALL_OFF, editWorkItems: "allow" }} followedCount={0} />,
+      <ChatStatusIcons permissions={CHAT_PERMISSIONS} followedCount={0} />,
     );
     expect(container.querySelectorAll("[role=img]")).toHaveLength(1);
-    expect(container.querySelector("[data-highest=allow]")).toBeTruthy();
+    expect(container.querySelector("[data-reach=create]")).toBeTruthy();
   });
 
-  test("Ask shows the speech bubble", () => {
+  test("editing past its own items shows the pencil, marked for scope all", () => {
+    const { container } = render(
+      <ChatStatusIcons permissions={{ ...CHAT_PERMISSIONS, scope: "all" }} followedCount={0} />,
+    );
+    expect(container.querySelector("[data-reach=edit-all]")).toBeTruthy();
+  });
+
+  test("only asking shows the speech bubble", () => {
     const { container } = render(
       <ChatStatusIcons permissions={{ ...ALL_OFF, manageRuns: "ask" }} followedCount={0} />,
     );
-    expect(container.querySelector("[data-highest=ask]")).toBeTruthy();
+    expect(container.querySelector("[data-reach=asks]")).toBeTruthy();
     expect(container.querySelectorAll("[role=img]")).toHaveLength(1);
   });
 
-  test("the permission icon keeps every permission and the scope in its label and title", () => {
+  test("the permission icon says its reach first, then every permission and the scope", () => {
     render(
       <ChatStatusIcons permissions={{ ...CHAT_PERMISSIONS, scope: "all" }} followedCount={0} />,
     );
     const icon = screen.getByRole("img");
     expect(icon.getAttribute("title")).toBe(icon.getAttribute("aria-label"));
     const label = icon.getAttribute("aria-label")!;
+    expect(label.split("\n")[0]).toBe("Changes any work item");
     for (const permission of ACTOR_PERMISSIONS) expect(label).toContain(`${permission.label}: `);
     expect(label).toContain("Scope: All");
   });
@@ -395,10 +410,12 @@ describe("ChatStatusIcons", () => {
     expect(screen.getAllByRole("img")).toHaveLength(1);
   });
 
-  test("one followed item reads in the singular, next to the pencil", () => {
+  test("the eye comes before the permission icon, and one item reads in the singular", () => {
     render(<ChatStatusIcons permissions={CHAT_PERMISSIONS} followedCount={1} />);
-    expect(screen.getByRole("img", { name: "Following 1 work item" })).toBeTruthy();
-    expect(screen.getAllByRole("img")).toHaveLength(2);
+    const icons = screen.getAllByRole("img");
+    expect(icons).toHaveLength(2);
+    expect(icons[0].getAttribute("aria-label")).toBe("Following 1 work item");
+    expect(icons[1].getAttribute("data-reach")).toBe("create");
   });
 });
 

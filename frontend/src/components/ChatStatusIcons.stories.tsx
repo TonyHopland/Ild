@@ -22,20 +22,38 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-export const HighestAllow: Story = {
+const reachOf = (canvasElement: HTMLElement) =>
+  within(canvasElement)
+    .getAllByRole("img")
+    .map((i) => i.getAttribute("data-reach"));
+
+/** A new chat: creates work items and edits only its own. */
+export const Create: Story = {
   play: async ({ canvasElement }) => {
-    const icons = within(canvasElement).getAllByRole("img");
-    await expect(icons).toHaveLength(1);
-    await expect(icons[0]).toHaveAttribute("data-highest", "allow");
+    await expect(reachOf(canvasElement)).toEqual(["create"]);
   },
 };
 
-export const HighestAsk: Story = {
+export const Asks: Story = {
   args: { permissions: { ...ALL_OFF, manageRuns: "ask" } },
   play: async ({ canvasElement }) => {
-    const icons = within(canvasElement).getAllByRole("img");
-    await expect(icons).toHaveLength(1);
-    await expect(icons[0]).toHaveAttribute("data-highest", "ask");
+    await expect(reachOf(canvasElement)).toEqual(["asks"]);
+  },
+};
+
+export const EditSelected: Story = {
+  args: {
+    permissions: { ...CHAT_PERMISSIONS, scope: "selected" as const, manageRuns: "allow" as const },
+  },
+  play: async ({ canvasElement }) => {
+    await expect(reachOf(canvasElement)).toEqual(["edit-selected"]);
+  },
+};
+
+export const EditAll: Story = {
+  args: { permissions: { ...CHAT_PERMISSIONS, scope: "all" as const } },
+  play: async ({ canvasElement }) => {
+    await expect(reachOf(canvasElement)).toEqual(["edit-all"]);
   },
 };
 
@@ -55,10 +73,11 @@ export const Following: Story = {
   },
 };
 
-export const PencilAndEye: Story = {
+/** The eye comes first, so the permission icon stays at the end of the row. */
+export const EyeThenPermission: Story = {
   args: { followedCount: 3 },
   play: async ({ canvasElement }) => {
-    await expect(within(canvasElement).getAllByRole("img")).toHaveLength(2);
+    await expect(reachOf(canvasElement)).toEqual([null, "create"]);
   },
 };
 
@@ -110,5 +129,57 @@ export const SidebarRowNarrow: Story = {
     }
     const row = canvasElement.querySelector<HTMLElement>(".chat-history-open")!;
     await expect(row.scrollWidth).toBeLessThanOrEqual(row.clientWidth);
+  },
+};
+
+const row = (over: Partial<ChatSessionSummary>, id: string, name: string) =>
+  chat({ ...over, id, name });
+
+/** Several rows: the permission icons line up at the end whether or not a chat follows anything. */
+export const SidebarRowsLineUp: Story = {
+  render: () => (
+    <div style={{ width: 260 }}>
+      <ChatSidebar
+        place="bubble"
+        history={[
+          row({ followedCount: 0 }, "c1", "New chat defaults"),
+          row(
+            { followedCount: 2, permissions: { ...CHAT_PERMISSIONS, scope: "all" } },
+            "c2",
+            "Edits any item",
+          ),
+          row(
+            {
+              followedCount: 1,
+              permissions: { ...CHAT_PERMISSIONS, scope: "selected", manageRuns: "allow" },
+            },
+            "c3",
+            "Edits its list",
+          ),
+          row(
+            { followedCount: 0, permissions: { ...ALL_OFF, manageRuns: "ask" } },
+            "c4",
+            "Only asks",
+          ),
+        ]}
+        currentChatId={null}
+        full
+        onOpen={fn()}
+        onNewChat={fn()}
+        onDelete={fn()}
+        onDeleteMany={fn()}
+        renameChat={fn()}
+        renamesInFlight={new Set()}
+        onFavorite={fn()}
+        favoritesInFlight={new Set()}
+      />
+    </div>
+  ),
+  play: async ({ canvasElement }) => {
+    const rights = [...canvasElement.querySelectorAll<HTMLElement>("[data-reach]")].map(
+      (icon) => icon.getBoundingClientRect().right,
+    );
+    await expect(rights).toHaveLength(4);
+    for (const right of rights) await expect(Math.abs(right - rights[0])).toBeLessThan(0.5);
   },
 };

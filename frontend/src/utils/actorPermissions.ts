@@ -1,13 +1,30 @@
 import type { ActorPermissions, ActorPermissionState, ActorScope } from "../types";
 
-const STATE_RANK: Record<ActorPermissionState, number> = { off: 0, ask: 1, allow: 2 };
+/**
+ * How far a chat reaches into work items it did not create, for its status icon:
+ * - `edit-all` / `edit-selected`: Edit or Manage runs is Allow and the scope reaches past its own items;
+ * - `create`: it creates work items, but changes others only by asking (the new-chat default);
+ * - `asks`: nothing reaches past its own items without asking;
+ * - `none`: every permission is Off.
+ */
+export type ChatReach = "none" | "asks" | "create" | "edit-selected" | "edit-all";
 
-/** The highest state across Create, Edit and Manage runs (off < ask < allow). */
-export function highestActorState(p: ActorPermissions): ActorPermissionState {
-  return [p.createWorkItems, p.editWorkItems, p.manageRuns].reduce((a, b) =>
-    STATE_RANK[b] > STATE_RANK[a] ? b : a,
-  );
+export function chatReach(p: ActorPermissions): ChatReach {
+  const states = [p.createWorkItems, p.editWorkItems, p.manageRuns];
+  if (states.every((s) => s === "off")) return "none";
+  if (p.scope !== "own" && (p.editWorkItems === "allow" || p.manageRuns === "allow"))
+    return p.scope === "all" ? "edit-all" : "edit-selected";
+  if (p.createWorkItems === "allow") return "create";
+  return "asks";
 }
+
+/** One line per reach, said first in the status icon's label and tooltip. */
+export const CHAT_REACH_LINES: Record<Exclude<ChatReach, "none">, string> = {
+  asks: "Asks before it changes work items it did not create",
+  create: "Creates work items; changes others only by asking",
+  "edit-selected": "Changes the work items on its selected list",
+  "edit-all": "Changes any work item",
+};
 
 export type ActorPermissionKey = Exclude<keyof ActorPermissions, "scope">;
 

@@ -740,6 +740,16 @@ textarea.chat-input {
   color: #a5b4fc;
 }
 
+/* The colour rises with how far the chat reaches into work items it did not create. */
+.chat-status-icon[data-reach="asks"],
+.chat-status-icon[data-reach="create"] {
+  color: #b8b8c8;
+}
+
+.chat-status-icon[data-reach="edit-all"] {
+  color: #fca5a5;
+}
+
 /* The settings of the open chat: a toggle above its transcript that opens them over it. */
 .chat-settings {
   border-bottom: 1px solid #2d2d44;
