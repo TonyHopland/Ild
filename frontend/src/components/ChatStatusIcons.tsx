@@ -18,34 +18,42 @@ const REACH_ICON = {
 
 /**
  * What a chat may do and whether it follows work items, as small icons for its header, its row in the
- * list and the bubble, in this order: an eye when it follows work items, the ILD flame when it manages
+ * list and the bubble, in this order: a clock naming the schedule that started it (given only in the
+ * list), an eye when it follows work items, the ILD flame when it manages
  * runs on its own (in colour when it also overrides work item permissions, see `chatRuns`), and how far
- * it reaches into work items it did not create (see `chatReach`). With `slots`, as in the list, an icon a
- * chat does not have still keeps its place, so each kind lines up from row to row.
+ * it reaches into work items it did not create (see `chatReach`). An icon a chat does not have leaves no
+ * gap; the others keep this order.
  */
 export default function ChatStatusIcons({
   permissions,
   followedCount,
   overrideWorkItemPermissions = false,
-  slots = false,
+  scheduleName = null,
 }: {
   permissions: ActorPermissions | undefined | null;
   followedCount: number;
   overrideWorkItemPermissions?: boolean;
-  slots?: boolean;
+  scheduleName?: string | null;
 }) {
   const reach = permissions ? chatReach(permissions) : "none";
   const runs = permissions ? chatRuns(permissions, overrideWorkItemPermissions) : "none";
-  if (reach === "none" && runs === "none" && followedCount <= 0) return null;
+  if (reach === "none" && runs === "none" && followedCount <= 0 && !scheduleName) return null;
   const details = permissions ? actorDetails(permissions) : "";
+  const scheduleLabel = `Started by the schedule ${scheduleName}`;
   const followLabel = `Following ${followedCount} work ${followedCount === 1 ? "item" : "items"}`;
-  const empty = (kind: string) =>
-    slots ? (
-      <span className={`chat-status-icon chat-status-slot--${kind}`} aria-hidden="true" />
-    ) : null;
   return (
-    <span className={`chat-status-icons${slots ? " chat-status-icons--slots" : ""}`}>
-      {followedCount > 0 ? (
+    <span className="chat-status-icons">
+      {scheduleName && (
+        <span
+          className="chat-status-icon chat-status-icon--schedule"
+          role="img"
+          aria-label={scheduleLabel}
+          title={scheduleLabel}
+        >
+          <Icon name="clock" size={13} />
+        </span>
+      )}
+      {followedCount > 0 && (
         <span
           className="chat-status-icon chat-status-icon--follow"
           role="img"
@@ -54,10 +62,8 @@ export default function ChatStatusIcons({
         >
           <Icon name="eye" size={13} />
         </span>
-      ) : (
-        empty("follow")
       )}
-      {runs !== "none" ? (
+      {runs !== "none" && (
         <span
           className="chat-status-icon chat-status-icon--runs"
           role="img"
@@ -67,10 +73,8 @@ export default function ChatStatusIcons({
         >
           <span className="chat-status-flame" />
         </span>
-      ) : (
-        empty("runs")
       )}
-      {reach !== "none" ? (
+      {reach !== "none" && (
         <span
           className="chat-status-icon"
           role="img"
@@ -80,8 +84,6 @@ export default function ChatStatusIcons({
         >
           <Icon name={REACH_ICON[reach]} size={13} />
         </span>
-      ) : (
-        empty("reach")
       )}
     </span>
   );

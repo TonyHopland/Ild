@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **The clock on chats a schedule started sits with the other icons under the chat's name, in the chat box too.**
+
 ## [0.32.0] - 2026-12-19
 
 ### Added

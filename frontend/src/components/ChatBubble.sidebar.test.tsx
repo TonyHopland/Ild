@@ -603,6 +603,20 @@ describe("chat sidebar unread", () => {
     expect(within(row("Gamma")).queryAllByRole("img")).toHaveLength(0);
   });
 
+  test("a chat a schedule started carries the clock naming the schedule", async () => {
+    widePanel();
+    server.chats = [
+      chatSummary("a", "Alpha", { scheduleId: "s1", scheduleName: "Morning digest" }),
+      chatSummary("b", "Beta"),
+    ];
+    await renderChatBubble();
+    await openPanel();
+    expect(
+      within(row("Alpha")).queryByRole("img", { name: "Started by the schedule Morning digest" }),
+    ).not.toBeNull();
+    expect(within(row("Beta")).queryAllByRole("img")).toHaveLength(0);
+  });
+
   test("narrow: a chat hidden behind the open list is not marked read until the list closes or the panel widens", async () => {
     server.chats = [chatSummary("a", "Alpha")];
     server.sessions.a = chatSession({

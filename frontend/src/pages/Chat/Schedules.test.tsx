@@ -595,7 +595,7 @@ describe("Scheduled chats in the chat lists", () => {
     expect(within(plain).queryByTitle(/Weekly retro|schedule/i)).toBeNull();
   });
 
-  test("the bubble gets no Schedules entry, no schedule controls and no marks", async () => {
+  test("the bubble marks a scheduled chat like the Chat tab, but gets no Schedules entry and no schedule controls", async () => {
     seed();
     render(
       <MemoryRouter initialEntries={["/taskboard"]}>
@@ -614,10 +614,13 @@ describe("Scheduled chats in the chat lists", () => {
     const list = await openChatList();
     const bubble = screen.getByRole("dialog", { name: "AI chat" });
     const scheduled = (await within(list).findByText("Retro chat")).closest("li") as HTMLElement;
-    expect(within(scheduled).queryByTitle(/Weekly retro|schedule/i)).toBeNull();
-    expect(within(scheduled).queryByLabelText(/Weekly retro|schedule/i)).toBeNull();
+    expect(
+      within(scheduled).getByRole("img", { name: "Started by the schedule Weekly retro" }),
+    ).toBeTruthy();
     expect(within(bubble).queryByText(/schedules?/i)).toBeNull();
     expect(within(bubble).queryByRole("link", { name: /schedule/i })).toBeNull();
-    expect(within(bubble).queryByRole("button", { name: /run now|schedule/i })).toBeNull();
+    expect(
+      within(bubble).queryByRole("button", { name: /^(run now|new schedule|edit)$/i }),
+    ).toBeNull();
   });
 });

@@ -132,7 +132,6 @@ export default function Chat({ view = "chat" }: { view?: "chat" | "schedules" })
           Schedules
         </NavLink>
       }
-      scheduleMarks
       revealGlobalProposalId={schedules ? null : searchParams.get("globalRequest")}
     >
       {({
