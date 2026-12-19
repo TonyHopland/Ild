@@ -127,6 +127,38 @@ public class PRNodeExecutorTests
     }
 
     [Fact]
+    public async Task The_PR_is_pushed_and_opened_from_the_branch_name_the_run_was_renamed_to()
+    {
+        // A rename lands on LoopRun.BranchName before the PR node runs; the node reads it there, so the
+        // old generated name is never pushed or opened.
+        var worktree = Path.Combine(Path.GetTempPath(), "ild-pr-renamed-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(worktree);
+        try
+        {
+            var b = new PrNodeBuilder();
+            b.RepositoryManager.Setup(m => m.HasUncommittedChangesAsync(worktree)).ReturnsAsync(false);
+            b.RepositoryManager.Setup(m => m.PushAsync(worktree, "feature/renamed", It.IsAny<CancellationToken>(), It.IsAny<GitAuthOptions?>()))
+                .ReturnsAsync((true, (string?)null));
+            b.RepositoryManager.Setup(m => m.GetCommitsAheadCountAsync(worktree, It.IsAny<string>())).ReturnsAsync(1);
+            b.Run.WorktreePath = worktree;
+            b.Run.BranchName = "feature/renamed";
+            ExpectCreatedPr(b.Remote);
+
+            var outcomes = await b.RunAsync();
+
+            Assert.Contains(outcomes, o => o is NodeOutcome.PrCreated);
+            b.RepositoryManager.Verify(m => m.PushAsync(worktree, "feature/renamed", It.IsAny<CancellationToken>(), It.IsAny<GitAuthOptions?>()), Times.Once);
+            b.Remote.Verify(r => r.CreatePullRequestAsync(
+                It.IsAny<string>(), "feature/renamed", It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>()), Times.Once);
+        }
+        finally
+        {
+            try { Directory.Delete(worktree, recursive: true); } catch { /* best effort */ }
+        }
+    }
+
+
+    [Fact]
     public async Task A_run_continuing_a_branch_reuses_the_pull_request_already_open_for_it()
     {
         var b = new PrNodeBuilder();

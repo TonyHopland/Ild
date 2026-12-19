@@ -34,20 +34,29 @@ public sealed class BranchNameOverrideService : IBranchNameOverrideService
         Guid? repositoryId,
         string? workItemId,
         CancellationToken cancellationToken = default)
-        => InspectAsync(branchName, repositoryId, workItemId, useExisting: false, cancellationToken);
+        => InspectAsync(branchName, repositoryId, workItemId, useExisting: false, excludeRunId: null, cancellationToken);
+
+    public Task<BranchNameVerdict> InspectForRunAsync(
+        string? branchName,
+        Guid? repositoryId,
+        string? workItemId,
+        Guid excludeRunId,
+        CancellationToken cancellationToken = default)
+        => InspectAsync(branchName, repositoryId, workItemId, useExisting: false, excludeRunId, cancellationToken);
 
     public Task<BranchNameVerdict> InspectExistingAsync(
         string? branchName,
         Guid? repositoryId,
         string? workItemId,
         CancellationToken cancellationToken = default)
-        => InspectAsync(branchName, repositoryId, workItemId, useExisting: true, cancellationToken);
+        => InspectAsync(branchName, repositoryId, workItemId, useExisting: true, excludeRunId: null, cancellationToken);
 
     private async Task<BranchNameVerdict> InspectAsync(
         string? branchName,
         Guid? repositoryId,
         string? workItemId,
         bool useExisting,
+        Guid? excludeRunId,
         CancellationToken cancellationToken)
     {
         var name = BranchNameRules.Normalize(branchName);
@@ -66,7 +75,7 @@ public sealed class BranchNameOverrideService : IBranchNameOverrideService
         // their own (RepositoryManager.CreateWorktreeAsync), so the same name
         // can be held in two repositories at once.
         var holder = await _runs.GetByBranchNameAsync(name, repositoryId);
-        if (holder is not null)
+        if (holder is not null && holder.Id != excludeRunId)
         {
             var whose = string.Equals(holder.WorkItemId, workItemId, StringComparison.Ordinal)
                 ? "this work item"

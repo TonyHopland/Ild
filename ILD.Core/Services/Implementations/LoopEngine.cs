@@ -294,6 +294,63 @@ public sealed partial class LoopEngine : ILoopEngine
         return Task.CompletedTask;
     }
 
+    public async Task<bool> ApplyPendingBranchRenameAsync(Guid runId)
+    {
+        if (_shutdown.IsStopping || _maintenance.IsActive) return false;
+        // Owned like a drive, so a resume that lands meanwhile (LaunchAfterAwaitAsync) waits for it, and a cancel that lands
+        // meanwhile has the worktree removed as the rename lets the run go.
+        var owned = TryOwnRun(runId, async ct =>
+        {
+            using var scope = _sp.CreateScope();
+            var runs = scope.ServiceProvider.GetRequiredService<ILoopRunStore>();
+            if (await runs.GetByIdAsync(runId) is not { } run) return false;
+            await runs.ReloadAsync(run);
+            if (run.Status != LoopRunStatus.WaitingHuman || run.PendingBranchName is null) return false;
+            await scope.ServiceProvider.GetRequiredService<IRunBranchRenameService>().ApplyPendingAsync(runId, ct);
+            return true;
+        });
+        return owned is not null && await owned;
+    }
+
+    /// <summary>
+    /// Claims the run's single-owner gate and runs <paramref name="work"/> in the background as the run's owner; null, with nothing
+    /// run, when another owner holds it. The <see cref="CancellationTokenSource"/> entry IS the ownership token: whoever wins the
+    /// atomic TryAdd owns the run until the task's finally removes it, so a concurrent caller can never start a second loop on
+    /// the same run. Two concurrent loops would otherwise produce duplicated LoopRunNode rows and corrupt visit counts. A prior
+    /// check-then-add on _runTasks left a TOCTOU window between the check and this add; folding both into the single atomic
+    /// TryAdd removes it. Pause, stop and a lost pod cancel the token passed to <paramref name="work"/>.
+    /// </summary>
+    private Task<T>? TryOwnRun<T>(Guid runId, Func<CancellationToken, Task<T>> work)
+    {
+        var cts = new CancellationTokenSource();
+        if (!_runCts.TryAdd(runId, cts))
+        {
+            cts.Dispose();
+            return null;
+        }
+        var task = Task.Run(async () =>
+        {
+            try
+            {
+                return await work(cts.Token);
+            }
+            finally
+            {
+                // Remove the task handle first, then release ownership: a
+                // relaunch awaiting this task (LaunchAfterAwaitAsync) only
+                // re-claims after the CTS entry is gone, so its new loop can
+                // never overlap this one.
+                _runTasks.TryRemove(runId, out _);
+                _runCts.TryRemove(runId, out _);
+                cts.Dispose();
+                // Only now that no loop owns the run may its worktree go: a cancel that landed meanwhile left it to the owner.
+                await TrySafe(runId, () => RemoveLocalStateIfEndedAsync(runId));
+            }
+        });
+        _runTasks[runId] = task;
+        return task;
+    }
+
     public async Task ResumeRunAsync(Guid runId)
     {
         using var scope = _sp.CreateScope();
@@ -1027,24 +1084,10 @@ public sealed partial class LoopEngine : ILoopEngine
             return Task.CompletedTask;
         }
 
-        // Single-owner gate. The CancellationTokenSource entry IS the ownership
-        // token: whoever wins this atomic TryAdd owns the run's driving loop for
-        // its entire lifetime (the entry is removed only in the task's finally
-        // below), so a concurrent caller can never start a second loop on the
-        // same run. Two concurrent loops would otherwise produce duplicated
-        // LoopRunNode rows and corrupt visit counts. A prior check-then-add on
-        // _runTasks left a TOCTOU window between the check and this add; folding
-        // both into the single atomic TryAdd removes it.
-        var cts = new CancellationTokenSource();
-        if (!_runCts.TryAdd(runId, cts))
+        // Single-owner gate (TryOwnRun): the loop owns the run for its entire lifetime.
+        var drive = TryOwnRun(runId, async ct =>
         {
-            cts.Dispose();
-            _logger.LogDebug("LaunchAsync skipped for run {RunId}: already owned", runId);
-            return Task.CompletedTask;
-        }
-        var task = Task.Run(async () =>
-        {
-            try { await RunUntilParkAsync(runId, cts.Token); }
+            try { await RunUntilParkAsync(runId, ct); }
             catch (OperationCanceledException) { }
             catch (Exception ex)
             {
@@ -1055,25 +1098,45 @@ public sealed partial class LoopEngine : ILoopEngine
                 // resume it. Park it for human review instead. (StuckRunWatchdog
                 // is the backstop for the exit paths this catch can't see.)
                 await TrySafe(runId, () => MarkRunCrashedAsync(runId, DescribeException(ex)));
+                // Parked by the crash, the run can take its pending rename now; the drive's own settle ran while it was still Running.
+                await TrySafe(runId, () => SettlePendingBranchRenameAsync(runId));
             }
-            finally
-            {
-                // Remove the task handle first, then release ownership: a
-                // relaunch awaiting this task (LaunchAfterAwaitAsync) only
-                // re-claims after the CTS entry is gone, so its new loop can
-                // never overlap this one.
-                _runTasks.TryRemove(runId, out _);
-                _runCts.TryRemove(runId, out _);
-                cts.Dispose();
-                // Only now that no loop owns the run may its worktree go.
-                await TrySafe(runId, () => RemoveLocalStateIfEndedAsync(runId));
-            }
+            return true;
         });
-        _runTasks[runId] = task;
+        if (drive is null)
+            _logger.LogDebug("LaunchAsync skipped for run {RunId}: already owned", runId);
         return Task.CompletedTask;
     }
 
     internal async Task RunUntilParkAsync(Guid runId, CancellationToken ct)
+    {
+        // In a finally: a run cancelled mid-node ends this drive with OperationCanceledException, and its request must still be dropped.
+        try
+        {
+            await DriveUntilParkAsync(runId, ct);
+        }
+        finally
+        {
+            await TrySafe(runId, () => SettlePendingBranchRenameAsync(runId));
+        }
+    }
+
+    /// <summary>
+    /// A rename asked for while the last node ran is not left pending once the drive stops: a run that parked is renamed now (no
+    /// agent runs, and this drive still holds the run's single-owner gate), and one that ended has the request dropped with the
+    /// reason. A run that is still Running (paused) keeps it for its next drive.
+    /// </summary>
+    private async Task SettlePendingBranchRenameAsync(Guid runId)
+    {
+        using var scope = _sp.CreateScope();
+        var runs = scope.ServiceProvider.GetRequiredService<ILoopRunStore>();
+        if (await runs.GetByIdAsync(runId) is not { } run) return;
+        await runs.ReloadAsync(run);
+        if (run.PendingBranchName is null || run.Status == LoopRunStatus.Running) return;
+        await scope.ServiceProvider.GetRequiredService<IRunBranchRenameService>().ApplyPendingAsync(runId, CancellationToken.None);
+    }
+
+    internal async Task DriveUntilParkAsync(Guid runId, CancellationToken ct)
     {
         using var scope = _sp.CreateScope();
         var sp = scope.ServiceProvider;
@@ -1101,6 +1164,17 @@ public sealed partial class LoopEngine : ILoopEngine
             try { await loopRunStore.ReloadAsync(run); } catch { return; }
             if (run.Status != LoopRunStatus.Running || run.IsPaused) return;
             if (run.CurrentNodeId is null) return;
+
+            // A branch rename someone asked for while an agent could be at work waits for here: between nodes nothing is
+            // running in the worktree. It is applied before the next node reads the branch name, and may drop itself
+            // (the branch was pushed meanwhile), which it writes on the run.
+            // Required, not optional: a run holding a request with no service to apply it would otherwise go on under the old name.
+            if (run.PendingBranchName is not null)
+            {
+                await sp.GetRequiredService<IRunBranchRenameService>().ApplyPendingAsync(runId, ct);
+                await loopRunStore.ReloadAsync(run);
+                if (run.Status != LoopRunStatus.Running || run.IsPaused) return;
+            }
 
             var nodes = await templateStore.GetNodesForVersionAsync(run.LoopTemplateVersionId);
             var node = nodes.FirstOrDefault(n => n.Id == run.CurrentNodeId.Value);

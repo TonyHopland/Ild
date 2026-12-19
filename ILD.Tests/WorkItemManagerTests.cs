@@ -3311,4 +3311,31 @@ public class WorkItemManagerTests
         Assert.Equal(WorkItemEditOutcome.Conflict, (await mgr.ApplyEditAsync(asked, id, Edit(tags: ["a", "b"]), snapshot, true, ct)).Outcome);
         Assert.Equal(WorkItemEditOutcome.Conflict, (await mgr.ApplyEditAsync(asked, id, Edit(description: "Other"), snapshot, true, ct)).Outcome);
     }
+
+    [Fact]
+    public async Task SetBranchNameOverride_sets_and_clears_the_branch_name_leaving_the_rest_alone()
+    {
+        var (mgr, db, repoId, _, _) = Setup();
+        using var _ = db;
+        var id = await mgr.CreateWorkItemAsync(TestActors.Human, "Title", "Description", repoId, null, false, tags: ["t"]);
+
+        Assert.True(await mgr.SetBranchNameOverrideAsync(TestActors.Human, id, "feature/x"));
+        var set = (await mgr.GetWorkItemAsync(id))!;
+        Assert.Equal("feature/x", set.BranchNameOverride);
+        Assert.Equal("Title", set.Title);
+        Assert.Equal("Description", set.Description);
+        Assert.Equal(["t"], set.Tags.ToArray());
+
+        Assert.True(await mgr.SetBranchNameOverrideAsync(TestActors.Human, id, ""));
+        Assert.Null((await mgr.GetWorkItemAsync(id))!.BranchNameOverride);
+    }
+
+    [Fact]
+    public async Task SetBranchNameOverride_for_an_unknown_work_item_is_false()
+    {
+        var (mgr, db, _, _, _) = Setup();
+        using var _ = db;
+
+        Assert.False(await mgr.SetBranchNameOverrideAsync(TestActors.Human, "no-such-item", "feature/x"));
+    }
 }

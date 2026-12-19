@@ -262,6 +262,20 @@ public interface ILoopRunStore
     Task<bool> ClearLocalGitStateAsync(Guid runId);
 
     /// <summary>
+    /// Save <paramref name="branchName"/> as the rename the run is waiting to have applied
+    /// (<see cref="LoopRun.PendingBranchName"/>), or clear it with null. Touches only that column: the run is
+    /// being driven meanwhile and its other columns must not be written back. A tracked copy is brought in step.
+    /// </summary>
+    Task SetPendingBranchNameAsync(Guid runId, string? branchName);
+
+    /// <summary>
+    /// End a rename request: clear <see cref="LoopRun.PendingBranchName"/>, record <paramref name="note"/> as its outcome
+    /// and, when <paramref name="newBranchName"/> is given, move <see cref="LoopRun.BranchName"/> to it, all in one
+    /// statement. Touches only those columns (and UpdatedAt); a tracked copy is brought in step.
+    /// </summary>
+    Task RecordBranchRenameAsync(Guid runId, string? newBranchName, string note);
+
+    /// <summary>
     /// Run <paramref name="body"/> in one transaction holding the run's row
     /// lock, the lock event appends and human answers take, so what it reads
     /// cannot change under it before it commits. False, with nothing run, when

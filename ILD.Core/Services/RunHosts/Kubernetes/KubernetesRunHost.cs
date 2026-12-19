@@ -480,6 +480,24 @@ public sealed class KubernetesRunHost : ExecRunHost, IDirectRouteEngine, IChatEn
     protected override async Task<bool> ReviveRunAsync(Guid run, Exception failure, CancellationToken ct)
         => !ct.IsCancellationRequested && await ReplaceEndedRunPodAsync(run, ct);
 
+    // The branch the owner ConfigMap keeps is the one RecoverAsync checks out and a checkpoint is restored onto.
+    public override async Task RenameBranchAsync(Guid run, string newName, CancellationToken ct = default)
+    {
+        try
+        {
+            if (KubernetesManifests.RequestOf(run, await _client.CoreV1.ReadNamespacedConfigMapAsync(RunNames.Run(run), _namespace, cancellationToken: ct)) is null)
+                return;
+            await _client.CoreV1.PatchNamespacedConfigMapAsync(KubernetesManifests.BranchPatch(newName), RunNames.Run(run), _namespace, cancellationToken: ct);
+        }
+        catch (HttpOperationException ex) when (ex.Response.StatusCode == HttpStatusCode.NotFound)
+        {
+        }
+        catch (HttpOperationException ex)
+        {
+            throw new InvalidOperationException($"the cluster would not record the run's new branch (ILD's Role needs the patch verb on configmaps): {ex.Message}", ex);
+        }
+    }
+
     protected override async Task<RunEnvironmentRequest?> ReadRunRequestAsync(Guid run, CancellationToken ct)
     {
         try

@@ -474,3 +474,96 @@ describe("EditPanel permissions on a new item", () => {
     expect(create.mock.calls[0][0]).not.toHaveProperty("permissions");
   });
 });
+
+describe("EditPanel current run's branch", () => {
+  const eligible = {
+    eligible: true,
+    lockedReason: null,
+    lockedMessage: null,
+    pendingBranchName: null,
+    lastRenameNote: null,
+    lastRenameDropped: false,
+  } as const;
+
+  function setup(state: Awaited<ReturnType<typeof authServices.loopRunService.getBranchRename>>) {
+    vi.spyOn(authServices.workItemService, "checkBranchName").mockResolvedValue({
+      error: null,
+      warning: null,
+    });
+    vi.spyOn(authServices.loopRunService, "getBranchRename").mockResolvedValue(state);
+    const update = vi
+      .spyOn(authServices.workItemService, "update")
+      .mockResolvedValue(makeWorkItem({ currentLoopRunId: "run-1" }));
+    const onDone = vi.fn();
+    const onSave = vi.fn();
+    render(
+      <EditPanel
+        workItem={makeWorkItem({ currentLoopRunId: "run-1" })}
+        detail={makeDetail()}
+        onSave={onSave}
+        onDone={onDone}
+      />,
+    );
+    return { update, onDone, onSave };
+  }
+
+  test("an eligible run offers the rename, and ticking it renames after the save", async () => {
+    const rename = vi
+      .spyOn(authServices.loopRunService, "renameBranch")
+      .mockResolvedValue({ branchName: "feature/x", pending: true, note: null });
+    const { onDone } = setup({ ...eligible });
+
+    const box = await screen.findByLabelText(/Also rename the current run's branch/);
+    fireEvent.change(screen.getByLabelText("Branch name (optional)"), {
+      target: { value: " feature/x " },
+    });
+    fireEvent.click(box);
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Update" }));
+    });
+
+    await waitFor(() => expect(onDone).toHaveBeenCalled());
+    expect(rename).toHaveBeenCalledWith("run-1", "feature/x");
+  });
+
+  test("without the tick the run is not renamed", async () => {
+    const rename = vi.spyOn(authServices.loopRunService, "renameBranch");
+    const { onDone } = setup({ ...eligible });
+    await screen.findByLabelText(/Also rename the current run's branch/);
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Update" }));
+    });
+
+    await waitFor(() => expect(onDone).toHaveBeenCalled());
+    expect(rename).not.toHaveBeenCalled();
+  });
+
+  test("a refused rename keeps the form open and says why", async () => {
+    vi.spyOn(authServices.loopRunService, "renameBranch").mockRejectedValue(
+      new Error("The branch is already pushed"),
+    );
+    const { onDone, onSave } = setup({ ...eligible });
+    fireEvent.click(await screen.findByLabelText(/Also rename the current run's branch/));
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Update" }));
+    });
+
+    expect(await screen.findByText(/was not renamed: The branch is already pushed/)).toBeTruthy();
+    expect(onSave).toHaveBeenCalled();
+    expect(onDone).not.toHaveBeenCalled();
+  });
+
+  test("a pushed branch shows why it is locked and offers nothing", async () => {
+    setup({
+      ...eligible,
+      eligible: false,
+      lockedReason: "pushed",
+      lockedMessage: "pushed",
+    });
+
+    expect(await screen.findByText(/locked: branch already pushed/)).toBeTruthy();
+    expect(screen.queryByLabelText(/Also rename the current run's branch/)).toBeNull();
+  });
+});

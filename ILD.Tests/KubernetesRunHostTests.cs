@@ -2140,6 +2140,31 @@ public sealed class KubernetesRunHostTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Renaming_the_runs_branch_moves_the_branch_its_owner_ConfigMap_keeps_so_a_restore_uses_the_new_one()
+    {
+        await CreateRunAsync();
+
+        await _host.RenameBranchAsync(_run, "feature/new", TestContext.Current.CancellationToken);
+
+        Assert.Contains($"configmaps/{Name(_run)}", _api.Patched);
+        var request = KubernetesManifests.RequestOf(_run, _api.Get<V1ConfigMap>("configmaps", Name(_run))!)!;
+        Assert.Equal("feature/new", request.BranchName);
+        Assert.Equal(Repo, request.RepositoryId);
+    }
+
+    [Fact]
+    public async Task Renaming_the_branch_of_a_run_with_no_kept_request_or_no_owner_changes_nothing()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        _api.Seed("configmaps", Name(_run), Instance, _run);
+
+        await _host.RenameBranchAsync(_run, "feature/new", ct);
+        await _host.RenameBranchAsync(Guid.NewGuid(), "feature/new", ct);
+
+        Assert.Empty(_api.Patched);
+    }
+
+    [Fact]
     public async Task A_run_made_before_its_request_was_kept_is_given_the_request_when_its_start_meets_its_existing_owner()
     {
         var ct = TestContext.Current.CancellationToken;

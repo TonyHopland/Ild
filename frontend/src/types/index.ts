@@ -744,6 +744,12 @@ export interface LoopRun {
   retain?: boolean;
   worktreePath?: string | null;
   branchName?: string | null;
+  /** A rename of {@link branchName} asked for and not yet applied: the engine applies it before the next node, or drops it if the branch got pushed. */
+  pendingBranchName?: string | null;
+  /** How the last rename request ended: "Branch renamed `a` → `b`", or "Dropped: …" with the reason. */
+  branchRenameNote?: string | null;
+  /** Whether {@link branchRenameNote} tells of a dropped request rather than an applied one. */
+  branchRenameDropped?: boolean;
   /** Whether the run still owns a worktree or local branch to reclaim. */
   hasLocalGitState?: boolean;
   nodeExecutionCount: number;
@@ -2103,4 +2109,31 @@ export interface ExternalAgentGrantDetail {
   grant: ExternalAgentGrant;
   pendingRequests: ExternalGrantRequest[];
   activity: ExternalGrantActivity[];
+}
+
+/** Why a live run's branch cannot be renamed (now), as the server names it. */
+export type BranchRenameLockReason =
+  | "ended"
+  | "no-worktree"
+  | "pr-open"
+  | "existing-branch"
+  | "pushed"
+  | "origin-unreachable";
+
+/** Whether the current run's branch can be renamed until it is pushed, and the rename waiting or last settled. */
+export interface RunBranchRenameState {
+  eligible: boolean;
+  lockedReason: BranchRenameLockReason | null;
+  lockedMessage: string | null;
+  pendingBranchName: string | null;
+  lastRenameNote: string | null;
+  /** Whether {@link lastRenameNote} tells of a dropped request rather than an applied one. */
+  lastRenameDropped: boolean;
+}
+
+/** The answer to asking for a rename: `pending` when it waits for the next node boundary, otherwise it is done. */
+export interface RunBranchRenameResult {
+  branchName: string;
+  pending: boolean;
+  note: string | null;
 }

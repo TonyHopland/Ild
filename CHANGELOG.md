@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Rename a running run's branch until it is pushed** from the work item's edit form ("Also rename the current run's branch").
 - **A chat can send a run back from the open-pull-request ask, or approve it**, as its permissions allow; the Reject confirmation of that ask now says the run continues along OnFailure with your reason.
 - **Link an issue from the Overview**, the same way as a pull request.
 - **An OpenCode provider can carry extra opencode config.** The new Custom OpenCode config (JSON) field is merged under the config ILD generates, which keeps its model, gateway, permissions and `ild` MCP server.

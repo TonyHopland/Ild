@@ -186,6 +186,13 @@ public interface IRepositoryManager
     Task<GitRemoteProbe> ProbeRemoteAsync(string cloneUrl, string? branch, CancellationToken cancellationToken = default, GitAuthOptions? auth = null);
 
     /// <summary>
+    /// Rename the branch <paramref name="oldName"/> checked out in <paramref name="worktreePath"/> to <paramref name="newName"/>
+    /// with <c>git branch -m</c>, so the worktree's HEAD follows. Never forces: a <paramref name="newName"/> that exists
+    /// is an error, not an overwrite. Runs where the run's code is (the host), so an isolated run's own branch is renamed too.
+    /// </summary>
+    Task<(bool Success, string? Error)> RenameBranchAsync(string worktreePath, string oldName, string newName, CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Delete a local branch from the repository at <paramref name="repoPath"/>.
     /// </summary>
     Task<bool> DeleteLocalBranchAsync(string repoPath, string branchName);

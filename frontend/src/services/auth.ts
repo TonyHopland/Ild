@@ -48,6 +48,8 @@ import {
   MergePrResult,
   PullBranchResult,
   BranchNameCheck,
+  RunBranchRenameState,
+  RunBranchRenameResult,
   WorkItemListFilter,
   WorkItemPage,
   WorkItemPageQuery,
@@ -702,6 +704,20 @@ export const loopRunService = {
 
   delete: async (id: string): Promise<void> => {
     return api.delete<void>(`/loopruns/${id}`);
+  },
+
+  /** Whether the run's branch can be renamed (until it is pushed), why not, and the rename waiting or last settled. */
+  getBranchRename: async (id: string): Promise<RunBranchRenameState> => {
+    return api.get<RunBranchRenameState>(`/loopruns/${id}/branch`);
+  },
+
+  /**
+   * Rename the run's branch; blank goes back to the generated name. The server applies it before the run's next node
+   * (`pending`) or at once when the run is parked, and sets the work item's branch name too. Refused with 409 and the
+   * reason when the branch is locked or the name taken, 400 for an illegal name.
+   */
+  renameBranch: async (id: string, branchName: string): Promise<RunBranchRenameResult> => {
+    return api.post<RunBranchRenameResult>(`/loopruns/${id}/branch`, { branchName });
   },
 
   /** Free a finished run's worktree and branch, keeping the run and its history. */
