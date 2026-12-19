@@ -93,6 +93,54 @@ public class RunBranchRenameEngineTests
         Assert.Equal([New], watcher.Branches);
     }
 
+    /// <summary>A node that asks for a rename while it runs, then ends as scripted.</summary>
+    private sealed class AsksThen(LoopEngineHarness h, NodeOutcome last) : INodeExecutor
+    {
+        public NodeType NodeType => NodeType.AI;
+
+        public async IAsyncEnumerable<NodeOutcome> ExecuteAsync(NodeExecutionContext ctx)
+        {
+            await h.Db.LoopRuns.SetPendingBranchNameAsync(h.RunId, New);
+            yield return last;
+        }
+    }
+
+    [Fact]
+    public async Task A_rename_asked_for_during_the_node_that_parks_the_run_is_applied_when_the_drive_stops()
+    {
+        var (h, service) = Harness();
+        using var _ = h;
+        h.AddNode("a", NodeType.AI);
+        h.Registry.Register(new AsksThen(h, new NodeOutcome.Fail(EdgeType.OnFailure, "boom")));
+        Seed(h);
+
+        await h.RunAsync();
+
+        Assert.Equal(LoopRunStatus.WaitingHuman, h.ReloadRun().Status);
+        service.Verify(s => s.ApplyPendingAsync(h.RunId, It.IsAny<CancellationToken>()), Times.Once);
+        Assert.Equal(New, h.ReloadRun().BranchName);
+    }
+
+    [Fact]
+    public async Task A_rename_asked_for_during_the_last_node_of_a_run_that_ends_is_settled_not_left_pending()
+    {
+        var (h, service) = Harness();
+        using var _ = h;
+        h.AddNode("a", NodeType.AI);
+        h.AddNode("c", NodeType.Cleanup);
+        h.AddEdge("a", "c", EdgeType.OnSuccess);
+        h.Registry.Register(new AsksThen(h, new NodeOutcome.Success(EdgeType.OnSuccess, "ok")));
+        h.Registry.Register(new ScriptedExecutor(NodeType.Cleanup, new NodeOutcome.NodeStarting("cleanup"), new NodeOutcome.Terminal("done")));
+        Seed(h);
+        LoopRunStatus? statusWhenSettled = null;
+        service.Setup(s => s.ApplyPendingAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+            .Returns(async (Guid id, CancellationToken _) => statusWhenSettled = (await h.Db.LoopRuns.GetByIdAsync(id))!.Status);
+
+        await h.RunAsync();
+
+        Assert.Equal(LoopRunStatus.Completed, statusWhenSettled);
+    }
+
     [Fact]
     public async Task A_run_with_nothing_pending_never_calls_the_service()
     {

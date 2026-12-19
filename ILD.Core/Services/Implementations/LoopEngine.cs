@@ -1109,6 +1109,28 @@ public sealed partial class LoopEngine : ILoopEngine
 
     internal async Task RunUntilParkAsync(Guid runId, CancellationToken ct)
     {
+        await DriveUntilParkAsync(runId, ct);
+        await SettlePendingBranchRenameAsync(runId, ct);
+    }
+
+    /// <summary>
+    /// A rename asked for while the last node ran is not left pending once the drive stops: a run that parked is renamed now (no
+    /// agent runs, and this drive still holds the run's single-owner gate), and one that ended has the request dropped with the
+    /// reason. A run that is still Running (paused) keeps it for its next drive.
+    /// </summary>
+    private async Task SettlePendingBranchRenameAsync(Guid runId, CancellationToken ct)
+    {
+        using var scope = _sp.CreateScope();
+        var runs = scope.ServiceProvider.GetRequiredService<ILoopRunStore>();
+        if (scope.ServiceProvider.GetService<IRunBranchRenameService>() is not { } rename) return;
+        if (await runs.GetByIdAsync(runId) is not { } run) return;
+        await runs.ReloadAsync(run);
+        if (run.PendingBranchName is null || run.Status == LoopRunStatus.Running) return;
+        await TrySafe(runId, () => rename.ApplyPendingAsync(runId, ct));
+    }
+
+    internal async Task DriveUntilParkAsync(Guid runId, CancellationToken ct)
+    {
         using var scope = _sp.CreateScope();
         var sp = scope.ServiceProvider;
         var loopRunStore = sp.GetRequiredService<ILoopRunStore>();

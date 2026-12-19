@@ -193,7 +193,7 @@ public class LoopRun : IHasUpdatedAt
     [MaxLength(256)]
     public string? PendingBranchName { get; set; }
 
-    // How the last rename request ended: "Renamed a → b" or "Dropped: why".
+    // How the last rename request ended: "Branch renamed `a` → `b`" or "Dropped: why".
     // Kept so the run can show the outcome after the pending name is cleared.
     [MaxLength(1024)]
     public string? BranchRenameNote { get; set; }
