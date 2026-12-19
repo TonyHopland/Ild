@@ -385,6 +385,7 @@ public class OpenCodeAdapter : CliAgentAdapterBase
         IReadOnlyList<string>? extraArgs = null)
     {
         var psi = BuildProcessStartInfo(binaryPath, worktreePath);
+        psi.RedirectStandardInput = true;
         psi.ArgumentList.Add("run");
         psi.ArgumentList.Add(Standalone);
         psi.ArgumentList.Add("--model");
@@ -407,7 +408,6 @@ public class OpenCodeAdapter : CliAgentAdapterBase
         {
             RedirectStandardOutput = true,
             RedirectStandardError = true,
-            RedirectStandardInput = true,
             UseShellExecute = false,
             CreateNoWindow = true,
             WorkingDirectory = worktreePath,
