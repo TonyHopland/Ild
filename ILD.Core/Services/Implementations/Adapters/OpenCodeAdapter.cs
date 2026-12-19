@@ -140,9 +140,11 @@ public class OpenCodeAdapter : CliAgentAdapterBase
                 ctx.AdditionalAllowedDirectories, ctx.NoTools, gateway.Value, adapter._logger);
             return new(
                 BuildRunProcessStartInfo(
-                    BinaryPath, worktreePath, ctx.Prompt, model, configJson, ResumeSessionId, extraArgs: _extraArgs),
+                    BinaryPath, worktreePath, model, configJson, ResumeSessionId, extraArgs: _extraArgs),
                 BuildRunEnvironment(configJson));
         }
+
+        public override Task SendInputAsync(IRunProcess process) => WritePromptAsync(process, ctx.Prompt, ctx.Cancel);
 
         public override async Task ReadStdoutAsync(StreamReader stdout)
         {
@@ -367,7 +369,6 @@ public class OpenCodeAdapter : CliAgentAdapterBase
         EmptyToolSelectionMeansNone = false,
         SupportsNoTools = true,
         SupportsSessionResume = true,
-        PromptAsArgument = true,
         ExtraCliArgs = ExtraCliArgsRules.None with { ReservedFlags = ReservedCliFlags, ModelHasShortFlag = true },
     };
 
@@ -378,7 +379,6 @@ public class OpenCodeAdapter : CliAgentAdapterBase
     public static ProcessStartInfo BuildRunProcessStartInfo(
         string binaryPath,
         string worktreePath,
-        string prompt,
         string opencodeModel,
         string opencodeConfigJson,
         string? sessionId,
@@ -398,8 +398,6 @@ public class OpenCodeAdapter : CliAgentAdapterBase
         }
         foreach (var arg in extraArgs ?? [])
             psi.ArgumentList.Add(arg);
-        psi.ArgumentList.Add("--");
-        psi.ArgumentList.Add(prompt);
         return psi;
     }
 
@@ -409,7 +407,7 @@ public class OpenCodeAdapter : CliAgentAdapterBase
         {
             RedirectStandardOutput = true,
             RedirectStandardError = true,
-            RedirectStandardInput = false,
+            RedirectStandardInput = true,
             UseShellExecute = false,
             CreateNoWindow = true,
             WorkingDirectory = worktreePath,

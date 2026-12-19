@@ -705,7 +705,7 @@ public sealed class ChatServiceTests : IDisposable
     [Fact]
     public async Task ExecuteTurnAsync_delivers_the_loop_authoring_guide_to_the_cli_with_every_placeholder_intact()
     {
-        using var cli = new PromptCapturingCli();
+        using var cli = new PromptCapturingCli(PromptCaptureMode.StandardInput);
         var provider = await SeedProviderAsync(config: cli.ProviderConfigJson);
         var adapter = new RecordingAdapter(new ClaudeCodeAdapter());
         var svc = NewService(adapter);
@@ -730,7 +730,7 @@ public sealed class ChatServiceTests : IDisposable
     [Fact]
     public async Task ExecuteTurnAsync_delivers_a_user_message_containing_placeholders_to_the_cli_verbatim()
     {
-        using var cli = new PromptCapturingCli();
+        using var cli = new PromptCapturingCli(PromptCaptureMode.StandardInput);
         var provider = await SeedProviderAsync(config: cli.ProviderConfigJson);
         var adapter = new RecordingAdapter(new ClaudeCodeAdapter());
         var svc = NewService(adapter);
@@ -750,7 +750,7 @@ public sealed class ChatServiceTests : IDisposable
     [Fact]
     public async Task ExecuteTurnAsync_does_not_inline_scratch_files_named_by_a_worktree_placeholder()
     {
-        using var cli = new PromptCapturingCli();
+        using var cli = new PromptCapturingCli(PromptCaptureMode.StandardInput);
         var provider = await SeedProviderAsync(config: cli.ProviderConfigJson);
         var adapter = new RecordingAdapter(new ClaudeCodeAdapter());
         var svc = NewService(adapter);

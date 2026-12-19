@@ -133,11 +133,13 @@ public sealed class ClaudeCodeAdapter : CliAgentAdapterBase
 
         public override Task<AgentLaunch> LaunchAsync()
         {
-            var psi = BuildRunProcessStartInfo(BinaryPath, worktreePath, ctx.Prompt, ResumeSessionId, _mcpConfigPath, ctx.AdditionalAllowedDirectories, ctx.Provider.Model, ctx.NoTools, ExtraCliArgs.ForLaunch(ctx.Provider, adapter._logger));
+            var psi = BuildRunProcessStartInfo(BinaryPath, worktreePath, ResumeSessionId, _mcpConfigPath, ctx.AdditionalAllowedDirectories, ctx.Provider.Model, ctx.NoTools, ExtraCliArgs.ForLaunch(ctx.Provider, adapter._logger));
             var environment = new Dictionary<string, string?>(StringComparer.Ordinal);
             if (gateway.Value is { } lease) ApplyGateway(environment, lease, ctx.Provider);
             return Task.FromResult(new AgentLaunch(psi, environment));
         }
+
+        public override Task SendInputAsync(IRunProcess process) => WritePromptAsync(process, ctx.Prompt, ctx.Cancel);
 
         public override async Task ReadStdoutAsync(StreamReader stdout)
             => _stdout = await ReadStreamJsonAsync(stdout, ctx.ProgressCallback, ctx.OnSessionId, ctx.Cancel, ctx.OnBackgroundTasks, ctx.OnProviderRetry);
@@ -167,14 +169,12 @@ public sealed class ClaudeCodeAdapter : CliAgentAdapterBase
         EmptyToolSelectionMeansNone = false,
         SupportsNoTools = true,
         SupportsSessionResume = true,
-        PromptAsArgument = true,
         ExtraCliArgs = ExtraCliArgsRules.None with { ReservedFlags = ReservedCliFlags },
     };
 
     public static ProcessStartInfo BuildRunProcessStartInfo(
         string binaryPath,
         string worktreePath,
-        string prompt,
         string? sessionId,
         string? mcpConfigPath = null,
         IReadOnlyList<string>? additionalAllowedDirectories = null,
@@ -186,7 +186,7 @@ public sealed class ClaudeCodeAdapter : CliAgentAdapterBase
         {
             RedirectStandardOutput = true,
             RedirectStandardError = true,
-            RedirectStandardInput = false,
+            RedirectStandardInput = true,
             UseShellExecute = false,
             CreateNoWindow = true,
             WorkingDirectory = worktreePath,
@@ -251,14 +251,7 @@ public sealed class ClaudeCodeAdapter : CliAgentAdapterBase
         foreach (var arg in extraArgs ?? [])
             psi.ArgumentList.Add(arg);
 
-        // Terminate option parsing before the prompt. `--mcp-config` is a
-        // variadic option in the claude CLI: without this separator it greedily
-        // consumes the trailing prompt as another config-file path, which the
-        // CLI then fails to open (ENAMETOOLONG). The `--` guarantees the prompt
-        // is treated as the positional prompt argument regardless of whether a
-        // `--resume <id>` precedes it.
-        psi.ArgumentList.Add("--");
-        psi.ArgumentList.Add(prompt);
+        // The prompt is not an argument: claude --print reads it from stdin, which has no size limit.
         return psi;
     }
 

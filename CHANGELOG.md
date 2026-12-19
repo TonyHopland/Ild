@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - **The clock on chats a schedule started sits with the other icons under the chat's name, in the chat box too.**
+- **Claude Code, Codex and OpenCode take prompts of any size.** The prompt goes in over stdin instead of as a command-line argument, so the 128 KB limit no longer applies to them, and the Kubernetes host no longer puts it in the exec URL. Copilot and Antigravity still take it as an argument and keep the limit.
 
 ## [0.32.0] - 2026-12-19
 

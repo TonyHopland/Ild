@@ -205,6 +205,8 @@ public sealed class AgyAdapter : CliAgentAdapterBase
         EmptyToolSelectionMeansNone = true,
         SupportsNoTools = false,
         SupportsSessionResume = true,
+        // Stays an argument: no stdin prompt delivery is documented for this CLI (piped stdin is only extra context
+        // next to the prompt option), so AgentPromptLimit caps the prompt.
         PromptAsArgument = true,
         ExtraCliArgs = ExtraCliArgsRules.None with { ReservedFlags = ReservedCliFlags },
     };

@@ -279,7 +279,6 @@ public class ClaudeCodeAdapterMcpInjectionTests : IDisposable
         var psi = ClaudeCodeAdapter.BuildRunProcessStartInfo(
             binaryPath: "claude",
             worktreePath: "/tmp/wt",
-            prompt: "fix it",
             sessionId: null,
             mcpConfigPath: "/tmp/mcp.json");
 
@@ -289,26 +288,16 @@ public class ClaudeCodeAdapterMcpInjectionTests : IDisposable
     }
 
     [Fact]
-    public void BuildRunProcessStartInfo_separates_prompt_from_variadic_mcp_config()
+    public void BuildRunProcessStartInfo_takes_the_prompt_over_stdin_not_as_an_argument()
     {
-        // Regression: with an mcp-config and no session, the prompt must not sit
-        // directly after the variadic `--mcp-config` flag, or the claude CLI
-        // swallows it as another config-file path (ENAMETOOLONG). A `--`
-        // terminator must precede the prompt, which must be the final argument.
         var psi = ClaudeCodeAdapter.BuildRunProcessStartInfo(
             binaryPath: "claude",
             worktreePath: "/tmp/wt",
-            prompt: "fix it",
-            sessionId: null,
+            sessionId: "abc",
             mcpConfigPath: "/tmp/mcp.json");
 
-        var args = psi.ArgumentList;
-        Assert.Equal("fix it", args[^1]);
-        Assert.Equal("--", args[^2]);
-
-        var mcpIdx = args.IndexOf("--mcp-config");
-        // The token immediately after the config path must be the terminator,
-        // never the prompt itself.
-        Assert.Equal("--", args[mcpIdx + 2]);
+        Assert.True(psi.RedirectStandardInput);
+        Assert.DoesNotContain("--", psi.ArgumentList);
+        Assert.Equal(["--resume", "abc"], psi.ArgumentList.TakeLast(2));
     }
 }
