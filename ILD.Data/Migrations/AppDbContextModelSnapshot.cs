@@ -1082,6 +1082,10 @@ namespace ILD.Data.Migrations
                         .HasMaxLength(256)
                         .HasColumnType("character varying(256)");
 
+                    b.Property<string>("BranchRenameNote")
+                        .HasMaxLength(1024)
+                        .HasColumnType("character varying(1024)");
+
                     b.Property<DateTime?>("CompletedAt")
                         .HasColumnType("timestamp with time zone");
 
@@ -1134,6 +1138,10 @@ namespace ILD.Data.Migrations
 
                     b.Property<int>("NodeExecutionCount")
                         .HasColumnType("integer");
+
+                    b.Property<string>("PendingBranchName")
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)");
 
                     b.Property<string>("PrAutoMerge")
                         .HasMaxLength(32)

@@ -112,4 +112,10 @@ public enum EventType
     /// and, per check, the tree, whether a stored result answered it, and the executions that did.
     /// </summary>
     ChecksRequested = 34,
+
+    /// <summary>The run's branch was renamed (<c>Branch renamed `old` → `new`</c>) while the run was live and the branch not yet pushed.</summary>
+    BranchRenamed = 35,
+
+    /// <summary>A requested rename of the run's branch was dropped instead of applied, and the message says why (the branch was pushed meanwhile, the name was taken, git or the host refused).</summary>
+    BranchRenameDropped = 36,
 }

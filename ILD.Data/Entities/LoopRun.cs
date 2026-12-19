@@ -186,6 +186,18 @@ public class LoopRun : IHasUpdatedAt
     [MaxLength(256)]
     public string? BranchName { get; set; }
 
+    // A rename of BranchName a person asked for that the engine has not applied
+    // yet: git is never changed under a running agent, so it waits for the next
+    // node boundary (or is applied at once on a parked run). Written only by the
+    // targeted store writers; a full-row save never carries it. See ADR-0008.
+    [MaxLength(256)]
+    public string? PendingBranchName { get; set; }
+
+    // How the last rename request ended: "Renamed a → b" or "Dropped: why".
+    // Kept so the run can show the outcome after the pending name is cleared.
+    [MaxLength(1024)]
+    public string? BranchRenameNote { get; set; }
+
     // The work item's base-branch override as it stood when this run was
     // created. Null means "the repository's default branch" — the base every
     // run had before overrides existed — so old rows need no backfill. Pinned

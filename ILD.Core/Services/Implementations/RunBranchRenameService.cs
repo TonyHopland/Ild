@@ -1,0 +1,233 @@
+using ILD.Core.Services.Implementations.Executors;
+using ILD.Core.Services.Interfaces;
+using ILD.Core.Services.RunHosts;
+using ILD.Data.Entities;
+using ILD.Data.Enums;
+using ILD.Data.Stores.Interfaces;
+using Microsoft.Extensions.Logging;
+
+namespace ILD.Core.Services.Implementations;
+
+/// <inheritdoc cref="IRunBranchRenameService"/>
+public sealed class RunBranchRenameService : IRunBranchRenameService
+{
+    private readonly ILoopRunStore _runs;
+    private readonly IProviderStore _providers;
+    private readonly IRepositoryManager _git;
+    private readonly IBranchNameOverrideService _names;
+    private readonly IEventLogService _events;
+    private readonly ILoopEngine _engine;
+    private readonly IRunLifecycle _host;
+    private readonly ILogger<RunBranchRenameService>? _log;
+
+    public RunBranchRenameService(
+        ILoopRunStore runs,
+        IProviderStore providers,
+        IRepositoryManager git,
+        IBranchNameOverrideService names,
+        IEventLogService events,
+        ILoopEngine engine,
+        IRunLifecycle host,
+        ILogger<RunBranchRenameService>? log = null)
+    {
+        _runs = runs;
+        _providers = providers;
+        _git = git;
+        _names = names;
+        _events = events;
+        _engine = engine;
+        _host = host;
+        _log = log;
+    }
+
+    public async Task<BranchRenameState?> StateAsync(Guid runId, CancellationToken ct = default)
+    {
+        if (await _runs.GetByIdAsync(runId) is not { } run) return null;
+        return new BranchRenameState(await LockOfAsync(run, ct), run.PendingBranchName, run.BranchRenameNote);
+    }
+
+    public async Task<BranchRenameResult> RequestAsync(Guid runId, string? branchName, CancellationToken ct = default)
+    {
+        if (await _runs.GetByIdAsync(runId) is not { } run)
+            return new(BranchRenameOutcome.NotFound, "Run not found.");
+        if (await LockOfAsync(run, ct) is { } locked)
+            return new(BranchRenameOutcome.NotEligible, locked.Message);
+
+        // Blank is a deliberate "go back to the generated name".
+        var target = BranchNameRules.Normalize(branchName) ?? RunWorktreeNaming.BranchFor(run.WorkItemId, run.Id);
+        if (BranchNameRules.Validate(target) is { } invalid)
+            return new(BranchRenameOutcome.Invalid, invalid);
+
+        if (string.Equals(target, run.BranchName, StringComparison.Ordinal))
+        {
+            if (run.PendingBranchName is not null)
+                await _runs.SetPendingBranchNameAsync(run.Id, null);
+            return new(BranchRenameOutcome.Unchanged, null, run.BranchName);
+        }
+
+        var verdict = await _names.InspectForRunAsync(target, run.RepositoryId, run.WorkItemId, run.Id, ct);
+        if (verdict.ValidationError is { } illegal)
+            return new(BranchRenameOutcome.Invalid, illegal);
+        if (verdict.Conflict is { } conflict)
+            return new(BranchRenameOutcome.Taken, conflict);
+
+        await _runs.SetPendingBranchNameAsync(run.Id, target);
+
+        // A parked run has no agent to disturb, so it is not left waiting for a boundary it may never reach. When a driver
+        // owns the run the engine declines, and the driver applies the request before its next node.
+        if (run.Status == LoopRunStatus.WaitingHuman && await _engine.ApplyPendingBranchRenameAsync(run.Id))
+        {
+            var after = await _runs.GetByIdAsync(run.Id);
+            if (after is not null)
+                await _runs.ReloadAsync(after);
+            return string.Equals(after?.BranchName, target, StringComparison.Ordinal)
+                ? new(BranchRenameOutcome.Applied, after!.BranchRenameNote, target)
+                : new(BranchRenameOutcome.Dropped, after?.BranchRenameNote ?? "The rename was not applied.", target);
+        }
+        return new(BranchRenameOutcome.Pending, null, target);
+    }
+
+    public async Task ApplyPendingAsync(Guid runId, CancellationToken ct = default)
+    {
+        if (await _runs.GetByIdAsync(runId) is not { } first || first.PendingBranchName is null) return;
+        if (first.RepositoryId is not { } repositoryId)
+        {
+            await DropAsync(first, "the run has no repository");
+            return;
+        }
+
+        using var held = await BaseRepoClone.LockAsync(repositoryId, ct);
+
+        var run = await _runs.GetByIdAsync(runId);
+        if (run is null) return;
+        await _runs.ReloadAsync(run);
+        if (run.PendingBranchName is not { } target) return;
+
+        if (await LockOfAsync(run, ct) is { } locked)
+        {
+            await DropAsync(run, locked.Message);
+            return;
+        }
+
+        var current = run.BranchName!;
+        if (string.Equals(target, current, StringComparison.Ordinal))
+        {
+            await _runs.SetPendingBranchNameAsync(run.Id, null);
+            return;
+        }
+        var problem = BranchNameRules.Validate(target)
+            ?? (await _names.InspectForRunAsync(target, run.RepositoryId, run.WorkItemId, run.Id, ct)).Problem;
+        if (problem is not null)
+        {
+            await DropAsync(run, problem);
+            return;
+        }
+
+        var renamed = await _git.RenameBranchAsync(run.WorktreePath!, current, target, ct);
+        if (!renamed.Success)
+        {
+            await DropAsync(run, $"git could not rename the branch: {renamed.Error}");
+            return;
+        }
+
+        try
+        {
+            await _host.RenameBranchAsync(run.Id, target, ct);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            await RenameBackAsync(run, current, target, hostMoved: false);
+            await DropAsync(run, $"the run host could not follow the rename: {ex.Message}");
+            return;
+        }
+
+        var note = $"Branch renamed `{current}` → `{target}`";
+        try
+        {
+            await _runs.RecordBranchRenameAsync(run.Id, target, note);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _log?.LogError(ex, "Could not record the rename of run {RunId}'s branch {Old} to {New}; renaming it back", run.Id, current, target);
+            await RenameBackAsync(run, current, target, hostMoved: true);
+            await DropAsync(run, "the run could not be updated");
+            return;
+        }
+        await LogAsync(run.Id, EventType.BranchRenamed, note);
+    }
+
+    /// <summary>What stops the run's branch being renamed now, or null. Asks origin: a branch that is there is pushed, and one that cannot be asked about is not guessed at.</summary>
+    private async Task<BranchRenameLock?> LockOfAsync(LoopRun run, CancellationToken ct)
+    {
+        if (run.Status is not (LoopRunStatus.Running or LoopRunStatus.WaitingHuman))
+            return new(BranchRenameLock.Ended, "The run has ended, so its branch is fixed.");
+        if (string.IsNullOrEmpty(run.WorktreePath) || string.IsNullOrEmpty(run.BranchName))
+            return new(BranchRenameLock.NoWorktree, "The run has no branch yet: its Start node has not made the worktree.");
+        if (run.PrUrl is not null)
+            return new(BranchRenameLock.PrOpen, "A pull request is open for the branch, so its name is locked.");
+        if (run.UseExistingBranch)
+            return new(BranchRenameLock.ExistingBranch, "The run continues an existing branch, whose name is not ILD's to change.");
+        if (run.RepositoryId is not { } repositoryId || await _providers.GetRepositoryByIdAsync(repositoryId) is not { } repo)
+            return new(BranchRenameLock.OriginUnreachable, "The run's repository is unknown, so origin cannot be asked whether the branch is pushed.");
+
+        GitAuthOptions? auth = null;
+        try
+        {
+            if (await _providers.GetRemoteProviderByIdAsync(repo.RemoteProviderId) is { } provider)
+                auth = new GitAuthOptions(repo.CloneUrl, provider.ApiKey, provider.Type);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _log?.LogDebug(ex, "Could not resolve git credentials for repository {RepositoryId}", repo.Id);
+        }
+
+        return await _git.RemoteHasBranchAsync(repo.CloneUrl, run.BranchName, ct, auth) switch
+        {
+            true => new BranchRenameLock(BranchRenameLock.Pushed, "The branch is already pushed to origin, so its name is locked."),
+            null => new BranchRenameLock(BranchRenameLock.OriginUnreachable, "Origin could not be reached to check that the branch is not pushed, so it is not renamed on a guess."),
+            false => null,
+        };
+    }
+
+    private async Task RenameBackAsync(LoopRun run, string original, string renamed, bool hostMoved)
+    {
+        try
+        {
+            if (hostMoved)
+                await _host.RenameBranchAsync(run.Id, original, CancellationToken.None);
+        }
+        catch (Exception ex)
+        {
+            _log?.LogError(ex, "Could not put run {RunId}'s branch back to {Old} in its host after a failed rename", run.Id, original);
+        }
+        var back = await _git.RenameBranchAsync(run.WorktreePath!, renamed, original, CancellationToken.None);
+        if (!back.Success)
+            _log?.LogError("Could not rename run {RunId}'s branch {New} back to {Old}: {Error}", run.Id, renamed, original, back.Error);
+    }
+
+    private async Task DropAsync(LoopRun run, string reason)
+    {
+        var requested = run.PendingBranchName;
+        try
+        {
+            await _runs.RecordBranchRenameAsync(run.Id, null, $"Dropped: {reason}");
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _log?.LogError(ex, "Could not clear the dropped rename of run {RunId}", run.Id);
+        }
+        await LogAsync(run.Id, EventType.BranchRenameDropped, $"Branch rename to `{requested}` dropped: {reason}");
+    }
+
+    private async Task LogAsync(Guid runId, EventType type, string message)
+    {
+        try
+        {
+            await _events.AppendAsync(runId, type, message);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _log?.LogWarning(ex, "Could not log '{Message}' for run {RunId}", message, runId);
+        }
+    }
+}

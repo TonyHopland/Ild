@@ -33,6 +33,7 @@ import { CheckWarnings } from "./RunChecks";
 import { repositoryName } from "../../utils/repositoryName";
 import { OPEN_PR_AWAITING_APPROVAL, PR_AWAITING_MERGE } from "./offers";
 import { RestorePod } from "./RestorePodButton";
+import { BranchRenameStatus } from "./BranchRename";
 import {
   NODE_FAILED,
   nodeOffersResume,
@@ -1589,6 +1590,10 @@ export function MetaPanel({
           ) : (
             <span className="detail-value wiv2-meta-mono">{workItem.branchName}</span>
           )}
+          <BranchRenameStatus
+            pendingBranchName={detail.currentRun?.pendingBranchName}
+            note={detail.currentRun?.branchRenameNote}
+          />
           {detail.worktreeProblem && (
             <span className="preview-message preview-error" role="alert">
               {detail.worktreeProblem}

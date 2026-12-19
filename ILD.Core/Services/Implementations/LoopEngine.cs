@@ -294,6 +294,40 @@ public sealed partial class LoopEngine : ILoopEngine
         return Task.CompletedTask;
     }
 
+    public async Task<bool> ApplyPendingBranchRenameAsync(Guid runId)
+    {
+        if (_shutdown.IsStopping || _maintenance.IsActive) return false;
+        var cts = new CancellationTokenSource();
+        if (!_runCts.TryAdd(runId, cts))
+        {
+            cts.Dispose();
+            return false;
+        }
+        // Registered as the run's task as well, so a resume that lands meanwhile (LaunchAfterAwaitAsync) waits for it.
+        var task = Task.Run(async () =>
+        {
+            try
+            {
+                using var scope = _sp.CreateScope();
+                var runs = scope.ServiceProvider.GetRequiredService<ILoopRunStore>();
+                var rename = scope.ServiceProvider.GetService<IRunBranchRenameService>();
+                if (rename is null || await runs.GetByIdAsync(runId) is not { } run) return false;
+                await runs.ReloadAsync(run);
+                if (run.Status != LoopRunStatus.WaitingHuman || run.PendingBranchName is null) return false;
+                await rename.ApplyPendingAsync(runId, cts.Token);
+                return true;
+            }
+            finally
+            {
+                _runTasks.TryRemove(runId, out _);
+                _runCts.TryRemove(runId, out _);
+                cts.Dispose();
+            }
+        });
+        _runTasks[runId] = task;
+        return await task;
+    }
+
     public async Task ResumeRunAsync(Guid runId)
     {
         using var scope = _sp.CreateScope();
@@ -1101,6 +1135,16 @@ public sealed partial class LoopEngine : ILoopEngine
             try { await loopRunStore.ReloadAsync(run); } catch { return; }
             if (run.Status != LoopRunStatus.Running || run.IsPaused) return;
             if (run.CurrentNodeId is null) return;
+
+            // A branch rename someone asked for while an agent could be at work waits for here: between nodes nothing is
+            // running in the worktree. It is applied before the next node reads the branch name, and may drop itself
+            // (the branch was pushed meanwhile), which it writes on the run.
+            if (run.PendingBranchName is not null && sp.GetService<IRunBranchRenameService>() is { } rename)
+            {
+                await rename.ApplyPendingAsync(runId, ct);
+                await loopRunStore.ReloadAsync(run);
+                if (run.Status != LoopRunStatus.Running || run.IsPaused) return;
+            }
 
             var nodes = await templateStore.GetNodesForVersionAsync(run.LoopTemplateVersionId);
             var node = nodes.FirstOrDefault(n => n.Id == run.CurrentNodeId.Value);

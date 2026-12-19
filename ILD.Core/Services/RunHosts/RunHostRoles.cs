@@ -47,6 +47,13 @@ public interface IRunLifecycle : IRunHostIdentity
     /// then fail with <see cref="RunPodLostException"/>). Called before a node runs, never from inside a command: it holds the repository's lock.
     /// </summary>
     Task<string?> RecoverAsync(Guid runId, CancellationToken ct = default) => Task.FromResult<string?>(null);
+
+    /// <summary>
+    /// Tell the host the run's branch is now <paramref name="newName"/>, after git renamed it in the run's worktree: what the host
+    /// kept to make the run again (the branch it checks out and restores onto) must name the new one. A host that keeps none has nothing
+    /// to do. Throws when it cannot, so the rename is refused rather than leaving the host and the run's row out of step.
+    /// </summary>
+    Task RenameBranchAsync(Guid runId, string newName, CancellationToken ct = default) => Task.CompletedTask;
 }
 
 /// <summary>Which run or chat a path or a call belongs to, answered here once, by RunHolders; callers ask the host and never read a path themselves. The defaults are the path format alone (ADR-0032, ADR-0034); only a host that routes by it answers otherwise.</summary>

@@ -165,6 +165,14 @@ public interface ILoopEngine
     Task ResumeRecoveredRunAsync(Guid runId);
 
     /// <summary>
+    /// Apply the branch rename saved on a parked (<c>WaitingHuman</c>) run right away: with no agent running, git can change now.
+    /// The run's single-owner gate is held meanwhile, so a resume landing during the rename waits for it instead of starting an agent
+    /// on a branch that is moving. True when it was applied or dropped; false when it was left pending because a driver owns the run
+    /// (it applies the rename before its next node), the run is not parked, or the host is stopping.
+    /// </summary>
+    Task<bool> ApplyPendingBranchRenameAsync(Guid runId);
+
+    /// <summary>
     /// Re-enter the run at the template node corresponding to
     /// <paramref name="runNodeId"/>, replaying with the same
     /// <c>{{Node.Input}}</c> seed that the node saw the last

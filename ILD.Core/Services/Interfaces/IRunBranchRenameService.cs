@@ -1,0 +1,62 @@
+namespace ILD.Core.Services.Interfaces;
+
+/// <summary>Why a live run's branch can no longer (or not yet) be renamed. <see cref="Code"/> is stable for the UI; <see cref="Message"/> is for a person.</summary>
+public sealed record BranchRenameLock(string Code, string Message)
+{
+    public const string Ended = "ended";
+    public const string NoWorktree = "no-worktree";
+    public const string PrOpen = "pr-open";
+    public const string ExistingBranch = "existing-branch";
+    public const string Pushed = "pushed";
+    public const string OriginUnreachable = "origin-unreachable";
+}
+
+/// <summary>Whether the run's branch can be renamed now (<see cref="Lock"/> null), and the rename it is waiting to apply or last settled.</summary>
+public sealed record BranchRenameState(BranchRenameLock? Lock, string? PendingBranchName, string? LastRenameNote)
+{
+    public bool Eligible => Lock is null;
+}
+
+public enum BranchRenameOutcome
+{
+    /// <summary>The branch was renamed at once.</summary>
+    Applied,
+    /// <summary>Saved on the run; the engine applies it before the next node runs.</summary>
+    Pending,
+    /// <summary>The run already has that branch (any pending rename was withdrawn).</summary>
+    Unchanged,
+    NotFound,
+    /// <summary>The name is not a legal branch name.</summary>
+    Invalid,
+    /// <summary>The run's branch can not be renamed (see the message).</summary>
+    NotEligible,
+    /// <summary>Another run, a local branch or origin already has the name.</summary>
+    Taken,
+    /// <summary>The run was parked and the rename was tried at once, and refused; the message says why.</summary>
+    Dropped,
+}
+
+public sealed record BranchRenameResult(BranchRenameOutcome Outcome, string? Message = null, string? BranchName = null)
+{
+    public bool Accepted => Outcome is BranchRenameOutcome.Applied or BranchRenameOutcome.Pending or BranchRenameOutcome.Unchanged;
+}
+
+/// <summary>
+/// Renames the branch of a live run until it is pushed (ADR-0008). A request is saved on the run and the engine applies it
+/// between nodes, because git must never change under a running agent; a parked run has no agent, so it is applied at once.
+/// </summary>
+public interface IRunBranchRenameService
+{
+    /// <summary>Whether the run's branch can be renamed now, read fresh (origin is asked).</summary>
+    Task<BranchRenameState?> StateAsync(Guid runId, CancellationToken ct = default);
+
+    /// <summary>Ask for the run's branch to become <paramref name="branchName"/>; blank asks for the generated name.</summary>
+    Task<BranchRenameResult> RequestAsync(Guid runId, string? branchName, CancellationToken ct = default);
+
+    /// <summary>
+    /// Apply the run's pending rename, if it has one. Under the repository's lock the run is checked again: a branch pushed meanwhile,
+    /// a name taken meanwhile, or a refusal from git or the host drops the request with the reason noted on the run and in its event log.
+    /// Never throws for those.
+    /// </summary>
+    Task ApplyPendingAsync(Guid runId, CancellationToken ct = default);
+}

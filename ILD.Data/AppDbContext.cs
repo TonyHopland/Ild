@@ -119,6 +119,14 @@ public class AppDbContext : DbContext
         // The visit's agent session id is written mid-stream by a targeted update from
         // the adapter's own scope; the tracked row the engine completes the visit with
         // was loaded before it and must not write its null back.
+        // A branch rename is requested by the API and applied by the engine, each through its own
+        // targeted write; a run saved from a stale instance must not bring a cleared request back.
+        modelBuilder.Entity<LoopRun>()
+            .Property(r => r.PendingBranchName)
+            .Metadata.SetAfterSaveBehavior(PropertySaveBehavior.Ignore);
+        modelBuilder.Entity<LoopRun>()
+            .Property(r => r.BranchRenameNote)
+            .Metadata.SetAfterSaveBehavior(PropertySaveBehavior.Ignore);
         modelBuilder.Entity<LoopRunNode>()
             .Property(r => r.AiSessionId)
             .Metadata.SetAfterSaveBehavior(PropertySaveBehavior.Ignore);

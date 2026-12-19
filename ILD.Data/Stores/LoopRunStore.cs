@@ -614,6 +614,42 @@ public class LoopRunStore : ILoopRunStore
         return cleared > 0;
     }
 
+    public async Task SetPendingBranchNameAsync(Guid runId, string? branchName)
+    {
+        branchName = branchName is null ? null : AppDbContext.WithoutNul(branchName);
+        var at = DateTime.UtcNow;
+        await _db.LoopRuns
+            .Where(r => r.Id == runId)
+            .ExecuteUpdateAsync(s => s.SetProperty(r => r.PendingBranchName, branchName).SetProperty(r => r.UpdatedAt, at));
+        if (_db.ChangeTracker.Entries<LoopRun>().FirstOrDefault(e => e.Entity.Id == runId) is { } tracked)
+        {
+            SetUnchanged(tracked.Property(r => r.PendingBranchName), branchName);
+            SetUnchanged(tracked.Property(r => r.UpdatedAt), at);
+        }
+    }
+
+    public async Task RecordBranchRenameAsync(Guid runId, string? newBranchName, string note)
+    {
+        newBranchName = newBranchName is null ? null : AppDbContext.WithoutNul(newBranchName);
+        note = AppDbContext.WithoutNul(note);
+        var at = DateTime.UtcNow;
+        await _db.LoopRuns
+            .Where(r => r.Id == runId)
+            .ExecuteUpdateAsync(s => s
+                .SetProperty(r => r.BranchName, r => newBranchName ?? r.BranchName)
+                .SetProperty(r => r.PendingBranchName, (string?)null)
+                .SetProperty(r => r.BranchRenameNote, note)
+                .SetProperty(r => r.UpdatedAt, at));
+        if (_db.ChangeTracker.Entries<LoopRun>().FirstOrDefault(e => e.Entity.Id == runId) is { } tracked)
+        {
+            if (newBranchName is not null)
+                SetUnchanged(tracked.Property(r => r.BranchName), newBranchName);
+            SetUnchanged(tracked.Property(r => r.PendingBranchName), null);
+            SetUnchanged(tracked.Property(r => r.BranchRenameNote), note);
+            SetUnchanged(tracked.Property(r => r.UpdatedAt), at);
+        }
+    }
+
     public async Task<bool> UnderRunLockAsync(Guid runId, Func<Task> body)
     {
         await using var tx = await _db.Database.BeginTransactionAsync();

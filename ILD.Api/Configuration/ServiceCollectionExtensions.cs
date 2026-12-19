@@ -223,6 +223,7 @@ public static class ServiceCollectionExtensions
         // Exports and imports run as long as the data is large, so this client has no timeout of its own.
         services.AddHttpClient<IWorkItemServerBackupClient, WorkItemServerBackupClient>(c => c.Timeout = Timeout.InfiniteTimeSpan);
         services.AddScoped<IBranchNameOverrideService, BranchNameOverrideService>();
+        services.AddScoped<IRunBranchRenameService, RunBranchRenameService>();
         services.AddScoped<IRecoveryManager, RecoveryManager>();
         services.AddScoped<IPrSyncService, PrSyncService>();
         services.AddScoped<IAdapterSessionSnapshotStore, AdapterSessionSnapshotStore>();

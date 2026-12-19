@@ -208,6 +208,9 @@ public class LoopRunsController : ControllerBase
             retain = run.Retain,
             worktreePath = run.WorktreePath,
             branchName = run.BranchName,
+            // The rename of the branch waiting for the next node boundary, and how the last request ended (applied, or dropped and why).
+            pendingBranchName = run.PendingBranchName,
+            branchRenameNote = run.BranchRenameNote,
             hasLocalGitState = HasLocalGitState(run),
             nodeExecutionCount = run.NodeExecutionCount,
             // AI nodes run since the last human touch. The steer window shows it
@@ -339,6 +342,71 @@ public class LoopRunsController : ControllerBase
         return await queue.DropQueuedAsync(guid, writeId, WorkItemActor.Human(name))
             ? Ok(new { dropped = writeId })
             : NotFound(new { error = $"No queued pull-request write '{writeId}' on this run." });
+    }
+
+    private static object BranchRenameView(BranchRenameState state) => new
+    {
+        eligible = state.Eligible,
+        lockedReason = state.Lock?.Code,
+        lockedMessage = state.Lock?.Message,
+        pendingBranchName = state.PendingBranchName,
+        lastRenameNote = state.LastRenameNote,
+    };
+
+    /// <summary>
+    /// Whether the run's branch can be renamed now (it is live, has a worktree, has no pull request, does not continue an existing
+    /// branch and is not pushed to origin), why not if it cannot, and the rename waiting to be applied or last settled.
+    /// </summary>
+    [HttpGet("{id}/branch")]
+    public async Task<IActionResult> GetBranchRename(string id, [FromServices] IRunBranchRenameService rename)
+    {
+        if (!Guid.TryParse(id, out var guid))
+            return BadRequest(new { error = "Invalid GUID" });
+        return await rename.StateAsync(guid, HttpContext.RequestAborted) is { } state
+            ? Ok(BranchRenameView(state))
+            : NotFound(new { error = "Run not found" });
+    }
+
+    /// <summary>
+    /// Rename the branch of a live run until it is pushed; a blank name goes back to the generated one. The name is saved on the run
+    /// and applied before its next node runs, or at once when the run is parked: 202 when it is waiting, 200 when it was applied
+    /// (or is already the run's name), 400 for a name that is not a legal branch name, 409 with the reason when the run's branch
+    /// cannot be renamed or the name is taken. An accepted rename also sets the work item's branch name, so later runs use it.
+    /// </summary>
+    [HttpPost("{id}/branch")]
+    public async Task<IActionResult> RenameBranch(
+        string id, [FromBody] RunBranchRenameRequest request, [FromServices] IRunBranchRenameService rename)
+    {
+        if (!Guid.TryParse(id, out var guid))
+            return BadRequest(new { error = "Invalid GUID" });
+        if (User.Identity?.Name is not { Length: > 0 } name)
+            return Unauthorized();
+
+        var result = await rename.RequestAsync(guid, request.BranchName, HttpContext.RequestAborted);
+        switch (result.Outcome)
+        {
+            case BranchRenameOutcome.NotFound:
+                return NotFound(new { error = result.Message });
+            case BranchRenameOutcome.Invalid:
+                return BadRequest(new { error = result.Message });
+            case BranchRenameOutcome.NotEligible or BranchRenameOutcome.Taken or BranchRenameOutcome.Dropped:
+                return Conflict(new { error = result.Message });
+        }
+
+        var run = await _loopRunStore.GetByIdAsync(guid);
+        if (run is not null)
+            await SetWorkItemBranchAsync(run.WorkItemId, string.IsNullOrWhiteSpace(request.BranchName) ? string.Empty : result.BranchName, WorkItemActor.Human(name));
+        var view = new { branchName = result.BranchName, pending = result.Outcome == BranchRenameOutcome.Pending, note = result.Message };
+        return result.Outcome == BranchRenameOutcome.Pending ? Accepted(view) : Ok(view);
+    }
+
+    /// <summary>Keeps the work item in step with the run, so the next run uses the same name. Blank clears it back to the generated one.</summary>
+    private async Task SetWorkItemBranchAsync(string workItemId, string? branchName, WorkItemActor actor)
+    {
+        if (await _workItemManager.GetWorkItemAsync(workItemId) is not { } item
+            || string.Equals(item.BranchNameOverride ?? string.Empty, branchName ?? string.Empty, StringComparison.Ordinal))
+            return;
+        await _workItemManager.UpdateAsync(actor, workItemId, item.Title, item.Description ?? string.Empty, branchNameOverride: branchName);
     }
 
     [HttpPost("{id}/pause")]

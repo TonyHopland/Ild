@@ -1096,6 +1096,12 @@ public class RepositoryManager : IRepositoryManager
         return code == 0;
     }
 
+    public async Task<(bool Success, string? Error)> RenameBranchAsync(string worktreePath, string oldName, string newName, CancellationToken cancellationToken = default)
+    {
+        var (code, _, stderr) = await RunAsync(worktreePath, ["branch", "-m", oldName, newName], cancellationToken);
+        return code == 0 ? (true, null) : (false, string.IsNullOrWhiteSpace(stderr) ? $"git could not rename branch '{oldName}' to '{newName}'" : stderr.Trim());
+    }
+
     public async Task<bool> LocalBranchExistsAsync(string repoPath, string branchName)
     {
         var (code, _, _) = await RunInBaseRepoAsync(repoPath, "rev-parse", "--verify", "--quiet", $"refs/heads/{branchName}");

@@ -5,13 +5,15 @@ import {
   AiProviderOverrideMode,
   BranchNameCheck,
   WorkItemPermissions,
+  RunBranchRenameState,
 } from "../../types";
-import { workItemService } from "../../services/auth";
+import { workItemService, loopRunService } from "../../services/auth";
 import { parseTags } from "../../utils/workItemJson";
 import TagAutocomplete from "../TagAutocomplete";
 import AttachmentPicker from "./AttachmentPicker";
 import type { WorkItemDetail } from "./useWorkItemDetail";
 import PermissionsPanel from "./PermissionsPanel";
+import { BranchRenameOffer } from "./BranchRename";
 import { DEFAULT_WORK_ITEM_PERMISSIONS } from "../../utils/permissions";
 import { WORK_ITEM_STATUS_ORDER, workItemStatusLabel } from "../../utils/labels";
 
@@ -68,6 +70,10 @@ export default function EditPanel({
   const [aiProviderOverrideId, setAiProviderOverrideId] = useState(baseAiProviderOverrideId);
   const [branchNameOverride, setBranchNameOverride] = useState(baseBranchNameOverride);
   const [branchNameCheck, setBranchNameCheck] = useState<BranchNameCheck | null>(null);
+  // Whether the item's current run can take a new branch name, and whether the person asked for it.
+  const currentRunId = workItem?.currentLoopRunId ?? null;
+  const [runBranch, setRunBranch] = useState<RunBranchRenameState | null>(null);
+  const [renameRunBranch, setRenameRunBranch] = useState(false);
   // Only what the person changed; the rest follows the repository chosen.
   const [changedPermissions, setChangedPermissions] = useState<Partial<WorkItemPermissions>>({});
   const [baseBranchOverride, setBaseBranchOverride] = useState(baseBaseBranchOverride);
@@ -106,6 +112,25 @@ export default function EditPanel({
     }
     setChangedPermissions(changed);
   };
+
+  useEffect(() => {
+    if (!currentRunId) {
+      setRunBranch(null);
+      return;
+    }
+    let cancelled = false;
+    loopRunService
+      .getBranchRename(currentRunId)
+      .then((state) => {
+        if (!cancelled) setRunBranch(state);
+      })
+      .catch(() => {
+        if (!cancelled) setRunBranch(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [currentRunId]);
 
   // Advice on the branch name, debounced while typing. Deliberately never gates
   // the submit button: a warning means the name is taken *right now*, and the
@@ -238,6 +263,19 @@ export default function EditPanel({
               setSubmitError(
                 `Status transition failed: ${err instanceof Error ? err.message : "Unknown error"}`,
               );
+            }
+          }
+          // After the save, so the work item already holds the name: the server sets it again, unchanged. A refusal
+          // leaves the form open, saying so — the save itself stands.
+          if (renameRunBranch && runBranch?.eligible && currentRunId) {
+            try {
+              await loopRunService.renameBranch(currentRunId, branchNameOverride.trim());
+            } catch (err) {
+              onSave(saved);
+              setSubmitError(
+                `Saved, but the current run's branch was not renamed: ${err instanceof Error ? err.message : "Unknown error"}`,
+              );
+              return;
             }
           }
         } else if (createdId) {
@@ -479,8 +517,15 @@ export default function EditPanel({
             className={branchNameProblem ? "form-hint is-problem" : "form-hint"}
           >
             {branchNameProblem ??
-              "Used verbatim by every run of this item. Only the next run is affected."}
+              (runBranch?.eligible
+                ? "Used verbatim by every run of this item. Later runs use it; tick the box below to rename the current run's branch too."
+                : "Used verbatim by every run of this item. Only the next run is affected.")}
           </small>
+          <BranchRenameOffer
+            state={runBranch}
+            checked={renameRunBranch}
+            onChange={setRenameRunBranch}
+          />
         </div>
         <div className="form-group">
           <label htmlFor="wiv2-use-existing-branch">

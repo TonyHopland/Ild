@@ -52,6 +52,17 @@ public interface IBranchNameOverrideService
         CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// As <see cref="InspectAsync"/> for a name the live run <paramref name="excludeRunId"/> is to be renamed to: the run's
+    /// own hold on a branch is not a conflict. Never the existing-branch question: renaming is refused for such a run.
+    /// </summary>
+    Task<BranchNameVerdict> InspectForRunAsync(
+        string? branchName,
+        Guid? repositoryId,
+        string? workItemId,
+        Guid excludeRunId,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Same question for an item that continues a branch which already exists
     /// on origin (<c>UseExistingBranch</c>). The branch being on origin and in
     /// the base clone is the point, so neither is a conflict; a run row holding

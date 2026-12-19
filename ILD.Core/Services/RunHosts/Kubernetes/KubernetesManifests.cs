@@ -49,6 +49,10 @@ internal sealed class KubernetesManifests(KubernetesRunHostOptions options, stri
     public static V1Patch RequestPatch(RunEnvironmentRequest request)
         => new(new { data = RequestData(request).ToDictionary(p => p.Key, p => p.Value) }, V1Patch.PatchType.MergePatch);
 
+    /// <summary>The merge patch that moves the branch an owner ConfigMap keeps, after the run's branch was renamed.</summary>
+    public static V1Patch BranchPatch(string branchName)
+        => new(new { data = new Dictionary<string, string> { ["branch"] = branchName } }, V1Patch.PatchType.MergePatch);
+
     private static IEnumerable<KeyValuePair<string, string>> RequestData(RunEnvironmentRequest request) =>
     [
         new("basePath", request.BasePath), new("branch", request.BranchName), new("repository", request.RepositoryId.ToString("D")),

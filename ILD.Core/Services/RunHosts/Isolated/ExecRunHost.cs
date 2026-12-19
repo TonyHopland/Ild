@@ -1121,6 +1121,12 @@ public abstract class ExecRunHost(IProcessRunner runner, ILogger? logger) : IRun
         Fresh,
     }
 
+    /// <summary>
+    /// What the host kept of the run's branch, moved to <paramref name="newName"/> after the run's own branch was renamed. A container
+    /// keeps no request, so there is nothing to do; the checkpoint ref is keyed by the run, not its branch.
+    /// </summary>
+    public virtual Task RenameBranchAsync(Guid run, string newName, CancellationToken ct = default) => Task.CompletedTask;
+
     public async Task<string?> RecoverAsync(Guid run, CancellationToken ct = default)
     {
         if ((await ReadRunStateAsync(run, ct)).Found || await ReadRunRequestAsync(run, ct) is not { } request) return null;
