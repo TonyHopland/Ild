@@ -8,10 +8,10 @@ namespace ILD.Tests;
 /// <summary>How a CLI receives its prompt, and therefore where to record it.</summary>
 internal enum PromptCaptureMode
 {
-    /// <summary>Last on the command line (claude-code, opencode, copilot).</summary>
+    /// <summary>Last on the command line (copilot, agy).</summary>
     LastArgument,
 
-    /// <summary>Written to the process's standard input (pi).</summary>
+    /// <summary>Written to the process's standard input (claude-code, opencode, pi).</summary>
     StandardInput,
 }
 

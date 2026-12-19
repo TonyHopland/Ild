@@ -22,6 +22,10 @@ internal sealed class FakeRunHost : IRunHost
     public Func<RunCommand, FakeCommandScript> Script { get; set; } = _ => FakeCommandScript.Exits(0);
 
     public List<RunCommand> Started { get; } = [];
+    public List<FakeRunProcess> StartedProcesses { get; } = [];
+
+    /// <summary>Gives each started command this standard input instead of a recording one, to fail it as an exec stream does.</summary>
+    public Func<Stream>? StdinFactory { get; set; }
     public List<FakeRunProcess> Killed { get; } = [];
 
     /// <summary>Every process started, in order, whether or not it was ended through <c>KillAllAsync</c>.</summary>
@@ -102,10 +106,11 @@ internal sealed class FakeRunHost : IRunHost
 
     public Task<IRunProcess> StartCommandAsync(RunCommand command, CancellationToken ct = default)
     {
-        var process = new FakeRunProcess(command, Script(command));
+        var process = new FakeRunProcess(command, Script(command), StdinFactory?.Invoke());
         lock (_gate)
         {
             Started.Add(command);
+            StartedProcesses.Add(process);
             _running.Add(process);
         }
         return Task.FromResult<IRunProcess>(process);
@@ -389,15 +394,16 @@ internal sealed class FakeRunProcess : IRunProcess
     private readonly TaskCompletionSource _exited = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private int _exitCode;
     private readonly FakeKill _kill;
+    private readonly MemoryStream _stdin = new();
 
-    public FakeRunProcess(RunCommand command, FakeCommandScript script)
+    public FakeRunProcess(RunCommand command, FakeCommandScript script, Stream? stdin = null)
     {
         Command = command;
         _kill = script.Kill;
         Id = Interlocked.Increment(ref _nextId);
         StandardOutput = new StreamReader(Output(script.Stdout, script));
         StandardError = new StreamReader(Output(script.Stderr, script));
-        StandardInput = new StreamWriter(new MemoryStream());
+        StandardInput = new StreamWriter(stdin ?? _stdin, new UTF8Encoding(false));
         if (script.ExitCode is { } code)
         {
             _exitCode = code;
@@ -418,6 +424,9 @@ internal sealed class FakeRunProcess : IRunProcess
     public StreamReader StandardOutput { get; }
     public StreamReader StandardError { get; }
     public StreamWriter StandardInput { get; }
+
+    /// <summary>What was written to standard input, readable after it was closed.</summary>
+    public string StdinText => Encoding.UTF8.GetString(_stdin.ToArray());
     public bool HasExited => _exited.Task.IsCompleted;
     public int ExitCode => HasExited ? _exitCode : throw new InvalidOperationException("the fake command has not exited");
 

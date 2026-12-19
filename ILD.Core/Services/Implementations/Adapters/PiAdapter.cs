@@ -133,21 +133,7 @@ public sealed class PiAdapter : CliAgentAdapterBase
                 BuildRunProcessStartInfo(_settings, _worktreePath, _sessionDirectory, ResumeSessionId, _sessionPath, ExtraCliArgs.ForLaunch(_ctx.Provider, _adapter._logger)),
                 BuildRunEnvironment(_settings, _sessionDirectory)));
 
-        public override async Task SendInputAsync(IRunProcess process)
-        {
-            try
-            {
-                await process.StandardInput.WriteAsync(_ctx.Prompt.AsMemory(), _ctx.Cancel);
-                await process.StandardInput.FlushAsync(_ctx.Cancel);
-            }
-            catch (IOException)
-            {
-                // Child already closed stdin (e.g. consumed enough of the
-                // prompt and exited). Don't discard its stdout — let the
-                // exit code and parsed output decide success.
-            }
-            try { process.StandardInput.Close(); } catch (IOException) { }
-        }
+        public override Task SendInputAsync(IRunProcess process) => WritePromptAsync(process, _ctx.Prompt, _ctx.Cancel);
 
         public override async Task ReadStdoutAsync(StreamReader stdout)
             => _stdout = await PiAdapter.ReadStdoutAsync(stdout, _ctx.ProgressCallback, _ctx.OnSessionId, _ctx.Cancel);

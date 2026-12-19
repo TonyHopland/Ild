@@ -288,7 +288,6 @@ public class OpenCodeAdapterTests
         var psi = OpenCodeAdapter.BuildRunProcessStartInfo(
             binaryPath: "opencode",
             worktreePath: "/tmp/worktree",
-            prompt: "prompt text",
             opencodeModel: "provider/model",
             opencodeConfigJson: "{\"config\":true}",
             sessionId: "session-123");
@@ -305,8 +304,6 @@ public class OpenCodeAdapterTests
             "json",
             "--session",
             "session-123",
-            "--",
-            "prompt text",
         }, psi.ArgumentList);
     }
 
@@ -346,8 +343,8 @@ public class OpenCodeAdapterTests
 
             Assert.True(result.Success, result.Error);
             var run = File.ReadAllLines(Path.Combine(worktreeDir, "argv-run.txt"));
-            Assert.Equal(["--variant", "high", "--title", "a b", "--", "do it"], run[^6..]);
-            var firstExtra = run.Length - 6;
+            Assert.Equal(["--variant", "high", "--title", "a b"], run[^4..]);
+            var firstExtra = run.Length - 4;
             foreach (var ildFlag in new[] { "--standalone", "--model", "--format", "--session" })
                 Assert.InRange(Array.IndexOf(run, ildFlag), 0, firstExtra - 1);
 

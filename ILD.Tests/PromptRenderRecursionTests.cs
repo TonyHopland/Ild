@@ -108,7 +108,7 @@ public class PromptRenderRecursionTests
         (string Label, string Output)[]? priorAiOutputs = null,
         string? previousNodeOutput = null)
     {
-        using var cli = new PromptCapturingCli();
+        using var cli = new PromptCapturingCli(PromptCaptureMode.StandardInput);
         var arranged = Arrange(cli.WorkDir, workItemDescription, variables, priorAiOutputs);
         var runId = arranged.RunId;
 

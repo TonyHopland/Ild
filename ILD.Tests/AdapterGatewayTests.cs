@@ -67,7 +67,7 @@ public class AdapterGatewayTests
     [Fact]
     public void Codex_gets_its_own_http_provider_and_a_home_of_its_own_for_the_run()
     {
-        var psi = CodexAdapter.BuildRunProcessStartInfo("codex", Path.GetTempPath(), "hi", "sess-1", mcpServers: []);
+        var psi = CodexAdapter.BuildRunProcessStartInfo("codex", Path.GetTempPath(), "sess-1", mcpServers: []);
 
         var environment = new Dictionary<string, string?>();
         CodexAdapter.ApplyGateway(psi, environment, _lease, "/scratch/ild-codex-home/run");

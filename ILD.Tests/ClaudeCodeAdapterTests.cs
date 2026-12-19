@@ -114,7 +114,8 @@ public class ClaudeCodeAdapterTests
                 Assert.Equal(2, args.Count(a => a == "--add-dir"));
                 Assert.Equal("bypassPermissions", args[Array.IndexOf(args, "--permission-mode") + 1]);
             }
-            Assert.Equal("test prompt", args[Array.IndexOf(args, "--") + 1]);
+            Assert.DoesNotContain("test prompt", args);
+            Assert.DoesNotContain("--", args);
         }
         finally
         {
@@ -123,7 +124,7 @@ public class ClaudeCodeAdapterTests
     }
 
     [Fact]
-    public async Task ExecuteAsync_launches_with_the_extra_arguments_after_ilds_flags_and_before_the_prompt()
+    public async Task ExecuteAsync_launches_with_the_extra_arguments_after_ilds_flags()
     {
         var worktreeDir = CreateWorktree();
         var scriptPath = WriteArgvEcho(worktreeDir);
@@ -142,9 +143,9 @@ public class ClaudeCodeAdapterTests
             Assert.True(result.Success, result.Error);
             var args = result.Output!.Split('\n', StringSplitOptions.RemoveEmptyEntries);
             Assert.Equal(
-                ["--effort", "high", "--append-system-prompt", "be brief; $(touch pwned) | y", "--", "test prompt"],
-                args[^6..]);
-            var firstExtra = args.Length - 6;
+                ["--effort", "high", "--append-system-prompt", "be brief; $(touch pwned) | y"],
+                args[^4..]);
+            var firstExtra = args.Length - 4;
             foreach (var ildFlag in new[] { "--print", "--output-format", "--verbose", "--permission-mode", "--model", "--resume" })
                 Assert.InRange(Array.IndexOf(args, ildFlag), 0, firstExtra - 1);
             Assert.False(File.Exists(Path.Combine(worktreeDir, "pwned")));
@@ -154,7 +155,7 @@ public class ClaudeCodeAdapterTests
                 binaryPath: scriptPath, worktreePath: worktreeDir, config: ConfigWith("--effort low")));
 
             var nextArgs = next.Output!.Split('\n', StringSplitOptions.RemoveEmptyEntries);
-            Assert.Equal(["--effort", "low", "--", "test prompt"], nextArgs[^4..]);
+            Assert.Equal(["--effort", "low"], nextArgs[^2..]);
             Assert.DoesNotContain("high", nextArgs);
         }
         finally
@@ -183,7 +184,7 @@ public class ClaudeCodeAdapterTests
             Assert.True(result.Success, result.Error);
             var args = result.Output!.Split('\n', StringSplitOptions.RemoveEmptyEntries);
             Assert.DoesNotContain("--effort", args);
-            Assert.Equal(["--", "test prompt"], args[^2..]);
+            Assert.DoesNotContain("test prompt", args);
             Assert.Contains(logger.Warnings, w => w.Contains(ctx.Provider.Id.ToString()) || w.Contains(ctx.Provider.Name));
         }
         finally
@@ -202,12 +203,37 @@ public class ClaudeCodeAdapterTests
     }
 
     [Fact]
+    public async Task ExecuteAsync_delivers_a_prompt_of_500_KB_over_stdin_to_a_real_process()
+    {
+        var worktreeDir = CreateWorktree();
+        var scriptPath = Path.Combine(worktreeDir, "count.sh");
+        File.WriteAllText(scriptPath,
+            "#!/bin/sh\nn=$(wc -c | tr -d ' ')\n"
+            + "echo '{\"type\":\"system\",\"subtype\":\"init\",\"session_id\":\"s\"}'\n"
+            + "echo \"{\\\"type\\\":\\\"assistant\\\",\\\"session_id\\\":\\\"s\\\",\\\"message\\\":{\\\"content\\\":[{\\\"type\\\":\\\"text\\\",\\\"text\\\":\\\"got $n\\\"}]}}\"\n"
+            + "echo \"{\\\"type\\\":\\\"result\\\",\\\"session_id\\\":\\\"s\\\",\\\"is_error\\\":false,\\\"result\\\":\\\"got $n\\\"}\"\n");
+        File.SetUnixFileMode(scriptPath, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+
+        try
+        {
+            var result = await new ClaudeCodeAdapter().ExecuteAsync(
+                BuildContext(binaryPath: scriptPath, worktreePath: worktreeDir, prompt: new string('x', 500_000)));
+
+            Assert.True(result.Success, result.Error);
+            Assert.Contains("got 500000", result.Output);
+        }
+        finally
+        {
+            Directory.Delete(worktreeDir, true);
+        }
+    }
+
+    [Fact]
     public void BuildRunProcessStartInfo_emits_expected_arguments()
     {
         var psi = ClaudeCodeAdapter.BuildRunProcessStartInfo(
             binaryPath: "claude",
             worktreePath: "/tmp/wt",
-            prompt: "fix it",
             sessionId: "abc");
 
         Assert.Equal("/tmp/wt", psi.WorkingDirectory);
@@ -223,8 +249,6 @@ public class ClaudeCodeAdapterTests
             "bypassPermissions",
             "--resume",
             "abc",
-            "--",
-            "fix it",
         }, psi.ArgumentList);
     }
 
@@ -234,7 +258,6 @@ public class ClaudeCodeAdapterTests
         var psi = ClaudeCodeAdapter.BuildRunProcessStartInfo(
             binaryPath: "claude",
             worktreePath: "/tmp/wt",
-            prompt: "fix it",
             sessionId: null,
             model: "claude-opus-5");
 
@@ -253,7 +276,6 @@ public class ClaudeCodeAdapterTests
         var psi = ClaudeCodeAdapter.BuildRunProcessStartInfo(
             binaryPath: "claude",
             worktreePath: "/tmp/wt",
-            prompt: "fix it",
             sessionId: null,
             model: model);
 
@@ -272,7 +294,6 @@ public class ClaudeCodeAdapterTests
         var psi = ClaudeCodeAdapter.BuildRunProcessStartInfo(
             binaryPath: "claude",
             worktreePath: "/tmp/wt",
-            prompt: "fix it",
             sessionId: null);
 
         Assert.DoesNotContain("--resume", psi.ArgumentList);
@@ -287,7 +308,6 @@ public class ClaudeCodeAdapterTests
         var psi = ClaudeCodeAdapter.BuildRunProcessStartInfo(
             binaryPath: "claude",
             worktreePath: "/tmp/wt",
-            prompt: "fix it",
             sessionId: null,
             mcpConfigPath: null,
             additionalAllowedDirectories: new[] { "/tmp/wt", "/data/worktrees/wi-99" });

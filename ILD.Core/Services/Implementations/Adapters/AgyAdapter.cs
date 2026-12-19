@@ -205,6 +205,8 @@ public sealed class AgyAdapter : CliAgentAdapterBase
         EmptyToolSelectionMeansNone = true,
         SupportsNoTools = false,
         SupportsSessionResume = true,
+        // Stays an argument: whether the CLI reads its prompt from stdin could not be checked (it was not available),
+        // so AgentPromptLimit caps the prompt.
         PromptAsArgument = true,
         ExtraCliArgs = ExtraCliArgsRules.None with { ReservedFlags = ReservedCliFlags },
     };

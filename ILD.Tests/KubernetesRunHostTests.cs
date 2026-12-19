@@ -14,6 +14,9 @@ using k8s;
 using k8s.Models;
 using Microsoft.Extensions.Logging;
 using Porta.Pty;
+using ILD.Data.DTOs;
+using ILD.Data.Entities;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace ILD.Tests;
 
@@ -620,6 +623,39 @@ public sealed class KubernetesRunHostTests : IAsyncLifetime
         Assert.Equal(["claude", "-p"], exec.Command.TakeLast(2));
         Assert.Contains("FROM_CONTEXT=1", Env(exec));
         Assert.Contains("OPENAI_BASE_URL=http://ild.example:8080/gateway", Env(exec));
+    }
+
+    [Fact]
+    public async Task An_agent_prompt_of_500_KB_reaches_the_exec_over_stdin_and_is_not_in_its_command()
+    {
+        await CreateRunAsync();
+        var prompt = new string('p', 500_000);
+        var services = new ServiceCollection();
+        services.AddSingleton<IRunHost>(_host);
+        var scopes = services.BuildServiceProvider().GetRequiredService<IServiceScopeFactory>();
+        var agentSeen = false;
+        _api.OnExec = async e =>
+        {
+            if (e.WantsStdin && !e.Tty)
+            {
+                var stdin = await e.ReadStdinToEndAsync();
+                if (e.Joined.Contains("setsid -w", StringComparison.Ordinal) && stdin.Length >= prompt.Length) agentSeen = true;
+            }
+            await e.ExitAsync(0);
+        };
+
+        await new ClaudeCodeAdapter(scopes).ExecuteAsync(new AgentExecutionContext(
+            Provider: new AiProvider { Name = "k8s-claude", Type = "claude-code", BaseUrl = string.Empty, Model = string.Empty, Config = "{\"binaryPath\":\"claude\"}" },
+            Prompt: prompt,
+            RunContext: new LoopRunContext(_run, "wi", "t", "d", WorkingDirectory, "main", [], null),
+            ExecutionCount: 0,
+            Cancel: TestContext.Current.CancellationToken));
+
+        var launch = LaunchExec();
+        Assert.True(launch.WantsStdin);
+        Assert.True(agentSeen);
+        Assert.Equal(prompt, Encoding.UTF8.GetString(await launch.ReadStdinToEndAsync()));
+        Assert.All(_api.Execs, e => Assert.DoesNotContain(e.Command.Concat(Env(e)), c => c.Contains("pppppppppp", StringComparison.Ordinal)));
     }
 
     // -- The direct route (network mode Off) -------------------------------------

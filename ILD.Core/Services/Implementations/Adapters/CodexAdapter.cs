@@ -212,7 +212,7 @@ public sealed class CodexAdapter : CliAgentAdapterBase
         public override async Task<AgentLaunch> LaunchAsync()
         {
             var environment = new Dictionary<string, string?>(StringComparer.Ordinal);
-            var psi = BuildRunProcessStartInfo(BinaryPath, worktreePath, ctx.Prompt, ResumeSessionId, ctx.AdditionalAllowedDirectories, ctx.Provider.Model, _mcpServers, ExtraCliArgs.ForLaunch(ctx.Provider, adapter._logger));
+            var psi = BuildRunProcessStartInfo(BinaryPath, worktreePath, ResumeSessionId, ctx.AdditionalAllowedDirectories, ctx.Provider.Model, _mcpServers, ExtraCliArgs.ForLaunch(ctx.Provider, adapter._logger));
             if (gateway.Value is { } lease && _codexHome is not null)
             {
                 await adapter.RunHost.CreateDirectoryAsync(_codexHome, ctx.Cancel);
@@ -223,12 +223,8 @@ public sealed class CodexAdapter : CliAgentAdapterBase
             return new AgentLaunch(psi, environment);
         }
 
-        // codex exec reads stdin to the end before it starts, as more prompt.
-        public override Task SendInputAsync(IRunProcess process)
-        {
-            process.StandardInput.Close();
-            return Task.CompletedTask;
-        }
+        // `-` as the prompt makes codex exec read it from stdin, to the end.
+        public override Task SendInputAsync(IRunProcess process) => WritePromptAsync(process, ctx.Prompt, ctx.Cancel);
 
         public override async Task ReadStdoutAsync(StreamReader stdout)
             => _stdout = await ReadEventsAsync(stdout, ctx.ProgressCallback, ctx.OnSessionId, ctx.Cancel);
@@ -287,7 +283,6 @@ public sealed class CodexAdapter : CliAgentAdapterBase
         EmptyToolSelectionMeansNone = true,
         SupportsNoTools = false,
         SupportsSessionResume = true,
-        PromptAsArgument = true,
         ExtraCliArgs = new()
         {
             ReservedFlags = ReservedCliFlags,
@@ -308,13 +303,12 @@ public sealed class CodexAdapter : CliAgentAdapterBase
     /// <summary>
     /// <c>codex exec</c> with ILD's options, then the provider's extra arguments,
     /// then <c>resume &lt;id&gt;</c> when a session continues (the options before
-    /// the subcommand apply to it), and the prompt after <c>--</c>. stdin is
-    /// redirected so the caller can close it.
+    /// the subcommand apply to it), and <c>-</c> as the prompt, which makes codex read it from stdin. The caller writes it; stdin is
+    /// redirected for that.
     /// </summary>
     public static ProcessStartInfo BuildRunProcessStartInfo(
         string binaryPath,
         string worktreePath,
-        string prompt,
         string? sessionId = null,
         IReadOnlyList<string>? additionalAllowedDirectories = null,
         string? model = null,
@@ -369,8 +363,7 @@ public sealed class CodexAdapter : CliAgentAdapterBase
             psi.ArgumentList.Add(sessionId);
         }
 
-        psi.ArgumentList.Add("--");
-        psi.ArgumentList.Add(prompt);
+        psi.ArgumentList.Add("-");
         return psi;
     }
 

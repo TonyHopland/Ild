@@ -76,7 +76,7 @@ public class CliAdapterPromptPassThroughTests
     {
         // The strongest form of the invariant: what the agent process was
         // launched with is exactly what the caller handed the adapter.
-        using var cli = new PromptCapturingCli();
+        using var cli = new PromptCapturingCli(PromptCaptureMode.StandardInput);
 
         await AssertPromptReachesTheProcessAsync(new ClaudeCodeAdapter(), "claude-code", cli);
     }
@@ -84,7 +84,7 @@ public class CliAdapterPromptPassThroughTests
     [Fact]
     public async Task OpenCode_hands_the_prompt_to_the_agent_process_byte_for_byte()
     {
-        using var cli = new PromptCapturingCli(turn: PromptCapturingCli.SilentSuccess);
+        using var cli = new PromptCapturingCli(PromptCaptureMode.StandardInput, PromptCapturingCli.SilentSuccess);
 
         await AssertPromptReachesTheProcessAsync(new OpenCodeAdapter(), "opencode", cli);
     }
