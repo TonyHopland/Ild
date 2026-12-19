@@ -94,13 +94,18 @@ public class RunBranchRenameEngineTests
     }
 
     /// <summary>A node that asks for a rename while it runs, then ends as scripted.</summary>
-    private sealed class AsksThen(LoopEngineHarness h, NodeOutcome last) : INodeExecutor
+    private sealed class AsksThen(LoopEngineHarness h, NodeOutcome last, NodeType type = NodeType.AI, bool cancelRun = false) : INodeExecutor
     {
-        public NodeType NodeType => NodeType.AI;
+        public NodeType NodeType => type;
 
         public async IAsyncEnumerable<NodeOutcome> ExecuteAsync(NodeExecutionContext ctx)
         {
             await h.Db.LoopRuns.SetPendingBranchNameAsync(h.RunId, New);
+            if (cancelRun)
+            {
+                await h.Db.LoopRuns.MarkEndedAsync(h.RunId, LoopRunStatus.Cancelled, DateTime.UtcNow, null);
+                throw new OperationCanceledException();
+            }
             yield return last;
         }
     }
@@ -122,24 +127,46 @@ public class RunBranchRenameEngineTests
     }
 
     [Fact]
-    public async Task A_rename_asked_for_during_the_last_node_of_a_run_that_ends_is_settled_not_left_pending()
+    public async Task A_rename_asked_for_during_the_terminal_node_is_settled_once_with_the_run_completed()
     {
         var (h, service) = Harness();
         using var _ = h;
         h.AddNode("a", NodeType.AI);
         h.AddNode("c", NodeType.Cleanup);
         h.AddEdge("a", "c", EdgeType.OnSuccess);
-        h.Registry.Register(new AsksThen(h, new NodeOutcome.Success(EdgeType.OnSuccess, "ok")));
-        h.Registry.Register(new ScriptedExecutor(NodeType.Cleanup, new NodeOutcome.NodeStarting("cleanup"), new NodeOutcome.Terminal("done")));
+        h.Registry.Register(new ScriptedExecutor(NodeType.AI, new NodeOutcome.NodeStarting("work"), new NodeOutcome.Success(EdgeType.OnSuccess, "ok")));
+        h.Registry.Register(new AsksThen(h, new NodeOutcome.Terminal("done"), NodeType.Cleanup));
         Seed(h);
-        LoopRunStatus? statusWhenSettled = null;
+        var statuses = new List<LoopRunStatus>();
         service.Setup(s => s.ApplyPendingAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
-            .Returns(async (Guid id, CancellationToken _) => statusWhenSettled = (await h.Db.LoopRuns.GetByIdAsync(id))!.Status);
+            .Returns(async (Guid id, CancellationToken _) => statuses.Add((await h.Db.LoopRuns.GetByIdAsync(id))!.Status));
 
         await h.RunAsync();
 
-        Assert.Equal(LoopRunStatus.Completed, statusWhenSettled);
+        Assert.Equal([LoopRunStatus.Completed], statuses);
     }
+
+    [Fact]
+    public async Task A_run_cancelled_during_the_node_that_asked_for_a_rename_has_the_request_settled()
+    {
+        var (h, service) = Harness();
+        using var _ = h;
+        h.AddNode("a", NodeType.AI);
+        h.Registry.Register(new AsksThen(h, new NodeOutcome.Success(EdgeType.OnSuccess, "ok"), cancelRun: true));
+        Seed(h);
+        var statuses = new List<LoopRunStatus>();
+        service.Setup(s => s.ApplyPendingAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+            .Returns(async (Guid id, CancellationToken ct) =>
+            {
+                Assert.False(ct.IsCancellationRequested);
+                statuses.Add((await h.Db.LoopRuns.GetByIdAsync(id))!.Status);
+            });
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => h.RunAsync());
+
+        Assert.Equal([LoopRunStatus.Cancelled], statuses);
+    }
+
 
     [Fact]
     public async Task A_run_with_nothing_pending_never_calls_the_service()

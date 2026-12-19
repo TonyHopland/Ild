@@ -1089,6 +1089,8 @@ public sealed partial class LoopEngine : ILoopEngine
                 // resume it. Park it for human review instead. (StuckRunWatchdog
                 // is the backstop for the exit paths this catch can't see.)
                 await TrySafe(runId, () => MarkRunCrashedAsync(runId, DescribeException(ex)));
+                // Parked by the crash, the run can take its pending rename now; the drive's own settle ran while it was still Running.
+                await TrySafe(runId, () => SettlePendingBranchRenameAsync(runId));
             }
             finally
             {
@@ -1109,8 +1111,15 @@ public sealed partial class LoopEngine : ILoopEngine
 
     internal async Task RunUntilParkAsync(Guid runId, CancellationToken ct)
     {
-        await DriveUntilParkAsync(runId, ct);
-        await SettlePendingBranchRenameAsync(runId, ct);
+        // In a finally: a run cancelled mid-node ends this drive with OperationCanceledException, and its request must still be dropped.
+        try
+        {
+            await DriveUntilParkAsync(runId, ct);
+        }
+        finally
+        {
+            await TrySafe(runId, () => SettlePendingBranchRenameAsync(runId));
+        }
     }
 
     /// <summary>
@@ -1118,7 +1127,7 @@ public sealed partial class LoopEngine : ILoopEngine
     /// agent runs, and this drive still holds the run's single-owner gate), and one that ended has the request dropped with the
     /// reason. A run that is still Running (paused) keeps it for its next drive.
     /// </summary>
-    private async Task SettlePendingBranchRenameAsync(Guid runId, CancellationToken ct)
+    private async Task SettlePendingBranchRenameAsync(Guid runId)
     {
         using var scope = _sp.CreateScope();
         var runs = scope.ServiceProvider.GetRequiredService<ILoopRunStore>();
@@ -1126,7 +1135,7 @@ public sealed partial class LoopEngine : ILoopEngine
         if (await runs.GetByIdAsync(runId) is not { } run) return;
         await runs.ReloadAsync(run);
         if (run.PendingBranchName is null || run.Status == LoopRunStatus.Running) return;
-        await TrySafe(runId, () => rename.ApplyPendingAsync(runId, ct));
+        await rename.ApplyPendingAsync(runId, CancellationToken.None);
     }
 
     internal async Task DriveUntilParkAsync(Guid runId, CancellationToken ct)
