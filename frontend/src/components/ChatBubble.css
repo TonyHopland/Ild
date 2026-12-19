@@ -740,14 +740,13 @@ textarea.chat-input {
   color: #a5b4fc;
 }
 
-/* The colour rises with how far the chat reaches into work items it did not create. */
-.chat-status-icon[data-reach="asks"],
-.chat-status-icon[data-reach="create"] {
+/* Reach icons are grey; only editing any work item stands out, in the ILD logo's colour (the middle of its gradient). */
+.chat-status-icon[data-reach] {
   color: #b8b8c8;
 }
 
 .chat-status-icon[data-reach="edit-all"] {
-  color: #fca5a5;
+  color: #d97e6c;
 }
 
 /* In the list every kind keeps its place, so the eyes, flames and reach icons each line up from row to row. */
