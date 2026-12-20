@@ -203,8 +203,23 @@ RUN id=microsoft.artifacts.credentialprovider.nuget.tool && \
       --version "$ARTIFACTS_CREDPROVIDER_VERSION" --source /nuget-credprovider --tool-path /tmp/credprovider-check && \
     test -x /tmp/credprovider-check/nuget-plugin-microsoft-artifacts-credential-provider
 
+# The dotnet-ef global tool, for `dotnet ef` in a run (migrations): the runner image has no .NET SDK, so it is installed
+# here and copied in. Pinned to the EF Core major of the repository: bump it together with the Microsoft.EntityFrameworkCore.*
+# packages. Its package is downloaded from nuget.org and checked against the SHA-256 below. The tool path is the same in
+# both stages because the apphost finds its .store folder next to itself. To bump, change the version and the sum.
+FROM mcr.microsoft.com/dotnet/sdk:${DOTNET_VERSION} AS dotnet-ef
+ARG DOTNET_EF_VERSION=10.0.16
+ARG DOTNET_EF_SHA256=c0b787bf1af90d874b251c800449049f408d891bb353fe6aa1aff9c36a596a8e
+RUN package="/dotnet-ef-src/dotnet-ef.$DOTNET_EF_VERSION.nupkg" && \
+    mkdir -p /dotnet-ef-src && \
+    curl -fsSL -o "$package" "https://api.nuget.org/v3-flatcontainer/dotnet-ef/$DOTNET_EF_VERSION/dotnet-ef.$DOTNET_EF_VERSION.nupkg" && \
+    echo "$DOTNET_EF_SHA256  $package" | sha256sum -c - && \
+    DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1 dotnet tool install dotnet-ef \
+      --version "$DOTNET_EF_VERSION" --source /dotnet-ef-src --tool-path /usr/local/share/ild/dotnet-ef && \
+    test -x /usr/local/share/ild/dotnet-ef/dotnet-ef
+
 # The slim image a loop run's pod or container runs under (docs/adr/0035-run-toolchains.md): an OS, the tools every
-# project uses (git, a shell, a compiler, curl, jq, ripgrep), socat for the declared forwards, Chrome and mise. No language toolchain and no coding agent: ILD
+# project uses (git, a shell, a compiler, curl, jq, ripgrep), python3 for scripted edits, dotnet-ef for migrations, socat for the declared forwards, Chrome and mise. No language toolchain and no coding agent: ILD
 # installs the ones a repository needs, at the versions it picks, into a shared store the run mounts read-only, so a
 # node project does not carry a .NET SDK. The same image installs them: ILD runs mise in it against the store.
 # The MCP server is the self-contained build, at the path the agent's MCP config names. tini is the init, which reaps
@@ -221,7 +236,7 @@ ARG MISE_SHA256_ARM64=faaba60d553dc79e68a916ab2b2879b54bbf13ef0a63674597a89f4a28
 ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update && apt-get install -y --no-install-recommends \
       bash tini git ca-certificates curl wget gnupg xz-utils unzip zip jq ripgrep build-essential socat \
-      libicu74 tzdata libatomic1 zlib1g procps less openssh-client && \
+      libicu74 tzdata python3 libatomic1 zlib1g procps less openssh-client && \
     arch="$(dpkg --print-architecture)" && \
     case "$arch" in amd64) mise_sha="$MISE_SHA256_AMD64" ;; arm64) mise_sha="$MISE_SHA256_ARM64" ;; *) echo "no mise package for $arch" >&2; exit 1 ;; esac && \
     wget -qO /tmp/mise.deb "https://mise.jdx.dev/deb/pool/main/mise_${MISE_VERSION}_${arch}.deb" && \
@@ -232,6 +247,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     grep -Eq '^hosts:.*[[:space:]]files([[:space:]]|$)' /etc/nsswitch.conf && \
     # .NET and ICU look time zones up under /usr/share/zoneinfo: fail the build if the zone files are missing.
     test -f /usr/share/zoneinfo/Europe/Oslo && \
+    python3 --version && \
     (getent group ${RUNNER_UID} >/dev/null || groupadd --gid ${RUNNER_UID} runner) && \
     (getent passwd ${RUNNER_UID} >/dev/null || useradd --uid ${RUNNER_UID} --gid ${RUNNER_UID} --no-create-home --home-dir /tmp --shell /bin/bash runner) && \
     git config --system --add safe.directory '*' && \
@@ -254,6 +270,8 @@ RUN if [ "$RUNNER_WITH_CHROME" = "1" ]; then \
     fi
 COPY --from=build --chown=${RUNNER_UID}:${RUNNER_UID} /app/mcp-server-runner/ /app/
 COPY --from=credprovider /nuget-credprovider/ /usr/local/share/ild/nuget-credprovider/
+COPY --from=dotnet-ef /usr/local/share/ild/dotnet-ef/ /usr/local/share/ild/dotnet-ef/
+RUN ln -s /usr/local/share/ild/dotnet-ef/dotnet-ef /usr/local/bin/dotnet-ef
 ENV HOME=/tmp
 USER ${RUNNER_UID}
 WORKDIR /app
