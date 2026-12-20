@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **An agent can publish review evidence with images on its pull request** (`publish_pr_artifact`): the provider hosts the images, nothing is committed.
+
 ### Changed
 
 - **The clock on chats a schedule started sits with the other icons under the chat's name, in the chat box too.**

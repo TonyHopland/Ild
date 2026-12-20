@@ -41,6 +41,13 @@ public interface IPrReviewService
     Task<RemotePrWriteResult> CommentAsync(
         string workItemId, string body, Guid? callerRunId, Guid? callerChatSessionId = null, PrWriteGate gate = PrWriteGate.BySwitch, Guid? callerGrantId = null);
 
+    /// <summary>
+    /// A report with images for the pull request, queued like a comment. The images are attachments of the run's own work item; the
+    /// provider hosts them when the PR node publishes. The caller's pending report of the same name is replaced.
+    /// </summary>
+    Task<RemotePrWriteResult> PublishArtifactAsync(
+        string workItemId, string name, string markdown, Guid? callerRunId, Guid? callerChatSessionId = null, PrWriteGate gate = PrWriteGate.BySwitch, Guid? callerGrantId = null);
+
     /// <summary>An item the round read and deliberately left alone.</summary>
     Task<RemotePrWriteResult> CloseAsync(
         string workItemId, string commentId, bool resolve, Guid? callerRunId, Guid? callerChatSessionId = null, PrWriteGate gate = PrWriteGate.BySwitch, Guid? callerGrantId = null);
@@ -311,6 +318,68 @@ public sealed class PrReviewService : IPrReviewService, IPrWriteQueue
 
         return placed.Refusal ?? new RemotePrWriteResult(true, placed.Id,
             "Queued: this comment goes out when the PR node next runs, and can be dropped before then.");
+    }
+
+    /// <summary>The image types a published report may reference; the ones a browser shows and a provider hosts.</summary>
+    private static readonly string[] ArtifactImageTypes = ["image/png", "image/jpeg", "image/gif", "image/webp"];
+
+    private const int MaxArtifactNameLength = 100;
+    private const int MaxArtifactImages = 20;
+
+    /// <summary>
+    /// Queue a report with images for the pull request. Every attachment the Markdown refers to must be an image on the run's own
+    /// work item, checked here while the agent is still listening; the PR node fetches the bytes and the provider hosts them.
+    /// Publishing under a name the caller already has waiting replaces that report.
+    /// </summary>
+    public async Task<RemotePrWriteResult> PublishArtifactAsync(
+        string workItemId, string name, string markdown, Guid? callerRunId, Guid? callerChatSessionId = null, PrWriteGate gate = PrWriteGate.BySwitch, Guid? callerGrantId = null)
+    {
+        if (string.IsNullOrWhiteSpace(name) || name.Trim().Length > MaxArtifactNameLength)
+            return new RemotePrWriteResult(false, null, $"A report needs a name of up to {MaxArtifactNameLength} characters, such as \"New settings page\".");
+        if (string.IsNullOrWhiteSpace(markdown))
+            return new RemotePrWriteResult(false, null, "A report needs some Markdown to show.");
+
+        var target = await WriteTargetAsync(workItemId);
+        if (target is null)
+            return new RemotePrWriteResult(false, null, NoLivePullRequest);
+
+        if (await CheckArtifactImagesAsync(target.Run.WorkItemId, markdown) is { } refusal)
+            return new RemotePrWriteResult(false, null, refusal);
+
+        name = name.Trim();
+        var placed = await PlaceAsync(target.Run, Caller.Of(callerRunId, callerChatSessionId, callerGrantId), gate, (PrQueuedWrite.Artifact, name),
+            new PrQueuedWrite(NewIntentId(), PrQueuedWrite.Artifact, name, markdown, null, null, DateTime.UtcNow));
+        if (placed.RequestId is { } artifactRequest)
+            return new RemotePrWriteResult(true, placed.Id, RequestNote(artifactRequest, replaced: false));
+
+        return placed.Refusal ?? new RemotePrWriteResult(true, placed.Id,
+            "Queued: this report goes out when the PR node next runs, and can be dropped before then. Publishing again under the same name replaces it.");
+    }
+
+    /// <summary>The reason a report's image references cannot be published, or null when each is an image on the run's own work item.</summary>
+    private async Task<string?> CheckArtifactImagesAsync(string runWorkItemId, string markdown)
+    {
+        var references = PrArtifactReferences.In(markdown);
+        if (references.Count == 0)
+            return null;
+        if (references.Count > MaxArtifactImages)
+            return $"A report can show up to {MaxArtifactImages} images; this one refers to {references.Count}.";
+        if (_workItems is null)
+            return "Images cannot be checked here, so a report with images is not accepted.";
+
+        var attachments = await _workItems.ListAttachmentsAsync(runWorkItemId);
+        foreach (var (_, item, id) in references)
+        {
+            if (!string.Equals(item, runWorkItemId, StringComparison.OrdinalIgnoreCase))
+                return $"The image /api/v1/workitems/{item}/attachments/{id} is on another work item. Upload it to your own work item with upload_workitem_attachment and use the markdown that returns.";
+            var attachment = attachments?.FirstOrDefault(a => a.Id == id);
+            if (attachment is null)
+                return $"No attachment {id} on this work item. Upload the image with upload_workitem_attachment and use the markdown that returns.";
+            if (!ArtifactImageTypes.Contains(attachment.ContentType, StringComparer.OrdinalIgnoreCase))
+                return $"Attachment {attachment.FileName} is {attachment.ContentType}, not an image a pull request can show (png, jpeg, gif or webp).";
+        }
+
+        return null;
     }
 
     /// <summary>

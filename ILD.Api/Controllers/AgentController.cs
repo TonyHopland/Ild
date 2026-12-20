@@ -1151,6 +1151,35 @@ public class AgentController : ControllerBase, IAsyncActionFilter
     }
 
     /// <summary>
+    /// Queue a report with images for the pull request (<c>publish_pr_artifact</c>). Run agents only, as with the attachments
+    /// its images come from. Like a comment it is queued, held under <c>prComments = ask</c>, and sent by the PR node, where the
+    /// provider hosts the images.
+    /// </summary>
+    [HttpPost("workitems/{id}/pr-review/artifact")]
+    public async Task<IActionResult> PublishPrArtifact(
+        string id,
+        [FromServices] IPrReviewService reviews,
+        [FromBody] AgentPrArtifactRequest request)
+    {
+        if (RefuseNonRun("publish a pull request report") is { } notRun)
+            return notRun;
+
+        var (forbidden, gate) = await PrWriteGateAsync(id);
+        if (forbidden is not null)
+            return forbidden;
+
+        if (string.IsNullOrWhiteSpace(request?.Name) || string.IsNullOrWhiteSpace(request.Markdown))
+            return BadRequest(new { error = "name and markdown are required." });
+
+        var workItem = await _workItems.GetWorkItemAsync(id);
+        if (workItem == null)
+            return NotFound();
+
+        var result = await reviews.PublishArtifactAsync(id, request.Name, request.Markdown, Caller.RunId, Caller.ChatSessionId, gate, Caller.GrantId);
+        return Ok(new { ok = result.Ok, writeId = result.Id, message = result.Message });
+    }
+
+    /// <summary>
     /// Record that this round read an item and chose not to answer it, closing
     /// its thread as well when <c>resolve</c> is set and the forge can. Closing
     /// suppresses nothing that was not already suppressed: the item was recorded

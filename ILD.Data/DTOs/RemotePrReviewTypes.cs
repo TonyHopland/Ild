@@ -117,6 +117,13 @@ public static class PrCommentMarker
         => item.PostedByIld || IsStamped(item.Body);
 }
 
+/// <summary>
+/// An image a published report refers to, read from the run's work item. <see cref="Reference"/> is the path the report's
+/// Markdown uses for it (<c>/api/v1/workitems/{id}/attachments/{guid}</c>); the adapter hosts the bytes on the provider
+/// and swaps the reference for the URL it gets back.
+/// </summary>
+public record PrArtifactImage(string Reference, string FileName, string ContentType, byte[] Content);
+
 /// <summary>How a pull-request write is gated when it is queued, as the actor policy decided it.</summary>
 public enum PrWriteGate
 {
@@ -191,6 +198,12 @@ public record PrQueuedWrite(
     /// only thread a forge offers there.
     /// </summary>
     public const string Comment = "comment";
+
+    /// <summary>
+    /// A report with images that a reviewer can use to judge the change (<c>publish_pr_artifact</c>). <see cref="TargetId"/> is its
+    /// name, <see cref="Body"/> its Markdown. Publishing under the same name again replaces the pending one.
+    /// </summary>
+    public const string Artifact = "artifact";
 
     /// <summary>
     /// Stands in for <see cref="RequestId"/> while the request a write waits on is being made, so the write is held from

@@ -79,6 +79,15 @@ public class AgentPrReviewApiTests
             return Task.FromResult(Queued ?? new RemotePrWriteResult(false, null, "Resolving review threads is not supported by this provider."));
         }
 
+        public Task<RemotePrWriteResult> PublishArtifactAsync(
+            string workItemId, string name, string markdown, Guid? callerRunId, Guid? callerChatSessionId = null, PrWriteGate gate = PrWriteGate.BySwitch, Guid? callerGrantId = null)
+        {
+            WorkItemId = workItemId;
+            Body = markdown;
+            CallerRunId = callerRunId;
+            return Task.FromResult(new RemotePrWriteResult(true, "w1", "Queued."));
+        }
+
         public Task<RemotePrWriteResult> CommentAsync(
             string workItemId, string body, Guid? callerRunId, Guid? callerChatSessionId = null, PrWriteGate gate = PrWriteGate.BySwitch, Guid? callerGrantId = null)
         {

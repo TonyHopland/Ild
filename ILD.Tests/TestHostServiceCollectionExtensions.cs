@@ -172,6 +172,10 @@ internal static class TestHostServiceCollectionExtensions
         public Task<RemotePrWriteResult> CreatePullRequestCommentAsync(string repoUrl, string prNumber, string body)
             => throw Unexpected(nameof(IRemoteProvider));
 
+        public Task<RemotePrWriteResult> PublishPullRequestArtifactAsync(
+            string repoUrl, string prNumber, string? headSha, string name, string markdown, IReadOnlyList<PrArtifactImage> images)
+            => throw Unexpected(nameof(IRemoteProvider));
+
         public Task<RemotePrReviewLedger> GetPullRequestReviewLedgerAsync(string repoUrl, string prNumber)
             => throw Unexpected(nameof(IRemoteProvider));
 

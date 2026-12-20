@@ -75,6 +75,16 @@ public interface IRemoteGitProviderAdapter
 
     Task<bool> DeleteBranchAsync(HttpClient http, ResolvedRemoteRepository repo, string branchName);
     Task<RemotePrWriteResult> CreatePullRequestCommentAsync(HttpClient http, ResolvedRemoteRepository repo, string prNumber, string body);
+
+    /// <summary>
+    /// Publish a report with images on the pull request. The adapter hosts <paramref name="images"/> on the provider (never in the
+    /// repository), replaces each image's reference in <paramref name="markdown"/> with the URL it got, and publishes the report:
+    /// as a pull request artifact where the provider has them, and as a comment. <see cref="RemotePrWriteResult.Ok"/> is
+    /// false only when nothing reached the pull request; on success <see cref="RemotePrWriteResult.Message"/> is a warning
+    /// (an image that could not be hosted, a preview that is off) or null. <paramref name="headSha"/> is the pushed commit, null when unknown.
+    /// </summary>
+    Task<RemotePrWriteResult> PublishPullRequestArtifactAsync(
+        HttpClient http, ResolvedRemoteRepository repo, string prNumber, string? headSha, string name, string markdown, IReadOnlyList<PrArtifactImage> images);
     /// <summary>
     /// Ask the provider who its API key belongs to, with the same auth every
     /// other call uses, and classify the answer. Transport failures are

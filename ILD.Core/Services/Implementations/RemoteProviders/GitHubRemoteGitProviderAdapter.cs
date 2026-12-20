@@ -70,6 +70,100 @@ public sealed class GitHubRemoteGitProviderAdapter : RemoteGitProviderAdapterBas
     private static bool AutoMergeOff(JsonElement pr)
         => pr.TryGetProperty("auto_merge", out var autoMerge) && autoMerge.ValueKind == JsonValueKind.Null;
 
+    private const string GitHubDotComApi = "https://api.github.com";
+    private const string UploadsBase = "https://uploads.github.com";
+    private const string ArtifactsApiVersion = "2026-03-10";
+
+    /// <summary>
+    /// GitHub's pull request artifacts (public preview): the images go to GitHub's own attachment store and the report is
+    /// PUT as an artifact on the pull request's head commit. Reviewers who have not turned the preview on cannot see the
+    /// Artifacts tab, so the report is always posted as a comment as well. Neither failing fails the publish: a refused
+    /// artifact (preview off, token without the permission) leaves the comment, and an image that cannot be uploaded leaves
+    /// the text, each with a warning saying why. GitHub Enterprise Server has neither the endpoints nor the store, so it
+    /// gets the comment alone.
+    /// </summary>
+    public override async Task<RemotePrWriteResult> PublishPullRequestArtifactAsync(
+        HttpClient http, ResolvedRemoteRepository repo, string prNumber, string? headSha, string name, string markdown,
+        IReadOnlyList<PrArtifactImage> images)
+    {
+        ApplyHeaders(http, repo.Provider);
+        var hosted = await HostImagesAsync(http, repo, prNumber, markdown, images);
+        var warnings = hosted.Warnings.ToList();
+
+        if (!string.Equals(repo.ApiBase, GitHubDotComApi, StringComparison.OrdinalIgnoreCase))
+            warnings.Add("GitHub Enterprise Server has no pull request artifacts; the report was posted as a comment.");
+        else
+        {
+            try
+            {
+                if (await PutArtifactAsync(http, repo, prNumber, headSha, name, hosted.Markdown) is { } refusal)
+                    warnings.Add(refusal);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                warnings.Add($"The pull request artifact could not be published: {ex.Message}");
+            }
+        }
+
+        return await PostReportCommentAsync(http, repo, prNumber, name, hosted.Markdown, warnings);
+    }
+
+    /// <summary>Publishes the artifact. Null on success, otherwise what to tell the human.</summary>
+    private async Task<string?> PutArtifactAsync(
+        HttpClient http, ResolvedRemoteRepository repo, string prNumber, string? headSha, string name, string markdown)
+    {
+        var pull = $"{repo.ApiBase}/repos/{repo.Owner}/{repo.Repo}/pulls/{prNumber}";
+        if (string.IsNullOrEmpty(headSha) && await GetObjectAsync(http, pull) is { } pr
+            && pr.TryGetProperty("head", out var head) && head.TryGetProperty("sha", out var sha) && sha.ValueKind == JsonValueKind.String)
+            headSha = sha.GetString();
+        if (string.IsNullOrEmpty(headSha))
+            return "The pull request artifact was not published: the pull request's head commit is not known.";
+
+        using var resp = await SendRespectingRetryAfterAsync(http, () =>
+        {
+            var request = new HttpRequestMessage(HttpMethod.Put, $"{pull}/artifacts/{Uri.EscapeDataString(name)}")
+            {
+                Content = JsonContent.Create(new { body = markdown, commit_oid = headSha }),
+            };
+            request.Headers.Add("X-GitHub-Api-Version", ArtifactsApiVersion);
+            return request;
+        });
+        if (resp.IsSuccessStatusCode)
+            return null;
+        return resp.StatusCode is System.Net.HttpStatusCode.Forbidden or System.Net.HttpStatusCode.NotFound or System.Net.HttpStatusCode.UnprocessableEntity
+            ? $"GitHub refused the pull request artifact (HTTP {(int)resp.StatusCode}): turn on Pull Request Artifacts under Feature preview for the account behind ILD's token, and give the token write access to pull requests. The report was posted as a comment."
+            : $"GitHub refused the pull request artifact (HTTP {(int)resp.StatusCode}); the report was posted as a comment.";
+    }
+
+    protected override async Task<string> UploadArtifactImageAsync(
+        HttpClient http, ResolvedRemoteRepository repo, string prNumber, PrArtifactImage image)
+    {
+        if (!string.Equals(repo.ApiBase, GitHubDotComApi, StringComparison.OrdinalIgnoreCase))
+            throw new NotSupportedException("GitHub Enterprise Server cannot host images this way.");
+
+        var info = await GetObjectAsync(http, $"{repo.ApiBase}/repos/{repo.Owner}/{repo.Repo}")
+            ?? throw new InvalidOperationException("the repository could not be read");
+        if (!info.TryGetProperty("id", out var id) || id.ValueKind != JsonValueKind.Number)
+            throw new InvalidOperationException("the repository has no id");
+
+        var url = $"{UploadsBase}/user-attachments/assets?name={Uri.EscapeDataString(image.FileName)}"
+            + $"&content_type={Uri.EscapeDataString(image.ContentType)}&repository_id={id.GetRawText()}";
+        using var resp = await SendRespectingRetryAfterAsync(http, () =>
+        {
+            var content = new ByteArrayContent(image.Content);
+            content.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
+            return new HttpRequestMessage(HttpMethod.Post, url) { Content = content };
+        });
+        if (!resp.IsSuccessStatusCode)
+            throw new InvalidOperationException($"GitHub refused the upload (HTTP {(int)resp.StatusCode})");
+
+        using var doc = JsonDocument.Parse(await resp.Content.ReadAsStringAsync());
+        if (doc.RootElement.ValueKind == JsonValueKind.Object && doc.RootElement.TryGetProperty("url", out var hosted)
+            && hosted.ValueKind == JsonValueKind.String && hosted.GetString() is { Length: > 0 } hostedUrl)
+            return hostedUrl;
+        throw new InvalidOperationException("GitHub's answer has no url");
+    }
+
     public override async Task RegisterWebhookAsync(HttpClient http, ResolvedRemoteRepository repo, string callbackUrl)
     {
         ApplyHeaders(http, repo.Provider);

@@ -50,6 +50,11 @@ public class ChatActorRoutesTests(ChatActorRoutesTests.Host host) : IClassFixtur
                 => inner.ReplyAsync(workItemId, commentId, body, callerRunId, callerChatSessionId, gate, callerGrantId);
             public Task<RemotePrWriteResult> ResolveAsync(string workItemId, string threadId, Guid? callerRunId, Guid? callerChatSessionId = null, PrWriteGate gate = PrWriteGate.BySwitch, Guid? callerGrantId = null)
                 => inner.ResolveAsync(workItemId, threadId, callerRunId, callerChatSessionId, gate, callerGrantId);
+            public Task<RemotePrWriteResult> PublishArtifactAsync(string workItemId, string name, string markdown, Guid? callerRunId, Guid? callerChatSessionId = null, PrWriteGate gate = PrWriteGate.BySwitch, Guid? callerGrantId = null)
+            {
+                lock (gates) gates.Add(gate);
+                return Task.FromResult(new RemotePrWriteResult(true, "w1", "Queued."));
+            }
             public Task<RemotePrWriteResult> CommentAsync(string workItemId, string body, Guid? callerRunId, Guid? callerChatSessionId = null, PrWriteGate gate = PrWriteGate.BySwitch, Guid? callerGrantId = null)
             {
                 lock (gates) gates.Add(gate);

@@ -538,6 +538,61 @@ public sealed class PRNodeExecutor : INodeExecutor
     }
 
     /// <summary>
+    /// Sends a report with images (<c>publish_pr_artifact</c>): reads each image the Markdown refers to from the run's work item,
+    /// then hands the provider the report and the bytes, which it hosts. An image that cannot be read is taken out of the text
+    /// and warned about; whatever the provider reports back as a warning is recorded on the run. The report goes out stamped,
+    /// so it never fires <c>on_comment</c> back at the loop.
+    /// </summary>
+    private static async Task<RemotePrWriteResult> PublishArtifactAsync(
+        NodeExecutionContext ctx, IServiceProvider sp, IRemoteProvider remote, string cloneUrl, string prNumber, PrQueuedWrite write)
+    {
+        var markdown = write.Body ?? string.Empty;
+        var workItems = sp.GetRequiredService<IWorkItemManager>();
+        var images = new List<PrArtifactImage>();
+        var warnings = new List<string>();
+        foreach (var found in PrArtifactReferences.In(markdown))
+        {
+            try
+            {
+                if (await workItems.GetAttachmentAsync(ctx.Run.WorkItemId, found.AttachmentId) is { } file)
+                {
+                    images.Add(new PrArtifactImage(found.Reference, file.FileName, file.ContentType, file.Content));
+                    continue;
+                }
+                warnings.Add($"Image {found.AttachmentId} is no longer on the work item.");
+            }
+            catch (Exception ex)
+            {
+                sp.GetService<ILogger<PRNodeExecutor>>()?.LogWarning(ex, "Could not read attachment {Attachment} for report {Name}", found.AttachmentId, write.TargetId);
+                warnings.Add($"Image {found.AttachmentId} could not be read from the work item.");
+            }
+
+            markdown = System.Text.RegularExpressions.Regex.Replace(
+                markdown, $@"!\[[^\]]*\]\({System.Text.RegularExpressions.Regex.Escape(found.Reference)}\)", "_(image unavailable)_");
+        }
+
+        var result = await remote.PublishPullRequestArtifactAsync(
+            cloneUrl, prNumber, ctx.Run.PrPushedCommit, write.TargetId, PrCommentMarker.Stamp(markdown, ctx.Run.Id), images);
+        if (!string.IsNullOrEmpty(result.Message))
+            warnings.Add(result.Message);
+        if (warnings.Count > 0)
+            await RecordArtifactWarningAsync(ctx, sp, write.TargetId, string.Join(" ", warnings));
+        return result;
+    }
+
+    /// <summary>Best-effort, like the claim record: a store that will not take it costs the warning, not the report.</summary>
+    private static async Task RecordArtifactWarningAsync(NodeExecutionContext ctx, IServiceProvider sp, string name, string message)
+    {
+        if (sp.GetService<IEventLogService>() is not { } events)
+            return;
+        try { await events.AppendAsync(ctx.Run.Id, EventType.PrArtifactWarning, $"Report \"{name}\": {message}"); }
+        catch (Exception ex)
+        {
+            sp.GetService<ILogger<PRNodeExecutor>>()?.LogWarning(ex, "Could not record the report warning for run {RunId}", ctx.Run.Id);
+        }
+    }
+
+    /// <summary>
     /// Write what the round said it intended to write. This is the ONLY place
     /// anything reaches the pull request: the agent tools record intents, a
     /// human can drop any of them up to this moment, and whatever is still
@@ -601,6 +656,7 @@ public sealed class PRNodeExecutor : INodeExecutor
                     PrQueuedWrite.Resolve => await remote.ResolveReviewThreadAsync(cloneUrl, prNumber, write.TargetId),
                     // Nothing to reply on, so it goes out as a comment of its own.
                     PrQueuedWrite.Comment => await remote.CreatePullRequestCommentAsync(cloneUrl, prNumber, stamped),
+                    PrQueuedWrite.Artifact => await PublishArtifactAsync(ctx, sp, remote, cloneUrl, prNumber, write),
                     _ => await remote.ReplyToReviewThreadAsync(cloneUrl, prNumber, write.TargetId, stamped),
                 };
 
@@ -616,12 +672,14 @@ public sealed class PRNodeExecutor : INodeExecutor
                     // Keyed by the space it landed in: a thread reply is a review
                     // comment, a standalone answer is a pull-request comment.
                     posted.Add(PrCommentLedger.KeyFor(
-                        write.Kind == PrQueuedWrite.Comment ? "issue" : "review", result.Id));
+                        write.Kind is PrQueuedWrite.Comment or PrQueuedWrite.Artifact ? "issue" : "review", result.Id));
                 }
             }
             catch (Exception ex)
             {
                 log?.LogWarning(ex, "Queued PR {Kind} on {Target} could not be written", write.Kind, write.TargetId);
+                if (write.Kind == PrQueuedWrite.Artifact)
+                    await RecordArtifactWarningAsync(ctx, sp, write.TargetId, "The report could not be published.");
                 if (write.SourceHash is { } thrownHash)
                     unanswered.Add(thrownHash);
             }

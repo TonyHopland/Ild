@@ -175,6 +175,15 @@ public class RemoteProviderService : IRemoteProvider
         catch (Exception ex) { return Refused(ex, "PR comment post", repoUrl); }
     }
 
+    public async Task<RemotePrWriteResult> PublishPullRequestArtifactAsync(
+        string repoUrl, string prNumber, string? headSha, string name, string markdown, IReadOnlyList<PrArtifactImage> images)
+    {
+        var resolved = await ResolveAsync(repoUrl);
+        if (resolved == null) return NoProvider;
+        try { return await resolved.Adapter.PublishPullRequestArtifactAsync(_http, resolved, prNumber, headSha, name, markdown, images); }
+        catch (Exception ex) { return Refused(ex, "PR artifact publish", repoUrl); }
+    }
+
     public async Task<RemotePrReviewLedger> GetPullRequestReviewLedgerAsync(string repoUrl, string prNumber)
     {
         var resolved = await ResolveAsync(repoUrl);

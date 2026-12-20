@@ -21,7 +21,7 @@ public sealed class AttachmentWriteTools
     public AttachmentWriteTools(IldClient ild) { _ild = ild; }
 
     [McpServerTool(Name = "upload_workitem_attachment")]
-    [Description("Attach a file from your disk to a work item, so the human sees it — a screenshot that proves a fix, a design sketch. Works on your own work item and the ones your run created. Returns the attachment's metadata and, for an image, a `markdown` reference: paste it into your reply and the image shows inline in the Action conversation. The file also appears in the item's attachment list, marked as yours. Any file type is accepted; only images render inline. Limits apply per file and per item: delete a stale attachment you or an earlier run uploaded with delete_workitem_attachment.")]
+    [Description("Attach a file from your disk to a work item, so the human sees it — a screenshot that proves a fix, a design sketch. Works on your own work item and the ones your run created. Returns the attachment's metadata and, for an image, a `markdown` reference: paste it into your reply and the image shows inline in the Action conversation. The same reference works in publish_pr_artifact, which puts the image on the pull request for the reviewer. The file also appears in the item's attachment list, marked as yours. Any file type is accepted; only images render inline. Limits apply per file and per item: delete a stale attachment you or an earlier run uploaded with delete_workitem_attachment.")]
     public async Task<string> UploadWorkItemAttachment(
         [Description("Work item id, as it appears on get_workitem.")] string workItemId,
         [Description("Path of the file to upload, on the machine you run on. Absolute, or relative to your working directory.")] string path)

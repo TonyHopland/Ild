@@ -81,7 +81,7 @@ public sealed class PrReviewTools
             new { commentId, resolve });
 
     [McpServerTool(Name = "list_queued_pr_writes")]
-    [Description("See what you have queued for the pull request and not yet had sent: your own pending replies, comments and resolves on the work item's current pull request, and nobody else's. Use it before withdraw_pr_write, or to check what the PR node is about to send on your behalf. Reads only the queue, never the forge. Returns {message, writes[]}: each write carries id, kind (reply=on a thread, comment=a new pull-request comment, resolve=closing a thread), targetId, itemId (the review item you answered or closed; null for comment_on_pr and resolve_pr_review_thread), body, path, line and queuedAt. With no pull request the list is empty and message says so.")]
+    [Description("See what you have queued for the pull request and not yet had sent: your own pending replies, comments and resolves on the work item's current pull request, and nobody else's. Use it before withdraw_pr_write, or to check what the PR node is about to send on your behalf. Reads only the queue, never the forge. Returns {message, writes[]}: each write carries id, kind (reply=on a thread, comment=a new pull-request comment, resolve=closing a thread, artifact=a report with images from publish_pr_artifact, its name in targetId), targetId, itemId (the review item you answered or closed; null for comment_on_pr and resolve_pr_review_thread), body, path, line and queuedAt. With no pull request the list is empty and message says so.")]
     public Task<string> ListQueuedPrWrites(
         [Description("Work item GUID.")] string workItemId)
         => _ild.GetRawAsync($"api/v1/agent/workitems/{Uri.EscapeDataString(workItemId)}/pr-review/queue");

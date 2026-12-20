@@ -42,6 +42,21 @@ public class AgentPrCommentRequest
 }
 
 /// <summary>
+/// A report with images for the pull request (<c>publish_pr_artifact</c>): a name and Markdown whose images are attachments
+/// of the run's own work item.
+/// </summary>
+public class AgentPrArtifactRequest
+{
+    /// <summary>The report's name. Publishing again under the same name replaces the earlier report.</summary>
+    [StringLength(200)]
+    public string Name { get; set; } = string.Empty;
+
+    /// <summary>The report. Images use the reference <c>upload_workitem_attachment</c> returned.</summary>
+    [StringLength(65536)]
+    public string Markdown { get; set; } = string.Empty;
+}
+
+/// <summary>
 /// An item the round read and chose not to answer. <see cref="Resolve"/> also
 /// closes its thread where the item has one and the forge can.
 /// </summary>

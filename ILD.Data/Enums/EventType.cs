@@ -118,4 +118,7 @@ public enum EventType
 
     /// <summary>A requested rename of the run's branch was dropped instead of applied, and the message says why (the branch was pushed meanwhile, the name was taken, git or the host refused).</summary>
     BranchRenameDropped = 36,
+
+    /// <summary>A report with images the run published (<c>publish_pr_artifact</c>) reached the pull request with something missing or fell back to a comment; the data names the report and says what.</summary>
+    PrArtifactWarning = 37,
 }

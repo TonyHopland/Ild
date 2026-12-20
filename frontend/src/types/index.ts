@@ -812,7 +812,8 @@ export interface PrQueuedWrite {
    * something with no thread (a top-level comment, a review body), which carries
    * the id it answers, or the round's own general comment, which has no target.
    */
-  kind: "reply" | "resolve" | "comment";
+  /** "artifact" is a report with images (publish_pr_artifact): targetId is its name, body its Markdown. */
+  kind: "reply" | "resolve" | "comment" | "artifact";
   targetId: string;
   body?: string | null;
   path?: string | null;

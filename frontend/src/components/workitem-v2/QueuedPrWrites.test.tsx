@@ -183,6 +183,20 @@ describe("what the round is about to say on the pull request", () => {
     expect(screen.getByText("Rebased onto main and re-ran the gate.")).toBeTruthy();
   });
 
+  test("names a queued report by its title, not as a reply", () => {
+    render(
+      <QueuedPrWrites
+        workItem={workItem()}
+        detail={detail([
+          queued({ kind: "artifact", targetId: "Fix proof", body: "It works.", path: null, line: null }),
+        ])}
+      />,
+    );
+
+    expect(screen.getByText(/Report: Fix proof/)).toBeTruthy();
+    expect(screen.queryByText(/^Reply/)).toBeNull();
+  });
+
   test("drops a queued general comment like any other write", async () => {
     const drop = vi.spyOn(loopRunService, "dropQueuedPrWrite").mockResolvedValue(undefined);
     const refresh = vi.fn().mockResolvedValue(undefined);
