@@ -56,7 +56,7 @@ public class ClaudeBackgroundWorkStreamTests
     {
         var (result, tasks, _) = await ReadAsync("background-subagent");
 
-        Assert.Equal("STARTED\n\nFINISHED", result.Text);
+        Assert.Equal("STARTEDDONE\n\nFINISHED", result.Text);
         Assert.Equal(2, tasks.Count);
         var agent = Assert.Single(tasks[0]);
         Assert.Equal("local_agent", agent.Kind);
