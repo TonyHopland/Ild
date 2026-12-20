@@ -17,7 +17,7 @@ public static class PrArtifactReferences
 
     /// <summary>The Markdown with every image that points at <paramref name="reference"/> replaced by <paramref name="placeholder"/>, for an image that cannot be shown.</summary>
     public static string ReplaceImage(string markdown, string reference, string placeholder)
-        => Regex.Replace(markdown, $@"!\[[^\]]*\]\({Regex.Escape(reference)}\)", placeholder.Replace("$", "$"));
+        => Regex.Replace(markdown, $@"!\[[^\]]*\]\({Regex.Escape(reference)}\)", _ => placeholder);
 
     public static IReadOnlyList<Found> In(string markdown)
         => Pattern.Matches(markdown)
