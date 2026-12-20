@@ -47,6 +47,7 @@ public class PrReviewAgentSurfaceTests
         ("POST", "workitems/{id}/pr-review/reply"),
         ("POST", "workitems/{id}/pr-review/resolve"),
         ("POST", "workitems/{id}/pr-review/comment"),
+        ("POST", "workitems/{id}/pr-review/artifact"),
         ("POST", "workitems/{id}/pr-review/close"),
         ("GET", "workitems/{id}/pr-review/queue"),
         ("DELETE", "workitems/{id}/pr-review/queue/{writeId}"),
@@ -90,7 +91,7 @@ public class PrReviewAgentSurfaceTests
     }
 
     [Fact]
-    public void The_agent_api_exposes_exactly_these_seven_routes_for_a_review()
+    public void The_agent_api_exposes_exactly_these_eight_routes_for_a_review()
     {
         var routes = AgentRoutes();
 
