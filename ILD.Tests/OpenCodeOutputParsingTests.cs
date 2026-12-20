@@ -177,9 +177,9 @@ public class OpenCodeRunArgumentsTests
     [Fact]
     public void The_run_is_standalone_in_the_worktree_and_resumes_a_session_only_when_there_is_one()
     {
-        var psi = OpenCodeAdapter.BuildRunProcessStartInfo("opencode", "/tmp/wt", "my prompt", "p/m", "{}", "test-session-abc");
+        var psi = OpenCodeAdapter.BuildRunProcessStartInfo("opencode", "/tmp/wt", "p/m", "{}", "test-session-abc");
         var withSession = psi.ArgumentList;
-        var without = OpenCodeAdapter.BuildRunProcessStartInfo("opencode", "/tmp/wt", "my prompt", "p/m", "{}", null).ArgumentList;
+        var without = OpenCodeAdapter.BuildRunProcessStartInfo("opencode", "/tmp/wt", "p/m", "{}", null).ArgumentList;
 
         Assert.Equal("/tmp/wt", psi.WorkingDirectory);
         Assert.DoesNotContain("--dir", withSession);
@@ -190,10 +190,11 @@ public class OpenCodeRunArgumentsTests
     }
 
     [Fact]
-    public void A_prompt_starting_with_dashes_is_one_argument_after_the_separator()
+    public void The_prompt_is_not_an_argument_so_one_starting_with_dashes_cannot_be_read_as_a_flag()
     {
-        var args = OpenCodeAdapter.BuildRunProcessStartInfo("opencode", "/tmp/wt", "---\nname: to-issues\n", "p/m", "{}", null).ArgumentList;
+        var psi = OpenCodeAdapter.BuildRunProcessStartInfo("opencode", "/tmp/wt", "p/m", "{}", null);
 
-        Assert.Equal(["--", "---\nname: to-issues\n"], args.Skip(args.IndexOf("--")));
+        Assert.True(psi.RedirectStandardInput);
+        Assert.DoesNotContain("--", psi.ArgumentList);
     }
 }

@@ -86,7 +86,7 @@ public sealed class ChatContextPreambleAccumulationTests : IDisposable
     public async Task A_loop_editor_conversation_hands_the_cli_exactly_one_copy_of_the_guide()
     {
         const int turns = 5;
-        using var cli = new PromptCapturingCli();
+        using var cli = new PromptCapturingCli(PromptCaptureMode.StandardInput);
         var provider = await SeedProviderAsync(config: cli.ProviderConfigJson);
         var svc = NewService(new ClaudeCodeAdapter());
         var started = await svc.StartAsync("alice", provider.Id, false, TestContext.Current.CancellationToken);

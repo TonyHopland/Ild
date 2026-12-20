@@ -10,7 +10,7 @@ using Microsoft.Extensions.DependencyInjection;
 namespace ILD.Tests;
 
 /// <summary>
-/// A CLI that takes the prompt as one command-line argument cannot start with one over the operating system's limit, counted in
+/// A CLI that takes the prompt as one command-line argument (Copilot, Antigravity) cannot start with one over the operating system's limit, counted in
 /// bytes: the step fails with the sizes before any process exists.
 /// </summary>
 public class AgentPromptSizeTests : IDisposable
@@ -64,8 +64,8 @@ public class AgentPromptSizeTests : IDisposable
     [Fact]
     public async Task A_prompt_over_the_limit_fails_naming_its_size_the_limit_and_the_largest_variables_and_starts_no_process()
     {
-        var result = await new ClaudeCodeAdapter(_scopes, environment: _environment).ExecuteAsync(Context(
-            "claude-code",
+        var result = await new CopilotAdapter(_scopes, environment: _environment).ExecuteAsync(Context(
+            "copilot",
             new string('x', AgentPromptLimit.MaxArgumentBytes + 1),
             [new PromptVariableSize("small", 10), new PromptVariableSize("big", 130_000), new PromptVariableSize("medium", 5_000)]));
 
@@ -80,8 +80,8 @@ public class AgentPromptSizeTests : IDisposable
     [Fact]
     public async Task A_prompt_of_exactly_the_limit_starts_the_agent()
     {
-        await new ClaudeCodeAdapter(_scopes, environment: _environment).ExecuteAsync(
-            Context("claude-code", new string('x', AgentPromptLimit.MaxArgumentBytes)));
+        await new CopilotAdapter(_scopes, environment: _environment).ExecuteAsync(
+            Context("copilot", new string('x', AgentPromptLimit.MaxArgumentBytes)));
 
         Assert.Single(_host.Started);
     }
@@ -92,20 +92,109 @@ public class AgentPromptSizeTests : IDisposable
         var prompt = new string('é', AgentPromptLimit.MaxArgumentBytes / 2 + 1);
         Assert.True(prompt.Length < AgentPromptLimit.MaxArgumentBytes);
 
-        var result = await new CodexAdapter(_scopes, environment: _environment).ExecuteAsync(Context("codex", prompt));
+        var result = await new CopilotAdapter(_scopes, environment: _environment).ExecuteAsync(Context("copilot", prompt));
 
         Assert.False(result.Success);
         Assert.Contains($"{prompt.Length * 2:N0} bytes", result.Error);
         Assert.Empty(_host.Started);
     }
 
-    [Fact]
-    public async Task Pi_takes_its_prompt_over_standard_input_so_size_does_not_stop_it()
+    [Theory]
+    [InlineData("claude-code")]
+    [InlineData("codex")]
+    [InlineData("opencode")]
+    [InlineData("pi")]
+    public async Task A_prompt_far_over_the_limit_goes_over_standard_input_and_not_into_the_arguments(string type)
     {
-        await new PiAdapter(_scopes, environment: _environment).ExecuteAsync(
-            Context("pi", new string('x', AgentPromptLimit.MaxArgumentBytes * 2)));
+        var prompt = new string('x', 500_000);
+        IAgentAdapter adapter = type switch
+        {
+            "claude-code" => new ClaudeCodeAdapter(_scopes, environment: _environment),
+            "codex" => new CodexAdapter(_scopes, environment: _environment),
+            "opencode" => new OpenCodeAdapter(_scopes, environment: _environment),
+            _ => new PiAdapter(_scopes, environment: _environment),
+        };
 
-        Assert.Single(_host.Started);
+        await adapter.ExecuteAsync(Context(type, prompt));
+
+        var started = Assert.Single(_host.Started);
+        Assert.All(started.Start.ArgumentList, a => Assert.True(a.Length < 100_000));
+        Assert.True(started.Start.RedirectStandardInput);
+        Assert.Equal(prompt, _host.StartedProcesses[0].StdinText);
+    }
+
+    [Fact]
+    public void Codex_reads_the_prompt_from_stdin_for_a_new_session_and_a_resumed_one()
+    {
+        var fresh = CodexAdapter.BuildRunProcessStartInfo("codex", "/tmp/wt");
+        var resumed = CodexAdapter.BuildRunProcessStartInfo("codex", "/tmp/wt", "sess-1");
+
+        Assert.Equal("-", fresh.ArgumentList[^1]);
+        Assert.Equal(["resume", "sess-1", "-"], resumed.ArgumentList.TakeLast(3));
+    }
+
+    [Fact]
+    public async Task A_child_whose_stdin_closes_early_does_not_fail_the_turn()
+    {
+        _host.StdinFactory = () => new ClosedExecStdin();
+        _host.Script = _ => FakeCommandScript.Prints(
+            "{\"type\":\"system\",\"subtype\":\"init\",\"session_id\":\"s\"}\n"
+            + "{\"type\":\"assistant\",\"session_id\":\"s\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"ok\"}]}}\n"
+            + "{\"type\":\"result\",\"session_id\":\"s\",\"is_error\":false,\"result\":\"ok\"}\n");
+
+        var result = await new ClaudeCodeAdapter(_scopes, environment: _environment).ExecuteAsync(
+            Context("claude-code", new string('x', 500_000)));
+
+        Assert.True(result.Success, result.Error);
+    }
+
+    [Fact]
+    public async Task A_turn_that_times_out_while_its_prompt_is_unread_is_killed_and_reported_as_timed_out()
+    {
+        _host.StdinFactory = () => new UnreadStdin();
+        _host.Script = _ => FakeCommandScript.Hangs();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromMilliseconds(200));
+
+        var result = await new ClaudeCodeAdapter(_scopes, environment: _environment).ExecuteAsync(
+            Context("claude-code", new string('x', 500_000)) with { Cancel = timeout.Token });
+
+        Assert.False(result.Success);
+        Assert.Contains("timed out", result.Error);
+        Assert.True(Assert.Single(_host.StartedProcesses).WasKilled);
+    }
+
+    /// <summary>A stdin the child never reads: a write waits until it is cancelled, as one into a full pipe does.</summary>
+    private sealed class UnreadStdin : Stream
+    {
+        public override bool CanRead => false;
+        public override bool CanSeek => false;
+        public override bool CanWrite => true;
+        public override long Length => throw new NotSupportedException();
+        public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+        public override void Flush() { }
+        public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+        public override async ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken cancellationToken = default)
+            => await Task.Delay(Timeout.Infinite, cancellationToken);
+        public override Task WriteAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken)
+            => Task.Delay(Timeout.Infinite, cancellationToken);
+    }
+
+    /// <summary>An exec stdin whose socket the far end already closed: every write and flush fails as the exec stream does.</summary>
+    private sealed class ClosedExecStdin : Stream
+    {
+        public override bool CanRead => false;
+        public override bool CanSeek => false;
+        public override bool CanWrite => true;
+        public override long Length => throw new NotSupportedException();
+        public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+        public override void Flush() => throw new System.Net.WebSockets.WebSocketException("closed");
+        public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new System.Net.WebSockets.WebSocketException("closed");
     }
 
     [Fact]

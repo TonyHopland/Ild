@@ -288,7 +288,6 @@ public class OpenCodeAdapterTests
         var psi = OpenCodeAdapter.BuildRunProcessStartInfo(
             binaryPath: "opencode",
             worktreePath: "/tmp/worktree",
-            prompt: "prompt text",
             opencodeModel: "provider/model",
             opencodeConfigJson: "{\"config\":true}",
             sessionId: "session-123");
@@ -305,8 +304,6 @@ public class OpenCodeAdapterTests
             "json",
             "--session",
             "session-123",
-            "--",
-            "prompt text",
         }, psi.ArgumentList);
     }
 
@@ -346,8 +343,8 @@ public class OpenCodeAdapterTests
 
             Assert.True(result.Success, result.Error);
             var run = File.ReadAllLines(Path.Combine(worktreeDir, "argv-run.txt"));
-            Assert.Equal(["--variant", "high", "--title", "a b", "--", "do it"], run[^6..]);
-            var firstExtra = run.Length - 6;
+            Assert.Equal(["--variant", "high", "--title", "a b"], run[^4..]);
+            var firstExtra = run.Length - 4;
             foreach (var ildFlag in new[] { "--standalone", "--model", "--format", "--session" })
                 Assert.InRange(Array.IndexOf(run, ildFlag), 0, firstExtra - 1);
 
@@ -1039,6 +1036,40 @@ public class OpenCodeAdapterTests
             Assert.Equal([file], import.FilesReadOnce);
             Assert.True(ILD.Core.Services.RunHosts.Isolated.RunHolders.IsStageable(readRoot, file, runId), file);
             Assert.False(File.Exists(file), "the import file is deleted afterwards");
+        }
+        finally
+        {
+            try { Directory.Delete(readRoot, true); } catch { /* best effort */ }
+        }
+    }
+
+    [Fact]
+    public async Task Only_the_run_gets_a_standard_input_and_the_session_commands_get_none()
+    {
+        var readRoot = Path.Combine(Path.GetTempPath(), $"ild-opencode-read-{Guid.NewGuid():N}");
+        var worktree = Path.Combine(readRoot, "work");
+        var host = new ILD.Tests.Fakes.FakeRunHost().WithDirectory(worktree);
+        try
+        {
+            await using var harness = await CreateSessionHarnessAsync(host: host);
+            var runId = Guid.NewGuid();
+            await harness.SeedRunAsync(runId);
+            await harness.SeedSnapshotAsync(runId, "OpenCode", "resume-session", "{\"id\":\"resume-session\",\"messages\":[1]}");
+
+            await new OpenCodeAdapter(
+                harness.Services.GetRequiredService<IServiceScopeFactory>(),
+                environment: new TestProcessEnvironment { { "ILD_AGENT_READ_ROOT", readRoot } }).ExecuteAsync(BuildContext(
+                    binaryPath: "/bin/opencode",
+                    worktreePath: worktree,
+                    sessionId: "resume-session",
+                    runId: runId,
+                    manageSession: true));
+
+            Assert.True(Assert.Single(host.Started, command => command.Start.ArgumentList[0] == "run").Start.RedirectStandardInput);
+            var session = host.Started.Where(command => command.Start.ArgumentList[0] == "session").ToList();
+            Assert.Contains(session, command => command.Start.ArgumentList.Contains("import"));
+            Assert.Contains(session, command => command.Start.ArgumentList.Contains("export"));
+            Assert.All(session, command => Assert.False(command.Start.RedirectStandardInput, string.Join(' ', command.Start.ArgumentList)));
         }
         finally
         {

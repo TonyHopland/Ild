@@ -75,7 +75,7 @@ public sealed class CodexAdapterTests : IDisposable
     [InlineData("gpt-5.5")]
     [InlineData("")]
     [InlineData("   ")]
-    public async Task Codex_runs_exec_with_ilds_options_then_the_extra_arguments_then_the_prompt_after_the_separator(string model)
+    public async Task Codex_runs_exec_with_ilds_options_then_the_extra_arguments_then_the_stdin_marker_with_the_prompt_on_stdin(string model)
     {
         var script = WriteCodex(Success("ok"));
 
@@ -95,11 +95,13 @@ public sealed class CodexAdapterTests : IDisposable
         else
             Assert.Equal(new[] { model }, ValuesOf(argv, "-m"));
 
-        Assert.Equal(new[] { "--", Prompt }, argv[^2..]);
+        Assert.Equal("-", argv[^1]);
+        Assert.DoesNotContain(Prompt, argv);
+        Assert.Equal(Prompt, File.ReadAllText(Path.Combine(_out, "prompt")));
         Assert.DoesNotContain("resume", argv);
         var firstExtra = Array.IndexOf(argv, "model_reasoning_effort=high") - 1;
         Assert.Equal("-c", argv[firstExtra]);
-        Assert.Equal(argv.Length - 3, firstExtra + 1);
+        Assert.Equal(argv.Length - 2, firstExtra + 1);
         Assert.All(IldOptionIndexes(argv), i => Assert.True(i < firstExtra, $"ILD's {argv[i]} comes after the extra arguments"));
 
         Assert.Equal(_worktree, File.ReadAllText(Path.Combine(_out, "cwd")).Trim());
@@ -121,8 +123,8 @@ public sealed class CodexAdapterTests : IDisposable
         Assert.True(result.Success, result.Error);
         var argv = Argv();
         Assert.Equal("exec", argv[0]);
-        Assert.Equal(new[] { "resume", "0199a213-81c0-7800-8aa1-bbab2a035a53", "--", Prompt }, argv[^4..]);
-        var resume = argv.Length - 4;
+        Assert.Equal(new[] { "resume", "0199a213-81c0-7800-8aa1-bbab2a035a53", "-" }, argv[^3..]);
+        var resume = argv.Length - 3;
         foreach (var flag in new[] { "--json", "--skip-git-repo-check", "--dangerously-bypass-approvals-and-sandbox", "--add-dir", "-m" })
             Assert.InRange(Array.IndexOf(argv, flag), 1, resume - 1);
         Assert.InRange(Array.IndexOf(argv, "model_reasoning_effort=high"), 1, resume - 1);
@@ -635,7 +637,7 @@ public sealed class CodexAdapterTests : IDisposable
         var copy = File.ReadAllText(restored);
         Assert.Contains(fork, copy);
         Assert.DoesNotContain(source, copy);
-        Assert.Equal(new[] { "resume", fork }, Argv()[^4..^2]);
+        Assert.Equal(new[] { "resume", fork }, Argv()[^3..^1]);
     }
 
     [Fact]
@@ -854,7 +856,7 @@ public sealed class CodexAdapterTests : IDisposable
             "env > \"$out/env\"\n" +
             "pwd > \"$out/cwd\"\n" +
             "echo $$ > \"$out/pid\"\n" +
-            "if timeout 20 cat > /dev/null; then echo closed > \"$out/stdin\"; else echo open > \"$out/stdin\"; fi\n" +
+            "if timeout 20 cat > \"$out/prompt\"; then echo closed > \"$out/stdin\"; else echo open > \"$out/stdin\"; fi\n" +
             "mkdir -p \"$out/files\"\n" +
             ": > \"$out/written\"\n" +
             $"for f in '{configDir}'/*; do\n" +

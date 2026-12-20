@@ -86,6 +86,30 @@ public abstract class CliAgentTurn : IAsyncDisposable
     /// <summary>Writes what the CLI reads from standard input, and closes it where the CLI waits for that.</summary>
     public virtual Task SendInputAsync(IRunProcess process) => Task.CompletedTask;
 
+    /// <summary>
+    /// Writes <paramref name="prompt"/> to the CLI's standard input and closes it. A child that closed stdin early (it consumed enough
+    /// and exited, or the exec stream dropped) is not an error: its stdout is kept and its exit code and output decide the turn. A write
+    /// cut short by <paramref name="ct"/> ends quietly too, without closing stdin (which would wait on the same full pipe), so the
+    /// caller's timeout path kills the process.
+    /// </summary>
+    protected static async Task WritePromptAsync(IRunProcess process, string prompt, CancellationToken ct)
+    {
+        try
+        {
+            await process.StandardInput.WriteAsync(prompt.AsMemory(), ct);
+            await process.StandardInput.FlushAsync(ct);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            return;
+        }
+        catch (Exception ex) when (ex is IOException or ObjectDisposedException or System.Net.WebSockets.WebSocketException)
+        {
+        }
+        try { process.StandardInput.Close(); }
+        catch (Exception ex) when (ex is IOException or ObjectDisposedException or System.Net.WebSockets.WebSocketException) { }
+    }
+
     /// <summary>Reads standard output to its end, keeping what <see cref="ParseStream"/> needs of it.</summary>
     public abstract Task ReadStdoutAsync(StreamReader stdout);
 

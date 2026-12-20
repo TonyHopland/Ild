@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - **The clock on chats a schedule started sits with the other icons under the chat's name, in the chat box too.**
+- **Claude Code, Codex and OpenCode take prompts of any size.** Copilot and Antigravity still stop at 128 KB.
 
 ## [0.32.0] - 2026-12-19
 
