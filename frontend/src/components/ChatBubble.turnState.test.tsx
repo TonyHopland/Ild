@@ -81,6 +81,8 @@ afterEach(() => {
 });
 
 describe("ChatBubble turn state", () => {
+  // The first test of the file also pays for the cold render of the whole bubble, which
+  // outgrows the 5 s default when the checks run many suites at once.
   test("a snapshot taken while a send is in flight cannot take the controls away", async () => {
     // A rejoin reads the chat between the send going out and the server
     // registering its turn, so it answers idle — truthfully, and already out of
@@ -118,7 +120,7 @@ describe("ChatBubble turn state", () => {
     expect(screen.getByLabelText("Stop")).toBeTruthy();
     emit("ChatTurnCompleted", { chatSessionId: "s1", turnId: "t4", interrupted: false });
     expect(screen.queryByLabelText("Stop")).toBeNull();
-  });
+  }, 20_000);
 
   test("a send waiting in one chat holds nothing back in another", async () => {
     // The pending state belongs to the chat it was sent to. Another chat reads its
