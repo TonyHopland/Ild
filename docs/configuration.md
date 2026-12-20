@@ -876,6 +876,12 @@ The runner image carries the system time-zone database (`tzdata`), so
 time-zone lookups such as `TimeZoneInfo.FindSystemTimeZoneById("Europe/Oslo")`
 work in a run. The container's own zone stays UTC.
 
+It also carries `python3`, for scripted edits (no pip or venv), and the
+`dotnet-ef` tool at the version `DOTNET_EF_VERSION` pins in the `Dockerfile`
+(the repository's EF Core major). A repository's own Python from the store
+(`run.tools`, `.python-version`) still comes first on `PATH`, and `dotnet ef`
+works once the run has a .NET SDK from the store.
+
 A run does not have everything a developer machine has:
 
 - **Docker or another container engine.** Tests that need one cannot run in a
