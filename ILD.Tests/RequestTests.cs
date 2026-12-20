@@ -272,7 +272,9 @@ public sealed class RequestTests : IDisposable
             HumanFeedbackReason = HumanFeedbackReasons.OpenPrAwaitingApproval, RecoveryPolicy = RecoveryPolicy.AutoResume,
         };
         var visit = new LoopRunNode { Id = Guid.NewGuid(), LoopRunId = run.Id, LoopNodeId = node.Id, Status = LoopRunNodeStatus.WaitingHuman, StartedAt = DateTime.UtcNow };
-        _db.Context.AddRange(template, version, node, run, visit);
+        var fix = new LoopNode { Id = Guid.NewGuid(), LoopTemplateVersionId = version.Id, NodeType = NodeType.Human, Label = "Fix" };
+        _db.Context.AddRange(template, version, node, fix, run, visit,
+            new LoopNodeEdge { Id = Guid.NewGuid(), SourceNodeId = node.Id, TargetNodeId = fix.Id, EdgeType = EdgeType.Custom, Name = LoopOutputs.OnRejected });
         await _db.Context.SaveChangesAsync(Ct);
         var asked = (await _service.CreateAsync(new NewRequest(
             RequestKinds.OpenPr, Item, $"{RequestKinds.OpenPr}:{Item}", new RequestPayloads.OpenPr(run.Id, "b", "main", "t", "d").ToJson(), null,
