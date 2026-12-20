@@ -221,6 +221,31 @@ public sealed partial class AzureDevOpsRemoteGitProviderAdapter : RemoteGitProvi
         return resp.IsSuccessStatusCode;
     }
 
+    /// <summary>Azure DevOps keeps an image as an attachment of the pull request, which goes with it.</summary>
+    protected override async Task<string> UploadArtifactImageAsync(
+        HttpClient http, ResolvedRemoteRepository repo, string prNumber, PrArtifactImage image)
+    {
+        ApplyHeaders(http, repo.Provider);
+        using var resp = await SendRespectingRetryAfterAsync(http, () =>
+        {
+            var content = new ByteArrayContent(image.Content);
+            content.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
+            return new HttpRequestMessage(HttpMethod.Post,
+                Versioned($"{PrApi(repo, prNumber)}/attachments/{Uri.EscapeDataString(image.FileName)}"))
+            {
+                Content = content,
+            };
+        });
+        if (!resp.IsSuccessStatusCode)
+            throw new InvalidOperationException($"Azure DevOps refused the upload (HTTP {(int)resp.StatusCode})");
+
+        using var doc = JsonDocument.Parse(await resp.Content.ReadAsStringAsync());
+        if (doc.RootElement.ValueKind == JsonValueKind.Object && doc.RootElement.TryGetProperty("url", out var url)
+            && url.ValueKind == JsonValueKind.String && url.GetString() is { Length: > 0 } hosted)
+            return hosted;
+        throw new InvalidOperationException("Azure DevOps' answer has no url");
+    }
+
     public override async Task<RemotePrWriteResult> CreatePullRequestCommentAsync(
         HttpClient http, ResolvedRemoteRepository repo, string prNumber, string body)
     {

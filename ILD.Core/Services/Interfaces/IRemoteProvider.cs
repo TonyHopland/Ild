@@ -124,4 +124,11 @@ public interface IRemoteProvider
     /// but did not name records nothing and fails nothing.
     /// </summary>
     Task<RemotePrWriteResult> CreatePullRequestCommentAsync(string repoUrl, string prNumber, string body);
+
+    /// <summary>
+    /// Publish a report with images on the pull request, the provider hosting the images (see
+    /// <see cref="IRemoteGitProviderAdapter.PublishPullRequestArtifactAsync"/>). A success may carry a warning in the message.
+    /// </summary>
+    Task<RemotePrWriteResult> PublishPullRequestArtifactAsync(
+        string repoUrl, string prNumber, string? headSha, string name, string markdown, IReadOnlyList<PrArtifactImage> images);
 }

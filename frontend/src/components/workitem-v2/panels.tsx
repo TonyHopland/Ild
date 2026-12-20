@@ -183,6 +183,7 @@ function awaitsDecision(write: {
  */
 function writeLabel(write: { kind: string; targetId?: string | null }): string {
   if (write.kind === "resolve") return "Resolve thread";
+  if (write.kind === "artifact") return write.targetId ? `Report: ${write.targetId}` : "Report";
   if (write.kind === "comment" && !write.targetId) return "Comment on the pull request";
   return "Reply";
 }

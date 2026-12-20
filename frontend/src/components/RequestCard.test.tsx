@@ -368,6 +368,23 @@ describe("what each kind puts in the card", () => {
     expect(within(card()).getByText("Fixed in abc.")).toBeTruthy();
   });
 
+  test("a report to publish on the pull request is named as one, with its title", () => {
+    renderCard(
+      makeRequest({
+        kind: "prComment",
+        payload: {
+          runId: "run-1",
+          writeId: "w2",
+          kind: "artifact",
+          target: "Fix proof",
+          body: "It works.",
+        },
+      }),
+    );
+
+    expect(card().textContent).toContain("Publish a report on the pull request: Fix proof");
+  });
+
   test("a loop template says Approve and save and offers Review", () => {
     renderCard(
       makeRequest({

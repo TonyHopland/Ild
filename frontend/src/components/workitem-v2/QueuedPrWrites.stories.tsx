@@ -44,6 +44,25 @@ export const Allow: Story = {
   },
 };
 
+/** A report with images (publish_pr_artifact) is labelled by its name, not as a reply. */
+export const Report: Story = {
+  args: {
+    detail: detailOf([
+      write({
+        id: "w3",
+        kind: "artifact",
+        targetId: "New settings page",
+        body: "![shot](/api/v1/workitems/wi-1/attachments/1)",
+        path: null,
+        line: null,
+      }),
+    ]),
+  },
+  play: async ({ canvasElement }) => {
+    await expect(within(canvasElement).getByText(/Report: New settings page/)).toBeTruthy();
+  },
+};
+
 /** PR comments = Ask: a write waiting for a person is a request card in the thread, not queued here. */
 export const AwaitingApproval: Story = {
   args: {

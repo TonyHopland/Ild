@@ -107,6 +107,31 @@ public sealed class ForgejoRemoteGitProviderAdapter : RemoteGitProviderAdapterBa
         return resp.IsSuccessStatusCode || resp.StatusCode == System.Net.HttpStatusCode.NotFound;
     }
 
+    /// <summary>Forgejo/Gitea keep an image as an asset of the pull request's issue, which goes with the pull request.</summary>
+    protected override async Task<string> UploadArtifactImageAsync(
+        HttpClient http, ResolvedRemoteRepository repo, string prNumber, PrArtifactImage image)
+    {
+        ApplyHeaders(http, repo.Provider);
+        using var resp = await SendRespectingRetryAfterAsync(http, () =>
+        {
+            var file = new ByteArrayContent(image.Content);
+            file.Headers.ContentType = new MediaTypeHeaderValue(image.ContentType);
+            return new HttpRequestMessage(HttpMethod.Post,
+                $"{repo.ApiBase}/repos/{repo.Owner}/{repo.Repo}/issues/{prNumber}/assets?name={Uri.EscapeDataString(image.FileName)}")
+            {
+                Content = new MultipartFormDataContent { { file, "attachment", image.FileName } },
+            };
+        });
+        if (!resp.IsSuccessStatusCode)
+            throw new InvalidOperationException($"{ProviderType} refused the upload (HTTP {(int)resp.StatusCode})");
+
+        using var doc = JsonDocument.Parse(await resp.Content.ReadAsStringAsync());
+        if (doc.RootElement.ValueKind == JsonValueKind.Object && doc.RootElement.TryGetProperty("browser_download_url", out var url)
+            && url.ValueKind == JsonValueKind.String && url.GetString() is { Length: > 0 } hosted)
+            return hosted;
+        throw new InvalidOperationException($"{ProviderType}'s answer has no browser_download_url");
+    }
+
     public override async Task RegisterWebhookAsync(HttpClient http, ResolvedRemoteRepository repo, string callbackUrl)
     {
         ApplyHeaders(http, repo.Provider);

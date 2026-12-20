@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Agents can put screenshots and other visual evidence on their pull request without committing any image.**
+
 ### Changed
 
 - **The clock on chats a schedule started sits with the other icons under the chat's name, in the chat box too.**

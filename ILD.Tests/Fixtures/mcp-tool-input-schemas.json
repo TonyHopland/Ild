@@ -1226,6 +1226,28 @@
       }
     }
   },
+  "publish_pr_artifact": {
+    "type": "object",
+    "properties": {
+      "workItemId": {
+        "description": "Work item GUID.",
+        "type": "string"
+      },
+      "name": {
+        "description": "What this report shows, e.g. \u0022New settings page\u0022, \u0022Fix proof\u0022, \u0022Benchmark\u0022. The same name replaces the earlier report.",
+        "type": "string"
+      },
+      "markdown": {
+        "description": "The report, in Markdown. Images use the exact reference upload_workitem_attachment returned.",
+        "type": "string"
+      }
+    },
+    "required": [
+      "workItemId",
+      "name",
+      "markdown"
+    ]
+  },
   "pull_branch": {
     "type": "object",
     "properties": {
