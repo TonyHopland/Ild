@@ -449,6 +449,6 @@ describe("ChatBubble turn state machine", () => {
     await waitFor(() => expect(shown()).toBe(ends));
   }
 
-  // The first case also pays for the cold render of the whole bubble, which outgrows 5 s under parallel load.
+  // The first case pays for the cold render of the whole bubble, which outgrows 5 s under parallel load; each case gets the same room.
   test.each(CASES)("$name", runCase, 15_000);
 });
