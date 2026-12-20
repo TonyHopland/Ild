@@ -6,7 +6,7 @@ The Claude Code CLI draws the line elsewhere: in headless mode (`claude -p`) it 
 
 ## Decision
 
-- **The wait belongs to the CLI.** ILD keeps no wait of its own and no list of background tasks. A launch is one or more turns, and the node completes when the CLI exits, carrying the last turn's output, the last turn's error state, the sum of the turns' tokens and the launch's final running cost.
+- **The wait belongs to the CLI.** ILD keeps no wait of its own and no list of background tasks. A launch is one or more turns, and the node completes when the CLI exits, carrying the text of all turns in order (less a failed turn's text that a later turn recovered from), the last turn's error state, the sum of the turns' tokens and the launch's final running cost.
 - **Show, do not manage.** While the node runs, the UI lists the background tasks the CLI reports (`background_tasks_changed`, replaced on every event), on the running node, replayed to a client that reloads. The run stays Running: no park, no halt reason, no status. A provider or CLI version that sends no such events shows nothing.
 - **Unregistered processes are not ILD's.** A process the agent started without registering it is not background work. ILD does not list it, wait for it or stop it. It ends with the run's container.
 - **Bounds are the CLI's and the node's.** The node's own timeout ends the launch, and with it the tasks. The CLI's limits (30 minutes for a background command by default, a 10-minute idle cap for subagents, workflows and monitors) are left at their defaults; ILD adds no setting for them.

@@ -1,3 +1,4 @@
+using ILD.Core.Services.Implementations.Adapters;
 using ILD.Core.Services.Implementations.Executors;
 using ILD.Core.Services.Implementations.Network;
 using ILD.Core.Services.Interfaces;
@@ -324,6 +325,24 @@ public class AINodeExecutorTests
         var success = Assert.IsType<NodeOutcome.Success>(outcome);
         Assert.Equal(EdgeType.Custom, success.Edge);
         Assert.Equal("Approve", success.EdgeName);
+    }
+
+    [Theory]
+    [InlineData("The timer only finished.")]
+    [InlineData("Only the wait timer finished. My review stands: seven blocking findings. CHANGES_REQUESTED")]
+    public async Task A_wake_up_turn_after_a_verdict_keeps_the_verdict_edge_and_the_full_findings(string wakeUp)
+    {
+        var read = await ClaudeCodeAdapter.ReadStreamJsonAsync(
+            AdapterStreamReaders.Of(ClaudeBackgroundWorkStreamTests.WakeUpStream(wakeUp)), null, null, TestContext.Current.CancellationToken);
+
+        var outcome = await LastOutcomeAsync(
+            @"{""matchRules"":[{""pattern"":""APPROVED"",""edgeName"":""Approved""},{""pattern"":""CHANGES_REQUESTED"",""edgeName"":""ChangesRequested""}]}",
+            NodeExecutionResult.Ok(read.Text));
+
+        var success = Assert.IsType<NodeOutcome.Success>(outcome);
+        Assert.Equal(EdgeType.Custom, success.Edge);
+        Assert.Equal("ChangesRequested", success.EdgeName);
+        Assert.Contains("2. Second finding", success.Output);
     }
 
     [Fact]
