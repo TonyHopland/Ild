@@ -188,7 +188,13 @@ describe("what the round is about to say on the pull request", () => {
       <QueuedPrWrites
         workItem={workItem()}
         detail={detail([
-          queued({ kind: "artifact", targetId: "Fix proof", body: "It works.", path: null, line: null }),
+          queued({
+            kind: "artifact",
+            targetId: "Fix proof",
+            body: "It works.",
+            path: null,
+            line: null,
+          }),
         ])}
       />,
     );
