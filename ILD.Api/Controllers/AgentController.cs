@@ -2017,6 +2017,9 @@ public class AgentController : ControllerBase, IAsyncActionFilter
             return null;
 
         var approve = output == LoopOutputs.OnSuccess;
+        // A no leaves the PR node through on_rejected; with that unwired the run would park at a dead end, so the request is left pending.
+        if (!approve && await _runs.GetByIdAsync(run) is { } parked && await ParkedNode.NotConnectedReasonAsync(_runs, parked, output) is { } notWired)
+            return Conflict(new { error = notWired });
         var (decision, unreachable) = await DecideAsync(approve ? ActorAction.OpenPr : ActorAction.AnswerRun, id);
         if (decision is null)
             return unreachable;

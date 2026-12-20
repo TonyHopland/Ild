@@ -387,6 +387,10 @@ public sealed class RequestService : IRequestService
             if (request.WorkItemId is not null
                 && await _runs.GetByIdAsync(payload.RunId) is { HumanFeedbackReason: HumanFeedbackReasons.OpenPrAwaitingApproval })
             {
+                if (payload.Output == nameof(EdgeType.OnFailure)
+                    && await _runs.GetByIdAsync(payload.RunId) is { } parkedRun
+                    && await ParkedNode.NotConnectedReasonAsync(_runs, parkedRun, payload.Output) is { } notWired)
+                    return new(notWired + " Nothing was sent.");
                 if (payload.Output != nameof(EdgeType.OnFailure))
                     return new("The question this answer was for is no longer open, so nothing was sent.");
                 if (await PendingOpenPrAsync(request.WorkItemId, payload.RunId, CancellationToken.None) is not { } openPr)

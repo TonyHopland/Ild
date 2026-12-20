@@ -66,6 +66,7 @@ public static class ParkedNode
             answers.Add(new(nameof(EdgeType.OnFailure), rejected.LeadsTo));
         return answers;
     }
+
     /// <summary>
     /// Why <paramref name="output"/> cannot answer the node <paramref name="run"/> is parked at: the node has no edge for it in the
     /// run's template version. Null when it is connected (or the run is not at a node this can judge).
@@ -75,7 +76,11 @@ public static class ParkedNode
         if (run.CurrentNodeId is not { } nodeId) return null;
         var nodes = await store.GetNodesForVersionAsync(run.LoopTemplateVersionId);
         if (nodes.FirstOrDefault(n => n.Id == nodeId) is not { } node) return null;
-        var answers = Answers(nodeId, await store.GetEdgesForNodeIdsAsync([nodeId]), nodes);
+        var edges = await store.GetEdgesForNodeIdsAsync([nodeId]);
+        // The ask to open the pull request has its own two answers (a yes opens it, a no leaves through on_rejected), not the node's edges.
+        var answers = run.HumanFeedbackReason == HumanFeedbackReasons.OpenPrAwaitingApproval
+            ? OpenPrAnswers(nodeId, edges, nodes)
+            : Answers(nodeId, edges, nodes);
         return answers.Any(a => a.Output == output) ? null : NotConnected(node.Label, output, answers);
     }
 

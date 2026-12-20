@@ -143,6 +143,20 @@ public sealed class AgentOpenPrDecisionTests : IDisposable
     }
 
     [Fact]
+    public async Task Sending_back_the_ask_with_on_rejected_unwired_is_refused_and_the_request_stays_pending()
+    {
+        await ParkAsync();
+        _db.Context.LoopNodeEdges.RemoveRange(_db.Context.LoopNodeEdges.Where(e => e.Name == LoopOutputs.OnRejected));
+        await _db.Context.SaveChangesAsync(Ct);
+
+        var result = await SendBackAsync(await ChatAsync(ActorPermissionState.Allow));
+
+        Assert.Equal(409, StatusOf(result));
+        Assert.Contains("has no 'OnFailure' connection", Assert.IsType<ConflictObjectResult>(result).Value!.ToString());
+        Assert.Equal(RequestStates.Pending, (await StoredAsync(_asked.Id)).State);
+    }
+
+    [Fact]
     public async Task Sending_back_by_the_edge_route_with_on_failure_is_the_same()
     {
         await ParkAsync();
