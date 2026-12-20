@@ -56,7 +56,7 @@ public class ClaudeBackgroundWorkStreamTests
     {
         var (result, tasks, _) = await ReadAsync("background-subagent");
 
-        Assert.Equal("STARTEDDONE\n\nFINISHED", result.Text);
+        Assert.Equal("STARTED\n\nFINISHED", result.Text);
         Assert.Equal(2, tasks.Count);
         var agent = Assert.Single(tasks[0]);
         Assert.Equal("local_agent", agent.Kind);
@@ -180,5 +180,19 @@ public class ClaudeBackgroundWorkStreamTests
         Assert.StartsWith(Findings, result.Text);
         Assert.Contains("2. Second finding", result.Text);
         Assert.EndsWith("seven blocking findings. CHANGES_REQUESTED", result.Text);
+    }
+
+    [Fact]
+    public async Task A_subagents_own_text_is_shown_live_but_is_not_the_nodes_reply()
+    {
+        var subagent = SayLine("APPROVED").Replace("\"type\":\"assistant\"", "\"type\":\"assistant\",\"parent_tool_use_id\":\"toolu_1\"");
+        var progress = new List<string>();
+        var result = await ClaudeCodeAdapter.ReadStreamJsonAsync(
+            AdapterStreamReaders.Of(InitLine, SayLine(Findings), subagent, TasksLine, ResultLine, InitLine, SayLine("The timer only finished."), ResultLine),
+            line => { progress.Add(line); return Task.CompletedTask; }, null, TestContext.Current.CancellationToken);
+
+        Assert.DoesNotContain("APPROVED", result.Text);
+        Assert.Equal(Findings + "\n\nThe timer only finished.", result.Text);
+        Assert.Contains("APPROVED", progress);
     }
 }

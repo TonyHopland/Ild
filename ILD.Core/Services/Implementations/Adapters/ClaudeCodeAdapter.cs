@@ -400,8 +400,18 @@ public sealed class ClaudeCodeAdapter : CliAgentAdapterBase
                 && root.TryGetProperty("message", out var message)
                 && message.ValueKind == JsonValueKind.Object)
             {
+                // A subagent's own messages carry the id of the tool call that started it; they are not the agent's reply.
+                var fromSubagent = root.TryGetProperty("parent_tool_use_id", out var parent) && parent.ValueKind == JsonValueKind.String;
                 var text = ExtractAssistantText(message);
                 if (!string.IsNullOrEmpty(text))
+                {
+                    if (!fromSubagent)
+                        AppendReply(text);
+                    if (progressCallback is not null)
+                        await progressCallback(text).ConfigureAwait(false);
+                }
+
+                void AppendReply(string text)
                 {
                     if (turnEnded)
                     {
@@ -419,8 +429,6 @@ public sealed class ClaudeCodeAdapter : CliAgentAdapterBase
                             content.Append("\n\n");
                     }
                     content.Append(text);
-                    if (progressCallback is not null)
-                        await progressCallback(text).ConfigureAwait(false);
                 }
 
                 // Tool calls are part of the run's complete picture but not of
