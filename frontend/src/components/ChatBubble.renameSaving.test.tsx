@@ -52,8 +52,7 @@ function pressEnter(input: HTMLInputElement) {
 }
 
 describe("chat titles", () => {
-  // The first test of the file also pays for the cold render of the whole bubble, which
-  // outgrows the 5 s default when the checks run many suites at once.
+  // The first test of the file also pays for the cold render of the whole bubble, which outgrows 5 s under parallel load.
   test("a title saved on the server replaces the open chat's header and the list row without a reload", async () => {
     server.chats = [chatSummary("a", "Could this be solved better by")];
     server.sessions.a = chatSession({ id: "a", name: "Could this be solved better by" });
@@ -73,7 +72,7 @@ describe("chat titles", () => {
     emitHubEvent("ChatTitleChanged", { chatSessionId: "a" });
     await screen.findByText("Login page redirect loop");
     expect(screen.queryByText("Login page fix")).toBeNull();
-  }, 20_000);
+  }, 15_000);
 
   test("a row is renamed inline: Enter saves, Cancel and Escape discard, and an empty name cannot be saved", async () => {
     server.chats = [chatSummary("a", "Alpha"), chatSummary("b", "Beta")];

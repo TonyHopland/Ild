@@ -59,8 +59,9 @@ public sealed class HumanInputRequestService : IHumanInputRequestService
             return null;
         var edges = await _runs.GetEdgesForNodeIdsAsync([node.Id]);
         // The ask to open the pull request is sent back along on_rejected, which a no answers as OnFailure; approving it is the pending openPr request, which is already a request.
+        var answers = ParkedNode.AnswersFor(run.HumanFeedbackReason, node.Id, edges, versionNodes);
         return (run, visit, node.Label, run.HumanFeedbackReason == HumanFeedbackReasons.OpenPrAwaitingApproval
-            ? ParkedNode.OpenPrAnswers(node.Id, edges, versionNodes).Where(o => o.Output == nameof(EdgeType.OnFailure)).ToList()
-            : ParkedNode.Answers(node.Id, edges, versionNodes));
+            ? answers.Where(o => o.Output == nameof(EdgeType.OnFailure)).ToList()
+            : answers);
     }
 }

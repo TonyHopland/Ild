@@ -517,7 +517,6 @@ public class AgentController : ControllerBase, IAsyncActionFilter
         return Ok(body);
     }
 
-
     /// <summary>The waiting run's node and the connected outputs an answer can take there, or null when the item is not parked on a person.</summary>
     private async Task<object?> AwaitingAnswerAsync(WorkItemView wi)
     {
@@ -527,13 +526,11 @@ public class AgentController : ControllerBase, IAsyncActionFilter
         var nodes = await _runs.GetNodesForVersionAsync(run.LoopTemplateVersionId);
         if (nodes.FirstOrDefault(n => n.Id == nodeId) is not { } node || node.NodeType is not (NodeType.Human or NodeType.PR))
             return null;
-        var offered = wi.HumanFeedbackActions?.Split(',', StringSplitOptions.RemoveEmptyEntries);
-        var edges = await _runs.GetEdgesForNodeIdsAsync([nodeId]);
-        var outputs = (run.HumanFeedbackReason == HumanFeedbackReasons.OpenPrAwaitingApproval ? ParkedNode.OpenPrAnswers(nodeId, edges, nodes) : ParkedNode.Answers(nodeId, edges, nodes))
-            .Where(a => offered is not { Length: > 0 } || offered.Contains(a.Output))
+        var outputs = ParkedNode.AnswersFor(run.HumanFeedbackReason, nodeId, await _runs.GetEdgesForNodeIdsAsync([nodeId]), nodes)
             .Select(a => new { name = a.Output, leadsTo = a.LeadsTo });
         return new { runId, nodeLabel = node.Label, outputs };
     }
+
     /// <summary>
     /// The bytes of one attachment an agent saw on <c>get_workitem</c>. Any caller that may reach the item reads it;
     /// only a run may add or remove one (<see cref="UploadWorkItemAttachments"/>, <see cref="DeleteWorkItemAttachment"/>).

@@ -1457,11 +1457,12 @@ public sealed partial class LoopEngine : ILoopEngine
                         // Custom edges surface by their name (the Human node's button
                         // labels); default/fallback edges surface by their role name.
                         var versionNodes = await loopRunStore.GetNodesForVersionAsync(run.LoopTemplateVersionId);
-                        var answers = wa.Reason == HumanFeedbackReasons.OpenPrAwaitingApproval
-                            ? ParkedNode.OpenPrAnswers(node.Id, outEdges, versionNodes)
-                            : ParkedNode.Answers(node.Id, outEdges, versionNodes);
-                        var offered = wa.Actions is { Length: > 0 } fixedActions ? fixedActions.Split(',') : answers.Select(a => a.Output).ToArray();
-                        var actions = string.Join(",", offered);
+                        var connected = ParkedNode.AnswersFor(wa.Reason, node.Id, outEdges, versionNodes);
+                        // A fixed list of actions (the ask to open the pull request) only offers what is connected.
+                        var fixedActions = wa.Actions?.Split(',');
+                        var offered = fixedActions is { Length: > 0 } ? connected.Where(a => fixedActions.Contains(a.Output)).ToList() : connected;
+                        var actions = string.Join(",", offered.Select(a => a.Output));
+                        var listedOutputs = offered.Select(a => a.ToString()).ToList();
                         // The item waits on a person before the run will take an
                         // answer, so an answer's move back to Running always lands
                         // after this one.
@@ -1474,7 +1475,7 @@ public sealed partial class LoopEngine : ILoopEngine
                         await _notifier.NodeStateChangedAsync(run.Id, node.Id, LoopRunNodeStatus.Running, LoopRunNodeStatus.WaitingHuman);
                         await _notifier.RunStateChangedAsync(run.Id, oldStatus, LoopRunStatus.WaitingHuman);
                         QueueChange(new WorkItemChange(run.WorkItemId, run.Id, WorkItemChangeKind.Parked, wa.Reason,
-                            node.Label, node.NodeType.ToString(), wa.Output, (wa.Reason == HumanFeedbackReasons.OpenPrAwaitingApproval ? answers.Select(a => a.ToString()) : offered.Select(o => answers.FirstOrDefault(a => a.Output == o)?.ToString() ?? o)).ToList()));
+                            node.Label, node.NodeType.ToString(), wa.Output, listedOutputs));
                         return ParkResult.Stop;
                     }
                     case NodeOutcome.WaitingIld wi:

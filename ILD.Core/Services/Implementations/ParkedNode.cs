@@ -1,7 +1,7 @@
 using ILD.Data;
-using ILD.Data.Stores.Interfaces;
 using ILD.Data.Entities;
 using ILD.Data.Enums;
+using ILD.Data.Stores.Interfaces;
 
 namespace ILD.Core.Services.Implementations;
 
@@ -53,12 +53,20 @@ public static class ParkedNode
             .ToList();
     }
 
+    /// <summary>
+    /// The answers a node parked for <paramref name="reason"/> takes: at the ask to open the pull request its own two (a yes opens it, a no
+    /// leaves through on_rejected when that is wired), otherwise one per outgoing edge.
+    /// </summary>
+    public static IReadOnlyList<ParkedAnswer> AnswersFor(string? reason, Guid nodeId, IEnumerable<LoopNodeEdge> edges, IEnumerable<LoopNode> versionNodes)
+        => reason == HumanFeedbackReasons.OpenPrAwaitingApproval
+            ? OpenPrAnswers(nodeId, edges, versionNodes)
+            : Answers(nodeId, edges, versionNodes);
 
     /// <summary>
     /// What the ask to open the pull request can be answered with: a yes (OnSuccess) opens it, and a no (OnFailure) leaves the PR node
     /// through on_rejected, offered only when that is wired.
     /// </summary>
-    public static IReadOnlyList<ParkedAnswer> OpenPrAnswers(Guid nodeId, IEnumerable<LoopNodeEdge> edges, IEnumerable<LoopNode> versionNodes)
+    private static IReadOnlyList<ParkedAnswer> OpenPrAnswers(Guid nodeId, IEnumerable<LoopNodeEdge> edges, IEnumerable<LoopNode> versionNodes)
     {
         var rejected = Answers(nodeId, edges, versionNodes).FirstOrDefault(a => a.Output == LoopOutputs.OnRejected);
         var answers = new List<ParkedAnswer> { new(nameof(EdgeType.OnSuccess), "opens the pull request") };
@@ -77,10 +85,7 @@ public static class ParkedNode
         var nodes = await store.GetNodesForVersionAsync(run.LoopTemplateVersionId);
         if (nodes.FirstOrDefault(n => n.Id == nodeId) is not { } node) return null;
         var edges = await store.GetEdgesForNodeIdsAsync([nodeId]);
-        // The ask to open the pull request has its own two answers (a yes opens it, a no leaves through on_rejected), not the node's edges.
-        var answers = run.HumanFeedbackReason == HumanFeedbackReasons.OpenPrAwaitingApproval
-            ? OpenPrAnswers(nodeId, edges, nodes)
-            : Answers(nodeId, edges, nodes);
+        var answers = AnswersFor(run.HumanFeedbackReason, nodeId, edges, nodes);
         return answers.Any(a => a.Output == output) ? null : NotConnected(node.Label, output, answers);
     }
 

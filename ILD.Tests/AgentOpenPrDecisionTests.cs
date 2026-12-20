@@ -129,6 +129,23 @@ public sealed class AgentOpenPrDecisionTests : IDisposable
     private void VerifyDelivered(string output, Times times)
         => _manager.Verify(m => m.SubmitHumanFeedbackAnswerAsync(Item, _run, _visit, output, It.IsAny<string>(), It.IsAny<WorkItemActor?>(), true), times);
 
+    private void ParkedItem(Guid runId, string actions)
+    {
+        _manager.Setup(m => m.GetDependenciesAsync(Item)).ReturnsAsync([]);
+        _manager.Setup(m => m.GetDependentsAsync(Item)).ReturnsAsync([]);
+        _manager.Setup(m => m.GetWorkItemAsync(Item)).ReturnsAsync(new WorkItemView
+        {
+            Id = Item, Title = "t", Status = RemoteWorkItemStatus.HumanFeedback, CurrentLoopRunId = runId, HumanFeedbackActions = actions,
+        });
+    }
+
+    private async Task<JsonElement?> AwaitingAnswerAsync(AgentController agent)
+    {
+        var ok = Assert.IsType<OkObjectResult>(await agent.GetWorkItem(Item, new Mock<IRunConversationService>().Object));
+        var json = JsonSerializer.SerializeToElement(ok.Value, JsonSerializerOptions.Web).GetProperty("awaitingAnswer");
+        return json.ValueKind == JsonValueKind.Null ? null : json;
+    }
+
     [Fact]
     public async Task Sending_back_with_manage_runs_allow_rejects_the_request_as_the_chat_and_continues_along_on_failure()
     {
@@ -271,27 +288,6 @@ public sealed class AgentOpenPrDecisionTests : IDisposable
         Assert.Equal(503, StatusOf(result));
         Assert.Equal(RequestStates.Pending, (await StoredAsync(_asked.Id)).State);
     }
-
-    private void ParkedItem(Guid runId, string actions)
-    {
-        _manager.Setup(m => m.GetDependenciesAsync(Item)).ReturnsAsync([]);
-        _manager.Setup(m => m.GetDependentsAsync(Item)).ReturnsAsync([]);
-        SetItem(runId, actions);
-    }
-
-    private void SetItem(Guid runId, string actions)
-        => _manager.Setup(m => m.GetWorkItemAsync(Item)).ReturnsAsync(new WorkItemView
-        {
-            Id = Item, Title = "t", Status = RemoteWorkItemStatus.HumanFeedback, CurrentLoopRunId = runId, HumanFeedbackActions = actions,
-        });
-
-    private async Task<JsonElement?> AwaitingAnswerAsync(AgentController agent)
-    {
-        var ok = Assert.IsType<OkObjectResult>(await agent.GetWorkItem(Item, new Mock<IRunConversationService>().Object));
-        var json = JsonSerializer.SerializeToElement(ok.Value, JsonSerializerOptions.Web).GetProperty("awaitingAnswer");
-        return json.ValueKind == JsonValueKind.Null ? null : json;
-    }
-
     [Fact]
     public async Task At_the_ask_to_open_the_pull_request_an_approval_opens_it_and_a_no_leaves_through_on_rejected()
     {
