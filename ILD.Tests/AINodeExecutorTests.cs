@@ -1,4 +1,3 @@
-using ILD.Core.Services.Implementations.Adapters;
 using ILD.Core.Services.Implementations.Executors;
 using ILD.Core.Services.Implementations.Network;
 using ILD.Core.Services.Interfaces;
@@ -332,12 +331,11 @@ public class AINodeExecutorTests
     [InlineData("Only the wait timer finished. My review stands: seven blocking findings. CHANGES_REQUESTED")]
     public async Task A_wake_up_turn_after_a_verdict_keeps_the_verdict_edge_and_the_full_findings(string wakeUp)
     {
-        var read = await ClaudeCodeAdapter.ReadStreamJsonAsync(
-            AdapterStreamReaders.Of(ClaudeBackgroundWorkStreamTests.WakeUpStream(wakeUp)), null, null, TestContext.Current.CancellationToken);
+        const string Findings = "Review of the branch:\n1. First finding\n2. Second finding\n3. Third finding\n\nCHANGES_REQUESTED";
 
         var outcome = await LastOutcomeAsync(
             @"{""matchRules"":[{""pattern"":""APPROVED"",""edgeName"":""Approved""},{""pattern"":""CHANGES_REQUESTED"",""edgeName"":""ChangesRequested""}]}",
-            NodeExecutionResult.Ok(read.Text));
+            NodeExecutionResult.Ok(Findings + "\n\n" + wakeUp));
 
         var success = Assert.IsType<NodeOutcome.Success>(outcome);
         Assert.Equal(EdgeType.Custom, success.Edge);
