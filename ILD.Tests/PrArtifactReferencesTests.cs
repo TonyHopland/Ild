@@ -1,0 +1,26 @@
+using ILD.Core.Services.Remote;
+
+namespace ILD.Tests;
+
+public class PrArtifactReferencesTests
+{
+    private const string Ref = "/api/v1/workitems/wi-1/attachments/11111111-1111-1111-1111-111111111111";
+
+    [Fact]
+    public void A_placeholder_with_dollar_signs_is_used_literally()
+    {
+        var result = PrArtifactReferences.ReplaceImage($"before ![shot]({Ref}) after", Ref, "_(image $0 and $1 and $$ could not be uploaded)_");
+
+        Assert.Equal("before _(image $0 and $1 and $$ could not be uploaded)_ after", result);
+    }
+
+    [Fact]
+    public void Only_images_that_point_at_the_reference_are_replaced()
+    {
+        var other = "/api/v1/workitems/wi-1/attachments/22222222-2222-2222-2222-222222222222";
+
+        var result = PrArtifactReferences.ReplaceImage($"![a]({Ref}) ![b]({other})", Ref, "X");
+
+        Assert.Equal($"X ![b]({other})", result);
+    }
+}
