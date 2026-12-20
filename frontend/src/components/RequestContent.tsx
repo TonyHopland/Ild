@@ -306,6 +306,7 @@ const PR_WRITE_LABELS: Record<string, string> = {
   reply: "Reply to a review comment",
   resolve: "Resolve a review thread",
   comment: "Comment on the pull request",
+  artifact: "Publish a report on the pull request",
 };
 
 function PrCommentContent({ request }: { request: AiRequest }) {

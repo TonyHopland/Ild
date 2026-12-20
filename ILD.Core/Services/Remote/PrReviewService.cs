@@ -349,11 +349,15 @@ public sealed class PrReviewService : IPrReviewService, IPrWriteQueue
         name = name.Trim();
         var placed = await PlaceAsync(target.Run, Caller.Of(callerRunId, callerChatSessionId, callerGrantId), gate, (PrQueuedWrite.Artifact, name),
             new PrQueuedWrite(NewIntentId(), PrQueuedWrite.Artifact, name, markdown, null, null, DateTime.UtcNow));
-        if (placed.RequestId is { } artifactRequest)
-            return new RemotePrWriteResult(true, placed.Id, RequestNote(artifactRequest, replaced: false));
+        if (placed.Refusal is not null)
+            return placed.Refusal;
 
-        return placed.Refusal ?? new RemotePrWriteResult(true, placed.Id,
-            "Queued: this report goes out when the PR node next runs, and can be dropped before then. Publishing again under the same name replaces it.");
+        if (placed.RequestId is { } artifactRequest)
+            return new RemotePrWriteResult(true, placed.Id, RequestNote(artifactRequest, placed.Replaced is not null));
+
+        return new RemotePrWriteResult(true, placed.Id, placed.Replaced is null
+            ? "Queued: this report goes out when the PR node next runs, and can be dropped before then. Publishing again under the same name replaces it."
+            : "Replaced the report of this name you had queued, keeping its id: this one goes out instead when the PR node next runs, and can be dropped before then.");
     }
 
     /// <summary>The reason a report's image references cannot be published, or null when each is an image on the run's own work item.</summary>

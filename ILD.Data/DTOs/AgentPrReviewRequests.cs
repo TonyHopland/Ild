@@ -48,7 +48,7 @@ public class AgentPrCommentRequest
 public class AgentPrArtifactRequest
 {
     /// <summary>The report's name. Publishing again under the same name replaces the earlier report.</summary>
-    [StringLength(200)]
+    [StringLength(100)]
     public string Name { get; set; } = string.Empty;
 
     /// <summary>The report. Images use the reference <c>upload_workitem_attachment</c> returned.</summary>

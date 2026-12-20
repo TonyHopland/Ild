@@ -1,4 +1,4 @@
-using System.Text.RegularExpressions;
+using ILD.Core.Services.Remote;
 using ILD.Core.Services.Interfaces;
 using ILD.Data.DTOs;
 
@@ -51,10 +51,7 @@ public abstract partial class RemoteGitProviderAdapterBase
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 warnings.Add($"Image {image.FileName} was not uploaded to {ProviderType}: {ex.Message}");
-                text = Regex.Replace(
-                    text,
-                    $@"!\[[^\]]*\]\({Regex.Escape(image.Reference)}\)",
-                    $"_(image {image.FileName} could not be uploaded)_");
+                text = PrArtifactReferences.ReplaceImage(text, image.Reference, $"_(image {image.FileName} could not be uploaded)_");
             }
         }
 

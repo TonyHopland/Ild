@@ -567,8 +567,7 @@ public sealed class PRNodeExecutor : INodeExecutor
                 warnings.Add($"Image {found.AttachmentId} could not be read from the work item.");
             }
 
-            markdown = System.Text.RegularExpressions.Regex.Replace(
-                markdown, $@"!\[[^\]]*\]\({System.Text.RegularExpressions.Regex.Escape(found.Reference)}\)", "_(image unavailable)_");
+            markdown = PrArtifactReferences.ReplaceImage(markdown, found.Reference, "_(image unavailable)_");
         }
 
         var result = await remote.PublishPullRequestArtifactAsync(

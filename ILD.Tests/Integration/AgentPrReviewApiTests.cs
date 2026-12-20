@@ -83,6 +83,7 @@ public class AgentPrReviewApiTests
             string workItemId, string name, string markdown, Guid? callerRunId, Guid? callerChatSessionId = null, PrWriteGate gate = PrWriteGate.BySwitch, Guid? callerGrantId = null)
         {
             WorkItemId = workItemId;
+            ArtifactName = name;
             Body = markdown;
             CallerRunId = callerRunId;
             return Task.FromResult(new RemotePrWriteResult(true, "w1", "Queued."));
@@ -99,6 +100,7 @@ public class AgentPrReviewApiTests
         }
 
         public bool Resolved { get; private set; }
+        public string? ArtifactName { get; private set; }
 
         public Task<RemotePrWriteResult> CloseAsync(
             string workItemId, string commentId, bool resolve, Guid? callerRunId, Guid? callerChatSessionId = null, PrWriteGate gate = PrWriteGate.BySwitch, Guid? callerGrantId = null)
@@ -264,6 +266,66 @@ public class AgentPrReviewApiTests
         Assert.Equal("4049159495", stub.CommentId);
         Assert.Equal("That compiles — C# allows a long array length.", stub.Body);
         Assert.Equal(runId, stub.CallerRunId);
+    }
+
+    [Fact]
+    public async Task Publishing_a_report_hands_the_name_and_markdown_to_the_server_side_for_a_run()
+    {
+        var stub = new StubPrReviewService();
+        await using var factory = FactoryWith(stub);
+        var client = await factory.CreateAuthenticatedClientAsync();
+        var workItemId = await SeedWorkItemAsync(factory, client);
+        var runId = await SeedRunOnAsync(factory, workItemId);
+
+        var request = new HttpRequestMessage(HttpMethod.Post, $"/api/v1/agent/workitems/{workItemId}/pr-review/artifact")
+        {
+            Content = JsonContent.Create(new { name = "New settings page", markdown = "It looks like this." }),
+        };
+        request.ActAsRun(factory.Services, runId);
+        var response = await client.SendAsync(request, TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(workItemId, stub.WorkItemId);
+        Assert.Equal("New settings page", stub.ArtifactName);
+        Assert.Equal("It looks like this.", stub.Body);
+        Assert.Equal(runId, stub.CallerRunId);
+    }
+
+    [Fact]
+    public async Task Only_a_run_may_publish_a_report()
+    {
+        var stub = new StubPrReviewService();
+        await using var factory = FactoryWith(stub);
+        var client = await factory.CreateAuthenticatedClientAsync();
+        var workItemId = await SeedWorkItemAsync(factory, client);
+
+        var response = await client.PostAsJsonAsync(
+            $"/api/v1/agent/workitems/{workItemId}/pr-review/artifact", new { name = "Proof", markdown = "text" }, cancellationToken: TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        Assert.Null(stub.ArtifactName);
+    }
+
+    [Theory]
+    [InlineData("", "text")]
+    [InlineData("Proof", " ")]
+    public async Task A_report_without_a_name_or_markdown_is_a_bad_request(string name, string markdown)
+    {
+        var stub = new StubPrReviewService();
+        await using var factory = FactoryWith(stub);
+        var client = await factory.CreateAuthenticatedClientAsync();
+        var workItemId = await SeedWorkItemAsync(factory, client);
+        var runId = await SeedRunOnAsync(factory, workItemId);
+
+        var request = new HttpRequestMessage(HttpMethod.Post, $"/api/v1/agent/workitems/{workItemId}/pr-review/artifact")
+        {
+            Content = JsonContent.Create(new { name, markdown }),
+        };
+        request.ActAsRun(factory.Services, runId);
+        var response = await client.SendAsync(request, TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Null(stub.ArtifactName);
     }
 
     [Fact]

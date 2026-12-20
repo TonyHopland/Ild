@@ -176,14 +176,16 @@ public class PrArtifactAdapterTests
     }
 
     [Fact]
-    public async Task A_comment_the_provider_refuses_fails_the_publish_with_the_warnings()
+    public async Task A_comment_the_provider_refuses_fails_the_publish_and_keeps_the_earlier_warnings()
     {
-        var handler = new Handler(c => c.Url.EndsWith("/issues/7/comments") ? (HttpStatusCode.Forbidden, "{}", null) : HappyGitHub(c));
+        var handler = new Handler(c =>
+            c.Url.EndsWith("/issues/7/comments") || c.Url.StartsWith("https://uploads.github.com/") ? (HttpStatusCode.Forbidden, "{}", null) : HappyGitHub(c));
 
         var result = await OnGitHub(handler);
 
         Assert.False(result.Ok);
-        Assert.Contains("refused", result.Message);
+        Assert.Contains("shot.png was not uploaded", result.Message);
+        Assert.Contains("The comment was refused", result.Message);
     }
 
     [Fact]

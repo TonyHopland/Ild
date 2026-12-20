@@ -133,6 +133,7 @@ public sealed class PrArtifactQueueTests : IDisposable
         var again = await PublishAsync("Settings", "v2");
 
         Assert.Equal(first.Id, again.Id);
+        Assert.Contains("Replaced", again.Message);
         Assert.Equal(2, Queue.Count);
         Assert.Equal("v2", Queue.Single(q => q.TargetId == "Settings").Body);
     }
@@ -190,6 +191,7 @@ public sealed class PrArtifactQueueTests : IDisposable
         Assert.Equal($"/api/v1/workitems/{WorkItem}/attachments/{Png}", image.Reference);
         Assert.Empty(Queue);
         Assert.DoesNotContain(_logged, l => l.Type == EventType.PrArtifactWarning);
+        Assert.Contains("issue:5000000001", PrRunSeed.LedgerOf(_db, RunId));
     }
 
     [Fact]

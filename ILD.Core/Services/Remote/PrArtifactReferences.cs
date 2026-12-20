@@ -15,6 +15,10 @@ public static class PrArtifactReferences
     /// <summary>One reference as written (<see cref="Reference"/>), and the work item and attachment it names.</summary>
     public sealed record Found(string Reference, string WorkItemId, Guid AttachmentId);
 
+    /// <summary>The Markdown with every image that points at <paramref name="reference"/> replaced by <paramref name="placeholder"/>, for an image that cannot be shown.</summary>
+    public static string ReplaceImage(string markdown, string reference, string placeholder)
+        => Regex.Replace(markdown, $@"!\[[^\]]*\]\({Regex.Escape(reference)}\)", placeholder.Replace("$", "$"));
+
     public static IReadOnlyList<Found> In(string markdown)
         => Pattern.Matches(markdown)
             .Select(m => new Found(m.Value, Uri.UnescapeDataString(m.Groups["item"].Value), Guid.Parse(m.Groups["id"].Value)))
