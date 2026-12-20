@@ -550,7 +550,7 @@ public sealed class PRNodeExecutor : INodeExecutor
         var workItems = sp.GetRequiredService<IWorkItemManager>();
         var images = new List<PrArtifactImage>();
         var warnings = new List<string>();
-        foreach (var found in PrArtifactReferences.In(markdown))
+        foreach (var found in PrArtifactReferences.In(markdown).OrderByDescending(f => f.Reference.Length))
         {
             try
             {
@@ -561,13 +561,13 @@ public sealed class PRNodeExecutor : INodeExecutor
                 }
                 warnings.Add($"Image {found.AttachmentId} is no longer on the work item.");
             }
-            catch (Exception ex)
+            catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 sp.GetService<ILogger<PRNodeExecutor>>()?.LogWarning(ex, "Could not read attachment {Attachment} for report {Name}", found.AttachmentId, write.TargetId);
                 warnings.Add($"Image {found.AttachmentId} could not be read from the work item.");
             }
 
-            markdown = PrArtifactReferences.ReplaceImage(markdown, found.Reference, "_(image unavailable)_");
+            markdown = PrArtifactReferences.ReplaceReference(markdown, found.Reference, "_(image unavailable)_");
         }
 
         var result = await remote.PublishPullRequestArtifactAsync(

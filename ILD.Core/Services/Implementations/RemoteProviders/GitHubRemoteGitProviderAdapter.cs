@@ -92,15 +92,18 @@ public sealed class GitHubRemoteGitProviderAdapter : RemoteGitProviderAdapterBas
         var hosted = await HostImagesAsync(http, repo, prNumber, markdown, images,
             image => UploadImageAsync(http, repo, repositoryId, image));
         var warnings = hosted.Warnings.ToList();
+        var artifactLanded = false;
 
         if (!string.Equals(repo.ApiBase, GitHubDotComApi, StringComparison.OrdinalIgnoreCase))
-            warnings.Add("GitHub Enterprise Server has no pull request artifacts; the report was posted as a comment.");
+            warnings.Add("GitHub Enterprise Server has no pull request artifacts.");
         else
         {
             try
             {
                 if (await PutArtifactAsync(http, repo, prNumber, headSha, name, hosted.Markdown) is { } refusal)
                     warnings.Add(refusal);
+                else
+                    artifactLanded = true;
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
@@ -108,7 +111,9 @@ public sealed class GitHubRemoteGitProviderAdapter : RemoteGitProviderAdapterBas
             }
         }
 
-        return await PostReportCommentAsync(http, repo, prNumber, name, hosted.Markdown, warnings);
+        var posted = await PostReportCommentAsync(http, repo, prNumber, hosted.Markdown, warnings);
+        // The artifact reached the pull request, so the publish did not fail even though the comment was refused (its message is the warning).
+        return artifactLanded ? posted with { Ok = true } : posted;
     }
 
     /// <summary>Publishes the artifact. Null on success, otherwise what to tell the human.</summary>
@@ -134,8 +139,8 @@ public sealed class GitHubRemoteGitProviderAdapter : RemoteGitProviderAdapterBas
         if (resp.IsSuccessStatusCode)
             return null;
         return resp.StatusCode is System.Net.HttpStatusCode.Forbidden or System.Net.HttpStatusCode.NotFound or System.Net.HttpStatusCode.UnprocessableEntity
-            ? $"GitHub refused the pull request artifact (HTTP {(int)resp.StatusCode}): turn on Pull Request Artifacts under Feature preview for the account behind ILD's token, and give the token write access to pull requests. The report was posted as a comment."
-            : $"GitHub refused the pull request artifact (HTTP {(int)resp.StatusCode}); the report was posted as a comment.";
+            ? $"GitHub refused the pull request artifact (HTTP {(int)resp.StatusCode}): turn on Pull Request Artifacts under Feature preview for the account behind ILD's token, and give the token write access to pull requests."
+            : $"GitHub refused the pull request artifact (HTTP {(int)resp.StatusCode}).";
     }
 
     private static async Task<string> ReadRepositoryIdAsync(HttpClient http, ResolvedRemoteRepository repo)

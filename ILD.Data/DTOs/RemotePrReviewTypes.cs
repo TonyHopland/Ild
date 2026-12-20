@@ -118,8 +118,8 @@ public static class PrCommentMarker
 }
 
 /// <summary>
-/// An image a published report refers to, read from the run's work item. <see cref="Reference"/> is the path the report's
-/// Markdown uses for it (<c>/api/v1/workitems/{id}/attachments/{guid}</c>); the adapter hosts the bytes on the provider
+/// An image a published report refers to, read from the run's work item. <see cref="Reference"/> is the reference as the report's
+/// Markdown writes it (<c>/api/v1/workitems/{id}/attachments/{guid}</c>, possibly with a <c>scheme://host</c> in front); the adapter hosts the bytes on the provider
 /// and swaps the reference for the URL it gets back.
 /// </summary>
 public record PrArtifactImage(string Reference, string FileName, string ContentType, byte[] Content);

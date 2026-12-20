@@ -27,7 +27,7 @@ public abstract partial class RemoteGitProviderAdapterBase
         IReadOnlyList<PrArtifactImage> images)
     {
         var hosted = await HostImagesAsync(http, repo, prNumber, markdown, images);
-        return await PostReportCommentAsync(http, repo, prNumber, name, hosted.Markdown, hosted.Warnings);
+        return await PostReportCommentAsync(http, repo, prNumber, hosted.Markdown, hosted.Warnings);
     }
 
     /// <summary>The report with each image reference swapped for its hosted URL, and why any image is missing.</summary>
@@ -60,8 +60,8 @@ public abstract partial class RemoteGitProviderAdapterBase
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 warnings.Add($"Image {image.FileName} was not uploaded to {ProviderType}: {ex.Message}");
-                foreach (var each in group)
-                    text = PrArtifactReferences.ReplaceImage(text, each.Reference, $"_(image {image.FileName} could not be uploaded)_");
+                foreach (var each in group.OrderByDescending(i => i.Reference.Length))
+                    text = PrArtifactReferences.ReplaceReference(text, each.Reference, $"_(image {image.FileName} could not be uploaded)_");
             }
         }
 
@@ -77,7 +77,7 @@ public abstract partial class RemoteGitProviderAdapterBase
 
     /// <summary>Posts the report as a pull request comment, exactly as the artifact shows it: the Markdown carries its own heading, the name is not added. Ok when the comment landed; the warnings travel as the message.</summary>
     protected async Task<RemotePrWriteResult> PostReportCommentAsync(
-        HttpClient http, ResolvedRemoteRepository repo, string prNumber, string name, string markdown, IReadOnlyList<string> warnings)
+        HttpClient http, ResolvedRemoteRepository repo, string prNumber, string markdown, IReadOnlyList<string> warnings)
     {
         var posted = await CreatePullRequestCommentAsync(http, repo, prNumber, markdown);
         if (!posted.Ok)
