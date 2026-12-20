@@ -388,7 +388,6 @@ public sealed class RequestService : IRequestService
                 && await _runs.GetByIdAsync(payload.RunId) is { HumanFeedbackReason: HumanFeedbackReasons.OpenPrAwaitingApproval } parkedRun)
             {
                 if (payload.Output == nameof(EdgeType.OnFailure)
-                if (payload.Output == nameof(EdgeType.OnFailure)
                     && await ParkedNode.NotConnectedReasonAsync(_runs, parkedRun, payload.Output) is { } notWired)
                     return new(notWired + " Nothing was sent.");
                 if (payload.Output != nameof(EdgeType.OnFailure))
