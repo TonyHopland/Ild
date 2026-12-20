@@ -87,7 +87,10 @@ public sealed class GitHubRemoteGitProviderAdapter : RemoteGitProviderAdapterBas
         IReadOnlyList<PrArtifactImage> images)
     {
         ApplyHeaders(http, repo.Provider);
-        var hosted = await HostImagesAsync(http, repo, prNumber, markdown, images);
+        // The repository's id is the same for every image, so it is read once.
+        var repositoryId = new Lazy<Task<string>>(() => ReadRepositoryIdAsync(http, repo));
+        var hosted = await HostImagesAsync(http, repo, prNumber, markdown, images,
+            image => UploadImageAsync(http, repo, repositoryId, image));
         var warnings = hosted.Warnings.ToList();
 
         if (!string.Equals(repo.ApiBase, GitHubDotComApi, StringComparison.OrdinalIgnoreCase))
@@ -135,19 +138,23 @@ public sealed class GitHubRemoteGitProviderAdapter : RemoteGitProviderAdapterBas
             : $"GitHub refused the pull request artifact (HTTP {(int)resp.StatusCode}); the report was posted as a comment.";
     }
 
-    protected override async Task<string> UploadArtifactImageAsync(
-        HttpClient http, ResolvedRemoteRepository repo, string prNumber, PrArtifactImage image)
+    private static async Task<string> ReadRepositoryIdAsync(HttpClient http, ResolvedRemoteRepository repo)
     {
-        if (!string.Equals(repo.ApiBase, GitHubDotComApi, StringComparison.OrdinalIgnoreCase))
-            throw new NotSupportedException("GitHub Enterprise Server cannot host images this way.");
-
         var info = await GetObjectAsync(http, $"{repo.ApiBase}/repos/{repo.Owner}/{repo.Repo}")
             ?? throw new InvalidOperationException("the repository could not be read");
         if (!info.TryGetProperty("id", out var id) || id.ValueKind != JsonValueKind.Number)
             throw new InvalidOperationException("the repository has no id");
+        return id.GetRawText();
+    }
+
+    private async Task<string> UploadImageAsync(
+        HttpClient http, ResolvedRemoteRepository repo, Lazy<Task<string>> repositoryId, PrArtifactImage image)
+    {
+        if (!string.Equals(repo.ApiBase, GitHubDotComApi, StringComparison.OrdinalIgnoreCase))
+            throw new NotSupportedException("GitHub Enterprise Server cannot host images this way.");
 
         var url = $"{UploadsBase}/user-attachments/assets?name={Uri.EscapeDataString(image.FileName)}"
-            + $"&content_type={Uri.EscapeDataString(image.ContentType)}&repository_id={id.GetRawText()}";
+            + $"&content_type={Uri.EscapeDataString(image.ContentType)}&repository_id={await repositoryId.Value}";
         using var resp = await SendRespectingRetryAfterAsync(http, () =>
         {
             var content = new ByteArrayContent(image.Content);

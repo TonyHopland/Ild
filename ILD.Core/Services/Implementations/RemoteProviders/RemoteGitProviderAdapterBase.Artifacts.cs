@@ -33,19 +33,21 @@ public abstract partial class RemoteGitProviderAdapterBase
     protected sealed record HostedReport(string Markdown, IReadOnlyList<string> Warnings);
 
     /// <summary>
-    /// Uploads every image, one failing never stopping the rest. An image that could not be hosted is taken out of the text,
+    /// Uploads every image (with <paramref name="upload"/>, by default the provider's own), one failing never stopping the rest. An image that could not be hosted is taken out of the text,
     /// so the report never shows a link a reviewer cannot open, and a warning says why.
     /// </summary>
     protected async Task<HostedReport> HostImagesAsync(
-        HttpClient http, ResolvedRemoteRepository repo, string prNumber, string markdown, IReadOnlyList<PrArtifactImage> images)
+        HttpClient http, ResolvedRemoteRepository repo, string prNumber, string markdown, IReadOnlyList<PrArtifactImage> images,
+        Func<PrArtifactImage, Task<string>>? upload = null)
     {
+        upload ??= image => UploadArtifactImageAsync(http, repo, prNumber, image);
         var warnings = new List<string>();
         var text = markdown;
         foreach (var image in images)
         {
             try
             {
-                var url = await UploadArtifactImageAsync(http, repo, prNumber, image);
+                var url = await upload(image);
                 text = text.Replace(image.Reference, url, StringComparison.Ordinal);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
@@ -58,11 +60,11 @@ public abstract partial class RemoteGitProviderAdapterBase
         return new HostedReport(text, warnings);
     }
 
-    /// <summary>Posts the report as a pull request comment under its name. Ok when the comment landed; the warnings travel as the message.</summary>
+    /// <summary>Posts the report as a pull request comment, exactly as the artifact shows it: the Markdown carries its own heading, the name is not added. Ok when the comment landed; the warnings travel as the message.</summary>
     protected async Task<RemotePrWriteResult> PostReportCommentAsync(
         HttpClient http, ResolvedRemoteRepository repo, string prNumber, string name, string markdown, IReadOnlyList<string> warnings)
     {
-        var posted = await CreatePullRequestCommentAsync(http, repo, prNumber, $"### {name}\n\n{markdown}");
+        var posted = await CreatePullRequestCommentAsync(http, repo, prNumber, markdown);
         if (!posted.Ok)
             return posted with { Message = string.Join(" ", warnings.Append(posted.Message ?? "The report comment was refused.")) };
         return posted with { Message = warnings.Count == 0 ? null : string.Join(" ", warnings) };

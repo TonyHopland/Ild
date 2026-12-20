@@ -222,6 +222,23 @@ public sealed class PrArtifactQueueTests : IDisposable
     }
 
     [Fact]
+    public async Task An_absolute_image_url_that_has_left_the_work_item_is_taken_out_of_the_text_whole()
+    {
+        string? sentMarkdown = null;
+        _node.WorkItems.Setup(w => w.GetAttachmentAsync(WorkItem, Png, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(((byte[], string, string)?)null);
+        _node.Remote.Setup(r => r.PublishPullRequestArtifactAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<IReadOnlyList<PrArtifactImage>>()))
+            .Callback<string, string, string?, string, string, IReadOnlyList<PrArtifactImage>>((_, _, _, _, md, _) => sentMarkdown = md)
+            .ReturnsAsync(new RemotePrWriteResult(true, null, null));
+        await PublishAsync("Settings", $"The page:\n![shot](https://ild.example/api/v1/workitems/{WorkItem}/attachments/{Png})");
+
+        await DrainAsync();
+
+        Assert.DoesNotContain("ild.example", sentMarkdown);
+        Assert.Contains("image unavailable", sentMarkdown);
+    }
+
+    [Fact]
     public async Task An_image_that_has_left_the_work_item_is_taken_out_of_the_text_and_warned_about()
     {
         string? sentMarkdown = null;

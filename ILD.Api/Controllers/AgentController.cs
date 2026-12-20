@@ -1231,7 +1231,7 @@ public class AgentController : ControllerBase, IAsyncActionFilter
                 id = w.Id,
                 kind = w.Kind,
                 targetId = w.TargetId,
-                itemId = w.ItemId,
+                itemId = w.Kind == PrQueuedWrite.Artifact ? null : w.ItemId,
                 requestId = w.RequestId == PrQueuedWrite.RequestPending ? null : w.RequestId,
                 body = w.Body,
                 path = w.Path,

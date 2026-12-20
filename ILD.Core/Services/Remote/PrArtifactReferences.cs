@@ -4,12 +4,12 @@ namespace ILD.Core.Services.Remote;
 
 /// <summary>
 /// The work item attachments a published report's Markdown refers to, in the form <c>upload_workitem_attachment</c> returns:
-/// <c>/api/v1/workitems/{id}/attachments/{guid}</c>. One owner for finding them, used when a report is queued and when it is sent.
+/// <c>/api/v1/workitems/{id}/attachments/{guid}</c>, with or without a <c>scheme://host</c> in front (an agent may paste an absolute URL; the whole URL as written is the reference). One owner for finding them, used when a report is queued and when it is sent.
 /// </summary>
 public static class PrArtifactReferences
 {
     private static readonly Regex Pattern = new(
-        @"/api/v1/workitems/(?<item>[^/)\s]+)/attachments/(?<id>[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})",
+        @"(?:[a-zA-Z][a-zA-Z0-9+.-]*://[^/\s)]+)?/api/v1/workitems/(?<item>[^/)\s]+)/attachments/(?<id>[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})",
         RegexOptions.Compiled);
 
     /// <summary>One reference as written (<see cref="Reference"/>), and the work item and attachment it names.</summary>

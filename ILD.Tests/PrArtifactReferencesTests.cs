@@ -23,4 +23,15 @@ public class PrArtifactReferencesTests
 
         Assert.Equal($"X ![b]({other})", result);
     }
+
+    [Fact]
+    public void An_absolute_url_is_one_reference_whole()
+    {
+        var url = "https://ild.example:8080/api/v1/workitems/wi-1/attachments/11111111-1111-1111-1111-111111111111";
+
+        var found = Assert.Single(PrArtifactReferences.In($"![a]({url}) and ![b]({Ref})"), f => f.Reference == url);
+
+        Assert.Equal("wi-1", found.WorkItemId);
+        Assert.Equal(2, PrArtifactReferences.In($"![a]({url}) and ![b]({Ref})").Count);
+    }
 }
