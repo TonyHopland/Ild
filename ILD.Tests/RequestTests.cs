@@ -3,6 +3,7 @@ using ILD.Api.Controllers;
 using ILD.Core.Services.Implementations;
 using ILD.Core.Services.Interfaces;
 using ILD.Core.Services.Remote;
+using ILD.Data;
 using ILD.Data.DTOs;
 using ILD.Data.Entities;
 using ILD.Data.Enums;
@@ -272,7 +273,9 @@ public sealed class RequestTests : IDisposable
             HumanFeedbackReason = HumanFeedbackReasons.OpenPrAwaitingApproval, RecoveryPolicy = RecoveryPolicy.AutoResume,
         };
         var visit = new LoopRunNode { Id = Guid.NewGuid(), LoopRunId = run.Id, LoopNodeId = node.Id, Status = LoopRunNodeStatus.WaitingHuman, StartedAt = DateTime.UtcNow };
-        _db.Context.AddRange(template, version, node, run, visit);
+        var fix = new LoopNode { Id = Guid.NewGuid(), LoopTemplateVersionId = version.Id, NodeType = NodeType.Human, Label = "Fix" };
+        _db.Context.AddRange(template, version, node, fix, run, visit,
+            new LoopNodeEdge { Id = Guid.NewGuid(), SourceNodeId = node.Id, TargetNodeId = fix.Id, EdgeType = EdgeType.Custom, Name = LoopOutputs.OnRejected });
         await _db.Context.SaveChangesAsync(Ct);
         var asked = (await _service.CreateAsync(new NewRequest(
             RequestKinds.OpenPr, Item, $"{RequestKinds.OpenPr}:{Item}", new RequestPayloads.OpenPr(run.Id, "b", "main", "t", "d").ToJson(), null,
@@ -525,6 +528,23 @@ public sealed class RequestTests : IDisposable
         Assert.Equal(RequestDecisionOutcome.StillPending, decision.Outcome);
         Assert.Equal(RequestStates.Pending, (await StoredAsync(sendBack.Id)).State);
         Assert.Equal(RequestStates.Pending, (await StoredAsync(parked.Asked.Id)).State);
+    }
+
+    [Fact]
+    public async Task Approving_a_send_back_after_on_rejected_became_unwired_goes_stale_and_leaves_the_open_pr_request_pending()
+    {
+        var parked = await ParkedOnTheAskAsync();
+        var sendBack = await SendBackRequestAsync(parked);
+        _db.Context.LoopNodeEdges.RemoveRange(_db.Context.LoopNodeEdges.Where(e => e.Name == LoopOutputs.OnRejected));
+        await _db.Context.SaveChangesAsync(Ct);
+
+        var decision = await _service.ApproveAsync(sendBack.Id, TestActors.Human, Ct);
+
+        Assert.Equal(RequestDecisionOutcome.Stale, decision.Outcome);
+        Assert.Contains("has no 'OnFailure' connection", (await StoredAsync(sendBack.Id)).FailureMessage);
+        Assert.Equal(RequestStates.Pending, (await StoredAsync(parked.Asked.Id)).State);
+        _manager.Verify(m => m.SubmitHumanFeedbackAnswerAsync(
+            It.IsAny<string>(), It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<WorkItemActor?>(), It.IsAny<bool>()), Times.Never);
     }
 
     private async Task<Guid?> PendingAsync(ParkedAsk parked) => (await _service.PendingOpenPrAsync(Item, parked.Run, Ct))?.Id;

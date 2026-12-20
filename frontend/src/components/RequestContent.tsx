@@ -198,13 +198,26 @@ function LoopTemplateContent({ proposal }: { proposal: LoopTemplateProposal }) {
   );
 }
 
-function AnswerContent({ request }: { request: AiRequest }) {
+function AnswerContent({
+  request,
+  connectedOutputs,
+}: {
+  request: AiRequest;
+  connectedOutputs?: readonly string[];
+}) {
   const payload = request.payload as { output?: string; text?: string; rationale?: string };
   return (
     <>
       <p className="request-subject">
         Answer: <strong>{outputLabel(payload.output ?? "")}</strong>
       </p>
+      {request.state === "pending" &&
+        connectedOutputs &&
+        !connectedOutputs.includes(payload.output ?? "") && (
+          <p role="alert" className="proposal-error">
+            {`'${payload.output ?? ""}' isn't connected from this node. Approving will be refused and nothing is sent.`}
+          </p>
+        )}
       <Rationale text={payload.rationale} />
       {payload.text ? (
         <ClippedText text={payload.text} render={(shown) => <MarkdownRenderer content={shown} />} />
@@ -485,7 +498,11 @@ function ControlRunContent({ request }: { request: AiRequest }) {
 }
 
 /** The slot a request's kind fills in its card: what it asks, in the kind's own terms. */
-export function slotOf(request: AiRequest, repositories?: RepositoryLookup): RequestSlot {
+export function slotOf(
+  request: AiRequest,
+  repositories?: RepositoryLookup,
+  connectedOutputs?: readonly string[],
+): RequestSlot {
   switch (request.kind) {
     case "workItemEdit":
       return { content: <EditContent request={request} /> };
@@ -511,7 +528,7 @@ export function slotOf(request: AiRequest, repositories?: RepositoryLookup): Req
       };
     }
     case "answerRun":
-      return { content: <AnswerContent request={request} /> };
+      return { content: <AnswerContent request={request} connectedOutputs={connectedOutputs} /> };
     case "issueComment":
       return {
         content: <IssueCommentContent request={request} />,

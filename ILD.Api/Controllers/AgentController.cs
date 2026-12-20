@@ -482,6 +482,8 @@ public class AgentController : ControllerBase, IAsyncActionFilter
             useExistingBranch = wi.UseExistingBranch,
             createdAt = wi.CreatedAt,
             updatedAt = wi.UpdatedAt,
+            // Where a run parked on a person can be answered: only the outputs that lead somewhere, and where each leads.
+            awaitingAnswer = await AwaitingAnswerAsync(wi),
             dependencies = deps.Select(d => new { id = d.Id, title = d.Title, status = d.Status.ToString() }),
             blocks = blocks.Select(b => new { id = b.Id, title = b.Title, status = b.Status.ToString() }),
             // Metadata only. The bytes come from get_workitem_attachment, one
@@ -513,6 +515,20 @@ public class AgentController : ControllerBase, IAsyncActionFilter
         if (includeHistory)
             body["history"] = JsonSerializer.SerializeToNode(await _workItems.GetHistoryAsync(id), JsonSerializerOptions.Web);
         return Ok(body);
+    }
+
+    /// <summary>The waiting run's node and the connected outputs an answer can take there, or null when the item is not parked on a person.</summary>
+    private async Task<object?> AwaitingAnswerAsync(WorkItemView wi)
+    {
+        if (wi.Status != RemoteWorkItemStatus.HumanFeedback || wi.CurrentLoopRunId is not { } runId
+            || await _runs.GetByIdAsync(runId) is not { Status: LoopRunStatus.WaitingHuman, CurrentNodeId: { } nodeId } run)
+            return null;
+        var nodes = await _runs.GetNodesForVersionAsync(run.LoopTemplateVersionId);
+        if (nodes.FirstOrDefault(n => n.Id == nodeId) is not { } node || node.NodeType is not (NodeType.Human or NodeType.PR))
+            return null;
+        var outputs = ParkedNode.AnswersFor(run.HumanFeedbackReason, nodeId, await _runs.GetEdgesForNodeIdsAsync([nodeId]), nodes)
+            .Select(a => new { name = a.Output, leadsTo = a.LeadsTo });
+        return new { runId, nodeLabel = node.Label, outputs };
     }
 
     /// <summary>
@@ -1998,6 +2014,9 @@ public class AgentController : ControllerBase, IAsyncActionFilter
             return null;
 
         var approve = output == LoopOutputs.OnSuccess;
+        // A no leaves the PR node through on_rejected; with that unwired the run would park at a dead end, so the request is left pending.
+        if (!approve && await _runs.GetByIdAsync(run) is { } parked && await ParkedNode.NotConnectedReasonAsync(_runs, parked, output) is { } notWired)
+            return Conflict(new { error = notWired });
         var (decision, unreachable) = await DecideAsync(approve ? ActorAction.OpenPr : ActorAction.AnswerRun, id);
         if (decision is null)
             return unreachable;
@@ -2678,7 +2697,7 @@ public class AgentController : ControllerBase, IAsyncActionFilter
             HumanInputRequestOutcome.OtherRun => Conflict(new { error = "The run this answer is for is no longer the work item's current run." }),
             _ => BadRequest(new
             {
-                error = $"The node does not offer the output '{output}'. It offers: {string.Join(", ", result.OfferedOutputs!)}.",
+                error = result.Refusal,
             }),
         };
     }

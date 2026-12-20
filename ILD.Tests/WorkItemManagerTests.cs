@@ -1420,6 +1420,10 @@ public class WorkItemManagerTests
         var nodeId = Guid.NewGuid();
         var runId = Guid.NewGuid();
         db.Context.LoopNodes.Add(new LoopNode { Id = nodeId, LoopTemplateVersionId = ltv.Id, NodeType = NodeType.Human, Label = "human-review" });
+        var developId = Guid.NewGuid();
+        db.Context.LoopNodes.Add(new LoopNode { Id = developId, LoopTemplateVersionId = ltv.Id, NodeType = NodeType.Cleanup, Label = "Develop" });
+        db.Context.LoopNodeEdges.Add(new LoopNodeEdge { Id = Guid.NewGuid(), SourceNodeId = nodeId, TargetNodeId = developId, EdgeType = EdgeType.OnSuccess });
+        db.Context.LoopNodeEdges.Add(new LoopNodeEdge { Id = Guid.NewGuid(), SourceNodeId = nodeId, TargetNodeId = developId, EdgeType = EdgeType.Custom, Name = "send_back" });
         db.Context.LoopRuns.Add(new LoopRun
         {
             Id = runId,
@@ -1434,6 +1438,58 @@ public class WorkItemManagerTests
         await db.Context.SaveChangesAsync(TestContext.Current.CancellationToken);
         await mgr.TransitionToHumanFeedbackAsync(TestActors.Human, id, HumanFeedbackReasons.HumanInputNeeded);
         return (id, runId, runNode.Id);
+    }
+
+    [Fact]
+    public async Task A_chat_or_grant_answering_with_an_output_the_node_does_not_wire_is_refused_listing_the_connected_ones()
+    {
+        var (mgr, db, repoId, _, _) = SetupWithEngine(out var engine);
+        using var _ = db;
+        var (id, runId, runNodeId) = await SeedWaitingOnHumanAsync(mgr, db, repoId);
+        var chat = WorkItemActor.Chat("alice", Guid.NewGuid());
+
+        var rejected = await Assert.ThrowsAsync<HumanFeedbackRefusedException>(() => mgr.RejectHumanFeedbackAsync(id, runId, "fix it", chat));
+        await Assert.ThrowsAsync<HumanFeedbackRefusedException>(() => mgr.SubmitHumanFeedbackEdgeAsync(id, runId, "OnFailure", "fix it", chat));
+
+        Assert.StartsWith("Node 'human-review' has no 'OnFailure' connection. Connected outputs: ", rejected.Message);
+        Assert.Contains("OnSuccess → Develop", rejected.Message);
+        Assert.Contains("send_back → Develop", rejected.Message);
+        engine.Verify(eng => eng.DeliverHumanFeedbackAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<NodeSignal>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<WorkItemActor?>()), Times.Never);
+        Assert.True(await mgr.SubmitHumanFeedbackEdgeAsync(id, runId, "send_back", "fix it", chat));
+        engine.Verify(eng => eng.DeliverHumanFeedbackAsync(runId, runNodeId, It.IsAny<NodeSignal>(), "fix it", "send_back", chat), Times.Once);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_chat_sending_back_the_ask_to_open_a_pull_request_needs_on_rejected_wired_and_a_yes_never_does(bool wired)
+    {
+        var (mgr, db, repoId, _, _) = SetupWithEngine(out var engine);
+        using var _ = db;
+        var (id, runId, runNodeId) = await SeedWaitingOnHumanAsync(mgr, db, repoId);
+        var run = db.Context.LoopRuns.Single(r => r.Id == runId);
+        run.HumanFeedbackReason = HumanFeedbackReasons.OpenPrAwaitingApproval;
+        var node = db.Context.LoopNodes.Single(n => n.Id == run.CurrentNodeId);
+        node.NodeType = NodeType.PR;
+        db.Context.LoopNodeEdges.RemoveRange(db.Context.LoopNodeEdges.Where(e => e.SourceNodeId == node.Id));
+        if (wired)
+            db.Context.LoopNodeEdges.Add(new LoopNodeEdge
+            {
+                Id = Guid.NewGuid(), SourceNodeId = node.Id, TargetNodeId = db.Context.LoopNodes.Single(n => n.Label == "Develop").Id,
+                EdgeType = EdgeType.Custom, Name = LoopOutputs.OnRejected,
+            });
+        await db.Context.SaveChangesAsync(TestContext.Current.CancellationToken);
+        var chat = WorkItemActor.Chat("alice", Guid.NewGuid());
+
+        Assert.True(await mgr.SubmitHumanFeedbackAnswerAsync(id, runId, runNodeId, "OnSuccess", "go", chat, decidesOpenPrRequest: true));
+        if (wired)
+            Assert.True(await mgr.SubmitHumanFeedbackAnswerAsync(id, runId, runNodeId, "OnFailure", "no", chat, decidesOpenPrRequest: true));
+        else
+            Assert.Equal("Node 'human-review' has no 'OnFailure' connection. Connected outputs: OnSuccess → opens the pull request.",
+                (await Assert.ThrowsAsync<HumanFeedbackRefusedException>(
+                    () => mgr.SubmitHumanFeedbackAnswerAsync(id, runId, runNodeId, "OnFailure", "no", chat, decidesOpenPrRequest: true))).Message);
+
+        engine.Verify(eng => eng.DeliverHumanFeedbackAsync(runId, runNodeId, It.IsAny<NodeSignal>(), "rejected by user: no", null, chat), wired ? Times.Once() : Times.Never());
     }
 
     [Fact]

@@ -384,11 +384,13 @@ public sealed class RequestService : IRequestService
         {
             // On the run's ask to open its pull request an answer is only ever the person's no to that request, which sends the run
             // back; it is never delivered beside the request, which may be in the middle of opening the pull request.
-            if (request.WorkItemId is not null
-                && await _runs.GetByIdAsync(payload.RunId) is { HumanFeedbackReason: HumanFeedbackReasons.OpenPrAwaitingApproval })
+            var parkedRun = request.WorkItemId is not null ? await _runs.GetByIdAsync(payload.RunId) : null;
+            if (request.WorkItemId is not null && parkedRun is { HumanFeedbackReason: HumanFeedbackReasons.OpenPrAwaitingApproval })
             {
                 if (payload.Output != nameof(EdgeType.OnFailure))
                     return new("The question this answer was for is no longer open, so nothing was sent.");
+                if (await ParkedNode.NotConnectedReasonAsync(_runs, parkedRun, payload.Output) is { } notWired)
+                    return new(notWired + " Nothing was sent.");
                 if (await PendingOpenPrAsync(request.WorkItemId, payload.RunId, CancellationToken.None) is not { } openPr)
                     return new("The ask to open the pull request is being decided right now, so nothing was sent; approve this again once it is settled.", KeepPending: true);
                 if (openPr.RunNodeId is { } asked && asked != payload.RunNodeId)
@@ -401,6 +403,10 @@ public sealed class RequestService : IRequestService
                     _ => new(rejected.Error ?? "The question this answer was for is no longer open, so nothing was sent."),
                 };
             }
+            // The run's template version may differ from when the answer was proposed, or the suggestion predates the check: an output
+            // with no edge would fail the node and park the run, so it is never delivered.
+            if (parkedRun is not null && await ParkedNode.NotConnectedReasonAsync(_runs, parkedRun, payload.Output) is { } notConnected)
+                return new(notConnected + " Nothing was sent.");
             return request.WorkItemId is not null
                 && await _workItems.SubmitHumanFeedbackAnswerAsync(request.WorkItemId, payload.RunId, payload.RunNodeId, payload.Output, payload.Text,
                     decider with { Detail = $"answer request {request.Id} by {request.RequesterKind} {request.RequesterId}" })

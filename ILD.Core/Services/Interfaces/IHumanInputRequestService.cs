@@ -33,8 +33,10 @@ public enum HumanInputRequestOutcome
     TooManyPending,
 }
 
-/// <param name="OfferedOutputs">The outputs the parked node offers; set when the output was not one of them.</param>
+/// <param name="OfferedOutputs">The connected outputs the parked node offers; set when the output was not one of them.</param>
+/// <param name="Refusal">Why the output was refused: names the node and lists the connected outputs with where each leads.</param>
 public sealed record HumanInputRequestResult(
     HumanInputRequestOutcome Outcome,
     Request? Request = null,
-    IReadOnlyList<string>? OfferedOutputs = null);
+    IReadOnlyList<string>? OfferedOutputs = null,
+    string? Refusal = null);

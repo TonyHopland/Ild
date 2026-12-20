@@ -381,12 +381,18 @@ function RunThread({
   const decidable = (request: AiRequest) =>
     request.kind !== "answerRun" ||
     (request.payload as { runNodeId?: string }).runNodeId === view.run?.waitingRunNodeId;
+  // The outputs the parked node is wired through (the item lists them as its actions), for the card to warn on an answer outside them.
+  const connectedOutputsOf = (request: AiRequest) =>
+    request.kind === "answerRun" && decidable(request) && workItem.humanFeedbackActions
+      ? workItem.humanFeedbackActions.split(",")
+      : undefined;
   const cards = (list: AiRequest[] = []) =>
     list.map((request) => (
       <RequestCard
         key={`request:${request.id}`}
         request={request}
         decidable={decidable(request)}
+        connectedOutputs={connectedOutputsOf(request)}
         itemKnown={request.workItemId === workItem.id}
         onSettled={refreshRequests}
         // Revealed once the turns it follows are in place, so none lands above it afterwards.

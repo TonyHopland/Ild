@@ -28,6 +28,8 @@ interface RequestCardProps {
   repositories?: RepositoryLookup;
   /** Whether the work item is already the page's subject (its Action tab): the type leads and the item is not named. */
   itemKnown?: boolean;
+  /** The outputs the waiting node is connected through, for a suggested answer; it warns when the answer is not one of them. */
+  connectedOutputs?: readonly string[];
 }
 
 const STATE_LABELS: Record<string, string> = {
@@ -107,9 +109,10 @@ export default function RequestCard({
   decidable = true,
   repositories,
   itemKnown = false,
+  connectedOutputs,
 }: RequestCardProps) {
   const state = displayStateOf(request);
-  const slot = slotOf(request, repositories);
+  const slot = slotOf(request, repositories, connectedOutputs);
   const requester = requesterOf(request);
   const subject = requestSubjectOf(request, itemKnown);
   // Why the last decision was refused; a request that went stale says so itself, one still pending needs this.

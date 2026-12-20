@@ -50,6 +50,38 @@ public class LoopEngineOpenPrAskTests
     }
 
     [Fact]
+    public async Task With_on_rejected_unwired_the_ask_offers_only_the_yes()
+    {
+        var feed = new ILD.Core.Services.Implementations.WorkItemChangeFeed();
+        var seen = new List<WorkItemChange>();
+        feed.Subscribe(change => { seen.Add(change); return Task.CompletedTask; });
+        using var h = new LoopEngineHarness(configure: services =>
+        {
+            services.AddSingleton<IWorkItemChangeFeed>(feed);
+            services.AddSingleton<IRequestEvents>(sp =>
+                new RequestEvents(new RequestStore(sp.GetRequiredService<AppDbContext>()), sp.GetRequiredService<IWorkItemNotifier>()));
+        });
+        h.AddNode("pr", NodeType.PR);
+        h.AddNode("fix", NodeType.AI);
+        h.AddEdge("pr", "fix", EdgeType.Custom, "send_back");
+        var pr = new ScriptedExecutor(NodeType.PR);
+        pr.Then(new NodeOutcome.NodeStarting("open"),
+            new NodeOutcome.WaitingAction(HumanFeedbackReasons.OpenPrAwaitingApproval, "preview", "OnSuccess,OnFailure"));
+        h.Registry.Register(pr);
+        h.SeedRun("pr");
+
+        await h.RunAsync();
+
+        // A no would leave through on_rejected, which leads nowhere here, so it is not offered.
+        h.WorkItemsMock.Verify(m => m.TransitionAsync(
+            It.IsAny<ILD.Core.Services.Remote.WorkItemActor>(), It.IsAny<string>(),
+            ILD.Core.Services.Remote.RemoteWorkItemStatus.HumanFeedback,
+            It.IsAny<string?>(), "OnSuccess", It.IsAny<Guid?>(), HumanFeedbackReasons.OpenPrAwaitingApproval), Times.Once);
+        await ((ILD.Core.Services.Implementations.LoopEngine)h.Engine).FlushPublishedChangesAsync();
+        Assert.Equal(["OnSuccess → opens the pull request"], Assert.Single(seen).Outputs!);
+    }
+
+    [Fact]
     public async Task The_answer_that_opened_the_pull_request_does_not_reach_the_merge_park()
     {
         using var h = await ParkedOnTheAskAsync();

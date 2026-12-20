@@ -305,6 +305,29 @@ describe("what each kind puts in the card", () => {
     expect(within(card()).getByText("Looks right to me.")).toBeTruthy();
   });
 
+  test("an answer whose output the node does not connect warns that the run would park as failed", () => {
+    const request = makeRequest({
+      kind: "answerRun",
+      payload: { output: "OnFailure", text: "Fix the tests." },
+    });
+    const { rerender } = render(
+      <MemoryRouter>
+        <RequestCard request={request} connectedOutputs={["approve", "send_back"]} />
+      </MemoryRouter>,
+    );
+
+    expect(within(card()).getByRole("alert").textContent).toBe(
+      "'OnFailure' isn't connected from this node. Approving will be refused and nothing is sent.",
+    );
+
+    rerender(
+      <MemoryRouter>
+        <RequestCard request={request} connectedOutputs={["OnFailure"]} />
+      </MemoryRouter>,
+    );
+    expect(within(card()).queryByRole("alert")).toBeNull();
+  });
+
   test("an issue comment shows the text, the issue, and where it was posted", () => {
     renderCard(
       makeRequest({

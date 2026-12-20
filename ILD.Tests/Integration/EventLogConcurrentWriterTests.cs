@@ -293,6 +293,15 @@ public sealed class EventLogConcurrentWriterTests : IAsyncDisposable
         var (chatItem, chatRun) = await SeedRunWaitingOnAHumanAsync();
         var engine = (LoopEngine)_factory.Services.GetRequiredService<ILoopEngine>();
 
+        using (var wire = _factory.Services.CreateScope())
+        {
+            var wired = wire.ServiceProvider.GetRequiredService<AppDbContext>();
+            var current = await wired.LoopRuns.SingleAsync(r => r.Id == chatRun, TestContext.Current.CancellationToken);
+            var next = new LoopNode { Id = Guid.NewGuid(), LoopTemplateVersionId = current.LoopTemplateVersionId, NodeType = NodeType.Human, Label = "Release check" };
+            wired.LoopNodes.Add(next);
+            wired.LoopNodeEdges.Add(new LoopNodeEdge { Id = Guid.NewGuid(), SourceNodeId = current.CurrentNodeId!.Value, TargetNodeId = next.Id, EdgeType = EdgeType.OnSuccess });
+            await wired.SaveChangesAsync(TestContext.Current.CancellationToken);
+        }
         Assert.IsType<OkResult>(await AnswerInOwnScopeAsync(personItem, personRun, "Ship it"));
         using (var scope = _factory.Services.CreateScope())
             Assert.True(await scope.ServiceProvider.GetRequiredService<IWorkItemManager>().SubmitHumanFeedbackInputAsync(
