@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using ILD.Core.Services.Remote;
 using ILD.Core.Services.Interfaces;
 using ILD.Data.DTOs;
@@ -43,18 +44,32 @@ public abstract partial class RemoteGitProviderAdapterBase
         upload ??= image => UploadArtifactImageAsync(http, repo, prNumber, image);
         var warnings = new List<string>();
         var text = markdown;
-        foreach (var image in images)
+        var hostedUrls = new Dictionary<string, string>(StringComparer.Ordinal);
+
+        // A report may show one attachment under more than one reference (the path and the absolute URL): it is uploaded once
+        // and every reference to it gets the hosted URL, or none of them is left behind when it cannot be hosted.
+        foreach (var group in images.GroupBy(i => PrArtifactReferences.In(i.Reference).FirstOrDefault()?.AttachmentId.ToString() ?? i.Reference))
         {
+            var image = group.First();
             try
             {
                 var url = await upload(image);
-                text = text.Replace(image.Reference, url, StringComparison.Ordinal);
+                foreach (var each in group)
+                    hostedUrls[each.Reference] = url;
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 warnings.Add($"Image {image.FileName} was not uploaded to {ProviderType}: {ex.Message}");
-                text = PrArtifactReferences.ReplaceImage(text, image.Reference, $"_(image {image.FileName} could not be uploaded)_");
+                foreach (var each in group)
+                    text = PrArtifactReferences.ReplaceImage(text, each.Reference, $"_(image {image.FileName} could not be uploaded)_");
             }
+        }
+
+        if (hostedUrls.Count > 0)
+        {
+            // One pass, longest reference first: the path is the tail of its absolute form, so replacing it first would damage that one.
+            var pattern = string.Join("|", hostedUrls.Keys.OrderByDescending(k => k.Length).Select(Regex.Escape));
+            text = Regex.Replace(text, pattern, m => hostedUrls[m.Value]);
         }
 
         return new HostedReport(text, warnings);
