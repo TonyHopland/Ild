@@ -84,7 +84,7 @@ public class PrArtifactAdapterTests
         Assert.DoesNotContain(Ref, put.Body);
 
         var comment = Assert.Single(handler.Calls, c => c.Url.EndsWith("/issues/7/comments"));
-        Assert.StartsWith("Settings now look like this", comment.Body);
+        Assert.StartsWith("{\"body\":\"Settings now look like this", comment.Body);
         Assert.DoesNotContain("### New settings", comment.Body);
         Assert.Contains("https://github.com/user-attachments/assets/abc", comment.Body);
         Assert.Equal("99", result.Id);
