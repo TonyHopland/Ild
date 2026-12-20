@@ -1785,8 +1785,9 @@ public class WorkItemManager : IWorkItemManager
             ?? throw new HumanFeedbackRefusedException("The run has no question waiting for an answer.");
         if (expectedRunNodeId is { } expected && waiting.Id != expected)
             throw new HumanFeedbackRefusedException("The question this answer is for is no longer open.");
-        // A chat or a grant is held to the node's wired outputs; a person's own answer in the UI is not checked here.
-        if (answeredBy is { Kind: not RemoteWorkItemActorKind.Human }
+        // A chat or a grant is held to the node's wired outputs; a person's own answer in the UI is not checked here. The ask to open the pull request
+        // is answered by the PR node itself (a yes opens it, a no leaves through on_rejected), not by edges named like the answer.
+        if (answeredBy is { Kind: not RemoteWorkItemActorKind.Human } && active.HumanFeedbackReason != HumanFeedbackReasons.OpenPrAwaitingApproval
             && await ParkedNode.NotConnectedReasonAsync(_loopRunStore, active, answer.Output) is { } notConnected)
             throw new HumanFeedbackRefusedException(notConnected);
         if (_engine is null)

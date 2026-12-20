@@ -528,7 +528,8 @@ public class AgentController : ControllerBase, IAsyncActionFilter
         if (nodes.FirstOrDefault(n => n.Id == nodeId) is not { } node || node.NodeType is not (NodeType.Human or NodeType.PR))
             return null;
         var offered = wi.HumanFeedbackActions?.Split(',', StringSplitOptions.RemoveEmptyEntries);
-        var outputs = ParkedNode.Answers(nodeId, await _runs.GetEdgesForNodeIdsAsync([nodeId]), nodes)
+        var edges = await _runs.GetEdgesForNodeIdsAsync([nodeId]);
+        var outputs = (run.HumanFeedbackReason == HumanFeedbackReasons.OpenPrAwaitingApproval ? ParkedNode.OpenPrAnswers(nodeId, edges, nodes) : ParkedNode.Answers(nodeId, edges, nodes))
             .Where(a => offered is not { Length: > 0 } || offered.Contains(a.Output))
             .Select(a => new { name = a.Output, leadsTo = a.LeadsTo });
         return new { runId, nodeLabel = node.Label, outputs };

@@ -215,7 +215,7 @@ function AnswerContent({
         connectedOutputs &&
         !connectedOutputs.includes(payload.output ?? "") && (
           <p role="alert" className="proposal-error">
-            {`'${payload.output ?? ""}' isn't connected from this node. Approving can't deliver it and the run would park as failed.`}
+            {`'${payload.output ?? ""}' isn't connected from this node. Approving will be refused and nothing is sent.`}
           </p>
         )}
       <Rationale text={payload.rationale} />

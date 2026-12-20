@@ -317,7 +317,7 @@ describe("what each kind puts in the card", () => {
     );
 
     expect(within(card()).getByRole("alert").textContent).toBe(
-      "'OnFailure' isn't connected from this node. Approving can't deliver it and the run would park as failed.",
+      "'OnFailure' isn't connected from this node. Approving will be refused and nothing is sent.",
     );
 
     rerender(

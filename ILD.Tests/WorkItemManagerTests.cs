@@ -1460,6 +1460,22 @@ public class WorkItemManagerTests
     }
 
     [Fact]
+    public async Task A_chat_deciding_the_ask_to_open_a_pull_request_is_not_held_to_edges_named_like_its_answer()
+    {
+        var (mgr, db, repoId, _, _) = SetupWithEngine(out var engine);
+        using var _ = db;
+        var (id, runId, runNodeId) = await SeedWaitingOnHumanAsync(mgr, db, repoId);
+        db.Context.LoopRuns.Single(r => r.Id == runId).HumanFeedbackReason = HumanFeedbackReasons.OpenPrAwaitingApproval;
+        await db.Context.SaveChangesAsync(TestContext.Current.CancellationToken);
+        var chat = WorkItemActor.Chat("alice", Guid.NewGuid());
+
+        // The node has no OnFailure edge: a no leaves a PR node through on_rejected, so it still goes through.
+        Assert.True(await mgr.SubmitHumanFeedbackAnswerAsync(id, runId, runNodeId, "OnFailure", "no", chat, decidesOpenPrRequest: true));
+
+        engine.Verify(eng => eng.DeliverHumanFeedbackAsync(runId, runNodeId, It.IsAny<NodeSignal>(), "rejected by user: no", null, chat), Times.Once);
+    }
+
+    [Fact]
     public async Task An_answer_given_for_someone_else_is_handed_to_the_engine_with_who_gave_it()
     {
         var (mgr, db, repoId, _, _) = SetupWithEngine(out var engine);

@@ -3,6 +3,7 @@ using ILD.Api.Controllers;
 using ILD.Core.Services.Implementations;
 using ILD.Core.Services.Interfaces;
 using ILD.Core.Services.Remote;
+using ILD.Data;
 using ILD.Data.Entities;
 using ILD.Data.Enums;
 using ILD.Data.Stores;
@@ -74,7 +75,7 @@ public sealed class AgentOpenPrDecisionTests : IDisposable
         };
         var visit = new LoopRunNode { Id = Guid.NewGuid(), LoopRunId = run.Id, LoopNodeId = pr.Id, Status = LoopRunNodeStatus.WaitingHuman, StartedAt = DateTime.UtcNow };
         _db.Context.AddRange(template, version, pr, fix, run, visit,
-            new LoopNodeEdge { Id = Guid.NewGuid(), SourceNodeId = pr.Id, TargetNodeId = fix.Id, EdgeType = EdgeType.OnFailure });
+            new LoopNodeEdge { Id = Guid.NewGuid(), SourceNodeId = pr.Id, TargetNodeId = fix.Id, EdgeType = EdgeType.Custom, Name = LoopOutputs.OnRejected });
         await _db.Context.SaveChangesAsync(Ct);
         (_run, _visit) = (run.Id, visit.Id);
         _asked = (await new RequestService(_store, new RequestEvents(_store, new Mock<IWorkItemNotifier>().Object), _manager.Object,
@@ -255,5 +256,60 @@ public sealed class AgentOpenPrDecisionTests : IDisposable
 
         Assert.Equal(503, StatusOf(result));
         Assert.Equal(RequestStates.Pending, (await StoredAsync(_asked.Id)).State);
+    }
+
+    private void ParkedItem(Guid runId, string actions)
+        => _manager.Setup(m => m.GetWorkItemAsync(Item)).ReturnsAsync(new WorkItemView
+        {
+            Id = Item, Title = "t", Status = RemoteWorkItemStatus.HumanFeedback, CurrentLoopRunId = runId, HumanFeedbackActions = actions,
+        });
+
+    private async Task<JsonElement?> AwaitingAnswerAsync(AgentController agent)
+    {
+        var ok = Assert.IsType<OkObjectResult>(await agent.GetWorkItem(Item, new Mock<IRunConversationService>().Object));
+        var json = JsonSerializer.SerializeToElement(ok.Value, JsonSerializerOptions.Web).GetProperty("awaitingAnswer");
+        return json.ValueKind == JsonValueKind.Null ? null : json;
+    }
+
+    [Fact]
+    public async Task At_the_ask_to_open_the_pull_request_an_approval_opens_it_and_a_no_leaves_through_on_rejected()
+    {
+        await ParkAsync();
+        ParkedItem(_run, "OnSuccess,OnFailure");
+
+        var awaiting = (await AwaitingAnswerAsync(await ChatAsync(ActorPermissionState.Allow)))!.Value;
+
+        Assert.Equal("Open PR", awaiting.GetProperty("nodeLabel").GetString());
+        Assert.Equal(["OnSuccess:opens the pull request", "OnFailure:Fix"],
+            awaiting.GetProperty("outputs").EnumerateArray().Select(o => $"{o.GetProperty("name").GetString()}:{o.GetProperty("leadsTo").GetString()}"));
+    }
+
+    [Fact]
+    public async Task A_human_node_lists_only_its_wired_outputs_in_awaiting_answer_and_the_field_is_null_when_not_parked()
+    {
+        var template = new LoopTemplate { Id = Guid.NewGuid(), Name = "t" };
+        var version = new LoopTemplateVersion { Id = Guid.NewGuid(), LoopTemplateId = template.Id, VersionNumber = 1, CreatedAt = DateTime.UtcNow };
+        var human = new LoopNode { Id = Guid.NewGuid(), LoopTemplateVersionId = version.Id, NodeType = NodeType.Human, Label = "Approve PR" };
+        var develop = new LoopNode { Id = Guid.NewGuid(), LoopTemplateVersionId = version.Id, NodeType = NodeType.Cleanup, Label = "Develop" };
+        var run = new LoopRun
+        {
+            Id = Guid.NewGuid(), WorkItemId = Item, LoopTemplateVersionId = version.Id, Status = LoopRunStatus.WaitingHuman, CurrentNodeId = human.Id,
+            HumanFeedbackReason = HumanFeedbackReasons.HumanInputNeeded, RecoveryPolicy = RecoveryPolicy.AutoResume,
+        };
+        _db.Context.AddRange(template, version, human, develop, run,
+            new LoopNodeEdge { Id = Guid.NewGuid(), SourceNodeId = human.Id, TargetNodeId = develop.Id, EdgeType = EdgeType.Custom, Name = "send_back" },
+            new LoopNodeEdge { Id = Guid.NewGuid(), SourceNodeId = human.Id, TargetNodeId = develop.Id, EdgeType = EdgeType.OnSuccess });
+        await _db.Context.SaveChangesAsync(Ct);
+        var agent = await ChatAsync(ActorPermissionState.Allow);
+
+        ParkedItem(run.Id, "send_back,OnSuccess");
+        var awaiting = (await AwaitingAnswerAsync(agent))!.Value;
+        _manager.Setup(m => m.GetWorkItemAsync(Item)).ReturnsAsync(new WorkItemView { Id = Item, Title = "t", Status = RemoteWorkItemStatus.Running });
+        var notParked = await AwaitingAnswerAsync(agent);
+
+        Assert.Equal(("Approve PR", run.Id), (awaiting.GetProperty("nodeLabel").GetString(), awaiting.GetProperty("runId").GetGuid()));
+        Assert.Equal(["send_back:Develop", "OnSuccess:Develop"],
+            awaiting.GetProperty("outputs").EnumerateArray().Select(o => $"{o.GetProperty("name").GetString()}:{o.GetProperty("leadsTo").GetString()}"));
+        Assert.Null(notParked);
     }
 }

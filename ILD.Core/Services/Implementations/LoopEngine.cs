@@ -1456,7 +1456,10 @@ public sealed partial class LoopEngine : ILoopEngine
                         var outEdges = await loopRunStore.GetEdgesForNodeIdsAsync(new[] { node.Id });
                         // Custom edges surface by their name (the Human node's button
                         // labels); default/fallback edges surface by their role name.
-                        var answers = ParkedNode.Answers(node.Id, outEdges, await loopRunStore.GetNodesForVersionAsync(run.LoopTemplateVersionId));
+                        var versionNodes = await loopRunStore.GetNodesForVersionAsync(run.LoopTemplateVersionId);
+                        var answers = wa.Reason == HumanFeedbackReasons.OpenPrAwaitingApproval
+                            ? ParkedNode.OpenPrAnswers(node.Id, outEdges, versionNodes)
+                            : ParkedNode.Answers(node.Id, outEdges, versionNodes);
                         var offered = wa.Actions is { Length: > 0 } fixedActions ? fixedActions.Split(',') : answers.Select(a => a.Output).ToArray();
                         var actions = string.Join(",", offered);
                         // The item waits on a person before the run will take an
@@ -1471,7 +1474,7 @@ public sealed partial class LoopEngine : ILoopEngine
                         await _notifier.NodeStateChangedAsync(run.Id, node.Id, LoopRunNodeStatus.Running, LoopRunNodeStatus.WaitingHuman);
                         await _notifier.RunStateChangedAsync(run.Id, oldStatus, LoopRunStatus.WaitingHuman);
                         QueueChange(new WorkItemChange(run.WorkItemId, run.Id, WorkItemChangeKind.Parked, wa.Reason,
-                            node.Label, node.NodeType.ToString(), wa.Output, offered.Select(o => answers.FirstOrDefault(a => a.Output == o)?.ToString() ?? o).ToList()));
+                            node.Label, node.NodeType.ToString(), wa.Output, (wa.Reason == HumanFeedbackReasons.OpenPrAwaitingApproval ? answers.Select(a => a.ToString()) : offered.Select(o => answers.FirstOrDefault(a => a.Output == o)?.ToString() ?? o)).ToList()));
                         return ParkResult.Stop;
                     }
                     case NodeOutcome.WaitingIld wi:

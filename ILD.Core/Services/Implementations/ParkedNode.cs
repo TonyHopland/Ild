@@ -52,6 +52,19 @@ public static class ParkedNode
             .ToList();
     }
 
+
+    /// <summary>
+    /// What the ask to open the pull request can be answered with: a yes (OnSuccess) opens it, and a no (OnFailure) leaves the PR node
+    /// through on_rejected, offered only when that is wired.
+    /// </summary>
+    public static IReadOnlyList<ParkedAnswer> OpenPrAnswers(Guid nodeId, IEnumerable<LoopNodeEdge> edges, IEnumerable<LoopNode> versionNodes)
+    {
+        var rejected = Answers(nodeId, edges, versionNodes).FirstOrDefault(a => a.Output == LoopOutputs.OnRejected);
+        var answers = new List<ParkedAnswer> { new(nameof(EdgeType.OnSuccess), "opens the pull request") };
+        if (rejected is not null)
+            answers.Add(new(nameof(EdgeType.OnFailure), rejected.LeadsTo));
+        return answers;
+    }
     /// <summary>
     /// Why <paramref name="output"/> cannot answer the node <paramref name="run"/> is parked at: the node has no edge for it in the
     /// run's template version. Null when it is connected (or the run is not at a node this can judge).
