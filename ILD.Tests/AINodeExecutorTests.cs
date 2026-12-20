@@ -326,6 +326,23 @@ public class AINodeExecutorTests
         Assert.Equal("Approve", success.EdgeName);
     }
 
+    [Theory]
+    [InlineData("The timer only finished.")]
+    [InlineData("Only the wait timer finished. My review stands: seven blocking findings. CHANGES_REQUESTED")]
+    public async Task A_wake_up_turn_after_a_verdict_keeps_the_verdict_edge_and_the_full_findings(string wakeUp)
+    {
+        const string Findings = "Review of the branch:\n1. First finding\n2. Second finding\n3. Third finding\n\nCHANGES_REQUESTED";
+
+        var outcome = await LastOutcomeAsync(
+            @"{""matchRules"":[{""pattern"":""APPROVED"",""edgeName"":""Approved""},{""pattern"":""CHANGES_REQUESTED"",""edgeName"":""ChangesRequested""}]}",
+            NodeExecutionResult.Ok(Findings + "\n\n" + wakeUp));
+
+        var success = Assert.IsType<NodeOutcome.Success>(outcome);
+        Assert.Equal(EdgeType.Custom, success.Edge);
+        Assert.Equal("ChangesRequested", success.EdgeName);
+        Assert.Contains("2. Second finding", success.Output);
+    }
+
     [Fact]
     public async Task A_rule_matching_repeatedly_is_judged_by_its_last_occurrence()
     {

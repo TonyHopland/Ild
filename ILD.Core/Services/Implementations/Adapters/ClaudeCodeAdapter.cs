@@ -326,10 +326,14 @@ public sealed class ClaudeCodeAdapter : CliAgentAdapterBase
         string? errorMessage = null;
         var sawJsonEvents = false;
         // A launch is one turn, or more when the CLI waits for background work and then gives the agent another turn (one `result`
-        // each). What the launch answered and whether it failed are those of its last turn. A turn ends at its `result`, but a launch that
-        // waited for a background subagent holds that `result` back until the follow-up turn has run, so the follow-up turn is also told
-        // by the `init` that opens it: text that arrives after either starts the next turn's answer.
+        // each). The launch's text is every turn's text in order (minus a failed turn's text once a later turn follows); whether it failed is that
+        // of its last turn. A turn ends at its `result`, but a launch that waited for a background subagent holds that `result` back until the
+        // follow-up turn has run, so the follow-up turn is also told by the `init` that opens it: text that arrives after either starts the next
+        // turn's answer.
         var turnEnded = false;
+        // Where the current turn's text starts in `content`, and where a turn that failed started (cut when a later turn follows).
+        int? turnStart = null;
+        int? failedTurnStart = null;
         var sawInit = false;
 
         while (await reader.ReadLineAsync(ct).ConfigureAwait(false) is { } line)
@@ -397,15 +401,30 @@ public sealed class ClaudeCodeAdapter : CliAgentAdapterBase
                 && root.TryGetProperty("message", out var message)
                 && message.ValueKind == JsonValueKind.Object)
             {
+                // A subagent's own messages carry the id of the tool call that started it; they are not the agent's reply.
+                var fromSubagent = root.TryGetProperty("parent_tool_use_id", out var parent) && parent.ValueKind == JsonValueKind.String;
                 var text = ExtractAssistantText(message);
                 if (!string.IsNullOrEmpty(text))
                 {
-                    if (turnEnded)
+                    if (!fromSubagent)
                     {
-                        content.Clear();
-                        turnEnded = false;
+                        if (turnEnded)
+                        {
+                            // A failed turn's text is a failure note, not a reply: a later turn replaces it.
+                            if (failedTurnStart is { } failedStart)
+                                content.Length = failedStart;
+                            failedTurnStart = null;
+                            turnStart = null;
+                            turnEnded = false;
+                        }
+                        if (turnStart is null)
+                        {
+                            turnStart = content.Length;
+                            if (content.Length > 0 && content[^1] != '\n')
+                                content.Append("\n\n");
+                        }
+                        content.Append(text);
                     }
-                    content.Append(text);
                     if (progressCallback is not null)
                         await progressCallback(text).ConfigureAwait(false);
                 }
@@ -425,6 +444,9 @@ public sealed class ClaudeCodeAdapter : CliAgentAdapterBase
                     && errFlag.ValueKind == JsonValueKind.True;
                 // The last turn decides: a follow-up turn that went well answers for an earlier one that did not.
                 errorMessage = null;
+                if (isError && turnStart is { } erroredStart)
+                    failedTurnStart = erroredStart;
+                turnStart = null;
                 if (isError && TryGetString(root, "result", out var errResult) && !string.IsNullOrWhiteSpace(errResult))
                     errorMessage = errResult;
                 else if (TryGetString(root, "subtype", out var subtype)

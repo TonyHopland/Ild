@@ -10,6 +10,20 @@ namespace ILD.Tests;
 /// </summary>
 public class ClaudeBackgroundWorkStreamTests
 {
+    private const string InitLine = "{\"type\":\"system\",\"subtype\":\"init\",\"session_id\":\"s\"}";
+    private const string ResultLine = "{\"type\":\"result\",\"session_id\":\"s\",\"is_error\":false,\"result\":\"\"}";
+    private const string TasksLine = "{\"type\":\"system\",\"subtype\":\"background_tasks_changed\",\"session_id\":\"s\",\"tasks\":[]}";
+    private const string Findings = "Review of the branch:\n1. First finding\n2. Second finding\n3. Third finding\n\nCHANGES_REQUESTED";
+
+    private static string SayLine(string text, string? parentToolUseId = null)
+    {
+        var parent = parentToolUseId is null ? "" : $"\"parent_tool_use_id\":{System.Text.Json.JsonSerializer.Serialize(parentToolUseId)},";
+        return $"{{\"type\":\"assistant\",{parent}\"session_id\":\"s\",\"message\":{{\"content\":[{{\"type\":\"text\",\"text\":{System.Text.Json.JsonSerializer.Serialize(text)}}}]}}}}";
+    }
+
+    private static string[] WakeUpStream(string wakeUp)
+        => [InitLine, SayLine(Findings), TasksLine, ResultLine, InitLine, SayLine(wakeUp), ResultLine];
+
     private static StreamReader Fixture(string name)
         => new(new MemoryStream(Encoding.UTF8.GetBytes(RepositoryFiles.ReadAllText(Path.Combine("ILD.Tests", "Fixtures", "claude-streams", name + ".jsonl")))));
 
@@ -30,10 +44,10 @@ public class ClaudeBackgroundWorkStreamTests
     {
         var (result, _, progress) = await ReadAsync(fixture);
 
-        Assert.Equal("FINISHED", result.Text);
+        Assert.Equal("STARTED\n\nFINISHED", result.Text);
         Assert.Null(result.ProviderError);
         Assert.NotNull(result.SessionId);
-        // Both turns were shown live; only the last one is the answer.
+        // Both turns were shown live; the answer is both, in order.
         Assert.Contains("STARTED", progress);
         Assert.Contains("FINISHED", progress);
     }
@@ -56,7 +70,7 @@ public class ClaudeBackgroundWorkStreamTests
     {
         var (result, tasks, _) = await ReadAsync("background-subagent");
 
-        Assert.Equal("FINISHED", result.Text);
+        Assert.Equal("STARTED\n\nFINISHED", result.Text);
         Assert.Equal(2, tasks.Count);
         var agent = Assert.Single(tasks[0]);
         Assert.Equal("local_agent", agent.Kind);
@@ -79,7 +93,7 @@ public class ClaudeBackgroundWorkStreamTests
     {
         var (result, tasks, _) = await ReadAsync("registered-command-and-unregistered-leftover");
 
-        Assert.Equal("FINISHED", result.Text);
+        Assert.Equal("STARTED\n\nFINISHED", result.Text);
         Assert.Equal(2, tasks.Count);
         Assert.Single(tasks[0]);
         Assert.Empty(tasks[1]);
@@ -111,7 +125,7 @@ public class ClaudeBackgroundWorkStreamTests
         Assert.Null(recovered.ProviderError);
         Assert.Equal("good", recovered.Text);
         Assert.Equal("bad", failedLate.ProviderError);
-        Assert.Equal("bad", failedLate.Text);
+        Assert.Equal("good\n\nbad", failedLate.Text);
     }
 
     [Fact]
@@ -149,5 +163,40 @@ public class ClaudeBackgroundWorkStreamTests
         var usage = AdapterUsageParser.ParseClaude(result.RawStdout, sessionCostBefore: 0.001m)!;
 
         Assert.Equal(0.0033050700000000002m - 0.001m, usage.CostUsd);
+    }
+
+    [Fact]
+    public async Task A_short_wake_up_turn_is_appended_to_the_full_reply_before_it()
+    {
+        var result = await ClaudeCodeAdapter.ReadStreamJsonAsync(
+            AdapterStreamReaders.Of(WakeUpStream("The timer only finished.")), null, null, TestContext.Current.CancellationToken);
+
+        Assert.Equal(Findings + "\n\nThe timer only finished.", result.Text);
+    }
+
+    [Fact]
+    public async Task A_wake_up_turn_that_repeats_the_verdict_without_the_findings_leaves_the_findings_in_the_text()
+    {
+        var result = await ClaudeCodeAdapter.ReadStreamJsonAsync(
+            AdapterStreamReaders.Of(WakeUpStream("Only the wait timer finished. My review stands: seven blocking findings. CHANGES_REQUESTED")),
+            null, null, TestContext.Current.CancellationToken);
+
+        Assert.StartsWith(Findings, result.Text);
+        Assert.Contains("2. Second finding", result.Text);
+        Assert.EndsWith("seven blocking findings. CHANGES_REQUESTED", result.Text);
+    }
+
+    [Fact]
+    public async Task A_subagents_own_text_is_shown_live_but_is_not_the_nodes_reply()
+    {
+        var subagent = SayLine("APPROVED", parentToolUseId: "toolu_1");
+        var progress = new List<string>();
+        var result = await ClaudeCodeAdapter.ReadStreamJsonAsync(
+            AdapterStreamReaders.Of(InitLine, SayLine(Findings), subagent, TasksLine, ResultLine, InitLine, SayLine("The timer only finished."), ResultLine),
+            line => { progress.Add(line); return Task.CompletedTask; }, null, TestContext.Current.CancellationToken);
+
+        Assert.DoesNotContain("APPROVED", result.Text);
+        Assert.Equal(Findings + "\n\nThe timer only finished.", result.Text);
+        Assert.Contains("APPROVED", progress);
     }
 }

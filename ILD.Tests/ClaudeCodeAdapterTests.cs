@@ -434,7 +434,7 @@ public class ClaudeCodeAdapterTests
             var result = await new ClaudeCodeAdapter().ExecuteAsync(ctx);
 
             Assert.True(result.Success, result.Error);
-            Assert.Equal("FINISHED", result.Output);
+            Assert.Equal("STARTED\n\nFINISHED", result.Output);
             Assert.Equal("ea9a0b23-4d43-4f85-be44-45fb3a6ceeda", result.SessionId);
             Assert.Equal(122, result.Usage!.OutputTokens);
             Assert.Equal(0.0033050700000000002m, result.Usage.CostUsd);
