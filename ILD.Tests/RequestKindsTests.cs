@@ -449,6 +449,31 @@ public sealed class RequestKindsTests : IDisposable
     }
 
     [Fact]
+    public async Task An_unwired_output_is_refused_naming_the_node_and_the_connected_outputs_with_where_they_lead()
+    {
+        var (service, runId, _) = ParkedRun(wireFailure: false);
+
+        var unwired = await service.AskAsync(Item, runId, "OnFailure", "stop", "why", new AgentRequester(runId, null, null), Ct);
+
+        Assert.Equal("Node 'Review' has no 'OnFailure' connection. Connected outputs: OnSuccess → Cleanup.", unwired.Refusal);
+    }
+
+    [Fact]
+    public async Task Approving_a_suggestion_whose_output_has_since_become_unwired_goes_stale_and_sends_nothing()
+    {
+        var (service, runId, _) = ParkedRun();
+        var request = (await service.AskAsync(Item, runId, "OnFailure", "stop", "why", new AgentRequester(runId, null, null), Ct)).Request!;
+        _db.Context.LoopNodeEdges.RemoveRange(_db.Context.LoopNodeEdges.Where(e => e.EdgeType == ILD.Data.Enums.EdgeType.OnFailure));
+        _db.Context.SaveChanges();
+
+        var decision = await _service.ApproveAsync(request.Id, TestActors.Human, Ct);
+
+        Assert.Equal(RequestDecisionOutcome.Stale, decision.Outcome);
+        Assert.Contains("has no 'OnFailure' connection", (await StoredAsync(request.Id)).FailureMessage);
+        _manager.Verify(m => m.SubmitHumanFeedbackAnswerAsync(It.IsAny<string>(), It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<WorkItemActor?>(), It.IsAny<bool>()), Times.Never);
+    }
+
+    [Fact]
     public async Task Rejecting_a_human_input_request_sends_nothing_and_asking_again_supersedes_it()
     {
         var (service, runId, _) = ParkedRun();

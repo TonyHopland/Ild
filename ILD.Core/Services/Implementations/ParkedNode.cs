@@ -1,3 +1,4 @@
+using ILD.Data.Stores.Interfaces;
 using ILD.Data.Entities;
 using ILD.Data.Enums;
 
@@ -33,4 +34,45 @@ public static class ParkedNode
             .Where(name => name.Length > 0)
             .Distinct()
             .ToList();
+
+    /// <summary>
+    /// The outputs an answer can take at the node, each with the label of the node its edge leads to, so a
+    /// named output such as send_back can be told from a reject.
+    /// </summary>
+    public static IReadOnlyList<ParkedAnswer> Answers(Guid nodeId, IEnumerable<LoopNodeEdge> edges, IEnumerable<LoopNode> versionNodes)
+    {
+        var labels = versionNodes.ToDictionary(n => n.Id, n => n.Label);
+        return edges
+            .Where(e => e.SourceNodeId == nodeId)
+            .Select(e => new ParkedAnswer(
+                e.EdgeType == EdgeType.Custom ? e.Name ?? string.Empty : e.EdgeType.ToString(),
+                labels.GetValueOrDefault(e.TargetNodeId, string.Empty)))
+            .Where(a => a.Output.Length > 0)
+            .DistinctBy(a => a.Output)
+            .ToList();
+    }
+
+    /// <summary>
+    /// Why <paramref name="output"/> cannot answer the node <paramref name="run"/> is parked at: the node has no edge for it in the
+    /// run's template version. Null when it is connected (or the run is not at a node this can judge).
+    /// </summary>
+    public static async Task<string?> NotConnectedReasonAsync(ILoopRunStore store, LoopRun run, string output)
+    {
+        if (run.CurrentNodeId is not { } nodeId) return null;
+        var nodes = await store.GetNodesForVersionAsync(run.LoopTemplateVersionId);
+        if (nodes.FirstOrDefault(n => n.Id == nodeId) is not { } node) return null;
+        var answers = Answers(nodeId, await store.GetEdgesForNodeIdsAsync([nodeId]), nodes);
+        return answers.Any(a => a.Output == output) ? null : NotConnected(node.Label, output, answers);
+    }
+
+    /// <summary>The refusal for an output the node has no edge for: names the node and lists the connected outputs.</summary>
+    public static string NotConnected(string nodeLabel, string output, IReadOnlyList<ParkedAnswer> answers)
+        => $"Node '{nodeLabel}' has no '{output}' connection. Connected outputs: "
+            + (answers.Count == 0 ? "none" : string.Join(", ", answers)) + ".";
+}
+
+/// <summary>An output of a waiting node and the label of the node it leads to.</summary>
+public sealed record ParkedAnswer(string Output, string LeadsTo)
+{
+    public override string ToString() => LeadsTo.Length == 0 ? Output : $"{Output} → {LeadsTo}";
 }

@@ -1737,6 +1737,9 @@ public class WorkItemManager : IWorkItemManager
     /// <summary>What each answer button hands the engine: the node's signal, the feedback logged and the edge named.</summary>
     private readonly record struct HumanAnswer(NodeSignal Signal, string Feedback, string? EdgeName)
     {
+        /// <summary>The output of the node this answer takes: its role name, or the edge it names.</summary>
+        public string Output => EdgeName ?? (Signal.Type == ExternalActionResultType.Success ? nameof(EdgeType.OnSuccess) : nameof(EdgeType.OnFailure));
+
         public static HumanAnswer Approval(string input) => new(NodeSignal.Success(input), input, null);
 
         public static HumanAnswer Rejection(string? input) => new(
@@ -1782,6 +1785,10 @@ public class WorkItemManager : IWorkItemManager
             ?? throw new HumanFeedbackRefusedException("The run has no question waiting for an answer.");
         if (expectedRunNodeId is { } expected && waiting.Id != expected)
             throw new HumanFeedbackRefusedException("The question this answer is for is no longer open.");
+        // A chat or a grant is held to the node's wired outputs; a person's own answer in the UI is not checked here.
+        if (answeredBy is { Kind: not RemoteWorkItemActorKind.Human }
+            && await ParkedNode.NotConnectedReasonAsync(_loopRunStore, active, answer.Output) is { } notConnected)
+            throw new HumanFeedbackRefusedException(notConnected);
         if (_engine is null)
             throw new HumanFeedbackRefusedException("No loop engine is running to deliver this answer.");
 

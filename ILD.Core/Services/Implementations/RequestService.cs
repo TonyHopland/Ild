@@ -401,6 +401,12 @@ public sealed class RequestService : IRequestService
                     _ => new(rejected.Error ?? "The question this answer was for is no longer open, so nothing was sent."),
                 };
             }
+            // The run's template version may differ from when the answer was proposed, or the suggestion predates the check: an output
+            // with no edge would fail the node and park the run, so it is never delivered.
+            if (request.WorkItemId is not null
+                && await _runs.GetByIdAsync(payload.RunId) is { } answered
+                && await ParkedNode.NotConnectedReasonAsync(_runs, answered, payload.Output) is { } notConnected)
+                return new(notConnected + " Nothing was sent.");
             return request.WorkItemId is not null
                 && await _workItems.SubmitHumanFeedbackAnswerAsync(request.WorkItemId, payload.RunId, payload.RunNodeId, payload.Output, payload.Text,
                     decider with { Detail = $"answer request {request.Id} by {request.RequesterKind} {request.RequesterId}" })

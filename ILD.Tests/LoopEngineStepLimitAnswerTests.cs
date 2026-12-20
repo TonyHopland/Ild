@@ -189,7 +189,7 @@ public class LoopEngineStepLimitAnswerTests
         Assert.Equal("Review the plan", stop.NodeLabel);
         Assert.Equal("Human", stop.NodeType);
         Assert.Equal("Is the plan right?", stop.Prompt);
-        Assert.Contains("Rework", stop.Outputs!);
+        Assert.Contains("Rework → a", stop.Outputs!);
 
         // The chat answers the stop; the limit of one step then halts the run, which is told as a park too.
         var waiting = h.ReloadRunNodes().Single(rn => rn.Status == LoopRunNodeStatus.WaitingHuman);
