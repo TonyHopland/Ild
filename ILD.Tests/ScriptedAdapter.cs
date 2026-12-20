@@ -14,7 +14,7 @@ internal sealed class CountingGateway : IModelGatewayRegistry
     public int Opened { get; private set; }
     public int Ended { get; private set; }
 
-    public ModelGatewayLease Open(Guid providerId, Guid ownerId, string apiUrl, IReadOnlyList<string> modelHosts)
+    public ModelGatewayLease Open(Guid providerId, Guid ownerId, string apiUrl, IReadOnlyList<string> modelHosts, bool chat = false)
     {
         Opened++;
         return new ModelGatewayLease("token", apiUrl, () => Ended++);

@@ -149,12 +149,12 @@ public sealed class EgressProxyTests : IAsyncLifetime
         return entry;
     }
 
-    private async Task<(TcpClient Client, string StatusLine)> ConnectAsync(string host, Guid? provider = null, string? installer = null)
+    private async Task<(TcpClient Client, string StatusLine)> ConnectAsync(string host, Guid? provider = null, string? installer = null, LaunchScope? launch = null)
     {
         var client = new TcpClient();
         await client.ConnectAsync(IPAddress.Loopback, _proxyPort);
         var stream = client.GetStream();
-        var auth = $"Proxy-Authorization: {Header(new LaunchScope(Provider: provider, Installer: installer))}\r\n";
+        var auth = $"Proxy-Authorization: {Header(launch ?? new LaunchScope(Provider: provider, Installer: installer))}\r\n";
         var request = $"CONNECT {host}:{_upstreamPort} HTTP/1.1\r\nHost: {host}:{_upstreamPort}\r\n{auth}\r\n";
         await stream.WriteAsync(Encoding.ASCII.GetBytes(request));
         var status = await ReadLineAsync(stream);
@@ -255,6 +255,23 @@ public sealed class EgressProxyTests : IAsyncLifetime
             Assert.StartsWith("HTTP/1.1 200", after);
             Assert.Equal("now allowed", await EchoAsync(second, "now allowed"));
         }
+    }
+
+    [Fact]
+    public async Task A_connection_is_logged_under_the_run_or_chat_its_credential_names_and_under_neither_for_other_launches()
+    {
+        var run = Guid.NewGuid();
+        var chat = Guid.NewGuid();
+        foreach (var scope in new[] { new LaunchScope(LaunchKind.Run, run), new LaunchScope(LaunchKind.Preview, run), new LaunchScope(LaunchKind.Chat, chat), new LaunchScope(LaunchKind.SignIn, run), new LaunchScope(LaunchKind.Installer, run, Installer: "agents") })
+        {
+            var (client, _) = await ConnectAsync("example.test", launch: scope);
+            client.Dispose();
+        }
+
+        await WaitUntilAsync(() => _log.Entries.Count == 5);
+        Assert.Equal(
+            [new LogOwner(RunId: run), new LogOwner(RunId: run), new LogOwner(ChatSessionId: chat), default, default],
+            _log.Owners);
     }
 
     [Fact]
@@ -1872,6 +1889,7 @@ public sealed class EgressProxyTests : IAsyncLifetime
         private readonly List<(string Host, int Port, NetworkDecision Decision, Guid? Provider)> _entries = new();
         private readonly List<string?> _reasons = new();
         private readonly List<string?> _installers = new();
+        private readonly List<LogOwner> _owners = new();
 
         public IReadOnlyList<(string Host, int Port, NetworkDecision Decision, Guid? Provider)> Entries
         {
@@ -1883,6 +1901,11 @@ public sealed class EgressProxyTests : IAsyncLifetime
             get { lock (_entries) return _reasons.ToList(); }
         }
 
+        public IReadOnlyList<LogOwner> Owners
+        {
+            get { lock (_entries) return _owners.ToList(); }
+        }
+
         public IReadOnlyList<string?> Installers
         {
             get { lock (_entries) return _installers.ToList(); }
@@ -1891,7 +1914,7 @@ public sealed class EgressProxyTests : IAsyncLifetime
         /// <summary>The queue is full: entries are refused, as a recorder that cannot take another does.</summary>
         public bool Full { get; set; }
 
-        public bool Record(string host, int port, NetworkDecision decision, Guid? aiProviderId, string? reason = null, string? installer = null, string? via = null)
+        public bool Record(string host, int port, NetworkDecision decision, Guid? aiProviderId, string? reason = null, string? installer = null, string? via = null, LogOwner owner = default)
         {
             if (Full) return false;
             lock (_entries)
@@ -1899,6 +1922,7 @@ public sealed class EgressProxyTests : IAsyncLifetime
                 _entries.Add((host, port, decision, aiProviderId));
                 _reasons.Add(reason);
                 _installers.Add(installer);
+                _owners.Add(owner);
             }
             return true;
         }
@@ -1958,7 +1982,7 @@ public sealed class NetworkLogRecorderTests : IDisposable
         await notifier.TwoAppended.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
         await recorder.StopAsync(CancellationToken.None);
 
-        var log = await _db.Network.GetLogAsync(10, TestContext.Current.CancellationToken);
+        var log = (await _db.Network.GetLogPageAsync(new NetworkLogQuery(10), TestContext.Current.CancellationToken)).Entries;
         Assert.Equal(2, log.Count);
         var anthropic = Assert.Single(log, l => l.Host == "api.anthropic.com");
         Assert.Equal(443, anthropic.Port);
@@ -2109,7 +2133,7 @@ public sealed class EgressPolicyInvalidationTests
         public Task AddEntryAsync(NetworkPolicyEntry entry, CancellationToken ct = default) => throw new NotSupportedException();
         public Task AddEntriesAsync(IReadOnlyList<NetworkPolicyEntry> entries, CancellationToken ct = default) => throw new NotSupportedException();
         public Task<bool> DeleteEntryAsync(Guid id, CancellationToken ct = default) => throw new NotSupportedException();
-        public Task<IReadOnlyList<NetworkLogEntry>> GetLogAsync(int take, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task<NetworkLogPage> GetLogPageAsync(NetworkLogQuery query, CancellationToken ct = default) => throw new NotSupportedException();
         public Task<NetworkLogEntry?> GetLogEntryAsync(Guid id, CancellationToken ct = default) => throw new NotSupportedException();
         public Task<IReadOnlyList<NetworkLogDestination>> GetLogDestinationsAsync(Guid? aiProviderId, bool installers, DateTime since, CancellationToken ct = default) => throw new NotSupportedException();
         public Task AppendLogAsync(IReadOnlyList<NetworkLogEntry> entries, CancellationToken ct = default) => throw new NotSupportedException();

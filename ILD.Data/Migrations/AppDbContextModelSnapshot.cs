@@ -1606,6 +1606,9 @@ namespace ILD.Data.Migrations
                     b.Property<Guid?>("AiProviderId")
                         .HasColumnType("uuid");
 
+                    b.Property<Guid?>("ChatSessionId")
+                        .HasColumnType("uuid");
+
                     b.Property<string>("Decision")
                         .IsRequired()
                         .HasMaxLength(32)
@@ -1627,6 +1630,9 @@ namespace ILD.Data.Migrations
                         .HasMaxLength(128)
                         .HasColumnType("character varying(128)");
 
+                    b.Property<Guid?>("RunId")
+                        .HasColumnType("uuid");
+
                     b.Property<DateTime>("Timestamp")
                         .HasColumnType("timestamp with time zone");
 
@@ -1636,7 +1642,11 @@ namespace ILD.Data.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("Timestamp");
+                    b.HasIndex("ChatSessionId");
+
+                    b.HasIndex("RunId");
+
+                    b.HasIndex("Timestamp", "Id");
 
                     b.ToTable("NetworkLogEntries");
                 });

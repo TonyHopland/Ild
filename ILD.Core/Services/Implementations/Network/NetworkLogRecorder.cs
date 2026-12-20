@@ -15,13 +15,24 @@ namespace ILD.Core.Services.Implementations.Network;
 /// every request the agent makes — so entries are queued and persisted from a
 /// single writer, which also announces each one to the UI.
 /// </summary>
+/// <summary>The run or chat a connection was made for; neither for a launch that belongs to no run or chat.</summary>
+public readonly record struct LogOwner(Guid? RunId = null, Guid? ChatSessionId = null)
+{
+    public static LogOwner Of(LaunchScope scope) => scope.Kind switch
+    {
+        LaunchKind.Run or LaunchKind.Preview => new LogOwner(RunId: scope.Owner),
+        LaunchKind.Chat => new LogOwner(ChatSessionId: scope.Owner),
+        _ => default,
+    };
+}
+
 public interface INetworkLogRecorder
 {
     /// <summary>
     /// Queues the entry. False when the queue is full and the entry was not kept: a connection that is allowed must not go
     /// unlogged, so the caller refuses it.
     /// </summary>
-    bool Record(string host, int port, NetworkDecision decision, Guid? aiProviderId, string? reason = null, string? installer = null, string? via = null);
+    bool Record(string host, int port, NetworkDecision decision, Guid? aiProviderId, string? reason = null, string? installer = null, string? via = null, LogOwner owner = default);
 }
 
 public sealed class NetworkLogRecorder : BackgroundService, INetworkLogRecorder
@@ -50,7 +61,7 @@ public sealed class NetworkLogRecorder : BackgroundService, INetworkLogRecorder
         _log = log;
     }
 
-    public bool Record(string host, int port, NetworkDecision decision, Guid? aiProviderId, string? reason = null, string? installer = null, string? via = null)
+    public bool Record(string host, int port, NetworkDecision decision, Guid? aiProviderId, string? reason = null, string? installer = null, string? via = null, LogOwner owner = default)
     {
         if (installer is not null && decision == NetworkDecision.Blocked) _refusals?.Note(installer, host, port);
         var queued = _queue.Writer.TryWrite(new NetworkLogEntry
@@ -64,6 +75,8 @@ public sealed class NetworkLogRecorder : BackgroundService, INetworkLogRecorder
             Reason = reason,
             Installer = installer,
             Via = via,
+            RunId = owner.RunId,
+            ChatSessionId = owner.ChatSessionId,
         });
         if (!queued) Interlocked.Increment(ref _dropped);
         return queued;

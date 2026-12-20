@@ -24,8 +24,8 @@ public interface INetworkPolicyStore
     Task<NetworkPolicyEntry?> UpdateEntryAsync(Guid id, string host, NetworkListKind kind, Guid? aiProviderId, CancellationToken ct = default, bool installers = false);
     Task<bool> DeleteEntryAsync(Guid id, CancellationToken ct = default);
 
-    /// <summary>Newest first.</summary>
-    Task<IReadOnlyList<NetworkLogEntry>> GetLogAsync(int take, CancellationToken ct = default);
+    /// <summary>One page of the log, newest first (timestamp, then id), after the <paramref name="query"/> cursor and matching every filter it sets.</summary>
+    Task<NetworkLogPage> GetLogPageAsync(NetworkLogQuery query, CancellationToken ct = default);
     Task<NetworkLogEntry?> GetLogEntryAsync(Guid id, CancellationToken ct = default);
 
     /// <summary>
@@ -41,3 +41,8 @@ public interface INetworkPolicyStore
 }
 
 public sealed record NetworkLogDestination(string Host, Guid? AiProviderId, int Count, DateTime LastSeen);
+
+/// <param name="Before">With <paramref name="BeforeId"/>, the oldest row already shown: only rows strictly older in (timestamp, id) order are returned.</param>
+public sealed record NetworkLogQuery(int Take, DateTime? Before = null, Guid? BeforeId = null, Guid? RunId = null, Guid? ChatSessionId = null, string? WorkItemId = null);
+
+public sealed record NetworkLogPage(IReadOnlyList<NetworkLogEntry> Entries, bool HasMore);

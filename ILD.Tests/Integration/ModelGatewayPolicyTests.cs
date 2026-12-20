@@ -79,13 +79,13 @@ public class ModelGatewayPolicyTests : IAsyncLifetime
         _factory.Services.GetRequiredService<IEgressPolicy>().Invalidate();
     }
 
-    private async Task<(Guid Provider, string Token)> OpenAsync()
+    private async Task<(Guid Provider, string Token)> OpenAsync(Guid? owner = null, bool chat = false)
     {
         var provider = new AiProvider { Id = Guid.NewGuid(), Name = "gw-policy-" + Guid.NewGuid().ToString("N")[..6], Type = "opencode", BaseUrl = _source.BaseUrl, Model = "m" };
         await using var scope = _factory.Services.CreateAsyncScope();
         await scope.ServiceProvider.GetRequiredService<IProviderStore>().CreateAiProviderAsync(provider);
         var lease = _factory.Services.GetRequiredService<IModelGatewayRegistry>()
-            .Open(provider.Id, Guid.NewGuid(), "http://localhost", GatewayRoutes.ModelHosts(provider));
+            .Open(provider.Id, owner ?? Guid.NewGuid(), "http://localhost", GatewayRoutes.ModelHosts(provider), chat);
         return (provider.Id, lease.GitHubPlaceholder);
     }
 
@@ -111,7 +111,7 @@ public class ModelGatewayPolicyTests : IAsyncLifetime
             Assert.Fail("the call was not logged");
         }
         await using var scope = _factory.Services.CreateAsyncScope();
-        var rows = await scope.ServiceProvider.GetRequiredService<INetworkPolicyStore>().GetLogAsync(100, TestContext.Current.CancellationToken);
+        var rows = (await scope.ServiceProvider.GetRequiredService<INetworkPolicyStore>().GetLogPageAsync(new NetworkLogQuery(100), TestContext.Current.CancellationToken)).Entries;
         return rows.Single(r => r.AiProviderId == provider);
     }
 
@@ -133,6 +133,22 @@ public class ModelGatewayPolicyTests : IAsyncLifetime
         Assert.Equal(ProtectedDestination.Private, snapshot.CheckAddresses([IPAddress.Parse("192.168.1.20")], isForward: false)!.ProtectedId);
         Assert.Equal(DestinationRefusal.LoopbackReason, snapshot.CheckAddresses([IPAddress.Loopback], isForward: false)!.Reason);
     }
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task The_call_is_logged_under_the_run_or_the_chat_that_owns_the_token(bool chat)
+    {
+        await SetModeAsync("monitor");
+        var owner = Guid.NewGuid();
+        var (provider, token) = await OpenAsync(owner, chat);
+
+        await CallAsync(token);
+
+        var row = await LogRowAsync(provider);
+        Assert.Equal(chat ? null : owner, row.RunId);
+        Assert.Equal(chat ? owner : null, row.ChatSessionId);
+    }
+
 
     [Fact]
     public async Task Monitor_allows_the_call_and_logs_it_as_gateway_traffic()

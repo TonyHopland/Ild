@@ -203,9 +203,22 @@ public class NetworkController : ControllerBase
         return result.Outcome == NetworkEditOutcome.Created ? CreatedAtAction(nameof(GetForwards), view) : Ok(view);
     }
 
+    /// <summary>
+    /// Newest first. <paramref name="before"/> and <paramref name="beforeId"/> are the oldest row already shown, the cursor for the next page; the filters
+    /// narrow the log to one run, one chat, or every run of one work item, and rows recorded without an owner match none of them.
+    /// </summary>
     [HttpGet("log")]
-    public async Task<IActionResult> GetLog([FromQuery] int take = DefaultLogTake, CancellationToken ct = default)
-        => Ok((await _store.GetLogAsync(Math.Clamp(take, 1, MaxLogTake), ct)).Select(View));
+    public async Task<IActionResult> GetLog(
+        [FromQuery] int take = DefaultLogTake, [FromQuery] DateTime? before = null, [FromQuery] Guid? beforeId = null,
+        [FromQuery] Guid? runId = null, [FromQuery] Guid? chatId = null, [FromQuery] string? workItemId = null, CancellationToken ct = default)
+    {
+        var page = await _store.GetLogPageAsync(new NetworkLogQuery(
+            Math.Clamp(take, 1, MaxLogTake), before is { } b ? AsUtc(b) : null, beforeId, runId, chatId, string.IsNullOrWhiteSpace(workItemId) ? null : workItemId.Trim()), ct);
+        return Ok(new { entries = page.Entries.Select(View), hasMore = page.HasMore });
+    }
+
+    private static DateTime AsUtc(DateTime value)
+        => value.Kind == DateTimeKind.Local ? value.ToUniversalTime() : DateTime.SpecifyKind(value, DateTimeKind.Utc);
 
     /// <summary>The distinct hosts the log shows for a scope in the last <paramref name="days"/> days, with whether the whitelist already admits each.</summary>
     [HttpGet("log/destinations")]
@@ -292,5 +305,5 @@ public class NetworkController : ControllerBase
         => new { id = p.Id, name = p.Name, hosts = p.Hosts, addresses = p.Addresses.Select(a => a.ToString()), ranges = p.Ranges.Select(r => r.ToString()), enabled = p.Enabled };
 
     private static object View(NetworkLogEntry l)
-        => new { id = l.Id, host = l.Host, port = l.Port, timestamp = l.Timestamp, decision = l.Decision, aiProviderId = l.AiProviderId, installer = l.Installer, reason = l.Reason, via = l.Via };
+        => new { id = l.Id, host = l.Host, port = l.Port, timestamp = l.Timestamp, decision = l.Decision, aiProviderId = l.AiProviderId, installer = l.Installer, reason = l.Reason, via = l.Via, runId = l.RunId, chatSessionId = l.ChatSessionId };
 }

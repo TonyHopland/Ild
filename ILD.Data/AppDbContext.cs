@@ -528,7 +528,9 @@ public class AppDbContext : DbContext
 
         modelBuilder.Entity<NetworkLogEntry>(e =>
         {
-            e.HasIndex(l => l.Timestamp);
+            e.HasIndex(l => new { l.Timestamp, l.Id });
+            e.HasIndex(l => l.RunId);
+            e.HasIndex(l => l.ChatSessionId);
         });
 
         modelBuilder.Entity<NetworkForwardEntry>(e =>

@@ -73,10 +73,11 @@ public sealed class EgressRelay
         Func<NetworkStream, NetworkStream, CancellationToken, Action, Task>? copyRequest = null,
         Func<NetworkStream, NetworkStream, CancellationToken, Action, Task>? copyResponse = null,
         string? installer = null,
+        LogOwner owner = default,
         TunnelHandle? handle = null)
     {
         var id = Interlocked.Increment(ref _nextTunnelId);
-        using var tunnel = new Tunnel(host, port, aiProviderId, installer, _idleTimeout, _time, stoppingToken);
+        using var tunnel = new Tunnel(host, port, aiProviderId, installer, owner, _idleTimeout, _time, stoppingToken);
         _tunnels[id] = tunnel;
         handle?.Bind(name => { tunnel.Named = name; _ = ResetIfBlockedAsync(tunnel); }, tunnel.Reset);
         try
@@ -137,7 +138,7 @@ public sealed class EgressRelay
         {
             if (snapshot.Decide(host, tunnel.AiProviderId, tunnel.Installer) != NetworkDecision.Blocked)
                 continue;
-            _log.Record(host, tunnel.Port, NetworkDecision.Blocked, tunnel.AiProviderId, installer: tunnel.Installer);
+            _log.Record(host, tunnel.Port, NetworkDecision.Blocked, tunnel.AiProviderId, installer: tunnel.Installer, owner: tunnel.Owner);
             tunnel.Reset();
             return;
         }
@@ -185,7 +186,7 @@ public sealed class EgressRelay
         private readonly CancellationTokenSource _cts;
         private readonly TimeSpan _idle;
 
-        public Tunnel(string host, int port, Guid? aiProviderId, string? installer, TimeSpan idleTimeout, TimeProvider time, CancellationToken stopping)
+        public Tunnel(string host, int port, Guid? aiProviderId, string? installer, LogOwner owner, TimeSpan idleTimeout, TimeProvider time, CancellationToken stopping)
         {
             _idle = idleTimeout;
             _idleTimer = new CancellationTokenSource(idleTimeout, time);
@@ -193,6 +194,7 @@ public sealed class EgressRelay
             Port = port;
             AiProviderId = aiProviderId;
             Installer = installer;
+            Owner = owner;
             _cts = CancellationTokenSource.CreateLinkedTokenSource(stopping, _idleTimer.Token);
         }
 
@@ -207,6 +209,7 @@ public sealed class EgressRelay
         public int Port { get; }
         public Guid? AiProviderId { get; }
         public string? Installer { get; }
+        public LogOwner Owner { get; }
         public CancellationToken Token => _cts.Token;
 
         /// <summary>Bytes moved: the idle timer starts over.</summary>

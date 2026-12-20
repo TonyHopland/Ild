@@ -52,11 +52,25 @@ public sealed class NetworkPolicyStore : INetworkPolicyStore
     public async Task<bool> DeleteEntryAsync(Guid id, CancellationToken ct = default)
         => await _db.NetworkPolicyEntries.Where(e => e.Id == id).ExecuteDeleteAsync(ct) > 0;
 
-    public async Task<IReadOnlyList<NetworkLogEntry>> GetLogAsync(int take, CancellationToken ct = default)
-        => await _db.NetworkLogEntries.AsNoTracking()
-            .OrderByDescending(l => l.Timestamp)
-            .Take(take)
+
+    public async Task<NetworkLogPage> GetLogPageAsync(NetworkLogQuery query, CancellationToken ct = default)
+    {
+        var rows = _db.NetworkLogEntries.AsNoTracking().AsQueryable();
+        if (query.RunId is { } runId) rows = rows.Where(l => l.RunId == runId);
+        if (query.ChatSessionId is { } chatId) rows = rows.Where(l => l.ChatSessionId == chatId);
+        if (query.WorkItemId is { } workItemId)
+            rows = rows.Where(l => l.RunId != null && _db.LoopRuns.Any(r => r.Id == l.RunId && r.WorkItemId == workItemId));
+        if (query.Before is { } before)
+        {
+            var beforeId = query.BeforeId ?? Guid.Empty;
+            rows = rows.Where(l => l.Timestamp < before || (l.Timestamp == before && l.Id.CompareTo(beforeId) < 0));
+        }
+        var page = await rows
+            .OrderByDescending(l => l.Timestamp).ThenByDescending(l => l.Id)
+            .Take(query.Take + 1)
             .ToListAsync(ct);
+        return new NetworkLogPage(page.Take(query.Take).ToList(), page.Count > query.Take);
+    }
 
     public Task<NetworkLogEntry?> GetLogEntryAsync(Guid id, CancellationToken ct = default)
         => _db.NetworkLogEntries.AsNoTracking().FirstOrDefaultAsync(l => l.Id == id, ct);
