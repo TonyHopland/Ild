@@ -259,6 +259,13 @@ public sealed class AgentOpenPrDecisionTests : IDisposable
     }
 
     private void ParkedItem(Guid runId, string actions)
+    {
+        _manager.Setup(m => m.GetDependenciesAsync(Item)).ReturnsAsync([]);
+        _manager.Setup(m => m.GetDependentsAsync(Item)).ReturnsAsync([]);
+        SetItem(runId, actions);
+    }
+
+    private void SetItem(Guid runId, string actions)
         => _manager.Setup(m => m.GetWorkItemAsync(Item)).ReturnsAsync(new WorkItemView
         {
             Id = Item, Title = "t", Status = RemoteWorkItemStatus.HumanFeedback, CurrentLoopRunId = runId, HumanFeedbackActions = actions,
