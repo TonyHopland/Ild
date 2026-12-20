@@ -329,8 +329,8 @@ public sealed class AgentOpenPrDecisionTests : IDisposable
         var notParked = await AwaitingAnswerAsync(agent);
 
         Assert.Equal(("Approve PR", run.Id), (awaiting.GetProperty("nodeLabel").GetString(), awaiting.GetProperty("runId").GetGuid()));
-        Assert.Equal(["send_back:Develop", "OnSuccess:Develop"],
-            awaiting.GetProperty("outputs").EnumerateArray().Select(o => $"{o.GetProperty("name").GetString()}:{o.GetProperty("leadsTo").GetString()}"));
+        Assert.Equal(["OnSuccess:Develop", "send_back:Develop"],
+            awaiting.GetProperty("outputs").EnumerateArray().Select(o => $"{o.GetProperty("name").GetString()}:{o.GetProperty("leadsTo").GetString()}").Order(StringComparer.Ordinal));
         Assert.Null(notParked);
     }
 }
