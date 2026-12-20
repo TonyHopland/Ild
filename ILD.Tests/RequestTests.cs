@@ -530,6 +530,23 @@ public sealed class RequestTests : IDisposable
         Assert.Equal(RequestStates.Pending, (await StoredAsync(parked.Asked.Id)).State);
     }
 
+    [Fact]
+    public async Task Approving_a_send_back_after_on_rejected_became_unwired_goes_stale_and_leaves_the_open_pr_request_pending()
+    {
+        var parked = await ParkedOnTheAskAsync();
+        var sendBack = await SendBackRequestAsync(parked);
+        _db.Context.LoopNodeEdges.RemoveRange(_db.Context.LoopNodeEdges.Where(e => e.Name == LoopOutputs.OnRejected));
+        await _db.Context.SaveChangesAsync(Ct);
+
+        var decision = await _service.ApproveAsync(sendBack.Id, TestActors.Human, Ct);
+
+        Assert.Equal(RequestDecisionOutcome.Stale, decision.Outcome);
+        Assert.Contains("has no 'OnFailure' connection", (await StoredAsync(sendBack.Id)).FailureMessage);
+        Assert.Equal(RequestStates.Pending, (await StoredAsync(parked.Asked.Id)).State);
+        _manager.Verify(m => m.SubmitHumanFeedbackAnswerAsync(
+            It.IsAny<string>(), It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<WorkItemActor?>(), It.IsAny<bool>()), Times.Never);
+    }
+
     private async Task<Guid?> PendingAsync(ParkedAsk parked) => (await _service.PendingOpenPrAsync(Item, parked.Run, Ct))?.Id;
 
     [Fact]

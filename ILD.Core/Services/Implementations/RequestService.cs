@@ -385,10 +385,10 @@ public sealed class RequestService : IRequestService
             // On the run's ask to open its pull request an answer is only ever the person's no to that request, which sends the run
             // back; it is never delivered beside the request, which may be in the middle of opening the pull request.
             if (request.WorkItemId is not null
-                && await _runs.GetByIdAsync(payload.RunId) is { HumanFeedbackReason: HumanFeedbackReasons.OpenPrAwaitingApproval })
+                && await _runs.GetByIdAsync(payload.RunId) is { HumanFeedbackReason: HumanFeedbackReasons.OpenPrAwaitingApproval } parkedRun)
             {
                 if (payload.Output == nameof(EdgeType.OnFailure)
-                    && await _runs.GetByIdAsync(payload.RunId) is { } parkedRun
+                if (payload.Output == nameof(EdgeType.OnFailure)
                     && await ParkedNode.NotConnectedReasonAsync(_runs, parkedRun, payload.Output) is { } notWired)
                     return new(notWired + " Nothing was sent.");
                 if (payload.Output != nameof(EdgeType.OnFailure))
