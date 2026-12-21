@@ -1,4 +1,5 @@
 import { useState, useEffect } from "react";
+import { useSearchParams } from "react-router";
 import {
   ApiError,
   PackageFeed,
@@ -33,8 +34,11 @@ export default function Repositories() {
     WorkItemStatus.Backlog,
   );
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
+  // The setup checklist links here with ?new=provider to open the new-provider dialog at once.
+  // ?new=repository opens the add-repository form once the providers are in, when there is one provider to add under.
+  const [searchParams, setSearchParams] = useSearchParams();
   const [providerDialog, setProviderDialog] = useState<{ provider: RemoteProvider | null } | null>(
-    null,
+    searchParams.get("new") === "provider" ? { provider: null } : null,
   );
   const [isInspecting, setIsInspecting] = useState(false);
   const [packageFeeds, setPackageFeeds] = useState<PackageFeed[]>([]);
@@ -79,6 +83,14 @@ export default function Repositories() {
       setIsLoading(false);
     }
   };
+
+  useEffect(() => {
+    if (isLoading || searchParams.get("new") !== "repository") return;
+    if (providers.length === 1) openCreate(providers[0].id);
+    setSearchParams({}, { replace: true });
+    // Only the load finishing matters: later changes to the providers must not reopen the form.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isLoading]);
 
   const openEdit = (repo: Repository) => {
     setShowModal(true);
@@ -389,7 +401,10 @@ export default function Repositories() {
       {providerDialog && (
         <ProviderDialog
           provider={providerDialog.provider}
-          onClose={() => setProviderDialog(null)}
+          onClose={() => {
+            setProviderDialog(null);
+            if (searchParams.has("new")) setSearchParams({}, { replace: true });
+          }}
           onSaved={loadData}
         />
       )}

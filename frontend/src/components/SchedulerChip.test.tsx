@@ -35,6 +35,62 @@ function mockHub() {
 }
 
 describe("SchedulerChip", () => {
+  test("says it needs setup while nothing can run, gives the reason in the tooltip and still pauses", async () => {
+    mockHub();
+    vi.spyOn(authServices.settingsService, "get").mockResolvedValue({
+      key: authServices.SchedulerSettingKeys.IsPaused,
+      value: "false",
+    });
+    vi.spyOn(authServices.setupService, "get").mockResolvedValue({
+      hasCodeHost: false,
+      hasRepository: false,
+      hasAiProvider: false,
+      hasLoopTemplate: true,
+      hasWorkItem: false,
+      canRun: false,
+      showChecklist: true,
+    });
+    const put = vi.spyOn(authServices.settingsService, "put").mockResolvedValue({
+      key: authServices.SchedulerSettingKeys.IsPaused,
+      value: "true",
+    });
+    render(<SchedulerChip />, { wrapper: WorkItemHubProvider });
+
+    const chip = await screen.findByRole("switch");
+    await waitFor(() => expect(chip.textContent).toBe("Scheduler:Needs setup"));
+    expect(chip.getAttribute("title")).toContain(
+      "a repository, an AI provider and a loop are needed",
+    );
+    expect(chip.textContent).not.toContain("Running");
+
+    fireEvent.click(chip);
+    await waitFor(() =>
+      expect(put).toHaveBeenCalledWith(authServices.SchedulerSettingKeys.IsPaused, "true"),
+    );
+  });
+
+  test("reads Running once a repository, a provider and a loop exist", async () => {
+    mockHub();
+    vi.spyOn(authServices.settingsService, "get").mockResolvedValue({
+      key: authServices.SchedulerSettingKeys.IsPaused,
+      value: "false",
+    });
+    vi.spyOn(authServices.setupService, "get").mockResolvedValue({
+      hasCodeHost: true,
+      hasRepository: true,
+      hasAiProvider: true,
+      hasLoopTemplate: true,
+      hasWorkItem: false,
+      canRun: true,
+      showChecklist: false,
+    });
+    render(<SchedulerChip />, { wrapper: WorkItemHubProvider });
+
+    const chip = await screen.findByRole("switch");
+    await waitFor(() => expect(authServices.setupService.get).toHaveBeenCalled());
+    expect(chip.textContent).toContain("Running");
+  });
+
   test("says nothing until the server has said whether the scheduler runs", () => {
     mockHub();
     vi.spyOn(authServices.settingsService, "get").mockReturnValue(new Promise(() => {}));

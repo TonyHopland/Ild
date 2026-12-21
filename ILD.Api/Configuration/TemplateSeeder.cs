@@ -45,6 +45,26 @@ public static class TemplateSeeder
     }
 
     /// <summary>
+    /// Creates every bundled example loop that no live (not archived) template of the same name already covers, and
+    /// returns the names it created.
+    /// </summary>
+    public static async Task<IReadOnlyList<string>> ImportMissingAsync(ILoopTemplateStore templateStore, ILoopTemplateManager mgr)
+    {
+        var live = (await templateStore.GetAllAsync(take: int.MaxValue)).Select(t => t.Name).ToHashSet(StringComparer.Ordinal);
+        var created = new List<string>();
+        foreach (var template in LoadSeedTemplates().Where(t => !live.Contains(t.Name)))
+        {
+            await mgr.CreateLoopTemplateAsync(
+                template.Name,
+                template.Description,
+                new LoopTemplateGraph(Guid.Empty, template.Nodes, template.Edges),
+                template.RecoveryPolicy);
+            created.Add(template.Name);
+        }
+        return created;
+    }
+
+    /// <summary>
     /// The Develop loop with its "HIL?" and "Approve PR" steps as the releases up to v0.30.0 shipped it, each as
     /// <see cref="Fingerprint"/> of the graph example-loops/Develop.json had at the commit named.
     /// </summary>

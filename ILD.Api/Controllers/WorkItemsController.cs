@@ -206,23 +206,8 @@ public class WorkItemsController : ControllerBase
 
     private async Task<IActionResult> ListFromServerAsync(string operation, Func<Task<object>> list)
     {
-        try
-        {
-            return Ok(await list());
-        }
-        catch (InvalidOperationException ex)
-        {
-            // No remote provider configured.
-            _logger.LogWarning(ex, "{Operation} rejected: {Message}", operation, ex.Message);
-            return StatusCode(503, new { error = ex.Message });
-        }
-        catch (HttpRequestException ex)
-        {
-            // Remote unreachable. Hard cut: do not silently fall back to
-            // the local cache; the UI must reflect the outage.
-            _logger.LogWarning(ex, "WorkItemServer unreachable for {Operation}", operation);
-            return StatusCode(503, new { error = "WorkItemServer unreachable", detail = ex.Message });
-        }
+        var (value, outage) = await WorkItemServerOutage.TryAsync(_logger, operation, list);
+        return outage ?? Ok(value);
     }
 
     [HttpGet("{id}")]
