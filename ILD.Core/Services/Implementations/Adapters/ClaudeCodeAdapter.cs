@@ -187,6 +187,7 @@ public sealed class ClaudeCodeAdapter : CliAgentAdapterBase
             RedirectStandardOutput = true,
             RedirectStandardError = true,
             RedirectStandardInput = true,
+            StandardInputEncoding = new UTF8Encoding(false),
             UseShellExecute = false,
             CreateNoWindow = true,
             WorkingDirectory = worktreePath,
@@ -334,6 +335,8 @@ public sealed class ClaudeCodeAdapter : CliAgentAdapterBase
         // Where the current turn's text starts in `content`, and where a turn that failed started (cut when a later turn follows).
         int? turnStart = null;
         int? failedTurnStart = null;
+        var turnBoundary = 0;
+        var answered = false;
         var sawInit = false;
 
         while (await reader.ReadLineAsync(ct).ConfigureAwait(false) is { } line)
@@ -419,9 +422,15 @@ public sealed class ClaudeCodeAdapter : CliAgentAdapterBase
                         }
                         if (turnStart is null)
                         {
+                            turnBoundary = content.Length;
+                            if (content.Length > 0)
+                            {
+                                var trailing = 0;
+                                while (trailing < 2 && trailing < content.Length && content[content.Length - 1 - trailing] == '\n')
+                                    trailing++;
+                                content.Append('\n', 2 - trailing);
+                            }
                             turnStart = content.Length;
-                            if (content.Length > 0 && content[^1] != '\n')
-                                content.Append("\n\n");
                         }
                         content.Append(text);
                     }
@@ -444,14 +453,30 @@ public sealed class ClaudeCodeAdapter : CliAgentAdapterBase
                     && errFlag.ValueKind == JsonValueKind.True;
                 // The last turn decides: a follow-up turn that went well answers for an earlier one that did not.
                 errorMessage = null;
-                if (isError && turnStart is { } erroredStart)
-                    failedTurnStart = erroredStart;
+                var ranTurnStart = turnStart;
                 turnStart = null;
+                string? turnFailure = null;
                 if (isError && TryGetString(root, "result", out var errResult) && !string.IsNullOrWhiteSpace(errResult))
-                    errorMessage = errResult;
+                    turnFailure = errResult;
                 else if (TryGetString(root, "subtype", out var subtype)
                     && subtype is "error_max_turns" or "error_during_execution")
-                    errorMessage = subtype;
+                    turnFailure = subtype;
+
+                if ((isError || turnFailure is not null) && answered)
+                {
+                    // The agent already gave its answer; a later wake-up turn that fails does not take it back.
+                    if (ranTurnStart is not null)
+                        content.Length = turnBoundary;
+                    if (progressCallback is not null)
+                        await progressCallback($"\n[claude-warning] A follow-up turn failed after the reply was complete: {turnFailure ?? "error"}\n").ConfigureAwait(false);
+                    continue;
+                }
+
+                if (isError && ranTurnStart is { } erroredStart)
+                    failedTurnStart = erroredStart;
+                errorMessage = turnFailure;
+                if (!isError && turnFailure is null && ranTurnStart is not null)
+                    answered = true;
             }
         }
 

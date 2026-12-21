@@ -193,6 +193,7 @@ public sealed class PiAdapter : CliAgentAdapterBase
         var psi = new ProcessStartInfo(settings.BinaryPath)
         {
             RedirectStandardInput = true,
+            StandardInputEncoding = new UTF8Encoding(false),
             RedirectStandardOutput = true,
             RedirectStandardError = true,
             UseShellExecute = false,

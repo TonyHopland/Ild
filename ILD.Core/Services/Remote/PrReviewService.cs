@@ -151,8 +151,11 @@ public sealed class PrReviewService : IPrReviewService, IPrWriteQueue
     private const string NoLivePullRequest =
         "This work item has no live run with a pull request, so nothing can be written on one.";
 
+    private const string NoLiveRun =
+        "This work item has no live run, so nothing can be queued or taken back.";
+
     private const string NoQueue =
-        "This work item's current run has no pull request, so nothing is waiting to be written on one.";
+        "This work item has no run, so nothing is waiting to be written on a pull request.";
 
     public async Task<RemotePrReviewLedger> ReadAsync(string workItemId, string? sinceCommit, Guid? callerRunId)
     {
@@ -324,6 +327,21 @@ public sealed class PrReviewService : IPrReviewService, IPrWriteQueue
     private static readonly string[] ArtifactImageTypes = ["image/png", "image/jpeg", "image/gif", "image/webp"];
 
     private const int MaxArtifactNameLength = 100;
+
+    private static readonly System.Text.RegularExpressions.Regex ArtifactNamePattern =
+        new("^[A-Za-z0-9]([A-Za-z0-9 ._-]*[A-Za-z0-9])?$", System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+
+    private static readonly string ArtifactNameRule =
+        $"A report needs a name of up to {MaxArtifactNameLength} characters made of letters, digits, spaces, '.', '-' and '_', starting and ending with a letter or digit and not only digits, such as \"New settings page\".";
+
+    private static bool IsValidArtifactName(string name)
+    {
+        var trimmed = name?.Trim();
+        return !string.IsNullOrEmpty(trimmed)
+            && trimmed.Length <= MaxArtifactNameLength
+            && ArtifactNamePattern.IsMatch(trimmed)
+            && !trimmed.All(char.IsAsciiDigit);
+    }
     private const int MaxArtifactImages = 20;
 
     /// <summary>
@@ -334,20 +352,20 @@ public sealed class PrReviewService : IPrReviewService, IPrWriteQueue
     public async Task<RemotePrWriteResult> PublishArtifactAsync(
         string workItemId, string name, string markdown, Guid? callerRunId, Guid? callerChatSessionId = null, PrWriteGate gate = PrWriteGate.BySwitch, Guid? callerGrantId = null)
     {
-        if (string.IsNullOrWhiteSpace(name) || name.Trim().Length > MaxArtifactNameLength)
-            return new RemotePrWriteResult(false, null, $"A report needs a name of up to {MaxArtifactNameLength} characters, such as \"New settings page\".");
+        if (!IsValidArtifactName(name))
+            return new RemotePrWriteResult(false, null, ArtifactNameRule);
         if (string.IsNullOrWhiteSpace(markdown))
             return new RemotePrWriteResult(false, null, "A report needs some Markdown to show.");
 
-        var target = await WriteTargetAsync(workItemId);
-        if (target is null)
-            return new RemotePrWriteResult(false, null, NoLivePullRequest);
+        var run = await _runs.GetActiveByWorkItemAsync(workItemId);
+        if (run is null)
+            return new RemotePrWriteResult(false, null, NoLiveRun);
 
-        if (await CheckArtifactImagesAsync(target.Run.WorkItemId, markdown) is { } refusal)
+        if (await CheckArtifactImagesAsync(run.WorkItemId, markdown) is { } refusal)
             return new RemotePrWriteResult(false, null, refusal);
 
         name = name.Trim();
-        var placed = await PlaceAsync(target.Run, Caller.Of(callerRunId, callerChatSessionId, callerGrantId), gate, (PrQueuedWrite.Artifact, name),
+        var placed = await PlaceAsync(run, Caller.Of(callerRunId, callerChatSessionId, callerGrantId), gate, (PrQueuedWrite.Artifact, name),
             new PrQueuedWrite(NewIntentId(), PrQueuedWrite.Artifact, name, markdown, null, null, DateTime.UtcNow));
         if (placed.Refusal is not null)
             return placed.Refusal;
@@ -355,9 +373,10 @@ public sealed class PrReviewService : IPrReviewService, IPrWriteQueue
         if (placed.RequestId is { } artifactRequest)
             return new RemotePrWriteResult(true, placed.Id, RequestNote(artifactRequest, placed.Replaced is not null));
 
+        var goesOut = run.PrUrl is null ? "right after the PR node opens the pull request" : "when the PR node next runs";
         return new RemotePrWriteResult(true, placed.Id, placed.Replaced is null
-            ? "Queued: this report goes out when the PR node next runs, and can be dropped before then. Publishing again under the same name replaces it."
-            : "Replaced the report of this name you had queued, keeping its id: this one goes out instead when the PR node next runs, and can be dropped before then.");
+            ? $"Queued: this report goes out {goesOut}, and can be dropped before then. Publishing again under the same name replaces it."
+            : $"Replaced the report of this name you had queued, keeping its id: this one goes out instead {goesOut}, and can be dropped before then.");
     }
 
     /// <summary>The reason a report's image references cannot be published, or null when each is an image on the run's own work item.</summary>
@@ -466,14 +485,14 @@ public sealed class PrReviewService : IPrReviewService, IPrWriteQueue
     public async Task<RemotePrWriteResult> WithdrawAsync(
         string workItemId, string writeId, Guid? callerRunId, Guid? callerChatSessionId, Guid? callerGrantId = null)
     {
-        var target = await WriteTargetAsync(workItemId);
-        if (target is null)
-            return new RemotePrWriteResult(false, writeId, NoLivePullRequest);
+        var run = await _runs.GetActiveByWorkItemAsync(workItemId);
+        if (run is null)
+            return new RemotePrWriteResult(false, writeId, NoLiveRun);
 
         var caller = Caller.Of(callerRunId, callerChatSessionId, callerGrantId);
         PrQueuedWrite? withdrawn = null;
         string? refused = null;
-        var written = await _queue.MutateAsync(target.Run.Id, queued =>
+        var written = await _queue.MutateAsync(run.Id, queued =>
         {
             withdrawn = queued.FirstOrDefault(q => string.Equals(q.Id, writeId, StringComparison.Ordinal));
             refused = withdrawn is null
@@ -492,20 +511,20 @@ public sealed class PrReviewService : IPrReviewService, IPrWriteQueue
             return new RemotePrWriteResult(false, writeId,
                 "The queue is being changed from somewhere else; nothing was withdrawn. Try again.");
 
-        await WithdrawRequestAsync(withdrawn!, caller, target.Run);
-        await _queue.PutFindingBackAsync(target.Run.Id, withdrawn!.SourceHash);
-        await RecordWithdrawnAsync(target.Run.Id, caller, withdrawn);
+        await WithdrawRequestAsync(withdrawn!, caller, run);
+        await _queue.PutFindingBackAsync(run.Id, withdrawn!.SourceHash);
+        await RecordWithdrawnAsync(run.Id, caller, withdrawn);
         return new RemotePrWriteResult(true, writeId, "Withdrawn: this write will not be sent.");
     }
 
     public async Task<PrQueuedWritesView> ListQueuedAsync(string workItemId, Guid? callerRunId, Guid? callerChatSessionId, Guid? callerGrantId = null)
     {
-        var target = await ReadTargetAsync(workItemId);
-        if (target is null)
+        var run = await _runs.GetLatestByWorkItemAsync(workItemId);
+        if (run is null)
             return new PrQueuedWritesView(Array.Empty<PrQueuedWrite>(), NoQueue);
 
         var caller = Caller.Of(callerRunId, callerChatSessionId, callerGrantId);
-        var queued = PrCommentQueueJson.TryParse(await _runs.GetPrCommentQueueAsync(target.Run.Id));
+        var queued = PrCommentQueueJson.TryParse(await _runs.GetPrCommentQueueAsync(run.Id));
         return new PrQueuedWritesView(queued.Where(caller.Queued).ToList(), null);
     }
 

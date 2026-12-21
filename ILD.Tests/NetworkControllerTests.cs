@@ -366,6 +366,16 @@ public sealed class NetworkControllerTests : IDisposable
         Assert.Empty(combined);
     }
 
+    [Fact]
+    public async Task The_work_item_filter_ignores_case()
+    {
+        var run = AddRun("WI-838");
+        await AppendRows(3, DateTime.UtcNow.AddHours(-1), TimeSpan.FromSeconds(1), runId: run.Id);
+
+        Assert.Equal(3, (await ReadAll(50, workItemId: "wi-838")).Count);
+        Assert.Equal(3, (await ReadAll(50, workItemId: "WI-838")).Count);
+    }
+
     private sealed record ForwardView(
         Guid Id, string Name, string Host, int Port, int LocalPort, NetworkDecision Decision, string? ListenError);
 

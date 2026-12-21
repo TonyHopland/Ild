@@ -320,6 +320,7 @@ public sealed class CodexAdapter : CliAgentAdapterBase
             RedirectStandardOutput = true,
             RedirectStandardError = true,
             RedirectStandardInput = true,
+            StandardInputEncoding = new UTF8Encoding(false),
             UseShellExecute = false,
             CreateNoWindow = true,
             WorkingDirectory = worktreePath,

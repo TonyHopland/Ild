@@ -198,10 +198,9 @@ public abstract class CliAgentAdapterBase : IAgentAdapter
         }
 
         using var process = started ?? throw new InvalidOperationException("Process.Start returned null");
-        await turn.SendInputAsync(process);
-
         var stdoutTask = turn.ReadStdoutAsync(process.StandardOutput);
         var stderrTask = turn.ReadStderrAsync(process.StandardError, ctx.Cancel);
+        await turn.SendInputAsync(process);
 
         try
         {
@@ -430,6 +429,7 @@ public abstract class CliAgentAdapterBase : IAgentAdapter
                     RunIn = RunHost.HolderOf(psi.WorkingDirectory) ?? OwnerOf(ctx),
                     FilesReadOnce = readOnce ? (agentFiles ?? []).Where(file => !string.IsNullOrEmpty(file)).Select(file => file!).ToList() : [],
                     FilesExecutable = ctx.AgentExecutables ?? [],
+                    OwnerIsChat = ctx.ChatSessionId is not null,
                 },
                 ctx.Cancel),
             AgentOutputLimit);

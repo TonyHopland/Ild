@@ -1,3 +1,4 @@
+using System.Text;
 using ILD.Core.Services.Implementations;
 using ILD.Core.Services.Implementations.Adapters;
 using ILD.Core.Services.Interfaces;
@@ -120,6 +121,7 @@ public class AgentPromptSizeTests : IDisposable
         var started = Assert.Single(_host.Started);
         Assert.All(started.Start.ArgumentList, a => Assert.True(a.Length < 100_000));
         Assert.True(started.Start.RedirectStandardInput);
+        Assert.Equal(new UTF8Encoding(false), started.Start.StandardInputEncoding);
         Assert.Equal(prompt, _host.StartedProcesses[0].StdinText);
     }
 

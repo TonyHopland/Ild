@@ -333,6 +333,9 @@ public sealed class PRNodeExecutor : INodeExecutor
                 await PrCommentLedgerWriter.MutateAsync(opening, ctx.Run.Id, state =>
                     state ?? PrCommentLedger.Empty with { WatchedFrom = openedAt });
             }
+
+            if (await HasQueuedWritesAsync(ctx, sp) && RemotePrUrl.ExtractPrNumber(prUrl) is { Length: > 0 } createdNumber)
+                await DrainQueuedWritesAsync(ctx, sp, remote, repo.CloneUrl, createdNumber);
         }
         else if (await HasQueuedWritesAsync(ctx, sp))
         {

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vite-plus/test";
 import { act, render, screen, cleanup, fireEvent, waitFor, within } from "@testing-library/react";
-import NetworkSettings, { groupConsecutive } from "./NetworkSettings";
+import NetworkSettings, { formatWhen, groupConsecutive } from "./NetworkSettings";
 import * as signalRHook from "../../../hooks/useSignalR";
 import * as services from "../../../services/auth";
 import type {
@@ -1970,6 +1970,97 @@ describe("Paging and filtering the traffic log", () => {
     expect(screen.getByText("f199.example")).toBeTruthy();
   });
 
+  const fullPage = () =>
+    Array.from({ length: 200 }, (_, i) =>
+      row(`f${i}`, `f${i}.example`, {
+        timestamp: new Date(Date.UTC(2026, 8, 2, 12, 0, 0) - i * 1000).toISOString(),
+      }),
+    );
+
+  test("a failed Load older keeps trimming live rows to the first page", async () => {
+    mockServices();
+    vi.spyOn(services.networkService, "getLog")
+      .mockResolvedValueOnce({ entries: fullPage(), hasMore: true })
+      .mockRejectedValueOnce(new Error("nope"));
+    renderAt();
+    await screen.findByText("f199.example");
+    click("Load older");
+    await screen.findByText("nope");
+
+    await act(async () => {
+      emit("NetworkLogAppended", row("live1", "live.example"));
+    });
+
+    expect(screen.getByText("live.example")).toBeTruthy();
+    expect(screen.queryByText("f199.example")).toBeNull();
+  });
+
+  test("a refresh while Load older is running drops the older page it brings", async () => {
+    mockServices();
+    let finishOlder: (page: { entries: NetworkLogEntry[]; hasMore: boolean }) => void = () => {};
+    vi.spyOn(services.networkService, "getLog")
+      .mockResolvedValueOnce({ entries: fullPage(), hasMore: true })
+      .mockReturnValueOnce(new Promise((resolve) => (finishOlder = resolve)))
+      .mockResolvedValueOnce({ entries: [row("fresh", "fresh.example")], hasMore: false });
+    renderAt();
+    await screen.findByText("f199.example");
+    click("Load older");
+
+    await act(async () => {
+      emit("NetworkLogCleared", {});
+    });
+    await screen.findByText("fresh.example");
+    await act(async () => {
+      finishOlder({ entries: [row("o1", "older.example")], hasMore: false });
+    });
+
+    expect(screen.queryByText("older.example")).toBeNull();
+    expect(screen.getByText("fresh.example")).toBeTruthy();
+    expect(screen.queryByText("f199.example")).toBeNull();
+  });
+
+  test("Load older does not cancel a refresh that is running", async () => {
+    mockServices();
+    let finishRefresh: (page: { entries: NetworkLogEntry[]; hasMore: boolean }) => void = () => {};
+    vi.spyOn(services.networkService, "getLog")
+      .mockResolvedValueOnce({ entries: fullPage(), hasMore: true })
+      .mockReturnValueOnce(new Promise((resolve) => (finishRefresh = resolve)))
+      .mockResolvedValueOnce({ entries: [row("o1", "older.example")], hasMore: false });
+    renderAt();
+    await screen.findByText("f199.example");
+
+    await act(async () => {
+      emit("NetworkLogCleared", {});
+    });
+    click("Load older");
+    await act(async () => {
+      finishRefresh({ entries: [row("fresh", "fresh.example")], hasMore: false });
+    });
+
+    expect(await screen.findByText("fresh.example")).toBeTruthy();
+    expect(screen.queryByText("f199.example")).toBeNull();
+  });
+
+  test("a work item filter matches a live row whatever its case", async () => {
+    mockServices();
+    renderAt("?workItemId=wi-838");
+    await screen.findByText("registry.npmjs.org");
+
+    await act(async () => {
+      emit("NetworkLogAppended", row("live1", "live.example", { workItemId: "WI-838" }));
+    });
+
+    expect(screen.getByText("live.example")).toBeTruthy();
+  });
+
+  test("a row from another day shows its date", async () => {
+    mockServices();
+    renderAt();
+    await screen.findByText("registry.npmjs.org");
+
+    expect(trafficLog().getAllByText(new Date(npmLine.timestamp).toLocaleDateString(), { exact: false }).length).toBeGreaterThan(0);
+  });
+
   test("a reconnect reads the first page again", async () => {
     mockServices();
     const getLog = vi
@@ -1985,5 +2076,21 @@ describe("Paging and filtering the traffic log", () => {
     rerender(<NetworkSettings />);
 
     await waitFor(() => expect(getLog.mock.calls.length).toBe(reads + 1));
+  });
+});
+
+describe("formatWhen", () => {
+  const now = new Date(2026, 8, 2, 15, 0, 0);
+
+  test("shows only the time for today", () => {
+    const at = new Date(2026, 8, 2, 8, 30, 0);
+    expect(formatWhen(at.toISOString(), now)).toBe(at.toLocaleTimeString());
+  });
+
+  test("adds the date for another day", () => {
+    const at = new Date(2026, 8, 1, 8, 30, 0);
+    expect(formatWhen(at.toISOString(), now)).toBe(
+      `${at.toLocaleDateString()} ${at.toLocaleTimeString()}`,
+    );
   });
 });

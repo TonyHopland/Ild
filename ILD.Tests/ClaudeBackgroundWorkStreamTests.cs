@@ -124,8 +124,51 @@ public class ClaudeBackgroundWorkStreamTests
 
         Assert.Null(recovered.ProviderError);
         Assert.Equal("good", recovered.Text);
-        Assert.Equal("bad", failedLate.ProviderError);
-        Assert.Equal("good\n\nbad", failedLate.Text);
+        Assert.Null(failedLate.ProviderError);
+        Assert.Equal("good", failedLate.Text);
+    }
+
+    [Fact]
+    public async Task A_wake_up_turn_that_fails_after_a_complete_reply_keeps_the_reply_and_logs_the_failure()
+    {
+        const string Init = "{\"type\":\"system\",\"subtype\":\"init\",\"session_id\":\"s\"}";
+        const string Ok = "{\"type\":\"result\",\"session_id\":\"s\",\"is_error\":false,\"result\":\"good\"}";
+        const string Failed = "{\"type\":\"result\",\"session_id\":\"s\",\"is_error\":true,\"result\":\"API Error: 529\"}";
+        const string Say = "{\"type\":\"assistant\",\"session_id\":\"s\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"good\"}]}}";
+        const string SayFailure = "{\"type\":\"assistant\",\"session_id\":\"s\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"API Error: 529\"}]}}";
+        var progress = new List<string>();
+
+        var result = await ClaudeCodeAdapter.ReadStreamJsonAsync(
+            AdapterStreamReaders.Of(Init, Say, Ok, Init, SayFailure, Failed), line => { progress.Add(line); return Task.CompletedTask; }, null, TestContext.Current.CancellationToken);
+
+        Assert.Null(result.ProviderError);
+        Assert.Equal("good", result.Text);
+        Assert.Contains(progress, p => p.Contains("[claude-warning]") && p.Contains("API Error: 529"));
+    }
+
+    [Fact]
+    public async Task A_first_turn_that_fails_still_fails_the_launch()
+    {
+        const string Init = "{\"type\":\"system\",\"subtype\":\"init\",\"session_id\":\"s\"}";
+        const string Failed = "{\"type\":\"result\",\"session_id\":\"s\",\"is_error\":true,\"result\":\"API Error: 529\"}";
+
+        var result = await ClaudeCodeAdapter.ReadStreamJsonAsync(
+            AdapterStreamReaders.Of(Init, Failed), null, null, TestContext.Current.CancellationToken);
+
+        Assert.Equal("API Error: 529", result.ProviderError);
+    }
+
+    [Fact]
+    public async Task Turns_are_joined_with_a_blank_line_even_when_the_text_ends_in_one_newline()
+    {
+        const string Init = "{\"type\":\"system\",\"subtype\":\"init\",\"session_id\":\"s\"}";
+        const string Ok = "{\"type\":\"result\",\"session_id\":\"s\",\"is_error\":false,\"result\":\"x\"}";
+        static string Say(string text) => $"{{\"type\":\"assistant\",\"session_id\":\"s\",\"message\":{{\"content\":[{{\"type\":\"text\",\"text\":\"{text}\"}}]}}}}";
+
+        var result = await ClaudeCodeAdapter.ReadStreamJsonAsync(
+            AdapterStreamReaders.Of(Init, Say("first\\n"), Ok, Init, Say("second"), Ok), null, null, TestContext.Current.CancellationToken);
+
+        Assert.Equal("first\n\nsecond", result.Text);
     }
 
     [Fact]

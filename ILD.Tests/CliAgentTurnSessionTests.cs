@@ -63,7 +63,7 @@ public class CliAgentTurnSessionTests
 
         Assert.True(result.Success, result.Error);
         Assert.Equal(
-            ["prepare", "fork", "restore:s-new", "read:s-new", "launch", "input", "stdout", "parse", "save:s-new", "usage", "dispose"],
+            ["prepare", "fork", "restore:s-new", "read:s-new", "launch", "stdout", "input", "parse", "save:s-new", "usage", "dispose"],
             _journal);
         Assert.Equal("s-new", adapter.Turn!.LaunchedOn);
     }
@@ -86,7 +86,7 @@ public class CliAgentTurnSessionTests
 
         await adapter.ExecuteAsync(Context(forkFrom: "s-src", manage: false));
 
-        Assert.Equal(["prepare", "read:s-new", "launch", "input", "stdout", "parse", "usage", "dispose"], _journal);
+        Assert.Equal(["prepare", "read:s-new", "launch", "stdout", "input", "parse", "usage", "dispose"], _journal);
         Assert.Equal("s-new", adapter.Turn!.LaunchedOn);
     }
 
@@ -98,7 +98,7 @@ public class CliAgentTurnSessionTests
 
         await adapter.ExecuteAsync(Context(session: null));
 
-        Assert.Equal(["prepare", "read:-", "launch", "input", "stdout", "parse", "save:s-made", "usage", "dispose"], _journal);
+        Assert.Equal(["prepare", "read:-", "launch", "stdout", "input", "parse", "save:s-made", "usage", "dispose"], _journal);
         Assert.Null(adapter.Turn!.LaunchedOn);
     }
 
@@ -148,7 +148,7 @@ public class CliAgentTurnSessionTests
 
         await adapter.ExecuteAsync(Context(forkFrom: "s-src"));
 
-        Assert.Equal(["prepare", "read:-", "launch", "input", "stdout", "parse", "usage", "dispose"], _journal);
+        Assert.Equal(["prepare", "read:-", "launch", "stdout", "input", "parse", "usage", "dispose"], _journal);
     }
 
     [Fact]

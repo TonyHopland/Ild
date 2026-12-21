@@ -125,6 +125,44 @@ public sealed class PrArtifactQueueTests : IDisposable
         Assert.Contains("name", result.Message);
     }
 
+    [Theory]
+    [InlineData("Before/after")]
+    [InlineData("Fix proof: login")]
+    [InlineData("1")]
+    [InlineData("-leading")]
+    [InlineData("trailing.")]
+    public async Task A_name_GitHub_would_refuse_is_refused_with_what_is_allowed(string name)
+    {
+        var result = await PublishAsync(name, "text");
+
+        Assert.False(result.Ok);
+        Assert.Contains("letters, digits, spaces", result.Message);
+        Assert.Empty(Queue);
+    }
+
+    [Theory]
+    [InlineData("New settings page")]
+    [InlineData("v1.2_final-3")]
+    [InlineData("Fix 2")]
+    public async Task A_name_of_letters_digits_spaces_dots_dashes_and_underscores_is_accepted(string name)
+    {
+        Assert.True((await PublishAsync(name, "text")).Ok);
+    }
+
+    [Fact]
+    public async Task A_report_can_be_queued_before_the_pull_request_exists_and_goes_out_when_the_pr_node_opens_it()
+    {
+        var early = PrRunSeed.Seed(_db, prUrl: null, workItemId: "WI-9", currentNodeId: _node.Node.Id);
+
+        var result = await _agent.PublishArtifactAsync("WI-9", "Settings", "numbers", early.Id);
+
+        Assert.True(result.Ok, result.Message);
+        Assert.Contains("right after the PR node opens the pull request", result.Message);
+        Assert.Single(PrCommentQueueJson.TryParse(PrRunSeed.QueueOf(_db, early.Id)));
+        Assert.Single((await _agent.ListQueuedAsync("WI-9", early.Id, null)).Writes);
+        Assert.True((await _agent.WithdrawAsync("WI-9", result.Id!, early.Id, null)).Ok);
+    }
+
     [Fact]
     public async Task Different_names_are_different_reports_and_the_same_name_replaces_the_earlier_one()
     {
@@ -192,6 +230,26 @@ public sealed class PrArtifactQueueTests : IDisposable
         Assert.Empty(Queue);
         Assert.DoesNotContain(_logged, l => l.Type == EventType.PrArtifactWarning);
         Assert.Contains("issue:5000000001", PrRunSeed.LedgerOf(_db, RunId));
+    }
+
+    [Fact]
+    public async Task A_report_queued_before_the_pull_request_existed_is_sent_once_when_the_pr_node_creates_it()
+    {
+        var sent = 0;
+        _node.Remote.Setup(r => r.CreatePullRequestAsync(CloneUrl, It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>()))
+            .ReturnsAsync(new RemotePrResult(PrUrl, PrUrl, RemotePrStatus.Open, null));
+        _node.Remote.Setup(r => r.PublishPullRequestArtifactAsync(CloneUrl, "42", It.IsAny<string?>(), "Settings", It.IsAny<string>(), It.IsAny<IReadOnlyList<PrArtifactImage>>()))
+            .Callback(() => sent++)
+            .ReturnsAsync(new RemotePrWriteResult(true, "5000000001", null));
+        await PublishAsync("Settings", $"The page:\n{Image(Png)}");
+        _node.Run.PrUrl = null;
+
+        var outcomes = await DrainAsync();
+
+        Assert.DoesNotContain(outcomes, o => o is NodeOutcome.Fail);
+        Assert.Contains(outcomes, o => o is NodeOutcome.PrCreated);
+        Assert.Equal(1, sent);
+        Assert.Empty(Queue);
     }
 
     [Fact]

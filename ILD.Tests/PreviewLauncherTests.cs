@@ -86,6 +86,27 @@ public class PreviewLauncherTests : IDisposable
         Assert.Equal(new LogOwner(ChatSessionId: chat), LogOwner.Of(scope));
     }
 
+    [Theory]
+    [InlineData(true, LaunchKind.Chat)]
+    [InlineData(false, LaunchKind.Run)]
+    public void An_agent_launch_is_proxied_as_a_chat_when_its_owner_is_a_chat(bool chat, LaunchKind kind)
+    {
+        var owner = Guid.NewGuid();
+        var command = ILD.Core.Services.RunHosts.RunCommand.Agent(
+            new System.Diagnostics.ProcessStartInfo("claude") { WorkingDirectory = Path.GetTempPath() },
+            owner, null, NetworkMode.Monitor, null) with { EgressProxy = null, OwnerIsChat = chat };
+
+        var previous = Environment.GetEnvironmentVariable(AgentIsolation.EgressProxyPortEnvVar);
+        Environment.SetEnvironmentVariable(AgentIsolation.EgressProxyPortEnvVar, "3128");
+        System.Diagnostics.ProcessStartInfo psi;
+        try { psi = LocalRunHost.Launch(command, EgressProxyTests.Creds); }
+        finally { Environment.SetEnvironmentVariable(AgentIsolation.EgressProxyPortEnvVar, previous); }
+
+        Assert.True(AgentIsolationEgressTests.TryReadUrl(EgressProxyTests.Creds, psi.Environment["HTTPS_PROXY"]!, out var scope));
+        Assert.Equal(new LaunchScope(kind, owner), scope with { Provider = null });
+        Assert.Equal(chat ? new LogOwner(ChatSessionId: owner) : new LogOwner(RunId: owner), LogOwner.Of(scope));
+    }
+
     [Fact]
     public void A_preview_gets_the_build_server_defaults_and_its_own_env_overrides_them()
     {
