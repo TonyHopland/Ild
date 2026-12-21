@@ -1,5 +1,16 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vite-plus/test";
-import { render, screen, fireEvent, cleanup, waitFor, within, act } from "@testing-library/react";
+import type { ReactElement } from "react";
+import {
+  render as renderBare,
+  type RenderOptions,
+  screen,
+  fireEvent,
+  cleanup,
+  waitFor,
+  within,
+  act,
+} from "@testing-library/react";
+import { MemoryRouter } from "react-router";
 import RunsPanel from "./RunsPanel";
 import { CHECKS_POLL_MS } from "./RunChecks";
 import { loopRunService } from "../../services/auth";
@@ -16,6 +27,9 @@ import {
   type RunChecksView,
 } from "../../types";
 import { deferred, stubRunChecks } from "../../test-support";
+
+const render = (ui: ReactElement, options?: RenderOptions) =>
+  renderBare(ui, { wrapper: MemoryRouter, ...options });
 
 beforeEach(stubRunChecks);
 
@@ -333,6 +347,18 @@ describe("RunsPanel run list", () => {
     expect(runEntry(RUN_A)).not.toBeNull();
     expect(runEntry(RUN_B)).not.toBeNull();
     expect(screen.queryByText(new RegExp(RUN_A.slice(8)))).toBeNull();
+  });
+
+  test("links the shown run's and its work item's network log", async () => {
+    renderActionPanel([runWithNode(RUN_A), runWithNode(RUN_B)]);
+    await screen.findByText("Node of aaaaaaaa");
+
+    expect(screen.getByRole("link", { name: "Network log of this run" }).getAttribute("href")).toBe(
+      `/settings/network?runId=${RUN_A}`,
+    );
+    expect(
+      screen.getByRole("link", { name: "Network log of this work item" }).getAttribute("href"),
+    ).toBe(`/settings/network?workItemId=${workItem().id}`);
   });
 });
 

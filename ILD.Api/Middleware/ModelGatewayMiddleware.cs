@@ -122,7 +122,7 @@ public sealed partial class ModelGatewayMiddleware
         }
         // One row a request: the gateway shares one pooled connection set across every run, so a connection says nothing
         // about whose call it was, and model calls are few enough (each is seconds long) that a row each stays small.
-        if (!services.GetRequiredService<INetworkLogRecorder>().Record(target.Host, target.Port, decision, provider.Id, via: GatewayVia))
+        if (!services.GetRequiredService<INetworkLogRecorder>().Record(target.Host, target.Port, decision, provider.Id, via: GatewayVia, owner: grant.Chat ? new LogOwner(ChatSessionId: grant.OwnerId) : new LogOwner(RunId: grant.OwnerId)))
         {
             await RefuseAsync(context, StatusCodes.Status503ServiceUnavailable, "ILD could not record this model call in the network log; try again.");
             return;

@@ -73,6 +73,20 @@ public class PreviewLauncherTests : IDisposable
     }
 
     [Fact]
+    public void A_preview_of_a_chats_worktree_is_proxied_as_that_chat()
+    {
+        var chat = Guid.NewGuid();
+        var step = Step() with { RunIn = chat, Chat = true };
+        var launcher = BuildLauncher(new EgressProxyOptions(true, 3128));
+
+        var psi = LocalRunHost.Launch(launcher.PreparedCommand(step), EgressProxyTests.Creds);
+
+        Assert.True(AgentIsolationEgressTests.TryReadUrl(EgressProxyTests.Creds, psi.Environment["HTTPS_PROXY"]!, out var scope));
+        Assert.Equal(new LaunchScope(LaunchKind.Chat, chat), scope with { Provider = null });
+        Assert.Equal(new LogOwner(ChatSessionId: chat), LogOwner.Of(scope));
+    }
+
+    [Fact]
     public void A_preview_gets_the_build_server_defaults_and_its_own_env_overrides_them()
     {
         var step = new PreviewLauncher.ResolvedStep(

@@ -946,6 +946,10 @@
   gap: 0.5rem;
 }
 
+.wiv2-run-links {
+  font-size: var(--fs-sm);
+  color: #808090;
+}
 .wiv2-runs-detail-header {
   display: flex;
   align-items: center;

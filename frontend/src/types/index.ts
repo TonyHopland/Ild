@@ -1854,6 +1854,12 @@ export interface NetworkLogEntry {
   reason?: string | null;
   /** `gateway` for a model call ILD made on a run's behalf through the model gateway; absent for a connection the proxy relayed. */
   via?: string | null;
+  /** The run whose launch made the connection; absent for any other launch and for rows from before it was recorded. */
+  runId?: string | null;
+  /** The chat session whose launch made the connection; absent for any other. */
+  chatSessionId?: string | null;
+  /** The work item of that run; absent with it. */
+  workItemId?: string | null;
 }
 
 /**
@@ -1907,6 +1913,12 @@ export interface NetworkLogDestination {
   count: number;
   lastSeen: string;
   allowed: boolean;
+}
+
+/** One page of the log, newest first; `hasMore` says older rows remain behind it. */
+export interface NetworkLogPage {
+  entries: NetworkLogEntry[];
+  hasMore: boolean;
 }
 
 export type NetworkPolicyChangedPayload = Record<string, never>;

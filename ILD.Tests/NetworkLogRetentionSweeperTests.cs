@@ -22,7 +22,7 @@ public class NetworkLogRetentionSweeperTests
         var notifier = new Mock<INetworkNotifier>();
         await BuildSweeper(db, notifier.Object, retentionDays: 30).SweepOnceAsync(CancellationToken.None);
 
-        var remaining = await db.Network.GetLogAsync(100, TestContext.Current.CancellationToken);
+        var remaining = (await db.Network.GetLogPageAsync(new NetworkLogQuery(100), TestContext.Current.CancellationToken)).Entries;
         Assert.Equal(new[] { recent }, remaining.Select(l => l.Id));
         Assert.DoesNotContain(stale, remaining.Select(l => l.Id));
     }
@@ -35,7 +35,7 @@ public class NetworkLogRetentionSweeperTests
 
         await BuildSweeper(db, new Mock<INetworkNotifier>().Object, retentionDays: 30).SweepOnceAsync(CancellationToken.None);
 
-        Assert.Equal(new[] { edge }, (await db.Network.GetLogAsync(100, TestContext.Current.CancellationToken)).Select(l => l.Id));
+        Assert.Equal(new[] { edge }, ((await db.Network.GetLogPageAsync(new NetworkLogQuery(100), TestContext.Current.CancellationToken)).Entries).Select(l => l.Id));
     }
 
     [Fact]
@@ -47,7 +47,7 @@ public class NetworkLogRetentionSweeperTests
         var notifier = new Mock<INetworkNotifier>();
         await BuildSweeper(db, notifier.Object, retentionDays: 0).SweepOnceAsync(CancellationToken.None);
 
-        Assert.Equal(new[] { ancient }, (await db.Network.GetLogAsync(100, TestContext.Current.CancellationToken)).Select(l => l.Id));
+        Assert.Equal(new[] { ancient }, ((await db.Network.GetLogPageAsync(new NetworkLogQuery(100), TestContext.Current.CancellationToken)).Entries).Select(l => l.Id));
         notifier.Verify(n => n.LogClearedAsync(), Times.Never);
     }
 
@@ -79,7 +79,7 @@ public class NetworkLogRetentionSweeperTests
 
         await BuildSweeper(db, new Mock<INetworkNotifier>().Object, new SchedulerSettingsService(db.Settings)).SweepOnceAsync(CancellationToken.None);
 
-        var remaining = (await db.Network.GetLogAsync(100, TestContext.Current.CancellationToken)).Select(l => l.Id).ToList();
+        var remaining = ((await db.Network.GetLogPageAsync(new NetworkLogQuery(100), TestContext.Current.CancellationToken)).Entries).Select(l => l.Id).ToList();
         Assert.Equal(new[] { withinCeiling }, remaining);
         Assert.DoesNotContain(beyondCeiling, remaining);
     }

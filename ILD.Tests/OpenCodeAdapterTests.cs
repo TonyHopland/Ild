@@ -1464,7 +1464,7 @@ public class OpenCodeAdapterTests
 
     private sealed class JournalingGateway(string journalPath) : IModelGatewayRegistry
     {
-        public ModelGatewayLease Open(Guid providerId, Guid ownerId, string apiUrl, IReadOnlyList<string> modelHosts)
+        public ModelGatewayLease Open(Guid providerId, Guid ownerId, string apiUrl, IReadOnlyList<string> modelHosts, bool chat = false)
         {
             File.AppendAllText(journalPath, "lease\n");
             return new ModelGatewayLease("token", apiUrl, () => { });

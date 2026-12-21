@@ -316,7 +316,7 @@ public sealed class NetworkPolicyEditsTests : IDisposable
         public Task<NetworkPolicyEntry?> GetEntryAsync(Guid id, CancellationToken ct = default) => inner.GetEntryAsync(id, ct);
         public Task<NetworkPolicyEntry?> FindEntryAsync(NetworkListKind kind, string host, Guid? aiProviderId, CancellationToken ct = default, bool installers = false) => inner.FindEntryAsync(kind, host, aiProviderId, ct, installers);
         public Task<bool> DeleteEntryAsync(Guid id, CancellationToken ct = default) => inner.DeleteEntryAsync(id, ct);
-        public Task<IReadOnlyList<NetworkLogEntry>> GetLogAsync(int take, CancellationToken ct = default) => inner.GetLogAsync(take, ct);
+        public Task<NetworkLogPage> GetLogPageAsync(NetworkLogQuery query, CancellationToken ct = default) => inner.GetLogPageAsync(query, ct);
         public Task<NetworkLogEntry?> GetLogEntryAsync(Guid id, CancellationToken ct = default) => inner.GetLogEntryAsync(id, ct);
         public Task<IReadOnlyList<NetworkLogDestination>> GetLogDestinationsAsync(Guid? aiProviderId, bool installers, DateTime since, CancellationToken ct = default) => inner.GetLogDestinationsAsync(aiProviderId, installers, since, ct);
         public Task AppendLogAsync(IReadOnlyList<NetworkLogEntry> entries, CancellationToken ct = default) => inner.AppendLogAsync(entries, ct);

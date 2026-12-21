@@ -214,7 +214,7 @@ public sealed class EgressProxy : BackgroundService
                         await WriteResponseAsync(stream, "407 Proxy Authentication Required", "The egress proxy needs the credential ILD gave this launch in its proxy URL.", stoppingToken, "Proxy-Authenticate: Basic realm=\"ILD egress proxy\"\r\n").ConfigureAwait(false);
                     return;
                 }
-                request = request with { AiProviderId = scope.Provider, Installer = scope.Installer };
+                request = request with { AiProviderId = scope.Provider, Installer = scope.Installer, Owner = LogOwner.Of(scope) };
 
                 if (!_logRows.TryTake(source))
                 {
@@ -277,7 +277,7 @@ public sealed class EgressProxy : BackgroundService
                 }
                 catch (Exception ex) when (ex is SocketException or ArgumentException)
                 {
-                    _log.Record(request.Host, request.Port, decision, request.AiProviderId, installer: request.Installer);
+                    _log.Record(request.Host, request.Port, decision, request.AiProviderId, installer: request.Installer, owner: request.Owner);
                     await WriteUnreachableAsync(stream, request, (ex as SocketException)?.SocketErrorCode.ToString() ?? "invalid host name", stoppingToken).ConfigureAwait(false);
                     return;
                 }
@@ -285,13 +285,13 @@ public sealed class EgressProxy : BackgroundService
                 var isForward = request.Kind is RequestKind.Connect or RequestKind.Http && snapshot.IsForward(request.Host, request.Port);
                 if (snapshot.CheckAddresses(addresses, isForward) is { } refusal)
                 {
-                    _log.Record(request.Host, request.Port, NetworkDecision.Blocked, request.AiProviderId, refusal.Reason, request.Installer);
+                    _log.Record(request.Host, request.Port, NetworkDecision.Blocked, request.AiProviderId, refusal.Reason, request.Installer, owner: request.Owner);
                     await RefuseAsync(stream, request, "ILD refuses " + request.Host + " (" + refusal.Reason + ").", stoppingToken).ConfigureAwait(false);
                     return;
                 }
 
                 // No connection is allowed that cannot be logged: with the log queue full, the row would be lost and the connection unseen.
-                if (!_log.Record(request.Host, request.Port, decision, request.AiProviderId, installer: request.Installer))
+                if (!_log.Record(request.Host, request.Port, decision, request.AiProviderId, installer: request.Installer, owner: request.Owner))
                 {
                     if (request.Kind == RequestKind.Tls)
                         await RefuseAsync(stream, request, string.Empty, stoppingToken).ConfigureAwait(false);
@@ -337,7 +337,8 @@ public sealed class EgressProxy : BackgroundService
                 inspector is not null ? inspector.CopyRequestAsync : exchange is null ? null : exchange.CopyRequestAsync,
                 exchange is null ? null : exchange.CopyResponseAsync,
                 request.Installer,
-                inspector?.Tunnel).ConfigureAwait(false);
+                owner: request.Owner,
+                handle: inspector?.Tunnel).ConfigureAwait(false);
         }
         finally
         {
@@ -615,5 +616,5 @@ public sealed class EgressProxy : BackgroundService
     /// <param name="AsksUpgrade">A plain request names a protocol to switch to, the only case a 101 answers.</param>
     internal sealed record ProxyRequest(
         RequestKind Kind, string Host, int Port, Guid? AiProviderId, int BodyStart, byte[] ForwardedHead,
-        bool ChunkedBody = false, long ContentLength = 0, bool AsksUpgrade = false, string? Installer = null, string? Credential = null);
+        bool ChunkedBody = false, long ContentLength = 0, bool AsksUpgrade = false, string? Installer = null, string? Credential = null, LogOwner Owner = default);
 }

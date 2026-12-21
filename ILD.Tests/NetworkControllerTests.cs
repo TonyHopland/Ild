@@ -258,7 +258,7 @@ public sealed class NetworkControllerTests : IDisposable
 
         Assert.Equal(2, Body<Dictionary<string, int>>(await controller.ClearLog(TestContext.Current.CancellationToken))["removed"]);
 
-        Assert.Empty(await _db.Network.GetLogAsync(10, TestContext.Current.CancellationToken));
+        Assert.Empty((await _db.Network.GetLogPageAsync(new NetworkLogQuery(10), TestContext.Current.CancellationToken)).Entries);
         _notifier.Verify(n => n.LogClearedAsync(), Times.Once);
     }
 
@@ -272,9 +272,98 @@ public sealed class NetworkControllerTests : IDisposable
         }).ToList(), TestContext.Current.CancellationToken);
         var controller = Build();
 
-        var page = Body<List<Dictionary<string, object>>>(await controller.GetLog(take: 2, ct: TestContext.Current.CancellationToken));
+        var page = Body<LogPageView>(await controller.GetLog(take: 2, ct: TestContext.Current.CancellationToken)).Entries;
 
-        Assert.Equal(new[] { "h4.example", "h3.example" }, page.Select(e => e["host"].ToString()));
+        Assert.Equal(new[] { "h4.example", "h3.example" }, page.Select(e => e.Host));
+    }
+
+    private sealed record LogPageView(List<LogRowView> Entries, bool HasMore);
+    private sealed record LogRowView(Guid Id, string Host, DateTime Timestamp, Guid? RunId, Guid? ChatSessionId, string? WorkItemId);
+
+    private LoopRun AddRun(string workItemId)
+    {
+        var template = new LoopTemplate { Id = Guid.NewGuid(), Name = "t" };
+        var version = new LoopTemplateVersion { Id = Guid.NewGuid(), LoopTemplateId = template.Id, VersionNumber = 1 };
+        var run = new LoopRun { Id = Guid.NewGuid(), WorkItemId = workItemId, LoopTemplateVersionId = version.Id, Status = LoopRunStatus.Completed };
+        _db.Context.AddRange(template, version, run);
+        _db.Context.SaveChanges();
+        return run;
+    }
+
+    private Task AppendRows(int count, DateTime start, TimeSpan step, Guid? runId = null, Guid? chatId = null, string prefix = "h")
+        => _db.Network.AppendLogAsync(Enumerable.Range(0, count).Select(i => new NetworkLogEntry
+        {
+            Id = Guid.NewGuid(), Host = $"{prefix}{i}.example", Port = 443, Timestamp = start + step * i,
+            Decision = NetworkDecision.Allowed, RunId = runId, ChatSessionId = chatId,
+        }).ToList(), TestContext.Current.CancellationToken);
+
+    private async Task<List<LogRowView>> ReadAll(int take, Guid? runId = null, Guid? chatId = null, string? workItemId = null)
+    {
+        var rows = new List<LogRowView>();
+        LogPageView page;
+        do
+        {
+            var last = rows.Count > 0 ? rows[^1] : null;
+            page = Body<LogPageView>(await Build().GetLog(take, last?.Timestamp, last?.Id, runId, chatId, workItemId, TestContext.Current.CancellationToken));
+            rows.AddRange(page.Entries);
+        }
+        while (page.HasMore);
+        return rows;
+    }
+
+    [Fact]
+    public async Task Paging_back_through_the_log_reaches_every_row_once_even_when_timestamps_are_equal()
+    {
+        var start = DateTime.UtcNow.AddHours(-5);
+        await AppendRows(450, start, TimeSpan.FromSeconds(1));
+        await AppendRows(60, start.AddMinutes(3), TimeSpan.Zero, prefix: "same");
+
+        var rows = await ReadAll(200);
+
+        Assert.Equal(510, rows.Count);
+        Assert.Equal(510, rows.Select(r => r.Id).Distinct().Count());
+        Assert.Equal(rows.OrderByDescending(r => r.Timestamp).ThenByDescending(r => r.Id).Select(r => r.Id), rows.Select(r => r.Id));
+    }
+
+    [Fact]
+    public async Task The_first_page_says_whether_older_rows_remain()
+    {
+        await AppendRows(3, DateTime.UtcNow.AddHours(-1), TimeSpan.FromSeconds(1));
+
+        Assert.True(Body<LogPageView>(await Build().GetLog(take: 2, ct: TestContext.Current.CancellationToken)).HasMore);
+        Assert.False(Body<LogPageView>(await Build().GetLog(take: 3, ct: TestContext.Current.CancellationToken)).HasMore);
+    }
+
+    [Fact]
+    public async Task The_log_filters_by_run_chat_and_work_item_together_with_paging()
+    {
+        var start = DateTime.UtcNow.AddHours(-5);
+        var runA = AddRun("WI-1");
+        var runB = AddRun("WI-1");
+        var runC = AddRun("WI-2");
+        var chat = Guid.NewGuid();
+        await AppendRows(120, start, TimeSpan.FromSeconds(1), runId: runA.Id, prefix: "a");
+        await AppendRows(120, start.AddSeconds(1), TimeSpan.FromSeconds(1), runId: runB.Id, prefix: "b");
+        await AppendRows(120, start.AddSeconds(2), TimeSpan.FromSeconds(1), runId: runC.Id, prefix: "c");
+        await AppendRows(120, start.AddSeconds(3), TimeSpan.FromSeconds(1), chatId: chat, prefix: "d");
+        await AppendRows(120, start.AddSeconds(4), TimeSpan.FromSeconds(1), prefix: "old");
+
+        var byRun = await ReadAll(50, runId: runA.Id);
+        var byChat = await ReadAll(50, chatId: chat);
+        var byItem = await ReadAll(50, workItemId: "WI-1");
+        var combined = await ReadAll(50, runId: runC.Id, workItemId: "WI-1");
+
+        Assert.Equal(120, byRun.Count);
+        Assert.All(byRun, r => Assert.Equal(runA.Id, r.RunId));
+        Assert.Equal(120, byChat.Count);
+        Assert.All(byChat, r => Assert.Equal(chat, r.ChatSessionId));
+        Assert.Equal(240, byItem.Count);
+        Assert.All(byItem, r => Assert.Contains(r.RunId, new Guid?[] { runA.Id, runB.Id }));
+        Assert.Equal(byItem.Select(r => r.Id).Distinct().Count(), byItem.Count);
+        Assert.All(byItem, r => Assert.Equal("WI-1", r.WorkItemId));
+        Assert.All(byRun, r => Assert.Equal("WI-1", r.WorkItemId));
+        Assert.All(byChat, r => Assert.Null(r.WorkItemId));
+        Assert.Empty(combined);
     }
 
     private sealed record ForwardView(

@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Page back through the whole network log and filter it by work item, run or chat.**
 - **The runner image has `python3` and the `dotnet-ef` tool,** so agents can script edits and check migrations in a run. Rebuild or pull the runner image to get them.
 - **Agents can put screenshots and other visual evidence on their pull request without committing any image.**
 

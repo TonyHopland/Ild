@@ -5,7 +5,17 @@ import * as signalRHook from "../../../hooks/useSignalR";
 import * as services from "../../../services/auth";
 import type { NetworkLogDestination, NetworkPolicyEntry } from "../../../types";
 import { WorkItemHubProvider } from "../../../hooks/useWorkItemHub";
+import { MemoryRouter } from "react-router";
+import type { ReactNode } from "react";
 import { fakeHub, routeHubs } from "../../../test-support";
+
+function Providers({ children }: { children: ReactNode }) {
+  return (
+    <MemoryRouter>
+      <WorkItemHubProvider>{children}</WorkItemHubProvider>
+    </MemoryRouter>
+  );
+}
 
 const hub = fakeHub();
 
@@ -29,7 +39,7 @@ function mockServices(mode = "monitor", entries: NetworkPolicyEntry[] = []) {
   vi.spyOn(services.networkService, "getEntries").mockResolvedValue(entries);
   vi.spyOn(services.networkService, "getForwards").mockResolvedValue([]);
   vi.spyOn(services.networkService, "getProtected").mockResolvedValue([]);
-  vi.spyOn(services.networkService, "getLog").mockResolvedValue([]);
+  vi.spyOn(services.networkService, "getLog").mockResolvedValue({ entries: [], hasMore: false });
   vi.spyOn(services.settingsService, "get").mockImplementation(async (key: string) => ({
     key,
     value: key === services.NetworkSettingKeys.Mode ? mode : "30",
@@ -57,7 +67,7 @@ describe("Add allowed hosts from the log", () => {
   test("lists the hosts with their counts, leaves out the allowed ones and writes nothing until confirmed", async () => {
     mockServices();
     const addAllowed = vi.spyOn(services.networkService, "addAllowed").mockResolvedValue([]);
-    render(<NetworkSettings />, { wrapper: WorkItemHubProvider });
+    render(<NetworkSettings />, { wrapper: Providers });
 
     const dialog = await openDialog();
 
@@ -78,7 +88,7 @@ describe("Add allowed hosts from the log", () => {
       createdAt: "2026-11-27T10:00:00Z",
     };
     const addAllowed = vi.spyOn(services.networkService, "addAllowed").mockResolvedValue([created]);
-    render(<NetworkSettings />, { wrapper: WorkItemHubProvider });
+    render(<NetworkSettings />, { wrapper: Providers });
 
     const dialog = await openDialog();
     await dialog.findByText("registry.example");
@@ -107,7 +117,7 @@ describe("Add allowed hosts from the log", () => {
   test("cancelling writes nothing", async () => {
     mockServices();
     const addAllowed = vi.spyOn(services.networkService, "addAllowed").mockResolvedValue([]);
-    render(<NetworkSettings />, { wrapper: WorkItemHubProvider });
+    render(<NetworkSettings />, { wrapper: Providers });
 
     const dialog = await openDialog();
     fireEvent.click(await dialog.findByLabelText("Allow registry.example"));
@@ -123,7 +133,7 @@ describe("Add allowed hosts from the log", () => {
       key: services.NetworkSettingKeys.Mode,
       value: "whitelist",
     });
-    render(<NetworkSettings />, { wrapper: WorkItemHubProvider });
+    render(<NetworkSettings />, { wrapper: Providers });
 
     fireEvent.click(
       within(await screen.findByRole("group", { name: "Filter mode" })).getByRole("button", {
@@ -165,7 +175,7 @@ describe("Add allowed hosts from the log", () => {
       key: services.NetworkSettingKeys.Mode,
       value: "whitelist",
     });
-    render(<NetworkSettings />, { wrapper: WorkItemHubProvider });
+    render(<NetworkSettings />, { wrapper: Providers });
 
     await screen.findByText("registry.example");
     fireEvent.click(
@@ -186,7 +196,7 @@ describe("Add allowed hosts from the log", () => {
       key: services.NetworkSettingKeys.Mode,
       value: "whitelist",
     });
-    render(<NetworkSettings />, { wrapper: WorkItemHubProvider });
+    render(<NetworkSettings />, { wrapper: Providers });
 
     fireEvent.click(
       within(await screen.findByRole("group", { name: "Filter mode" })).getByRole("button", {

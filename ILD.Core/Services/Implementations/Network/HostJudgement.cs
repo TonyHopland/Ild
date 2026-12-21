@@ -15,7 +15,7 @@ internal static class HostJudgement
     public static bool RefuseMalformed(INetworkLogRecorder log, string host, EgressProxy.ProxyRequest request)
     {
         if (!EgressRules.LooksLikePattern(host)) return false;
-        log.Record(host, request.Port, NetworkDecision.Blocked, request.AiProviderId, MalformedReason, request.Installer);
+        log.Record(host, request.Port, NetworkDecision.Blocked, request.AiProviderId, MalformedReason, request.Installer, owner: request.Owner);
         return true;
     }
 
@@ -25,7 +25,7 @@ internal static class HostJudgement
         if (RefuseMalformed(log, host, request)) return NetworkDecision.Blocked;
         var decision = snapshot.Decide(host, request.AiProviderId, installer: request.Installer);
         if (decision == NetworkDecision.Blocked)
-            log.Record(host, request.Port, decision, request.AiProviderId, installer: request.Installer);
+            log.Record(host, request.Port, decision, request.AiProviderId, installer: request.Installer, owner: request.Owner);
         return decision;
     }
 }

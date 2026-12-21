@@ -13,7 +13,7 @@ public enum GatewayTokenState
 }
 
 /// <summary>What a run token is bound to.</summary>
-public sealed record GatewayGrant(Guid ProviderId, Guid OwnerId);
+public sealed record GatewayGrant(Guid ProviderId, Guid OwnerId, bool Chat = false);
 
 /// <summary>
 /// The per-run tokens of the model gateway (ADR-0031). A token is minted when an agent execution
@@ -26,7 +26,8 @@ public interface IModelGatewayRegistry
     /// <param name="ownerId">The loop run or chat session the token belongs to.</param>
     /// <param name="apiUrl">ILD's own address as the agent reaches it.</param>
     /// <param name="modelHosts">Hosts the agent must reach through the gateway while the lease is open.</param>
-    ModelGatewayLease Open(Guid providerId, Guid ownerId, string apiUrl, IReadOnlyList<string> modelHosts);
+    /// <param name="chat">The owner is a chat session, not a loop run.</param>
+    ModelGatewayLease Open(Guid providerId, Guid ownerId, string apiUrl, IReadOnlyList<string> modelHosts, bool chat = false);
 
     /// <summary>Looks up the token a request presented, as a bare token or the GitHub-shaped placeholder.</summary>
     GatewayTokenState Lookup(string? presented, out GatewayGrant? grant);
@@ -55,13 +56,13 @@ public sealed class ModelGatewayRegistry : IModelGatewayRegistry
         _clock = clock ?? TimeProvider.System;
     }
 
-    public ModelGatewayLease Open(Guid providerId, Guid ownerId, string apiUrl, IReadOnlyList<string> modelHosts)
+    public ModelGatewayLease Open(Guid providerId, Guid ownerId, string apiUrl, IReadOnlyList<string> modelHosts, bool chat = false)
     {
         Prune();
         var token = TokenPrefix + Convert.ToBase64String(RandomNumberGenerator.GetBytes(32))
             .Replace('+', '-').Replace('/', '_').TrimEnd('=');
         var key = KeyOf(token);
-        var entry = new Entry(new GatewayGrant(providerId, ownerId), modelHosts);
+        var entry = new Entry(new GatewayGrant(providerId, ownerId, chat), modelHosts);
         _entries[key] = entry;
         return new ModelGatewayLease(token, apiUrl.TrimEnd('/') + "/gateway", () => entry.EndedAt = _clock.GetUtcNow().UtcDateTime);
     }

@@ -400,7 +400,8 @@ public abstract class CliAgentAdapterBase : IAgentAdapter
             ctx.Provider.Id,
             OwnerOf(ctx),
             apiUrl,
-            GatewayRoutes.ModelHosts(ctx.Provider).Where(host => !string.Equals(host, ildHost, StringComparison.OrdinalIgnoreCase)).ToList());
+            GatewayRoutes.ModelHosts(ctx.Provider).Where(host => !string.Equals(host, ildHost, StringComparison.OrdinalIgnoreCase)).ToList(),
+            chat: ctx.ChatSessionId is not null);
     }
 
     /// <summary>

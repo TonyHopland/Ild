@@ -98,7 +98,7 @@ internal sealed class ConnectTunnelInspector
         var decision = HostJudgement.Judge(_snapshot, _log, name, _request);
         if (decision == NetworkDecision.Blocked)
             return new Refusal(name, null, Logged: true);
-        if (!_log.Record(name, _request.Port, decision, _request.AiProviderId, installer: _request.Installer))
+        if (!_log.Record(name, _request.Port, decision, _request.AiProviderId, installer: _request.Installer, owner: _request.Owner))
             return new Refusal(name, "the connection could not be logged");
         Tunnel.AlsoJudgeAs(name);
         return null;
@@ -109,14 +109,14 @@ internal sealed class ConnectTunnelInspector
     {
         if (_decision != NetworkDecision.Advisory)
             return new Refusal(_request.Host, reason);
-        _log.Record(_request.Host, _request.Port, NetworkDecision.Advisory, _request.AiProviderId, reason, _request.Installer);
+        _log.Record(_request.Host, _request.Port, NetworkDecision.Advisory, _request.AiProviderId, reason, _request.Installer, owner: _request.Owner);
         return null;
     }
 
     private async Task RefuseAsync(NetworkStream client, Refusal refusal, CancellationToken ct)
     {
         if (!refusal.Logged)
-            _log.Record(refusal.Host, _request.Port, NetworkDecision.Blocked, _request.AiProviderId, refusal.Reason, _request.Installer);
+            _log.Record(refusal.Host, _request.Port, NetworkDecision.Blocked, _request.AiProviderId, refusal.Reason, _request.Installer, owner: _request.Owner);
         try
         {
             await client.WriteAsync(EgressProxy.TlsAccessDeniedAlert, ct).ConfigureAwait(false);

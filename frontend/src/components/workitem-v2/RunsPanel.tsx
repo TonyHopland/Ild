@@ -1,4 +1,5 @@
 import { Fragment, useCallback, useEffect, useRef, useState } from "react";
+import { Link } from "react-router";
 import {
   WorkItem,
   WorkItemStatus,
@@ -11,6 +12,7 @@ import {
   type RunConversationMessage,
 } from "../../types";
 import { loopRunService } from "../../services/auth";
+import { ROUTES } from "../../utils/constants";
 import { formatDuration } from "../../utils/duration";
 import { nodeIconOf } from "../../utils/nodeStyles";
 import LiveStream from "../NodeTimeline/LiveStream";
@@ -845,6 +847,17 @@ export default function RunsPanel({ runs, runLock, ...detailProps }: RunsPanelPr
         })}
       </div>
       <div className="wiv2-runs-detail">
+        {effectiveRunId && (
+          <div className="wiv2-run-links">
+            <Link to={`${ROUTES.SETTINGS}/network?runId=${encodeURIComponent(effectiveRunId)}`}>
+              Network log of this run
+            </Link>
+            {" · "}
+            <Link to={`${ROUTES.SETTINGS}/network?workItemId=${encodeURIComponent(workItem.id)}`}>
+              Network log of this work item
+            </Link>
+          </div>
+        )}
         {effectiveRunId ? (
           <RunDetail
             key={effectiveRunId}
