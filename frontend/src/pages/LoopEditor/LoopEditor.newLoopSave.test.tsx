@@ -1,12 +1,27 @@
 import { afterEach, describe, expect, test, vi } from "vite-plus/test";
-import { render, screen, waitFor, fireEvent, cleanup, within } from "@testing-library/react";
+import { render, screen, waitFor, fireEvent, cleanup, within, act } from "@testing-library/react";
 import { MemoryRouter, Routes, Route, useLocation } from "react-router";
 import { AuthContext } from "../../hooks/useAuth";
 import { NodeType, EdgeType } from "../../types";
 import LoopEditor from "./index";
+import { setCurrentChatSessionId } from "../../services/chatSessionStore";
 import { WorkItemHubProvider } from "../../hooks/useWorkItemHub";
 
 const mockMounts = vi.fn();
+const mockHandlers = vi.hoisted(() => ({}) as Record<string, (msg: { payload: unknown }) => void>);
+
+vi.mock("../../hooks/useSignalR", () => ({
+  useSignalR: () => ({
+    connectionState: "connected",
+    on: (event: string, handler: (msg: { payload: unknown }) => void) => {
+      mockHandlers[event] = handler;
+    },
+    off: (event: string) => {
+      delete mockHandlers[event];
+    },
+    invoke: vi.fn(() => Promise.resolve()),
+  }),
+}));
 
 vi.mock("@xyflow/react", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@xyflow/react")>();
@@ -50,6 +65,8 @@ afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
   mockMounts.mockClear();
+  setCurrentChatSessionId(null);
+  for (const k of Object.keys(mockHandlers)) delete mockHandlers[k];
 });
 
 const NEW_ID = "22222222-2222-2222-2222-222222222222";
@@ -74,8 +91,12 @@ function LocationProbe() {
   return <div data-testid="path">{useLocation().pathname}</div>;
 }
 
-function setup(initial: Array<ReturnType<typeof makeLoop>>) {
+function setup(
+  initial: Array<ReturnType<typeof makeLoop>>,
+  opts: { failReloadAfterCreate?: boolean } = {},
+) {
   const stored = [...initial];
+  let created = false;
   const calls: Array<{ url: string; method: string; body: any }> = [];
   const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
     const method = (init?.method as string) ?? "GET";
@@ -87,20 +108,26 @@ function setup(initial: Array<ReturnType<typeof makeLoop>>) {
       status: 200,
       text: () => Promise.resolve(JSON.stringify(b)),
     });
+    if (method === "POST" && urlStr.includes("/upgrade-document"))
+      return ok({ document: body.document });
     if (method === "POST" && urlStr.includes("/validate")) return ok({ valid: true, errors: [] });
     if (method === "POST" && urlStr.includes("/clone")) {
       stored.push(makeLoop("clone-id", "My Clone"));
       return ok({ id: "clone-id" });
     }
     if (method === "POST" && urlStr.endsWith("/looptemplates")) {
+      created = true;
       stored.push({ ...makeLoop(NEW_ID, body.name), nodes: body.nodes, edges: body.edges });
       return ok({ id: NEW_ID });
     }
     if (method === "PUT" && urlStr.includes("/looptemplates/")) {
       return ok({ id: urlStr.split("/").pop(), version: 2, requestApplied: false });
     }
-    if (method === "GET" && urlStr.includes("/looptemplates") && !urlStr.includes("versions"))
+    if (method === "GET" && urlStr.includes("/looptemplates") && !urlStr.includes("versions")) {
+      if (opts.failReloadAfterCreate && created)
+        return { ok: false, status: 500, text: () => Promise.resolve("") };
       return ok(stored);
+    }
     if (method === "GET" && urlStr.includes("/aiproviders")) return ok([]);
     return { ok: false, status: 500, text: () => Promise.resolve("") };
   });
@@ -209,5 +236,119 @@ describe("Loop Editor save after clone", () => {
     await waitFor(() => expect(screen.getByText("Saved!")).toBeTruthy());
     expect(screen.getByText("Initialize")).toBeTruthy();
     expect(screen.getByTestId("path").textContent).toBe("/loop-editor/clone-id");
+  }, 15000);
+});
+
+const documentOf = (name: string) => ({
+  $schema: "ild-loop-template/v2",
+  name,
+  description: "",
+  recoveryPolicy: "AutoResume",
+  nodes: [
+    { id: "n-start", type: NodeType.Start, label: "Boot Up", config: {} },
+    { id: "n-cleanup", type: NodeType.Cleanup, label: "Wind Down", config: {} },
+  ],
+  edges: [
+    {
+      id: "e-1",
+      sourceNodeId: "n-start",
+      targetNodeId: "n-cleanup",
+      edgeType: EdgeType.OnSuccess,
+      name: null,
+    },
+  ],
+});
+
+const postCount = (calls: Array<{ url: string; method: string }>) =>
+  calls.filter((c) => c.method === "POST" && c.url.endsWith("/looptemplates")).length;
+
+describe("Loop Editor save after import", () => {
+  test("a document loaded into a new canvas is created on save, stays open, then updates", async () => {
+    const calls = setup([]);
+    setCurrentChatSessionId("s1");
+    await waitFor(() => expect(screen.getByText("New Template")).toBeTruthy());
+    fireEvent.click(screen.getByText("New Template"));
+    await waitFor(() => expect(screen.getByTestId("react-flow")).toBeTruthy());
+    await waitFor(() => expect(mockHandlers.ChatLoopUpdate).toBeTruthy());
+    act(() => {
+      mockHandlers.ChatLoopUpdate({
+        payload: { chatSessionId: "s1", document: JSON.stringify(documentOf("Imported")) },
+      });
+    });
+    await waitFor(() => expect(screen.getByText("Boot Up")).toBeTruthy());
+
+    await save();
+    await waitFor(() =>
+      expect(screen.getByTestId("path").textContent).toBe(`/loop-editor/${NEW_ID}`),
+    );
+    expect(postCount(calls)).toBe(1);
+    expect(screen.getByText("Boot Up")).toBeTruthy();
+
+    await save();
+    await waitFor(() =>
+      expect(
+        calls.some((c) => c.method === "PUT" && c.url.endsWith(`/looptemplates/${NEW_ID}`)),
+      ).toBe(true),
+    );
+    expect(postCount(calls)).toBe(1);
+  }, 15000);
+
+  test("a file imported from disk, opened from the list and saved, updates it", async () => {
+    const calls = setup([]);
+    await waitFor(() => expect(screen.getByText("New Template")).toBeTruthy());
+    const input = document.querySelector('input[type="file"]') as HTMLInputElement;
+    const file = new File([JSON.stringify(documentOf("From File"))], "from-file.json", {
+      type: "application/json",
+    });
+    fireEvent.change(input, { target: { files: [file] } });
+    await waitFor(() => expect(postCount(calls)).toBe(1));
+    await waitFor(() => expect(screen.getByText("From File")).toBeTruthy());
+
+    fireEvent.click(screen.getByText("From File"));
+    await waitFor(() => expect(screen.getByText("Boot Up")).toBeTruthy());
+    await save();
+    await waitFor(() =>
+      expect(
+        calls.some((c) => c.method === "PUT" && c.url.endsWith(`/looptemplates/${NEW_ID}`)),
+      ).toBe(true),
+    );
+    expect(postCount(calls)).toBe(1);
+    expect(screen.getByText("Boot Up")).toBeTruthy();
+  }, 15000);
+});
+
+describe("Loop Editor first save when the list reload fails", () => {
+  test("the created id is still adopted, so a second save updates instead of creating", async () => {
+    const calls = setup([], { failReloadAfterCreate: true });
+    await waitFor(() => expect(screen.getByText("New Template")).toBeTruthy());
+    fireEvent.click(screen.getByText("New Template"));
+    fireEvent.change(screen.getByPlaceholderText("Template name"), {
+      target: { value: "Brand New" },
+    });
+    for (const type of [NodeType.Start, NodeType.Cleanup]) {
+      fireEvent.drop(screen.getByTestId("react-flow").parentElement!, {
+        dataTransfer: { files: [], getData: () => type },
+      });
+      await waitFor(() =>
+        expect(within(screen.getByTestId("react-flow")).getByText(type)).toBeTruthy(),
+      );
+      await new Promise((r) => setTimeout(r, 5));
+    }
+    fireEvent.click(screen.getByTestId("link-nodes"));
+    fireEvent.click(await screen.findByText("Connect"));
+
+    await save();
+    await waitFor(() =>
+      expect(screen.getByTestId("path").textContent).toBe(`/loop-editor/${NEW_ID}`),
+    );
+    expect(screen.getByTestId("react-flow")).toBeTruthy();
+
+    await save();
+    await waitFor(() =>
+      expect(
+        calls.some((c) => c.method === "PUT" && c.url.endsWith(`/looptemplates/${NEW_ID}`)),
+      ).toBe(true),
+    );
+    expect(postCount(calls)).toBe(1);
   }, 15000);
 });

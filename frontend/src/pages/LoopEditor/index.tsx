@@ -424,10 +424,11 @@ export default function LoopEditor() {
     }
   };
 
+  // The saved loop's id while a save's navigation to it is still in progress.
+  const navigatingToSavedRef = useRef<string | null>(null);
   // Id of a loop just created from the "new" canvas and still open on it. The
   // canvas keeps its "new" key for that loop so adopting its id doesn't remount
   // ReactFlow and reset the viewport.
-  const navigatingToSavedRef = useRef<string | null>(null);
   const createdFromNewCanvasRef = useRef<string | null>(null);
 
   // The template the route asked for, once it is open on the canvas.
@@ -645,8 +646,24 @@ export default function LoopEditor() {
         setSaveSuccess(false);
       }, 3000);
       const reloaded = await loadTemplates();
-      const savedTemplate = savedId ? reloaded.find((t) => t.id === savedId) : undefined;
-      if (savedTemplate) showSavedLoop(savedTemplate);
+      // The id is adopted even when the reload failed or lacks the loop, so the
+      // next save updates it instead of creating a second one.
+      if (savedId) {
+        showSavedLoop(
+          reloaded.find((t) => t.id === savedId) ?? {
+            id: savedId,
+            name: pending.snapshot.name,
+            description: pending.snapshot.description,
+            recoveryPolicy: pending.snapshot.recoveryPolicy,
+            version: 1,
+            nodes: loopNodes,
+            edges: loopEdges,
+            createdAt: new Date().toISOString(),
+            updatedAt: new Date().toISOString(),
+            isArchived: false,
+          },
+        );
+      }
     } catch (error) {
       if (error && typeof error === "object" && "message" in error) {
         setValidationErrors([String((error as { message: string }).message)]);
