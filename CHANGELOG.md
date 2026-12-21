@@ -32,6 +32,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A Check node waits for a result for every check at the current tree, lists only the checks that failed with their logs, and stops for a person instead of sending the same failure round again.**
 - **The loop map in a run's detail shows at full height again.**
 - **A new loop stays open in the Loop Editor after its first save.**
 - **A follow-up turn that fails after the agent's reply was complete no longer fails the node.**

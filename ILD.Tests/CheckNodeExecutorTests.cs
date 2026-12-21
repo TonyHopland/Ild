@@ -2,8 +2,10 @@ using System.Text.Json;
 using ILD.Core.Services.Implementations.Checks;
 using ILD.Core.Services.Implementations.Executors;
 using ILD.Core.Services.Interfaces;
+using ILD.Data;
 using ILD.Data.Entities;
 using ILD.Data.Enums;
+using ILD.Data.Stores.Interfaces;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -29,6 +31,9 @@ public class CheckNodeExecutorTests
         public readonly Dictionary<string, CheckSummary> Summaries = new();
         public readonly HashSet<string> Changed = new();
         public readonly List<string> Started = [];
+        public readonly List<EventLog> Events = [];
+        public readonly Dictionary<Guid, string> Logs = [];
+        public readonly Mock<IEventLogStore> EventStore = new();
         public TaskCompletionSource Finished = new();
 
         public Fixture(params string[] defined)
@@ -49,6 +54,10 @@ public class CheckNodeExecutorTests
                 .ReturnsAsync((Guid _, string name, string _, CancellationToken _) => Summaries.GetValueOrDefault(name) ?? new CheckSummary(0, 0, []));
             Checks.Setup(c => c.DefinitionChangedAsync(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync((Guid _, string name, CancellationToken _) => Changed.Contains(name));
+            Checks.Setup(c => c.ReadLogAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync((Guid _, Guid id, CancellationToken _) => Logs.GetValueOrDefault(id));
+            EventStore.Setup(e => e.GetByRunIdAfterAsync(It.IsAny<Guid>(), It.IsAny<long>(), It.IsAny<long>(), It.IsAny<IReadOnlyCollection<EventType>>()))
+                .ReturnsAsync(() => Events.ToList());
         }
 
         public Fixture Ended(string check, CheckExecutionState state, params CheckTestSummary[] tests)
@@ -61,12 +70,13 @@ public class CheckNodeExecutorTests
     }
 
     private static async Task<List<NodeOutcome>> RunAsync(
-        Fixture fixture, object? config = null, IEventLogService? events = null, LoopNode? node = null, TimeProvider? time = null)
+        Fixture fixture, object? config = null, IEventLogService? events = null, LoopNode? node = null, TimeProvider? time = null, LoopRun? run = null)
     {
         node ??= new LoopNode { Id = Guid.NewGuid(), NodeType = NodeType.Check, Config = JsonSerializer.Serialize(config ?? new { }) };
-        var run = new LoopRun { Id = Guid.NewGuid(), WorkItemId = "WI-1", PreviousNodeOutput = "developer summary" };
+        run ??= new LoopRun { Id = Guid.NewGuid(), WorkItemId = "WI-1", PreviousNodeOutput = "developer summary" };
         var services = new ServiceCollection()
             .AddSingleton(fixture.Checks.Object)
+            .AddSingleton(fixture.EventStore.Object)
             .AddSingleton(events ?? Mock.Of<IEventLogService>())
             .AddSingleton<ILogger<CheckNodeExecutor>>(NullLogger<CheckNodeExecutor>.Instance)
             .AddSingleton(time ?? new FakeTimeProvider())
@@ -122,7 +132,7 @@ public class CheckNodeExecutorTests
         Assert.Contains("- unit: failed", fail.Output);
         Assert.Contains("Failed tests: Calc.Adds", fail.Output);
         Assert.DoesNotContain("Calc.Subtracts", fail.Output);
-        Assert.Contains("- lint: passed", fail.Output);
+        Assert.DoesNotContain("lint", fail.Output);
     }
 
     [Fact]
@@ -405,5 +415,211 @@ public class CheckNodeExecutorTests
 
         var error = await Assert.ThrowsAsync<InvalidOperationException>(() => RunAsync(fixture, events: events.Object));
         Assert.Equal("a bug", error.Message);
+    }
+    private static CheckExecution Attempt(Fixture fixture, string check, CheckExecutionState state, int secondsAgo, string tree = Tree, string? error = null)
+    {
+        var row = new CheckExecution
+        {
+            Id = Guid.NewGuid(), Check = check, TreeHash = tree, State = state, Attempt = 1, Error = error,
+            StartedAt = DateTime.UtcNow.AddSeconds(-secondsAgo),
+        };
+        fixture.Executions[$"{check}#{row.Id}"] = row;
+        return row;
+    }
+
+    [Fact]
+    public async Task A_stored_pass_with_repeats_still_running_at_the_current_tree_passes_once_the_repeats_are_cancelled()
+    {
+        // Run #102: an agent's run_checks with repeat left a repeat running at the tree, and the node read it as the check's state.
+        var fixture = new Fixture("dotnet").Ended("dotnet", CheckExecutionState.Passed);
+        fixture.Executions["dotnet"].StartedAt = DateTime.UtcNow.AddMinutes(-10);
+        fixture.Summaries["dotnet"] = new CheckSummary(7, 7, []);
+        var repeat = Attempt(fixture, "dotnet", CheckExecutionState.Running, 30);
+        var queued = Attempt(fixture, "dotnet", CheckExecutionState.Queued, 20);
+        fixture.Checks.Setup(c => c.StartAsync(It.IsAny<Guid>(), "dotnet", 0, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(() => new CheckStart([fixture.Executions["dotnet"]], Tree, Cached: true, Joined: false));
+        fixture.Checks.Setup(c => c.CancelRepeatsAsync(It.IsAny<Guid>(), "dotnet"))
+            .ReturnsAsync(() =>
+            {
+                repeat.State = queued.State = CheckExecutionState.Cancelled;
+                return 1;
+            });
+
+        var output = Succeeded(await RunAsync(fixture)).Output!;
+
+        Assert.Contains("Checks: passed", output);
+        Assert.Contains("- dotnet: passed", output);
+        var order = fixture.Checks.Invocations.Select(i => i.Method.Name).ToList();
+        Assert.True(order.IndexOf(nameof(IRunChecks.CancelRepeatsAsync)) < order.IndexOf(nameof(IRunChecks.StartAsync)));
+    }
+
+    [Fact]
+    public async Task A_check_running_at_an_older_tree_is_killed_before_the_check_is_started_at_the_current_tree()
+    {
+        var fixture = new Fixture("unit", "lint")
+            .Ended("unit", CheckExecutionState.Passed)
+            .Ended("lint", CheckExecutionState.Passed);
+        var order = new List<string>();
+        fixture.Checks.Setup(c => c.CancelStaleAsync(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((Guid _, string name, CancellationToken _) => { order.Add($"cancel {name}"); return true; });
+        fixture.Checks.Setup(c => c.StartAsync(It.IsAny<Guid>(), It.IsAny<string>(), 0, It.IsAny<CancellationToken>()))
+            .ReturnsAsync((Guid _, string name, int _, CancellationToken _) =>
+            {
+                order.Add($"start {name}");
+                return new CheckStart([fixture.Executions[name]], Tree, Cached: false, Joined: false);
+            });
+
+        Succeeded(await RunAsync(fixture));
+
+        Assert.Equal(["cancel unit", "cancel lint", "start unit", "start lint"], order);
+    }
+
+    [Fact]
+    public async Task A_check_left_without_a_result_is_started_again_instead_of_failing_the_node()
+    {
+        // Stopped (no reason given): the tree moved under it, or something cancelled it. That is no result, so no failure.
+        var fixture = new Fixture("unit").Ended("unit", CheckExecutionState.Cancelled);
+        var starts = 0;
+        fixture.Checks.Setup(c => c.StartAsync(It.IsAny<Guid>(), "unit", 0, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(() =>
+            {
+                if (++starts == 2)
+                {
+                    fixture.Ended("unit", CheckExecutionState.Passed);
+                }
+                return new CheckStart([fixture.Executions["unit"]], Tree, Cached: false, Joined: false);
+            });
+
+        var output = Succeeded(await RunAsync(fixture)).Output;
+
+        Assert.Equal(2, starts);
+        Assert.Contains("- unit: passed", output);
+    }
+
+    [Fact]
+    public async Task A_check_that_never_gets_a_result_at_the_current_tree_stops_for_a_person_and_never_fails_the_node()
+    {
+        var fixture = new Fixture("unit", "lint")
+            .Ended("unit", CheckExecutionState.Passed)
+            .Ended("lint", CheckExecutionState.Passed);
+        // The tree moves on every read: lint's attempts are never at the tree the worktree holds.
+        var reads = 0;
+        fixture.Checks.Setup(c => c.CurrentTreeHashAsync(It.IsAny<Guid>(), "lint", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(() => $"moved-{++reads}");
+
+        var outcomes = await RunAsync(fixture);
+
+        var wait = Assert.IsType<NodeOutcome.WaitingAction>(outcomes[^1]);
+        Assert.Equal(HumanFeedbackReasons.ChecksWithoutResult, wait.Reason);
+        Assert.Contains($"lint ({CheckResultFields.NotRun})", wait.Output);
+        Assert.DoesNotContain(outcomes, o => o is NodeOutcome.Fail);
+        Assert.Equal(CheckNodeExecutor.MaxRounds * 2, fixture.Started.Count);
+    }
+
+    [Fact]
+    public async Task The_failure_output_lists_only_the_checks_that_failed_at_the_current_tree_with_the_end_of_their_logs()
+    {
+        var fixture = new Fixture("frontend", "lint", "dotnet")
+            .Ended("frontend", CheckExecutionState.Passed)
+            .Ended("lint", CheckExecutionState.Failed)
+            .Ended("dotnet", CheckExecutionState.Cancelled);
+        fixture.Executions["dotnet"].Error = "Check 'dotnet' has cwd 'x', which is not a directory in the worktree.";
+        fixture.Logs[fixture.Executions["lint"].Id] = string.Join('\n', Enumerable.Range(1, 100).Select(i => $"lint line {i}")) + "\nsrc/a.ts: 'x' is unused\n";
+
+        var fail = Failed(await RunAsync(fixture));
+
+        Assert.Equal("The checks did not all pass.", fail.Reason);
+        var output = fail.Output!;
+        Assert.StartsWith("Checks: failed\n- lint: failed", output);
+        Assert.DoesNotContain("frontend", output);
+        Assert.Contains("- dotnet: error", output);
+        Assert.Contains("Error: Check 'dotnet' has cwd 'x'", output);
+        Assert.Contains("    src/a.ts: 'x' is unused", output);
+        Assert.Contains($"Log (last {CheckNodeResults.LogTailLines} lines; read the whole log of execution {fixture.Executions["lint"].Id} with get_check_log):", output);
+        Assert.DoesNotContain("lint line 1\n", output);
+        Assert.DoesNotContain("running", output);
+        Assert.DoesNotContain(CheckResultFields.NotRun, output);
+    }
+
+    /// <summary>The request a Check node recorded at an earlier visit, as the event log holds it.</summary>
+    private static void PreviousVisit(Fixture fixture, Guid nodeId, params (string Check, string Tree, CheckExecution Execution)[] checks)
+        => fixture.Events.Add(new EventLog
+        {
+            Id = fixture.Events.Count + 1, EventType = EventType.ChecksRequested, NodeId = nodeId,
+            Data = JsonSerializer.Serialize(
+                new CheckRequest(CheckRequest.Node, checks.Select(c => new CheckRequestEntry(c.Check, c.Tree, false, false, [c.Execution.Id])).ToList()),
+                new JsonSerializerOptions(JsonSerializerDefaults.Web)),
+        });
+
+    private static LoopNode CheckNode() => new() { Id = Guid.NewGuid(), NodeType = NodeType.Check, Config = "{}" };
+
+    [Fact]
+    public async Task The_same_checks_failing_again_at_an_unchanged_tree_stop_the_run_for_a_person_instead_of_looping()
+    {
+        var node = CheckNode();
+        var fixture = new Fixture("unit", "lint")
+            .Ended("unit", CheckExecutionState.Failed)
+            .Ended("lint", CheckExecutionState.Passed);
+        PreviousVisit(fixture, node.Id, ("unit", Tree, fixture.Executions["unit"]), ("lint", Tree, fixture.Executions["lint"]));
+
+        var outcomes = await RunAsync(fixture, node: node);
+
+        var wait = Assert.IsType<NodeOutcome.WaitingAction>(outcomes[^1]);
+        Assert.Equal(HumanFeedbackReasons.ChecksFailingUnchanged, wait.Reason);
+        Assert.Contains("The same checks (unit) failed again at the same tree", wait.Output);
+        Assert.Contains("- unit: failed", wait.Output);
+        Assert.DoesNotContain(outcomes, o => o is NodeOutcome.Fail);
+    }
+
+    [Fact]
+    public async Task A_failure_after_the_tree_changed_goes_round_again()
+    {
+        var node = CheckNode();
+        var fixture = new Fixture("unit").Ended("unit", CheckExecutionState.Failed);
+        var before = Attempt(fixture, "unit", CheckExecutionState.Failed, 600, tree: "older");
+        PreviousVisit(fixture, node.Id, ("unit", "older", before));
+
+        Failed(await RunAsync(fixture, node: node));
+    }
+
+    [Fact]
+    public async Task Other_checks_failing_at_the_same_tree_go_round_again()
+    {
+        var node = CheckNode();
+        var fixture = new Fixture("unit", "lint")
+            .Ended("unit", CheckExecutionState.Failed)
+            .Ended("lint", CheckExecutionState.Failed);
+        var lintBefore = Attempt(fixture, "lint", CheckExecutionState.Passed, 600);
+        // The earlier lint attempt passed and a later one failed: lint has started failing, which is news to send back.
+        PreviousVisit(fixture, node.Id, ("unit", Tree, fixture.Executions["unit"]), ("lint", Tree, lintBefore));
+
+        Failed(await RunAsync(fixture, node: node));
+    }
+
+    [Fact]
+    public async Task Another_nodes_failure_at_the_same_tree_is_not_this_nodes_last_visit()
+    {
+        var fixture = new Fixture("unit").Ended("unit", CheckExecutionState.Failed);
+        PreviousVisit(fixture, Guid.NewGuid(), ("unit", Tree, fixture.Executions["unit"]));
+
+        Failed(await RunAsync(fixture));
+    }
+
+    [Fact]
+    public async Task A_persons_answer_to_the_stop_routes_without_running_the_checks_again()
+    {
+        var fixture = new Fixture("unit").Ended("unit", CheckExecutionState.Failed);
+        var run = new LoopRun
+        {
+            Id = Guid.NewGuid(), WorkItemId = "WI-1",
+            ExternalActionResult = "The test is wrong; fix the test, not the code.", ExternalActionResultType = ExternalActionResultType.Reject,
+        };
+
+        var outcomes = await RunAsync(fixture, run: run);
+
+        var fail = Assert.IsType<NodeOutcome.Fail>(Assert.Single(outcomes));
+        Assert.Equal(EdgeType.OnFailure, fail.Edge);
+        Assert.Equal("The test is wrong; fix the test, not the code.", fail.Output);
+        Assert.Empty(fixture.Started);
     }
 }

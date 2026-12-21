@@ -72,6 +72,9 @@ public sealed class CheckReports(IRunChecks checks, IEventLogService events, ILo
         RequireWait(waitSeconds);
         if (repeat is < 0 or > MaxRepeat)
             throw new CheckRequestException($"repeat must be between 0 and {MaxRepeat}.");
+        if (repeat > 0 && names is not { Count: > 0 })
+            throw new CheckRequestException(
+                "repeat needs the checks to repeat named in checks, for example checks: [\"frontend\"], repeat: 5. Repeat only the check whose flaky test you are chasing: repeating every check runs the slow ones many times over for nothing.");
         var defined = await checks.ListChecksAsync(runId, ct);
         if (defined.Count == 0)
             throw new CheckRequestException("ild.config.json defines no checks.");
