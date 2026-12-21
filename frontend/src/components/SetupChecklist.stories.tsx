@@ -4,6 +4,7 @@ import { setupService, type SetupStatus } from "../services/auth";
 import SetupChecklist from "./SetupChecklist";
 
 const status = (done: Partial<SetupStatus>): SetupStatus => ({
+  hasCodeHost: false,
   hasRepository: false,
   hasAiProvider: false,
   hasLoopTemplate: false,
@@ -36,6 +37,7 @@ export const PartlyDone: Story = {
 export const AllButTheWorkItem: Story = {
   args: {
     status: status({
+      hasCodeHost: true,
       hasRepository: true,
       hasAiProvider: true,
       hasLoopTemplate: true,

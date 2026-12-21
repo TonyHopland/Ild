@@ -27,6 +27,7 @@ public sealed class SetupControllerTests : IDisposable
     private Task ClearAsync() => WithDb(async db =>
     {
         db.Repositories.RemoveRange(db.Repositories);
+        db.RemoteProviders.RemoveRange(db.RemoteProviders);
         db.AiProviders.RemoveRange(db.AiProviders);
         await db.SaveChangesAsync();
         return 0;
@@ -35,6 +36,13 @@ public sealed class SetupControllerTests : IDisposable
     private Task ArchiveAllTemplatesAsync() => WithDb(async db =>
     {
         await db.LoopTemplates.ExecuteUpdateAsync(s => s.SetProperty(t => t.IsArchived, true), Ct);
+        return 0;
+    });
+
+    private Task AddCodeHostAsync() => WithDb(async db =>
+    {
+        db.RemoteProviders.Add(new RemoteProvider { Id = Guid.NewGuid(), Name = "setup-only-host", Type = "forgejo", Url = "https://example.invalid", CreatedAt = DateTime.UtcNow });
+        await db.SaveChangesAsync();
         return 0;
     });
 
@@ -83,7 +91,21 @@ public sealed class SetupControllerTests : IDisposable
         Assert.True(status.GetProperty("hasLoopTemplate").GetBoolean());
         Assert.False(status.GetProperty("canRun").GetBoolean());
         Assert.False(status.GetProperty("hasWorkItem").GetBoolean());
+        Assert.False(status.GetProperty("hasCodeHost").GetBoolean());
         Assert.Equal(AppSettingKeys.SetupStarted, await StoredStateAsync());
+    }
+
+    [Fact]
+    public async Task A_code_host_without_a_repository_is_reported_apart_from_the_repository()
+    {
+        await ClearAsync();
+        await AddCodeHostAsync();
+
+        var status = await GetAsync();
+
+        Assert.True(status.GetProperty("hasCodeHost").GetBoolean());
+        Assert.False(status.GetProperty("hasRepository").GetBoolean());
+        Assert.True(status.GetProperty("showChecklist").GetBoolean());
     }
 
     [Fact]

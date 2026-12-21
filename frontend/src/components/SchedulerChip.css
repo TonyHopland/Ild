@@ -18,6 +18,12 @@
   white-space: nowrap;
 }
 
+/* "Needs setup" is longer than "Running": a little less air keeps the header's nav in view at 1440px. */
+.scheduler-chip.is-idle {
+  gap: 5px;
+  padding: 0 10px;
+}
+
 .scheduler-chip:hover:not(:disabled) {
   border-color: var(--border-strong);
 }

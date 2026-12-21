@@ -1288,6 +1288,8 @@ export const preferencesService = {
 
 /** What the first-run "Set up ILD" checklist reads: which of the setup steps the instance has done. */
 export interface SetupStatus {
+  /** A code host (remote provider) is connected, whether or not it has a repository yet. */
+  hasCodeHost: boolean;
   hasRepository: boolean;
   hasAiProvider: boolean;
   hasLoopTemplate: boolean;

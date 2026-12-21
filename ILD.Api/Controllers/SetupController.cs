@@ -38,6 +38,7 @@ public class SetupController : ControllerBase
     [HttpGet]
     public async Task<IActionResult> Get(CancellationToken ct)
     {
+        var hasCodeHost = await _db.RemoteProviders.AnyAsync(ct);
         var hasRepository = await _db.Repositories.AnyAsync(ct);
         var hasAiProvider = await _db.AiProviders.AnyAsync(ct);
         var hasLoopTemplate = await _db.LoopTemplates.AnyAsync(t => !t.IsArchived, ct);
@@ -77,6 +78,7 @@ public class SetupController : ControllerBase
 
         return Ok(new
         {
+            hasCodeHost,
             hasRepository,
             hasAiProvider,
             hasLoopTemplate,

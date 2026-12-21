@@ -11,6 +11,7 @@ afterEach(() => {
 });
 
 const status = (over: Partial<SetupStatus>): SetupStatus => ({
+  hasCodeHost: true,
   hasRepository: true,
   hasAiProvider: true,
   hasLoopTemplate: true,

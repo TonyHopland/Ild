@@ -35,13 +35,14 @@ function mockHub() {
 }
 
 describe("SchedulerChip", () => {
-  test("says the scheduler is idle while nothing can run yet, and the switch still pauses it", async () => {
+  test("says it needs setup while nothing can run, gives the reason in the tooltip and still pauses", async () => {
     mockHub();
     vi.spyOn(authServices.settingsService, "get").mockResolvedValue({
       key: authServices.SchedulerSettingKeys.IsPaused,
       value: "false",
     });
     vi.spyOn(authServices.setupService, "get").mockResolvedValue({
+      hasCodeHost: false,
       hasRepository: false,
       hasAiProvider: false,
       hasLoopTemplate: true,
@@ -56,7 +57,10 @@ describe("SchedulerChip", () => {
     render(<SchedulerChip />, { wrapper: WorkItemHubProvider });
 
     const chip = await screen.findByRole("switch");
-    await waitFor(() => expect(chip.textContent).toContain("Idle"));
+    await waitFor(() => expect(chip.textContent).toBe("Scheduler:Needs setup"));
+    expect(chip.getAttribute("title")).toContain(
+      "a repository, an AI provider and a loop are needed",
+    );
     expect(chip.textContent).not.toContain("Running");
 
     fireEvent.click(chip);
@@ -72,6 +76,7 @@ describe("SchedulerChip", () => {
       value: "false",
     });
     vi.spyOn(authServices.setupService, "get").mockResolvedValue({
+      hasCodeHost: true,
       hasRepository: true,
       hasAiProvider: true,
       hasLoopTemplate: true,

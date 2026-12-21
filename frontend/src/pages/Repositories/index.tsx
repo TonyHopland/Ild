@@ -35,6 +35,7 @@ export default function Repositories() {
   );
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
   // The setup checklist links here with ?new=provider to open the new-provider dialog at once.
+  // ?new=repository opens the add-repository form once the providers are in, when there is one provider to add under.
   const [searchParams, setSearchParams] = useSearchParams();
   const [providerDialog, setProviderDialog] = useState<{ provider: RemoteProvider | null } | null>(
     searchParams.get("new") === "provider" ? { provider: null } : null,
@@ -82,6 +83,14 @@ export default function Repositories() {
       setIsLoading(false);
     }
   };
+
+  useEffect(() => {
+    if (isLoading || searchParams.get("new") !== "repository") return;
+    if (providers.length === 1) openCreate(providers[0].id);
+    setSearchParams({}, { replace: true });
+    // Only the load finishing matters: later changes to the providers must not reopen the form.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isLoading]);
 
   const openEdit = (repo: Repository) => {
     setShowModal(true);

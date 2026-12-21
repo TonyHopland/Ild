@@ -11,6 +11,7 @@ afterEach(() => {
 });
 
 const FRESH: SetupStatus = {
+  hasCodeHost: false,
   hasRepository: false,
   hasAiProvider: false,
   hasLoopTemplate: false,
@@ -38,8 +39,29 @@ describe("SetupChecklist", () => {
     ).toBe(true);
   });
 
+  test("step 1 leads to a code host until one is connected, then to adding a repository", () => {
+    renderChecklist(FRESH);
+    expect(screen.getByRole("link", { name: "Connect a code host" }).getAttribute("href")).toBe(
+      "/repositories?new=provider",
+    );
+    expect(screen.queryByRole("link", { name: "Add a repository" })).toBeNull();
+    cleanup();
+
+    renderChecklist({ ...FRESH, hasCodeHost: true });
+    expect(screen.getByRole("link", { name: "Add a repository" }).getAttribute("href")).toBe(
+      "/repositories?new=repository",
+    );
+    expect(screen.queryByRole("link", { name: "Connect a code host" })).toBeNull();
+    expect(screen.getByRole("heading", { name: /Connect a code host.*\(to do\)/ })).toBeTruthy();
+  });
+
   test("the ticks and the count follow the status", () => {
-    renderChecklist({ ...FRESH, hasRepository: true, hasLoopTemplate: true });
+    renderChecklist({
+      ...FRESH,
+      hasCodeHost: true,
+      hasRepository: true,
+      hasLoopTemplate: true,
+    });
     expect(screen.getByText("2 of 4")).toBeTruthy();
     expect(screen.getByRole("heading", { name: /Connect a code host.*\(done\)/ })).toBeTruthy();
     expect(screen.getByRole("heading", { name: /Add an AI provider.*\(to do\)/ })).toBeTruthy();
@@ -49,6 +71,7 @@ describe("SetupChecklist", () => {
 
   test("the work item step ticks from the status and the count reaches 4 of 4", () => {
     renderChecklist({
+      hasCodeHost: true,
       hasRepository: true,
       hasAiProvider: true,
       hasLoopTemplate: true,
@@ -64,6 +87,7 @@ describe("SetupChecklist", () => {
 
   test("the first work item opens once steps 1 to 3 are done", () => {
     const { onCreate } = renderChecklist({
+      hasCodeHost: true,
       hasRepository: true,
       hasAiProvider: true,
       hasLoopTemplate: true,

@@ -68,7 +68,7 @@ function routedFetch(
   });
 }
 
-function renderPage(fetchMock: ReturnType<typeof routedFetch>) {
+function renderPage(fetchMock: ReturnType<typeof routedFetch>, path = "/repositories") {
   vi.stubGlobal("fetch", fetchMock);
 
   const authValue = {
@@ -81,7 +81,7 @@ function renderPage(fetchMock: ReturnType<typeof routedFetch>) {
   };
 
   render(
-    <MemoryRouter>
+    <MemoryRouter initialEntries={[path]}>
       <AuthContext.Provider value={authValue}>
         <Repositories />
       </AuthContext.Provider>
@@ -679,5 +679,32 @@ describe("Repositories page — provider Test button", () => {
     await waitFor(() => expect(screen.queryByText("Edit Provider")).toBeNull());
 
     expect(within(repoRow("alpha-app")).getByText("Reached branch main.")).toBeTruthy();
+  });
+});
+
+describe("Repositories opened from the setup checklist", () => {
+  test("?new=provider opens the new-provider dialog", async () => {
+    renderPage(routedFetch({ providers: [], repos: [] }), "/repositories?new=provider");
+    await screen.findByText("New Provider");
+  });
+
+  test("?new=repository opens the add-repository form when there is one provider", async () => {
+    renderPage(
+      routedFetch({ providers: [provider("prov-1", "Alpha Forge")], repos: [] }),
+      "/repositories?new=repository",
+    );
+    await screen.findByText("New Repository");
+  });
+
+  test("?new=repository leaves the choice of provider to the user when there are several", async () => {
+    renderPage(
+      routedFetch({
+        providers: [provider("prov-1", "Alpha Forge"), provider("prov-2", "Beta Forge")],
+        repos: [],
+      }),
+      "/repositories?new=repository",
+    );
+    await screen.findByLabelText("Alpha Forge", { selector: "section" });
+    expect(screen.queryByText("New Repository")).toBeNull();
   });
 });

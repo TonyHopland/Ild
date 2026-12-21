@@ -46,6 +46,7 @@ function renderBoard(status: SetupStatus) {
 describe("Taskboard first-run checklist", () => {
   test("shows the checklist in place of the columns when the server says to", async () => {
     renderBoard({
+      hasCodeHost: false,
       hasRepository: false,
       hasAiProvider: false,
       hasLoopTemplate: true,
@@ -60,6 +61,7 @@ describe("Taskboard first-run checklist", () => {
 
   test("shows the board and no checklist when the server does not ask for it", async () => {
     renderBoard({
+      hasCodeHost: true,
       hasRepository: true,
       hasAiProvider: true,
       hasLoopTemplate: true,
@@ -76,6 +78,7 @@ describe("Taskboard first-run checklist", () => {
   test("dismissing swaps the checklist for the board", async () => {
     const get = vi.spyOn(authServices.setupService, "get");
     renderBoard({
+      hasCodeHost: false,
       hasRepository: false,
       hasAiProvider: false,
       hasLoopTemplate: false,
@@ -86,6 +89,7 @@ describe("Taskboard first-run checklist", () => {
     vi.spyOn(authServices.setupService, "dismiss").mockResolvedValue();
     await screen.findByRole("heading", { name: "Set up ILD" });
     get.mockResolvedValue({
+      hasCodeHost: false,
       hasRepository: false,
       hasAiProvider: false,
       hasLoopTemplate: false,

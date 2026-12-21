@@ -121,9 +121,15 @@ export default function SetupChecklist({ status, onCreateWorkItem, onChanged }: 
       <ol className="setup-steps">
         <Step done={status.hasRepository} title="Connect a code host and a repository">
           <p>ILD clones the repository, runs agents in it and opens pull requests on its host.</p>
-          <Link className="btn btn-secondary" to="/repositories?new=provider">
-            Connect a code host
-          </Link>
+          {status.hasCodeHost ? (
+            <Link className="btn btn-secondary" to="/repositories?new=repository">
+              Add a repository
+            </Link>
+          ) : (
+            <Link className="btn btn-secondary" to="/repositories?new=provider">
+              Connect a code host
+            </Link>
+          )}
         </Step>
         <Step done={status.hasAiProvider} title="Add an AI provider">
           <p>The agents run on it. The first one you add becomes the default.</p>
@@ -162,7 +168,7 @@ export default function SetupChecklist({ status, onCreateWorkItem, onChanged }: 
           )}
         </Step>
         <Step done={status.hasWorkItem} title="Create your first work item">
-          <p>It starts once steps 1 to 3 are done.</p>
+          <p>Available once steps 1 to 3 are done.</p>
           <button
             type="button"
             className="btn btn-primary"

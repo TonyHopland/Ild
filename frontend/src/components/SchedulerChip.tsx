@@ -48,7 +48,7 @@ export default function SchedulerChip() {
       >
         <span className="scheduler-chip-dot" aria-hidden="true" />
         <span className="scheduler-chip-label">Scheduler:</span>
-        <strong>{idle ? "Idle" : running ? "Running" : "Paused"}</strong>
+        <strong>{idle ? "Needs setup" : running ? "Running" : "Paused"}</strong>
       </button>
       {error && (
         <span className="scheduler-chip-error" role="alert">
