@@ -1,5 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, fn, spyOn, userEvent, waitFor, within } from "storybook/test";
+import "./workitem-v2.css";
 import RunsPanel from "./RunsPanel";
 import { loopRunService } from "../../services/auth";
 import {
@@ -165,6 +166,8 @@ const mapReady = async (root: HTMLElement) => {
     ),
   );
 };
+const mapHeight = (root: HTMLElement) =>
+  root.querySelector(".wiv2-run-map")!.getBoundingClientRect().height;
 const nodesMarked = (root: HTMLElement, role: "visited" | "current") =>
   [...root.querySelectorAll(`.wiv2-run-map .loop-node[data-hl='${role}']`)].map(
     (el) => el.querySelector(".loop-node-label")?.textContent,
@@ -233,6 +236,7 @@ export const Failed: Story = {
   },
   play: async ({ canvasElement }) => {
     await mapReady(canvasElement);
+    await expect(mapHeight(canvasElement)).toBeGreaterThanOrEqual(200);
     await expect(nodesMarked(canvasElement, "current")).toEqual(["Run tests"]);
     await expect(nodesMarked(canvasElement, "visited")).toEqual(["Start", "Plan", "Build"]);
     const canvas = within(canvasElement);

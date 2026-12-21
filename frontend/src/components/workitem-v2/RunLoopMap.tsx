@@ -61,7 +61,11 @@ function Canvas({
     };
   }, [edges, counts, runNodes, currentNodeId]);
   const fitViewOptions = useMemo(
-    () => ({ nodes: [...counts.keys()].map((id) => ({ id })), padding: 0.25, maxZoom: 1 }),
+    () => ({
+      nodes: [...counts.keys()].map((id) => ({ id })),
+      padding: "40px" as const,
+      maxZoom: 1,
+    }),
     [counts],
   );
 
