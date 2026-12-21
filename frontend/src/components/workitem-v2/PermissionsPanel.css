@@ -52,8 +52,13 @@
 }
 
 .permissions-option.is-selected {
-  background: var(--accent-soft);
-  color: var(--text);
+  background: var(--accent);
+  color: var(--on-fill);
+  font-weight: 600;
+}
+
+.permissions-option.is-selected::before {
+  content: "\2713\00a0";
 }
 
 .permissions-option:focus-within {

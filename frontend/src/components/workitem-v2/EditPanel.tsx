@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
 import {
   WorkItem,
@@ -15,8 +15,10 @@ import AttachmentPicker from "./AttachmentPicker";
 import type { WorkItemDetail } from "./useWorkItemDetail";
 import PermissionsPanel from "./PermissionsPanel";
 import { BranchRenameOffer } from "./BranchRename";
-import { DEFAULT_WORK_ITEM_PERMISSIONS } from "../../utils/permissions";
-import { WORK_ITEM_STATUS_ORDER, workItemStatusLabel } from "../../utils/labels";
+import LoopPicker from "./LoopPicker";
+import { DEFAULT_WORK_ITEM_PERMISSIONS, summarizePermissions } from "../../utils/permissions";
+import { WORK_ITEM_STATUS_ORDER } from "../../utils/labels";
+import { loopNamedBy, pickableTemplates, sameTag, splitTags } from "../../utils/loopTags";
 
 interface EditPanelProps {
   /** The item being edited, or null to create a new one. */
@@ -49,7 +51,6 @@ export default function EditPanel({
   // Baselines double as the create-form defaults and the dirty-check reference.
   const baseTitle = workItem?.title ?? "";
   const baseDescription = workItem?.description ?? "";
-  const baseStatus = workItem?.status ?? WorkItemStatus.Backlog;
   const baseTags = workItem ? parseTags(workItem).join(", ") : "";
   const baseRepositoryId = workItem?.repositoryId ?? "";
   const baseAiProviderOverride = workItem?.aiProviderOverride ?? AiProviderOverrideMode.None;
@@ -63,8 +64,18 @@ export default function EditPanel({
 
   const [title, setTitle] = useState(baseTitle);
   const [description, setDescription] = useState(baseDescription);
-  const [status, setStatus] = useState<WorkItemStatus>(baseStatus);
+  // Every tag the item had, until the Tags field is edited: from then on only the other tags, with the loop
+  // pinned in loopChoice. The loop is read out of them against the templates, which may load after the form.
   const [tags, setTags] = useState(baseTags);
+  const [tagsEdited, setTagsEdited] = useState(false);
+  const [loopChoice, setLoopChoice] = useState<string | null>(null);
+  // Whether the person picked a loop, as opposed to the form preselecting one: only a pick is an edit.
+  const [loopTouched, setLoopTouched] = useState(false);
+  const [recentLoop, setRecentLoop] = useState<string | null>(null);
+  const [loopError, setLoopError] = useState<string | null>(null);
+  const [showPermissions, setShowPermissions] = useState(false);
+  // Which of the two create buttons was pressed; read when the form submits.
+  const queueAfterCreate = useRef(false);
   const [repositoryId, setRepositoryId] = useState(baseRepositoryId);
   const [aiProviderOverride, setAiProviderOverride] =
     useState<AiProviderOverrideMode>(baseAiProviderOverride);
@@ -91,9 +102,39 @@ export default function EditPanel({
   // onto it rather than creating a second work item.
   const [createdId, setCreatedId] = useState<string | null>(null);
 
+  const templates = pickableTemplates(detail.templates);
+  const baseLoop =
+    splitTags(baseTags)
+      .map((t) => loopNamedBy(t, templates))
+      .find(Boolean)?.name ?? "";
+  const tagsLoop = tagsEdited
+    ? undefined
+    : splitTags(tags)
+        .map((t) => loopNamedBy(t, templates))
+        .find(Boolean)?.name;
+  // What the person picked, else what the item's tags already name, else what the repository's recent items use.
+  const loopName =
+    loopChoice ??
+    tagsLoop ??
+    (workItem === null
+      ? (recentLoop ?? (templates.length === 1 ? templates[0].name : null))
+      : null) ??
+    "";
+  const otherTags = tagsEdited
+    ? tags
+    : splitTags(tags)
+        .filter((t) => !sameTag(t, loopName))
+        .join(", ");
+  const otherLoops = splitTags(otherTags)
+    .map((t) => loopNamedBy(t, templates))
+    .filter((t): t is NonNullable<typeof t> => !!t && !sameTag(t.name, loopName));
+  const baseOtherTags = splitTags(baseTags)
+    .filter((t) => !sameTag(t, baseLoop))
+    .join(", ");
   const overridesProvider = aiProviderOverride !== AiProviderOverrideMode.None;
   // Whether the item already sets any of the folded fields, so they open shown.
   const hasAdvanced =
+    baseIssueUrl !== "" ||
     baseAiProviderOverride !== AiProviderOverrideMode.None ||
     baseBranchNameOverride !== "" ||
     baseBaseBranchOverride !== "" ||
@@ -104,7 +145,10 @@ export default function EditPanel({
     DEFAULT_WORK_ITEM_PERMISSIONS;
   const creating = workItem === null;
   const hasChangedPermissions = Object.keys(changedPermissions).length > 0;
-  const chosenPermissions: WorkItemPermissions = { ...repositoryDefaults, ...changedPermissions };
+  const chosenPermissions: WorkItemPermissions = {
+    ...repositoryDefaults,
+    ...changedPermissions,
+  };
   const changePermissions = (next: WorkItemPermissions) => {
     const changed: Partial<WorkItemPermissions> = {};
     for (const key of Object.keys(next) as (keyof WorkItemPermissions)[]) {
@@ -133,6 +177,41 @@ export default function EditPanel({
     };
   }, [currentRunId]);
 
+  // With nothing chosen for a new item, the loop most of the repository's latest items use.
+  useEffect(() => {
+    setRecentLoop(null);
+    if (workItem !== null || !repositoryId || templates.length === 0) return;
+    let cancelled = false;
+    Promise.resolve()
+      .then(() =>
+        workItemService.getPage({
+          repositoryId,
+          statuses: [...WORK_ITEM_STATUS_ORDER],
+          skip: 0,
+          take: 20,
+        }),
+      )
+      .then((page) => {
+        if (cancelled) return;
+        const counts = new Map<string, number>();
+        for (const item of page.items) {
+          const named = parseTags(item)
+            .map((t) => loopNamedBy(t, detail.templates))
+            .find(Boolean);
+          if (named) counts.set(named.name, (counts.get(named.name) ?? 0) + 1);
+        }
+        const best = [...counts.entries()].sort((a, b) => b[1] - a[1])[0];
+        setRecentLoop(best ? best[0] : null);
+      })
+      .catch(() => {
+        /* A preselection is a convenience; a failed lookup leaves the choice to the person. */
+      });
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [repositoryId, workItem, detail.templates]);
+
   // Advice on the branch name, debounced while typing. Deliberately never gates
   // the submit button: a warning means the name is taken *right now*, and the
   // binding check is the one the engine takes when the run starts.
@@ -145,7 +224,11 @@ export default function EditPanel({
     let cancelled = false;
     const timer = setTimeout(() => {
       workItemService
-        .checkBranchName(name, { repositoryId, workItemId: workItem?.id, useExistingBranch })
+        .checkBranchName(name, {
+          repositoryId,
+          workItemId: workItem?.id,
+          useExistingBranch,
+        })
         .then((result) => {
           if (!cancelled) setBranchNameCheck(result);
         })
@@ -190,8 +273,8 @@ export default function EditPanel({
   const dirty =
     title !== baseTitle ||
     description !== baseDescription ||
-    status !== baseStatus ||
-    tags !== baseTags ||
+    (loopTouched && loopName !== baseLoop) ||
+    otherTags !== baseOtherTags ||
     repositoryId !== baseRepositoryId ||
     aiProviderOverride !== baseAiProviderOverride ||
     aiProviderOverrideId !== baseAiProviderOverrideId ||
@@ -217,18 +300,22 @@ export default function EditPanel({
       document.getElementById(missingTitle ? "wiv2-title" : "wiv2-repository")?.focus();
       return;
     }
+    const missingLoop = templates.length > 0 && !loopName;
+    setLoopError(missingLoop ? "Pick the loop that runs it." : null);
+    if (missingLoop) {
+      document.getElementById("wiv2-loop")?.focus();
+      return;
+    }
+    const queueIt = creating && queueAfterCreate.current;
     setSubmitting(true);
     setSubmitError(null);
 
-    const parsedTags = tags
-      .split(",")
-      .map((t) => t.trim())
-      .filter(Boolean);
+    // The loop's tag is what makes the engine run it; the rest are for filtering.
+    const parsedTags = [...(loopName ? [loopName] : []), ...splitTags(otherTags)];
 
     const data = {
       title,
       description,
-      status,
       tags: parsedTags,
       repositoryId,
       aiProviderOverride,
@@ -256,16 +343,6 @@ export default function EditPanel({
         let saved: WorkItem;
         if (workItem) {
           saved = await workItemService.update(workItem.id, data as Partial<WorkItem>);
-          if (workItem.status !== status) {
-            try {
-              saved = await workItemService.moveTo(workItem.id, status);
-            } catch (err) {
-              console.error("Failed to transition status:", err);
-              setSubmitError(
-                `Status transition failed: ${err instanceof Error ? err.message : "Unknown error"}`,
-              );
-            }
-          }
           // After the save, so the work item already holds the name: the server sets it again, unchanged. A refusal
           // leaves the form open, saying so — the save itself stands.
           if (renameRunBranch && runBranch?.eligible && currentRunId) {
@@ -280,8 +357,7 @@ export default function EditPanel({
             }
           }
         } else if (createdId) {
-          // The create call ignores the status field — only /transition moves an
-          // item — so this second save carries the form's values and nothing else.
+          // This second save carries the form's values and nothing else.
           saved = await workItemService.update(createdId, data as Partial<WorkItem>);
         } else {
           saved = await workItemService.create(data as Partial<WorkItem>);
@@ -312,6 +388,19 @@ export default function EditPanel({
           // The parent gets the copy that carries the uploads. A reread that fails
           // makes the save no less done, so it keeps the one it already has.
           onSave(await workItemService.getById(saved.id).catch(() => saved));
+        }
+        if (queueIt) {
+          // Last, so the run starts with its attachments in place. A refusal leaves the item in the
+          // backlog and the form open; pressing Create and queue again retries only the move.
+          try {
+            saved = await workItemService.moveTo(saved.id, WorkItemStatus.WorkQueue);
+          } catch (err) {
+            setSubmitError(
+              `Created, but not queued: ${err instanceof Error ? err.message : "Unknown error"}`,
+            );
+            return;
+          }
+          onSave(saved);
         }
         onDone();
       });
@@ -412,69 +501,107 @@ export default function EditPanel({
             </small>
           )}
         </div>
-        <div className="form-group">
-          <label htmlFor="wiv2-status">Status</label>
-          <select
-            id="wiv2-status"
-            value={status}
-            onChange={(e) => setStatus(e.target.value as WorkItemStatus)}
-          >
-            {/* Waiting for ILD is ILD's own to set while it finishes something. */}
-            {WORK_ITEM_STATUS_ORDER.filter((value) => value !== WorkItemStatus.WaitingForIld).map(
-              (value) => (
-                <option key={value} value={value}>
-                  {workItemStatusLabel(value)}
-                </option>
-              ),
-            )}
-          </select>
-        </div>
+      </div>
+      <div className="form-group">
+        <span
+          id="wiv2-loop-label"
+          className={templates.length > 0 ? "detail-label is-required" : "detail-label"}
+        >
+          Loop
+        </span>
+        <LoopPicker
+          templates={templates}
+          value={loopName}
+          onChange={(name) => {
+            // The old loop's tag leaves with the choice: fix the other tags as they are shown now.
+            setTags(otherTags);
+            setTagsEdited(true);
+            setLoopChoice(name);
+            setLoopTouched(true);
+            setLoopError(null);
+          }}
+          error={loopError}
+          labelId="wiv2-loop-label"
+          firstInputId="wiv2-loop"
+        />
       </div>
       <div className="form-group">
         <label htmlFor="wiv2-tags">Tags</label>
+        {loopName && (
+          <span className="wiv2-loop-tag">
+            {loopName} <small>(set by the loop above)</small>
+          </span>
+        )}
         <TagAutocomplete
           id="wiv2-tags"
-          value={tags}
-          onChange={setTags}
-          options={detail.templates.map((t) => t.name)}
-          placeholder="Type to pick a loop, comma between tags"
+          value={otherTags}
+          onChange={(text) => {
+            // Pin the loop first: it was read out of the tags that are about to be replaced.
+            setLoopChoice(loopName || null);
+            setTags(text);
+            setTagsEdited(true);
+          }}
+          options={[]}
+          placeholder="Comma between tags, e.g. frontend, urgent"
         />
-        <small className="form-hint">
-          A tag that names a loop template decides which loop runs this item.
-        </small>
-      </div>
-      <div className="form-group">
-        <label htmlFor="wiv2-issue-url">Linked issue (optional)</label>
-        <input
-          id="wiv2-issue-url"
-          type="url"
-          value={issueUrl}
-          onChange={(e) => setIssueUrl(e.target.value)}
-          placeholder="Paste the address of an issue on the repository's provider"
-          aria-invalid={issueUrlError ? true : undefined}
-          aria-describedby="wiv2-issue-url-hint"
-        />
-        <small
-          id="wiv2-issue-url-hint"
-          className={issueUrlError ? "form-hint is-problem" : "form-hint"}
-          role={issueUrlError ? "alert" : undefined}
-        >
-          {issueUrlError ??
-            "Agents can read this issue and suggest comments on it, which you approve before anything is posted. Clear it to unlink."}
-        </small>
+        {otherLoops.map((t) => (
+          <small key={t.id} role="alert" className="form-hint is-problem">
+            “{t.name}” is also a loop. Two loops match, so neither runs and the item is parked.
+            Remove the tag or pick that loop above.
+          </small>
+        ))}
+        <small className="form-hint">Other tags, used for filtering on the board.</small>
       </div>
       {creating && (
         <div className="form-group">
-          <span className="detail-label">What an AI may do without asking</span>
-          <PermissionsPanel value={chosenPermissions} onChange={changePermissions} />
-          <small className="form-hint">
-            Filled from the repository's defaults. Change them any time on the work item.
-          </small>
+          <span className="detail-label">
+            {hasChangedPermissions ? "Changed from repository defaults" : "Repository defaults"}
+          </span>
+          <div className="wiv2-permissions-summary">
+            <p>{summarizePermissions(chosenPermissions)}</p>
+            <button
+              type="button"
+              className="btn btn-sm btn-secondary"
+              aria-expanded={showPermissions}
+              onClick={() => setShowPermissions((open) => !open)}
+            >
+              {showPermissions ? "Hide" : "Change"}
+            </button>
+          </div>
+          {showPermissions && (
+            <>
+              <PermissionsPanel value={chosenPermissions} onChange={changePermissions} />
+              <small className="form-hint">
+                Filled from the repository's defaults. Change them any time on the work item.
+              </small>
+            </>
+          )}
         </div>
       )}
       {/* Rarely needed, so folded; open when the item already uses any of them. */}
       <details className="wiv2-edit-advanced" open={hasAdvanced}>
-        <summary>Advanced: AI provider, branch, base branch</summary>
+        <summary>More: linked issue, AI provider, branch, base branch</summary>
+        <div className="form-group">
+          <label htmlFor="wiv2-issue-url">Linked issue (optional)</label>
+          <input
+            id="wiv2-issue-url"
+            type="url"
+            value={issueUrl}
+            onChange={(e) => setIssueUrl(e.target.value)}
+            placeholder="Paste the address of an issue on the repository's provider"
+            aria-invalid={issueUrlError ? true : undefined}
+            aria-describedby="wiv2-issue-url-hint"
+          />
+          <small
+            id="wiv2-issue-url-hint"
+            className={issueUrlError ? "form-hint is-problem" : "form-hint"}
+            role={issueUrlError ? "alert" : undefined}
+          >
+            {issueUrlError ??
+              "Agents can read this issue and suggest comments on it, which you approve before anything is posted. Clear it to unlink."}
+          </small>
+        </div>
+
         <div className="form-row">
           <div className="form-group">
             <label htmlFor="wiv2-ai-override">AI provider override</label>
@@ -586,9 +713,30 @@ export default function EditPanel({
         <button type="button" className="btn btn-secondary" onClick={onDone} disabled={submitting}>
           Cancel
         </button>
-        <button type="submit" className="btn btn-primary" disabled={submitting}>
-          {submitting ? "Saving..." : workItem ? "Update" : "Create"}
-        </button>
+        {workItem ? (
+          <button type="submit" className="btn btn-primary" disabled={submitting}>
+            {submitting ? "Saving..." : "Update"}
+          </button>
+        ) : (
+          <>
+            <button
+              type="submit"
+              className="btn btn-secondary"
+              disabled={submitting}
+              onClick={() => (queueAfterCreate.current = false)}
+            >
+              Save to backlog
+            </button>
+            <button
+              type="submit"
+              className="btn btn-primary"
+              disabled={submitting}
+              onClick={() => (queueAfterCreate.current = true)}
+            >
+              {submitting ? "Saving..." : "Create and queue"}
+            </button>
+          </>
+        )}
       </div>
     </form>
   );

@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **The new-item and edit form picks the loop from cards instead of a tag, keeps Tags for filtering, folds the permissions into one sentence, and offers Save to backlog and Create and queue.** A tag that names a second loop is flagged. Linked issue moved under More.
 - **A new instance shows a "Set up ILD" checklist in place of the empty taskboard** (repository, AI provider, loop, first work item), which goes away for good once set up or dismissed. The scheduler chip reads "idle" until something can run, and the first AI provider becomes the default.
 - **Large loops are readable in the Loop Editor: frame nodes in named groups that collapse to one box, find a node with Ctrl+F, see a minimap, and lay the graph out with Tidy up.** The Develop example ships with its sections collapsed.
 - **The Runs tab opens with a map of the loop showing the path the run took, and Retry appears only on the node a run can go on from.** The network logs and Abandon are in the run's ••• menu, and Edit moved to the header.

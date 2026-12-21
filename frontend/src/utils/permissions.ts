@@ -73,3 +73,49 @@ export function differingPermissions(
 ): PermissionInfo[] {
   return PERMISSIONS.filter((p) => value[p.key] !== defaults[p.key]);
 }
+
+const ALLOWED_PHRASE: Record<keyof WorkItemPermissions, string> = {
+  openPr: "opens PRs",
+  merge: "merges PRs",
+  prComments: "comments on the PR",
+  issueComments: "comments on the issue",
+  createWorkItems: "creates follow-up items",
+};
+
+const ASKED_PHRASE: Record<keyof WorkItemPermissions, string> = {
+  openPr: "opening PRs",
+  merge: "merging",
+  prComments: "commenting on the PR",
+  issueComments: "commenting on the issue",
+  createWorkItems: "creating follow-up items",
+};
+
+/** "a, b or c" */
+function joinOr(parts: string[]): string {
+  if (parts.length <= 1) return parts.join("");
+  return `${parts.slice(0, -1).join(", ")} or ${parts[parts.length - 1]}`;
+}
+
+/**
+ * The effective permissions in one sentence, e.g. "Opens PRs · comments on the PR · creates
+ * follow-up items. Asks you before merging or commenting on the issue."
+ */
+export function summarizePermissions(value: WorkItemPermissions): string {
+  const allowed = PERMISSIONS.filter((p) => value[p.key] === "allow").map(
+    (p) => ALLOWED_PHRASE[p.key],
+  );
+  const asked = PERMISSIONS.filter((p) => value[p.key] !== "allow").map((p) => ASKED_PHRASE[p.key]);
+  const parts: string[] = [];
+  if (allowed.length > 0) {
+    const text = allowed.join(" · ");
+    parts.push(`${text.charAt(0).toUpperCase()}${text.slice(1)}.`);
+  }
+  if (asked.length > 0) {
+    parts.push(
+      allowed.length === 0
+        ? "Asks you before doing anything."
+        : `Asks you before ${joinOr(asked)}.`,
+    );
+  }
+  return parts.join(" ");
+}

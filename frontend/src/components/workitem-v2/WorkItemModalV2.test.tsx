@@ -2321,7 +2321,7 @@ describe("WorkItemModalV2 creation", () => {
     expect(screen.queryByRole("tab", { name: "Overview" })).toBeNull();
     // The form starts empty and offers Create — not Update — with no Delete.
     expect((screen.getByLabelText("Title") as HTMLInputElement).value).toBe("");
-    expect(screen.getByRole("button", { name: "Create" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Save to backlog" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Update" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Delete" })).toBeNull();
   });
@@ -2332,7 +2332,7 @@ describe("WorkItemModalV2 creation", () => {
     await renderCreateDialog();
 
     await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "Create" }));
+      fireEvent.click(screen.getByRole("button", { name: "Save to backlog" }));
     });
 
     expect(screen.getByText("Give it a title.")).toBeTruthy();
@@ -2349,7 +2349,7 @@ describe("WorkItemModalV2 creation", () => {
     mockServices();
     await renderCreateDialog();
 
-    const advanced = screen.getByText(/^Advanced/).closest("details")!;
+    const advanced = screen.getByText(/^More/).closest("details")!;
     expect(advanced.open).toBe(false);
     expect(advanced.contains(screen.getByLabelText("Branch name (optional)"))).toBe(true);
   });
@@ -2373,7 +2373,7 @@ describe("WorkItemModalV2 creation", () => {
       await Promise.resolve();
     });
     await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "Create" }));
+      fireEvent.click(screen.getByRole("button", { name: "Save to backlog" }));
       await Promise.resolve();
     });
 
@@ -2381,7 +2381,6 @@ describe("WorkItemModalV2 creation", () => {
     expect(createSpy.mock.calls[0][0]).toMatchObject({
       title: "Fresh item",
       repositoryId: "repo-1",
-      status: WorkItemStatus.Backlog,
       tags: ["build", "deploy"],
     });
     expect(createSpy.mock.calls[0][0]).not.toHaveProperty("priority");
