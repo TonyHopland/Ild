@@ -25,6 +25,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **A follow-up turn that fails after the agent's reply was complete no longer fails the node.**
 
+### Upgrade notes
+
+- **PostgreSQL moves from 17 to 19, and an existing database has to be dumped and restored once.** Follow "Upgrading PostgreSQL 17 to 19" in the deployment guide before you start the new version. Only the compose stack moves; ILD still runs on PostgreSQL 17.
+
 ## [0.32.0] - 2026-12-19
 
 ### Added
