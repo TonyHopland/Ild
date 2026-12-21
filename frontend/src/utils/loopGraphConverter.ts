@@ -13,13 +13,159 @@ function layoutPosition(index: number): { x: number; y: number } {
   };
 }
 
-export function templateToNodes(template: Pick<LoopTemplate, "nodes">): Node[] {
-  return template.nodes.map((node, index) => {
-    const saved = (node.config as { __pos?: { x: number; y: number } } | undefined)?.__pos;
+/** The React Flow node type of the frame (or collapsed box) a group is drawn as. */
+export const LOOP_GROUP_NODE_TYPE = "loopGroup";
+
+/** What a member node stores under `config.__group`: visual only, the engine ignores it. */
+export interface StoredLoopGroup {
+  id: string;
+  name: string;
+  collapsed: boolean;
+}
+
+export interface LoopGroupData extends Record<string, unknown> {
+  groupId: string;
+  name: string;
+  collapsed: boolean;
+  memberCount: number;
+}
+
+export const GROUP_NODE_PREFIX = "group:";
+/** Space between a group's members and its frame. */
+const GROUP_PADDING = 32;
+/** Room above the members for the frame's title. */
+const GROUP_HEADER = 36;
+/** The size of a collapsed group's box. */
+export const COLLAPSED_GROUP_SIZE = { width: 240, height: 96 };
+/** Used until React Flow has measured a node. */
+export const DEFAULT_NODE_SIZE = { width: 180, height: 80 };
+
+export function groupNodeId(groupId: string): string {
+  return `${GROUP_NODE_PREFIX}${groupId}`;
+}
+
+export function isGroupNode(node: Pick<Node, "type">): boolean {
+  return node.type === LOOP_GROUP_NODE_TYPE;
+}
+
+/** The id of the group a member node belongs to, if any. */
+export function groupIdOf(node: Pick<Node, "data">): string | undefined {
+  const id = (node.data as { groupId?: unknown } | undefined)?.groupId;
+  return typeof id === "string" ? id : undefined;
+}
+
+export function sizeOf(node: Node): { width: number; height: number } {
+  return {
+    width: node.measured?.width ?? node.width ?? DEFAULT_NODE_SIZE.width,
+    height: node.measured?.height ?? node.height ?? DEFAULT_NODE_SIZE.height,
+  };
+}
+
+function readStoredGroup(config: Record<string, unknown> | undefined): StoredLoopGroup | null {
+  const raw = config?.__group as Partial<StoredLoopGroup> | undefined;
+  if (!raw || typeof raw !== "object" || typeof raw.id !== "string" || raw.id === "") return null;
+  return {
+    id: raw.id,
+    name: typeof raw.name === "string" ? raw.name : "",
+    collapsed: raw.collapsed === true,
+  };
+}
+
+/**
+ * Sizes and places every group node from its members: an expanded group is a
+ * frame around them, a collapsed one a fixed box centred on where they were,
+ * and its members are hidden. Nodes that need no change are returned as they are.
+ */
+export function layoutGroups(nodes: Node[]): Node[] {
+  const members = new Map<string, Node[]>();
+  for (const node of nodes) {
+    const id = groupIdOf(node);
+    if (id === undefined || isGroupNode(node)) continue;
+    members.set(id, [...(members.get(id) ?? []), node]);
+  }
+
+  const collapsedIds = new Set<string>();
+  for (const node of nodes) {
+    if (isGroupNode(node) && (node.data as LoopGroupData).collapsed) {
+      collapsedIds.add((node.data as LoopGroupData).groupId);
+    }
+  }
+
+  return nodes.flatMap((node) => {
+    if (isGroupNode(node)) {
+      const data = node.data as LoopGroupData;
+      const own = members.get(data.groupId) ?? [];
+      // A group whose last member is gone has nothing left to frame.
+      if (own.length === 0) return [];
+      const left = Math.min(...own.map((member) => member.position.x));
+      const top = Math.min(...own.map((member) => member.position.y));
+      const right = Math.max(...own.map((member) => member.position.x + sizeOf(member).width));
+      const bottom = Math.max(...own.map((member) => member.position.y + sizeOf(member).height));
+      const frame = data.collapsed
+        ? {
+            position: {
+              x: (left + right) / 2 - COLLAPSED_GROUP_SIZE.width / 2,
+              y: (top + bottom) / 2 - COLLAPSED_GROUP_SIZE.height / 2,
+            },
+            width: COLLAPSED_GROUP_SIZE.width,
+            height: COLLAPSED_GROUP_SIZE.height,
+          }
+        : {
+            position: { x: left - GROUP_PADDING, y: top - GROUP_PADDING - GROUP_HEADER },
+            width: right - left + 2 * GROUP_PADDING,
+            height: bottom - top + 2 * GROUP_PADDING + GROUP_HEADER,
+          };
+      const nextData =
+        own.length === data.memberCount ? data : { ...data, memberCount: own.length };
+      const unchanged =
+        nextData === data &&
+        node.position.x === frame.position.x &&
+        node.position.y === frame.position.y &&
+        node.width === frame.width &&
+        node.height === frame.height;
+      return [
+        unchanged
+          ? node
+          : {
+              ...node,
+              data: nextData,
+              position: frame.position,
+              width: frame.width,
+              height: frame.height,
+              zIndex: data.collapsed ? 0 : -1,
+            },
+      ];
+    }
+    const id = groupIdOf(node);
+    const hidden = id !== undefined && collapsedIds.has(id);
+    return [Boolean(node.hidden) === hidden ? node : { ...node, hidden }];
+  });
+}
+
+/**
+ * The editor's nodes for `template`: one per loop node, and one per group that
+ * its nodes name in `config.__group`. A collapsed group hides its members. Pass
+ * `groups: false` to get the loop nodes alone, all shown.
+ */
+export function templateToNodes(
+  template: Pick<LoopTemplate, "nodes">,
+  options: { groups?: boolean } = {},
+): Node[] {
+  const withGroups = options.groups !== false;
+  const groups = new Map<string, StoredLoopGroup>();
+  const nodes: Node[] = template.nodes.map((node, index) => {
+    const config = node.config as
+      | (Record<string, unknown> & { __pos?: { x: number; y: number } })
+      | undefined;
+    const saved = config?.__pos;
     const pos =
       saved && typeof saved.x === "number" && typeof saved.y === "number"
         ? { x: saved.x, y: saved.y }
         : layoutPosition(index);
+    const group = readStoredGroup(config);
+    // The group the first of its members states is the group's name and state.
+    if (group && !groups.has(group.id)) groups.set(group.id, group);
+    const { __group: _group, ...rest } = config ?? {};
     return {
       id: node.id,
       type: "loopNode",
@@ -27,10 +173,28 @@ export function templateToNodes(template: Pick<LoopTemplate, "nodes">): Node[] {
       data: {
         label: node.label,
         type: node.type,
-        config: node.config,
+        config: group ? rest : node.config,
+        ...(withGroups && group ? { groupId: group.id } : {}),
       },
     };
   });
+  if (!withGroups || groups.size === 0) return nodes;
+
+  const frames: Node[] = [...groups.values()].map((group) => ({
+    id: groupNodeId(group.id),
+    type: LOOP_GROUP_NODE_TYPE,
+    position: { x: 0, y: 0 },
+    dragHandle: ".loop-group-drag",
+    deletable: false,
+    selectable: false,
+    data: {
+      groupId: group.id,
+      name: group.name,
+      collapsed: group.collapsed,
+      memberCount: 0,
+    } satisfies LoopGroupData,
+  }));
+  return layoutGroups([...frames, ...nodes]);
 }
 
 export function templateToEdges(template: Pick<LoopTemplate, "edges">): Edge[] {
@@ -98,22 +262,44 @@ export function edgesToLoopNodeEdges(edges: Edge[]): LoopNodeEdge[] {
   });
 }
 
+/** The group nodes of `nodes`, by group id. */
+export function groupNodesById(nodes: Node[]): Map<string, Node> {
+  return new Map(
+    nodes
+      .filter(isGroupNode)
+      .map((node) => [(node.data as LoopGroupData).groupId, node] as [string, Node]),
+  );
+}
+
 export function nodesToLoopNodes(nodes: Node[]): LoopNode[] {
-  return nodes.map((node) => {
-    const data = node.data as {
-      label: string;
-      type: string;
-      config?: Record<string, unknown>;
-    };
-    const config = {
-      ...data.config,
-      __pos: { x: node.position.x, y: node.position.y },
-    };
-    return {
-      id: node.id,
-      type: data.type as NodeType,
-      label: data.label,
-      config: config as Record<string, unknown>,
-    };
-  });
+  const groups = groupNodesById(nodes);
+  return nodes
+    .filter((node) => !isGroupNode(node))
+    .map((node) => {
+      const data = node.data as {
+        label: string;
+        type: string;
+        config?: Record<string, unknown>;
+      };
+      const frame = groupIdOf(node) !== undefined ? groups.get(groupIdOf(node)!) : undefined;
+      const frameData = frame?.data as LoopGroupData | undefined;
+      const config: Record<string, unknown> = {
+        ...data.config,
+        __pos: { x: node.position.x, y: node.position.y },
+      };
+      delete config.__group;
+      if (frameData) {
+        config.__group = {
+          id: frameData.groupId,
+          name: frameData.name,
+          collapsed: frameData.collapsed,
+        } satisfies StoredLoopGroup;
+      }
+      return {
+        id: node.id,
+        type: data.type as NodeType,
+        label: data.label,
+        config: config as Record<string, unknown>,
+      };
+    });
 }

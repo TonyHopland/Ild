@@ -8,12 +8,13 @@ namespace ILD.Data;
 
 /// <summary>
 /// How two loops differ as a person reads them: nodes matched by id, edges by
-/// (source, target, type, name). Layout (<c>config.__pos</c>, which the Loop
-/// Editor writes) and edge ids carry no meaning and are ignored.
+/// (source, target, type, name). Layout (<c>config.__pos</c> and
+/// <c>config.__group</c>, which the Loop Editor writes) and edge ids carry no
+/// meaning and are ignored.
 /// </summary>
 public static class LoopTemplateChanges
 {
-    private const string LayoutKey = "__pos";
+    private static readonly string[] LayoutKeys = ["__pos", "__group"];
 
     /// <summary>What <paramref name="proposedDocument"/> changes in <paramref name="baseGraph"/>.</summary>
     public static LoopTemplateChangeSummary Diff(TemplateGraph baseGraph, string proposedDocument)
@@ -146,7 +147,7 @@ public static class LoopTemplateChanges
     private static JsonObject ConfigOf(JsonNode? config)
     {
         var copy = config?.DeepClone() as JsonObject ?? new JsonObject();
-        copy.Remove(LayoutKey);
+        foreach (var key in LayoutKeys) copy.Remove(key);
         return copy;
     }
 

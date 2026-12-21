@@ -5,6 +5,7 @@ import { AuthContext } from "../../hooks/useAuth";
 import { NodeType, EdgeType, RecoveryPolicy } from "../../types";
 import LoopEditor from "./index";
 import { WorkItemHubProvider } from "../../hooks/useWorkItemHub";
+import { chooseFromLoopMenu } from "./loopListMenu";
 
 afterEach(() => {
   cleanup();
@@ -132,11 +133,11 @@ describe("Loop Editor canvas", () => {
     await waitFor(() => {
       expect(screen.getByText("Dev Loop")).toBeTruthy();
     });
-    expect(screen.queryByText("Drag & Drop")).toBeNull();
+    expect(document.querySelector(".node-palette")).toBeNull();
     expect(screen.getByText("Viewing only: building a loop needs a wider screen.")).toBeTruthy();
   });
 
-  test("collapsing the loop menu keeps the drag palette visible", async () => {
+  test("collapsing the loop menu leaves a rail to bring it back", async () => {
     const fetchMock = mockFetch(null);
     fetchMock.mockReturnValueOnce(
       Promise.resolve({
@@ -152,11 +153,9 @@ describe("Loop Editor canvas", () => {
       expect(screen.getByText("Dev Loop")).toBeTruthy();
     });
 
-    expect(screen.getByText("Drag & Drop")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Collapse loop menu" }));
 
     expect(screen.queryByText("Dev Loop")).toBeNull();
-    expect(screen.getByText("Drag & Drop")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Expand loop menu" })).toBeTruthy();
   });
 
@@ -314,7 +313,7 @@ describe("Loop Editor template clone", () => {
     await waitFor(() => expect(screen.getByText("Dev Loop")).toBeTruthy());
 
     // Click clone button on the template
-    fireEvent.click(screen.getByText("Clone"));
+    chooseFromLoopMenu("Dev Loop", "Clone");
 
     // Enter a new name in the inline input
     const cloneInput = screen.getByPlaceholderText(/clone name/i);
@@ -402,7 +401,7 @@ describe("Loop Editor version history", () => {
     await waitFor(() => expect(screen.getByText("Dev Loop")).toBeTruthy());
 
     // Click versions button
-    fireEvent.click(screen.getByText("Versions"));
+    chooseFromLoopMenu("Dev Loop", "Versions");
 
     // Verify versions API was called
     await waitFor(() => {
@@ -479,7 +478,7 @@ describe("Loop Editor version history", () => {
     await waitFor(() => expect(screen.getByText("Dev Loop")).toBeTruthy());
 
     // Click versions button
-    fireEvent.click(screen.getByText("Versions"));
+    chooseFromLoopMenu("Dev Loop", "Versions");
     await waitFor(() => expect(screen.getByText("Version History")).toBeTruthy());
 
     // Click back button
@@ -564,7 +563,7 @@ describe("Loop Editor read-only version inspection", () => {
     await waitFor(() => expect(screen.getByText("Dev Loop")).toBeTruthy());
 
     // Open version history
-    fireEvent.click(screen.getByText("Versions"));
+    chooseFromLoopMenu("Dev Loop", "Versions");
     await waitFor(() => expect(screen.getByText("Version History")).toBeTruthy());
 
     // Select version 1
@@ -650,7 +649,7 @@ describe("Loop Editor read-only version inspection", () => {
     await waitFor(() => expect(screen.getByText("Dev Loop")).toBeTruthy());
 
     // Open version history and select version
-    fireEvent.click(screen.getByText("Versions"));
+    chooseFromLoopMenu("Dev Loop", "Versions");
     await waitFor(() => expect(screen.getByText("Version History")).toBeTruthy());
     fireEvent.click(screen.getByText("v1"));
     await waitFor(() => expect(screen.getByText(/read-only/i)).toBeTruthy());
@@ -662,8 +661,7 @@ describe("Loop Editor read-only version inspection", () => {
     expect(screen.queryByText(/read-only/i)).toBeFalsy();
 
     // Palette should no longer be disabled
-    const palette = document.querySelector(".node-palette");
-    expect(palette?.classList.contains("palette-disabled")).toBe(false);
+    expect(document.querySelector(".node-palette.palette-disabled")).toBeNull();
 
     vi.unstubAllGlobals();
   });
@@ -686,17 +684,15 @@ describe("Loop Editor responsive sidebar", () => {
       expect(screen.getByText("Dev Loop")).toBeTruthy();
     });
 
-    // Menu and palette should be visible initially
-    expect(document.querySelector(".node-palette")).toBeTruthy();
+    // The menu should be visible initially
     expect(document.querySelector(".loop-list")).toBeTruthy();
 
     // Click the menu toggle button
     const toggle = screen.getByRole("button", { name: /collapse loop menu/i });
     fireEvent.click(toggle);
 
-    // The menu should hide but the palette stays beside the canvas
+    // The menu should hide
     await waitFor(() => {
-      expect(document.querySelector(".node-palette")).toBeTruthy();
       expect(document.querySelector(".loop-list")).toBeFalsy();
     });
   });
@@ -729,7 +725,6 @@ describe("Loop Editor responsive sidebar", () => {
     fireEvent.click(screen.getByRole("button", { name: /expand loop menu/i }));
 
     await waitFor(() => {
-      expect(document.querySelector(".node-palette")).toBeTruthy();
       expect(document.querySelector(".loop-list")).toBeTruthy();
     });
   });

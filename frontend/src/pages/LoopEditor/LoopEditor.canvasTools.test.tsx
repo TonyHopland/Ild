@@ -1,0 +1,297 @@
+import { afterEach, describe, expect, test, vi } from "vite-plus/test";
+import { render, screen, waitFor, fireEvent, cleanup, within } from "@testing-library/react";
+import { MemoryRouter, Routes, Route } from "react-router";
+import { AuthContext } from "../../hooks/useAuth";
+import { NodeType, EdgeType, RecoveryPolicy } from "../../types";
+import LoopEditor from "./index";
+import { WorkItemHubProvider } from "../../hooks/useWorkItemHub";
+
+// The minimap measures the canvas, which jsdom cannot.
+vi.mock("@xyflow/react", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@xyflow/react")>()),
+  MiniMap: () => null,
+}));
+
+// React Flow reads a node's transform through DOMMatrixReadOnly, which jsdom lacks.
+class DOMMatrixReadOnlyStub {
+  m22 = 1;
+  m41 = 0;
+  m42 = 0;
+}
+(window as unknown as { DOMMatrixReadOnly: unknown }).DOMMatrixReadOnly ??= DOMMatrixReadOnlyStub;
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+const group = (collapsed: boolean) => ({ id: "g1", name: "Summarize", collapsed });
+
+function loop(collapsed: boolean) {
+  return {
+    id: "tpl-1",
+    name: "Dev Loop",
+    description: "",
+    version: 3,
+    recoveryPolicy: RecoveryPolicy.AutoResume,
+    nodes: [
+      {
+        id: "n-start",
+        type: NodeType.Start,
+        label: "Initialize",
+        config: { __pos: { x: 0, y: 400 } },
+      },
+      {
+        id: "n-brief",
+        type: NodeType.Prompt,
+        label: "Summary Brief",
+        config: {
+          prompt: "Write the changelog entry",
+          __pos: { x: 300, y: 0 },
+          __group: group(collapsed),
+        },
+      },
+      {
+        id: "n-ai",
+        type: NodeType.AI,
+        label: "Summarize",
+        config: {
+          prompt: "Summarize the diff",
+          __pos: { x: 600, y: 0 },
+          __group: group(collapsed),
+        },
+      },
+      {
+        id: "n-end",
+        type: NodeType.Cleanup,
+        label: "Tidy Up",
+        config: { __pos: { x: 900, y: 400 } },
+      },
+    ],
+    edges: [
+      { id: "e-1", sourceNodeId: "n-start", targetNodeId: "n-brief", edgeType: EdgeType.OnSuccess },
+      { id: "e-2", sourceNodeId: "n-brief", targetNodeId: "n-ai", edgeType: EdgeType.OnSuccess },
+      { id: "e-3", sourceNodeId: "n-ai", targetNodeId: "n-end", edgeType: EdgeType.OnSuccess },
+    ],
+    createdAt: "2025-01-01T00:00:00Z",
+    updatedAt: "2025-01-01T00:00:00Z",
+    isArchived: false,
+  };
+}
+
+async function openLoop(collapsed: boolean) {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url: string) => ({
+      ok: true,
+      status: 200,
+      text: () =>
+        Promise.resolve(
+          JSON.stringify(String(url).includes("/looptemplates") ? [loop(collapsed)] : null),
+        ),
+    })),
+  );
+  render(
+    <MemoryRouter initialEntries={["/loop-editor/tpl-1"]}>
+      <AuthContext.Provider
+        value={{
+          user: { id: "1", username: "test", createdAt: "" },
+          token: "test-token",
+          isAuthenticated: true,
+          isLoading: false,
+          login: vi.fn(),
+          logout: vi.fn(),
+        }}
+      >
+        <Routes>
+          <Route path="/loop-editor/:templateId?" element={<LoopEditor />} />
+        </Routes>
+      </AuthContext.Provider>
+    </MemoryRouter>,
+    { wrapper: WorkItemHubProvider },
+  );
+  await waitFor(() => expect(screen.getByText("Initialize")).toBeTruthy());
+}
+
+const canvas = () => document.querySelector(".loop-canvas-container") as HTMLElement;
+const nodeShown = (label: string) => screen.queryByText(label) !== null;
+const transformOf = (id: string) =>
+  (document.querySelector(`.react-flow__node[data-id="${id}"]`) as HTMLElement).style.transform;
+
+describe("groups on the canvas", () => {
+  test("a collapsed group is one box with its name and count, and expanding it shows its nodes", async () => {
+    await openLoop(true);
+
+    const box = screen.getByTestId("loop-group-g1");
+    expect(within(box).getByText("Summarize")).toBeTruthy();
+    expect(within(box).getByText("2 nodes")).toBeTruthy();
+    expect(nodeShown("Summary Brief")).toBe(false);
+
+    fireEvent.click(screen.getByRole("button", { name: "Expand group Summarize" }));
+    await waitFor(() => expect(nodeShown("Summary Brief")).toBe(true));
+    expect(screen.getByTestId("loop-group-g1").className).toContain("loop-group-expanded");
+
+    fireEvent.click(screen.getByRole("button", { name: "Collapse group Summarize" }));
+    await waitFor(() => expect(nodeShown("Summary Brief")).toBe(false));
+  });
+
+  test("a group can be renamed and taken apart", async () => {
+    await openLoop(false);
+
+    fireEvent.click(screen.getByRole("button", { name: "Rename group Summarize" }));
+    const input = screen.getByRole("textbox", { name: "Group name" });
+    fireEvent.change(input, { target: { value: "Changelog" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    await waitFor(() =>
+      expect(within(screen.getByTestId("loop-group-g1")).getByText("Changelog")).toBeTruthy(),
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Ungroup Changelog" }));
+    await waitFor(() => expect(screen.queryByTestId("loop-group-g1")).toBeNull());
+    expect(nodeShown("Summary Brief")).toBe(true);
+  });
+});
+
+describe("finding a node", { timeout: 15000 }, () => {
+  test("Ctrl+F opens the find box; a label and a prompt text each find their node", async () => {
+    await openLoop(false);
+    expect(screen.queryByRole("search")).toBeNull();
+
+    fireEvent.keyDown(canvas(), { key: "f", ctrlKey: true });
+    const box = await screen.findByRole("searchbox", { name: "Find a node" });
+
+    fireEvent.change(box, { target: { value: "tidy" } });
+    expect(await screen.findByText("1 of 1")).toBeTruthy();
+    await waitFor(() =>
+      expect(
+        document
+          .querySelector('.react-flow__node[data-id="n-end"]')
+          ?.classList.contains("selected"),
+      ).toBe(true),
+    );
+
+    fireEvent.change(box, { target: { value: "changelog entry" } });
+    expect(await screen.findByText("1 of 1")).toBeTruthy();
+    await waitFor(() =>
+      expect(
+        document
+          .querySelector('.react-flow__node[data-id="n-brief"]')
+          ?.classList.contains("selected"),
+      ).toBe(true),
+    );
+
+    fireEvent.change(box, { target: { value: "nothing like this" } });
+    expect(await screen.findByText("No match")).toBeTruthy();
+  });
+
+  test("Enter steps through the hits, Shift+Enter back", async () => {
+    await openLoop(false);
+    fireEvent.keyDown(canvas(), { key: "F", metaKey: true });
+    const box = await screen.findByRole("searchbox", { name: "Find a node" });
+
+    fireEvent.change(box, { target: { value: "summar" } });
+    expect(await screen.findByText("1 of 2")).toBeTruthy();
+    fireEvent.keyDown(box, { key: "Enter" });
+    expect(screen.getByText("2 of 2")).toBeTruthy();
+    fireEvent.keyDown(box, { key: "Enter", shiftKey: true });
+    expect(screen.getByText("1 of 2")).toBeTruthy();
+
+    fireEvent.keyDown(box, { key: "Escape" });
+    expect(screen.queryByRole("search")).toBeNull();
+  });
+
+  test("a hit inside a collapsed group opens the group", async () => {
+    await openLoop(true);
+    expect(nodeShown("Summarize")).toBe(true); // the box's name
+    expect(nodeShown("Summary Brief")).toBe(false);
+
+    fireEvent.keyDown(canvas(), { key: "f", ctrlKey: true });
+    fireEvent.change(await screen.findByRole("searchbox", { name: "Find a node" }), {
+      target: { value: "changelog" },
+    });
+
+    await waitFor(() => expect(nodeShown("Summary Brief")).toBe(true));
+    expect(screen.getByTestId("loop-group-g1").className).toContain("loop-group-expanded");
+  });
+});
+
+describe("tidying up", () => {
+  test("Tidy up lays the nodes out and Undo, or Ctrl+Z, puts them back", async () => {
+    await openLoop(false);
+    const before = ["n-start", "n-brief", "n-ai", "n-end"].map(transformOf);
+    const undo = screen.getByRole("button", { name: "Undo" }) as HTMLButtonElement;
+    expect(undo.disabled).toBe(true);
+
+    fireEvent.click(screen.getByRole("button", { name: "Tidy up" }));
+    await waitFor(() => expect(transformOf("n-end")).not.toBe(before[3]));
+    expect(undo.disabled).toBe(false);
+
+    fireEvent.click(undo);
+    await waitFor(() =>
+      expect(["n-start", "n-brief", "n-ai", "n-end"].map(transformOf)).toEqual(before),
+    );
+    expect(undo.disabled).toBe(true);
+
+    fireEvent.click(screen.getByRole("button", { name: "Tidy up" }));
+    await waitFor(() => expect(transformOf("n-end")).not.toBe(before[3]));
+    fireEvent.keyDown(canvas(), { key: "z", ctrlKey: true });
+    await waitFor(() =>
+      expect(["n-start", "n-brief", "n-ai", "n-end"].map(transformOf)).toEqual(before),
+    );
+  });
+});
+
+describe("grouping the selection", () => {
+  test("Group waits for several ungrouped nodes to be selected", async () => {
+    await openLoop(false);
+    const groupButton = screen.getByRole("button", { name: "Group" }) as HTMLButtonElement;
+    expect(groupButton.disabled).toBe(true);
+  });
+});
+
+describe("the header bar", () => {
+  test("shows the loop's name and version with Save, Versions and Export, and no sidebar Save", async () => {
+    await openLoop(false);
+
+    const header = document.querySelector(".loop-editor-header") as HTMLElement;
+    expect(within(header).getByText("Dev Loop")).toBeTruthy();
+    expect(within(header).getByText("v3")).toBeTruthy();
+    for (const name of ["Save", "Versions", "⬆ Export"]) {
+      expect(within(header).getByRole("button", { name })).toBeTruthy();
+    }
+    expect(document.querySelector(".loop-editor-sidebar")?.textContent).not.toContain("Export");
+    expect(
+      within(document.querySelector(".loop-editor-sidebar")!).queryByRole("button", {
+        name: "Save",
+      }),
+    ).toBeNull();
+  });
+
+  test("says Saved until the loop changes, then Unsaved changes", async () => {
+    await openLoop(false);
+    const header = document.querySelector(".loop-editor-header") as HTMLElement;
+    expect(within(header).getByText("Saved")).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Collapse group Summarize" }));
+
+    await waitFor(() => expect(within(header).getByText("Unsaved changes")).toBeTruthy());
+  });
+});
+
+describe("the loops list", () => {
+  test("opens a loop on a click, and keeps Archive, Clone and Versions in a menu", async () => {
+    await openLoop(false);
+    const sidebar = within(document.querySelector(".loop-editor-sidebar") as HTMLElement);
+
+    expect(sidebar.queryByRole("button", { name: "Archive" })).toBeNull();
+    expect(sidebar.queryByRole("button", { name: "Clone" })).toBeNull();
+
+    fireEvent.click(sidebar.getByRole("button", { name: "Actions for Dev Loop" }));
+    const menu = within(screen.getByRole("menu"));
+    expect(menu.getAllByRole("menuitem").map((item) => item.textContent)).toEqual([
+      "Archive",
+      "Clone",
+      "Versions",
+    ]);
+  });
+});

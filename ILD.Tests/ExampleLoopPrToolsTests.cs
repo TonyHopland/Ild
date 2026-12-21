@@ -171,12 +171,20 @@ public class ExampleLoopPrToolsTests
     public void No_two_nodes_of_a_shipped_loop_overlap(string file)
     {
         using var doc = Loop(file);
+        // A collapsed group is one box standing where its members were, so the
+        // loop is laid out around the boxes. Its members are never shown beside
+        // another group's, and opening a group makes room around it; what must
+        // hold is that the members of one group, and the nodes in none, are apart.
         var placed = doc.RootElement.GetProperty("nodes").EnumerateArray()
-            .Select(n => (Label: n.GetProperty("label").GetString(), Pos: n.GetProperty("config").GetProperty("__pos")))
-            .Select(n => (n.Label, X: n.Pos.GetProperty("x").GetDouble(), Y: n.Pos.GetProperty("y").GetDouble()))
+            .Select(n => (
+                Label: n.GetProperty("label").GetString(),
+                Group: n.GetProperty("config").TryGetProperty("__group", out var g) ? g.GetProperty("id").GetString() : null,
+                Pos: n.GetProperty("config").GetProperty("__pos")))
+            .Select(n => (n.Label, n.Group, X: n.Pos.GetProperty("x").GetDouble(), Y: n.Pos.GetProperty("y").GetDouble()))
             .ToList();
 
         var overlapping = placed.SelectMany((a, i) => placed.Skip(i + 1)
+                .Where(b => a.Group == b.Group)
                 .Where(b => Math.Abs(a.X - b.X) < NodeWidth && Math.Abs(a.Y - b.Y) < NodeHeight)
                 .Select(b => $"{a.Label} and {b.Label}"))
             .ToList();

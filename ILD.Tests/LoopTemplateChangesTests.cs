@@ -68,6 +68,25 @@ public class LoopTemplateChangesTests
         Assert.Empty(same.EdgesRemoved);
     }
 
+    [Fact]
+    public void Where_a_node_sits_and_which_group_it_is_in_are_layout_not_a_change()
+    {
+        string WithConfig(string config)
+            => Loop(Edge("e1", A, B)).Replace("\"config\":{\"command\":\"make\"}", $"\"config\":{config}");
+
+        var plain = WithConfig("""{"command":"make"}""");
+        var placed = WithConfig("""{"command":"make","__pos":{"x":5,"y":9}}""");
+        var grouped = WithConfig("""{"command":"make","__pos":{"x":1,"y":2},"__group":{"id":"g1","name":"Build","collapsed":true}}""");
+        var regrouped = WithConfig("""{"command":"make","__group":{"id":"g1","name":"Compile","collapsed":false}}""");
+        var edited = WithConfig("""{"command":"make test","__group":{"id":"g1","name":"Build","collapsed":true}}""");
+
+        Assert.True(LoopTemplateChanges.Equivalent(plain, placed));
+        Assert.True(LoopTemplateChanges.Equivalent(plain, grouped));
+        Assert.True(LoopTemplateChanges.Equivalent(grouped, regrouped));
+        Assert.False(LoopTemplateChanges.Equivalent(grouped, edited));
+        Assert.Empty(LoopTemplateChanges.Diff(Base((A, B, EdgeType.OnSuccess, null)), grouped).NodesChanged);
+    }
+
     private static TemplateGraph Base(params (string Source, string Target, EdgeType Type, string? Name)[] edges)
     {
         var template = new LoopTemplate { Id = Guid.NewGuid(), Name = "Dev Loop", Description = "", RecoveryPolicy = RecoveryPolicy.AutoResume };

@@ -1,16 +1,18 @@
 import "./LoopEditor.css";
-import { useState, useEffect, useCallback, useRef } from "react";
+import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { useNavigate, useParams } from "react-router";
 import {
   ReactFlow,
   Background,
   Controls,
+  MiniMap,
   Panel,
   useNodesState,
   useEdgesState,
   type Node,
   type Edge,
   type Connection,
+  NodeChangeset,
   type OnEdgesChange,
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
@@ -18,6 +20,8 @@ import { useMediaQuery } from "../../hooks/useMediaQuery";
 import { useIsMobile } from "../../hooks/useIsMobile";
 import LoopNodeComponent from "../../components/LoopNodeComponent";
 import LoopEdgeComponent from "../../components/LoopEdgeComponent";
+import LoopGroupNode from "../../components/LoopGroupNode";
+import { LoopGroupActionsContext, type LoopGroupActions } from "../../components/loopGroupActions";
 import { LoopEdgeInteractionContext } from "../../components/loopEdgeInteraction";
 import { LoopHighlightLayer, LoopHighlightProvider } from "../../components/LoopHighlightLayer";
 import ConfirmModal from "../../components/ConfirmModal";
@@ -33,7 +37,30 @@ import {
   templateToEdges,
   nodesToLoopNodes,
   edgesToLoopNodeEdges,
+  groupIdOf,
+  groupNodesById,
+  isGroupNode,
+  layoutGroups,
+  LOOP_GROUP_NODE_TYPE,
+  sizeOf,
+  type LoopGroupData,
 } from "../../utils/loopGraphConverter";
+import {
+  displayEdges,
+  frameOverlapsOthers,
+  groupableIds,
+  groupDragsToMembers,
+  groupNodes,
+  ungroup,
+  updateGroup,
+} from "../../utils/loopGroups";
+import {
+  restorePositions,
+  snapshotPositions,
+  tidyUp,
+  type NodePositions,
+} from "../../utils/autoLayout";
+import { nodeStyleOf } from "../../utils/nodeStyles";
 import {
   serializeForExport,
   parseImportFile,
@@ -76,6 +103,7 @@ import {
 import { EdgePanels } from "./components/EdgePanels";
 import { LoopEditorHeader } from "./components/LoopEditorHeader";
 import { LoopEditorSidebar } from "./components/LoopEditorSidebar";
+import { NodeSearch } from "./components/NodeSearch";
 import { NodeSettingsModal } from "./components/NodeSettingsModal";
 import ProposalReviewBanner from "./components/ProposalReviewBanner";
 import SaveDiffModal from "./components/SaveDiffModal";
@@ -114,7 +142,12 @@ function canvasExportOf(template: LoopTemplate): string {
 
 const nodeTypes = {
   loopNode: LoopNodeComponent,
+  [LOOP_GROUP_NODE_TYPE]: LoopGroupNode,
 };
+
+function miniMapColor(node: Node): string {
+  return isGroupNode(node) ? "#3b3f5c" : nodeStyleOf((node.data as { type: string }).type).border;
+}
 
 const edgeTypes = {
   [LOOP_EDGE_TYPE]: LoopEdgeComponent,
@@ -165,7 +198,7 @@ export default function LoopEditor() {
   const [templates, setTemplates] = useState<LoopTemplate[]>([]);
   const [templatesLoaded, setTemplatesLoaded] = useState(false);
   const [selectedTemplate, setSelectedTemplate] = useState<LoopTemplate | null>(null);
-  const [nodes, setNodes, onNodesChange] = useNodesState<Node>([]);
+  const [nodes, setNodes, onNodesChangeRaw] = useNodesState<Node>([]);
   const [edges, setEdges] = useEdgesState<Edge>([]);
   const nodesRef = useRef<Node[]>([]);
   const edgesRef = useRef<Edge[]>([]);
@@ -195,6 +228,12 @@ export default function LoopEditor() {
   // from lastSavedExportRef, the save diff's baseline, because a reviewed
   // proposal is loaded but not saved: it is clean here and still a change there.
   const cleanExportRef = useRef<string>("");
+  // Bumped when the clean export moves, so the "Unsaved changes" state follows a save.
+  const [cleanVersion, setCleanVersion] = useState(0);
+  // Where the nodes were before the last Tidy up; Undo puts them back.
+  const [layoutUndo, setLayoutUndo] = useState<NodePositions | null>(null);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [namingGroup, setNamingGroup] = useState<string | null>(null);
   const [selectedNode, setSelectedNode] = useState<Node | null>(null);
   const [selectedEdge, setSelectedEdge] = useState<Edge | null>(null);
   const [pendingConnection, setPendingConnection] = useState<Connection | null>(null);
@@ -468,6 +507,10 @@ export default function LoopEditor() {
     (saved: string, clean: string, savedFrom?: SavedFrom) => {
       lastSavedExportRef.current = saved;
       cleanExportRef.current = clean;
+      setCleanVersion((version) => version + 1);
+      setLayoutUndo(null);
+      setSearchOpen(false);
+      setNamingGroup(null);
       if (!savedFrom) setCreatedFromNewCanvas(null);
       closeReview(savedFrom);
     },
@@ -542,7 +585,10 @@ export default function LoopEditor() {
   const handleSave = () => {
     if (isSaving) return;
 
-    const errors = validateLoopGraphLocally(nodes, edges);
+    const errors = validateLoopGraphLocally(
+      nodes.filter((node) => !isGroupNode(node)),
+      edges,
+    );
     if (errors.length > 0) {
       setValidationErrors(errors);
       return;
@@ -902,6 +948,7 @@ export default function LoopEditor() {
 
   const markClean = useCallback((loaded: LoopTemplate) => {
     cleanExportRef.current = canvasExportOf(loaded);
+    setCleanVersion((version) => version + 1);
   }, []);
 
   // Join the current session's hub group, and leave it when the id changes (e.g.
@@ -1007,7 +1054,10 @@ export default function LoopEditor() {
   }, []);
 
   const onNodeClick = useCallback(
-    (_event: React.MouseEvent, node: Node) => {
+    (event: React.MouseEvent, node: Node) => {
+      // A group is moved and folded from its own frame, and a click that
+      // extends the selection must not also open a node.
+      if (isGroupNode(node) || event.shiftKey || event.metaKey || event.ctrlKey) return;
       setSelectedNode(node);
       setSelectedEdge(null);
       setShowEdgeDeletePanel(false);
@@ -1080,7 +1130,7 @@ export default function LoopEditor() {
   const onConnect = useCallback(
     (connection: Connection) => {
       const sourceNode = nodes.find((node) => node.id === connection.source);
-      if (!sourceNode) return;
+      if (!sourceNode || isGroupNode(sourceNode)) return;
 
       let nextEdgeType = EdgeType.OnSuccess;
       if (connection.sourceHandle === "fail") nextEdgeType = EdgeType.OnFailure;
@@ -1153,7 +1203,10 @@ export default function LoopEditor() {
   }, []);
 
   const selectEdge = useCallback(
-    (edge: Edge) => {
+    (shown: Edge) => {
+      // A line drawn to a collapsed group's box stands for real ones; only those can be picked.
+      const edge = edgesRef.current.find((candidate) => candidate.id === shown.id) ?? shown;
+      if (edge.source !== shown.source || edge.target !== shown.target) return;
       setSelectedEdge(edge);
       setSelectedNode(null);
       setShowNodeSettingsModal(false);
@@ -1202,7 +1255,151 @@ export default function LoopEditor() {
     [],
   );
 
+  // --- Groups, search, tidy up ---
+  // A group moves with its frame, and a frame follows its members, so changes to
+  // a group's own position become the members'.
+  const onNodesChange = useCallback(
+    (changes: NodeChangeset) =>
+      onNodesChangeRaw(new NodeChangeset(groupDragsToMembers(changes.toArray(), nodesRef.current))),
+    [onNodesChangeRaw],
+  );
+
+  // Frames and boxes are derived from their members: refit them when a member
+  // moves, is measured, is added or removed.
+  useEffect(() => {
+    const fitted = layoutGroups(nodes);
+    if (fitted.length !== nodes.length || fitted.some((node, index) => node !== nodes[index])) {
+      setNodes(fitted);
+    }
+  }, [nodes, setNodes]);
+
+  const shownEdges = useMemo(() => displayEdges(nodes, edges), [nodes, edges]);
+
+  const fitCanvas = useCallback(() => {
+    // After the new positions have been drawn.
+    requestAnimationFrame(() => void reactFlowInstance.current?.fitView?.({ duration: 300 }));
+  }, []);
+
+  // The nodes with the group opened. An opened group can lie over its neighbours,
+  // which were laid out around its box; then the graph is tidied, as Tidy up
+  // does, and Undo puts it back.
+  const openGroup = useCallback(
+    (groupId: string, fit = true): Node[] => {
+      const current = nodesRef.current;
+      const opened = updateGroup(current, groupId, { collapsed: false });
+      if (!frameOverlapsOthers(opened, groupId)) return opened;
+      setLayoutUndo(snapshotPositions(current));
+      if (fit) fitCanvas();
+      return tidyUp(opened, edgesRef.current);
+    },
+    [fitCanvas],
+  );
+
+  const groupActions = useMemo<LoopGroupActions>(
+    () => ({
+      toggle: (groupId) => {
+        const frame = groupNodesById(nodesRef.current).get(groupId);
+        if (!frame) return;
+        setNodes(
+          (frame.data as LoopGroupData).collapsed
+            ? openGroup(groupId)
+            : updateGroup(nodesRef.current, groupId, { collapsed: true }),
+        );
+      },
+      rename: (groupId, name) => setNodes((current) => updateGroup(current, groupId, { name })),
+      ungroup: (groupId) => setNodes((current) => ungroup(current, groupId)),
+    }),
+    [setNodes, openGroup],
+  );
+
+  const selectedGroupable = groupableIds(
+    nodes,
+    nodes.filter((node) => node.selected).map((node) => node.id),
+  );
+
+  const confirmGroup = () => {
+    const name = (namingGroup ?? "").trim();
+    if (!name || selectedGroupable.length === 0) return;
+    setNodes((current) =>
+      groupNodes(
+        current,
+        groupableIds(
+          current,
+          current.filter((node) => node.selected).map((node) => node.id),
+        ),
+        name,
+      ),
+    );
+    setNamingGroup(null);
+  };
+
+  const handleTidyUp = () => {
+    setLayoutUndo(snapshotPositions(nodesRef.current));
+    setNodes((current) => tidyUp(current, edgesRef.current));
+    fitCanvas();
+  };
+
+  const handleUndoLayout = () => {
+    if (!layoutUndo) return;
+    setNodes((current) => restorePositions(current, layoutUndo));
+    setLayoutUndo(null);
+    fitCanvas();
+  };
+
+  // Pans to a search hit; one inside a collapsed group opens the group first.
+  const showNode = useCallback(
+    (nodeId: string) => {
+      const node = nodesRef.current.find((candidate) => candidate.id === nodeId);
+      if (!node) return;
+      const groupId = groupIdOf(node);
+      const frame =
+        groupId === undefined ? undefined : groupNodesById(nodesRef.current).get(groupId);
+      const opened =
+        frame && (frame.data as LoopGroupData).collapsed
+          ? openGroup(groupId!, false)
+          : nodesRef.current;
+      setNodes(
+        opened.map((candidate) =>
+          Boolean(candidate.selected) === (candidate.id === nodeId)
+            ? candidate
+            : { ...candidate, selected: candidate.id === nodeId },
+        ),
+      );
+      const placed = opened.find((candidate) => candidate.id === nodeId) ?? node;
+      const size = sizeOf(placed);
+      const flow = reactFlowInstance.current;
+      flow?.setCenter?.(placed.position.x + size.width / 2, placed.position.y + size.height / 2, {
+        zoom: Math.max(flow.getZoom?.() ?? 1, 0.8),
+        duration: 250,
+      });
+    },
+    [setNodes, openGroup],
+  );
+
+  const onCanvasKeyDown = (event: React.KeyboardEvent) => {
+    const modifier = event.ctrlKey || event.metaKey;
+    if (modifier && event.key.toLowerCase() === "f") {
+      event.preventDefault();
+      setSearchOpen(true);
+    } else if (modifier && event.key.toLowerCase() === "z" && layoutUndo) {
+      const target = event.target as HTMLElement;
+      if (target.closest("input, textarea, [contenteditable]")) return;
+      event.preventDefault();
+      handleUndoLayout();
+    }
+  };
+
+  // Dirty is read off the live canvas against the last clean export; the
+  // version ticks when a save or a load moves that baseline.
+  const unsaved = useMemo(
+    () => isCanvasDirty(),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- nodes, edges and the template are what the export is made of
+    [isCanvasDirty, nodes, edges, selectedTemplate, newTemplateName, isNewTemplate, cleanVersion],
+  );
+
   const selectedTemplateName = selectedTemplate?.name || newTemplateName || "Untitled";
+  const hasLoop = Boolean(selectedTemplate || isNewTemplate || createdFromNewCanvas);
+  const canEdit = readOnlyVersion === null;
   const showSidebar = sidebarVisible || isNarrow;
 
   return (
@@ -1267,20 +1464,13 @@ export default function LoopEditor() {
         onCancel={proposalReview.cancelReplace}
       />
 
-      <LoopEditorHeader readOnlyVersion={readOnlyVersion} onExitReadOnlyMode={exitReadOnlyMode} />
-
       <div
         className={`loop-editor-layout ${showSidebar ? "loop-editor-layout-with-sidebar" : "loop-editor-layout-collapsed"}`}
       >
         {showSidebar ? (
           <LoopEditorSidebar
             isNarrow={isNarrow}
-            saveSuccess={saveSuccess}
-            canSave={Boolean(selectedTemplate || isNewTemplate || createdFromNewCanvas)}
-            isSaving={isSaving}
-            isNewTemplate={isNewTemplate}
-            newTemplateName={newTemplateName}
-            readOnlyVersion={readOnlyVersion}
+            isSavedTemplateOpen={!isNewTemplate}
             showArchived={showArchived}
             templates={templates}
             selectedTemplateId={selectedTemplate?.id ?? null}
@@ -1292,9 +1482,6 @@ export default function LoopEditor() {
             showVersionHistory={showVersionHistory}
             versionHistory={versionHistory}
             onToggleSidebar={() => setSidebarVisible(false)}
-            onNewTemplateNameChange={setNewTemplateName}
-            onSave={handleSave}
-            onExport={() => void handleExport()}
             onCreateTemplate={handleNewTemplate}
             onImport={openImportFilePicker}
             onShowArchivedChange={setShowArchived}
@@ -1335,24 +1522,36 @@ export default function LoopEditor() {
         <div
           className={`loop-editor-workspace ${shownReview ? "loop-editor-workspace-reviewing" : ""}`}
         >
-          {isPhone ? (
+          <LoopEditorHeader
+            hasLoop={hasLoop}
+            name={selectedTemplateName}
+            isNewTemplate={isNewTemplate}
+            version={
+              (
+                templates.find((candidate) => candidate.id === selectedTemplate?.id) ??
+                selectedTemplate
+              )?.version ?? null
+            }
+            unsaved={unsaved}
+            saveSuccess={saveSuccess}
+            isSaving={isSaving}
+            readOnlyVersion={readOnlyVersion}
+            canShowVersions={Boolean(selectedTemplate?.id) && !isNewTemplate}
+            onNameChange={setNewTemplateName}
+            onSave={handleSave}
+            onShowVersions={() => {
+              if (!selectedTemplate) return;
+              setSidebarVisible(true);
+              void handleShowVersionHistory(selectedTemplate);
+            }}
+            onExport={() => void handleExport()}
+            onExitReadOnlyMode={exitReadOnlyMode}
+          />
+
+          {isPhone && (
             <p className="loop-editor-phone-note">
               Viewing only: building a loop needs a wider screen.
             </p>
-          ) : (
-            <div className={`node-palette ${readOnlyVersion !== null ? "palette-disabled" : ""}`}>
-              <div className="palette-header">Drag &amp; Drop</div>
-              {paletteItems.map((item) => (
-                <div
-                  key={item.type}
-                  className="palette-item"
-                  draggable={readOnlyVersion === null}
-                  onDragStart={(event) => onPaletteDragStart(item.type, event)}
-                >
-                  {item.label}
-                </div>
-              ))}
-            </div>
           )}
 
           {shownReview && (
@@ -1368,169 +1567,265 @@ export default function LoopEditor() {
           <div
             className="loop-canvas-container"
             ref={reactFlowWrapper}
+            tabIndex={-1}
             onDrop={onDrop}
             onDragOver={onDragOver}
+            onKeyDown={onCanvasKeyDown}
           >
             {selectedTemplate || isNewTemplate || createdFromNewCanvas ? (
               <LoopEdgeInteractionContext.Provider value={selectEdge}>
-                <LoopHighlightProvider>
-                  <ReactFlow
-                    key={canvasKey}
-                    nodes={nodes}
-                    edges={edges}
-                    onNodesChange={onNodesChange}
-                    onEdgesChange={onEdgesChangeCustom}
-                    nodeTypes={nodeTypes}
-                    edgeTypes={edgeTypes}
-                    onInit={onInit}
-                    onNodeClick={onNodeClick}
-                    onConnect={onConnect}
-                    onEdgeClick={onEdgeClick}
-                    fitView
-                    nodesDraggable={!isPhone}
-                    nodesConnectable={!isPhone}
-                    panOnDrag={true}
-                    zoomOnScroll={true}
-                    elementsSelectable={true}
-                  >
-                    <Background />
-                    <Controls />
-                    <LoopHighlightLayer />
+                <LoopGroupActionsContext.Provider value={canEdit && !isPhone ? groupActions : null}>
+                  <LoopHighlightProvider>
+                    <ReactFlow
+                      key={canvasKey}
+                      nodes={nodes}
+                      edges={shownEdges}
+                      onNodesChange={onNodesChange}
+                      onEdgesChange={onEdgesChangeCustom}
+                      nodeTypes={nodeTypes}
+                      edgeTypes={edgeTypes}
+                      onInit={onInit}
+                      onNodeClick={onNodeClick}
+                      onConnect={onConnect}
+                      onEdgeClick={onEdgeClick}
+                      fitView
+                      minZoom={0.1}
+                      nodesDraggable={!isPhone}
+                      nodesConnectable={!isPhone}
+                      panOnDrag={true}
+                      zoomOnScroll={true}
+                      elementsSelectable={true}
+                    >
+                      <Background />
+                      <Controls />
+                      <MiniMap
+                        pannable
+                        zoomable
+                        nodeColor={miniMapColor}
+                        bgColor="#151526"
+                        maskColor="rgba(10, 10, 20, 0.7)"
+                        className="loop-minimap"
+                      />
+                      <LoopHighlightLayer />
 
-                    <Panel position="top-right" className="loop-canvas-info">
-                      <span>{selectedTemplateName}</span>
-                      <span>v{selectedTemplate?.version ?? "new"}</span>
-                    </Panel>
-
-                    {validationErrors.length > 0 && (
-                      <Panel position="top-center" className="validation-errors-panel">
-                        <div className="validation-errors-header">Validation Errors</div>
-                        {validationErrors.map((error, index) => (
-                          <div key={index} className="validation-error-badge">
-                            {error}
+                      {!isPhone && (
+                        <Panel position="top-left" className="node-palette-panel">
+                          <div className={`node-palette ${canEdit ? "" : "palette-disabled"}`}>
+                            {paletteItems.map((item) => (
+                              <div
+                                key={item.type}
+                                className="palette-item"
+                                draggable={canEdit}
+                                title={`Drag onto the canvas to add a ${item.label} node`}
+                                onDragStart={(event) => onPaletteDragStart(item.type, event)}
+                              >
+                                {item.label}
+                              </div>
+                            ))}
+                            <span className="palette-divider" aria-hidden="true" />
+                            <button
+                              type="button"
+                              className="palette-action"
+                              onClick={handleTidyUp}
+                              disabled={!canEdit || nodes.length === 0}
+                              title="Lay the graph out left to right"
+                            >
+                              Tidy up
+                            </button>
+                            <button
+                              type="button"
+                              className="palette-action"
+                              onClick={handleUndoLayout}
+                              disabled={!layoutUndo}
+                              title="Put the nodes back where they were before Tidy up (Ctrl+Z)"
+                            >
+                              Undo
+                            </button>
+                            <button
+                              type="button"
+                              className="palette-action"
+                              onClick={() => setNamingGroup("")}
+                              disabled={!canEdit || selectedGroupable.length < 2}
+                              title="Frame the selected nodes in a group (select several with Ctrl+click or Shift+drag)"
+                            >
+                              Group
+                            </button>
+                            <button
+                              type="button"
+                              className="palette-action"
+                              onClick={() => setSearchOpen(true)}
+                              title="Find a node (Ctrl+F)"
+                            >
+                              Find
+                            </button>
                           </div>
-                        ))}
-                      </Panel>
-                    )}
+                          {namingGroup !== null && (
+                            <form
+                              className="loop-group-namer"
+                              onSubmit={(event) => {
+                                event.preventDefault();
+                                confirmGroup();
+                              }}
+                            >
+                              <input
+                                autoFocus
+                                aria-label="Group name"
+                                placeholder="Group name"
+                                value={namingGroup}
+                                onChange={(event) => setNamingGroup(event.target.value)}
+                                onKeyDown={(event) => {
+                                  if (event.key === "Escape") setNamingGroup(null);
+                                }}
+                              />
+                              <button type="submit" disabled={namingGroup.trim() === ""}>
+                                Create group
+                              </button>
+                            </form>
+                          )}
+                        </Panel>
+                      )}
 
-                    {showNodeSettingsModal && selectedNode && (
-                      <NodeSettingsModal
-                        selectedNode={selectedNode}
-                        labelError={labelError}
-                        nodeLabel={nodeLabel}
-                        cmdCommand={cmdCommand}
-                        aiPrompt={aiPrompt}
-                        aiProviderTag={aiProviderTag}
-                        aiTools={aiTools}
-                        aiMatchRules={aiMatchRules}
-                        outputRows={outputRows}
-                        fixedOutputs={fixedNamedOutputs(
-                          (selectedNode.data as { type: NodeType }).type,
-                          fixedOutputs,
-                        )}
-                        wiredOutputs={wiredOutputsOf(selectedNode.id, edges, nodes)}
-                        wiredSuccessFailure={wiredSuccessFailureOf(selectedNode.id, edges)}
-                        successFailureOutputs={successFailureOutputs(
-                          (selectedNode.data as { type: NodeType }).type,
-                          (selectedNode.data as { config?: Record<string, unknown> }).config,
-                          fixedOutputs,
-                        )}
-                        isOutputVisible={(name) =>
-                          outputChoices.get(name)?.visible ??
-                          outputVisibilityOf(
+                      {searchOpen && (
+                        <Panel position="top-right" className="loop-search-panel">
+                          <NodeSearch
+                            nodes={nodes}
+                            onClose={() => setSearchOpen(false)}
+                            onShowNode={showNode}
+                          />
+                        </Panel>
+                      )}
+
+                      {validationErrors.length > 0 && (
+                        <Panel position="top-center" className="validation-errors-panel">
+                          <div className="validation-errors-header">Validation Errors</div>
+                          {validationErrors.map((error, index) => (
+                            <div key={index} className="validation-error-badge">
+                              {error}
+                            </div>
+                          ))}
+                        </Panel>
+                      )}
+
+                      {showNodeSettingsModal && selectedNode && (
+                        <NodeSettingsModal
+                          selectedNode={selectedNode}
+                          labelError={labelError}
+                          nodeLabel={nodeLabel}
+                          cmdCommand={cmdCommand}
+                          aiPrompt={aiPrompt}
+                          aiProviderTag={aiProviderTag}
+                          aiTools={aiTools}
+                          aiMatchRules={aiMatchRules}
+                          outputRows={outputRows}
+                          fixedOutputs={fixedNamedOutputs(
+                            (selectedNode.data as { type: NodeType }).type,
+                            fixedOutputs,
+                          )}
+                          wiredOutputs={wiredOutputsOf(selectedNode.id, edges, nodes)}
+                          wiredSuccessFailure={wiredSuccessFailureOf(selectedNode.id, edges)}
+                          successFailureOutputs={successFailureOutputs(
                             (selectedNode.data as { type: NodeType }).type,
                             (selectedNode.data as { config?: Record<string, unknown> }).config,
                             fixedOutputs,
-                          )(name)
-                        }
-                        isOutputConfirmed={(name) =>
-                          outputChoices.get(name)?.confirm ??
-                          outputConfirmationOf(
-                            (selectedNode.data as { config?: Record<string, unknown> }).config,
-                          )(name)
-                        }
-                        isOutputDefault={(name) =>
-                          outputChoices.get(name)?.default ??
-                          outputDefaultOf(
-                            (selectedNode.data as { config?: Record<string, unknown> }).config,
-                          )(name)
-                        }
-                        outputColor={(name) => {
-                          // null is a chosen default, so it must not fall through to the config.
-                          const chosen = outputChoices.get(name)?.color;
-                          return chosen !== undefined
-                            ? chosen
-                            : outputColorOf(
-                                (selectedNode.data as { config?: Record<string, unknown> }).config,
-                              )(name);
-                        }}
-                        aiUseSession={aiUseSession}
-                        aiSessionPlaceholder={aiSessionPlaceholder}
-                        aiForkFromPlaceholder={aiForkFromPlaceholder}
-                        startCreateWorktree={startCreateWorktree}
-                        startRunInstall={startRunInstall}
-                        humanInputLabel={humanInputLabel}
-                        humanPrompt={humanPrompt}
-                        promptNodePrompt={promptNodePrompt}
-                        prDescriptionTemplate={prDescriptionTemplate}
-                        conditionCases={conditionCases}
-                        conditionDefaultEdge={conditionDefaultEdge}
-                        conditionOutput={conditionOutput}
-                        assignments={assignments}
-                        checkNames={checkNames}
-                        aiProviders={aiProviders}
-                        availableAiTools={availableAiTools}
-                        globalNames={globalNames}
-                        sessionPlaceholderUsages={sessionPlaceholderUsages}
-                        selectedPlaceholderUsage={selectedPlaceholderUsage}
-                        onClose={handleCancelNodeSettings}
-                        onDeleteNode={deleteSelectedNode}
-                        onSave={handleSaveNodeSettings}
-                        onValidateLabel={validateLabel}
-                        onNodeLabelChange={setNodeLabel}
-                        onCmdCommandChange={setCmdCommand}
-                        onAiPromptChange={setAiPrompt}
-                        onAiProviderTagChange={draft.changeAiProviderTag}
-                        onAiToolsChange={setAiTools}
-                        onAiMatchRulesChange={setAiMatchRules}
-                        onOutputRowsChange={setOutputRows}
-                        onOutputChoiceChange={draft.changeOutputChoice}
-                        onAiUseSessionChange={setAiUseSession}
-                        onAiSessionPlaceholderChange={setAiSessionPlaceholder}
-                        onAiForkFromPlaceholderChange={setAiForkFromPlaceholder}
-                        onStartCreateWorktreeChange={setStartCreateWorktree}
-                        onStartRunInstallChange={setStartRunInstall}
-                        onHumanInputLabelChange={setHumanInputLabel}
-                        onHumanPromptChange={setHumanPrompt}
-                        onPromptNodePromptChange={setPromptNodePrompt}
-                        onPrDescriptionTemplateChange={setPrDescriptionTemplate}
-                        onConditionCasesChange={setConditionCases}
-                        onConditionDefaultEdgeChange={setConditionDefaultEdge}
-                        onConditionOutputChange={setConditionOutput}
-                        onAssignmentsChange={setAssignments}
-                        onCheckNamesChange={setCheckNames}
-                      />
-                    )}
-
-                    <EdgePanels
-                      pendingConnection={pendingConnection !== null}
-                      edgeType={edgeType}
-                      edgeName={edgeName}
-                      outputOptions={namedOutputNames(
-                        nodes.find((node) => node.id === pendingConnection?.source),
-                        fixedOutputs,
+                          )}
+                          isOutputVisible={(name) =>
+                            outputChoices.get(name)?.visible ??
+                            outputVisibilityOf(
+                              (selectedNode.data as { type: NodeType }).type,
+                              (selectedNode.data as { config?: Record<string, unknown> }).config,
+                              fixedOutputs,
+                            )(name)
+                          }
+                          isOutputConfirmed={(name) =>
+                            outputChoices.get(name)?.confirm ??
+                            outputConfirmationOf(
+                              (selectedNode.data as { config?: Record<string, unknown> }).config,
+                            )(name)
+                          }
+                          isOutputDefault={(name) =>
+                            outputChoices.get(name)?.default ??
+                            outputDefaultOf(
+                              (selectedNode.data as { config?: Record<string, unknown> }).config,
+                            )(name)
+                          }
+                          outputColor={(name) => {
+                            // null is a chosen default, so it must not fall through to the config.
+                            const chosen = outputChoices.get(name)?.color;
+                            return chosen !== undefined
+                              ? chosen
+                              : outputColorOf(
+                                  (selectedNode.data as { config?: Record<string, unknown> })
+                                    .config,
+                                )(name);
+                          }}
+                          aiUseSession={aiUseSession}
+                          aiSessionPlaceholder={aiSessionPlaceholder}
+                          aiForkFromPlaceholder={aiForkFromPlaceholder}
+                          startCreateWorktree={startCreateWorktree}
+                          startRunInstall={startRunInstall}
+                          humanInputLabel={humanInputLabel}
+                          humanPrompt={humanPrompt}
+                          promptNodePrompt={promptNodePrompt}
+                          prDescriptionTemplate={prDescriptionTemplate}
+                          conditionCases={conditionCases}
+                          conditionDefaultEdge={conditionDefaultEdge}
+                          conditionOutput={conditionOutput}
+                          assignments={assignments}
+                          checkNames={checkNames}
+                          aiProviders={aiProviders}
+                          availableAiTools={availableAiTools}
+                          globalNames={globalNames}
+                          sessionPlaceholderUsages={sessionPlaceholderUsages}
+                          selectedPlaceholderUsage={selectedPlaceholderUsage}
+                          onClose={handleCancelNodeSettings}
+                          onDeleteNode={deleteSelectedNode}
+                          onSave={handleSaveNodeSettings}
+                          onValidateLabel={validateLabel}
+                          onNodeLabelChange={setNodeLabel}
+                          onCmdCommandChange={setCmdCommand}
+                          onAiPromptChange={setAiPrompt}
+                          onAiProviderTagChange={draft.changeAiProviderTag}
+                          onAiToolsChange={setAiTools}
+                          onAiMatchRulesChange={setAiMatchRules}
+                          onOutputRowsChange={setOutputRows}
+                          onOutputChoiceChange={draft.changeOutputChoice}
+                          onAiUseSessionChange={setAiUseSession}
+                          onAiSessionPlaceholderChange={setAiSessionPlaceholder}
+                          onAiForkFromPlaceholderChange={setAiForkFromPlaceholder}
+                          onStartCreateWorktreeChange={setStartCreateWorktree}
+                          onStartRunInstallChange={setStartRunInstall}
+                          onHumanInputLabelChange={setHumanInputLabel}
+                          onHumanPromptChange={setHumanPrompt}
+                          onPromptNodePromptChange={setPromptNodePrompt}
+                          onPrDescriptionTemplateChange={setPrDescriptionTemplate}
+                          onConditionCasesChange={setConditionCases}
+                          onConditionDefaultEdgeChange={setConditionDefaultEdge}
+                          onConditionOutputChange={setConditionOutput}
+                          onAssignmentsChange={setAssignments}
+                          onCheckNamesChange={setCheckNames}
+                        />
                       )}
-                      edgeError={edgeError}
-                      showEdgeDeletePanel={showEdgeDeletePanel}
-                      selectedEdge={selectedEdge}
-                      nodes={nodes}
-                      onEdgeNameChange={setEdgeName}
-                      onConfirmEdge={confirmEdge}
-                      onCancelEdge={cancelEdge}
-                      onDeleteEdge={deleteSelectedEdge}
-                    />
-                  </ReactFlow>
-                </LoopHighlightProvider>
+
+                      <EdgePanels
+                        pendingConnection={pendingConnection !== null}
+                        edgeType={edgeType}
+                        edgeName={edgeName}
+                        outputOptions={namedOutputNames(
+                          nodes.find((node) => node.id === pendingConnection?.source),
+                          fixedOutputs,
+                        )}
+                        edgeError={edgeError}
+                        showEdgeDeletePanel={showEdgeDeletePanel}
+                        selectedEdge={selectedEdge}
+                        nodes={nodes}
+                        onEdgeNameChange={setEdgeName}
+                        onConfirmEdge={confirmEdge}
+                        onCancelEdge={cancelEdge}
+                        onDeleteEdge={deleteSelectedEdge}
+                      />
+                    </ReactFlow>
+                  </LoopHighlightProvider>
+                </LoopGroupActionsContext.Provider>
               </LoopEdgeInteractionContext.Provider>
             ) : (
               <div className="loop-canvas-empty">Select a template to view its graph</div>
