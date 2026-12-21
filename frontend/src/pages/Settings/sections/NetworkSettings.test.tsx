@@ -1892,6 +1892,50 @@ describe("Paging and filtering the traffic log", () => {
     );
   });
 
+  test("a failed work item lookup shows the error and is tried again for the next row of that run", async () => {
+    mockServices();
+    let lookups = 0;
+    vi.spyOn(services.networkService, "getLog").mockImplementation(async (options = {}) => {
+      if (!options.runId)
+        return { entries: [row("w1", "item.example", { runId: "run-1" })], hasMore: false };
+      lookups++;
+      if (lookups === 1) throw new Error("boom");
+      return { entries: [row("m", "m.example")], hasMore: false };
+    });
+    renderAt("?workItemId=WI-7");
+    await screen.findByText("item.example");
+
+    emit("NetworkLogAppended", row("x1", "first.example", { runId: "run-9" }));
+    expect(await screen.findByText(/boom/)).toBeTruthy();
+    emit("NetworkLogAppended", row("x2", "second.example", { runId: "run-9" }));
+
+    expect(await screen.findByText("second.example")).toBeTruthy();
+    expect(screen.queryByText("first.example")).toBeNull();
+  });
+
+  test("rows pushed off a short first page can still be reached with Load older", async () => {
+    mockServices();
+    const first = Array.from({ length: 150 }, (_, i) =>
+      row(`f${i}`, `f${i}.example`, {
+        timestamp: `2026-09-02T12:00:${String(59 - (i % 60)).padStart(2, "0")}Z`,
+      }),
+    );
+    const getLog = vi
+      .spyOn(services.networkService, "getLog")
+      .mockResolvedValueOnce({ entries: first, hasMore: false })
+      .mockResolvedValueOnce({ entries: [first[149]], hasMore: false });
+    renderAt();
+    await screen.findByText("f0.example");
+    expect(screen.queryByRole("button", { name: "Load older" })).toBeNull();
+
+    for (let i = 0; i < 60; i++) emit("NetworkLogAppended", row(`live${i}`, `live${i}.example`));
+
+    await screen.findByText("live59.example");
+    click("Load older");
+    await waitFor(() => expect(getLog).toHaveBeenCalledTimes(2));
+    expect(await screen.findByText("f149.example")).toBeTruthy();
+  });
+
   test("a reconnect reads the first page again", async () => {
     mockServices();
     const getLog = vi

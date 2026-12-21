@@ -9,12 +9,6 @@ using Microsoft.Extensions.Logging;
 
 namespace ILD.Core.Services.Implementations.Network;
 
-/// <summary>
-/// Where the proxy reports each destination. Recording must not sit on the
-/// connection's path — a database write per CONNECT would add its latency to
-/// every request the agent makes — so entries are queued and persisted from a
-/// single writer, which also announces each one to the UI.
-/// </summary>
 /// <summary>The run or chat a connection was made for; neither for a launch that belongs to no run or chat.</summary>
 public readonly record struct LogOwner(Guid? RunId = null, Guid? ChatSessionId = null)
 {
@@ -26,6 +20,12 @@ public readonly record struct LogOwner(Guid? RunId = null, Guid? ChatSessionId =
     };
 }
 
+/// <summary>
+/// Where the proxy reports each destination. Recording must not sit on the
+/// connection's path — a database write per CONNECT would add its latency to
+/// every request the agent makes — so entries are queued and persisted from a
+/// single writer, which also announces each one to the UI.
+/// </summary>
 public interface INetworkLogRecorder
 {
     /// <summary>

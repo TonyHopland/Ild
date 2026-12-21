@@ -199,8 +199,10 @@ export default function NetworkSettings() {
   );
   const [protectedError, setProtectedError] = useState<string | null>(null);
   const [log, setLog] = useState<NetworkLogEntry[]>([]);
+  const logRef = useRef<NetworkLogEntry[]>([]);
   const [hasOlder, setHasOlder] = useState(false);
   const [loadingOlder, setLoadingOlder] = useState(false);
+  logRef.current = log;
   // Rows loaded on purpose stay; until then the view is the newest page and live rows push the oldest off it.
   const olderLoadedRef = useRef(false);
   const logRequestRef = useRef(0);
@@ -329,11 +331,15 @@ export default function NetworkSettings() {
       if (!entry.runId) return Promise.resolve(false);
       const known = runMembershipRef.current.get(entry.runId);
       if (known) return known;
+      const runId = entry.runId;
       const lookup = networkService
-        .getLog({ take: 1, runId: entry.runId, workItemId })
+        .getLog({ take: 1, runId, workItemId })
         .then((page) => page.entries.length > 0)
-        .catch(() => false);
-      runMembershipRef.current.set(entry.runId, lookup);
+        .catch((err) => {
+          runMembershipRef.current.delete(runId);
+          throw err;
+        });
+      runMembershipRef.current.set(runId, lookup);
       return lookup;
     },
     [workItemId],
@@ -393,14 +399,25 @@ export default function NetworkSettings() {
       const request = logRequestRef.current;
       const prepend = () => {
         if (request !== logRequestRef.current) return;
-        setLog((prev) => {
-          const next = [entry, ...prev.filter((e) => e.id !== entry.id)];
-          return olderLoadedRef.current ? next : next.slice(0, LOG_TAKE);
-        });
+        const next = [entry, ...logRef.current.filter((e) => e.id !== entry.id)];
+        const trimmed = !olderLoadedRef.current && next.length > LOG_TAKE;
+        const shown = trimmed ? next.slice(0, LOG_TAKE) : next;
+        logRef.current = shown;
+        if (trimmed) setHasOlder(true);
+        setLog(shown);
       };
       if (runId && entry.runId !== runId) return;
       if (chatId && entry.chatSessionId !== chatId) return;
-      if (workItemId) void belongsToWorkItem(entry).then((belongs) => belongs && prepend());
+      if (workItemId)
+        belongsToWorkItem(entry).then(
+          (belongs) => belongs && prepend(),
+          (err) => {
+            if (request === logRequestRef.current)
+              setLogError(
+                describeError(err, "Failed to check which work item a log row belongs to."),
+              );
+          },
+        );
       else prepend();
     };
     // Lines were removed wholesale — by a manual clear, or by the retention
