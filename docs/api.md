@@ -101,3 +101,4 @@ The built-in server also serves `GET /maintenance/backup` (`{ version, migration
 - [Architecture](./architecture.md) — module boundaries and the realtime channel
 - [ADRs](./adr/) — the architectural decisions behind these conventions
 - [CONTEXT.md](../CONTEXT.md) — glossary and the detailed auth/webhook enforcement model
+
