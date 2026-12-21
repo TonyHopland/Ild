@@ -742,6 +742,19 @@ export default function Repositories() {
           padding: 0.85rem 1.25rem;
         }
 
+        /* Phone: the longer badge label would squeeze the name, so the name
+           takes a row and the badge and actions share the one under it. */
+        @media (max-width: 767px) {
+          .repo-row-line {
+            grid-template-columns: 1fr auto;
+            gap: 0.75rem;
+          }
+
+          .repo-id {
+            grid-column: 1 / -1;
+          }
+        }
+
         .repo-id {
           display: flex;
           flex-direction: column;
