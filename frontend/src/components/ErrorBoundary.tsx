@@ -1,4 +1,5 @@
 import { Component, type ErrorInfo, type ReactNode } from "react";
+import { useLocation } from "react-router";
 
 interface Props {
   children: ReactNode;
@@ -44,4 +45,27 @@ export class ErrorBoundary extends Component<Props, State> {
     }
     return this.props.children;
   }
+}
+
+/** What a crashed route or section shows in its place; the rest of the app stays usable. */
+export function inlineErrorFallback(error: Error, reset: () => void): ReactNode {
+  return (
+    <div role="alert" className="route-error">
+      <h2>Something went wrong</h2>
+      <pre>{error.message}</pre>
+      <button type="button" className="btn btn-primary" onClick={reset}>
+        Try again
+      </button>
+    </div>
+  );
+}
+
+/** A boundary around one route's page: moving to another path clears the error. */
+export function RouteBoundary({ children }: { children: ReactNode }) {
+  const { pathname } = useLocation();
+  return (
+    <ErrorBoundary key={pathname} fallback={inlineErrorFallback}>
+      {children}
+    </ErrorBoundary>
+  );
 }

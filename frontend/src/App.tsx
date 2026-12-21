@@ -9,7 +9,7 @@ import { useIsMobile } from "./hooks/useIsMobile";
 import { clearPreferences, loadPreferences } from "./utils/userPreferences";
 import ChatBubble from "./components/ChatBubble";
 import { AppProviders } from "./AppProviders";
-import { ErrorBoundary } from "./components/ErrorBoundary";
+import { ErrorBoundary, RouteBoundary } from "./components/ErrorBoundary";
 import Login from "./pages/Login";
 import Taskboard from "./pages/Taskboard";
 import NeedsYou from "./pages/NeedsYou";
@@ -17,9 +17,7 @@ const LoopEditor = lazy(() => import("./pages/LoopEditor"));
 import Analytics from "./pages/Analytics";
 import Chat from "./pages/Chat";
 import Settings from "./pages/Settings";
-import Repositories from "./pages/Repositories";
-import AiProviders from "./pages/AiProviders";
-import { globalVariablesRedirect } from "./utils/legacyRoutes";
+import { adminPageRedirects, globalVariablesRedirect } from "./utils/legacyRoutes";
 import "./App.css";
 
 /** Browser notifications for what waits for the user, from wherever in the app they are. */
@@ -33,7 +31,8 @@ function ProtectedRoute({ children }: { children: React.ReactNode }) {
   if (!isAuthenticated) {
     return <Navigate to="/login" replace />;
   }
-  return <>{children}</>;
+  // A crash in one page stays in that page: the header and the tab bar remain.
+  return <RouteBoundary>{children}</RouteBoundary>;
 }
 
 function AppRoutes() {
@@ -161,23 +160,7 @@ function AppRoutes() {
                 </ProtectedRoute>
               }
             />
-            <Route
-              path="/repositories"
-              element={
-                <ProtectedRoute>
-                  <Repositories />
-                </ProtectedRoute>
-              }
-            />
-            <Route path="/remote-providers" element={<Navigate to="/repositories" replace />} />
-            <Route
-              path="/ai-providers"
-              element={
-                <ProtectedRoute>
-                  <AiProviders />
-                </ProtectedRoute>
-              }
-            />
+            {adminPageRedirects}
             {globalVariablesRedirect}
             <Route
               path="/work-item-server"

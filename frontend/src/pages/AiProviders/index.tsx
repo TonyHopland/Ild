@@ -240,17 +240,15 @@ export default function AiProviders() {
   };
 
   if (isLoading) {
-    return (
-      <div className="page-container">
-        <p>Loading...</p>
-      </div>
-    );
+    return <p className="settings-card-note">Loading...</p>;
   }
 
   return (
-    <div className="page-container">
+    <>
       <div className="ap-header">
-        <h1 className="page-title">AI Providers</h1>
+        <div className="settings-pane-header">
+          <h2>AI Providers</h2>
+        </div>
         <div className="ap-header-actions">
           <InstalledAgentsMenu />
           <button className="btn btn-primary" onClick={openCreate}>
@@ -733,6 +731,6 @@ export default function AiProviders() {
           line-height: 1.4;
         }
       `}</style>
-    </div>
+    </>
   );
 }

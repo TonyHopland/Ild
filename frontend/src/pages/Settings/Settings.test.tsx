@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test, vi } from "vite-plus/test";
 import { render, screen, cleanup, within, waitFor } from "@testing-library/react";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router";
 import Settings from "./index";
-import { globalVariablesRedirect } from "../../utils/legacyRoutes";
+import { adminPageRedirects, globalVariablesRedirect } from "../../utils/legacyRoutes";
 import * as useAuthHook from "../../hooks/useAuth";
 import * as signalRHook from "../../hooks/useSignalR";
 import * as services from "../../services/auth";
@@ -47,6 +47,8 @@ describe("Settings sections", () => {
     const nav = within(screen.getByRole("navigation", { name: /settings sections/i }));
     expect(nav.getAllByRole("link").map((l) => l.getAttribute("href"))).toEqual([
       "/settings/ild",
+      "/settings/repositories",
+      "/settings/ai-providers",
       "/settings/user",
       "/settings/network",
       "/settings/package-feeds",
@@ -149,5 +151,58 @@ describe("the old Global Variables address", () => {
       </MemoryRouter>,
     );
     expect(screen.getByTestId("where").textContent).toBe("/settings/global-variables");
+  });
+});
+
+describe("a crashing section", () => {
+  test("keeps the Settings menu and shows the error inline, with Try again", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    // A reply the section cannot draw: it throws while rendering it.
+    vi.spyOn(services.storageService, "getOverview").mockResolvedValue({
+      categories: null,
+      databases: null,
+    } as never);
+    renderAt("/settings/storage");
+
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain("Something went wrong");
+    expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
+    const nav = within(screen.getByRole("navigation", { name: /settings sections/i }));
+    expect(nav.getAllByRole("link").length).toBeGreaterThan(5);
+  });
+
+  test("shows the Repositories and AI Providers sections", async () => {
+    vi.spyOn(services.repositoryService, "getEvery").mockResolvedValue([]);
+    vi.spyOn(services.remoteProviderService, "getEvery").mockResolvedValue([]);
+    vi.spyOn(services.packageFeedService, "list").mockResolvedValue([]);
+    renderAt("/settings/repositories");
+    await screen.findByText(/add a remote provider first/i);
+    expect(screen.getByRole("heading", { level: 2, name: "Repositories" })).toBeTruthy();
+  });
+
+  test("shows the AI Providers section", async () => {
+    vi.spyOn(services.aiProviderService, "getAll").mockResolvedValue([]);
+    vi.spyOn(services.agentAdapterService, "getAdapters").mockResolvedValue([]);
+    renderAt("/settings/ai-providers");
+    await screen.findByRole("button", { name: "+ New Provider" });
+    expect(screen.getByRole("heading", { level: 2, name: "AI Providers" })).toBeTruthy();
+  });
+});
+
+describe("the old Repositories and AI Providers addresses", () => {
+  test.each([
+    ["/repositories", "/settings/repositories"],
+    ["/remote-providers", "/settings/repositories"],
+    ["/ai-providers", "/settings/ai-providers"],
+  ])("redirects %s to its Settings section", (from, to) => {
+    render(
+      <MemoryRouter initialEntries={[from]}>
+        <Routes>
+          {adminPageRedirects}
+          <Route path="/settings/:section" element={<Where />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    expect(screen.getByTestId("where").textContent).toBe(to);
   });
 });

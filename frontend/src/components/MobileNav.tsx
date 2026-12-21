@@ -2,7 +2,7 @@ import { useCallback, useState, type CSSProperties } from "react";
 import { NavLink, useLocation } from "react-router";
 import { useAuth } from "../hooks/useAuth";
 import { useNeedsYouCount } from "../hooks/useNeedsYou";
-import { NAV_ITEMS, ROUTES } from "../utils/constants";
+import { ADMIN_ITEMS, NAV_ITEMS, ROUTES } from "../utils/constants";
 import { useChatInbox } from "./ChatInbox";
 import Icon from "./Icon";
 import Sheet from "./Sheet";
@@ -10,8 +10,8 @@ import { MOBILE_TABBAR_HEIGHT } from "./chatPlacement";
 import "./MobileNav.css";
 
 // The pages on the tab bar, each under its short tab label; everything else is under More.
-const TABS = NAV_ITEMS.flatMap((item) => (item.tab ? [{ ...item, label: item.tab }] : []));
-const MORE = NAV_ITEMS.filter((item) => !item.tab);
+const TABS = NAV_ITEMS.map((item) => ({ ...item, label: item.tab }));
+const MORE = ADMIN_ITEMS;
 
 /** The app menu as a sheet: the pages not on the tab bar, who is signed in, and Log out. */
 export function MenuSheet({ onClose }: { onClose: () => void }) {

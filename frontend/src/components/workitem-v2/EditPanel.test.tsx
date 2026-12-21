@@ -620,7 +620,7 @@ describe("EditPanel with no repository", () => {
   test("offers a link to add one once the list has loaded empty", () => {
     renderCreate({ ...makeDetail(), repositories: [], repositoriesLoaded: true } as WorkItemDetail);
     expect(screen.getByRole("link", { name: "Add a repository" }).getAttribute("href")).toBe(
-      "/repositories",
+      "/settings/repositories",
     );
   });
 

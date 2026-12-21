@@ -228,11 +228,7 @@ export default function Repositories() {
     );
 
   if (isLoading) {
-    return (
-      <div className="page-container">
-        <p>Loading...</p>
-      </div>
-    );
+    return <p className="settings-card-note">Loading...</p>;
   }
 
   const renderRepo = (repo: Repository) => (
@@ -254,7 +250,7 @@ export default function Repositories() {
               )}
             </div>
             <span className={`repo-status-badge status-${repo.defaultIntakeStatus}`}>
-              {repo.defaultIntakeStatus}
+              New items start in: {repo.defaultIntakeStatus}
             </span>
             <div className="repo-actions">
               {button}
@@ -290,9 +286,11 @@ export default function Repositories() {
   );
 
   return (
-    <div className="page-container">
+    <>
       <div className="repo-header">
-        <h1 className="page-title">Repositories</h1>
+        <div className="settings-pane-header">
+          <h2>Repositories</h2>
+        </div>
         {(providers.length > 0 || orphans.length > 0) && (
           <button className="btn btn-primary" onClick={() => setProviderDialog({ provider: null })}>
             + New provider
@@ -597,7 +595,7 @@ export default function Repositories() {
                 </span>
               </div>
               <div className="form-group">
-                <label htmlFor="repoGating">Default Intake Status</label>
+                <label htmlFor="repoGating">New items start in</label>
                 <select
                   id="repoGating"
                   value={defaultIntakeStatus}
@@ -651,10 +649,6 @@ export default function Repositories() {
           justify-content: space-between;
           align-items: center;
           margin-bottom: 1.5rem;
-        }
-
-        .repo-header .page-title {
-          margin-bottom: 0;
         }
 
         .provider-list {
@@ -901,6 +895,6 @@ export default function Repositories() {
         }
 
       `}</style>
-    </div>
+    </>
   );
 }

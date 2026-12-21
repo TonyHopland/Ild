@@ -256,8 +256,8 @@ describe("Repositories page", () => {
     await waitFor(() => expect(screen.getByText("my-repo")).toBeTruthy());
     expect(screen.getByText("other-repo")).toBeTruthy();
     expect(screen.getByText("https://git.example.com/my-repo.git")).toBeTruthy();
-    expect(screen.getByText("Backlog")).toBeTruthy();
-    expect(screen.getByText("WorkQueue")).toBeTruthy();
+    expect(screen.getByText("New items start in: Backlog")).toBeTruthy();
+    expect(screen.getByText("New items start in: WorkQueue")).toBeTruthy();
   });
 
   test("create form renders the Custom .env field and submits its value", async () => {

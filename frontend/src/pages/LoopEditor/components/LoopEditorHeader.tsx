@@ -16,6 +16,7 @@ interface LoopEditorHeaderProps {
   onShowVersions: () => void;
   onExport: () => void;
   onExitReadOnlyMode: () => void;
+  onShowGlobalVariables: () => void;
 }
 
 export function LoopEditorHeader({
@@ -33,7 +34,13 @@ export function LoopEditorHeader({
   onShowVersions,
   onExport,
   onExitReadOnlyMode,
+  onShowGlobalVariables,
 }: LoopEditorHeaderProps) {
+  const globalVariablesButton = (
+    <button type="button" className="btn btn-secondary btn-sm" onClick={onShowGlobalVariables}>
+      Global variables
+    </button>
+  );
   return (
     <div className="loop-editor-header">
       {hasLoop ? (
@@ -67,6 +74,7 @@ export function LoopEditorHeader({
           </div>
           {readOnlyVersion === null && (
             <div className="loop-editor-header-actions">
+              {globalVariablesButton}
               {canShowVersions && (
                 <button type="button" className="btn btn-secondary btn-sm" onClick={onShowVersions}>
                   Versions
@@ -92,7 +100,10 @@ export function LoopEditorHeader({
           )}
         </>
       ) : (
-        <h1 className="page-title">Loop Editor</h1>
+        <>
+          <h1 className="page-title">Loop Editor</h1>
+          {globalVariablesButton}
+        </>
       )}
       {readOnlyVersion !== null && (
         <div className="readonly-banner" onClick={onExitReadOnlyMode}>

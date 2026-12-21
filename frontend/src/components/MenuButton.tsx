@@ -1,4 +1,12 @@
-import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import {
+  Fragment,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type ReactNode,
+} from "react";
 import Icon from "./Icon";
 
 export interface MenuItem {
@@ -11,6 +19,8 @@ export interface MenuItem {
   disabled?: boolean;
   /** What choosing it does, shown as its tooltip. */
   title?: string;
+  /** Draws a rule above the item, to set it apart from those before it. */
+  separated?: boolean;
 }
 
 /**
@@ -26,6 +36,7 @@ export default function MenuButton({
   items,
   placement = "up",
   small = false,
+  heading,
   children,
 }: {
   /** Accessible name of the button, e.g. "More actions". */
@@ -34,6 +45,8 @@ export default function MenuButton({
   /** Open above the button (a footer) or below it (a header). */
   placement?: "up" | "down";
   small?: boolean;
+  /** A line of text at the top of the menu, not an item: who is signed in. */
+  heading?: string;
   /** Replaces the ⋯ icon as the button's content. */
   children?: ReactNode;
 }) {
@@ -118,22 +131,25 @@ export default function MenuButton({
           aria-label={label}
           onKeyDown={onMenuKeyDown}
         >
+          {heading && <div className="menu-heading">{heading}</div>}
           {items.map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              role="menuitem"
-              tabIndex={-1}
-              className={`menu-item ${item.danger ? "menu-item-danger" : ""}`}
-              disabled={item.disabled}
-              title={item.title}
-              onClick={() => {
-                close(true);
-                item.onSelect();
-              }}
-            >
-              {item.label}
-            </button>
+            <Fragment key={item.id}>
+              {item.separated && <hr className="menu-separator" />}
+              <button
+                type="button"
+                role="menuitem"
+                tabIndex={-1}
+                className={`menu-item ${item.danger ? "menu-item-danger" : ""}`}
+                disabled={item.disabled}
+                title={item.title}
+                onClick={() => {
+                  close(true);
+                  item.onSelect();
+                }}
+              >
+                {item.label}
+              </button>
+            </Fragment>
           ))}
         </div>
       )}
