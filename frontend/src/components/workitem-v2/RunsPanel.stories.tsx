@@ -169,9 +169,7 @@ const mapReady = async (root: HTMLElement) => {
     ),
   );
   // The detail is taller than the panel; the map must keep its height rather than shrink.
-  await expect(
-    root.querySelector(".wiv2-run-map")!.getBoundingClientRect().height,
-  ).toBeGreaterThanOrEqual(250);
+  await expect(mapHeight(root)).toBeGreaterThanOrEqual(250);
 };
 const mapHeight = (root: HTMLElement) =>
   root.querySelector(".wiv2-run-map")!.getBoundingClientRect().height;
