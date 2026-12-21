@@ -47,8 +47,8 @@ export default function SchedulerChip() {
         onClick={() => void set(!running)}
       >
         <span className="scheduler-chip-dot" aria-hidden="true" />
-        <span className="scheduler-chip-label">{idle ? "Scheduler " : "Scheduler:"}</span>
-        <strong>{idle ? "idle — nothing to run yet" : running ? "Running" : "Paused"}</strong>
+        <span className="scheduler-chip-label">Scheduler:</span>
+        <strong>{idle ? "Idle" : running ? "Running" : "Paused"}</strong>
       </button>
       {error && (
         <span className="scheduler-chip-error" role="alert">

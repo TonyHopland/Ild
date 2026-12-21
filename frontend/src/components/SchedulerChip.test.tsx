@@ -45,6 +45,7 @@ describe("SchedulerChip", () => {
       hasRepository: false,
       hasAiProvider: false,
       hasLoopTemplate: true,
+      hasWorkItem: false,
       canRun: false,
       showChecklist: true,
     });
@@ -55,7 +56,7 @@ describe("SchedulerChip", () => {
     render(<SchedulerChip />, { wrapper: WorkItemHubProvider });
 
     const chip = await screen.findByRole("switch");
-    await waitFor(() => expect(chip.textContent).toContain("Scheduler idle — nothing to run yet"));
+    await waitFor(() => expect(chip.textContent).toContain("Idle"));
     expect(chip.textContent).not.toContain("Running");
 
     fireEvent.click(chip);
@@ -74,6 +75,7 @@ describe("SchedulerChip", () => {
       hasRepository: true,
       hasAiProvider: true,
       hasLoopTemplate: true,
+      hasWorkItem: false,
       canRun: true,
       showChecklist: false,
     });

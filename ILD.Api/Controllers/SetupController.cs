@@ -8,8 +8,9 @@ using Microsoft.EntityFrameworkCore;
 namespace ILD.Api.Controllers;
 
 /// <summary>
-/// State of the first-run "Set up ILD" checklist. The checklist is shown only while the instance lacks a repository, an AI
-/// provider or a live loop template, and never after <see cref="AppSettingKeys.SetupState"/> is set.
+/// State of the first-run "Set up ILD" checklist. It is shown only on an instance that lacked a repository, an AI provider
+/// or a live loop template when first read, and stays until all three and a first work item exist, or a person dismisses it.
+/// <see cref="AppSettingKeys.SetupState"/> holds where it is.
 /// </summary>
 [ApiController]
 [Route("api/v1/setup")]
@@ -19,9 +20,13 @@ public class SetupController : ControllerBase
     private readonly IAppSettingStore _settings;
     private readonly ILoopTemplateStore _templateStore;
     private readonly ILoopTemplateManager _templateManager;
+    private readonly IWorkItemManager _workItemManager;
 
-    public SetupController(AppDbContext db, IAppSettingStore settings, ILoopTemplateStore templateStore, ILoopTemplateManager templateManager)
+    public SetupController(
+        AppDbContext db, IAppSettingStore settings, ILoopTemplateStore templateStore,
+        ILoopTemplateManager templateManager, IWorkItemManager workItemManager)
     {
+        _workItemManager = workItemManager;
         _db = db;
         _settings = settings;
         _templateStore = templateStore;
@@ -36,13 +41,29 @@ public class SetupController : ControllerBase
         var hasLoopTemplate = await _db.LoopTemplates.AnyAsync(t => !t.IsArchived, ct);
         var canRun = hasRepository && hasAiProvider && hasLoopTemplate;
 
-        var state = (await _settings.GetByKeyAsync(AppSettingKeys.SetupState, ct))?.Value;
-        if (string.IsNullOrEmpty(state) && canRun)
+        var state = (await _settings.GetByKeyAsync(AppSettingKeys.SetupState, ct))?.Value ?? string.Empty;
+        var finished = state is AppSettingKeys.SetupCompleted or AppSettingKeys.SetupDismissed;
+
+        // Only asked while the checklist could still be showing, and only once the first three steps are done.
+        var hasWorkItem = !finished && canRun && await AnyWorkItemAsync();
+
+        if (!finished)
         {
-            // Written the first time everything exists, so the checklist stays gone whatever is deleted later and
-            // an install that upgrades with everything in place never sees it.
-            state = AppSettingKeys.SetupCompleted;
-            await _settings.UpsertAsync(AppSettingKeys.SetupState, state, ct);
+            var next = (state, canRun, hasWorkItem) switch
+            {
+                // Everything existed before the checklist was ever shown: an upgraded install never sees it.
+                ("", true, _) => AppSettingKeys.SetupCompleted,
+                (_, true, true) => AppSettingKeys.SetupCompleted,
+                // Shown once: from here on it stays until the first work item exists, so step 4 can be used.
+                ("", false, _) => AppSettingKeys.SetupStarted,
+                _ => state,
+            };
+            if (next != state)
+            {
+                state = next;
+                await _settings.UpsertAsync(AppSettingKeys.SetupState, state, ct);
+            }
+            finished = state == AppSettingKeys.SetupCompleted;
         }
 
         return Ok(new
@@ -50,9 +71,26 @@ public class SetupController : ControllerBase
             hasRepository,
             hasAiProvider,
             hasLoopTemplate,
+            hasWorkItem,
             canRun,
-            showChecklist = string.IsNullOrEmpty(state) && !canRun,
+            showChecklist = !finished,
         });
+    }
+
+    /// <summary>
+    /// Whether the work item server holds any work item. When it cannot be reached the answer is "no", which only
+    /// keeps the checklist up until the next read.
+    /// </summary>
+    private async Task<bool> AnyWorkItemAsync()
+    {
+        try
+        {
+            return (await _workItemManager.CountByStatusAsync(new WorkItemListQuery())).Values.Sum() > 0;
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or HttpRequestException)
+        {
+            return false;
+        }
     }
 
     [HttpPost("dismiss")]

@@ -9,11 +9,13 @@ public static class AppSettingKeys
     public const string SchedulerIsPaused = "scheduler.isPaused";
 
     /// <summary>
-    /// Whether the first-run "Set up ILD" checklist is over: <c>completed</c> once a repository, an AI provider and a loop
-    /// template have all existed, <c>dismissed</c> when a person hid it. Empty until then. An instance flag, never cleared,
+    /// Where the first-run "Set up ILD" checklist is: empty before it is first read, <c>started</c> once it has been shown,
+    /// <c>completed</c> once a repository, an AI provider, a loop and a work item exist (at once on an install that had the
+    /// first three already), <c>dismissed</c> when a person hid it. An instance flag, never cleared after the last two,
     /// so deleting the last repository later does not bring the checklist back.
     /// </summary>
     public const string SetupState = "Setup.State";
+    public const string SetupStarted = "started";
     public const string SetupCompleted = "completed";
     public const string SetupDismissed = "dismissed";
 

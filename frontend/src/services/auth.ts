@@ -1291,6 +1291,7 @@ export interface SetupStatus {
   hasRepository: boolean;
   hasAiProvider: boolean;
   hasLoopTemplate: boolean;
+  hasWorkItem: boolean;
   /** A repository, an AI provider and a loop all exist, so a work item can run. */
   canRun: boolean;
   showChecklist: boolean;

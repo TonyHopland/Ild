@@ -49,6 +49,7 @@ describe("Taskboard first-run checklist", () => {
       hasRepository: false,
       hasAiProvider: false,
       hasLoopTemplate: true,
+      hasWorkItem: false,
       canRun: false,
       showChecklist: true,
     });
@@ -62,6 +63,7 @@ describe("Taskboard first-run checklist", () => {
       hasRepository: true,
       hasAiProvider: true,
       hasLoopTemplate: true,
+      hasWorkItem: false,
       canRun: true,
       showChecklist: false,
     });
@@ -77,6 +79,7 @@ describe("Taskboard first-run checklist", () => {
       hasRepository: false,
       hasAiProvider: false,
       hasLoopTemplate: false,
+      hasWorkItem: false,
       canRun: false,
       showChecklist: true,
     });
@@ -86,6 +89,7 @@ describe("Taskboard first-run checklist", () => {
       hasRepository: false,
       hasAiProvider: false,
       hasLoopTemplate: false,
+      hasWorkItem: false,
       canRun: false,
       showChecklist: false,
     });

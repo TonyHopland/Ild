@@ -14,6 +14,7 @@ const FRESH: SetupStatus = {
   hasRepository: false,
   hasAiProvider: false,
   hasLoopTemplate: false,
+  hasWorkItem: false,
   canRun: false,
   showChecklist: true,
 };
@@ -46,11 +47,27 @@ describe("SetupChecklist", () => {
     expect(screen.queryByRole("button", { name: "Import example loops" })).toBeNull();
   });
 
+  test("the work item step ticks from the status and the count reaches 4 of 4", () => {
+    renderChecklist({
+      hasRepository: true,
+      hasAiProvider: true,
+      hasLoopTemplate: true,
+      hasWorkItem: true,
+      canRun: true,
+      showChecklist: true,
+    });
+    expect(screen.getByText("4 of 4")).toBeTruthy();
+    expect(
+      screen.getByRole("heading", { name: /Create your first work item.*\(done\)/ }),
+    ).toBeTruthy();
+  });
+
   test("the first work item opens once steps 1 to 3 are done", () => {
     const { onCreate } = renderChecklist({
       hasRepository: true,
       hasAiProvider: true,
       hasLoopTemplate: true,
+      hasWorkItem: false,
       canRun: true,
       showChecklist: true,
     });

@@ -76,9 +76,12 @@ export default function SetupChecklist({ status, onCreateWorkItem, onChanged }: 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const ready = status.hasRepository && status.hasAiProvider && status.hasLoopTemplate;
-  const done = [status.hasRepository, status.hasAiProvider, status.hasLoopTemplate].filter(
-    Boolean,
-  ).length;
+  const done = [
+    status.hasRepository,
+    status.hasAiProvider,
+    status.hasLoopTemplate,
+    status.hasWorkItem,
+  ].filter(Boolean).length;
 
   const run = async (action: () => Promise<unknown>, fallback: string) => {
     setBusy(true);
@@ -158,7 +161,7 @@ export default function SetupChecklist({ status, onCreateWorkItem, onChanged }: 
             </>
           )}
         </Step>
-        <Step done={false} title="Create your first work item">
+        <Step done={status.hasWorkItem} title="Create your first work item">
           <p>It starts once steps 1 to 3 are done.</p>
           <button
             type="button"

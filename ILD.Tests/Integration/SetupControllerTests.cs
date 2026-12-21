@@ -37,17 +37,18 @@ public sealed class SetupControllerTests : IDisposable
         return 0;
     });
 
-    private Task AddRepositoryAsync() => WithDb(async db =>
+    private Task<Guid> AddRepositoryAsync() => WithDb(async db =>
     {
         var provider = new RemoteProvider { Id = Guid.NewGuid(), Name = "setup-host", Type = "forgejo", Url = "https://example.invalid", CreatedAt = DateTime.UtcNow };
         db.RemoteProviders.Add(provider);
-        db.Repositories.Add(new Repository
+        var repository = new Repository
         {
             Id = Guid.NewGuid(), Name = "setup-repo", CloneUrl = "https://example.invalid/r.git",
             RemoteProviderId = provider.Id, CreatedAt = DateTime.UtcNow,
-        });
+        };
+        db.Repositories.Add(repository);
         await db.SaveChangesAsync();
-        return 0;
+        return repository.Id;
     });
 
     private Task AddProviderAsync() => WithDb(async db =>
@@ -80,7 +81,35 @@ public sealed class SetupControllerTests : IDisposable
         Assert.False(status.GetProperty("hasAiProvider").GetBoolean());
         Assert.True(status.GetProperty("hasLoopTemplate").GetBoolean());
         Assert.False(status.GetProperty("canRun").GetBoolean());
-        Assert.Null(await StoredStateAsync());
+        Assert.False(status.GetProperty("hasWorkItem").GetBoolean());
+        Assert.Equal(AppSettingKeys.SetupStarted, await StoredStateAsync());
+    }
+
+    [Fact]
+    public async Task A_started_checklist_stays_until_the_first_work_item_exists()
+    {
+        await ClearAsync();
+        await GetAsync();
+        var repositoryId = await AddRepositoryAsync();
+        await AddProviderAsync();
+
+        var ready = await GetAsync();
+
+        Assert.True(ready.GetProperty("canRun").GetBoolean());
+        Assert.False(ready.GetProperty("hasWorkItem").GetBoolean());
+        Assert.True(ready.GetProperty("showChecklist").GetBoolean());
+        Assert.Equal(AppSettingKeys.SetupStarted, await StoredStateAsync());
+
+        var client = await _factory.CreateAuthenticatedClientAsync();
+        var created = await client.PostAsJsonAsync("/api/v1/workitems",
+            new { title = "first", description = "", repositoryId = repositoryId.ToString() }, Ct);
+        created.EnsureSuccessStatusCode();
+
+        var done = await GetAsync();
+
+        Assert.True(done.GetProperty("hasWorkItem").GetBoolean());
+        Assert.False(done.GetProperty("showChecklist").GetBoolean());
+        Assert.Equal(AppSettingKeys.SetupCompleted, await StoredStateAsync());
     }
 
     [Fact]
