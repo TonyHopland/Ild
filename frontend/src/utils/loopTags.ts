@@ -1,13 +1,9 @@
 import type { LoopTemplate } from "../types";
+import { sameTag } from "./taskboardFilter";
 
 /** The loop templates a work item can be given: the engine skips archived ones. */
 export function pickableTemplates(templates: LoopTemplate[]): LoopTemplate[] {
   return templates.filter((t) => !t.isArchived);
-}
-
-/** The engine matches a tag to a loop template by name, ignoring case. */
-export function sameTag(a: string, b: string): boolean {
-  return a.trim().toLowerCase() === b.trim().toLowerCase();
 }
 
 /** The loop template a tag names, if any. */

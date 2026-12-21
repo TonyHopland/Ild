@@ -665,6 +665,11 @@ describe("EditPanel loop and tags", () => {
       error: null,
       warning: null,
     });
+    vi.spyOn(authServices.workItemService, "getTags").mockResolvedValue([
+      "frontend",
+      "urgent",
+      "developer",
+    ]);
     vi.spyOn(authServices.workItemService, "getPage").mockResolvedValue({
       items: [],
       total: 0,
@@ -811,6 +816,45 @@ describe("EditPanel loop and tags", () => {
     await waitFor(() => expect(onDone).toHaveBeenCalled());
     expect(create).toHaveBeenCalledTimes(1);
     expect(moveTo).toHaveBeenCalledWith("wi-new", WorkItemStatus.WorkQueue);
+  });
+
+  test("the Tags field suggests tags already in use, never a loop's name", async () => {
+    setup(null, detailWithLoops(developer, reviewer));
+    await act(async () => {});
+
+    fireEvent.change(screen.getByLabelText("Tags"), { target: { value: "fr" } });
+
+    expect(screen.getByText("frontend")).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("Tags"), { target: { value: "dev" } });
+    expect(screen.queryByText("developer")).toBeNull();
+  });
+
+  test("when queueing fails the error shows, the form stays, and pressing again moves without a second create", async () => {
+    const created = makeWorkItem({ id: "wi-new" });
+    const create = vi.spyOn(authServices.workItemService, "create").mockResolvedValue(created);
+    const update = vi.spyOn(authServices.workItemService, "update").mockResolvedValue(created);
+    const moveTo = vi
+      .spyOn(authServices.workItemService, "moveTo")
+      .mockRejectedValueOnce(new Error("limit reached"))
+      .mockResolvedValue(makeWorkItem({ id: "wi-new", status: WorkItemStatus.WorkQueue }));
+    const onDone = setup(null, detailWithLoops(developer));
+    fillRequired();
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Create and queue" }));
+    });
+    expect(screen.getByRole("alert").textContent).toContain(
+      "Created, but not queued: limit reached",
+    );
+    expect(onDone).not.toHaveBeenCalled();
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Create and queue" }));
+    });
+    await waitFor(() => expect(onDone).toHaveBeenCalled());
+    expect(create).toHaveBeenCalledTimes(1);
+    expect(update).toHaveBeenCalledWith("wi-new", expect.anything());
+    expect(moveTo).toHaveBeenCalledTimes(2);
   });
 
   test("Save to backlog does not queue the item", async () => {

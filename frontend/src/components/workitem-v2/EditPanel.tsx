@@ -18,7 +18,8 @@ import { BranchRenameOffer } from "./BranchRename";
 import LoopPicker from "./LoopPicker";
 import { DEFAULT_WORK_ITEM_PERMISSIONS, summarizePermissions } from "../../utils/permissions";
 import { WORK_ITEM_STATUS_ORDER } from "../../utils/labels";
-import { loopNamedBy, pickableTemplates, sameTag, splitTags } from "../../utils/loopTags";
+import { loopNamedBy, pickableTemplates, splitTags } from "../../utils/loopTags";
+import { sameTag } from "../../utils/taskboardFilter";
 
 interface EditPanelProps {
   /** The item being edited, or null to create a new one. */
@@ -176,6 +177,23 @@ export default function EditPanel({
       cancelled = true;
     };
   }, [currentRunId]);
+
+  // The tags already in use, offered as the Tags field's suggestions.
+  const [knownTags, setKnownTags] = useState<string[]>([]);
+  useEffect(() => {
+    let cancelled = false;
+    Promise.resolve()
+      .then(() => workItemService.getTags())
+      .then((found) => {
+        if (!cancelled) setKnownTags(found);
+      })
+      .catch(() => {
+        /* Suggestions are a convenience; the field works without them. */
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   // With nothing chosen for a new item, the loop most of the repository's latest items use.
   useEffect(() => {
@@ -391,7 +409,8 @@ export default function EditPanel({
         }
         if (queueIt) {
           // Last, so the run starts with its attachments in place. A refusal leaves the item in the
-          // backlog and the form open; pressing Create and queue again retries only the move.
+          // backlog and the form open; pressing Create and queue again saves the form onto the item it
+          // created, sends any files still staged, and moves it again.
           try {
             saved = await workItemService.moveTo(saved.id, WorkItemStatus.WorkQueue);
           } catch (err) {
@@ -541,7 +560,7 @@ export default function EditPanel({
             setTags(text);
             setTagsEdited(true);
           }}
-          options={[]}
+          options={knownTags.filter((t) => !loopNamedBy(t, detail.templates))}
           placeholder="Comma between tags, e.g. frontend, urgent"
         />
         {otherLoops.map((t) => (
