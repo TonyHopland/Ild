@@ -1740,6 +1740,45 @@
   opacity: 0.35;
 }
 
+/* A run's path: what it visited stays at full strength, the rest is dimmed. */
+.react-flow[data-highlighting="path"] .loop-node:not([data-hl]),
+.react-flow[data-highlighting="path"] .loop-edge:not([data-hl]),
+.react-flow[data-highlighting="path"] .loop-edge-label:not([data-hl]) {
+  opacity: 0.3;
+}
+
+.loop-node[data-hl="visited"] {
+  box-shadow: 0 0 0 2px rgba(224, 224, 240, 0.55);
+}
+
+.loop-node[data-hl="current"] {
+  box-shadow: 0 0 0 3px #60a5fa;
+}
+
+.loop-edge[data-hl="visited"] path {
+  stroke-width: 3;
+}
+
+.loop-edge-label[data-hl="visited"] {
+  z-index: auto;
+  outline: none;
+  color: #f0f0ff !important;
+}
+
+.loop-node-visits {
+  position: absolute;
+  top: -10px;
+  right: -10px;
+  min-width: 22px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: #60a5fa;
+  color: #0f172a;
+  font-size: 0.7rem;
+  font-weight: 700;
+  text-align: center;
+}
+
 .loop-node[data-hl="active"] {
   box-shadow: 0 0 0 3px rgba(224, 224, 240, 0.9);
 }

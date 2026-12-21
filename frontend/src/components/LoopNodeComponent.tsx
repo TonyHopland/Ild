@@ -13,7 +13,7 @@ const handleStyles = {
 export default function LoopNodeComponent({ id, data }: NodeProps) {
   const highlight = useLoopHighlightStore();
   const role = useNodeRole(id);
-  const nodeData = data as { label: string; type: string };
+  const nodeData = data as { label: string; type: string; visits?: number };
   const style = nodeStyleOf(nodeData.type);
   // The top handle is the single "custom" outlet; the Custom edge of every named
   // output the node declares leaves it. Human, AI, PR and Condition nodes have
@@ -98,6 +98,11 @@ export default function LoopNodeComponent({ id, data }: NodeProps) {
       >
         {nodeData.label}
       </div>
+      {nodeData.visits !== undefined && nodeData.visits > 1 && (
+        <span className="loop-node-visits" title={`Visited ${nodeData.visits} times`}>
+          ×{nodeData.visits}
+        </span>
+      )}
     </div>
   );
 }

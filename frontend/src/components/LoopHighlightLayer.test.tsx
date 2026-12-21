@@ -112,6 +112,23 @@ describe("LoopHighlightLayer", () => {
     expect(canvas.hasAttribute("data-highlighting")).toBe(false);
   });
 
+  test("a run's path is marked, with its current node apart", () => {
+    const path = { nodes: ["a", "b"], edges: ["ab"], current: "b" };
+    const { canvas } = mount();
+    const { getByTestId } = render(
+      <LoopHighlightProvider>
+        <LoopHighlightLayer path={path} />
+        <Probe id="a" />
+        <Probe id="b" />
+        <Probe id="c" />
+      </LoopHighlightProvider>,
+    );
+    expect(canvas.getAttribute("data-highlighting")).toBe("path");
+    expect(getByTestId("a").textContent).toBe("visited");
+    expect(getByTestId("b").textContent).toBe("current");
+    expect(getByTestId("c").textContent).toBe("none");
+  });
+
   test("highlighting does not change the nodes or edges it is given", () => {
     feed.nodes = [node("a"), node("b", { selected: true }), node("c")];
     const before = JSON.stringify([feed.nodes, feed.edges]);

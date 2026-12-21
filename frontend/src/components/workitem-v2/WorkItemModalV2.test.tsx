@@ -441,7 +441,9 @@ describe("WorkItemModalV2", () => {
   });
 
   test("runs tab retry button sends a waiting run back to a node and refreshes", async () => {
-    mockServices([makeRun({ status: LoopRunStatus.WaitingHuman, completedAt: null })]);
+    mockServices([
+      makeRun({ status: LoopRunStatus.WaitingHuman, completedAt: null, currentNodeId: "n-1" }),
+    ]);
     const retrySpy = vi
       .spyOn(authServices.loopRunService, "retryFromNode")
       .mockResolvedValue(undefined);
@@ -476,6 +478,7 @@ describe("WorkItemModalV2", () => {
     const runningRun = makeRun({
       status: LoopRunStatus.Running,
       completedAt: null,
+      currentNodeId: "n-1",
       nodes: [
         {
           id: "rn-1",
@@ -1462,19 +1465,15 @@ describe("WorkItemModalV2", () => {
     expectOnTab("Files");
   });
 
-  test("Edit is the footer's one button, the header's × is the only close, and Delete is not in the detail view", async () => {
+  test("Edit sits in the header next to ×, which is the only close, there is no empty footer, and Delete is not in the detail view", async () => {
     mockServices();
     await renderDialog(makeWorkItem());
 
     const editButton = screen.getByRole("button", { name: "Edit" });
-    const footer = editButton.closest(".wiv2-footer");
-    // With nothing behind ⋯, Edit is all the footer holds; closing is the header's ×.
-    expect(footer).not.toBeNull();
-    expect([...(footer?.querySelectorAll("button") ?? [])].map((b) => b.textContent)).toEqual([
-      "Edit",
-    ]);
+    expect(editButton.closest(".wiv2-header-actions")).not.toBeNull();
     expect(screen.getAllByRole("button", { name: "Close" })).toHaveLength(1);
     expect(screen.getByRole("button", { name: "Close" }).closest(".wiv2-header")).not.toBeNull();
+    expect(document.querySelector(".wiv2-footer")).toBeNull();
     expect(screen.queryByRole("button", { name: "Delete" })).toBeNull();
   });
 
@@ -1895,7 +1894,9 @@ describe("WorkItemModalV2", () => {
     );
 
     // The cleanups are buttons in the footer, with nothing to open first; Delete is not among them.
-    const footer = screen.getByRole("button", { name: "Edit" }).closest(".wiv2-footer");
+    const footer = screen
+      .getByRole("button", { name: "Clean up → Backlog" })
+      .closest(".wiv2-footer");
     expect(
       within(footer as HTMLElement).getByRole("button", { name: "Clean up → Done" }),
     ).toBeTruthy();
@@ -1917,19 +1918,14 @@ describe("WorkItemModalV2", () => {
     mockServices([makeRun({ id: "run-1", status: LoopRunStatus.Cancelled })]);
     await renderDialog(makeWorkItem(waiting));
 
-    const footer = screen.getByRole("button", { name: "Edit" }).closest(".wiv2-footer");
-    expect(
-      await within(footer as HTMLElement).findByRole("button", { name: "Clean up → Backlog" }),
-    ).toBeTruthy();
+    const backlog = await screen.findByRole("button", { name: "Clean up → Backlog" });
+    expect(backlog.closest(".wiv2-footer")).not.toBeNull();
 
     cleanup();
     mockServices([makeRun({ id: "run-1", status: LoopRunStatus.WaitingHuman, completedAt: null })]);
     await renderDialog(makeWorkItem(waiting));
 
-    const live = screen.getByRole("button", { name: "Edit" }).closest(".wiv2-footer");
-    expect(
-      within(live as HTMLElement).queryByRole("button", { name: "Clean up → Backlog" }),
-    ).toBeNull();
+    expect(screen.queryByRole("button", { name: "Clean up → Backlog" })).toBeNull();
   });
 
   test("an Escape typed in the chat over the dialog is the chat's, and leaves the work item open", async () => {
@@ -2610,7 +2606,9 @@ describe("WorkItemModalV2 one action at a time per run", () => {
   }
 
   const footerCleanup = () => {
-    const footer = screen.getByRole("button", { name: "Edit" }).closest(".wiv2-footer");
+    const footer = screen
+      .getByRole("button", { name: "Clean up → Backlog" })
+      .closest(".wiv2-footer");
     return within(footer as HTMLElement).getByRole("button", { name: "Clean up → Done" });
   };
   const deleteRun = () => runAction(/delete run/i);

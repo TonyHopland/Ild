@@ -10,8 +10,9 @@ import {
   within,
   act,
 } from "@testing-library/react";
-import { MemoryRouter } from "react-router";
+import { MemoryRouter, useLocation } from "react-router";
 import RunsPanel from "./RunsPanel";
+import { visitCounts } from "./RunLoopMap";
 import { CHECKS_POLL_MS } from "./RunChecks";
 import { loopRunService } from "../../services/auth";
 import {
@@ -27,6 +28,27 @@ import {
   type RunChecksView,
 } from "../../types";
 import { deferred, stubRunChecks } from "../../test-support";
+
+// React Flow's canvas cannot mount under jsdom (the Runs tab stories cover the real map): a stand-in
+// offers each visited node as a button, with the count the map shows, and reports its clicks.
+vi.mock("./RunLoopMap", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./RunLoopMap")>()),
+  default: ({
+    runNodes,
+    onSelectNode,
+  }: {
+    runNodes: { nodeId: string }[];
+    onSelectNode: (nodeId: string) => void;
+  }) => (
+    <div aria-label="Loop map of this run">
+      {[...visitCounts(runNodes as never)].map(([nodeId, visits]) => (
+        <button key={nodeId} type="button" onClick={() => onSelectNode(nodeId)}>
+          {`map ${nodeId}${visits > 1 ? ` ×${visits}` : ""}`}
+        </button>
+      ))}
+    </div>
+  ),
+}));
 
 const render = (ui: ReactElement, options?: RenderOptions) =>
   renderBare(ui, { wrapper: MemoryRouter, ...options });
@@ -349,16 +371,28 @@ describe("RunsPanel run list", () => {
     expect(screen.queryByText(new RegExp(RUN_A.slice(8)))).toBeNull();
   });
 
-  test("links the shown run's and its work item's network log", async () => {
-    renderActionPanel([runWithNode(RUN_A), runWithNode(RUN_B)]);
+  test("the shown run's and its work item's network log are in the run's menu, not on the page", async () => {
+    const detail = runWithNode(RUN_A);
+    vi.spyOn(loopRunService, "getById").mockResolvedValue(detail);
+    const Where = () => {
+      const { pathname, search } = useLocation();
+      return <output data-testid="where">{pathname + search}</output>;
+    };
+    renderBare(
+      <MemoryRouter>
+        <RunsPanel workItem={workItem()} runs={[detail]} progressText="" />
+        <Where />
+      </MemoryRouter>,
+    );
     await screen.findByText("Node of aaaaaaaa");
 
-    expect(screen.getByRole("link", { name: "Network log of this run" }).getAttribute("href")).toBe(
-      `/settings/network?runId=${RUN_A}`,
+    expect(screen.queryByRole("link", { name: /network log/i })).toBeNull();
+    fireEvent.click(actionButton(/network log of this run/i)!);
+    expect(screen.getByTestId("where").textContent).toBe(`/settings/network?runId=${RUN_A}`);
+    fireEvent.click(actionButton(/network log of this work item/i)!);
+    expect(screen.getByTestId("where").textContent).toBe(
+      `/settings/network?workItemId=${workItem().id}`,
     );
-    expect(
-      screen.getByRole("link", { name: "Network log of this work item" }).getAttribute("href"),
-    ).toBe(`/settings/network?workItemId=${workItem().id}`);
   });
 });
 
@@ -679,7 +713,11 @@ describe("RunsPanel re-read after an action", () => {
   test.each([
     ["pause", { status: LoopRunStatus.Running, completedAt: null }, PAUSE],
     ["clean up", {}, /confirm clean up/i],
-    ["retry", { status: LoopRunStatus.WaitingHuman, completedAt: null }, /retry from this node/i],
+    [
+      "retry",
+      { status: LoopRunStatus.WaitingHuman, completedAt: null, currentNodeId: "n-1" },
+      /retry from this node/i,
+    ],
   ] as const)(
     "a %s that went through is not reported as refused when re-reading the run fails",
     async (label, state, name) => {
@@ -765,6 +803,35 @@ describe("RunsPanel run details", () => {
     );
     return { getById, onRunsChanged, readVersionGraph };
   }
+
+  test("the loop map gets the run's visit counts, and a click on a node scrolls to its latest entry", async () => {
+    const entry = (id: string, nodeId: string, label: string) => ({
+      ...twoNodeRun().nodes[0],
+      id,
+      nodeId,
+      nodeLabel: label,
+    });
+    const scrollIntoView = vi.fn();
+    Element.prototype.scrollIntoView = scrollIntoView;
+    const cycle = twoNodeRun({
+      nodes: [
+        entry("rn-1", "n-build", "Build"),
+        entry("rn-2", "n-review", "Review"),
+        entry("rn-3", "n-build", "Build"),
+        entry("rn-4", "n-review", "Review"),
+        entry("rn-5", "n-build", "Build"),
+      ],
+    });
+    renderDetails(cycle);
+
+    const map = await screen.findByLabelText("Loop map of this run");
+    expect(within(map).getByRole("button", { name: "map n-build ×3" })).not.toBeNull();
+    expect(within(map).getByRole("button", { name: "map n-review ×2" })).not.toBeNull();
+
+    fireEvent.click(within(map).getByRole("button", { name: "map n-build ×3" }));
+    expect(scrollIntoView).toHaveBeenCalledTimes(1);
+    expect(scrollIntoView.mock.contexts[0]).toBe(document.getElementById("run-node-rn-5"));
+  });
 
   const toggle = (name: RegExp) => screen.getByRole("button", { name });
 
@@ -1327,7 +1394,11 @@ describe("RunsPanel one action per run", () => {
   test("a retry in flight blocks every other action on the run until it settles", async () => {
     const pending = deferred();
     vi.spyOn(loopRunService, "retryFromNode").mockImplementation(() => pending.promise);
-    const detail = runWithNode(RUN_A, { status: LoopRunStatus.WaitingHuman, completedAt: null });
+    const detail = runWithNode(RUN_A, {
+      status: LoopRunStatus.WaitingHuman,
+      completedAt: null,
+      currentNodeId: "n-1",
+    });
     vi.spyOn(loopRunService, "getById").mockResolvedValue(detail);
     render(<RunsPanel workItem={workItem()} runs={[detail]} progressText="" {...actions()} />);
     await screen.findByText("Node of aaaaaaaa");
@@ -1425,7 +1496,7 @@ describe("RunsPanel abandon shares the run's action slot", () => {
     );
     await screen.findByText("Node of aaaaaaaa");
 
-    fireEvent.click(screen.getByRole("button", { name: /^abandon run$/i }));
+    fireEvent.click(actionButton(/^abandon run$/i)!);
     fireEvent.click(screen.getByRole("button", { name: /confirm abandon/i }));
     await waitFor(() => expect(isDisabled(actionButton(DELETE_RUN))).toBe(true));
     await act(async () => {
@@ -1435,9 +1506,7 @@ describe("RunsPanel abandon shares the run's action slot", () => {
     await waitFor(() => expect(isDisabled(actionButton(DELETE_RUN))).toBe(false));
 
     await confirmDelete();
-    await waitFor(() =>
-      expect(isDisabled(screen.getByRole("button", { name: /^abandon run$/i }))).toBe(true),
-    );
+    await waitFor(() => expect(isDisabled(actionButton(/^abandon run$/i))).toBe(true));
     await act(async () => {
       deletion.resolve();
       await deletion.promise;
@@ -1445,9 +1514,8 @@ describe("RunsPanel abandon shares the run's action slot", () => {
   });
 });
 
-describe("RunsPanel halt/steer/abandon lock the run they act on", () => {
-  test("an abandon started while another run is shown holds the current run", async () => {
-    const abandon = deferred();
+describe("RunsPanel abandon", () => {
+  test("is offered on the work item's current run only, and while it is running or parked", async () => {
     const current = runWithNode(RUN_A, { status: LoopRunStatus.Completed });
     const shown = runWithNode(RUN_B, { status: LoopRunStatus.WaitingHuman, completedAt: null });
     const server = new Map([
@@ -1460,26 +1528,36 @@ describe("RunsPanel halt/steer/abandon lock the run they act on", () => {
         workItem={workItem({ currentLoopRunId: RUN_A, status: WorkItemStatus.HumanFeedback })}
         runs={[current, shown]}
         progressText=""
-        onCleanupBacklog={() => abandon.promise}
+        onCleanupBacklog={vi.fn()}
         onDeleteRun={vi.fn().mockResolvedValue(undefined)}
       />,
     );
     await screen.findByText("Node of aaaaaaaa");
+    expect(actionButton(/^abandon run$/i)).toBeNull();
     fireEvent.click(runEntry(RUN_B)!);
     await screen.findByText("Node of bbbbbbbb");
+    expect(actionButton(/^abandon run$/i)).toBeNull();
+  });
 
-    fireEvent.click(screen.getByRole("button", { name: /^abandon run$/i }));
-    fireEvent.click(screen.getByRole("button", { name: /confirm abandon/i }));
-    await waitFor(() => expect(isDisabled(actionButton(DELETE_RUN))).toBe(false));
-
-    fireEvent.click(runEntry(RUN_A)!);
+  test("asks to confirm, then abandons, and the page itself carries no Abandon button", async () => {
+    const abandon = vi.fn().mockResolvedValue(undefined);
+    const detail = runWithNode(RUN_A, { status: LoopRunStatus.WaitingHuman, completedAt: null });
+    vi.spyOn(loopRunService, "getById").mockResolvedValue(detail);
+    render(
+      <RunsPanel
+        workItem={workItem({ currentLoopRunId: RUN_A, status: WorkItemStatus.HumanFeedback })}
+        runs={[detail]}
+        progressText=""
+        onCleanupBacklog={abandon}
+      />,
+    );
     await screen.findByText("Node of aaaaaaaa");
-    expect(isDisabled(actionButton(DELETE_RUN))).toBe(true);
-    await act(async () => {
-      abandon.resolve();
-      await abandon.promise;
-    });
-    await waitFor(() => expect(isDisabled(actionButton(DELETE_RUN))).toBe(false));
+    expect(screen.queryByRole("button", { name: /^abandon run$/i })).toBeNull();
+
+    fireEvent.click(actionButton(/^abandon run$/i)!);
+    expect(abandon).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: /confirm abandon/i }));
+    await waitFor(() => expect(abandon).toHaveBeenCalledTimes(1));
   });
 });
 
@@ -1702,7 +1780,11 @@ describe("RunsPanel retry", () => {
   });
 
   test("a run waiting on a person can be retried from a node", async () => {
-    const detail = runWithNode(RUN_A, { status: LoopRunStatus.WaitingHuman, completedAt: null });
+    const detail = runWithNode(RUN_A, {
+      status: LoopRunStatus.WaitingHuman,
+      completedAt: null,
+      currentNodeId: "n-1",
+    });
     vi.spyOn(loopRunService, "getById").mockResolvedValue(detail);
     render(<RunsPanel workItem={workItem()} runs={[detail]} progressText="" />);
 
@@ -1799,7 +1881,7 @@ describe("RunsPanel retry", () => {
     nodeType,
   });
 
-  test("is never offered on a Start or Cleanup that did not fail, and stands out only on a failed node", async () => {
+  test("is offered on the failed node only, not on completed ones, Start or Cleanup", async () => {
     renderActionPanel([
       run({
         id: RUN_A,
@@ -1815,11 +1897,11 @@ describe("RunsPanel retry", () => {
     ]);
     await screen.findByText("Developer");
 
+    // Only the failed node offers Retry: not the completed Developer, Start or Cleanup.
     const retries = screen.getAllByRole("button", { name: "Retry from this node" });
-    // Developer and Run tests, not Start or Cleanup.
-    expect(retries).toHaveLength(2);
-    expect(retries[0].classList.contains("btn-primary")).toBe(false);
-    expect(retries[1].classList.contains("btn-primary")).toBe(true);
+    expect(retries).toHaveLength(1);
+    expect(retries[0].classList.contains("btn-primary")).toBe(true);
+    expect(retries[0].closest(".wiv2-node")!.textContent).toContain("Run tests");
   });
 
   test.each(["Start", "Cleanup"])("stands out on a %s node that failed", async (nodeType) => {

@@ -13,7 +13,7 @@ function layoutPosition(index: number): { x: number; y: number } {
   };
 }
 
-export function templateToNodes(template: LoopTemplate): Node[] {
+export function templateToNodes(template: Pick<LoopTemplate, "nodes">): Node[] {
   return template.nodes.map((node, index) => {
     const saved = (node.config as { __pos?: { x: number; y: number } } | undefined)?.__pos;
     const pos =
@@ -33,7 +33,7 @@ export function templateToNodes(template: LoopTemplate): Node[] {
   });
 }
 
-export function templateToEdges(template: LoopTemplate): Edge[] {
+export function templateToEdges(template: Pick<LoopTemplate, "edges">): Edge[] {
   return template.edges.map((edge) => {
     const strokeStyle =
       edge.edgeType === EdgeType.OnSuccess

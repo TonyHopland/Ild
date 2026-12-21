@@ -20,9 +20,25 @@ const idle: HighlightInput = {
   focusNode: null,
   selectedNode: null,
   suppressed: false,
+  path: null,
 };
 
 describe("highlightOf", () => {
+  const path = { nodes: ["a", "b"], edges: ["ab-success"], current: "b" };
+
+  test("marks a run's path, and its current node apart, when nothing is hovered", () => {
+    const result = highlightOf(edges, { ...idle, path });
+    expect(result.mode).toBe("path");
+    expect(Object.fromEntries(result.nodes)).toEqual({ a: "visited", b: "current" });
+    expect(Object.fromEntries(result.edges)).toEqual({ "ab-success": "visited" });
+  });
+
+  test("a hovered node wins over the path, and the path returns when the pointer leaves", () => {
+    expect(highlightOf(edges, { ...idle, path, hoverNode: "c" }).mode).toBe("node");
+    expect(highlightOf(edges, { ...idle, path, hoverEdge: "cd" }).mode).toBe("edge");
+    expect(highlightOf(edges, { ...idle, path, suppressed: true }).mode).toBe("none");
+  });
+
   test("highlights nothing without a hovered or selected node", () => {
     expect(highlightOf(edges, idle).mode).toBe("none");
   });

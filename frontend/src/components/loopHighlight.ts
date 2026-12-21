@@ -1,9 +1,20 @@
 import { createContext, useContext, useSyncExternalStore } from "react";
 
-export type NodeRole = "none" | "active" | "end";
-export type EdgeRole = "none" | "out" | "in" | "hovered";
-/** `node`: a node's lines are highlighted and the rest is dimmed. `edge`: one line is hovered. */
-export type HighlightMode = "none" | "node" | "edge";
+export type NodeRole = "none" | "active" | "end" | "visited" | "current";
+export type EdgeRole = "none" | "out" | "in" | "hovered" | "visited";
+/**
+ * `node`: a node's lines are highlighted and the rest is dimmed. `edge`: one line is hovered.
+ * `path`: a run's visited nodes and lines are marked and the rest is dimmed.
+ */
+export type HighlightMode = "none" | "node" | "edge" | "path";
+
+/** The route a run took through the loop, marked while nothing is hovered, focused or selected. */
+export interface HighlightPath {
+  nodes: readonly string[];
+  edges: readonly string[];
+  /** The node the run is at now, marked apart from the other visited ones. */
+  current: string | null;
+}
 
 export interface HighlightInput {
   hoverNode: string | null;
@@ -12,6 +23,7 @@ export interface HighlightInput {
   selectedNode: string | null;
   /** True while a node is dragged or a new line is drawn: nothing is highlighted. */
   suppressed: boolean;
+  path: HighlightPath | null;
 }
 
 export interface HighlightResult {
@@ -62,7 +74,7 @@ export function highlightOf(
     }
     return { mode: "node", nodes, edges: lines };
   }
-  if (!hoveredLine) return NONE;
+  if (!hoveredLine) return input.path ? pathResult(input.path) : NONE;
   return {
     mode: "edge",
     nodes: new Map<string, NodeRole>([
@@ -71,6 +83,12 @@ export function highlightOf(
     ]),
     edges: new Map<string, EdgeRole>([[hoveredLine.id, "hovered"]]),
   };
+}
+
+function pathResult(path: HighlightPath): HighlightResult {
+  const nodes = new Map<string, NodeRole>(path.nodes.map((id) => [id, "visited"]));
+  if (path.current) nodes.set(path.current, "current");
+  return { mode: "path", nodes, edges: new Map(path.edges.map((id) => [id, "visited"])) };
 }
 
 // A change of the hovered node or line waits this long, so moving the pointer across the canvas
@@ -89,6 +107,7 @@ export function createLoopHighlightStore(hoverDelayMs = HOVER_IN_DELAY_MS) {
     focusNode: null,
     selectedNode: null,
     suppressed: false,
+    path: null,
   };
   let result = NONE;
   const timers: { node?: ReturnType<typeof setTimeout>; edge?: ReturnType<typeof setTimeout> } = {};
@@ -138,6 +157,7 @@ export function createLoopHighlightStore(hoverDelayMs = HOVER_IN_DELAY_MS) {
     setFocusNode: (id: string | null) => update({ focusNode: id }),
     setSelectedNode: (id: string | null) => update({ selectedNode: id }),
     setSuppressed: (suppressed: boolean) => update({ suppressed }),
+    setPath: (path: HighlightPath | null) => update({ path }),
     dispose: () => {
       clearTimeout(timers.node);
       clearTimeout(timers.edge);
