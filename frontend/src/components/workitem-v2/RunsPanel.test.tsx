@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vite-plus/test";
+import type { ReactElement } from "react";
 import {
   render as renderBare,
+  type RenderOptions,
   screen,
   fireEvent,
   cleanup,
@@ -26,7 +28,7 @@ import {
 } from "../../types";
 import { deferred, stubRunChecks } from "../../test-support";
 
-const render: typeof renderBare = (ui, options) =>
+const render = (ui: ReactElement, options?: RenderOptions) =>
   renderBare(ui, { wrapper: MemoryRouter, ...options });
 
 beforeEach(stubRunChecks);
