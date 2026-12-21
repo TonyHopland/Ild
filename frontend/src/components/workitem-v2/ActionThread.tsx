@@ -521,9 +521,7 @@ function RunThread({
         </div>
       )}
       {isEmpty && <div className="wiv2-empty">No action required.</div>}
-      {showJump && (
-        <JumpToBottomButton className="wiv2-jump-bottom" onClick={jumpToBottom} />
-      )}
+      {showJump && <JumpToBottomButton className="wiv2-jump-bottom" onClick={jumpToBottom} />}
     </div>
   );
 }

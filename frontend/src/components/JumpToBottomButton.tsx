@@ -8,11 +8,7 @@ export default function JumpToBottomButton({
   className: string;
 }) {
   return (
-    <button
-      type="button"
-      className={`btn btn-sm btn-secondary ${className}`}
-      onClick={onClick}
-    >
+    <button type="button" className={`btn btn-sm btn-secondary ${className}`} onClick={onClick}>
       ↓ New messages
     </button>
   );
