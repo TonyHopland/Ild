@@ -353,6 +353,17 @@ describe("Loop Editor first save when the list reload fails", () => {
       );
       expect(screen.getByTestId("react-flow")).toBeTruthy();
       expect(mockMounts.mock.calls.length).toBe(mountsBefore);
+      expect(
+        calls.some((c) => c.method === "GET" && c.url.endsWith(`/looptemplates/${NEW_ID}`)),
+      ).toBe(true);
+      if (failGetById) {
+        expect(screen.getByText("Failed to load the saved loop.")).toBeTruthy();
+        expect(screen.getByText("vnew")).toBeTruthy();
+      } else {
+        expect(screen.queryByText("Failed to load the saved loop.")).toBeNull();
+        // Fetched by id, the open loop is the saved one: the canvas shows its version.
+        expect(screen.getByText("v1")).toBeTruthy();
+      }
 
       await save();
       await waitFor(() =>
