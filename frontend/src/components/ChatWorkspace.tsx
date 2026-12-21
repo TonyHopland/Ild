@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useMatch } from "react-router";
+import JumpToBottomButton from "./JumpToBottomButton";
 import { useFollowBottom } from "../hooks/useFollowBottom";
 import { useSignalR } from "../hooks/useSignalR";
 import { aiProviderService, chatService, type ChatSettingsChange } from "../services/auth";
@@ -97,9 +98,7 @@ export function ChatPanelStage({
       </details>
       {children}
       {onJumpToBottom && (
-        <button type="button" className="chat-jump-bottom" onClick={onJumpToBottom}>
-          ↓ New messages
-        </button>
+        <JumpToBottomButton className="chat-jump-bottom" onClick={onJumpToBottom} />
       )}
     </div>
   );

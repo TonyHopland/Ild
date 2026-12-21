@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { AiRequest, TurnVariableChange, WorkItem } from "../../types";
 import { useRequests } from "../../hooks/useRequests";
 import { workItemService } from "../../services/auth";
+import JumpToBottomButton from "../JumpToBottomButton";
 import RelativeTime from "../RelativeTime";
 import RequestCard from "../RequestCard";
 import { placeActionRequests } from "../requestPlacement";
@@ -521,9 +522,7 @@ function RunThread({
       )}
       {isEmpty && <div className="wiv2-empty">No action required.</div>}
       {showJump && (
-        <button type="button" className="wiv2-jump-bottom" onClick={jumpToBottom}>
-          ↓ New messages
-        </button>
+        <JumpToBottomButton className="wiv2-jump-bottom" onClick={jumpToBottom} />
       )}
     </div>
   );
