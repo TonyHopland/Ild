@@ -403,16 +403,108 @@ The order is not a convention: when ILD starts it cancels every run whose work i
 
 A restore needs the typed word `RESTORE`, and is refused with a 409 while a loop run is executing, a worktree preview is running or a chat is answering. Before it replaces anything it stores the data it is about to replace as an encrypted backup (same passphrase), which stays on the Storage page to download until the next restore of that database replaces it. A backup from a newer ILD is refused; one from an older ILD restores and is migrated forward. After the ILD data is restored ILD restarts itself, so the container needs `restart: unless-stopped` (the shipped compose file has it); sign in again after a minute.
 
-### Upgrading PostgreSQL 17 to 18
+### Upgrading PostgreSQL 17 to 19
 
-The `postgres:18` image keeps its data under `/var/lib/postgresql` (the data directory moved into a version subdirectory), not `/var/lib/postgresql/data`. Keeping the old mount path leaves the new cluster outside the volume you meant it to use.
+The compose stack runs `postgres:19-alpine`. PostgreSQL 19 cannot open the files of a 17 cluster, so a stack on 17 moves its data with a dump and a restore. The `postgres-data` volume keeps its name: it is emptied, 19 creates a new cluster in it, and the dump is loaded back. Afterwards the volume holds only the 19 cluster, and the dump is the only copy of the old data until you delete it.
 
-1. On the running 17 stack, pause the scheduler, let runs finish, and take both backups. Keep `.env`.
-2. `docker compose down`. Leave the `postgres-data` volume alone: it is your way back.
-3. In `docker-compose.yml` set `image: postgres:18-alpine` and mount a **new** volume at the new path: `- postgres-data-18:/var/lib/postgresql` (declare `postgres-data-18` under `volumes:`).
-4. `docker compose up -d`. The init script creates the roles from `.env`, and both services create their schema on an empty database.
-5. Sign in, pause the scheduler, and restore the work items, then the ILD data, as above.
-6. Check a work item, a run and a provider connection test, then remove the old volume when you are done with it.
+**If you start the release without these steps**, nothing is lost, but the stack does not come up. Postgres 19 finds the 17 files in the volume and exits with `Error: in 18+, these Docker images are configured to store database data in a format which is compatible with "pg_ctlcluster"`. Compose keeps restarting it, and ILD and the WorkItem Server never start, since they wait for it to be healthy. The 17 data is untouched: go back to the previous release's `docker-compose.yml` and `docker compose up -d`, then follow the steps below.
+
+What changed in the image, already handled by the compose file:
+
+- **The data directory moved.** From 18 on, the image keeps `PGDATA` in a version subdirectory (`/var/lib/postgresql/19/docker`), and the volume is mounted at `/var/lib/postgresql` instead of `/var/lib/postgresql/data`. Mounting at the old path puts the cluster outside the volume, where it is lost with the container.
+- **Data page checksums are on** in a new cluster (since 18). There is nothing to do.
+
+Dump with the **19** tools: 19 does not load some dumps written by older `pg_dump`, and its release notes ask for the new tools. The same dump restores into 17 if you roll back. ILD needs no code change: Npgsql works with 19 and the EF migrations run as before. The roles use SCRAM passwords, so 19's warning about md5 passwords does not appear.
+
+It takes a few minutes for a few hundred megabytes, and ILD and the WorkItem Server are down from step 2 to step 7. Run the commands from the directory with `docker-compose.yml` and `.env`, with `docker compose` or `podman compose`. Set `B` to a new, empty directory outside the repository for the dumps, for example `B=$HOME/ild-pg17-backup`. `ild` below is the compose project name, which is the name of the checkout's directory unless you set it.
+
+1. **Before you pull the release**, pause the scheduler on the Taskboard and let running runs finish. Pausing is optional, since stopping ILD parks runs and they resume, but a quiet stack is easier to check afterwards.
+
+2. Stop the two services that write. Postgres keeps running on 17:
+
+   ```sh
+   docker compose stop ild workitem-server
+   ```
+
+3. Check that the only roles are the three the init script creates, `postgres`, `ild_core` and `ild_workitems`. The new cluster gets only those, made again from `.env`. Create any other role in the new cluster before step 6.
+
+   ```sh
+   docker compose exec postgres psql -U postgres -Atc "select rolname from pg_roles where rolname !~ '^pg_';"
+   ```
+
+4. Count every table's rows so you can check the restore against them. Save this as `$B/rowcounts.sql`:
+
+   ```sql
+   CREATE OR REPLACE FUNCTION pg_temp.c(s text, t text) RETURNS bigint LANGUAGE plpgsql AS
+   $$DECLARE n bigint; BEGIN EXECUTE format('SELECT count(*) FROM %I.%I', s, t) INTO n; RETURN n; END$$;
+   SELECT schemaname || '.' || relname || '|' || pg_temp.c(schemaname, relname)
+   FROM pg_stat_user_tables ORDER BY 1;
+   ```
+
+   Then count, and dump each database with the 19 client from a one-off container on the stack's network (`ild_default`). The superuser password is `POSTGRES_PASSWORD` from `.env`:
+
+   ```sh
+   set -a; . ./.env; set +a
+   for db in IldCore IldWorkitems; do
+     docker compose exec -T postgres psql -U postgres -d $db -Atq < "$B/rowcounts.sql" > "$B/before-$db.txt"
+   done
+   docker run --rm --network ild_default -v "$B:/backup" -e PGPASSWORD="$POSTGRES_PASSWORD" postgres:19-alpine sh -c '
+     set -e; for db in IldCore IldWorkitems; do pg_dump -h postgres -U postgres -Fc -f /backup/$db.dump $db; done'
+   ls -l "$B"
+   ```
+
+   Check that both dumps are there and not empty before you go on. From the next step on, they are the only copy of the data.
+
+5. Remove the 17 cluster: the container, then the volume. Then switch to the release, for example with `git pull`:
+
+   ```sh
+   docker compose rm -sf postgres
+   docker volume rm ild_postgres-data
+   git pull
+   ```
+
+6. Start **only** Postgres, so that ILD and the WorkItem Server do not create an empty schema first. The new cluster runs `init-databases.sh`, which creates both roles with the passwords in `.env` and both databases, empty. Use the same `.env` as before. Wait until `docker compose ps postgres` says `healthy`, then restore and compare the counts:
+
+   ```sh
+   docker compose up -d --no-deps postgres
+   for db in IldCore IldWorkitems; do
+     docker compose exec -T postgres pg_restore -U postgres -d $db --exit-on-error < "$B/$db.dump"
+     docker compose exec -T postgres psql -U postgres -d $db -Atqc 'ANALYZE;'
+     docker compose exec -T postgres psql -U postgres -d $db -Atq < "$B/rowcounts.sql" > "$B/after-$db.txt"
+     diff "$B/before-$db.txt" "$B/after-$db.txt" && echo "$db matches"
+   done
+   ```
+
+   The tables keep their owners (`ild_core`, `ild_workitems`) because the roles have the same names. A restore carries no planner statistics, and `ANALYZE` puts them back. Without it, queries are slow until autovacuum gets to them. If a restore fails, fix the cause, then start this step again from an empty volume: `docker compose rm -sf postgres` and `docker volume rm ild_postgres-data`.
+
+7. Start the rest and check:
+
+   ```sh
+   docker compose up -d
+   docker compose exec postgres psql -U postgres -Atc "select usename, datname, count(*) from pg_stat_activity where usename like 'ild_%' group by 1, 2;"
+   ```
+
+   Both roles should hold connections, and `/health` on both services should return 200. Sign in, open a work item and a run, run a provider connection test, and unpause the scheduler.
+
+8. When you are satisfied, delete `$B`. It holds the old data, and it is no use once the new data has moved on.
+
+**Rolling back**, while you still have `$B`: stop everything, empty the volume and go back to the previous release's compose file, then start 17 and restore the same dumps as in step 6:
+
+```sh
+docker compose down
+docker volume rm ild_postgres-data
+git checkout <previous release tag> -- docker-compose.yml
+docker compose up -d --no-deps postgres
+for db in IldCore IldWorkitems; do
+  docker compose exec -T postgres pg_restore -U postgres -d $db --exit-on-error < "$B/$db.dump"
+  docker compose exec -T postgres psql -U postgres -d $db -Atqc 'ANALYZE;'
+done
+docker compose up -d
+```
+
+You get the data as it was at step 2. Anything written on 19 since then is not in it.
+
+**Without a shell on the host**, the **Backup and restore** page above can do steps 4 and 6 instead. On 17, back up the work items and the ILD data. Remove the volume and start every service on 19 (`docker compose up -d`). Then restore the work items, then the ILD data. It is slower, there are no counts to compare, and the browser holds each file in memory, so use the commands when you can.
 
 ## Images
 
