@@ -28,9 +28,11 @@ const meta = {
     spyOn(aiProviderService, "getAll").mockResolvedValue([]);
     spyOn(networkService, "getStatus").mockResolvedValue({
       enforcement: "enforced",
-      listKind: "Blacklist",
-      aiProviderId: "p1",
-      createdAt: hoursAgo(100),
+      reason: "Everything the agent sends goes through the proxy.",
+      contained: true,
+      proxyEnabled: true,
+      proxyPort: 3128,
+      directRoutes: [],
     });
     spyOn(networkService, "getEntries").mockResolvedValue([]);
     spyOn(networkService, "getForwards").mockResolvedValue([]);

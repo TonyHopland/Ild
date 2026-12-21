@@ -2058,7 +2058,10 @@ describe("Paging and filtering the traffic log", () => {
     renderAt();
     await screen.findByText("registry.npmjs.org");
 
-    expect(trafficLog().getAllByText(new Date(npmLine.timestamp).toLocaleDateString(), { exact: false }).length).toBeGreaterThan(0);
+    expect(
+      trafficLog().getAllByText(new Date(npmLine.timestamp).toLocaleDateString(), { exact: false })
+        .length,
+    ).toBeGreaterThan(0);
   });
 
   test("a reconnect reads the first page again", async () => {

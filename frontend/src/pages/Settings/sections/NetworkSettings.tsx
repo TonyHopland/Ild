@@ -927,9 +927,7 @@ export default function NetworkSettings() {
                     <td className="net-sub">
                       {formatWhen(group.lastAt)}
                       {group.count > 1 && (
-                        <span className="net-sub">
-                          first at {formatWhen(group.firstAt)}
-                        </span>
+                        <span className="net-sub">first at {formatWhen(group.firstAt)}</span>
                       )}
                     </td>
                     <td>
