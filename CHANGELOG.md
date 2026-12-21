@@ -26,6 +26,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **The loop map in a run's detail shows at full height again.**
 - **A follow-up turn that fails after the agent's reply was complete no longer fails the node.**
 
 ### Upgrade notes
