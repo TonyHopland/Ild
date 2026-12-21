@@ -439,6 +439,8 @@ public sealed class CodexAdapterTests : IDisposable
         // ild: dotnet <dll>, told only where its settings file is.
         var ild = McpOverride(argv, "ild");
         Assert.Contains("ILD_MCP_ENV_FILE", ild);
+        // A call may wait up to 300 s on a check, so codex's tool timeout sits above that.
+        Assert.Contains("tool_timeout_sec=330", ild);
         var ildStrings = TomlStrings(ild);
         Assert.Equal("dotnet", ildStrings[0]);
         Assert.Equal(Path.GetFullPath(_fakeDll), ildStrings[1]);

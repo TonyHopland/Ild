@@ -739,7 +739,7 @@ public sealed class PiAdapter : CliAgentAdapterBase
         {
             ["env"] = env,
             ["exposure"] = "direct",
-            ["timeout"] = 120,
+            ["timeout"] = 330,
         });
 
         return $$"""

@@ -99,6 +99,22 @@ public sealed class IldClient
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
+    /// <summary>
+    /// The longest one API call may take. A check wait is a long poll of up to 300 s (<c>CheckReports.MaxWaitSeconds</c>;
+    /// a test pins this above it), and .NET's default of 100 s cut it short. Agent adapters set their tool timeout to match.
+    /// </summary>
+    public const int RequestTimeoutSeconds = 330;
+
+    /// <summary>Points <paramref name="client"/> at the ILD API with the agent's token.</summary>
+    public static void Configure(HttpClient client, IldClientOptions opts)
+    {
+        client.BaseAddress = new Uri(opts.ApiUrl.TrimEnd('/') + "/");
+        client.Timeout = TimeSpan.FromSeconds(RequestTimeoutSeconds);
+        if (!string.IsNullOrEmpty(opts.ApiToken))
+            client.DefaultRequestHeaders.Add("Authorization", "Bearer " + opts.ApiToken);
+    }
+
+
     private readonly HttpClient _http;
     private readonly IldClientOptions _opts;
 

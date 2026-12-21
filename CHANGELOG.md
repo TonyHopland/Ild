@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Agents can wait up to 5 minutes per call for a check, instead of being cut off after about 100 s.**
 - **The network log shows the date on rows from earlier days.**
 - **Agents can only answer a waiting node with an output that leads somewhere.**
 - **A review or answer is no longer lost when the agent is woken by background work after replying.**
@@ -36,6 +37,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Agents can wait up to 5 minutes per call for a check, instead of being cut off after about 100 s.**
 - **A new chat opens like any chat, with an empty transcript, the message box and its settings folded away; sending the first message starts it.**
 - **Chats show icons for followed work items, for managing runs and for how far they edit work items they did not create, instead of a text badge.**
 - **Chats always have read, write, execute and ILD tools; Repositories is now an Off/Allow permission.**
@@ -76,6 +78,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Agents can wait up to 5 minutes per call for a check, instead of being cut off after about 100 s.**
 - **The shipped `Develop` loop's prompts are shorter and no longer repeat the pull request activity.**
 - **The Needs you badge and request list fetch far less, so the app sends fewer requests while items change.**
 - **With Merge on Allow, ILD merges the pull request itself and never turns on the provider's auto-merge; nothing merges while ILD is down.** The pull request details say why it has not merged yet, such as no CI or a required review. A merge the provider refuses is not tried again on that commit, shows the provider's reason, and is tried once more after a new commit.
@@ -145,6 +148,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Agents can wait up to 5 minutes per call for a check, instead of being cut off after about 100 s.**
 - **A proposed loop template change is saved with Approve and save, no longer a second Save beside the Loop Editor's own.**
 - **The example Develop loop lets the planner answer agents' questions it can settle before asking you, and retries a step whose agent crashed.**
 
@@ -173,6 +177,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Agents can wait up to 5 minutes per call for a check, instead of being cut off after about 100 s.**
 - **Run toolchains follow newer versions within their range, and the store clears out what is unused.**
 
 ### Fixed
@@ -207,6 +212,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Agents can wait up to 5 minutes per call for a check, instead of being cut off after about 100 s.**
 - **A run reaches the AI step limit unless a person answers.** A chat or an outside AI answering no longer refills the count of AI steps, and the stop is the operator's to continue.
 - **ILD no longer ships any allow list.** Use **Add allowed hosts from the log** to build one; entries seeded by earlier versions stay.
 
@@ -223,6 +229,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Agents can wait up to 5 minutes per call for a check, instead of being cut off after about 100 s.**
 - **The .NET libraries and the bundled Node and npm are updated to security releases.**
 - **The Action tab no longer jumps or flickers while a run updates.**
 - **A run now parks on a node that finishes with no outgoing edge for its result, instead of completing and moving the item to Done.**
@@ -248,6 +255,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Agents can wait up to 5 minutes per call for a check, instead of being cut off after about 100 s.**
 - **Global Variables moved from the main menu to Settings → Global variables.** The pending-suggestions count now shows on Settings and on its Global variables section, and the old `/global-variables` address redirects.
 
 ### Fixed
@@ -308,6 +316,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Agents can wait up to 5 minutes per call for a check, instead of being cut off after about 100 s.**
 - **BREAKING — Docker Compose now needs your container engine's socket.** Set `ILD_CONTAINER_SOCKET_HOST` in `.env` before you upgrade.
 - **BREAKING — `ILD_API_URL` must name ILD by a host name that is not localhost**, such as the compose service; ILD does not start otherwise.
 - **BREAKING — on Kubernetes, ILD runs every loop run and chat in a pod.** Set up the RBAC and the shared tools claim from the deployment guide before you upgrade.
@@ -349,6 +358,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Agents can wait up to 5 minutes per call for a check, instead of being cut off after about 100 s.**
 - **Links to other sites and to previews open in a new tab.**
 - **The network mode that logged every connection and blocked nothing is now called Monitor.** An existing Off setting becomes Monitor on upgrade.
 - **A work item moved to Done goes to the top of the Done column.**
@@ -369,6 +379,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Agents can wait up to 5 minutes per call for a check, instead of being cut off after about 100 s.**
 - **A coding agent can no longer make ILD run its commands through a git hook or filter.** Everything git does in a repository's clone or worktree now runs as the agent user, and ILD talks to the remote only through its own copy; the first fetch of each repository after upgrading downloads it again, a `pre-push` hook runs before the push without credentials, and Git LFS is not supported.
 - **Delete several chats at once: Select in the chat list lets you check the ones to delete, replacing Delete all.**
 - **The image ships Node 26.12.1, which no longer includes corepack, so the image has no pnpm.**
@@ -394,6 +405,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Agents can wait up to 5 minutes per call for a check, instead of being cut off after about 100 s.**
 - **A run's worktree, local branch and AI session data are removed as soon as it ends, and the run itself is kept for 14 days by default.** This replaces 0.19.0's default of 0: installs that never changed the retention setting move from 0 to 14 days.
 - **The Taskboard shows Work queue and Ready items together in one Work queue column, each card saying why it waits or that it is Ready.**
 
@@ -410,6 +422,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Agents can wait up to 5 minutes per call for a check, instead of being cut off after about 100 s.**
 - **The image ships npm 12.2.0, Node 24.22.1 and Azure Artifacts credential provider 2.0.5; set NPM_VERSION to pick another npm or leave it empty to keep Node's.** npm 12 skips dependencies' install scripts unless a repository approves them with `allowScripts` in its package.json. The repository now pins pnpm 12.15.0, and the image's frontend build uses that packageManager pin instead of the latest pnpm.
 
 ### Added
@@ -430,6 +443,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Agents can wait up to 5 minutes per call for a check, instead of being cut off after about 100 s.**
 - **Finished runs are deleted once their work item is Done, by default.** Breaking: a saved retention of 0 used to keep runs forever and now deletes them at the next cleanup after Done, and untouched installs move from 30 days to 0. Runs of a work item that is not Done are no longer deleted at all. To keep runs, pin them with Retain or set a number of days.
 
 ### Added
@@ -502,6 +516,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Agents can wait up to 5 minutes per call for a check, instead of being cut off after about 100 s.**
 - **Remote providers and repositories share one page, with each provider's repositories listed in its card.**
 
 - **A chat named from its first message keeps up to 120 characters of it instead of 60.**
@@ -550,6 +565,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Agents can wait up to 5 minutes per call for a check, instead of being cut off after about 100 s.**
 - **AI and Condition node settings no longer list outputs: they come from the match rules, cases and default.**
 
 - **Node settings show the node's type and icon as their title.**
@@ -586,6 +602,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Agents can wait up to 5 minutes per call for a check, instead of being cut off after about 100 s.**
 - **Cmd nodes now run as the agent user and can no longer read ILD's own secrets.** A command that relied on ILD's environment or on files only ILD can read must now be given its own configuration.
 
 - **AI nodes now pick their provider by tag instead of by a provider selector.** Nodes that previously named a specific provider now run on the default provider until you give them a tag.
@@ -600,6 +617,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Agents can wait up to 5 minutes per call for a check, instead of being cut off after about 100 s.**
 - **The work item's Action tab is now one conversation: your and the AI's messages in order, each showing the variables it set, followed by the live run and the pull request.**
 
 ### Fixed
@@ -624,6 +642,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Agents can wait up to 5 minutes per call for a check, instead of being cut off after about 100 s.**
 - **A round only comments on its pull request when it has something to say, instead of posting a notice every time it passes the PR node.**
 
 - **The form for adding a forward now labels each box, so it is clear which is the name, which is the destination, and which port a client connects to on `127.0.0.1`.**
@@ -662,6 +681,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Agents can wait up to 5 minutes per call for a check, instead of being cut off after about 100 s.**
 - **A loop that has run the AI too long on its own stops and asks whether to carry on, rather than failing.** How many steps it takes to get there is yours to set, and anything you say to the run starts the count again.
 
 ### Fixed
@@ -716,6 +736,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Agents can wait up to 5 minutes per call for a check, instead of being cut off after about 100 s.**
 - **A coding agent reaching for something meant for you is refused rather than crashing the request.**
 
 - **When an ILD tool fails, the agent is told why instead of only that something went wrong.**
@@ -750,6 +771,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Agents can wait up to 5 minutes per call for a check, instead of being cut off after about 100 s.**
 - **The loop authoring guide a chat agent is given in the Loop Editor now covers the rules that make a hand-written loop fail.** It described the document shape and little else, so an agent could compose a well-formed loop that the save rejected outright, or one that saved and then ran wrong. The save-time rules are now stated: an edge whose `sourceNodeId` or `targetNodeId` names no node in the same document is dropped **silently**, with no error and no validation failure, so a structural edit has to be read back and checked; every node must be reachable from `Start` or the whole save is rejected, which is the rule a hand-written document fails most often; an AI node's `matchRules` and its Custom edges must correspond both ways; and `useSession` requires a non-empty `sessionPlaceholder`, so a fork-only configuration is refused. Field semantics come with them — `toolAllowlist` has exactly four keys (`read`, `write`, `execute`, `ild`), honoured only by the opencode/pi/claude-code providers, and an empty, omitted or fully-filtered list means the **provider defaults** rather than "no tools", which the field cannot express at all; an unset or non-GUID `aiProviderId` falls back to the default provider, while a GUID that no longer exists fails the run outright, and there is no endpoint an agent can list providers from. Routing is now described against what it actually matches: AI `matchRules` take the **last** match against the entire node output, Condition cases the **first** against that case's own rendered subject, both case-insensitively and with neither `Multiline` nor `Singleline` set — so `^` and `$` bind to the whole string rather than to a line, which is why the form to recommend is `(?m)^TO_REVIEW$` and why a bare `^TO_REVIEW$` never matches an agent that explains itself before the verdict. Only AI `matchRules` are probed at save for zero-width and catastrophically slow patterns; a zero-width Condition case compiles, saves cleanly and then matches everything, and as the first case it wins forever, so no later case or `defaultEdge` is ever reached. Four authoring practices are added, the headline one being that an AI node re-renders and re-sends `config.prompt` on **every** visit, so the brief belongs in an upstream Prompt node rather than inlined where each pass around the loop pays for it again. Nothing about loop execution or the document format changes — this is only what the agent is told about them, and it is the same constant the new `get_loop_authoring_guide` tool below serves. See [ADR-0011](docs/adr/0011-context-aware-chat.md).
 
 ### Fixed
@@ -780,6 +802,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Agents can wait up to 5 minutes per call for a check, instead of being cut off after about 100 s.**
 - **Compose publishes only `8080`, and enables the preview proxy by default.** The `3100:3100` and `5100:5100` mappings existed to make previews reachable, and only ever worked for the two ports this repository's own preview profile happens to suggest — never for a second concurrent run, and never for another repository. Previews now go through `8080` via the preview proxy above, which compose points at `http://ild.localhost:8080` (browsers resolve `*.localhost` to loopback with no `/etc/hosts` entry). The ILD UI is unaffected on `http://localhost:8080`. **This does widen the default unauthenticated surface**, from two published ports that only ever served one repository's profile to every running preview for every repository, on the port operators actually publish. What bounds it is that nothing is served unless someone started that preview — every preview hostname with no running preview behind it is a flat 404 — so the exposure lasts as long as the preview does, and network access to ILD's port is the boundary. Set `ILD_PREVIEW_PROXY_BASE=` in your `.env` to turn it off.
 
 ### Fixed
@@ -807,6 +830,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Agents can wait up to 5 minutes per call for a check, instead of being cut off after about 100 s.**
 - **The Condition node is now an N-case switch.** Instead of one predicate routing to fixed `true`/`false` edges, a Condition node holds an ordered list of cases — each with its own `TextMatches` / `PrExists` / `HasTag` predicate and its own named edge — plus a default edge taken when nothing matches; the first matching case wins. Existing true/false conditions keep routing identically: a legacy config is read at runtime as a single case with a `false` default, and a startup migrator converts persisted ones to the switch shape. A resolved edge name that is blank now fails the node onto `OnFailure` with a reason rather than silently completing the run.
 - **An AI node's match rules now route by the _last_ match in the output, not the first.** Agents narrate their reasoning, so a reviewer writing "I found no reason to reject, so: approve" tripped the `reject` rule and took the reject edge — the opposite of its verdict. Each rule now finds its own last occurrence and the rule matching furthest into the output routes, ties breaking on the longer match and then configured order; the closing verdict beats anything mentioned on the way there, and rule order no longer sets priority. Patterns are also checked when the template is saved — one that does not compile, or one that can match zero characters (`x*`, `\b`, `(?=…)`, which would otherwise outrank every genuine verdict) — is rejected while the author can still fix it. At runtime a malformed or catastrophically-backtracking rule is skipped under a 1s timeout instead of failing the node, so an existing config with one bad rule keeps routing as it did.
 - The `[Ild: <label>]` marker prefixing each node's first live output is now bold cyan, so node hand-offs stand out from ordinary output in the live view.
@@ -864,6 +888,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Agents can wait up to 5 minutes per call for a check, instead of being cut off after about 100 s.**
 - **Coding agents are no longer baked into the container image** — the `WITH_OPENCODE` / `WITH_PI` / `WITH_CLAUDE_CODE` build args and their Dockerfile install blocks are removed, and dropped from `docker-compose.yml`, `.env.example`, the publish workflow, and the configuration docs. A fresh deployment installs each agent once from the AI Provider page, and installs persist on `/data` across redeploys. `WITH_NODE` stays — Node/npm is what the runtime installs and version checks use.
 - An agent update keeps the previous install alongside the new one (pruning bounded to two installs, current + previous) so an in-flight run that lazily `require()`s files from its version dir isn't pulled out from under it mid-update.
 - **Event-log payloads are stored inline in Postgres** instead of being offloaded to a file when over 10 KB. Postgres already TOASTs and compresses large text values out-of-line, so the offload bought nothing while creating split state, a second read path, and a data-loss bug (every redeploy wiped the payload files but kept the rows, so the payload fetch 404'd forever). A startup `EventLogPayloadInliningMigrator` slurps any previously offloaded files back into the row and clears dangling paths, and the now-dead `/events/payload` endpoint, `hasPayload` flag, and payload-file retention/delete paths are removed.
@@ -894,6 +919,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Agents can wait up to 5 minutes per call for a check, instead of being cut off after about 100 s.**
 - **Work item dialog redesign** — the full-screen V2 dialog is now used for work-item creation (the old modal is removed); the live view and human-feedback pane moved into an **Action** tab, which opens automatically when an item is awaiting human feedback, and the Halt/steer control now lives there too.
 - The AI node dialog was redesigned.
 - Work item **Description** is now unlimited length.
@@ -942,6 +968,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Agents can wait up to 5 minutes per call for a check, instead of being cut off after about 100 s.**
 - AI nodes now use a single `prompt` field regardless of whether they run in a fresh or resumed session; prompt variation across turns is now modeled explicitly with `Prompt` nodes in the graph.
 - AI adapters now always receive one prompt from the AI node; session handling only controls binding and resume behavior.
 - Opencode managed session import/export now only runs for AI nodes that explicitly enable session usage.
@@ -1010,6 +1037,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Agents can wait up to 5 minutes per call for a check, instead of being cut off after about 100 s.**
 - WorkItemManager is now fully remote-backed; all writes hit the WorkItem Server first, then mirror to local sidecar
 - Hard-cut all reads through WorkItem Server; local DB is sidecar only
 - Pruned dead code per WorkItemServer-PRD alignment
