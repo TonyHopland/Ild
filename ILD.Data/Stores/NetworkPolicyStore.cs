@@ -52,14 +52,13 @@ public sealed class NetworkPolicyStore : INetworkPolicyStore
     public async Task<bool> DeleteEntryAsync(Guid id, CancellationToken ct = default)
         => await _db.NetworkPolicyEntries.Where(e => e.Id == id).ExecuteDeleteAsync(ct) > 0;
 
-
     public async Task<NetworkLogPage> GetLogPageAsync(NetworkLogQuery query, CancellationToken ct = default)
     {
         var rows = _db.NetworkLogEntries.AsNoTracking().AsQueryable();
         if (query.RunId is { } runId) rows = rows.Where(l => l.RunId == runId);
         if (query.ChatSessionId is { } chatId) rows = rows.Where(l => l.ChatSessionId == chatId);
         if (query.WorkItemId is { } workItemId)
-            rows = rows.Where(l => l.RunId != null && _db.LoopRuns.Any(r => r.Id == l.RunId && r.WorkItemId == workItemId));
+            rows = rows.Where(l => l.WorkItemId == workItemId);
         if (query.Before is { } before)
         {
             var beforeId = query.BeforeId ?? Guid.Empty;
@@ -93,6 +92,14 @@ public sealed class NetworkPolicyStore : INetworkPolicyStore
         foreach (var entry in entries)
         {
             if (entry.Id == Guid.Empty) entry.Id = Guid.NewGuid();
+        }
+        var runIds = entries.Where(e => e.RunId != null && e.WorkItemId == null).Select(e => e.RunId!.Value).Distinct().ToList();
+        if (runIds.Count > 0)
+        {
+            var workItems = await _db.LoopRuns.AsNoTracking().Where(r => runIds.Contains(r.Id))
+                .ToDictionaryAsync(r => r.Id, r => r.WorkItemId, ct);
+            foreach (var entry in entries.Where(e => e.RunId is { } id && workItems.ContainsKey(id)))
+                entry.WorkItemId = workItems[entry.RunId!.Value];
         }
         _db.NetworkLogEntries.AddRange(entries);
         await _db.SaveChangesAsync(ct);

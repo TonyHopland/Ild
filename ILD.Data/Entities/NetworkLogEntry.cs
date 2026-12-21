@@ -40,6 +40,10 @@ public class NetworkLogEntry
     /// <summary>The run whose launch made the connection (its agent, preview or model call); null for a launch that belongs to no run, and for rows from before this was recorded.</summary>
     public Guid? RunId { get; set; }
 
+    /// <summary>The work item of <see cref="RunId"/>, kept on the row so the log filters by item without a join and a live row can say it; null with the run.</summary>
+    [MaxLength(64)]
+    public string? WorkItemId { get; set; }
+
     /// <summary>The chat session whose launch made the connection; null for any other, and for rows from before this was recorded.</summary>
     public Guid? ChatSessionId { get; set; }
 }

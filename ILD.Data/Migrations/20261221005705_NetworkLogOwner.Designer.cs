@@ -12,7 +12,7 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace ILD.Data.Migrations
 {
     [DbContext(typeof(AppDbContext))]
-    [Migration("20261220233756_NetworkLogOwner")]
+    [Migration("20261221005705_NetworkLogOwner")]
     partial class NetworkLogOwner
     {
         /// <inheritdoc />
@@ -1643,11 +1643,17 @@ namespace ILD.Data.Migrations
                         .HasMaxLength(32)
                         .HasColumnType("character varying(32)");
 
+                    b.Property<string>("WorkItemId")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
                     b.HasKey("Id");
 
                     b.HasIndex("ChatSessionId");
 
                     b.HasIndex("RunId");
+
+                    b.HasIndex("WorkItemId");
 
                     b.HasIndex("Timestamp", "Id");
 

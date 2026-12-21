@@ -530,6 +530,7 @@ public class AppDbContext : DbContext
         {
             e.HasIndex(l => new { l.Timestamp, l.Id });
             e.HasIndex(l => l.RunId);
+            e.HasIndex(l => l.WorkItemId);
             e.HasIndex(l => l.ChatSessionId);
         });
 

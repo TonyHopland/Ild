@@ -1858,6 +1858,8 @@ export interface NetworkLogEntry {
   runId?: string | null;
   /** The chat session whose launch made the connection; absent for any other. */
   chatSessionId?: string | null;
+  /** The work item of that run; absent with it. */
+  workItemId?: string | null;
 }
 
 /**

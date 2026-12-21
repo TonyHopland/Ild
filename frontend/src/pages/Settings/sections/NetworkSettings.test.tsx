@@ -1857,24 +1857,26 @@ describe("Paging and filtering the traffic log", () => {
     expect(screen.queryByText("other-chat.example")).toBeNull();
   });
 
-  test("the work item filter reads from the top and takes live rows of that item's runs only", async () => {
+  test("the work item filter reads from the top and takes live rows of that item only", async () => {
     mockServices();
-    const getLog = vi
-      .spyOn(services.networkService, "getLog")
-      .mockImplementation(async (options = {}) => {
-        if (options.runId === "run-9") return { entries: [row("m", "m.example")], hasMore: false };
-        if (options.runId) return { entries: [], hasMore: false };
-        return { entries: [row("w1", "item.example", { runId: "run-1" })], hasMore: false };
-      });
+    const getLog = vi.spyOn(services.networkService, "getLog").mockResolvedValue({
+      entries: [row("w1", "item.example", { runId: "run-1", workItemId: "WI-7" })],
+      hasMore: false,
+    });
     renderAt("?workItemId=WI-7");
     await screen.findByText("item.example");
     expect(getLog).toHaveBeenCalledWith(expect.objectContaining({ workItemId: "WI-7" }));
 
-    emit("NetworkLogAppended", row("x1", "foreign.example", { runId: "run-2" }));
-    emit("NetworkLogAppended", row("x2", "member.example", { runId: "run-9" }));
+    emit(
+      "NetworkLogAppended",
+      row("x1", "foreign.example", { runId: "run-2", workItemId: "WI-8" }),
+    );
+    emit("NetworkLogAppended", row("x2", "no-owner.example"));
+    emit("NetworkLogAppended", row("x3", "member.example", { runId: "run-9", workItemId: "WI-7" }));
 
     expect(await screen.findByText("member.example")).toBeTruthy();
     expect(screen.queryByText("foreign.example")).toBeNull();
+    expect(screen.queryByText("no-owner.example")).toBeNull();
   });
 
   test("typing a work item id sets the filter and reloads the log", async () => {
@@ -1892,25 +1894,30 @@ describe("Paging and filtering the traffic log", () => {
     );
   });
 
-  test("a failed work item lookup shows the error and is tried again for the next row of that run", async () => {
+  test("a live row arriving as Load older resolves keeps both the older rows and the live row", async () => {
     mockServices();
-    let lookups = 0;
-    vi.spyOn(services.networkService, "getLog").mockImplementation(async (options = {}) => {
-      if (!options.runId)
-        return { entries: [row("w1", "item.example", { runId: "run-1" })], hasMore: false };
-      lookups++;
-      if (lookups === 1) throw new Error("boom");
-      return { entries: [row("m", "m.example")], hasMore: false };
+    let finish: (page: { entries: NetworkLogEntry[]; hasMore: boolean }) => void = () => {};
+    vi.spyOn(services.networkService, "getLog")
+      .mockResolvedValueOnce({ entries: [row("n1", "mid.example")], hasMore: true })
+      .mockReturnValueOnce(new Promise((resolve) => (finish = resolve)));
+    renderAt();
+    await screen.findByText("mid.example");
+    click("Load older");
+
+    await act(async () => {
+      finish({
+        entries: [row("o1", "older.example", { timestamp: "2026-09-02T08:00:00Z" })],
+        hasMore: false,
+      });
+      emit(
+        "NetworkLogAppended",
+        row("live1", "live.example", { timestamp: "2026-09-02T13:00:00Z" }),
+      );
     });
-    renderAt("?workItemId=WI-7");
-    await screen.findByText("item.example");
 
-    emit("NetworkLogAppended", row("x1", "first.example", { runId: "run-9" }));
-    expect(await screen.findByText(/boom/)).toBeTruthy();
-    emit("NetworkLogAppended", row("x2", "second.example", { runId: "run-9" }));
-
-    expect(await screen.findByText("second.example")).toBeTruthy();
-    expect(screen.queryByText("first.example")).toBeNull();
+    expect(await screen.findByText("older.example")).toBeTruthy();
+    expect(screen.getByText("live.example")).toBeTruthy();
+    expect(screen.getByText("mid.example")).toBeTruthy();
   });
 
   test("rows pushed off a short first page can still be reached with Load older", async () => {
@@ -1931,7 +1938,7 @@ describe("Paging and filtering the traffic log", () => {
     for (let i = 0; i < 60; i++) emit("NetworkLogAppended", row(`live${i}`, `live${i}.example`));
 
     await screen.findByText("live59.example");
-    click("Load older");
+    fireEvent.click(await screen.findByRole("button", { name: "Load older" }));
     await waitFor(() => expect(getLog).toHaveBeenCalledTimes(2));
     expect(await screen.findByText("f149.example")).toBeTruthy();
   });

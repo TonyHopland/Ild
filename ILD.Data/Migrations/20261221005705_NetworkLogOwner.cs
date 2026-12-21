@@ -27,6 +27,13 @@ namespace ILD.Data.Migrations
                 type: "uuid",
                 nullable: true);
 
+            migrationBuilder.AddColumn<string>(
+                name: "WorkItemId",
+                table: "NetworkLogEntries",
+                type: "character varying(64)",
+                maxLength: 64,
+                nullable: true);
+
             migrationBuilder.CreateIndex(
                 name: "IX_NetworkLogEntries_ChatSessionId",
                 table: "NetworkLogEntries",
@@ -41,6 +48,11 @@ namespace ILD.Data.Migrations
                 name: "IX_NetworkLogEntries_Timestamp_Id",
                 table: "NetworkLogEntries",
                 columns: new[] { "Timestamp", "Id" });
+
+            migrationBuilder.CreateIndex(
+                name: "IX_NetworkLogEntries_WorkItemId",
+                table: "NetworkLogEntries",
+                column: "WorkItemId");
         }
 
         /// <inheritdoc />
@@ -58,12 +70,20 @@ namespace ILD.Data.Migrations
                 name: "IX_NetworkLogEntries_Timestamp_Id",
                 table: "NetworkLogEntries");
 
+            migrationBuilder.DropIndex(
+                name: "IX_NetworkLogEntries_WorkItemId",
+                table: "NetworkLogEntries");
+
             migrationBuilder.DropColumn(
                 name: "ChatSessionId",
                 table: "NetworkLogEntries");
 
             migrationBuilder.DropColumn(
                 name: "RunId",
+                table: "NetworkLogEntries");
+
+            migrationBuilder.DropColumn(
+                name: "WorkItemId",
                 table: "NetworkLogEntries");
 
             migrationBuilder.CreateIndex(

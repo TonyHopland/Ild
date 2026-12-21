@@ -199,14 +199,11 @@ export default function NetworkSettings() {
   );
   const [protectedError, setProtectedError] = useState<string | null>(null);
   const [log, setLog] = useState<NetworkLogEntry[]>([]);
-  const logRef = useRef<NetworkLogEntry[]>([]);
   const [hasOlder, setHasOlder] = useState(false);
   const [loadingOlder, setLoadingOlder] = useState(false);
-  logRef.current = log;
   // Rows loaded on purpose stay; until then the view is the newest page and live rows push the oldest off it.
   const olderLoadedRef = useRef(false);
   const logRequestRef = useRef(0);
-  const runMembershipRef = useRef(new Map<string, Promise<boolean>>());
   const [providers, setProviders] = useState<AiProvider[]>([]);
   const [listError, setListError] = useState<string | null>(null);
   const [forwardError, setForwardError] = useState<string | null>(null);
@@ -265,7 +262,6 @@ export default function NetworkSettings() {
   const refreshLog = useCallback(async () => {
     const request = ++logRequestRef.current;
     olderLoadedRef.current = false;
-    runMembershipRef.current = new Map();
     try {
       const page = await networkService.getLog({
         take: LOG_TAKE,
@@ -282,6 +278,11 @@ export default function NetworkSettings() {
         setLogError(describeError(err, "Failed to load the network log."));
     }
   }, [runId, chatId, workItemId]);
+
+  // A live row that pushes the oldest rows off the first page leaves them behind it.
+  useEffect(() => {
+    if (!olderLoadedRef.current && log.length >= LOG_TAKE) setHasOlder(true);
+  }, [log]);
 
   const loadOlder = async () => {
     const oldest = log[log.length - 1];
@@ -324,26 +325,6 @@ export default function NetworkSettings() {
     );
 
   useEffect(() => setWorkItemDraft(workItemId), [workItemId]);
-
-  /** Whether a row belongs to the work item filter: a row says its run, and the server says whose run that is. */
-  const belongsToWorkItem = useCallback(
-    (entry: NetworkLogEntry): Promise<boolean> => {
-      if (!entry.runId) return Promise.resolve(false);
-      const known = runMembershipRef.current.get(entry.runId);
-      if (known) return known;
-      const runId = entry.runId;
-      const lookup = networkService
-        .getLog({ take: 1, runId, workItemId })
-        .then((page) => page.entries.length > 0)
-        .catch((err) => {
-          runMembershipRef.current.delete(runId);
-          throw err;
-        });
-      runMembershipRef.current.set(runId, lookup);
-      return lookup;
-    },
-    [workItemId],
-  );
 
   useEffect(() => {
     void networkService
@@ -396,29 +377,13 @@ export default function NetworkSettings() {
     };
     const onLogAppended = (message: { payload: NetworkLogEntry }) => {
       const entry = normalizeLogEntry(message.payload);
-      const request = logRequestRef.current;
-      const prepend = () => {
-        if (request !== logRequestRef.current) return;
-        const next = [entry, ...logRef.current.filter((e) => e.id !== entry.id)];
-        const trimmed = !olderLoadedRef.current && next.length > LOG_TAKE;
-        const shown = trimmed ? next.slice(0, LOG_TAKE) : next;
-        logRef.current = shown;
-        if (trimmed) setHasOlder(true);
-        setLog(shown);
-      };
       if (runId && entry.runId !== runId) return;
       if (chatId && entry.chatSessionId !== chatId) return;
-      if (workItemId)
-        belongsToWorkItem(entry).then(
-          (belongs) => belongs && prepend(),
-          (err) => {
-            if (request === logRequestRef.current)
-              setLogError(
-                describeError(err, "Failed to check which work item a log row belongs to."),
-              );
-          },
-        );
-      else prepend();
+      if (workItemId && entry.workItemId !== workItemId) return;
+      setLog((prev) => {
+        const next = [entry, ...prev.filter((e) => e.id !== entry.id)];
+        return olderLoadedRef.current ? next : next.slice(0, LOG_TAKE);
+      });
     };
     // Lines were removed wholesale — by a manual clear, or by the retention
     // sweep, which leaves the newer ones behind. Re-read rather than empty the
@@ -443,7 +408,6 @@ export default function NetworkSettings() {
     runId,
     chatId,
     workItemId,
-    belongsToWorkItem,
   ]);
 
   const showProtected = (event: React.MouseEvent) => {

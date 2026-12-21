@@ -278,7 +278,7 @@ public sealed class NetworkControllerTests : IDisposable
     }
 
     private sealed record LogPageView(List<LogRowView> Entries, bool HasMore);
-    private sealed record LogRowView(Guid Id, string Host, DateTime Timestamp, Guid? RunId, Guid? ChatSessionId);
+    private sealed record LogRowView(Guid Id, string Host, DateTime Timestamp, Guid? RunId, Guid? ChatSessionId, string? WorkItemId);
 
     private LoopRun AddRun(string workItemId)
     {
@@ -360,6 +360,9 @@ public sealed class NetworkControllerTests : IDisposable
         Assert.Equal(240, byItem.Count);
         Assert.All(byItem, r => Assert.Contains(r.RunId, new Guid?[] { runA.Id, runB.Id }));
         Assert.Equal(byItem.Select(r => r.Id).Distinct().Count(), byItem.Count);
+        Assert.All(byItem, r => Assert.Equal("WI-1", r.WorkItemId));
+        Assert.All(byRun, r => Assert.Equal("WI-1", r.WorkItemId));
+        Assert.All(byChat, r => Assert.Null(r.WorkItemId));
         Assert.Empty(combined);
     }
 

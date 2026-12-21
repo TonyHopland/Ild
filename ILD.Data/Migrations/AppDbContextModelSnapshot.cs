@@ -1640,11 +1640,17 @@ namespace ILD.Data.Migrations
                         .HasMaxLength(32)
                         .HasColumnType("character varying(32)");
 
+                    b.Property<string>("WorkItemId")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
                     b.HasKey("Id");
 
                     b.HasIndex("ChatSessionId");
 
                     b.HasIndex("RunId");
+
+                    b.HasIndex("WorkItemId");
 
                     b.HasIndex("Timestamp", "Id");
 
