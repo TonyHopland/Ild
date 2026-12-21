@@ -33,6 +33,9 @@ export function useFollowBottom(
     if (!scroller) return;
     // `scrollTo` is absent in jsdom, so guard the call rather than assume it exists.
     scroller.scrollTo?.({ top: scroller.scrollHeight });
+    // What the view really moved to, so the scroll event this causes is not read as the reader
+    // moving up after the content shrank (the browser clamped `scrollTop`) and then grew.
+    lastScrollTop.current = scroller.scrollTop;
   }, [scrollerRef]);
 
   // Call when the content changed: follows it if the reader is at the bottom, otherwise flags

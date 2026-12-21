@@ -161,6 +161,22 @@ describe("useFollowBottom", () => {
     expect(screen.queryByText("↓ New messages")).toBeNull();
   });
 
+  test("content shrinking and then growing before the clamp's scroll event keeps following", () => {
+    setup();
+    scrollToTop(scrollHeight - clientHeight);
+    // The content shrinks; the browser clamps scrollTop, and that scroll event is still queued.
+    scrollHeight = 900;
+    scroller.scrollTop = scrollHeight - clientHeight;
+    act(() => observers.forEach((_, cb) => cb([], {} as ResizeObserver)));
+    // More content is committed before the event runs.
+    scrollHeight += 100;
+    fireEvent.scroll(scroller);
+    scrollTo.mockClear();
+    contentGrows();
+    expect(scrollTo).toHaveBeenCalledWith({ top: 1200 });
+    expect(screen.queryByText("↓ New messages")).toBeNull();
+  });
+
   test("the view itself resizing keeps the bottom only while following", () => {
     setup();
     scrollToTop(scrollHeight - clientHeight);
