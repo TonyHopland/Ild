@@ -81,7 +81,7 @@ public class PreviewLauncherTests : IDisposable
 
         var psi = LocalRunHost.Launch(launcher.PreparedCommand(step), EgressProxyTests.Creds);
 
-        Assert.True(AgentIsolationEgressTests.TryReadUrl(EgressProxyTests.Creds, psi.Environment["HTTPS_PROXY"], out var scope));
+        Assert.True(AgentIsolationEgressTests.TryReadUrl(EgressProxyTests.Creds, psi.Environment["HTTPS_PROXY"]!, out var scope));
         Assert.Equal(new LaunchScope(LaunchKind.Chat, chat), scope with { Provider = null });
         Assert.Equal(new LogOwner(ChatSessionId: chat), LogOwner.Of(scope));
     }
