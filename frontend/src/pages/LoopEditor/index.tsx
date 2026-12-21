@@ -428,8 +428,11 @@ export default function LoopEditor() {
   const navigatingToSavedRef = useRef<string | null>(null);
   // Id of a loop just created from the "new" canvas and still open on it. The
   // canvas keeps its "new" key for that loop so adopting its id doesn't remount
-  // ReactFlow and reset the viewport.
+  // ReactFlow and reset the viewport. It also stands in as the open loop's id
+  // when the saved loop could not be fetched back.
+  const [createdFromNewCanvas, setCreatedFromNewCanvas] = useState<string | null>(null);
   const createdFromNewCanvasRef = useRef<string | null>(null);
+  createdFromNewCanvasRef.current = createdFromNewCanvas;
 
   // The template the route asked for, once it is open on the canvas.
   const [openedTemplateId, setOpenedTemplateId] = useState<string | null>(null);
@@ -465,7 +468,7 @@ export default function LoopEditor() {
     (saved: string, clean: string, savedFrom?: SavedFrom) => {
       lastSavedExportRef.current = saved;
       cleanExportRef.current = clean;
-      if (!savedFrom) createdFromNewCanvasRef.current = null;
+      if (!savedFrom) setCreatedFromNewCanvas(null);
       closeReview(savedFrom);
     },
     [closeReview],
@@ -575,13 +578,17 @@ export default function LoopEditor() {
 
   // After a save the saved loop is the one shown: selected in the list, the
   // route pointing at it. The canvas itself is left as the user has it.
-  const showSavedLoop = (template: LoopTemplate) => {
-    setSelectedTemplate((current) => (current?.id === template.id ? current : template));
+  // Without the fetched template the canvas keeps its name and the id above
+  // stands in for the open loop.
+  const showSavedLoop = (id: string, template: LoopTemplate | undefined) => {
+    if (template) {
+      setSelectedTemplate((current) => (current?.id === id ? current : template));
+      setNewTemplateName("");
+    }
     setIsNewTemplate(false);
-    setNewTemplateName("");
-    setOpenedTemplateId(template.id);
-    navigatingToSavedRef.current = routeTemplateId === template.id ? null : template.id;
-    void navigate(`/loop-editor/${template.id}`, { replace: true });
+    setOpenedTemplateId(id);
+    navigatingToSavedRef.current = routeTemplateId === id ? null : id;
+    void navigate(`/loop-editor/${id}`, { replace: true });
   };
 
   const persistSave = async () => {
@@ -619,10 +626,10 @@ export default function LoopEditor() {
           edges: loopEdges,
         });
         savedId = created.id;
-        createdFromNewCanvasRef.current = savedId;
-      } else if (selectedTemplate) {
-        savedId = selectedTemplate.id;
-        await loopTemplateService.update(selectedTemplate.id, {
+        setCreatedFromNewCanvas(savedId);
+      } else if (selectedTemplate?.id ?? createdFromNewCanvas) {
+        savedId = (selectedTemplate?.id ?? createdFromNewCanvas)!;
+        await loopTemplateService.update(savedId, {
           name: pending.snapshot.name,
           description: pending.snapshot.description,
           recoveryPolicy: pending.snapshot.recoveryPolicy,
@@ -649,20 +656,15 @@ export default function LoopEditor() {
       // The id is adopted even when the reload failed or lacks the loop, so the
       // next save updates it instead of creating a second one.
       if (savedId) {
-        showSavedLoop(
-          reloaded.find((t) => t.id === savedId) ?? {
-            id: savedId,
-            name: pending.snapshot.name,
-            description: pending.snapshot.description,
-            recoveryPolicy: pending.snapshot.recoveryPolicy,
-            version: 1,
-            nodes: loopNodes,
-            edges: loopEdges,
-            createdAt: new Date().toISOString(),
-            updatedAt: new Date().toISOString(),
-            isArchived: false,
-          },
-        );
+        let saved = reloaded.find((t) => t.id === savedId);
+        if (!saved) {
+          try {
+            saved = await loopTemplateService.getById(savedId);
+          } catch (error) {
+            setErrorText(loadErrorMessage(error, "Failed to load the saved loop."));
+          }
+        }
+        showSavedLoop(savedId, saved);
       }
     } catch (error) {
       if (error && typeof error === "object" && "message" in error) {
@@ -814,7 +816,9 @@ export default function LoopEditor() {
   // when nothing is open so a message sent from an empty editor carries no loop.
   useEffect(() => {
     setOpenLoopProvider(() =>
-      selectedTemplateRef.current || isNewTemplateRef.current ? buildExportData() : null,
+      selectedTemplateRef.current || isNewTemplateRef.current || createdFromNewCanvasRef.current
+        ? buildExportData()
+        : null,
     );
     return () => setOpenLoopProvider(null);
   }, [buildExportData]);
@@ -826,7 +830,12 @@ export default function LoopEditor() {
     (rawDocument: string, rejectedAs: string): LoopTemplate | null => {
       // Only apply when a loop is actually open; otherwise the canvas is showing
       // the empty-state and there is nothing to replace.
-      if (!selectedTemplateRef.current && !isNewTemplateRef.current) return null;
+      if (
+        !selectedTemplateRef.current &&
+        !isNewTemplateRef.current &&
+        !createdFromNewCanvasRef.current
+      )
+        return null;
 
       // A programmatic import into transient unsaved state: reuse the import
       // validator, and on a malformed document leave the loop untouched.
@@ -927,7 +936,8 @@ export default function LoopEditor() {
   // the first loop opened gets fitted and later loops risk being drawn outside
   // the viewport.
   const canvasKey =
-    isNewTemplate || (selectedTemplate && createdFromNewCanvasRef.current === selectedTemplate.id)
+    isNewTemplate ||
+    (createdFromNewCanvas && (!selectedTemplate || selectedTemplate.id === createdFromNewCanvas))
       ? "new"
       : `${selectedTemplate?.id ?? "none"}:${readOnlyVersion ?? `v${selectedTemplate?.version}`}:${shownReview?.proposal.id ?? "saved"}`;
 
@@ -1266,7 +1276,7 @@ export default function LoopEditor() {
           <LoopEditorSidebar
             isNarrow={isNarrow}
             saveSuccess={saveSuccess}
-            canSave={Boolean(selectedTemplate || isNewTemplate)}
+            canSave={Boolean(selectedTemplate || isNewTemplate || createdFromNewCanvas)}
             isSaving={isSaving}
             isNewTemplate={isNewTemplate}
             newTemplateName={newTemplateName}
@@ -1361,7 +1371,7 @@ export default function LoopEditor() {
             onDrop={onDrop}
             onDragOver={onDragOver}
           >
-            {selectedTemplate || isNewTemplate ? (
+            {selectedTemplate || isNewTemplate || createdFromNewCanvas ? (
               <LoopEdgeInteractionContext.Provider value={selectEdge}>
                 <LoopHighlightProvider>
                   <ReactFlow

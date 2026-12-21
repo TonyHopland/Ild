@@ -93,7 +93,7 @@ function LocationProbe() {
 
 function setup(
   initial: Array<ReturnType<typeof makeLoop>>,
-  opts: { failReloadAfterCreate?: boolean } = {},
+  opts: { failReloadAfterCreate?: boolean; failGetById?: boolean } = {},
 ) {
   const stored = [...initial];
   let created = false;
@@ -122,6 +122,10 @@ function setup(
     }
     if (method === "PUT" && urlStr.includes("/looptemplates/")) {
       return ok({ id: urlStr.split("/").pop(), version: 2, requestApplied: false });
+    }
+    if (method === "GET" && urlStr.endsWith(`/looptemplates/${NEW_ID}`)) {
+      if (opts.failGetById) return { ok: false, status: 500, text: () => Promise.resolve("") };
+      return ok(stored.find((t) => t.id === NEW_ID));
     }
     if (method === "GET" && urlStr.includes("/looptemplates") && !urlStr.includes("versions")) {
       if (opts.failReloadAfterCreate && created)
@@ -318,37 +322,51 @@ describe("Loop Editor save after import", () => {
 });
 
 describe("Loop Editor first save when the list reload fails", () => {
-  test("the created id is still adopted, so a second save updates instead of creating", async () => {
-    const calls = setup([], { failReloadAfterCreate: true });
-    await waitFor(() => expect(screen.getByText("New Template")).toBeTruthy());
-    fireEvent.click(screen.getByText("New Template"));
-    fireEvent.change(screen.getByPlaceholderText("Template name"), {
-      target: { value: "Brand New" },
-    });
-    for (const type of [NodeType.Start, NodeType.Cleanup]) {
-      fireEvent.drop(screen.getByTestId("react-flow").parentElement!, {
-        dataTransfer: { files: [], getData: () => type },
+  test.each([
+    ["the saved loop can be fetched by id", false],
+    ["the saved loop cannot be fetched either", true],
+  ])(
+    "the created id is still adopted when %s",
+    async (_, failGetById) => {
+      const calls = setup([], { failReloadAfterCreate: true, failGetById });
+      await waitFor(() => expect(screen.getByText("New Template")).toBeTruthy());
+      fireEvent.click(screen.getByText("New Template"));
+      fireEvent.change(screen.getByPlaceholderText("Template name"), {
+        target: { value: "Brand New" },
       });
+      for (const type of [NodeType.Start, NodeType.Cleanup]) {
+        fireEvent.drop(screen.getByTestId("react-flow").parentElement!, {
+          dataTransfer: { files: [], getData: () => type },
+        });
+        await waitFor(() =>
+          expect(within(screen.getByTestId("react-flow")).getByText(type)).toBeTruthy(),
+        );
+        await new Promise((r) => setTimeout(r, 5));
+      }
+      fireEvent.click(screen.getByTestId("link-nodes"));
+      fireEvent.click(await screen.findByText("Connect"));
+      const mountsBefore = mockMounts.mock.calls.length;
+
+      await save();
       await waitFor(() =>
-        expect(within(screen.getByTestId("react-flow")).getByText(type)).toBeTruthy(),
+        expect(screen.getByTestId("path").textContent).toBe(`/loop-editor/${NEW_ID}`),
       );
-      await new Promise((r) => setTimeout(r, 5));
-    }
-    fireEvent.click(screen.getByTestId("link-nodes"));
-    fireEvent.click(await screen.findByText("Connect"));
+      expect(screen.getByTestId("react-flow")).toBeTruthy();
+      expect(mockMounts.mock.calls.length).toBe(mountsBefore);
 
-    await save();
-    await waitFor(() =>
-      expect(screen.getByTestId("path").textContent).toBe(`/loop-editor/${NEW_ID}`),
-    );
-    expect(screen.getByTestId("react-flow")).toBeTruthy();
-
-    await save();
-    await waitFor(() =>
-      expect(
-        calls.some((c) => c.method === "PUT" && c.url.endsWith(`/looptemplates/${NEW_ID}`)),
-      ).toBe(true),
-    );
-    expect(postCount(calls)).toBe(1);
-  }, 15000);
+      await save();
+      await waitFor(() =>
+        expect(
+          calls.some((c) => c.method === "PUT" && c.url.endsWith(`/looptemplates/${NEW_ID}`)),
+        ).toBe(true),
+      );
+      expect(postCount(calls)).toBe(1);
+      // The second save keeps the name it was given instead of falling back to "Untitled".
+      const put = calls.find((c) => c.method === "PUT");
+      expect(put!.body.name).toBe("Brand New");
+      expect(screen.getByTestId("react-flow")).toBeTruthy();
+      expect(mockMounts.mock.calls.length).toBe(mountsBefore);
+    },
+    15000,
+  );
 });
