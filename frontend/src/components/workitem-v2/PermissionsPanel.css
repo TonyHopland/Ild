@@ -58,7 +58,14 @@
 }
 
 .permissions-option.is-selected::before {
-  content: "\2713\00a0";
+  content: "";
+  display: inline-block;
+  width: 0.3em;
+  height: 0.6em;
+  margin: 0 0.5em 0.15em 0.1em;
+  border: solid currentColor;
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
 }
 
 .permissions-option:focus-within {
