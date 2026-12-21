@@ -29,6 +29,7 @@ import { useRunActionLock } from "./useRunActionLock";
 import {
   outputColorOf,
   defaultOutputOf,
+  destinationOf,
   outputConfirmationOf,
   outputVisibilityOf,
   readFixedOutputs,
@@ -50,6 +51,8 @@ export type FeedbackOutputs =
       needsConfirm: (name: string) => boolean;
       colorOf: (name: string) => string | null;
       defaultOutput: string | null;
+      /** A line saying where the run goes when the output of that name is taken. */
+      destinationOf: (name: string) => string;
     };
 
 const FEEDBACK_OUTPUTS_LOADING: FeedbackOutputs = { status: "loading" };
@@ -65,6 +68,7 @@ export interface VersionGraph {
 /** The nodes of one template version, and the fixed outputs their types hold. */
 interface VersionOutputs {
   nodes: LoopNode[];
+  edges: LoopNodeEdge[];
   fixed: FixedOutputs;
 }
 
@@ -211,7 +215,11 @@ export function useWorkItemDetail(workItem: WorkItem | null, onSave: (wi: WorkIt
       const read = Promise.all([
         readVersionGraph(run.loopTemplateId, run.templateVersion),
         loopTemplateService.getNodeOutputs(),
-      ]).then(([graph, fixed]) => ({ nodes: graph.nodes, fixed: readFixedOutputs(fixed) }));
+      ]).then(([graph, fixed]) => ({
+        nodes: graph.nodes,
+        edges: graph.edges,
+        fixed: readFixedOutputs(fixed),
+      }));
       reads.set(version, read);
       read.catch(() => {
         if (reads.get(version) === read) reads.delete(version);
@@ -220,7 +228,7 @@ export function useWorkItemDetail(workItem: WorkItem | null, onSave: (wi: WorkIt
     };
     const readParkedOutputs = async (run: LoopRun): Promise<FeedbackOutputs> => {
       if (!run.currentNodeId) return { status: "error" };
-      const { nodes, fixed } = await readVersionOutputs(run);
+      const { nodes, edges, fixed } = await readVersionOutputs(run);
       const node = nodes.find((candidate) => candidate.id === run.currentNodeId);
       return node
         ? {
@@ -229,6 +237,11 @@ export function useWorkItemDetail(workItem: WorkItem | null, onSave: (wi: WorkIt
             needsConfirm: outputConfirmationOf(node.config),
             colorOf: outputColorOf(node.config),
             defaultOutput: defaultOutputOf(node.config),
+            destinationOf: destinationOf(
+              { nodes, edges },
+              node.id,
+              (run.nodes ?? []).map((visited) => visited.nodeId),
+            ),
           }
         : { status: "error" };
     };

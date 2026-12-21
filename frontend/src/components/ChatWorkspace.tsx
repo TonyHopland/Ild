@@ -185,6 +185,7 @@ export function ChatStart({
   error,
   starting,
   onStart,
+  initialDraft = "",
 }: {
   settings: React.ReactNode;
   providers: AiProvider[];
@@ -196,8 +197,10 @@ export function ChatStart({
   starting: boolean;
   /** Starts the chat and sends the message; resolves true once it has, so the draft can go. */
   onStart: (content: string) => Promise<boolean>;
+  /** What the message box holds when the form opens. */
+  initialDraft?: string;
 }) {
-  const [draft, setDraft] = useState("");
+  const [draft, setDraft] = useState(initialDraft);
   const noProviders = providersLoaded && providers.length === 0;
 
   return (
@@ -403,6 +406,7 @@ export default function ChatWorkspace({
   onActiveChatChange,
   routesStartedChat = false,
   initialFailure = null,
+  initialDraft,
   onChatShown,
   onOpenChat,
   sidebarExtras,
@@ -435,6 +439,8 @@ export default function ChatWorkspace({
   routesStartedChat?: boolean;
   /** The first message of the chat this view opens that could not be sent, and why. Read once. */
   initialFailure?: StartFailure | null;
+  /** What the start form's message box holds when it opens. Read once. */
+  initialDraft?: string;
   /** A chat picked from the list, or the start form, has been put on screen. */
   onChatShown?: () => void;
   /** Opens a chat picked from the list in place of opening it here. */
@@ -1411,6 +1417,7 @@ export default function ChatWorkspace({
         error={startError}
         starting={starting}
         onStart={startChat}
+        initialDraft={initialDraft}
         settings={
           <ChatSettings
             midChat={false}

@@ -2,7 +2,7 @@ import { useState, useEffect, useCallback } from "react";
 import "./workitem-v2.css";
 import { type ApiError, LoopRunStatus, WorkItem, WorkItemStatus } from "../../types";
 import { loopRunService, workItemService } from "../../services/auth";
-import useRenderedPrompt from "../../hooks/useRenderedPrompt";
+import { useFeedbackPrompt } from "../../hooks/useRenderedPrompt";
 import ConfirmModal from "../ConfirmModal";
 import LoopRunTerminal from "../LoopRunTerminal";
 import { useWorkItemDetail } from "./useWorkItemDetail";
@@ -49,9 +49,14 @@ const OVERVIEW_STATUSES: ReadonlySet<WorkItemStatus> = new Set([
 /**
  * Items at rest open on Overview; every other status, including any added later,
  * has work in flight and opens on Action. A link to a suggestion opens Action,
- * where its card is.
+ * where its card is, and a link can ask for Files or Preview.
  */
-function openingTab(workItem: WorkItem | null, revealGlobalProposalId?: string | null): TabId {
+function openingTab(
+  workItem: WorkItem | null,
+  revealGlobalProposalId?: string | null,
+  requestedTab?: string | null,
+): TabId {
+  if (workItem && (requestedTab === "files" || requestedTab === "preview")) return requestedTab;
   if (workItem && revealGlobalProposalId) return "action";
   return !workItem || OVERVIEW_STATUSES.has(workItem.status) ? "overview" : "action";
 }
@@ -66,6 +71,8 @@ interface WorkItemModalV2Props {
   revealGlobalProposalId?: string | null;
   /** Whether the scheduler is paused; undefined until it has been read. */
   schedulerPaused?: boolean;
+  /** The tab a link asked to open on: "files" or "preview"; anything else opens as usual. */
+  requestedTab?: string | null;
 }
 
 /**
@@ -89,11 +96,14 @@ export default function WorkItemModalV2({
   onDelete,
   revealGlobalProposalId,
   schedulerPaused,
+  requestedTab,
 }: WorkItemModalV2Props) {
   const detail = useWorkItemDetail(workItem, onSave);
   // Chosen from the item's status, regardless of which tab was last viewed on a
   // previously-opened item.
-  const [activeTab, setActiveTab] = useState<TabId>(openingTab(workItem, revealGlobalProposalId));
+  const [activeTab, setActiveTab] = useState<TabId>(
+    openingTab(workItem, revealGlobalProposalId, requestedTab),
+  );
   // A link to another suggestion while the dialog is open goes to its card too.
   const [linkedProposal, setLinkedProposal] = useState(revealGlobalProposalId);
   if (revealGlobalProposalId !== linkedProposal) {
@@ -205,7 +215,7 @@ export default function WorkItemModalV2({
   useEffect(() => {
     setEditMode(false);
     setEditDirty(false);
-    setActiveTab(openingTab(workItem, revealGlobalProposalId));
+    setActiveTab(openingTab(workItem, revealGlobalProposalId, requestedTab));
     // A terminal session belongs to the item it was opened on; switching items
     // must tear it down rather than leak the previous worktree's shell.
     setShowTerminal(false);
@@ -237,24 +247,7 @@ export default function WorkItemModalV2({
       setActiveTab((tab) => (tab === "files" || tab === "preview" ? "overview" : tab));
   }, [activeTab, worktreeGone]);
 
-  // Rendered prompt for the currently-suspended Human/PR node, same as classic.
-  const runId = workItem?.currentLoopRunId ?? undefined;
-  const humanPrompt = useRenderedPrompt(
-    workItem?.status === WorkItemStatus.HumanFeedback &&
-      workItem?.humanFeedbackReason === "Human Input Needed"
-      ? runId
-      : undefined,
-    "NodeStarted",
-  );
-  const prPrompt = useRenderedPrompt(
-    workItem?.status === WorkItemStatus.HumanFeedback &&
-      workItem?.humanFeedbackReason === "PR Awaiting Merge"
-      ? runId
-      : undefined,
-    "NodeStarted",
-  );
-  const feedbackPrompt =
-    workItem?.humanFeedbackReason === "PR Awaiting Merge" ? prPrompt : humanPrompt;
+  const feedbackPrompt = useFeedbackPrompt(workItem);
 
   const handleDeleteConfirm = async () => {
     if (!workItem) return;

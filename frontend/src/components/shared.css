@@ -972,3 +972,41 @@
     grid-template-columns: 1fr;
   }
 }
+
+/* A button that says where the run goes: the answer, and under it the next step. */
+.feedback-answer-text {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+}
+
+.feedback-answer-destination {
+  font-size: var(--fs-xs);
+  font-weight: 400;
+  opacity: 0.8;
+}
+
+.feedback-shortcut-mark {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  padding: 0 5px;
+  border-radius: 4px;
+  border: 1px solid color-mix(in srgb, currentColor 35%, transparent);
+  background: color-mix(in srgb, currentColor 12%, transparent);
+}
+
+/* A dropdown that narrows a list: dark like the page, not the browser's white box. */
+.filter-select {
+  background-color: #2a2a40;
+  border: 1px solid #3a3a5c;
+  border-radius: 0.375rem;
+  color: #e0e0e0;
+  padding: 0.4rem 0.6rem;
+  font-size: 0.85rem;
+}
+
+.filter-select:focus-visible {
+  outline: 2px solid var(--focus-color, #3b82f6);
+  outline-offset: 1px;
+}

@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
+import { useEffect, useId, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
+import { isShortcutEvent } from "../utils/keyboard";
 import Icon from "./Icon";
 import {
   PR_MERGE,
@@ -97,6 +98,10 @@ interface FeedbackActionsProps {
   defaultOutput?: string | null;
   /** Whether Enter in the feedback box takes the default output, as its button would. */
   submitDefaultOnEnter?: boolean;
+  /** A line saying where the run goes when the output of that name is taken, shown under its button. */
+  destinationOf?: (name: string) => string;
+  /** Number each button 1, 2, 3… in order and press it with that key, except while typing. */
+  shortcuts?: boolean;
 }
 
 // Tokens in the comma-separated actions string that map to the fixed
@@ -132,7 +137,10 @@ export default function FeedbackActions({
   defaultOutput = null,
   answersPending = false,
   submitDefaultOnEnter = false,
+  destinationOf,
+  shortcuts = false,
 }: FeedbackActionsProps) {
+  const idPrefix = useId();
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const confirmRef = useRef<HTMLButtonElement>(null);
   const [asked, setAsked] = useState<PendingAnswer | null>(null);
@@ -212,6 +220,52 @@ export default function FeedbackActions({
     ...(actionList.includes("OnFailure") && shownDefault !== "OnFailure" ? ["OnFailure"] : []),
   ];
 
+  const pressRef = useRef<(index: number) => void>(() => {});
+  pressRef.current = (index) => {
+    const name = order[index];
+    if (name === undefined || busy || pending || confirmingMerge) return;
+    if (name === PR_MERGE) setConfirmingMerge(true);
+    else answerFor(name)();
+  };
+  useEffect(() => {
+    if (!shortcuts) return;
+    const onKey = (e: globalThis.KeyboardEvent) => {
+      if (!isShortcutEvent(e) || !/^[1-9]$/.test(e.key)) return;
+      e.preventDefault();
+      pressRef.current(Number(e.key) - 1);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [shortcuts]);
+
+  const hintOf = (name: string) => {
+    const index = order.indexOf(name);
+    return shortcuts && index >= 0 && index < 9 ? (
+      <kbd className="feedback-shortcut-mark" aria-hidden="true">
+        {index + 1}
+      </kbd>
+    ) : null;
+  };
+  const textOf = (name: string, label: string) => {
+    const destination = destinationOf?.(name === PR_MERGE ? "OnSuccess" : name);
+    return destination ? (
+      <span className="feedback-answer-text">
+        <span>{label}</span>
+        <span id={`${idPrefix}${order.indexOf(name)}`} className="feedback-answer-destination">
+          {destination}
+        </span>
+      </span>
+    ) : (
+      label
+    );
+  };
+
+  // The name stays the label; where the run goes is its description.
+  const describedBy = (name: string, label: string) =>
+    destinationOf
+      ? { "aria-label": label, "aria-describedby": `${idPrefix}${order.indexOf(name)}` }
+      : undefined;
+
   const button = (name: string) => {
     if (name === PR_MERGE)
       return (
@@ -220,8 +274,11 @@ export default function FeedbackActions({
           type="button"
           className={`btn btn-sm ${toneOf(PR_MERGE)}`}
           onClick={() => setConfirmingMerge(true)}
+          aria-keyshortcuts={shortcuts ? String(order.indexOf(PR_MERGE) + 1) : undefined}
+          {...describedBy(PR_MERGE, "Merge")}
         >
-          Merge
+          {hintOf(PR_MERGE)}
+          {textOf(PR_MERGE, "Merge")}
         </button>
       );
     const style = styleOf(name);
@@ -234,9 +291,11 @@ export default function FeedbackActions({
         onClick={answerFor(name)}
         disabled={busy}
         aria-keyshortcuts={enterTarget === name ? "Enter" : undefined}
+        {...describedBy(name, outputLabel(name))}
       >
+        {hintOf(name)}
         {style && <span className="output-color-dot" aria-hidden="true" />}
-        {outputLabel(name)}
+        {textOf(name, outputLabel(name))}
         {name === enterTarget && (
           <kbd className="feedback-enter-mark" aria-hidden="true">
             ⏎

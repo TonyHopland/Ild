@@ -328,10 +328,13 @@ describe("the Action tab thread", () => {
 
     const stamp = (id: number) =>
       new Date(`2026-09-24T09:${String(id).padStart(2, "0")}:00Z`).toLocaleString();
-    expect(system.textContent).toContain(stamp(3));
-    expect(first.textContent).toContain(stamp(5));
-    expect(reply.textContent).toContain(stamp(8));
-    expect(second.textContent).toContain(stamp(12));
+    const timeOf = (entry: HTMLElement) => entry.querySelector("time");
+    expect(timeOf(system)?.title).toBe(stamp(3));
+    expect(timeOf(first)?.title).toBe(stamp(5));
+    expect(timeOf(reply)?.title).toBe(stamp(8));
+    expect(timeOf(second)?.title).toBe(stamp(12));
+    for (const entry of [system, first, reply, second])
+      expect(timeOf(entry)?.textContent).not.toBe(timeOf(entry)?.title);
   });
 
   test("the live run is shown in an AI bubble", async () => {
