@@ -4,6 +4,8 @@ import { useLocation } from "react-router";
 interface Props {
   children: ReactNode;
   fallback?: (error: Error, reset: () => void) => ReactNode;
+  /** Changing it while an error shows clears the error and renders the children again. */
+  resetKey?: unknown;
 }
 
 interface State {
@@ -22,27 +24,17 @@ export class ErrorBoundary extends Component<Props, State> {
     console.error("ErrorBoundary caught:", error, info);
   }
 
+  componentDidUpdate(prev: Props): void {
+    if (this.state.error && prev.resetKey !== this.props.resetKey) this.reset();
+  }
+
   reset = (): void => {
     this.setState({ error: null });
   };
 
   render(): ReactNode {
-    if (this.state.error) {
-      if (this.props.fallback) {
-        return this.props.fallback(this.state.error, this.reset);
-      }
-      return (
-        <div role="alert" style={{ padding: "2rem", color: "#a00" }}>
-          <h2>Something went wrong</h2>
-          <pre style={{ whiteSpace: "pre-wrap", fontSize: "0.875rem" }}>
-            {this.state.error.message}
-          </pre>
-          <button type="button" className="btn btn-primary" onClick={this.reset}>
-            Try again
-          </button>
-        </div>
-      );
-    }
+    const { error } = this.state;
+    if (error) return (this.props.fallback ?? inlineErrorFallback)(error, this.reset);
     return this.props.children;
   }
 }
@@ -60,12 +52,12 @@ export function inlineErrorFallback(error: Error, reset: () => void): ReactNode 
   );
 }
 
-/** A boundary around one route's page: moving to another path clears the error. */
+/**
+ * A boundary around one route's page: moving to another path clears the error.
+ * The page itself is not remounted when only the path changes, so a page that
+ * serves several paths (an open work item, a chat) keeps its state.
+ */
 export function RouteBoundary({ children }: { children: ReactNode }) {
   const { pathname } = useLocation();
-  return (
-    <ErrorBoundary key={pathname} fallback={inlineErrorFallback}>
-      {children}
-    </ErrorBoundary>
-  );
+  return <ErrorBoundary resetKey={pathname}>{children}</ErrorBoundary>;
 }

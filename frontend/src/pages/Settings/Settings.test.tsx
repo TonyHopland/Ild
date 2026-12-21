@@ -170,23 +170,6 @@ describe("a crashing section", () => {
     const nav = within(screen.getByRole("navigation", { name: /settings sections/i }));
     expect(nav.getAllByRole("link").length).toBeGreaterThan(5);
   });
-
-  test("shows the Repositories and AI Providers sections", async () => {
-    vi.spyOn(services.repositoryService, "getEvery").mockResolvedValue([]);
-    vi.spyOn(services.remoteProviderService, "getEvery").mockResolvedValue([]);
-    vi.spyOn(services.packageFeedService, "list").mockResolvedValue([]);
-    renderAt("/settings/repositories");
-    await screen.findByText(/add a remote provider first/i);
-    expect(screen.getByRole("heading", { level: 2, name: "Repositories" })).toBeTruthy();
-  });
-
-  test("shows the AI Providers section", async () => {
-    vi.spyOn(services.aiProviderService, "getAll").mockResolvedValue([]);
-    vi.spyOn(services.agentAdapterService, "getAdapters").mockResolvedValue([]);
-    renderAt("/settings/ai-providers");
-    await screen.findByRole("button", { name: "+ New Provider" });
-    expect(screen.getByRole("heading", { level: 2, name: "AI Providers" })).toBeTruthy();
-  });
 });
 
 describe("the old Repositories and AI Providers addresses", () => {
@@ -204,5 +187,24 @@ describe("the old Repositories and AI Providers addresses", () => {
       </MemoryRouter>,
     );
     expect(screen.getByTestId("where").textContent).toBe(to);
+  });
+});
+
+describe("the Repositories and AI Providers sections", () => {
+  test("shows the Repositories section", async () => {
+    vi.spyOn(services.repositoryService, "getEvery").mockResolvedValue([]);
+    vi.spyOn(services.remoteProviderService, "getEvery").mockResolvedValue([]);
+    vi.spyOn(services.packageFeedService, "list").mockResolvedValue([]);
+    renderAt("/settings/repositories");
+    await screen.findByText(/add a remote provider first/i);
+    expect(screen.getByRole("heading", { level: 2, name: "Repositories" })).toBeTruthy();
+  });
+
+  test("shows the AI Providers section", async () => {
+    vi.spyOn(services.aiProviderService, "getAll").mockResolvedValue([]);
+    vi.spyOn(services.agentAdapterService, "getAdapters").mockResolvedValue([]);
+    renderAt("/settings/ai-providers");
+    await screen.findByRole("button", { name: "+ New Provider" });
+    expect(screen.getByRole("heading", { level: 2, name: "AI Providers" })).toBeTruthy();
   });
 });

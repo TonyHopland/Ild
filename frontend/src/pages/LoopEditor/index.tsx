@@ -1472,10 +1472,10 @@ export default function LoopEditor() {
 
       <ImportFeedbackPanel items={importFeedback} onDismiss={dismissImportFeedback} />
 
-      {/* Save-time review gate (ADR-0011): whole-document JSON diff before persisting */}
       {showGlobalVariables && (
         <GlobalVariablesPanel onClose={() => setShowGlobalVariables(false)} />
       )}
+      {/* Save-time review gate (ADR-0011): whole-document JSON diff before persisting */}
       <SaveDiffModal
         isOpen={saveDiff !== null}
         beforeJson={saveDiff?.before ?? ""}

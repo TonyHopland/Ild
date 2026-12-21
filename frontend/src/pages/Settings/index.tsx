@@ -8,7 +8,7 @@ import WorkItemServerSettings from "./sections/WorkItemServerSettings";
 import StorageSettings from "./sections/StorageSettings";
 import Repositories from "../Repositories";
 import AiProviders from "../AiProviders";
-import { ErrorBoundary, inlineErrorFallback } from "../../components/ErrorBoundary";
+import { ErrorBoundary } from "../../components/ErrorBoundary";
 import GlobalVariables from "../GlobalVariables";
 import ExternalAccessSettings from "./sections/ExternalAccessSettings";
 import "./Settings.css";
@@ -134,7 +134,7 @@ export default function Settings() {
         </nav>
         <div className="settings-pane">
           {/* Keyed on the section so moving to another one clears a crash. */}
-          <ErrorBoundary key={active.id} fallback={inlineErrorFallback}>
+          <ErrorBoundary key={active.id}>
             <Section />
           </ErrorBoundary>
         </div>
