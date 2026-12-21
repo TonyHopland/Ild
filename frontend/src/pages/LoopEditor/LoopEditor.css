@@ -358,6 +358,11 @@
   cursor: pointer;
 }
 
+/* Above React Flow's attribution link, which sits in the same corner. */
+.react-flow__panel.loop-minimap {
+  margin: 0 12px 30px 0;
+}
+
 .loop-minimap {
   background: #151526;
   border: 1px solid #2d2d44;

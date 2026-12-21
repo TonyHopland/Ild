@@ -254,7 +254,7 @@ export const TidyUpAndUndo: Story = {
     const before = at();
     await userEvent.click(page.getByRole("button", { name: "Tidy up" }));
     await waitFor(() => expect(at()).not.toBe(before));
-    await userEvent.click(page.getByRole("button", { name: "Undo" }));
+    await userEvent.click(page.getByRole("button", { name: "Undo layout" }));
     await waitFor(() => expect(at()).toBe(before));
   },
 };

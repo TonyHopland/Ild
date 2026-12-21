@@ -47,9 +47,11 @@ import {
 } from "../../utils/loopGraphConverter";
 import {
   displayEdges,
-  frameOverlapsOthers,
   groupableIds,
   groupDragsToMembers,
+  makeRoom,
+  moveBack,
+  type RoomPushes,
   groupNodes,
   ungroup,
   updateGroup,
@@ -231,6 +233,8 @@ export default function LoopEditor() {
   // Bumped when the clean export moves, so the "Unsaved changes" state follows a save.
   const [cleanVersion, setCleanVersion] = useState(0);
   // Where the nodes were before the last Tidy up; Undo puts them back.
+  // How far opening each group pushed other nodes aside, to put them back on closing.
+  const roomPushes = useRef(new Map<string, RoomPushes>());
   const [layoutUndo, setLayoutUndo] = useState<NodePositions | null>(null);
   const [searchOpen, setSearchOpen] = useState(false);
   const [namingGroup, setNamingGroup] = useState<string | null>(null);
@@ -509,6 +513,7 @@ export default function LoopEditor() {
       cleanExportRef.current = clean;
       setCleanVersion((version) => version + 1);
       setLayoutUndo(null);
+      roomPushes.current.clear();
       setSearchOpen(false);
       setNamingGroup(null);
       if (!savedFrom) setCreatedFromNewCanvas(null);
@@ -1294,21 +1299,22 @@ export default function LoopEditor() {
     requestAnimationFrame(() => void reactFlowInstance.current?.fitView?.({ duration: 300 }));
   }, []);
 
-  // The nodes with the group opened. An opened group can lie over its neighbours,
-  // which were laid out around its box; then the graph is tidied, as Tidy up
-  // does, and Undo puts it back.
-  const openGroup = useCallback(
-    (groupId: string, fit = true): Node[] => {
-      const current = nodesRef.current;
-      const opened = updateGroup(current, groupId, { collapsed: false });
-      if (!frameOverlapsOthers(opened, groupId)) return opened;
-      // Undo goes back to before the first layout since the nodes were last moved by hand.
-      setLayoutUndo((previous) => previous ?? snapshotPositions(current));
-      if (fit) fitCanvas();
-      return tidyUp(opened, edgesRef.current);
-    },
-    [fitCanvas],
-  );
+  // The nodes with the group opened. Its frame is larger than its box, so what
+  // it would cover is pushed aside, just far enough, and put back on closing.
+  // Nothing else moves; Tidy up is its own button.
+  const openGroup = useCallback((groupId: string): Node[] => {
+    const opened = updateGroup(nodesRef.current, groupId, { collapsed: false });
+    const room = makeRoom(opened, groupId);
+    if (Object.keys(room.pushes).length > 0) roomPushes.current.set(groupId, room.pushes);
+    return room.nodes;
+  }, []);
+
+  const closeGroup = useCallback((groupId: string): Node[] => {
+    const closed = updateGroup(nodesRef.current, groupId, { collapsed: true });
+    const pushes = roomPushes.current.get(groupId);
+    roomPushes.current.delete(groupId);
+    return pushes ? moveBack(closed, pushes) : closed;
+  }, []);
 
   const groupActions = useMemo<LoopGroupActions>(
     () => ({
@@ -1316,15 +1322,16 @@ export default function LoopEditor() {
         const frame = groupNodesById(nodesRef.current).get(groupId);
         if (!frame) return;
         setNodes(
-          (frame.data as LoopGroupData).collapsed
-            ? openGroup(groupId)
-            : updateGroup(nodesRef.current, groupId, { collapsed: true }),
+          (frame.data as LoopGroupData).collapsed ? openGroup(groupId) : closeGroup(groupId),
         );
       },
       rename: (groupId, name) => setNodes((current) => updateGroup(current, groupId, { name })),
-      ungroup: (groupId) => setNodes((current) => ungroup(current, groupId)),
+      ungroup: (groupId) => {
+        roomPushes.current.delete(groupId);
+        setNodes((current) => ungroup(current, groupId));
+      },
     }),
-    [setNodes, openGroup],
+    [setNodes, openGroup, closeGroup],
   );
 
   const selectedGroupable = groupableIds(
@@ -1350,6 +1357,7 @@ export default function LoopEditor() {
 
   const handleTidyUp = () => {
     setLayoutUndo(snapshotPositions(nodesRef.current));
+    roomPushes.current.clear();
     setNodes((current) => tidyUp(current, edgesRef.current));
     fitCanvas();
   };
@@ -1383,7 +1391,7 @@ export default function LoopEditor() {
         panTo(frame!, frame!.width ?? 0, frame!.height ?? 0);
         return;
       }
-      const opened = inClosedGroup ? openGroup(groupId!, false) : nodesRef.current;
+      const opened = inClosedGroup ? openGroup(groupId!) : nodesRef.current;
       setNodes(
         opened.map((candidate) =>
           Boolean(candidate.selected) === (candidate.id === nodeId)
@@ -1661,9 +1669,9 @@ export default function LoopEditor() {
                               className="palette-action"
                               onClick={handleUndoLayout}
                               disabled={!layoutUndo}
-                              title="Put the nodes back where they were before the last Tidy up (Ctrl+Z)"
+                              title="Put the nodes back where they were before the last Tidy up (Ctrl+Z). Other edits are not undone."
                             >
-                              Undo
+                              Undo layout
                             </button>
                             <button
                               type="button"

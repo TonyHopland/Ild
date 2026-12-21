@@ -63,6 +63,12 @@ function loop(collapsed: boolean) {
         },
       },
       {
+        id: "n-under",
+        type: NodeType.Cmd,
+        label: "Lint",
+        config: { command: "npm run lint", __pos: { x: 400, y: 110 } },
+      },
+      {
         id: "n-end",
         type: NodeType.Cleanup,
         label: "Tidy Up",
@@ -152,6 +158,27 @@ describe("groups on the canvas", () => {
     await waitFor(() => expect(nodeShown("Summary Brief")).toBe(false));
   });
 
+  test("opening a group pushes aside only what it covers, and closing it puts that back", async () => {
+    await openLoop(true);
+    const ids = ["n-start", "n-under", "n-end"];
+    const before = ids.map(transformOf);
+
+    fireEvent.click(screen.getByRole("button", { name: "Expand group Summarize" }));
+    await waitFor(() => expect(nodeShown("Summary Brief")).toBe(true));
+    const open = ids.map(transformOf);
+    expect(open[0]).toBe(before[0]);
+    expect(open[2]).toBe(before[2]);
+    expect(open[1]).not.toBe(before[1]);
+
+    fireEvent.click(screen.getByRole("button", { name: "Collapse group Summarize" }));
+    await waitFor(() => expect(nodeShown("Summary Brief")).toBe(false));
+    await waitFor(() => expect(ids.map(transformOf)).toEqual(before));
+    // Opening a group is not a Tidy up: nothing to undo.
+    expect(
+      (screen.getByRole("button", { name: "Undo layout" }) as HTMLButtonElement).disabled,
+    ).toBe(true);
+  });
+
   test("a group can be renamed and taken apart", async () => {
     await openLoop(false);
 
@@ -223,6 +250,8 @@ describe("finding a node", { timeout: 15000 }, () => {
     await openLoop(true);
     expect(nodeShown("Summary Brief")).toBe(false);
     const header = document.querySelector(".loop-editor-header") as HTMLElement;
+    const loose = ["n-start", "n-end"];
+    const looseBefore = loose.map(transformOf);
 
     fireEvent.keyDown(canvas(), { key: "f", ctrlKey: true });
     const box = await screen.findByRole("searchbox", { name: "Find a node" });
@@ -236,6 +265,8 @@ describe("finding a node", { timeout: 15000 }, () => {
     fireEvent.keyDown(box, { key: "Enter" });
     await waitFor(() => expect(nodeShown("Summary Brief")).toBe(true));
     expect(screen.getByTestId("loop-group-g1").className).toContain("loop-group-expanded");
+    // Opening it for the hit moves nothing that the frame does not cover.
+    expect(loose.map(transformOf)).toEqual(looseBefore);
   });
 
   test("in a read-only version Enter keeps stepping and never opens a group", async () => {
@@ -268,7 +299,7 @@ describe("finding a node", { timeout: 15000 }, () => {
   test("Ctrl+Shift+Z does not undo a tidy-up", async () => {
     await openLoop(false);
     fireEvent.click(screen.getByRole("button", { name: "Tidy up" }));
-    const undo = screen.getByRole("button", { name: "Undo" }) as HTMLButtonElement;
+    const undo = screen.getByRole("button", { name: "Undo layout" }) as HTMLButtonElement;
     await waitFor(() => expect(undo.disabled).toBe(false));
     fireEvent.keyDown(canvas(), { key: "z", ctrlKey: true, shiftKey: true });
     expect(undo.disabled).toBe(false);
@@ -279,7 +310,7 @@ describe("tidying up", () => {
   test("Tidy up lays the nodes out and Undo, or Ctrl+Z, puts them back", async () => {
     await openLoop(false);
     const before = ["n-start", "n-brief", "n-ai", "n-end"].map(transformOf);
-    const undo = screen.getByRole("button", { name: "Undo" }) as HTMLButtonElement;
+    const undo = screen.getByRole("button", { name: "Undo layout" }) as HTMLButtonElement;
     expect(undo.disabled).toBe(true);
 
     fireEvent.click(screen.getByRole("button", { name: "Tidy up" }));

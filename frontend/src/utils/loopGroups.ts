@@ -153,25 +153,124 @@ export function groupDragsToMembers(changes: NodeChange[], nodes: Node[]): NodeC
   return result;
 }
 
-/** Whether the frame of `groupId` lies over a node or another group that is shown. */
-export function frameOverlapsOthers(nodes: Node[], groupId: string): boolean {
+/** How far a node was moved to make room for an opened group. */
+export type RoomPushes = Record<string, { dx: number; dy: number }>;
+
+/** The clear space left between an opened frame and what was pushed aside. */
+export const ROOM_GAP = 32;
+
+interface Rect {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+}
+
+const overlaps = (a: Rect, b: Rect) =>
+  a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+
+/**
+ * Makes room for the opened group `groupId`: whatever its frame lies over (loose
+ * nodes, collapsed boxes, other open frames) is pushed right or down, whichever
+ * is the shorter way, by just enough to clear the frame. A pushed thing that
+ * then lies over another is pushed in turn. Nothing else moves, so the
+ * arrangement is kept. Returns the nodes and how far each node was moved, for
+ * `moveBack` to undo when the group closes.
+ */
+export function makeRoom(nodes: Node[], groupId: string): { nodes: Node[]; pushes: RoomPushes } {
   const frame = groupNodesById(nodes).get(groupId);
-  if (!frame) return false;
-  const rect = (node: Node) => ({
-    left: node.position.x,
-    top: node.position.y,
-    right: node.position.x + (isGroupNode(node) ? (node.width ?? 0) : sizeOf(node).width),
-    bottom: node.position.y + (isGroupNode(node) ? (node.height ?? 0) : sizeOf(node).height),
-  });
-  const mine = rect(frame);
-  return nodes.some((node) => {
-    if (node === frame || node.hidden || groupIdOf(node) === groupId) return false;
-    const other = rect(node);
-    return (
-      other.left < mine.right &&
-      other.right > mine.left &&
-      other.top < mine.bottom &&
-      other.bottom > mine.top
-    );
-  });
+  if (!frame) return { nodes, pushes: {} };
+
+  const rectOf = (node: Node): Rect => {
+    const size = isGroupNode(node)
+      ? { width: node.width ?? 0, height: node.height ?? 0 }
+      : sizeOf(node);
+    return {
+      left: node.position.x,
+      top: node.position.y,
+      right: node.position.x + size.width,
+      bottom: node.position.y + size.height,
+    };
+  };
+
+  // What is drawn on the canvas: loose nodes, and each other group's frame or box.
+  interface Item {
+    rect: Rect;
+    ids: string[];
+  }
+  const membersOf = new Map<string, string[]>();
+  for (const node of nodes) {
+    const id = groupIdOf(node);
+    if (id !== undefined && !isGroupNode(node))
+      membersOf.set(id, [...(membersOf.get(id) ?? []), node.id]);
+  }
+  const items: Item[] = [];
+  for (const node of nodes) {
+    if (node === frame || node.hidden) continue;
+    if (isGroupNode(node)) {
+      const other = (node.data as LoopGroupData).groupId;
+      items.push({ rect: rectOf(node), ids: membersOf.get(other) ?? [] });
+    } else if (groupIdOf(node) === undefined) {
+      items.push({ rect: rectOf(node), ids: [node.id] });
+    }
+  }
+
+  const pushes: RoomPushes = {};
+  const pushed = new Set<Item>();
+  const obstacles: Rect[] = [rectOf(frame)];
+  for (let next = 0; next < obstacles.length; next++) {
+    const obstacle = obstacles[next];
+    for (const item of items) {
+      if (pushed.has(item) || !overlaps(item.rect, obstacle)) continue;
+      const right = obstacle.right + ROOM_GAP - item.rect.left;
+      const down = obstacle.bottom + ROOM_GAP - item.rect.top;
+      const dx = right <= down ? right : 0;
+      const dy = right <= down ? 0 : down;
+      item.rect = {
+        left: item.rect.left + dx,
+        right: item.rect.right + dx,
+        top: item.rect.top + dy,
+        bottom: item.rect.bottom + dy,
+      };
+      pushed.add(item);
+      obstacles.push(item.rect);
+      for (const id of item.ids) pushes[id] = { dx, dy };
+    }
+  }
+  if (Object.keys(pushes).length === 0) return { nodes, pushes };
+
+  return {
+    nodes: layoutGroups(
+      nodes.map((node) =>
+        pushes[node.id] && !isGroupNode(node)
+          ? {
+              ...node,
+              position: {
+                x: node.position.x + pushes[node.id].dx,
+                y: node.position.y + pushes[node.id].dy,
+              },
+            }
+          : node,
+      ),
+    ),
+    pushes,
+  };
+}
+
+/** Puts back what `makeRoom` pushed aside, once the group is closed again. */
+export function moveBack(nodes: Node[], pushes: RoomPushes): Node[] {
+  if (Object.keys(pushes).length === 0) return nodes;
+  return layoutGroups(
+    nodes.map((node) =>
+      pushes[node.id] && !isGroupNode(node)
+        ? {
+            ...node,
+            position: {
+              x: node.position.x - pushes[node.id].dx,
+              y: node.position.y - pushes[node.id].dy,
+            },
+          }
+        : node,
+    ),
+  );
 }
