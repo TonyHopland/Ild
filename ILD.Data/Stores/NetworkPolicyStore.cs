@@ -58,7 +58,7 @@ public sealed class NetworkPolicyStore : INetworkPolicyStore
         if (query.RunId is { } runId) rows = rows.Where(l => l.RunId == runId);
         if (query.ChatSessionId is { } chatId) rows = rows.Where(l => l.ChatSessionId == chatId);
         if (query.WorkItemId is { } workItemId)
-            rows = rows.Where(l => l.WorkItemId == workItemId);
+            rows = rows.Where(l => l.WorkItemId != null && l.WorkItemId.ToLower() == workItemId.ToLower());
         if (query.Before is { } before)
         {
             var beforeId = query.BeforeId ?? Guid.Empty;

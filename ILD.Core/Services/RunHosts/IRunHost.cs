@@ -84,6 +84,9 @@ public sealed record RunCommand
     /// <summary>Those of <see cref="Files"/> the command runs: a host that copied them in makes them executable.</summary>
     public IReadOnlyList<string> FilesExecutable { get; init; } = [];
 
+    /// <summary>Whether <see cref="OwnerId"/> is a chat session rather than a run, which decides whose traffic the network log shows it as.</summary>
+    public bool OwnerIsChat { get; init; }
+
     /// <summary>An agent CLI launch: the host gives it the provider's egress rules and environment.</summary>
     public static RunCommand Agent(
         ProcessStartInfo start, Guid ownerId, Guid? providerId, NetworkMode networkMode, IReadOnlyDictionary<string, string?>? environment, IReadOnlyList<string>? files = null)

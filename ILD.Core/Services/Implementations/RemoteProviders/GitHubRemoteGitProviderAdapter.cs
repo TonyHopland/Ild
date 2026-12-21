@@ -138,7 +138,15 @@ public sealed class GitHubRemoteGitProviderAdapter : RemoteGitProviderAdapterBas
         });
         if (resp.IsSuccessStatusCode)
             return null;
-        return resp.StatusCode is System.Net.HttpStatusCode.Forbidden or System.Net.HttpStatusCode.NotFound or System.Net.HttpStatusCode.UnprocessableEntity
+        if (resp.StatusCode == System.Net.HttpStatusCode.UnprocessableEntity)
+        {
+            var detail = (await resp.Content.ReadAsStringAsync()).Trim();
+            if (detail.Length > 300)
+                detail = detail[..300] + "…";
+            return $"GitHub did not accept the pull request artifact (HTTP 422): {detail}";
+        }
+
+        return resp.StatusCode is System.Net.HttpStatusCode.Forbidden or System.Net.HttpStatusCode.NotFound
             ? $"GitHub refused the pull request artifact (HTTP {(int)resp.StatusCode}): turn on Pull Request Artifacts under Feature preview for the account behind ILD's token, and give the token write access to pull requests."
             : $"GitHub refused the pull request artifact (HTTP {(int)resp.StatusCode}).";
     }

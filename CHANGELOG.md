@@ -15,10 +15,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **The network log shows the date on rows from earlier days.**
 - **Agents can only answer a waiting node with an output that leads somewhere.**
 - **A review or answer is no longer lost when the agent is woken by background work after replying.**
 - **The clock on chats a schedule started sits with the other icons under the chat's name, in the chat box too.**
 - **Claude Code, Codex and OpenCode take prompts of any size.** Copilot and Antigravity still stop at 128 KB.
+
+### Fixed
+
+- **A follow-up turn that fails after the agent's reply was complete no longer fails the node.**
 
 ## [0.32.0] - 2026-12-19
 

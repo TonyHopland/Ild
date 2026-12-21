@@ -68,6 +68,14 @@ function normalizeLogEntry(entry: NetworkLogEntry): NetworkLogEntry {
   return { ...entry, decision: normalizeDecision(entry.decision) };
 }
 
+/** The time of a row, with its date when it is not from today. */
+export function formatWhen(timestamp: string | number | Date, now: Date = new Date()): string {
+  const at = new Date(timestamp);
+  return at.toDateString() === now.toDateString()
+    ? at.toLocaleTimeString()
+    : `${at.toLocaleDateString()} ${at.toLocaleTimeString()}`;
+}
+
 /** The stored value is kept as sent, so it is read the way the backend reads it: trimmed, any case. */
 function parseMode(value: string): NetworkMode | null {
   const name = value.trim().toLowerCase();
@@ -203,7 +211,8 @@ export default function NetworkSettings() {
   const [loadingOlder, setLoadingOlder] = useState(false);
   // Rows loaded on purpose stay; until then the view is the newest page and live rows push the oldest off it.
   const olderLoadedRef = useRef(false);
-  const logRequestRef = useRef(0);
+  const refreshRequestRef = useRef(0);
+  const logGenerationRef = useRef(0);
   const [providers, setProviders] = useState<AiProvider[]>([]);
   const [listError, setListError] = useState<string | null>(null);
   const [forwardError, setForwardError] = useState<string | null>(null);
@@ -260,7 +269,8 @@ export default function NetworkSettings() {
   const refreshForwards = forwardList.refresh;
 
   const refreshLog = useCallback(async () => {
-    const request = ++logRequestRef.current;
+    const request = ++refreshRequestRef.current;
+    logGenerationRef.current++;
     olderLoadedRef.current = false;
     try {
       const page = await networkService.getLog({
@@ -269,13 +279,18 @@ export default function NetworkSettings() {
         chatId: chatId || undefined,
         workItemId: workItemId || undefined,
       });
-      if (request !== logRequestRef.current) return;
+      if (request !== refreshRequestRef.current) return;
+      logGenerationRef.current++;
+      olderLoadedRef.current = false;
+      setLoadingOlder(false);
       setLogError(null);
       setLog(page.entries.map(normalizeLogEntry));
       setHasOlder(page.hasMore);
     } catch (err) {
-      if (request === logRequestRef.current)
+      if (request === refreshRequestRef.current) {
+        setLoadingOlder(false);
         setLogError(describeError(err, "Failed to load the network log."));
+      }
     }
   }, [runId, chatId, workItemId]);
 
@@ -287,8 +302,9 @@ export default function NetworkSettings() {
   const loadOlder = async () => {
     const oldest = log[log.length - 1];
     if (!oldest || loadingOlder) return;
+    const generation = logGenerationRef.current;
+    const hadOlder = olderLoadedRef.current;
     olderLoadedRef.current = true;
-    const request = ++logRequestRef.current;
     setLoadingOlder(true);
     try {
       const page = await networkService.getLog({
@@ -298,7 +314,7 @@ export default function NetworkSettings() {
         chatId: chatId || undefined,
         workItemId: workItemId || undefined,
       });
-      if (request !== logRequestRef.current) return;
+      if (generation !== logGenerationRef.current) return;
       setLogError(null);
       setLog((prev) => {
         const seen = new Set(prev.map((e) => e.id));
@@ -306,10 +322,12 @@ export default function NetworkSettings() {
       });
       setHasOlder(page.hasMore);
     } catch (err) {
-      if (request === logRequestRef.current)
+      if (generation === logGenerationRef.current) {
+        olderLoadedRef.current = hadOlder;
         setLogError(describeError(err, "Failed to load older log entries."));
+      }
     } finally {
-      setLoadingOlder(false);
+      if (generation === logGenerationRef.current) setLoadingOlder(false);
     }
   };
 
@@ -379,7 +397,7 @@ export default function NetworkSettings() {
       const entry = normalizeLogEntry(message.payload);
       if (runId && entry.runId !== runId) return;
       if (chatId && entry.chatSessionId !== chatId) return;
-      if (workItemId && entry.workItemId !== workItemId) return;
+      if (workItemId && entry.workItemId?.toLowerCase() !== workItemId.toLowerCase()) return;
       setLog((prev) => {
         const next = [entry, ...prev.filter((e) => e.id !== entry.id)];
         return olderLoadedRef.current ? next : next.slice(0, LOG_TAKE);
@@ -908,11 +926,9 @@ export default function NetworkSettings() {
                 return (
                   <tr key={group.key + group.lastAt}>
                     <td className="net-sub">
-                      {new Date(group.lastAt).toLocaleTimeString()}
+                      {formatWhen(group.lastAt)}
                       {group.count > 1 && (
-                        <span className="net-sub">
-                          first at {new Date(group.firstAt).toLocaleTimeString()}
-                        </span>
+                        <span className="net-sub">first at {formatWhen(group.firstAt)}</span>
                       )}
                     </td>
                     <td>

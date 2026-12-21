@@ -93,7 +93,6 @@ public class PrArtifactAdapterTests
     [Theory]
     [InlineData(HttpStatusCode.Forbidden)]
     [InlineData(HttpStatusCode.NotFound)]
-    [InlineData(HttpStatusCode.UnprocessableEntity)]
     public async Task GitHub_falls_back_to_a_comment_when_the_artifact_is_refused(HttpStatusCode refusal)
     {
         var handler = new Handler(c => c.Method == HttpMethod.Put ? (refusal, "{}", null) : HappyGitHub(c));
@@ -104,6 +103,20 @@ public class PrArtifactAdapterTests
         Assert.Contains($"HTTP {(int)refusal}", result.Message);
         Assert.Contains("Feature preview", result.Message);
         Assert.Contains(handler.Calls, c => c.Url.EndsWith("/issues/7/comments") && c.Body.Contains("user-attachments/assets/abc"));
+    }
+
+    [Fact]
+    public async Task GitHub_quotes_its_own_reason_for_a_422_instead_of_pointing_at_Feature_preview()
+    {
+        const string reason = """{"message":"Validation Failed","errors":["identifier is invalid"]}""";
+        var handler = new Handler(c => c.Method == HttpMethod.Put ? (HttpStatusCode.UnprocessableEntity, reason, null) : HappyGitHub(c));
+
+        var result = await OnGitHub(handler);
+
+        Assert.True(result.Ok);
+        Assert.Contains("HTTP 422", result.Message);
+        Assert.Contains("identifier is invalid", result.Message);
+        Assert.DoesNotContain("Feature preview", result.Message);
     }
 
     [Fact]

@@ -386,6 +386,7 @@ public class OpenCodeAdapter : CliAgentAdapterBase
     {
         var psi = BuildProcessStartInfo(binaryPath, worktreePath);
         psi.RedirectStandardInput = true;
+        psi.StandardInputEncoding = new UTF8Encoding(false);
         psi.ArgumentList.Add("run");
         psi.ArgumentList.Add(Standalone);
         psi.ArgumentList.Add("--model");

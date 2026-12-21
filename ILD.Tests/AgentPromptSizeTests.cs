@@ -1,3 +1,4 @@
+using System.Text;
 using ILD.Core.Services.Implementations;
 using ILD.Core.Services.Implementations.Adapters;
 using ILD.Core.Services.Interfaces;
@@ -46,7 +47,7 @@ public class AgentPromptSizeTests : IDisposable
         GC.SuppressFinalize(this);
     }
 
-    private AgentExecutionContext Context(string type, string prompt, IReadOnlyList<PromptVariableSize>? variables = null) => new(
+    private AgentExecutionContext Context(string type, string prompt, IReadOnlyList<PromptVariableSize>? variables = null, Guid? chat = null) => new(
         Provider: new AiProvider
         {
             Name = type + "-test",
@@ -59,7 +60,10 @@ public class AgentPromptSizeTests : IDisposable
         RunContext: new LoopRunContext(Guid.NewGuid(), Guid.NewGuid().ToString(), "t", "d", _worktree, "main", [], null),
         ExecutionCount: 0,
         Cancel: TestContext.Current.CancellationToken,
-        PromptVariables: variables);
+        PromptVariables: variables)
+    {
+        ChatSessionId = chat,
+    };
 
     [Fact]
     public async Task A_prompt_over_the_limit_fails_naming_its_size_the_limit_and_the_largest_variables_and_starts_no_process()
@@ -84,6 +88,19 @@ public class AgentPromptSizeTests : IDisposable
             Context("copilot", new string('x', AgentPromptLimit.MaxArgumentBytes)));
 
         Assert.Single(_host.Started);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_launch_says_whether_its_owner_is_a_chat(bool chat)
+    {
+        var session = chat ? Guid.NewGuid() : (Guid?)null;
+
+        await new ClaudeCodeAdapter(_scopes, environment: _environment).ExecuteAsync(Context("claude-code", "hello", chat: session));
+
+        var started = Assert.Single(_host.Started);
+        Assert.Equal(chat, started.OwnerIsChat);
     }
 
     [Fact]
@@ -120,6 +137,7 @@ public class AgentPromptSizeTests : IDisposable
         var started = Assert.Single(_host.Started);
         Assert.All(started.Start.ArgumentList, a => Assert.True(a.Length < 100_000));
         Assert.True(started.Start.RedirectStandardInput);
+        Assert.Equal(new UTF8Encoding(false), started.Start.StandardInputEncoding);
         Assert.Equal(prompt, _host.StartedProcesses[0].StdinText);
     }
 

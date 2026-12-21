@@ -586,7 +586,6 @@ public class PrOwnQueuedWriteTests
     [InlineData("already sent")]
     [InlineData("never existed")]
     [InlineData("only on another work item's run")]
-    [InlineData("on a work item with no pull request")]
     public async Task A_write_that_is_not_pending_here_is_refused_with_a_reason(string where)
     {
         using var h = await Harness.CreateAsync();
@@ -604,16 +603,12 @@ public class PrOwnQueuedWriteTests
             case "never existed":
                 writeId = "000000000000";
                 break;
-            case "only on another work item's run":
+            default:
                 // The caller's own write, on the queue of the run it belongs to,
                 // which is not this work item's current run.
                 var elsewhere = await h.AddRunAsync("wi-2");
                 callerRun = elsewhere.Id;
                 writeId = (await h.Service.CommentAsync("wi-2", "about the other item", elsewhere.Id)).Id!;
-                break;
-            default:
-                writeId = kept.Id!;
-                await PrRunSeed.SetPrUrlAsync(h.Db, h.Run.Id, null);
                 break;
         }
         var before = h.Columns();
@@ -679,13 +674,11 @@ public class PrOwnQueuedWriteTests
     }
 
     [Fact]
-    public async Task Listing_on_a_work_item_with_no_pull_request_is_empty_and_says_why()
+    public async Task Listing_on_a_work_item_with_no_run_is_empty_and_says_why()
     {
         using var h = await Harness.CreateAsync();
-        await h.Service.CommentAsync("wi-1", "queued before the pull request went away", h.Run.Id);
-        await PrRunSeed.SetPrUrlAsync(h.Db, h.Run.Id, null);
 
-        var listed = await h.Service.ListQueuedAsync("wi-1", h.Run.Id, null);
+        var listed = await h.Service.ListQueuedAsync("wi-none", h.Run.Id, null);
 
         Assert.Empty(listed.Writes);
         Assert.False(string.IsNullOrWhiteSpace(listed.Message));

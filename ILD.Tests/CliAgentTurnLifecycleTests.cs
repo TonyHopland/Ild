@@ -53,7 +53,7 @@ public class CliAgentTurnLifecycleTests
 
         Assert.True(result.Success);
         Assert.Equal("answer", result.Output);
-        Assert.Equal(["prepare", "launch", "input", "stdout", "parse", "dispose"], adapter.Turn!.Steps);
+        Assert.Equal(["prepare", "launch", "stdout", "input", "parse", "dispose"], adapter.Turn!.Steps);
     }
 
     [Fact]
@@ -104,7 +104,7 @@ public class CliAgentTurnLifecycleTests
         var result = await running;
 
         Assert.Equal("scripted timed out", result.Error);
-        Assert.Equal(["prepare", "launch", "input", "stdout", "timeout", "dispose"], adapter.Turn!.Steps);
+        Assert.Equal(["prepare", "launch", "stdout", "input", "timeout", "dispose"], adapter.Turn!.Steps);
     }
 
     [Fact]
