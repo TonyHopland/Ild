@@ -16,6 +16,12 @@ public static class HumanFeedbackReasons
     /// <summary>Run is parked before a pull request exists, asking a person whether to open it (Open PR = Ask).</summary>
     public const string OpenPrAwaitingApproval = "PR Awaiting Approval";
 
+    /// <summary>A Check node failed with the same checks at the same tree as at its last visit, so following on_failure again would only repeat the round.</summary>
+    public const string ChecksFailingUnchanged = "Checks Failing Unchanged";
+
+    /// <summary>A Check node could not get a result at the current tree for every check: the tree kept moving under them.</summary>
+    public const string ChecksWithoutResult = "Checks Without Result";
+
     /// <summary>A node failed and there is no on_failure edge to follow.</summary>
     public const string NodeFailed = "Node Failed";
 

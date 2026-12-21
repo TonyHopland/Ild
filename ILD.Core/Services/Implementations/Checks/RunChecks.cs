@@ -21,6 +21,12 @@ public sealed class RunChecks : IRunChecks
     /// <summary>How often a check is run again because the tree changed under it before it is reported as never holding still.</summary>
     internal const int MaxTreeTries = 3;
 
+    /// <summary>How often a running check is killed because the tree moved under it before it is reported as never holding still.</summary>
+    internal const int MaxTreeMoves = 20;
+
+    /// <summary>How often the tree of a running check is hashed again, so a check whose tree moved (a commit, an edit) is killed rather than run to the end for a result that cannot count.</summary>
+    internal static readonly TimeSpan DefaultTreeWatch = TimeSpan.FromSeconds(10);
+
     // Hashes the worktree as it is, uncommitted changes included, without touching its index or branch: a copy of
     // the index outside the worktree takes `git add -A`. With a base ref ($2) it hashes that commit's tree instead,
     // from a temporary index seeded by `git read-tree`. Without paths that is the tree; with paths, the entries
@@ -47,6 +53,7 @@ public sealed class RunChecks : IRunChecks
     private readonly int _headChars;
     private readonly int _tailChars;
     private readonly RunReadLimits _limits;
+    private readonly TimeSpan _treeWatch;
     private readonly object _gate = new();
     // Guarded by _gate.
     private readonly Dictionary<Key, Flight> _inFlight = new();
@@ -54,6 +61,8 @@ public sealed class RunChecks : IRunChecks
     private readonly Dictionary<Guid, CancellationTokenSource> _runTokens = new();
     private readonly Dictionary<(Guid Run, string Check), SemaphoreSlim> _gates = new();
     private readonly ConcurrentDictionary<Guid, CheckLog> _live = new();
+    // Guarded by _gate. The process of each check running now, at most one per run and check (see the gate in ExecuteAsync).
+    private readonly Dictionary<(Guid Run, string Check), Running> _running = new();
 
     /// <summary>What a request joins is the key with no <paramref name="RerunsOf"/>; the repeats a request queued are one chain, held under the id of its last row.</summary>
     private sealed record Key(Guid RunId, string Check, string TreeHash, string DefinitionHash, Guid? RerunsOf = null);
@@ -61,14 +70,22 @@ public sealed class RunChecks : IRunChecks
     private sealed record Setup(
         Guid RunId, string Worktree, string Check, CheckConfig Config, string DefinitionHash, Guid? RepositoryId, LoopRun Run);
 
-    private sealed record Flight(CheckExecution Row, Task<CheckExecution> Task);
+    /// <param name="Stop">Cancels the repeats of one request; null for the attempt a request joins.</param>
+    private sealed record Flight(CheckExecution Row, Task<CheckExecution> Task, CancellationTokenSource? Stop = null);
+
+    /// <summary>A check's process running at <paramref name="Tree"/>; cancelling <paramref name="Moved"/> kills it because the tree is no longer that one.</summary>
+    private sealed record Running(string Tree, CancellationTokenSource Moved);
+
+    /// <summary>The tree a repeat was queued at is not the worktree's any more, so the repeat would not be one.</summary>
+    private sealed class TreeMovedException() : OperationCanceledException("The worktree moved to another tree.");
 
     private sealed record Begun(CheckStart Start, Task<CheckExecution> Done);
 
     public RunChecks(IServiceScopeFactory scopes, ILogger<RunChecks> log) : this(scopes, log, CheckLog.DefaultHeadChars, CheckLog.DefaultTailChars) { }
 
-    internal RunChecks(IServiceScopeFactory scopes, ILogger<RunChecks> log, int headChars, int tailChars, RunReadLimits? limits = null)
+    internal RunChecks(IServiceScopeFactory scopes, ILogger<RunChecks> log, int headChars, int tailChars, RunReadLimits? limits = null, TimeSpan? treeWatch = null)
     {
+        _treeWatch = treeWatch ?? DefaultTreeWatch;
         _scopes = scopes;
         _log = log;
         _headChars = headChars;
@@ -107,7 +124,8 @@ public sealed class RunChecks : IRunChecks
         lock (_gate)
         {
             var chainKey = key with { RerunsOf = rows[^1].Id };
-            _inFlight[chainKey] = new Flight(rows[^1], chain = Task.Run(() => RerunAsync(setup, chainKey, done, rows, runToken), CancellationToken.None));
+            var stop = CancellationTokenSource.CreateLinkedTokenSource(runToken);
+            _inFlight[chainKey] = new Flight(rows[^1], chain = Task.Run(() => RerunAsync(setup, chainKey, done, rows, stop), CancellationToken.None), stop);
         }
         return new Begun(new CheckStart([primary, .. rows], treeHash, false, joined), chain);
     }
@@ -234,6 +252,46 @@ public sealed class RunChecks : IRunChecks
             _log.LogDebug(ex, "No tree hash for a label");
             return null;
         }
+    }
+
+    public async Task<int> CancelRepeatsAsync(Guid runId, string check)
+    {
+        List<Flight> chains;
+        lock (_gate)
+            chains = _inFlight
+                .Where(e => e.Key.RunId == runId && e.Key.RerunsOf is not null && string.Equals(e.Key.Check, check, StringComparison.OrdinalIgnoreCase))
+                .Select(e => e.Value)
+                .ToList();
+        foreach (var chain in chains)
+        {
+            // Disposed when the chain has just ended on its own: there is nothing left to cancel.
+            try { await chain.Stop!.CancelAsync(); }
+            catch (ObjectDisposedException) { }
+        }
+        foreach (var chain in chains)
+        {
+            try { await chain.Task; }
+            catch (Exception ex) { _log.LogDebug(ex, "The repeats of check {Check} of run {RunId} ended as they were cancelled", check, runId); }
+        }
+        return chains.Count;
+    }
+
+    public async Task<bool> CancelStaleAsync(Guid runId, string check, CancellationToken ct = default)
+    {
+        var setup = await PrepareAsync(runId, check, ct);
+        Running? running;
+        lock (_gate) _running.TryGetValue((runId, setup.Check), out running);
+        if (running is null || await HashTreeAsync(setup, null, ct) == running.Tree)
+            return false;
+        await MoveAsync(running);
+        return true;
+    }
+
+    private static async Task MoveAsync(Running running)
+    {
+        // Disposed when the process has just ended on its own.
+        try { await running.Moved.CancelAsync(); }
+        catch (ObjectDisposedException) { }
     }
 
     public Task NextFinishAsync(Guid runId)
@@ -418,22 +476,25 @@ public sealed class RunChecks : IRunChecks
         return paths is null ? result.StdOut.Trim() : Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(result.StdOut)));
     }
 
-    /// <summary>Runs the repeats of a request one after another once the attempt before them has ended; returns the last.</summary>
-    private async Task<CheckExecution> RerunAsync(Setup setup, Key chainKey, Task<CheckExecution> before, List<CheckExecution> rows, CancellationToken runToken)
+    /// <summary>
+    /// Runs the repeats of a request one after another once the attempt before them has ended; returns the last. They are
+    /// attempts at the tree the request was made at: once the worktree holds another, the rest are cancelled.
+    /// </summary>
+    private async Task<CheckExecution> RerunAsync(Setup setup, Key chainKey, Task<CheckExecution> before, List<CheckExecution> rows, CancellationTokenSource stop)
     {
         var next = 0;
         try
         {
-            try { await before; }
+            try { await before.WaitAsync(stop.Token); }
             catch (Exception ex) when (ex is not OperationCanceledException) { _log.LogInformation(ex, "The attempt before the repeats of check {Check} did not end in a result", setup.Check); }
             CheckExecution last = rows[^1];
             for (; next < rows.Count; next++)
-                last = await ExecuteAsync(setup, null, rows[next], true, runToken);
+                last = await ExecuteAsync(setup, null, rows[next], true, stop.Token, chainKey.TreeHash);
             return last;
         }
         catch (Exception ex)
         {
-            // What was queued and never ran is ended, with the reason when it was not the run being stopped.
+            // What was queued and never ran is ended, with the reason when it was not cancelled.
             foreach (var row in rows.Skip(next + 1))
                 await EndUnrunAsync(
                     row.Id, ex is OperationCanceledException ? null : $"Not run: an earlier attempt failed: {ex.Message}");
@@ -443,12 +504,17 @@ public sealed class RunChecks : IRunChecks
         }
         finally
         {
-            lock (_gate) _inFlight.Remove(chainKey);
+            lock (_gate)
+            {
+                _inFlight.Remove(chainKey);
+                stop.Dispose();
+            }
             SignalFinish(setup.RunId);
         }
     }
 
-    private async Task<CheckExecution> ExecuteAsync(Setup setup, Key? key, CheckExecution queued, bool rerun, CancellationToken runToken)
+    /// <param name="pinnedTree">For a repeat, the tree it was queued at: it runs only there, and is cancelled when the worktree holds another.</param>
+    private async Task<CheckExecution> ExecuteAsync(Setup setup, Key? key, CheckExecution queued, bool rerun, CancellationToken token, string? pinnedTree = null)
     {
         CheckExecution? row = queued;
         try
@@ -465,16 +531,19 @@ public sealed class RunChecks : IRunChecks
                 if (!_gates.TryGetValue((setup.RunId, setup.Check), out gate))
                     _gates[(setup.RunId, setup.Check)] = gate = new SemaphoreSlim(1, 1);
             }
-            await gate.WaitAsync(runToken);
+            await gate.WaitAsync(token);
             try
             {
                 var commands = sp.GetRunCommands();
                 string? next = null;
+                var moves = 0;
                 for (var tries = 1; tries <= MaxTreeTries; tries++)
                 {
                     // What was waited for may have changed the tree, so it is hashed again.
-                    treeHash = next ?? await HashTreeAsync(commands, setup, runToken);
-                    if (!rerun && await store.FindFinishedAsync(setup.RunId, setup.Check, treeHash, setup.DefinitionHash, runToken) is { } earlier)
+                    treeHash = next ?? await HashTreeAsync(commands, setup, token);
+                    if (pinnedTree is not null && treeHash != pinnedTree)
+                        throw new TreeMovedException();
+                    if (!rerun && await store.FindFinishedAsync(setup.RunId, setup.Check, treeHash, setup.DefinitionHash, token) is { } earlier)
                     {
                         // The id handed out stays, pointing at the execution that holds the result.
                         await EndUnrunAsync(row!.Id, supersededById: earlier.Id);
@@ -482,13 +551,25 @@ public sealed class RunChecks : IRunChecks
                         return earlier;
                     }
 
-                    row = await store.StartAsync(row!.Id, treeHash, runToken);
-                    var cleared = await ClearReportAsync(sp, setup, runToken);
-                    var exitCode = await RunProcessAsync(sp, setup, row, runToken);
-                    var after = await HashTreeAsync(commands, setup, runToken);
+                    row = await store.StartAsync(row!.Id, treeHash, token);
+                    var cleared = await ClearReportAsync(sp, setup, token);
+                    var (exitCode, movedTo) = await RunWatchedAsync(sp, setup, row, treeHash, token);
+                    if (movedTo is not null)
+                    {
+                        // Killed because the tree moved: a repeat is cancelled, an attempt someone waits on runs again at the new tree.
+                        if (pinnedTree is not null)
+                            throw new TreeMovedException();
+                        if (++moves > MaxTreeMoves)
+                            break;
+                        _log.LogInformation("The tree of run {RunId} moved while check {Check} ran; killed it to run it again", setup.RunId, setup.Check);
+                        next = movedTo;
+                        tries--;
+                        continue;
+                    }
+                    var after = await HashTreeAsync(commands, setup, token);
                     if (after == treeHash)
                     {
-                        var (results, reportError) = await ReadReportAsync(sp, setup, cleared, runToken);
+                        var (results, reportError) = await ReadReportAsync(sp, setup, cleared, token);
                         var finished = await store.FinishAsync(
                             row.Id, exitCode == 0 ? CheckExecutionState.Passed : CheckExecutionState.Failed, exitCode, CancellationToken.None,
                             results, reportError);
@@ -499,6 +580,8 @@ public sealed class RunChecks : IRunChecks
                     // The result belongs to no tree: the check ran over files that changed under it. The execution
                     // keeps its id and is run again at the tree it now sees.
                     _log.LogInformation("The tree of run {RunId} changed while check {Check} ran; running it again", setup.RunId, setup.Check);
+                    if (pinnedTree is not null)
+                        throw new TreeMovedException();
                     next = after;
                 }
                 throw new CheckUnavailableException(
@@ -528,6 +611,63 @@ public sealed class RunChecks : IRunChecks
                 lock (_gate) _inFlight.Remove(key);
             SignalFinish(setup.RunId);
         }
+    }
+
+    /// <summary>
+    /// Runs the check's process at <paramref name="treeHash"/> while hashing the tree again every <see cref="_treeWatch"/>, and kills
+    /// it when the tree has moved (or <see cref="CancelStaleAsync"/> found so). Returns the exit code, or the tree it moved to.
+    /// </summary>
+    private async Task<(int ExitCode, string? MovedTo)> RunWatchedAsync(IServiceProvider sp, Setup setup, CheckExecution row, string treeHash, CancellationToken token)
+    {
+        using var moved = CancellationTokenSource.CreateLinkedTokenSource(token);
+        var running = new Running(treeHash, moved);
+        lock (_gate) _running[(setup.RunId, setup.Check)] = running;
+        using var stopWatch = new CancellationTokenSource();
+        var watch = WatchTreeAsync(setup, running, stopWatch.Token);
+        try
+        {
+            return (await RunProcessAsync(sp, setup, row, moved.Token), null);
+        }
+        catch (OperationCanceledException) when (!token.IsCancellationRequested && moved.IsCancellationRequested)
+        {
+            return (-1, await HashTreeAsync(setup, null, token));
+        }
+        finally
+        {
+            lock (_gate)
+            {
+                if (_running.GetValueOrDefault((setup.RunId, setup.Check)) == running)
+                    _running.Remove((setup.RunId, setup.Check));
+            }
+            await stopWatch.CancelAsync();
+            await watch;
+        }
+    }
+
+    private async Task WatchTreeAsync(Setup setup, Running running, CancellationToken ct)
+    {
+        if (_treeWatch == Timeout.InfiniteTimeSpan)
+            return;
+        try
+        {
+            while (true)
+            {
+                await Task.Delay(_treeWatch, ct);
+                try
+                {
+                    if (await HashTreeAsync(setup, null, ct) != running.Tree)
+                    {
+                        await MoveAsync(running);
+                        return;
+                    }
+                }
+                catch (CheckUnavailableException ex)
+                {
+                    _log.LogDebug(ex, "Could not hash the tree of run {RunId} while check {Check} ran", setup.RunId, setup.Check);
+                }
+            }
+        }
+        catch (OperationCanceledException) { }
     }
 
     /// <summary>The files in the run that match the check's report path: direct children of its directory, since only the last segment may hold wildcards.</summary>

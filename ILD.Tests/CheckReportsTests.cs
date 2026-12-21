@@ -112,7 +112,7 @@ public class CheckReportsTests : IDisposable
         fake.Checks.Setup(c => c.StartAsync(RunId, "lint", 2, It.IsAny<CancellationToken>())).ReturnsAsync(new CheckStart([lint], "t", false, true));
         var reports = Reports(fake);
 
-        var all = await reports.RunAsync(RunId, null, true, 5, 2, Ct);
+        var all = await reports.RunAsync(RunId, ["unit", "lint"], true, 5, 2, Ct);
         var bad = await Assert.ThrowsAsync<CheckRequestException>(() => reports.RunAsync(RunId, ["unit", "nope"], true, 5, 0, Ct));
 
         Assert.Equal(["unit", "lint"], all.Checks.Select(c => c.Check));
@@ -124,7 +124,26 @@ public class CheckReportsTests : IDisposable
         await Assert.ThrowsAsync<CheckRequestException>(() => reports.RunAsync(RunId, ["unit", "nope"], true, 5, 0, Ct));
         fake.Checks.Verify(c => c.StartAsync(RunId, It.IsAny<string>(), It.IsAny<int>(), It.IsAny<CancellationToken>()), Times.Never);
         await Assert.ThrowsAsync<CheckRequestException>(() => reports.RunAsync(RunId, null, true, 301, 0, Ct));
-        await Assert.ThrowsAsync<CheckRequestException>(() => reports.RunAsync(RunId, null, true, 5, 21, Ct));
+        await Assert.ThrowsAsync<CheckRequestException>(() => reports.RunAsync(RunId, ["unit"], true, 5, 21, Ct));
+    }
+
+    [Fact]
+    public async Task Repeat_without_check_names_is_refused_and_with_names_repeats_only_those()
+    {
+        var fake = new Fake("unit", "lint", "slow");
+        var unit = fake.Add("unit", CheckExecutionState.Passed);
+        fake.Checks.Setup(c => c.StartAsync(RunId, "unit", 3, It.IsAny<CancellationToken>())).ReturnsAsync(new CheckStart([unit], "t", false, false));
+        var reports = Reports(fake);
+
+        var refused = await Assert.ThrowsAsync<CheckRequestException>(() => reports.RunAsync(RunId, null, true, 5, 3, Ct));
+        await Assert.ThrowsAsync<CheckRequestException>(() => reports.RunAsync(RunId, [], true, 5, 3, Ct));
+        fake.Checks.Verify(c => c.StartAsync(RunId, It.IsAny<string>(), It.IsAny<int>(), It.IsAny<CancellationToken>()), Times.Never);
+        Assert.Contains("checks: [\"frontend\"]", refused.Message);
+
+        var named = await reports.RunAsync(RunId, ["unit"], true, 5, 3, Ct);
+
+        Assert.Equal(["unit"], named.Checks.Select(c => c.Check));
+        fake.Checks.Verify(c => c.StartAsync(RunId, It.IsAny<string>(), It.IsAny<int>(), It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]
@@ -527,7 +546,7 @@ public class CheckReportsTests : IDisposable
         fake.Checks.Setup(c => c.StartAsync(RunId, "lint", 1, It.IsAny<CancellationToken>())).ReturnsAsync(new CheckStart([lint, again], "tree1", false, false));
         var events = new Mock<IEventLogService>();
 
-        await Reports(fake, events.Object).RunAsync(RunId, null, true, 5, 1, Ct);
+        await Reports(fake, events.Object).RunAsync(RunId, ["unit", "lint"], true, 5, 1, Ct);
 
         var call = Assert.Single(events.Invocations);
         Assert.Equal((RunId, EventType.ChecksRequested), ((Guid)call.Arguments[0]!, (EventType)call.Arguments[1]!));

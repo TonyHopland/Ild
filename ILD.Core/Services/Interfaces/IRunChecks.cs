@@ -15,7 +15,8 @@ public interface IRunChecks
     /// The execution of <paramref name="check"/> at the worktree as it is now: the result already stored for that
     /// tree and check definition, the execution already running for it (joined), or a new one run in the run's
     /// container. <paramref name="rerun"/> runs again even when a result is stored, which adds an attempt. A tree that
-    /// changes while the check runs makes the result belong to no tree, so the same execution (and id) is run again at the new tree. One that cannot be run ends Cancelled with the reason in its error.
+    /// changes while the check runs makes the result belong to no tree, so the process is killed (the tree is hashed
+    /// again every few seconds while it runs) and the same execution (and id) is run again at the new tree. One that cannot be run ends Cancelled with the reason in its error.
     /// Cancelling <paramref name="ct"/> stops the wait, not the execution; the run owns that.
     /// </summary>
     /// <exception cref="CheckUnavailableException">The check is not defined or is invalid, its cwd is not a directory in the worktree, the worktree could not be hashed, or the tree kept changing.</exception>
@@ -26,11 +27,27 @@ public interface IRunChecks
     /// Starts <paramref name="check"/> at the worktree as it is now and returns at once, without waiting for it: the
     /// stored result for that tree and definition (a hit; nothing runs), the execution already running for it
     /// (joined), or a new one, queued so that it has its id when this returns. <paramref name="repeat"/> more attempts
-    /// at the same tree are queued behind it and run one after another. Wait for them with <see cref="NextFinishAsync"/>
+    /// at the same tree are queued behind it and run one after another; once the worktree holds another tree, the
+    /// repeat running is killed and the rest are cancelled, since they would no longer be attempts at that tree. Wait for them with <see cref="NextFinishAsync"/>
     /// and <see cref="ListAsync"/>.
     /// </summary>
     /// <exception cref="CheckUnavailableException">The check is not defined or is invalid, or the worktree could not be hashed.</exception>
     Task<CheckStart> StartAsync(Guid runId, string check, int repeat = 0, CancellationToken ct = default);
+
+    /// <summary>
+    /// Cancels the repeats that requests queued for <paramref name="check"/> (see <see cref="StartAsync"/>), the one running
+    /// included, and waits for them to end. The attempt each request joined or started is left alone, and attempts that
+    /// already finished keep their results. Returns how many requests had repeats left.
+    /// </summary>
+    Task<int> CancelRepeatsAsync(Guid runId, string check);
+
+    /// <summary>
+    /// Kills <paramref name="check"/> when it is running at a tree the worktree no longer holds, as a running check's tree
+    /// is watched to do within seconds anyway. A repeat killed so is cancelled with the repeats behind it; an attempt
+    /// that a request started or joined runs again, with the same id, at the tree the worktree holds now. True when one was killed.
+    /// </summary>
+    /// <exception cref="CheckUnavailableException">The check is not defined or is invalid, or the worktree could not be hashed.</exception>
+    Task<bool> CancelStaleAsync(Guid runId, string check, CancellationToken ct = default);
 
     /// <summary>A task that completes the next time one of the run's executions ends (in any state). Take it before reading the executions' state, so an ending in between is not missed.</summary>
     Task NextFinishAsync(Guid runId);
