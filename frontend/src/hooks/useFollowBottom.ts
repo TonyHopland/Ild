@@ -7,7 +7,8 @@ const BOTTOM_MARGIN = 40;
 /**
  * Keeps a scrolling view on its newest content, but only while the reader is at the bottom.
  * Scrolling up stops it following, so streaming content no longer drags the reader back down;
- * only a scroll that moves `scrollTop` up counts, never content growing under the view;
+ * only a scroll that lowers `scrollTop` (the reader moving up) counts, never content growing
+ * under the view;
  * `showJump` then says there is something below, and `jumpToBottom` (or scrolling back down)
  * turns following on again.
  *
@@ -61,16 +62,18 @@ export function useFollowBottom(
     const content = contentRef.current;
     if (!active || !scroller) return;
     const onScroll = () => {
-      const atBottom =
-        scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < BOTTOM_MARGIN;
+      const gap = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight;
       // Content growing never lowers `scrollTop`, so only a lower value means the reader scrolled
-      // up. The bottom check comes first: a shrinking view clamps `scrollTop` down to the bottom.
-      if (atBottom) {
+      // up, even by a few pixels. Landing exactly on the bottom comes first: a shrinking view
+      // clamps `scrollTop` down to the bottom, which is not the reader moving up.
+      if (gap < 1) {
         followingRef.current = true;
-        setShowJump(false);
       } else if (scroller.scrollTop < lastScrollTop.current) {
         followingRef.current = false;
+      } else if (gap < BOTTOM_MARGIN) {
+        followingRef.current = true;
       }
+      if (followingRef.current) setShowJump(false);
       lastScrollTop.current = scroller.scrollTop;
       savedScrollTop.current = scroller.scrollTop;
     };

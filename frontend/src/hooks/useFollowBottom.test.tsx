@@ -139,7 +139,7 @@ describe("useFollowBottom", () => {
 
   test("scrolling up even a little stops following until the reader is back at the bottom", () => {
     setup();
-    readerScrollsUp(50);
+    readerScrollsUp(5);
     scrollTo.mockClear();
     contentGrows();
     expect(scrollTo).not.toHaveBeenCalled();
@@ -148,6 +148,17 @@ describe("useFollowBottom", () => {
     expect(screen.queryByText("↓ New messages")).toBeNull();
     contentGrows();
     expect(scrollTo).toHaveBeenLastCalledWith({ top: 1400 });
+  });
+
+  test("content shrinking so the browser clamps scrollTop to the bottom keeps following", () => {
+    setup();
+    scrollToTop(scrollHeight - clientHeight);
+    scrollHeight = 800;
+    scrollToTop(scrollHeight - clientHeight);
+    scrollTo.mockClear();
+    contentGrows();
+    expect(scrollTo).toHaveBeenLastCalledWith({ top: 1000 });
+    expect(screen.queryByText("↓ New messages")).toBeNull();
   });
 
   test("the view itself resizing keeps the bottom only while following", () => {
