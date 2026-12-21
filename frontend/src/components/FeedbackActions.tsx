@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
+import { isShortcutEvent } from "../utils/keyboard";
 import Icon from "./Icon";
 import {
   PR_MERGE,
@@ -222,16 +223,14 @@ export default function FeedbackActions({
   const pressRef = useRef<(index: number) => void>(() => {});
   pressRef.current = (index) => {
     const name = order[index];
-    if (name === undefined || busy || pending) return;
+    if (name === undefined || busy || pending || confirmingMerge) return;
     if (name === PR_MERGE) setConfirmingMerge(true);
     else answerFor(name)();
   };
   useEffect(() => {
     if (!shortcuts) return;
     const onKey = (e: globalThis.KeyboardEvent) => {
-      if (e.ctrlKey || e.metaKey || e.altKey || e.repeat || !/^[1-9]$/.test(e.key)) return;
-      const target = e.target instanceof Element ? e.target : null;
-      if (target?.closest("input, textarea, select, [contenteditable]")) return;
+      if (!isShortcutEvent(e) || !/^[1-9]$/.test(e.key)) return;
       e.preventDefault();
       pressRef.current(Number(e.key) - 1);
     };

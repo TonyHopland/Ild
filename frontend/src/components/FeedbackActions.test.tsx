@@ -633,4 +633,23 @@ describe("FeedbackActions destinations and keys", () => {
     fireEvent.keyDown(window, { key: "1" });
     expect(onApprove).not.toHaveBeenCalled();
   });
+
+  test("a digit does nothing while the merge confirmation is open", () => {
+    const onReject = vi.fn();
+    render(
+      <FeedbackActions
+        actions="OnSuccess,OnFailure"
+        onApprove={vi.fn()}
+        onReject={onReject}
+        onEdge={vi.fn()}
+        onMerge={vi.fn()}
+        shortcuts
+      />,
+    );
+
+    fireEvent.keyDown(window, { key: "2" });
+    expect(screen.getByRole("dialog", { name: "Confirm merge" })).toBeTruthy();
+    fireEvent.keyDown(window, { key: "3" });
+    expect(onReject).not.toHaveBeenCalled();
+  });
 });

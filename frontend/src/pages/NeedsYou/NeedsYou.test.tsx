@@ -1,12 +1,17 @@
 import { afterEach, describe, expect, test, vi } from "vite-plus/test";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { MemoryRouter } from "react-router";
+import { MemoryRouter, useLocation } from "react-router";
 import NeedsYou from "./index";
 import * as signalRHook from "../../hooks/useSignalR";
 import { NeedsYouProviders } from "../../test-support.needsYou";
 import { fakeHub, reply, routeEveryHub, stubFetch } from "../../test-support";
 import { makeRequest } from "../../test-support.requests";
 import { WorkItemStatus, type WorkItem } from "../../types";
+
+function LocationProbe() {
+  const { search } = useLocation();
+  return <output data-testid="search">{decodeURIComponent(search)}</output>;
+}
 
 afterEach(() => {
   cleanup();
@@ -67,6 +72,7 @@ function renderPage() {
   render(
     <MemoryRouter>
       <NeedsYou />
+      <LocationProbe />
     </MemoryRouter>,
     { wrapper: NeedsYouProviders },
   );
@@ -98,6 +104,7 @@ describe("the Needs you page", () => {
 
     fireEvent.keyDown(window, { key: "j" });
     expect(selected()).toBe("parked:wi-3");
+    expect(screen.getByTestId("search").textContent).toBe("?item=parked:wi-3");
     fireEvent.keyDown(window, { key: "J" });
     expect(selected()).toBe("request:edit");
     expect(screen.getByTestId("request-card").getAttribute("data-request-kind")).toBe(
@@ -283,8 +290,54 @@ describe("a merge request on the Needs you page", () => {
   });
 });
 
+describe("the prompt of a parked run", () => {
+  test("is read once for its row and its detail, and again only for another version of the item", async () => {
+    routeEveryHub(signalRHook, fakeHub());
+    const reads: string[] = [];
+    stubFetch((call) => {
+      if (call.path.startsWith("/api/v1/loopruns/run-9/events")) {
+        reads.push(call.path);
+        return reply(200, {
+          entries: [{ id: 1, eventType: "NodeStarted", payload: "Is the scope right?" }],
+          nextCursor: 1,
+          hasMore: false,
+        });
+      }
+      return call.path === "/api/v1/requests"
+        ? reply(200, [])
+        : call.path === "/api/v1/workitems/page"
+          ? reply(200, {
+              items: [
+                {
+                  ...parkedItem("wi-9", "repo-1"),
+                  humanFeedbackReason: "Human Input Needed",
+                  currentLoopRunId: "run-9",
+                },
+              ],
+              total: 1,
+            })
+          : call.path === "/api/v1/repositories"
+            ? reply(200, [])
+            : reply(404, { error: "not stubbed" });
+    });
+    render(
+      <MemoryRouter>
+        <NeedsYou />
+      </MemoryRouter>,
+      { wrapper: NeedsYouProviders },
+    );
+
+    const row = await screen.findByTestId("inbox-row");
+    await waitFor(() => expect(within(row).getByText("Is the scope right?")).toBeTruthy());
+    await waitFor(() =>
+      expect(screen.getAllByText("Is the scope right?").length).toBeGreaterThan(1),
+    );
+    expect(reads).toHaveLength(1);
+  });
+});
+
 describe("answering in the inbox", () => {
-  test("moves on to the next item", async () => {
+  test("moves on to the entry now in the answered one's place", async () => {
     const hub = fakeHub();
     routeEveryHub(signalRHook, hub);
     const merge = (id: string, createdAt: string) =>
@@ -296,11 +349,15 @@ describe("answering in the inbox", () => {
         createdAt,
         payload: { prUrl: "https://forge.test/o/r/pull/3", headSha: "abcdef0123456789" },
       });
-    let pending = [merge("a", "2026-10-01T12:00:00Z"), merge("b", "2026-10-01T11:00:00Z")];
+    let pending = [
+      merge("a", "2026-10-01T12:00:00Z"),
+      merge("b", "2026-10-01T11:00:00Z"),
+      merge("c", "2026-10-01T10:00:00Z"),
+    ];
     stubFetch((call) => {
-      if (call.path === "/api/v1/requests/a/approve") {
-        pending = pending.slice(1);
-        return reply(200, { ...merge("a", "2026-10-01T12:00:00Z"), state: "approved" });
+      if (call.path === "/api/v1/requests/b/approve") {
+        pending = pending.filter((r) => r.id !== "b");
+        return reply(200, { ...merge("b", "2026-10-01T11:00:00Z"), state: "approved" });
       }
       return call.path === "/api/v1/requests"
         ? reply(200, pending)
@@ -309,19 +366,21 @@ describe("answering in the inbox", () => {
           : reply(200, []);
     });
     render(
-      <MemoryRouter>
+      <MemoryRouter initialEntries={["/needs-you?item=request:b"]}>
         <NeedsYou />
+        <LocationProbe />
       </MemoryRouter>,
       { wrapper: NeedsYouProviders },
     );
 
     fireEvent.click(await screen.findByRole("button", { name: "Approve" }));
-    await waitFor(() => expect(pending).toHaveLength(1));
+    await waitFor(() => expect(pending).toHaveLength(2));
     await hub.emit("RequestDecided", {});
 
-    await waitFor(() => expect(screen.getAllByTestId("inbox-row")).toHaveLength(1));
-    expect(screen.getByTestId("inbox-row").getAttribute("aria-current")).toBe("true");
-    expect(screen.getByTestId("inbox-row").getAttribute("data-entry-id")).toBe("request:b");
+    await waitFor(() => expect(screen.getAllByTestId("inbox-row")).toHaveLength(2));
+    const current = document.querySelector('[data-testid="inbox-row"][aria-current="true"]');
+    expect(current?.getAttribute("data-entry-id")).toBe("request:c");
+    await waitFor(() => expect(screen.getByTestId("search").textContent).toBe("?item=request:c"));
   });
 });
 

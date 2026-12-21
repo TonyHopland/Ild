@@ -1,8 +1,13 @@
 import { useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router";
+import {
+  RenderedPromptCacheContext,
+  type RenderedPromptCache,
+} from "../../hooks/useRenderedPrompt";
 import { useNeedsYou, type NeedsYouEntry } from "../../hooks/useNeedsYou";
 import { repositoryService } from "../../services/auth";
 import type { Repository } from "../../types";
+import { isShortcutEvent } from "../../utils/keyboard";
 import { requestKindLabel } from "../../utils/requests";
 import { repositoryName } from "../../utils/repositoryName";
 import InboxDetail, { type RequestSettled } from "./InboxDetail";
@@ -28,6 +33,8 @@ export default function NeedsYou() {
   // A refusal that took the request off the list (it was decided or went stale first) stays here until dismissed.
   // One that left the request pending is shown on its card and is not kept.
   const [refusals, setRefusals] = useState<Record<string, string>>({});
+  // One read of each parked run's prompt serves its row and its detail, and goes once the run is no longer waiting.
+  const [prompts] = useState<RenderedPromptCache>(() => new Map());
   const [params, setParams] = useSearchParams();
   const requested = params.get("item");
   const listed = new Set(
@@ -77,18 +84,23 @@ export default function NeedsYou() {
     if (gone) setParams(selected ? { item: selected.id } : {}, { replace: true });
   }, [gone, selected?.id, setParams]);
 
+  const waitingRuns = Array.isArray(entries)
+    ? entries.flatMap((e) => (e.type === "parked" ? [e.item.currentLoopRunId] : [])).join("\n")
+    : null;
+  useEffect(() => {
+    if (waitingRuns === null) return;
+    const waiting = waitingRuns.split("\n");
+    for (const key of prompts.keys())
+      if (!waiting.includes(key.slice(0, key.indexOf("|")))) prompts.delete(key);
+  }, [prompts, waitingRuns]);
+
   const select = (id: string | null) => setParams(id ? { item: id } : {}, { replace: true });
 
   const orderedIds = ordered.map((e) => e.id).join("\n");
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const key = e.key.toLowerCase();
-      if ((key !== "j" && key !== "k") || e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
-      if (
-        e.target instanceof Element &&
-        e.target.closest("input, textarea, select, [contenteditable]")
-      )
-        return;
+      if ((key !== "j" && key !== "k") || !isShortcutEvent(e)) return;
       const ids = orderedIds.split("\n");
       const at = selected ? ids.indexOf(selected.id) : -1;
       const next = ids[Math.min(ids.length - 1, Math.max(0, at + (key === "j" ? 1 : -1)))];
@@ -171,21 +183,23 @@ export default function NeedsYou() {
       ) : !selected ? (
         <p className="needs-you-empty">Nothing is waiting for you.</p>
       ) : (
-        <div className="needs-you-inbox" data-detail={requested === null ? "closed" : "open"}>
-          <InboxList
-            sections={sections}
-            selectedId={selected.id}
-            repositoryNameOf={repositoryNameOf}
-            onSelect={select}
-          />
-          <InboxDetail
-            entry={selected}
-            repository={repositoryNameOf(selected)}
-            repositories={repositoryLookup}
-            onRequestSettled={onRequestSettled}
-            onBack={() => select(null)}
-          />
-        </div>
+        <RenderedPromptCacheContext value={prompts}>
+          <div className="needs-you-inbox" data-detail={requested === null ? "closed" : "open"}>
+            <InboxList
+              sections={sections}
+              selectedId={selected.id}
+              repositoryNameOf={repositoryNameOf}
+              onSelect={select}
+            />
+            <InboxDetail
+              entry={selected}
+              repository={repositoryNameOf(selected)}
+              repositories={repositoryLookup}
+              onRequestSettled={onRequestSettled}
+              onBack={() => select(null)}
+            />
+          </div>
+        </RenderedPromptCacheContext>
       )}
     </div>
   );

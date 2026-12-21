@@ -300,6 +300,20 @@ describe("WorkItemModalV2", () => {
     expectOnTab(tab);
   });
 
+  test.each(["files", "preview"])("a link asking for %s opens on that tab", async (tab) => {
+    mockServices();
+    await renderDialog(makeWorkItem({ worktreePath: "/work/tree" }), { requestedTab: tab });
+
+    expectOnTab(new RegExp(tab, "i"));
+  });
+
+  test("a link asking for a tab that is not Files or Preview opens as usual", async () => {
+    mockServices();
+    await renderDialog(makeWorkItem(), { requestedTab: "container" });
+
+    expectOnTab("Overview");
+  });
+
   test("switching to a different item re-applies its opening tab whatever was selected", async () => {
     mockServices();
     const { rerender } = await renderDialog(
