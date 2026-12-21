@@ -8,6 +8,15 @@ public static class AppSettingKeys
     public const string SchedulerMaxConcurrent = "scheduler.maxConcurrent";
     public const string SchedulerIsPaused = "scheduler.isPaused";
 
+    /// <summary>
+    /// Whether the first-run "Set up ILD" checklist is over: <c>completed</c> once a repository, an AI provider and a loop
+    /// template have all existed, <c>dismissed</c> when a person hid it. Empty until then. An instance flag, never cleared,
+    /// so deleting the last repository later does not bring the checklist back.
+    /// </summary>
+    public const string SetupState = "Setup.State";
+    public const string SetupCompleted = "completed";
+    public const string SetupDismissed = "dismissed";
+
     public const int DefaultMaxConcurrent = 5;
     public const bool DefaultIsPaused = false;
 

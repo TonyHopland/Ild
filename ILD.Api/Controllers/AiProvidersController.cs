@@ -265,7 +265,8 @@ public class AiProvidersController : ControllerBase
             BaseUrl = request.BaseUrl,
             Model = request.Model,
             ApiKey = string.IsNullOrEmpty(request.ApiKey) ? null : request.ApiKey,
-            IsDefault = request.IsDefault,
+            // The first provider is the default: a run with no provider to pick would have nothing to start on.
+            IsDefault = request.IsDefault || !await _db.AiProviders.AnyAsync(),
             Parallelism = request.Parallelism,
             Config = config,
             CreatedAt = DateTime.UtcNow,
