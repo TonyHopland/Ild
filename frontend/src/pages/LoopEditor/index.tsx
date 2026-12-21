@@ -1715,6 +1715,7 @@ export default function LoopEditor() {
                             nodes={nodes}
                             onClose={() => setSearchOpen(false)}
                             onShowNode={showNode}
+                            canReveal={canEdit}
                             isHidden={(nodeId) =>
                               nodes.find((node) => node.id === nodeId)?.hidden === true
                             }

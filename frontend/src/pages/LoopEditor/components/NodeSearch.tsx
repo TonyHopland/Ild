@@ -9,10 +9,12 @@ interface NodeSearchProps {
   onShowNode: (nodeId: string, reveal: boolean) => void;
   /** The node is hidden inside a collapsed group. */
   isHidden: (nodeId: string) => boolean;
+  /** Groups may be opened; false in a read-only version, where stepping only pans. */
+  canReveal: boolean;
 }
 
 /** The find box of the canvas: matches node labels and prompt text, Enter steps through the hits. */
-export function NodeSearch({ nodes, onClose, onShowNode, isHidden }: NodeSearchProps) {
+export function NodeSearch({ nodes, onClose, onShowNode, isHidden, canReveal }: NodeSearchProps) {
   const [query, setQuery] = useState("");
   const [current, setCurrent] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -35,7 +37,7 @@ export function NodeSearch({ nodes, onClose, onShowNode, isHidden }: NodeSearchP
   // a group is opened first, before moving on.
   const step = (by: number, opening = false) => {
     if (hits.length === 0) return;
-    if (opening && isHidden(hits[current])) {
+    if (opening && canReveal && isHidden(hits[current])) {
       onShowNode(hits[current], true);
       return;
     }

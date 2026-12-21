@@ -4,6 +4,7 @@ import { MemoryRouter, Routes, Route } from "react-router";
 import { AuthContext } from "../../hooks/useAuth";
 import { NodeType, EdgeType, RecoveryPolicy } from "../../types";
 import LoopEditor from "./index";
+import { chooseFromLoopMenu } from "../../test-support";
 import { WorkItemHubProvider } from "../../hooks/useWorkItemHub";
 
 // The minimap measures the canvas, which jsdom cannot.
@@ -82,14 +83,26 @@ function loop(collapsed: boolean) {
 async function openLoop(collapsed: boolean, path = "/loop-editor/tpl-1") {
   vi.stubGlobal(
     "fetch",
-    vi.fn(async (url: string) => ({
-      ok: true,
-      status: 200,
-      text: () =>
-        Promise.resolve(
-          JSON.stringify(String(url).includes("/looptemplates") ? [loop(collapsed)] : null),
-        ),
-    })),
+    vi.fn(async (url: string) => {
+      const u = String(url);
+      const body = u.includes("versions/1")
+        ? { ...loop(collapsed), version: 1 }
+        : u.includes("/versions")
+          ? [
+              {
+                id: "v1-id",
+                loopTemplateId: "tpl-1",
+                versionNumber: 1,
+                createdAt: "2025-01-01T00:00:00Z",
+                nodeCount: 4,
+                edgeCount: 3,
+              },
+            ]
+          : u.includes("/looptemplates")
+            ? [loop(collapsed)]
+            : null;
+      return { ok: true, status: 200, text: () => Promise.resolve(JSON.stringify(body)) };
+    }),
   );
   render(
     <MemoryRouter initialEntries={[path]}>
@@ -223,6 +236,25 @@ describe("finding a node", { timeout: 15000 }, () => {
     fireEvent.keyDown(box, { key: "Enter" });
     await waitFor(() => expect(nodeShown("Summary Brief")).toBe(true));
     expect(screen.getByTestId("loop-group-g1").className).toContain("loop-group-expanded");
+  });
+
+  test("in a read-only version Enter keeps stepping and never opens a group", async () => {
+    await openLoop(true, "/loop-editor");
+    chooseFromLoopMenu("Dev Loop", "Versions");
+    fireEvent.click(await screen.findByText("v1"));
+    await screen.findByText(/read-only/i);
+    await waitFor(() => expect(screen.getByTestId("loop-group-g1")).toBeTruthy());
+
+    fireEvent.keyDown(canvas(), { key: "f", ctrlKey: true });
+    const box = await screen.findByRole("searchbox", { name: "Find a node" });
+    fireEvent.change(box, { target: { value: "summar" } });
+    expect(await screen.findByText("1 of 2")).toBeTruthy();
+
+    fireEvent.keyDown(box, { key: "Enter" });
+    expect(screen.getByText("2 of 2")).toBeTruthy();
+    fireEvent.keyDown(box, { key: "Enter" });
+    expect(screen.getByText("1 of 2")).toBeTruthy();
+    expect(screen.getByTestId("loop-group-g1").className).toContain("loop-group-collapsed");
   });
 
   test("Ctrl+F inside a text field is left to the field", async () => {
