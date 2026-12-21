@@ -75,7 +75,7 @@ import {
   NetworkProtectedDestination,
   NetworkListKind,
   NetworkLogDestination,
-  NetworkLogEntry,
+  NetworkLogPage,
   NetworkPolicyEntry,
   NetworkStatus,
   LogEntry,
@@ -1365,8 +1365,25 @@ export const networkService = {
   setProtected: async (id: string, enabled: boolean): Promise<NetworkProtectedDestination> => {
     return api.put<NetworkProtectedDestination>(`/network/protected/${id}`, { enabled });
   },
-  getLog: async (take = 200): Promise<NetworkLogEntry[]> => {
-    return api.get<NetworkLogEntry[]>(`/network/log?take=${take}`);
+  /** A page of the log, newest first; `before` (the oldest row shown) pages back, the ids narrow it to one run, chat or work item. */
+  getLog: async (
+    options: {
+      take?: number;
+      before?: { timestamp: string; id: string };
+      runId?: string;
+      chatId?: string;
+      workItemId?: string;
+    } = {},
+  ): Promise<NetworkLogPage> => {
+    const query = new URLSearchParams({ take: String(options.take ?? 200) });
+    if (options.before) {
+      query.set("before", options.before.timestamp);
+      query.set("beforeId", options.before.id);
+    }
+    if (options.runId) query.set("runId", options.runId);
+    if (options.chatId) query.set("chatId", options.chatId);
+    if (options.workItemId) query.set("workItemId", options.workItemId);
+    return api.get<NetworkLogPage>(`/network/log?${query}`);
   },
   /** The distinct hosts logged for a scope (`global`, `installers` or `provider` with its id) over the last `days`. */
   getLogDestinations: async (

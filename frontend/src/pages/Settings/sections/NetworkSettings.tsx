@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useSearchParams } from "react-router";
 import { useSharedWorkItemHub } from "../../../hooks/useWorkItemHub";
 import {
   aiProviderService,
@@ -173,7 +174,12 @@ function useGuardedList<T extends { id: string }>(
  * here is judged by the next connection and shows up as such without a refresh.
  */
 export default function NetworkSettings() {
-  const { on, off } = useSharedWorkItemHub();
+  const { on, off, connectionState } = useSharedWorkItemHub();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const workItemId = searchParams.get("workItemId") ?? "";
+  const runId = searchParams.get("runId") ?? "";
+  const chatId = searchParams.get("chatId") ?? "";
+  const [workItemDraft, setWorkItemDraft] = useState(workItemId);
   const [status, setStatus] = useState<NetworkStatus | null>(null);
   const [mode, setMode] = useState<NetworkMode | null>(null);
   const [confirmingOff, setConfirmingOff] = useState(false);
@@ -193,6 +199,12 @@ export default function NetworkSettings() {
   );
   const [protectedError, setProtectedError] = useState<string | null>(null);
   const [log, setLog] = useState<NetworkLogEntry[]>([]);
+  const [hasOlder, setHasOlder] = useState(false);
+  const [loadingOlder, setLoadingOlder] = useState(false);
+  // Rows loaded on purpose stay; until then the view is the newest page and live rows push the oldest off it.
+  const olderLoadedRef = useRef(false);
+  const logRequestRef = useRef(0);
+  const runMembershipRef = useRef(new Map<string, Promise<boolean>>());
   const [providers, setProviders] = useState<AiProvider[]>([]);
   const [listError, setListError] = useState<string | null>(null);
   const [forwardError, setForwardError] = useState<string | null>(null);
@@ -249,14 +261,83 @@ export default function NetworkSettings() {
   const refreshForwards = forwardList.refresh;
 
   const refreshLog = useCallback(async () => {
+    const request = ++logRequestRef.current;
+    olderLoadedRef.current = false;
+    runMembershipRef.current = new Map();
     try {
-      const loaded = (await networkService.getLog(LOG_TAKE)).map(normalizeLogEntry);
+      const page = await networkService.getLog({
+        take: LOG_TAKE,
+        runId: runId || undefined,
+        chatId: chatId || undefined,
+        workItemId: workItemId || undefined,
+      });
+      if (request !== logRequestRef.current) return;
       setLogError(null);
-      setLog(loaded);
+      setLog(page.entries.map(normalizeLogEntry));
+      setHasOlder(page.hasMore);
     } catch (err) {
-      setLogError(describeError(err, "Failed to load the network log."));
+      if (request === logRequestRef.current)
+        setLogError(describeError(err, "Failed to load the network log."));
     }
-  }, []);
+  }, [runId, chatId, workItemId]);
+
+  const loadOlder = async () => {
+    const oldest = log[log.length - 1];
+    if (!oldest || loadingOlder) return;
+    const request = ++logRequestRef.current;
+    setLoadingOlder(true);
+    try {
+      const page = await networkService.getLog({
+        take: LOG_TAKE,
+        before: { timestamp: oldest.timestamp, id: oldest.id },
+        runId: runId || undefined,
+        chatId: chatId || undefined,
+        workItemId: workItemId || undefined,
+      });
+      if (request !== logRequestRef.current) return;
+      olderLoadedRef.current = true;
+      setLogError(null);
+      setLog((prev) => {
+        const seen = new Set(prev.map((e) => e.id));
+        return [...prev, ...page.entries.filter((e) => !seen.has(e.id)).map(normalizeLogEntry)];
+      });
+      setHasOlder(page.hasMore);
+    } catch (err) {
+      if (request === logRequestRef.current)
+        setLogError(describeError(err, "Failed to load older log entries."));
+    } finally {
+      setLoadingOlder(false);
+    }
+  };
+
+  const setLogFilterParam = (name: "workItemId" | "runId" | "chatId", value: string) =>
+    setSearchParams(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        if (value) next.set(name, value);
+        else next.delete(name);
+        return next;
+      },
+      { replace: true },
+    );
+
+  useEffect(() => setWorkItemDraft(workItemId), [workItemId]);
+
+  /** Whether a row belongs to the work item filter: a row says its run, and the server says whose run that is. */
+  const belongsToWorkItem = useCallback(
+    (entry: NetworkLogEntry): Promise<boolean> => {
+      if (!entry.runId) return Promise.resolve(false);
+      const known = runMembershipRef.current.get(entry.runId);
+      if (known) return known;
+      const lookup = networkService
+        .getLog({ take: 1, runId: entry.runId, workItemId })
+        .then((page) => page.entries.length > 0)
+        .catch(() => false);
+      runMembershipRef.current.set(entry.runId, lookup);
+      return lookup;
+    },
+    [workItemId],
+  );
 
   useEffect(() => {
     void networkService
@@ -276,8 +357,22 @@ export default function NetworkSettings() {
     void refreshEntries();
     void refreshForwards();
     void refreshProtected();
+  }, [refreshEntries, refreshForwards, refreshProtected]);
+
+  useEffect(() => {
     void refreshLog();
-  }, [refreshEntries, refreshForwards, refreshProtected, refreshLog]);
+  }, [refreshLog]);
+
+  const hasConnectedRef = useRef(false);
+  // Rows announced while the connection was down are lost for good, so each reconnect reads the log again.
+  useEffect(() => {
+    if (connectionState !== "connected") return;
+    if (!hasConnectedRef.current) {
+      hasConnectedRef.current = true;
+      return;
+    }
+    void refreshLog();
+  }, [connectionState, refreshLog]);
 
   useEffect(() => {
     // The forwards ride on the same event: their listener set and the verdict on
@@ -295,7 +390,18 @@ export default function NetworkSettings() {
     };
     const onLogAppended = (message: { payload: NetworkLogEntry }) => {
       const entry = normalizeLogEntry(message.payload);
-      setLog((prev) => [entry, ...prev.filter((e) => e.id !== entry.id)].slice(0, LOG_TAKE));
+      const request = logRequestRef.current;
+      const prepend = () => {
+        if (request !== logRequestRef.current) return;
+        setLog((prev) => {
+          const next = [entry, ...prev.filter((e) => e.id !== entry.id)];
+          return olderLoadedRef.current ? next : next.slice(0, LOG_TAKE);
+        });
+      };
+      if (runId && entry.runId !== runId) return;
+      if (chatId && entry.chatSessionId !== chatId) return;
+      if (workItemId) void belongsToWorkItem(entry).then((belongs) => belongs && prepend());
+      else prepend();
     };
     // Lines were removed wholesale — by a manual clear, or by the retention
     // sweep, which leaves the newer ones behind. Re-read rather than empty the
@@ -310,7 +416,18 @@ export default function NetworkSettings() {
       off("NetworkLogAppended", onLogAppended);
       off("NetworkLogCleared", onLogCleared);
     };
-  }, [on, off, refreshEntries, refreshForwards, refreshProtected, refreshLog]);
+  }, [
+    on,
+    off,
+    refreshEntries,
+    refreshForwards,
+    refreshProtected,
+    refreshLog,
+    runId,
+    chatId,
+    workItemId,
+    belongsToWorkItem,
+  ]);
 
   const showProtected = (event: React.MouseEvent) => {
     event.preventDefault();
@@ -463,6 +580,7 @@ export default function NetworkSettings() {
     try {
       await networkService.clearLog();
       setLog([]);
+      setHasOlder(false);
     } catch (err) {
       setLogError(describeError(err, "Failed to clear the log."));
     }
@@ -744,14 +862,54 @@ export default function NetworkSettings() {
               { value: "Advisory" as const, label: "Advisory" },
             ]}
           />
+          <input
+            type="search"
+            className="settings-input"
+            value={workItemDraft}
+            onChange={(e) => setWorkItemDraft(e.target.value)}
+            onBlur={() => setLogFilterParam("workItemId", workItemDraft.trim())}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") setLogFilterParam("workItemId", workItemDraft.trim());
+            }}
+            placeholder="Work item id"
+            aria-label="Filter the traffic log by work item"
+          />
           <label className="net-group-toggle">
             <Switch checked={grouped} onChange={setGrouped} label="Group repeats" />
             Group repeats
           </label>
         </div>
+        {(runId || chatId) && (
+          <div className="net-toolbar">
+            {runId && (
+              <button
+                type="button"
+                className="btn"
+                onClick={() => setLogFilterParam("runId", "")}
+                aria-label={`Remove the run filter ${runId}`}
+              >
+                Run {runId.slice(0, 8)} ×
+              </button>
+            )}
+            {chatId && (
+              <button
+                type="button"
+                className="btn"
+                onClick={() => setLogFilterParam("chatId", "")}
+                aria-label={`Remove the chat filter ${chatId}`}
+              >
+                Chat {chatId.slice(0, 8)} ×
+              </button>
+            )}
+          </div>
+        )}
         {logError && <div className="settings-error">{logError}</div>}
         {visibleLog.length === 0 ? (
-          <p className="settings-card-note">No destinations recorded yet.</p>
+          <p className="settings-card-note">
+            {runId || chatId || workItemId
+              ? "No destinations recorded for this filter."
+              : "No destinations recorded yet."}
+          </p>
         ) : (
           <table className="net-table" aria-label="Traffic log">
             <thead>
@@ -849,6 +1007,16 @@ export default function NetworkSettings() {
               })}
             </tbody>
           </table>
+        )}
+        {hasOlder && (
+          <button
+            type="button"
+            className="btn"
+            onClick={() => void loadOlder()}
+            disabled={loadingOlder}
+          >
+            {loadingOlder ? "Loading…" : "Load older"}
+          </button>
         )}
         <NumericSettingField
           settingKey={NetworkSettingKeys.LogRetentionDays}

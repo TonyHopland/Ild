@@ -1121,6 +1121,16 @@ to run tests directly should clear `NODE_USE_ENV_PROXY` too. Two consequences:
   ILD go directly over the run's network, not through the proxy: ILD's host is on
   `NO_PROXY`, so `whitelist` mode needs no entry for it.
 
+The log view in Settings → Network opens on the newest 200 rows; **Load older**
+pages back through the rest, up to the retention window, and new rows still
+arrive on top. Each row made by a run's agent, preview or model call carries that
+run, and each made by a chat carries that chat; the view filters by work item
+(every run of it), by run and by chat, and a filter works together with paging,
+so a run from many hours ago can be read in full. The filters live in the page
+address (`/settings/network?workItemId=…&runId=…&chatId=…`), and a work item's
+Runs tab links to its log. Rows from before this was recorded, and connections
+no run or chat owns (toolchain installers, sign-in, forwards), match no filter.
+
 The log is swept, not kept forever: an entry older than
 `network.logRetentionDays` (default `30`, capped at 3650, `0` keeps the log
 forever) is deleted by a background sweep that runs every six hours. Like
