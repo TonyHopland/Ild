@@ -1,6 +1,7 @@
 import { createContext, useContext, useState, useEffect } from "react";
 import { loopRunService } from "../services/auth";
 import { WorkItemStatus, type WorkItem } from "../types";
+import { FEEDBACK_REASON } from "../utils/labels";
 
 /** Prompts already read or being read, by run, event type and the state of the item; a page that lists many runs shares one. */
 export type RenderedPromptCache = Map<string, Promise<string | null>>;
@@ -68,14 +69,14 @@ export function useFeedbackPrompt(workItem: WorkItem | null): string | null {
   const reason = workItem?.humanFeedbackReason;
   const version = workItem?.statusReasonAt ?? workItem?.updatedAt ?? "";
   const humanPrompt = useRenderedPrompt(
-    parked && reason === "Human Input Needed" ? runId : undefined,
+    parked && reason === FEEDBACK_REASON.HumanInputNeeded ? runId : undefined,
     "NodeStarted",
     version,
   );
   const prPrompt = useRenderedPrompt(
-    parked && reason === "PR Awaiting Merge" ? runId : undefined,
+    parked && reason === FEEDBACK_REASON.PrAwaitingMerge ? runId : undefined,
     "NodeStarted",
     version,
   );
-  return reason === "PR Awaiting Merge" ? prPrompt : humanPrompt;
+  return reason === FEEDBACK_REASON.PrAwaitingMerge ? prPrompt : humanPrompt;
 }

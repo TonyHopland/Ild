@@ -30,12 +30,6 @@ interface HaltSteerControlsProps {
   /** Cleanup handlers reused for a halted run. */
   onCleanupDone?: () => void | Promise<unknown>;
   onCleanupBacklog?: () => void | Promise<unknown>;
-  /**
-   * Whether to offer the standalone Abandon-run affordance. Defaults to true;
-   * pass false where abandoning does not belong (e.g. the action tab, which is
-   * only for steering the live run — abandoning lives on the run tab).
-   */
-  showAbandon?: boolean;
   /** Another action on this run is in flight: every control here waits for it. */
   blocked?: boolean;
 }
@@ -111,12 +105,8 @@ function interruptedNode(run: LoopRun): LoopRunNode | null {
  * is shown. While an AI node is in flight it renders a Halt button; once the run
  * is halted it renders the steer window (note + Resume + Cleanup) so the human
  * can continue the same agent session or wind the run down — right where they
- * were watching, not buried in a node detail. Whenever the run is still live —
- * actively running or parked for human feedback — it also renders an Abandon
- * button that stops the run and resets the work item to Backlog, so a run
- * heading the wrong way can be dropped and retried fresh after editing the
- * description, even when the AI is not currently running. The Abandon button is
- * opt-out via `showAbandon` so it only appears on the run tab, not the action tab.
+ * were watching, not buried in a node detail. Abandoning a run lives in the
+ * Runs tab's run menu, not here.
  */
 export default function HaltSteerControls({
   run,
@@ -127,13 +117,10 @@ export default function HaltSteerControls({
   onResumeFailed,
   onCleanupDone,
   onCleanupBacklog,
-  showAbandon = true,
   blocked = false,
 }: HaltSteerControlsProps) {
   const [halting, setHalting] = useState(false);
   const [resuming, setResuming] = useState(false);
-  const [abandoning, setAbandoning] = useState(false);
-  const [confirmingAbandon, setConfirmingAbandon] = useState(false);
   const [steerNote, setSteerNote] = useState("");
   const [errorText, setErrorText] = useState("");
 
@@ -163,14 +150,7 @@ export default function HaltSteerControls({
     isWaitingHuman && !run.isHalted && run.humanFeedbackReason === FEEDBACK_REASON.DeadEnd;
   const outOfMemory = run.humanFeedbackReason === FEEDBACK_REASON.OutOfMemory;
   const interruption = throttled ? interruptedNode(run) : null;
-  // Abandon applies to any non-terminal run — actively running OR parked for
-  // human feedback — so a run heading the wrong way can be dropped without
-  // first halting it, even when the AI is not currently running. A halted run
-  // is excluded because its steer window already offers Cleanup -> Backlog.
-  const canAbandon =
-    showAbandon && !!onCleanupBacklog && (isRunningStatus || isWaitingHuman) && !isHalted;
-
-  if (!canHalt && !canAbandon && !isHalted && !failedNode && !deadEnd) return null;
+  if (!canHalt && !isHalted && !failedNode && !deadEnd) return null;
 
   const handleHalt = async () => {
     if (!onHalt) return;
@@ -196,20 +176,6 @@ export default function HaltSteerControls({
       setErrorText(error instanceof Error ? error.message : "Failed to resume run.");
     } finally {
       setResuming(false);
-    }
-  };
-
-  const handleAbandon = async () => {
-    if (!onCleanupBacklog) return;
-    setErrorText("");
-    setAbandoning(true);
-    try {
-      await onCleanupBacklog();
-      setConfirmingAbandon(false);
-    } catch (error) {
-      setErrorText(error instanceof Error ? error.message : "Failed to abandon run.");
-    } finally {
-      setAbandoning(false);
     }
   };
 
@@ -260,55 +226,17 @@ export default function HaltSteerControls({
           </button>
         </div>
       )}
-      {(canHalt || canAbandon) && (
+      {canHalt && (
         <div className="wiv2-halt-bar">
-          {canHalt && (
-            <button
-              type="button"
-              className="btn btn-sm btn-warning"
-              onClick={() => void handleHalt()}
-              disabled={halting || blocked}
-              title="Interrupt this AI node now, then resume it with optional guidance"
-            >
-              {halting ? "Halting…" : "Halt AI node"}
-            </button>
-          )}
-          {canAbandon &&
-            (confirmingAbandon ? (
-              <span className="wiv2-abandon-confirm" role="group" aria-label="Confirm abandon run">
-                <span className="wiv2-abandon-prompt">
-                  Abandon this run and reset the work item to Backlog? Its worktree, local branch
-                  and AI session data are removed unless it is pinned; the run and its history are
-                  kept.
-                </span>
-                <button
-                  type="button"
-                  className="btn btn-sm btn-danger"
-                  onClick={() => void handleAbandon()}
-                  disabled={abandoning || blocked}
-                >
-                  {abandoning ? "Abandoning…" : "Confirm abandon"}
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-sm btn-secondary"
-                  onClick={() => setConfirmingAbandon(false)}
-                  disabled={abandoning}
-                >
-                  Cancel
-                </button>
-              </span>
-            ) : (
-              <button
-                type="button"
-                className="btn btn-sm btn-danger"
-                onClick={() => setConfirmingAbandon(true)}
-                disabled={blocked}
-                title="Stop this run and send the work item back to Backlog so you can edit the description and try again on a new run. The run's worktree, local branch and AI session data are removed unless it is pinned; the run and its history are kept."
-              >
-                Abandon run
-              </button>
-            ))}
+          <button
+            type="button"
+            className="btn btn-sm btn-warning"
+            onClick={() => void handleHalt()}
+            disabled={halting || blocked}
+            title="Interrupt this AI node now, then resume it with optional guidance"
+          >
+            {halting ? "Halting…" : "Halt AI node"}
+          </button>
         </div>
       )}
       {deadEnd && (

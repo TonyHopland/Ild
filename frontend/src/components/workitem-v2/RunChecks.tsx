@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useNow } from "../../hooks/useNow";
 import type {
   RunCheckExecution,
   RunCheckLogPage,
@@ -121,11 +122,7 @@ function duration(execution: RunCheckExecution): string {
 
 /** Time since `startedAt`, counting up once a second. */
 function Elapsed({ startedAt }: { startedAt: string }) {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(timer);
-  }, []);
+  const now = useNow(1000);
   return <>{formatDurationMs(Math.max(0, now - Date.parse(startedAt)))}</>;
 }
 

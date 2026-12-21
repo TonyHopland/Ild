@@ -946,9 +946,28 @@
   gap: 0.5rem;
 }
 
-.wiv2-run-links {
-  font-size: var(--fs-sm);
-  color: #808090;
+.wiv2-run-map {
+  position: relative;
+  height: 260px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+}
+.wiv2-run-map-expand {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  z-index: 5;
+}
+.wiv2-run-map-overlay {
+  position: fixed;
+  inset: 4vh 4vw;
+  z-index: 2000;
+  background: var(--bg, #14141f);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  box-shadow: 0 12px 48px rgba(0, 0, 0, 0.6);
+  overflow: hidden;
 }
 .wiv2-runs-detail-header {
   display: flex;

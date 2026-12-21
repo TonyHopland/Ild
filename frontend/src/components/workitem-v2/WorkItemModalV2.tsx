@@ -23,6 +23,7 @@ import {
   repositoryHoldLabel,
   workItemStatusLabel,
   workItemStatusTone,
+  FEEDBACK_REASON,
 } from "../../utils/labels";
 import { repositoryName } from "../../utils/repositoryName";
 import { openAppLink, vscodeAttachUri } from "../../utils/vscodeAttachUri";
@@ -360,12 +361,15 @@ export default function WorkItemModalV2({
   const showCleanupButtons =
     workItem.status === WorkItemStatus.HumanFeedback &&
     (currentRunFinished ||
-      (workItem.humanFeedbackReason !== "Human Input Needed" &&
-        workItem.humanFeedbackReason !== "PR Awaiting Merge" &&
+      (workItem.humanFeedbackReason !== FEEDBACK_REASON.HumanInputNeeded &&
+        workItem.humanFeedbackReason !== FEEDBACK_REASON.PrAwaitingMerge &&
         workItem.humanFeedbackReason !== OPEN_PR_AWAITING_APPROVAL));
   // The footer's cleanup acts on the current run, so it waits for any other
   // action on that run, wherever in the dialog that was started.
   const currentRunBlocked = detail.runLock.pendingOf(workItem.currentLoopRunId) !== null;
+  // The footer holds only what needs a wide bar; without any of it, it is not drawn.
+  const hasFooter =
+    showCleanupButtons || !!moveError || workItem.status === WorkItemStatus.Backlog || !!startOffer;
 
   // Arrow keys move between the tabs that can be opened, skipping disabled ones.
   const handleTabKeyDown = (e: React.KeyboardEvent, id: TabId) => {
@@ -622,6 +626,18 @@ export default function WorkItemModalV2({
               </div>
             </div>
             <div className="wiv2-header-actions">
+              {!editMode && (
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={() => setEditMode(true)}
+                  // Leaving an edit discards its staged files; an edit started
+                  // on top of another write could discard them mid-upload.
+                  disabled={detail.busy}
+                >
+                  Edit
+                </button>
+              )}
               <button
                 type="button"
                 className="btn btn-ghost btn-icon"
@@ -650,80 +666,72 @@ export default function WorkItemModalV2({
                 {tabBar}
                 <div className="wiv2-content">{renderPanels()}</div>
               </div>
-              <div className="wiv2-footer">
-                {showCleanupButtons && (
-                  <>
+              {hasFooter && (
+                <div className="wiv2-footer">
+                  {showCleanupButtons && (
+                    <>
+                      <button
+                        type="button"
+                        className="btn btn-warning"
+                        title="End the run and mark the work item Done. The run's worktree, local branch and AI session data are removed unless it is pinned; the run and its history are kept."
+                        disabled={currentRunBlocked}
+                        onClick={() =>
+                          void detail.runLock.hold(
+                            workItem.currentLoopRunId,
+                            "abandon",
+                            detail.handleCleanupDone,
+                          )
+                        }
+                      >
+                        Clean up → Done
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-secondary"
+                        title="End the run and send the work item back to Backlog. The run's worktree, local branch and AI session data are removed unless it is pinned; the run and its history are kept."
+                        disabled={currentRunBlocked}
+                        onClick={() =>
+                          void detail.runLock.hold(
+                            workItem.currentLoopRunId,
+                            "abandon",
+                            detail.handleCleanupBacklog,
+                          )
+                        }
+                      >
+                        Clean up → Backlog
+                      </button>
+                    </>
+                  )}
+                  {moveError && (
+                    <span className="wiv2-footer-error" role="alert">
+                      {moveError}
+                    </span>
+                  )}
+                  <span className="wiv2-footer-spacer" />
+                  {workItem.status === WorkItemStatus.Backlog && (
                     <button
                       type="button"
-                      className="btn btn-warning"
-                      title="End the run and mark the work item Done. The run's worktree, local branch and AI session data are removed unless it is pinned; the run and its history are kept."
-                      disabled={currentRunBlocked}
-                      onClick={() =>
-                        void detail.runLock.hold(
-                          workItem.currentLoopRunId,
-                          "abandon",
-                          detail.handleCleanupDone,
-                        )
-                      }
+                      className="btn btn-primary"
+                      onClick={() => void moveToWorkQueue()}
+                      disabled={moving || detail.busy}
                     >
-                      Clean up → Done
+                      Move to Work queue
                     </button>
+                  )}
+                  {startOffer && (
                     <button
                       type="button"
-                      className="btn btn-secondary"
-                      title="End the run and send the work item back to Backlog. The run's worktree, local branch and AI session data are removed unless it is pinned; the run and its history are kept."
-                      disabled={currentRunBlocked}
-                      onClick={() =>
-                        void detail.runLock.hold(
-                          workItem.currentLoopRunId,
-                          "abandon",
-                          detail.handleCleanupBacklog,
-                        )
-                      }
+                      className="btn btn-primary"
+                      onClick={() => void startAnyway()}
+                      disabled={moving || detail.busy}
                     >
-                      Clean up → Backlog
+                      {startOffer === "anyway"
+                        ? "Start anyway (ignore repository limit)"
+                        : "Start now (scheduler paused)"}
                     </button>
-                  </>
-                )}
-                {moveError && (
-                  <span className="wiv2-footer-error" role="alert">
-                    {moveError}
-                  </span>
-                )}
-                <span className="wiv2-footer-spacer" />
-                <button
-                  type="button"
-                  className="btn btn-secondary"
-                  onClick={() => setEditMode(true)}
-                  // Leaving an edit discards its staged files; an edit started
-                  // on top of another write could discard them mid-upload.
-                  disabled={detail.busy}
-                >
-                  Edit
-                </button>
-                {workItem.status === WorkItemStatus.Backlog && (
-                  <button
-                    type="button"
-                    className="btn btn-primary"
-                    onClick={() => void moveToWorkQueue()}
-                    disabled={moving || detail.busy}
-                  >
-                    Move to Work queue
-                  </button>
-                )}
-                {startOffer && (
-                  <button
-                    type="button"
-                    className="btn btn-primary"
-                    onClick={() => void startAnyway()}
-                    disabled={moving || detail.busy}
-                  >
-                    {startOffer === "anyway"
-                      ? "Start anyway (ignore repository limit)"
-                      : "Start now (scheduler paused)"}
-                  </button>
-                )}
-              </div>
+                  )}
+                </div>
+              )}
             </>
           )}
         </div>

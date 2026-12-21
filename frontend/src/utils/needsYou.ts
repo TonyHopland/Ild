@@ -1,6 +1,7 @@
 import type { AiRequest, WorkItem } from "../types";
 import { compareCreatedAt } from "./createdAt";
 import { parksItem } from "./requests";
+import { FEEDBACK_REASON } from "./labels";
 
 /** What the Needs you rules read of a request: the whole request on the page, only this for the number alone. */
 export interface NeedsYouRequest {
@@ -54,7 +55,7 @@ export function needsYouEntries<R extends NeedsYouRequest, P extends NeedsYouPar
     parking.some(
       (r) =>
         r.workItemId === item.id &&
-        (r.kind !== "merge" || item.humanFeedbackReason === "PR Awaiting Merge"),
+        (r.kind !== "merge" || item.humanFeedbackReason === FEEDBACK_REASON.PrAwaitingMerge),
     );
   const entries: NeedsYouEntry<R, P>[] = [
     ...requests.map((request) => ({

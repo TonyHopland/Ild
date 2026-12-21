@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useNow } from "../hooks/useNow";
 import { useIsMobile } from "../hooks/useIsMobile";
 import { chatService } from "../services/auth";
 import type { ChatSessionSummary } from "../types";
@@ -358,18 +359,13 @@ export default function ChatSidebar({
     query: string;
     ids: Set<string> | null;
   } | null>(null);
-  const [now, setNow] = useState(Date.now);
+  const now = useNow(CLOCK_TICK_MS);
   const term = query.trim();
   // The row whose actions are showing. A row closes only its own, so a close that
   // lands after another row has opened leaves that one alone.
   const [menuFor, setMenuFor] = useState<string | null>(null);
   const onMenu = useCallback((chatSessionId: string, open: boolean) => {
     setMenuFor((shown) => (open ? chatSessionId : shown === chatSessionId ? null : shown));
-  }, []);
-
-  useEffect(() => {
-    const tick = setInterval(() => setNow(Date.now()), CLOCK_TICK_MS);
-    return () => clearInterval(tick);
   }, []);
 
   useEffect(() => {

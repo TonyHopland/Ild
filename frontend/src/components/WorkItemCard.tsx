@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useNow } from "../hooks/useNow";
 import { WorkItem, WorkItemPermissions, WorkItemStatus } from "../types";
 import { permissionStateLabel } from "../utils/permissions";
 import { makeLoopTagMatcher, parseTags } from "../utils/workItemJson";
@@ -11,6 +11,7 @@ import {
   pillClass,
   queueStatusPill,
   workItemStatusLabel,
+  FEEDBACK_REASON,
 } from "../utils/labels";
 
 /** The drag data type a card carries its id under, so a column can tell a card's drag from a file's. */
@@ -88,12 +89,7 @@ export default function WorkItemCard({
   const isRunning = workItem.status === WorkItemStatus.Running;
   const startedAtMs = workItem.startedAt ? new Date(workItem.startedAt).getTime() : null;
 
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    if (!isRunning || startedAtMs === null) return;
-    const id = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(id);
-  }, [isRunning, startedAtMs]);
+  const now = useNow(isRunning && startedAtMs !== null ? 1000 : null);
 
   const elapsed = startedAtMs !== null ? formatDurationMs(now - startedAtMs) : null;
   const stepLabel = workItem.preparingContainer ? "Preparing container" : workItem.currentNodeLabel;
@@ -103,7 +99,7 @@ export default function WorkItemCard({
   // dialog's PR view shows so the board gives a fast read on the PR's state.
   const prBadges =
     workItem.status === WorkItemStatus.HumanFeedback &&
-    workItem.humanFeedbackReason === "PR Awaiting Merge" &&
+    workItem.humanFeedbackReason === FEEDBACK_REASON.PrAwaitingMerge &&
     workItem.prStatus
       ? prStatusBadges(workItem.prStatus)
       : [];

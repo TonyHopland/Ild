@@ -485,7 +485,6 @@ function RunThread({
         }
         onCleanupDone={() => detail.runLock.hold(runId, "abandon", detail.handleCleanupDone)}
         onCleanupBacklog={() => detail.runLock.hold(runId, "abandon", detail.handleCleanupBacklog)}
-        showAbandon={false}
         blocked={detail.runLock.pendingOf(runId) !== null}
       />
     </Bubble>,

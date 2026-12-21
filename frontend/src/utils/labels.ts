@@ -51,6 +51,8 @@ export const FEEDBACK_REASON = {
   NodeFailed: "Node Failed",
   DeadEnd: "Dead End",
   OutOfMemory: "Out of Memory",
+  HumanInputNeeded: "Human Input Needed",
+  PrAwaitingMerge: "PR Awaiting Merge",
 } as const;
 
 /** The setting that sets a run's memory limit. */
@@ -61,11 +63,11 @@ export const RUN_MEMORY_LIMIT_SETTING = "ILD_RUN_MEMORY_LIMIT";
  * (HumanFeedbackReasons); an unknown one is shown as written.
  */
 const FEEDBACK_REASON_DISPLAY: Record<string, { label: string; tone: Tone }> = {
-  "Human Input Needed": { label: "Human input needed", tone: "attention" },
+  [FEEDBACK_REASON.HumanInputNeeded]: { label: "Human input needed", tone: "attention" },
   [FEEDBACK_REASON.NodeFailed]: { label: "Node failed", tone: "danger" },
   [FEEDBACK_REASON.DeadEnd]: { label: "Dead end", tone: "danger" },
   [FEEDBACK_REASON.OutOfMemory]: { label: "Out of memory", tone: "danger" },
-  "PR Awaiting Merge": { label: "PR awaiting merge", tone: "info" },
+  [FEEDBACK_REASON.PrAwaitingMerge]: { label: "PR awaiting merge", tone: "info" },
   "PR Awaiting Approval": { label: "PR awaiting approval", tone: "attention" },
   "Rebase Conflict": { label: "Rebase conflict", tone: "attention" },
   "Waiting for ILD": { label: "Waiting for ILD", tone: "info" },
