@@ -403,10 +403,11 @@
   box-sizing: border-box;
 }
 
-.loop-group-collapsed .loop-group-title {
-  flex-direction: row;
-  align-items: baseline;
-  gap: 0.5rem;
+.loop-group-collapsed .loop-group-name {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
 }
 
 .loop-group-title {
