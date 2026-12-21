@@ -329,6 +329,19 @@ export const EnlargedMap: Story = {
     await waitFor(() => expect(canvas.queryByRole("dialog")).toBeNull());
     await expect(expand).toHaveFocus();
 
+    // And so does clicking the dimmed page around it.
+    await userEvent.click(expand);
+    const shown = await canvas.findByRole("dialog");
+    const backdrop = shown.parentElement!;
+    await expect(backdrop).toHaveClass("modal-overlay");
+    await userEvent.pointer({
+      keys: "[MouseLeft]",
+      target: backdrop,
+      coords: { clientX: 2, clientY: 2 },
+    });
+    await waitFor(() => expect(canvas.queryByRole("dialog")).toBeNull());
+    await expect(expand).toHaveFocus();
+
     // And so does clicking a node.
     await userEvent.click(expand);
     const open = await canvas.findByRole("dialog");
