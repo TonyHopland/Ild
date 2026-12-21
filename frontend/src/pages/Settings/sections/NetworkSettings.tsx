@@ -287,6 +287,7 @@ export default function NetworkSettings() {
   const loadOlder = async () => {
     const oldest = log[log.length - 1];
     if (!oldest || loadingOlder) return;
+    olderLoadedRef.current = true;
     const request = ++logRequestRef.current;
     setLoadingOlder(true);
     try {
@@ -298,7 +299,6 @@ export default function NetworkSettings() {
         workItemId: workItemId || undefined,
       });
       if (request !== logRequestRef.current) return;
-      olderLoadedRef.current = true;
       setLogError(null);
       setLog((prev) => {
         const seen = new Set(prev.map((e) => e.id));

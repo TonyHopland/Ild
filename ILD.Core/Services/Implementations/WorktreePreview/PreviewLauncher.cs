@@ -288,7 +288,8 @@ internal sealed class PreviewLauncher(
             environment,
             mode,
             feeds.Path is null ? [] : [feeds.Path],
-            RunInFor(runtime.WorktreePath));
+            RunInFor(runtime.WorktreePath),
+            ILD.Core.Services.RunHosts.Isolated.RunPaths.ChatOf(runtime.WorktreePath) is not null);
     }
 
     /// <summary>
@@ -516,7 +517,7 @@ internal sealed class PreviewLauncher(
 
     // The proxy a preview command is pointed at, signed for the run it runs in: none in network mode Off, or where no proxy runs.
     private string? ProxyFor(ResolvedStep resolved)
-        => resolved.NetworkMode == NetworkMode.Off || _credentials is null ? null : _egressProxy?.ClientUrl(_credentials, new LaunchScope(LaunchKind.Preview, resolved.RunIn));
+        => resolved.NetworkMode == NetworkMode.Off || _credentials is null ? null : _egressProxy?.ClientUrl(_credentials, new LaunchScope(resolved.Chat ? LaunchKind.Chat : LaunchKind.Preview, resolved.RunIn));
 
     // The run id leads the name, which is how the run's files are found and what a host checks before it copies one in.
     internal string FeedFilePrefix(string worktreePath, string kind)
@@ -549,7 +550,7 @@ internal sealed class PreviewLauncher(
 
     internal sealed record ResolvedStep(
         string Command, string WorkingDirectory, IReadOnlyDictionary<string, string> Environment,
-        NetworkMode NetworkMode = NetworkMode.Monitor, IReadOnlyList<string>? Files = null, Guid? RunIn = null);
+        NetworkMode NetworkMode = NetworkMode.Monitor, IReadOnlyList<string>? Files = null, Guid? RunIn = null, bool Chat = false);
 
     private sealed record CommandResult(int ExitCode, string StdOut, string StdErr);
 }

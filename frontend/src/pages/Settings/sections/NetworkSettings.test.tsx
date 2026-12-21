@@ -1943,6 +1943,33 @@ describe("Paging and filtering the traffic log", () => {
     expect(await screen.findByText("f149.example")).toBeTruthy();
   });
 
+  test("a live row arriving while Load older is in flight trims nothing", async () => {
+    mockServices();
+    const full = Array.from({ length: 200 }, (_, i) =>
+      row(`f${i}`, `f${i}.example`, {
+        timestamp: new Date(Date.UTC(2026, 8, 2, 12, 0, 0) - i * 1000).toISOString(),
+      }),
+    );
+    let finish: (page: { entries: NetworkLogEntry[]; hasMore: boolean }) => void = () => {};
+    vi.spyOn(services.networkService, "getLog")
+      .mockResolvedValueOnce({ entries: full, hasMore: true })
+      .mockReturnValueOnce(new Promise((resolve) => (finish = resolve)));
+    renderAt();
+    await screen.findByText("f199.example");
+    fireEvent.click(await screen.findByRole("button", { name: "Load older" }));
+
+    await act(async () => {
+      emit("NetworkLogAppended", row("live1", "live.example"));
+    });
+    await act(async () => {
+      finish({ entries: [row("o1", "older.example")], hasMore: false });
+    });
+
+    expect(await screen.findByText("older.example")).toBeTruthy();
+    expect(screen.getByText("live.example")).toBeTruthy();
+    expect(screen.getByText("f199.example")).toBeTruthy();
+  });
+
   test("a reconnect reads the first page again", async () => {
     mockServices();
     const getLog = vi
