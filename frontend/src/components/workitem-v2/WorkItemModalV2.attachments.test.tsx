@@ -184,7 +184,7 @@ describe("staging files on the work item form", () => {
 
     expect(form().textContent).not.toContain("drop-me.png");
 
-    await click(screen.getByRole("button", { name: "Create" }));
+    await click(screen.getByRole("button", { name: "Save to backlog" }));
 
     await waitFor(() => expect(upload).toHaveBeenCalledTimes(1));
     expect((upload.mock.calls[0][1] as File).name).toBe("keep.png");
@@ -206,7 +206,7 @@ describe("staging files on the work item form", () => {
     expect(form().textContent).toContain("25 MB");
     expect(screen.queryByRole("button", { name: "Remove big.bin" })).toBeNull();
 
-    await click(screen.getByRole("button", { name: "Create" }));
+    await click(screen.getByRole("button", { name: "Save to backlog" }));
 
     await waitFor(() => expect(upload).toHaveBeenCalledTimes(1));
     expect(upload.mock.calls.map((c) => (c[1] as File).name)).toEqual(["small.png"]);
@@ -226,7 +226,7 @@ describe("saving uploads the staged files", () => {
     await fillCreateForm();
 
     await pick(fileOfSize("a.png", 10, "image/png"), fileOfSize("b.pdf", 20, "application/pdf"));
-    await click(screen.getByRole("button", { name: "Create" }));
+    await click(screen.getByRole("button", { name: "Save to backlog" }));
 
     await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
     expect(create).toHaveBeenCalledTimes(1);
@@ -249,7 +249,7 @@ describe("saving uploads the staged files", () => {
     await fillCreateForm();
 
     await pick(fileOfSize("a.png", 10, "image/png"));
-    await click(screen.getByRole("button", { name: "Create" }));
+    await click(screen.getByRole("button", { name: "Save to backlog" }));
 
     expect(onClose).not.toHaveBeenCalled();
 
@@ -366,12 +366,12 @@ describe("a half-failed upload batch", () => {
     await fillCreateForm();
 
     await pick(fileOfSize("a.png", 10, "image/png"), fileOfSize("b.pdf", 10, "application/pdf"));
-    await click(screen.getByRole("button", { name: "Create" }));
+    await click(screen.getByRole("button", { name: "Save to backlog" }));
 
     await waitFor(() => expect(form().textContent).toContain("WorkItemServer unreachable"));
     expect(onClose).not.toHaveBeenCalled();
 
-    await click(screen.getByRole("button", { name: "Create" }));
+    await click(screen.getByRole("button", { name: "Save to backlog" }));
 
     await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
     // One work item, saved twice: the second press carries the form values onto

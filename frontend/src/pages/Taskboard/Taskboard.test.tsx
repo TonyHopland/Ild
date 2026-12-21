@@ -1018,7 +1018,7 @@ describe("Taskboard live changes keep server order", () => {
       await Promise.resolve();
     });
     await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "Create" }));
+      fireEvent.click(screen.getByRole("button", { name: "Save to backlog" }));
       await Promise.resolve();
     });
 

@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test, vi } from "vite-plus/test";
 import { render, screen, fireEvent, cleanup, act, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import EditPanel from "./EditPanel";
-import { WorkItem, WorkItemStatus, Repository } from "../../types";
+import { WorkItem, WorkItemStatus, Repository, type LoopTemplate } from "../../types";
 import * as authServices from "../../services/auth";
 import type { WorkItemDetail } from "./useWorkItemDetail";
 
@@ -333,6 +333,8 @@ describe("EditPanel permissions on a new item", () => {
     return detail;
   }
 
+  const openPermissions = () => fireEvent.click(screen.getByRole("button", { name: "Change" }));
+
   const checked = (group: string, state: string) =>
     (
       within(screen.getByRole("radiogroup", { name: group })).getByRole("radio", {
@@ -350,13 +352,48 @@ describe("EditPanel permissions on a new item", () => {
       />,
     );
 
-    expect(screen.queryByRole("radiogroup")).toBeNull();
+    expect(screen.queryByRole("radiogroup", { name: "Open PR" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Change" })).toBeNull();
+  });
+
+  test("shows one sentence labelled as the repository's defaults, with the toggles folded away", () => {
+    render(
+      <EditPanel workItem={null} detail={detailWithDefaults()} onSave={vi.fn()} onDone={vi.fn()} />,
+    );
+
+    expect(screen.getByText("Repository defaults")).toBeTruthy();
+    expect(
+      screen.getByText(
+        "Opens PRs · comments on the PR · creates follow-up items. Asks you before merging or commenting on the issue.",
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByRole("radiogroup", { name: "Open PR" })).toBeNull();
+
+    fireEvent.change(screen.getByLabelText("Repository"), { target: { value: "repo-a" } });
+    expect(screen.getByText("Asks you before doing anything.", { exact: false })).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("Repository"), { target: { value: "repo-b" } });
+    expect(
+      screen.getByText(
+        "Opens PRs · merges PRs · comments on the PR · comments on the issue · creates follow-up items.",
+      ),
+    ).toBeTruthy();
+
+    openPermissions();
+    expect(screen.getAllByRole("radiogroup")).toHaveLength(5);
+    fireEvent.click(
+      within(screen.getByRole("radiogroup", { name: "Merge PR" })).getByRole("radio", {
+        name: "Ask",
+      }),
+    );
+    expect(screen.getByText("Changed from repository defaults")).toBeTruthy();
+    expect(screen.getByText(/Asks you before merging\./)).toBeTruthy();
   });
 
   test("is filled from the chosen repository and refilled when the repository changes", () => {
     render(
       <EditPanel workItem={null} detail={detailWithDefaults()} onSave={vi.fn()} onDone={vi.fn()} />,
     );
+    openPermissions();
 
     fireEvent.change(screen.getByLabelText("Repository"), { target: { value: "repo-a" } });
     expect(checked("Open PR", "Ask")).toBe(true);
@@ -370,6 +407,7 @@ describe("EditPanel permissions on a new item", () => {
     render(
       <EditPanel workItem={null} detail={detailWithDefaults()} onSave={vi.fn()} onDone={vi.fn()} />,
     );
+    openPermissions();
     fireEvent.change(screen.getByLabelText("Repository"), { target: { value: "repo-a" } });
     fireEvent.click(
       within(screen.getByRole("radiogroup", { name: "Merge PR" })).getByRole("radio", {
@@ -397,6 +435,7 @@ describe("EditPanel permissions on a new item", () => {
     render(
       <EditPanel workItem={null} detail={detailWithDefaults()} onSave={vi.fn()} onDone={onDone} />,
     );
+    openPermissions();
     fireEvent.change(screen.getByLabelText("Title"), { target: { value: "New" } });
     fireEvent.change(screen.getByLabelText("Repository"), { target: { value: "repo-a" } });
     fireEvent.click(
@@ -415,7 +454,7 @@ describe("EditPanel permissions on a new item", () => {
     );
 
     await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "Create" }));
+      fireEvent.click(screen.getByRole("button", { name: "Save to backlog" }));
     });
 
     await waitFor(() => expect(onDone).toHaveBeenCalled());
@@ -436,6 +475,7 @@ describe("EditPanel permissions on a new item", () => {
     render(
       <EditPanel workItem={null} detail={detailWithDefaults()} onSave={vi.fn()} onDone={onDone} />,
     );
+    openPermissions();
     fireEvent.change(screen.getByLabelText("Title"), { target: { value: "New" } });
     fireEvent.change(screen.getByLabelText("Repository"), { target: { value: "repo-a" } });
     fireEvent.click(
@@ -445,7 +485,7 @@ describe("EditPanel permissions on a new item", () => {
     );
 
     await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "Create" }));
+      fireEvent.click(screen.getByRole("button", { name: "Save to backlog" }));
     });
 
     await waitFor(() => expect(onDone).toHaveBeenCalled());
@@ -468,7 +508,7 @@ describe("EditPanel permissions on a new item", () => {
     fireEvent.change(screen.getByLabelText("Repository"), { target: { value: "repo-a" } });
 
     await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "Create" }));
+      fireEvent.click(screen.getByRole("button", { name: "Save to backlog" }));
     });
 
     await waitFor(() => expect(onDone).toHaveBeenCalled());
@@ -594,5 +634,248 @@ describe("EditPanel with no repository", () => {
     cleanup();
     renderCreate({ ...makeDetail(), repositoriesLoaded: true } as WorkItemDetail);
     expect(screen.queryByRole("link", { name: "Add a repository" })).toBeNull();
+  });
+});
+
+describe("EditPanel loop and tags", () => {
+  function template(name: string, extra: Partial<LoopTemplate> = {}): LoopTemplate {
+    return {
+      id: `t-${name}`,
+      name,
+      description: `${name} description`,
+      version: 1,
+      recoveryPolicy: "None",
+      nodes: [],
+      edges: [],
+      createdAt: "2025-01-01T00:00:00Z",
+      updatedAt: "2025-01-01T00:00:00Z",
+      isArchived: false,
+      ...extra,
+    } as unknown as LoopTemplate;
+  }
+
+  function detailWithLoops(...templates: LoopTemplate[]): WorkItemDetail {
+    const detail = makeDetail();
+    detail.templates = templates;
+    return detail;
+  }
+
+  function setup(workItem: WorkItem | null, detail: WorkItemDetail) {
+    vi.spyOn(authServices.workItemService, "checkBranchName").mockResolvedValue({
+      error: null,
+      warning: null,
+    });
+    vi.spyOn(authServices.workItemService, "getTags").mockResolvedValue([
+      "frontend",
+      "urgent",
+      "developer",
+    ]);
+    vi.spyOn(authServices.workItemService, "getPage").mockResolvedValue({
+      items: [],
+      total: 0,
+    } as never);
+    const onDone = vi.fn();
+    render(<EditPanel workItem={workItem} detail={detail} onSave={vi.fn()} onDone={onDone} />);
+    return onDone;
+  }
+
+  const developer = template("Developer");
+  const reviewer = template("Reviewer");
+  const archived = template("Old", { isArchived: true });
+
+  const fillRequired = () => {
+    fireEvent.change(screen.getByLabelText("Title"), { target: { value: "New" } });
+    fireEvent.change(screen.getByLabelText("Repository"), { target: { value: "repo-a" } });
+  };
+  const loopCard = (name: string) => screen.getByRole("radio", { name: new RegExp(name) });
+
+  test("shows a card per loop that is not archived, with its description", () => {
+    setup(null, detailWithLoops(developer, reviewer, archived));
+
+    expect(screen.getAllByRole("radio", { name: /description/ })).toHaveLength(2);
+    expect(screen.getByText("Developer description")).toBeTruthy();
+    expect(screen.queryByText("Old")).toBeNull();
+  });
+
+  test("picking a loop sets its tag and the other tags are kept", async () => {
+    const create = vi
+      .spyOn(authServices.workItemService, "create")
+      .mockResolvedValue(makeWorkItem());
+    const onDone = setup(null, detailWithLoops(developer, reviewer));
+    fillRequired();
+    fireEvent.change(screen.getByLabelText("Tags"), { target: { value: "frontend, urgent" } });
+    fireEvent.click(loopCard("Reviewer"));
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Save to backlog" }));
+    });
+
+    await waitFor(() => expect(onDone).toHaveBeenCalled());
+    expect(create.mock.calls[0][0]).toMatchObject({ tags: ["Reviewer", "frontend", "urgent"] });
+  });
+
+  test("a loop is required when there are loops to pick from", async () => {
+    const create = vi.spyOn(authServices.workItemService, "create");
+    setup(null, detailWithLoops(developer, reviewer));
+    fillRequired();
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Save to backlog" }));
+    });
+
+    expect(screen.getByText("Pick the loop that runs it.")).toBeTruthy();
+    expect(create).not.toHaveBeenCalled();
+    fireEvent.click(loopCard("Developer"));
+    expect(screen.queryByText("Pick the loop that runs it.")).toBeNull();
+  });
+
+  test("the only loop is preselected", () => {
+    setup(null, detailWithLoops(developer));
+
+    expect((loopCard("Developer") as HTMLInputElement).checked).toBe(true);
+  });
+
+  test("the loop most of the repository's recent items use is preselected", async () => {
+    const item = (tags: string[]) => makeWorkItem({ tags: tags });
+    setup(null, detailWithLoops(developer, reviewer));
+    vi.spyOn(authServices.workItemService, "getPage").mockResolvedValue({
+      items: [item(["Reviewer"]), item(["developer"]), item(["x", "Reviewer"])],
+      total: 3,
+    } as never);
+
+    fireEvent.change(screen.getByLabelText("Repository"), { target: { value: "repo-a" } });
+
+    await waitFor(() => expect((loopCard("Reviewer") as HTMLInputElement).checked).toBe(true));
+    expect((loopCard("Developer") as HTMLInputElement).checked).toBe(false);
+  });
+
+  test("a tag that names a different loop is flagged and says neither runs", () => {
+    setup(null, detailWithLoops(developer, reviewer));
+    fireEvent.click(loopCard("Developer"));
+    expect(screen.queryByRole("alert")).toBeNull();
+
+    fireEvent.change(screen.getByLabelText("Tags"), { target: { value: "frontend, reviewer" } });
+
+    const alert = screen.getByRole("alert");
+    expect(alert.textContent).toMatch(/Reviewer.*also a loop.*neither runs/);
+    // The tag is kept, not silently swapped for the picker's loop.
+    expect((screen.getByLabelText("Tags") as HTMLInputElement).value).toBe("frontend, reviewer");
+    expect((loopCard("Developer") as HTMLInputElement).checked).toBe(true);
+  });
+
+  test("editing splits the loop tag from the other tags and keeps both on save", async () => {
+    const workItem = makeWorkItem({ tags: ["frontend", "Reviewer", "urgent"] });
+    const update = vi
+      .spyOn(authServices.workItemService, "update")
+      .mockResolvedValue(makeWorkItem());
+    const onDone = setup(workItem, detailWithLoops(developer, reviewer));
+
+    expect((loopCard("Reviewer") as HTMLInputElement).checked).toBe(true);
+    expect((screen.getByLabelText("Tags") as HTMLInputElement).value).toBe("frontend, urgent");
+    expect(screen.queryByRole("button", { name: "Change" })).toBeNull();
+    expect(screen.queryByLabelText("Status")).toBeNull();
+
+    fireEvent.click(loopCard("Developer"));
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Update" }));
+    });
+
+    await waitFor(() => expect(onDone).toHaveBeenCalled());
+    expect(update.mock.calls[0][1]).toMatchObject({ tags: ["Developer", "frontend", "urgent"] });
+  });
+
+  test("editing the other tags keeps the item's loop", async () => {
+    const workItem = makeWorkItem({ tags: ["Reviewer", "frontend"] });
+    const update = vi
+      .spyOn(authServices.workItemService, "update")
+      .mockResolvedValue(makeWorkItem());
+    const onDone = setup(workItem, detailWithLoops(developer, reviewer));
+
+    fireEvent.change(screen.getByLabelText("Tags"), { target: { value: "backend" } });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Update" }));
+    });
+
+    await waitFor(() => expect(onDone).toHaveBeenCalled());
+    expect(update.mock.calls[0][1]).toMatchObject({ tags: ["Reviewer", "backend"] });
+  });
+
+  test("Create and queue creates the item, then moves it to the work queue", async () => {
+    const created = makeWorkItem({ id: "wi-new" });
+    const create = vi.spyOn(authServices.workItemService, "create").mockResolvedValue(created);
+    const moveTo = vi
+      .spyOn(authServices.workItemService, "moveTo")
+      .mockResolvedValue(makeWorkItem({ id: "wi-new", status: WorkItemStatus.WorkQueue }));
+    const onDone = setup(null, detailWithLoops(developer));
+    fillRequired();
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Create and queue" }));
+    });
+
+    await waitFor(() => expect(onDone).toHaveBeenCalled());
+    expect(create).toHaveBeenCalledTimes(1);
+    expect(moveTo).toHaveBeenCalledWith("wi-new", WorkItemStatus.WorkQueue);
+  });
+
+  test("the Tags field suggests tags already in use, never a loop's name", async () => {
+    setup(null, detailWithLoops(developer, reviewer));
+    await act(async () => {});
+
+    fireEvent.change(screen.getByLabelText("Tags"), { target: { value: "fr" } });
+
+    expect(screen.getByText("frontend")).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("Tags"), { target: { value: "dev" } });
+    expect(screen.queryByText("developer")).toBeNull();
+  });
+
+  test("when queueing fails the error shows, the form stays, and pressing again moves without a second create", async () => {
+    const created = makeWorkItem({ id: "wi-new" });
+    const create = vi.spyOn(authServices.workItemService, "create").mockResolvedValue(created);
+    const update = vi.spyOn(authServices.workItemService, "update").mockResolvedValue(created);
+    const moveTo = vi
+      .spyOn(authServices.workItemService, "moveTo")
+      .mockRejectedValueOnce(new Error("limit reached"))
+      .mockResolvedValue(makeWorkItem({ id: "wi-new", status: WorkItemStatus.WorkQueue }));
+    const onDone = setup(null, detailWithLoops(developer));
+    fillRequired();
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Create and queue" }));
+    });
+    expect(screen.getByRole("alert").textContent).toContain(
+      "Created, but not queued: limit reached",
+    );
+    expect(onDone).not.toHaveBeenCalled();
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Create and queue" }));
+    });
+    await waitFor(() => expect(onDone).toHaveBeenCalled());
+    expect(create).toHaveBeenCalledTimes(1);
+    expect(update).toHaveBeenCalledWith("wi-new", expect.anything());
+    expect(moveTo).toHaveBeenCalledTimes(2);
+  });
+
+  test("Save to backlog does not queue the item", async () => {
+    vi.spyOn(authServices.workItemService, "create").mockResolvedValue(makeWorkItem());
+    const moveTo = vi.spyOn(authServices.workItemService, "moveTo");
+    const onDone = setup(null, detailWithLoops(developer));
+    fillRequired();
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Save to backlog" }));
+    });
+
+    await waitFor(() => expect(onDone).toHaveBeenCalled());
+    expect(moveTo).not.toHaveBeenCalled();
+  });
+
+  test("the linked issue and the other rarely used fields are under More", () => {
+    setup(null, detailWithLoops(developer));
+
+    const more = screen.getByText(/^More/).closest("details")!;
+    expect(more.open).toBe(false);
+    expect(more.contains(screen.getByLabelText("Linked issue (optional)"))).toBe(true);
   });
 });
