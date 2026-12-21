@@ -1539,6 +1539,53 @@ describe("RunsPanel abandon", () => {
     expect(actionButton(/^abandon run$/i)).toBeNull();
   });
 
+  test("is left out of the menu on a halted run, whose steer window offers Cleanup -> Backlog", async () => {
+    const cleanupBacklog = vi.fn();
+    const detail = runWithNode(RUN_A, {
+      status: LoopRunStatus.WaitingHuman,
+      completedAt: null,
+      isHalted: true,
+    });
+    vi.spyOn(loopRunService, "getById").mockResolvedValue(detail);
+    render(
+      <RunsPanel
+        workItem={workItem({ currentLoopRunId: RUN_A, status: WorkItemStatus.HumanFeedback })}
+        runs={[detail]}
+        progressText=""
+        onResumeSteer={vi.fn()}
+        onCleanupBacklog={cleanupBacklog}
+      />,
+    );
+    await screen.findByText("Node of aaaaaaaa");
+
+    expect(actionButton(/^abandon run$/i)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /cleanup -> backlog/i }));
+    expect(cleanupBacklog).toHaveBeenCalledTimes(1);
+  });
+
+  test("cancelling the confirmation leaves the run alone", async () => {
+    const abandon = vi.fn().mockResolvedValue(undefined);
+    const detail = runWithNode(RUN_A, { status: LoopRunStatus.WaitingHuman, completedAt: null });
+    vi.spyOn(loopRunService, "getById").mockResolvedValue(detail);
+    render(
+      <RunsPanel
+        workItem={workItem({ currentLoopRunId: RUN_A, status: WorkItemStatus.HumanFeedback })}
+        runs={[detail]}
+        progressText=""
+        onCleanupBacklog={abandon}
+      />,
+    );
+    await screen.findByText("Node of aaaaaaaa");
+
+    fireEvent.click(actionButton(/^abandon run$/i)!);
+    const group = screen.getByRole("group", { name: /confirm abandon run/i });
+    fireEvent.click(within(group).getByRole("button", { name: /^cancel$/i }));
+
+    expect(abandon).not.toHaveBeenCalled();
+    expect(screen.queryByRole("group", { name: /confirm abandon run/i })).toBeNull();
+    expect(actionButton(/^abandon run$/i)).not.toBeNull();
+  });
+
   test("asks to confirm, then abandons, and the page itself carries no Abandon button", async () => {
     const abandon = vi.fn().mockResolvedValue(undefined);
     const detail = runWithNode(RUN_A, { status: LoopRunStatus.WaitingHuman, completedAt: null });
