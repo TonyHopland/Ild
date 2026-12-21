@@ -5,12 +5,14 @@ import { findNodes } from "../../../utils/nodeSearch";
 interface NodeSearchProps {
   nodes: Node[];
   onClose: () => void;
-  /** The hit to show: pans to it, opening the group it is in. */
-  onShowNode: (nodeId: string) => void;
+  /** Pans to the hit; `reveal` also opens the collapsed group it is in. */
+  onShowNode: (nodeId: string, reveal: boolean) => void;
+  /** The node is hidden inside a collapsed group. */
+  isHidden: (nodeId: string) => boolean;
 }
 
 /** The find box of the canvas: matches node labels and prompt text, Enter steps through the hits. */
-export function NodeSearch({ nodes, onClose, onShowNode }: NodeSearchProps) {
+export function NodeSearch({ nodes, onClose, onShowNode, isHidden }: NodeSearchProps) {
   const [query, setQuery] = useState("");
   const [current, setCurrent] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -25,15 +27,21 @@ export function NodeSearch({ nodes, onClose, onShowNode }: NodeSearchProps) {
 
   useEffect(() => {
     setCurrent(0);
-    if (hits.length > 0) onShowNode(hits[0]);
+    if (hits.length > 0) onShowNode(hits[0], false);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- a new query, not a new callback, moves to the first hit
   }, [query, hitKey]);
 
-  const step = (by: number) => {
+  // Stepping moves to the next hit and opens its group. A hit still hidden in
+  // a group is opened first, before moving on.
+  const step = (by: number, opening = false) => {
     if (hits.length === 0) return;
+    if (opening && isHidden(hits[current])) {
+      onShowNode(hits[current], true);
+      return;
+    }
     const next = (current + by + hits.length) % hits.length;
     setCurrent(next);
-    onShowNode(hits[next]);
+    onShowNode(hits[next], true);
   };
 
   return (
@@ -49,7 +57,7 @@ export function NodeSearch({ nodes, onClose, onShowNode }: NodeSearchProps) {
         onKeyDown={(event) => {
           if (event.key === "Enter") {
             event.preventDefault();
-            step(event.shiftKey ? -1 : 1);
+            step(event.shiftKey ? -1 : 1, true);
           } else if (event.key === "Escape") {
             event.preventDefault();
             event.stopPropagation();

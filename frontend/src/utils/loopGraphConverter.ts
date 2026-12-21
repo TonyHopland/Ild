@@ -32,11 +32,11 @@ export interface LoopGroupData extends Record<string, unknown> {
 
 export const GROUP_NODE_PREFIX = "group:";
 /** Space between a group's members and its frame. */
-const GROUP_PADDING = 32;
+export const GROUP_PADDING = 32;
 /** Room above the members for the frame's title. */
-const GROUP_HEADER = 36;
+export const GROUP_HEADER = 36;
 /** The size of a collapsed group's box. */
-export const COLLAPSED_GROUP_SIZE = { width: 240, height: 96 };
+export const COLLAPSED_GROUP_SIZE = { width: 240, height: 108 };
 /** Used until React Flow has measured a node. */
 export const DEFAULT_NODE_SIZE = { width: 180, height: 80 };
 
@@ -138,7 +138,9 @@ export function layoutGroups(nodes: Node[]): Node[] {
     }
     const id = groupIdOf(node);
     const hidden = id !== undefined && collapsedIds.has(id);
-    return [Boolean(node.hidden) === hidden ? node : { ...node, hidden }];
+    // A node that is hidden must not stay selected: Delete would remove it unseen.
+    if (Boolean(node.hidden) === hidden && !(hidden && node.selected)) return [node];
+    return [{ ...node, hidden, ...(hidden ? { selected: false } : {}) }];
   });
 }
 

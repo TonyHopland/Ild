@@ -1,5 +1,5 @@
 interface LoopEditorHeaderProps {
-  /** A loop is open, so it can be saved, exported and its versions listed. */
+  /** A loop is open, so it can be saved and exported. */
   hasLoop: boolean;
   name: string;
   /** The loop is new and unsaved: its name is typed here. */

@@ -63,6 +63,41 @@ describe("tidyUp", () => {
     expect(at(tidy, "m2").y - at(tidy, "m1").y).toBe(0);
   });
 
+  test("no node outside an expanded group lands inside its frame", () => {
+    const g = { id: "g1", name: "G", collapsed: false };
+    const nodes = templateToNodes({
+      nodes: [
+        loopNode("a", 0, 0),
+        loopNode("m1", 0, 300, g),
+        loopNode("m2", 0, 600, g),
+        loopNode("m3", 0, 900, g),
+        loopNode("side", 0, 1200),
+        loopNode("z", 0, 1500),
+      ],
+    });
+    const tidy = tidyUp(nodes, [
+      edge("a", "m1"),
+      edge("m1", "m2"),
+      edge("m1", "m3"),
+      edge("a", "side"),
+      edge("m2", "z"),
+      edge("side", "z"),
+    ]);
+
+    const frame = tidy.find((node) => node.id === groupNodeId("g1"))!;
+    const inFrame = (node: Node) =>
+      node.position.x + 180 > frame.position.x &&
+      node.position.x < frame.position.x + (frame.width ?? 0) &&
+      node.position.y + 80 > frame.position.y &&
+      node.position.y < frame.position.y + (frame.height ?? 0);
+    expect(
+      tidy
+        .filter((node) => node !== frame && inFrame(node))
+        .map((node) => node.id)
+        .sort(),
+    ).toEqual(["m1", "m2", "m3"]);
+  });
+
   test("restoring the snapshot puts every node back", () => {
     const nodes = templateToNodes({ nodes: [loopNode("a", 10, 20), loopNode("b", 700, 5)] });
     const before = snapshotPositions(nodes);

@@ -5,7 +5,7 @@ import { AuthContext } from "../../hooks/useAuth";
 import { NodeType, EdgeType, RecoveryPolicy } from "../../types";
 import LoopEditor from "./index";
 import { WorkItemHubProvider } from "../../hooks/useWorkItemHub";
-import { chooseFromLoopMenu } from "./loopListMenu";
+import { chooseFromLoopMenu } from "../../test-support";
 
 afterEach(() => {
   cleanup();
@@ -133,6 +133,9 @@ describe("Loop Editor canvas", () => {
     await waitFor(() => {
       expect(screen.getByText("Dev Loop")).toBeTruthy();
     });
+    // Open the loop, so the missing palette is the phone's doing and not an empty canvas.
+    fireEvent.click(screen.getByText("Dev Loop"));
+    await waitFor(() => expect(document.querySelector(".react-flow__node")).not.toBeNull());
     expect(document.querySelector(".node-palette")).toBeNull();
     expect(screen.getByText("Viewing only: building a loop needs a wider screen.")).toBeTruthy();
   });
@@ -579,7 +582,9 @@ describe("Loop Editor read-only version inspection", () => {
 
     // Palette should be disabled (have the disabled class)
     const palette = document.querySelector(".node-palette");
-    expect(palette?.classList.contains("palette-disabled")).toBe(true);
+    expect(palette).not.toBeNull();
+    expect(palette!.classList.contains("palette-disabled")).toBe(true);
+    expect(palette!.querySelector(".palette-item")?.getAttribute("draggable")).toBe("false");
 
     vi.unstubAllGlobals();
   });
@@ -598,6 +603,14 @@ describe("Loop Editor read-only version inspection", () => {
 
     const trackingFetch = vi.fn(async (url: string, init?: RequestInit) => {
       const method = (init?.method as string) ?? "GET";
+
+      if (method === "GET" && url.endsWith(`/${sampleTemplate.id}`)) {
+        return {
+          ok: true,
+          status: 200,
+          text: () => Promise.resolve(JSON.stringify(sampleTemplate)),
+        };
+      }
 
       if (method === "GET" && url.includes("looptemplates") && !url.includes("versions")) {
         return {
@@ -660,8 +673,9 @@ describe("Loop Editor read-only version inspection", () => {
     // Banner should no longer be visible
     expect(screen.queryByText(/read-only/i)).toBeFalsy();
 
-    // Palette should no longer be disabled
-    expect(document.querySelector(".node-palette.palette-disabled")).toBeNull();
+    // Exiting closes the version, so there is no canvas and no palette left
+    expect(document.querySelector(".node-palette")).toBeNull();
+    expect(document.querySelector(".react-flow__node")).toBeNull();
 
     vi.unstubAllGlobals();
   });

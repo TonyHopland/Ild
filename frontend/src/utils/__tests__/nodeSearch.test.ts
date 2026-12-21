@@ -12,7 +12,7 @@ const nodes: Node[] = templateToNodes({
       id: "3",
       type: NodeType.Cmd,
       label: "Run",
-      config: { command: "npm test", __pos: { x: 0, y: 0 } },
+      config: { command: "npm test", __pos: { x: 0, y: 0 }, __note: "hidden zebra" },
     },
     {
       id: "4",
@@ -37,6 +37,6 @@ describe("findNodes", () => {
   test("a blank query and a missing text find nothing; layout keys are not text", () => {
     expect(findNodes(nodes, "  ")).toEqual([]);
     expect(findNodes(nodes, "zzz")).toEqual([]);
-    expect(findNodes(nodes, "__pos")).toEqual([]);
+    expect(findNodes(nodes, "zebra")).toEqual([]);
   });
 });

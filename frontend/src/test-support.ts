@@ -119,6 +119,12 @@ export function showChatActions(name: string): void {
   if (actions.getAttribute("aria-expanded") !== "true") fireEvent.click(actions);
 }
 
+/** Opens a loop's ••• menu in the Loop Editor's list and chooses `item`: Archive, Unarchive, Clone or Versions. */
+export function chooseFromLoopMenu(loopName: string, item: string): void {
+  fireEvent.click(screen.getByRole("button", { name: `Actions for ${loopName}` }));
+  fireEvent.click(screen.getByRole("menuitem", { name: item }));
+}
+
 /** A board page request, as the Taskboard sends it for one column and the statuses it holds. */
 export interface FakeBoardPageQuery {
   statuses: string[];

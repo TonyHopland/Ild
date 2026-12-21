@@ -18,7 +18,6 @@ The seconds below are counted from the first line of the stream.
 ## What each stream shows
 
 ### `registered-background-command.jsonl`
-
 A Bash call with `run_in_background: true` (`sleep 20`), then the turn ends.
 
     + 0s system/init
@@ -34,21 +33,17 @@ A Bash call with `run_in_background: true` (`sleep 20`), then the turn ends.
 The process stayed open for the command and exited after the second `result`.
 
 ### `registered-background-command-stdin-open.jsonl`
-
 The same with standard input left open. The stream is the same: the wait does not depend on standard input being closed.
 The CLI writes one warning to standard error after 3 seconds ("no stdin data received in 3s, proceeding without it").
 
 ### `unregistered-leftover-process.jsonl`
-
 A foreground Bash call that starts a process with `nohup ... &` and returns. One `result`, no task event of any kind, and the
 process exited within a second of it while the leftover was still running.
 
 ### `registered-command-and-unregistered-leftover.jsonl`
-
 Both in one turn. The stream is that of the registered command alone: the leftover appears nowhere and is not waited for.
 
 ### `background-subagent.jsonl`
-
 An Agent call with `run_in_background: true` whose subagent runs `sleep 15` in the foreground.
 
     + 0s system/init

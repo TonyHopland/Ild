@@ -94,6 +94,15 @@ describe("groups in the graph converter", () => {
     expect(next.find((node) => node.id === "a")?.hidden).toBe(true);
   });
 
+  test("collapsing a group leaves none of its members selected, so Delete cannot remove them unseen", () => {
+    const nodes = templateToNodes(
+      template(loopNode("a", 0, stored("g1", "One", false)), loopNode("b", 300)),
+    );
+    const picked = nodes.map((node) => (node.id === "a" ? { ...node, selected: true } : node));
+    const next = updateGroup(picked, "g1", { collapsed: true });
+    expect(next.find((node) => node.id === "a")).toMatchObject({ hidden: true, selected: false });
+  });
+
   test("grouping selected nodes and ungrouping them", () => {
     const nodes = templateToNodes(
       template(loopNode("a", 0), loopNode("b", 300), loopNode("c", 600)),

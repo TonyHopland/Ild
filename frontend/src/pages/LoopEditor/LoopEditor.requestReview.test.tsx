@@ -25,7 +25,7 @@ import {
 import { requestOfLoopTemplate } from "../../test-support.requests";
 import type { LoopTemplateProposal } from "../../types";
 import { WorkItemHubProvider } from "../../hooks/useWorkItemHub";
-import { chooseFromLoopMenu } from "./loopListMenu";
+import { chooseFromLoopMenu } from "../../test-support";
 
 const devLoop = {
   id: "tpl-1",

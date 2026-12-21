@@ -12,6 +12,7 @@ export default function LoopGroupNode({ data }: NodeProps) {
   const group = data as LoopGroupData;
   const actions = useContext(LoopGroupActionsContext);
   const [renaming, setRenaming] = useState(false);
+  const [moreOpen, setMoreOpen] = useState(false);
   const [draftName, setDraftName] = useState(group.name);
 
   const commitRename = () => {
@@ -79,7 +80,7 @@ export default function LoopGroupNode({ data }: NodeProps) {
           <span className="loop-group-actions nodrag">
             <button
               type="button"
-              className="loop-group-btn"
+              className="loop-group-btn loop-group-btn-main"
               onClick={() => actions.toggle(group.groupId)}
               aria-label={`${group.collapsed ? "Expand" : "Collapse"} group ${group.name}`}
               title={group.collapsed ? "Expand" : "Collapse"}
@@ -88,25 +89,42 @@ export default function LoopGroupNode({ data }: NodeProps) {
             </button>
             <button
               type="button"
-              className="loop-group-btn"
-              onClick={() => {
-                setDraftName(group.name);
-                setRenaming(true);
-              }}
-              aria-label={`Rename group ${group.name}`}
-              title="Rename"
+              className="loop-group-btn loop-group-btn-more"
+              onClick={() => setMoreOpen((open) => !open)}
+              aria-label={`More actions for group ${group.name}`}
+              aria-expanded={moreOpen}
+              title="More"
             >
-              Rename
+              •••
             </button>
-            <button
-              type="button"
-              className="loop-group-btn"
-              onClick={() => actions.ungroup(group.groupId)}
-              aria-label={`Ungroup ${group.name}`}
-              title="Remove the group, keep its nodes"
-            >
-              Ungroup
-            </button>
+            {moreOpen && (
+              <span className="loop-group-more">
+                <button
+                  type="button"
+                  className="loop-group-btn"
+                  onClick={() => {
+                    setDraftName(group.name);
+                    setMoreOpen(false);
+                    setRenaming(true);
+                  }}
+                  aria-label={`Rename group ${group.name}`}
+                >
+                  Rename
+                </button>
+                <button
+                  type="button"
+                  className="loop-group-btn"
+                  onClick={() => {
+                    setMoreOpen(false);
+                    actions.ungroup(group.groupId);
+                  }}
+                  aria-label={`Ungroup ${group.name}`}
+                  title="Remove the group, keep its nodes"
+                >
+                  Ungroup
+                </button>
+              </span>
+            )}
           </span>
         )}
       </div>

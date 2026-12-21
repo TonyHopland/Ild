@@ -1,7 +1,7 @@
 import type { Node } from "@xyflow/react";
 import { isGroupNode } from "./loopGraphConverter";
 
-/** The text a person reads in a node: its label and every text its config holds (prompt, command, ...). */
+/** The text a person reads in a node: its label and the top-level text values of its config (prompt, command, ...). */
 function searchableText(node: Node): string[] {
   const data = node.data as { label?: unknown; config?: Record<string, unknown> };
   const texts = [typeof data.label === "string" ? data.label : ""];

@@ -12,7 +12,7 @@ type Group = { id: string; name: string; collapsed: boolean };
 
 const SIZE = { x: 270, y: 130 };
 
-/** A loop of `names` laid out in a grid of `columns` from (x0, y0), each in `group` when given. */
+/** A loop of `names` laid out in rows of three from (x0, y0), each in `group` when given. */
 function lane(
   type: NodeType,
   names: string[],
@@ -133,7 +133,7 @@ const canvasOf = (root: HTMLElement) => root.querySelector<HTMLElement>(".loop-c
 const shownNodes = (root: HTMLElement) =>
   [...root.querySelectorAll<HTMLElement>(".react-flow__node")].map((node) => node.dataset.id);
 
-/** The Develop-sized loop with its sections collapsed: six boxes that fit the canvas, in a readable size. */
+/** The Develop-sized loop with its sections collapsed: its sections as boxes in a readable size. */
 export const SectionsCollapsed: Story = {
   beforeEach: withLoop(true),
   play: async ({ canvasElement }) => {
@@ -160,7 +160,7 @@ export const SectionsCollapsed: Story = {
       },
       { timeout: 5000 },
     );
-    // The members are hidden, and only the loop's own nodes and the six boxes are drawn.
+    // The members are hidden, and the sections are drawn as boxes.
     await expect(shownNodes(canvasElement)).not.toContain("develop");
     await expect(page.getByRole("button", { name: "Save" })).toBeVisible();
   },
@@ -183,7 +183,7 @@ export const SectionExpanded: Story = {
   },
 };
 
-/** Every section open: frames around their nodes, the loop zoomed to fit. */
+/** Every section open: frames around their nodes. */
 export const SectionsExpanded: Story = {
   beforeEach: withLoop(false),
   play: async ({ canvasElement }) => {
@@ -206,6 +206,9 @@ export const FindingANode: Story = {
     const box = await page.findByRole("searchbox", { name: "Find a node" });
     await userEvent.type(box, "Develop Retry: what the agent");
     await expect(await page.findByText("1 of 1")).toBeVisible();
+    // Typing only points at the hit; the group stays shut until Enter.
+    await expect(page.getByTestId("loop-group-develop")).toHaveClass("loop-group-collapsed");
+    await userEvent.keyboard("{Enter}");
     await waitFor(() => expect(shownNodes(canvasElement)).toContain("develop-retry"));
     await expect(page.getByTestId("loop-group-develop")).toHaveClass("loop-group-expanded");
 

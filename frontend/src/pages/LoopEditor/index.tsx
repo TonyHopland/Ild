@@ -926,6 +926,7 @@ export default function LoopEditor() {
           };
 
       setNodes(templateToNodes(applied));
+      setLayoutUndo(null);
       setEdges(templateToEdges(applied));
       // Keep the editor's saveable metadata in step so a subsequent human Save
       // persists exactly what the AI produced.
@@ -1042,6 +1043,7 @@ export default function LoopEditor() {
       };
 
       setNodes((currentNodes) => currentNodes.concat(newNode));
+      setLayoutUndo(null);
     },
     [setNodes, startImport, fixedOutputs],
   );
@@ -1118,6 +1120,7 @@ export default function LoopEditor() {
   const deleteSelectedNode = useCallback(() => {
     if (!selectedNode) return;
     setNodes((currentNodes) => currentNodes.filter((node) => node.id !== selectedNode.id));
+    setLayoutUndo(null);
     setEdges((currentEdges) =>
       currentEdges.filter(
         (edge) => edge.source !== selectedNode.id && edge.target !== selectedNode.id,
@@ -1259,8 +1262,19 @@ export default function LoopEditor() {
   // A group moves with its frame, and a frame follows its members, so changes to
   // a group's own position become the members'.
   const onNodesChange = useCallback(
-    (changes: NodeChangeset) =>
-      onNodesChangeRaw(new NodeChangeset(groupDragsToMembers(changes.toArray(), nodesRef.current))),
+    (changes: NodeChangeset) => {
+      const all = changes.toArray();
+      // Moving, adding or removing nodes by hand makes the snapshot of an earlier layout stale.
+      if (
+        all.some(
+          (change) =>
+            change.type === "position" || change.type === "add" || change.type === "remove",
+        )
+      ) {
+        setLayoutUndo(null);
+      }
+      onNodesChangeRaw(new NodeChangeset(groupDragsToMembers(all, nodesRef.current)));
+    },
     [onNodesChangeRaw],
   );
 
@@ -1288,7 +1302,8 @@ export default function LoopEditor() {
       const current = nodesRef.current;
       const opened = updateGroup(current, groupId, { collapsed: false });
       if (!frameOverlapsOthers(opened, groupId)) return opened;
-      setLayoutUndo(snapshotPositions(current));
+      // Undo goes back to before the first layout since the nodes were last moved by hand.
+      setLayoutUndo((previous) => previous ?? snapshotPositions(current));
       if (fit) fitCanvas();
       return tidyUp(opened, edgesRef.current);
     },
@@ -1346,18 +1361,29 @@ export default function LoopEditor() {
     fitCanvas();
   };
 
-  // Pans to a search hit; one inside a collapsed group opens the group first.
+  // Pans to a search hit. A hit inside a collapsed group is shown by panning to
+  // the group's box; only when asked to `reveal` it is the group opened, which
+  // changes the loop, so never in a version that is only viewed.
   const showNode = useCallback(
-    (nodeId: string) => {
+    (nodeId: string, reveal: boolean) => {
       const node = nodesRef.current.find((candidate) => candidate.id === nodeId);
       if (!node) return;
       const groupId = groupIdOf(node);
       const frame =
         groupId === undefined ? undefined : groupNodesById(nodesRef.current).get(groupId);
-      const opened =
-        frame && (frame.data as LoopGroupData).collapsed
-          ? openGroup(groupId!, false)
-          : nodesRef.current;
+      const inClosedGroup = Boolean(frame && (frame.data as LoopGroupData).collapsed);
+      const flow = reactFlowInstance.current;
+      const panTo = (target: Node, width: number, height: number) =>
+        flow?.setCenter?.(target.position.x + width / 2, target.position.y + height / 2, {
+          zoom: Math.max(flow.getZoom?.() ?? 1, 0.8),
+          duration: 250,
+        });
+
+      if (inClosedGroup && !(reveal && readOnlyVersion === null)) {
+        panTo(frame!, frame!.width ?? 0, frame!.height ?? 0);
+        return;
+      }
+      const opened = inClosedGroup ? openGroup(groupId!, false) : nodesRef.current;
       setNodes(
         opened.map((candidate) =>
           Boolean(candidate.selected) === (candidate.id === nodeId)
@@ -1367,23 +1393,23 @@ export default function LoopEditor() {
       );
       const placed = opened.find((candidate) => candidate.id === nodeId) ?? node;
       const size = sizeOf(placed);
-      const flow = reactFlowInstance.current;
-      flow?.setCenter?.(placed.position.x + size.width / 2, placed.position.y + size.height / 2, {
-        zoom: Math.max(flow.getZoom?.() ?? 1, 0.8),
-        duration: 250,
-      });
+      panTo(placed, size.width, size.height);
     },
-    [setNodes, openGroup],
+    [setNodes, openGroup, readOnlyVersion],
   );
 
   const onCanvasKeyDown = (event: React.KeyboardEvent) => {
+    // Typing in a field, such as a node's prompt, keeps its own shortcuts.
+    const typing = (event.target as HTMLElement).closest(
+      'input, textarea, [contenteditable], [role="dialog"]',
+    );
+    if (typing) return;
     const modifier = event.ctrlKey || event.metaKey;
-    if (modifier && event.key.toLowerCase() === "f") {
+    const key = event.key.toLowerCase();
+    if (modifier && key === "f") {
       event.preventDefault();
       setSearchOpen(true);
-    } else if (modifier && event.key.toLowerCase() === "z" && layoutUndo) {
-      const target = event.target as HTMLElement;
-      if (target.closest("input, textarea, [contenteditable]")) return;
+    } else if (modifier && key === "z" && !event.shiftKey && layoutUndo) {
       event.preventDefault();
       handleUndoLayout();
     }
@@ -1519,9 +1545,7 @@ export default function LoopEditor() {
           </button>
         )}
 
-        <div
-          className={`loop-editor-workspace ${shownReview ? "loop-editor-workspace-reviewing" : ""}`}
-        >
+        <div className="loop-editor-workspace">
           <LoopEditorHeader
             hasLoop={hasLoop}
             name={selectedTemplateName}
@@ -1637,7 +1661,7 @@ export default function LoopEditor() {
                               className="palette-action"
                               onClick={handleUndoLayout}
                               disabled={!layoutUndo}
-                              title="Put the nodes back where they were before Tidy up (Ctrl+Z)"
+                              title="Put the nodes back where they were before the last Tidy up (Ctrl+Z)"
                             >
                               Undo
                             </button>
@@ -1691,6 +1715,9 @@ export default function LoopEditor() {
                             nodes={nodes}
                             onClose={() => setSearchOpen(false)}
                             onShowNode={showNode}
+                            isHidden={(nodeId) =>
+                              nodes.find((node) => node.id === nodeId)?.hidden === true
+                            }
                           />
                         </Panel>
                       )}

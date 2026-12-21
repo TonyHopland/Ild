@@ -6,7 +6,7 @@ import { NodeType, EdgeType } from "../../types";
 import LoopEditor from "./index";
 import { setCurrentChatSessionId } from "../../services/chatSessionStore";
 import { WorkItemHubProvider } from "../../hooks/useWorkItemHub";
-import { chooseFromLoopMenu } from "./loopListMenu";
+import { chooseFromLoopMenu } from "../../test-support";
 
 const mockMounts = vi.fn();
 const mockHandlers = vi.hoisted(() => ({}) as Record<string, (msg: { payload: unknown }) => void>);
@@ -365,7 +365,7 @@ describe("Loop Editor first save when the list reload fails", () => {
         expect(screen.getByText("New")).toBeTruthy();
       } else {
         expect(screen.queryByText("Failed to load the saved loop.")).toBeNull();
-        // Fetched by id, the open loop is the saved one: the canvas shows its version.
+        // Fetched by id, the open loop is the saved one: the header shows its version.
         expect(screen.getByText("v1")).toBeTruthy();
       }
 

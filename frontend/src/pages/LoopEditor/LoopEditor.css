@@ -76,22 +76,6 @@
   margin: 0;
 }
 
-.save-btn {
-  padding: 0.375rem 1rem;
-  background: #064e3b;
-  border: 1px solid #10b981;
-  border-radius: 0.25rem;
-  color: #10b981;
-  font-size: 0.8rem;
-  font-weight: 600;
-  cursor: pointer;
-  transition: background 0.15s ease;
-}
-
-.save-btn:hover {
-  background: #047857;
-}
-
 .save-success {
   color: #10b981;
   font-size: 0.8rem;
@@ -413,9 +397,16 @@
 .loop-group-collapsed .loop-group-header {
   flex-direction: column;
   align-items: flex-start;
-  justify-content: center;
+  justify-content: space-between;
+  gap: 0.25rem;
   height: 100%;
   box-sizing: border-box;
+}
+
+.loop-group-collapsed .loop-group-title {
+  flex-direction: row;
+  align-items: baseline;
+  gap: 0.5rem;
 }
 
 .loop-group-title {
@@ -456,6 +447,48 @@
   color: #c9c9dd;
   font-size: 0.65rem;
   cursor: pointer;
+}
+
+/* The main action stays readable at the zoom where a whole loop fits. */
+.loop-group-btn-main {
+  padding: 0.2rem 0.75rem;
+  background: #3b3f8c;
+  border-color: #818cf8;
+  color: #fff;
+  font-size: 1.05rem;
+  font-weight: 600;
+}
+
+.loop-group-btn-more {
+  padding: 0.2rem 0.6rem;
+  font-size: 1.05rem;
+  line-height: 1;
+}
+
+.loop-group-actions {
+  position: relative;
+  align-items: center;
+}
+
+.loop-group-more {
+  position: absolute;
+  top: 100%;
+  right: 0;
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  margin-top: 0.2rem;
+  padding: 0.3rem;
+  background: #1a1a2e;
+  border: 1px solid #4b4b72;
+  border-radius: 0.35rem;
+}
+
+.loop-group-more .loop-group-btn {
+  font-size: 0.95rem;
+  padding: 0.2rem 0.6rem;
+  text-align: left;
 }
 
 .loop-group-btn:hover {
@@ -681,8 +714,7 @@
 @media (max-width: 900px) {
   .loop-editor-layout,
   .loop-editor-layout-with-sidebar,
-  .loop-editor-layout-collapsed,
-  .loop-editor-workspace {
+  .loop-editor-layout-collapsed {
     grid-template-columns: minmax(0, 1fr);
   }
 
@@ -771,31 +803,6 @@
 
 .readonly-banner:hover {
   background: #2d2d44;
-}
-
-.loop-list-item-actions {
-  display: flex;
-  gap: 0.375rem;
-  margin-top: 0.375rem;
-}
-
-.clone-btn,
-.versions-btn {
-  padding: 0.125rem 0.5rem;
-  background: #1a1a2e;
-  border: 1px solid #2d2d44;
-  border-radius: 0.25rem;
-  color: #707090;
-  font-size: 0.65rem;
-  font-weight: 600;
-  cursor: pointer;
-  transition: all 0.15s ease;
-}
-
-.clone-btn:hover,
-.versions-btn:hover {
-  border-color: #6366f1;
-  color: #e0e0e0;
 }
 
 .clone-input-row {
@@ -1090,22 +1097,6 @@
   padding: 0.05rem 0.35rem;
   border-radius: 0.25rem;
   margin-left: 0.375rem;
-}
-
-.archive-btn {
-  padding: 0.125rem 0.5rem;
-  background: #1a1a2e;
-  border: 1px solid #2d2d44;
-  border-radius: 0.25rem;
-  color: #f59e0b;
-  font-size: 0.65rem;
-  font-weight: 600;
-  cursor: pointer;
-  transition: background 0.15s ease;
-}
-
-.archive-btn:hover {
-  background: #2d2d44;
 }
 
 .edge-delete-panel {
@@ -1608,9 +1599,7 @@
   pointer-events: none;
 }
 
-/* --- Export button --- */
-/* --- Export/Import button shared styles --- */
-.export-btn,
+/* --- Import button --- */
 .import-btn {
   padding: 0.375rem 1rem;
   background: #1a1a2e;
@@ -1622,16 +1611,6 @@
   transition: background 0.15s ease;
 }
 
-/* Export button — blue accent */
-.export-btn {
-  border-color: #3b82f6;
-  color: #3b82f6;
-}
-
-.export-btn:hover {
-  background: #1e3a5f;
-}
-
 /* Import button — amber accent */
 .import-btn {
   border-color: #f59e0b;
@@ -1640,12 +1619,6 @@
 
 .import-btn:hover {
   background: #422006;
-}
-
-/* --- Secondary actions row (Import button row) --- */
-.sidebar-secondary-actions {
-  display: flex;
-  gap: 0.5rem;
 }
 
 /* --- Import feedback panel --- */

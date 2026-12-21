@@ -79,7 +79,7 @@ function loop(collapsed: boolean) {
   };
 }
 
-async function openLoop(collapsed: boolean) {
+async function openLoop(collapsed: boolean, path = "/loop-editor/tpl-1") {
   vi.stubGlobal(
     "fetch",
     vi.fn(async (url: string) => ({
@@ -92,7 +92,7 @@ async function openLoop(collapsed: boolean) {
     })),
   );
   render(
-    <MemoryRouter initialEntries={["/loop-editor/tpl-1"]}>
+    <MemoryRouter initialEntries={[path]}>
       <AuthContext.Provider
         value={{
           user: { id: "1", username: "test", createdAt: "" },
@@ -110,7 +110,11 @@ async function openLoop(collapsed: boolean) {
     </MemoryRouter>,
     { wrapper: WorkItemHubProvider },
   );
-  await waitFor(() => expect(screen.getByText("Initialize")).toBeTruthy());
+  if (path === "/loop-editor/tpl-1") {
+    await waitFor(() => expect(screen.getByText("Initialize")).toBeTruthy());
+  } else {
+    await screen.findByText("Dev Loop");
+  }
 }
 
 const canvas = () => document.querySelector(".loop-canvas-container") as HTMLElement;
@@ -138,6 +142,7 @@ describe("groups on the canvas", () => {
   test("a group can be renamed and taken apart", async () => {
     await openLoop(false);
 
+    fireEvent.click(screen.getByRole("button", { name: "More actions for group Summarize" }));
     fireEvent.click(screen.getByRole("button", { name: "Rename group Summarize" }));
     const input = screen.getByRole("textbox", { name: "Group name" });
     fireEvent.change(input, { target: { value: "Changelog" } });
@@ -146,6 +151,7 @@ describe("groups on the canvas", () => {
       expect(within(screen.getByTestId("loop-group-g1")).getByText("Changelog")).toBeTruthy(),
     );
 
+    fireEvent.click(screen.getByRole("button", { name: "More actions for group Changelog" }));
     fireEvent.click(screen.getByRole("button", { name: "Ungroup Changelog" }));
     await waitFor(() => expect(screen.queryByTestId("loop-group-g1")).toBeNull());
     expect(nodeShown("Summary Brief")).toBe(true);
@@ -200,18 +206,40 @@ describe("finding a node", { timeout: 15000 }, () => {
     expect(screen.queryByRole("search")).toBeNull();
   });
 
-  test("a hit inside a collapsed group opens the group", async () => {
+  test("typing points at a hit in a collapsed group; only Enter opens it", async () => {
     await openLoop(true);
-    expect(nodeShown("Summarize")).toBe(true); // the box's name
     expect(nodeShown("Summary Brief")).toBe(false);
+    const header = document.querySelector(".loop-editor-header") as HTMLElement;
 
     fireEvent.keyDown(canvas(), { key: "f", ctrlKey: true });
-    fireEvent.change(await screen.findByRole("searchbox", { name: "Find a node" }), {
-      target: { value: "changelog" },
-    });
+    const box = await screen.findByRole("searchbox", { name: "Find a node" });
+    fireEvent.change(box, { target: { value: "changelog" } });
+    expect(await screen.findByText("1 of 1")).toBeTruthy();
 
+    expect(nodeShown("Summary Brief")).toBe(false);
+    expect(screen.getByTestId("loop-group-g1").className).toContain("loop-group-collapsed");
+    expect(within(header).queryByText("Unsaved changes")).toBeNull();
+
+    fireEvent.keyDown(box, { key: "Enter" });
     await waitFor(() => expect(nodeShown("Summary Brief")).toBe(true));
     expect(screen.getByTestId("loop-group-g1").className).toContain("loop-group-expanded");
+  });
+
+  test("Ctrl+F inside a text field is left to the field", async () => {
+    await openLoop(false);
+    const outside = document.createElement("input");
+    canvas().appendChild(outside);
+    fireEvent.keyDown(outside, { key: "f", ctrlKey: true });
+    expect(screen.queryByRole("search")).toBeNull();
+  });
+
+  test("Ctrl+Shift+Z does not undo a tidy-up", async () => {
+    await openLoop(false);
+    fireEvent.click(screen.getByRole("button", { name: "Tidy up" }));
+    const undo = screen.getByRole("button", { name: "Undo" }) as HTMLButtonElement;
+    await waitFor(() => expect(undo.disabled).toBe(false));
+    fireEvent.keyDown(canvas(), { key: "z", ctrlKey: true, shiftKey: true });
+    expect(undo.disabled).toBe(false);
   });
 });
 
@@ -242,10 +270,20 @@ describe("tidying up", () => {
 });
 
 describe("grouping the selection", () => {
-  test("Group waits for several ungrouped nodes to be selected", async () => {
+  test("Group is off while nothing is selected (picking two nodes is checked in the GroupingTheSelection story)", async () => {
     await openLoop(false);
     const groupButton = screen.getByRole("button", { name: "Group" }) as HTMLButtonElement;
     expect(groupButton.disabled).toBe(true);
+  });
+});
+
+describe("the floating toolbar", () => {
+  test("is on the canvas of an open loop with its node types ready to drag", async () => {
+    await openLoop(false);
+    const palette = document.querySelector(".node-palette") as HTMLElement;
+    expect(palette).not.toBeNull();
+    expect(palette.classList.contains("palette-disabled")).toBe(false);
+    expect(palette.querySelector(".palette-item")?.getAttribute("draggable")).toBe("true");
   });
 });
 
@@ -280,8 +318,12 @@ describe("the header bar", () => {
 
 describe("the loops list", () => {
   test("opens a loop on a click, and keeps Archive, Clone and Versions in a menu", async () => {
-    await openLoop(false);
+    await openLoop(false, "/loop-editor");
     const sidebar = within(document.querySelector(".loop-editor-sidebar") as HTMLElement);
+    expect(screen.queryByText("Initialize")).toBeNull();
+
+    fireEvent.click(sidebar.getByText("Dev Loop"));
+    await waitFor(() => expect(screen.getByText("Initialize")).toBeTruthy());
 
     expect(sidebar.queryByRole("button", { name: "Archive" })).toBeNull();
     expect(sidebar.queryByRole("button", { name: "Clone" })).toBeNull();
