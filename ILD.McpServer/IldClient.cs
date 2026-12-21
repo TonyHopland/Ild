@@ -114,7 +114,6 @@ public sealed class IldClient
             client.DefaultRequestHeaders.Add("Authorization", "Bearer " + opts.ApiToken);
     }
 
-
     private readonly HttpClient _http;
     private readonly IldClientOptions _opts;
 
