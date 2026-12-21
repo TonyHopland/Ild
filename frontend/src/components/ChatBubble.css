@@ -141,9 +141,29 @@
   min-height: 0;
   overflow-y: auto;
   padding: 0.85rem;
+}
+
+/* The part of the transcript that grows; the hook watches its size to follow it. */
+.chat-panel-transcript {
   display: flex;
   flex-direction: column;
   gap: 0.6rem;
+}
+
+/* Offered when the reader has scrolled up and newer messages are below. */
+.chat-jump-bottom {
+  position: absolute;
+  bottom: 0.75rem;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 0.3rem 0.8rem;
+  border: 1px solid var(--border-color, currentColor);
+  border-radius: 999px;
+  background: var(--bg-secondary, #fff);
+  color: inherit;
+  font-size: 0.8rem;
+  cursor: pointer;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.2);
 }
 
 .chat-muted {

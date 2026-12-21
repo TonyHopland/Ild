@@ -23,6 +23,7 @@ import { DEFAULT_WORK_ITEM_PERMISSIONS, permissionStateLabel } from "../../utils
 import { FeedbackBanner, PrView, QueuedPrWrites, feedbackFor } from "./panels";
 import { ClippedText } from "../ClippedText";
 import { variablesSetByTurn } from "./turnVariables";
+import { useFollowBottom } from "../../hooks/useFollowBottom";
 import { useRunView } from "./useRunView";
 import type { WorkItemDetail } from "./useWorkItemDetail";
 
@@ -334,8 +335,7 @@ function RunThread({
     ).values(),
   ];
   const threadRef = useRef<HTMLDivElement | null>(null);
-  const pinnedToBottom = useRef(true);
-  const savedScrollTop = useRef(0);
+  const scrollerRef = useRef<HTMLElement | null>(null);
   const feedback = feedbackFor(workItem, runId, view.run);
   const awaitingHuman = feedback !== null;
   // Whether to open the pull request is asked as a request, whose card is in the thread.
@@ -343,37 +343,21 @@ function RunThread({
   // The live output is the current run's, so it belongs here only while that is this run.
   const streaming = detail.shouldStream && workItem.currentLoopRunId === runId;
 
-  // Stay on the newest entry while content loads in and grows beneath it
-  // (prompt, PR snapshot, live output), until the reader scrolls away. Coming
-  // back to the tab returns to where the reader left it: the bottom if they
-  // were following it, otherwise the same place.
+  // Stay on the newest entry while content loads in and grows beneath it, until the
+  // reader scrolls away; then a button offers the way back down. Coming back to the
+  // tab returns to where the reader left it: the bottom if they were following it,
+  // otherwise the same place.
   useEffect(() => {
-    const thread = threadRef.current;
-    const scroller = thread?.closest<HTMLElement>(".wiv2-tabpanel");
-    if (!active || !thread || !scroller) return;
-    const toBottom = () => {
-      if (pinnedToBottom.current) scroller.scrollTop = scroller.scrollHeight;
-    };
-    const onScroll = () => {
-      pinnedToBottom.current =
-        scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 40;
-      savedScrollTop.current = scroller.scrollTop;
-    };
-    if (pinnedToBottom.current) toBottom();
-    else scroller.scrollTop = savedScrollTop.current;
-    scroller.addEventListener("scroll", onScroll);
-    const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(toBottom) : null;
-    ro?.observe(thread);
-    return () => {
-      scroller.removeEventListener("scroll", onScroll);
-      ro?.disconnect();
-    };
-  }, [active]);
+    scrollerRef.current = threadRef.current?.closest<HTMLElement>(".wiv2-tabpanel") ?? null;
+  }, []);
+  const { showJump, jumpToBottom, stopFollowing } = useFollowBottom(scrollerRef, threadRef, {
+    active,
+  });
 
   // Opening something tall above the bottom of the thread should show it from
   // its top, not stay pinned to the bottom and push its header out of view.
   const revealFromTop = (el: HTMLElement) => {
-    pinnedToBottom.current = false;
+    stopFollowing();
     el.scrollIntoView?.({ block: "start" });
   };
 
@@ -536,6 +520,11 @@ function RunThread({
         </div>
       )}
       {isEmpty && <div className="wiv2-empty">No action required.</div>}
+      {showJump && (
+        <button type="button" className="wiv2-jump-bottom" onClick={jumpToBottom}>
+          ↓ New messages
+        </button>
+      )}
     </div>
   );
 }

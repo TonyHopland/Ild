@@ -369,6 +369,21 @@
 
 /* ---------- action tab: chat thread ---------- */
 
+/* Offered when the reader has scrolled up and newer entries are below. */
+.wiv2-jump-bottom {
+  position: sticky;
+  bottom: 0.25rem;
+  align-self: center;
+  padding: 0.3rem 0.8rem;
+  border: 1px solid var(--border-color, currentColor);
+  border-radius: 999px;
+  background: var(--bg-secondary, #fff);
+  color: inherit;
+  font-size: 0.8rem;
+  cursor: pointer;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.2);
+}
+
 .wiv2-thread {
   display: flex;
   flex-direction: column;

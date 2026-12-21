@@ -16,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Chat and the Action thread no longer pull you to the bottom while you read earlier messages.** Scrolled up, you stay put and a "↓ New messages" button takes you back down.
 - **Needs you is an inbox: pick an item on the left and answer it on the right, with each answer saying where the run goes next.** J/K move through the list and the number keys press the answers.
 - **Agents can wait up to 5 minutes per call for a check, instead of being cut off after about 100 s.**
 - **The network log shows the date on rows from earlier days.**

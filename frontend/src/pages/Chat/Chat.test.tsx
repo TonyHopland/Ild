@@ -535,6 +535,39 @@ describe("Sending from the Chat tab", () => {
   });
 });
 
+describe("Following the transcript", () => {
+  test("scrolled up it stays put while text streams in, and sending scrolls down", async () => {
+    seedTwoChats();
+    sessions.s2 = { ...sessions.s2, activeTurnId: "tB" };
+    const scrollTo = vi.fn();
+    HTMLElement.prototype.scrollTo = scrollTo as unknown as typeof HTMLElement.prototype.scrollTo;
+    try {
+      renderShell("/chat/s2");
+      expect(await screen.findByText("s2 reply")).toBeTruthy();
+      const body = document.querySelector<HTMLElement>(".chat-panel-body")!;
+      Object.defineProperty(body, "scrollHeight", { configurable: true, value: 2000 });
+      Object.defineProperty(body, "clientHeight", { configurable: true, value: 400 });
+      Object.defineProperty(body, "scrollTop", { configurable: true, writable: true, value: 100 });
+      fireEvent.scroll(body);
+      expect(screen.queryByRole("button", { name: "↓ New messages" })).toBeNull();
+
+      scrollTo.mockClear();
+      emit("ChatTurnProgress", { chatSessionId: "s2", turnId: "tB", delta: "B partial" });
+      expect(await screen.findByText("B partial")).toBeTruthy();
+      expect(scrollTo).not.toHaveBeenCalled();
+      expect(screen.getByRole("button", { name: "↓ New messages" })).toBeTruthy();
+
+      const box = screen.getByRole("textbox", { name: "Chat message" });
+      fireEvent.change(box, { target: { value: "hello" } });
+      fireEvent.click(screen.getByRole("button", { name: "Send" }));
+      expect(scrollTo).toHaveBeenCalledWith({ top: 2000 });
+      expect(screen.queryByRole("button", { name: "↓ New messages" })).toBeNull();
+    } finally {
+      delete (HTMLElement.prototype as Partial<HTMLElement>).scrollTo;
+    }
+  });
+});
+
 describe("The page's chat list and conversation", () => {
   test("search, delete and stop work on the page as in the bubble", async () => {
     seedTwoChats();

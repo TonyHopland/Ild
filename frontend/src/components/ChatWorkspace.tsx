@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useMatch } from "react-router";
+import { useFollowBottom } from "../hooks/useFollowBottom";
 import { useSignalR } from "../hooks/useSignalR";
 import { aiProviderService, chatService, type ChatSettingsChange } from "../services/auth";
 import type {
@@ -60,9 +61,12 @@ export interface StartFailure {
 export function ChatPanelStage({
   settings,
   children,
+  onJumpToBottom,
 }: {
   settings: React.ReactNode;
   children: React.ReactNode;
+  /** Set while the transcript has content below the view: shows the button that jumps to it. */
+  onJumpToBottom?: () => void;
 }) {
   const settingsRef = useRef<HTMLDetailsElement>(null);
 
@@ -92,6 +96,11 @@ export function ChatPanelStage({
         {settings}
       </details>
       {children}
+      {onJumpToBottom && (
+        <button type="button" className="chat-jump-bottom" onClick={onJumpToBottom}>
+          ↓ New messages
+        </button>
+      )}
     </div>
   );
 }
@@ -271,6 +280,9 @@ function ChatConversation({
   settingsError,
   onDismissSettingsError,
   scrollRef,
+  contentRef,
+  showJump,
+  onJumpToBottom,
   onSend,
   onStop,
   restoredDraft,
@@ -293,6 +305,10 @@ function ChatConversation({
   settingsError: string | null;
   onDismissSettingsError: () => void;
   scrollRef: React.RefObject<HTMLDivElement | null>;
+  contentRef: React.RefObject<HTMLDivElement | null>;
+  /** The transcript has content below the view. */
+  showJump: boolean;
+  onJumpToBottom: () => void;
   onSend: (content: string) => void;
   onStop: () => void;
   /** A first message that could not be sent, put back into the box if it is empty. */
@@ -325,38 +341,40 @@ function ChatConversation({
           </button>
         </span>
       )}
-      <ChatPanelStage settings={settings}>
+      <ChatPanelStage settings={settings} onJumpToBottom={showJump ? onJumpToBottom : undefined}>
         <div className="chat-panel-body" ref={scrollRef}>
-          <ChatTranscript
-            chatSessionId={chatSessionId}
-            messages={messages}
-            streaming={streaming}
-            settingChanges={settingChanges}
-            revealGlobalProposalId={revealGlobalProposalId}
-          />
-          {/* Visible for the whole turn — including while text streams — so it
-            is clear the agent is still working rather than done. */}
-          {preparing && (
-            <div className="chat-muted chat-typing" role="status">
-              Preparing container…
-              <span className="chat-typing-dots" aria-hidden="true" />
-            </div>
-          )}
-          {preparationError !== null && (
-            <div className="chat-error" role="alert">
-              The chat's container could not be prepared: {preparationError}
-            </div>
-          )}
-          {busy && (
-            <div className="chat-muted chat-typing" role="status">
-              {streaming
-                ? "Responding"
-                : retry
-                  ? `Provider error, retrying (${retry.attempt} of ${retry.maxAttempts})`
-                  : "Thinking"}
-              <span className="chat-typing-dots" aria-hidden="true" />
-            </div>
-          )}
+          <div className="chat-panel-transcript" ref={contentRef}>
+            <ChatTranscript
+              chatSessionId={chatSessionId}
+              messages={messages}
+              streaming={streaming}
+              settingChanges={settingChanges}
+              revealGlobalProposalId={revealGlobalProposalId}
+            />
+            {/* Visible for the whole turn — including while text streams — so it
+              is clear the agent is still working rather than done. */}
+            {preparing && (
+              <div className="chat-muted chat-typing" role="status">
+                Preparing container…
+                <span className="chat-typing-dots" aria-hidden="true" />
+              </div>
+            )}
+            {preparationError !== null && (
+              <div className="chat-error" role="alert">
+                The chat's container could not be prepared: {preparationError}
+              </div>
+            )}
+            {busy && (
+              <div className="chat-muted chat-typing" role="status">
+                {streaming
+                  ? "Responding"
+                  : retry
+                    ? `Provider error, retrying (${retry.attempt} of ${retry.maxAttempts})`
+                    : "Thinking"}
+                <span className="chat-typing-dots" aria-hidden="true" />
+              </div>
+            )}
+          </div>
         </div>
       </ChatPanelStage>
 
@@ -366,6 +384,7 @@ function ChatConversation({
         onSend={(content) => {
           setDraft("");
           lastSent.current = content;
+          onJumpToBottom();
           onSend(content);
         }}
         stop={busy ? { stopping, onStop } : undefined}
@@ -889,13 +908,19 @@ export default function ChatWorkspace({
     };
   }, [on, off, upsertMessage, applyTurn, isCurrentTurn, setPreparation]);
 
-  // Keep the transcript scrolled to the newest content, including whenever it comes
-  // on screen: from behind the chat list, in a panel opened again, or once the
-  // history has loaded in its place. `scrollTo` is absent in jsdom, so guard the
-  // call rather than assume it exists.
+  // Keep the transcript on the newest content while the reader is at the bottom of it,
+  // including whenever it comes on screen: from behind the chat list, in a panel opened
+  // again, or once the history has loaded in its place. Scrolled up, the reader stays
+  // where they are and a button offers the way down. `contentChanged` also runs on every
+  // change to the messages, for browsers without a `ResizeObserver` (jsdom).
+  const contentRef = useRef<HTMLDivElement | null>(null);
+  const { showJump, jumpToBottom, contentChanged } = useFollowBottom(scrollRef, contentRef, {
+    active: onScreen && session !== null,
+    resetKey: session?.id,
+  });
   useEffect(() => {
-    scrollRef.current?.scrollTo?.({ top: scrollRef.current.scrollHeight });
-  }, [messages, streaming, onScreen]);
+    contentChanged();
+  }, [messages, streaming, onScreen, contentChanged]);
 
   // Load the AI providers whenever the start form needs them — on first showing and
   // again after ending a chat — so the list is never left empty waiting for a
@@ -1402,6 +1427,9 @@ export default function ChatWorkspace({
         />
       }
       scrollRef={scrollRef}
+      contentRef={contentRef}
+      showJump={showJump}
+      onJumpToBottom={jumpToBottom}
       onSend={(content) => void send(content)}
       onStop={() => void stop()}
       restoredDraft={restoredDraft?.chatSessionId === session.id ? restoredDraft.draft : null}
