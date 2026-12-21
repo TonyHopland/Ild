@@ -208,3 +208,45 @@ describe("the Repositories and AI Providers sections", () => {
     expect(screen.getByRole("heading", { level: 2, name: "AI Providers" })).toBeTruthy();
   });
 });
+
+describe("an old Repositories link with a query", () => {
+  test("keeps the query and the section opens the new-provider dialog", async () => {
+    vi.spyOn(services.repositoryService, "getEvery").mockResolvedValue([]);
+    vi.spyOn(services.remoteProviderService, "getEvery").mockResolvedValue([]);
+    vi.spyOn(services.packageFeedService, "list").mockResolvedValue([]);
+    vi.spyOn(useAuthHook, "useAuth").mockReturnValue({
+      user: { id: "1", username: "testuser", createdAt: "2025-01-01" },
+      token: "t",
+      isAuthenticated: true,
+      isLoading: false,
+      login: vi.fn(),
+      logout: vi.fn(),
+    } as any);
+    vi.spyOn(signalRHook, "useSignalR").mockReturnValue({
+      connectionState: "connected",
+      on: vi.fn(),
+      off: vi.fn(),
+      invoke: vi.fn(),
+    } as any);
+
+    function WhereWithSearch() {
+      const { pathname, search, hash } = useLocation();
+      return <div data-testid="at">{pathname + search + hash}</div>;
+    }
+    render(
+      <MemoryRouter initialEntries={["/repositories?new=provider#top"]}>
+        <Routes>
+          {adminPageRedirects}
+          <Route path="/settings/:section" element={<Settings />} />
+        </Routes>
+        <WhereWithSearch />
+      </MemoryRouter>,
+      { wrapper: WorkItemHubProvider },
+    );
+
+    expect(await screen.findByRole("dialog", { name: "New Provider" })).toBeTruthy();
+    expect(screen.getByTestId("at").textContent).toContain(
+      "/settings/repositories?new=provider#top",
+    );
+  });
+});

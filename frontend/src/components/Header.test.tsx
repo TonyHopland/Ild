@@ -11,7 +11,7 @@ function Where() {
   return <div data-testid="where">{useLocation().pathname}</div>;
 }
 
-function renderHeader() {
+function renderHeader(path = "/taskboard") {
   const logout = vi.fn();
   const authValue = {
     user: { id: "1", username: "test", createdAt: "" },
@@ -23,7 +23,7 @@ function renderHeader() {
   };
 
   render(
-    <MemoryRouter initialEntries={["/taskboard"]}>
+    <MemoryRouter initialEntries={[path]}>
       <AuthContext.Provider value={authValue}>
         <Header />
         <Where />
@@ -50,6 +50,19 @@ describe("Header nav items", () => {
 });
 
 describe("Header Admin menu", () => {
+  test.each(["/settings/ild", "/settings/repositories", "/settings/ai-providers"])(
+    "the Admin button is marked as the open tab on %s",
+    (path) => {
+      renderHeader(path);
+      expect(screen.getByRole("button", { name: "Admin" }).className).toContain("active");
+    },
+  );
+
+  test("the Admin button is not marked on an everyday page", () => {
+    renderHeader("/chat");
+    expect(screen.getByRole("button", { name: "Admin" }).className).not.toContain("active");
+  });
+
   test("opens with who is signed in, the admin pages and Log out", () => {
     const logout = renderHeader();
 

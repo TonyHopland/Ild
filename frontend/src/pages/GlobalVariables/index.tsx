@@ -23,7 +23,8 @@ const nameOf = (request: AiRequest) => String((request.payload as { name?: strin
 const existsAt = (request: AiRequest) =>
   (request.snapshot as { exists?: boolean } | null)?.exists === true;
 
-export default function GlobalVariables() {
+/** `onClose`, when given, adds a Close button beside New variable: the page is shown in a dialog. */
+export default function GlobalVariables({ onClose }: { onClose?: () => void }) {
   const [variables, setVariables] = useState<GlobalVariable[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -131,9 +132,16 @@ export default function GlobalVariables() {
         <div className="settings-pane-header">
           <h2>Global variables</h2>
         </div>
-        <button className="btn btn-primary" onClick={() => setDialog({ variable: null })}>
-          New variable
-        </button>
+        <div className="gv-header-actions">
+          <button className="btn btn-primary" onClick={() => setDialog({ variable: null })}>
+            New variable
+          </button>
+          {onClose && (
+            <button type="button" className="btn btn-secondary" onClick={onClose}>
+              Close
+            </button>
+          )}
+        </div>
       </div>
       <p className="gv-intro">
         Values every loop prompt can read with <code>{"{{Global.<name>}}"}</code>, for conventions
@@ -209,6 +217,11 @@ export default function GlobalVariables() {
           display: flex;
           justify-content: space-between;
           align-items: center;
+        }
+
+        .gv-header-actions {
+          display: flex;
+          gap: 0.5rem;
         }
 
         .gv-intro,

@@ -29,28 +29,16 @@ export default function GlobalVariablesPanel({ onClose }: { onClose: () => void 
         aria-modal="true"
         aria-label="Global variables"
       >
-        <div className="gv-panel-close">
-          <button type="button" className="btn btn-secondary btn-sm" onClick={onClose}>
-            Close
-          </button>
-        </div>
-        <div className="gv-panel-body">
-          <GlobalVariables />
-        </div>
+        <GlobalVariables onClose={onClose} />
       </div>
       <style>{`
+        /* As tall as its content, up to the window; longer lists scroll inside. */
         .gv-panel {
           max-width: 900px;
           width: 94%;
-          height: 90vh;
+          max-height: 90vh;
           margin: 0;
           padding: 1rem;
-        }
-
-        .gv-panel-close {
-          display: flex;
-          justify-content: flex-end;
-          margin-bottom: 0.5rem;
         }
       `}</style>
     </div>

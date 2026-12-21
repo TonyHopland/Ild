@@ -36,6 +36,7 @@ export default function MenuButton({
   items,
   placement = "up",
   small = false,
+  active = false,
   heading,
   children,
 }: {
@@ -45,6 +46,8 @@ export default function MenuButton({
   /** Open above the button (a footer) or below it (a header). */
   placement?: "up" | "down";
   small?: boolean;
+  /** The page on screen belongs to this menu: the button is marked as a selected tab is. */
+  active?: boolean;
   /** A line of text at the top of the menu, not an item: who is signed in. */
   heading?: string;
   /** Replaces the ⋯ icon as the button's content. */
@@ -106,7 +109,7 @@ export default function MenuButton({
       <button
         ref={buttonRef}
         type="button"
-        className={`btn btn-secondary ${children ? "" : "btn-icon"} ${small ? "btn-sm" : ""}`}
+        className={`btn btn-secondary ${children ? "" : "btn-icon"} ${small ? "btn-sm" : ""} ${active ? "active" : ""}`}
         aria-label={children ? undefined : label}
         aria-haspopup="menu"
         aria-expanded={open}

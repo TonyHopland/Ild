@@ -42,14 +42,14 @@ describe("SetupChecklist", () => {
   test("step 1 leads to a code host until one is connected, then to adding a repository", () => {
     renderChecklist(FRESH);
     expect(screen.getByRole("link", { name: "Connect a code host" }).getAttribute("href")).toBe(
-      "/repositories?new=provider",
+      "/settings/repositories?new=provider",
     );
     expect(screen.queryByRole("link", { name: "Add a repository" })).toBeNull();
     cleanup();
 
     renderChecklist({ ...FRESH, hasCodeHost: true });
     expect(screen.getByRole("link", { name: "Add a repository" }).getAttribute("href")).toBe(
-      "/repositories?new=repository",
+      "/settings/repositories?new=repository",
     );
     expect(screen.queryByRole("link", { name: "Connect a code host" })).toBeNull();
     expect(screen.getByRole("heading", { name: /Connect a code host.*\(to do\)/ })).toBeTruthy();

@@ -1,5 +1,5 @@
 import { useId } from "react";
-import { NavLink, useNavigate } from "react-router";
+import { NavLink, useLocation, useNavigate } from "react-router";
 import { useAuth } from "../hooks/useAuth";
 import { NAV_ITEMS, ADMIN_ITEMS, APP_NAME, ROUTES } from "../utils/constants";
 import Icon from "./Icon";
@@ -15,6 +15,8 @@ export default function Header() {
   const needsYou = useNeedsYouCount();
   const needsYouBadgeId = useId();
   const navigate = useNavigate();
+  const { pathname } = useLocation();
+  const onAdminPage = ADMIN_ITEMS.some((item) => pathname.startsWith(item.path));
   const adminItems: MenuItem[] = [
     ...ADMIN_ITEMS.map((item) => ({
       id: item.path,
@@ -72,6 +74,7 @@ export default function Header() {
               items={adminItems}
               placement="down"
               small
+              active={onAdminPage}
               heading={user?.username ? `Signed in as ${user.username}` : undefined}
             >
               <Icon name="gear" /> Admin
@@ -198,6 +201,12 @@ export default function Header() {
           display: inline-flex;
           align-items: center;
           gap: 0.4rem;
+        }
+
+        /* Marked as a selected tab is, on the admin pages. */
+        .header-admin .btn.active {
+          color: #fff;
+          background-color: #3a3a5c;
         }
 
         /* Phone: the tab bar and its More menu carry the navigation, the user
