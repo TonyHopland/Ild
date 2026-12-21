@@ -98,23 +98,7 @@ function AppRoutes() {
               }
             />
             <Route
-              path="/loop-editor"
-              element={
-                <ProtectedRoute>
-                  <Suspense
-                    fallback={
-                      <div className="page-container">
-                        <p>Loading...</p>
-                      </div>
-                    }
-                  >
-                    <LoopEditor />
-                  </Suspense>
-                </ProtectedRoute>
-              }
-            />
-            <Route
-              path="/loop-editor/:templateId"
+              path="/loop-editor/:templateId?"
               element={
                 <ProtectedRoute>
                   <Suspense

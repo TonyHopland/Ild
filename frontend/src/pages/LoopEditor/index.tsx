@@ -424,6 +424,12 @@ export default function LoopEditor() {
     }
   };
 
+  // Id of a loop just created from the "new" canvas and still open on it. The
+  // canvas keeps its "new" key for that loop so adopting its id doesn't remount
+  // ReactFlow and reset the viewport.
+  const navigatingToSavedRef = useRef<string | null>(null);
+  const createdFromNewCanvasRef = useRef<string | null>(null);
+
   // The template the route asked for, once it is open on the canvas.
   const [openedTemplateId, setOpenedTemplateId] = useState<string | null>(null);
 
@@ -458,6 +464,7 @@ export default function LoopEditor() {
     (saved: string, clean: string, savedFrom?: SavedFrom) => {
       lastSavedExportRef.current = saved;
       cleanExportRef.current = clean;
+      if (!savedFrom) createdFromNewCanvasRef.current = null;
       closeReview(savedFrom);
     },
     [closeReview],
@@ -486,7 +493,13 @@ export default function LoopEditor() {
   // last opened keeps an unrelated `templates` refresh (save, clone, archive)
   // from re-loading — and clobbering — the canvas the user is editing.
   useEffect(() => {
+    if (routeTemplateId && routeTemplateId === navigatingToSavedRef.current) {
+      navigatingToSavedRef.current = null;
+    }
     if (!routeTemplateId) {
+      // A save just sent the URL to the loop it opened: the route is still on
+      // its way, and that loop is already open.
+      if (navigatingToSavedRef.current !== null) return;
       setOpenedTemplateId(null);
       return;
     }
@@ -559,6 +572,17 @@ export default function LoopEditor() {
     setSaveDiff(null);
   };
 
+  // After a save the saved loop is the one shown: selected in the list, the
+  // route pointing at it. The canvas itself is left as the user has it.
+  const showSavedLoop = (template: LoopTemplate) => {
+    setSelectedTemplate((current) => (current?.id === template.id ? current : template));
+    setIsNewTemplate(false);
+    setNewTemplateName("");
+    setOpenedTemplateId(template.id);
+    navigatingToSavedRef.current = routeTemplateId === template.id ? null : template.id;
+    void navigate(`/loop-editor/${template.id}`, { replace: true });
+  };
+
   const persistSave = async () => {
     if (isSaving) return;
     // Persist exactly the snapshot the modal reviewed, never the live canvas — so
@@ -584,15 +608,19 @@ export default function LoopEditor() {
         return;
       }
 
+      let savedId: string | undefined;
       if (isNewTemplate) {
-        await loopTemplateService.create({
+        const created = await loopTemplateService.create({
           name: pending.snapshot.name,
           description: pending.snapshot.description,
           recoveryPolicy: pending.snapshot.recoveryPolicy,
           nodes: loopNodes,
           edges: loopEdges,
         });
+        savedId = created.id;
+        createdFromNewCanvasRef.current = savedId;
       } else if (selectedTemplate) {
+        savedId = selectedTemplate.id;
         await loopTemplateService.update(selectedTemplate.id, {
           name: pending.snapshot.name,
           description: pending.snapshot.description,
@@ -615,9 +643,10 @@ export default function LoopEditor() {
       if (saveTimeoutRef.current) clearTimeout(saveTimeoutRef.current);
       saveTimeoutRef.current = setTimeout(() => {
         setSaveSuccess(false);
-        setIsNewTemplate(false);
       }, 3000);
-      await loadTemplates();
+      const reloaded = await loadTemplates();
+      const savedTemplate = savedId ? reloaded.find((t) => t.id === savedId) : undefined;
+      if (savedTemplate) showSavedLoop(savedTemplate);
     } catch (error) {
       if (error && typeof error === "object" && "message" in error) {
         setValidationErrors([String((error as { message: string }).message)]);
@@ -880,9 +909,10 @@ export default function LoopEditor() {
   // review) remounts the canvas and re-runs the `fitView` prop — otherwise only
   // the first loop opened gets fitted and later loops risk being drawn outside
   // the viewport.
-  const canvasKey = isNewTemplate
-    ? "new"
-    : `${selectedTemplate?.id ?? "none"}:${readOnlyVersion ?? `v${selectedTemplate?.version}`}:${shownReview?.proposal.id ?? "saved"}`;
+  const canvasKey =
+    isNewTemplate || (selectedTemplate && createdFromNewCanvasRef.current === selectedTemplate.id)
+      ? "new"
+      : `${selectedTemplate?.id ?? "none"}:${readOnlyVersion ?? `v${selectedTemplate?.version}`}:${shownReview?.proposal.id ?? "saved"}`;
 
   const onDrop = useCallback(
     (event: React.DragEvent) => {
