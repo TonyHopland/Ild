@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test, vi } from "vite-plus/test";
 import { render, screen, fireEvent, cleanup, act, waitFor, within } from "@testing-library/react";
+import { MemoryRouter } from "react-router";
 import EditPanel from "./EditPanel";
 import { WorkItem, WorkItemStatus, Repository } from "../../types";
 import * as authServices from "../../services/auth";
@@ -565,5 +566,33 @@ describe("EditPanel current run's branch", () => {
 
     expect(await screen.findByText(/locked: branch already pushed/)).toBeTruthy();
     expect(screen.queryByLabelText(/Also rename the current run's branch/)).toBeNull();
+  });
+});
+
+describe("EditPanel with no repository", () => {
+  const renderCreate = (detail: WorkItemDetail) =>
+    render(
+      <MemoryRouter>
+        <EditPanel workItem={null} detail={detail} onSave={vi.fn()} onDone={vi.fn()} />
+      </MemoryRouter>,
+    );
+
+  test("offers a link to add one once the list has loaded empty", () => {
+    renderCreate({ ...makeDetail(), repositories: [], repositoriesLoaded: true } as WorkItemDetail);
+    expect(screen.getByRole("link", { name: "Add a repository" }).getAttribute("href")).toBe(
+      "/repositories",
+    );
+  });
+
+  test("offers nothing while the list is still loading or has repositories", () => {
+    renderCreate({
+      ...makeDetail(),
+      repositories: [],
+      repositoriesLoaded: false,
+    } as WorkItemDetail);
+    expect(screen.queryByRole("link", { name: "Add a repository" })).toBeNull();
+    cleanup();
+    renderCreate({ ...makeDetail(), repositoriesLoaded: true } as WorkItemDetail);
+    expect(screen.queryByRole("link", { name: "Add a repository" })).toBeNull();
   });
 });

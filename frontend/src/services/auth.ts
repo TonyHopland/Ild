@@ -1286,6 +1286,27 @@ export const preferencesService = {
   },
 };
 
+/** What the first-run "Set up ILD" checklist reads: which of the setup steps the instance has done. */
+export interface SetupStatus {
+  hasRepository: boolean;
+  hasAiProvider: boolean;
+  hasLoopTemplate: boolean;
+  /** A repository, an AI provider and a loop all exist, so a work item can run. */
+  canRun: boolean;
+  showChecklist: boolean;
+}
+
+export const setupService = {
+  get: async (): Promise<SetupStatus> => api.get<SetupStatus>("/setup"),
+  /** Hides the checklist for good, on every browser. */
+  dismiss: async (): Promise<void> => {
+    await api.post<void>("/setup/dismiss", {});
+  },
+  /** Creates each bundled example loop (Develop, Prototype, Q&A) that is not there yet. */
+  importExampleLoops: async (): Promise<string[]> =>
+    (await api.post<{ imported: string[] }>("/setup/example-loops", {})).imported,
+};
+
 export const settingsService = {
   getAll: async (): Promise<AppSetting[]> => {
     return api.get<AppSetting[]>("/settings");

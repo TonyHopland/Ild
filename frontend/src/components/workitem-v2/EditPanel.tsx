@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { Link } from "react-router";
 import {
   WorkItem,
   WorkItemStatus,
@@ -404,6 +405,11 @@ export default function EditPanel({
                 Only the next run is affected.
               </small>
             )
+          )}
+          {detail.repositoriesLoaded && detail.repositories.length === 0 && (
+            <small className="form-hint">
+              <Link to="/repositories">Add a repository</Link>
+            </small>
           )}
         </div>
         <div className="form-group">

@@ -9,6 +9,8 @@ import Icon from "../../components/Icon";
 import Sheet from "../../components/Sheet";
 import { useIsMobile } from "../../hooks/useIsMobile";
 import { useFoldedColumns } from "../../hooks/useFoldedColumns";
+import SetupChecklist from "../../components/SetupChecklist";
+import { useSetupStatus } from "../../hooks/useSetupStatus";
 import ErrorBanner from "../../components/ErrorBanner";
 import { useSharedWorkItemHub } from "../../hooks/useWorkItemHub";
 import { useSchedulerState } from "../../hooks/useSchedulerState";
@@ -75,6 +77,7 @@ export default function Taskboard() {
   const { on, off, connectionState } = useSharedWorkItemHub();
   // Only a pause the server has reported shows on the cards and in the dialog.
   const { running: schedulerRunning } = useSchedulerState();
+  const { status: setupStatus, refresh: refreshSetup } = useSetupStatus();
   const schedulerPaused = schedulerRunning === null ? undefined : !schedulerRunning;
   // Highest getById request ordinal issued per work item. A newly created item
   // receives a burst of hub events (create → claim → run-progressed → human),
@@ -524,7 +527,7 @@ export default function Taskboard() {
       <div role="status" aria-live="polite" className="taskboard-live-region">
         {announcement}
       </div>
-      {isMobile && (
+      {isMobile && !setupStatus?.showChecklist && (
         <div className="taskboard-picker" role="tablist" aria-label="Columns" ref={pickerRef}>
           {TASKBOARD_COLUMNS.map(({ key, label }) => {
             const total = columns[key].total;
@@ -547,36 +550,44 @@ export default function Taskboard() {
           })}
         </div>
       )}
-      <div className={`taskboard${isMobile ? " taskboard--one" : ""}`}>
-        {TASKBOARD_COLUMNS.filter(({ key }) => !isMobile || key === mobileColumn).map(
-          ({ key, label }) => {
-            const column = columns[key];
-            return (
-              <TaskboardColumn
-                key={key}
-                status={key}
-                label={label}
-                workItems={column.items}
-                total={column.total}
-                onWorkItemUpdate={handleWorkItemUpdate}
-                onWorkItemPlaced={handleWorkItemPlaced}
-                onWorkItemClick={handleCardClick}
-                onError={(msg) => setErrorText(msg)}
-                onMoveWorkItem={handleMoveWorkItem}
-                loopTemplateNames={loopTemplateNames}
-                repositoryName={repositoryNameOf}
-                repositoryDefaults={repositoryDefaultsOf}
-                onLoadMore={() => loadMore(key)}
-                loadingMore={column.loadingMore}
-                alone={isMobile}
-                foldChoice={foldedColumns.choices[key] ?? null}
-                onFoldChange={(folded) => foldedColumns.setFolded(key, folded)}
-                schedulerPaused={schedulerPaused}
-              />
-            );
-          },
-        )}
-      </div>
+      {setupStatus?.showChecklist ? (
+        <SetupChecklist
+          status={setupStatus}
+          onCreateWorkItem={openCreateModal}
+          onChanged={() => void refreshSetup()}
+        />
+      ) : (
+        <div className={`taskboard${isMobile ? " taskboard--one" : ""}`}>
+          {TASKBOARD_COLUMNS.filter(({ key }) => !isMobile || key === mobileColumn).map(
+            ({ key, label }) => {
+              const column = columns[key];
+              return (
+                <TaskboardColumn
+                  key={key}
+                  status={key}
+                  label={label}
+                  workItems={column.items}
+                  total={column.total}
+                  onWorkItemUpdate={handleWorkItemUpdate}
+                  onWorkItemPlaced={handleWorkItemPlaced}
+                  onWorkItemClick={handleCardClick}
+                  onError={(msg) => setErrorText(msg)}
+                  onMoveWorkItem={handleMoveWorkItem}
+                  loopTemplateNames={loopTemplateNames}
+                  repositoryName={repositoryNameOf}
+                  repositoryDefaults={repositoryDefaultsOf}
+                  onLoadMore={() => loadMore(key)}
+                  loadingMore={column.loadingMore}
+                  alone={isMobile}
+                  foldChoice={foldedColumns.choices[key] ?? null}
+                  onFoldChange={(folded) => foldedColumns.setFolded(key, folded)}
+                  schedulerPaused={schedulerPaused}
+                />
+              );
+            },
+          )}
+        </div>
+      )}
       {isMobile && filtersOpen && (
         <Sheet title="Filters" onClose={closeFilters}>
           <div className="taskboard-filter taskboard-filter--sheet">{filterControls}</div>

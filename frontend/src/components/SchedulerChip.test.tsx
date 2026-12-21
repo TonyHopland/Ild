@@ -35,6 +35,55 @@ function mockHub() {
 }
 
 describe("SchedulerChip", () => {
+  test("says the scheduler is idle while nothing can run yet, and the switch still pauses it", async () => {
+    mockHub();
+    vi.spyOn(authServices.settingsService, "get").mockResolvedValue({
+      key: authServices.SchedulerSettingKeys.IsPaused,
+      value: "false",
+    });
+    vi.spyOn(authServices.setupService, "get").mockResolvedValue({
+      hasRepository: false,
+      hasAiProvider: false,
+      hasLoopTemplate: true,
+      canRun: false,
+      showChecklist: true,
+    });
+    const put = vi.spyOn(authServices.settingsService, "put").mockResolvedValue({
+      key: authServices.SchedulerSettingKeys.IsPaused,
+      value: "true",
+    });
+    render(<SchedulerChip />, { wrapper: WorkItemHubProvider });
+
+    const chip = await screen.findByRole("switch");
+    await waitFor(() => expect(chip.textContent).toContain("Scheduler idle — nothing to run yet"));
+    expect(chip.textContent).not.toContain("Running");
+
+    fireEvent.click(chip);
+    await waitFor(() =>
+      expect(put).toHaveBeenCalledWith(authServices.SchedulerSettingKeys.IsPaused, "true"),
+    );
+  });
+
+  test("reads Running once a repository, a provider and a loop exist", async () => {
+    mockHub();
+    vi.spyOn(authServices.settingsService, "get").mockResolvedValue({
+      key: authServices.SchedulerSettingKeys.IsPaused,
+      value: "false",
+    });
+    vi.spyOn(authServices.setupService, "get").mockResolvedValue({
+      hasRepository: true,
+      hasAiProvider: true,
+      hasLoopTemplate: true,
+      canRun: true,
+      showChecklist: false,
+    });
+    render(<SchedulerChip />, { wrapper: WorkItemHubProvider });
+
+    const chip = await screen.findByRole("switch");
+    await waitFor(() => expect(authServices.setupService.get).toHaveBeenCalled());
+    expect(chip.textContent).toContain("Running");
+  });
+
   test("says nothing until the server has said whether the scheduler runs", () => {
     mockHub();
     vi.spyOn(authServices.settingsService, "get").mockReturnValue(new Promise(() => {}));

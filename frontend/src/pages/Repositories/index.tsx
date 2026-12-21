@@ -1,4 +1,5 @@
 import { useState, useEffect } from "react";
+import { useSearchParams } from "react-router";
 import {
   ApiError,
   PackageFeed,
@@ -33,8 +34,10 @@ export default function Repositories() {
     WorkItemStatus.Backlog,
   );
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
+  // The setup checklist links here with ?new=provider to open the new-provider dialog at once.
+  const [searchParams, setSearchParams] = useSearchParams();
   const [providerDialog, setProviderDialog] = useState<{ provider: RemoteProvider | null } | null>(
-    null,
+    searchParams.get("new") === "provider" ? { provider: null } : null,
   );
   const [isInspecting, setIsInspecting] = useState(false);
   const [packageFeeds, setPackageFeeds] = useState<PackageFeed[]>([]);
@@ -389,7 +392,10 @@ export default function Repositories() {
       {providerDialog && (
         <ProviderDialog
           provider={providerDialog.provider}
-          onClose={() => setProviderDialog(null)}
+          onClose={() => {
+            setProviderDialog(null);
+            if (searchParams.has("new")) setSearchParams({}, { replace: true });
+          }}
           onSaved={loadData}
         />
       )}
