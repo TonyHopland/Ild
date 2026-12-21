@@ -291,7 +291,7 @@ describe("a merge request on the Needs you page", () => {
 });
 
 describe("the prompt of a parked run", () => {
-  test("is read once for its row and its detail, and again only for another version of the item", async () => {
+  test("is read once for its row and its detail", async () => {
     routeEveryHub(signalRHook, fakeHub());
     const reads: string[] = [];
     stubFetch((call) => {
