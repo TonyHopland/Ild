@@ -948,6 +948,7 @@
 
 .wiv2-run-map {
   position: relative;
+  flex: 0 0 auto;
   height: 260px;
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);

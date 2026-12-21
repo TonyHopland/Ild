@@ -121,18 +121,21 @@ interface Scenario {
 
 function Runs({ run, workItem: item }: Scenario) {
   return (
-    <div style={{ width: 960 }}>
-      <RunsPanel
-        workItem={item}
-        runs={[run]}
-        progressText=""
-        readVersionGraph={() => Promise.resolve(graph)}
-        onCleanupBacklog={fn()}
-        onDeleteRun={fn()}
-        onCancelRun={fn()}
-        onPauseRun={fn()}
-        onHalt={fn()}
-      />
+    // Like the modal: a tab panel in a column of fixed height, so a tall detail has to scroll.
+    <div style={{ width: 960, height: 520, display: "flex", flexDirection: "column" }}>
+      <section className="wiv2-tabpanel">
+        <RunsPanel
+          workItem={item}
+          runs={[run]}
+          progressText=""
+          readVersionGraph={() => Promise.resolve(graph)}
+          onCleanupBacklog={fn()}
+          onDeleteRun={fn()}
+          onCancelRun={fn()}
+          onPauseRun={fn()}
+          onHalt={fn()}
+        />
+      </section>
     </div>
   );
 }
@@ -165,6 +168,8 @@ const mapReady = async (root: HTMLElement) => {
       "path",
     ),
   );
+  // The detail is taller than the panel; the map must keep its height rather than shrink.
+  await expect(mapHeight(root)).toBeGreaterThanOrEqual(250);
 };
 const mapHeight = (root: HTMLElement) =>
   root.querySelector(".wiv2-run-map")!.getBoundingClientRect().height;
@@ -301,6 +306,9 @@ export const EnlargedMap: Story = {
     await userEvent.click(expand);
     const dialog = await canvas.findByRole("dialog");
     const close = within(dialog).getByRole("button", { name: "Close map" });
+    // The enlarged canvas fills the overlay.
+    const flowBox = dialog.querySelector(".react-flow")!.getBoundingClientRect();
+    await expect(flowBox.height).toBeGreaterThan(dialog.getBoundingClientRect().height * 0.8);
     await waitFor(() => expect(close).toHaveFocus());
     // Tabbing around the whole dialog never leaves it.
     for (let i = 0; i < 12; i++) {
@@ -318,6 +326,19 @@ export const EnlargedMap: Story = {
     // So does Close map.
     await userEvent.click(expand);
     await userEvent.click(await canvas.findByRole("button", { name: "Close map" }));
+    await waitFor(() => expect(canvas.queryByRole("dialog")).toBeNull());
+    await expect(expand).toHaveFocus();
+
+    // And so does clicking the dimmed page around it.
+    await userEvent.click(expand);
+    const shown = await canvas.findByRole("dialog");
+    const backdrop = shown.parentElement!;
+    await expect(backdrop).toHaveClass("modal-overlay");
+    await userEvent.pointer({
+      keys: "[MouseLeft]",
+      target: backdrop,
+      coords: { clientX: 2, clientY: 2 },
+    });
     await waitFor(() => expect(canvas.queryByRole("dialog")).toBeNull());
     await expect(expand).toHaveFocus();
 

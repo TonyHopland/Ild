@@ -149,29 +149,32 @@ export default function RunLoopMap({
         />
       </div>
       {expanded && (
-        <div
-          ref={overlayRef}
-          className="wiv2-run-map-overlay"
-          role="dialog"
-          aria-modal="true"
-          aria-label="Loop map of this run, enlarged"
-        >
-          <button
-            type="button"
-            className="btn btn-sm btn-secondary wiv2-run-map-expand"
-            onClick={() => setExpanded(false)}
+        <div className="modal-overlay" onMouseDown={() => setExpanded(false)}>
+          <div
+            ref={overlayRef}
+            className="wiv2-run-map-overlay"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Loop map of this run, enlarged"
+            onMouseDown={(event) => event.stopPropagation()}
           >
-            Close map
-          </button>
-          <Canvas
-            graph={graph}
-            runNodes={runNodes}
-            currentNodeId={currentNodeId}
-            onSelectNode={(nodeId) => {
-              setExpanded(false);
-              onSelectNode(nodeId);
-            }}
-          />
+            <button
+              type="button"
+              className="btn btn-sm btn-secondary wiv2-run-map-expand"
+              onClick={() => setExpanded(false)}
+            >
+              Close map
+            </button>
+            <Canvas
+              graph={graph}
+              runNodes={runNodes}
+              currentNodeId={currentNodeId}
+              onSelectNode={(nodeId) => {
+                setExpanded(false);
+                onSelectNode(nodeId);
+              }}
+            />
+          </div>
         </div>
       )}
     </>
