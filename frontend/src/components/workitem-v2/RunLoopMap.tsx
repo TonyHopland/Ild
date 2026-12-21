@@ -40,7 +40,7 @@ function Canvas({
   const counts = useMemo(() => visitCounts(runNodes), [runNodes]);
   const nodes = useMemo(
     () =>
-      templateToNodes(graph).map((node) => ({
+      templateToNodes(graph, { groups: false }).map((node) => ({
         ...node,
         data: { ...node.data, visits: counts.get(node.id) },
       })),

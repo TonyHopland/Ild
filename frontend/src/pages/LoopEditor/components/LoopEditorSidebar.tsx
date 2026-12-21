@@ -1,3 +1,4 @@
+import MenuButton from "../../../components/MenuButton";
 import RequestCard from "../../../components/RequestCard";
 import { useRequests } from "../../../hooks/useRequests";
 import type { LoopTemplate } from "../../../types";
@@ -5,15 +6,11 @@ import type { LoopTemplateVersion } from "../types";
 
 interface LoopEditorSidebarProps {
   isNarrow: boolean;
-  saveSuccess: boolean;
-  canSave: boolean;
-  isSaving: boolean;
-  isNewTemplate: boolean;
-  newTemplateName: string;
-  readOnlyVersion: number | null;
   showArchived: boolean;
   templates: LoopTemplate[];
   selectedTemplateId: string | null;
+  /** The open loop is saved, so it has proposals to list. */
+  isSavedTemplateOpen: boolean;
   /** Pending Loop Template Proposals per template id; a template with none is absent. */
   pendingProposalCounts: Record<string, number>;
   /** The proposal open for review, which the banner decides rather than the list. */
@@ -25,9 +22,6 @@ interface LoopEditorSidebarProps {
   showVersionHistory: boolean;
   versionHistory: LoopTemplateVersion[];
   onToggleSidebar: () => void;
-  onNewTemplateNameChange: (value: string) => void;
-  onSave: () => void;
-  onExport: () => void;
   onCreateTemplate: () => void;
   onImport: () => void;
   onShowArchivedChange: (value: boolean) => void;
@@ -43,15 +37,10 @@ interface LoopEditorSidebarProps {
 
 export function LoopEditorSidebar({
   isNarrow,
-  saveSuccess,
-  canSave,
-  isSaving,
-  isNewTemplate,
-  newTemplateName,
-  readOnlyVersion,
   showArchived,
   templates,
   selectedTemplateId,
+  isSavedTemplateOpen,
   pendingProposalCounts,
   reviewedProposalId,
   onListedProposalDecided,
@@ -60,9 +49,6 @@ export function LoopEditorSidebar({
   showVersionHistory,
   versionHistory,
   onToggleSidebar,
-  onNewTemplateNameChange,
-  onSave,
-  onExport,
   onCreateTemplate,
   onImport,
   onShowArchivedChange,
@@ -97,38 +83,16 @@ export function LoopEditorSidebar({
 
       <div className="sidebar-actions-panel">
         <div className="sidebar-primary-actions">
-          {canSave && readOnlyVersion === null && (
-            <>
-              <button className="save-btn" onClick={onSave} disabled={isSaving}>
-                {isSaving ? "Saving..." : "Save"}
-              </button>
-              <button className="export-btn" onClick={onExport} title="Export template to JSON">
-                ⬆ Export
-              </button>
-            </>
-          )}
-          <div className="sidebar-secondary-actions">
-            <button className="new-template-btn" onClick={onCreateTemplate}>
-              New Template
-            </button>
-            <button className="import-btn" onClick={onImport} title="Import template from JSON">
-              ⬇ Import
-            </button>
-          </div>
+          <button className="new-template-btn" onClick={onCreateTemplate}>
+            New Template
+          </button>
+          <button className="import-btn" onClick={onImport} title="Import template from JSON">
+            ⬇ Import
+          </button>
         </div>
-        {isNewTemplate && (
-          <input
-            type="text"
-            className="new-template-name-input"
-            placeholder="Template name"
-            value={newTemplateName}
-            onChange={(event) => onNewTemplateNameChange(event.target.value)}
-          />
-        )}
-        {saveSuccess && <span className="save-success">Saved!</span>}
       </div>
 
-      {selectedTemplateId && !isNewTemplate && (
+      {selectedTemplateId && isSavedTemplateOpen && (
         <PendingProposals
           key={selectedTemplateId}
           templateId={selectedTemplateId}
@@ -193,35 +157,29 @@ export function LoopEditorSidebar({
                     </button>
                   </div>
                 ) : (
-                  <div className="loop-list-item-actions">
-                    <button
-                      className="archive-btn"
-                      onClick={(event) => {
-                        event.stopPropagation();
-                        onToggleArchive(template);
-                      }}
-                    >
-                      {template.isArchived ? "Unarchive" : "Archive"}
-                    </button>
-                    <button
-                      className="clone-btn"
-                      onClick={(event) => {
-                        event.stopPropagation();
-                        onStartClone(template);
-                      }}
-                    >
-                      Clone
-                    </button>
-                    <button
-                      className="versions-btn"
-                      onClick={(event) => {
-                        event.stopPropagation();
-                        onShowVersionHistory(template);
-                      }}
-                    >
-                      Versions
-                    </button>
-                  </div>
+                  <span
+                    className="loop-list-item-menu"
+                    onClick={(event) => event.stopPropagation()}
+                  >
+                    <MenuButton
+                      label={`Actions for ${template.name}`}
+                      placement="down"
+                      small
+                      items={[
+                        {
+                          id: "archive",
+                          label: template.isArchived ? "Unarchive" : "Archive",
+                          onSelect: () => onToggleArchive(template),
+                        },
+                        { id: "clone", label: "Clone", onSelect: () => onStartClone(template) },
+                        {
+                          id: "versions",
+                          label: "Versions",
+                          onSelect: () => onShowVersionHistory(template),
+                        },
+                      ]}
+                    />
+                  </span>
                 )}
               </div>
             ))}

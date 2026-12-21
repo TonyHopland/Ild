@@ -1,0 +1,299 @@
+import type { Edge, Node, NodeChange } from "@xyflow/react";
+import {
+  groupIdOf,
+  groupNodeId,
+  groupNodesById,
+  isGroupNode,
+  layoutGroups,
+  LOOP_GROUP_NODE_TYPE,
+  sizeOf,
+  type LoopGroupData,
+} from "./loopGraphConverter";
+
+/** The group node that `node` is hidden inside, when that group is collapsed. */
+function collapsedGroupOf(node: Node, groups: Map<string, Node>): string | undefined {
+  const id = groupIdOf(node);
+  if (id === undefined) return undefined;
+  const frame = groups.get(id);
+  return frame && (frame.data as LoopGroupData).collapsed ? frame.id : undefined;
+}
+
+/**
+ * The edges as the canvas draws them: an edge into or out of a collapsed group
+ * attaches to the group's box, and an edge between two members of one collapsed
+ * group is left out. The edges in state are untouched, so saving is unchanged.
+ */
+export function displayEdges(nodes: Node[], edges: Edge[]): Edge[] {
+  const groups = groupNodesById(nodes);
+  const boxOf = new Map<string, string>();
+  for (const node of nodes) {
+    const box = isGroupNode(node) ? undefined : collapsedGroupOf(node, groups);
+    if (box) boxOf.set(node.id, box);
+  }
+  if (boxOf.size === 0) return edges;
+
+  const seen = new Set<string>();
+  const shown: Edge[] = [];
+  for (const edge of edges) {
+    const source = boxOf.get(edge.source) ?? edge.source;
+    const target = boxOf.get(edge.target) ?? edge.target;
+    if (source === edge.source && target === edge.target) {
+      shown.push(edge);
+      continue;
+    }
+    if (source === target) continue;
+    // Several lines of one kind into the same box read as one.
+    const key = `${source}|${target}|${edge.sourceHandle}|${JSON.stringify(edge.data ?? null)}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    shown.push({ ...edge, source, target });
+  }
+  return shown;
+}
+
+let groupCounter = 0;
+
+/** A fresh id for a group: unique among the loop's groups, and not meant to be read. */
+function newGroupId(nodes: Node[]): string {
+  const taken = new Set(
+    nodes.filter(isGroupNode).map((node) => (node.data as LoopGroupData).groupId),
+  );
+  let id: string;
+  do {
+    groupCounter += 1;
+    id = `g-${Date.now().toString(36)}-${groupCounter}`;
+  } while (taken.has(id));
+  return id;
+}
+
+/** The nodes of `ids` that a new group can take: loop nodes not already in a group. */
+export function groupableIds(nodes: Node[], ids: readonly string[]): string[] {
+  const wanted = new Set(ids);
+  return nodes
+    .filter((node) => !isGroupNode(node) && wanted.has(node.id) && groupIdOf(node) === undefined)
+    .map((node) => node.id);
+}
+
+/** Frames the nodes of `ids` in a new, expanded group called `name`. */
+export function groupNodes(nodes: Node[], ids: readonly string[], name: string): Node[] {
+  const members = new Set(groupableIds(nodes, ids));
+  if (members.size === 0) return nodes;
+  const groupId = newGroupId(nodes);
+  const frame: Node = {
+    id: groupNodeId(groupId),
+    type: LOOP_GROUP_NODE_TYPE,
+    position: { x: 0, y: 0 },
+    dragHandle: ".loop-group-drag",
+    deletable: false,
+    selectable: false,
+    data: { groupId, name, collapsed: false, memberCount: members.size } satisfies LoopGroupData,
+  };
+  const grouped = nodes.map((node) =>
+    members.has(node.id) ? { ...node, selected: false, data: { ...node.data, groupId } } : node,
+  );
+  return layoutGroups([frame, ...grouped]);
+}
+
+/** Takes the group apart: its members stay, its frame goes. */
+export function ungroup(nodes: Node[], groupId: string): Node[] {
+  return layoutGroups(
+    nodes
+      .filter((node) => !(isGroupNode(node) && (node.data as LoopGroupData).groupId === groupId))
+      .map((node) => {
+        if (groupIdOf(node) !== groupId) return node;
+        const { groupId: _gone, ...data } = node.data as Record<string, unknown>;
+        return { ...node, hidden: false, data };
+      }),
+  );
+}
+
+/** Changes what the group's own node says: its name or whether it is collapsed. */
+export function updateGroup(
+  nodes: Node[],
+  groupId: string,
+  change: Partial<Pick<LoopGroupData, "name" | "collapsed">>,
+): Node[] {
+  return layoutGroups(
+    nodes.map((node) =>
+      isGroupNode(node) && (node.data as LoopGroupData).groupId === groupId
+        ? { ...node, data: { ...node.data, ...change } }
+        : node,
+    ),
+  );
+}
+
+/**
+ * Dragging a group's frame or box moves its members: the group's own position
+ * is derived from them. Changes to a group's position become changes to its
+ * members', everything else passes through.
+ */
+export function groupDragsToMembers(changes: NodeChange[], nodes: Node[]): NodeChange[] {
+  const byId = new Map(nodes.map((node) => [node.id, node]));
+  const result: NodeChange[] = [];
+  for (const change of changes) {
+    const frame = change.type === "position" ? byId.get(change.id) : undefined;
+    if (change.type !== "position" || !frame || !isGroupNode(frame)) {
+      result.push(change);
+      continue;
+    }
+    if (!change.position) continue;
+    const dx = change.position.x - frame.position.x;
+    const dy = change.position.y - frame.position.y;
+    const groupId = (frame.data as LoopGroupData).groupId;
+    for (const member of nodes) {
+      if (groupIdOf(member) !== groupId || isGroupNode(member)) continue;
+      result.push({
+        id: member.id,
+        type: "position",
+        dragging: change.dragging,
+        position: { x: member.position.x + dx, y: member.position.y + dy },
+      });
+    }
+  }
+  return result;
+}
+
+/** How far a node was moved to make room for an opened group. */
+export type RoomPushes = Record<string, { dx: number; dy: number }>;
+
+/** The clear space left between an opened frame and what was pushed aside. */
+export const ROOM_GAP = 32;
+
+interface Rect {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+}
+
+const overlaps = (a: Rect, b: Rect) =>
+  a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+
+/**
+ * Makes room for the opened group `groupId`: whatever its frame lies over (loose
+ * nodes, collapsed boxes, other open frames) is pushed right or down, whichever
+ * is the shorter way, by just enough to clear the frame. A pushed thing that
+ * then lies over another is pushed in turn. Nothing else moves, so the
+ * arrangement is kept. Returns the nodes and how far each node was moved, for
+ * `moveBack` to undo when the group closes.
+ */
+export function makeRoom(nodes: Node[], groupId: string): { nodes: Node[]; pushes: RoomPushes } {
+  const frame = groupNodesById(nodes).get(groupId);
+  if (!frame) return { nodes, pushes: {} };
+
+  const rectOf = (node: Node): Rect => {
+    const size = isGroupNode(node)
+      ? { width: node.width ?? 0, height: node.height ?? 0 }
+      : sizeOf(node);
+    return {
+      left: node.position.x,
+      top: node.position.y,
+      right: node.position.x + size.width,
+      bottom: node.position.y + size.height,
+    };
+  };
+
+  // What is drawn on the canvas: loose nodes, and each other group's frame or box.
+  interface Item {
+    rect: Rect;
+    ids: string[];
+  }
+  const membersOf = new Map<string, string[]>();
+  for (const node of nodes) {
+    const id = groupIdOf(node);
+    if (id !== undefined && !isGroupNode(node))
+      membersOf.set(id, [...(membersOf.get(id) ?? []), node.id]);
+  }
+  const items: Item[] = [];
+  for (const node of nodes) {
+    if (node === frame || node.hidden) continue;
+    if (isGroupNode(node)) {
+      const other = (node.data as LoopGroupData).groupId;
+      items.push({ rect: rectOf(node), ids: membersOf.get(other) ?? [] });
+    } else if (groupIdOf(node) === undefined) {
+      items.push({ rect: rectOf(node), ids: [node.id] });
+    }
+  }
+
+  const pushes: RoomPushes = {};
+  const pushed = new Set<Item>();
+  const obstacles: Rect[] = [rectOf(frame)];
+  for (let next = 0; next < obstacles.length; next++) {
+    const obstacle = obstacles[next];
+    for (const item of items) {
+      if (pushed.has(item) || !overlaps(item.rect, obstacle)) continue;
+      const right = obstacle.right + ROOM_GAP - item.rect.left;
+      const down = obstacle.bottom + ROOM_GAP - item.rect.top;
+      const dx = right <= down ? right : 0;
+      const dy = right <= down ? 0 : down;
+      item.rect = {
+        left: item.rect.left + dx,
+        right: item.rect.right + dx,
+        top: item.rect.top + dy,
+        bottom: item.rect.bottom + dy,
+      };
+      pushed.add(item);
+      obstacles.push(item.rect);
+      for (const id of item.ids) pushes[id] = { dx, dy };
+    }
+  }
+  if (Object.keys(pushes).length === 0) return { nodes, pushes };
+
+  return {
+    nodes: layoutGroups(
+      nodes.map((node) =>
+        pushes[node.id] && !isGroupNode(node)
+          ? {
+              ...node,
+              position: {
+                x: node.position.x + pushes[node.id].dx,
+                y: node.position.y + pushes[node.id].dy,
+              },
+            }
+          : node,
+      ),
+    ),
+    pushes,
+  };
+}
+
+/** Puts back what `makeRoom` pushed aside, once the group is closed again. */
+export function moveBack(nodes: Node[], pushes: RoomPushes): Node[] {
+  if (Object.keys(pushes).length === 0) return nodes;
+  return layoutGroups(
+    nodes.map((node) =>
+      pushes[node.id] && !isGroupNode(node)
+        ? {
+            ...node,
+            position: {
+              x: node.position.x - pushes[node.id].dx,
+              y: node.position.y - pushes[node.id].dy,
+            },
+          }
+        : node,
+    ),
+  );
+}
+
+/**
+ * Makes room for every group that is open, noting in `pushes` how far each
+ * group pushed each node, so that closing the group puts them back. For after
+ * something has moved nodes under a group that is open: closing another group,
+ * or Undo layout.
+ */
+export function makeRoomForOpenGroups(nodes: Node[], pushes: Map<string, RoomPushes>): Node[] {
+  let result = nodes;
+  for (const frame of groupNodesById(nodes).values()) {
+    const data = frame.data as LoopGroupData;
+    if (data.collapsed) continue;
+    const room = makeRoom(result, data.groupId);
+    if (Object.keys(room.pushes).length === 0) continue;
+    const merged: RoomPushes = { ...pushes.get(data.groupId) };
+    for (const [id, push] of Object.entries(room.pushes)) {
+      merged[id] = { dx: (merged[id]?.dx ?? 0) + push.dx, dy: (merged[id]?.dy ?? 0) + push.dy };
+    }
+    pushes.set(data.groupId, merged);
+    result = room.nodes;
+  }
+  return result;
+}

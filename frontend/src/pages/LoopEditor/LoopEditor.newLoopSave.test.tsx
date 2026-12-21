@@ -6,6 +6,7 @@ import { NodeType, EdgeType } from "../../types";
 import LoopEditor from "./index";
 import { setCurrentChatSessionId } from "../../services/chatSessionStore";
 import { WorkItemHubProvider } from "../../hooks/useWorkItemHub";
+import { chooseFromLoopMenu } from "../../test-support";
 
 const mockMounts = vi.fn();
 const mockHandlers = vi.hoisted(() => ({}) as Record<string, (msg: { payload: unknown }) => void>);
@@ -52,6 +53,7 @@ vi.mock("@xyflow/react", async (importOriginal) => {
     },
     Background: () => null,
     Controls: () => null,
+    MiniMap: () => null,
     Panel: ({ children }: any) => React.createElement("div", null, children),
   };
 });
@@ -158,6 +160,12 @@ function setup(
   return calls;
 }
 
+// A node on the canvas, not the chip of the same name on the toolbar.
+const nodeShown = (label: string) =>
+  within(screen.getByTestId("react-flow"))
+    .queryAllByText(label)
+    .some((element) => !element.closest(".node-palette"));
+
 const save = async () => {
   fireEvent.click(screen.getByText("Save"));
   fireEvent.click(await screen.findByText("Save changes"));
@@ -176,9 +184,7 @@ describe("Loop Editor first save of a new loop", () => {
       fireEvent.drop(screen.getByTestId("react-flow").parentElement!, {
         dataTransfer: { files: [], getData: () => type },
       });
-      await waitFor(() =>
-        expect(within(screen.getByTestId("react-flow")).getByText(type)).toBeTruthy(),
-      );
+      await waitFor(() => expect(nodeShown(type)).toBe(true));
       await new Promise((r) => setTimeout(r, 5));
     }
     fireEvent.click(screen.getByTestId("link-nodes"));
@@ -197,7 +203,7 @@ describe("Loop Editor first save of a new loop", () => {
       calls.filter((c) => c.method === "POST" && c.url.endsWith("/looptemplates")),
     ).toHaveLength(1);
     expect(screen.getByTestId("react-flow")).toBeTruthy();
-    expect(within(screen.getByTestId("react-flow")).getByText(NodeType.Start)).toBeTruthy();
+    expect(nodeShown(NodeType.Start)).toBe(true);
     // The canvas was not remounted, so the viewport is untouched.
     expect(mockMounts.mock.calls.length).toBe(mountsBefore);
 
@@ -224,7 +230,7 @@ describe("Loop Editor save after clone", () => {
   test("a cloned loop opened and saved updates the clone and stays open", async () => {
     const calls = setup([makeLoop("orig-id", "Original")]);
     await waitFor(() => expect(screen.getByText("Original")).toBeTruthy());
-    fireEvent.click(screen.getByText("Clone"));
+    chooseFromLoopMenu("Original", "Clone");
     fireEvent.change(screen.getByPlaceholderText(/clone name/i), { target: { value: "My Clone" } });
     fireEvent.click(screen.getByText("Clone"));
     await waitFor(() => expect(screen.getByText("My Clone")).toBeTruthy());
@@ -338,9 +344,7 @@ describe("Loop Editor first save when the list reload fails", () => {
         fireEvent.drop(screen.getByTestId("react-flow").parentElement!, {
           dataTransfer: { files: [], getData: () => type },
         });
-        await waitFor(() =>
-          expect(within(screen.getByTestId("react-flow")).getByText(type)).toBeTruthy(),
-        );
+        await waitFor(() => expect(nodeShown(type)).toBe(true));
         await new Promise((r) => setTimeout(r, 5));
       }
       fireEvent.click(screen.getByTestId("link-nodes"));
@@ -358,10 +362,10 @@ describe("Loop Editor first save when the list reload fails", () => {
       ).toBe(true);
       if (failGetById) {
         expect(screen.getByText("Failed to load the saved loop.")).toBeTruthy();
-        expect(screen.getByText("vnew")).toBeTruthy();
+        expect(screen.getByText("New")).toBeTruthy();
       } else {
         expect(screen.queryByText("Failed to load the saved loop.")).toBeNull();
-        // Fetched by id, the open loop is the saved one: the canvas shows its version.
+        // Fetched by id, the open loop is the saved one: the header shows its version.
         expect(screen.getByText("v1")).toBeTruthy();
       }
 

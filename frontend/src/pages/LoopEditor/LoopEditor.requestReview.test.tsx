@@ -25,6 +25,7 @@ import {
 import { requestOfLoopTemplate } from "../../test-support.requests";
 import type { LoopTemplateProposal } from "../../types";
 import { WorkItemHubProvider } from "../../hooks/useWorkItemHub";
+import { chooseFromLoopMenu } from "../../test-support";
 
 const devLoop = {
   id: "tpl-1",
@@ -619,7 +620,7 @@ describe("closing a review", () => {
   test("viewing an old version ends the review and shows that version", async () => {
     await openReview();
 
-    fireEvent.click(within(row("Dev Loop")).getByText("Versions"));
+    chooseFromLoopMenu("Dev Loop", "Versions");
     await screen.findByText("Version History");
     fireEvent.click(screen.getByText("v2"));
 
@@ -631,7 +632,7 @@ describe("closing a review", () => {
   test("archiving the open template ends the review and empties the canvas", async () => {
     await openReview();
 
-    fireEvent.click(within(row("Dev Loop")).getByText("Archive"));
+    chooseFromLoopMenu("Dev Loop", "Archive");
 
     await waitFor(() => expect(discardButton()).toBeNull());
     await waitFor(() =>
@@ -644,7 +645,7 @@ describe("closing a review", () => {
   test("archiving another template leaves the review open", async () => {
     await openReview();
 
-    fireEvent.click(within(row("Docs Loop")).getByText("Archive"));
+    chooseFromLoopMenu("Docs Loop", "Archive");
 
     await waitFor(() => expect(document.querySelectorAll(".loop-list-item").length).toBe(1));
     expect(discardButton()).not.toBeNull();

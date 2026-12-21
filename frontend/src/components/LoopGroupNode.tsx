@@ -1,0 +1,133 @@
+import { useContext, useState } from "react";
+import { Handle, Position, type NodeProps } from "@xyflow/react";
+import type { LoopGroupData } from "../utils/loopGraphConverter";
+import { LoopGroupActionsContext } from "./loopGroupActions";
+
+/**
+ * A named frame around some nodes of a loop, or, collapsed, one box standing
+ * for them. Visual only: the engine never sees it. Lines into or out of a
+ * collapsed group attach to its box through the same handles a node has.
+ */
+export default function LoopGroupNode({ data }: NodeProps) {
+  const group = data as LoopGroupData;
+  const actions = useContext(LoopGroupActionsContext);
+  const [renaming, setRenaming] = useState(false);
+  const [moreOpen, setMoreOpen] = useState(false);
+  const [draftName, setDraftName] = useState(group.name);
+
+  const commitRename = () => {
+    const name = draftName.trim();
+    if (name && name !== group.name) actions?.rename(group.groupId, name);
+    setRenaming(false);
+  };
+
+  const count = `${group.memberCount} ${group.memberCount === 1 ? "node" : "nodes"}`;
+
+  return (
+    <div
+      className={`loop-group ${group.collapsed ? "loop-group-collapsed" : "loop-group-expanded"}`}
+      data-testid={`loop-group-${group.groupId}`}
+    >
+      <Handle
+        type="target"
+        position={Position.Left}
+        id="target-handle"
+        isConnectable={false}
+        style={{ background: "#555", borderColor: "#777" }}
+      />
+      <Handle
+        type="source"
+        position={Position.Right}
+        id="success"
+        isConnectable={false}
+        style={{ background: "#10b981", borderColor: "#059669" }}
+      />
+      <Handle
+        type="source"
+        position={Position.Bottom}
+        id="fail"
+        isConnectable={false}
+        style={{ background: "#ef4444", borderColor: "#dc2626" }}
+      />
+      <Handle
+        type="source"
+        position={Position.Top}
+        id="respond"
+        isConnectable={false}
+        style={{ background: "#f59e0b", borderColor: "#d97706" }}
+      />
+      <div className="loop-group-header loop-group-drag">
+        {renaming ? (
+          <input
+            className="loop-group-name-input nodrag"
+            aria-label="Group name"
+            autoFocus
+            value={draftName}
+            onChange={(event) => setDraftName(event.target.value)}
+            onBlur={commitRename}
+            onKeyDown={(event) => {
+              if (event.key === "Enter") commitRename();
+              if (event.key === "Escape") setRenaming(false);
+            }}
+          />
+        ) : (
+          <span className="loop-group-title">
+            <span className="loop-group-name">{group.name}</span>
+            <span className="loop-group-count">{count}</span>
+          </span>
+        )}
+        {actions && !renaming && (
+          <span className="loop-group-actions nodrag">
+            <button
+              type="button"
+              className="loop-group-btn loop-group-btn-main"
+              onClick={() => actions.toggle(group.groupId)}
+              aria-label={`${group.collapsed ? "Expand" : "Collapse"} group ${group.name}`}
+              title={group.collapsed ? "Expand" : "Collapse"}
+            >
+              {group.collapsed ? "Expand" : "Collapse"}
+            </button>
+            <button
+              type="button"
+              className="loop-group-btn loop-group-btn-more"
+              onClick={() => setMoreOpen((open) => !open)}
+              aria-label={`More actions for group ${group.name}`}
+              aria-expanded={moreOpen}
+              title="More"
+            >
+              •••
+            </button>
+            {moreOpen && (
+              <span className="loop-group-more">
+                <button
+                  type="button"
+                  className="loop-group-btn"
+                  onClick={() => {
+                    setDraftName(group.name);
+                    setMoreOpen(false);
+                    setRenaming(true);
+                  }}
+                  aria-label={`Rename group ${group.name}`}
+                >
+                  Rename
+                </button>
+                <button
+                  type="button"
+                  className="loop-group-btn"
+                  onClick={() => {
+                    setMoreOpen(false);
+                    actions.ungroup(group.groupId);
+                  }}
+                  aria-label={`Ungroup ${group.name}`}
+                  title="Remove the group, keep its nodes"
+                >
+                  Ungroup
+                </button>
+              </span>
+            )}
+          </span>
+        )}
+      </div>
+    </div>
+  );
+}
