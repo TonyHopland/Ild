@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useNow } from "../hooks/useNow";
 import { WorkItem, WorkItemPermissions, WorkItemStatus } from "../types";
 import { permissionStateLabel } from "../utils/permissions";
 import { makeLoopTagMatcher, parseTags } from "../utils/workItemJson";
@@ -89,12 +89,7 @@ export default function WorkItemCard({
   const isRunning = workItem.status === WorkItemStatus.Running;
   const startedAtMs = workItem.startedAt ? new Date(workItem.startedAt).getTime() : null;
 
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    if (!isRunning || startedAtMs === null) return;
-    const id = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(id);
-  }, [isRunning, startedAtMs]);
+  const now = useNow(isRunning && startedAtMs !== null ? 1000 : null);
 
   const elapsed = startedAtMs !== null ? formatDurationMs(now - startedAtMs) : null;
   const stepLabel = workItem.preparingContainer ? "Preparing container" : workItem.currentNodeLabel;

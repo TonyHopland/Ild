@@ -115,7 +115,7 @@ export default function RunLoopMap({
   const [expanded, setExpanded] = useState(false);
   const expandRef = useRef<HTMLButtonElement>(null);
   const overlayRef = useRef<HTMLDivElement>(null);
-  useFocusTrap(expanded, overlayRef, expandRef);
+  useFocusTrap(expanded, overlayRef, { returnTo: expandRef });
 
   useEffect(() => {
     if (!expanded) return;

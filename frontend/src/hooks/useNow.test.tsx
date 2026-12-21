@@ -25,3 +25,13 @@ test("returns the time and refreshes it every interval, and stops when unmounted
   unmount();
   expect(vi.getTimerCount()).toBe(0);
 });
+
+test("does not tick with a null interval", () => {
+  const { result } = renderHook(() => useNow(null));
+  const first = result.current;
+  act(() => {
+    vi.advanceTimersByTime(10 * 60_000);
+  });
+  expect(result.current).toBe(first);
+  expect(vi.getTimerCount()).toBe(0);
+});
