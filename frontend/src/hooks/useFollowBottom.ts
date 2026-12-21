@@ -7,6 +7,7 @@ const BOTTOM_MARGIN = 40;
 /**
  * Keeps a scrolling view on its newest content, but only while the reader is at the bottom.
  * Scrolling up stops it following, so streaming content no longer drags the reader back down;
+ * only a scroll that moves `scrollTop` up counts, never content growing under the view;
  * `showJump` then says there is something below, and `jumpToBottom` (or scrolling back down)
  * turns following on again.
  *
@@ -23,6 +24,7 @@ export function useFollowBottom(
 ) {
   const followingRef = useRef(true);
   const savedScrollTop = useRef(0);
+  const lastScrollTop = useRef(0);
   const [showJump, setShowJump] = useState(false);
 
   const toBottom = useCallback(() => {
@@ -61,18 +63,35 @@ export function useFollowBottom(
     const onScroll = () => {
       const atBottom =
         scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < BOTTOM_MARGIN;
-      followingRef.current = atBottom;
+      // Content growing never lowers `scrollTop`, so only a lower value means the reader scrolled
+      // up. The bottom check comes first: a shrinking view clamps `scrollTop` down to the bottom.
+      if (atBottom) {
+        followingRef.current = true;
+        setShowJump(false);
+      } else if (scroller.scrollTop < lastScrollTop.current) {
+        followingRef.current = false;
+      }
+      lastScrollTop.current = scroller.scrollTop;
       savedScrollTop.current = scroller.scrollTop;
-      if (atBottom) setShowJump(false);
     };
+    lastScrollTop.current = scroller.scrollTop;
     if (followingRef.current) toBottom();
     else scroller.scrollTo?.({ top: savedScrollTop.current });
     scroller.addEventListener("scroll", onScroll);
     const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(contentChanged) : null;
     if (content) ro?.observe(content);
+    // The view's own height changing (the composer growing) keeps it at the bottom while following.
+    const viewRo =
+      typeof ResizeObserver !== "undefined"
+        ? new ResizeObserver(() => {
+            if (followingRef.current) toBottom();
+          })
+        : null;
+    viewRo?.observe(scroller);
     return () => {
       scroller.removeEventListener("scroll", onScroll);
       ro?.disconnect();
+      viewRo?.disconnect();
     };
   }, [active, resetKey, scrollerRef, contentRef, toBottom, contentChanged]);
 

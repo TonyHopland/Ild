@@ -3,7 +3,7 @@ import { useRef } from "react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vite-plus/test";
 import { useFollowBottom } from "./useFollowBottom";
 
-const observers = new Set<ResizeObserverCallback>();
+const observers = new Map<ResizeObserverCallback, Element>();
 /** The scroller's measured box; jsdom measures everything as 0. */
 let scrollHeight = 1000;
 const clientHeight = 300;
@@ -36,9 +36,24 @@ function scrollToTop(top: number) {
   fireEvent.scroll(scroller);
 }
 
+/** A reader who is at the bottom scrolls up by `by` pixels, as in a browser. */
+function readerScrollsUp(by: number) {
+  scrollToTop(scrollHeight - clientHeight);
+  scrollToTop(scrollHeight - clientHeight - by);
+}
+
+/** Only the observers of the scroller itself fire, as when the composer changes its height. */
+function viewResizes() {
+  act(() =>
+    observers.forEach((el, cb) => {
+      if (el === scroller) cb([], {} as ResizeObserver);
+    }),
+  );
+}
+
 function contentGrows() {
   scrollHeight += 200;
-  act(() => observers.forEach((cb) => cb([], {} as ResizeObserver)));
+  act(() => observers.forEach((_, cb) => cb([], {} as ResizeObserver)));
 }
 
 beforeEach(() => {
@@ -53,8 +68,8 @@ beforeEach(() => {
       constructor(cb: ResizeObserverCallback) {
         this.cb = cb;
       }
-      observe() {
-        observers.add(this.cb);
+      observe(el: Element) {
+        observers.set(this.cb, el);
       }
       unobserve() {}
       disconnect() {
@@ -82,7 +97,7 @@ describe("useFollowBottom", () => {
 
   test("scrolled up, new content leaves the position and shows the button", () => {
     setup();
-    scrollToTop(100);
+    readerScrollsUp(600);
     scrollTo.mockClear();
     contentGrows();
     expect(scrollTo).not.toHaveBeenCalled();
@@ -91,7 +106,7 @@ describe("useFollowBottom", () => {
 
   test("the button jumps to the bottom and turns following back on", () => {
     setup();
-    scrollToTop(100);
+    readerScrollsUp(600);
     contentGrows();
     fireEvent.click(screen.getByText("↓ New messages"));
     expect(scrollTo).toHaveBeenLastCalledWith({ top: 1200 });
@@ -102,7 +117,7 @@ describe("useFollowBottom", () => {
 
   test("scrolling back to the bottom turns following on and hides the button", () => {
     setup();
-    scrollToTop(100);
+    readerScrollsUp(600);
     contentGrows();
     scrollToTop(1200 - clientHeight);
     expect(screen.queryByText("↓ New messages")).toBeNull();
@@ -110,9 +125,47 @@ describe("useFollowBottom", () => {
     expect(scrollTo).toHaveBeenLastCalledWith({ top: 1400 });
   });
 
+  test("content growing between the scroll and its scroll event keeps following", () => {
+    setup();
+    scrollToTop(scrollHeight - clientHeight);
+    scrollTo.mockClear();
+    // The view scrolled to the bottom; before that scroll event ran, a tall chunk was added.
+    scrollHeight += 200;
+    fireEvent.scroll(scroller);
+    contentGrows();
+    expect(scrollTo).toHaveBeenLastCalledWith({ top: 1400 });
+    expect(screen.queryByText("↓ New messages")).toBeNull();
+  });
+
+  test("scrolling up even a little stops following until the reader is back at the bottom", () => {
+    setup();
+    readerScrollsUp(50);
+    scrollTo.mockClear();
+    contentGrows();
+    expect(scrollTo).not.toHaveBeenCalled();
+    expect(screen.getByText("↓ New messages")).toBeTruthy();
+    scrollToTop(scrollHeight - clientHeight);
+    expect(screen.queryByText("↓ New messages")).toBeNull();
+    contentGrows();
+    expect(scrollTo).toHaveBeenLastCalledWith({ top: 1400 });
+  });
+
+  test("the view itself resizing keeps the bottom only while following", () => {
+    setup();
+    scrollToTop(scrollHeight - clientHeight);
+    scrollTo.mockClear();
+    viewResizes();
+    expect(scrollTo).toHaveBeenCalledWith({ top: 1000 });
+    readerScrollsUp(50);
+    scrollTo.mockClear();
+    viewResizes();
+    expect(scrollTo).not.toHaveBeenCalled();
+    expect(screen.queryByText("↓ New messages")).toBeNull();
+  });
+
   test("a new reset key follows again", () => {
     const view = setup();
-    scrollToTop(100);
+    readerScrollsUp(600);
     view.rerender(<Harness resetKey="b" />);
     scrollTo.mockClear();
     contentGrows();
@@ -121,7 +174,7 @@ describe("useFollowBottom", () => {
 
   test("coming back on screen restores the place the reader left", () => {
     const view = setup();
-    scrollToTop(100);
+    readerScrollsUp(600);
     view.rerender(<Harness active={false} />);
     scrollTo.mockClear();
     view.rerender(<Harness active={true} />);

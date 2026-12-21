@@ -149,7 +149,12 @@ function patchServer(id: string, change: Partial<ChatSessionSummary> & { isBusy?
   server = server.map((c) => (c.id === id ? ({ ...c, ...change } as ChatSessionSummary) : c));
 }
 
+// jsdom has no scrolling: every test records where a view is asked to scroll.
+let scrollTo: ReturnType<typeof vi.fn>;
+
 beforeEach(() => {
+  scrollTo = vi.fn();
+  HTMLElement.prototype.scrollTo = scrollTo as unknown as typeof HTMLElement.prototype.scrollTo;
   chatService.listHistory.mockImplementation(() => Promise.resolve(server.map((c) => ({ ...c }))));
   chatService.getById.mockImplementation((id: string) =>
     sessions[id]
@@ -184,6 +189,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  delete (HTMLElement.prototype as Partial<HTMLElement>).scrollTo;
   signalRHub.reset();
   for (const k of Object.keys(sessions)) delete sessions[k];
   server = [];
@@ -536,61 +542,59 @@ describe("Sending from the Chat tab", () => {
 });
 
 describe("Following the transcript", () => {
+  /** The transcript scrolled to the bottom and then up by the reader, as in a browser. */
+  function readerScrollsUp(body: HTMLElement) {
+    Object.defineProperty(body, "scrollHeight", { configurable: true, value: 2000 });
+    Object.defineProperty(body, "clientHeight", { configurable: true, value: 400 });
+    Object.defineProperty(body, "scrollTop", { configurable: true, writable: true, value: 1600 });
+    fireEvent.scroll(body);
+    body.scrollTop = 100;
+    fireEvent.scroll(body);
+  }
+
   test("scrolled up it stays put while text streams in, and sending scrolls down", async () => {
     seedTwoChats();
     sessions.s2 = { ...sessions.s2, activeTurnId: "tB" };
-    const scrollTo = vi.fn();
-    HTMLElement.prototype.scrollTo = scrollTo as unknown as typeof HTMLElement.prototype.scrollTo;
-    try {
-      renderShell("/chat/s2");
-      expect(await screen.findByText("s2 reply")).toBeTruthy();
-      const body = document.querySelector<HTMLElement>(".chat-panel-body")!;
-      Object.defineProperty(body, "scrollHeight", { configurable: true, value: 2000 });
-      Object.defineProperty(body, "clientHeight", { configurable: true, value: 400 });
-      Object.defineProperty(body, "scrollTop", { configurable: true, writable: true, value: 100 });
-      fireEvent.scroll(body);
-      expect(screen.queryByRole("button", { name: "↓ New messages" })).toBeNull();
+    renderShell("/chat/s2");
+    expect(await screen.findByText("s2 reply")).toBeTruthy();
+    // Let the page settle (the chat is marked read once shown) before the reader scrolls.
+    await waitFor(() => expect(chatService.markRead).toHaveBeenCalledWith("s2", 1));
+    await settle(3);
+    const body = document.querySelector<HTMLElement>(".chat-panel-body")!;
+    readerScrollsUp(body);
+    expect(body.scrollTop).toBe(100);
 
-      scrollTo.mockClear();
-      emit("ChatTurnProgress", { chatSessionId: "s2", turnId: "tB", delta: "B partial" });
-      expect(await screen.findByText("B partial")).toBeTruthy();
-      expect(scrollTo).not.toHaveBeenCalled();
-      expect(screen.getByRole("button", { name: "↓ New messages" })).toBeTruthy();
+    scrollTo.mockClear();
+    emit("ChatTurnProgress", { chatSessionId: "s2", turnId: "tB", delta: "B partial" });
+    expect(await screen.findByText("B partial")).toBeTruthy();
+    expect(scrollTo).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: "↓ New messages" })).toBeTruthy();
 
-      const box = screen.getByRole("textbox", { name: "Chat message" });
-      fireEvent.change(box, { target: { value: "hello" } });
-      fireEvent.click(screen.getByRole("button", { name: "Send" }));
-      expect(scrollTo).toHaveBeenCalledWith({ top: 2000 });
-      expect(screen.queryByRole("button", { name: "↓ New messages" })).toBeNull();
-    } finally {
-      delete (HTMLElement.prototype as Partial<HTMLElement>).scrollTo;
-    }
+    const box = screen.getByRole("textbox", { name: "Chat message" });
+    fireEvent.change(box, { target: { value: "hello" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    expect(scrollTo).toHaveBeenCalledWith({ top: 2000 });
+    expect(screen.queryByRole("button", { name: "↓ New messages" })).toBeNull();
   });
 
   test("after switching to another chat, scrolling up still keeps the position", async () => {
     seedTwoChats();
     sessions.s2 = { ...sessions.s2, activeTurnId: "tB" };
-    const scrollTo = vi.fn();
-    HTMLElement.prototype.scrollTo = scrollTo as unknown as typeof HTMLElement.prototype.scrollTo;
-    try {
-      renderShell("/chat/s1");
-      expect(await screen.findByText("s1 reply")).toBeTruthy();
-      fireEvent.click(within(pageSidebar()).getByText("Second"));
-      expect(await screen.findByText("s2 reply")).toBeTruthy();
-      const body = document.querySelector<HTMLElement>(".chat-panel-body")!;
-      Object.defineProperty(body, "scrollHeight", { configurable: true, value: 2000 });
-      Object.defineProperty(body, "clientHeight", { configurable: true, value: 400 });
-      Object.defineProperty(body, "scrollTop", { configurable: true, writable: true, value: 100 });
-      fireEvent.scroll(body);
+    renderShell("/chat/s1");
+    expect(await screen.findByText("s1 reply")).toBeTruthy();
+    fireEvent.click(within(pageSidebar()).getByText("Second"));
+    expect(await screen.findByText("s2 reply")).toBeTruthy();
+    await waitFor(() => expect(chatService.markRead).toHaveBeenCalledWith("s2", 1));
+    await settle(3);
+    const body = document.querySelector<HTMLElement>(".chat-panel-body")!;
+    readerScrollsUp(body);
+    expect(body.scrollTop).toBe(100);
 
-      scrollTo.mockClear();
-      emit("ChatTurnProgress", { chatSessionId: "s2", turnId: "tB", delta: "B partial" });
-      expect(await screen.findByText("B partial")).toBeTruthy();
-      expect(scrollTo).not.toHaveBeenCalled();
-      expect(screen.getByRole("button", { name: "↓ New messages" })).toBeTruthy();
-    } finally {
-      delete (HTMLElement.prototype as Partial<HTMLElement>).scrollTo;
-    }
+    scrollTo.mockClear();
+    emit("ChatTurnProgress", { chatSessionId: "s2", turnId: "tB", delta: "B partial" });
+    expect(await screen.findByText("B partial")).toBeTruthy();
+    expect(scrollTo).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: "↓ New messages" })).toBeTruthy();
   });
 });
 
@@ -743,20 +747,16 @@ describe("The open chat and what is shown", () => {
     expect(screen.queryByText("s1 reply")).toBeNull();
     expect(chatService.markRead).not.toHaveBeenCalled();
 
-    // jsdom has no scrolling: record where the transcript is asked to scroll.
+    // Record where the transcript is asked to scroll.
     const scrolled: Element[] = [];
-    HTMLElement.prototype.scrollTo = function (this: HTMLElement) {
+    scrollTo.mockImplementation(function (this: HTMLElement) {
       scrolled.push(this);
-    } as typeof HTMLElement.prototype.scrollTo;
-    try {
-      releaseHistory();
-      const reply = await screen.findByText("s1 reply");
-      await waitFor(() => expect(chatService.markRead).toHaveBeenCalledWith("s1", 1));
-      // Shown at its newest message, not its oldest.
-      await waitFor(() => expect(scrolled.some((el) => el.contains(reply))).toBe(true));
-    } finally {
-      delete (HTMLElement.prototype as Partial<HTMLElement>).scrollTo;
-    }
+    });
+    releaseHistory();
+    const reply = await screen.findByText("s1 reply");
+    await waitFor(() => expect(chatService.markRead).toHaveBeenCalledWith("s1", 1));
+    // Shown at its newest message, not its oldest.
+    await waitFor(() => expect(scrolled.some((el) => el.contains(reply))).toBe(true));
   });
 
   test("a chat started with nothing in it yet is listed straight away", async () => {
