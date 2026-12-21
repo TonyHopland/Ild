@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Link } from "react-router";
 import { setupService, type SetupStatus } from "../services/auth";
 import { notifySetupChanged } from "../hooks/useSetupStatus";
+import { ROUTES } from "../utils/constants";
 import { errorMessage } from "../utils/errorMessage";
 import "./SetupChecklist.css";
 
@@ -122,18 +123,18 @@ export default function SetupChecklist({ status, onCreateWorkItem, onChanged }: 
         <Step done={status.hasRepository} title="Connect a code host and a repository">
           <p>ILD clones the repository, runs agents in it and opens pull requests on its host.</p>
           {status.hasCodeHost ? (
-            <Link className="btn btn-secondary" to="/repositories?new=repository">
+            <Link className="btn btn-secondary" to={`${ROUTES.REPOSITORIES}?new=repository`}>
               Add a repository
             </Link>
           ) : (
-            <Link className="btn btn-secondary" to="/repositories?new=provider">
+            <Link className="btn btn-secondary" to={`${ROUTES.REPOSITORIES}?new=provider`}>
               Connect a code host
             </Link>
           )}
         </Step>
         <Step done={status.hasAiProvider} title="Add an AI provider">
           <p>The agents run on it. The first one you add becomes the default.</p>
-          <Link className="btn btn-secondary" to="/ai-providers">
+          <Link className="btn btn-secondary" to={ROUTES.AI_PROVIDERS}>
             Add an AI provider
           </Link>
         </Step>

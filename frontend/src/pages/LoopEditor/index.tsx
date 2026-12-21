@@ -112,6 +112,7 @@ import ProposalReviewBanner from "./components/ProposalReviewBanner";
 import SaveDiffModal from "./components/SaveDiffModal";
 import ExportGlobalVariablesModal from "./components/ExportGlobalVariablesModal";
 import GlobalVariableConflictModal from "./components/GlobalVariableConflictModal";
+import GlobalVariablesPanel from "./components/GlobalVariablesPanel";
 import ImportConflictModal from "./components/ImportConflictModal";
 import ImportFeedbackPanel from "./components/ImportFeedbackPanel";
 import {
@@ -306,6 +307,7 @@ export default function LoopEditor() {
   const [versionHistory, setVersionHistory] = useState<LoopTemplateVersion[]>([]);
   const [readOnlyVersion, setReadOnlyVersion] = useState<number | null>(null);
   const [globalNames, setGlobalNames] = useState<string[]>([]);
+  const [showGlobalVariables, setShowGlobalVariables] = useState(false);
   const [errorText, setErrorText] = useState("");
   const [isSaving, setIsSaving] = useState(false);
   // Save-time review gate (ADR-0011): while the diff modal is open, holds the
@@ -369,8 +371,10 @@ export default function LoopEditor() {
   }, []);
 
   // Offered by the prompt fields; when they cannot be read the fields offer
-  // only the bare {{Global.}} and the editor carries on.
+  // only the bare {{Global.}} and the editor carries on. Read again when the
+  // global variables panel closes, as it may have added or removed names.
   useEffect(() => {
+    if (showGlobalVariables) return;
     let active = true;
     Promise.resolve()
       .then(() => globalVariableService.getAll())
@@ -383,7 +387,7 @@ export default function LoopEditor() {
     return () => {
       active = false;
     };
-  }, []);
+  }, [showGlobalVariables]);
 
   useEffect(() => {
     return () => {
@@ -1468,6 +1472,9 @@ export default function LoopEditor() {
 
       <ImportFeedbackPanel items={importFeedback} onDismiss={dismissImportFeedback} />
 
+      {showGlobalVariables && (
+        <GlobalVariablesPanel onClose={() => setShowGlobalVariables(false)} />
+      )}
       {/* Save-time review gate (ADR-0011): whole-document JSON diff before persisting */}
       <SaveDiffModal
         isOpen={saveDiff !== null}
@@ -1594,6 +1601,7 @@ export default function LoopEditor() {
             }}
             onExport={() => void handleExport()}
             onExitReadOnlyMode={exitReadOnlyMode}
+            onShowGlobalVariables={() => setShowGlobalVariables(true)}
           />
 
           {isPhone && (

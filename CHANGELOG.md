@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Five everyday tabs; admin pages move under an Admin menu.** The header shows Taskboard, Needs you, Chat, Loop Editor and Analytics. Settings, Repositories, AI Providers and Log out are in the Admin menu; Repositories and AI Providers are now Settings sections, and the old addresses redirect. Global variables open from the Loop Editor. A crash in one page or Settings section no longer replaces the whole app, and the Chat button shows a chat icon.
 - **The new-item and edit form picks the loop from cards instead of a tag, keeps Tags for filtering, folds the permissions into one sentence, and offers Save to backlog and Create and queue.** A tag that names a second loop is flagged. Linked issue moved under More.
 - **A new instance shows a "Set up ILD" checklist in place of the empty taskboard** (repository, AI provider, loop, first work item), which goes away for good once set up or dismissed. The scheduler chip reads "idle" until something can run, and the first AI provider becomes the default.
 - **Large loops are readable in the Loop Editor: frame nodes in named groups that collapse to one box, find a node with Ctrl+F, see a minimap, and lay the graph out with Tidy up.** The Develop example ships with its sections collapsed.

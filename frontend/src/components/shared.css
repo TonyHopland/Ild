@@ -953,6 +953,30 @@
   color: var(--danger-text);
 }
 
+.menu-heading {
+  padding: 6px 10px;
+  color: var(--text-muted, #a0a0b0);
+  font-size: var(--fs-sm);
+}
+
+.menu-separator {
+  width: 100%;
+  margin: 4px 0;
+  border: 0;
+  border-top: 1px solid var(--border);
+}
+
+/* A section or route that crashed: shown in its place, the rest of the app stays. */
+.route-error {
+  padding: 2rem;
+  color: var(--danger-text, #f87171);
+}
+
+.route-error pre {
+  white-space: pre-wrap;
+  font-size: 0.875rem;
+}
+
 /* Text for screen readers only. */
 .sr-only {
   position: absolute;

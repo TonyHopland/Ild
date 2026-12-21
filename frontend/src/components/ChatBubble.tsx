@@ -238,7 +238,8 @@ function ChatBubbleFrame() {
               onPointerDown={isMobile ? undefined : startDrag}
               onClick={onFabClick}
             >
-              💬{unreadCount > 0 && <UnreadDot />}
+              <Icon name="chat" size={24} />
+              {unreadCount > 0 && <UnreadDot />}
             </button>
           );
         }

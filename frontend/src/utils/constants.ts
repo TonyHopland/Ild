@@ -22,25 +22,28 @@ export const ROUTES = {
   CHAT: "/chat",
   CHAT_SCHEDULES: "/chat/schedules",
   SETTINGS: "/settings",
-  REPOSITORIES: "/repositories",
-  AI_PROVIDERS: "/ai-providers",
+  REPOSITORIES: "/settings/repositories",
+  AI_PROVIDERS: "/settings/ai-providers",
   GLOBAL_VARIABLES: "/settings/global-variables",
 } as const;
 
 /**
- * The app's pages, in menu order: the header's nav on a wide screen. On a
- * phone the ones with a `tab` label sit on the tab bar under it, and the rest
- * go in the More menu.
+ * The everyday pages: the header's nav on a wide screen and the tab bar on a
+ * phone, each under its short `tab` label.
  */
-export const NAV_ITEMS: readonly { label: string; path: string; icon: IconName; tab?: string }[] = [
+export const NAV_ITEMS: readonly { label: string; path: string; icon: IconName; tab: string }[] = [
   { label: "Taskboard", path: ROUTES.TASKBOARD, icon: "board", tab: "Taskboard" },
   { label: "Needs you", path: ROUTES.NEEDS_YOU, icon: "bell", tab: "Needs you" },
+  { label: "Chat", path: ROUTES.CHAT, icon: "chat", tab: "Chat" },
   { label: "Loop Editor", path: ROUTES.LOOP_EDITOR, icon: "loop", tab: "Loops" },
   { label: "Analytics", path: ROUTES.ANALYTICS, icon: "chart", tab: "Analytics" },
-  { label: "Chat", path: ROUTES.CHAT, icon: "chat", tab: "Chat" },
+];
+
+/** The rarely-visited pages: the header's Admin menu, and More on a phone. */
+export const ADMIN_ITEMS: readonly { label: string; path: string; icon: IconName }[] = [
   { label: "Settings", path: ROUTES.SETTINGS, icon: "gear" },
   { label: "Repositories", path: ROUTES.REPOSITORIES, icon: "repo" },
-  { label: "AI Providers", path: ROUTES.AI_PROVIDERS, icon: "chat" },
+  { label: "AI Providers", path: ROUTES.AI_PROVIDERS, icon: "cpu" },
 ];
 
 export const DEFAULT_PAGE_SIZE = 20;

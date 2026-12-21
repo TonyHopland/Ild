@@ -1,7 +1,9 @@
 import { useId } from "react";
-import { NavLink } from "react-router";
+import { NavLink, useLocation, useNavigate } from "react-router";
 import { useAuth } from "../hooks/useAuth";
-import { NAV_ITEMS, APP_NAME, ROUTES } from "../utils/constants";
+import { NAV_ITEMS, ADMIN_ITEMS, APP_NAME, ROUTES } from "../utils/constants";
+import Icon from "./Icon";
+import MenuButton, { type MenuItem } from "./MenuButton";
 import { useChatInbox } from "./ChatInbox";
 import { useNeedsYouCount } from "../hooks/useNeedsYou";
 import SchedulerChip from "./SchedulerChip";
@@ -12,6 +14,17 @@ export default function Header() {
   const unreadBadgeId = useId();
   const needsYou = useNeedsYouCount();
   const needsYouBadgeId = useId();
+  const navigate = useNavigate();
+  const { pathname } = useLocation();
+  const onAdminPage = ADMIN_ITEMS.some((item) => pathname.startsWith(item.path));
+  const adminItems: MenuItem[] = [
+    ...ADMIN_ITEMS.map((item) => ({
+      id: item.path,
+      label: item.label,
+      onSelect: () => navigate(item.path),
+    })),
+    { id: "logout", label: "Log out", separated: true, onSelect: () => void logout() },
+  ];
 
   return (
     <header className="header">
@@ -55,10 +68,18 @@ export default function Header() {
         </nav>
         <div className="header-user">
           <SchedulerChip />
-          <span className="user-name">{user?.username}</span>
-          <button className="btn btn-logout" onClick={logout}>
-            Logout
-          </button>
+          <div className="header-admin">
+            <MenuButton
+              label="Admin"
+              items={adminItems}
+              placement="down"
+              small
+              active={onAdminPage}
+              heading={user?.username ? `Signed in as ${user.username}` : undefined}
+            >
+              <Icon name="gear" /> Admin
+            </MenuButton>
+          </div>
         </div>
       </div>
       <style>{`
@@ -85,7 +106,7 @@ export default function Header() {
 
         /* Brand and user block keep their size; the nav is the only part that
            gives way, so a narrow viewport scrolls the nav instead of squashing
-           the username and Logout button. */
+           the Admin button. */
         .header-brand,
         .header-user {
           flex-shrink: 0;
@@ -176,20 +197,16 @@ export default function Header() {
           gap: 1rem;
         }
 
-        .user-name {
-          font-size: 0.875rem;
-          color: #a0a0b0;
+        .header-admin .btn {
+          display: inline-flex;
+          align-items: center;
+          gap: 0.4rem;
         }
 
-        .btn-logout {
-          background-color: transparent;
-          color: #a0a0b0;
-          border: 1px solid #3a3a5c;
-        }
-
-        .btn-logout:hover {
-          background-color: #2d2d44;
-          color: #e0e0e0;
+        /* Marked as a selected tab is, on the admin pages. */
+        .header-admin .btn.active {
+          color: #fff;
+          background-color: #3a3a5c;
         }
 
         /* Phone: the tab bar and its More menu carry the navigation, the user
@@ -201,8 +218,7 @@ export default function Header() {
           }
 
           .header-nav,
-          .user-name,
-          .btn-logout {
+          .header-admin {
             display: none;
           }
         }

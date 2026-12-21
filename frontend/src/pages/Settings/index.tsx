@@ -6,6 +6,9 @@ import PackageFeedsSettings from "./sections/PackageFeedsSettings";
 import LoggingSettings from "./sections/LoggingSettings";
 import WorkItemServerSettings from "./sections/WorkItemServerSettings";
 import StorageSettings from "./sections/StorageSettings";
+import Repositories from "../Repositories";
+import AiProviders from "../AiProviders";
+import { ErrorBoundary } from "../../components/ErrorBoundary";
 import GlobalVariables from "../GlobalVariables";
 import ExternalAccessSettings from "./sections/ExternalAccessSettings";
 import "./Settings.css";
@@ -34,6 +37,18 @@ const SECTIONS = [
     label: "General",
     icon: "M12 3v3m0 12v3m9-9h-3M6 12H3m14.5-6.5-2 2m-7 7-2 2m0-11 2 2m7 7 2 2M15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z",
     Component: IldSettings,
+  },
+  {
+    id: "repositories",
+    label: "Repositories",
+    icon: "M4 4h12a4 4 0 0 1 4 4v12H8a4 4 0 0 1-4-4V4Zm0 12a4 4 0 0 1 4-4h12",
+    Component: Repositories,
+  },
+  {
+    id: "ai-providers",
+    label: "AI Providers",
+    icon: "M6 6h12v12H6V6Zm3.5 3.5h5v5h-5v-5ZM9 2v4m6-4v4M9 18v4m6-4v4M2 9h4m-4 6h4m12-6h4m-4 6h4",
+    Component: AiProviders,
   },
   {
     id: "user",
@@ -118,7 +133,10 @@ export default function Settings() {
           ))}
         </nav>
         <div className="settings-pane">
-          <Section />
+          {/* Keyed on the section so moving to another one clears a crash. */}
+          <ErrorBoundary key={active.id}>
+            <Section />
+          </ErrorBoundary>
         </div>
       </div>
     </div>

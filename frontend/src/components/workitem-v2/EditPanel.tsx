@@ -516,7 +516,7 @@ export default function EditPanel({
           )}
           {detail.repositoriesLoaded && detail.repositories.length === 0 && (
             <small className="form-hint">
-              <Link to="/repositories">Add a repository</Link>
+              <Link to="/settings/repositories">Add a repository</Link>
             </small>
           )}
         </div>
