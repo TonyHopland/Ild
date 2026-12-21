@@ -566,6 +566,32 @@ describe("Following the transcript", () => {
       delete (HTMLElement.prototype as Partial<HTMLElement>).scrollTo;
     }
   });
+
+  test("after switching to another chat, scrolling up still keeps the position", async () => {
+    seedTwoChats();
+    sessions.s2 = { ...sessions.s2, activeTurnId: "tB" };
+    const scrollTo = vi.fn();
+    HTMLElement.prototype.scrollTo = scrollTo as unknown as typeof HTMLElement.prototype.scrollTo;
+    try {
+      renderShell("/chat/s1");
+      expect(await screen.findByText("s1 reply")).toBeTruthy();
+      fireEvent.click(within(pageSidebar()).getByText("Second"));
+      expect(await screen.findByText("s2 reply")).toBeTruthy();
+      const body = document.querySelector<HTMLElement>(".chat-panel-body")!;
+      Object.defineProperty(body, "scrollHeight", { configurable: true, value: 2000 });
+      Object.defineProperty(body, "clientHeight", { configurable: true, value: 400 });
+      Object.defineProperty(body, "scrollTop", { configurable: true, writable: true, value: 100 });
+      fireEvent.scroll(body);
+
+      scrollTo.mockClear();
+      emit("ChatTurnProgress", { chatSessionId: "s2", turnId: "tB", delta: "B partial" });
+      expect(await screen.findByText("B partial")).toBeTruthy();
+      expect(scrollTo).not.toHaveBeenCalled();
+      expect(screen.getByRole("button", { name: "↓ New messages" })).toBeTruthy();
+    } finally {
+      delete (HTMLElement.prototype as Partial<HTMLElement>).scrollTo;
+    }
+  });
 });
 
 describe("The page's chat list and conversation", () => {

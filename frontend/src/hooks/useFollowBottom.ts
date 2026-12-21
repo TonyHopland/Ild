@@ -13,7 +13,8 @@ const BOTTOM_MARGIN = 40;
  * `scrollerRef` is the element that scrolls and `contentRef` the one inside it that grows. While
  * `active` is false (a hidden tab or panel) nothing is followed; on becoming active the view
  * returns to the bottom if it was following, otherwise to where the reader left it.
- * Changing `resetKey` (another chat) starts following again.
+ * Changing `resetKey` (another chat, whose elements replace the old ones) attaches to the new
+ * elements and starts following again.
  */
 export function useFollowBottom(
   scrollerRef: RefObject<HTMLElement | null>,
@@ -73,7 +74,7 @@ export function useFollowBottom(
       scroller.removeEventListener("scroll", onScroll);
       ro?.disconnect();
     };
-  }, [active, scrollerRef, contentRef, toBottom, contentChanged]);
+  }, [active, resetKey, scrollerRef, contentRef, toBottom, contentChanged]);
 
   return { showJump, jumpToBottom, stopFollowing, contentChanged };
 }

@@ -920,7 +920,7 @@ export default function ChatWorkspace({
   });
   useEffect(() => {
     contentChanged();
-  }, [messages, streaming, onScreen, contentChanged]);
+  }, [messages, streaming, contentChanged]);
 
   // Load the AI providers whenever the start form needs them — on first showing and
   // again after ending a chat — so the list is never left empty waiting for a
