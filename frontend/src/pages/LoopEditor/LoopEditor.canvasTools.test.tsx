@@ -79,6 +79,7 @@ function loop(collapsed: boolean) {
       { id: "e-1", sourceNodeId: "n-start", targetNodeId: "n-brief", edgeType: EdgeType.OnSuccess },
       { id: "e-2", sourceNodeId: "n-brief", targetNodeId: "n-ai", edgeType: EdgeType.OnSuccess },
       { id: "e-3", sourceNodeId: "n-ai", targetNodeId: "n-end", edgeType: EdgeType.OnSuccess },
+      { id: "e-4", sourceNodeId: "n-start", targetNodeId: "n-under", edgeType: EdgeType.OnSuccess },
     ],
     createdAt: "2025-01-01T00:00:00Z",
     updatedAt: "2025-01-01T00:00:00Z",
@@ -89,24 +90,31 @@ function loop(collapsed: boolean) {
 async function openLoop(collapsed: boolean, path = "/loop-editor/tpl-1") {
   vi.stubGlobal(
     "fetch",
-    vi.fn(async (url: string) => {
+    vi.fn(async (url: string, init?: RequestInit) => {
       const u = String(url);
-      const body = u.includes("versions/1")
-        ? { ...loop(collapsed), version: 1 }
-        : u.includes("/versions")
-          ? [
-              {
-                id: "v1-id",
-                loopTemplateId: "tpl-1",
-                versionNumber: 1,
-                createdAt: "2025-01-01T00:00:00Z",
-                nodeCount: 4,
-                edgeCount: 3,
-              },
-            ]
-          : u.includes("/looptemplates")
-            ? [loop(collapsed)]
-            : null;
+      const sent = init?.body ? JSON.parse(init.body as string) : undefined;
+      const body = u.includes("/upgrade-document")
+        ? { document: sent.document }
+        : u.includes("/validate")
+          ? { valid: true, errors: [] }
+          : init?.method === "PUT"
+            ? { ...loop(collapsed), version: 4 }
+            : u.includes("versions/1")
+              ? { ...loop(collapsed), version: 1 }
+              : u.includes("/versions")
+                ? [
+                    {
+                      id: "v1-id",
+                      loopTemplateId: "tpl-1",
+                      versionNumber: 1,
+                      createdAt: "2025-01-01T00:00:00Z",
+                      nodeCount: 4,
+                      edgeCount: 3,
+                    },
+                  ]
+                : u.includes("/looptemplates")
+                  ? [loop(collapsed)]
+                  : null;
       return { ok: true, status: 200, text: () => Promise.resolve(JSON.stringify(body)) };
     }),
   );
@@ -177,6 +185,41 @@ describe("groups on the canvas", () => {
     expect(
       (screen.getByRole("button", { name: "Undo layout" }) as HTMLButtonElement).disabled,
     ).toBe(true);
+  });
+
+  test("saving in between does not forget what opening pushed aside", async () => {
+    await openLoop(true);
+    const ids = ["n-start", "n-under", "n-end"];
+    const before = ids.map(transformOf);
+
+    fireEvent.click(screen.getByRole("button", { name: "Expand group Summarize" }));
+    await waitFor(() => expect(nodeShown("Summary Brief")).toBe(true));
+    expect(transformOf("n-under")).not.toBe(before[1]);
+
+    const header = document.querySelector(".loop-editor-header") as HTMLElement;
+    fireEvent.click(within(header).getByRole("button", { name: "Save" }));
+    fireEvent.click(await screen.findByText("Save changes"));
+    await waitFor(() => expect(header.textContent).not.toContain("Unsaved changes"));
+
+    fireEvent.click(screen.getByRole("button", { name: "Collapse group Summarize" }));
+    await waitFor(() => expect(nodeShown("Summary Brief")).toBe(false));
+    await waitFor(() => expect(ids.map(transformOf)).toEqual(before));
+  });
+
+  test("Undo layout after a Tidy up and opening a group leaves the closed group's room right", async () => {
+    await openLoop(true);
+    const before = transformOf("n-under");
+
+    fireEvent.click(screen.getByRole("button", { name: "Tidy up" }));
+    await waitFor(() => expect(transformOf("n-under")).not.toBe(before));
+    fireEvent.click(screen.getByRole("button", { name: "Expand group Summarize" }));
+    await waitFor(() => expect(nodeShown("Summary Brief")).toBe(true));
+    fireEvent.click(screen.getByRole("button", { name: "Undo layout" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Undo layout" })).toBeTruthy());
+
+    fireEvent.click(screen.getByRole("button", { name: "Collapse group Summarize" }));
+    await waitFor(() => expect(nodeShown("Summary Brief")).toBe(false));
+    await waitFor(() => expect(transformOf("n-under")).toBe(before));
   });
 
   test("a group can be renamed and taken apart", async () => {

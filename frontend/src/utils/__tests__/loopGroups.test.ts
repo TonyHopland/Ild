@@ -1,7 +1,13 @@
 import { describe, expect, test } from "vite-plus/test";
 import type { Node } from "@xyflow/react";
 import { groupNodeId, sizeOf, templateToNodes } from "../loopGraphConverter";
-import { makeRoom, moveBack, updateGroup } from "../loopGroups";
+import {
+  makeRoom,
+  makeRoomForOpenGroups,
+  moveBack,
+  updateGroup,
+  type RoomPushes,
+} from "../loopGroups";
 import { NodeType } from "../../types";
 
 const g = { id: "g1", name: "G", collapsed: true };
@@ -100,5 +106,59 @@ describe("making room for an opened group", () => {
     const room = makeRoom(opened, "g1");
     expect(room.pushes).toEqual({});
     expect(room.nodes).toBe(opened);
+  });
+});
+
+describe("two open groups", () => {
+  const second = { id: "g2", name: "H", collapsed: true };
+  const inH = (id: string, x: number, y: number) => ({
+    id,
+    type: NodeType.Cmd,
+    label: id,
+    config: { __pos: { x, y }, __group: second },
+  });
+
+  test("closing the first leaves nothing under the second that is still open", () => {
+    // X lies under A's frame; B sits further down-right, where X is pushed to.
+    const before = templateToNodes({
+      nodes: [
+        loopNode("m1", 500, 500, true),
+        loopNode("m2", 800, 500, true),
+        loopNode("x", 600, 600),
+        inH("h1", 500, 780),
+        inH("h2", 800, 780),
+      ],
+    });
+    const pushes = new Map<string, RoomPushes>();
+    const open = (nodes: Node[], groupId: string) => {
+      const room = makeRoom(updateGroup(nodes, groupId, { collapsed: false }), groupId);
+      pushes.set(groupId, room.pushes);
+      return room.nodes;
+    };
+    const both = open(open(before, "g1"), "g2");
+
+    // Close A, putting its pushes back, then make room again for B, which is open.
+    const pushedByA = pushes.get("g1")!;
+    pushes.delete("g1");
+    const afterClose = makeRoomForOpenGroups(
+      moveBack(updateGroup(both, "g1", { collapsed: true }), pushedByA),
+      pushes,
+    );
+
+    const frameB = rectOf(afterClose.find((node) => node.id === groupNodeId("g2"))!);
+    const x = rectOf(afterClose.find((node) => node.id === "x")!);
+    const apart =
+      x.left >= frameB.right ||
+      x.right <= frameB.left ||
+      x.top >= frameB.bottom ||
+      x.bottom <= frameB.top;
+    expect(apart).toBe(true);
+
+    // Closing B too puts everything back where it began.
+    const closed = moveBack(
+      updateGroup(afterClose, "g2", { collapsed: true }),
+      pushes.get("g2") ?? {},
+    );
+    expect(positions(closed)).toEqual(positions(before));
   });
 });

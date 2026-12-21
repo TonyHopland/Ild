@@ -50,6 +50,7 @@ import {
   groupableIds,
   groupDragsToMembers,
   makeRoom,
+  makeRoomForOpenGroups,
   moveBack,
   type RoomPushes,
   groupNodes,
@@ -232,9 +233,9 @@ export default function LoopEditor() {
   const cleanExportRef = useRef<string>("");
   // Bumped when the clean export moves, so the "Unsaved changes" state follows a save.
   const [cleanVersion, setCleanVersion] = useState(0);
-  // Where the nodes were before the last Tidy up; Undo puts them back.
   // How far opening each group pushed other nodes aside, to put them back on closing.
   const roomPushes = useRef(new Map<string, RoomPushes>());
+  // Where the nodes were before the last Tidy up; Undo layout puts them back.
   const [layoutUndo, setLayoutUndo] = useState<NodePositions | null>(null);
   const [searchOpen, setSearchOpen] = useState(false);
   const [namingGroup, setNamingGroup] = useState<string | null>(null);
@@ -513,7 +514,8 @@ export default function LoopEditor() {
       cleanExportRef.current = clean;
       setCleanVersion((version) => version + 1);
       setLayoutUndo(null);
-      roomPushes.current.clear();
+      // A save keeps the canvas as it is, so what an open group pushed aside is still to be put back.
+      if (!savedFrom) roomPushes.current.clear();
       setSearchOpen(false);
       setNamingGroup(null);
       if (!savedFrom) setCreatedFromNewCanvas(null);
@@ -932,6 +934,7 @@ export default function LoopEditor() {
 
       setNodes(templateToNodes(applied));
       setLayoutUndo(null);
+      roomPushes.current.clear();
       setEdges(templateToEdges(applied));
       // Keep the editor's saveable metadata in step so a subsequent human Save
       // persists exactly what the AI produced.
@@ -1299,22 +1302,33 @@ export default function LoopEditor() {
     requestAnimationFrame(() => void reactFlowInstance.current?.fitView?.({ duration: 300 }));
   }, []);
 
+  const roomForOpenGroups = useCallback(
+    (nodes: Node[]): Node[] => makeRoomForOpenGroups(nodes, roomPushes.current),
+    [],
+  );
+
   // The nodes with the group opened. Its frame is larger than its box, so what
   // it would cover is pushed aside, just far enough, and put back on closing.
   // Nothing else moves; Tidy up is its own button.
   const openGroup = useCallback((groupId: string): Node[] => {
     const opened = updateGroup(nodesRef.current, groupId, { collapsed: false });
     const room = makeRoom(opened, groupId);
+    // A closed group has nothing to put back, so this is always a fresh record.
     if (Object.keys(room.pushes).length > 0) roomPushes.current.set(groupId, room.pushes);
+    else roomPushes.current.delete(groupId);
     return room.nodes;
   }, []);
 
-  const closeGroup = useCallback((groupId: string): Node[] => {
-    const closed = updateGroup(nodesRef.current, groupId, { collapsed: true });
-    const pushes = roomPushes.current.get(groupId);
-    roomPushes.current.delete(groupId);
-    return pushes ? moveBack(closed, pushes) : closed;
-  }, []);
+  const closeGroup = useCallback(
+    (groupId: string): Node[] => {
+      const closed = updateGroup(nodesRef.current, groupId, { collapsed: true });
+      const pushes = roomPushes.current.get(groupId);
+      roomPushes.current.delete(groupId);
+      // Putting things back can leave one under a group that is still open.
+      return roomForOpenGroups(pushes ? moveBack(closed, pushes) : closed);
+    },
+    [roomForOpenGroups],
+  );
 
   const groupActions = useMemo<LoopGroupActions>(
     () => ({
@@ -1364,7 +1378,9 @@ export default function LoopEditor() {
 
   const handleUndoLayout = () => {
     if (!layoutUndo) return;
-    setNodes((current) => restorePositions(current, layoutUndo));
+    // The old positions know nothing of groups opened since: make room for them anew.
+    roomPushes.current.clear();
+    setNodes(roomForOpenGroups(restorePositions(nodesRef.current, layoutUndo)));
     setLayoutUndo(null);
     fitCanvas();
   };
