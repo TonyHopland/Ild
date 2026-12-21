@@ -5,6 +5,7 @@ using ILD.Core.Services.Interfaces;
 using ILD.Data.Entities;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace ILD.Tests.Integration;
 
@@ -219,5 +220,40 @@ public sealed class SetupControllerTests : IDisposable
 
         Assert.True(await CreateAsync("first"));
         Assert.False(await CreateAsync("second"));
+    }
+
+    [Fact]
+    public async Task An_unreachable_work_item_server_answers_503_and_leaves_the_state_alone()
+    {
+        var workItems = new Moq.Mock<ILD.Core.Services.Interfaces.IWorkItemManager>();
+        workItems.Setup(m => m.CountByStatusAsync(Moq.It.IsAny<ILD.Core.Services.Interfaces.WorkItemListQuery>()))
+            .Throws(new HttpRequestException("down"));
+        using var factory = new ApiFactory(configureServices: services =>
+        {
+            services.RemoveAll<ILD.Core.Services.Interfaces.IWorkItemManager>();
+            services.AddScoped(_ => workItems.Object);
+        });
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            db.RemoteProviders.RemoveRange(db.RemoteProviders);
+            db.Repositories.RemoveRange(db.Repositories);
+            db.AiProviders.RemoveRange(db.AiProviders);
+            var provider = new RemoteProvider { Id = Guid.NewGuid(), Name = "h", Type = "forgejo", Url = "https://example.invalid", CreatedAt = DateTime.UtcNow };
+            db.RemoteProviders.Add(provider);
+            db.Repositories.Add(new Repository { Id = Guid.NewGuid(), Name = "r", CloneUrl = "https://example.invalid/r.git", RemoteProviderId = provider.Id, CreatedAt = DateTime.UtcNow });
+            db.AiProviders.Add(new AiProvider { Id = Guid.NewGuid(), Name = "a", Type = "opencode", BaseUrl = "https://a.example.com", Model = "m", CreatedAt = DateTime.UtcNow });
+            db.AppSettings.Add(new AppSetting { Key = AppSettingKeys.SetupState, Value = AppSettingKeys.SetupStarted });
+            await db.SaveChangesAsync(Ct);
+        }
+        var client = await factory.CreateAuthenticatedClientAsync();
+
+        var response = await client.GetAsync("/api/v1/setup", Ct);
+
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
+        using var after = factory.Services.CreateScope();
+        var state = await after.ServiceProvider.GetRequiredService<AppDbContext>().AppSettings
+            .SingleAsync(s => s.Key == AppSettingKeys.SetupState, Ct);
+        Assert.Equal(AppSettingKeys.SetupStarted, state.Value);
     }
 }

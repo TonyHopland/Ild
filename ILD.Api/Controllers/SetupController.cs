@@ -21,11 +21,13 @@ public class SetupController : ControllerBase
     private readonly ILoopTemplateStore _templateStore;
     private readonly ILoopTemplateManager _templateManager;
     private readonly IWorkItemManager _workItemManager;
+    private readonly ILogger<SetupController> _logger;
 
     public SetupController(
         AppDbContext db, IAppSettingStore settings, ILoopTemplateStore templateStore,
-        ILoopTemplateManager templateManager, IWorkItemManager workItemManager)
+        ILoopTemplateManager templateManager, IWorkItemManager workItemManager, ILogger<SetupController> logger)
     {
+        _logger = logger;
         _workItemManager = workItemManager;
         _db = db;
         _settings = settings;
@@ -34,7 +36,10 @@ public class SetupController : ControllerBase
     }
 
     [HttpGet]
-    public async Task<IActionResult> Get(CancellationToken ct)
+    public Task<IActionResult> Get(CancellationToken ct)
+        => WorkItemServerOutage.Or503Async(_logger, "Setup status", () => ReadStatusAsync(ct));
+
+    private async Task<IActionResult> ReadStatusAsync(CancellationToken ct)
     {
         var hasRepository = await _db.Repositories.AnyAsync(ct);
         var hasAiProvider = await _db.AiProviders.AnyAsync(ct);
@@ -45,7 +50,7 @@ public class SetupController : ControllerBase
         var finished = state is AppSettingKeys.SetupCompleted or AppSettingKeys.SetupDismissed;
 
         // Only asked while the checklist could still be showing, and only once the first three steps are done.
-        var hasWorkItem = !finished && canRun && await AnyWorkItemAsync();
+        var hasWorkItem = !finished && canRun && (await _workItemManager.CountByStatusAsync(new WorkItemListQuery())).Values.Sum() > 0;
 
         if (!finished)
         {
@@ -75,22 +80,6 @@ public class SetupController : ControllerBase
             canRun,
             showChecklist = !finished,
         });
-    }
-
-    /// <summary>
-    /// Whether the work item server holds any work item. When it cannot be reached the answer is "no", which only
-    /// keeps the checklist up until the next read.
-    /// </summary>
-    private async Task<bool> AnyWorkItemAsync()
-    {
-        try
-        {
-            return (await _workItemManager.CountByStatusAsync(new WorkItemListQuery())).Values.Sum() > 0;
-        }
-        catch (Exception ex) when (ex is InvalidOperationException or HttpRequestException)
-        {
-            return false;
-        }
     }
 
     [HttpPost("dismiss")]

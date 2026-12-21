@@ -204,26 +204,8 @@ public class WorkItemsController : ControllerBase
     private static Guid? ParseGuid(string? value)
         => !string.IsNullOrEmpty(value) && Guid.TryParse(value, out var g) ? g : null;
 
-    private async Task<IActionResult> ListFromServerAsync(string operation, Func<Task<object>> list)
-    {
-        try
-        {
-            return Ok(await list());
-        }
-        catch (InvalidOperationException ex)
-        {
-            // No remote provider configured.
-            _logger.LogWarning(ex, "{Operation} rejected: {Message}", operation, ex.Message);
-            return StatusCode(503, new { error = ex.Message });
-        }
-        catch (HttpRequestException ex)
-        {
-            // Remote unreachable. Hard cut: do not silently fall back to
-            // the local cache; the UI must reflect the outage.
-            _logger.LogWarning(ex, "WorkItemServer unreachable for {Operation}", operation);
-            return StatusCode(503, new { error = "WorkItemServer unreachable", detail = ex.Message });
-        }
-    }
+    private Task<IActionResult> ListFromServerAsync(string operation, Func<Task<object>> list)
+        => WorkItemServerOutage.Or503Async(_logger, operation, async () => Ok(await list()));
 
     [HttpGet("{id}")]
     public async Task<IActionResult> GetById(string id)
