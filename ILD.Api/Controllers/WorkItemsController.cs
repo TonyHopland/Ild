@@ -204,8 +204,11 @@ public class WorkItemsController : ControllerBase
     private static Guid? ParseGuid(string? value)
         => !string.IsNullOrEmpty(value) && Guid.TryParse(value, out var g) ? g : null;
 
-    private Task<IActionResult> ListFromServerAsync(string operation, Func<Task<object>> list)
-        => WorkItemServerOutage.Or503Async(_logger, operation, async () => Ok(await list()));
+    private async Task<IActionResult> ListFromServerAsync(string operation, Func<Task<object>> list)
+    {
+        var (value, outage) = await WorkItemServerOutage.TryAsync(_logger, operation, list);
+        return outage ?? Ok(value);
+    }
 
     [HttpGet("{id}")]
     public async Task<IActionResult> GetById(string id)

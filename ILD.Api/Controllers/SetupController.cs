@@ -36,10 +36,7 @@ public class SetupController : ControllerBase
     }
 
     [HttpGet]
-    public Task<IActionResult> Get(CancellationToken ct)
-        => WorkItemServerOutage.Or503Async(_logger, "Setup status", () => ReadStatusAsync(ct));
-
-    private async Task<IActionResult> ReadStatusAsync(CancellationToken ct)
+    public async Task<IActionResult> Get(CancellationToken ct)
     {
         var hasRepository = await _db.Repositories.AnyAsync(ct);
         var hasAiProvider = await _db.AiProviders.AnyAsync(ct);
@@ -50,7 +47,14 @@ public class SetupController : ControllerBase
         var finished = state is AppSettingKeys.SetupCompleted or AppSettingKeys.SetupDismissed;
 
         // Only asked while the checklist could still be showing, and only once the first three steps are done.
-        var hasWorkItem = !finished && canRun && (await _workItemManager.CountByStatusAsync(new WorkItemListQuery())).Values.Sum() > 0;
+        var hasWorkItem = false;
+        if (!finished && canRun)
+        {
+            var (counts, outage) = await WorkItemServerOutage.TryAsync(
+                _logger, "Setup status", () => _workItemManager.CountByStatusAsync(new WorkItemListQuery()));
+            if (outage is not null) return outage;
+            hasWorkItem = counts!.Values.Sum() > 0;
+        }
 
         if (!finished)
         {
