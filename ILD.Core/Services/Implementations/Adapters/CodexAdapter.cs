@@ -398,7 +398,7 @@ public sealed class CodexAdapter : CliAgentAdapterBase
             // codex waits for a server before the first model request only when it is
             // required, so without that a slow start leaves the turn without ILD's
             // tools; a required server that cannot start fails the run, saying why.
-            // The call timeout sits above the server's own 100 s HTTP timeout, since
+            // The call timeout sits above the server's own 330 s HTTP timeout (a check wait is up to 300 s), since
             // codex's 60 s default would cut a long call, like a clone, short.
             var selected = SelectMcpServers(TypeTraits, provider, allowlist, noTools, environment);
             if (dll is not null
@@ -408,7 +408,7 @@ public sealed class CodexAdapter : CliAgentAdapterBase
                     logger, environment) is { } settingsFile)
                 servers.Add(new("ild", settingsFile,
                     $"{{{TomlLaunch(dll, [])},env={{ILD_MCP_ENV_FILE={TomlString(settingsFile)}}},"
-                    + "required=true,startup_timeout_sec=30,tool_timeout_sec=120}"));
+                    + "required=true,startup_timeout_sec=30,tool_timeout_sec=330}"));
 
             // The parser reserves the "ild" name, so these can never clobber it.
             var customServers = selected.Custom;

@@ -485,6 +485,17 @@ public class CheckReportsTests : IDisposable
     }
 
     [Fact]
+    public async Task A_wait_of_the_longest_length_is_accepted_and_the_default_wait_is_long_enough_for_a_slow_check()
+    {
+        Assert.Equal(300, CheckReports.MaxWaitSeconds);
+        Assert.Equal(240, CheckReports.DefaultWaitSeconds);
+        var controller = Controller(Run());
+
+        Assert.IsNotType<BadRequestObjectResult>(await controller.WaitForChecks(Guid.NewGuid().ToString(), null, Reports(new Fake("unit")), Ct, waitSeconds: 0));
+        Assert.IsNotType<BadRequestObjectResult>(await controller.WaitForChecks(Guid.NewGuid().ToString(), null, Reports(new Fake("unit")), Ct, waitSeconds: 300));
+    }
+
+    [Fact]
     public async Task A_run_is_answered_with_the_reports_of_its_own_checks()
     {
         var fake = new Fake("unit");

@@ -28,13 +28,7 @@ static async Task RunServerAsync(string[] args)
 
     var options = IldClientOptions.Resolve(Environment.GetEnvironmentVariable, Console.Error);
     builder.Services.AddSingleton(options);
-    builder.Services.AddHttpClient<IldClient>((sp, c) =>
-    {
-        var opts = sp.GetRequiredService<IldClientOptions>();
-        c.BaseAddress = new Uri(opts.ApiUrl.TrimEnd('/') + "/");
-        if (!string.IsNullOrEmpty(opts.ApiToken))
-            c.DefaultRequestHeaders.Add("Authorization", "Bearer " + opts.ApiToken);
-    });
+    builder.Services.AddHttpClient<IldClient>((sp, c) => IldClient.Configure(c, sp.GetRequiredService<IldClientOptions>()));
 
     var inRun = options.LoopRunId is { Length: > 0 } && string.IsNullOrEmpty(options.ChatSessionId);
     var groups = options.ToolGroups.Split(',', StringSplitOptions.RemoveEmptyEntries);

@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Agents can wait up to 5 minutes per call for a check, instead of being cut off after about 100 s.**
 - **The network log shows the date on rows from earlier days.**
 - **Agents can only answer a waiting node with an output that leads somewhere.**
 - **A review or answer is no longer lost when the agent is woken by background work after replying.**

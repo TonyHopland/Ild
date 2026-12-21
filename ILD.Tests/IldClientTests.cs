@@ -24,6 +24,17 @@ public class IldClientTests
             new IldClientOptions(BaseAddress.TrimEnd('/'), "the-agent-token", LoopRunId: null));
 
     [Fact]
+    public void The_client_waits_longer_than_the_longest_check_wait_instead_of_cutting_it_off_at_100_seconds()
+    {
+        var http = new HttpClient();
+        IldClient.Configure(http, new IldClientOptions(BaseAddress.TrimEnd('/'), "the-agent-token", LoopRunId: null));
+
+        Assert.True(http.Timeout > TimeSpan.FromSeconds(ILD.Api.Services.CheckReports.MaxWaitSeconds));
+        Assert.Equal(new Uri(BaseAddress), http.BaseAddress);
+        Assert.Equal("Bearer the-agent-token", http.DefaultRequestHeaders.GetValues("Authorization").Single());
+    }
+
+    [Fact]
     public async Task A_refusal_names_the_status_the_body_and_the_instance_that_refused()
     {
         var client = Client(_ => new HttpResponseMessage(HttpStatusCode.Unauthorized)

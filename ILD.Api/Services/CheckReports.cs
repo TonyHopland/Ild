@@ -54,7 +54,7 @@ public sealed class CheckRequestException(string message, bool notFound = false)
 public sealed class CheckReports(IRunChecks checks, IEventLogService events, ILogger<CheckReports> logger, TimeProvider time)
 {
     public const int MaxWaitSeconds = 300;
-    public const int DefaultWaitSeconds = 50;
+    public const int DefaultWaitSeconds = 240;
     public const int MaxRepeat = 20;
     public const int MaxIds = 20;
     public const int TailLines = 20;
@@ -132,7 +132,7 @@ public sealed class CheckReports(IRunChecks checks, IEventLogService events, ILo
         return new CheckWaitResult(
             cursor, pending.Count == 0, (int)(time.GetUtcNow() - started).TotalSeconds, reports,
             pending.Count == 0 ? null
-                : "Not finished: call wait_for_checks again with this cursor and the same executionIds. Do not sleep or poll the log.");
+                : "Not finished (each check above is queued or running, with elapsedSeconds): a check can take many minutes, so call wait_for_checks again with this cursor and the same executionIds, as many times as it takes. Do not run the tests yourself, sleep or poll the log.");
     }
 
     private readonly record struct Tracked(Guid Id, CheckExecution? Row);

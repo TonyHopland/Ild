@@ -1356,7 +1356,7 @@
         "default": true
       },
       "waitSeconds": {
-        "description": "How long to wait, 0 to 300 seconds. Default 50. The wait ending early is not a failure: see allDone.",
+        "description": "How long to wait, 0 to 300 seconds. Default 240. The wait ending early is not a failure: see allDone.",
         "type": [
           "integer",
           "null"
@@ -1749,7 +1749,7 @@
         "default": null
       },
       "waitSeconds": {
-        "description": "How long to wait for one to finish, 0 to 300. Default 50.",
+        "description": "How long to wait for one to finish, 0 to 300. Default 240.",
         "type": [
           "integer",
           "null"
