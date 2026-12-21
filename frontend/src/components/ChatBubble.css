@@ -141,9 +141,21 @@
   min-height: 0;
   overflow-y: auto;
   padding: 0.85rem;
+}
+
+/* The part of the transcript that grows; the hook watches its size to follow it. */
+.chat-panel-transcript {
   display: flex;
   flex-direction: column;
   gap: 0.6rem;
+}
+
+/* Where the jump-to-bottom button sits over the transcript. */
+.chat-jump-bottom {
+  position: absolute;
+  bottom: 0.75rem;
+  left: 50%;
+  transform: translateX(-50%);
 }
 
 .chat-muted {

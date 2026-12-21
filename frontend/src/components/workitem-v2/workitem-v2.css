@@ -369,6 +369,13 @@
 
 /* ---------- action tab: chat thread ---------- */
 
+/* Where the jump-to-bottom button sits at the foot of the thread. */
+.wiv2-jump-bottom {
+  position: sticky;
+  bottom: 0.25rem;
+  align-self: center;
+}
+
 .wiv2-thread {
   display: flex;
   flex-direction: column;
