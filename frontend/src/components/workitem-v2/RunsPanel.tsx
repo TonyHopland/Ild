@@ -845,7 +845,6 @@ function RunDetail({
         onResumeFailed={holdingCurrentRun("steer", onResumeFailed)}
         onCleanupDone={holdingCurrentRun("abandon", onCleanupDone)}
         onCleanupBacklog={holdingCurrentRun("abandon", onCleanupBacklog)}
-        showAbandon={false}
         blocked={busy || runLock.pendingOf(currentRunId) !== null}
       />
       <div className="wiv2-node-list">
