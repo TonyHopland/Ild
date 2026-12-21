@@ -111,7 +111,7 @@ public class ClaudeBackgroundWorkStreamTests
     }
 
     [Fact]
-    public async Task The_last_turn_decides_whether_the_launch_failed()
+    public async Task A_later_turn_that_went_well_recovers_an_earlier_failed_one()
     {
         const string Init = "{\"type\":\"system\",\"subtype\":\"init\",\"session_id\":\"s\"}";
         static string Result(bool isError, string text) => $"{{\"type\":\"result\",\"session_id\":\"s\",\"is_error\":{(isError ? "true" : "false")},\"result\":\"{text}\"}}";
@@ -119,13 +119,23 @@ public class ClaudeBackgroundWorkStreamTests
 
         var recovered = await ClaudeCodeAdapter.ReadStreamJsonAsync(
             AdapterStreamReaders.Of(Init, Say("bad"), Result(true, "bad"), Say("good"), Result(false, "good")), null, null, TestContext.Current.CancellationToken);
-        var failedLate = await ClaudeCodeAdapter.ReadStreamJsonAsync(
-            AdapterStreamReaders.Of(Init, Say("good"), Result(false, "good"), Say("bad"), Result(true, "bad")), null, null, TestContext.Current.CancellationToken);
-
         Assert.Null(recovered.ProviderError);
         Assert.Equal("good", recovered.Text);
-        Assert.Null(failedLate.ProviderError);
-        Assert.Equal("good", failedLate.Text);
+    }
+
+    [Fact]
+    public async Task A_failed_wake_up_turn_is_cut_when_the_first_result_was_held_back_until_it_had_run()
+    {
+        const string Init = "{\"type\":\"system\",\"subtype\":\"init\",\"session_id\":\"s\"}";
+        const string Ok = "{\"type\":\"result\",\"session_id\":\"s\",\"is_error\":false,\"result\":\"good\"}";
+        const string Failed = "{\"type\":\"result\",\"session_id\":\"s\",\"is_error\":true,\"result\":\"API Error: 529\"}";
+        static string Say(string text) => $"{{\"type\":\"assistant\",\"session_id\":\"s\",\"message\":{{\"content\":[{{\"type\":\"text\",\"text\":\"{text}\"}}]}}}}";
+
+        var result = await ClaudeCodeAdapter.ReadStreamJsonAsync(
+            AdapterStreamReaders.Of(Init, Say("good"), Init, Say("API Error: 529"), Ok, Failed), null, null, TestContext.Current.CancellationToken);
+
+        Assert.Null(result.ProviderError);
+        Assert.Equal("good", result.Text);
     }
 
     [Fact]

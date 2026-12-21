@@ -68,7 +68,7 @@ function normalizeLogEntry(entry: NetworkLogEntry): NetworkLogEntry {
   return { ...entry, decision: normalizeDecision(entry.decision) };
 }
 
-/** The stored value is kept as sent, so it is read the way the backend reads it: trimmed, any case. */
+/** The time of a row, with its date when it is not from today. */
 export function formatWhen(timestamp: string | number | Date, now: Date = new Date()): string {
   const at = new Date(timestamp);
   return at.toDateString() === now.toDateString()
@@ -76,6 +76,7 @@ export function formatWhen(timestamp: string | number | Date, now: Date = new Da
     : `${at.toLocaleDateString()} ${at.toLocaleTimeString()}`;
 }
 
+/** The stored value is kept as sent, so it is read the way the backend reads it: trimmed, any case. */
 function parseMode(value: string): NetworkMode | null {
   const name = value.trim().toLowerCase();
   return MODES.find((m) => m.value === name)?.value ?? null;

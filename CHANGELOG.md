@@ -11,11 +11,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Page back through the whole network log and filter it by work item, run or chat.**
 - **The runner image has `python3` and the `dotnet-ef` tool,** so agents can script edits and check migrations in a run. Rebuild or pull the runner image to get them.
-- **Agents can put screenshots and other visual evidence on their pull request without committing any image.** They can queue it before the pull request exists, and a name GitHub would refuse is refused with the reason.
+- **Agents can put screenshots and other visual evidence on their pull request without committing any image.**
 
 ### Changed
 
-- **The network log shows the date on rows from earlier days, and the work item filter ignores case.**
+- **The network log shows the date on rows from earlier days.**
 - **Agents can only answer a waiting node with an output that leads somewhere.**
 - **A review or answer is no longer lost when the agent is woken by background work after replying.**
 - **The clock on chats a schedule started sits with the other icons under the chat's name, in the chat box too.**

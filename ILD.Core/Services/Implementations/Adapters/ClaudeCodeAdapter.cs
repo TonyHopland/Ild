@@ -327,15 +327,16 @@ public sealed class ClaudeCodeAdapter : CliAgentAdapterBase
         string? errorMessage = null;
         var sawJsonEvents = false;
         // A launch is one turn, or more when the CLI waits for background work and then gives the agent another turn (one `result`
-        // each). The launch's text is every turn's text in order (minus a failed turn's text once a later turn follows); whether it failed is that
-        // of its last turn. A turn ends at its `result`, but a launch that waited for a background subagent holds that `result` back until the
+        // each). The launch's text is every turn's text in order (minus a failed turn's text once a later turn follows); it failed when its last turn failed, unless an
+        // earlier turn already answered: a later wake-up turn that fails then keeps the success. A turn ends at its `result`, but a launch that waited for a background subagent holds that `result` back until the
         // follow-up turn has run, so the follow-up turn is also told by the `init` that opens it: text that arrives after either starts the next
         // turn's answer.
         var turnEnded = false;
         // Where the current turn's text starts in `content`, and where a turn that failed started (cut when a later turn follows).
         int? turnStart = null;
         int? failedTurnStart = null;
-        var turnBoundary = 0;
+        var turnBoundaries = new List<int>();
+        var resultCount = 0;
         var answered = false;
         var sawInit = false;
 
@@ -422,7 +423,7 @@ public sealed class ClaudeCodeAdapter : CliAgentAdapterBase
                         }
                         if (turnStart is null)
                         {
-                            turnBoundary = content.Length;
+                            turnBoundaries.Add(content.Length);
                             if (content.Length > 0)
                             {
                                 var trailing = 0;
@@ -451,7 +452,8 @@ public sealed class ClaudeCodeAdapter : CliAgentAdapterBase
                 turnEnded = true;
                 var isError = root.TryGetProperty("is_error", out var errFlag)
                     && errFlag.ValueKind == JsonValueKind.True;
-                // The last turn decides: a follow-up turn that went well answers for an earlier one that did not.
+                // A follow-up turn that went well answers for an earlier one that did not, and one that fails after a turn answered does not undo it.
+                resultCount++;
                 errorMessage = null;
                 var ranTurnStart = turnStart;
                 turnStart = null;
@@ -465,8 +467,9 @@ public sealed class ClaudeCodeAdapter : CliAgentAdapterBase
                 if ((isError || turnFailure is not null) && answered)
                 {
                     // The agent already gave its answer; a later wake-up turn that fails does not take it back.
-                    if (ranTurnStart is not null)
-                        content.Length = turnBoundary;
+                    // The nth result is the nth turn's, also when the first result was held back until the follow-up turn had run.
+                    if (resultCount <= turnBoundaries.Count)
+                        content.Length = Math.Min(content.Length, turnBoundaries[resultCount - 1]);
                     if (progressCallback is not null)
                         await progressCallback($"\n[claude-warning] A follow-up turn failed after the reply was complete: {turnFailure ?? "error"}\n").ConfigureAwait(false);
                     continue;
