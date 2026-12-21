@@ -10,9 +10,6 @@ import {
 // request asks to be merged by hand. Plain rules the modal and the action
 // thread share, kept out of the components.
 
-/** Why an item waits on a person to merge its pull request. */
-export const PR_AWAITING_MERGE = "PR Awaiting Merge";
-
 /** Why an item waits on a person to say whether its pull request is opened (Open PR = Ask). */
 export const OPEN_PR_AWAITING_APPROVAL = "PR Awaiting Approval";
 

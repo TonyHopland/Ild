@@ -1,8 +1,9 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { ReactFlow, ReactFlowProvider } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
 import "../../pages/LoopEditor/LoopEditor.css";
 import type { LoopRunNode } from "../../types";
+import { useFocusTrap } from "../../hooks/useFocusTrap";
 import { templateToEdges, templateToNodes } from "../../utils/loopGraphConverter";
 import { LOOP_EDGE_TYPE } from "../../utils/edgeUtils";
 import LoopNodeComponent from "../LoopNodeComponent";
@@ -112,6 +113,9 @@ export default function RunLoopMap({
   onSelectNode: (nodeId: string) => void;
 }) {
   const [expanded, setExpanded] = useState(false);
+  const expandRef = useRef<HTMLButtonElement>(null);
+  const overlayRef = useRef<HTMLDivElement>(null);
+  useFocusTrap(expanded, overlayRef, expandRef);
 
   useEffect(() => {
     if (!expanded) return;
@@ -130,6 +134,7 @@ export default function RunLoopMap({
     <>
       <div className="wiv2-run-map" role="group" aria-label="Loop map of this run">
         <button
+          ref={expandRef}
           type="button"
           className="btn btn-sm btn-secondary wiv2-run-map-expand"
           onClick={() => setExpanded(true)}
@@ -145,6 +150,7 @@ export default function RunLoopMap({
       </div>
       {expanded && (
         <div
+          ref={overlayRef}
           className="wiv2-run-map-overlay"
           role="dialog"
           aria-modal="true"

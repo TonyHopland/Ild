@@ -6,6 +6,7 @@ import type { RepositoryLookup } from "../../components/RequestContent";
 import { FeedbackBanner } from "../../components/workitem-v2/panels";
 import { useRunView } from "../../components/workitem-v2/useRunView";
 import { useWorkItemDetail } from "../../components/workitem-v2/useWorkItemDetail";
+import { useNow } from "../../hooks/useNow";
 import { useFeedbackPrompt } from "../../hooks/useRenderedPrompt";
 import type { AiRequest, WorkItem } from "../../types";
 import { ROUTES } from "../../utils/constants";
@@ -61,7 +62,8 @@ function ParkedDetail({ item, repository }: { item: WorkItem; repository: string
   const loop = detail.templates.find((template) => template.id === run?.loopTemplateId);
   const branch = item.branchName ?? run?.branchName;
   const cost = formatCost(run?.totalCostUsd);
-  const running = run ? formatDurationMs(Date.now() - Date.parse(run.startedAt)) : null;
+  const now = useNow(60_000);
+  const running = run ? formatDurationMs(now - Date.parse(run.startedAt)) : null;
   const chatDraft = `About #${item.id} ${item.title}: `;
   const previewState = item.previewState ?? "stopped";
 

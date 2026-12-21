@@ -11,9 +11,6 @@ import {
 import { prStatusBadges } from "../../utils/prStatusBadges";
 import { parksItem, requestKindLabel, requesterOf, requestSubjectOf } from "../../utils/requests";
 
-export const HUMAN_INPUT_NEEDED = "Human Input Needed";
-export const PR_AWAITING_MERGE = "PR Awaiting Merge";
-
 /** A request that suggests a change (an edit, a variable, a template), as against one that parks a run for an answer. */
 export function isAgentRequest(entry: NeedsYouEntry): boolean {
   return entry.type === "request" && !parksItem(entry.request);
@@ -32,8 +29,9 @@ export function kindOf(entry: NeedsYouEntry): { label: string; tone: Tone } {
   if (entry.type === "request")
     return { label: requestKind(entry.request), tone: isAgentRequest(entry) ? "accent" : "info" };
   const reason = reasonOf(entry.item);
-  if (reason === HUMAN_INPUT_NEEDED) return { label: "Question", tone: "attention" };
-  if (reason === PR_AWAITING_MERGE) return { label: "PR ready to merge", tone: "info" };
+  if (reason === FEEDBACK_REASON.HumanInputNeeded) return { label: "Question", tone: "attention" };
+  if (reason === FEEDBACK_REASON.PrAwaitingMerge)
+    return { label: "PR ready to merge", tone: "info" };
   return reason
     ? { label: feedbackReasonLabel(reason), tone: feedbackReasonTone(reason) }
     : { label: workItemStatusLabel(entry.item.status), tone: "muted" };
@@ -70,7 +68,7 @@ export function summaryOf(entry: NeedsYouEntry, prompt: string | null): string {
   }
   const { item } = entry;
   const reason = reasonOf(item);
-  if (reason === PR_AWAITING_MERGE && item.prStatus)
+  if (reason === FEEDBACK_REASON.PrAwaitingMerge && item.prStatus)
     return prStatusBadges(item.prStatus)
       .map((badge) => badge.label)
       .join(" · ");

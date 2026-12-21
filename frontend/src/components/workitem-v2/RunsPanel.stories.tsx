@@ -289,3 +289,47 @@ export const WentThroughACycle: Story = {
     await expect(await within(canvasElement).findByRole("dialog")).toBeInTheDocument();
   },
 };
+
+/** The enlarged map is a modal: focus moves into it, Tab stays inside, and focus returns to Expand however it closes. */
+export const EnlargedMap: Story = {
+  args: WentThroughACycle.args,
+  play: async ({ canvasElement }) => {
+    await mapReady(canvasElement);
+    const canvas = within(canvasElement);
+    const expand = canvas.getByRole("button", { name: "Expand" });
+
+    await userEvent.click(expand);
+    const dialog = await canvas.findByRole("dialog");
+    const close = within(dialog).getByRole("button", { name: "Close map" });
+    await waitFor(() => expect(close).toHaveFocus());
+    // Tabbing around the whole dialog never leaves it.
+    for (let i = 0; i < 12; i++) {
+      await userEvent.tab();
+      await expect(dialog.contains(document.activeElement)).toBe(true);
+    }
+    await userEvent.tab({ shift: true });
+    await expect(dialog.contains(document.activeElement)).toBe(true);
+
+    // Escape closes it, and focus goes back to Expand.
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(canvas.queryByRole("dialog")).toBeNull());
+    await expect(expand).toHaveFocus();
+
+    // So does Close map.
+    await userEvent.click(expand);
+    await userEvent.click(await canvas.findByRole("button", { name: "Close map" }));
+    await waitFor(() => expect(canvas.queryByRole("dialog")).toBeNull());
+    await expect(expand).toHaveFocus();
+
+    // And so does clicking a node.
+    await userEvent.click(expand);
+    const open = await canvas.findByRole("dialog");
+    await waitFor(() => expect(open.querySelectorAll(".loop-node")).toHaveLength(6));
+    const build = [...open.querySelectorAll<HTMLElement>(".loop-node")].find((n) =>
+      n.textContent?.includes("Build"),
+    )!;
+    await userEvent.click(build);
+    await waitFor(() => expect(canvas.queryByRole("dialog")).toBeNull());
+    await expect(expand).toHaveFocus();
+  },
+};

@@ -11,6 +11,7 @@ import {
   pillClass,
   queueStatusPill,
   workItemStatusLabel,
+  FEEDBACK_REASON,
 } from "../utils/labels";
 
 /** The drag data type a card carries its id under, so a column can tell a card's drag from a file's. */
@@ -103,7 +104,7 @@ export default function WorkItemCard({
   // dialog's PR view shows so the board gives a fast read on the PR's state.
   const prBadges =
     workItem.status === WorkItemStatus.HumanFeedback &&
-    workItem.humanFeedbackReason === "PR Awaiting Merge" &&
+    workItem.humanFeedbackReason === FEEDBACK_REASON.PrAwaitingMerge &&
     workItem.prStatus
       ? prStatusBadges(workItem.prStatus)
       : [];

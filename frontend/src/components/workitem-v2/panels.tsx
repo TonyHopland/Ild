@@ -27,11 +27,11 @@ import type { BranchSyncAct } from "./useBranchSync";
 import type { PullRequestMergeAct } from "./usePullRequestMerge";
 import type { RunAnswerAct } from "./useRunAnswer";
 import Icon from "../Icon";
-import { feedbackReasonLabel, pillClass, type Tone } from "../../utils/labels";
+import { feedbackReasonLabel, pillClass, type Tone, FEEDBACK_REASON } from "../../utils/labels";
 import { failureMessage } from "./RunDetailSections";
 import { CheckWarnings } from "./RunChecks";
 import { repositoryName } from "../../utils/repositoryName";
-import { OPEN_PR_AWAITING_APPROVAL, PR_AWAITING_MERGE } from "./offers";
+import { OPEN_PR_AWAITING_APPROVAL } from "./offers";
 import { RestorePod } from "./RestorePodButton";
 import { BranchRenameStatus } from "./BranchRename";
 import {
@@ -188,16 +188,14 @@ function writeLabel(write: { kind: string; targetId?: string | null }): string {
   return "Reply";
 }
 
-const HUMAN_INPUT_NEEDED = "Human Input Needed";
-
 /** Why the item waits on a person, as far as the run on screen bears it out. */
 export type Feedback =
   | { kind: "reason"; reason: string }
   | {
       kind: "answer";
       reason:
-        | typeof HUMAN_INPUT_NEEDED
-        | typeof PR_AWAITING_MERGE
+        | typeof FEEDBACK_REASON.HumanInputNeeded
+        | typeof FEEDBACK_REASON.PrAwaitingMerge
         | typeof OPEN_PR_AWAITING_APPROVAL;
       /** The run the answer goes to. */
       runId: string;
@@ -231,8 +229,8 @@ export function feedbackFor(
   const reason = workItem.humanFeedbackReason;
   if (!runId || !reason || workItem.currentLoopRunId !== runId) return null;
   if (
-    reason !== HUMAN_INPUT_NEEDED &&
-    reason !== PR_AWAITING_MERGE &&
+    reason !== FEEDBACK_REASON.HumanInputNeeded &&
+    reason !== FEEDBACK_REASON.PrAwaitingMerge &&
     reason !== OPEN_PR_AWAITING_APPROVAL
   )
     return { kind: "reason", reason };
@@ -424,7 +422,7 @@ export function FeedbackBanner({
     );
   }
 
-  const isPr = feedback.reason === PR_AWAITING_MERGE;
+  const isPr = feedback.reason === FEEDBACK_REASON.PrAwaitingMerge;
   const answering = feedback.runId;
   const reply = detail.replyFor(answering);
   // Answers are offered once the run has been read to be waiting for one, and

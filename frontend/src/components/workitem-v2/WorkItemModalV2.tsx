@@ -23,6 +23,7 @@ import {
   repositoryHoldLabel,
   workItemStatusLabel,
   workItemStatusTone,
+  FEEDBACK_REASON,
 } from "../../utils/labels";
 import { repositoryName } from "../../utils/repositoryName";
 import { openAppLink, vscodeAttachUri } from "../../utils/vscodeAttachUri";
@@ -360,8 +361,8 @@ export default function WorkItemModalV2({
   const showCleanupButtons =
     workItem.status === WorkItemStatus.HumanFeedback &&
     (currentRunFinished ||
-      (workItem.humanFeedbackReason !== "Human Input Needed" &&
-        workItem.humanFeedbackReason !== "PR Awaiting Merge" &&
+      (workItem.humanFeedbackReason !== FEEDBACK_REASON.HumanInputNeeded &&
+        workItem.humanFeedbackReason !== FEEDBACK_REASON.PrAwaitingMerge &&
         workItem.humanFeedbackReason !== OPEN_PR_AWAITING_APPROVAL));
   // The footer's cleanup acts on the current run, so it waits for any other
   // action on that run, wherever in the dialog that was started.
