@@ -424,6 +424,16 @@ export default function LoopEditor() {
     }
   };
 
+  // The saved loop's id while a save's navigation to it is still in progress.
+  const navigatingToSavedRef = useRef<string | null>(null);
+  // Id of a loop just created from the "new" canvas and still open on it. The
+  // canvas keeps its "new" key for that loop so adopting its id doesn't remount
+  // ReactFlow and reset the viewport. It also stands in as the open loop's id
+  // when the saved loop could not be fetched back.
+  const [createdFromNewCanvas, setCreatedFromNewCanvas] = useState<string | null>(null);
+  const createdFromNewCanvasRef = useRef<string | null>(null);
+  createdFromNewCanvasRef.current = createdFromNewCanvas;
+
   // The template the route asked for, once it is open on the canvas.
   const [openedTemplateId, setOpenedTemplateId] = useState<string | null>(null);
 
@@ -458,6 +468,7 @@ export default function LoopEditor() {
     (saved: string, clean: string, savedFrom?: SavedFrom) => {
       lastSavedExportRef.current = saved;
       cleanExportRef.current = clean;
+      if (!savedFrom) setCreatedFromNewCanvas(null);
       closeReview(savedFrom);
     },
     [closeReview],
@@ -486,7 +497,13 @@ export default function LoopEditor() {
   // last opened keeps an unrelated `templates` refresh (save, clone, archive)
   // from re-loading — and clobbering — the canvas the user is editing.
   useEffect(() => {
+    if (routeTemplateId && routeTemplateId === navigatingToSavedRef.current) {
+      navigatingToSavedRef.current = null;
+    }
     if (!routeTemplateId) {
+      // A save just sent the URL to the loop it opened: the route is still on
+      // its way, and that loop is already open.
+      if (navigatingToSavedRef.current !== null) return;
       setOpenedTemplateId(null);
       return;
     }
@@ -559,6 +576,21 @@ export default function LoopEditor() {
     setSaveDiff(null);
   };
 
+  // After a save the saved loop is the one shown: selected in the list, the
+  // route pointing at it. The canvas itself is left as the user has it.
+  // Without the fetched template the canvas keeps its name and the id above
+  // stands in for the open loop.
+  const showSavedLoop = (id: string, template: LoopTemplate | undefined) => {
+    if (template) {
+      setSelectedTemplate((current) => (current?.id === id ? current : template));
+      setNewTemplateName("");
+    }
+    setIsNewTemplate(false);
+    setOpenedTemplateId(id);
+    navigatingToSavedRef.current = routeTemplateId === id ? null : id;
+    void navigate(`/loop-editor/${id}`, { replace: true });
+  };
+
   const persistSave = async () => {
     if (isSaving) return;
     // Persist exactly the snapshot the modal reviewed, never the live canvas — so
@@ -584,16 +616,20 @@ export default function LoopEditor() {
         return;
       }
 
+      let savedId: string | undefined;
       if (isNewTemplate) {
-        await loopTemplateService.create({
+        const created = await loopTemplateService.create({
           name: pending.snapshot.name,
           description: pending.snapshot.description,
           recoveryPolicy: pending.snapshot.recoveryPolicy,
           nodes: loopNodes,
           edges: loopEdges,
         });
-      } else if (selectedTemplate) {
-        await loopTemplateService.update(selectedTemplate.id, {
+        savedId = created.id;
+        setCreatedFromNewCanvas(savedId);
+      } else if (selectedTemplate?.id ?? createdFromNewCanvas) {
+        savedId = (selectedTemplate?.id ?? createdFromNewCanvas)!;
+        await loopTemplateService.update(savedId, {
           name: pending.snapshot.name,
           description: pending.snapshot.description,
           recoveryPolicy: pending.snapshot.recoveryPolicy,
@@ -615,9 +651,21 @@ export default function LoopEditor() {
       if (saveTimeoutRef.current) clearTimeout(saveTimeoutRef.current);
       saveTimeoutRef.current = setTimeout(() => {
         setSaveSuccess(false);
-        setIsNewTemplate(false);
       }, 3000);
-      await loadTemplates();
+      const reloaded = await loadTemplates();
+      // The id is adopted even when the reload failed or lacks the loop, so the
+      // next save updates it instead of creating a second one.
+      if (savedId) {
+        let saved = reloaded.find((t) => t.id === savedId);
+        if (!saved) {
+          try {
+            saved = await loopTemplateService.getById(savedId);
+          } catch (error) {
+            setErrorText(loadErrorMessage(error, "Failed to load the saved loop."));
+          }
+        }
+        showSavedLoop(savedId, saved);
+      }
     } catch (error) {
       if (error && typeof error === "object" && "message" in error) {
         setValidationErrors([String((error as { message: string }).message)]);
@@ -768,7 +816,9 @@ export default function LoopEditor() {
   // when nothing is open so a message sent from an empty editor carries no loop.
   useEffect(() => {
     setOpenLoopProvider(() =>
-      selectedTemplateRef.current || isNewTemplateRef.current ? buildExportData() : null,
+      selectedTemplateRef.current || isNewTemplateRef.current || createdFromNewCanvasRef.current
+        ? buildExportData()
+        : null,
     );
     return () => setOpenLoopProvider(null);
   }, [buildExportData]);
@@ -780,7 +830,12 @@ export default function LoopEditor() {
     (rawDocument: string, rejectedAs: string): LoopTemplate | null => {
       // Only apply when a loop is actually open; otherwise the canvas is showing
       // the empty-state and there is nothing to replace.
-      if (!selectedTemplateRef.current && !isNewTemplateRef.current) return null;
+      if (
+        !selectedTemplateRef.current &&
+        !isNewTemplateRef.current &&
+        !createdFromNewCanvasRef.current
+      )
+        return null;
 
       // A programmatic import into transient unsaved state: reuse the import
       // validator, and on a malformed document leave the loop untouched.
@@ -880,9 +935,11 @@ export default function LoopEditor() {
   // review) remounts the canvas and re-runs the `fitView` prop — otherwise only
   // the first loop opened gets fitted and later loops risk being drawn outside
   // the viewport.
-  const canvasKey = isNewTemplate
-    ? "new"
-    : `${selectedTemplate?.id ?? "none"}:${readOnlyVersion ?? `v${selectedTemplate?.version}`}:${shownReview?.proposal.id ?? "saved"}`;
+  const canvasKey =
+    isNewTemplate ||
+    (createdFromNewCanvas && (!selectedTemplate || selectedTemplate.id === createdFromNewCanvas))
+      ? "new"
+      : `${selectedTemplate?.id ?? "none"}:${readOnlyVersion ?? `v${selectedTemplate?.version}`}:${shownReview?.proposal.id ?? "saved"}`;
 
   const onDrop = useCallback(
     (event: React.DragEvent) => {
@@ -1219,7 +1276,7 @@ export default function LoopEditor() {
           <LoopEditorSidebar
             isNarrow={isNarrow}
             saveSuccess={saveSuccess}
-            canSave={Boolean(selectedTemplate || isNewTemplate)}
+            canSave={Boolean(selectedTemplate || isNewTemplate || createdFromNewCanvas)}
             isSaving={isSaving}
             isNewTemplate={isNewTemplate}
             newTemplateName={newTemplateName}
@@ -1314,7 +1371,7 @@ export default function LoopEditor() {
             onDrop={onDrop}
             onDragOver={onDragOver}
           >
-            {selectedTemplate || isNewTemplate ? (
+            {selectedTemplate || isNewTemplate || createdFromNewCanvas ? (
               <LoopEdgeInteractionContext.Provider value={selectEdge}>
                 <LoopHighlightProvider>
                   <ReactFlow

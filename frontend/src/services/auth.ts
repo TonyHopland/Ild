@@ -625,8 +625,8 @@ export const loopTemplateService = {
     return api.get<LoopTemplate>(`/looptemplates/${id}`);
   },
 
-  create: async (data: Partial<LoopTemplate>): Promise<LoopTemplate> => {
-    return api.post<LoopTemplate>("/looptemplates", data);
+  create: async (data: Partial<LoopTemplate>): Promise<{ id: string }> => {
+    return api.post<{ id: string }>("/looptemplates", data);
   },
 
   /**
