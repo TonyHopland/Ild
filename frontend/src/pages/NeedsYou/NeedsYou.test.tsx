@@ -73,33 +73,65 @@ function renderPage() {
 }
 
 describe("the Needs you page", () => {
-  test("lists every pending request and every parked run once, newest first", async () => {
+  test("lists every pending request and every parked run once, with agent requests in their own section", async () => {
     renderPage();
 
-    await screen.findAllByTestId("request-card");
-    const order = Array.from(
-      document.querySelectorAll('[data-testid="request-card"], [data-testid="parked-entry"]'),
-    ).map((el) => el.getAttribute("data-request-kind") ?? "parked");
-    // The open PR request parks wi-2, so only wi-3 is listed as parked.
-    expect(order).toEqual(["workItemEdit", "globalVariable", "openPr", "parked"]);
-    expect(screen.getAllByTestId("parked-entry")).toHaveLength(1);
-    expect(within(screen.getByTestId("parked-entry")).getByRole("link").textContent).toContain(
-      "#wi-3",
+    await screen.findAllByTestId("inbox-row");
+    const order = screen.getAllByTestId("inbox-row").map((el) => el.getAttribute("data-entry-id"));
+    // The open PR request parks wi-2, so wi-2 is listed once, as the request.
+    expect(order).toEqual(["request:pr", "parked:wi-3", "request:edit", "request:gv"]);
+    expect(screen.getByRole("heading", { name: /Waiting for you/ })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: /Agent requests/ })).toBeTruthy();
+    // The first row is selected, and its request is answered in the detail.
+    expect(screen.getAllByTestId("request-card")).toHaveLength(1);
+    expect(screen.getByTestId("request-card").getAttribute("data-request-kind")).toBe("openPr");
+  });
+
+  test("J and K move the selection, and it is kept in the address", async () => {
+    renderPage();
+    await screen.findAllByTestId("inbox-row");
+    const selected = () =>
+      document
+        .querySelector('[data-testid="inbox-row"][aria-current="true"]')
+        ?.getAttribute("data-entry-id");
+    expect(selected()).toBe("request:pr");
+
+    fireEvent.keyDown(window, { key: "j" });
+    expect(selected()).toBe("parked:wi-3");
+    fireEvent.keyDown(window, { key: "J" });
+    expect(selected()).toBe("request:edit");
+    expect(screen.getByTestId("request-card").getAttribute("data-request-kind")).toBe(
+      "workItemEdit",
     );
+    fireEvent.keyDown(window, { key: "k" });
+    expect(selected()).toBe("parked:wi-3");
+  });
+
+  test("a row can be picked, and the key is ignored while typing", async () => {
+    renderPage();
+    const rows = await screen.findAllByTestId("inbox-row");
+
+    fireEvent.click(rows[3]);
+    expect(rows[3].getAttribute("aria-current")).toBe("true");
+
+    const field = document.createElement("input");
+    document.body.append(field);
+    fireEvent.keyDown(field, { key: "k" });
+    field.remove();
+    expect(rows[3].getAttribute("aria-current")).toBe("true");
   });
 
   test("a repository narrows the list to what concerns it, and a request with none shows under All only", async () => {
     renderPage();
-    await screen.findAllByTestId("request-card");
+    await screen.findAllByTestId("inbox-row");
     await screen.findByRole("option", { name: "Alpha" });
 
     fireEvent.change(screen.getByLabelText(/Repository/), { target: { value: "repo-1" } });
 
-    await waitFor(() => expect(screen.queryAllByTestId("request-card")).toHaveLength(1));
-    expect(screen.getByTestId("request-card").getAttribute("data-request-kind")).toBe(
-      "workItemEdit",
-    );
-    expect(screen.getByTestId("parked-entry")).toBeTruthy();
+    await waitFor(() => expect(screen.getAllByTestId("inbox-row")).toHaveLength(2));
+    expect(
+      screen.getAllByTestId("inbox-row").map((el) => el.getAttribute("data-entry-id")),
+    ).toEqual(["parked:wi-3", "request:edit"]);
   });
 });
 
@@ -166,7 +198,7 @@ describe("a merge request on the Needs you page", () => {
     );
 
     await screen.findByTestId("request-card");
-    expect(screen.queryAllByTestId("parked-entry")).toHaveLength(0);
+    expect(screen.getAllByTestId("inbox-row")).toHaveLength(1);
   });
 
   test("that is refused after it left the list says why, once, even when asked about twice", async () => {
@@ -248,6 +280,48 @@ describe("a merge request on the Needs you page", () => {
     await waitFor(() => expect(screen.queryAllByTestId("request-card")).toHaveLength(0));
 
     expect(screen.queryByRole("alert")).toBeNull();
+  });
+});
+
+describe("answering in the inbox", () => {
+  test("moves on to the next item", async () => {
+    const hub = fakeHub();
+    routeEveryHub(signalRHook, hub);
+    const merge = (id: string, createdAt: string) =>
+      makeRequest({
+        id,
+        kind: "merge",
+        workItemId: `wi-${id}`,
+        repositoryId: "repo-1",
+        createdAt,
+        payload: { prUrl: "https://forge.test/o/r/pull/3", headSha: "abcdef0123456789" },
+      });
+    let pending = [merge("a", "2026-10-01T12:00:00Z"), merge("b", "2026-10-01T11:00:00Z")];
+    stubFetch((call) => {
+      if (call.path === "/api/v1/requests/a/approve") {
+        pending = pending.slice(1);
+        return reply(200, { ...merge("a", "2026-10-01T12:00:00Z"), state: "approved" });
+      }
+      return call.path === "/api/v1/requests"
+        ? reply(200, pending)
+        : call.path === "/api/v1/workitems/page"
+          ? reply(200, { items: [], total: 0 })
+          : reply(200, []);
+    });
+    render(
+      <MemoryRouter>
+        <NeedsYou />
+      </MemoryRouter>,
+      { wrapper: NeedsYouProviders },
+    );
+
+    fireEvent.click(await screen.findByRole("button", { name: "Approve" }));
+    await waitFor(() => expect(pending).toHaveLength(1));
+    await hub.emit("RequestDecided", {});
+
+    await waitFor(() => expect(screen.getAllByTestId("inbox-row")).toHaveLength(1));
+    expect(screen.getByTestId("inbox-row").getAttribute("aria-current")).toBe("true");
+    expect(screen.getByTestId("inbox-row").getAttribute("data-entry-id")).toBe("request:b");
   });
 });
 

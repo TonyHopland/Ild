@@ -386,6 +386,7 @@ export function FeedbackBanner({
   detail,
   prompt,
   onShowRuns,
+  shortcuts = false,
 }: {
   workItem: WorkItem;
   runId: string | null;
@@ -396,6 +397,8 @@ export function FeedbackBanner({
   prompt: string | null;
   /** Opens the Runs tab, offered from a failed node's card. */
   onShowRuns?: () => void;
+  /** Number the answers and press them with the keyboard. */
+  shortcuts?: boolean;
 }) {
   const submitDefaultOnEnter = useSubmitDefaultOnEnter();
   const feedback = feedbackFor(workItem, runId, run);
@@ -460,6 +463,8 @@ export function FeedbackBanner({
         defaultOutput={outputs?.status === "ready" ? outputs.defaultOutput : null}
         answersPending={outputs === null || outputs.status === "loading"}
         submitDefaultOnEnter={submitDefaultOnEnter}
+        destinationOf={outputs?.status === "ready" ? outputs.destinationOf : undefined}
+        shortcuts={shortcuts}
       />
       {detail.feedbackOutputs.status === "error" && (
         <div className="preview-message preview-error">

@@ -20,6 +20,7 @@ import {
   outputVisibilityOf,
   readFixedOutputs,
   wiredOutputsOf,
+  destinationOf,
   type OutputRow,
 } from "./nodeOutputs";
 
@@ -659,5 +660,36 @@ describe("successFailureOutputs", () => {
     ],
   ])("%s", (_, type, config, names) => {
     expect(successFailureOutputs(type, config, fixed)).toEqual(names);
+  });
+});
+
+describe("destinationOf", () => {
+  const node = (id: string, label: string) => ({ id, label, type: NodeType.AI, config: {} });
+  const graph = {
+    nodes: [node("plan", "Plan"), node("review", "Review Proposal"), node("develop", "Develop")],
+    edges: [
+      { id: "e1", sourceNodeId: "review", targetNodeId: "develop", edgeType: EdgeType.OnSuccess },
+      {
+        id: "e2",
+        sourceNodeId: "review",
+        targetNodeId: "plan",
+        edgeType: EdgeType.Custom,
+        name: "Revise",
+      },
+    ],
+  };
+  const destination = destinationOf(graph, "review", ["plan", "review"]);
+
+  test("names the node an output continues to", () => {
+    expect(destination("OnSuccess")).toBe("\u2192 continues to Develop");
+  });
+
+  test("says back to when the target is already on the path, keeping the output name's case", () => {
+    expect(destination("Revise")).toBe("\u2192 back to Plan");
+  });
+
+  test("says the run stops for an output without an edge", () => {
+    expect(destination("OnFailure")).toBe("\u2192 run stops");
+    expect(destination("revise")).toBe("\u2192 run stops");
   });
 });

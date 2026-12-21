@@ -555,3 +555,82 @@ describe("FeedbackActions — order", () => {
     expect(onMerge).not.toHaveBeenCalled();
   });
 });
+
+describe("FeedbackActions destinations and keys", () => {
+  const destinations: Record<string, string> = {
+    OnSuccess: "→ continues to Develop",
+    "Needs Work": "→ back to Plan",
+  };
+  const destinationOf = (name: string) => destinations[name] ?? "→ run stops";
+
+  test("each button says where the run goes, with the output name as written", () => {
+    render(
+      <FeedbackActions
+        actions="OnSuccess,Needs Work,OnFailure"
+        onApprove={vi.fn()}
+        onReject={vi.fn()}
+        onEdge={vi.fn()}
+        onMerge={vi.fn()}
+        destinationOf={destinationOf}
+      />,
+    );
+
+    expect(screen.getByRole("button", { name: /^Approve/ }).textContent).toContain(
+      "→ continues to Develop",
+    );
+    expect(screen.getByRole("button", { name: /^Needs Work/ }).textContent).toContain(
+      "→ back to Plan",
+    );
+    expect(screen.getByRole("button", { name: /^Reject/ }).textContent).toContain("→ run stops");
+    expect(screen.getByRole("button", { name: /^Merge/ }).textContent).toContain(
+      "→ continues to Develop",
+    );
+  });
+
+  test("a digit presses the button of that number, and a confirmation still applies", () => {
+    const onApprove = vi.fn();
+    const onEdge = vi.fn();
+    render(
+      <FeedbackActions
+        actions="OnSuccess,Needs Work,OnFailure"
+        onApprove={onApprove}
+        onReject={vi.fn()}
+        onEdge={onEdge}
+        needsConfirm={(name) => name === "Needs Work"}
+        shortcuts
+      />,
+    );
+
+    fireEvent.keyDown(window, { key: "1" });
+    expect(onApprove).toHaveBeenCalledTimes(1);
+
+    fireEvent.keyDown(window, { key: "2" });
+    expect(onEdge).not.toHaveBeenCalled();
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Needs Work" }));
+    expect(onEdge).toHaveBeenCalledWith("Needs Work");
+  });
+
+  test("digits are ignored while typing, and without shortcuts", () => {
+    const onApprove = vi.fn();
+    const props = {
+      actions: "OnSuccess,OnFailure",
+      onApprove,
+      onReject: vi.fn(),
+      onEdge: vi.fn(),
+    };
+    const { rerender } = render(
+      <FeedbackActions
+        {...props}
+        shortcuts
+        input={{ value: "", onChange: vi.fn(), placeholder: "Say", rows: 2 }}
+      />,
+    );
+
+    fireEvent.keyDown(screen.getByPlaceholderText("Say"), { key: "1" });
+    expect(onApprove).not.toHaveBeenCalled();
+
+    rerender(<FeedbackActions {...props} />);
+    fireEvent.keyDown(window, { key: "1" });
+    expect(onApprove).not.toHaveBeenCalled();
+  });
+});

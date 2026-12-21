@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { AiRequest, TurnVariableChange, WorkItem } from "../../types";
 import { useRequests } from "../../hooks/useRequests";
 import { workItemService } from "../../services/auth";
+import RelativeTime from "../RelativeTime";
 import RequestCard from "../RequestCard";
 import { placeActionRequests } from "../requestPlacement";
 import { sameData } from "../../utils/sameData";
@@ -74,7 +75,7 @@ function Bubble({
       <div className="wiv2-bubble-meta">
         {author && <strong>{author}</strong>}
         {live && <span className="wiv2-bubble-live">● live</span>}
-        {timestamp && <span>{new Date(timestamp).toLocaleString()}</span>}
+        {timestamp && <RelativeTime at={timestamp} />}
       </div>
       <div className={`wiv2-bubble wiv2-bubble-${side}`}>
         <div className="wiv2-bubble-body">{children}</div>
@@ -89,8 +90,8 @@ function RunEvent({ name, text, timestamp }: { name: string; text: string; times
   return (
     <div className="wiv2-run-event">
       <strong>{name}</strong>
+      <RelativeTime at={timestamp} />
       <span className="wiv2-run-event-text">{text}</span>
-      <span>{new Date(timestamp).toLocaleString()}</span>
     </div>
   );
 }

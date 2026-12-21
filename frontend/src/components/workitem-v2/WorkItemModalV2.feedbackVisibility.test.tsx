@@ -113,7 +113,9 @@ const buttons = () =>
   within(pane())
     .queryAllByRole("button")
     // The confirm marker (…) and the Enter marker are decoration, not the answer's name.
-    .map((button) => (button.textContent ?? "").replace(/[…⏎]/g, "").trim());
+    .map((button) =>
+      (button.getAttribute("aria-label") ?? button.textContent ?? "").replace(/[…⏎]/g, "").trim(),
+    );
 
 function expectButtons(expected: string[]) {
   expect(buttons()).toHaveLength(expected.length);

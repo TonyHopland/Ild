@@ -38,6 +38,7 @@ export default function Chat({ view = "chat" }: { view?: "chat" | "schedules" })
     startForm?: boolean;
     fromTab?: boolean;
     failure?: StartFailure;
+    draft?: string;
   } | null;
   const startForm = visit?.startForm === true;
 
@@ -125,6 +126,7 @@ export default function Chat({ view = "chat" }: { view?: "chat" | "schedules" })
       onActiveChatChange={schedules ? undefined : onActiveChatChange}
       routesStartedChat
       initialFailure={visit?.failure ?? null}
+      initialDraft={visit?.draft}
       onChatShown={schedules ? showStartForm : undefined}
       onOpenChat={openChat}
       sidebarExtras={

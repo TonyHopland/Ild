@@ -4,6 +4,8 @@ import {
   NodeType,
   type AiMatchRule,
   type ConditionCase,
+  type LoopNode,
+  type LoopNodeEdge,
   type NodeOutput,
 } from "../types";
 import { nodeHasNamedOutputs } from "./edgeUtils";
@@ -518,4 +520,27 @@ export function wiredSuccessFailureOf(sourceId: string, edges: Edge[]): string[]
     const edgeType = (edge.data as { edgeType?: EdgeType } | undefined)?.edgeType;
     return edge.source === sourceId && edgeType && isSuccessOrFailure(edgeType) ? [edgeType] : [];
   });
+}
+
+/** What a node's outputs lead to: where each one goes next, as a short line for its button. */
+export function destinationOf(
+  graph: { nodes: LoopNode[]; edges: LoopNodeEdge[] },
+  nodeId: string,
+  visitedNodeIds: readonly string[],
+): (output: string) => string {
+  return (output) => {
+    const edge = graph.edges.find(
+      (candidate) =>
+        candidate.sourceNodeId === nodeId &&
+        (output === EdgeType.OnSuccess || output === EdgeType.OnFailure
+          ? candidate.edgeType === output
+          : candidate.edgeType === EdgeType.Custom && candidate.name === output),
+    );
+    if (!edge) return "→ run stops";
+    const target = graph.nodes.find((node) => node.id === edge.targetNodeId);
+    const label = target?.label || edge.targetNodeId;
+    return visitedNodeIds.includes(edge.targetNodeId)
+      ? `→ back to ${label}`
+      : `→ continues to ${label}`;
+  };
 }

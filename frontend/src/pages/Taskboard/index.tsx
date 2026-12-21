@@ -422,7 +422,7 @@ export default function Taskboard() {
   const filterControls = (
     <>
       <select
-        className="taskboard-filter-repo"
+        className="filter-select taskboard-filter-repo"
         aria-label="Filter by repository"
         value={filter.repositoryId}
         onChange={(e) => setFilter((prev) => ({ ...prev, repositoryId: e.target.value }))}
@@ -484,7 +484,7 @@ export default function Taskboard() {
         <div className="taskboard-filter" role="search">
           <input
             type="search"
-            className="taskboard-filter-search"
+            className="filter-select taskboard-filter-search"
             placeholder="Search title or #id"
             aria-label="Search work items"
             value={filter.search}
@@ -605,6 +605,7 @@ export default function Taskboard() {
           onSave={handleWorkItemUpdate}
           onDelete={handleDeleted}
           revealGlobalProposalId={searchParams.get("globalRequest")}
+          requestedTab={searchParams.get("tab")}
           schedulerPaused={schedulerPaused}
         />
       )}

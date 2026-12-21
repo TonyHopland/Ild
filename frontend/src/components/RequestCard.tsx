@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
 import { requestService } from "../services/requests";
-import { formatRelativeTime } from "../utils/relativeTime";
+import RelativeTime from "./RelativeTime";
 import { requesterOf, requestKindLabel, requestSubjectOf } from "../utils/requests";
 import RequestDecision from "./RequestDecision";
 import { openPrPayloadOf, slotOf, type RepositoryLookup } from "./RequestContent";
@@ -9,7 +9,7 @@ import OpenPrEditForm from "./OpenPrEditForm";
 import type { AiRequest, OpenPrEdit } from "../types";
 import "./RequestCard.css";
 
-interface RequestCardProps {
+export interface RequestCardProps {
   request: AiRequest;
   /**
    * Called once an approve or reject has settled, whatever its outcome, for an owner that re-reads;
@@ -45,14 +45,6 @@ function displayStateOf(request: AiRequest): string {
   return request.superseded ? "superseded" : request.state;
 }
 
-function When({ at }: { at: string }) {
-  return (
-    <time dateTime={at} title={new Date(at).toLocaleString()}>
-      {formatRelativeTime(at, Date.now())}
-    </time>
-  );
-}
-
 /** How it ended, once it is no longer pending: who decided and why, or why it was not done. */
 function FinalState({ request, outcome }: { request: AiRequest; outcome?: React.ReactNode }) {
   const who = request.decidedBy?.name;
@@ -64,7 +56,7 @@ function FinalState({ request, outcome }: { request: AiRequest; outcome?: React.
           {request.decidedAt && (
             <>
               {" "}
-              <When at={request.decidedAt} />
+              <RelativeTime at={request.decidedAt} />
             </>
           )}
           {outcome && <>. {outcome}</>}
@@ -173,7 +165,7 @@ export default function RequestCard({
 
       <p className="proposal-source" data-testid="request-source">
         Asked by {requester.to ? <Link to={requester.to}>{requester.text}</Link> : requester.text}{" "}
-        <When at={request.createdAt} />
+        <RelativeTime at={request.createdAt} />
       </p>
 
       {editing && asked ? (

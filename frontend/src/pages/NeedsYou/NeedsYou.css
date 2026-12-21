@@ -1,12 +1,15 @@
+.needs-you {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+
 .needs-you-filter {
-  display: inline-block;
+  align-self: flex-start;
   margin-bottom: 1rem;
   font-size: 0.875rem;
   color: #a0a0b0;
-}
-
-.needs-you-list {
-  max-width: 48rem;
 }
 
 .needs-you-empty {
@@ -15,4 +18,234 @@
 
 .needs-you-error {
   color: #f87171;
+}
+
+/* The list beside the selected entry; each scrolls on its own inside the room the page leaves. */
+.needs-you-inbox {
+  display: grid;
+  grid-template-columns: minmax(16rem, 24rem) minmax(0, 1fr);
+  gap: 1rem;
+  flex: 1;
+  min-height: 0;
+}
+
+.needs-you-list,
+.needs-you-detail {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+  background: #1e1e30;
+  border: 1px solid #2d2d44;
+  border-radius: 0.5rem;
+}
+
+.needs-you-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 0.75rem;
+}
+
+.needs-you-section + .needs-you-section {
+  margin-top: 1rem;
+}
+
+.needs-you-section ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.375rem;
+}
+
+.needs-you-section-title {
+  margin: 0 0 0.5rem;
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: #a0a0b0;
+}
+
+.needs-you-row {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  width: 100%;
+  padding: 0.5rem 0.625rem;
+  text-align: left;
+  color: #e0e0e0;
+  background: #2a2a40;
+  border: 1px solid #3a3a5c;
+  border-radius: 0.375rem;
+  cursor: pointer;
+}
+
+.needs-you-row:hover {
+  border-color: #5a5a8c;
+}
+
+.needs-you-row--selected {
+  border-color: #6366f1;
+  background: #30305a;
+}
+
+.needs-you-row-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.5rem;
+  font-size: 0.75rem;
+  color: #a0a0b0;
+}
+
+.needs-you-row-title {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.needs-you-row-id {
+  color: #a0a0b0;
+  font-weight: 400;
+}
+
+.needs-you-row-summary {
+  font-size: 0.8125rem;
+  color: #b8b8c8;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.needs-you-keys {
+  margin: 0;
+  padding: 0.5rem 0.75rem;
+  border-top: 1px solid #2d2d44;
+  font-size: 0.75rem;
+  color: #a0a0b0;
+}
+
+.needs-you-keys kbd,
+.needs-you-detail kbd {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  padding: 0 5px;
+  margin-right: 2px;
+  border-radius: 4px;
+  border: 1px solid #3a3a5c;
+  background: #2a2a40;
+}
+
+.needs-you-detail > .needs-you-scroll {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  padding: 1rem;
+}
+
+.needs-you-detail-head h2 {
+  margin: 0;
+  font-size: 1.125rem;
+  overflow-wrap: anywhere;
+}
+
+.needs-you-detail-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.75rem;
+  margin: 0.25rem 0 0;
+  font-size: 0.8125rem;
+  color: #a0a0b0;
+}
+
+.needs-you-detail-meta code {
+  overflow-wrap: anywhere;
+}
+
+.needs-you-label {
+  display: block;
+  margin-bottom: 0.25rem;
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: #a0a0b0;
+}
+
+.needs-you-path ol {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 0.875rem;
+  color: #b8b8c8;
+}
+
+.needs-you-path li + li::before {
+  content: "›";
+  margin-right: 0.25rem;
+}
+
+.needs-you-path strong {
+  color: #fff;
+}
+
+.needs-you-message {
+  padding: 0.625rem 0.75rem;
+  border-left: 3px solid #3a3a5c;
+  background: #23233a;
+  border-radius: 0 0.375rem 0.375rem 0;
+  overflow-wrap: anywhere;
+}
+
+.needs-you-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.375rem;
+}
+
+.needs-you-chip {
+  padding: 0.125rem 0.625rem;
+  font-size: 0.75rem;
+  color: #c8c8d8;
+  background: #2a2a40;
+  border: 1px solid #3a3a5c;
+  border-radius: 999px;
+  text-decoration: none;
+}
+
+a.needs-you-chip:hover {
+  border-color: #6366f1;
+}
+
+/* The question the run waits on stands out from the context above it. */
+.needs-you-answer .feedback-scroll {
+  border-left: 3px solid #6366f1;
+  background: #26264a;
+  border-radius: 0 0.375rem 0.375rem 0;
+  padding: 0.5rem 0.75rem;
+}
+
+.needs-you-back {
+  display: none;
+  align-self: flex-start;
+}
+
+@media (max-width: 760px) {
+  .needs-you-inbox {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .needs-you-inbox[data-detail="closed"] .needs-you-detail,
+  .needs-you-inbox[data-detail="open"] .needs-you-list {
+    display: none;
+  }
+
+  .needs-you-back {
+    display: inline-flex;
+  }
 }
