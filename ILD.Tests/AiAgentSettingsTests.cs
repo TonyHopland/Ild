@@ -127,12 +127,23 @@ public class AiAgentSettingsTests
     [InlineData("--config=a.x=1 -c=a.y=2", "-ca.x=3", "-c=a.y=2 -ca.x=3")]
     // A short flag's attached value is the same flag as a separate one.
     [InlineData("-sread-only --search", "-s workspace-write", "--search -s workspace-write")]
-    // The short and long form of a flag are the same flag.
-    [InlineData("-p fast --search", "--profile deep", "--search --profile deep")]
-    [InlineData("--profile=fast --search", "-p deep", "--search -p deep")]
-    [InlineData("-pfast --search", "--profile deep", "--search --profile deep")]
     public void Codex_config_overrides_count_per_key(string provider, string own, string expected)
         => Assert.Equal(expected, ExtraCliArgs.Merge(Codex, provider, own));
+
+    [Theory]
+    [InlineData("codex", "-p fast --search", "--profile deep", "--search --profile deep")]
+    [InlineData("codex", "--profile=fast --search", "-p deep", "--search -p deep")]
+    [InlineData("codex", "-pfast --search", "--profile deep", "--search --profile deep")]
+    [InlineData("claude-code", "-n a --debug", "--name b", "--debug --name b")]
+    [InlineData("claude-code", "--allowedTools Read --debug", "--allowed-tools Edit", "--debug --allowed-tools Edit")]
+    [InlineData("claude-code", "--disallowed-tools=Read", "--disallowedTools Edit", "--disallowedTools Edit")]
+    [InlineData("claude-code", "--background", "--bg", "--bg")]
+    [InlineData("copilot", "-s --yolo", "--silent", "--yolo --silent")]
+    [InlineData("opencode", "-f a.txt", "--file b.txt", "--file b.txt")]
+    [InlineData("pi", "-nc --verbose", "--no-context-files", "--verbose --no-context-files")]
+    [InlineData("agy", "--prompt-interactive a", "-i b", "-i b")]
+    public void The_spellings_of_one_flag_merge_as_one_flag(string type, string provider, string own, string expected)
+        => Assert.Equal(expected, ExtraCliArgs.Merge(DeclaredTraits.For(type).ExtraCliArgs, provider, own));
 
     [Fact]
     public void Merged_arguments_reach_the_launch_as_the_tokens_they_were()

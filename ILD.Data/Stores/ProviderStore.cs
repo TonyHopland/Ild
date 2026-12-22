@@ -50,14 +50,23 @@ public class ProviderStore : IProviderStore
             // Only these two rows: marking the agent's loaded tag rows modified too would
             // fail the save when a concurrent save has moved one of them away.
             _db.Entry(provider).State = EntityState.Modified;
-            if (agent is not null) _db.Entry(agent).State = EntityState.Modified;
+            if (agent is not null) StageAgent(agent);
         }, agent, tags);
 
     public Task CreateAiAgentAsync(AiAgent agent, IReadOnlyList<string>? tags = null)
         => SaveAsync(() => _db.AiAgents.Add(agent), agent, tags);
 
     public Task UpdateAiAgentAsync(AiAgent agent, IReadOnlyList<string>? tags = null)
-        => SaveAsync(() => _db.Entry(agent).State = EntityState.Modified, agent, tags);
+        => SaveAsync(() => StageAgent(agent), agent, tags);
+
+    // The mark is only ever written to set it: a save holding an old "not default" must
+    // not take it off an agent another save has just made the default.
+    private void StageAgent(AiAgent agent)
+    {
+        var entry = _db.Entry(agent);
+        entry.State = EntityState.Modified;
+        if (!agent.IsDefault) entry.Property(a => a.IsDefault).IsModified = false;
+    }
 
     /// <summary>
     /// Saves in one transaction with the moves that keep a single default agent and a

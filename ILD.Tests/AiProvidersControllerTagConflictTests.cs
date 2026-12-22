@@ -137,6 +137,20 @@ public class AiProvidersControllerTagConflictTests
     }
 
     [Fact]
+    public async Task A_save_taking_the_default_that_fails_for_another_reason_is_not_a_default_conflict()
+    {
+        using var db = new TestDb();
+        await new ProviderStore(db.Context).CreateWithAgentAsync(
+            new AiProvider { Id = Guid.NewGuid(), Name = "Old", Type = "claude-code", Model = "m" },
+            isDefault: true);
+        var store = FailingCreate(() => Task.CompletedTask);
+        var dto = Dto();
+        dto.IsDefault = true;
+
+        await Assert.ThrowsAsync<DbUpdateException>(() => Controller(db, store).Create(dto));
+    }
+
+    [Fact]
     public async Task A_save_moving_a_held_tag_that_fails_for_another_reason_is_not_a_tag_conflict()
     {
         using var db = new TestDb();

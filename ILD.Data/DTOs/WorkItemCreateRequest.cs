@@ -26,7 +26,7 @@ public class WorkItemCreateRequest
     public string? AiProviderOverride { get; set; }
 
     /// <summary>
-    /// The AI provider id an override targets (empty/null = no target). Only
+    /// The AI agent id an override targets (empty/null = no target). Only
     /// applied when <see cref="AiProviderOverride"/> is supplied.
     /// </summary>
     public string? AiProviderOverrideId { get; set; }

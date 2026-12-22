@@ -159,6 +159,9 @@ public sealed class ClaudeCodeAdapter : CliAgentAdapterBase
 
     private static readonly Dictionary<string, string> LongFlagForms = new()
     {
+        ["--allowedTools"] = "--allowed-tools",
+        ["--bg"] = "--background",
+        ["--disallowedTools"] = "--disallowed-tools",
         ["-c"] = "--continue",
         ["-d"] = "--debug",
         ["-h"] = "--help",

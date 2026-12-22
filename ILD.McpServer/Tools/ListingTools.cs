@@ -122,7 +122,7 @@ public sealed class ListingTools
     public Task<string> GetTemplateAnalytics(
         [Description("Optional first day, yyyy-MM-dd (UTC, inclusive), on the run's start day.")] string? from = null,
         [Description("Optional last day, yyyy-MM-dd (UTC, inclusive), on the run's start day.")] string? to = null,
-        [Description("Optional agent provider name (the run's primary AI provider, case-insensitive).")] string? provider = null,
+        [Description("Optional AI agent name (the run's primary agent, case-insensitive).")] string? provider = null,
         [Description("Optional loop template GUID to report on alone.")] string? templateId = null)
     {
         var qs = BuildQuery(("from", from), ("to", to), ("provider", provider), ("templateId", templateId));

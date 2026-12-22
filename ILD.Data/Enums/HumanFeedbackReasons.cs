@@ -40,7 +40,7 @@ public static class HumanFeedbackReasons
     /// <summary>Default for manual transitions / unspecified callers.</summary>
     public const string Manual = "manual";
 
-    /// <summary>Run is parked because the AI provider for the current node is at capacity.</summary>
+    /// <summary>Run is parked because the current node's agent, or its provider, is at its parallel limit.</summary>
     public const string AiProviderThrottled = "AI Provider Throttled";
 
     /// <summary>The run loop threw an unhandled exception and was parked for review.</summary>

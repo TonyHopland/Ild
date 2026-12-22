@@ -1433,7 +1433,8 @@ launch of the agent: loop AI nodes and chat turns. The provider's terminal on th
 AI Providers page opens the CLI with them too (and with none of a run's flags),
 shows `Launched with: …` above the CLI's output, and keeps the CLI's error output
 and exit code on screen if it rejects them — so open the terminal after saving to
-check that the CLI accepts them. Helper calls such as OpenCode's session
+check that the CLI accepts them. The terminal has only the provider's
+arguments, so an agent's own are not checked there. Helper calls such as OpenCode's session
 export/import and the install and version checks don't get them.
 A changed value applies to the next launch.
 

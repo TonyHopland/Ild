@@ -672,14 +672,16 @@ public class AINodeExecutorTests
         var registry = Mock.Of<IAgentAdapterRegistry>(r =>
             r.ResolveForProvider(It.IsAny<AiProvider>()) == (Func<IAgentAdapter>)(() => adapter.Object)).WithDeclaredTraits();
 
-        NodeOutcome? last = null;
-        await foreach (var o in new AINodeExecutor().ExecuteAsync(BuildCtx(MakeNode("{}"), MakeRun(), BuildServices(db.Providers, registry: registry, concurrency: tracker))))
-            last = o;
+        var own = AiSlot.For((await db.Providers.GetDefaultAiAgentAsync())!);
 
-        Assert.IsType<NodeOutcome.Fail>(last);
-        // Freed by the end of the launch, so the next node can claim it.
-        var own = (await db.Providers.GetDefaultAiAgentAsync())!;
-        Assert.True(tracker.HasCapacity(AiSlot.For(own)));
+        var freedWithTheFailure = false;
+        await foreach (var o in new AINodeExecutor().ExecuteAsync(BuildCtx(MakeNode("{}"), MakeRun(), BuildServices(db.Providers, registry: registry, concurrency: tracker))))
+        {
+            // Freed by the end of the launch, so the next node can claim it while this one is still being routed.
+            if (o is NodeOutcome.Fail) freedWithTheFailure = tracker.HasCapacity(own);
+        }
+
+        Assert.True(freedWithTheFailure);
     }
 
     [Fact]

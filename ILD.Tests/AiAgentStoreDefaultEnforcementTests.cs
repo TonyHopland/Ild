@@ -1,5 +1,6 @@
 using ILD.Data.Entities;
 using ILD.Data.Stores;
+using Microsoft.EntityFrameworkCore;
 
 namespace ILD.Tests;
 
@@ -102,6 +103,48 @@ public class AiAgentStoreDefaultEnforcementTests
         var reloaded = await verify.AiAgents.FindAsync([currentDefault.Id], TestContext.Current.CancellationToken);
         Assert.True(reloaded!.IsDefault);
         Assert.Single(verify.AiAgents.Where(p => p.IsDefault));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_save_read_before_the_agent_became_the_default_does_not_take_the_mark_off(bool throughItsProvider)
+    {
+        using var db = new TestDb();
+        var store = new ProviderStore(db.Context);
+        await CreateAsync(store, MakeAgent("first", isDefault: true));
+        var second = MakeAgent("second", isDefault: false);
+        await CreateAsync(store, second);
+        var stale = (await store.GetAiAgentByIdAsync(second.Id))!;
+
+        await using (var other = db.Fresh())
+        {
+            var otherStore = new ProviderStore(other);
+            var promoted = (await otherStore.GetAiAgentByIdAsync(second.Id))!;
+            promoted.IsDefault = true;
+            await otherStore.UpdateAiAgentAsync(promoted);
+        }
+        stale.Name = "renamed";
+        if (throughItsProvider) await store.UpdateAiProviderAsync(stale.AiProvider!, stale);
+        else await store.UpdateAiAgentAsync(stale);
+
+        using var verify = db.Fresh();
+        var marked = Assert.Single(verify.AiAgents.Where(a => a.IsDefault));
+        Assert.Equal((second.Id, "renamed"), (marked.Id, marked.Name));
+    }
+
+    // The 409 for two saves taking the default at once rests on this.
+    [Fact]
+    public async Task The_database_refuses_a_second_default()
+    {
+        using var db = new TestDb();
+        await CreateAsync(new ProviderStore(db.Context), MakeAgent("first", isDefault: true));
+
+        // Straight past the store: the invariant has to hold for any writer.
+        await using var raw = db.Fresh();
+        raw.AiAgents.Add(MakeAgent("second", isDefault: true));
+
+        await Assert.ThrowsAsync<DbUpdateException>(() => raw.SaveChangesAsync(TestContext.Current.CancellationToken));
     }
 
     [Fact]

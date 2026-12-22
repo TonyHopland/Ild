@@ -100,8 +100,9 @@ public sealed record ExtraCliArgsRules
     public required bool AttachedShortValues { get; init; }
 
     /// <summary>
-    /// The long form of each short flag a user may set, from the CLI's <c>--help</c>, so
-    /// that merging takes the two for one flag. Null when it has no such pair.
+    /// For the flags a user may set that the CLI spells two ways (short and long, or two
+    /// long ones), from its <c>--help</c>: each other spelling to the one that merging
+    /// counts it as. Null when it has none.
     /// </summary>
     public IReadOnlyDictionary<string, string>? LongForms { get; init; }
 
