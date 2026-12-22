@@ -1603,8 +1603,7 @@ public sealed class ChatServiceTests : IDisposable
         var chat = await svc.StartAsync("alice", provider.Id, false, TestContext.Current.CancellationToken);
         if (turn == NothingToRecord.ProviderGone)
         {
-            _db.Context.AiProviders.Remove(provider);
-            await _db.Context.SaveChangesAsync(TestContext.Current.CancellationToken);
+            await _db.Context.AiAgents.Where(a => a.Id == provider.Id).ExecuteDeleteAsync(TestContext.Current.CancellationToken);
         }
 
         await svc.ExecuteTurnAsync(chat.Id, Guid.NewGuid(), "hi", CancellationToken.None);

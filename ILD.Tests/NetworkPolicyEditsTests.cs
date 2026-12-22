@@ -54,6 +54,23 @@ public sealed class NetworkPolicyEditsTests : IDisposable
         return forward;
     }
 
+    [Fact]
+    public async Task A_rule_for_a_deleted_providers_connection_is_refused_rather_than_made_global()
+    {
+        var log = new NetworkLogEntry
+        {
+            Id = Guid.NewGuid(), Host = "api.example.com", Port = 443, Timestamp = DateTime.UtcNow,
+            Decision = NetworkDecision.Blocked, AiProviderId = Guid.NewGuid(),
+        };
+        await _db.Network.AppendLogAsync([log], Ct);
+
+        var result = await Edits().AddFromLogAsync(log.Id, NetworkListKind.Whitelist, scopeToProvider: true, scopeToInstallers: false, Ct);
+
+        Assert.Equal(NetworkEditOutcome.Refused, result.Outcome);
+        Assert.Empty(await _db.Network.GetEntriesAsync(Ct));
+        AssertNothingChanged();
+    }
+
     private async Task<Guid> SeedProviderAsync()
     {
         var provider = new AiProvider { Id = Guid.NewGuid(), Name = "p-" + Guid.NewGuid().ToString("N")[..6], Type = "claude-code", BaseUrl = "", Model = "" };

@@ -68,8 +68,11 @@ public sealed class ChatWakeUpDispatcher : BackgroundService
         List<Guid> chats;
         using (var scope = _scopes.CreateScope())
         {
-            chats = await scope.ServiceProvider.GetRequiredService<AppDbContext>().ChatWakeUps.AsNoTracking()
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            chats = await db.ChatWakeUps.AsNoTracking()
                 .Where(w => w.DeliveredTurnId == null)
+                // A chat whose agent was deleted could only fail the turn: its wake-ups wait until it has one again.
+                .Where(w => db.ChatSessions.Any(c => c.Id == w.ChatSessionId && db.AiAgents.Any(a => a.Id == c.AiAgentId)))
                 .GroupBy(w => w.ChatSessionId)
                 .OrderBy(g => g.Min(w => w.CreatedAt))
                 .Select(g => g.Key)

@@ -2176,7 +2176,7 @@ namespace ILD.Data.Migrations
                     b.HasOne("ILD.Data.Entities.AiProvider", "AiProvider")
                         .WithMany()
                         .HasForeignKey("AiProviderId")
-                        .OnDelete(DeleteBehavior.Cascade)
+                        .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
                     b.Navigation("AiProvider");

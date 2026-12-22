@@ -553,7 +553,7 @@ public class AINodeExecutorTests
 
         var fail = Assert.IsType<NodeOutcome.Fail>(last);
         Assert.Equal(EdgeType.OnFailure, fail.Edge);
-        Assert.Contains(missingId.ToString(), fail.Reason);
+        Assert.Contains("agent override names a deleted agent", fail.Reason);
     }
 
     [Fact]

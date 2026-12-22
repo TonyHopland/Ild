@@ -48,3 +48,12 @@ public class AiAgentPreviewDto
 
     public string? OpencodeConfigJson { get; set; }
 }
+
+/// <summary>A move to another provider of the same type.</summary>
+public class MoveAiAgentDto
+{
+    public Guid TargetProviderId { get; set; }
+
+    /// <summary>The changes the preview listed; the move is refused when they are no longer these. Not read by the preview.</summary>
+    public List<string> Changes { get; set; } = new();
+}

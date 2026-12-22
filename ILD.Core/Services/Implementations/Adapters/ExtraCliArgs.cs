@@ -175,6 +175,59 @@ public static class ExtraCliArgs
             .SelectMany(u => u.Tokens));
     }
 
+    /// <summary>
+    /// The own value that, merged over <paramref name="defaults"/>, gives <paramref name="effective"/>: the
+    /// flags used differently there, each with every use of it. A flag only the defaults have cannot be left out.
+    /// </summary>
+    public static string? Rebase(ExtraCliArgsRules rules, string? effective, string? defaults)
+    {
+        var inherited = ByFlag(rules, defaults);
+        var own = Units(rules, Tokenize(effective).Tokens)
+            .GroupBy(u => u.Flag ?? string.Empty)
+            .Where(g => !inherited.TryGetValue(g.Key, out var same) || !SameUses(rules, same, [.. g]))
+            .SelectMany(g => g)
+            .SelectMany(u => u.Tokens)
+            .ToList();
+        return own.Count == 0 ? null : Format(own);
+    }
+
+    /// <summary>A line for each flag that <paramref name="after"/> uses differently from <paramref name="before"/>.</summary>
+    public static IEnumerable<string> Changes(ExtraCliArgsRules rules, string? before, string? after)
+    {
+        var old = ByFlag(rules, before);
+        var now = ByFlag(rules, after);
+        foreach (var flag in old.Keys.Union(now.Keys))
+        {
+            if (!now.TryGetValue(flag, out var uses)) yield return $"CLI argument removed: {Shown(old[flag])}";
+            else if (!old.TryGetValue(flag, out var were)) yield return $"CLI argument added: {Shown(uses)}";
+            else if (!SameUses(rules, were, uses)) yield return $"CLI argument changes: {Shown(were)} → {Shown(uses)}";
+        }
+
+        static string Shown(List<(string? Flag, List<string> Tokens)> uses) => Format(uses.SelectMany(u => u.Tokens));
+    }
+
+    private static Dictionary<string, List<(string? Flag, List<string> Tokens)>> ByFlag(ExtraCliArgsRules rules, string? raw)
+        => Units(rules, Tokenize(raw).Tokens).GroupBy(u => u.Flag ?? string.Empty).ToDictionary(g => g.Key, g => g.ToList());
+
+    private static bool SameUses(
+        ExtraCliArgsRules rules, List<(string? Flag, List<string> Tokens)> a, List<(string? Flag, List<string> Tokens)> b)
+        => a.Count == b.Count && a.Zip(b).All(pair => Values(rules, pair.First).SequenceEqual(Values(rules, pair.Second)));
+
+    // What a use of a flag gives it, however it is spelled.
+    private static IEnumerable<string> Values(ExtraCliArgsRules rules, (string? Flag, List<string> Tokens) unit)
+    {
+        var tokens = unit.Tokens;
+        if (unit.Flag is null) return tokens;
+        var i = 0;
+        if (rules.RefusedConfigKeys is not null && ConfigOverride(tokens, ref i) is var (_, value))
+            return tokens.Skip(i + 1).Prepend(value ?? string.Empty);
+        var first = tokens[0];
+        if (rules.AttachedShortValues && first[1] != '-' && first.Length > 2)
+            return tokens.Skip(1).Prepend(first[2] == '=' ? first[3..] : first[2..]);
+        var equals = first.IndexOf('=');
+        return equals < 0 ? tokens.Skip(1) : tokens.Skip(1).Prepend(first[(equals + 1)..]);
+    }
+
     private static List<(string? Flag, List<string> Tokens)> Units(ExtraCliArgsRules rules, IReadOnlyList<string> tokens)
     {
         var units = new List<(string? Flag, List<string> Tokens)>();

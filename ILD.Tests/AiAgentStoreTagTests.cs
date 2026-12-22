@@ -65,7 +65,7 @@ public class AiAgentStoreTagTests
     }
 
     [Fact]
-    public async Task Deleting_a_provider_deletes_its_tags_and_frees_the_names()
+    public async Task Deleting_an_agent_deletes_its_tags_and_frees_the_names()
     {
         using var db = new TestDb();
         var gone = MakeProvider("gone");
@@ -74,6 +74,7 @@ public class AiAgentStoreTagTests
         await using (var other = db.Fresh())
         {
             var store = new ProviderStore(other);
+            await other.AiAgents.Where(a => a.Id == gone.Id).ExecuteDeleteAsync(TestContext.Current.CancellationToken);
             await store.DeleteAiProviderAsync((await store.GetAiProviderByIdAsync(gone.Id))!);
         }
 

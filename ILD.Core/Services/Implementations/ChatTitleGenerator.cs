@@ -24,6 +24,7 @@ public sealed class ChatTitleGenerator
     private readonly IWorkItemManager _workItems;
     private readonly ILogger<ChatTitleGenerator> _log;
     private readonly IEgressPolicy? _egressPolicy;
+    private readonly IAiUsageLeases? _leases;
 
     public ChatTitleGenerator(
         AppDbContext db,
@@ -33,8 +34,10 @@ public sealed class ChatTitleGenerator
         IChatNotifier notifier,
         IWorkItemManager workItems,
         ILogger<ChatTitleGenerator> log,
-        IEgressPolicy? egressPolicy = null)
+        IEgressPolicy? egressPolicy = null,
+        IAiUsageLeases? leases = null)
     {
+        _leases = leases;
         _db = db;
         _providers = providers;
         _registry = registry;
@@ -85,6 +88,13 @@ public sealed class ChatTitleGenerator
             _log.LogWarning("Chat {ChatSessionId} keeps its title: {Error}", chatSessionId, agentError);
             return;
         }
+        using var launch = await AiAgentLaunch.BeginAsync(_providers, _leases, agent, ct);
+        if (launch is null)
+        {
+            _log.LogWarning("Chat {ChatSessionId} keeps its title: agent {Agent} was deleted", chatSessionId, agent.Name);
+            return;
+        }
+        agent = launch.Agent;
         var provider = AiAgentSettings.Merge(agent, _registry.GetTraits(agent.AiProvider!.Type).ExtraCliArgs);
         if (!_registry.GetTraits(provider.Type).SupportsNoTools)
         {

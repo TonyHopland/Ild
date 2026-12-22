@@ -30,6 +30,15 @@ public interface IChatService
     /// lightweight ownership check (no transcript load) for authorizing per-chat
     /// actions such as sending a message or deleting.
     /// </summary>
+    /// <summary>Whether the chat's agent has been deleted, so that it cannot take a message.</summary>
+    Task<bool> IsAgentMissingAsync(Guid sessionId, CancellationToken ct = default);
+
+    /// <summary>
+    /// Give a chat whose agent was deleted another of the same provider type. False when the chat is not the user's;
+    /// throws <see cref="InvalidOperationException"/> when the chat cannot continue on that agent.
+    /// </summary>
+    Task<bool> ReplaceAgentAsync(string userId, Guid sessionId, Guid agentId, CancellationToken ct = default);
+
     Task<bool> ExistsForUserAsync(string userId, Guid sessionId, CancellationToken ct = default);
 
     /// <summary>The user the chat belongs to, or null when it does not exist (or has been deleted).</summary>

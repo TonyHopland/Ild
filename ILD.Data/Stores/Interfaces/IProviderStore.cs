@@ -9,6 +9,8 @@ public interface IProviderStore
     Task<IReadOnlyList<AiProvider>> GetAllAiProvidersAsync();
     /// <summary>The agent with its provider and tags, as the other agent reads return it.</summary>
     Task<AiAgent?> GetAiAgentByIdAsync(Guid id);
+    /// <summary>The agent as the database holds it now, never a copy loaded earlier. Not for saving back.</summary>
+    Task<AiAgent?> ReadAiAgentAsync(Guid id);
     Task<AiAgent?> GetDefaultAiAgentAsync();
     Task<AiAgent?> GetAiAgentByTagAsync(string tag);
     Task<IReadOnlyList<AiAgent>> GetAiAgentsOfProviderAsync(Guid providerId);

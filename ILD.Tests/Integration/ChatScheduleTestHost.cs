@@ -166,6 +166,7 @@ internal sealed class ChatScheduleTestHost : IAsyncDisposable
     {
         using var scope = Factory.Services.CreateScope();
         var store = scope.ServiceProvider.GetRequiredService<IProviderStore>();
+        await scope.ServiceProvider.GetRequiredService<AppDbContext>().AiAgents.Where(a => a.AiProviderId == id).ExecuteDeleteAsync();
         await store.DeleteAiProviderAsync((await store.GetAiProviderByIdAsync(id))!);
     }
 
@@ -351,7 +352,7 @@ internal sealed class ScriptedChatAdapter : IAgentAdapter
     public string[] SupportedProviderTypes => ["claude-code", "opencode", "pi", "copilot"];
     public ConfigFieldDescriptor[] ConfigSchema => [];
     public AdapterModelSupport ModelSupport => AdapterModelSupport.Unsupported;
-    public AgentAdapterTraits Traits => AgentAdapterTraits.None;
+    public AgentAdapterTraits Traits { get; set; } = AgentAdapterTraits.None;
 
     public async Task<NodeExecutionResult> ExecuteAsync(AgentExecutionContext context)
     {

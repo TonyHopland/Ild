@@ -21,7 +21,7 @@ public class AiProvidersControllerPagingTests
         db.Context,
         new ProviderStore(db.Context),
         new InteractiveProviderSessionService(NullLogger<InteractiveProviderSessionService>.Instance),
-        Mock.Of<IManagedAgentProvisioner>());
+        Mock.Of<IManagedAgentProvisioner>(), new AiUsageLeases());
 
     [Fact]
     public async Task Providers_sharing_a_name_page_in_a_stable_order_each_exactly_once()
@@ -68,7 +68,7 @@ public class AiProvidersControllerPagingTests
             });
             await db.Context.SaveChangesAsync(TestContext.Current.CancellationToken);
         }
-        var controller = new AiAgentsController(Mock.Of<IAgentAdapterRegistry>().WithDeclaredTraits(), db.Context, new ProviderStore(db.Context));
+        var controller = new AiAgentsController(Mock.Of<IAgentAdapterRegistry>().WithDeclaredTraits(), db.Context, new ProviderStore(db.Context), new AiUsageLeases());
 
         var paged = new List<Guid>();
         for (var skip = 0; skip < 3; skip++)

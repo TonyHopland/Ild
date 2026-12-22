@@ -55,6 +55,14 @@ public sealed class AINodeExecutor : INodeExecutor
             yield return new NodeOutcome.Fail(EdgeType.OnFailure, "No agent adapter registry");
             yield break;
         }
+        using var launch = await AiAgentLaunch.BeginAsync(
+            providerStore, sp.GetService<IAiUsageLeases>(), agent, ctx.CancellationToken);
+        if (launch is null)
+        {
+            yield return new NodeOutcome.Fail(EdgeType.OnFailure, $"AI agent '{agent.Name}' was deleted");
+            yield break;
+        }
+        agent = launch.Agent;
         var provider = AiAgentSettings.Merge(agent, registry.GetTraits(agent.AiProvider!.Type).ExtraCliArgs);
         IAgentAdapter? adapter = null;
         string? adapterError = null;
@@ -260,6 +268,7 @@ public sealed class AINodeExecutor : INodeExecutor
         finally
         {
             held.Dispose();
+            launch.Dispose();
             feeds.Dispose();
             if (agentToken is not null)
                 await sp.GetRequiredService<IAgentTokenService>().RevokeAsync(agentToken.TokenId, CancellationToken.None);

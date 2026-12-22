@@ -801,7 +801,7 @@ public class AppDbContext : DbContext
             .HasOne(a => a.AiProvider)
             .WithMany()
             .HasForeignKey(a => a.AiProviderId)
-            .OnDelete(DeleteBehavior.Cascade);
+            .OnDelete(DeleteBehavior.Restrict);
 
         modelBuilder.Entity<AiAgent>()
             .HasMany(a => a.Tags)

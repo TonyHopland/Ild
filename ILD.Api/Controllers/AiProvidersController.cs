@@ -1,5 +1,6 @@
 using ILD.Api.Services;
 using ILD.Core.Services.Implementations.Adapters;
+using ILD.Core.Services.Implementations.Network;
 using ILD.Core.Services.Interfaces;
 using ILD.Data;
 using ILD.Data.DTOs;
@@ -20,14 +21,17 @@ public class AiProvidersController : ControllerBase
     private readonly IProviderStore _providerStore;
     private readonly InteractiveProviderSessionService _interactiveSessions;
     private readonly IManagedAgentProvisioner _agentProvisioner;
+    private readonly IAiUsageLeases _leases;
 
     public AiProvidersController(
         IAgentAdapterRegistry adapterRegistry,
         AppDbContext db,
         IProviderStore providerStore,
         InteractiveProviderSessionService interactiveSessions,
-        IManagedAgentProvisioner agentProvisioner)
+        IManagedAgentProvisioner agentProvisioner,
+        IAiUsageLeases leases)
     {
+        _leases = leases;
         _adapterRegistry = adapterRegistry;
         _supportedProviderTypes = adapterRegistry.GetAllSupportedProviderTypes()
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -93,6 +97,7 @@ public class AiProvidersController : ControllerBase
             baseUrl = p.BaseUrl,
             model = p.Model,
             parallelism = p.Parallelism,
+            inUse = _leases.IsProviderInUse(p.Id),
             apiKey = string.IsNullOrEmpty(p.ApiKey) ? null : "***",
             hasApiKey = !string.IsNullOrEmpty(p.ApiKey),
             hasConfig = !string.IsNullOrEmpty(p.Config),
@@ -228,5 +233,32 @@ public class AiProvidersController : ControllerBase
         // If the type was changed to a managed agent, make sure it is installed.
         _agentProvisioner.EnsureInstalledForProviderType(p.Type);
         return Ok(ToResponse(p));
+    }
+
+    /// <summary>
+    /// Takes the stored token and, with it in the database, the provider's network rules; network log entries stay.
+    /// A CLI's own login is shared by every provider of its type and is left where it is.
+    /// </summary>
+    [HttpDelete("{id:guid}")]
+    public async Task<IActionResult> Delete(Guid id, [FromServices] NetworkPolicyEdits network)
+    {
+        if (await _providerStore.GetAiProviderByIdAsync(id) is not { } provider) return NotFound();
+        // A moved agent's launch may still be using the login it started with.
+        using var reserved = _leases.TryReserveProvider(id);
+        if (reserved is null) return Conflict(new { error = "A run or chat turn is still using this provider." });
+        const string hasAgents = "Move or delete its agents first.";
+        if ((await _providerStore.GetAiAgentsOfProviderAsync(id)).Count > 0)
+            return Conflict(new { error = hasAgents });
+        try
+        {
+            await _providerStore.DeleteAiProviderAsync(provider);
+        }
+        catch (DbUpdateException)
+        {
+            // An agent was created or moved here since the check.
+            return Conflict(new { error = hasAgents });
+        }
+        await network.ProviderDeletedAsync();
+        return NoContent();
     }
 }

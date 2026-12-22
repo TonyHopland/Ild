@@ -31,7 +31,7 @@ public sealed class AiAgentsControllerTests : IDisposable
     private AiAgentsController Agents()
     {
         _db.Context.ChangeTracker.Clear();
-        return new(Registry(), _db.Context, _db.Providers);
+        return new(Registry(), _db.Context, _db.Providers, new AiUsageLeases());
     }
 
     private AiProvidersController Providers()
@@ -39,7 +39,7 @@ public sealed class AiAgentsControllerTests : IDisposable
         _db.Context.ChangeTracker.Clear();
         return new(Registry(), _db.Context, _db.Providers,
             new InteractiveProviderSessionService(NullLogger<InteractiveProviderSessionService>.Instance),
-            Mock.Of<IManagedAgentProvisioner>());
+            Mock.Of<IManagedAgentProvisioner>(), new AiUsageLeases());
     }
 
     private static JsonElement Body(IActionResult result) => JsonSerializer.SerializeToElement(((ObjectResult)result).Value);

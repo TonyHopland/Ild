@@ -50,7 +50,7 @@ public class AiProvidersControllerTests : IDisposable
             _db,
             new ProviderStore(_db),
             new InteractiveProviderSessionService(NullLogger<InteractiveProviderSessionService>.Instance),
-            _provisioner);
+            _provisioner, new AiUsageLeases());
 
     /// <summary>Captures the provider types the controller asks to provision.</summary>
     private sealed class RecordingProvisioner : IManagedAgentProvisioner
@@ -380,7 +380,7 @@ public class AiProvidersControllerTests : IDisposable
     private AiAgentsController Agents()
     {
         _db.ChangeTracker.Clear();
-        return new(_registry.Object, _db, new ProviderStore(_db));
+        return new(_registry.Object, _db, new ProviderStore(_db), new AiUsageLeases());
     }
 
     // Marked as the default throughout: an update may not take the mark off the only default.
