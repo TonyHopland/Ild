@@ -1,4 +1,3 @@
-import { graph, reviewNode } from "../../src/test-fixtures/needsYou";
 import { graph as runGraph } from "../../src/test-fixtures/runs";
 import { NodeType, type ChatMessage, type ChatSession, type LoopTemplate } from "../../src/types";
 
@@ -23,7 +22,11 @@ export const aiProvider = {
   createdAt: "2026-01-01T00:00:00Z",
 };
 
-export function loop(id: string, name: string, of = graph(reviewNode)): LoopTemplate {
+export function loop(
+  id: string,
+  name: string,
+  of: Pick<LoopTemplate, "nodes" | "edges">,
+): LoopTemplate {
   return {
     id,
     name,

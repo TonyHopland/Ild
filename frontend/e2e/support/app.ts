@@ -188,7 +188,7 @@ export class FakeServer {
   }
 
   /** Answers `path` (`*` stands for one segment); the latest registered answer wins. */
-  on(method: string, path: string, answer: Answer): void {
+  private on(method: string, path: string, answer: Answer): void {
     const pattern = new RegExp(`^${path.split("*").join("([^/]+)")}$`);
     this.answers.unshift([method, pattern, answer]);
   }

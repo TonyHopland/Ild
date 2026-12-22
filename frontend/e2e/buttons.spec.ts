@@ -1,4 +1,5 @@
-import { item } from "../src/test-fixtures/needsYou";
+import { graph, item, reviewNode, visited } from "../src/test-fixtures/needsYou";
+import { parkedRun } from "../src/test-fixtures/parkedNode";
 import { runOf, visits, workItem } from "../src/test-fixtures/runs";
 import { LoopRunNodeStatus, LoopRunStatus, WorkItemStatus } from "../src/types";
 import { expect, test } from "./support/app";
@@ -26,13 +27,18 @@ test.describe("button contrast", () => {
 
   test("work item dialog: the answers of a parked item", async ({ server, page }) => {
     server.items = [item("92")];
+    server.loops[0] = { ...server.loops[0], ...graph(reviewNode) };
+    server.runs = [
+      parkedRun(reviewNode.id, {
+        id: "run-92",
+        workItemId: "92",
+        loopTemplateId: "tmpl-1",
+        nodes: visited("Triage", "Plan", "Review Proposal"),
+      }),
+    ];
     await page.goto("/taskboard/92");
     const dialog = page.getByRole("dialog", { name: "Work item details" });
-    server.runs = [runOf({ id: "run-92", workItemId: "92" })];
-    await expect(dialog.getByRole("tab", { name: /^Action/ })).toHaveAttribute(
-      "aria-selected",
-      "true",
-    );
+    await expect(dialog.getByRole("button", { name: "Approve" })).toBeVisible();
     await expectReadableButtons(dialog);
   });
 

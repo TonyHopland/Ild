@@ -62,8 +62,8 @@ export async function expectNoSidewaysScroll(page: Page, root: Locator): Promise
 }
 
 /**
- * Every enabled button in `root` has text that stands out from what is behind it: at least
- * 3:1, the ratio of each computed text colour against its composited backgrounds.
+ * Every enabled button in `root` has text, or an icon drawn in its text colour, that stands out
+ * from what is behind it: at least 3:1 against its composited backgrounds.
  */
 export async function expectReadableButtons(root: Locator): Promise<void> {
   await expect(root.locator("button:visible").first()).toBeVisible();
@@ -85,7 +85,7 @@ export async function expectReadableButtons(root: Locator): Promise<void> {
       return 0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b);
     };
     return [...element.querySelectorAll("button")]
-      .filter((button) => !button.disabled && button.checkVisibility() && button.textContent)
+      .filter((button) => !button.disabled && button.checkVisibility())
       .flatMap((button) => {
         const behind: string[] = [];
         for (let e: Element | null = button; e; e = e.parentElement)
@@ -93,7 +93,8 @@ export async function expectReadableButtons(root: Locator): Promise<void> {
         const background = luminance(painted(["white", ...behind]));
         const text = luminance(painted(["white", ...behind, getComputedStyle(button).color]));
         const ratio = (Math.max(text, background) + 0.05) / (Math.min(text, background) + 0.05);
-        return ratio < 3 ? [`${button.textContent!.trim()} (${ratio.toFixed(2)}:1)`] : [];
+        const name = button.textContent!.trim() || button.getAttribute("aria-label");
+        return ratio < 3 ? [`${name} (${ratio.toFixed(2)}:1)`] : [];
       });
   });
   expect(faint).toEqual([]);
