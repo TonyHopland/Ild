@@ -4,6 +4,7 @@ import { authService } from "./auth";
 import {
   changeChatSettings,
   useChatSettingsWrites,
+  writeChatSettings,
   type ChatSettingsIo,
 } from "./chatSettingsWrites";
 
@@ -55,4 +56,38 @@ describe("chat settings writes on sign-out", () => {
       expect(result.current).toEqual({ errors: {}, chosen: {}, busy: new Set(), waiting: {} });
     },
   );
+});
+
+describe("follows and settings changes made while a write is under way", () => {
+  test("are sent one at a time, in the order they were made", async () => {
+    const { io, update } = pendingIo();
+    const sent: unknown[] = [];
+    let settle: () => void = () => {};
+    update.mockImplementationOnce(() => new Promise<void>((resolve) => (settle = resolve)));
+    update.mockImplementation(async (_, change) => void sent.push(change));
+
+    void changeChatSettings("chat-1", { repositories: true }, io);
+    void changeChatSettings("chat-1", { addWorkItemIds: ["1"] }, io);
+    void writeChatSettings("chat-1", async () => void sent.push("follow"), io);
+    void changeChatSettings("chat-1", { addWorkItemIds: ["2"] }, io);
+    settle();
+
+    await vi.waitFor(() =>
+      expect(sent).toEqual([{ addWorkItemIds: ["1"] }, "follow", { addWorkItemIds: ["2"] }]),
+    );
+  });
+
+  test("a waiting follow is not sent after sign-out", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response("", { status: 200 }));
+    const { io, settle } = pendingIo();
+    const follow = vi.fn(() => Promise.resolve());
+    void changeChatSettings("chat-1", { repositories: true }, io);
+    void writeChatSettings("chat-1", follow, io);
+
+    await authService.logout();
+    settle();
+    await Promise.resolve();
+
+    expect(follow).not.toHaveBeenCalled();
+  });
 });
