@@ -61,6 +61,12 @@ public sealed class ContainerRunHostTests : IAsyncLifetime
             _ => null,
         }) with { ReadyTimeout = TimeSpan.FromSeconds(10) };
 
+    private static readonly string[] AdaIdentity =
+        ["GIT_AUTHOR_EMAIL=ild@localhost", "GIT_AUTHOR_NAME=Ada", "GIT_COMMITTER_EMAIL=ild@localhost", "GIT_COMMITTER_NAME=Ada"];
+
+    private static bool IsGitIdentity(string variable)
+        => variable.StartsWith("GIT_AUTHOR_", StringComparison.Ordinal) || variable.StartsWith("GIT_COMMITTER_", StringComparison.Ordinal);
+
     private ContainerRunHost NewHost(ContainerRunHostOptions options, IReadOnlyList<RunAgent>? agents = null, TimeProvider? time = null, ExecRunHostServices? services = null, string? agentReadRoot = null)
         => new(options, new ProcessRunner(), _log)
         {
@@ -170,7 +176,7 @@ public sealed class ContainerRunHostTests : IAsyncLifetime
         Assert.Contains("uid=10001", host["Tmpfs"]!["/run/ild"]!.GetValue<string>());
         var env = container["Env"]!.AsArray().Select(c => c!.GetValue<string>()).ToList();
         Assert.Contains($"HOME={RunPaths.HomeDirectory(_run)}", env);
-        Assert.Contains("GIT_AUTHOR_NAME=Ada", env);
+        Assert.Equal(AdaIdentity, env.Where(IsGitIdentity).Order(StringComparer.Ordinal));
     }
 
     [Fact]
@@ -2444,7 +2450,7 @@ public sealed class ContainerRunHostTests : IAsyncLifetime
         Assert.Null(host["NanoCpus"]);
         Assert.Equal(4096L, host["PidsLimit"]!.GetValue<long>());
         Assert.True(_api.Network(ChatContainer)!["Internal"]!.GetValue<bool>());
-        Assert.Equal("Ada", container["Env"]!.AsArray().Select(e => e!.GetValue<string>()).Single(e => e.StartsWith("GIT_AUTHOR_NAME=", StringComparison.Ordinal))["GIT_AUTHOR_NAME=".Length..]);
+        Assert.Equal(AdaIdentity, container["Env"]!.AsArray().Select(e => e!.GetValue<string>()).Where(IsGitIdentity).Order(StringComparer.Ordinal));
     }
 
     [Fact]

@@ -17,6 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Page back through the whole network log and filter it by work item, run or chat.**
 - **The runner image has `python3` and the `dotnet-ef` tool,** so agents can script edits and check migrations in a run. Rebuild or pull the runner image to get them.
 - **Agents can put screenshots and other visual evidence on their pull request without committing any image.**
+- **Agent commits are by `ILD Developer <ild@localhost>` unless you set another git identity.**
 
 ### Changed
 
@@ -38,6 +39,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A review or answer is no longer lost when the agent is woken by background work after replying.**
 - **The clock on chats a schedule started sits with the other icons under the chat's name, in the chat box too.**
 - **Claude Code, Codex and OpenCode take prompts of any size.** Copilot and Antigravity still stop at 128 KB.
+
+### Removed
+
+- **ILD no longer mounts your `.gitconfig` into its container, and the `GIT_CONFIG` setting is gone.**
 
 ### Fixed
 
