@@ -1277,8 +1277,9 @@ What an agent has no value for comes from its provider at each launch. Its own v
 
 Each AI provider stores a free-form JSON config blob (`AiProvider.Config`) that
 tunes the adapter it runs. Fields are schema-driven — every adapter advertises
-its own set — and apply to **every repository** that provider runs in, because
-the config lives on the provider, not in a target repo.
+its own set — and apply to **every repository** that provider's agents run in,
+because the config lives in ILD, not in a target repo. An agent's own values are
+laid over it as described above.
 
 ### Custom MCP servers (JSON)
 
@@ -1406,7 +1407,7 @@ The provider key is the provider's name in lowercase, with spaces and dots turne
 Every agent provider (**Claude Code**, **GitHub Copilot**, **Codex**, **OpenCode** and **Pi**)
 has an **Extra CLI arguments** field (`extraArgs`) for flags ILD itself doesn't
 pass, such as `--effort high` for Claude Code. Combined with tags, this lets two
-providers run the same CLI differently — e.g. one tagged `Fast` with no extra
+agents run the same CLI differently — e.g. one tagged `Fast` with no extra
 arguments and one tagged `Thinking` with `--effort high` — and each AI node picks
 one by tag.
 

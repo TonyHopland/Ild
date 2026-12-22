@@ -85,7 +85,7 @@ public class WorkItem
     public AiProviderOverrideMode AiProviderOverride { get; set; } = AiProviderOverrideMode.None;
 
     /// <summary>
-    /// The AI provider (a client-side <c>AiProvider</c> id) an override targets.
+    /// The AI agent (a client-side <c>AiAgent</c> id) an override targets.
     /// Only meaningful when <see cref="AiProviderOverride"/> is not
     /// <see cref="AiProviderOverrideMode.None"/>; stored opaquely like
     /// <see cref="RepositoryId"/> so it round-trips to the ILD instance.

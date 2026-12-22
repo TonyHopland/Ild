@@ -412,11 +412,11 @@ public sealed class ChatScheduleService
     }
 
     /// <summary>
-    /// The chat the firing's turn runs in, on the provider its tag picks now: the
-    /// schedule's own when it continues one that still exists on that provider,
+    /// The chat the firing's turn runs in, on the agent its tag picks now: the
+    /// schedule's own when it continues one that still exists on that agent,
     /// otherwise a new chat of the owner's with every tool group, named after the
-    /// schedule. A chat keeps its provider for life, so a tag that has moved to
-    /// another provider starts a new chat, as editing the tag does. Or why there is none.
+    /// schedule. A chat keeps its agent for life, so a tag that has moved to
+    /// another agent starts a new chat, as editing the tag does. Or why there is none.
     /// </summary>
     private async Task<(Guid? ChatId, string? Error)> ChatForFiringAsync(ChatSchedule schedule, CancellationToken ct)
     {

@@ -130,7 +130,7 @@ public static class AppSettingKeys
     public const string ChatSmartTitles = "chat.smartTitles";
     public const bool DefaultChatSmartTitles = false;
 
-    /// <summary>The provider tag chat titles run on, resolved as an AI node's tag is.</summary>
+    /// <summary>The agent tag chat titles run on, resolved as an AI node's tag is.</summary>
     public const string ChatTitleProviderTag = "chat.titleProviderTag";
     public const string DefaultChatTitleProviderTag = "";
 
