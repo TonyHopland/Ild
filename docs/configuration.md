@@ -283,7 +283,7 @@ The coding-agent CLIs behind the AI providers (Pi, OpenCode, Claude Code, GitHub
 
 **Rollback and the hold.** Every switch to a new version remembers the version it replaced, so an agent normally keeps two installs: the current one and the previous one (more only while it is in use). **Roll back** switches the agent back to the previous one at once, even while it is in use; runs already going keep the install they started in, and the version rolled back from is removed at the first wake that finds the agent idle. After a rollback there is nothing to roll back to until the next update, and the version rolled back from is _held_: automatic updates install only a version newer than it (and past the cooldown), which lifts the hold. **Update** by hand installs the latest version and lifts the hold too. Installs made before this existed have no previous version until their next update.
 
-**Installed agents menu.** The menu on the AI Providers page reads the current state when it opens; nothing is pushed live. Each agent shows its installed version and one of: up to date; "will install automatically after <date>" while its cooldown runs; "held at a version after rollback". The "will install after" date is known after the first check following a start.
+**Installed agent CLIs menu.** The menu on the AI Providers page reads the current state when it opens; nothing is pushed live. Each CLI shows its installed version and one of: up to date; "will install automatically after <date>" while its cooldown runs; "held at a version after rollback". The "will install after" date is known after the first check following a start.
 
 ## Background work and leftover processes
 
@@ -929,7 +929,7 @@ agent a configured AI provider needs is
 **installed automatically** — at startup for any provider that already exists,
 and when a provider using a not-yet-installed agent is added — so a fresh or
 upgraded deployment doesn't fail its first AI run on a missing CLI. Installs run
-in the background; the **AI Provider** page shows each agent's current/latest
+in the background; the **Installed agent CLIs** menu on the AI Providers page shows each CLI's current/latest
 version, lets you trigger an install or update manually, and reports failures
 (e.g. the npm registry being unreachable).
 
@@ -1264,7 +1264,7 @@ Known limits:
 
 ## AI provider configuration
 
-A **provider** holds the login (type, sign-in or token, base URL, binary path), the default settings, the parallel limit and the network rules. Work runs on the **agents** under it: each has a name and tags and may have its own model, custom MCP servers, custom OpenCode config, extra CLI arguments and parallel limit ([ADR-0054](adr/0054-ai-providers-have-agents.md)). Creating a provider creates an agent with its name; more agents, and their own values, are set through the [agents API](api.md#ai-providers-and-agents).
+A **provider** holds the login (type, sign-in or token, base URL, binary path), the default settings, the parallel limit and the network rules. Work runs on the **agents** under it: each has a name and tags and may have its own model, custom MCP servers, custom OpenCode config, extra CLI arguments and parallel limit ([ADR-0054](adr/0054-ai-providers-have-agents.md)). The **AI Providers** page lists the agents under each provider. Creating a provider creates its first agent, named after it unless you say otherwise; **Add agent** needs only a name, and **Set as default** moves the default mark. The agent's form shows for each setting whether it is the provider's or the agent's own, and what the agent ends up with.
 
 What an agent has no value for comes from its provider at each launch. Its own value changes only what it names:
 

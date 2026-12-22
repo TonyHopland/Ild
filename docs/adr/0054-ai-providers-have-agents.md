@@ -16,4 +16,5 @@ A launch needs room under both limits; the two slots are claimed and released to
 
 - Each provider that existed got one agent with its name, tags and default mark and no settings, **under the provider's id**. Work item overrides are stored by id in the WorkItem Server's database, which the migration cannot reach, so the old ids had to keep resolving. The API's names keep "provider" where they carry that id (`aiProviderId`, `aiProviderOverrideId`, `aiProviderTag`).
 - Since a provider and an agent can share an id, the two limits are counted apart.
-- `/api/v1/aiproviders` keeps its shape: its name, tags and default mark are those of the agent sharing the provider's id, and creating a provider creates that agent.
+- `/api/v1/aiproviders` is about the provider alone: its `name` is its own, and `tags` and the default mark are read on `/api/v1/aiagents`. Creating a provider still creates its first agent, under the provider's id, and takes that agent's name (`agentName`), tags and default mark; saving a provider afterwards changes no agent.
+- The app shows an agent's merged settings by asking the server (`POST /api/v1/aiagents/preview`), which runs the launch's own merge, so the frontend holds no copy of the rules.
