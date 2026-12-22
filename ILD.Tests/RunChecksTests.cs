@@ -44,6 +44,7 @@ public class RunChecksTests : IDisposable
             ["failing"] = new { command = $"echo x >> {Quote("failing.count")}; echo broken >&2; exit 3" },
             ["gated"] = new { command = $"echo x >> {Quote("gated.count")}; while [ ! -f {Quote("go")} ]; do sleep 0.05; done; echo done" },
             ["hanging"] = new { command = $"echo $$ > {Quote("hanging.pid")}; echo x >> {Quote("hanging.count")}; exec sleep 600" },
+            ["hangs-after-first"] = new { command = $"n=$(cat {Quote("hangs-after-first.count")} 2>/dev/null | wc -l); echo x >> {Quote("hangs-after-first.count")}; if [ \"$n\" -ge 1 ]; then exec sleep 600; fi" },
             ["changes-once"] = new { command = $"echo x >> {Quote("changes-once.count")}; [ -f changed.txt ] || echo new > changed.txt" },
             ["changes-always"] = new { command = $"echo x >> {Quote("changes-always.count")}; echo $RANDOM >> churn.txt" },
             ["noisy"] = new { command = $"head -c 200 /dev/zero | tr '\\0' A; echo; while [ ! -f {Quote("go")} ]; do sleep 0.05; done; echo END" },
@@ -132,8 +133,8 @@ public class RunChecksTests : IDisposable
         return run.Id;
     }
 
-    private RunChecks Service(int headChars = CheckLog.DefaultHeadChars, int tailChars = CheckLog.DefaultTailChars)
-        => new(_services.GetRequiredService<IServiceScopeFactory>(), NullLogger<RunChecks>.Instance, headChars, tailChars);
+    private RunChecks Service(int headChars = CheckLog.DefaultHeadChars, int tailChars = CheckLog.DefaultTailChars, TimeSpan? treeWatch = null)
+        => new(_services.GetRequiredService<IServiceScopeFactory>(), NullLogger<RunChecks>.Instance, headChars, tailChars, treeWatch: treeWatch);
 
     /// <summary>A service over the same database whose run files are the real ones except for the calls in <paramref name="overrides"/>, by method name.</summary>
     private RunChecks ServiceWith(Dictionary<string, Func<object?[], object?>>? overrides = null, RunReadLimits? limits = null)
@@ -556,6 +557,121 @@ public class RunChecksTests : IDisposable
         await WaitForAsync(() => checks.ListAsync(run, "hanging", Ct).GetAwaiter().GetResult().All(e => e.State == CheckExecutionState.Cancelled));
         Assert.Equal(3, (await checks.ListAsync(run, "hanging", Ct)).Count);
         Assert.Equal(1, Count("hanging"));
+    }
+
+    private void Commit(string relativePath, string text)
+    {
+        Edit(relativePath, text);
+        Git("add", "-A");
+        Git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "--quiet", "-m", "next");
+    }
+
+    private static readonly TimeSpan QuickWatch = TimeSpan.FromMilliseconds(100);
+
+    private async Task<IReadOnlyList<CheckExecution>> EndedAsync(RunChecks checks, Guid run, string check, int count)
+    {
+        await WaitForAsync(() => checks.ListAsync(run, check, Ct).GetAwaiter().GetResult() is var rows
+            && rows.Count == count && rows.All(e => e.State is not (CheckExecutionState.Queued or CheckExecutionState.Running)));
+        return await checks.ListAsync(run, check, Ct);
+    }
+
+    [Fact]
+    public async Task A_commit_cancels_the_repeats_still_running_and_queued_at_the_previous_tree()
+    {
+        var run = NewRun();
+        var checks = Service(treeWatch: QuickWatch);
+        var start = await checks.StartAsync(run, "hangs-after-first", repeat: 2, ct: Ct);
+        await WaitForAsync(() => Count("hangs-after-first") == 2);
+
+        Commit("src/code.txt", "moved\n");
+
+        var rows = (await EndedAsync(checks, run, "hangs-after-first", 3)).ToDictionary(r => r.Id);
+        Assert.Equal(
+            [CheckExecutionState.Passed, CheckExecutionState.Cancelled, CheckExecutionState.Cancelled],
+            start.Executions.Select(e => rows[e.Id].State));
+        Assert.All(rows.Values, r => Assert.Null(r.Error));
+        // The repeat killed was the one running; nothing was started at the new tree.
+        Assert.Equal(2, Count("hangs-after-first"));
+    }
+
+    [Fact]
+    public async Task A_commit_kills_a_check_running_at_the_previous_tree_and_runs_the_same_execution_at_the_new_one()
+    {
+        var run = NewRun();
+        var checks = Service(treeWatch: QuickWatch);
+        var start = await checks.StartAsync(run, "gated", ct: Ct);
+        await WaitForAsync(() => Count("gated") == 1);
+
+        Commit("src/code.txt", "moved\n");
+
+        await WaitForAsync(() => Count("gated") == 2);
+        var current = await checks.CurrentTreeHashAsync(run, "gated", Ct);
+        Assert.NotEqual(start.TreeHash, current);
+        await File.WriteAllTextAsync(Path.Combine(_outside, "go"), "", Ct);
+        var row = Assert.Single(await EndedAsync(checks, run, "gated", 1));
+        Assert.Equal(start.Executions[0].Id, row.Id);
+        Assert.Equal(CheckExecutionState.Passed, row.State);
+        Assert.Equal(current, row.TreeHash);
+        Assert.Equal(2, Count("gated"));
+    }
+
+    [Fact]
+    public async Task A_file_git_ignores_written_while_a_check_runs_does_not_kill_it()
+    {
+        var run = NewRun();
+        var checks = Service(treeWatch: QuickWatch);
+        var start = await checks.StartAsync(run, "gated", ct: Ct);
+        await WaitForAsync(() => Count("gated") == 1);
+
+        // Ignored by git, so the tree stays the same.
+        Edit("ignored/scratch.txt", "x");
+        await Task.Delay(QuickWatch * 5, Ct);
+        await File.WriteAllTextAsync(Path.Combine(_outside, "go"), "", Ct);
+
+        var row = Assert.Single(await EndedAsync(checks, run, "gated", 1));
+        Assert.Equal(CheckExecutionState.Passed, row.State);
+        Assert.Equal(start.TreeHash, row.TreeHash);
+        Assert.Equal(1, Count("gated"));
+    }
+
+    [Fact]
+    public async Task Cancelling_the_repeats_ends_the_running_and_queued_ones_and_keeps_the_finished_attempts()
+    {
+        var run = NewRun();
+        var checks = Service(treeWatch: Timeout.InfiniteTimeSpan);
+        var start = await checks.StartAsync(run, "hangs-after-first", repeat: 2, ct: Ct);
+        await WaitForAsync(() => Count("hangs-after-first") == 2);
+
+        Assert.Equal(1, await checks.CancelRepeatsAsync(run, "HANGS-AFTER-FIRST"));
+
+        var rows = (await checks.ListAsync(run, "hangs-after-first", Ct)).ToDictionary(r => r.Id);
+        Assert.Equal(
+            [CheckExecutionState.Passed, CheckExecutionState.Cancelled, CheckExecutionState.Cancelled],
+            start.Executions.Select(e => rows[e.Id].State));
+        Assert.Equal(2, Count("hangs-after-first"));
+        Assert.Equal(0, await checks.CancelRepeatsAsync(run, "hangs-after-first"));
+        // The finished attempt is still the result at the tree.
+        Assert.Equal(start.Executions[0].Id, (await checks.RunAsync(run, "hangs-after-first", ct: Ct)).Id);
+    }
+
+    [Fact]
+    public async Task A_check_running_at_a_tree_the_worktree_no_longer_holds_is_killed_at_once_when_asked()
+    {
+        var run = NewRun();
+        var checks = Service(treeWatch: Timeout.InfiniteTimeSpan);
+        var start = await checks.StartAsync(run, "gated", ct: Ct);
+        await WaitForAsync(() => Count("gated") == 1);
+        Assert.False(await checks.CancelStaleAsync(run, "gated", Ct));
+
+        Edit("src/code.txt", "moved\n");
+
+        Assert.True(await checks.CancelStaleAsync(run, "gated", Ct));
+        await WaitForAsync(() => Count("gated") == 2);
+        await File.WriteAllTextAsync(Path.Combine(_outside, "go"), "", Ct);
+        var row = Assert.Single(await EndedAsync(checks, run, "gated", 1));
+        Assert.Equal(start.Executions[0].Id, row.Id);
+        Assert.Equal(await checks.CurrentTreeHashAsync(run, "gated", Ct), row.TreeHash);
+        Assert.False(await checks.CancelStaleAsync(run, "gated", Ct));
     }
 
     [Fact]

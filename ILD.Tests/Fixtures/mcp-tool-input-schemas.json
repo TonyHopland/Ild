@@ -1364,7 +1364,7 @@
         "default": null
       },
       "repeat": {
-        "description": "Run this many more attempts at the same tree after the first (0 to 20), for a flaky test. Default 0.",
+        "description": "Run this many more attempts at the same tree after the first (0 to 20), for a flaky test. Only with checks naming the checks to repeat. Default 0.",
         "type": [
           "integer",
           "null"

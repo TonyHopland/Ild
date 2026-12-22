@@ -1,7 +1,9 @@
+using System.Text.Json;
 using ILD.Core.Services.Implementations.Checks;
 using ILD.Core.Services.Interfaces;
 using ILD.Data.Entities;
 using ILD.Data.Enums;
+using ILD.Data.Stores.Interfaces;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
@@ -9,21 +11,37 @@ namespace ILD.Core.Services.Implementations.Executors;
 
 /// <summary>
 /// Runs the named checks (every check when none is named) at the worktree as it is now, through the check service,
-/// and waits for them. It takes <c>on_success</c> when every check passed and <c>on_failure</c> otherwise; either way
-/// its output is the summary of the checks at the current tree, with the flaky tests and changed definitions as
-/// warnings. A warning alone never fails the node, nor does a repository that defines no checks. A result stored for the tree is reused, so a loop that comes back
-/// with nothing changed does not run the suites again.
+/// and waits until each has a result there: passed, failed, or could not be run. Before it starts, it kills a check
+/// still running at an older tree and cancels the repeats an agent queued, since neither gives the result it needs;
+/// attempts that finished at the current tree count. It takes <c>on_success</c> when every check passed, with the summary
+/// of the checks and the flaky tests and changed definitions as warnings; a warning alone never fails the node, nor does
+/// a repository that defines no checks. Otherwise it takes <c>on_failure</c>, its output only the checks that failed,
+/// each with the end of its log. A result stored for the tree is reused, so a loop that comes back with nothing changed
+/// does not run the suites again; and when the same checks fail again at the same trees as at this node's last visit,
+/// it stops for a person instead of sending the run round again with the same input.
 /// </summary>
 public sealed class CheckNodeExecutor : INodeExecutor
 {
+    /// <summary>How often the node starts the checks again for one still without a result at the current tree (the tree moved under it) before a person is asked.</summary>
+    internal const int MaxRounds = 3;
+
     public NodeType NodeType => NodeType.Check;
 
     public async IAsyncEnumerable<NodeOutcome> ExecuteAsync(NodeExecutionContext ctx)
     {
+        // Re-entry after a person answered the stop below: the answer routes, and nothing is run again.
+        if (ctx.Run.ExternalActionResult is not null)
+        {
+            yield return NodeOutcome.FromExternalAction(
+                ctx.Run.ExternalActionResult, ctx.Run.ExternalActionResultType, ctx.Run.ExternalActionEdgeName, "Rejected");
+            yield break;
+        }
+
         var input = ctx.Run.PreviousNodeOutput;
         yield return new NodeOutcome.NodeStarting(input);
 
         var checks = ctx.Services.GetRequiredService<IRunChecks>();
+        var logger = ctx.Services.GetRequiredService<ILogger<CheckNodeExecutor>>();
         var ct = ctx.CancellationToken;
         var (names, error) = await ChooseAsync(checks, ctx, ct);
         if (error is not null)
@@ -39,36 +57,131 @@ public sealed class CheckNodeExecutor : INodeExecutor
             yield break;
         }
 
-        var (starts, startError) = await StartAsync(checks, ctx.Run.Id, names, ct);
-        await CheckRequest.From(CheckRequest.Node, starts).RecordAsync(
-            ctx.Services.GetRequiredService<IEventLogService>(), ctx.Run.Id, ctx.Node.Id,
-            ctx.Services.GetRequiredService<ILogger<CheckNodeExecutor>>());
-        var ids = starts.Select(s => s.Executions[^1].Id).ToList();
-        // What was started is waited for even when a later check could not start: it runs on, and its result is part of the answer.
-        await checks.WaitUntilAsync(ctx.Run.Id, rows => !ids.Any(id => IsPending(rows, id)), null, ctx.Services.GetRequiredService<TimeProvider>(), ct);
-
-        if (startError is not null)
+        var previous = await PreviousVisitAsync(ctx, logger);
+        IReadOnlyList<CheckNodeResult> results = [];
+        for (var round = 1; round <= MaxRounds; round++)
         {
-            var (started, startedError) = await ReadAsync(checks, ctx.Run.Id, names.Take(ids.Count).ToList(), ct);
-            var output = startedError is not null ? $"{startError}\n\n{Unreadable(startedError)}"
-                : started is { Count: > 0 } ? $"{startError}\n\n{CheckNodeResults.Summary(started)}"
-                : startError;
-            yield return new NodeOutcome.Fail(EdgeType.OnFailure, startError, output);
+            await ClearAsync(checks, ctx.Run.Id, names, ct);
+            var (starts, startError) = await StartAsync(checks, ctx.Run.Id, names, ct);
+            await CheckRequest.From(CheckRequest.Node, starts).RecordAsync(
+                ctx.Services.GetRequiredService<IEventLogService>(), ctx.Run.Id, ctx.Node.Id, logger);
+            var ids = starts.Select(s => s.Executions[^1].Id).ToList();
+            // What was started is waited for even when a later check could not start: it runs on, and its result is part of the answer.
+            await checks.WaitUntilAsync(ctx.Run.Id, rows => !ids.Any(id => IsPending(rows, id)), null, ctx.Services.GetRequiredService<TimeProvider>(), ct);
+
+            if (startError is not null)
+            {
+                var (started, startedError) = await ReadAsync(checks, ctx.Run.Id, names.Take(ids.Count).ToList(), ct);
+                var output = startedError is not null ? $"{startError}\n\n{Unreadable(startedError)}"
+                    : started is { Count: > 0 } ? $"{startError}\n\n{CheckNodeResults.Summary(started)}"
+                    : startError;
+                yield return new NodeOutcome.Fail(EdgeType.OnFailure, startError, output);
+                yield break;
+            }
+
+            var (read, readError) = await ReadAsync(checks, ctx.Run.Id, names, ct);
+            if (read is null)
+            {
+                yield return new NodeOutcome.Fail(EdgeType.OnFailure, Unreadable(readError!));
+                yield break;
+            }
+            results = read;
+            if (results.All(r => r.IsSettled))
+                break;
+        }
+
+        // Neither a pass nor a failure: whatever keeps the tree moving is not something the loop can fix.
+        if (!results.All(r => r.IsSettled))
+        {
+            var unsettled = string.Join(", ", results.Where(r => !r.IsSettled).Select(r => $"{r.Check} ({r.Status})"));
+            yield return new NodeOutcome.WaitingAction(
+                HumanFeedbackReasons.ChecksWithoutResult,
+                $"No result at the current tree for {unsettled} after starting the checks {MaxRounds} times: the worktree kept changing under them.\n\n{CheckNodeResults.Summary(results)}");
             yield break;
         }
 
-        var (results, readError) = await ReadAsync(checks, ctx.Run.Id, names, ct);
-        if (results is null)
-        {
-            yield return new NodeOutcome.Fail(EdgeType.OnFailure, Unreadable(readError!));
-            yield break;
-        }
-
-        var summary = CheckNodeResults.Summary(results);
         if (results.All(r => r.IsPassed))
-            yield return new NodeOutcome.Success(EdgeType.OnSuccess, summary);
-        else
-            yield return new NodeOutcome.Fail(EdgeType.OnFailure, "The checks did not all pass.", summary);
+        {
+            yield return new NodeOutcome.Success(EdgeType.OnSuccess, CheckNodeResults.Summary(results));
+            yield break;
+        }
+
+        var report = await CheckNodeResults.FailureReportAsync(results, id => checks.ReadLogAsync(ctx.Run.Id, id, ct));
+        if (previous is not null && await FailsAsBeforeAsync(checks, ctx.Run.Id, previous, results, ct))
+        {
+            var failing = string.Join(", ", results.Where(r => !r.IsPassed).Select(r => r.Check));
+            yield return new NodeOutcome.WaitingAction(
+                HumanFeedbackReasons.ChecksFailingUnchanged,
+                $"The same checks ({failing}) failed again at the same tree as at this node's last visit: nothing changed, so sending the run round again would repeat the same round. A person decides how it goes on.\n\n{report}");
+            yield break;
+        }
+        yield return new NodeOutcome.Fail(EdgeType.OnFailure, "The checks did not all pass.", report);
+    }
+
+    /// <summary>Kills each check running at a tree the worktree no longer holds and cancels the repeats queued for it: neither can give its result at the current tree.</summary>
+    private static async Task ClearAsync(IRunChecks checks, Guid runId, List<string> names, CancellationToken ct)
+    {
+        foreach (var name in names)
+        {
+            await checks.CancelRepeatsAsync(runId, name);
+            // A check that cannot be hashed or read says why when it is started.
+            try { await checks.CancelStaleAsync(runId, name, ct); }
+            catch (CheckUnavailableException) { }
+        }
+    }
+
+    /// <summary>The last request this node made at an earlier visit, read before this visit makes any; null when there is none or it cannot be read.</summary>
+    private static async Task<CheckRequest?> PreviousVisitAsync(NodeExecutionContext ctx, ILogger logger)
+    {
+        var events = await ctx.Services.GetRequiredService<IEventLogStore>()
+            .GetByRunIdAfterAsync(ctx.Run.Id, 0, long.MaxValue, [EventType.ChecksRequested]);
+        var last = events.Where(e => e.NodeId == ctx.Node.Id).MaxBy(e => e.Id);
+        if (last is null)
+            return null;
+        try
+        {
+            var request = CheckRequest.Parse(last.Data);
+            return request.Source == CheckRequest.Node ? request : null;
+        }
+        catch (JsonException ex)
+        {
+            logger.LogWarning(ex, "The checks requested in event {EventId} of run {RunId} could not be read", last.Id, ctx.Run.Id);
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// True when the earlier visit's request ran the same checks at the same trees as <paramref name="results"/> hold now and
+    /// the same of them failed there: nothing the run did since changed the answer.
+    /// </summary>
+    private static async Task<bool> FailsAsBeforeAsync(
+        IRunChecks checks, Guid runId, CheckRequest previous, IReadOnlyList<CheckNodeResult> results, CancellationToken ct)
+    {
+        if (previous.Checks.Count != results.Count)
+            return false;
+        var rows = (await checks.ListAsync(runId, ct: ct)).ToDictionary(e => e.Id);
+        foreach (var result in results)
+        {
+            var entry = previous.Checks.FirstOrDefault(c => string.Equals(c.Check, result.Check, StringComparison.OrdinalIgnoreCase));
+            if (entry is null || entry.TreeHash != result.TreeHash || entry.ExecutionIds.Count == 0)
+                return false;
+            var failedThen = Holder(rows, entry.ExecutionIds[^1]) is { } row && CheckNodeResults.StatusOf(row) is CheckNodeResult.Failed or CheckNodeResult.Errored;
+            if (failedThen != !result.IsPassed)
+                return false;
+        }
+        return true;
+    }
+
+    /// <summary>The execution holding the result of <paramref name="id"/>: itself, or the one it was passed over for.</summary>
+    private static CheckExecution? Holder(IReadOnlyDictionary<Guid, CheckExecution> rows, Guid id)
+    {
+        for (var hops = 0; hops <= rows.Count && rows.TryGetValue(id, out var row); hops++)
+        {
+            if (row.SupersededById is not { } holder)
+                return row;
+            id = holder;
+        }
+        return null;
     }
 
     private static async Task<(List<string> Names, string? Error)> ChooseAsync(IRunChecks checks, NodeExecutionContext ctx, CancellationToken ct)

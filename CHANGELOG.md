@@ -32,6 +32,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A Check node waits for a result for every check at the current tree, lists only the checks that failed with their logs, and stops for a person instead of sending the same failure round again.**
 - **The chat keeps following new messages at the bottom when a long reply arrives.**
 - **The loop map in a run's detail shows at full height again.**
 - **A new loop stays open in the Loop Editor after its first save.**
