@@ -32,20 +32,17 @@ release. Add a tool name to select part of the graph. For example, run
 
 ## Running the frontend tests
 
-`vp` is a **global** CLI — invoke it directly. Do NOT reach into `node_modules`
-(`node_modules/.bin/vite-plus`, `node_modules/vite-plus/dist/cli.js`) and do NOT
-use `pnpm vite-plus`/`npm test`/`npx vitest` — those paths do not exist or are
-not wired up here and will only waste time. In an ILD run, use the `frontend`,
-`e2e`, `lint` and `dotnet` checks (`run_checks`), which install what they need; `lint` is `vp check`.
+Call `vp` directly, not through `node_modules` paths, `pnpm vite-plus`, `npm test` or `npx vitest`. In an ILD run,
+use the `frontend`, `e2e`, `lint` and `dotnet` checks (`run_checks`), which install what they need; `lint` is `vp check`.
 
-In a run, `vp` comes from `run.tools` in `ild.config.json` (change its version together with `vite-plus` in
-`pnpm-workspace.yaml`); install dependencies first (`vp install`). In `frontend`, plain `vp test` and `vp check`
-answer from the cached check; with file paths or `--fix` the real `vp` runs.
+In a run, install dependencies first (`vp install`): until then `vp` comes from `run.tools` in `ild.config.json`
+(change its version together with `vite-plus` in `pnpm-workspace.yaml`). In `frontend`, plain `vp test` and
+`vp check` answer from the cached check; with file paths or `--fix` the real `vp` runs.
 
 ```bash
 cd frontend && vp test                 # watch mode (in a run: the `frontend` check)
 cd frontend && vp test --run           # one-shot (CI / agents)
-cd frontend && vp test --run src/utils/__tests__/workItemJson.test.ts   # single file
+cd frontend && vp test --run src/components/permissions/WorkItemPicker.test.tsx   # single file
 cd frontend && vp check                # format + lint + type-check
 ```
 

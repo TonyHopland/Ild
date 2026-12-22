@@ -9,8 +9,9 @@ namespace ILD.McpServer;
 /// check shim directory starts (ADR-0045). When the command line is exactly an alias of one of the repository's checks, run in that
 /// check's directory, it asks ILD for that check as <c>run_checks</c> does, prints the execution's log as it arrives and ends with the
 /// check's exit code, so a result ILD already holds for the tree is printed at once and nothing runs. Any other command line, and every
-/// one while <see cref="OffVariable"/> is <see cref="Off"/>, replaces this process with the real program: the first one of that
-/// name on the <c>PATH</c> without the shim's own directory.
+/// one while <see cref="OffVariable"/> is <see cref="Off"/>, replaces this process with the real program: the repository's own copy
+/// in the nearest <c>node_modules/.bin</c> from the current directory up to the worktree's root, else the first one of that name on
+/// the <c>PATH</c>. Either way the <c>PATH</c> it gets is without the shim's own directory.
 ///
 /// The shim never writes a result: they exist only because ILD ran the check. It calls ILD with the token of the launch, from
 /// <c>config.json</c> in the directory, which the agent can read but not change.
@@ -64,21 +65,21 @@ public sealed class CheckShim
         var program = args[2];
         IReadOnlyList<string> arguments = args[3..];
 
-        if (Environment.GetValueOrDefault(OffVariable) == Off)
-            return PassThrough(directory, program, arguments);
-
         var config = ReadConfig(directory);
+        if (Environment.GetValueOrDefault(OffVariable) == Off)
+            return PassThrough(config, directory, program, arguments);
+
         if (config is null)
         {
             Error.WriteLine($"[ild-check] cannot read {Path.Combine(directory, ConfigName)}; running {program} directly");
-            return PassThrough(directory, program, arguments);
+            return PassThrough(config, directory, program, arguments);
         }
 
         string[] commandLine = [program, .. arguments];
         var alias = config.Aliases.FirstOrDefault(a =>
             a.Argv.SequenceEqual(commandLine) && SameDirectory(a.Cwd, CurrentDirectory));
         return alias is null
-            ? PassThrough(directory, program, arguments)
+            ? PassThrough(config, directory, program, arguments)
             : await RunCheckAsync(config, alias, directory, program, arguments, ct);
     }
 
@@ -109,7 +110,7 @@ public sealed class CheckShim
         catch (Exception ex) when ((ex is McpException || IsMalformed(ex)) && !ct.IsCancellationRequested)
         {
             Error.WriteLine($"[ild-check] {alias.Check} was not started in ILD, so {program} runs directly: {ex.Message}");
-            return PassThrough(directory, program, arguments);
+            return PassThrough(config, directory, program, arguments);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
@@ -238,13 +239,34 @@ public sealed class CheckShim
         }
     }
 
-    private int PassThrough(string directory, string program, IReadOnlyList<string> arguments)
+    private int PassThrough(Config? config, string directory, string program, IReadOnlyList<string> arguments)
     {
         var environment = Environment.ToDictionary(e => e.Key, e => e.Value, StringComparer.Ordinal);
         environment[OffVariable] = Off;
         if (environment.TryGetValue("PATH", out var path))
             environment["PATH"] = string.Join(':', path.Split(':').Where(entry => !SameDirectory(entry, directory)));
-        return Exec(program, arguments, environment);
+        return Exec(RepositoryCopy(config?.Worktree, directory, program) ?? program, arguments, environment);
+    }
+
+    // As npx finds it, but never above the worktree: what lies there is not the repository's.
+    private string? RepositoryCopy(string? worktree, string shimDirectory, string program)
+    {
+        if (string.IsNullOrEmpty(worktree))
+            return null;
+
+        var current = Path.GetFullPath(CurrentDirectory);
+        var below = Path.GetRelativePath(worktree, current);
+        if (below == ".." || below.StartsWith("../", StringComparison.Ordinal) || Path.IsPathRooted(below))
+            return null;
+
+        for (var folder = current; folder is not null; folder = SameDirectory(folder, worktree) ? null : Path.GetDirectoryName(folder))
+        {
+            var bin = Path.Combine(folder, "node_modules", ".bin");
+            var copy = Path.Combine(bin, program);
+            if (File.Exists(copy) && !SameDirectory(bin, shimDirectory))
+                return copy;
+        }
+        return null;
     }
 
     private static bool SameDirectory(string a, string b)
@@ -255,7 +277,7 @@ public sealed class CheckShim
 
     private sealed record Alias(string Check, string Cwd, IReadOnlyList<string> Argv);
 
-    private sealed record Config(string ApiUrl, string ApiToken, string RunId, IReadOnlyList<Alias> Aliases);
+    private sealed record Config(string ApiUrl, string ApiToken, string RunId, string? Worktree, IReadOnlyList<Alias> Aliases);
 
     private static Config? ReadConfig(string directory)
     {
@@ -267,6 +289,7 @@ public sealed class CheckShim
                 root.GetProperty("apiUrl").GetString()!,
                 root.GetProperty("apiToken").GetString()!,
                 root.GetProperty("runId").GetString()!,
+                StringOf(root, "worktree"),
                 root.GetProperty("aliases").EnumerateArray()
                     .Select(a => new Alias(
                         a.GetProperty("check").GetString()!,

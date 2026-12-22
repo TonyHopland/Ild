@@ -46,6 +46,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A run can test a single component file with `vp test --run`.**
 - **Save to backlog and Create and queue do what they say in a repository whose new items start in Work Queue,** and an item without a loop no longer lands in the queue.
 - **"Network log of this run" opens at the log, and the log's work item filter applies as you type.**
 - **The setup checklist's "Add an AI provider" opens the new provider form.**
