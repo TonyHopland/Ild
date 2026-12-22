@@ -222,16 +222,16 @@ export function mergedListChange(first: ListChange, next: ListChange): ListChang
 /** Why saves failed, per switch. */
 export type SaveErrors = Readonly<Record<string, readonly string[]>>;
 
-/** The errors with a failed save's message on its switches, after the ones there when `keepEarlier`. */
+/** The errors with a failed save's message on its switches, after the ones there on the switches in `keepOn`. */
 export function withSaveError(
   errors: SaveErrors,
   keys: string[],
   message: string,
-  keepEarlier: boolean,
+  keepOn: ReadonlySet<string>,
 ): SaveErrors {
   const next = { ...errors };
   for (const key of keys)
-    next[key] = [...new Set([...((keepEarlier && errors[key]) || []), message])];
+    next[key] = [...new Set([...((keepOn.has(key) && errors[key]) || []), message])];
   return next;
 }
 

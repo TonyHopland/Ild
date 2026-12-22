@@ -439,6 +439,26 @@ describe("Share access with an AI", () => {
       await waitFor(() => expect(externalGrantService.setPermissions).toHaveBeenCalledTimes(calls));
     };
 
+    test("is replaced when its switch fails again behind a failure of another switch", async () => {
+      await openWithSaves(["old"]);
+      await choose("Create new work items", "Off", 1);
+      expect(await screen.findByText(/old/)).toBeTruthy();
+
+      let fail: () => void = () => {};
+      vi.mocked(externalGrantService.setPermissions)
+        .mockImplementationOnce(
+          () => new Promise((_, reject) => (fail = () => reject(new Error("runs")))),
+        )
+        .mockRejectedValueOnce(new Error("new"));
+      await choose("Manage runs", "Allow", 2);
+      fireEvent.click(within(detailGroup("Create new work items")).getByLabelText("Ask"));
+      await act(async () => fail());
+
+      await waitFor(() => expect(screen.getByRole("alert").textContent).toContain("new"));
+      expect(screen.getByRole("alert").textContent).toContain("runs");
+      expect(screen.getByRole("alert").textContent).not.toContain("old");
+    });
+
     test("stays across a poll that succeeds and a save of another switch, and goes on Dismiss", async () => {
       vi.useFakeTimers({ shouldAdvanceTime: true });
       try {

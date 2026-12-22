@@ -134,4 +134,28 @@ describe("follows and settings changes made while a write is under way", () => {
     expect(result.current.errors["chat-3"]).toEqual({});
     stop();
   });
+
+  test("a failure waited behind keeps earlier messages only on the switches it touched", async () => {
+    const { io, settle } = pendingIo();
+    const { result } = renderHook(() => useChatSettingsWrites());
+    const fail = (message: string) =>
+      act(async () => {
+        settle(new Error(message));
+        await new Promise((resolve) => setTimeout(resolve));
+      });
+
+    act(() => void changeChatSettings("chat-4", { permissions: { createWorkItems: "off" } }, io));
+    await fail("Old.");
+    act(() => {
+      void changeChatSettings("chat-4", { permissions: { manageRuns: "allow" } }, io);
+      void changeChatSettings("chat-4", { permissions: { createWorkItems: "ask" } }, io);
+    });
+    await fail("Runs.");
+    await fail("New.");
+
+    expect(result.current.errors["chat-4"]).toEqual({
+      createWorkItems: ["New."],
+      manageRuns: ["Runs."],
+    });
+  });
 });

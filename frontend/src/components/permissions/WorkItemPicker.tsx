@@ -59,7 +59,7 @@ export function WorkItemPicker({
   const [query, setQuery] = useState("");
   const [found, setFound] = useState<{ search: string; items: WorkItem[] } | null>(null);
   const [failed, setFailed] = useState(false);
-  // The work item moved to with the arrows; null is the first result.
+  // The highlighted work item; null until a search's results have one to offer.
   const [highlighted, setHighlighted] = useState<string | null>(null);
   // Closed with Escape, until the person types or presses Down.
   const [dismissed, setDismissed] = useState(false);
@@ -100,6 +100,8 @@ export function WorkItemPicker({
     results?.slice(from).find((w) => !exclude.has(w.id)) ?? offered[offered.length - 1];
   const activeIndex = active ? offered.indexOf(active) : -1;
   const activeOptionId = showing ? optionId(activeIndex) : undefined;
+  // Held by id from the first showing, so an item offered again above it does not take the highlight.
+  if (active && active.id !== highlighted) setHighlighted(active.id);
 
   useEffect(() => {
     if (activeOptionId)

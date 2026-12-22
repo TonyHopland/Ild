@@ -424,12 +424,12 @@ function GrantRow({
       return;
     }
     inFlight.current = true;
-    // Set for the change that was waiting when a save failed, saying whether that save carried the list.
-    let failure: { list: boolean } | null = null;
+    // The switches of the save that failed while the current change was waiting.
+    let failedAhead = new Set<string>();
     for (let current: GrantChange | null = next; current; current = queued.current) {
       queued.current = null;
-      const waitedOn: { list: boolean } | null = failure;
-      failure = null;
+      const ahead = failedAhead;
+      failedAhead = new Set();
       try {
         const view = await externalGrantService.setPermissions(
           grant.id,
@@ -440,7 +440,7 @@ function GrantRow({
         confirmed.current = view;
         if (!queued.current) readHeld(view);
         const saved = keysOfChange(current).filter(
-          (key) => !(waitedOn?.list && key === "selected"),
+          (key) => !(key === "selected" && ahead.has(key)),
         );
         setSaveErrors((held) => {
           const next = { ...held };
@@ -451,10 +451,10 @@ function GrantRow({
       } catch (err) {
         const keys = keysOfChange(current);
         const failed = errorMessage(err, "Failed to change the grant's permissions.");
-        setSaveErrors((held) => withSaveError(held, keys, failed, waitedOn !== null));
+        setSaveErrors((held) => withSaveError(held, keys, failed, ahead));
         // A waiting change is still sent; what the server holds is shown once it has ended.
         if (queued.current) {
-          failure = { list: keys.includes("selected") };
+          failedAhead = new Set(keys);
           continue;
         }
         try {

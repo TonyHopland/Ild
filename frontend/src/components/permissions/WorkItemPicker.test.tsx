@@ -89,6 +89,25 @@ describe("WorkItemPicker", () => {
     expect(onPick).toHaveBeenCalledExactlyOnceWith(items[0]);
   });
 
+  test("an item offered again above the highlight does not take it", async () => {
+    const { type, press, listed, onPick } = renderPicker();
+    listed("WI-1");
+    type("WI");
+    await results();
+    expect(highlighted()).toContain("WI-2");
+
+    listed();
+    expect(highlighted()).toContain("WI-2");
+
+    // The same for the one that took over from an item that left.
+    listed("WI-2");
+    listed();
+    expect(highlighted()).toContain("WI-3");
+
+    press("Enter");
+    expect(onPick).toHaveBeenCalledExactlyOnceWith(items[2]);
+  });
+
   test("each new search highlights its first result", async () => {
     const { type, press } = renderPicker();
     type("WI");

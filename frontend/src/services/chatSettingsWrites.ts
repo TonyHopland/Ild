@@ -23,16 +23,16 @@ interface QueuedWrite {
   carrier?: number;
   /** A follow or unfollow; a settings change is sent with the io's update. */
   write?: () => Promise<void>;
-  // It was waiting when a write failed, so its own failure is told after that one.
-  waitedOnFailure?: boolean;
-  // The failure it waited on was of "settings", so saving it leaves that message.
-  keepsError?: boolean;
+  // The switches of the writes that failed while it waited: its own failure is told after theirs.
+  failedAhead?: Set<string>;
+  // A "settings" choice joined it since, so saving it clears that message after all.
+  choseSince?: boolean;
 }
 
 export interface ChatSettingsWrites {
   // Why a settings change failed, kept per switch (a permission key, or "settings" for the repositories permission, lists
   // and follows) until the person has dismissed it or that same switch is saved: a later save of another switch does not
-  // clear it, and neither does a "settings" write that was already waiting when it failed.
+  // clear it, and neither does a "settings" write that was already waiting when a "settings" write failed.
   errors: Readonly<Record<string, SaveErrors>>;
   // Permission choices made and not yet read back or failed, shown as made so the panel never shows the old value while a save runs.
   // Each is held by the write that carries it, and only the end of that write lets it go.
@@ -204,7 +204,7 @@ function queueSettings(id: string, change: ChatSettingsChange) {
   }
   last.change = mergedSettings(last.change, change);
   // A choice made after the failure clears its message when saved.
-  if (keysOf(change).includes("settings")) last.keepsError = false;
+  if (keysOf(change).includes("settings")) last.choseSince = true;
   showWaiting(id);
   return last.carrier!;
 }
@@ -248,7 +248,8 @@ async function runWrite(id: string, entry: QueuedWrite, io: ChatSettingsIo): Pro
     try {
       await (entry.write ? entry.write() : io.update(id, change));
       // Saved: the errors of the switches this write carried are out of date; the others stay until dismissed.
-      const saved = keysOf(change).filter((key) => !(entry.keepsError && key === "settings"));
+      const keepsSettings = entry.failedAhead?.has("settings") && !entry.choseSince;
+      const saved = keysOf(change).filter((key) => !(keepsSettings && key === "settings"));
       if (current())
         update(({ errors }) =>
           errors[id] ? { errors: { ...errors, [id]: without(errors[id], saved) } } : {},
@@ -259,13 +260,13 @@ async function runWrite(id: string, entry: QueuedWrite, io: ChatSettingsIo): Pro
       if (current()) {
         const keys = keysOf(change);
         for (const waiting of queued.get(id) ?? []) {
-          waiting.waitedOnFailure = true;
-          if (keys.includes("settings")) waiting.keepsError = true;
+          waiting.failedAhead = new Set([...(waiting.failedAhead ?? []), ...keys]);
+          if (keys.includes("settings")) waiting.choseSince = false;
         }
         update(({ errors }) => ({
           errors: {
             ...errors,
-            [id]: withSaveError(errors[id] ?? {}, keys, message, !!entry.waitedOnFailure),
+            [id]: withSaveError(errors[id] ?? {}, keys, message, entry.failedAhead ?? new Set()),
           },
         }));
       }
