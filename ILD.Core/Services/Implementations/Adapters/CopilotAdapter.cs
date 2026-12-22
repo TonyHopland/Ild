@@ -169,6 +169,16 @@ public sealed class CopilotAdapter : CliAgentAdapterBase
     internal static readonly string[] ReservedCliFlags =
         ["--allow-all-tools", "--no-color", "--no-auto-update", "--add-dir", "--additional-mcp-config", "--prompt", "-p"];
 
+    private static readonly Dictionary<string, string> LongFlagForms = new()
+    {
+        ["-h"] = "--help",
+        ["-i"] = "--interactive",
+        ["-n"] = "--name",
+        ["-r"] = "--resume",
+        ["-s"] = "--silent",
+        ["-v"] = "--version",
+    };
+
     /// <summary>
     /// Copilot signs in through its own <c>/login</c> and its only tool is <c>ild</c>:
     /// an empty <c>--available-tools</c> leaves all of its tools on, so it takes no
@@ -186,7 +196,7 @@ public sealed class CopilotAdapter : CliAgentAdapterBase
         // Stays an argument: no stdin prompt delivery is documented for this CLI (piped stdin is only extra context
         // next to the prompt option), so AgentPromptLimit caps the prompt.
         PromptAsArgument = true,
-        ExtraCliArgs = ExtraCliArgsRules.None with { ReservedFlags = ReservedCliFlags },
+        ExtraCliArgs = ExtraCliArgsRules.None with { ReservedFlags = ReservedCliFlags, LongForms = LongFlagForms },
     };
 
     public static ProcessStartInfo BuildRunProcessStartInfo(

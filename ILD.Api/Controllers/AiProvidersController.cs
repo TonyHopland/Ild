@@ -181,7 +181,7 @@ public class AiProvidersController : ControllerBase
             IsDefault = request.IsDefault || !await _db.AiAgents.AnyAsync(a => a.IsDefault),
             CreatedAt = p.CreatedAt,
         };
-        if (await AiAgentTagSaving.SaveReportingTagConflictAsync(_db, agent.Id, tags, "provider", () => _providerStore.CreateAiProviderAsync(p, agent, tags)) is { } conflict)
+        if (await AiAgentTagSaving.SaveReportingConflictAsync(_db, agent.Id, agent.IsDefault, tags, "provider", () => _providerStore.CreateAiProviderAsync(p, agent, tags)) is { } conflict)
             return Conflict(new { error = conflict });
         // Agents aren't baked into the image; if this provider uses a managed
         // agent that isn't installed yet, install it in the background so the
@@ -216,7 +216,8 @@ public class AiProvidersController : ControllerBase
         if (agent.IsDefault) return Ok(ToResponse(p, agent));
         agent.IsDefault = true;
         agent.UpdatedAt = DateTime.UtcNow;
-        await _providerStore.UpdateAiAgentAsync(agent);
+        if (await AiAgentTagSaving.SaveReportingConflictAsync(_db, agent.Id, setsDefault: true, tags: null, "provider", () => _providerStore.UpdateAiAgentAsync(agent)) is { } conflict)
+            return Conflict(new { error = conflict });
         return Ok(ToResponse(p, agent));
     }
 
@@ -259,7 +260,7 @@ public class AiProvidersController : ControllerBase
             agent.IsDefault = request.IsDefault;
             agent.UpdatedAt = p.UpdatedAt;
         }
-        if (await AiAgentTagSaving.SaveReportingTagConflictAsync(_db, guid, tags, "provider", () => _providerStore.UpdateAiProviderAsync(p, agent, tags)) is { } conflict)
+        if (await AiAgentTagSaving.SaveReportingConflictAsync(_db, guid, agent is { IsDefault: true }, tags, "provider", () => _providerStore.UpdateAiProviderAsync(p, agent, tags)) is { } conflict)
             return Conflict(new { error = conflict });
         // If the type was changed to a managed agent, make sure it is installed.
         _agentProvisioner.EnsureInstalledForProviderType(p.Type);

@@ -192,6 +192,11 @@ public sealed class AgyAdapter : CliAgentAdapterBase
         ["-p", "--print", "--prompt", "--dangerously-skip-permissions", "--output-format", "--input-format", "--conversation", "--resume", "-r",
          "--continue", "-c", "--add-dir", "--disable-slash-commands", "--settings", "--sandbox", "--mode", "--remote-agent", "--remote-control"];
 
+    private static readonly Dictionary<string, string> LongFlagForms = new()
+    {
+        ["-i"] = "--prompt-interactive",
+    };
+
     /// <summary>
     /// Antigravity runs on a Gemini API key kept on the provider or on the Google sign-in of its terminal, and its only tool is <c>ild</c>: its own
     /// tools cannot be turned off, so it takes no tool-less call, and an explicit selection without <c>ild</c> is
@@ -208,7 +213,7 @@ public sealed class AgyAdapter : CliAgentAdapterBase
         // Stays an argument: whether the CLI reads its prompt from stdin could not be checked (it was not available),
         // so AgentPromptLimit caps the prompt.
         PromptAsArgument = true,
-        ExtraCliArgs = ExtraCliArgsRules.None with { ReservedFlags = ReservedCliFlags },
+        ExtraCliArgs = ExtraCliArgsRules.None with { ReservedFlags = ReservedCliFlags, LongForms = LongFlagForms },
     };
 
     public static ProcessStartInfo BuildRunProcessStartInfo(

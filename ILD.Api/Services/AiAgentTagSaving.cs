@@ -4,7 +4,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace ILD.Api.Services;
 
-/// <summary>The tag handling of the two routes that save an agent's tags.</summary>
+/// <summary>The tag and default-mark handling of the routes that save an agent.</summary>
 public static class AiAgentTagSaving
 {
     /// <summary>
@@ -31,20 +31,18 @@ public static class AiAgentTagSaving
     /// <summary>
     /// Runs <paramref name="save"/> and returns the conflict message when the
     /// database refused it because a concurrent save gave one of
-    /// <paramref name="tags"/> to another agent (the unique tag index), or
+    /// <paramref name="tags"/> to another agent (the unique tag index), or made
+    /// another agent the default while this one was doing so
+    /// (<paramref name="setsDefault"/>, the one-default index), or
     /// null when it succeeded. Any other failure propagates. The rollback puts a
-    /// tag this save was moving back on its old holder, so only a holder that
+    /// tag or the mark this save was moving back on its old holder, so only a holder that
     /// changed since before the save means another save took it.
     /// </summary>
-    public static async Task<string?> SaveReportingTagConflictAsync(
-        AppDbContext db, Guid agentId, IReadOnlyList<string>? tags, string holder, Func<Task> save)
+    public static async Task<string?> SaveReportingConflictAsync(
+        AppDbContext db, Guid agentId, bool setsDefault, IReadOnlyList<string>? tags, string holder, Func<Task> save)
     {
-        if (tags is null)
-        {
-            await save();
-            return null;
-        }
-        var holdersBefore = await HoldersAsync(db, tags);
+        var holdersBefore = tags is null ? null : await HoldersAsync(db, tags);
+        var defaultBefore = setsDefault ? await DefaultAsync(db) : null;
         try
         {
             await save();
@@ -52,12 +50,16 @@ public static class AiAgentTagSaving
         }
         catch (DbUpdateException)
         {
+            if (setsDefault && await DefaultAsync(db) is { } marked && marked.AgentId != agentId
+                && marked.AgentId != defaultBefore?.AgentId)
+                return $"'{marked.AgentName}' was made the default {holder} at the same time. Reload and try again.";
+            if (tags is null) throw;
             var holdersAfter = await HoldersAsync(db, tags);
             foreach (var tag in tags)
             {
                 var key = AiAgentTag.Normalize(tag);
                 if (holdersAfter.GetValueOrDefault(key) is { } taken && taken.AgentId != agentId
-                    && taken.AgentId != holdersBefore.GetValueOrDefault(key)?.AgentId)
+                    && taken.AgentId != holdersBefore!.GetValueOrDefault(key)?.AgentId)
                     return $"Tag '{tag}' was saved on {holder} '{taken.AgentName}' at the same time. Reload and try again.";
             }
             throw;
@@ -65,6 +67,12 @@ public static class AiAgentTagSaving
     }
 
     private sealed record Holder(Guid AgentId, string AgentName);
+
+    private static async Task<Holder?> DefaultAsync(AppDbContext db)
+        => await db.AiAgents.AsNoTracking()
+            .Where(a => a.IsDefault)
+            .Select(a => new Holder(a.Id, a.Name))
+            .FirstOrDefaultAsync();
 
     /// <summary>Who holds each of <paramref name="tags"/> now, keyed by normalised name.</summary>
     private static async Task<Dictionary<string, Holder>> HoldersAsync(AppDbContext db, IReadOnlyList<string> tags)

@@ -157,6 +157,16 @@ public sealed class ClaudeCodeAdapter : CliAgentAdapterBase
         ["--print", "-p", "--output-format", "--verbose", "--tools", "--strict-mcp-config", "--no-session-persistence",
          "--add-dir", "--permission-mode", "--mcp-config", "--resume", "-r"];
 
+    private static readonly Dictionary<string, string> LongFlagForms = new()
+    {
+        ["-c"] = "--continue",
+        ["-d"] = "--debug",
+        ["-h"] = "--help",
+        ["-n"] = "--name",
+        ["-v"] = "--version",
+        ["-w"] = "--worktree",
+    };
+
     /// <summary>
     /// Claude Code signs in through its own <c>/login</c> and offers every workspace
     /// tool. Declared after <see cref="ReservedCliFlags"/>, which it reads.
@@ -169,7 +179,7 @@ public sealed class ClaudeCodeAdapter : CliAgentAdapterBase
         EmptyToolSelectionMeansNone = false,
         SupportsNoTools = true,
         SupportsSessionResume = true,
-        ExtraCliArgs = ExtraCliArgsRules.None with { ReservedFlags = ReservedCliFlags },
+        ExtraCliArgs = ExtraCliArgsRules.None with { ReservedFlags = ReservedCliFlags, LongForms = LongFlagForms },
     };
 
     public static ProcessStartInfo BuildRunProcessStartInfo(

@@ -1272,7 +1272,7 @@ What an agent has no value for comes from its provider at each launch. Its own v
 | --- | --- |
 | Model | Replaces the provider's |
 | Custom MCP servers, OpenCode config | Merged as [JSON Merge Patch](https://www.rfc-editor.org/rfc/rfc7396): objects merge key by key, `null` removes, anything else (arrays included) is replaced |
-| Extra CLI arguments | Merged per flag: a flag (with the values after it) replaces every use of it on the provider, the provider's other arguments stay ahead of the agent's. `--flag value` equals `--flag=value`; Codex `-c`/`--config` count per config key. A provider's flag cannot be removed |
+| Extra CLI arguments | Merged per flag: a flag (with the values after it) replaces every use of it on the provider, the provider's other arguments stay ahead of the agent's. `--flag value` equals `--flag=value`, and a short flag equals its long form (`-p` and `--profile` on Codex); Codex `-c`/`--config` count per config key. A provider's flag cannot be removed |
 | Parallel limit | Applies beside the provider's, which counts all its agents together; a launch needs room under both |
 
 Each AI provider stores a free-form JSON config blob (`AiProvider.Config`) that

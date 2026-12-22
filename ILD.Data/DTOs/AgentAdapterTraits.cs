@@ -99,6 +99,12 @@ public sealed record ExtraCliArgsRules
     /// </summary>
     public required bool AttachedShortValues { get; init; }
 
+    /// <summary>
+    /// The long form of each short flag a user may set, from the CLI's <c>--help</c>, so
+    /// that merging takes the two for one flag. Null when it has no such pair.
+    /// </summary>
+    public IReadOnlyDictionary<string, string>? LongForms { get; init; }
+
     /// <summary>No type-specific rules.</summary>
     public static ExtraCliArgsRules None { get; } = new()
     {

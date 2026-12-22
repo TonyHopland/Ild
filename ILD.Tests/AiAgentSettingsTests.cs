@@ -127,6 +127,10 @@ public class AiAgentSettingsTests
     [InlineData("--config=a.x=1 -c=a.y=2", "-ca.x=3", "-c=a.y=2 -ca.x=3")]
     // A short flag's attached value is the same flag as a separate one.
     [InlineData("-sread-only --search", "-s workspace-write", "--search -s workspace-write")]
+    // The short and long form of a flag are the same flag.
+    [InlineData("-p fast --search", "--profile deep", "--search --profile deep")]
+    [InlineData("--profile=fast --search", "-p deep", "--search -p deep")]
+    [InlineData("-pfast --search", "--profile deep", "--search --profile deep")]
     public void Codex_config_overrides_count_per_key(string provider, string own, string expected)
         => Assert.Equal(expected, ExtraCliArgs.Merge(Codex, provider, own));
 

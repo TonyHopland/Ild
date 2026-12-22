@@ -161,7 +161,8 @@ public static class ExtraCliArgs
     /// <paramref name="own"/> laid over <paramref name="defaults"/> flag by flag: a flag with
     /// the values after it is one unit, a flag <paramref name="own"/> sets replaces every use of
     /// it in <paramref name="defaults"/>, and the other defaults stay, ahead of the own ones.
-    /// <c>--flag value</c> and <c>--flag=value</c> are the same flag, and config overrides count
+    /// <c>--flag value</c> and <c>--flag=value</c> are the same flag, as are the short and long
+    /// forms in <see cref="ExtraCliArgsRules.LongForms"/>, and config overrides count
     /// per key where the CLI takes them. A value that does not split counts as empty.
     /// </summary>
     public static string Merge(ExtraCliArgsRules rules, string? defaults, string? own)
@@ -185,7 +186,10 @@ public static class ExtraCliArgs
             if (rules.RefusedConfigKeys is not null && ConfigOverride(tokens, ref i) is var (_, value))
                 flag = "--config " + value?.Split('=')[0].Trim();
             else if (IsFlagToken(token))
+            {
                 flag = rules.AttachedShortValues && token[1] != '-' && token.Length > 2 ? token[..2] : token.Split('=')[0];
+                flag = rules.LongForms?.GetValueOrDefault(flag) ?? flag;
+            }
 
             var taken = tokens.Skip(start).Take(i - start + 1);
             if (flag is null && units.Count > 0)

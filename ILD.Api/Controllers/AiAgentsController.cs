@@ -77,7 +77,7 @@ public class AiAgentsController : ControllerBase
         Apply(agent, request);
         if (Problem(provider, agent) is { } problem)
             return BadRequest(new { error = problem });
-        if (await AiAgentTagSaving.SaveReportingTagConflictAsync(_db, agent.Id, tags, "agent", () => _providerStore.CreateAiAgentAsync(agent, tags)) is { } conflict)
+        if (await AiAgentTagSaving.SaveReportingConflictAsync(_db, agent.Id, agent.IsDefault, tags, "agent", () => _providerStore.CreateAiAgentAsync(agent, tags)) is { } conflict)
             return Conflict(new { error = conflict });
         return CreatedAtAction(nameof(GetById), new { id = agent.Id }, ToResponse(agent));
     }
@@ -103,7 +103,7 @@ public class AiAgentsController : ControllerBase
         Apply(agent, request);
         agent.IsDefault = request.IsDefault;
         agent.UpdatedAt = DateTime.UtcNow;
-        if (await AiAgentTagSaving.SaveReportingTagConflictAsync(_db, agent.Id, tags, "agent", () => _providerStore.UpdateAiAgentAsync(agent, tags)) is { } conflict)
+        if (await AiAgentTagSaving.SaveReportingConflictAsync(_db, agent.Id, agent.IsDefault, tags, "agent", () => _providerStore.UpdateAiAgentAsync(agent, tags)) is { } conflict)
             return Conflict(new { error = conflict });
         return Ok(ToResponse(agent));
     }
@@ -116,7 +116,8 @@ public class AiAgentsController : ControllerBase
         if (agent.IsDefault) return Ok(ToResponse(agent));
         agent.IsDefault = true;
         agent.UpdatedAt = DateTime.UtcNow;
-        await _providerStore.UpdateAiAgentAsync(agent);
+        if (await AiAgentTagSaving.SaveReportingConflictAsync(_db, agent.Id, setsDefault: true, tags: null, "agent", () => _providerStore.UpdateAiAgentAsync(agent)) is { } conflict)
+            return Conflict(new { error = conflict });
         return Ok(ToResponse(agent));
     }
 

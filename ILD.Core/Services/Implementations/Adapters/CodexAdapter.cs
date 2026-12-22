@@ -266,6 +266,15 @@ public sealed class CodexAdapter : CliAgentAdapterBase
         ["--sandbox"] = "it contradicts how ILD runs Codex (sandbox bypassed; the agent user is the sandbox)",
     };
 
+    private static readonly Dictionary<string, string> LongFlagForms = new()
+    {
+        ["-h"] = "--help",
+        ["-i"] = "--image",
+        ["-o"] = "--output-last-message",
+        ["-p"] = "--profile",
+        ["-V"] = "--version",
+    };
+
     /// <summary>
     /// Codex signs in through its own ChatGPT sign-in and its only tool is <c>ild</c>:
     /// it has no way to turn its own tools off, so it takes no tool-less call, and an
@@ -297,6 +306,7 @@ public sealed class CodexAdapter : CliAgentAdapterBase
             },
             ModelHasShortFlag = true,
             AttachedShortValues = true,
+            LongForms = LongFlagForms,
         },
     };
 

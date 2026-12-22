@@ -6,7 +6,7 @@ A setting an agent has no value for is read from the provider at each launch, so
 
 - **Model** replaces the provider's.
 - **MCP servers and OpenCode config** are merged as JSON Merge Patch (RFC 7396): objects merge key by key, `null` removes what the provider has, anything else, arrays included, is replaced. An agent can add a server, change one server's `env` or remove one, and keep the others.
-- **Extra CLI arguments** merge per flag. A flag with the values after it is one unit, `--flag value` and `--flag=value` are the same flag, and a flag the agent sets replaces every use of it on the provider; the provider's other arguments stay, ahead of the agent's. Codex `-c`/`--config` overrides count per config key. There is no way to remove a provider's flag: it belongs on the agents that need it.
+- **Extra CLI arguments** merge per flag. A flag with the values after it is one unit, `--flag value` and `--flag=value` are the same flag, and a flag the agent sets replaces every use of it on the provider; the provider's other arguments stay, ahead of the agent's. Codex `-c`/`--config` overrides count per config key. The short and long form of a flag are the same flag, by pairs each adapter declares from its own CLI's help, since a letter means different things in different CLIs. There is no way to remove a provider's flag: it belongs on the agents that need it.
 
 The merged result is validated as well as each value, and a provider save that would break one of its agents is refused and names it.
 
