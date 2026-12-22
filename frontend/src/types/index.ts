@@ -1317,6 +1317,8 @@ export interface AiProvider {
   model: string;
   /** Counts all the provider's agents together; 0 is unlimited. */
   parallelism: number;
+  /** A run or chat turn is launched on it now, so it cannot be deleted. */
+  inUse?: boolean;
   /**
    * The non-secret "Custom MCP servers (JSON)" value extracted from the
    * provider's config blob. Carried (rather than the whole blob, which can hold
@@ -1360,6 +1362,8 @@ export interface AiAgent {
   isDefault: boolean;
   parallelism: number | null;
   model: string | null;
+  /** A run or chat turn is using it now, so it cannot be deleted. */
+  inUse?: boolean;
   /** The model a launch ends up with; blank leaves it to the CLI. */
   effectiveModel: string;
   customMcpServersJson: string | null;
@@ -1714,6 +1718,10 @@ export interface ChatSession {
   messages: ChatMessage[];
   /** The turn the server has in flight for this chat, or null when it is idle. */
   activeTurnId: string | null;
+  /** The chat's agent has been deleted, so it takes no message. */
+  agentMissing?: boolean;
+  /** Another agent of its provider type can carry it on. */
+  agentReplaceable?: boolean;
   /** The chat's container is still being prepared; messages sent now wait for it. */
   preparing?: boolean;
   /** Why preparing the container failed, or null/absent when it has not. */

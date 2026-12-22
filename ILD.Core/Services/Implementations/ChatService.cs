@@ -59,6 +59,7 @@ public sealed class ChatService : IChatService
     private readonly IAgentTokenService? _agentTokens;
     private readonly ChatPreparations _preparations;
     private readonly IChatFollowService? _follows;
+    private readonly IAiUsageLeases? _leases;
 
     public ChatService(
         AppDbContext db,
@@ -78,8 +79,10 @@ public sealed class ChatService : IChatService
         IEgressPolicy? egressPolicy = null,
         IAgentTokenService? agentTokens = null,
         ChatPreparations? preparations = null,
-        IChatFollowService? follows = null)
+        IChatFollowService? follows = null,
+        IAiUsageLeases? leases = null)
     {
+        _leases = leases;
         _follows = follows;
         _preparations = preparations ?? new ChatPreparations(notifier);
         _runHost = runHost;
@@ -300,8 +303,11 @@ public sealed class ChatService : IChatService
             .OrderBy(c => c.At)
             .ToListAsync(ct);
 
+        var agentMissing = !await _db.AiAgents.AnyAsync(a => a.Id == session.AiAgentId, ct);
         return ToView(session, messages) with
         {
+            AgentMissing = agentMissing,
+            AgentReplaceable = agentMissing && _registry.GetTraits(session.ProviderType).SupportsSessionResume,
             SelectedItems = await ItemViewsAsync(selected.Select(i => i.WorkItemId).ToList()),
             FollowedItems = _follows is null ? [] : await _follows.ListAsync(session.Id, ct),
             SettingChanges = changes.Select(c => new ChatSettingChangeView(c.Id, c.Setting, c.OldValue, c.NewValue, c.At)).ToList(),
@@ -313,6 +319,43 @@ public sealed class ChatService : IChatService
 
     public Task<string?> GetOwnerAsync(Guid sessionId, CancellationToken ct = default)
         => _db.ChatSessions.AsNoTracking().Where(c => c.Id == sessionId).Select(c => (string?)c.UserId).FirstOrDefaultAsync(ct);
+
+    // Only a provider type that resumes a session can carry a chat on with another agent.
+    private string AgentDeletedMessage(string providerType)
+        => _registry.GetTraits(providerType).SupportsSessionResume
+            ? "This chat's agent has been deleted. Pick another agent to carry on, or start a new chat."
+            : "This chat's agent has been deleted. Start a new chat.";
+
+    public async Task<string?> AgentMissingMessageAsync(Guid sessionId, CancellationToken ct = default)
+    {
+        var type = await _db.ChatSessions.AsNoTracking()
+            .Where(c => c.Id == sessionId && !_db.AiAgents.Any(a => a.Id == c.AiAgentId))
+            .Select(c => c.ProviderType)
+            .FirstOrDefaultAsync(ct);
+        return type is null ? null : AgentDeletedMessage(type);
+    }
+
+    public async Task<bool> ReplaceAgentAsync(string userId, Guid sessionId, Guid agentId, CancellationToken ct = default)
+    {
+        var session = await _db.ChatSessions.AsNoTracking()
+            .Where(c => c.Id == sessionId && c.UserId == userId)
+            .Select(c => new { c.AiAgentId, c.ProviderType })
+            .FirstOrDefaultAsync(ct);
+        if (session is null) return false;
+        if (await AgentMissingMessageAsync(sessionId, ct) is null)
+            throw new InvalidOperationException("A chat keeps its agent for as long as the agent exists.");
+        var agent = await _providers.ReadAiAgentAsync(agentId)
+            ?? throw new InvalidOperationException("That agent no longer exists.");
+        if (!string.Equals(agent.AiProvider!.Type, session.ProviderType, StringComparison.OrdinalIgnoreCase)
+            || !_registry.GetTraits(session.ProviderType).SupportsSessionResume)
+            throw new InvalidOperationException("This chat cannot continue on that agent. Start a new chat.");
+
+        await _db.ChatSessions
+            .Where(c => c.Id == sessionId && c.AiAgentId == session.AiAgentId)
+            .ExecuteUpdateAsync(s => s.SetProperty(c => c.AiAgentId, agentId), ct);
+        await _notifier.SettingsChangedAsync(userId, sessionId);
+        return true;
+    }
 
     public Task<ChatSessionView> StartAsync(string userId, Guid aiProviderId, bool repositories, CancellationToken ct = default)
         => StartAsync(userId, aiProviderId, repositories, ActorPermissions.ForNewChat(), null, false, ct);
@@ -422,6 +465,10 @@ public sealed class ChatService : IChatService
             await _notifier.UnreadChangedAsync(session.UserId, chatSessionId);
         await _notifier.MessageAppendedAsync(chatSessionId, turnId, ToView(userEntry));
 
+        // Claimed before the wait, so that the agent of an accepted turn is not deleted under it.
+        using var launch = await _providers.GetAiAgentByIdAsync(session.AiAgentId) is { } bound
+            ? await AiAgentLaunch.BeginAsync(_providers, _leases, bound, ct)
+            : null;
         try
         {
             await _preparations.WaitAsync(chatSessionId, ct);
@@ -446,14 +493,15 @@ public sealed class ChatService : IChatService
             return;
         }
 
-        var agent = await _providers.GetAiAgentByIdAsync(session.AiAgentId);
-        if (agent is null)
+        if (launch is null)
         {
+            var deleted = AgentDeletedMessage(session.ProviderType);
             await FinalizeAssistantAsync(session, turnId, nextSeq + 1,
-                $"[chat-error] AI agent {session.AiAgentId} is no longer configured.", interrupted: false, newSessionId: null, ct);
-            await EndScheduledFiringAsync(session, turnId, $"AI agent {session.AiAgentId} is no longer configured.");
+                $"[chat-error] {deleted}", interrupted: false, newSessionId: null, ct);
+            await EndScheduledFiringAsync(session, turnId, deleted);
             return;
         }
+        var agent = launch.Agent;
         var provider = AiAgentSettings.Merge(agent, _registry.GetTraits(agent.AiProvider!.Type).ExtraCliArgs);
 
         IAgentAdapter adapter;

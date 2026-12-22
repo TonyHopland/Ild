@@ -127,6 +127,30 @@
   font-size: 0.85rem;
 }
 
+.chat-agent-gone {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.5rem 0.85rem;
+  border-top: 1px solid #3a3a5c;
+  font-size: 0.85rem;
+  color: #f59e0b;
+}
+
+.chat-agent-gone .chat-select {
+  flex: 1;
+  min-width: 10rem;
+}
+
+.chat-agent-gone .btn {
+  align-self: stretch;
+}
+
+.chat-agent-gone-error {
+  color: #ef4444;
+}
+
 .chat-panel-body {
   flex: 1;
   min-height: 0;

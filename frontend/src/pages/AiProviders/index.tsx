@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { useSearchParams } from "react-router";
 import type {
   AgentAdapterDescriptor,
@@ -13,6 +13,8 @@ import "../../components/providerCards.css";
 import InstalledAgentsMenu from "./InstalledAgentsMenu";
 import ProviderForm from "./ProviderForm";
 import AgentForm from "./AgentForm";
+import MoveAgentModal from "./MoveAgentModal";
+import ConfirmModal from "../../components/ConfirmModal";
 import { adapterFor, isAntigravity } from "./adapters";
 
 const CREDENTIAL_PATH_LABELS: Record<CredentialPath, string> = {
@@ -27,6 +29,9 @@ const CREDENTIAL_PATH_HINTS: Record<CredentialPath, string> = {
     "Each run gets a copy of the credential that the agent can read, but not change or share with other runs.",
 };
 
+/** How often the lists are read again while something on them is in use. */
+const IN_USE_REREAD_MS = 3000;
+
 export default function AiProviders() {
   const [providers, setProviders] = useState<AiProvider[]>([]);
   const [agents, setAgents] = useState<AiAgent[]>([]);
@@ -37,22 +42,46 @@ export default function AiProviders() {
   const [providerForm, setProviderForm] = useState<{ provider: AiProvider | null } | null>(() =>
     searchParams.get("new") === "provider" ? { provider: null } : null,
   );
+  // The dialogs hold the lists as they were when opened, so that a background read changes nothing in them.
   const [agentForm, setAgentForm] = useState<{
     provider: AiProvider;
     agent: AiAgent | null;
+    agents: AiAgent[];
   } | null>(null);
   const [terminalProvider, setTerminalProvider] = useState<AiProvider | null>(null);
-  const [defaultError, setDefaultError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [moving, setMoving] = useState<{ agent: AiAgent; targets: AiProvider[] } | null>(null);
+  const [deletion, setDeletion] = useState<{
+    title: string;
+    message: string;
+    items?: string[];
+    notes?: string[];
+    busy?: boolean;
+    run: () => Promise<void>;
+  } | null>(null);
+  // Which question to delete is the current one, so that a late answer about another is dropped.
+  const asked = useRef(0);
+
+  // Reads are numbered as they are asked, so that an older answer never replaces a newer one.
+  const reads = useRef({ asked: 0, shown: 0 });
+  const readLists = async () => {
+    const read = ++reads.current.asked;
+    const [providersResult, agentsResult] = await Promise.all([
+      aiProviderService.getAll(),
+      aiAgentService.getAll(),
+    ]);
+    if (read < reads.current.shown) return;
+    reads.current.shown = read;
+    setProviders(providersResult);
+    setAgents(agentsResult);
+  };
 
   const loadData = async () => {
     try {
-      const [providersResult, agentsResult, adaptersResult] = await Promise.all([
-        aiProviderService.getAll(),
-        aiAgentService.getAll(),
+      const [, adaptersResult] = await Promise.all([
+        readLists(),
         agentAdapterService.getAdapters(),
       ]);
-      setProviders(providersResult);
-      setAgents(agentsResult);
       setAdapters(adaptersResult);
     } catch (error) {
       console.error("Failed to load AI providers:", error);
@@ -65,19 +94,82 @@ export default function AiProviders() {
     void loadData();
   }, []);
 
+  // Nothing says when a run ends, so while something is shown as in use the lists are read again.
+  // Only where that is what a Delete says: another reason would stay when the run ends.
+  const anyInUse =
+    providers.some((p) => p.inUse && !agents.some((a) => a.aiProviderId === p.id)) ||
+    agents.some((a) => a.inUse && !a.isDefault);
+  useEffect(() => {
+    if (!anyInUse) return;
+    let stopped = false;
+    let timer: ReturnType<typeof setTimeout>;
+    const readLater = () => {
+      timer = setTimeout(async () => {
+        await readLists().catch((error) => console.error("Failed to load AI providers:", error));
+        if (!stopped) readLater();
+      }, IN_USE_REREAD_MS);
+    };
+    readLater();
+    return () => {
+      stopped = true;
+      clearTimeout(timer);
+    };
+  }, [anyInUse]);
+
   const closeProviderForm = () => {
     setProviderForm(null);
     if (searchParams.has("new")) setSearchParams({}, { replace: true });
   };
 
-  const handleSetDefault = async (agent: AiAgent) => {
-    setDefaultError(null);
+  /** Runs one change, says why it failed, and shows what is stored either way. */
+  const act = async (change: () => Promise<unknown>, failure: string) => {
+    setActionError(null);
     try {
-      await aiAgentService.setDefault(agent.id);
+      await change();
     } catch (error) {
-      setDefaultError((error as ApiError)?.message ?? "Setting the default agent failed.");
+      setActionError((error as ApiError)?.message ?? failure);
     }
     await loadData();
+  };
+
+  const askToDeleteAgent = async (agent: AiAgent) => {
+    setActionError(null);
+    const question = ++asked.current;
+    const ask = {
+      title: "Delete agent",
+      run: () => act(() => aiAgentService.delete(agent.id), "Deleting the agent failed."),
+    };
+    setDeletion({ ...ask, message: `Checking what uses ${agent.name}…`, busy: true });
+    try {
+      const { uses, notes } = await aiAgentService.getUsage(agent.id);
+      if (asked.current !== question) return;
+      setDeletion({
+        ...ask,
+        message: `Delete the agent ${agent.name}? ${
+          uses.length > 0 ? "It is used by:" : "Nothing was found that uses it."
+        }`,
+        items: uses,
+        notes,
+      });
+    } catch (error) {
+      if (asked.current !== question) return;
+      setDeletion(null);
+      setActionError((error as ApiError)?.message ?? "Could not check what uses the agent.");
+    }
+  };
+
+  const askToDeleteProvider = (provider: AiProvider) => {
+    asked.current++;
+    setDeletion({
+      title: "Delete provider",
+      message: `Delete the provider ${provider.name}? Its stored token is deleted with it and its network rules are removed. Network log entries stay.`,
+      run: () => act(() => aiProviderService.delete(provider.id), "Deleting the provider failed."),
+    });
+  };
+
+  const closeDeletion = () => {
+    asked.current++;
+    setDeletion(null);
   };
 
   if (isLoading) {
@@ -98,9 +190,9 @@ export default function AiProviders() {
         </div>
       </div>
 
-      {defaultError && (
+      {actionError && (
         <div role="alert" className="ap-form-error">
-          {defaultError}
+          {actionError}
         </div>
       )}
 
@@ -108,6 +200,18 @@ export default function AiProviders() {
         {providers.map((provider) => {
           const own = agents.filter((agent) => agent.aiProviderId === provider.id);
           const signsItself = !!adapterFor(adapters, provider.type)?.cliAuth;
+          const typeName = adapterFor(adapters, provider.type)?.displayName || provider.type;
+          const canMove = providers.some(
+            (other) =>
+              other.id !== provider.id && other.type.toLowerCase() === provider.type.toLowerCase(),
+          );
+          const providerBlocked =
+            own.length > 0
+              ? "move or delete its agents first."
+              : provider.inUse
+                ? "a run or chat turn is still using it."
+                : null;
+          const providerWhy = `why-provider-${provider.id}`;
           return (
             <section key={provider.id} className="provider-card" aria-label={provider.name}>
               <div className="provider-card-header">
@@ -129,7 +233,20 @@ export default function AiProviders() {
                   >
                     Open terminal
                   </button>
+                  <button
+                    className="btn btn-danger btn-small"
+                    disabled={providerBlocked !== null}
+                    aria-describedby={providerBlocked ? providerWhy : undefined}
+                    onClick={() => askToDeleteProvider(provider)}
+                  >
+                    Delete
+                  </button>
                 </div>
+                {providerBlocked && (
+                  <div className="ap-why" id={providerWhy}>
+                    Delete: {providerBlocked}
+                  </div>
+                )}
               </div>
               <div className="provider-facts">
                 {provider.baseUrl && (
@@ -179,7 +296,7 @@ export default function AiProviders() {
                 <span>Agents ({own.length})</span>
                 <button
                   className="btn btn-primary btn-small"
-                  onClick={() => setAgentForm({ provider, agent: null })}
+                  onClick={() => setAgentForm({ provider, agent: null, agents })}
                 >
                   + Add agent
                 </button>
@@ -188,52 +305,142 @@ export default function AiProviders() {
                 <div className="provider-repos-empty">No agents yet.</div>
               ) : (
                 <div className="provider-repos">
-                  {own.map((agent) => (
-                    <div key={agent.id} className="repo-row" role="group" aria-label={agent.name}>
-                      <div className="repo-row-line">
-                        <div className="repo-id">
-                          <div className="repo-name">
-                            {agent.name}
-                            {agent.isDefault && <span className="ap-default-badge">Default</span>}
-                            {agent.tags.map((tag) => (
-                              <span key={tag} className="ap-tag-badge">
-                                {tag}
-                              </span>
-                            ))}
+                  {own.map((agent) => {
+                    const why = `why-agent-${agent.id}`;
+                    const reasons = [
+                      {
+                        action: "Set as default",
+                        reason: agent.isDefault ? "this agent is the default." : null,
+                      },
+                      {
+                        action: "Move",
+                        reason: canMove ? null : `there is no other ${typeName} provider.`,
+                      },
+                      {
+                        action: "Delete",
+                        reason: agent.isDefault
+                          ? "choose another default first."
+                          : agent.inUse
+                            ? "a run or chat turn is using it."
+                            : null,
+                      },
+                    ];
+                    const [defaultBlocked, moveBlocked, deleteBlocked] = reasons.map((r, i) =>
+                      r.reason ? `${why}-${i}` : undefined,
+                    );
+                    return (
+                      <div key={agent.id} className="repo-row" role="group" aria-label={agent.name}>
+                        <div className="repo-row-line">
+                          <div className="repo-id">
+                            <div className="repo-name">
+                              {agent.name}
+                              {agent.isDefault && <span className="ap-default-badge">Default</span>}
+                              {agent.tags.map((tag) => (
+                                <span key={tag} className="ap-tag-badge">
+                                  {tag}
+                                </span>
+                              ))}
+                            </div>
+                            <div className="repo-url">
+                              {agent.effectiveModel || "CLI's default model"}
+                            </div>
                           </div>
-                          <div className="repo-url">
-                            {agent.effectiveModel || "CLI's default model"}
+                          <div className="repo-actions">
+                            <button
+                              className="btn btn-secondary btn-small"
+                              disabled={!!defaultBlocked}
+                              aria-describedby={defaultBlocked}
+                              onClick={() =>
+                                void act(
+                                  () => aiAgentService.setDefault(agent.id),
+                                  "Setting the default agent failed.",
+                                )
+                              }
+                              title="AI nodes without a matching tag run on the default agent"
+                            >
+                              Set as default
+                            </button>
+                            <button
+                              className="btn btn-secondary btn-small"
+                              onClick={() => setAgentForm({ provider, agent, agents })}
+                            >
+                              Edit
+                            </button>
+                            <button
+                              className="btn btn-secondary btn-small"
+                              disabled={!!moveBlocked}
+                              aria-describedby={moveBlocked}
+                              onClick={() =>
+                                setMoving({
+                                  agent,
+                                  targets: providers.filter(
+                                    (p) =>
+                                      p.id !== agent.aiProviderId &&
+                                      p.type.toLowerCase() === agent.providerType.toLowerCase(),
+                                  ),
+                                })
+                              }
+                            >
+                              Move
+                            </button>
+                            <button
+                              className="btn btn-danger btn-small"
+                              disabled={!!deleteBlocked}
+                              aria-describedby={deleteBlocked}
+                              onClick={() => void askToDeleteAgent(agent)}
+                            >
+                              Delete
+                            </button>
                           </div>
-                        </div>
-                        <div className="repo-actions">
-                          <button
-                            className="btn btn-secondary btn-small"
-                            disabled={agent.isDefault}
-                            onClick={() => void handleSetDefault(agent)}
-                            title={
-                              agent.isDefault
-                                ? "This agent is the default"
-                                : "AI nodes without a matching tag run on the default agent"
-                            }
-                          >
-                            Set as default
-                          </button>
-                          <button
-                            className="btn btn-secondary btn-small"
-                            onClick={() => setAgentForm({ provider, agent })}
-                          >
-                            Edit
-                          </button>
+                          {reasons.some((r) => r.reason) && (
+                            <div className="ap-why">
+                              {reasons.map(
+                                (r, i) =>
+                                  r.reason && (
+                                    <span key={r.action} id={`${why}-${i}`}>
+                                      {r.action}: {r.reason}
+                                    </span>
+                                  ),
+                              )}
+                            </div>
+                          )}
                         </div>
                       </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               )}
             </section>
           );
         })}
       </div>
+
+      {moving && (
+        <MoveAgentModal
+          agent={moving.agent}
+          targets={moving.targets}
+          onClose={() => setMoving(null)}
+          onMoved={async () => {
+            await loadData();
+            setMoving(null);
+          }}
+        />
+      )}
+
+      <ConfirmModal
+        isOpen={deletion !== null}
+        title={deletion?.title ?? ""}
+        message={deletion?.message ?? ""}
+        items={deletion?.items}
+        notes={deletion?.notes}
+        busy={deletion?.busy}
+        onCancel={closeDeletion}
+        onConfirm={() => {
+          const run = deletion?.run;
+          setDeletion(null);
+          void run?.();
+        }}
+      />
 
       {terminalProvider && (
         <ProviderTerminal
@@ -259,7 +466,7 @@ export default function AiProviders() {
         <AgentForm
           provider={agentForm.provider}
           agent={agentForm.agent}
-          agents={agents}
+          agents={agentForm.agents}
           adapters={adapters}
           onClose={() => setAgentForm(null)}
           onSaved={async () => {
@@ -410,6 +617,23 @@ export default function AiProviders() {
 
         .provider-list .repo-row-line {
           grid-template-columns: 1fr auto;
+          row-gap: 0.35rem;
+        }
+
+        .provider-list .repo-actions {
+          flex-wrap: wrap;
+        }
+
+        /* A row of its own, so a reason never moves the buttons it is about. */
+        .provider-list .ap-why {
+          grid-column: 1 / -1;
+          flex-basis: 100%;
+          display: flex;
+          flex-wrap: wrap;
+          justify-content: flex-end;
+          gap: 0 0.75rem;
+          font-size: 0.7rem;
+          color: #a0a0b0;
         }
 
         .provider-list .provider-facts,
@@ -420,6 +644,15 @@ export default function AiProviders() {
         @media (max-width: 767px) {
           .provider-list .repo-row-line {
             gap: 0.6rem;
+          }
+
+          /* Beside a short name only, the buttons would move from card to card. */
+          .provider-list .provider-card-header .repo-actions {
+            flex-basis: 100%;
+          }
+
+          .provider-list .ap-why {
+            justify-content: flex-start;
           }
 
           .provider-list .provider-facts {
@@ -433,6 +666,21 @@ export default function AiProviders() {
           font-size: 0.8rem;
           color: #a0a0b0;
           line-height: 1.4;
+        }
+
+        .ap-changes {
+          font-size: 0.8rem;
+          line-height: 1.4;
+          overflow-wrap: anywhere;
+        }
+
+        .ap-changes p {
+          margin: 0 0 0.25rem;
+        }
+
+        .ap-changes ul {
+          margin: 0;
+          padding-left: 1.25rem;
         }
 
         .modal-body .form-group small {

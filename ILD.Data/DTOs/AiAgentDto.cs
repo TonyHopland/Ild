@@ -8,7 +8,7 @@ namespace ILD.Data.DTOs;
 /// </summary>
 public class AiAgentDto
 {
-    /// <summary>The provider the agent is created under. It cannot be changed afterwards.</summary>
+    /// <summary>The provider the agent is created under. Saving cannot change it; a move does.</summary>
     public Guid? AiProviderId { get; set; }
 
     [Required]
@@ -47,4 +47,13 @@ public class AiAgentPreviewDto
     public string? ExtraArgs { get; set; }
 
     public string? OpencodeConfigJson { get; set; }
+}
+
+/// <summary>A move to another provider of the same type.</summary>
+public class MoveAiAgentDto
+{
+    public Guid TargetProviderId { get; set; }
+
+    /// <summary>The changes the preview listed; the move is refused when they are no longer these. Not read by the preview.</summary>
+    public List<string> Changes { get; set; } = new();
 }

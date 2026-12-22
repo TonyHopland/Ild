@@ -5,6 +5,7 @@ using ILD.Core.Services.Implementations.Adapters;
 using ILD.Core.Services.Interfaces;
 using ILD.Data.DTOs;
 using ILD.Data.Entities;
+using ILD.Data.Stores.Interfaces;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -31,7 +32,7 @@ public sealed class AiAgentsControllerTests : IDisposable
     private AiAgentsController Agents()
     {
         _db.Context.ChangeTracker.Clear();
-        return new(Registry(), _db.Context, _db.Providers);
+        return new(Registry(), _db.Context, _db.Providers, new AiUsageLeases());
     }
 
     private AiProvidersController Providers()
@@ -39,7 +40,7 @@ public sealed class AiAgentsControllerTests : IDisposable
         _db.Context.ChangeTracker.Clear();
         return new(Registry(), _db.Context, _db.Providers,
             new InteractiveProviderSessionService(NullLogger<InteractiveProviderSessionService>.Instance),
-            Mock.Of<IManagedAgentProvisioner>());
+            Mock.Of<IManagedAgentProvisioner>(), new AiUsageLeases());
     }
 
     private static JsonElement Body(IActionResult result) => JsonSerializer.SerializeToElement(((ObjectResult)result).Value);
@@ -185,6 +186,55 @@ public sealed class AiAgentsControllerTests : IDisposable
         Assert.Contains("moved", Error<BadRequestObjectResult>(await Agents().Update(agent, new() { Name = "Agent", AiProviderId = other })));
         Assert.Equal(3, (await StoredAsync()).Count);
         Assert.Null((await StoredAsync()).Single(a => a.Id == agent).CustomMcpServersJson);
+    }
+
+    [Fact]
+    public async Task A_save_that_read_its_agent_before_a_move_is_told_so()
+    {
+        var provider = await CreateProviderAsync();
+        var other = await CreateProviderAsync(ProviderDto("Other"));
+        var agent = await CreateAgentAsync(new() { AiProviderId = provider, Name = "Agent" });
+        var store = new Mock<IProviderStore>();
+        store.Setup(s => s.GetAiAgentByIdAsync(agent)).Returns(() => _db.Providers.GetAiAgentByIdAsync(agent));
+        store.Setup(s => s.UpdateAiAgentAsync(It.IsAny<AiAgent>(), It.IsAny<IReadOnlyList<string>?>()))
+            .Returns(async (AiAgent saved, IReadOnlyList<string>? tags) =>
+            {
+                await _db.Fresh().AiAgents.Where(a => a.Id == agent).ExecuteUpdateAsync(s => s.SetProperty(a => a.AiProviderId, other), Ct);
+                await _db.Providers.UpdateAiAgentAsync(saved, tags);
+            });
+        _db.Context.ChangeTracker.Clear();
+        var controller = new AiAgentsController(Registry(), _db.Context, store.Object, new AiUsageLeases());
+
+        var error = Error<ConflictObjectResult>(await controller.Update(agent, new() { Name = "Renamed" }));
+
+        Assert.Equal("The agent was moved or deleted at the same time. Reload and try again.", error);
+        Assert.Equal(other, (await StoredAsync()).Single(a => a.Id == agent).AiProviderId);
+    }
+
+    [Fact]
+    public async Task A_tag_taken_while_it_was_being_removed_is_named_as_the_conflict()
+    {
+        var provider = await CreateProviderAsync();
+        var agent = await CreateAgentAsync(new() { AiProviderId = provider, Name = "Agent", Tags = ["Fast"] });
+        var taker = await CreateAgentAsync(new() { AiProviderId = provider, Name = "Taker" });
+        _db.Context.ChangeTracker.Clear();
+
+        var conflict = await AiAgentTagSaving.SaveReportingConflictAsync(_db.Context, agent, setsDefault: false, ["Fast"], async () =>
+        {
+            var row = await _db.Context.AiAgentTags.SingleAsync(t => t.AiAgentId == agent, Ct);
+            var elsewhere = _db.Fresh();
+            await elsewhere.AiAgentTags.Where(t => t.Id == row.Id).ExecuteDeleteAsync(Ct);
+            elsewhere.AiAgentTags.Add(new AiAgentTag
+            {
+                Id = Guid.NewGuid(), AiAgentId = taker, Name = "Fast", NormalizedName = row.NormalizedName, CreatedAt = DateTime.UtcNow,
+            });
+            await elsewhere.SaveChangesAsync(Ct);
+            _db.Context.AiAgentTags.Remove(row);
+            await _db.Context.SaveChangesAsync(Ct);
+        });
+
+        Assert.Equal("tags", conflict!.Field);
+        Assert.Contains("'Taker'", conflict.Error);
     }
 
     [Fact]

@@ -25,6 +25,9 @@ public class ProviderStore : IProviderStore
     public async Task<AiAgent?> GetAiAgentByIdAsync(Guid id)
         => await Agents.FirstOrDefaultAsync(a => a.Id == id);
 
+    public async Task<AiAgent?> ReadAiAgentAsync(Guid id)
+        => await Agents.AsNoTracking().FirstOrDefaultAsync(a => a.Id == id);
+
     public async Task<AiAgent?> GetDefaultAiAgentAsync()
         => await Agents.FirstOrDefaultAsync(a => a.IsDefault);
 

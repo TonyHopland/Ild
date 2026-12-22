@@ -30,7 +30,7 @@ public static class AiNodeProviderResolver
         {
             var overrideAgent = await store.GetAiAgentByIdAsync(overrideId!.Value);
             return overrideAgent is null
-                ? (null, $"Work item agent override {overrideId} not found")
+                ? (null, "The work item's agent override names a deleted agent. Pick another agent on the work item, or remove the override.")
                 : (overrideAgent, null);
         }
 

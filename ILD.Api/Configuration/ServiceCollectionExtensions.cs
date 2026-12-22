@@ -369,6 +369,8 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<IConfigureOptions<WorkItemSchedulerOptions>, WorkItemSchedulerOptionsConfigurator>();
         services.AddSingleton(TimeProvider.System);
         services.AddSingleton<IAiProviderConcurrencyTracker, AiProviderConcurrencyTracker>();
+        services.AddSingleton<IAiUsageLeases, AiUsageLeases>();
+        services.AddScoped<AiAgentUses>();
         services.AddSingleton<InteractiveShellSessionService>();
         services.AddScoped<ISchedulerSettingsService, SchedulerSettingsService>();
         services.AddSingleton<WorkItemScheduler>();

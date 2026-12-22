@@ -89,12 +89,30 @@ public class ChatController : ControllerBase
         if (!await _chat.ExistsForUserAsync(userId, id, ct))
             return NotFound(new { error = "Chat not found." });
 
+        // Before the runner takes it: a message nothing can answer is not saved.
+        if (await _chat.AgentMissingMessageAsync(id, ct) is { } deleted)
+            return Conflict(new { error = deleted, code = "agent-missing" });
+
         // The turn id goes back with the acceptance, so the client that sent the
         // message knows which turn is in flight without waiting to be told over the
         // hub. Read after the ownership check above, like every other answer about a
         // turn here.
         var turnId = await _runner.SubmitAsync(id, request.Content, request.OpenWorkItemId, request.OpenLoopDocument);
         return Accepted(new ChatSendAcceptedView(turnId));
+    }
+
+    [HttpPut("{id:guid}/agent")]
+    public async Task<IActionResult> ReplaceAgent(Guid id, [FromBody] ReplaceChatAgentRequest request, CancellationToken ct)
+    {
+        if (!TryResolveUser(out var userId, out var error)) return error;
+        try
+        {
+            return await _chat.ReplaceAgentAsync(userId, id, request.AiAgentId, ct) ? NoContent() : NotFound();
+        }
+        catch (InvalidOperationException ex)
+        {
+            return Conflict(new { error = ex.Message });
+        }
     }
 
     [HttpPost("{id:guid}/interrupt")]
@@ -317,6 +335,11 @@ public sealed class UpdateChatSettingsRequest
     public string[]? AddWorkItemIds { get; set; }
 
     public string[]? RemoveWorkItemIds { get; set; }
+}
+
+public sealed class ReplaceChatAgentRequest
+{
+    public Guid AiAgentId { get; set; }
 }
 
 public sealed class FollowWorkItemRequest

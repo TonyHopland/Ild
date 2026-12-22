@@ -12,6 +12,10 @@ The merged result is validated as well as each value, and a provider save that w
 
 A launch needs room under both limits; the two slots are claimed and released together. The merge happens in one place (`AiAgentSettings`), which hands adapters a provider with the finished settings, so no adapter knows about the tiers. The sign-in terminal, model gateway, network rules and network log stay with the provider; everything that picks what to run on (node tags, the default, work item overrides, chats, schedules, chat titles) picks an agent, and usage is recorded under the agent's name.
 
+An agent can move to another provider of its type, keeping its id and so everything that picks it. Its own values are worked out again: the merge patch and flags that give what it ran with before, nothing where that equals the new provider's value. What the merge rules cannot keep (the login, base URL, binary path, a flag only the new provider has, the shared limit, the provider's network rules) is listed by the server before the move.
+
+An agent is deleted unless it is the default or a launch uses it; what named its tags falls back to the default, and a chat of it waits for another agent where its type can resume a session, and otherwise can only be read. A provider is deleted only without agents and without a launch still on its login, and never takes a CLI's own login with it, which every provider of the type shares.
+
 ## Consequences
 
 - Each provider that existed got one agent with its name, tags and default mark and no settings, **under the provider's id**. Work item overrides are stored by id in the WorkItem Server's database, which the migration cannot reach, so the old ids had to keep resolving. The API's names keep "provider" where they carry that id (`aiProviderId`, `aiProviderOverrideId`, `aiProviderTag`).

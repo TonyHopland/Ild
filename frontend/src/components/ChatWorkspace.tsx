@@ -6,6 +6,7 @@ import { useSignalR } from "../hooks/useSignalR";
 import { aiAgentService, chatService, type ChatSettingsChange } from "../services/auth";
 import type {
   AiAgent,
+  ApiError,
   ChatMessage,
   ChatSession,
   ChatSettingChange,
@@ -184,6 +185,94 @@ function ChatComposer({
 }
 
 /**
+ * Why a chat whose agent was deleted takes no message, with the agents that can
+ * carry it on when there are any.
+ */
+export function ChatMissingAgent({
+  providerType,
+  replaceable,
+  onPick,
+}: {
+  providerType: string;
+  replaceable: boolean;
+  onPick: (agentId: string) => Promise<void>;
+}) {
+  // Null until fetched, so the notice never claims there is no agent before it knows.
+  const [agents, setAgents] = useState<AiAgent[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  // Picked, then confirmed: it cannot be undone, and arrow keys change a closed select.
+  const [picked, setPicked] = useState("");
+  const [changing, setChanging] = useState(false);
+
+  useEffect(() => {
+    if (!replaceable) return;
+    let cancelled = false;
+    aiAgentService
+      .getAll()
+      .then((all) => {
+        if (!cancelled) setAgents(all.filter((a) => sameType(a.providerType, providerType)));
+      })
+      .catch(() => {
+        if (!cancelled) setError("Could not load AI agents.");
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [providerType, replaceable]);
+
+  const canPick = replaceable && (agents === null || agents.length > 0);
+  return (
+    <div className="chat-agent-gone" role="status">
+      <span>
+        This chat&rsquo;s agent has been deleted.{" "}
+        {canPick ? "Pick another agent to carry on." : "Start a new chat to carry on."}
+      </span>
+      {canPick && (
+        <>
+          <select
+            className="chat-select"
+            aria-label="Carry on with agent"
+            value={picked}
+            disabled={agents === null || changing}
+            onChange={(e) => {
+              setError(null);
+              setPicked(e.target.value);
+            }}
+          >
+            <option value="">Agent…</option>
+            {agents?.map((a) => (
+              <option key={a.id} value={a.id}>
+                {agentLabel(a)}
+              </option>
+            ))}
+          </select>
+          <button
+            type="button"
+            className="btn btn-primary"
+            disabled={!picked || changing}
+            onClick={() => {
+              setChanging(true);
+              onPick(picked)
+                .catch((err: ApiError) => setError(err?.message ?? "Could not change the agent."))
+                .finally(() => setChanging(false));
+            }}
+          >
+            Carry on
+          </button>
+        </>
+      )}
+      {error && (
+        <span className="chat-agent-gone-error" role="alert">
+          {error}
+        </span>
+      )}
+    </div>
+  );
+}
+
+const sameType = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+
+/**
  * A new chat, laid out like an open one: an empty transcript, the message box and the
  * settings folded behind their toggle. Sending the first message starts the chat.
  */
@@ -290,6 +379,8 @@ function ChatConversation({
   onSend,
   onStop,
   restoredDraft,
+  onDraftRestored,
+  missingAgent,
 }: {
   chatSessionId: string;
   covered: boolean;
@@ -318,15 +409,21 @@ function ChatConversation({
   onJumpToBottom: () => void;
   onSend: (content: string) => void;
   onStop: () => void;
-  /** A first message that could not be sent, put back into the box if it is empty. */
+  /** A message that could not be sent, put back into the box if it is empty. */
   restoredDraft: string | null;
+  /** The box has taken it, or holds something else: it is not to be put back again. */
+  onDraftRestored: () => void;
+  /** Set when the chat's agent has been deleted, so that nothing can be sent. */
+  missingAgent: React.ReactNode;
 }) {
   const [draft, setDraft] = useState("");
   const lastSent = useRef<string | null>(null);
 
   useEffect(() => {
-    if (restoredDraft !== null) setDraft((current) => (current === "" ? restoredDraft : current));
-  }, [restoredDraft]);
+    if (restoredDraft === null) return;
+    setDraft((current) => (current === "" ? restoredDraft : current));
+    onDraftRestored();
+  }, [restoredDraft, onDraftRestored]);
 
   // A message the failed preparation could not carry goes back into an empty box to be sent again.
   useEffect(() => {
@@ -388,9 +485,11 @@ function ChatConversation({
         </div>
       </ChatPanelStage>
 
+      {missingAgent}
       <ChatComposer
         draft={draft}
         setDraft={setDraft}
+        sendDisabled={missingAgent !== null}
         onSend={(content) => {
           setDraft("");
           lastSent.current = content;
@@ -619,6 +718,7 @@ export default function ChatWorkspace({
       ? { chatSessionId: initialChat, draft: initialFailure.draft }
       : null,
   );
+  const forgetRestoredDraft = useCallback(() => setRestoredDraft(null), []);
   const [startRepositories, setStartRepositories] = useState(false);
   const [startPermissions, setStartPermissions] = useState<ActorPermissions>(CHAT_PERMISSIONS);
   const [startItems, setStartItems] = useState<ChatListedItem[]>([]);
@@ -739,6 +839,9 @@ export default function ChatWorkspace({
             selectedItems: view.selectedItems,
             followedItems: view.followedItems,
             settingChanges: view.settingChanges,
+            aiProviderId: view.aiProviderId,
+            agentMissing: view.agentMissing,
+            agentReplaceable: view.agentReplaceable,
           }
         : prev,
     );
@@ -976,13 +1079,10 @@ export default function ChatWorkspace({
     contentChanged();
   }, [messages, streaming, contentChanged]);
 
-  // Load the AI agents whenever the start form needs them — on first showing and
-  // again after ending a chat — so the list is never left empty waiting for a
-  // close/reopen (e.g. when the first load failed at startup). Tied to the start
-  // form being shown rather than to the open-from-closed click, and skipped once
-  // agents are loaded or a chat is active or on its way.
+  // Load the AI agents each time the start form is shown: a list kept from before
+  // could offer an agent deleted since, and a failed first load is tried again.
   useEffect(() => {
-    if (!shown || session || openingInitial || agents.length > 0) return;
+    if (!shown || session || openingInitial) return;
     let cancelled = false;
     void (async () => {
       try {
@@ -990,9 +1090,12 @@ export default function ChatWorkspace({
         if (cancelled) return;
         setAgents(loaded);
         setAgentsLoaded(true);
-        // Pre-select the default agent so a new chat is ready to start.
-        const fallback = loaded.find((a) => a.isDefault);
-        if (fallback) setProviderId(fallback.id);
+        // Keeps the user's pick while it exists, and otherwise pre-selects the default agent.
+        setProviderId((picked) =>
+          loaded.some((a) => a.id === picked)
+            ? picked
+            : (loaded.find((a) => a.isDefault)?.id ?? ""),
+        );
       } catch {
         if (!cancelled) setError("Could not load AI agents.");
       }
@@ -1000,7 +1103,7 @@ export default function ChatWorkspace({
     return () => {
       cancelled = true;
     };
-  }, [shown, session, openingInitial, agents.length]);
+  }, [shown, session, openingInitial]);
 
   // What a message carries besides its text: the work item open on the taskboard and
   // the open Loop Editor's live, possibly-unsaved document, so the agent can read and
@@ -1146,9 +1249,12 @@ export default function ChatWorkspace({
       await refreshActiveState(target.id, mySend).catch((err) => console.error(err));
       return true;
     } catch (e) {
+      // Refused without being saved: the text goes back, and the read below brings the notice saying why.
+      const agentMissing = (e as ApiError)?.code === "agent-missing";
+      if (agentMissing) setRestoredDraft({ chatSessionId: target.id, draft: content });
       // Only where it happened: this send belongs to a chat the user may have left
       // by now, and its failure is not news in whatever chat is open instead.
-      if (sessionIdRef.current === target.id) {
+      if (sessionIdRef.current === target.id && !agentMissing) {
         setError((e as { message?: string })?.message ?? "Could not send message.");
       }
       // Put back the turn this send claimed to replace before anything reads the
@@ -1498,6 +1604,19 @@ export default function ChatWorkspace({
       onSend={(content) => void send(content)}
       onStop={() => void stop()}
       restoredDraft={restoredDraft?.chatSessionId === session.id ? restoredDraft.draft : null}
+      onDraftRestored={forgetRestoredDraft}
+      missingAgent={
+        session.agentMissing ? (
+          <ChatMissingAgent
+            providerType={session.providerType}
+            replaceable={!!session.agentReplaceable}
+            onPick={async (agentId) => {
+              await chatService.setAgent(session.id, agentId);
+              await reloadSettings(session.id);
+            }}
+          />
+        ) : null
+      }
     />
   ) : (
     !covered &&

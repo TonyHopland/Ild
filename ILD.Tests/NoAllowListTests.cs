@@ -30,7 +30,7 @@ public class NoAllowListTests : IDisposable
         return new AiProvidersController(
             registry.Object, _db.Context, _db.Providers,
             new InteractiveProviderSessionService(NullLogger<InteractiveProviderSessionService>.Instance),
-            Mock.Of<IManagedAgentProvisioner>());
+            Mock.Of<IManagedAgentProvisioner>(), new AiUsageLeases());
     }
 
     [Fact]

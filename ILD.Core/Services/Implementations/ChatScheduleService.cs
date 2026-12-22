@@ -137,7 +137,7 @@ public sealed class ChatScheduleService
     /// Saves the owner's edit. Turning the schedule off clears its next firing and
     /// any it owes; turning it on, or changing its cron or zone, counts the next
     /// firing from now. A changed AI tag makes the next firing start a new chat,
-    /// since a chat keeps its agent for life.
+    /// since a chat keeps its agent for as long as it exists.
     /// </summary>
     public async Task<ChatScheduleResult<ChatScheduleView>> UpdateAsync(string userId, Guid id, ChatScheduleRequest request, CancellationToken ct = default)
     {
@@ -415,7 +415,7 @@ public sealed class ChatScheduleService
     /// The chat the firing's turn runs in, on the agent its tag picks now: the
     /// schedule's own when it continues one that still exists on that agent,
     /// otherwise a new chat of the owner's with every tool group, named after the
-    /// schedule. A chat keeps its agent for life, so a tag that has moved to
+    /// schedule. A chat keeps its agent for as long as it exists, so a tag that has moved to
     /// another agent starts a new chat, as editing the tag does. Or why there is none.
     /// </summary>
     private async Task<(Guid? ChatId, string? Error)> ChatForFiringAsync(ChatSchedule schedule, CancellationToken ct)

@@ -58,6 +58,117 @@ public static class AiAgentSettings
     }
 
     /// <summary>
+    /// <paramref name="agent"/> as it would be under <paramref name="target"/>: the smallest own values that keep
+    /// what it runs with, and a line for each thing the merge rules cannot keep.
+    /// </summary>
+    public static (AiAgent Moved, IReadOnlyList<string> Changes) Rebase(AiAgent agent, AiProvider target, ExtraCliArgsRules rules)
+    {
+        var before = AiProviderConfig.Parse(Merge(agent, rules).Config);
+        var defaults = AiProviderConfig.Parse(target.Config);
+        var model = EffectiveModel(agent, agent.AiProvider!);
+        var inheritedModel = EffectiveModel(new AiAgent(), target);
+        // An entry a launch skips is nothing the agent runs with: carried along, it could only refuse the move.
+        var runs = Launched(before.CustomMcpServersJson);
+        var moved = new AiAgent
+        {
+            Id = agent.Id,
+            AiProviderId = target.Id,
+            AiProvider = target,
+            Name = agent.Name,
+            Model = model == inheritedModel ? null : Own(model),
+            CustomMcpServersJson = Diff(
+                Launched(defaults.CustomMcpServersJson, keeping: runs), runs),
+            OpencodeConfigJson = Diff(defaults.OpencodeConfigJson, before.OpencodeConfigJson),
+            ExtraArgs = ExtraCliArgs.Rebase(rules, before.ExtraArgs, defaults.ExtraArgs),
+        };
+
+        var after = AiProviderConfig.Parse(Merge(moved, rules).Config);
+        var changes = new List<string>();
+        var movedModel = EffectiveModel(moved, target);
+        if (movedModel != model)
+            changes.Add($"Model: {ModelName(model)} → {ModelName(movedModel)}");
+        changes.AddRange(EntryChanges("MCP server", runs, Launched(after.CustomMcpServersJson)));
+        changes.AddRange(EntryChanges("OpenCode config entry", before.OpencodeConfigJson, after.OpencodeConfigJson));
+        changes.AddRange(ExtraCliArgs.Changes(rules, before.ExtraArgs, after.ExtraArgs));
+        return (moved, changes);
+    }
+
+    /// <summary>
+    /// The first MCP or OpenCode setting a move cannot compare: one that runs under the old provider or is set on
+    /// the new one, and does not read as a JSON object. Read as empty, it would be lost with nothing listed.
+    /// </summary>
+    public static SettingProblem? Unreadable(AiAgent agent, AiProvider target, ExtraCliArgsRules rules)
+    {
+        var before = AiProviderConfig.Parse(Merge(agent, rules).Config);
+        var defaults = AiProviderConfig.Parse(target.Config);
+        (string Field, string Name, string? Running, string? Inherited)[] settings =
+        [
+            (McpServersKey, "Custom MCP servers", before.CustomMcpServersJson, defaults.CustomMcpServersJson),
+            (OpencodeConfigKey, "Custom OpenCode config", before.OpencodeConfigJson, defaults.OpencodeConfigJson),
+        ];
+        foreach (var (field, name, running, inherited) in settings)
+        {
+            if (Own(running) is not null && ParseObject(running) is null)
+                return new(field, $"{name} it runs with now cannot be read as a JSON object. Fix it first.");
+            if (Own(inherited) is not null && ParseObject(inherited) is null)
+                return new(field, $"{name} of '{target.Name}' cannot be read as a JSON object. Fix it first.");
+        }
+        return null;
+    }
+
+    // The servers without the entries a launch skips; one that keeping also names stays, to be patched over.
+    private static string? Launched(string? servers, string? keeping = null)
+    {
+        if (ParseObject(servers) is not { } entries) return servers;
+        var kept = ParseObject(keeping);
+        foreach (var (name, entry) in entries.ToList())
+            if (kept?.ContainsKey(name) != true
+                && CustomMcpServers.Parse(new JsonObject { [name] = entry?.DeepClone() }.ToJsonString()).Count == 0)
+                entries.Remove(name);
+        return entries.ToJsonString();
+    }
+
+    private static string ModelName(string model) => Own(model) ?? "the CLI's default";
+
+    // The merge patch that turns the defaults into the wanted value; null when there is nothing to patch.
+    private static string? Diff(string? defaults, string? wanted)
+    {
+        var patch = Patch(ParseObject(defaults) ?? new JsonObject(), ParseObject(wanted) ?? new JsonObject());
+        return patch.Count == 0 ? null : patch.ToJsonString();
+    }
+
+    private static JsonObject Patch(JsonObject from, JsonObject to)
+    {
+        var patch = new JsonObject();
+        foreach (var (key, _) in from)
+            if (!to.ContainsKey(key))
+                patch[key] = null;
+        foreach (var (key, value) in to)
+        {
+            var present = from.TryGetPropertyValue(key, out var old);
+            if (present && JsonNode.DeepEquals(old, value)) continue;
+            if (old is JsonObject oldObject && value is JsonObject newObject)
+                patch[key] = Patch(oldObject, newObject);
+            else
+                patch[key] = value?.DeepClone();
+        }
+        return patch;
+    }
+
+    // Names only: an entry can hold a secret.
+    private static IEnumerable<string> EntryChanges(string kind, string? before, string? after)
+    {
+        var old = ParseObject(before) ?? new JsonObject();
+        var now = ParseObject(after) ?? new JsonObject();
+        foreach (var key in old.Select(p => p.Key).Union(now.Select(p => p.Key)).Order(StringComparer.Ordinal))
+        {
+            if (!now.ContainsKey(key)) yield return $"{kind} '{key}' is removed";
+            else if (!old.ContainsKey(key)) yield return $"{kind} '{key}' is added";
+            else if (!JsonNode.DeepEquals(old[key], now[key])) yield return $"{kind} '{key}' changes";
+        }
+    }
+
+    /// <summary>
     /// The first thing wrong with <paramref name="agent"/>'s own values, or with what they make of
     /// the provider defaults in <paramref name="providerConfig"/>; null when both are fine.
     /// </summary>

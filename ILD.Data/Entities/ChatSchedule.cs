@@ -60,7 +60,7 @@ public class ChatSchedule : IHasUpdatedAt
 
     /// <summary>
     /// The chat a continued firing goes to: the schedule's newest chat, cleared when
-    /// its AI tag changes, since a chat keeps its agent for life. Not a foreign
+    /// its AI tag changes, since a chat keeps its agent for as long as it exists. Not a foreign
     /// key, which would make a cycle with <see cref="ChatSession.ScheduleId"/>; a
     /// firing checks that the chat still exists, is the owner's, and is on the agent the tag picks now.
     /// </summary>

@@ -32,6 +32,15 @@ public interface IChatService
     /// </summary>
     Task<bool> ExistsForUserAsync(string userId, Guid sessionId, CancellationToken ct = default);
 
+    /// <summary>What to tell a sender when the chat's agent has been deleted, so that it cannot take a message; null when it has not.</summary>
+    Task<string?> AgentMissingMessageAsync(Guid sessionId, CancellationToken ct = default);
+
+    /// <summary>
+    /// Give a chat whose agent was deleted another of the same provider type. False when the chat is not the user's;
+    /// throws <see cref="InvalidOperationException"/> when the chat cannot continue on that agent.
+    /// </summary>
+    Task<bool> ReplaceAgentAsync(string userId, Guid sessionId, Guid agentId, CancellationToken ct = default);
+
     /// <summary>The user the chat belongs to, or null when it does not exist (or has been deleted).</summary>
     Task<string?> GetOwnerAsync(Guid sessionId, CancellationToken ct = default);
 
@@ -59,7 +68,7 @@ public interface IChatService
     Task<bool> SetFavoriteAsync(string userId, Guid sessionId, bool favorite, CancellationToken ct = default);
 
     /// <summary>
-    /// Start a new chat session for the user, with the permissions of a new chat. The agent (<paramref name="aiProviderId"/> is its id) is fixed for its life; the repositories
+    /// Start a new chat session for the user, with the permissions of a new chat. The agent (<paramref name="aiProviderId"/> is its id) holds for as long as the agent exists; the repositories
     /// permission, the permissions and the selected list can be changed with <see cref="UpdateSettingsAsync"/>. A user may hold many retained chats (ADR-0013), so this no longer
     /// rejects a second session. Throws <see cref="InvalidOperationException"/>
     /// when the agent is unknown or no adapter handles its provider type.

@@ -49,7 +49,7 @@ public class AiNodeProviderResolverTests
     [InlineData(false, RemoteAiProviderOverrideMode.OverrideDefault)]
     [InlineData(true, RemoteAiProviderOverrideMode.OverrideAll)]
     [InlineData(false, RemoteAiProviderOverrideMode.OverrideAll)]
-    public async Task An_applicable_override_naming_no_provider_fails_naming_its_id(bool withDefault, RemoteAiProviderOverrideMode mode)
+    public async Task An_applicable_override_naming_no_provider_fails_saying_it_was_deleted(bool withDefault, RemoteAiProviderOverrideMode mode)
     {
         using var db = new TestDb();
         await AiNodeProviderResolutionScenarios.SeedAsync(db.Providers, withDefault: withDefault);
@@ -60,6 +60,6 @@ public class AiNodeProviderResolverTests
 
         Assert.Null(provider);
         Assert.NotNull(error);
-        Assert.Contains(missingId.ToString(), error);
+        Assert.Contains("agent override names a deleted agent", error);
     }
 }

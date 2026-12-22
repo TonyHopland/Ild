@@ -1,4 +1,5 @@
 using ILD.Api.Services;
+using ILD.Core.Services.Implementations;
 using ILD.Core.Services.Implementations.Adapters;
 using ILD.Core.Services.Interfaces;
 using ILD.Data;
@@ -19,9 +20,11 @@ public class AiAgentsController : ControllerBase
     private readonly IAgentAdapterRegistry _adapterRegistry;
     private readonly AppDbContext _db;
     private readonly IProviderStore _providerStore;
+    private readonly IAiUsageLeases _leases;
 
-    public AiAgentsController(IAgentAdapterRegistry adapterRegistry, AppDbContext db, IProviderStore providerStore)
+    public AiAgentsController(IAgentAdapterRegistry adapterRegistry, AppDbContext db, IProviderStore providerStore, IAiUsageLeases leases)
     {
+        _leases = leases;
         _adapterRegistry = adapterRegistry;
         _db = db;
         _providerStore = providerStore;
@@ -44,6 +47,7 @@ public class AiAgentsController : ControllerBase
             customMcpServersJson = a.CustomMcpServersJson,
             extraArgs = a.ExtraArgs,
             opencodeConfigJson = a.OpencodeConfigJson,
+            inUse = _leases.IsAgentInUse(a.Id),
             tags = a.Tags.Select(t => t.Name).Order(StringComparer.OrdinalIgnoreCase).ToList(),
             // What the provider's type declares about tools, for the loop editor and the chat titles card.
             supportedTools = traits.SupportedTools,
@@ -100,7 +104,7 @@ public class AiAgentsController : ControllerBase
         var agent = await _providerStore.GetAiAgentByIdAsync(id);
         if (agent is null) return NotFound();
         if (request.AiProviderId is { } providerId && providerId != agent.AiProviderId)
-            return BadRequest(new { error = "An agent cannot be moved to another provider." });
+            return BadRequest(new { error = "An agent cannot be moved to another provider by saving it. Use the move." });
         if (agent.IsDefault && request.IsDefault == false)
             return BadRequest(new { error = OnlyDefault });
         var (tags, tagsError) = AiAgentTagSaving.Normalize(request.Tags);
@@ -157,6 +161,77 @@ public class AiAgentsController : ControllerBase
             opencodeConfigJson = merged.OpencodeConfigJson,
             problems = AiAgentSettings.Problems(provider.Config, agent, rules).Select(p => new { field = p.Field, message = p.Message }),
         });
+    }
+
+    [HttpPost("{id:guid}/move/preview")]
+    public async Task<IActionResult> PreviewMove(Guid id, [FromBody] MoveAiAgentDto request, [FromServices] INetworkPolicyStore network)
+    {
+        var (move, refusal) = await PlanMoveAsync(id, request.TargetProviderId, network);
+        return refusal ?? Ok(new { changes = move!.Changes });
+    }
+
+    [HttpPost("{id:guid}/move")]
+    public async Task<IActionResult> Move(Guid id, [FromBody] MoveAiAgentDto request, [FromServices] INetworkPolicyStore network)
+    {
+        var (move, refusal) = await PlanMoveAsync(id, request.TargetProviderId, network);
+        if (refusal is not null) return refusal;
+        if (!move!.Changes.SequenceEqual(request.Changes))
+            return Conflict(new { error = "What the move changes is no longer what was shown. Check it again.", changes = move.Changes });
+
+        var agent = (await _providerStore.GetAiAgentByIdAsync(id))!;
+        var target = move.Moved.AiProvider!;
+        agent.AiProvider = target;
+        agent.AiProviderId = target.Id;
+        agent.Model = move.Moved.Model;
+        agent.CustomMcpServersJson = move.Moved.CustomMcpServersJson;
+        agent.OpencodeConfigJson = move.Moved.OpencodeConfigJson;
+        agent.ExtraArgs = move.Moved.ExtraArgs;
+        agent.UpdatedAt = DateTime.UtcNow;
+        try
+        {
+            await _db.SaveChangesAsync();
+        }
+        catch (DbUpdateException)
+        {
+            return Conflict(new { error = "The agent or the provider was changed or deleted meanwhile." });
+        }
+        return Ok(ToResponse(agent, target));
+    }
+
+    private async Task<(AiAgentMove? Move, IActionResult? Refusal)> PlanMoveAsync(
+        Guid id, Guid targetId, INetworkPolicyStore network)
+    {
+        if (await _providerStore.GetAiAgentByIdAsync(id) is not { } agent) return (null, NotFound());
+        if (await _providerStore.GetAiProviderByIdAsync(targetId) is not { } target)
+            return (null, BadRequest(new { error = "An existing targetProviderId is required." }));
+        if (target.Id == agent.AiProviderId)
+            return (null, BadRequest(new { error = "The agent is already under this provider." }));
+        if (!string.Equals(target.Type, agent.AiProvider!.Type, StringComparison.OrdinalIgnoreCase))
+            return (null, BadRequest(new { error = "An agent can only move to a provider of the same type." }));
+
+        var move = AiAgentMove.Plan(agent, target, _adapterRegistry.GetTraits(target.Type).ExtraCliArgs, await network.GetEntriesAsync());
+        return move.Problem is { } problem
+            ? (null, BadRequest(new { error = $"The agent cannot move to '{target.Name}'. {problem.Message}" }))
+            : (move, null);
+    }
+
+    [HttpGet("{id:guid}/usage")]
+    public async Task<IActionResult> Usage(Guid id, [FromServices] AiAgentUses uses, CancellationToken ct)
+        => await _providerStore.GetAiAgentByIdAsync(id) is { } agent
+            ? Ok(await uses.OfAsync(agent, User?.Identity?.Name ?? string.Empty, ct))
+            : NotFound();
+
+    [HttpDelete("{id:guid}")]
+    public async Task<IActionResult> Delete(Guid id)
+    {
+        if (await _providerStore.GetAiAgentByIdAsync(id) is not { } agent) return NotFound();
+        if (agent.IsDefault) return Conflict(new { error = OnlyDefault });
+        using var reserved = _leases.TryReserveAgent(id);
+        if (reserved is null) return Conflict(new { error = "A run or chat turn is using this agent." });
+        // Conditional, so a default mark given meanwhile is never deleted with its agent.
+        return await _db.AiAgents.Where(a => a.Id == id && !a.IsDefault).ExecuteDeleteAsync() > 0
+            ? NoContent()
+            : Conflict(new { error = OnlyDefault });
     }
 
     private static void Apply(AiAgent agent, AiAgentDto request)

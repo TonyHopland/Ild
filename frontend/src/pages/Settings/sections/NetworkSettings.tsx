@@ -221,6 +221,8 @@ export default function NetworkSettings() {
   const refreshRequestRef = useRef(0);
   const logGenerationRef = useRef(0);
   const [providers, setProviders] = useState<AiProvider[]>([]);
+  // Only a list that was read says a provider it does not hold has been deleted.
+  const [providersRead, setProvidersRead] = useState(false);
   const [listError, setListError] = useState<string | null>(null);
   const [forwardError, setForwardError] = useState<string | null>(null);
   const [logError, setLogError] = useState<string | null>(null);
@@ -389,7 +391,10 @@ export default function NetworkSettings() {
         .catch(() => {}),
       aiProviderService
         .getAll()
-        .then(setProviders)
+        .then((all) => {
+          setProviders(all);
+          setProvidersRead(true);
+        })
         .catch(() => {}),
       refreshEntries(),
       refreshForwards(),
@@ -986,7 +991,8 @@ export default function NetworkSettings() {
                       {group.entry.installer
                         ? `Installer: ${group.entry.installer}`
                         : group.entry.aiProviderId
-                          ? (providers.find((p) => p.id === group.entry.aiProviderId)?.name ?? "—")
+                          ? (providers.find((p) => p.id === group.entry.aiProviderId)?.name ??
+                            (providersRead ? "Deleted provider" : "—"))
                           : "—"}
                       {group.entry.via === "gateway" && (
                         <span className="net-sub"> · via model gateway</span>

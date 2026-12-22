@@ -18,6 +18,13 @@ const provider: AiProvider = {
   createdAt: "2026-01-01T00:00:00Z",
 };
 
+const otherProvider: AiProvider = {
+  ...provider,
+  id: "p2",
+  name: "Claude for Sonnet",
+  customMcpServersJson: '{"search":{"command":"search-mcp"}}',
+};
+
 const agents = [
   makeAgent({
     id: "p1",
@@ -52,8 +59,19 @@ const meta = {
   title: "Pages/AI Providers",
   component: AiProviders,
   beforeEach: () => {
-    spyOn(aiProviderService, "getAll").mockResolvedValue([provider]);
+    spyOn(aiProviderService, "getAll").mockResolvedValue([provider, otherProvider]);
+    spyOn(aiAgentService, "previewMove").mockResolvedValue({
+      changes: [
+        "CLI argument added: --effort high",
+        "Sign-in: the stored token of 'Claude for Sonnet' is used",
+        "Network rule no longer applies: allow api.example.com",
+      ],
+    });
     spyOn(aiAgentService, "getAll").mockResolvedValue(agents);
+    spyOn(aiAgentService, "getUsage").mockResolvedValue({
+      uses: ["Chats: 3, such as Release notes", "Loops naming one of its tags: Develop and review"],
+      notes: ["What names its tags (Fast, QA, Review) runs on the default agent afterwards"],
+    });
     spyOn(agentAdapterService, "getAdapters").mockResolvedValue([
       {
         type: "claude-code",
@@ -94,6 +112,14 @@ const list: Story["play"] = async ({ canvasElement }) => {
   const canvas = within(canvasElement);
   const card = await canvas.findByRole("region", { name: "Claude" });
   await fitsWidth(card);
+  // The same action is at the same place on every row, whether or not the row can use it.
+  const rows = within(card).getAllByRole("group");
+  for (const name of ["Set as default", "Edit", "Move", "Delete"]) {
+    const lefts = rows.map((row) =>
+      Math.round(within(row).getByRole("button", { name }).getBoundingClientRect().left),
+    );
+    await expect(new Set(lefts).size).toBe(1);
+  }
   for (const button of within(card).getAllByRole("button")) {
     await expect(button.getBoundingClientRect().right).toBeLessThanOrEqual(window.innerWidth);
   }
@@ -108,6 +134,26 @@ const agentForm: Story["play"] = async ({ canvasElement }) => {
   await fitsWidth(canvasElement.querySelector(".modal-content")!);
 };
 
+const moveDialog: Story["play"] = async ({ canvasElement }) => {
+  const canvas = within(canvasElement);
+  const row = await canvas.findByRole("group", { name: "Sonnet with the browser tools" });
+  await userEvent.click(within(row).getByRole("button", { name: "Move" }));
+  await canvas.findByText("CLI argument added: --effort high");
+  await fitsWidth(canvasElement.querySelector(".modal-content")!);
+};
+
+const deleteDialog: Story["play"] = async ({ canvasElement }) => {
+  const canvas = within(canvasElement);
+  const row = await canvas.findByRole("group", { name: "Sonnet with the browser tools" });
+  await userEvent.click(within(row).getByRole("button", { name: "Delete" }));
+  await canvas.findByText("Chats: 3, such as Release notes");
+  const dialog = canvasElement.querySelector(".modal-content")!;
+  await fitsWidth(dialog);
+  // The bullets stay inside the dialog.
+  const list = dialog.querySelector("ul")!;
+  await expect(parseFloat(getComputedStyle(list).paddingLeft)).toBeGreaterThan(0);
+};
+
 export const List: Story = { ...viewport("desktop", 1440, 900), play: list };
 
 export const ListNarrow: Story = { ...viewport("phone", 390, 844), play: list };
@@ -115,3 +161,14 @@ export const ListNarrow: Story = { ...viewport("phone", 390, 844), play: list };
 export const AgentForm: Story = { ...viewport("desktop", 1440, 900), play: agentForm };
 
 export const AgentFormNarrow: Story = { ...viewport("phone", 390, 844), play: agentForm };
+
+export const MoveConfirmation: Story = { ...viewport("desktop", 1440, 900), play: moveDialog };
+
+export const MoveConfirmationNarrow: Story = { ...viewport("phone", 390, 844), play: moveDialog };
+
+export const DeleteConfirmation: Story = { ...viewport("desktop", 1440, 900), play: deleteDialog };
+
+export const DeleteConfirmationNarrow: Story = {
+  ...viewport("phone", 390, 844),
+  play: deleteDialog,
+};

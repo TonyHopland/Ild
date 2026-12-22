@@ -12,7 +12,7 @@ namespace ILD.Core.Services.Implementations;
 /// Delivers the queued wake-ups (ADR-0043) as chat turns. A chat with wake-ups pending gets one turn, with every pending
 /// wake-up in it, oldest first, as soon as it is idle: a turn in flight is never interrupted, and a busy chat is tried again
 /// on the next pass, so nothing is dropped because the chat was busy. The queue is the database, so what was pending
-/// at a restart is delivered after it.
+/// at a restart is delivered after it. A chat whose agent was deleted gets no turn while it is.
 /// </summary>
 public sealed class ChatWakeUpDispatcher : BackgroundService
 {
@@ -61,15 +61,18 @@ public sealed class ChatWakeUpDispatcher : BackgroundService
         }
     }
 
-    /// <summary>One pass: every chat with wake-ups pending that is idle gets its turn. Returns how many turns it started.</summary>
+    /// <summary>One pass: every chat with wake-ups pending that is idle and still has its agent gets its turn. Returns how many turns it started.</summary>
     public async Task<int> DeliverPendingAsync(CancellationToken ct)
     {
         await PruneDeliveredAsync(ct);
         List<Guid> chats;
         using (var scope = _scopes.CreateScope())
         {
-            chats = await scope.ServiceProvider.GetRequiredService<AppDbContext>().ChatWakeUps.AsNoTracking()
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            chats = await db.ChatWakeUps.AsNoTracking()
                 .Where(w => w.DeliveredTurnId == null)
+                // A chat whose agent was deleted could only fail the turn: its wake-ups stay pending, for good when it cannot take another agent.
+                .Where(w => db.ChatSessions.Any(c => c.Id == w.ChatSessionId && db.AiAgents.Any(a => a.Id == c.AiAgentId)))
                 .GroupBy(w => w.ChatSessionId)
                 .OrderBy(g => g.Min(w => w.CreatedAt))
                 .Select(g => g.Key)
