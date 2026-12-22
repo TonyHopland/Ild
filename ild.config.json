@@ -1,4 +1,7 @@
 {
+  "run": {
+    "tools": ["npm:vite-plus@1.10.0"]
+  },
   "preview": {
     "defaultProfile": "app",
     "profiles": {
@@ -103,6 +106,7 @@
         "vite.config.ts"
       ],
       "aliases": [
+        "vp test",
         "vp test --run",
         "vp test --run --project jsdom --project node"
       ],

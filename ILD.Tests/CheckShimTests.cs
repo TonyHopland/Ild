@@ -227,6 +227,38 @@ public sealed class CheckShimTests : IDisposable
         Assert.Empty(stdout.ToString());
     }
 
+    [Theory]
+    [InlineData("vp", "test", "--run", "src/a.test.ts")]
+    [InlineData("vp", "test", "src/a.test.ts")]
+    [InlineData("vp", "check", "--fix")]
+    public async Task Files_and_flags_added_to_an_alias_reach_the_real_program_unchanged(params string[] commandLine)
+    {
+        WriteViteAliases();
+        var ild = new FakeIld(true, new Step("", "passed", true, 0));
+        var (shim, _, _) = NewShim(ild, directory: Path.Combine(_worktree, "frontend"));
+
+        Assert.Equal(99, await RunAsync(shim, commandLine));
+
+        var call = Assert.Single(_exec.Calls);
+        Assert.Equal(commandLine[1..], call.Arguments);
+        Assert.Empty(ild.Requests);
+    }
+
+    [Theory]
+    [InlineData("vp", "test")]
+    [InlineData("vp", "check")]
+    public async Task A_plain_vite_alias_answers_with_the_cached_result_of_its_check(params string[] commandLine)
+    {
+        WriteViteAliases();
+        var ild = new FakeIld(true, new Step("12 passed\n", "passed", true, 0));
+        var (shim, stdout, _) = NewShim(ild, directory: Path.Combine(_worktree, "frontend"));
+
+        Assert.Equal(0, await RunAsync(shim, commandLine));
+
+        Assert.Contains("cached (passed)\n12 passed\n", stdout.ToString());
+        Assert.Empty(_exec.Calls);
+    }
+
     [Fact]
     public async Task A_result_ILD_already_holds_is_printed_at_once_without_waiting()
     {
@@ -452,44 +484,109 @@ public sealed class CheckShimTests : IDisposable
     }
 
     [Fact]
-    public async Task The_real_program_is_found_after_the_shim_and_runs_in_its_place_with_its_exit_code()
+    public async Task A_fix_applied_by_the_real_program_reaches_the_files_of_the_checks_directory()
     {
+        WriteViteAliases();
+        var frontend = Path.Combine(_worktree, "frontend");
+        var source = Path.Combine(frontend, "a.ts");
+        File.WriteAllText(source, "unformatted");
         var real = Directory.CreateTempSubdirectory("ild-check-real-").FullName;
         try
         {
-            var program = Path.Combine(real, "mytool");
-            File.WriteAllText(program, "#!/bin/sh\necho \"args=$*\"\necho \"off=$ILD_CHECK_SHIM\"\necho \"path=$PATH\"\nexit 7\n");
-            File.SetUnixFileMode(program, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
-            File.WriteAllText(Path.Combine(_shim, "mytool"), "#!/bin/sh\necho shim-ran\nexit 1\n");
-            File.SetUnixFileMode(Path.Combine(_shim, "mytool"), UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+            WriteScript(Path.Combine(real, "vp"), "echo \"args=$*\"\n[ \"$2\" = --fix ] && echo formatted > a.ts\n");
 
-            var psi = new ProcessStartInfo("dotnet")
-            {
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-                UseShellExecute = false,
-            };
-            foreach (var argument in new[] { McpServerBinary.RunnableServerDll, "check-shim", _shim, "mytool", "a", "b c" })
-                psi.ArgumentList.Add(argument);
-            foreach (var name in psi.Environment.Keys.Where(n => n.StartsWith("ILD_", StringComparison.Ordinal)).ToArray())
-                psi.Environment.Remove(name);
-            psi.Environment["PATH"] = $"{_shim}:{real}:{psi.Environment["PATH"]}";
+            var (code, stdout, stderr) = await StartShimAsync($"{_shim}:{real}", frontend, "vp", "check", "--fix");
 
-            using var process = Process.Start(psi)!;
-            var stdout = process.StandardOutput.ReadToEndAsync(Ct);
-            var stderr = process.StandardError.ReadToEndAsync(Ct);
-            await process.WaitForExitAsync(Ct);
-
-            Assert.Equal(7, process.ExitCode);
-            var lines = (await stdout).Split('\n', StringSplitOptions.RemoveEmptyEntries);
-            Assert.Equal(["args=a b c", "off=off"], lines[..2]);
-            Assert.DoesNotContain(_shim, lines[2]);
-            Assert.Contains(real, lines[2]);
-            Assert.Empty(await stderr);
+            Assert.Equal(0, code);
+            Assert.Equal("args=check --fix\n", stdout);
+            Assert.Empty(stderr);
+            Assert.Equal("formatted\n", File.ReadAllText(source));
         }
         finally
         {
             Directory.Delete(real, recursive: true);
         }
+    }
+
+    [Fact]
+    public async Task A_program_that_is_not_installed_fails_with_one_line_naming_it_and_run_tools()
+    {
+        var (code, stdout, stderr) = await StartShimAsync(_shim, _worktree, "ild-absent-tool", "check", "--fix");
+
+        Assert.Equal(127, code);
+        Assert.Empty(stdout);
+        Assert.Equal(
+            "[ild-check] ild-absent-tool is not installed in this run; declare it in run.tools in ild.config.json (read from the base branch)\n",
+            stderr);
+    }
+
+    [Fact]
+    public async Task The_real_program_is_found_after_the_shim_and_runs_in_its_place_with_its_exit_code()
+    {
+        var real = Directory.CreateTempSubdirectory("ild-check-real-").FullName;
+        try
+        {
+            WriteScript(Path.Combine(real, "mytool"), "echo \"args=$*\"\necho \"off=$ILD_CHECK_SHIM\"\necho \"path=$PATH\"\nexit 7\n");
+            WriteScript(Path.Combine(_shim, "mytool"), "echo shim-ran\nexit 1\n");
+
+            var (code, stdout, stderr) = await StartShimAsync(
+                $"{_shim}:{real}:{Environment.GetEnvironmentVariable("PATH")}", _worktree, "mytool", "a", "b c");
+
+            Assert.Equal(7, code);
+            var lines = stdout.Split('\n', StringSplitOptions.RemoveEmptyEntries);
+            Assert.Equal(["args=a b c", "off=off"], lines[..2]);
+            Assert.DoesNotContain(_shim, lines[2]);
+            Assert.Contains(real, lines[2]);
+            Assert.Empty(stderr);
+        }
+        finally
+        {
+            Directory.Delete(real, recursive: true);
+        }
+    }
+
+    private void WriteViteAliases()
+    {
+        var frontend = Path.Combine(_worktree, "frontend");
+        File.WriteAllText(Path.Combine(_shim, "config.json"), JsonSerializer.Serialize(new
+        {
+            apiUrl = "http://ild.example:5000",
+            apiToken = Token,
+            runId = Guid.NewGuid(),
+            aliases = new object[]
+            {
+                new { check = "frontend", cwd = frontend, argv = new[] { "vp", "test" } },
+                new { check = "lint", cwd = frontend, argv = new[] { "vp", "check" } },
+            },
+        }));
+    }
+
+    private static void WriteScript(string path, string body)
+    {
+        File.WriteAllText(path, "#!/bin/sh\n" + body);
+        File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+    }
+
+    /// <summary>The shim as its own process, so that the real program can take its place.</summary>
+    private async Task<(int Code, string Out, string Error)> StartShimAsync(string path, string directory, params string[] commandLine)
+    {
+        var psi = new ProcessStartInfo("dotnet")
+        {
+            WorkingDirectory = directory,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false,
+        };
+        foreach (var argument in (string[])[McpServerBinary.RunnableServerDll, "check-shim", _shim, .. commandLine])
+            psi.ArgumentList.Add(argument);
+        foreach (var name in psi.Environment.Keys.Where(n => n.StartsWith("ILD_", StringComparison.Ordinal)).ToArray())
+            psi.Environment.Remove(name);
+        psi.Environment["PATH"] = path;
+
+        using var process = Process.Start(psi)!;
+        var stdout = process.StandardOutput.ReadToEndAsync(Ct);
+        var stderr = process.StandardError.ReadToEndAsync(Ct);
+        await process.WaitForExitAsync(Ct);
+        return (process.ExitCode, await stdout, await stderr);
     }
 }

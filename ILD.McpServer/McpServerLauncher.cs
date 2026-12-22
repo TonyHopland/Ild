@@ -83,14 +83,16 @@ public static class McpServerLauncher
     /// <summary>
     /// Replace this process with <paramref name="command"/> (found on the <c>PATH</c> of <paramref name="environment"/> when it holds no slash)
     /// run with <paramref name="arguments"/> and exactly <paramref name="environment"/>. Returns only when it could not be started, as the exit code to fail with.
+    /// <paramref name="notFoundLine"/> replaces the line written when the command is not found.
     /// </summary>
-    internal static int Exec(string command, IReadOnlyList<string> arguments, IReadOnlyDictionary<string, string> environment)
+    internal static int Exec(
+        string command, IReadOnlyList<string> arguments, IReadOnlyDictionary<string, string> environment, string? notFoundLine = null)
     {
         var candidates = command.Contains('/')
             ? [command]
             : SearchPath(command, environment.GetValueOrDefault("PATH"));
         if (candidates.Count == 0)
-            return Fail(NotFound, $"{command}: command not found");
+            return CommandNotFound(command, notFoundLine);
 
         string?[] argv = [command, .. arguments, null];
         string?[] envp = [.. environment.Select(kv => $"{kv.Key}={kv.Value}"), null];
@@ -111,7 +113,7 @@ public static class McpServerLauncher
         }
 
         return errno is ENOENT or ENOTDIR
-            ? Fail(NotFound, $"{command}: command not found")
+            ? CommandNotFound(command, notFoundLine)
             : Fail(CannotRun, $"cannot run {command}: {Marshal.GetPInvokeErrorMessage(errno)}");
     }
 
@@ -164,6 +166,14 @@ public static class McpServerLauncher
             .Select(directory => Path.Combine(directory.Length == 0 ? "." : directory, command))
             .Where(File.Exists)
             .ToList();
+
+    private static int CommandNotFound(string command, string? line)
+    {
+        if (line is null)
+            return Fail(NotFound, $"{command}: command not found");
+        Console.Error.WriteLine(line);
+        return NotFound;
+    }
 
     private static int Fail(int exitCode, string message)
     {
