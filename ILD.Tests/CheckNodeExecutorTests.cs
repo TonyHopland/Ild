@@ -1,4 +1,5 @@
 using System.Text.Json;
+using ILD.Core.Services.Implementations;
 using ILD.Core.Services.Implementations.Checks;
 using ILD.Core.Services.Implementations.Executors;
 using ILD.Core.Services.Interfaces;
@@ -621,5 +622,82 @@ public class CheckNodeExecutorTests
         Assert.Equal(EdgeType.OnFailure, fail.Edge);
         Assert.Equal("The test is wrong; fix the test, not the code.", fail.Output);
         Assert.Empty(fixture.Started);
+    }
+
+    public static TheoryData<string, string> Answers()
+    {
+        var data = new TheoryData<string, string>();
+        foreach (var reason in new[] { HumanFeedbackReasons.ChecksFailingUnchanged, HumanFeedbackReasons.ChecksWithoutResult })
+            foreach (var output in new[] { "OnSuccess", "OnFailure", "Needs Work" })
+                data.Add(reason, output);
+        return data;
+    }
+
+    [Theory]
+    [MemberData(nameof(Answers))]
+    public async Task Answering_a_stopped_check_node_follows_the_chosen_output(string reason, string output)
+    {
+        var fixture = new Fixture("unit").Ended("unit", CheckExecutionState.Failed);
+        // Without a result: the tree moves on every read, so no attempt is ever at the one the worktree holds.
+        if (reason == HumanFeedbackReasons.ChecksWithoutResult)
+        {
+            var reads = 0;
+            fixture.Checks.Setup(c => c.CurrentTreeHashAsync(It.IsAny<Guid>(), "unit", It.IsAny<CancellationToken>()))
+                .ReturnsAsync(() => $"moved-{++reads}");
+        }
+        using var h = new LoopEngineHarness(configure: services => services
+            .AddSingleton(fixture.Checks.Object)
+            .AddSingleton<ILogger<CheckNodeExecutor>>(NullLogger<CheckNodeExecutor>.Instance)
+            .AddSingleton<TimeProvider>(new FakeTimeProvider()));
+        h.AddNode("check", NodeType.Check, "Run checks");
+        h.AddNode("fix", NodeType.AI);
+        h.AddNode("approved", NodeType.Cmd);
+        h.AddNode("rework", NodeType.Cmd);
+        h.AddEdge("check", "approved", EdgeType.OnSuccess);
+        // The first failure goes round through "fix", which changes nothing, so the second stops for a person.
+        h.AddEdge("check", "fix", EdgeType.OnFailure);
+        h.AddEdge("fix", "check", EdgeType.OnSuccess);
+        h.AddEdge("check", "rework", EdgeType.Custom, "Needs Work");
+        NodeOutcome[] fix = [new NodeOutcome.NodeStarting("fix"), new NodeOutcome.Success(EdgeType.OnSuccess, "no change")];
+        h.Registry.Register(new ScriptedExecutor(NodeType.AI, fix).Then(fix));
+        h.Registry.Register(new CheckNodeExecutor());
+        var reached = new BlockingExecutor(NodeType.Cmd);
+        h.Registry.Register(reached);
+        h.SeedRun("check");
+
+        await h.RunAsync();
+
+        var parked = h.ReloadRun();
+        Assert.Equal(LoopRunStatus.WaitingHuman, parked.Status);
+        Assert.Equal(reason, parked.HumanFeedbackReason);
+        var waiting = ParkedNode.WaitingVisitOf(parked, h.ReloadRunNodes());
+        Assert.NotNull(waiting);
+        Assert.Contains("- unit:", waiting.Output);
+        var started = fixture.Started.Count;
+
+        // "OnFailure" of this node leads to "fix", the other two to their own node.
+        var target = output switch { "OnSuccess" => "approved", "OnFailure" => "fix", _ => "rework" };
+        var signal = output switch
+        {
+            "OnSuccess" => NodeSignal.Success("carry on"),
+            "OnFailure" => NodeSignal.Reject(NodeSignal.RejectedByUser, "carry on"),
+            _ => NodeSignal.Custom(output, "carry on"),
+        };
+        await h.Engine.DeliverHumanFeedbackAsync(h.RunId, waiting.Id, signal, "carry on", output == "Needs Work" ? output : null, null);
+        if (output != "OnFailure")
+            await reached.Entered.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+        else
+            await h.WaitUntilIdleAsync();
+
+        var visited = h.ReloadRunNodes();
+        Assert.Contains(visited, n => n.LoopNodeId == h.NodesById[target].Id && n.StartedAt > waiting.StartedAt);
+        var answered = output == "OnFailure" ? LoopRunNodeStatus.Failed : LoopRunNodeStatus.Succeeded;
+        Assert.Equal(answered, visited.Single(n => n.Id == waiting.Id).Status);
+        if (output != "OnFailure")
+        {
+            // The answer routes without the checks running again; stop the node it led to.
+            Assert.Equal(started, fixture.Started.Count);
+            await h.Engine.CancelRunAsync(h.RunId);
+        }
     }
 }

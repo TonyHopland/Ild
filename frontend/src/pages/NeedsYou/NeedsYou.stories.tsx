@@ -46,6 +46,7 @@ function stage({ items, runs = {}, review = reviewNode, prompt, message }: Stage
       ...TEMPLATE,
       status: LoopRunStatus.WaitingHuman,
       currentNodeId: review.id,
+      waitingRunNodeId: "rn-waiting",
       isPaused: false,
       nodeExecutionCount: 3,
       startedAt: AGO(48),
@@ -220,12 +221,14 @@ export const FailedNode: Story = {
         item("95", {
           title: "Wire up the exporter",
           humanFeedbackReason: "Node Failed",
+          humanFeedbackActions: null,
           currentNodeLabel: "Develop",
         }),
       ],
       runs: {
         "95": {
           status: LoopRunStatus.Failed,
+          waitingRunNodeId: null,
           nodes: [
             ...visited("Triage", "Plan"),
             {

@@ -1721,11 +1721,15 @@ describe("which waits take an answer", () => {
     ["Dead End", {}],
     ["Run Crashed", {}],
     ["Run Halted", { isHalted: true }],
+    // The item still lists the answers of the question the run was cancelled at.
+    ["Run Cancelled", { status: LoopRunStatus.Cancelled }],
   ])("a run stopped as %s offers no answers", async (reason, overrides) => {
     stageParkedNode();
     mockServices(makeRun({ waitingRunNodeId: null, ...overrides }));
     const panel = await openActionTab(
-      makeWorkItem({ status: WorkItemStatus.HumanFeedback, humanFeedbackReason: reason }),
+      reason === "Run Cancelled"
+        ? item(reason)
+        : makeWorkItem({ status: WorkItemStatus.HumanFeedback, humanFeedbackReason: reason }),
     );
 
     expect(panel.querySelector(".wiv2-feedback")).not.toBeNull();

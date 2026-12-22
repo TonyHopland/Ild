@@ -2,8 +2,11 @@ namespace ILD.Data.Enums;
 
 /// <summary>
 /// Canonical values written to <c>WorkItem.HumanFeedbackReason</c>. The
-/// frontend keys UI affordances (textarea vs. cleanup buttons, badge colour)
-/// off these exact strings, so the backend MUST emit them verbatim.
+/// frontend keys labels and the failed, dead-end and pull request views off
+/// these exact strings, so the backend MUST emit them verbatim. Whether a wait
+/// takes an answer is not read off the name: a run that waits for one has a
+/// waiting execution (<c>waitingRunNodeId</c> on its detail), which only a
+/// node's <c>WaitingAction</c> leaves.
 /// </summary>
 public static class HumanFeedbackReasons
 {

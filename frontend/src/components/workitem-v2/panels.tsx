@@ -206,7 +206,7 @@ export type Feedback =
  * was given after the run started; which of the two is not known until the
  * run has been read. Otherwise the reason the item's current run gives, if
  * that is the run on screen: with an answer when it waits for one, and nothing
- * when the item still lists answers the run no longer waits for.
+ * once an answer has set it running again.
  */
 export function feedbackFor(
   workItem: WorkItem,
@@ -223,7 +223,10 @@ export function feedbackFor(
   const reason = workItem.humanFeedbackReason;
   if (!runId || !reason || workItem.currentLoopRunId !== runId) return null;
   if (waitsForAnswer(workItem, run)) return { kind: "answer", reason, runId };
-  return run && workItem.humanFeedbackActions ? null : { kind: "reason", reason };
+  // Answered, and the item not read again yet. A run that stopped some other way keeps the
+  // answers of its last question on the item, so the list alone does not make it stale.
+  const answered = run?.status === LoopRunStatus.Running && !!workItem.humanFeedbackActions;
+  return answered ? null : { kind: "reason", reason };
 }
 
 /**
