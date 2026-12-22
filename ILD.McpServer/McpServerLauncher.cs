@@ -181,6 +181,14 @@ public static class McpServerLauncher
         return exitCode;
     }
 
+    /// <summary>Whether what <paramref name="path"/> names is there once its links are followed; <see cref="File.Exists"/> also answers yes for a link to nothing.</summary>
+    internal static bool LeadsSomewhere(string path) => access(path, F_OK) == 0;
+
+    private const int F_OK = 0;
+
+    [DllImport("libc")]
+    private static extern int access(string path, int mode);
+
     [DllImport("libc", SetLastError = true)]
     private static extern int execve(string path, string?[] argv, string?[] envp);
 

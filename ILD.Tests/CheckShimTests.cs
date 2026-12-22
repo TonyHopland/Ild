@@ -26,6 +26,7 @@ public sealed class CheckShimTests : IDisposable
             apiUrl = "http://ild.example:5000",
             apiToken = Token,
             runId = Guid.NewGuid(),
+            worktree = _worktree,
             aliases = new object[]
             {
                 new { check = "backend", cwd = _worktree, argv = new[] { "dotnet", "test" } },
@@ -545,6 +546,205 @@ public sealed class CheckShimTests : IDisposable
         }
     }
 
+    [Theory]
+    [InlineData("frontend")]
+    [InlineData("frontend/src/components")]
+    public async Task The_repositorys_own_copy_is_used_from_its_folder_and_from_below_it(string from)
+    {
+        var copy = WriteCopy(Path.Combine(_worktree, "frontend"), "vp");
+        var directory = Directory.CreateDirectory(Path.Combine(_worktree, from)).FullName;
+        var (shim, _, _) = NewShim(null, directory: directory);
+
+        await RunAsync(shim, "vp", "check", "--fix");
+
+        var call = Assert.Single(_exec.Calls);
+        Assert.Equal(copy, call.Program);
+        Assert.Equal(["check", "--fix"], call.Arguments);
+        Assert.Equal("/usr/bin:/bin", call.Environment["PATH"]);
+        Assert.Equal("off", call.Environment["ILD_CHECK_SHIM"]);
+    }
+
+    [Fact]
+    public async Task The_nearest_copy_wins_and_the_one_at_the_root_of_the_worktree_is_still_found()
+    {
+        var root = WriteCopy(_worktree, "vp");
+        var nearest = WriteCopy(Path.Combine(_worktree, "frontend"), "vp");
+
+        await RunAsync(NewShim(null, directory: Path.Combine(_worktree, "frontend")).Shim, "vp", "build");
+        await RunAsync(NewShim(null, directory: _worktree).Shim, "vp", "build");
+
+        Assert.Equal([nearest, root], _exec.Calls.Select(c => c.Program));
+    }
+
+    [Fact]
+    public async Task A_copy_above_the_worktree_or_outside_it_is_ignored()
+    {
+        var parent = Directory.CreateTempSubdirectory("ild-check-above-").FullName;
+        try
+        {
+            var worktree = Directory.CreateDirectory(Path.Combine(parent, "wt")).FullName;
+            var sibling = Directory.CreateDirectory(Path.Combine(parent, "wt-other")).FullName;
+            WriteCopy(parent, "vp");
+            WriteCopy(sibling, "vp");
+            File.WriteAllText(Path.Combine(_shim, "config.json"), JsonSerializer.Serialize(new
+            {
+                apiUrl = "http://ild.example:5000",
+                apiToken = Token,
+                runId = Guid.NewGuid(),
+                worktree,
+                aliases = Array.Empty<object>(),
+            }));
+
+            await RunAsync(NewShim(null, directory: worktree).Shim, "vp", "build");
+            await RunAsync(NewShim(null, directory: sibling).Shim, "vp", "build");
+
+            Assert.Equal(["vp", "vp"], _exec.Calls.Select(c => c.Program));
+        }
+        finally
+        {
+            Directory.Delete(parent, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task A_program_the_repository_has_no_copy_of_is_looked_for_on_PATH()
+    {
+        WriteCopy(_worktree, "vp");
+        var (shim, _, _) = NewShim(null);
+
+        await RunAsync(shim, "dotnet", "build");
+
+        Assert.Equal("dotnet", Assert.Single(_exec.Calls).Program);
+    }
+
+    [Theory]
+    [InlineData("off")]
+    [InlineData(null)]
+    public async Task The_repositorys_copy_is_used_when_the_shim_is_off_and_when_ILD_cannot_start_the_check(string? off)
+    {
+        var copy = WriteCopy(_worktree, "dotnet");
+        var environment = new Dictionary<string, string> { ["PATH"] = $"{_shim}:/usr/bin" };
+        if (off is not null)
+            environment["ILD_CHECK_SHIM"] = off;
+        var ild = new FakeIld(false, new Step("", "passed", true, 0)) { RunStatus = HttpStatusCode.Unauthorized };
+
+        await RunAsync(NewShim(ild, environment: environment).Shim, "dotnet", "test");
+
+        Assert.Equal(copy, Assert.Single(_exec.Calls).Program);
+    }
+
+    [Fact]
+    public async Task An_alias_is_still_answered_by_the_check_when_the_repository_has_its_own_copy()
+    {
+        WriteViteAliases();
+        WriteCopy(Path.Combine(_worktree, "frontend"), "vp");
+        var (shim, _, _) = NewShim(new FakeIld(true, new Step("", "passed", true, 0)), directory: Path.Combine(_worktree, "frontend"));
+
+        Assert.Equal(0, await RunAsync(shim, "vp", "test"));
+        Assert.Empty(_exec.Calls);
+    }
+
+    [Fact]
+    public async Task The_shim_never_takes_its_own_wrapper_for_the_repositorys_copy()
+    {
+        var wrapper = WriteCopy(_worktree, "vp");
+        var shimDirectory = Path.GetDirectoryName(wrapper)!;
+        File.Copy(Path.Combine(_shim, "config.json"), Path.Combine(shimDirectory, "config.json"));
+        var (shim, _, _) = NewShim(null);
+
+        await shim.RunAsync(["check-shim", shimDirectory, "vp", "build"], Ct);
+
+        Assert.Equal("vp", Assert.Single(_exec.Calls).Program);
+    }
+
+    [Fact]
+    public async Task The_repositorys_copy_runs_in_the_shims_place_with_its_arguments_and_exit_code()
+    {
+        var real = Directory.CreateTempSubdirectory("ild-check-real-").FullName;
+        try
+        {
+            WriteScript(Path.Combine(real, "vp"), "echo from-path\n");
+            var frontend = Path.Combine(_worktree, "frontend");
+            var copy = WriteCopy(frontend, "vp");
+            WriteScript(copy, "echo \"args=$*\"\necho \"off=$ILD_CHECK_SHIM\"\nexit 7\n");
+
+            var (code, stdout, stderr) = await StartShimAsync($"{_shim}:{real}", frontend, "vp", "test", "--run", "a b.test.tsx");
+
+            Assert.Equal(7, code);
+            Assert.Equal("args=test --run a b.test.tsx\noff=off\n", stdout);
+            Assert.Empty(stderr);
+        }
+        finally
+        {
+            Directory.Delete(real, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task A_copy_that_links_to_nothing_is_passed_over_for_the_next_one_and_then_for_PATH()
+    {
+        var frontend = Path.Combine(_worktree, "frontend");
+        var bin = Directory.CreateDirectory(Path.Combine(frontend, "node_modules", ".bin")).FullName;
+        File.CreateSymbolicLink(Path.Combine(bin, "vp"), "../vite-plus/bin/vp");
+
+        await RunAsync(NewShim(null, directory: frontend).Shim, "vp", "install");
+        var root = WriteCopy(_worktree, "vp");
+        await RunAsync(NewShim(null, directory: frontend).Shim, "vp", "install");
+
+        Assert.Equal(["vp", root], _exec.Calls.Select(c => c.Program));
+    }
+
+    [Fact]
+    public async Task A_copy_that_links_to_a_file_is_used()
+    {
+        var bin = Directory.CreateDirectory(Path.Combine(_worktree, "node_modules", ".bin")).FullName;
+        WriteScript(Path.Combine(_worktree, "node_modules", "cli"), "exit 0\n");
+        File.CreateSymbolicLink(Path.Combine(bin, "vp"), "../cli");
+
+        await RunAsync(NewShim(null).Shim, "vp", "build");
+
+        Assert.Equal(Path.Combine(bin, "vp"), Assert.Single(_exec.Calls).Program);
+    }
+
+    [Fact]
+    public async Task A_copy_that_cannot_be_started_says_to_reinstall_the_dependencies()
+    {
+        var copy = WriteCopy(_worktree, "vp");
+        File.WriteAllText(copy, "#!/nonexistent/interpreter\n");
+
+        var (code, stdout, stderr) = await StartShimAsync(_shim, _worktree, "vp", "build");
+
+        Assert.Equal(127, code);
+        Assert.Empty(stdout);
+        Assert.Equal($"[ild-check] {copy} could not be started; reinstall the repository's dependencies\n", stderr);
+    }
+
+    [Fact]
+    public async Task A_config_without_a_worktree_is_read_and_the_program_on_PATH_is_used()
+    {
+        File.WriteAllText(Path.Combine(_shim, "config.json"), JsonSerializer.Serialize(new
+        {
+            apiUrl = "http://ild.example:5000",
+            apiToken = Token,
+            runId = Guid.NewGuid(),
+            aliases = Array.Empty<object>(),
+        }));
+        WriteCopy(_worktree, "vp");
+        var (shim, _, stderr) = NewShim(null);
+
+        await RunAsync(shim, "vp", "build");
+
+        Assert.Equal("vp", Assert.Single(_exec.Calls).Program);
+        Assert.Empty(stderr.ToString());
+    }
+
+    private static string WriteCopy(string folder, string program)
+    {
+        var path = Path.Combine(Directory.CreateDirectory(Path.Combine(folder, "node_modules", ".bin")).FullName, program);
+        WriteScript(path, "exit 0\n");
+        return path;
+    }
+
     private void WriteViteAliases()
     {
         var frontend = Path.Combine(_worktree, "frontend");
@@ -553,6 +753,7 @@ public sealed class CheckShimTests : IDisposable
             apiUrl = "http://ild.example:5000",
             apiToken = Token,
             runId = Guid.NewGuid(),
+            worktree = _worktree,
             aliases = new object[]
             {
                 new { check = "frontend", cwd = frontend, argv = new[] { "vp", "test" } },

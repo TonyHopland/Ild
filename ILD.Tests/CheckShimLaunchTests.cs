@@ -79,6 +79,7 @@ public sealed class CheckShimLaunchTests : IDisposable
         Assert.Equal("launch-token", root.GetProperty("apiToken").GetString());
         Assert.Equal("http://ild.example:5000", root.GetProperty("apiUrl").GetString());
         Assert.Equal(_run, root.GetProperty("runId").GetGuid());
+        Assert.Equal(_worktree, root.GetProperty("worktree").GetString());
         Assert.Equal(
             [
                 ("backend", _worktree, "dotnet test"),
