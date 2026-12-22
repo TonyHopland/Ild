@@ -11,7 +11,7 @@ export interface MovedOnAnswer {
   text: string;
 }
 
-const EMPTY: DraftReply = { input: "", loading: false, error: null };
+export const IDLE_REPLY: DraftReply = { input: "", loading: false, error: null };
 
 /**
  * The replies of a page that shows one run at a time and comes back to it, so that they outlive the view
@@ -47,11 +47,11 @@ export class AnswerDrafts {
   }
 
   read(runId: string): DraftReply {
-    return this.replies.get(this.questionOf(runId)) ?? EMPTY;
+    return this.replies.get(this.questionOf(runId)) ?? IDLE_REPLY;
   }
 
   update(question: string, change: Partial<DraftReply>): void {
-    this.replies.set(question, { ...(this.replies.get(question) ?? EMPTY), ...change });
+    this.replies.set(question, { ...(this.replies.get(question) ?? IDLE_REPLY), ...change });
     this.changed();
   }
 

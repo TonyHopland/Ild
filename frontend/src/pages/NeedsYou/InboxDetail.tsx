@@ -56,10 +56,12 @@ function ParkedDetail({
   item,
   repository,
   drafts,
+  onRetry,
 }: {
   item: WorkItem;
   repository: string | null;
   drafts: AnswerDrafts;
+  onRetry: () => void;
 }) {
   const detail = useWorkItemDetail(item, noop, drafts);
   const runId = item.currentLoopRunId ?? null;
@@ -70,6 +72,13 @@ function ParkedDetail({
   const prompt = useFeedbackPrompt(item);
   const { run } = view;
   if (run?.waitingRunNodeId) drafts.waitsAt(run.id, run.waitingRunNodeId);
+  // The run on screen may be older than the item: the answers are held until it is read again, or
+  // text typed would go to the question before. A refresh that leaves the run where it was holds nothing.
+  const asOf = JSON.stringify([item.currentLoopRunId, item.updatedAt, item.statusReasonAt]);
+  const [readAsOf, setReadAsOf] = useState<string | null>(null);
+  const justRead = detail.feedbackOutputs?.status !== "loading";
+  if (justRead && readAsOf !== asOf) setReadAsOf(asOf);
+  const runIsCurrent = justRead || readAsOf === asOf;
   const latest = [...view.messages].reverse().find((message) => message.role === "ai");
   const loop = detail.templates.find((template) => template.id === run?.loopTemplateId);
   const branch = item.branchName ?? run?.branchName;
@@ -137,8 +146,7 @@ function ParkedDetail({
         </div>
       )}
       <div className="needs-you-answer">
-        {/* Not before the run is read: until then it is not known which question is being answered. */}
-        {run || !runId ? (
+        {!runId || (run && runIsCurrent) ? (
           <FeedbackBanner
             workItem={item}
             runId={runId}
@@ -147,10 +155,13 @@ function ParkedDetail({
             prompt={prompt}
             shortcuts
           />
-        ) : detail.feedbackOutputs.status === "error" ? (
-          <p className="needs-you-error" role="alert">
-            The run could not be read, so it cannot be answered here. Reload the page to try again.
-          </p>
+        ) : !run && detail.feedbackOutputs.status === "error" ? (
+          <div className="needs-you-error" role="alert">
+            <p>The run could not be read, so it cannot be answered here.</p>
+            <button type="button" className="btn btn-sm btn-secondary" onClick={onRetry}>
+              Try again
+            </button>
+          </div>
         ) : (
           <p className="needs-you-empty">Loading...</p>
         )}
@@ -247,6 +258,8 @@ export default function InboxDetail({
   onRequestSettled: RequestSettled;
   onBack: () => void;
 }) {
+  // A new view reads the run again; the drafts are the page's and stay.
+  const [attempt, setAttempt] = useState(0);
   return (
     <section
       className="needs-you-detail"
@@ -261,7 +274,13 @@ export default function InboxDetail({
         ) : !entry ? (
           unselectedNote && <p className="needs-you-empty">{unselectedNote}</p>
         ) : entry.type === "parked" ? (
-          <ParkedDetail key={entry.id} item={entry.item} repository={repository} drafts={drafts} />
+          <ParkedDetail
+            key={`${entry.id}:${attempt}`}
+            item={entry.item}
+            repository={repository}
+            drafts={drafts}
+            onRetry={() => setAttempt((n) => n + 1)}
+          />
         ) : (
           <RequestDetail
             key={entry.id}

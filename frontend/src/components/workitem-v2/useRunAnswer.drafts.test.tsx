@@ -12,15 +12,8 @@ afterEach(() => {
 
 const item = { id: "1", latestLoopRunId: "run" } as WorkItem;
 
-function view(drafts: AnswerDrafts) {
-  return renderHook(() =>
-    useRunAnswer(
-      item,
-      (act) => act(),
-      async () => true,
-      drafts,
-    ),
-  );
+function view(drafts: AnswerDrafts, refetch = async () => true) {
+  return renderHook(() => useRunAnswer(item, (act) => act(), refetch, drafts));
 }
 
 /** Types an answer in one view, sends it, and leaves while it is on its way. */
@@ -75,6 +68,20 @@ describe("a kept reply", () => {
     await refuse({ message: "down" });
 
     expect(back.result.current.replyFor("run")).toMatchObject({ input: "text", error: "down" });
+  });
+
+  test("leaves the next question answerable after one whose item could not be read back", async () => {
+    const send = vi.spyOn(workItemService, "humanFeedbackInput").mockResolvedValue();
+    const drafts = new AnswerDrafts();
+    drafts.waitsAt("run", "first");
+    const open = view(drafts, async () => false);
+    await act(() => open.result.current.handleApprove("run"));
+    expect(open.result.current.replyFor("run").loading).toBe(true);
+
+    drafts.waitsAt("run", "second");
+    await act(() => open.result.current.handleApprove("run"));
+
+    expect(send).toHaveBeenCalledTimes(2);
   });
 
   test("is handed to the page when the run has moved on", async () => {

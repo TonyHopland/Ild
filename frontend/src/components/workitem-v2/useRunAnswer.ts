@@ -1,22 +1,14 @@
 import { useState, useEffect, useRef, useSyncExternalStore } from "react";
 import type { WorkItem } from "../../types";
 import { workItemService } from "../../services/auth";
-import type { AnswerDrafts } from "./answerDrafts";
+import { IDLE_REPLY, type AnswerDrafts, type DraftReply } from "./answerDrafts";
 
 /** A person's answer to one run: what they typed, whether it is on its way, and why it was refused. */
-export interface Reply {
+export interface Reply extends DraftReply {
   forRun: string | null;
-  input: string;
-  loading: boolean;
-  error: string | null;
 }
 
-const idleReply = (forRun: string | null): Reply => ({
-  forRun,
-  input: "",
-  loading: false,
-  error: null,
-});
+const idleReply = (forRun: string | null): Reply => ({ forRun, ...IDLE_REPLY });
 
 const unchanging = () => () => {};
 const noVersion = () => 0;
@@ -73,9 +65,11 @@ export function useRunAnswer(
     submit: (id: string, runId: string, input: string) => Promise<unknown>,
   ) => {
     const { input, loading } = replyFor(runId);
-    if (!workItem || loading || responding.current.has(runId)) return;
+    // What one press holds: the run, or with `drafts` the question, which a run can follow with another.
+    const held = drafts?.questionOf(runId) ?? runId;
+    if (!workItem || loading || responding.current.has(held)) return;
     const update = updaterOf(runId);
-    responding.current.add(runId);
+    responding.current.add(held);
     update({ loading: true, error: null });
     // Set when the server has settled the answer (taken or refused) but the
     // dialog could not be brought up to date: the controls stay held rather than
@@ -124,7 +118,7 @@ export function useRunAnswer(
       });
     } finally {
       if (!heldUntilReload) {
-        responding.current.delete(runId);
+        responding.current.delete(held);
         update({ loading: false });
       }
     }
