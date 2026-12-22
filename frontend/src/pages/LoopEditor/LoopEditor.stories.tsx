@@ -194,13 +194,12 @@ export const SectionsExpanded: Story = {
   },
 };
 
-/** Ctrl+F on the canvas opens the find box; a prompt text finds a node and opens the section it is in. */
+/** Ctrl+F opens the find box; a prompt text finds a node and opens the section it is in. */
 export const FindingANode: Story = {
   beforeEach: withLoop(true),
   play: async ({ canvasElement }) => {
     const page = within(canvasElement);
     await page.findByTestId("loop-group-develop", {}, { timeout: 10000 });
-    canvasOf(canvasElement).focus();
     await userEvent.keyboard("{Control>}f{/Control}");
 
     const box = await page.findByRole("searchbox", { name: "Find a node" });
@@ -224,8 +223,8 @@ export const GroupingTheSelection: Story = {
   play: async ({ canvasElement }) => {
     const page = within(canvasElement);
     await page.findByTestId("loop-group-develop", {}, { timeout: 10000 });
-    const group = page.getByRole("button", { name: "Group" });
-    await expect(group).toBeDisabled();
+    await expect(page.queryByRole("button", { name: /^Group/ })).toBeNull();
+    await expect(page.getByText("Select nodes (Shift+drag) to group them")).toBeVisible();
 
     // Start and Done belong to no group.
     await userEvent.keyboard("{Control>}");
@@ -233,9 +232,7 @@ export const GroupingTheSelection: Story = {
       await userEvent.click(canvasElement.querySelector(`.react-flow__node[data-id="${id}"]`)!);
     }
     await userEvent.keyboard("{/Control}");
-    await waitFor(() => expect(group).toBeEnabled());
-
-    await userEvent.click(group);
+    await userEvent.click(await page.findByRole("button", { name: "Group 2 nodes" }));
     await userEvent.type(page.getByRole("textbox", { name: "Group name" }), "Ends");
     await userEvent.click(page.getByRole("button", { name: "Create group" }));
     await expect(await page.findByText("Ends")).toBeVisible();
@@ -251,6 +248,13 @@ export const TidyUpAndUndo: Story = {
     const at = () =>
       canvasElement.querySelector<HTMLElement>('.react-flow__node[data-id="done"]')!.style
         .transform;
+    // React Flow hides a node until it has measured it. Before that, Tidy up would
+    // lay out by the same default sizes as the fixture, and move nothing.
+    await waitFor(() => {
+      for (const node of canvasElement.querySelectorAll<HTMLElement>(".react-flow__node")) {
+        if (node.style.visibility === "hidden") throw new Error("a node is not measured yet");
+      }
+    });
     const before = at();
     await userEvent.click(page.getByRole("button", { name: "Tidy up" }));
     await waitFor(() => expect(at()).not.toBe(before));

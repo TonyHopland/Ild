@@ -5,9 +5,11 @@ import {
   makeRoom,
   makeRoomForOpenGroups,
   moveBack,
+  restoreLayout,
   updateGroup,
   type RoomPushes,
 } from "../loopGroups";
+import { snapshotPositions } from "../autoLayout";
 import { NodeType } from "../../types";
 
 const g = { id: "g1", name: "G", collapsed: true };
@@ -160,5 +162,47 @@ describe("two open groups", () => {
       pushes.get("g2") ?? {},
     );
     expect(positions(closed)).toEqual(positions(before));
+  });
+});
+
+describe("Undo layout after closing a group", () => {
+  test("a node going back to where an open group now lies is moved clear of it", () => {
+    const member = (id: string, x: number, y: number, group: string) => ({
+      ...loopNode(id, x, y),
+      config: { __pos: { x, y }, __group: { id: group, name: group, collapsed: true } },
+    });
+    const pushes = new Map<string, RoomPushes>();
+    const open = (nodes: Node[], groupId: string) => {
+      const room = makeRoom(updateGroup(nodes, groupId, { collapsed: false }), groupId);
+      pushes.set(groupId, room.pushes);
+      return room.nodes;
+    };
+    const loaded = templateToNodes({
+      nodes: [
+        member("g1", 0, 0, "g"),
+        member("g2", 0, 300, "g"),
+        member("k1", -200, -340, "k"),
+        member("k2", 8, 0, "k"),
+        loopNode("x", 195, 0),
+      ],
+    });
+    // G pushes X aside; K then moves G down, and lies over where X was.
+    const both = open(open(loaded, "g"), "k");
+    expect(Object.keys(pushes.get("g")!)).toEqual(["x"]);
+    const undo = {
+      positions: snapshotPositions(both),
+      pushes: new Map(pushes),
+      closed: new Set<string>(),
+    };
+    pushes.clear();
+
+    const after = restoreLayout(updateGroup(both, "g", { collapsed: true }), undo, pushes);
+
+    const x = rectOf(after.find((node) => node.id === "x")!);
+    const k = rectOf(after.find((node) => node.id === groupNodeId("k"))!);
+    expect(x.left < k.right && x.right > k.left && x.top < k.bottom && x.bottom > k.top).toBe(
+      false,
+    );
+    expect(pushes.get("k")).toHaveProperty("x");
   });
 });

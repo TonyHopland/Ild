@@ -1,5 +1,5 @@
 import "./LoopEditor.css";
-import { useState, useEffect, useCallback, useMemo, useRef } from "react";
+import { useState, useEffect, useLayoutEffect, useCallback, useMemo, useRef } from "react";
 import { useNavigate, useParams } from "react-router";
 import {
   ReactFlow,
@@ -43,6 +43,7 @@ import {
   layoutGroups,
   LOOP_GROUP_NODE_TYPE,
   sizeOf,
+  DEFAULT_NODE_SIZE,
   type LoopGroupData,
 } from "../../utils/loopGraphConverter";
 import {
@@ -53,16 +54,13 @@ import {
   makeRoomForOpenGroups,
   moveBack,
   type RoomPushes,
+  restoreLayout,
+  type LayoutUndo,
   groupNodes,
   ungroup,
   updateGroup,
 } from "../../utils/loopGroups";
-import {
-  restorePositions,
-  snapshotPositions,
-  tidyUp,
-  type NodePositions,
-} from "../../utils/autoLayout";
+import { snapshotPositions, tidyUp } from "../../utils/autoLayout";
 import { nodeStyleOf } from "../../utils/nodeStyles";
 import {
   serializeForExport,
@@ -127,20 +125,19 @@ import type { LoopTemplateVersion, SessionPlaceholderUsage } from "./types";
 import { loadErrorMessage } from "./utils/loadErrorMessage";
 import { validateLoopGraphLocally } from "./utils/loopGraphValidation";
 import { isTemplatedSessionName } from "./utils/sessionPlaceholder";
+import { unsavedFingerprint } from "./utils/unsavedFingerprint";
 
 /**
- * The export of `template` as the canvas holds it right after opening it, so it
- * can be told apart from a canvas that has been edited since.
+ * The fingerprint of `template` as the canvas holds it right after opening it,
+ * so it can be told apart from a canvas that has been edited since.
  */
-function canvasExportOf(template: LoopTemplate): string {
-  return JSON.stringify(
+function canvasFingerprintOf(template: LoopTemplate): string {
+  return unsavedFingerprint(
     serializeForExport({
       ...template,
       nodes: nodesToLoopNodes(templateToNodes(template)),
       edges: edgesToLoopNodeEdges(templateToEdges(template)),
     }),
-    null,
-    2,
   );
 }
 
@@ -227,18 +224,20 @@ export default function LoopEditor() {
   // successful save; deliberately NOT updated by applyLoopDocument, so AI edits
   // (which overwrite selectedTemplate) still show up as a pending delta at Save.
   const lastSavedExportRef = useRef<string>("");
-  // The canvas export as last loaded (a template, a version, a reviewed proposal)
-  // or saved; a canvas that no longer matches it holds unsaved changes. Kept apart
-  // from lastSavedExportRef, the save diff's baseline, because a reviewed
-  // proposal is loaded but not saved: it is clean here and still a change there.
-  const cleanExportRef = useRef<string>("");
-  // Bumped when the clean export moves, so the "Unsaved changes" state follows a save.
+  // The canvas fingerprint as last loaded (a template, a version, a reviewed
+  // proposal) or saved; a canvas that no longer matches it holds unsaved changes.
+  // Kept apart from lastSavedExportRef, the save diff's baseline, because a
+  // reviewed proposal is loaded but not saved: it is clean here and still a change
+  // there.
+  const cleanFingerprintRef = useRef<string>("");
+  // Bumped when the clean fingerprint moves, so the "Unsaved changes" state follows a save.
   const [cleanVersion, setCleanVersion] = useState(0);
   // How far opening each group pushed other nodes aside, to put them back on closing.
   const roomPushes = useRef(new Map<string, RoomPushes>());
-  // Where the nodes were before the last Tidy up; Undo layout puts them back.
-  const [layoutUndo, setLayoutUndo] = useState<NodePositions | null>(null);
+  // The canvas before the last Tidy up, while Undo layout can put it back.
+  const [layoutUndo, setLayoutUndo] = useState<LayoutUndo | null>(null);
   const [searchOpen, setSearchOpen] = useState(false);
+  const searchInputRef = useRef<HTMLInputElement>(null);
   const [namingGroup, setNamingGroup] = useState<string | null>(null);
   const [selectedNode, setSelectedNode] = useState<Node | null>(null);
   const [selectedEdge, setSelectedEdge] = useState<Edge | null>(null);
@@ -321,6 +320,8 @@ export default function LoopEditor() {
     before: string;
     after: string;
     snapshot: LoopTemplateExport;
+    /** The canvas fingerprint the save leaves clean. */
+    clean: string;
     nodes: LoopNode[];
     edges: LoopNodeEdge[];
     /** The proposal under review when Save was clicked; the server decides whether it applies. */
@@ -333,7 +334,6 @@ export default function LoopEditor() {
 
   const templatesRef = useRef<LoopTemplate[]>([]);
 
-  const reactFlowWrapper = useRef<HTMLDivElement>(null);
   const reactFlowInstance = useRef<any>(null);
   const saveTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const isNarrow = useMediaQuery("(max-width: 900px)");
@@ -515,7 +515,7 @@ export default function LoopEditor() {
   const replaceCanvas = useCallback(
     (saved: string, clean: string, savedFrom?: SavedFrom) => {
       lastSavedExportRef.current = saved;
-      cleanExportRef.current = clean;
+      cleanFingerprintRef.current = clean;
       setCleanVersion((version) => version + 1);
       setLayoutUndo(null);
       // A save keeps the canvas as it is, so what an open group pushed aside is still to be put back.
@@ -532,7 +532,7 @@ export default function LoopEditor() {
     (template: LoopTemplate) => {
       replaceCanvas(
         JSON.stringify(serializeForExport(template), null, 2),
-        canvasExportOf(template),
+        canvasFingerprintOf(template),
       );
       setSelectedTemplate(template);
       setNodes(templateToNodes(template));
@@ -622,6 +622,7 @@ export default function LoopEditor() {
       before,
       after,
       snapshot,
+      clean: unsavedFingerprint(snapshot, roomPushes.current),
       nodes: frozenNodes,
       edges: frozenEdges,
       fromProposalId: saveFromProposalId,
@@ -702,7 +703,7 @@ export default function LoopEditor() {
       // re-save diffs against what is now in the DB. Saved from review: the
       // proposal is Applied, or the save was an ordinary one if it had gone
       // stale. Either way that review is over.
-      replaceCanvas(pending.after, pending.after, { proposalId: pending.fromProposalId });
+      replaceCanvas(pending.after, pending.clean, { proposalId: pending.fromProposalId });
 
       setSaveSuccess(true);
       if (saveTimeoutRef.current) clearTimeout(saveTimeoutRef.current);
@@ -783,12 +784,25 @@ export default function LoopEditor() {
   const handleSelectVersion = useCallback(
     async (loopTemplateId: string, versionNumber: number) => {
       try {
-        const version = await loopTemplateService.getById(
-          `${loopTemplateId}/versions/${versionNumber}`,
-        );
+        const graph = await loopTemplateService.getVersionGraph(loopTemplateId, versionNumber);
+        // A version is only its graph; the rest is the loop's. The open loop can
+        // be missing from the list: saved while the list could not be reloaded.
+        const open = selectedTemplateRef.current;
+        const loop =
+          templatesRef.current.find((template) => template.id === loopTemplateId) ??
+          (open?.id === loopTemplateId ? open : undefined);
+        if (!loop) {
+          setErrorText("Failed to load version: its loop is not in the list.");
+          return;
+        }
+        const version: LoopTemplate = {
+          ...loop,
+          nodes: graph.nodes,
+          edges: graph.edges,
+        };
         replaceCanvas(
           JSON.stringify(serializeForExport(version), null, 2),
-          canvasExportOf(version),
+          canvasFingerprintOf(version),
         );
         setSelectedTemplate(version);
         setNodes(templateToNodes(version));
@@ -880,6 +894,11 @@ export default function LoopEditor() {
     return () => setOpenLoopProvider(null);
   }, [buildExportData]);
 
+  const fitCanvas = useCallback(() => {
+    // After the new positions have been drawn.
+    requestAnimationFrame(() => void reactFlowInstance.current?.fitView?.({ duration: 300 }));
+  }, []);
+
   // Replaces the open loop with `rawDocument` as transient unsaved state, and
   // returns what it now holds; null, leaving it untouched, when nothing is open
   // or the document is malformed (reported under `rejectedAs`).
@@ -936,6 +955,8 @@ export default function LoopEditor() {
             isArchived: false,
           };
 
+      // An empty canvas was never fitted: there was nothing to fit.
+      if (nodesRef.current.length === 0) fitCanvas();
       setNodes(templateToNodes(applied));
       setLayoutUndo(null);
       roomPushes.current.clear();
@@ -946,7 +967,7 @@ export default function LoopEditor() {
       else setNewTemplateName(parsed.name);
       return applied;
     },
-    [setNodes, setEdges, setSelectedTemplate, setNewTemplateName, setErrorText],
+    [setNodes, setEdges, setSelectedTemplate, setNewTemplateName, setErrorText, fitCanvas],
   );
 
   const applyLoopDocument = useCallback(
@@ -955,12 +976,12 @@ export default function LoopEditor() {
   );
 
   const isCanvasDirty = useCallback(
-    () => JSON.stringify(buildExportData(), null, 2) !== cleanExportRef.current,
+    () => unsavedFingerprint(buildExportData(), roomPushes.current) !== cleanFingerprintRef.current,
     [buildExportData],
   );
 
   const markClean = useCallback((loaded: LoopTemplate) => {
-    cleanExportRef.current = canvasExportOf(loaded);
+    cleanFingerprintRef.current = canvasFingerprintOf(loaded);
     setCleanVersion((version) => version + 1);
   }, []);
 
@@ -1018,13 +1039,16 @@ export default function LoopEditor() {
 
       // Fall back to node palette drop
       const nodeType = event.dataTransfer.getData("application/loop-node-type");
-      if (!nodeType || !reactFlowWrapper.current || !reactFlowInstance.current) return;
+      if (!nodeType || !reactFlowInstance.current) return;
 
-      const bounds = reactFlowWrapper.current.getBoundingClientRect();
-      const position = reactFlowInstance.current.screenToFlowPosition({
-        x: event.clientX - bounds.left,
-        y: event.clientY - bounds.top,
+      const pointer = reactFlowInstance.current.screenToFlowPosition({
+        x: event.clientX,
+        y: event.clientY,
       });
+      const position = {
+        x: pointer.x - DEFAULT_NODE_SIZE.width / 2,
+        y: pointer.y - DEFAULT_NODE_SIZE.height / 2,
+      };
 
       // Every node starts with the fixed outputs of its type. A Condition node
       // ships with a usable default switch: one TextMatches case routing to a
@@ -1301,16 +1325,6 @@ export default function LoopEditor() {
 
   const shownEdges = useMemo(() => displayEdges(nodes, edges), [nodes, edges]);
 
-  const fitCanvas = useCallback(() => {
-    // After the new positions have been drawn.
-    requestAnimationFrame(() => void reactFlowInstance.current?.fitView?.({ duration: 300 }));
-  }, []);
-
-  const roomForOpenGroups = useCallback(
-    (nodes: Node[]): Node[] => makeRoomForOpenGroups(nodes, roomPushes.current),
-    [],
-  );
-
   // The nodes with the group opened. Its frame is larger than its box, so what
   // it would cover is pushed aside, just far enough, and put back on closing.
   // Nothing else moves; Tidy up is its own button.
@@ -1323,17 +1337,16 @@ export default function LoopEditor() {
     return room.nodes;
   }, []);
 
-  const closeGroup = useCallback(
-    (groupId: string): Node[] => {
-      const closed = updateGroup(nodesRef.current, groupId, { collapsed: true });
-      const pushes = roomPushes.current.get(groupId);
-      roomPushes.current.delete(groupId);
-      // Putting things back can leave one under a group that is still open.
-      return roomForOpenGroups(pushes ? moveBack(closed, pushes) : closed);
-    },
-    [roomForOpenGroups],
-  );
+  const closeGroup = useCallback((groupId: string): Node[] => {
+    const closed = updateGroup(nodesRef.current, groupId, { collapsed: true });
+    const pushes = roomPushes.current.get(groupId);
+    roomPushes.current.delete(groupId);
+    // Putting things back can leave one under a group that is still open.
+    return makeRoomForOpenGroups(pushes ? moveBack(closed, pushes) : closed, roomPushes.current);
+  }, []);
 
+  const canEdit = readOnlyVersion === null;
+  const canEditGroups = canEdit && !isPhone;
   const groupActions = useMemo<LoopGroupActions>(
     () => ({
       toggle: (groupId) => {
@@ -1343,19 +1356,22 @@ export default function LoopEditor() {
           (frame.data as LoopGroupData).collapsed ? openGroup(groupId) : closeGroup(groupId),
         );
       },
-      rename: (groupId, name) => setNodes((current) => updateGroup(current, groupId, { name })),
-      ungroup: (groupId) => {
-        roomPushes.current.delete(groupId);
-        setNodes((current) => ungroup(current, groupId));
-      },
+      edit: canEditGroups
+        ? {
+            rename: (groupId, name) =>
+              setNodes((current) => updateGroup(current, groupId, { name })),
+            ungroup: (groupId) => {
+              roomPushes.current.delete(groupId);
+              setNodes((current) => ungroup(current, groupId));
+            },
+          }
+        : undefined,
     }),
-    [setNodes, openGroup, closeGroup],
+    [setNodes, openGroup, closeGroup, canEditGroups],
   );
 
-  const selectedGroupable = groupableIds(
-    nodes,
-    nodes.filter((node) => node.selected).map((node) => node.id),
-  );
+  const selectedIds = nodes.filter((node) => node.selected).map((node) => node.id);
+  const selectedGroupable = groupableIds(nodes, selectedIds);
 
   const confirmGroup = () => {
     const name = (namingGroup ?? "").trim();
@@ -1374,7 +1390,15 @@ export default function LoopEditor() {
   };
 
   const handleTidyUp = () => {
-    setLayoutUndo(snapshotPositions(nodesRef.current));
+    setLayoutUndo({
+      positions: snapshotPositions(nodesRef.current),
+      pushes: new Map(roomPushes.current),
+      closed: new Set(
+        [...groupNodesById(nodesRef.current)]
+          .filter(([, frame]) => (frame.data as LoopGroupData).collapsed)
+          .map(([groupId]) => groupId),
+      ),
+    });
     roomPushes.current.clear();
     setNodes((current) => tidyUp(current, edgesRef.current));
     fitCanvas();
@@ -1382,16 +1406,13 @@ export default function LoopEditor() {
 
   const handleUndoLayout = () => {
     if (!layoutUndo) return;
-    // The old positions know nothing of groups opened since: make room for them anew.
-    roomPushes.current.clear();
-    setNodes(roomForOpenGroups(restorePositions(nodesRef.current, layoutUndo)));
+    setNodes(restoreLayout(nodesRef.current, layoutUndo, roomPushes.current));
     setLayoutUndo(null);
     fitCanvas();
   };
 
   // Pans to a search hit. A hit inside a collapsed group is shown by panning to
-  // the group's box; only when asked to `reveal` it is the group opened, which
-  // changes the loop, so never in a version that is only viewed.
+  // the group's box; only when asked to `reveal` it is the group opened.
   const showNode = useCallback(
     (nodeId: string, reveal: boolean) => {
       const node = nodesRef.current.find((candidate) => candidate.id === nodeId);
@@ -1407,7 +1428,7 @@ export default function LoopEditor() {
           duration: 250,
         });
 
-      if (inClosedGroup && !(reveal && readOnlyVersion === null)) {
+      if (inClosedGroup && !reveal) {
         panTo(frame!, frame!.width ?? 0, frame!.height ?? 0);
         return;
       }
@@ -1423,7 +1444,7 @@ export default function LoopEditor() {
       const size = sizeOf(placed);
       panTo(placed, size.width, size.height);
     },
-    [setNodes, openGroup, readOnlyVersion],
+    [setNodes, openGroup],
   );
 
   const onCanvasKeyDown = (event: React.KeyboardEvent) => {
@@ -1433,17 +1454,32 @@ export default function LoopEditor() {
     );
     if (typing) return;
     const modifier = event.ctrlKey || event.metaKey;
-    const key = event.key.toLowerCase();
-    if (modifier && key === "f") {
-      event.preventDefault();
-      setSearchOpen(true);
-    } else if (modifier && key === "z" && !event.shiftKey && layoutUndo) {
+    if (modifier && event.key.toLowerCase() === "z" && !event.shiftKey && layoutUndo) {
       event.preventDefault();
       handleUndoLayout();
     }
   };
 
-  // Dirty is read off the live canvas against the last clean export; the
+  const hasLoop = Boolean(selectedTemplate || isNewTemplate || createdFromNewCanvas);
+
+  // On the window, so node search takes the browser's place before the canvas has
+  // been touched. A layout effect: listening as soon as the loop is on screen.
+  useLayoutEffect(() => {
+    if (!hasLoop) return;
+    const openSearch = (event: KeyboardEvent) => {
+      if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== "f") return;
+      const inDialog = (event.target as Partial<Element>).closest?.('[role="dialog"]');
+      if (inDialog || document.querySelector('[aria-modal="true"]')) return;
+      event.preventDefault();
+      setSearchOpen(true);
+      searchInputRef.current?.select();
+      searchInputRef.current?.focus();
+    };
+    window.addEventListener("keydown", openSearch);
+    return () => window.removeEventListener("keydown", openSearch);
+  }, [hasLoop]);
+
+  // Dirty is read off the live canvas against the last clean fingerprint; the
   // version ticks when a save or a load moves that baseline.
   const unsaved = useMemo(
     () => isCanvasDirty(),
@@ -1452,8 +1488,6 @@ export default function LoopEditor() {
   );
 
   const selectedTemplateName = selectedTemplate?.name || newTemplateName || "Untitled";
-  const hasLoop = Boolean(selectedTemplate || isNewTemplate || createdFromNewCanvas);
-  const canEdit = readOnlyVersion === null;
   const showSidebar = sidebarVisible || isNarrow;
 
   return (
@@ -1582,10 +1616,12 @@ export default function LoopEditor() {
             name={selectedTemplateName}
             isNewTemplate={isNewTemplate}
             version={
+              readOnlyVersion ??
               (
                 templates.find((candidate) => candidate.id === selectedTemplate?.id) ??
                 selectedTemplate
-              )?.version ?? null
+              )?.version ??
+              null
             }
             unsaved={unsaved}
             saveSuccess={saveSuccess}
@@ -1622,15 +1658,14 @@ export default function LoopEditor() {
 
           <div
             className="loop-canvas-container"
-            ref={reactFlowWrapper}
             tabIndex={-1}
             onDrop={onDrop}
             onDragOver={onDragOver}
             onKeyDown={onCanvasKeyDown}
           >
-            {selectedTemplate || isNewTemplate || createdFromNewCanvas ? (
+            {hasLoop ? (
               <LoopEdgeInteractionContext.Provider value={selectEdge}>
-                <LoopGroupActionsContext.Provider value={canEdit && !isPhone ? groupActions : null}>
+                <LoopGroupActionsContext.Provider value={groupActions}>
                   <LoopHighlightProvider>
                     <ReactFlow
                       key={canvasKey}
@@ -1644,7 +1679,8 @@ export default function LoopEditor() {
                       onNodeClick={onNodeClick}
                       onConnect={onConnect}
                       onEdgeClick={onEdgeClick}
-                      fitView
+                      // Not on a new loop: it would move the first node dropped away from the pointer.
+                      fitView={canvasKey !== "new"}
                       minZoom={0.1}
                       nodesDraggable={!isPhone}
                       nodesConnectable={!isPhone}
@@ -1666,11 +1702,11 @@ export default function LoopEditor() {
 
                       {!isPhone && (
                         <Panel position="top-left" className="node-palette-panel">
-                          <div className={`node-palette ${canEdit ? "" : "palette-disabled"}`}>
+                          <div className="node-palette">
                             {paletteItems.map((item) => (
                               <div
                                 key={item.type}
-                                className="palette-item"
+                                className={`palette-item ${canEdit ? "" : "palette-disabled"}`}
                                 draggable={canEdit}
                                 title={`Drag onto the canvas to add a ${item.label} node`}
                                 onDragStart={(event) => onPaletteDragStart(item.type, event)}
@@ -1688,24 +1724,31 @@ export default function LoopEditor() {
                             >
                               Tidy up
                             </button>
-                            <button
-                              type="button"
-                              className="palette-action"
-                              onClick={handleUndoLayout}
-                              disabled={!layoutUndo}
-                              title="Put the nodes back where they were before the last Tidy up (Ctrl+Z). Other edits are not undone."
-                            >
-                              Undo layout
-                            </button>
-                            <button
-                              type="button"
-                              className="palette-action"
-                              onClick={() => setNamingGroup("")}
-                              disabled={!canEdit || selectedGroupable.length < 2}
-                              title="Frame the selected nodes in a group (select several with Ctrl+click or Shift+drag)"
-                            >
-                              Group
-                            </button>
+                            {layoutUndo && (
+                              <button
+                                type="button"
+                                className="palette-action"
+                                onClick={handleUndoLayout}
+                                title="Put the nodes back where they were before the last Tidy up (Ctrl+Z). Other edits are not undone."
+                              >
+                                Undo layout
+                              </button>
+                            )}
+                            {canEdit && selectedGroupable.length >= 2 && (
+                              <button
+                                type="button"
+                                className="palette-action"
+                                onClick={() => setNamingGroup("")}
+                                title="Frame the selected nodes in a group"
+                              >
+                                Group {selectedGroupable.length} nodes
+                              </button>
+                            )}
+                            {canEdit && selectedIds.length === 0 && (
+                              <span className="palette-hint">
+                                Select nodes (Shift+drag) to group them
+                              </span>
+                            )}
                             <button
                               type="button"
                               className="palette-action"
@@ -1744,10 +1787,10 @@ export default function LoopEditor() {
                       {searchOpen && (
                         <Panel position="top-right" className="loop-search-panel">
                           <NodeSearch
+                            inputRef={searchInputRef}
                             nodes={nodes}
                             onClose={() => setSearchOpen(false)}
                             onShowNode={showNode}
-                            canReveal={canEdit}
                             isHidden={(nodeId) =>
                               nodes.find((node) => node.id === nodeId)?.hidden === true
                             }

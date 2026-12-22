@@ -74,6 +74,7 @@ export function useRequestReview({
   const [review, setReview] = useState<ProposalReview | null>(null);
   const [replaceConfirm, setReplaceConfirm] = useState<ProposalReview | null>(null);
   const reviewRef = useLatest(review);
+  const readOnlyVersionRef = useLatest(readOnlyVersion);
   const selectedTemplateRef = useLatest(selectedTemplate);
   const editorRef = useLatest(editor);
   // Bumped per `?request=` request and whenever the review is closed, so only
@@ -152,6 +153,8 @@ export function useRequestReview({
       const open = selectedTemplateRef.current;
       const latest = loaded.find((template) => template.id === templateId);
       if (!open || open.id !== templateId || !latest || latest.version === known) return;
+      // An old version being viewed stays.
+      if (readOnlyVersionRef.current !== null) return;
       if (!reviewRef.current && !editorRef.current.isCanvasDirty())
         editorRef.current.showTemplate(latest);
       else
@@ -159,7 +162,7 @@ export function useRequestReview({
           `Version ${latest.version} of this template was just saved from a proposal. The loop open here does not include it, and saving it replaces version ${latest.version}.`,
         );
     },
-    [editorRef, selectedTemplateRef, reviewRef],
+    [editorRef, selectedTemplateRef, reviewRef, readOnlyVersionRef],
   );
 
   // The request in the URL is taken once the route's template is open, and then

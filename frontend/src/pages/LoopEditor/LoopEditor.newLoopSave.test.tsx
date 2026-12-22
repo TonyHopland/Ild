@@ -134,6 +134,19 @@ function setup(
         return { ok: false, status: 500, text: () => Promise.resolve("") };
       return ok(stored);
     }
+    if (method === "GET" && urlStr.endsWith("/versions"))
+      return ok([
+        {
+          id: "v1-id",
+          loopTemplateId: NEW_ID,
+          versionNumber: 1,
+          createdAt: "2025-01-01T00:00:00Z",
+        },
+      ]);
+    if (method === "GET" && urlStr.endsWith("/versions/1")) {
+      const { nodes, edges } = makeLoop(NEW_ID, "");
+      return ok({ nodes, edges });
+    }
     if (method === "GET" && urlStr.includes("/aiproviders")) return ok([]);
     return { ok: false, status: 500, text: () => Promise.resolve("") };
   });
@@ -384,4 +397,48 @@ describe("Loop Editor first save when the list reload fails", () => {
     },
     15000,
   );
+});
+
+/** A new loop saved while the list cannot be reloaded, with its version history shown. */
+async function versionsOfUnlistedLoop() {
+  setup([], { failReloadAfterCreate: true });
+  fireEvent.click(await screen.findByText("New Template"));
+  fireEvent.change(screen.getByPlaceholderText("Template name"), {
+    target: { value: "Brand New" },
+  });
+  for (const type of [NodeType.Start, NodeType.Cleanup]) {
+    fireEvent.drop(screen.getByTestId("react-flow").parentElement!, {
+      dataTransfer: { files: [], getData: () => type },
+    });
+    await waitFor(() => expect(nodeShown(type)).toBe(true));
+    await new Promise((r) => setTimeout(r, 5));
+  }
+  fireEvent.click(screen.getByTestId("link-nodes"));
+  fireEvent.click(await screen.findByText("Connect"));
+  await save();
+  fireEvent.click(await screen.findByRole("button", { name: "Versions" }));
+  await screen.findByText("Version History");
+}
+
+describe("an old version of a loop missing from the list", () => {
+  const version = () => screen.getByText("v1", { selector: ".version-number" });
+
+  test("is titled from the open loop", async () => {
+    await versionsOfUnlistedLoop();
+
+    fireEvent.click(version());
+
+    await screen.findByText(/read-only/i);
+    expect(screen.getByRole("heading", { name: "Brand New" })).toBeTruthy();
+  }, 15000);
+
+  test("is refused with an error once another canvas is open", async () => {
+    await versionsOfUnlistedLoop();
+    fireEvent.click(screen.getByText("New Template"));
+
+    fireEvent.click(version());
+
+    await screen.findByText("Failed to load version: its loop is not in the list.");
+    expect(screen.queryByText(/read-only/i)).toBeNull();
+  }, 15000);
 });

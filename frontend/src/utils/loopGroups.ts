@@ -9,6 +9,7 @@ import {
   sizeOf,
   type LoopGroupData,
 } from "./loopGraphConverter";
+import { restorePositions, type NodePositions } from "./autoLayout";
 
 /** The group node that `node` is hidden inside, when that group is collapsed. */
 function collapsedGroupOf(node: Node, groups: Map<string, Node>): string | undefined {
@@ -279,13 +280,17 @@ export function moveBack(nodes: Node[], pushes: RoomPushes): Node[] {
  * Makes room for every group that is open, noting in `pushes` how far each
  * group pushed each node, so that closing the group puts them back. For after
  * something has moved nodes under a group that is open: closing another group,
- * or Undo layout.
+ * or Undo layout. Given `only`, just those groups make room.
  */
-export function makeRoomForOpenGroups(nodes: Node[], pushes: Map<string, RoomPushes>): Node[] {
+export function makeRoomForOpenGroups(
+  nodes: Node[],
+  pushes: Map<string, RoomPushes>,
+  only?: ReadonlySet<string>,
+): Node[] {
   let result = nodes;
   for (const frame of groupNodesById(nodes).values()) {
     const data = frame.data as LoopGroupData;
-    if (data.collapsed) continue;
+    if (data.collapsed || (only && !only.has(data.groupId))) continue;
     const room = makeRoom(result, data.groupId);
     if (Object.keys(room.pushes).length === 0) continue;
     const merged: RoomPushes = { ...pushes.get(data.groupId) };
@@ -296,4 +301,40 @@ export function makeRoomForOpenGroups(nodes: Node[], pushes: Map<string, RoomPus
     result = room.nodes;
   }
   return result;
+}
+
+/** What Undo layout goes back to. */
+export interface LayoutUndo {
+  positions: NodePositions;
+  /** What the groups open then had pushed aside. */
+  pushes: Map<string, RoomPushes>;
+  /** The groups collapsed then. */
+  closed: ReadonlySet<string>;
+}
+
+/**
+ * The nodes as they were before the layout, with the groups open or collapsed as
+ * they are now. `pushes` is replaced by what the open groups now hold aside.
+ */
+export function restoreLayout(
+  nodes: Node[],
+  undo: LayoutUndo,
+  pushes: Map<string, RoomPushes>,
+): Node[] {
+  const groups = groupNodesById(nodes);
+  let restored = restorePositions(nodes, undo.positions);
+  let movedBack = false;
+  pushes.clear();
+  for (const [groupId, pushed] of undo.pushes) {
+    const frame = groups.get(groupId);
+    if (!frame) continue;
+    // Closed since: what it had pushed aside goes back.
+    if ((frame.data as LoopGroupData).collapsed) {
+      restored = moveBack(restored, pushed);
+      movedBack = true;
+    } else pushes.set(groupId, pushed);
+  }
+  // Moving back can leave a node under any open group. Otherwise only the groups
+  // opened since need room, and everything else stays exactly where it was.
+  return makeRoomForOpenGroups(restored, pushes, movedBack ? undefined : undo.closed);
 }

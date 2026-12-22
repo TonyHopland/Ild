@@ -1,23 +1,21 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState, type RefObject } from "react";
 import type { Node } from "@xyflow/react";
 import { findNodes } from "../../../utils/nodeSearch";
 
 interface NodeSearchProps {
+  inputRef: RefObject<HTMLInputElement | null>;
   nodes: Node[];
   onClose: () => void;
   /** Pans to the hit; `reveal` also opens the collapsed group it is in. */
   onShowNode: (nodeId: string, reveal: boolean) => void;
   /** The node is hidden inside a collapsed group. */
   isHidden: (nodeId: string) => boolean;
-  /** Groups may be opened; false in a read-only version, where stepping only pans. */
-  canReveal: boolean;
 }
 
 /** The find box of the canvas: matches node labels and prompt text, Enter steps through the hits. */
-export function NodeSearch({ nodes, onClose, onShowNode, isHidden, canReveal }: NodeSearchProps) {
+export function NodeSearch({ inputRef, nodes, onClose, onShowNode, isHidden }: NodeSearchProps) {
   const [query, setQuery] = useState("");
   const [current, setCurrent] = useState(0);
-  const inputRef = useRef<HTMLInputElement>(null);
   const hits = useMemo(() => findNodes(nodes, query), [nodes, query]);
   // The hits only change with the nodes' text, so showing one is not repeated by a drag.
   const hitKey = hits.join("|");
@@ -25,7 +23,7 @@ export function NodeSearch({ nodes, onClose, onShowNode, isHidden, canReveal }: 
   useEffect(() => {
     inputRef.current?.focus();
     inputRef.current?.select();
-  }, []);
+  }, [inputRef]);
 
   useEffect(() => {
     setCurrent(0);
@@ -37,7 +35,7 @@ export function NodeSearch({ nodes, onClose, onShowNode, isHidden, canReveal }: 
   // a group is opened first, before moving on.
   const step = (by: number, opening = false) => {
     if (hits.length === 0) return;
-    if (opening && canReveal && isHidden(hits[current])) {
+    if (opening && isHidden(hits[current])) {
       onShowNode(hits[current], true);
       return;
     }
