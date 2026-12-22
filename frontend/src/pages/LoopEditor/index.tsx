@@ -1,5 +1,5 @@
 import "./LoopEditor.css";
-import { useState, useEffect, useCallback, useMemo, useRef } from "react";
+import { useState, useEffect, useLayoutEffect, useCallback, useMemo, useRef } from "react";
 import { useNavigate, useParams } from "react-router";
 import {
   ReactFlow,
@@ -1477,8 +1477,9 @@ export default function LoopEditor() {
 
   const hasLoop = Boolean(selectedTemplate || isNewTemplate || createdFromNewCanvas);
 
-  // On the window, so node search takes the browser's place before the canvas has been touched.
-  useEffect(() => {
+  // On the window, so node search takes the browser's place before the canvas has
+  // been touched. A layout effect: listening as soon as the loop is on screen.
+  useLayoutEffect(() => {
     if (!hasLoop) return;
     const openSearch = (event: KeyboardEvent) => {
       if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== "f") return;

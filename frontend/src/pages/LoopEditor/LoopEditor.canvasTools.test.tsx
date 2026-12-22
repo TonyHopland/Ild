@@ -387,6 +387,21 @@ describe("finding a node", { timeout: 15000 }, () => {
     expect(document.activeElement).toBe(box);
   });
 
+  test("Ctrl+F is taken from the moment the loop is on screen", async () => {
+    let taken: boolean | undefined;
+    // Runs straight after the commit that shows the canvas, ahead of its passive effects.
+    const observer = new MutationObserver(() => {
+      if (taken !== undefined || !document.querySelector(".react-flow")) return;
+      taken = !pressCtrlF();
+    });
+    observer.observe(document.body, { childList: true, subtree: true });
+
+    await openLoop(false);
+    observer.disconnect();
+
+    expect(taken).toBe(true);
+  });
+
   test("Ctrl+F is left alone while a dialog is open above the editor", async () => {
     await openLoop(false);
     fireEvent.click(screen.getByText("Initialize"));
