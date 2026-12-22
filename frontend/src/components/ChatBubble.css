@@ -424,7 +424,7 @@
      and the next rows' buttons would then be drawn over this row's open menu.
      A row with the "Needs you" button keeps the menu's room instead, so that
      button neither moves on hover nor ends up under the menu. */
-  .chat-history-row:not(:has(.chat-needs-you-btn)) .chat-row-actions {
+  .chat-history-row:where(:not(:has(.chat-needs-you-btn))) .chat-row-actions {
     position: absolute;
     top: 0;
     right: 0;
@@ -443,9 +443,11 @@
     opacity: 1;
   }
 
-  .chat-history-row:not(:has(.chat-needs-you-btn)):hover .chat-history-open,
-  .chat-history-row:not(:has(.chat-needs-you-btn)):focus-within .chat-history-open,
-  .chat-history-row:not(:has(.chat-needs-you-btn)):has(.chat-row-menu-btn[aria-expanded="true"])
+  .chat-history-row:where(:not(:has(.chat-needs-you-btn))):hover .chat-history-open,
+  .chat-history-row:where(:not(:has(.chat-needs-you-btn))):focus-within .chat-history-open,
+  .chat-history-row:where(:not(:has(.chat-needs-you-btn))):has(
+      .chat-row-menu-btn[aria-expanded="true"]
+    )
     .chat-history-open {
     padding-right: 2rem;
   }

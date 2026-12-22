@@ -601,6 +601,7 @@ describe("chat sidebar unread", () => {
     expect(within(row("Beta")).queryByRole("button", { name: /^Needs you:/ })).not.toBeNull();
     expect(within(row("Beta")).queryByRole("img", { name: "Unread reply" })).toBeNull();
     expect(within(row("Gamma")).queryAllByRole("img")).toHaveLength(0);
+    expect(within(row("Gamma")).queryByRole("button", { name: /^Needs you:/ })).toBeNull();
   });
 
   test("a chat a schedule started carries the clock naming the schedule", async () => {
@@ -660,8 +661,7 @@ describe("chat sidebar unread", () => {
     await pick("Beta");
 
     const marks = [
-      ...within(row("Alpha")).getAllByRole("img"),
-      within(row("Alpha")).getByRole("button", { name: /^Needs you:/ }),
+      ...row("Alpha").querySelectorAll<HTMLElement>('[role="img"], [aria-label^="Needs you"]'),
     ];
     expect(marks.map((m) => m.getAttribute("aria-label"))).toEqual([
       "Unread reply",

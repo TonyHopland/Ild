@@ -220,6 +220,69 @@ describe("useFollowBottom", () => {
     expect(screen.getByText("↓ New messages")).toBeTruthy();
   });
 
+  describe("a revealed element", () => {
+    /** The card's place in the content, and so in the view once the scroll is taken off. */
+    let cardAt: number;
+
+    function reveal() {
+      setup();
+      cardAt = 500;
+      scrollToTop(scrollHeight - clientHeight);
+      HTMLElement.prototype.scrollIntoView = () => {
+        scroller.scrollTop = 400;
+      };
+      Object.defineProperty(HTMLElement.prototype, "getBoundingClientRect", {
+        configurable: true,
+        value(this: HTMLElement) {
+          return { top: this === scroller ? 0 : cardAt - scroller.scrollTop } as DOMRect;
+        },
+      });
+      fireEvent.click(screen.getByText("Reveal"));
+      fireEvent.scroll(scroller);
+    }
+
+    function growAbove(by: number) {
+      cardAt += by;
+      contentGrows();
+    }
+
+    afterEach(() => {
+      delete (HTMLElement.prototype as Partial<HTMLElement>).scrollIntoView;
+      delete (HTMLElement.prototype as Partial<HTMLElement>).getBoundingClientRect;
+    });
+
+    test("stays where it is while content above it grows", () => {
+      reveal();
+      growAbove(200);
+      fireEvent.scroll(scroller);
+      growAbove(100);
+      expect(scroller.scrollTop).toBe(700);
+    });
+
+    test("is let go once the reader scrolls", () => {
+      reveal();
+      scrollToTop(350);
+      growAbove(200);
+      expect(scroller.scrollTop).toBe(350);
+    });
+
+    test("is let go when the reader scrolls just before content grows", () => {
+      reveal();
+      scroller.scrollTop = 350;
+      growAbove(200);
+      expect(scroller.scrollTop).toBe(350);
+    });
+
+    test("is let go on jumping to the bottom", () => {
+      reveal();
+      growAbove(200);
+      fireEvent.click(screen.getByText("↓ New messages"));
+      const at = scroller.scrollTop;
+      growAbove(100);
+      expect(scroller.scrollTop).toBe(at);
+    });
+  });
+
   test("a new reset key follows again", () => {
     const view = setup();
     readerScrollsUp(600);

@@ -67,6 +67,18 @@ export const SidebarRows: Story = {
     await expect(titles.map((title) => within(title).queryAllByRole("img").length)).toEqual([
       1, 1, 0, 2, 0, 2,
     ]);
+    const buttons = within(canvasElement).getAllByRole("button", { name: /^Needs you:/ });
+    await expect(buttons).toHaveLength(3);
+    for (const button of buttons) {
+      const row = button.closest("li")!.getBoundingClientRect();
+      const box = button.getBoundingClientRect();
+      const mark = button.firstElementChild!.getBoundingClientRect();
+      await expect(mark.width).toBeGreaterThan(0);
+      await expect(mark.left).toBeGreaterThanOrEqual(box.left);
+      await expect(mark.right).toBeLessThanOrEqual(box.right);
+      await expect(box.right).toBeLessThanOrEqual(row.right + 0.5);
+      await expect(box.height).toBe(row.height);
+    }
     for (const title of titles) {
       const frame = title.getBoundingClientRect();
       let edge = frame.left;

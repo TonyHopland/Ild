@@ -70,44 +70,121 @@ test.describe("chat", () => {
   });
 });
 
+/** A request of chat-1 that follows the reply with sequence `after`. */
+function chatRequest(after: number) {
+  const request = makeRequest({ createdAt: "2026-01-01T10:02:00Z" });
+  return {
+    ...request,
+    requester: { ...request.requester, kind: "chat", chatReplySequence: after },
+  };
+}
+
+async function clickMark(page: Page, project: string) {
+  const chats = page.getByRole("button", { name: "Chats", exact: true });
+  if (project === "phone") await chats.click();
+  await page.getByRole("button", { name: /^Needs you: show/ }).click();
+}
+
+function stream(server: FakeServer, delta: string) {
+  server.push("chat", "ChatTurnProgress", { chatSessionId: "chat-1", turnId: "turn-1", delta });
+}
+
+for (const from of ["chat-1", "chat-2"]) {
+  test(
+    `the Needs you mark goes from ${from} to the pending request and stays there while a reply streams`,
+    { tag: "@phone" },
+    async ({ server, page }, testInfo) => {
+      server.requests = [chatRequest(2)];
+      server.chats = [
+        { ...chatSession(), needsYou: true },
+        { ...chatSession(), id: "chat-2", name: "Another chat", messages: [] },
+      ];
+      await page.goto(`/chat/${from}`);
+      await expect.poll(() => server.invoked("SubscribeToChat")).toBe(true);
+      const card = page.getByTestId("request-card");
+      if (from === "chat-1") {
+        await expect(card).toBeAttached();
+        await expect.poll(() => fromBottom(page)).toBeLessThan(2);
+        await expect(card).not.toBeInViewport();
+      }
+
+      await clickMark(page, testInfo.project.name);
+      await expect(card).toHaveAttribute("data-revealed");
+      await expectInside(card, transcript(page));
+      const before = await scrollTop(page);
+
+      server.push("chat", "ChatTurnStarted", { chatSessionId: "chat-1", turnId: "turn-1" });
+      stream(server, LARGE);
+      await expect(page.getByText("Paragraph 40 of the reply.")).toBeAttached();
+      await expect(newMessages(page)).toBeVisible();
+      expect(await scrollTop(page)).toBe(before);
+      await expectInside(card, transcript(page));
+
+      await newMessages(page).click();
+      await expect.poll(() => fromBottom(page)).toBeLessThan(2);
+    },
+  );
+}
+
 test(
-  "the Needs you mark goes to the pending request and stays there while a reply streams",
+  "a request of the running turn stays in place while the reply above it grows",
   { tag: "@phone" },
   async ({ server, page }, testInfo) => {
-    const request = makeRequest({ createdAt: "2026-01-01T10:02:00Z" });
-    server.requests = [
-      { ...request, requester: { ...request.requester, kind: "chat", chatReplySequence: 2 } },
-    ];
-    server.chats = [{ ...chatSession(), needsYou: true }];
+    server.requests = [chatRequest(31)];
+    server.chats = [{ ...chatSession(), needsYou: true, activeTurnId: "turn-1" }];
     await page.goto("/chat/chat-1");
     await expect.poll(() => server.invoked("SubscribeToChat")).toBe(true);
     const card = page.getByTestId("request-card");
-    await expect(card).toBeAttached();
+    await expect(card).toBeInViewport();
+    stream(server, LARGE);
     await expect.poll(() => fromBottom(page)).toBeLessThan(2);
-    await expect(card).not.toBeInViewport();
 
-    if (testInfo.project.name === "phone")
-      await page.getByRole("button", { name: "Chats" }).click();
-    await page.getByRole("button", { name: /^Needs you: show/ }).click();
+    await clickMark(page, testInfo.project.name);
     await expect(card).toHaveAttribute("data-revealed");
-    await expectInside(card, transcript(page));
-    const before = await scrollTop(page);
+    const top = async () => (await card.boundingBox())!.y;
+    const before = await top();
+    // The browser snaps a scroll position to whole pixels.
+    const moved = async () => Math.abs((await top()) - before);
 
-    server.push("chat", "ChatTurnStarted", { chatSessionId: "chat-1", turnId: "turn-1" });
-    server.push("chat", "ChatTurnProgress", {
-      chatSessionId: "chat-1",
-      turnId: "turn-1",
-      delta: LARGE,
-    });
-    await expect(page.getByText("Paragraph 40 of the reply.")).toBeAttached();
-    await expect(newMessages(page)).toBeVisible();
-    expect(await scrollTop(page)).toBe(before);
+    for (const part of ["First", "Second"]) {
+      stream(server, `\n\n${part} addition.\n\n${LARGE}`);
+      await expect(page.getByText(`${part} addition.`)).toBeAttached();
+      await expect.poll(moved).toBeLessThanOrEqual(1);
+    }
     await expectInside(card, transcript(page));
+
+    // Once the reader scrolls, the card goes where the content takes it.
+    await transcript(page).hover();
+    await page.mouse.wheel(0, -200);
+    await expect.poll(top).toBeGreaterThan(before + 100);
+    const scrolled = await scrollTop(page);
+    stream(server, "\n\nThird addition.");
+    await expect(page.getByText("Third addition.")).toBeAttached();
+    expect(await scrollTop(page)).toBe(scrolled);
 
     await newMessages(page).click();
     await expect.poll(() => fromBottom(page)).toBeLessThan(2);
   },
 );
+
+test("hovering a row while selecting chats leaves its checkbox in place", async ({
+  server,
+  page,
+}) => {
+  server.chats = [
+    { ...chatSession(), needsYou: true },
+    { ...chatSession(), id: "chat-2" },
+  ];
+  await page.goto("/chat/chat-2");
+  const list = page.getByRole("complementary", { name: "Chats" });
+  await list.getByRole("button", { name: "Select" }).click();
+  const boxes = list.getByRole("checkbox", { name: /^Select chat/ });
+  const all = (await list.getByRole("checkbox", { name: "Select all" }).boundingBox())!;
+  for (const box of [boxes.first(), boxes.last()]) {
+    await box.hover();
+    expect((await box.boundingBox())!.x).toBe(all.x);
+  }
+});
 
 test("the Needs you mark is a full-height button that no row grows or moves for", async ({
   server,

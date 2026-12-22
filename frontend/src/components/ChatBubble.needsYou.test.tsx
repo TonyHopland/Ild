@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vite-plus/test";
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { PANEL_SIZE_KEY } from "./chatPlacement";
 import { deferred, makeEditProposal, requestCardAround, signalRHub } from "../test-support";
 import {
@@ -133,13 +133,72 @@ describe("the chat list's Needs you mark", () => {
     expect(cardOf("Oldest change").hasAttribute("data-revealed")).toBe(false);
   });
 
+  test("the highlight goes away", async () => {
+    await openPanel();
+    await openFromRow("Alpha");
+    await screen.findByText("Oldest change");
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      fireEvent.click(mark());
+      await waitFor(() => expect(cardOf("Oldest change").dataset.revealed).toBe(""));
+      act(() => {
+        vi.advanceTimersByTime(2000);
+      });
+      expect(cardOf("Oldest change").dataset.revealed).toBeUndefined();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   test("opens the chat as usual when the request has been decided", async () => {
     serve([request("Decided change", 0, "Approved")]);
     await openPanel();
     fireEvent.click(mark());
     await screen.findByText("Decided change");
     expect(screen.getByText("A reply in Alpha.")).toBeTruthy();
+
+    // The click is answered, so a request made later is not jumped to.
+    serve([request("Decided change", 0, "Approved"), request("Newest change", 3)]);
+    await signalRHub.emit("RequestCreated", { requestId: "r", kind: "workItemEdit" });
+    await screen.findByText("Newest change");
     expect(scrolled).toEqual([]);
+  });
+
+  test.each([
+    [
+      "scrolls",
+      () => {
+        const view = document.querySelector(".chat-panel-body")!;
+        Object.defineProperties(view, {
+          scrollHeight: { configurable: true, value: 1000 },
+          clientHeight: { configurable: true, value: 300 },
+          scrollTop: { configurable: true, writable: true, value: 100 },
+        });
+        fireEvent.scroll(view);
+      },
+    ],
+    [
+      "sends a message",
+      () => {
+        const box = screen.getByLabelText("Chat message");
+        fireEvent.change(box, { target: { value: "Never mind" } });
+        fireEvent.submit(box.closest("form")!);
+      },
+    ],
+  ])("a click the requests never answered is dropped once the reader %s", async (_, act_) => {
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+    services.requestService.list.mockRejectedValue(new Error("offline"));
+    await openPanel();
+    fireEvent.click(mark());
+    await screen.findByText("A reply in Alpha.");
+    await waitFor(() => expect(logged).toHaveBeenCalled());
+
+    act_();
+    serve([request("Oldest change", 1)]);
+    await signalRHub.emit("RequestCreated", { requestId: "r", kind: "workItemEdit" });
+    await screen.findByText("Oldest change");
+    expect(scrolled).toEqual([]);
+    logged.mockRestore();
   });
 
   test("a narrow panel folds its list and shows the card, once", async () => {

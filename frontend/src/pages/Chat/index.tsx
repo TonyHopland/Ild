@@ -123,6 +123,7 @@ export default function Chat({ view = "chat" }: { view?: "chat" | "schedules" })
       routeContext={false}
       shown={!schedules}
       covered={false}
+      chatHidden={isMobile && listShown}
       sidebarShown
       sidebarPlace="page"
       onActiveChatChange={schedules ? undefined : onActiveChatChange}

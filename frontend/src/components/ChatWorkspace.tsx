@@ -430,6 +430,7 @@ export default function ChatWorkspace({
   routeContext,
   shown,
   covered,
+  chatHidden = false,
   sidebarShown,
   sidebarPlace,
   onActiveChatChange,
@@ -454,6 +455,8 @@ export default function ChatWorkspace({
   shown: boolean;
   /** Whether the chat list fills the frame, so the chat behind it is not on screen. */
   covered: boolean;
+  /** Whether the frame keeps the open chat mounted but out of sight, so nothing is revealed in it yet. */
+  chatHidden?: boolean;
   sidebarShown: boolean;
   /** Which stored width the chat list uses. */
   sidebarPlace: SidebarPlace;
@@ -954,8 +957,14 @@ export default function ChatWorkspace({
     {
       active: onScreen && session !== null,
       resetKey: session?.id,
+      // A click still unanswered must not move a reader who has since gone elsewhere.
+      onReaderScroll: cancelRequestReveal,
     },
   );
+  const jumpToNewest = () => {
+    cancelRequestReveal();
+    jumpToBottom();
+  };
   useEffect(() => {
     contentChanged();
   }, [messages, streaming, contentChanged]);
@@ -1289,12 +1298,11 @@ export default function ChatWorkspace({
   };
 
   const pickChat = (id: string, showRequest: boolean) => {
-    // The frame routes a pick to another chat; the chat this view was mounted on,
-    // when it is not installed (its open failed), is retried here, as the frame
-    // already shows it.
-    if (onOpenChat && !(id === initialChat && sessionIdRef.current !== id))
-      onOpenChat(id, showRequest);
-    else void openChat(id);
+    // The frame routes a pick to another chat and puts it on screen; the chat this view
+    // was mounted on, when it is not installed (its open failed), is retried here.
+    const retry = id === initialChat && sessionIdRef.current !== id;
+    onOpenChat?.(id, showRequest);
+    if (!onOpenChat || retry) void openChat(id);
   };
 
   const newChat = () => {
@@ -1420,7 +1428,9 @@ export default function ChatWorkspace({
       streaming={streaming}
       retry={retry}
       revealGlobalProposalId={revealGlobalProposalId}
-      requestReveal={requestReveal?.chatSessionId === session.id ? requestReveal : null}
+      requestReveal={
+        !chatHidden && requestReveal?.chatSessionId === session.id ? requestReveal : null
+      }
       onRequestShown={onRequestShown}
       scrollToCard={reveal}
       busy={busy}
@@ -1479,7 +1489,7 @@ export default function ChatWorkspace({
       scrollRef={scrollRef}
       contentRef={contentRef}
       showJump={showJump}
-      onJumpToBottom={jumpToBottom}
+      onJumpToBottom={jumpToNewest}
       onSend={(content) => void send(content)}
       onStop={() => void stop()}
       restoredDraft={restoredDraft?.chatSessionId === session.id ? restoredDraft.draft : null}
