@@ -256,7 +256,7 @@ public sealed record CheckTestCounts(int Total, int Passed, int Failed, int Flak
         }
     }
 
-    /// <summary>Null when the summary holds no tests, so a check without test results says nothing about counts.</summary>
+    /// <summary>Null when the latest finished attempt reported no test results, so nothing is said about counts.</summary>
     public static CheckTestCounts? Of(CheckSummary summary)
         => summary.Total == 0 ? null : new CheckTestCounts(summary.Total, summary.Passed, summary.Failed, summary.Flaky, summary.Skipped);
 }

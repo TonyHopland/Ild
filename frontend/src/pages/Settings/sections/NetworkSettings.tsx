@@ -366,7 +366,9 @@ export default function NetworkSettings() {
   useEffect(() => {
     const typed = typedWorkItemIdsRef.current.indexOf(workItemId);
     if (typed >= 0) {
-      typedWorkItemIdsRef.current.splice(0, typed + 1);
+      const caughtUp =
+        typedWorkItemIdsRef.current[typedWorkItemIdsRef.current.length - 1] === workItemId;
+      typedWorkItemIdsRef.current.splice(0, caughtUp ? Infinity : typed + 1);
       return;
     }
     typedWorkItemIdsRef.current = [];

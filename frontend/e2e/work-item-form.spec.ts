@@ -44,6 +44,7 @@ test.describe("work item form", () => {
           title: "Add the export button",
           repositoryId: "repo-1",
           tags: ["Feature loop"],
+          startInBacklog: true,
         },
       },
     ]);

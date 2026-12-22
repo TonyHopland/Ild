@@ -84,3 +84,13 @@ test.describe("navigation", () => {
     });
   }
 });
+
+test("the setup checklist's Add an AI provider opens the new provider form", async ({
+  server,
+  page,
+}) => {
+  server.setupChecklist = true;
+  await page.goto(ROUTES.TASKBOARD);
+  await page.getByRole("link", { name: "Add an AI provider" }).click();
+  await expect(page.getByRole("heading", { name: "New Provider" })).toBeVisible();
+});

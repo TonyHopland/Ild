@@ -1895,18 +1895,25 @@ describe("Paging and filtering the traffic log", () => {
     expect((input as HTMLInputElement).value).toBe("WI-3 ");
   });
 
-  test("a link from elsewhere replaces what was typed in the work item filter", async () => {
+  test.each([
+    ["typed", [["WI-7"]]],
+    ["typed, deleted and typed again before the URL follows", [["W", ""], ["W"]]],
+  ])("a link from elsewhere replaces what was %s in the work item filter", async (_, bursts) => {
     mockServices();
     render(<NetworkSettings />, {
       wrapper: ({ children }) => (
-        <MemoryRouter initialEntries={["/settings/network?workItemId=WI-7"]}>
+        <MemoryRouter initialEntries={["/settings/network"]}>
           <Link to="/settings/network">Network</Link>
           <WorkItemHubProvider>{children}</WorkItemHubProvider>
         </MemoryRouter>
       ),
     });
     const input = screen.getByLabelText<HTMLInputElement>("Filter the traffic log by work item");
-    fireEvent.change(input, { target: { value: "WI-70" } });
+    // The URL sees only where each burst ends.
+    for (const burst of bursts)
+      act(() => {
+        for (const value of burst) fireEvent.change(input, { target: { value } });
+      });
 
     fireEvent.click(screen.getByRole("link", { name: "Network" }));
 
