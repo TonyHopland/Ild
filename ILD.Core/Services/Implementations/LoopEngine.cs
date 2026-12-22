@@ -1208,9 +1208,7 @@ public sealed partial class LoopEngine : ILoopEngine
         Guid? runNodeId = null;
         if (run.ExternalActionResult is not null)
         {
-            var existing = (await loopRunStore.GetRunNodesAsync(run.Id))
-                .FirstOrDefault(rn => rn.LoopNodeId == node.Id && rn.Status == LoopRunNodeStatus.WaitingHuman);
-            runNodeId = existing?.Id;
+            runNodeId = ParkedNode.WaitingVisit(await loopRunStore.GetRunNodesAsync(run.Id), node.Id)?.Id;
         }
 
         // Capture the complete live stream into the per-run buffer (which both
