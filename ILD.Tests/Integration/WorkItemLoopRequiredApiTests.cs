@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
 using ILD.Core.Services.Implementations;
@@ -6,6 +7,7 @@ using ILD.Core.Services.Interfaces;
 using ILD.Data;
 using ILD.Data.Entities;
 using ILD.Data.Enums;
+using ILD.Data.Security;
 using Microsoft.Extensions.DependencyInjection;
 using Moq;
 
@@ -94,6 +96,21 @@ public class WorkItemLoopRequiredApiTests
         await AssertNeedsLoopAsync(await host.MoveAsync(id, target));
         await AssertNeedsLoopAsync(await host.Human.PostAsJsonAsync($"/api/v1/workitems/{id}/reorder",
             new { belowId = await host.CreateAsync(), targetStatus = target }, Ct));
+
+        Assert.Equal("Backlog", await host.StatusOfAsync(id));
+    }
+
+    [Fact]
+    public async Task An_agent_queueing_an_item_without_a_loop_is_told_to_pick_one()
+    {
+        await using var host = await new Host().StartAsync();
+        var id = await host.CreateAsync();
+        var grant = await ReadJsonAsync(await host.Human.PostAsJsonAsync("/api/v1/external-grants",
+            new { name = "driver", lifetimeMinutes = 60, permissions = GrantPresets.Of("Control") }, Ct));
+        var agent = host.Factory.CreateClient();
+        agent.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", grant.GetProperty("token").GetString());
+
+        await AssertNeedsLoopAsync(await agent.PostAsJsonAsync($"/api/v1/agent/workitems/{id}/queue", new { }, Ct));
 
         Assert.Equal("Backlog", await host.StatusOfAsync(id));
     }
