@@ -36,7 +36,7 @@ release. Add a tool name to select part of the graph. For example, run
 (`node_modules/.bin/vite-plus`, `node_modules/vite-plus/dist/cli.js`) and do NOT
 use `pnpm vite-plus`/`npm test`/`npx vitest` — those paths do not exist or are
 not wired up here and will only waste time. In an ILD run, use the `frontend`,
-`lint` and `dotnet` checks (`run_checks`), which install what they need; `lint` is `vp check`.
+`e2e`, `lint` and `dotnet` checks (`run_checks`), which install what they need; `lint` is `vp check`.
 
 ```bash
 cd frontend && vp test                 # watch mode
@@ -61,6 +61,20 @@ cd frontend && vp test --run --project storybook   # the story tests (the `story
 - **Browser:** the story tests use the system Chrome (`/usr/bin/google-chrome`; set `CHROME_PATH` where it is elsewhere) and never download one. Do not run `playwright install`; installs set `PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1`.
 - **Plain `vp test --run` runs all three Vitest projects**, browser one included. The `frontend` check runs only `jsdom` and `node`, and the `storybook` check runs the stories, so the slow browser start stays off the quick check.
 - **Looking at it:** start the `storybook` preview profile and open a story with the chrome-devtools MCP, for example `/iframe.html?id=chat-chatsettings--open-over-transcript&viewMode=story`.
+
+## End-to-end tests
+
+The built app in headless Chrome, at 1440×900, with the API and the SignalR hubs mocked in the browser. They check what neither jsdom nor a story can: pages and dialogs as the operator sees them.
+
+```bash
+cd frontend && vp run e2e   # build, then Playwright (the `e2e` check)
+```
+
+- **Where:** `frontend/e2e/*.spec.ts`. `e2e/support/app.ts` is the mocked server: set its state before opening a page. A request it does not answer fails the test. Share plain data with stories and tests through `frontend/src/test-fixtures/`.
+- **What:** assert geometry and visibility, not only that an element exists. Logic stays in unit tests. A test tagged `@phone` also runs at 390×844.
+- **Timing:** wait for UI state, never for time. The whole suite stays under 60 seconds.
+- **A fix for a bug visible in the UI** adds an e2e test that fails without the fix, or switches on the `fixme` test that covers it.
+- **A new page, dialog or main flow** adds at least one e2e test.
 
 A frontend lint warning fails `vp check` and `vp lint` just as an error does, so fix it rather than suppress it.
 

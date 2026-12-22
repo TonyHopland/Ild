@@ -2,14 +2,11 @@ import { defineConfig } from "vite-plus";
 import react from "@vitejs/plugin-react";
 import { storybookTest } from "@storybook/addon-vitest/vitest-plugin";
 import { playwright } from "@vitest/browser-playwright";
+import { chromeLaunchOptions } from "./chrome";
 
 const env =
   (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env ?? {};
 const apiProxyTarget = env.ILD_API_PROXY_TARGET ?? "http://localhost:5000";
-
-// Stories run in the Chrome already on the machine; no browser is downloaded for them. CHROME_PATH
-// points at another Chrome where it is not at the usual place.
-const chromePath = env.CHROME_PATH ?? "/usr/bin/google-chrome";
 
 export default defineConfig({
   plugins: react(),
@@ -91,7 +88,7 @@ export default defineConfig({
             enabled: true,
             headless: true,
             provider: playwright({
-              launchOptions: { executablePath: chromePath, args: ["--no-sandbox"] },
+              launchOptions: chromeLaunchOptions,
             }),
             instances: [{ browser: "chromium" }],
           },
