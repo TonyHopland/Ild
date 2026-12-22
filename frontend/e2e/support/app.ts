@@ -2,6 +2,8 @@ import { expect, test as base, type Page, type Route, type WebSocketRoute } from
 import { FIXED_NODE_OUTPUTS } from "../../src/test-fixtures/parkedNode";
 import {
   WorkItemStatus,
+  type AiAgent,
+  type AiProvider,
   type AttachmentLimits,
   type ChatScheduleList,
   type ChatSession,
@@ -19,7 +21,8 @@ import {
   type WorktreeFiles,
   type WorktreePreview,
 } from "../../src/types";
-import { aiProvider, loops, repository } from "./data";
+import { makeAgent } from "../../src/test-fixtures/aiAgents";
+import { aiAgent, aiProvider, loops, repository } from "./data";
 
 type Answer = (request: { url: URL; body: any; params: string[] }) => unknown;
 
@@ -41,6 +44,8 @@ export class FakeServer {
   requests: object[] = [];
   networkLog: NetworkLogEntry[] = [];
   repositoryName: string = repository.name;
+  providers: AiProvider[] = [aiProvider];
+  agents: AiAgent[] = [aiAgent];
   setupChecklist = false;
   /** What every parked run was asked with, and what its agent last said. */
   prompt: string | null = null;
@@ -206,8 +211,43 @@ export class FakeServer {
     this.get("/repositories/*", repositoryNow);
     this.get("/remoteproviders", () => []);
     this.get("/remoteproviders/types", () => []);
-    this.get("/aiproviders", ({ url }) => slice([aiProvider], url));
-    this.get("/AgentAdapters", () => []);
+    this.get("/aiproviders", ({ url }) => slice(this.providers, url));
+    this.post("/aiproviders", ({ body }) => {
+      const { agentName, ...own } = body;
+      const id = `ai-${this.providers.length + 1}`;
+      const created = { ...own, id, createdAt: new Date().toISOString() } as AiProvider;
+      this.providers.push(created);
+      this.agents.push(this.agentOf(created, { id, name: agentName }));
+      return created;
+    });
+    this.get("/aiagents", ({ url }) => slice(this.agents, url));
+    this.post("/aiagents", ({ body }) => {
+      const provider = this.providers.find((p) => p.id === body.aiProviderId)!;
+      const created = this.agentOf(provider, {
+        ...body,
+        id: `agent-${this.agents.length + 1}`,
+        model: body.model || null,
+        effectiveModel: body.model || provider.model,
+      });
+      this.agents.push(created);
+      return created;
+    });
+    this.post("/aiagents/preview", ({ body }) => ({
+      model: body.model || this.providers.find((p) => p.id === body.aiProviderId)!.model,
+      customMcpServersJson: body.customMcpServersJson || null,
+      extraArgs: body.extraArgs || null,
+      opencodeConfigJson: body.opencodeConfigJson || null,
+      problems: [],
+    }));
+    this.get("/AgentAdapters", () => [
+      { type: "claude-code", modelSupport: "Optional", displayName: "Claude Code", cliAuth: null },
+    ]);
+    this.get("/AgentAdapters/*/config-schema", () =>
+      [
+        ["customMcpServersJson", "Custom MCP servers (JSON)"],
+        ["extraArgs", "Extra CLI arguments"],
+      ].map(([name, label]) => ({ name, label, type: "Textarea", required: false })),
+    );
     this.get("/managedagents", () => []);
     this.get("/requests", () => this.requests);
     this.post("/workitems/*/human-feedback/input", () => null);
@@ -253,6 +293,25 @@ export class FakeServer {
     );
     this.get("/chat/*", ({ params: [id] }) => this.chats.find((c) => c.id === id));
     this.post("/chat/*/read", () => null);
+  }
+
+  private agentOf(provider: AiProvider, declared: Partial<AiAgent>): AiAgent {
+    return makeAgent({
+      aiProviderId: provider.id,
+      providerName: provider.name,
+      providerType: provider.type,
+      effectiveModel: provider.model,
+      ...declared,
+    });
+  }
+
+  /** Lets a chat be started: it becomes `chat`, and takes messages. */
+  answerNewChat(chat: ChatSession): void {
+    this.post("/chat", () => {
+      this.chats.push({ ...chat, hasUnread: false, isBusy: false, needsYou: false });
+      return chat;
+    });
+    this.post("/chat/*/messages", () => ({ turnId: "turn-1" }));
   }
 
   /** Answers `path`, where `*` stands for one segment. */

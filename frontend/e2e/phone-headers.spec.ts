@@ -8,8 +8,8 @@ test.describe("page headers", () => {
     await expectOnScreen(page, create);
     await expectNoSidewaysScroll(page, page.locator(".settings-pane"));
 
-    await page.getByRole("button", { name: "Installed agents" }).click();
-    await expectOnScreen(page, page.getByRole("dialog", { name: "Installed agents" }), {
+    await page.getByRole("button", { name: "Installed agent CLIs" }).click();
+    await expectOnScreen(page, page.getByRole("dialog", { name: "Installed agent CLIs" }), {
       scrolled: true,
     });
   });

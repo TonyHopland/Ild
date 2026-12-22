@@ -452,7 +452,17 @@ export default function AiProviders() {
           gap: 0.5rem;
         }
 
+        .ap-setting-head label {
+          flex: 1;
+          min-width: 0;
+        }
+
+        /* As wide either way: the label beside it must not rewrap when the value changes hands. */
         .ap-source {
+          flex: none;
+          width: 7rem;
+          text-align: center;
+          white-space: nowrap;
           font-size: 0.65rem;
           font-weight: 600;
           padding: 0.125rem 0.375rem;
@@ -467,8 +477,8 @@ export default function AiProviders() {
         }
 
         .modal-body .ap-toggle {
-          margin-left: auto;
-          min-width: 8rem;
+          flex: none;
+          width: 8rem;
         }
 
         .modal-body .ap-setting input[readonly],

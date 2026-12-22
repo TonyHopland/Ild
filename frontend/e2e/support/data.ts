@@ -1,3 +1,4 @@
+import { makeAgent } from "../../src/test-fixtures/aiAgents";
 import { graph as runGraph } from "../../src/test-fixtures/runs";
 import { NodeType, type ChatMessage, type ChatSession, type LoopTemplate } from "../../src/types";
 
@@ -13,14 +14,20 @@ export const repository = {
 export const aiProvider = {
   id: "ai-1",
   name: "Example provider",
-  type: "claude",
+  type: "claude-code",
   baseUrl: "https://ai.example.com",
   apiKey: "",
   model: "example-model",
-  isDefault: true,
   parallelism: 1,
   createdAt: "2026-01-01T00:00:00Z",
 };
+
+export const aiAgent = makeAgent({
+  id: aiProvider.id,
+  name: aiProvider.name,
+  effectiveModel: aiProvider.model,
+  isDefault: true,
+});
 
 function loop(id: string, name: string, of: Pick<LoopTemplate, "nodes" | "edges">): LoopTemplate {
   return {
