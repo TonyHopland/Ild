@@ -276,7 +276,9 @@ describe("useFollowBottom", () => {
     test("is let go on jumping to the bottom", () => {
       reveal();
       growAbove(200);
+      expect(scroller.style.getPropertyValue("overflow-anchor")).toBe("none");
       fireEvent.click(screen.getByText("↓ New messages"));
+      expect(scroller.style.getPropertyValue("overflow-anchor")).toBe("");
       const at = scroller.scrollTop;
       growAbove(100);
       expect(scroller.scrollTop).toBe(at);

@@ -12,7 +12,7 @@ import {
   stubChatServices,
 } from "../test-support.chatBubble";
 import { requestOfEdit } from "../test-support.requests";
-import type { AiRequest } from "../types";
+import type { AiRequest, ChatSession } from "../types";
 import { setPreference } from "../utils/userPreferences";
 
 vi.mock("../hooks/useSignalR", async () => (await import("../test-support")).fakeSignalRModule());
@@ -94,6 +94,27 @@ async function openFromRow(name: string) {
   await screen.findByLabelText("Chat message");
 }
 
+function scrollTranscript() {
+  const view = document.querySelector(".chat-panel-body")!;
+  Object.defineProperties(view, {
+    scrollHeight: { configurable: true, value: 1000 },
+    clientHeight: { configurable: true, value: 300 },
+    scrollTop: { configurable: true, writable: true, value: 100 },
+  });
+  fireEvent.scroll(view);
+}
+
+function sendAMessage() {
+  const box = screen.getByLabelText("Chat message");
+  fireEvent.change(box, { target: { value: "Never mind" } });
+  fireEvent.submit(box.closest("form")!);
+}
+
+const READER_ACTIONS = [
+  ["scrolls", scrollTranscript],
+  ["sends a message", sendAMessage],
+] as const;
+
 describe("the chat list's Needs you mark", () => {
   test("opens the chat at its oldest pending request, then each next one, and starts over", async () => {
     await openPanel();
@@ -164,42 +185,24 @@ describe("the chat list's Needs you mark", () => {
     expect(scrolled).toEqual([]);
   });
 
-  test.each([
-    [
-      "scrolls",
-      () => {
-        const view = document.querySelector(".chat-panel-body")!;
-        Object.defineProperties(view, {
-          scrollHeight: { configurable: true, value: 1000 },
-          clientHeight: { configurable: true, value: 300 },
-          scrollTop: { configurable: true, writable: true, value: 100 },
-        });
-        fireEvent.scroll(view);
-      },
-    ],
-    [
-      "sends a message",
-      () => {
-        const box = screen.getByLabelText("Chat message");
-        fireEvent.change(box, { target: { value: "Never mind" } });
-        fireEvent.submit(box.closest("form")!);
-      },
-    ],
-  ])("a click the requests never answered is dropped once the reader %s", async (_, act_) => {
-    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
-    services.requestService.list.mockRejectedValue(new Error("offline"));
-    await openPanel();
-    fireEvent.click(mark());
-    await screen.findByText("A reply in Alpha.");
-    await waitFor(() => expect(logged).toHaveBeenCalled());
+  test.each(READER_ACTIONS)(
+    "a click the requests never answered is dropped once the reader %s",
+    async (_, readerActs) => {
+      const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+      services.requestService.list.mockRejectedValue(new Error("offline"));
+      await openPanel();
+      fireEvent.click(mark());
+      await screen.findByText("A reply in Alpha.");
+      await waitFor(() => expect(logged).toHaveBeenCalled());
 
-    act_();
-    serve([request("Oldest change", 1)]);
-    await signalRHub.emit("RequestCreated", { requestId: "r", kind: "workItemEdit" });
-    await screen.findByText("Oldest change");
-    expect(scrolled).toEqual([]);
-    logged.mockRestore();
-  });
+      readerActs();
+      serve([request("Oldest change", 1)]);
+      await signalRHub.emit("RequestCreated", { requestId: "r", kind: "workItemEdit" });
+      await screen.findByText("Oldest change");
+      expect(scrolled).toEqual([]);
+      logged.mockRestore();
+    },
+  );
 
   test("a narrow panel folds its list and shows the card, once", async () => {
     await openPanel({ narrow: true });
@@ -230,6 +233,29 @@ describe("the chat list's Needs you mark", () => {
     await screen.findByText("Oldest change");
     expect(scrolled).toEqual([]);
   });
+
+  test.each(READER_ACTIONS)(
+    "a click on another chat's mark survives the reader who %s in the open one",
+    async (_, readerActs) => {
+      const beta = deferred<ChatSession>();
+      services.chatService.getById.mockImplementation((id) =>
+        id === "b" ? beta.promise : Promise.resolve(server.sessions[id]),
+      );
+      server.chats = [chatSummary("a", "Alpha"), chatSummary("b", "Beta", { needsYou: true })];
+      services.requestService.list.mockImplementation((filter) =>
+        Promise.resolve(filter?.chatSessionId === "b" ? [request("Oldest change", 1)] : []),
+      );
+      await openPanel();
+      await openFromRow("Alpha");
+      await screen.findByText("A reply in Alpha.");
+
+      fireEvent.click(within(row("Beta")).getByRole("button", { name: /^Needs you:/ }));
+      readerActs();
+      await act(async () => beta.resolve(server.sessions.b));
+
+      await waitFor(() => expect(scrolled).toEqual(["Oldest change"]));
+    },
+  );
 
   test("is not a button while chats are being selected", async () => {
     await openPanel();

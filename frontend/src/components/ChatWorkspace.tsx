@@ -590,8 +590,13 @@ export default function ChatWorkspace({
       pending: true,
       shown: last?.chatSessionId === chatSessionId ? last.shown : null,
     }));
-  const cancelRequestReveal = () =>
-    setRequestReveal((last) => (last?.pending ? { ...last, pending: false } : last));
+  /** Drops a click not yet answered; with a chat named, only one meant for that chat. */
+  const cancelRequestReveal = (chatSessionId?: string | null) =>
+    setRequestReveal((last) =>
+      last?.pending && (chatSessionId === undefined || last.chatSessionId === chatSessionId)
+        ? { ...last, pending: false }
+        : last,
+    );
   const onRequestShown = useCallback((click: number, request: RequestPosition | null) => {
     setRequestReveal((last) =>
       last?.click === click ? { ...last, pending: false, shown: request ?? last.shown } : last,
@@ -951,6 +956,8 @@ export default function ChatWorkspace({
   // where they are and a button offers the way down. `contentChanged` also runs on every
   // change to the messages, for browsers without a `ResizeObserver` (jsdom).
   const contentRef = useRef<HTMLDivElement | null>(null);
+  // What the reader does in the open chat says nothing about a click on another chat still being opened.
+  const cancelOpenChatReveal = () => cancelRequestReveal(sessionIdRef.current);
   const { showJump, jumpToBottom, contentChanged, reveal } = useFollowBottom(
     scrollRef,
     contentRef,
@@ -958,11 +965,11 @@ export default function ChatWorkspace({
       active: onScreen && session !== null,
       resetKey: session?.id,
       // A click still unanswered must not move a reader who has since gone elsewhere.
-      onReaderScroll: cancelRequestReveal,
+      onReaderScroll: cancelOpenChatReveal,
     },
   );
   const jumpToNewest = () => {
-    cancelRequestReveal();
+    cancelOpenChatReveal();
     jumpToBottom();
   };
   useEffect(() => {
