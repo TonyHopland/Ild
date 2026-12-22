@@ -20,6 +20,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **A run that lacks a test tool such as `vp` now says how to declare it.**
 - **A working chat shows the same pulsing dot in the chat list as in the conversation, and "Needs you" is an amber "!".**
 - **Clicking "Needs you" in the chat list takes you to the request waiting for your decision.**
 - **New and Edit use the Overview's layout,** and Edit sits with the dialog's other actions.

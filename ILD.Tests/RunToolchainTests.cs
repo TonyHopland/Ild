@@ -184,6 +184,20 @@ public sealed class RunToolchainTests : IDisposable
         Assert.Equal(0, mkfifo.ExitCode);
     }
 
+    [Fact]
+    public void This_repository_gets_the_vp_its_workspace_pins_beside_its_toolchains()
+    {
+        var pinned = RepositoryFiles.ReadAllLines("pnpm-workspace.yaml")
+            .Select(line => line.Trim())
+            .Single(line => line.StartsWith("vite-plus:", StringComparison.Ordinal))["vite-plus:".Length..].Trim();
+
+        var tools = RunToolDetector.Resolve(RepositoryFiles.Root).Tools;
+
+        Assert.Contains($"npm:vite-plus@{pinned}", tools.Select(t => t.ToString()));
+        Assert.Contains("node", tools.Select(t => t.Name));
+        Assert.Contains("dotnet", tools.Select(t => t.Name));
+    }
+
     /// <summary>Resolves on another thread, so a read that blocks or never ends fails the test instead of hanging it.</summary>
     private RunToolPlan ResolveWithin10Seconds()
     {

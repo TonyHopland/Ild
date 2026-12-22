@@ -28,7 +28,9 @@ public sealed class CheckShim
     private const int PageLines = 1000;
 
     /// <summary>The program that replaces this process with a command: its arguments and the whole environment it gets; its exit code when it could not be started.</summary>
-    public Func<string, IReadOnlyList<string>, IReadOnlyDictionary<string, string>, int> Exec { get; init; } = McpServerLauncher.Exec;
+    public Func<string, IReadOnlyList<string>, IReadOnlyDictionary<string, string>, int> Exec { get; init; } =
+        (program, arguments, environment) => McpServerLauncher.Exec(program, arguments, environment,
+            $"[ild-check] {program} is not installed in this run; declare it in run.tools in ild.config.json (read from the base branch)");
 
     public IReadOnlyDictionary<string, string> Environment { get; init; } = McpServerLauncher.InheritedEnvironment();
     public string CurrentDirectory { get; init; } = Directory.GetCurrentDirectory();
