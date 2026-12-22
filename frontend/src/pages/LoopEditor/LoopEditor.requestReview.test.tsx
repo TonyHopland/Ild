@@ -483,6 +483,42 @@ describe("saving a listed proposal", () => {
     await waitFor(() => expect(onCanvas("Run Linter")).toBe(true));
     expect(screen.queryByRole("button", { name: "Discard" })).toBeNull();
   });
+
+  test("an old version being viewed stays", async () => {
+    server.listed = [proposalView()];
+    answer = (call) => {
+      if (call.method === "GET" && call.path === "/api/v1/looptemplates/tpl-1/versions")
+        return reply(200, [
+          { id: "v-2", loopTemplateId: "tpl-1", versionNumber: 2, createdAt: devLoop.createdAt },
+        ]);
+      if (call.method === "GET" && call.path === "/api/v1/looptemplates/tpl-1/versions/2")
+        return reply(200, {
+          nodes: [{ id: "n-start", type: NodeType.Start, label: "Old Start", config: {} }],
+          edges: [],
+        });
+      if (call.method === "POST" && call.path.endsWith("/requests/lp-1/approve")) {
+        server.templates = [{ ...devLoop, version: 4 }];
+        server.listed = [];
+        server.proposal = { ...server.proposal, status: "Applied", appliedVersion: 4 };
+        return reply(200, requestOfLoopTemplate(server.proposal));
+      }
+      return answerAsServer(call);
+    };
+    renderEditor("/loop-editor/tpl-1");
+    await waitFor(() => expect(onCanvas("Initialize")).toBe(true));
+    chooseFromLoopMenu("Dev Loop", "Versions");
+    fireEvent.click(await screen.findByText("v2", { selector: ".version-number" }));
+    await screen.findByText(/read-only/i);
+    const listed = requestCardAround(await screen.findByText(RATIONALE));
+
+    fireEvent.click(within(listed).getByRole("button", { name: "Approve and save" }));
+
+    const row = () => document.querySelector(".loop-list-item")!;
+    await waitFor(() => expect(row().textContent).toContain("v4"));
+    expect(screen.getByText(/Viewing v2 \(read-only\)/)).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Dev Loop" })).toBeTruthy();
+    expect(onCanvas("Old Start")).toBe(true);
+  });
 });
 
 describe("leaving a review while its proposal is re-read", () => {

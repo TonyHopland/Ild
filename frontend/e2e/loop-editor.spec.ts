@@ -1,6 +1,7 @@
 import type { Locator, Page } from "playwright/test";
 import { expect, test } from "./support/app";
 import { box } from "./support/geometry";
+import { chatSession } from "./support/data";
 
 const node = (page: Page, label: string) => page.locator(".react-flow__node", { hasText: label });
 
@@ -17,10 +18,24 @@ const grouped = (server: { loops: { nodes: { label: string; config: object }[] }
     };
 };
 
+/** The node's centre is at the pointer, give or take what its own size differs from the default. */
+async function expectAtPointer(dropped: Locator, pointer: { x: number; y: number }) {
+  await expect
+    .poll(async () => {
+      const found = await dropped.boundingBox();
+      if (!found) return "not dropped";
+      const dx = found.x + found.width / 2 - pointer.x;
+      const dy = found.y + found.height / 2 - pointer.y;
+      return Math.abs(dx) < found.width / 4 && Math.abs(dy) < found.height / 4
+        ? "at the pointer"
+        : `${dx}, ${dy} away`;
+    })
+    .toBe("at the pointer");
+}
+
 async function expectViewOnly(page: Page, group: Locator) {
   await expect(group).toHaveClass(/loop-group-expanded/);
   await expect(page.getByRole("button", { name: /More actions for group/ })).toHaveCount(0);
-  await expect(page.getByRole("button", { name: /^Group/ })).toHaveCount(0);
 }
 
 test.describe("loop editor", () => {
@@ -129,18 +144,7 @@ test.describe("loop editor", () => {
         .locator(".palette-item", { hasText: "Human" })
         .dragTo(page.locator(".react-flow__pane"), { targetPosition: at });
 
-      await expect
-        .poll(async () => {
-          const dropped = await node(page, "Human").boundingBox();
-          if (!dropped) return "not dropped";
-          const dx = dropped.x + dropped.width / 2 - (pane.x + at.x);
-          const dy = dropped.y + dropped.height / 2 - (pane.y + at.y);
-          // The node is centred by the default size, so its own may differ a little.
-          return Math.abs(dx) < dropped.width / 4 && Math.abs(dy) < dropped.height / 4
-            ? "at the pointer"
-            : `${dx}, ${dy} away`;
-        })
-        .toBe("at the pointer");
+      await expectAtPointer(node(page, "Human"), { x: pane.x + at.x, y: pane.y + at.y });
     });
   }
 
@@ -156,6 +160,61 @@ test.describe("loop editor", () => {
 
     await page.getByRole("button", { name: "Expand group Delivery" }).click();
     await expectViewOnly(page, page.locator(".loop-group"));
+
+    // Two loose nodes, which an editable loop would offer to group.
+    const loose = server.loops[0].nodes.slice(3, 5).map((member) => member.label);
+    await select(page, loose);
+    await expect(page.locator(".react-flow__node.selected")).toHaveCount(2);
+    await expect(page.getByRole("button", { name: /^Group/ })).toHaveCount(0);
+  });
+
+  test("the first node dropped on a new loop stays at the pointer", async ({ page }) => {
+    await page.goto("/loop-editor");
+    await page.getByRole("button", { name: "New Template" }).click();
+    const pane = page.locator(".react-flow__pane");
+    const frame = await box(pane);
+    const at = { x: 250, y: 300 };
+    await page.locator(".palette-item", { hasText: "Start" }).dragTo(pane, { targetPosition: at });
+
+    // Visible once measured, which is when a queued fit would move the view.
+    await expectAtPointer(node(page, "Start"), { x: frame.x + at.x, y: frame.y + at.y });
+    await expect(page.locator(".react-flow__viewport")).toHaveAttribute(
+      "style",
+      /translate\(0px, 0px\) scale\(1\)/,
+    );
+  });
+
+  test("a document applied to an empty canvas is fitted into view", async ({ server, page }) => {
+    server.chats = [chatSession()];
+    await page.goto("/loop-editor");
+    await page.getByRole("button", { name: "New Template" }).click();
+    await page.getByRole("button", { name: "Open chat" }).click();
+    await page.getByRole("button", { name: "Chat list" }).click();
+    await page.getByText("Release notes").click();
+    await expect.poll(() => server.invoked("SubscribeToChat")).toBe(true);
+
+    const farAway = (id: string, type: string, x: number) => ({
+      id,
+      type,
+      label: `Far ${type}`,
+      config: { __pos: { x, y: 4000 } },
+    });
+    const document = JSON.stringify({
+      $schema: "ild-loop-template/v2",
+      name: "From chat",
+      description: "",
+      recoveryPolicy: "AutoResume",
+      nodes: [farAway("a", "Start", 4000), farAway("b", "Cleanup", 4400)],
+      edges: [],
+    });
+    // Sent until the editor's own hub connection is there to hear it.
+    await expect(async () => {
+      server.push("chat", "ChatLoopUpdate", { chatSessionId: "chat-1", document });
+      await expect(node(page, "Far Start")).toBeAttached({ timeout: 500 });
+    }).toPass();
+
+    await expect(node(page, "Far Start")).toBeInViewport();
+    await expect(node(page, "Far Cleanup")).toBeInViewport();
   });
 
   test("a group opens on a phone", { tag: "@phone" }, async ({ server, page }) => {

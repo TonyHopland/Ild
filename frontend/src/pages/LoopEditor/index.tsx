@@ -54,16 +54,13 @@ import {
   makeRoomForOpenGroups,
   moveBack,
   type RoomPushes,
+  restoreLayout,
+  type LayoutUndo,
   groupNodes,
   ungroup,
   updateGroup,
 } from "../../utils/loopGroups";
-import {
-  restorePositions,
-  snapshotPositions,
-  tidyUp,
-  type NodePositions,
-} from "../../utils/autoLayout";
+import { snapshotPositions, tidyUp } from "../../utils/autoLayout";
 import { nodeStyleOf } from "../../utils/nodeStyles";
 import {
   serializeForExport,
@@ -142,15 +139,6 @@ function canvasFingerprintOf(template: LoopTemplate): string {
       edges: edgesToLoopNodeEdges(templateToEdges(template)),
     }),
   );
-}
-
-/** What Undo layout goes back to. */
-interface LayoutUndo {
-  positions: NodePositions;
-  /** What the groups open then had pushed aside. */
-  pushes: Map<string, RoomPushes>;
-  /** The groups collapsed then. */
-  closed: Set<string>;
 }
 
 const nodeTypes = {
@@ -797,9 +785,18 @@ export default function LoopEditor() {
     async (loopTemplateId: string, versionNumber: number) => {
       try {
         const graph = await loopTemplateService.getVersionGraph(loopTemplateId, versionNumber);
-        // A version is only its graph; the rest is the loop's.
+        // A version is only its graph; the rest is the loop's. The open loop can
+        // be missing from the list: saved while the list could not be reloaded.
+        const open = selectedTemplateRef.current;
+        const loop =
+          templatesRef.current.find((template) => template.id === loopTemplateId) ??
+          (open?.id === loopTemplateId ? open : undefined);
+        if (!loop) {
+          setErrorText("Failed to load version: its loop is not in the list.");
+          return;
+        }
         const version: LoopTemplate = {
-          ...templatesRef.current.find((template) => template.id === loopTemplateId)!,
+          ...loop,
           nodes: graph.nodes,
           edges: graph.edges,
         };
@@ -1409,19 +1406,7 @@ export default function LoopEditor() {
 
   const handleUndoLayout = () => {
     if (!layoutUndo) return;
-    const { positions, pushes, closed } = layoutUndo;
-    const groups = groupNodesById(nodesRef.current);
-    let restored = restorePositions(nodesRef.current, positions);
-    roomPushes.current.clear();
-    for (const [groupId, pushed] of pushes) {
-      const frame = groups.get(groupId);
-      if (!frame) continue;
-      // Closed since: what it had pushed aside goes back.
-      if ((frame.data as LoopGroupData).collapsed) restored = moveBack(restored, pushed);
-      else roomPushes.current.set(groupId, pushed);
-    }
-    // The old positions know nothing of groups opened since.
-    setNodes(makeRoomForOpenGroups(restored, roomPushes.current, closed));
+    setNodes(restoreLayout(nodesRef.current, layoutUndo, roomPushes.current));
     setLayoutUndo(null);
     fitCanvas();
   };

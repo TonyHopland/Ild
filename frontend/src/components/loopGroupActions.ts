@@ -1,4 +1,4 @@
-import { createContext } from "react";
+import { createContext, useContext } from "react";
 
 /** What a group's frame or box can do. */
 export interface LoopGroupActions {
@@ -11,3 +11,9 @@ export interface LoopGroupActions {
 }
 
 export const LoopGroupActionsContext = createContext<LoopGroupActions | null>(null);
+
+export function useLoopGroupActions(): LoopGroupActions {
+  const actions = useContext(LoopGroupActionsContext);
+  if (!actions) throw new Error("A loop group needs LoopGroupActionsContext");
+  return actions;
+}

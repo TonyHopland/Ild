@@ -9,6 +9,7 @@ import {
   sizeOf,
   type LoopGroupData,
 } from "./loopGraphConverter";
+import { restorePositions, type NodePositions } from "./autoLayout";
 
 /** The group node that `node` is hidden inside, when that group is collapsed. */
 function collapsedGroupOf(node: Node, groups: Map<string, Node>): string | undefined {
@@ -300,4 +301,40 @@ export function makeRoomForOpenGroups(
     result = room.nodes;
   }
   return result;
+}
+
+/** What Undo layout goes back to. */
+export interface LayoutUndo {
+  positions: NodePositions;
+  /** What the groups open then had pushed aside. */
+  pushes: Map<string, RoomPushes>;
+  /** The groups collapsed then. */
+  closed: ReadonlySet<string>;
+}
+
+/**
+ * The nodes as they were before the layout, with the groups open or collapsed as
+ * they are now. `pushes` is replaced by what the open groups now hold aside.
+ */
+export function restoreLayout(
+  nodes: Node[],
+  undo: LayoutUndo,
+  pushes: Map<string, RoomPushes>,
+): Node[] {
+  const groups = groupNodesById(nodes);
+  let restored = restorePositions(nodes, undo.positions);
+  let movedBack = false;
+  pushes.clear();
+  for (const [groupId, pushed] of undo.pushes) {
+    const frame = groups.get(groupId);
+    if (!frame) continue;
+    // Closed since: what it had pushed aside goes back.
+    if ((frame.data as LoopGroupData).collapsed) {
+      restored = moveBack(restored, pushed);
+      movedBack = true;
+    } else pushes.set(groupId, pushed);
+  }
+  // Moving back can leave a node under any open group. Otherwise only the groups
+  // opened since need room, and everything else stays exactly where it was.
+  return makeRoomForOpenGroups(restored, pushes, movedBack ? undefined : undo.closed);
 }

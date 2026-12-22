@@ -1,7 +1,7 @@
-import { useContext, useState } from "react";
+import { useState } from "react";
 import { Handle, Position, type NodeProps } from "@xyflow/react";
 import type { LoopGroupData } from "../utils/loopGraphConverter";
-import { LoopGroupActionsContext } from "./loopGroupActions";
+import { useLoopGroupActions } from "./loopGroupActions";
 
 /**
  * A named frame around some nodes of a loop, or, collapsed, one box standing
@@ -10,21 +10,21 @@ import { LoopGroupActionsContext } from "./loopGroupActions";
  */
 export default function LoopGroupNode({ data }: NodeProps) {
   const group = data as LoopGroupData;
-  const actions = useContext(LoopGroupActionsContext);
+  const actions = useLoopGroupActions();
   const [renaming, setRenaming] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
   const [draftName, setDraftName] = useState(group.name);
 
   const commitRename = () => {
     const name = draftName.trim();
-    if (name && name !== group.name) actions?.edit?.rename(group.groupId, name);
+    if (name && name !== group.name) actions.edit?.rename(group.groupId, name);
     setRenaming(false);
   };
 
   const count = `${group.memberCount} ${group.memberCount === 1 ? "node" : "nodes"}`;
 
   // With nothing to drag or edit, the whole box is the way in.
-  const opensOnTap = Boolean(actions && !actions.edit && group.collapsed);
+  const opensOnTap = !actions.edit && group.collapsed;
 
   return (
     <div
@@ -34,7 +34,7 @@ export default function LoopGroupNode({ data }: NodeProps) {
         opensOnTap
           ? (event) => {
               // The Expand button toggles by itself.
-              if (!(event.target as Element).closest("button")) actions?.toggle(group.groupId);
+              if (!(event.target as Element).closest("button")) actions.toggle(group.groupId);
             }
           : undefined
       }
@@ -87,7 +87,7 @@ export default function LoopGroupNode({ data }: NodeProps) {
             <span className="loop-group-count">{count}</span>
           </span>
         )}
-        {actions && !renaming && (
+        {!renaming && (
           <span className="loop-group-actions nodrag">
             <button
               type="button"
