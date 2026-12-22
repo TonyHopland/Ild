@@ -680,6 +680,64 @@ public sealed class CheckShimTests : IDisposable
         }
     }
 
+    [Fact]
+    public async Task A_copy_that_links_to_nothing_is_passed_over_for_the_next_one_and_then_for_PATH()
+    {
+        var frontend = Path.Combine(_worktree, "frontend");
+        var bin = Directory.CreateDirectory(Path.Combine(frontend, "node_modules", ".bin")).FullName;
+        File.CreateSymbolicLink(Path.Combine(bin, "vp"), "../vite-plus/bin/vp");
+
+        await RunAsync(NewShim(null, directory: frontend).Shim, "vp", "install");
+        var root = WriteCopy(_worktree, "vp");
+        await RunAsync(NewShim(null, directory: frontend).Shim, "vp", "install");
+
+        Assert.Equal(["vp", root], _exec.Calls.Select(c => c.Program));
+    }
+
+    [Fact]
+    public async Task A_copy_that_links_to_a_file_is_used()
+    {
+        var bin = Directory.CreateDirectory(Path.Combine(_worktree, "node_modules", ".bin")).FullName;
+        WriteScript(Path.Combine(_worktree, "node_modules", "cli"), "exit 0\n");
+        File.CreateSymbolicLink(Path.Combine(bin, "vp"), "../cli");
+
+        await RunAsync(NewShim(null).Shim, "vp", "build");
+
+        Assert.Equal(Path.Combine(bin, "vp"), Assert.Single(_exec.Calls).Program);
+    }
+
+    [Fact]
+    public async Task A_copy_that_cannot_be_started_says_to_reinstall_the_dependencies()
+    {
+        var copy = WriteCopy(_worktree, "vp");
+        File.WriteAllText(copy, "#!/nonexistent/interpreter\n");
+
+        var (code, stdout, stderr) = await StartShimAsync(_shim, _worktree, "vp", "build");
+
+        Assert.Equal(127, code);
+        Assert.Empty(stdout);
+        Assert.Equal($"[ild-check] {copy} could not be started; reinstall the repository's dependencies\n", stderr);
+    }
+
+    [Fact]
+    public async Task A_config_without_a_worktree_is_read_and_the_program_on_PATH_is_used()
+    {
+        File.WriteAllText(Path.Combine(_shim, "config.json"), JsonSerializer.Serialize(new
+        {
+            apiUrl = "http://ild.example:5000",
+            apiToken = Token,
+            runId = Guid.NewGuid(),
+            aliases = Array.Empty<object>(),
+        }));
+        WriteCopy(_worktree, "vp");
+        var (shim, _, stderr) = NewShim(null);
+
+        await RunAsync(shim, "vp", "build");
+
+        Assert.Equal("vp", Assert.Single(_exec.Calls).Program);
+        Assert.Empty(stderr.ToString());
+    }
+
     private static string WriteCopy(string folder, string program)
     {
         var path = Path.Combine(Directory.CreateDirectory(Path.Combine(folder, "node_modules", ".bin")).FullName, program);
