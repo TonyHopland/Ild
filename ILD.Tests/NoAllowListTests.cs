@@ -41,6 +41,7 @@ public class NoAllowListTests : IDisposable
         var id = Guid.Parse(created.RouteValues!["id"]!.ToString()!);
 
         dto.BaseUrl = "https://other.example.com/v1";
+        dto.IsDefault = true;
         Assert.IsType<OkObjectResult>(await Controller().Update(id.ToString(), dto));
 
         Assert.Empty(await _db.Context.NetworkPolicyEntries.ToListAsync(Ct));

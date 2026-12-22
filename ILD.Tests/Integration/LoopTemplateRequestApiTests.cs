@@ -56,7 +56,7 @@ public class LoopTemplateRequestApiTests(SharedApiFactory factory) : IClassFixtu
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         var session = new ChatSession
         {
-            Id = Guid.NewGuid(), UserId = "request-tester", AiProviderId = Guid.NewGuid(), ProviderType = "claude-code", ToolAllowlistCsv = "ild",
+            Id = Guid.NewGuid(), UserId = "request-tester", AiAgentId = Guid.NewGuid(), ProviderType = "claude-code", ToolAllowlistCsv = "ild",
             ScratchPath = Path.Combine(Path.GetTempPath(), "ild-test-request-chat", Guid.NewGuid().ToString("N")), CreatedAt = DateTime.UtcNow,
         };
         db.ChatSessions.Add(session);

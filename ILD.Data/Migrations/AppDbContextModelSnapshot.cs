@@ -203,6 +203,92 @@ namespace ILD.Data.Migrations
                     b.ToTable("AgentTokens");
                 });
 
+            modelBuilder.Entity("ILD.Data.Entities.AiAgent", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("AiProviderId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("CURRENT_TIMESTAMP");
+
+                    b.Property<string>("CustomMcpServersJson")
+                        .HasColumnType("text");
+
+                    b.Property<string>("ExtraArgs")
+                        .HasColumnType("text");
+
+                    b.Property<bool>("IsDefault")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("Model")
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)");
+
+                    b.Property<string>("OpencodeConfigJson")
+                        .HasColumnType("text");
+
+                    b.Property<int?>("Parallelism")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AiProviderId");
+
+                    b.HasIndex("IsDefault")
+                        .IsUnique()
+                        .HasFilter("\"IsDefault\"");
+
+                    b.ToTable("AiAgents");
+                });
+
+            modelBuilder.Entity("ILD.Data.Entities.AiAgentTag", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("AiAgentId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("CURRENT_TIMESTAMP");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<string>("NormalizedName")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AiAgentId");
+
+                    b.HasIndex("NormalizedName")
+                        .IsUnique();
+
+                    b.ToTable("AiAgentTags");
+                });
+
             modelBuilder.Entity("ILD.Data.Entities.AiProvider", b =>
                 {
                     b.Property<Guid>("Id")
@@ -225,9 +311,6 @@ namespace ILD.Data.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("timestamp with time zone")
                         .HasDefaultValueSql("CURRENT_TIMESTAMP");
-
-                    b.Property<bool>("IsDefault")
-                        .HasColumnType("boolean");
 
                     b.Property<string>("Model")
                         .IsRequired()
@@ -255,40 +338,6 @@ namespace ILD.Data.Migrations
                     b.HasIndex("Name");
 
                     b.ToTable("AiProviders");
-                });
-
-            modelBuilder.Entity("ILD.Data.Entities.AiProviderTag", b =>
-                {
-                    b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("uuid");
-
-                    b.Property<Guid>("AiProviderId")
-                        .HasColumnType("uuid");
-
-                    b.Property<DateTime>("CreatedAt")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("timestamp with time zone")
-                        .HasDefaultValueSql("CURRENT_TIMESTAMP");
-
-                    b.Property<string>("Name")
-                        .IsRequired()
-                        .HasMaxLength(64)
-                        .HasColumnType("character varying(64)");
-
-                    b.Property<string>("NormalizedName")
-                        .IsRequired()
-                        .HasMaxLength(64)
-                        .HasColumnType("character varying(64)");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("AiProviderId");
-
-                    b.HasIndex("NormalizedName")
-                        .IsUnique();
-
-                    b.ToTable("AiProviderTags");
                 });
 
             modelBuilder.Entity("ILD.Data.Entities.AppSetting", b =>
@@ -555,7 +604,7 @@ namespace ILD.Data.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid");
 
-                    b.Property<Guid>("AiProviderId")
+                    b.Property<Guid>("AiAgentId")
                         .HasColumnType("uuid");
 
                     b.Property<DateTime>("CreatedAt")
@@ -2122,15 +2171,26 @@ namespace ILD.Data.Migrations
                         .IsRequired();
                 });
 
-            modelBuilder.Entity("ILD.Data.Entities.AiProviderTag", b =>
+            modelBuilder.Entity("ILD.Data.Entities.AiAgent", b =>
                 {
                     b.HasOne("ILD.Data.Entities.AiProvider", "AiProvider")
-                        .WithMany("Tags")
+                        .WithMany()
                         .HasForeignKey("AiProviderId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
 
                     b.Navigation("AiProvider");
+                });
+
+            modelBuilder.Entity("ILD.Data.Entities.AiAgentTag", b =>
+                {
+                    b.HasOne("ILD.Data.Entities.AiAgent", "AiAgent")
+                        .WithMany("Tags")
+                        .HasForeignKey("AiAgentId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("AiAgent");
                 });
 
             modelBuilder.Entity("ILD.Data.Entities.ChatFollowedWorkItem", b =>
@@ -2585,7 +2645,7 @@ namespace ILD.Data.Migrations
                     b.Navigation("User");
                 });
 
-            modelBuilder.Entity("ILD.Data.Entities.AiProvider", b =>
+            modelBuilder.Entity("ILD.Data.Entities.AiAgent", b =>
                 {
                     b.Navigation("Tags");
                 });

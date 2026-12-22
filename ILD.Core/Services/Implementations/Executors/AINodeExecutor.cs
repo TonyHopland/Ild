@@ -1,3 +1,4 @@
+using ILD.Core.Services.Implementations.Adapters;
 using ILD.Core.Services.Implementations.ModelGateway;
 using ILD.Data.DTOs;
 using ILD.Data.Entities;
@@ -39,13 +40,13 @@ public sealed class AINodeExecutor : INodeExecutor
         string WithPermissions(string prompt) => $"{PermissionsPrompt.ForRun(wi.Permissions)}\n\n{prompt}";
 
         // The resolution is shared with RemoteWorkItemCoordinator's resume gate,
-        // which must peek capacity on the same provider this executor claims a
+        // which must peek capacity on the same agent this executor claims a
         // slot against.
-        var (provider, providerError) = await AiNodeProviderResolver.ResolveAsync(
+        var (agent, agentError) = await AiNodeProviderResolver.ResolveAsync(
             providerStore, cfg.AiProviderTag, wi.AiProviderOverride, wi.AiProviderOverrideId);
-        if (provider is null)
+        if (agent is null)
         {
-            yield return new NodeOutcome.Fail(EdgeType.OnFailure, providerError!);
+            yield return new NodeOutcome.Fail(EdgeType.OnFailure, agentError!);
             yield break;
         }
 
@@ -54,6 +55,7 @@ public sealed class AINodeExecutor : INodeExecutor
             yield return new NodeOutcome.Fail(EdgeType.OnFailure, "No agent adapter registry");
             yield break;
         }
+        var provider = AiAgentSettings.Merge(agent, registry.GetTraits(agent.AiProvider!.Type).ExtraCliArgs);
         IAgentAdapter? adapter = null;
         string? adapterError = null;
         try { adapter = registry.ResolveForProvider(provider)(); }
@@ -102,10 +104,10 @@ public sealed class AINodeExecutor : INodeExecutor
             }
         }
 
-        var providerId = provider.Id;
-        if (concurrency is not null && !concurrency.TryEnter(providerId, provider.Parallelism))
+        var slot = AiSlot.For(agent);
+        if (concurrency is not null && !concurrency.TryEnter(slot))
         {
-            yield return new NodeOutcome.WaitingIld($"AI provider '{provider.Name}' at capacity");
+            yield return new NodeOutcome.WaitingIld($"AI provider '{agent.Name}' at capacity");
             yield break;
         }
 
@@ -258,7 +260,7 @@ public sealed class AINodeExecutor : INodeExecutor
             if (agentToken is not null)
                 await sp.GetRequiredService<IAgentTokenService>().RevokeAsync(agentToken.TokenId, CancellationToken.None);
             feeds.Dispose();
-            concurrency?.Exit(providerId);
+            concurrency?.Exit(slot);
         }
 
         if (fellBackReason is not null)
@@ -266,10 +268,10 @@ public sealed class AINodeExecutor : INodeExecutor
 
         if (result.Success)
         {
-            // Stamp the provider onto the usage so the node row records which
-            // provider ran it — even when the CLI reported no tokens. Adapters
-            // leave AiProvider null; the executor owns the provider identity.
-            var usage = (result.Usage ?? new ILD.Data.DTOs.TokenUsage(0, 0, null)) with { AiProvider = provider.Name };
+            // Stamp the agent onto the usage so the node row records which
+            // one ran it — even when the CLI reported no tokens. Adapters
+            // leave AiProvider null; the executor owns that identity.
+            var usage = (result.Usage ?? new ILD.Data.DTOs.TokenUsage(0, 0, null)) with { AiProvider = agent.Name };
             // Parenthesised deliberately: `??` binds looser than `&&`, so the
             // unbracketed form collapsed to `cfg.UseSession` alone and could
             // bind a null placeholder or a null session id.

@@ -54,7 +54,7 @@ public sealed class ChatPreparationTests : IDisposable
             Id = Guid.NewGuid(), Name = "p1", Type = "claude-code", BaseUrl = "http://localhost", Model = "m",
             Parallelism = 1, CreatedAt = DateTime.UtcNow,
         };
-        _db.Context.AiProviders.Add(provider);
+        _db.Context.AiAgents.Add(provider.Agent());
         await _db.Context.SaveChangesAsync();
         return provider;
     }

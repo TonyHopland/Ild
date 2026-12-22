@@ -57,7 +57,7 @@ public sealed class AgentActRoutesTests : IDisposable
     {
         var permissions = ActorPermissions.AllOff();
         set(permissions);
-        var chat = new ChatSession { Id = Guid.NewGuid(), UserId = "user", AiProviderId = Guid.NewGuid(), ProviderType = "claude-code", Permissions = permissions };
+        var chat = new ChatSession { Id = Guid.NewGuid(), UserId = "user", AiAgentId = Guid.NewGuid(), ProviderType = "claude-code", Permissions = permissions };
         _db.Context.ChatSessions.Add(chat);
         _db.Context.ActorSelectedWorkItems.Add(new ActorSelectedWorkItem { Id = Guid.NewGuid(), ChatSessionId = chat.Id, WorkItemId = Listed, AddedAt = DateTime.UtcNow });
         await _db.Context.SaveChangesAsync(Ct);

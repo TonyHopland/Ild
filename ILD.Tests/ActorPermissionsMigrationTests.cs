@@ -54,7 +54,7 @@ public sealed class ActorPermissionsMigrationTests : IDisposable
             case "ChatSessions":
                 _db.Context.ChatSessions.Add(new ChatSession
                 {
-                    Id = id, UserId = "alice", AiProviderId = Guid.NewGuid(), ProviderType = "claude-code", ToolAllowlistCsv = "ild",
+                    Id = id, UserId = "alice", AiAgentId = Guid.NewGuid(), ProviderType = "claude-code", ToolAllowlistCsv = "ild",
                     ScratchPath = "/tmp/ild-test-migration", CreatedAt = DateTime.UtcNow, Permissions = kept,
                 });
                 break;

@@ -38,7 +38,7 @@ public class AiProvidersControllerTagConflictTests
     private static IProviderStore FailingCreate(Func<Task> meanwhile)
     {
         var store = new Mock<IProviderStore>();
-        store.Setup(s => s.CreateAiProviderAsync(It.IsAny<AiProvider>(), It.IsAny<IReadOnlyList<string>?>()))
+        store.Setup(s => s.CreateAiProviderAsync(It.IsAny<AiProvider>(), It.IsAny<AiAgent>(), It.IsAny<IReadOnlyList<string>?>()))
             .Returns(async () =>
             {
                 await meanwhile();
@@ -60,7 +60,7 @@ public class AiProvidersControllerTagConflictTests
     public async Task A_save_refused_because_another_save_took_its_tag_is_a_conflict_naming_both()
     {
         using var db = new TestDb();
-        var store = FailingCreate(() => new ProviderStore(db.Context).CreateAiProviderAsync(
+        var store = FailingCreate(() => new ProviderStore(db.Context).CreateWithAgentAsync(
             new AiProvider { Id = Guid.NewGuid(), Name = "Rival", Type = "claude-code", Model = "m" },
             ["fast"]));
 
@@ -85,7 +85,7 @@ public class AiProvidersControllerTagConflictTests
     public async Task A_save_moving_a_held_tag_that_fails_for_another_reason_is_not_a_tag_conflict()
     {
         using var db = new TestDb();
-        await new ProviderStore(db.Context).CreateAiProviderAsync(
+        await new ProviderStore(db.Context).CreateWithAgentAsync(
             new AiProvider { Id = Guid.NewGuid(), Name = "Holder", Type = "claude-code", Model = "m" },
             ["fast"]);
         var store = FailingCreate(() => Task.CompletedTask);

@@ -420,20 +420,20 @@ public sealed class ChatScheduleService
     /// </summary>
     private async Task<(Guid? ChatId, string? Error)> ChatForFiringAsync(ChatSchedule schedule, CancellationToken ct)
     {
-        var (provider, error) = await AiNodeProviderResolver.ResolveAsync(
+        var (agent, error) = await AiNodeProviderResolver.ResolveAsync(
             _providers, schedule.AiTag, RemoteAiProviderOverrideMode.None, overrideId: null);
-        if (provider is null) return (null, error);
+        if (agent is null) return (null, error);
 
         if (schedule.ContinueSession && schedule.ContinueChatSessionId is { } continued
             && await _db.ChatSessions.AsNoTracking().AnyAsync(c => c.Id == continued
-                && c.UserId == schedule.UserId && c.AiProviderId == provider.Id, ct))
+                && c.UserId == schedule.UserId && c.AiAgentId == agent.Id, ct))
             return (continued, null);
 
         ChatSessionView chat;
         try
         {
             // A schedule's chats start with the permissions the schedule holds, which are all off unless it was given some (ADR-0050).
-            chat = await _chat.StartAsync(schedule.UserId, provider.Id, false, schedule.Permissions, null, false, ct);
+            chat = await _chat.StartAsync(schedule.UserId, agent.Id, false, schedule.Permissions, null, false, ct);
         }
         catch (InvalidOperationException ex)
         {
@@ -524,7 +524,7 @@ public sealed class ChatScheduleService
 
         var tag = request.AiTag is null ? null : ChatTitles.WithoutNul(request.AiTag).Trim();
         if (string.IsNullOrEmpty(tag)) tag = null;
-        else if (AiProviderTag.Problem(tag) is { } tagProblem) return (null, $"The AI tag {tagProblem}.");
+        else if (AiAgentTag.Problem(tag) is { } tagProblem) return (null, $"The AI tag {tagProblem}.");
 
         var cronExpression = request.CronExpression?.Trim() ?? string.Empty;
         if (cronExpression.Length > 256) return (null, "The cron expression is too long.");

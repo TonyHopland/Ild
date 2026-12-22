@@ -26,7 +26,7 @@ public sealed class ChatScheduleProviderTests
         using (var scope = host.Factory.Services.CreateScope())
         {
             var store = scope.ServiceProvider.GetRequiredService<IProviderStore>();
-            await store.UpdateAiProviderAsync((await store.GetAiProviderByIdAsync(second))!, ["nightly"]);
+            await store.UpdateAiAgentAsync((await store.GetAiAgentByIdAsync(second))!, ["nightly"]);
         }
 
         var after = await RunAsync(host, id);

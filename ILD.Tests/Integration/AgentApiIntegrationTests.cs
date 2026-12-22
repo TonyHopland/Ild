@@ -1463,7 +1463,7 @@ var startResp = await client.PostAsync("/api/v1/agent/workitems/" + Guid.NewGuid
         {
             Id = Guid.NewGuid(),
             UserId = "loop-editor-tester",
-            AiProviderId = Guid.NewGuid(),
+            AiAgentId = Guid.NewGuid(),
             ProviderType = "claude-code",
             ToolAllowlistCsv = "ild",
             ScratchPath = "/tmp/ild-test-chat-session",

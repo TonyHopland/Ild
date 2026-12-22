@@ -61,17 +61,16 @@ public sealed class ChatTitleSchedulerQueueTests : IDisposable
     private async Task<ServiceProvider> SeedAsync()
     {
         await _db.Settings.UpsertAsync(AppSettingKeys.ChatSmartTitles, "true");
-        await _db.Providers.CreateAiProviderAsync(new AiProvider
+        await _db.Providers.CreateWithAgentAsync(new AiProvider
         {
             Id = Guid.NewGuid(),
             Name = "Main",
             Type = "claude-code",
             BaseUrl = "http://localhost",
             Model = "m",
-            IsDefault = true,
             Parallelism = 1,
             CreatedAt = DateTime.UtcNow,
-        }, []);
+        }, [], isDefault: true);
 
         Directory.CreateDirectory(_scratch);
         using (var ctx = _db.Fresh())
@@ -81,7 +80,7 @@ public sealed class ChatTitleSchedulerQueueTests : IDisposable
                 Id = _chatId,
                 UserId = "alice",
                 Name = "Why does the login page break?",
-                AiProviderId = Guid.NewGuid(),
+                AiAgentId = Guid.NewGuid(),
                 ProviderType = "claude-code",
                 ToolAllowlistCsv = "read",
                 ScratchPath = _scratch,

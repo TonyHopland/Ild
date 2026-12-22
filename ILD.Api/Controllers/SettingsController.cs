@@ -351,7 +351,7 @@ public class SettingsController : ControllerBase
                 break;
             case AppSettingKeys.ChatTitleProviderTag:
                 canonical = value.Trim();
-                if (AiProviderTag.Problem(canonical) is { } tagProblem)
+                if (AiAgentTag.Problem(canonical) is { } tagProblem)
                 {
                     error = $"chat.titleProviderTag {tagProblem}";
                     return false;

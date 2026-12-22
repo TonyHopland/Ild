@@ -26,12 +26,11 @@ public class AINodeExecutorForkTests
             Id = Guid.NewGuid(),
             Name = "default",
             Type = "stub",
-            IsDefault = true,
             Parallelism = 1,
             CreatedAt = DateTime.UtcNow,
         };
         var providerStore = new Mock<IProviderStore>();
-        providerStore.Setup(s => s.GetDefaultAiProviderAsync()).ReturnsAsync(provider);
+        providerStore.Setup(s => s.GetDefaultAiAgentAsync()).ReturnsAsync(provider.Agent(isDefault: true));
 
         var adapter = new CapturingAdapter();
         var runStore = new Mock<ILoopRunStore>();

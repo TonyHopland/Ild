@@ -158,11 +158,10 @@ public sealed class ChatTitleGenerationTests : IDisposable
             Type = type,
             BaseUrl = "http://localhost",
             Model = "m",
-            IsDefault = isDefault,
             Parallelism = 1,
             CreatedAt = DateTime.UtcNow,
         };
-        await _db.Providers.CreateAiProviderAsync(provider, tags);
+        await _db.Providers.CreateWithAgentAsync(provider, tags, isDefault);
         return provider;
     }
 
@@ -184,7 +183,7 @@ public sealed class ChatTitleGenerationTests : IDisposable
             UserId = "alice",
             Name = name,
             TitleSource = titleSource,
-            AiProviderId = Guid.NewGuid(),
+            AiAgentId = Guid.NewGuid(),
             ProviderType = "claude-code",
             ToolAllowlistCsv = "ild,read,write",
             ScratchPath = scratch,

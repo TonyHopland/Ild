@@ -1,61 +1,71 @@
+using ILD.Data.Entities;
+
 namespace ILD.Core.Services.Interfaces;
 
 /// <summary>
-/// In-memory counter of in-flight AI node executions per <see cref="ILD.Data.Entities.AiProvider"/>.
-/// <c>parallelism == 0</c> means unlimited capacity.
+/// The two limits one launch needs room in: its provider's, which all that provider's agents
+/// share, and its agent's own. 0 means unlimited.
 /// </summary>
+public sealed record AiSlot(Guid ProviderId, int ProviderLimit, Guid AgentId, int AgentLimit)
+{
+    public static AiSlot For(AiAgent agent)
+        => new(agent.AiProviderId, agent.AiProvider!.Parallelism, agent.Id, agent.Parallelism ?? 0);
+}
+
+/// <summary>In-memory counter of in-flight AI node executions per provider and per agent.</summary>
 public interface IAiProviderConcurrencyTracker
 {
     /// <summary>Non-mutating capacity peek for callers that don't claim a slot (e.g. resume gating).</summary>
-    bool HasCapacity(Guid providerId, int parallelism);
+    bool HasCapacity(AiSlot slot);
 
-    /// <summary>Atomically check capacity and claim a slot. Returns false if at capacity.</summary>
-    bool TryEnter(Guid providerId, int parallelism);
+    /// <summary>Atomically check both limits and claim a slot in each. Returns false, claiming neither, if either is full.</summary>
+    bool TryEnter(AiSlot slot);
 
-    void Exit(Guid providerId);
-    int ActiveCount(Guid providerId);
+    void Exit(AiSlot slot);
 }
 
 public sealed class AiProviderConcurrencyTracker : IAiProviderConcurrencyTracker
 {
-    private readonly Dictionary<Guid, int> _active = new();
+    // Counted per tier: an agent may share its id with its provider.
+    private readonly Dictionary<Guid, int> _providers = new();
+    private readonly Dictionary<Guid, int> _agents = new();
     private readonly object _lock = new();
 
-    public bool HasCapacity(Guid providerId, int parallelism)
+    public bool HasCapacity(AiSlot slot)
     {
-        if (parallelism <= 0) return true;
         lock (_lock)
         {
-            return _active.TryGetValue(providerId, out var cur) ? cur < parallelism : true;
+            return HasRoom(_providers, slot.ProviderId, slot.ProviderLimit) && HasRoom(_agents, slot.AgentId, slot.AgentLimit);
         }
     }
 
-    public bool TryEnter(Guid providerId, int parallelism)
+    public bool TryEnter(AiSlot slot)
     {
         lock (_lock)
         {
-            var cur = _active.TryGetValue(providerId, out var v) ? v : 0;
-            if (parallelism > 0 && cur >= parallelism) return false;
-            _active[providerId] = cur + 1;
+            if (!HasCapacity(slot)) return false;
+            Add(_providers, slot.ProviderId, 1);
+            Add(_agents, slot.AgentId, 1);
             return true;
         }
     }
 
-    public void Exit(Guid providerId)
+    public void Exit(AiSlot slot)
     {
         lock (_lock)
         {
-            if (!_active.TryGetValue(providerId, out var cur)) return;
-            if (cur <= 1) _active.Remove(providerId);
-            else _active[providerId] = cur - 1;
+            Add(_providers, slot.ProviderId, -1);
+            Add(_agents, slot.AgentId, -1);
         }
     }
 
-    public int ActiveCount(Guid providerId)
+    private static bool HasRoom(Dictionary<Guid, int> active, Guid id, int limit)
+        => limit <= 0 || active.GetValueOrDefault(id) < limit;
+
+    private static void Add(Dictionary<Guid, int> active, Guid id, int delta)
     {
-        lock (_lock)
-        {
-            return _active.TryGetValue(providerId, out var v) ? v : 0;
-        }
+        var count = active.GetValueOrDefault(id) + delta;
+        if (count > 0) active[id] = count;
+        else active.Remove(id);
     }
 }

@@ -94,7 +94,7 @@ public sealed class ChatContainerCloneTests : IDisposable
         };
         var chat = new ChatSession
         {
-            Id = _chat, UserId = "scheduler", AiProviderId = Guid.NewGuid(), ProviderType = "claude-code",
+            Id = _chat, UserId = "scheduler", AiAgentId = Guid.NewGuid(), ProviderType = "claude-code",
             ToolAllowlistCsv = "ild", ScratchPath = Scratch, ScheduleId = schedule.Id, CreatedAt = DateTime.UtcNow,
         };
         _db.Context.AddRange(provider, repo, schedule, chat);

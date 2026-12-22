@@ -157,6 +157,49 @@ public static class ExtraCliArgs
         return null;
     }
 
+    /// <summary>
+    /// <paramref name="own"/> laid over <paramref name="defaults"/> flag by flag: a flag with
+    /// the values after it is one unit, a flag <paramref name="own"/> sets replaces every use of
+    /// it in <paramref name="defaults"/>, and the other defaults stay, ahead of the own ones.
+    /// <c>--flag value</c> and <c>--flag=value</c> are the same flag, and config overrides count
+    /// per key where the CLI takes them. A value that does not split counts as empty.
+    /// </summary>
+    public static string Merge(ExtraCliArgsRules rules, string? defaults, string? own)
+    {
+        var ownUnits = Units(rules, Tokenize(own).Tokens);
+        var replaced = ownUnits.Select(u => u.Flag).Where(f => f is not null).ToHashSet(StringComparer.Ordinal);
+        return Format(Units(rules, Tokenize(defaults).Tokens)
+            .Where(u => u.Flag is null || !replaced.Contains(u.Flag))
+            .Concat(ownUnits)
+            .SelectMany(u => u.Tokens));
+    }
+
+    private static List<(string? Flag, List<string> Tokens)> Units(ExtraCliArgsRules rules, IReadOnlyList<string> tokens)
+    {
+        var units = new List<(string? Flag, List<string> Tokens)>();
+        for (var i = 0; i < tokens.Count; i++)
+        {
+            var start = i;
+            var token = tokens[i];
+            string? flag = null;
+            if (rules.RefusedConfigKeys is not null && ConfigOverride(tokens, ref i) is var (_, value))
+                flag = "--config " + value?.Split('=')[0].Trim();
+            else if (IsFlagToken(token))
+                flag = rules.AttachedShortValues && token[1] != '-' && token.Length > 2 ? token[..2] : token.Split('=')[0];
+
+            var taken = tokens.Skip(start).Take(i - start + 1);
+            if (flag is null && units.Count > 0)
+                units[^1].Tokens.AddRange(taken);
+            else
+                units.Add((flag, taken.ToList()));
+        }
+        return units;
+    }
+
+    // Not a negative number, nor a value that only opens with a dash ("- be brief").
+    private static bool IsFlagToken(string token)
+        => token.Length > 1 && token[0] == '-' && !char.IsAsciiDigit(token[1]) && !token.Split('=')[0].Any(char.IsWhiteSpace);
+
     // The flag and value of a codex config override at tokens[i], in each form codex
     // takes: "-c v" and "--config v" (i moves past v), "--config=v", "-cv" and "-c=v".
     // The value is null when nothing follows, or a flag does, which codex will not

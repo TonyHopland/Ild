@@ -571,7 +571,7 @@ public sealed class ChatContextPreambleAccumulationTests : IDisposable
             Config = config,
             CreatedAt = DateTime.UtcNow,
         };
-        _db.Context.AiProviders.Add(provider);
+        _db.Context.AiAgents.Add(provider.Agent());
         await _db.Context.SaveChangesAsync();
         return provider;
     }

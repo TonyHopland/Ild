@@ -123,7 +123,7 @@ public sealed class ClaudeProjectFoldersTests : IAsyncLifetime
         {
             Id = id,
             UserId = "alice",
-            AiProviderId = Guid.NewGuid(),
+            AiAgentId = Guid.NewGuid(),
             ProviderType = "claude-code",
             ToolAllowlistCsv = "ild",
             ScratchPath = scratchPath,

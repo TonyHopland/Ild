@@ -234,7 +234,7 @@ public static class LoopTemplateValidator
                 if (cfg.UseSession == true && string.IsNullOrWhiteSpace(cfg.SessionPlaceholder))
                     errors.Add($"AI node {node.Id} with useSession=true must set sessionPlaceholder.");
 
-                if (cfg.AiProviderTag?.Trim() is { } tag && AiProviderTag.Problem(tag) is { } tagProblem)
+                if (cfg.AiProviderTag?.Trim() is { } tag && AiAgentTag.Problem(tag) is { } tagProblem)
                     errors.Add($"AI node {node.Id} aiProviderTag '{tag}' {tagProblem}.");
 
                 // Session fields are templated, but on a narrower grammar than a

@@ -34,9 +34,9 @@ public class ChatSession : IHasUpdatedAt
     // copy can never write a rename back over.
     public ChatTitleSource TitleSource { get; set; }
 
-    /// <summary>The chosen <see cref="AiProvider"/>; fixed for the session's life.</summary>
+    /// <summary>The chosen <see cref="AiAgent"/>; fixed for the session's life.</summary>
     [Required]
-    public Guid AiProviderId { get; set; }
+    public Guid AiAgentId { get; set; }
 
     /// <summary>The provider type (e.g. <c>claude-code</c>) captured at start for display/recovery.</summary>
     [Required]

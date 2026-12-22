@@ -47,9 +47,9 @@ public class AiSessionResumeTests
 
     private static ServiceProvider ExecutorServices(TestDb db, IAgentAdapter adapter)
     {
-        var provider = new AiProvider { Id = Guid.NewGuid(), Name = "default", Type = "claude-code", IsDefault = true, CreatedAt = DateTime.UtcNow };
+        var provider = new AiProvider { Id = Guid.NewGuid(), Name = "default", Type = "claude-code", CreatedAt = DateTime.UtcNow };
         var providerStore = new Mock<IProviderStore>();
-        providerStore.Setup(s => s.GetDefaultAiProviderAsync()).ReturnsAsync(provider);
+        providerStore.Setup(s => s.GetDefaultAiAgentAsync()).ReturnsAsync(provider.Agent(isDefault: true));
         var services = new ServiceCollection();
         services.AddSingleton(NoPackageFeeds.Resolver);
         services.AddSingleton(providerStore.Object);
@@ -179,9 +179,9 @@ public class AiSessionResumeTests
 
     private static LoopEngineHarness EngineWith(AgentAdapterTraits traits, out ScriptedExecutor agent, NodeOutcome[] first, NodeOutcome[]? second = null)
     {
-        var provider = new AiProvider { Id = Guid.NewGuid(), Name = "default", Type = "claude-code", IsDefault = true, CreatedAt = DateTime.UtcNow };
+        var provider = new AiProvider { Id = Guid.NewGuid(), Name = "default", Type = "claude-code", CreatedAt = DateTime.UtcNow };
         var providerStore = new Mock<IProviderStore>();
-        providerStore.Setup(s => s.GetDefaultAiProviderAsync()).ReturnsAsync(provider);
+        providerStore.Setup(s => s.GetDefaultAiAgentAsync()).ReturnsAsync(provider.Agent(isDefault: true));
         var h = new LoopEngineHarness(configure: s =>
         {
             s.AddSingleton(providerStore.Object);

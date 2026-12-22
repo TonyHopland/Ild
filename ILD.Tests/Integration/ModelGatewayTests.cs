@@ -66,7 +66,7 @@ public class ModelGatewayTests : IAsyncLifetime
             Model = "m",
         };
         await using var scope = _factory.Services.CreateAsyncScope();
-        await scope.ServiceProvider.GetRequiredService<IProviderStore>().CreateAiProviderAsync(provider);
+        await scope.ServiceProvider.GetRequiredService<IProviderStore>().CreateWithAgentAsync(provider);
         return provider;
     }
 
@@ -418,7 +418,7 @@ public class ModelGatewayTests : IAsyncLifetime
         await using var factory = new ApiFactory(configureServices: services => services.AddSingleton<IModelCredentialSource>(new NoLoginSource()));
         var provider = new AiProvider { Id = Guid.NewGuid(), Name = "Sonnet", Type = "claude-code", BaseUrl = "", Model = "m" };
         await using (var scope = factory.Services.CreateAsyncScope())
-            await scope.ServiceProvider.GetRequiredService<IProviderStore>().CreateAiProviderAsync(provider);
+            await scope.ServiceProvider.GetRequiredService<IProviderStore>().CreateWithAgentAsync(provider);
         using var lease = factory.Services.GetRequiredService<IModelGatewayRegistry>()
             .Open(provider.Id, Guid.NewGuid(), "http://localhost", GatewayRoutes.ModelHosts(provider));
 

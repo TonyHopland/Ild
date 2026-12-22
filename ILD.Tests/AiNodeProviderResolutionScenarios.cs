@@ -79,23 +79,22 @@ public static class AiNodeProviderResolutionScenarios
     /// </summary>
     public static async Task<Seeded> SeedAsync(IProviderStore store, string providerType = "stub", bool withDefault = true)
     {
-        AiProvider Make(string name, bool isDefault) => new()
+        AiProvider Make(string name) => new()
         {
             Id = Guid.NewGuid(),
             Name = name,
             Type = providerType,
             Model = "m",
-            IsDefault = isDefault,
             Parallelism = 1,
             CreatedAt = DateTime.UtcNow,
         };
 
-        var alpha = Make(Alpha, isDefault: false);
-        var dflt = Make(Dflt, isDefault: withDefault);
-        var bravo = Make(Bravo, isDefault: false);
-        await store.CreateAiProviderAsync(alpha, ["QA"]);
-        await store.CreateAiProviderAsync(dflt);
-        await store.CreateAiProviderAsync(bravo);
+        var alpha = Make(Alpha);
+        var dflt = Make(Dflt);
+        var bravo = Make(Bravo);
+        await store.CreateWithAgentAsync(alpha, ["QA"]);
+        await store.CreateWithAgentAsync(dflt, isDefault: withDefault);
+        await store.CreateWithAgentAsync(bravo);
         return new Seeded(alpha, dflt, bravo);
     }
 }

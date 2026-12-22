@@ -98,7 +98,7 @@ public sealed class AgentOpenPrDecisionTests : IDisposable
     {
         var chat = new ChatSession
         {
-            Id = Guid.NewGuid(), UserId = "alice", Name = "Follow 806", AiProviderId = Guid.NewGuid(), ProviderType = "claude-code", ToolAllowlistCsv = "ild",
+            Id = Guid.NewGuid(), UserId = "alice", Name = "Follow 806", AiAgentId = Guid.NewGuid(), ProviderType = "claude-code", ToolAllowlistCsv = "ild",
             ScratchPath = "/tmp/ild-test-chat", CreatedAt = DateTime.UtcNow, OverrideWorkItemPermissions = overrides,
             Permissions = new ActorPermissions { ManageRuns = manageRuns, Scope = scope },
         };

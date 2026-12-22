@@ -227,7 +227,7 @@ public class AuthorizationPolicyTests(SharedApiFactory factory) : IClassFixture<
             {
                 Id = chatSessionId,
                 UserId = "retro-auth-tester",
-                AiProviderId = Guid.NewGuid(),
+                AiAgentId = Guid.NewGuid(),
                 ProviderType = "claude-code",
                 ToolAllowlistCsv = "ild",
                 ScratchPath = "/tmp/ild-test-chat-session",

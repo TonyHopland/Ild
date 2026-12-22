@@ -488,7 +488,7 @@ public class AgentPrReviewApiTests
             var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
             db.ChatSessions.Add(new ChatSession
             {
-                Id = chat, UserId = "alice", AiProviderId = Guid.NewGuid(), ProviderType = "claude-code",
+                Id = chat, UserId = "alice", AiAgentId = Guid.NewGuid(), ProviderType = "claude-code",
                 ToolAllowlistCsv = "ild", ScratchPath = "/tmp/ild-test-pr-review", CreatedAt = DateTime.UtcNow,
             });
             await db.SaveChangesAsync(TestContext.Current.CancellationToken);

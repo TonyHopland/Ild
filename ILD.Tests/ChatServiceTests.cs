@@ -180,7 +180,7 @@ public sealed class ChatServiceTests : IDisposable
             Config = config,
             CreatedAt = DateTime.UtcNow,
         };
-        _db.Context.AiProviders.Add(provider);
+        _db.Context.AiAgents.Add(provider.Agent());
         await _db.Context.SaveChangesAsync();
         return provider;
     }
@@ -1259,7 +1259,7 @@ public sealed class ChatServiceTests : IDisposable
         {
             Id = Guid.NewGuid(),
             UserId = "alice",
-            AiProviderId = provider.Id,
+            AiAgentId = provider.Id,
             ProviderType = provider.Type,
             ToolAllowlistCsv = "ild",
             ScratchPath = Path.Combine(_scratchRoot, "legacy"),

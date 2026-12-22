@@ -484,11 +484,11 @@ public sealed class RemoteWorkItemCoordinator : IRemoteWorkItemCoordinator
 
     /// <summary>
     /// True if <paramref name="item"/>'s <paramref name="run"/> is not parked on
-    /// an AI node, or the provider it will actually execute against currently
-    /// has spare capacity. That provider comes from
+    /// an AI node, or the agent it will actually execute on and that agent's
+    /// provider both have spare capacity. The agent comes from
     /// <see cref="AiNodeProviderResolver"/>, the same resolution
     /// <c>AINodeExecutor</c> makes before claiming its slot. Peeking a
-    /// different provider than the executor claims would strand the run (gate
+    /// different agent than the executor claims would strand the run (gate
     /// on a full provider the run never uses) or flap it (resume, then
     /// immediately re-park at the executor's gate).
     /// Re-evaluated each poll so changes to provider parallelism settings and
@@ -506,11 +506,11 @@ public sealed class RemoteWorkItemCoordinator : IRemoteWorkItemCoordinator
             if (node == null || node.NodeType != ILD.Data.Enums.NodeType.AI) return true;
 
             var tag = NodeConfig.Parse<NodeConfig.Ai>(node.Config).AiProviderTag;
-            var (provider, _) = await AiNodeProviderResolver.ResolveAsync(
+            var (agent, _) = await AiNodeProviderResolver.ResolveAsync(
                 _providerStore, tag, item.AiProviderOverride, item.AiProviderOverrideId);
-            if (provider == null) return true; // let the executor report the missing provider
+            if (agent == null) return true; // let the executor report the missing agent
 
-            return _aiTracker.HasCapacity(provider.Id, provider.Parallelism);
+            return _aiTracker.HasCapacity(AiSlot.For(agent));
         }
         catch (Exception ex)
         {

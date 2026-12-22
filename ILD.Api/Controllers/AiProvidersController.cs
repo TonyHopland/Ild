@@ -1,5 +1,3 @@
-using System.Text.Json;
-using System.Text.Json.Nodes;
 using ILD.Api.Services;
 using ILD.Core.Services.Implementations.Adapters;
 using ILD.Core.Services.Interfaces;
@@ -63,135 +61,37 @@ public class AiProvidersController : ControllerBase
     }
 
     private static string? ApplyManagedConfigFields(string? configJson, AiProviderDto request)
-        => ApplyConfigField(
-            ApplyConfigField(
-                ApplyConfigField(configJson, "customMcpServersJson", request.CustomMcpServersJson),
+        => AiProviderConfig.WithField(
+            AiProviderConfig.WithField(
+                AiProviderConfig.WithField(configJson, "customMcpServersJson", request.CustomMcpServersJson),
                 "extraArgs", request.ExtraArgs),
             "opencodeConfigJson", request.OpencodeConfigJson);
 
     /// <summary>
-    /// Fold one UI-managed value into a provider's config blob under
-    /// <paramref name="key"/>, preserving every other key of a well-formed JSON
-    /// object (including secrets the UI never sees, such as an embedded
-    /// <c>apiKey</c>). A null <paramref name="value"/> means the caller isn't
-    /// managing the field, so the blob is returned unchanged. Every spelling of the
-    /// key is replaced, since <see cref="AiProviderConfig"/> reads keys
-    /// case-insensitively, and a blank value clears it. If the existing blob is
-    /// malformed or not a JSON object it can't be merged into, so it fails open to a
-    /// fresh object holding just this key (mirroring <see cref="AiProviderConfig.Parse"/>)
-    /// — the only case where other keys are not carried over. The stored key is camelCase to match the shape
-    /// <see cref="AiProviderConfig"/> reads.
+    /// Why saving <paramref name="config"/> for <paramref name="type"/> would break one of the
+    /// provider's agents, naming it; null when it breaks none.
     /// </summary>
-    private static string? ApplyConfigField(string? configJson, string key, string? value)
+    private async Task<string?> BrokenAgentAsync(Guid providerId, string type, string? config)
     {
-        if (value is null) return configJson;
-
-        JsonObject obj;
-        try
-        {
-            obj = (string.IsNullOrWhiteSpace(configJson)
-                ? null
-                : JsonNode.Parse(configJson) as JsonObject) ?? new JsonObject();
-        }
-        catch (JsonException)
-        {
-            obj = new JsonObject();
-        }
-
-        foreach (var spelling in obj.Select(p => p.Key).Where(k => string.Equals(k, key, StringComparison.OrdinalIgnoreCase)).ToList())
-            obj.Remove(spelling);
-        if (!string.IsNullOrWhiteSpace(value))
-            obj[key] = value;
-
-        return obj.Count == 0 ? null : obj.ToJsonString();
-    }
-
-    /// <summary>
-    /// Trims the requested tags, drops blank ones and collapses case-duplicates
-    /// to their first spelling. Null stays null: the caller isn't managing tags.
-    /// </summary>
-    private static (List<string>? Tags, string? Error) NormalizeTags(List<string>? requested)
-    {
-        if (requested is null) return (null, null);
-        var tags = new List<string>();
-        var seen = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var tag in requested.Select(t => t?.Trim()))
-        {
-            if (string.IsNullOrEmpty(tag) || !seen.Add(AiProviderTag.Normalize(tag))) continue;
-            if (AiProviderTag.Problem(tag) is { } problem)
-                return (null, $"Tag '{tag}' {problem}.");
-            tags.Add(tag);
-        }
-        if (tags.Count > AiProviderTag.MaxPerProvider)
-            return (null, $"A provider can have at most {AiProviderTag.MaxPerProvider} tags; got {tags.Count}.");
-        return (tags, null);
-    }
-
-    private sealed record TagHolder(Guid ProviderId, string ProviderName);
-
-    /// <summary>Who holds each of <paramref name="tags"/> now, keyed by normalised name.</summary>
-    private async Task<Dictionary<string, TagHolder>> TagHoldersAsync(IReadOnlyList<string> tags)
-    {
-        var normalized = tags.Select(AiProviderTag.Normalize).ToList();
-        return await _db.AiProviderTags.AsNoTracking()
-            .Where(t => normalized.Contains(t.NormalizedName))
-            .Select(t => new { t.NormalizedName, t.AiProviderId, t.AiProvider!.Name })
-            .ToDictionaryAsync(t => t.NormalizedName, t => new TagHolder(t.AiProviderId, t.Name));
-    }
-
-    /// <summary>
-    /// Runs <paramref name="save"/> and returns the conflict message when the
-    /// database refused it because a concurrent save gave one of
-    /// <paramref name="tags"/> to another provider (the unique tag index), or
-    /// null when it succeeded. Any other failure propagates. The rollback puts a
-    /// tag this save was moving back on its old holder, so only a holder that
-    /// changed since before the save means another save took it.
-    /// </summary>
-    private async Task<string?> SaveReportingTagConflictAsync(Guid providerId, IReadOnlyList<string>? tags, Func<Task> save)
-    {
-        if (tags is null)
-        {
-            await save();
-            return null;
-        }
-        var holdersBefore = await TagHoldersAsync(tags);
-        try
-        {
-            await save();
-            return null;
-        }
-        catch (DbUpdateException)
-        {
-            if (await TagTakenConcurrentlyAsync(providerId, tags, holdersBefore) is not { } conflict) throw;
-            return conflict;
-        }
-    }
-
-    private async Task<string?> TagTakenConcurrentlyAsync(
-        Guid providerId, IReadOnlyList<string> tags, Dictionary<string, TagHolder> holdersBefore)
-    {
-        var holdersAfter = await TagHoldersAsync(tags);
-        foreach (var tag in tags)
-        {
-            var key = AiProviderTag.Normalize(tag);
-            if (holdersAfter.GetValueOrDefault(key) is { } holder && holder.ProviderId != providerId
-                && holder.ProviderId != holdersBefore.GetValueOrDefault(key)?.ProviderId)
-                return $"Tag '{tag}' was saved on provider '{holder.ProviderName}' at the same time. Reload and try again.";
-        }
+        var rules = _adapterRegistry.GetTraits(type).ExtraCliArgs;
+        foreach (var agent in await _providerStore.GetAiAgentsOfProviderAsync(providerId))
+            if (AiAgentSettings.Problem(config, agent, rules) is { } problem)
+                return $"Agent '{agent.Name}' would break. {problem}";
         return null;
     }
 
-    private object ToResponse(AiProvider p)
+    /// <param name="agent">The agent sharing the provider's id, which holds the name, tags and default mark shown here.</param>
+    private object ToResponse(AiProvider p, AiAgent? agent)
     {
         var traits = _adapterRegistry.GetTraits(p.Type);
         return new
         {
             id = p.Id,
-            name = p.Name,
+            name = agent?.Name ?? p.Name,
             type = p.Type,
             baseUrl = p.BaseUrl,
             model = p.Model,
-            isDefault = p.IsDefault,
+            isDefault = agent?.IsDefault ?? false,
             parallelism = p.Parallelism,
             apiKey = string.IsNullOrEmpty(p.ApiKey) ? null : "***",
             hasApiKey = !string.IsNullOrEmpty(p.ApiKey),
@@ -204,7 +104,7 @@ public class AiProvidersController : ControllerBase
             customMcpServersJson = AiProviderConfig.Parse(p.Config).CustomMcpServersJson,
             extraArgs = AiProviderConfig.Parse(p.Config).ExtraArgs,
             opencodeConfigJson = AiProviderConfig.Parse(p.Config).OpencodeConfigJson,
-            tags = p.Tags.Select(t => t.Name).Order(StringComparer.OrdinalIgnoreCase).ToList(),
+            tags = agent?.Tags.Select(t => t.Name).Order(StringComparer.OrdinalIgnoreCase).ToList() ?? [],
             // What the type declares about tools, so the loop editor and the chat
             // titles card read the same answer as the backend.
             supportedTools = traits.SupportedTools,
@@ -229,8 +129,10 @@ public class AiProvidersController : ControllerBase
         if (skip < 0) skip = 0;
         if (take <= 0) take = 100;
         if (take > 500) take = 500;
-        var items = await _db.AiProviders.AsNoTracking().Include(p => p.Tags).OrderBy(p => p.Name).ThenBy(p => p.Id).Skip(skip).Take(take).ToListAsync();
-        return Ok(items.Select(ToResponse));
+        var items = await _db.AiProviders.AsNoTracking().OrderBy(p => p.Name).ThenBy(p => p.Id).Skip(skip).Take(take).ToListAsync();
+        var ids = items.Select(p => p.Id).ToList();
+        var agents = await _db.AiAgents.AsNoTracking().Include(a => a.Tags).Where(a => ids.Contains(a.Id)).ToDictionaryAsync(a => a.Id);
+        return Ok(items.Select(p => ToResponse(p, agents.GetValueOrDefault(p.Id))));
     }
 
     [HttpGet("{id}")]
@@ -238,7 +140,7 @@ public class AiProvidersController : ControllerBase
     {
         if (!Guid.TryParse(id, out var guid)) return BadRequest();
         var p = await _providerStore.GetAiProviderByIdAsync(guid);
-        return p == null ? NotFound() : Ok(ToResponse(p));
+        return p == null ? NotFound() : Ok(ToResponse(p, await _providerStore.GetAiAgentByIdAsync(guid)));
     }
 
     [HttpPost]
@@ -250,7 +152,7 @@ public class AiProvidersController : ControllerBase
             return BadRequest(new { error = $"Unsupported AI provider type '{request.Type}'." });
         if (ValidateConnectionFields(request) is { } validationError)
             return BadRequest(new { error = validationError });
-        var (tags, tagsError) = NormalizeTags(request.Tags);
+        var (tags, tagsError) = AiAgentTagSaving.Normalize(request.Tags, "A provider");
         if (tagsError is not null)
             return BadRequest(new { error = tagsError });
         var config = ApplyManagedConfigFields(request.Config, request);
@@ -265,19 +167,27 @@ public class AiProvidersController : ControllerBase
             BaseUrl = request.BaseUrl,
             Model = request.Model,
             ApiKey = string.IsNullOrEmpty(request.ApiKey) ? null : request.ApiKey,
-            // The first provider is the default: a run with no provider to pick would have nothing to start on.
-            IsDefault = request.IsDefault || !await _db.AiProviders.AnyAsync(),
             Parallelism = request.Parallelism,
             Config = config,
             CreatedAt = DateTime.UtcNow,
         };
-        if (await SaveReportingTagConflictAsync(p.Id, tags, () => _providerStore.CreateAiProviderAsync(p, tags)) is { } conflict)
+        // The app picks what to run on by this id until it lists agents, so the two share it.
+        var agent = new AiAgent
+        {
+            Id = p.Id,
+            AiProviderId = p.Id,
+            Name = p.Name,
+            // The first agent is the default: a run with no agent to pick would have nothing to start on.
+            IsDefault = request.IsDefault || !await _db.AiAgents.AnyAsync(a => a.IsDefault),
+            CreatedAt = p.CreatedAt,
+        };
+        if (await AiAgentTagSaving.SaveReportingTagConflictAsync(_db, agent.Id, tags, "provider", () => _providerStore.CreateAiProviderAsync(p, agent, tags)) is { } conflict)
             return Conflict(new { error = conflict });
         // Agents aren't baked into the image; if this provider uses a managed
         // agent that isn't installed yet, install it in the background so the
         // first run doesn't fail on a missing CLI.
         _agentProvisioner.EnsureInstalledForProviderType(p.Type);
-        return CreatedAtAction(nameof(GetById), new { id = p.Id }, ToResponse(p));
+        return CreatedAtAction(nameof(GetById), new { id = p.Id }, ToResponse(p, agent));
     }
 
     [HttpGet("{id}/interactive")]
@@ -301,12 +211,13 @@ public class AiProvidersController : ControllerBase
     {
         if (!Guid.TryParse(id, out var guid)) return BadRequest();
         var p = await _providerStore.GetAiProviderByIdAsync(guid);
-        if (p == null) return NotFound();
-        if (p.IsDefault) return Ok(ToResponse(p));
-        p.IsDefault = true;
-        p.UpdatedAt = DateTime.UtcNow;
-        await _providerStore.UpdateAiProviderAsync(p);
-        return Ok(ToResponse(p));
+        var agent = await _providerStore.GetAiAgentByIdAsync(guid);
+        if (p == null || agent == null) return NotFound();
+        if (agent.IsDefault) return Ok(ToResponse(p, agent));
+        agent.IsDefault = true;
+        agent.UpdatedAt = DateTime.UtcNow;
+        await _providerStore.UpdateAiAgentAsync(agent);
+        return Ok(ToResponse(p, agent));
     }
 
     [HttpPut("{id}")]
@@ -319,7 +230,7 @@ public class AiProvidersController : ControllerBase
             return BadRequest(new { error = $"Unsupported AI provider type '{request.Type}'." });
         if (ValidateConnectionFields(request) is { } validationError)
             return BadRequest(new { error = validationError });
-        var (tags, tagsError) = NormalizeTags(request.Tags);
+        var (tags, tagsError) = AiAgentTagSaving.Normalize(request.Tags, "A provider");
         if (tagsError is not null)
             return BadRequest(new { error = tagsError });
         // Advanced callers may replace the whole blob via Config; otherwise keep the
@@ -329,19 +240,29 @@ public class AiProvidersController : ControllerBase
         var config = ApplyManagedConfigFields(request.Config ?? p.Config, request);
         if (ExtraCliArgs.Validate(_adapterRegistry.GetTraits(request.Type).ExtraCliArgs, AiProviderConfig.Parse(config).ExtraArgs) is { } extraArgsError)
             return BadRequest(new { error = extraArgsError });
+        if (await BrokenAgentAsync(p.Id, request.Type, config) is { } broken)
+            return BadRequest(new { error = broken });
+        var agent = await _providerStore.GetAiAgentByIdAsync(guid);
+        if (agent is { IsDefault: true } && !request.IsDefault)
+            return BadRequest(new { error = "Choose another default first." });
         p.Name = request.Name;
         p.Type = request.Type;
         p.BaseUrl = request.BaseUrl;
         p.Model = request.Model;
         if (!string.IsNullOrEmpty(request.ApiKey)) p.ApiKey = request.ApiKey;
-        p.IsDefault = request.IsDefault;
         p.Parallelism = request.Parallelism;
         p.Config = config;
         p.UpdatedAt = DateTime.UtcNow;
-        if (await SaveReportingTagConflictAsync(p.Id, tags, () => _providerStore.UpdateAiProviderAsync(p, tags)) is { } conflict)
+        if (agent is not null)
+        {
+            agent.Name = request.Name;
+            agent.IsDefault = request.IsDefault;
+            agent.UpdatedAt = p.UpdatedAt;
+        }
+        if (await AiAgentTagSaving.SaveReportingTagConflictAsync(_db, guid, tags, "provider", () => _providerStore.UpdateAiProviderAsync(p, agent, tags)) is { } conflict)
             return Conflict(new { error = conflict });
         // If the type was changed to a managed agent, make sure it is installed.
         _agentProvisioner.EnsureInstalledForProviderType(p.Type);
-        return Ok(ToResponse(p));
+        return Ok(ToResponse(p, agent));
     }
 }

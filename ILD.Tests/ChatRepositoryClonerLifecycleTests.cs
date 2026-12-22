@@ -405,7 +405,7 @@ public sealed class ChatRepositoryClonerLifecycleTests : IDisposable, IClassFixt
         };
         var chat = new ChatSession
         {
-            Id = Guid.NewGuid(), UserId = "scheduler", AiProviderId = Guid.NewGuid(), ProviderType = "claude-code",
+            Id = Guid.NewGuid(), UserId = "scheduler", AiAgentId = Guid.NewGuid(), ProviderType = "claude-code",
             ToolAllowlistCsv = "ild", ScratchPath = Path.Combine(_dir, "scratch"), ScheduleId = schedule.Id, CreatedAt = DateTime.UtcNow,
         };
         Directory.CreateDirectory(chat.ScratchPath);

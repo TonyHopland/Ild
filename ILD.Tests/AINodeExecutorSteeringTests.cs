@@ -26,11 +26,10 @@ public class AINodeExecutorSteeringTests
             Id = Guid.NewGuid(),
             Name = "default",
             Type = "claude-code",
-            IsDefault = true,
             CreatedAt = DateTime.UtcNow,
         };
         var providerStore = new Mock<IProviderStore>();
-        providerStore.Setup(s => s.GetDefaultAiProviderAsync()).ReturnsAsync(provider);
+        providerStore.Setup(s => s.GetDefaultAiAgentAsync()).ReturnsAsync(provider.Agent(isDefault: true));
 
         var wim = Mock.Of<IWorkItemManager>(m =>
             m.GetWorkItemAsync(It.IsAny<string>())

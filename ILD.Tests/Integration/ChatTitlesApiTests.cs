@@ -60,7 +60,7 @@ public class ChatTitlesApiTests(SharedApiFactory factory) : IClassFixture<Shared
                     Id = id,
                     UserId = owner,
                     Name = "Could this be solved better by",
-                    AiProviderId = Guid.NewGuid(),
+                    AiAgentId = Guid.NewGuid(),
                     ProviderType = "claude-code",
                     ToolAllowlistCsv = "ild",
                     ScratchPath = Path.Combine(Path.GetTempPath(), "ild-chat-title-api", id.ToString("N")),

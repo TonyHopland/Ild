@@ -57,7 +57,7 @@ public sealed class NetworkPolicyEditsTests : IDisposable
     private async Task<Guid> SeedProviderAsync()
     {
         var provider = new AiProvider { Id = Guid.NewGuid(), Name = "p-" + Guid.NewGuid().ToString("N")[..6], Type = "claude-code", BaseUrl = "", Model = "" };
-        await _db.Providers.CreateAiProviderAsync(provider);
+        await _db.Providers.CreateWithAgentAsync(provider);
         return provider.Id;
     }
 

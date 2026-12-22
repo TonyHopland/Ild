@@ -38,7 +38,7 @@ public sealed class ChatServiceRunHostTests : IDisposable
         {
             Id = Guid.NewGuid(), Name = "pi", Type = "pi", BaseUrl = "http://localhost", Model = "m", Parallelism = 1, CreatedAt = DateTime.UtcNow,
         };
-        _db.Context.AiProviders.Add(provider);
+        _db.Context.AiAgents.Add(provider.Agent());
         await _db.Context.SaveChangesAsync(Ct);
         return provider.Id;
     }
@@ -76,7 +76,7 @@ public sealed class ChatServiceRunHostTests : IDisposable
             new ChatCloneCoordinator(), claudeProjects: TestClaudeProjectFolders.Instance, runHost: new RoutingRunHost(local, container));
         var chat = new ChatSession
         {
-            Id = Guid.NewGuid(), UserId = "alice", AiProviderId = await SeedProviderAsync(), ScratchPath = "/data/chat-sessions/old", CreatedAt = DateTime.UtcNow,
+            Id = Guid.NewGuid(), UserId = "alice", AiAgentId = await SeedProviderAsync(), ScratchPath = "/data/chat-sessions/old", CreatedAt = DateTime.UtcNow,
         };
         _db.Context.ChatSessions.Add(chat);
         await _db.Context.SaveChangesAsync(Ct);

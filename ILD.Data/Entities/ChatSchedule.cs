@@ -29,7 +29,7 @@ public class ChatSchedule : IHasUpdatedAt
     public string Prompt { get; set; } = string.Empty;
 
     /// <summary>The provider tag; null means the default provider.</summary>
-    [MaxLength(AiProviderTag.MaxNameLength)]
+    [MaxLength(AiAgentTag.MaxNameLength)]
     public string? AiTag { get; set; }
 
     [Required]
