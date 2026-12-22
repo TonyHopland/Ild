@@ -227,6 +227,7 @@ public sealed class IsolatedRunHostExecTests : IDisposable
         var host = NewHost(forwards: _ => Task.FromResult<IReadOnlyList<RunForward>>([new(15432, "postgres", 5432)]));
 
         await RunAsync(host, RunCommand.Prepared(Command(WorkingDirectory, "make-it"), _run));
+        host.OnExec = e => e.ExitAsync(3);
         await host.GetFileLengthAsync($"{WorkingDirectory}/file", Ct);
 
         var own = host.Execs.Where(e => e.Command.Contains(ExecRunHost.ForwardsScript) || e.Command.Contains(ExecRunHost.HostsScript) || e.Joined.Contains("stat -c %s")).ToList();

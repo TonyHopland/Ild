@@ -329,6 +329,39 @@ public sealed class CodexAdapterTests : IDisposable
         Assert.Null(result.Usage.CostUsd);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_resumed_turn_on_a_rollout_over_the_read_limit_reports_its_own_usage_or_none(bool readFails)
+    {
+        const string sessionId = "0199a213-81c0-7800-8aa1-bbab2a035a53";
+        var rollout = SeedRollout(sessionId,
+            [TaskStarted, .. Enumerable.Repeat("""{"type":"response_item","payload":{"text":"é€"}}""", 500), TokenCount(250, 45)]);
+        var script = WriteCodex(
+            Lines(ThreadStarted(sessionId), TurnStarted, AgentMessage("item_0", "Again."), TurnCompleted(400, 60)),
+            appendRollout: (rollout, Lines(TaskStarted, TokenCount(400, 60))));
+        var host = RangeLimitedRunHost.Over(1024);
+        if (readFails) host.FailRange = _ => true;
+        var services = new ServiceCollection();
+        services.AddSingleton(host.Host);
+        await using var provider = services.BuildServiceProvider();
+        var adapter = new CodexAdapter(provider.GetRequiredService<IServiceScopeFactory>(), _logger, _environment, EgressProxyTests.Creds)
+        {
+            SessionPieceBytes = 1024,
+        };
+
+        var result = await adapter.ExecuteAsync(Context(script) with { SessionId = sessionId });
+
+        Assert.True(result.Success, result.Error);
+        if (readFails)
+        {
+            Assert.Null(result.Usage);
+            return;
+        }
+        Assert.Equal(150, result.Usage!.InputTokens);
+        Assert.Equal(15, result.Usage.OutputTokens);
+    }
+
     [Fact]
     public async Task A_resumed_turn_whose_total_is_below_the_sessions_earlier_one_reports_no_usage()
     {

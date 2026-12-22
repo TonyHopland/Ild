@@ -41,14 +41,16 @@ public static class AdapterUsageParser
     /// <para>
     /// <c>total_cost_usd</c> is a running total, so the last <c>result</c> holds the whole launch's.
     /// It is also the session's running total: on <c>--resume</c> Claude restores the cost it
-    /// recorded in the transcript (see <see cref="ParseClaudeSessionCostBefore"/>) and counts on
+    /// recorded in the transcript (see <see cref="ParseClaudeSessionCostBeforeAsync"/>) and counts on
     /// from it, so what the run cost is that total minus <paramref name="sessionCostBefore"/>.
     /// When the total is below the earlier one Claude did not count on from it, so the tokens are
-    /// kept and the cost is unknown.
+    /// kept and the cost is unknown. A null <paramref name="sessionCostBefore"/> means it could not be
+    /// read: the cost is unknown, and the tokens are the sum of the <c>usage</c> objects, since nothing
+    /// then shows whether <c>modelUsage</c> counts the earlier launches.
     /// </para>
     /// Returns <c>null</c> when no result reported usage or a cost.
     /// </summary>
-    public static TokenUsage? ParseClaude(string? rawStdout, decimal sessionCostBefore)
+    public static TokenUsage? ParseClaude(string? rawStdout, decimal? sessionCostBefore)
     {
         long input = 0, output = 0, cacheRead = 0, cacheWrite = 0;
         int turns = 0;
@@ -78,7 +80,8 @@ public static class AdapterUsageParser
         // modelUsage counts the whole launch and the sub-agents the main agent ran, which `usage` leaves
         // out. It is used unless its cost shows it carries the session's earlier launches too.
         string? model = null;
-        if (models is { } m && m.Input + m.Output + m.CacheRead + m.CacheWrite > 0 && !SpansEarlierLaunches(m.CostUsd, launchCost, sessionCostBefore))
+        if (sessionCostBefore is { } before && models is { } m && m.Input + m.Output + m.CacheRead + m.CacheWrite > 0
+            && !SpansEarlierLaunches(m.CostUsd, launchCost, before))
         {
             input = m.Input + m.CacheRead + m.CacheWrite;
             output = m.Output;
@@ -133,19 +136,21 @@ public static class AdapterUsageParser
     /// restores on <c>--resume</c>. Zero when there is none, as Claude then restores
     /// nothing; so should Claude change this ledger, its totals are recorded as they are.
     /// </summary>
-    public static decimal ParseClaudeSessionCostBefore(TextReader transcriptJsonl, string sessionId)
+    /// <param name="linesFromEnd">The transcript's lines, last first; read no further than the answer.</param>
+    public static async Task<decimal> ParseClaudeSessionCostBeforeAsync(IAsyncEnumerable<string> linesFromEnd, string sessionId)
     {
-        var before = 0m;
-        ForEachJsonObject(transcriptJsonl, root =>
+        await foreach (var line in linesFromEnd)
         {
-            if (StringProperty(root, "type") == "cost-state"
+            using var doc = ParseJsonObject(line, lineMustContain: "cost-state");
+            if (doc?.RootElement is { } root
+                && StringProperty(root, "type") == "cost-state"
                 && StringProperty(root, "sessionId") == sessionId
                 && root.TryGetProperty("totalCostUSD", out var total)
                 && TryGetDecimal(total, out var cost)
                 && cost >= 0)
-                before = cost;
-        }, lineMustContain: "cost-state");
-        return before;
+                return cost;
+        }
+        return 0m;
     }
 
     /// <summary>
@@ -243,7 +248,7 @@ public static class AdapterUsageParser
     /// carries the session's running total rather than the turn's own figures (a
     /// resumed session counts on from where it stopped), so the run used the last
     /// total minus <paramref name="sessionTotalBefore"/>, the total the session
-    /// had when the run started (see <see cref="ParseCodexTotalBeforeLastTurn"/>). Its
+    /// had when the run started (see <see cref="ParseCodexTotalBeforeLastTurnAsync"/>). Its
     /// <c>cached_input_tokens</c> and <c>reasoning_output_tokens</c> are parts of
     /// <c>input_tokens</c> and <c>output_tokens</c>, so they are not added again.
     /// Codex reports no cost. Returns <c>null</c> when no turn reported its usage,
@@ -277,57 +282,64 @@ public static class AdapterUsageParser
     /// opens every turn (zero when the turn was the session's first). Null when
     /// there is no rollout or no turn in it.
     /// </summary>
-    public static TokenUsage? ParseCodexTotalBeforeLastTurn(TextReader rolloutJsonl)
+    /// <param name="linesFromEnd">The rollout's lines, last first; read no further than the answer.</param>
+    public static async Task<TokenUsage?> ParseCodexTotalBeforeLastTurnAsync(IAsyncEnumerable<string> linesFromEnd)
     {
-        var total = new TokenUsage(0, 0, null);
-        TokenUsage? beforeLastTurn = null;
-        ForEachJsonObject(rolloutJsonl, root =>
+        var inEarlierTurns = false;
+        await foreach (var line in linesFromEnd)
         {
-            if (StringProperty(root, "type") != "event_msg"
+            using var doc = ParseJsonObject(line);
+            if (doc?.RootElement is not { } root
+                || StringProperty(root, "type") != "event_msg"
                 || ObjectProperty(root, "payload") is not { } payload)
-                return;
+                continue;
 
             switch (StringProperty(payload, "type"))
             {
                 case "task_started":
-                    beforeLastTurn = total;
+                    inEarlierTurns = true;
                     break;
-                case "token_count" when ObjectProperty(payload, "info") is { } info
+                case "token_count" when inEarlierTurns
+                                        && ObjectProperty(payload, "info") is { } info
                                         && ObjectProperty(info, "total_token_usage") is { } usage:
-                    total = new TokenUsage(SumLongs(usage, "input_tokens"), SumLongs(usage, "output_tokens"), null);
-                    break;
+                    return new TokenUsage(SumLongs(usage, "input_tokens"), SumLongs(usage, "output_tokens"), null);
             }
-        });
-        return beforeLastTurn;
+        }
+        return inEarlierTurns ? new TokenUsage(0, 0, null) : null;
     }
 
     /// <summary>
     /// Calls <paramref name="onObject"/> with each line of <paramref name="jsonl"/> that
-    /// parses as a JSON object, skipping blank and unparsable lines and, when
-    /// <paramref name="lineMustContain"/> is given, lines without that text.
+    /// parses as a JSON object, skipping blank and unparsable lines.
     /// </summary>
-    private static void ForEachJsonObject(string? jsonl, Action<JsonElement> onObject, string? lineMustContain = null)
-        => ForEachJsonObject(new StringReader(jsonl ?? ""), onObject, lineMustContain);
-
-    /// <summary>As above, reading the lines one at a time so a long transcript is never held whole.</summary>
-    private static void ForEachJsonObject(TextReader jsonl, Action<JsonElement> onObject, string? lineMustContain = null)
+    private static void ForEachJsonObject(string? jsonl, Action<JsonElement> onObject)
     {
-        while (jsonl.ReadLine() is { } rawLine)
+        var reader = new StringReader(jsonl ?? "");
+        while (reader.ReadLine() is { } line)
         {
-            var line = rawLine.Trim();
-            if (line.Length == 0) continue;
-            if (lineMustContain is not null && !line.Contains(lineMustContain, StringComparison.Ordinal)) continue;
-
-            JsonDocument doc;
-            try { doc = JsonDocument.Parse(line); }
-            catch (JsonException) { continue; }
-
-            using (doc)
-            {
-                if (doc.RootElement.ValueKind == JsonValueKind.Object)
-                    onObject(doc.RootElement);
-            }
+            using var doc = ParseJsonObject(line);
+            if (doc is not null)
+                onObject(doc.RootElement);
         }
+    }
+
+    /// <summary>
+    /// The line as a JSON object; null for a blank or unparsable line and, when
+    /// <paramref name="lineMustContain"/> is given, for one without that text.
+    /// </summary>
+    private static JsonDocument? ParseJsonObject(string rawLine, string? lineMustContain = null)
+    {
+        var line = rawLine.Trim();
+        if (line.Length == 0) return null;
+        if (lineMustContain is not null && !line.Contains(lineMustContain, StringComparison.Ordinal)) return null;
+
+        JsonDocument doc;
+        try { doc = JsonDocument.Parse(line); }
+        catch (JsonException) { return null; }
+
+        if (doc.RootElement.ValueKind == JsonValueKind.Object) return doc;
+        doc.Dispose();
+        return null;
     }
 
     private static string? StringProperty(JsonElement element, string name)
