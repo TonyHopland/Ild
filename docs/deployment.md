@@ -370,7 +370,7 @@ On a Podman machine, compose talks to whichever of the two engines the machine f
 | `ild-config`    | The provider logins, ILD's alone                                                                                                                                                 |
 | `workitem-data` | Additional WorkItem Server runtime files under `/data`                                                                                                                           |
 
-Agents commit in the run's container, which has no `.gitconfig`: set `GIT_AUTHOR_NAME`/`GIT_AUTHOR_EMAIL` (and the matching `GIT_COMMITTER_*` vars) in your `.env`, and ILD passes them to every run and chat. Your host `~/.gitconfig` (or the file `GIT_CONFIG` names) is mounted read-only into the ILD container and is read only by git there, not by agents.
+Agents commit in the run's container as `ILD Developer <ild@localhost>`. To use another identity, change `GIT_AUTHOR_NAME`/`GIT_AUTHOR_EMAIL` in your `.env`, and change the `GIT_COMMITTER_*` lines too, or remove them so the committer follows the author; ILD passes them to every run and chat.
 
 For host bind mounts instead of named volumes:
 

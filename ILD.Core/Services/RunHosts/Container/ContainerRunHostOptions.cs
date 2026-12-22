@@ -18,8 +18,6 @@ public sealed record ContainerRunHostOptions
     public const string ToolsVolumeSetting = "ILD_CONTAINER_TOOLS_VOLUME";
     public const string SubnetPoolSetting = "ILD_CONTAINER_SUBNET_POOL";
 
-    private static readonly string[] GitIdentitySettings = ["GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL"];
-
     /// <summary>The path of the Docker-compatible API's unix socket. Never detected: whoever holds it controls the containers of the host.</summary>
     public string Socket { get; init; } = string.Empty;
 
@@ -43,7 +41,7 @@ public sealed record ContainerRunHostOptions
     /// <summary>The port of ILD's egress proxy; 0 when there is none.</summary>
     public int EgressProxyPort { get; init; }
 
-    /// <summary>The git author and committer identity ILD was given, which the container has no <c>.gitconfig</c> to take from.</summary>
+    /// <summary>The git author and committer identity of the container, from <see cref="RunHosts.GitIdentity.From"/>.</summary>
     public IReadOnlyDictionary<string, string> GitIdentity { get; init; } = new Dictionary<string, string>();
 
     public TimeSpan SweepInterval { get; init; } = TimeSpan.FromMinutes(10);
@@ -114,7 +112,7 @@ public sealed record ContainerRunHostOptions
             EgressProxyPort = ILD.Core.Services.Implementations.Network.EgressProxyOptions.Parse(Value(EgressProxyPortSetting)).Port,
             SweepInterval = TimeSpan.FromMinutes(PositiveInt(Value(SweepIntervalSetting), SweepIntervalSetting) ?? 10),
             ReadyTimeout = TimeSpan.FromSeconds(PositiveInt(Value(ReadyTimeoutSetting), ReadyTimeoutSetting) ?? 120),
-            GitIdentity = GitIdentitySettings.Select(name => (name, value: Value(name))).Where(e => e.value is not null).ToDictionary(e => e.name, e => e.value!),
+            GitIdentity = RunHosts.GitIdentity.From(setting),
             IldUrl = ildUrl,
             ChatIdleTimeout = RunHostOptions.ChatIdleTimeoutOf(Value(RunHostOptions.ChatIdleTimeoutSetting)),
             Toolchains = RunHostOptions.ToolchainsOn(Value(RunHostOptions.ToolchainsSetting)),

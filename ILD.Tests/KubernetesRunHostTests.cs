@@ -58,6 +58,12 @@ public sealed class KubernetesRunHostTests : IAsyncLifetime
         _ => null,
     }) with { ReadyTimeout = TimeSpan.FromSeconds(10) };
 
+    private static void AssertAdaIdentity(V1Container container)
+        => Assert.Equal(
+            ["GIT_AUTHOR_EMAIL=ild@localhost", "GIT_AUTHOR_NAME=Ada", "GIT_COMMITTER_EMAIL=ild@localhost", "GIT_COMMITTER_NAME=Ada"],
+            container.Env.Where(e => e.Name.StartsWith("GIT_AUTHOR_", StringComparison.Ordinal) || e.Name.StartsWith("GIT_COMMITTER_", StringComparison.Ordinal))
+                .Select(e => $"{e.Name}={e.Value}").Order(StringComparer.Ordinal));
+
     private KubernetesRunHost NewHost(KubernetesRunHostOptions options, IReadOnlyList<RunAgent>? agents = null, TimeProvider? time = null, ExecRunHostServices? services = null, string? agentReadRoot = null)
         => new(_api.Client(), options, FakeKubernetesApi.Namespace, new ProcessRunner(), _log) { AgentReadRoot = () => agentReadRoot ?? AgentIsolation.AgentReadRoot, Credentials = EgressProxyTests.Creds, Time = time ?? TimeProvider.System, Forwards = services?.Forwards, Probe = services?.Probe, Refusals = services?.Refusals, PreviewData = services?.PreviewData, ReadyPollInterval = TimeSpan.FromMilliseconds(10), Agents = () => agents ?? [], ChatToolsRoot = () => Path.Combine(_scratch, "chat-tools"), ResolveIld = (_, _) => Task.FromResult(new[] { System.Net.IPAddress.Parse("10.96.0.20") }), ClusterNameServer = () => "10.96.0.10" };
 
@@ -165,7 +171,7 @@ public sealed class KubernetesRunHostTests : IAsyncLifetime
         var container = Assert.Single(pod.Spec.Containers);
         Assert.Equal("registry.example/ild-runner:1", container.Image);
         Assert.Equal(["/usr/bin/tini", "--", "sleep", "infinity"], container.Command);
-        Assert.Equal("Ada", container.Env.Single(e => e.Name == "GIT_AUTHOR_NAME").Value);
+        AssertAdaIdentity(container);
         Assert.Equal(["ALL"], container.SecurityContext.Capabilities.Drop);
         Assert.False(container.SecurityContext.AllowPrivilegeEscalation);
         Assert.Equal("100m", container.Resources.Requests["cpu"].ToString());
@@ -1462,7 +1468,7 @@ public sealed class KubernetesRunHostTests : IAsyncLifetime
         Assert.Equal(RunPaths.ChatsRoot, container.VolumeMounts.Single(v => v.Name == "work").MountPath);
         Assert.Null(container.Resources.Limits);
         Assert.NotEmpty(container.Resources.Requests);
-        Assert.Contains(container.Env, e => e.Name == "GIT_AUTHOR_NAME" && e.Value == "Ada");
+        AssertAdaIdentity(container);
         Assert.DoesNotContain(container.VolumeMounts, v => v.Name == "tools");
     }
 
