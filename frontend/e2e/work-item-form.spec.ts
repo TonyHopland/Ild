@@ -50,6 +50,39 @@ test.describe("work item form", () => {
     ]);
   });
 
+  test("a permission changed after queueing failed is saved before the item is queued", async ({
+    server,
+    page,
+  }) => {
+    await page.route(
+      "**/api/v1/workitems/*/transition",
+      (route) => route.fulfill({ status: 400, json: { error: "Limit reached." } }),
+      { times: 1 },
+    );
+    const dialog = page.getByRole("dialog", { name: "New work item" });
+    await dialog.getByLabel("Title").fill("Add the export button");
+    await dialog.getByLabel("Repository").selectOption("repo-1");
+    await dialog.getByRole("radio", { name: /^Feature loop/ }).check();
+    await dialog.getByRole("button", { name: "Create and queue" }).click();
+    await expect(dialog.getByRole("alert")).toContainText("Created, but not queued");
+
+    await dialog.getByRole("button", { name: "Change" }).click();
+    await dialog
+      .getByRole("radiogroup", { name: "Merge PR" })
+      .getByRole("radio", { name: "Ask" })
+      .check();
+    await dialog.getByRole("button", { name: "Create and queue" }).click();
+    await expect(dialog).toBeHidden();
+
+    expect(server.writes.map((w) => w.call)).toEqual([
+      "POST /workitems",
+      "PUT /workitems/wi-new/permissions",
+      "PUT /workitems/wi-new",
+      "POST /workitems/wi-new/transition",
+    ]);
+    expect(server.writes[1].body).toMatchObject({ merge: "ask" });
+  });
+
   test(
     "every action is on the screen and nothing scrolls sideways",
     { tag: "@phone" },

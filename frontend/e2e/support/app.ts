@@ -147,6 +147,20 @@ export class FakeServer {
       this.items.push(created);
       return created;
     });
+    this.put("/workitems/*", ({ params: [id], body }) => {
+      const found = item(id);
+      return found && Object.assign(found, body);
+    });
+    this.put("/workitems/*/permissions", ({ params: [id], body }) => {
+      const found = item(id);
+      return found && (found.permissions = body);
+    });
+    this.post("/workitems/*/transition", ({ params: [id], body }) => {
+      const found = item(id);
+      if (!found) return undefined;
+      found.status = body.targetStatus;
+      return null;
+    });
     this.get("/workitems/*/runs", ({ params: [id] }) =>
       this.runs.filter((r) => r.workItemId === id),
     );

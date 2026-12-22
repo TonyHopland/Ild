@@ -258,7 +258,7 @@ export default function EditPanel({
       workItemService
         .checkBranchName(name, {
           repositoryId,
-          workItemId: workItem?.id,
+          workItemId: workItem?.id ?? createdId ?? undefined,
           useExistingBranch,
         })
         .then((result) => {
@@ -273,7 +273,7 @@ export default function EditPanel({
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [branchNameOverride, repositoryId, workItem?.id, useExistingBranch]);
+  }, [branchNameOverride, repositoryId, workItem?.id, createdId, useExistingBranch]);
 
   const branchNameProblem = branchNameCheck?.error ?? branchNameCheck?.warning ?? null;
 
@@ -366,7 +366,8 @@ export default function EditPanel({
       // Only meaningful with a branch name, which the server insists on.
       useExistingBranch: useExistingBranch && branchNameOverride.trim() !== "",
       // Sent only when changed: an empty string unlinks, and leaving it out leaves the link alone.
-      ...(issueUrl.trim() !== baseIssueUrl ? { issueUrl: issueUrl.trim() } : {}),
+      // An item an earlier press created may hold a link the field no longer does, so it is always sent then.
+      ...(createdId || issueUrl.trim() !== baseIssueUrl ? { issueUrl: issueUrl.trim() } : {}),
       // Only a new item takes them here: sent with it, so no run can start under other ones in between.
       ...(creating && hasChangedPermissions ? { permissions: chosenPermissions } : {}),
     };
@@ -392,7 +393,15 @@ export default function EditPanel({
             }
           }
         } else if (createdId) {
-          // This second save carries the form's values and nothing else.
+          // The update carries no permissions, so they are saved first, and nothing is queued under the old ones.
+          try {
+            await workItemService.setPermissions(createdId, chosenPermissions);
+          } catch (err) {
+            setSubmitError(
+              `Created, but ${queueIt ? "not queued: " : ""}the permissions were not saved: ${errorMessage(err, "Unknown error")}`,
+            );
+            return;
+          }
           saved = await workItemService.update(createdId, data as Partial<WorkItem>);
         } else {
           // The buttons alone decide where it goes, not the repository's "New items start in".
