@@ -1,7 +1,7 @@
 import type { Page } from "playwright/test";
 import { graph, item, node, TEMPLATE, visited } from "../src/test-fixtures/needsYou";
 import { parkedRun } from "../src/test-fixtures/parkedNode";
-import { NodeType, type WorkItem } from "../src/types";
+import { LoopRunNodeStatus, NodeType, type WorkItem } from "../src/types";
 import { expect, test, type FakeServer } from "./support/app";
 import { box, expectOnScreen } from "./support/geometry";
 
@@ -18,7 +18,18 @@ function park(server: FakeServer, parked: WorkItem) {
       workItemId: parked.id,
       ...TEMPLATE,
       loopTemplateId: "tmpl-1",
-      nodes: visited("Triage", "Plan", "Review Proposal"),
+      // The visit the run waits at, with the Check node's report as its output.
+      waitingRunNodeId: "exec-check",
+      nodes: [
+        ...visited("Triage", "Plan"),
+        {
+          ...visited("Run checks")[0],
+          id: "exec-check",
+          nodeType: NodeType.Check,
+          status: LoopRunNodeStatus.WaitingHuman,
+          output: "The same checks (unit) failed again.\n\n- unit: failed",
+        },
+      ],
     }),
   ];
 }
@@ -55,7 +66,6 @@ test.describe("needs you", () => {
       tag: "@phone",
     },
     async ({ server, page }) => {
-      test.fixme(true, "#109 finding 1: no answer buttons for Checks Failing Unchanged");
       park(
         server,
         item("92", {
@@ -66,6 +76,7 @@ test.describe("needs you", () => {
       await page.goto("/needs-you?item=parked:92");
       const detail = page.getByRole("region", { name: /Proposal 92/ });
       await expect(detail.getByRole("button", { name: "Needs Work" })).toBeVisible();
+      await expect(detail.locator(".wiv2-check-report")).toContainText("- unit: failed");
       const answers = detail.getByRole("button", { name: /^(Approve|Needs Work|Reject)$/ });
       await expect(answers).toHaveCount(3);
       // The detail scrolls, so only the width has to hold them.

@@ -220,6 +220,7 @@ describe("a dialog belongs to the work item it was opened for", () => {
     const parked = makeItem("wi-a", "Item A", {
       status: WorkItemStatus.HumanFeedback,
       humanFeedbackReason: "Human Input Needed",
+      humanFeedbackActions: "OnSuccess,OnFailure",
       currentLoopRunId: "run-1",
       latestLoopRunId: "run-1",
     });
@@ -230,6 +231,7 @@ describe("a dialog belongs to the work item it was opened for", () => {
       makeItem("wi-b", "Item B", {
         status: WorkItemStatus.HumanFeedback,
         humanFeedbackReason: "Human Input Needed",
+        humanFeedbackActions: "OnSuccess,OnFailure",
         currentLoopRunId: "run-2",
         latestLoopRunId: "run-2",
       }),
@@ -277,6 +279,7 @@ describe("a dialog belongs to the work item it was opened for", () => {
     const parked = makeItem("wi-a", "Item A", {
       status: WorkItemStatus.HumanFeedback,
       humanFeedbackReason: "Human Input Needed",
+      humanFeedbackActions: "OnSuccess,OnFailure",
       currentLoopRunId: "run-1",
       latestLoopRunId: "run-1",
     });
@@ -350,6 +353,7 @@ describe("a dialog belongs to the work item it was opened for", () => {
       const parked = makeItem("wi-a", "Item A", {
         status: WorkItemStatus.HumanFeedback,
         humanFeedbackReason: "Human Input Needed",
+        humanFeedbackActions: "OnSuccess,OnFailure",
         currentLoopRunId: "run-1",
         latestLoopRunId: "run-1",
       });
@@ -358,6 +362,7 @@ describe("a dialog belongs to the work item it was opened for", () => {
         makeItem("wi-b", "Item B", {
           status: WorkItemStatus.HumanFeedback,
           humanFeedbackReason: "Human Input Needed",
+          humanFeedbackActions: "OnSuccess,OnFailure",
           currentLoopRunId: "run-2",
           latestLoopRunId: "run-2",
         }),

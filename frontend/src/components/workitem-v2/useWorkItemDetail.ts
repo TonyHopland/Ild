@@ -340,16 +340,6 @@ export function useWorkItemDetail(workItem: WorkItem | null, onSave: (wi: WorkIt
     return runAction(() => loopRunService.resumeSteer(runId, note), "resume run");
   };
 
-  const handleRetryFailed = (runId: string | null, note?: string) => {
-    if (!runId) return Promise.resolve();
-    return runAction(() => loopRunService.retryFailedNode(runId, note), "retry node");
-  };
-
-  const handleResumeFailed = (runId: string | null, note?: string) => {
-    if (!runId) return Promise.resolve();
-    return runAction(() => loopRunService.resumeFailedNode(runId, note), "resume node");
-  };
-
   const handleCleanupDone = () =>
     runAction((id) => workItemService.cleanupToDone(id), "cleanup to done");
 
@@ -397,6 +387,17 @@ export function useWorkItemDetail(workItem: WorkItem | null, onSave: (wi: WorkIt
     (runId: string) => settleRunAction(loopRunService.delete(runId)),
     [settleRunAction],
   );
+
+  // A refused retry or resume is for the control that asked to show.
+  const handleRetryFailed = (runId: string | null, note?: string) => {
+    if (!runId) return Promise.resolve();
+    return settleRunAction(loopRunService.retryFailedNode(runId, note));
+  };
+
+  const handleResumeFailed = (runId: string | null, note?: string) => {
+    if (!runId) return Promise.resolve();
+    return settleRunAction(loopRunService.resumeFailedNode(runId, note));
+  };
 
   const handleLinkPr = async (prUrl: string) =>
     runAction((id) => workItemService.linkPr(id, prUrl), "link PR");

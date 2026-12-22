@@ -462,12 +462,6 @@ function RunThread({
         onResumeSteer={(note) =>
           detail.runLock.hold(runId, "steer", () => detail.handleResumeSteer(runId, note))
         }
-        onRetryFailed={(note) =>
-          detail.runLock.hold(runId, "steer", () => detail.handleRetryFailed(runId, note))
-        }
-        onResumeFailed={(note) =>
-          detail.runLock.hold(runId, "steer", () => detail.handleResumeFailed(runId, note))
-        }
         onCleanupDone={() => detail.runLock.hold(runId, "abandon", detail.handleCleanupDone)}
         onCleanupBacklog={() => detail.runLock.hold(runId, "abandon", detail.handleCleanupBacklog)}
         blocked={detail.runLock.pendingOf(runId) !== null}

@@ -1348,16 +1348,55 @@ describe("a run stopped on a failed node", () => {
     expect(within(panel).getByText("AssertionError: expected 3 to be 2")).toBeTruthy();
   });
 
-  test("Retry this node retries that execution of the run", async () => {
+  const click = async (panel: HTMLElement, name: string) => {
+    await act(async () => {
+      fireEvent.click(within(panel).getByRole("button", { name }));
+    });
+  };
+
+  test("a parked run offers one set of Retry and Resume, and sends the note with the retry", async () => {
     mockServices(failedRun());
-    const retry = vi.spyOn(authServices.loopRunService, "retryFromNode").mockResolvedValue();
+    const retry = vi.spyOn(authServices.loopRunService, "retryFailedNode").mockResolvedValue();
     const panel = await openActionTab(failedItem());
 
-    await act(async () => {
-      fireEvent.click(within(panel).getByRole("button", { name: "Retry this node" }));
+    expect(within(panel).getAllByRole("button", { name: /retry/i })).toHaveLength(1);
+    expect(within(panel).getAllByRole("button", { name: /resume/i })).toHaveLength(1);
+    fireEvent.change(within(panel).getByPlaceholderText(/Optional note for the agent/), {
+      target: { value: "check the port" },
     });
+    await click(panel, "Retry node");
+    await click(panel, "Confirm retry");
 
-    expect(retry).toHaveBeenCalledWith("run-1", "exec-2");
+    expect(retry).toHaveBeenCalledWith("run-1", "check the port");
+  });
+
+  test("a refused retry says why", async () => {
+    mockServices(failedRun());
+    vi.spyOn(authServices.loopRunService, "retryFailedNode").mockRejectedValue({
+      status: 409,
+      message: "The run is no longer parked.",
+    });
+    const panel = await openActionTab(failedItem());
+
+    await click(panel, "Retry node");
+    await click(panel, "Confirm retry");
+
+    expect(within(panel).getByText("The run is no longer parked.")).toBeTruthy();
+  });
+
+  test("a run parked out of memory is retried from the same card, with a warning", async () => {
+    mockServices(failedRun({ humanFeedbackReason: "Out of Memory" }));
+    const panel = await openActionTab(
+      makeWorkItem({
+        status: WorkItemStatus.HumanFeedback,
+        humanFeedbackReason: "Out of Memory",
+      }),
+    );
+
+    expect(within(panel).getByText("“Run tests” ran out of memory")).toBeTruthy();
+    expect(within(panel).getAllByRole("button", { name: "Retry node" })).toHaveLength(1);
+    await click(panel, "Retry node");
+    expect(within(panel).getByText(/likely to run out of memory again/)).toBeTruthy();
   });
 
   test("a run that ended on the failed node still retries it, beside the ways on from it", async () => {
@@ -1397,7 +1436,7 @@ describe("a run stopped on a failed node", () => {
     const panel = await openActionTab(failedItem());
 
     expect(within(panel).queryByText("“Run tests” failed")).toBeNull();
-    expect(within(panel).queryByRole("button", { name: "Retry this node" })).toBeNull();
+    expect(within(panel).queryByRole("button", { name: /retry/i })).toBeNull();
   });
 
   const failedStart = (overrides: Partial<LoopRun> = {}) =>
@@ -1414,22 +1453,21 @@ describe("a run stopped on a failed node", () => {
       ...overrides,
     });
 
-  test("a Start node whose install failed retries that execution, beside the ways on from it", async () => {
+  test("a Start node whose install failed is retried, beside the ways on from it", async () => {
     mockServices(failedStart({ status: LoopRunStatus.WaitingHuman }));
-    const retry = vi.spyOn(authServices.loopRunService, "retryFromNode").mockResolvedValue();
+    const retry = vi.spyOn(authServices.loopRunService, "retryFailedNode").mockResolvedValue();
     const panel = await openActionTab(failedItem());
 
     expect(within(panel).getByText("“Start” failed")).toBeTruthy();
     expect(within(panel).getByRole("button", { name: "Clean up → Backlog" })).toBeTruthy();
     expect(within(panel).getByRole("button", { name: "See it in the run timeline" })).toBeTruthy();
-    await act(async () => {
-      fireEvent.click(within(panel).getByRole("button", { name: "Retry this node" }));
-    });
+    await click(panel, "Retry node");
+    await click(panel, "Confirm retry");
 
-    expect(retry).toHaveBeenCalledWith("run-1", "exec-start");
+    expect(retry).toHaveBeenCalledWith("run-1", "");
   });
 
-  test("a failed AI node offers Retry this node", async () => {
+  test("a failed AI node offers Retry node", async () => {
     const run = failedRun();
     mockServices({
       ...run,
@@ -1437,7 +1475,7 @@ describe("a run stopped on a failed node", () => {
     });
     const panel = await openActionTab(failedItem());
 
-    expect(within(panel).getByRole("button", { name: "Retry this node" })).toBeTruthy();
+    expect(within(panel).getByRole("button", { name: "Retry node" })).toBeTruthy();
     expect(within(panel).getByRole("button", { name: "Clean up → Backlog" })).toBeTruthy();
     expect(within(panel).getByRole("button", { name: "See it in the run timeline" })).toBeTruthy();
   });
@@ -1459,6 +1497,7 @@ describe("the answers on a parked item", () => {
     makeWorkItem({
       status: WorkItemStatus.HumanFeedback,
       humanFeedbackReason: "Human Input Needed",
+      humanFeedbackActions: "OnSuccess,OnFailure",
     });
 
   test("keep their room while the parked node's outputs load, then the buttons take it", async () => {
@@ -1624,5 +1663,72 @@ describe("test runs in the thread", () => {
     expect(panel.querySelector(".wiv2-pr-details-permissions")?.textContent).toBe(
       "Open PR: Ask · Merge: Allow",
     );
+  });
+});
+
+describe("which waits take an answer", () => {
+  const item = (humanFeedbackReason: string) =>
+    makeWorkItem({
+      status: WorkItemStatus.HumanFeedback,
+      humanFeedbackReason,
+      humanFeedbackActions: "OnSuccess,Needs Work,OnFailure",
+    });
+  afterEach(() => vi.unstubAllGlobals());
+  const report = "The same checks (unit) failed again.\n\n- unit: failed\n    at Calc.Adds";
+
+  test("a reason the UI has never heard of gets the answers when its run waits for one", async () => {
+    stageParkedNode();
+    mockServices(parkedRun("n-parked"));
+    const panel = await openActionTab(item("Something Added Later"));
+
+    expect(within(panel).getByRole("button", { name: "Needs Work" })).toBeTruthy();
+    expect(within(panel).getByRole("button", { name: "Reject" })).toBeTruthy();
+  });
+
+  test("a stopped Check node shows its report as written, with its answers", async () => {
+    // The Runs tab's loop map measures its nodes, which jsdom cannot.
+    vi.stubGlobal(
+      "DOMMatrixReadOnly",
+      class {
+        m22 = 1;
+      },
+    );
+    stageParkedNode({ type: NodeType.Check });
+    mockServices(
+      parkedRun("n-parked", {
+        nodes: [
+          {
+            ...execution(
+              "exec-parked",
+              "Run checks",
+              "2026-09-24T09:00:00Z",
+              "2026-09-24T09:01:00Z",
+            ),
+            status: LoopRunNodeStatus.WaitingHuman,
+            nodeType: NodeType.Check,
+            output: report,
+          },
+        ],
+      }),
+    );
+    const panel = await openActionTab(item("Checks Failing Unchanged"));
+
+    expect(panel.querySelector("pre.wiv2-check-report")?.textContent).toBe(report);
+    expect(within(panel).getByRole("button", { name: "Approve" })).toBeTruthy();
+  });
+
+  test.each([
+    ["Dead End", {}],
+    ["Run Crashed", {}],
+    ["Run Halted", { isHalted: true }],
+  ])("a run stopped as %s offers no answers", async (reason, overrides) => {
+    stageParkedNode();
+    mockServices(makeRun({ waitingRunNodeId: null, ...overrides }));
+    const panel = await openActionTab(
+      makeWorkItem({ status: WorkItemStatus.HumanFeedback, humanFeedbackReason: reason }),
+    );
+
+    expect(panel.querySelector(".wiv2-feedback")).not.toBeNull();
+    expect(within(panel).queryByRole("button", { name: /Approve|Reject/ })).toBeNull();
   });
 });

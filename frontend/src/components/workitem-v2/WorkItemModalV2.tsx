@@ -23,11 +23,10 @@ import {
   repositoryHoldLabel,
   workItemStatusLabel,
   workItemStatusTone,
-  FEEDBACK_REASON,
 } from "../../utils/labels";
 import { repositoryName } from "../../utils/repositoryName";
 import { openAppLink, vscodeAttachUri } from "../../utils/vscodeAttachUri";
-import { OPEN_PR_AWAITING_APPROVAL, repositoryHoldOf, startOfferOf } from "./offers";
+import { repositoryHoldOf, startOfferOf, waitsForAnswer } from "./offers";
 
 type TabId = "overview" | "action" | "runs" | "files" | "preview" | "container" | "history";
 
@@ -358,12 +357,11 @@ export default function WorkItemModalV2({
 
   // A run that has ended (cancelled, say) answers nothing any more, whatever the
   // item was waiting for when it ended: cleaning up is all that is left to do.
+  const currentRunDetail =
+    detail.currentRun?.id === workItem.currentLoopRunId ? detail.currentRun : null;
   const showCleanupButtons =
     workItem.status === WorkItemStatus.HumanFeedback &&
-    (currentRunFinished ||
-      (workItem.humanFeedbackReason !== FEEDBACK_REASON.HumanInputNeeded &&
-        workItem.humanFeedbackReason !== FEEDBACK_REASON.PrAwaitingMerge &&
-        workItem.humanFeedbackReason !== OPEN_PR_AWAITING_APPROVAL));
+    (currentRunFinished || !waitsForAnswer(workItem, currentRunDetail));
   // The footer's cleanup acts on the current run, so it waits for any other
   // action on that run, wherever in the dialog that was started.
   const currentRunBlocked = detail.runLock.pendingOf(workItem.currentLoopRunId) !== null;

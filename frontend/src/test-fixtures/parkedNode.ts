@@ -37,12 +37,15 @@ export const PINNED_VERSION = { loopTemplateId: "tmpl-pinned", templateVersion: 
 
 /** The run detail of a run parked on `nodeId`, pinned to {@link PINNED_VERSION}. */
 export function parkedRun(nodeId: string | null, overrides: Partial<LoopRun> = {}): LoopRun {
+  const { status = LoopRunStatus.WaitingHuman, isHalted } = overrides;
   return {
     id: "run-1",
     workItemId: "wi-1",
     ...PINNED_VERSION,
-    status: LoopRunStatus.WaitingHuman,
+    status,
     currentNodeId: nodeId,
+    // As the server sends it: only a run that waits for an answer has one.
+    waitingRunNodeId: status === LoopRunStatus.WaitingHuman && !isHalted ? "exec-parked" : null,
     isPaused: false,
     nodeExecutionCount: 1,
     startedAt: "2025-01-02T00:00:00Z",
