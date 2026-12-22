@@ -31,6 +31,8 @@ export class FakeServer {
   runs: LoopRun[] = [];
   loops: LoopTemplate[] = loops();
   chats: ChatSession[] = [];
+  /** The numbers of each loop's saved versions; each holds the graph the loop has now. */
+  versions: number[] = [];
   tags: string[] = [];
   requests: object[] = [];
   repositoryName: string = repository.name;
@@ -157,8 +159,18 @@ export class FakeServer {
     this.get("/looptemplates", ({ url }) => slice(this.loops, url));
     this.get("/looptemplates/node-outputs", () => FIXED_NODE_OUTPUTS);
     this.get("/looptemplates/*", ({ params: [id] }) => template(id));
-    this.get("/looptemplates/*/versions", () => []);
-    this.get("/looptemplates/*/versions/*", ({ params: [id] }) => template(id));
+    this.get("/looptemplates/*/versions", ({ params: [id] }) =>
+      this.versions.map((versionNumber) => ({
+        id: `${id}-v${versionNumber}`,
+        loopTemplateId: id,
+        versionNumber,
+        createdAt: "2026-01-01T00:00:00Z",
+      })),
+    );
+    this.get("/looptemplates/*/versions/*", ({ params: [id] }) => {
+      const found = template(id);
+      return found && { nodes: found.nodes, edges: found.edges };
+    });
     this.post("/looptemplates/validate", () => ({ valid: true, errors: [] }));
     this.post("/looptemplates", ({ body }) => {
       this.loops.push({ ...template("tmpl-2")!, ...body, id: "tmpl-new", version: 1 });

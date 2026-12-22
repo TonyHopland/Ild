@@ -100,7 +100,7 @@ async function openLoop(collapsed: boolean, path = "/loop-editor/tpl-1") {
           : init?.method === "PUT"
             ? { ...loop(collapsed), version: 4 }
             : u.includes("versions/1")
-              ? { ...loop(collapsed), version: 1 }
+              ? { nodes: loop(collapsed).nodes, edges: loop(collapsed).edges }
               : u.includes("/versions")
                 ? [
                     {
@@ -148,6 +148,23 @@ const canvas = () => document.querySelector(".loop-canvas-container") as HTMLEle
 const nodeShown = (label: string) => screen.queryByText(label) !== null;
 const transformOf = (id: string) =>
   (document.querySelector(`.react-flow__node[data-id="${id}"]`) as HTMLElement).style.transform;
+const header = () => document.querySelector(".loop-editor-header") as HTMLElement;
+const undoButton = () => screen.queryByRole("button", { name: "Undo layout" });
+const expand = () =>
+  fireEvent.click(screen.getByRole("button", { name: "Expand group Summarize" }));
+const collapse = () =>
+  fireEvent.click(screen.getByRole("button", { name: "Collapse group Summarize" }));
+const saved = () => expect(within(header()).getByText("Saved")).toBeTruthy();
+const pressCtrlF = (target: Element | Window = document.body) =>
+  fireEvent.keyDown(target, { key: "f", ctrlKey: true });
+
+async function openVersion(collapsed: boolean) {
+  await openLoop(collapsed, "/loop-editor");
+  chooseFromLoopMenu("Dev Loop", "Versions");
+  fireEvent.click(await screen.findByText("v1"));
+  await screen.findByText(/read-only/i);
+  await waitFor(() => expect(screen.getByTestId("loop-group-g1")).toBeTruthy());
+}
 
 describe("groups on the canvas", () => {
   test("a collapsed group is one box with its name and count, and expanding it shows its nodes", async () => {
@@ -182,9 +199,8 @@ describe("groups on the canvas", () => {
     await waitFor(() => expect(nodeShown("Summary Brief")).toBe(false));
     await waitFor(() => expect(ids.map(transformOf)).toEqual(before));
     // Opening a group is not a Tidy up: nothing to undo.
-    expect(
-      (screen.getByRole("button", { name: "Undo layout" }) as HTMLButtonElement).disabled,
-    ).toBe(true);
+    expect(undoButton()).toBeNull();
+    saved();
   });
 
   test("saving in between does not forget what opening pushed aside", async () => {
@@ -215,7 +231,7 @@ describe("groups on the canvas", () => {
     fireEvent.click(screen.getByRole("button", { name: "Expand group Summarize" }));
     await waitFor(() => expect(nodeShown("Summary Brief")).toBe(true));
     fireEvent.click(screen.getByRole("button", { name: "Undo layout" }));
-    await waitFor(() => expect(screen.getByRole("button", { name: "Undo layout" })).toBeTruthy());
+    await waitFor(() => expect(undoButton()).toBeNull());
 
     fireEvent.click(screen.getByRole("button", { name: "Collapse group Summarize" }));
     await waitFor(() => expect(nodeShown("Summary Brief")).toBe(false));
@@ -238,6 +254,42 @@ describe("groups on the canvas", () => {
     fireEvent.click(screen.getByRole("button", { name: "Ungroup Changelog" }));
     await waitFor(() => expect(screen.queryByTestId("loop-group-g1")).toBeNull());
     expect(nodeShown("Summary Brief")).toBe(true);
+  });
+
+  test("Tidy up then Undo, with a group opened before, is not a change", async () => {
+    await openLoop(true);
+    expand();
+    await waitFor(() => expect(nodeShown("Summary Brief")).toBe(true));
+    const ids = ["n-start", "n-brief", "n-under", "n-end"];
+    const open = ids.map(transformOf);
+
+    fireEvent.click(screen.getByRole("button", { name: "Tidy up" }));
+    await waitFor(() => expect(ids.map(transformOf)).not.toEqual(open));
+    collapse();
+    await waitFor(() => expect(nodeShown("Summary Brief")).toBe(false));
+    fireEvent.click(screen.getByRole("button", { name: "Undo layout" }));
+
+    await waitFor(saved);
+  });
+
+  test("a group of an old version opens, with no editing actions", async () => {
+    await openVersion(true);
+
+    expand();
+    await waitFor(() => expect(nodeShown("Summary Brief")).toBe(true));
+    expect(screen.queryByRole("button", { name: "More actions for group Summarize" })).toBeNull();
+    collapse();
+    await waitFor(() => expect(nodeShown("Summary Brief")).toBe(false));
+
+    // Tapping the box itself opens it too.
+    fireEvent.click(screen.getByTestId("loop-group-g1"));
+    await waitFor(() => expect(nodeShown("Summary Brief")).toBe(true));
+  });
+
+  test("an old version is titled with the loop's name and its version", async () => {
+    await openVersion(true);
+    expect(within(header()).getByText("Dev Loop")).toBeTruthy();
+    expect(within(header()).getByText("v1")).toBeTruthy();
   });
 });
 
@@ -312,40 +364,55 @@ describe("finding a node", { timeout: 15000 }, () => {
     expect(loose.map(transformOf)).toEqual(looseBefore);
   });
 
-  test("in a read-only version Enter keeps stepping and never opens a group", async () => {
-    await openLoop(true, "/loop-editor");
-    chooseFromLoopMenu("Dev Loop", "Versions");
-    fireEvent.click(await screen.findByText("v1"));
-    await screen.findByText(/read-only/i);
-    await waitFor(() => expect(screen.getByTestId("loop-group-g1")).toBeTruthy());
+  test("in a read-only version Enter opens the group of a hit", async () => {
+    await openVersion(true);
 
-    fireEvent.keyDown(canvas(), { key: "f", ctrlKey: true });
+    pressCtrlF();
     const box = await screen.findByRole("searchbox", { name: "Find a node" });
     fireEvent.change(box, { target: { value: "summar" } });
     expect(await screen.findByText("1 of 2")).toBeTruthy();
 
     fireEvent.keyDown(box, { key: "Enter" });
-    expect(screen.getByText("2 of 2")).toBeTruthy();
-    fireEvent.keyDown(box, { key: "Enter" });
-    expect(screen.getByText("1 of 2")).toBeTruthy();
-    expect(screen.getByTestId("loop-group-g1").className).toContain("loop-group-collapsed");
+    await waitFor(() => expect(nodeShown("Summary Brief")).toBe(true));
   });
 
-  test("Ctrl+F inside a text field is left to the field", async () => {
+  test("Ctrl+F opens the find box before the canvas is touched, and refocuses it", async () => {
     await openLoop(false);
-    const outside = document.createElement("input");
-    canvas().appendChild(outside);
-    fireEvent.keyDown(outside, { key: "f", ctrlKey: true });
+    expect(pressCtrlF()).toBe(false);
+    const box = await screen.findByRole("searchbox", { name: "Find a node" });
+    (document.activeElement as HTMLElement).blur();
+
+    pressCtrlF();
+
+    expect(document.activeElement).toBe(box);
+  });
+
+  test("Ctrl+F is left alone while a dialog is open above the editor", async () => {
+    await openLoop(false);
+    fireEvent.click(screen.getByText("Initialize"));
+    const dialog = await screen.findByRole("dialog");
+
+    expect(pressCtrlF(dialog)).toBe(true);
+    expect(pressCtrlF()).toBe(true);
     expect(screen.queryByRole("search")).toBeNull();
+  });
+
+  test("searching a collapsed group and opening it is not a change", async () => {
+    await openLoop(true);
+    pressCtrlF();
+    const box = await screen.findByRole("searchbox", { name: "Find a node" });
+    fireEvent.change(box, { target: { value: "changelog" } });
+    fireEvent.keyDown(box, { key: "Enter" });
+    await waitFor(() => expect(nodeShown("Summary Brief")).toBe(true));
+    saved();
   });
 
   test("Ctrl+Shift+Z does not undo a tidy-up", async () => {
     await openLoop(false);
     fireEvent.click(screen.getByRole("button", { name: "Tidy up" }));
-    const undo = screen.getByRole("button", { name: "Undo layout" }) as HTMLButtonElement;
-    await waitFor(() => expect(undo.disabled).toBe(false));
+    await waitFor(() => expect(undoButton()).toBeTruthy());
     fireEvent.keyDown(canvas(), { key: "z", ctrlKey: true, shiftKey: true });
-    expect(undo.disabled).toBe(false);
+    expect(undoButton()).toBeTruthy();
   });
 });
 
@@ -353,18 +420,18 @@ describe("tidying up", () => {
   test("Tidy up lays the nodes out and Undo, or Ctrl+Z, puts them back", async () => {
     await openLoop(false);
     const before = ["n-start", "n-brief", "n-ai", "n-end"].map(transformOf);
-    const undo = screen.getByRole("button", { name: "Undo layout" }) as HTMLButtonElement;
-    expect(undo.disabled).toBe(true);
+    expect(undoButton()).toBeNull();
 
     fireEvent.click(screen.getByRole("button", { name: "Tidy up" }));
     await waitFor(() => expect(transformOf("n-end")).not.toBe(before[3]));
-    expect(undo.disabled).toBe(false);
+    within(header()).getByText("Unsaved changes");
 
-    fireEvent.click(undo);
+    fireEvent.click(undoButton()!);
     await waitFor(() =>
       expect(["n-start", "n-brief", "n-ai", "n-end"].map(transformOf)).toEqual(before),
     );
-    expect(undo.disabled).toBe(true);
+    expect(undoButton()).toBeNull();
+    saved();
 
     fireEvent.click(screen.getByRole("button", { name: "Tidy up" }));
     await waitFor(() => expect(transformOf("n-end")).not.toBe(before[3]));
@@ -376,10 +443,10 @@ describe("tidying up", () => {
 });
 
 describe("grouping the selection", () => {
-  test("Group is off while nothing is selected (picking two nodes is checked in the GroupingTheSelection story)", async () => {
+  test("with nothing selected there is a hint and no Group button (picking nodes is checked in e2e)", async () => {
     await openLoop(false);
-    const groupButton = screen.getByRole("button", { name: "Group" }) as HTMLButtonElement;
-    expect(groupButton.disabled).toBe(true);
+    expect(screen.queryByRole("button", { name: /^Group/ })).toBeNull();
+    expect(screen.getByText("Select nodes (Shift+drag) to group them")).toBeTruthy();
   });
 });
 
@@ -388,7 +455,9 @@ describe("the floating toolbar", () => {
     await openLoop(false);
     const palette = document.querySelector(".node-palette") as HTMLElement;
     expect(palette).not.toBeNull();
-    expect(palette.classList.contains("palette-disabled")).toBe(false);
+    expect(palette.querySelector(".palette-item")?.classList.contains("palette-disabled")).toBe(
+      false,
+    );
     expect(palette.querySelector(".palette-item")?.getAttribute("draggable")).toBe("true");
   });
 });
@@ -411,14 +480,24 @@ describe("the header bar", () => {
     ).toBeNull();
   });
 
-  test("says Saved until the loop changes, then Unsaved changes", async () => {
-    await openLoop(false);
-    const header = document.querySelector(".loop-editor-header") as HTMLElement;
-    expect(within(header).getByText("Saved")).toBeTruthy();
+  test("stays Saved while groups are opened and closed, until a real edit", async () => {
+    await openLoop(true);
+    saved();
 
-    fireEvent.click(screen.getByRole("button", { name: "Collapse group Summarize" }));
+    expand();
+    await waitFor(() => expect(nodeShown("Summary Brief")).toBe(true));
+    saved();
+    collapse();
+    await waitFor(() => expect(nodeShown("Summary Brief")).toBe(false));
+    saved();
 
-    await waitFor(() => expect(within(header).getByText("Unsaved changes")).toBeTruthy());
+    expand();
+    fireEvent.click(
+      await screen.findByRole("button", { name: "More actions for group Summarize" }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Ungroup Summarize" }));
+
+    await waitFor(() => expect(within(header()).getByText("Unsaved changes")).toBeTruthy());
   });
 });
 

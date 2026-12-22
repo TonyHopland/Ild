@@ -17,16 +17,27 @@ export default function LoopGroupNode({ data }: NodeProps) {
 
   const commitRename = () => {
     const name = draftName.trim();
-    if (name && name !== group.name) actions?.rename(group.groupId, name);
+    if (name && name !== group.name) actions?.edit?.rename(group.groupId, name);
     setRenaming(false);
   };
 
   const count = `${group.memberCount} ${group.memberCount === 1 ? "node" : "nodes"}`;
 
+  // With nothing to drag or edit, the whole box is the way in.
+  const opensOnTap = Boolean(actions && !actions.edit && group.collapsed);
+
   return (
     <div
-      className={`loop-group ${group.collapsed ? "loop-group-collapsed" : "loop-group-expanded"}`}
+      className={`loop-group ${group.collapsed ? "loop-group-collapsed" : "loop-group-expanded"} ${opensOnTap ? "loop-group-tappable" : ""}`}
       data-testid={`loop-group-${group.groupId}`}
+      onClick={
+        opensOnTap
+          ? (event) => {
+              // The Expand button toggles by itself.
+              if (!(event.target as Element).closest("button")) actions?.toggle(group.groupId);
+            }
+          : undefined
+      }
     >
       <Handle
         type="target"
@@ -87,43 +98,47 @@ export default function LoopGroupNode({ data }: NodeProps) {
             >
               {group.collapsed ? "Expand" : "Collapse"}
             </button>
-            <button
-              type="button"
-              className="loop-group-btn loop-group-btn-more"
-              onClick={() => setMoreOpen((open) => !open)}
-              aria-label={`More actions for group ${group.name}`}
-              aria-expanded={moreOpen}
-              title="More"
-            >
-              •••
-            </button>
-            {moreOpen && (
-              <span className="loop-group-more">
+            {actions.edit && (
+              <>
                 <button
                   type="button"
-                  className="loop-group-btn"
-                  onClick={() => {
-                    setDraftName(group.name);
-                    setMoreOpen(false);
-                    setRenaming(true);
-                  }}
-                  aria-label={`Rename group ${group.name}`}
+                  className="loop-group-btn loop-group-btn-more"
+                  onClick={() => setMoreOpen((open) => !open)}
+                  aria-label={`More actions for group ${group.name}`}
+                  aria-expanded={moreOpen}
+                  title="More"
                 >
-                  Rename
+                  •••
                 </button>
-                <button
-                  type="button"
-                  className="loop-group-btn"
-                  onClick={() => {
-                    setMoreOpen(false);
-                    actions.ungroup(group.groupId);
-                  }}
-                  aria-label={`Ungroup ${group.name}`}
-                  title="Remove the group, keep its nodes"
-                >
-                  Ungroup
-                </button>
-              </span>
+                {moreOpen && (
+                  <span className="loop-group-more">
+                    <button
+                      type="button"
+                      className="loop-group-btn"
+                      onClick={() => {
+                        setDraftName(group.name);
+                        setMoreOpen(false);
+                        setRenaming(true);
+                      }}
+                      aria-label={`Rename group ${group.name}`}
+                    >
+                      Rename
+                    </button>
+                    <button
+                      type="button"
+                      className="loop-group-btn"
+                      onClick={() => {
+                        setMoreOpen(false);
+                        actions.edit?.ungroup(group.groupId);
+                      }}
+                      aria-label={`Ungroup ${group.name}`}
+                      title="Remove the group, keep its nodes"
+                    >
+                      Ungroup
+                    </button>
+                  </span>
+                )}
+              </>
             )}
           </span>
         )}

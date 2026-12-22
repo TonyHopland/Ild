@@ -580,11 +580,12 @@ describe("Loop Editor read-only version inspection", () => {
     // Save button should not be visible in read-only mode
     expect(screen.queryByText("Save")).toBeFalsy();
 
-    // Palette should be disabled (have the disabled class)
+    // Palette items should be disabled (have the disabled class)
     const palette = document.querySelector(".node-palette");
     expect(palette).not.toBeNull();
-    expect(palette!.classList.contains("palette-disabled")).toBe(true);
-    expect(palette!.querySelector(".palette-item")?.getAttribute("draggable")).toBe("false");
+    const item = palette!.querySelector(".palette-item")!;
+    expect(item.classList.contains("palette-disabled")).toBe(true);
+    expect(item.getAttribute("draggable")).toBe("false");
 
     vi.unstubAllGlobals();
   });

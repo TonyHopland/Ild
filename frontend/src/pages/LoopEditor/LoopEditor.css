@@ -296,8 +296,16 @@
 }
 
 .palette-action:disabled {
-  opacity: 0.45;
-  cursor: default;
+  background: transparent;
+  border-style: dashed;
+  color: #6b6b85;
+  cursor: not-allowed;
+}
+
+.palette-hint {
+  padding: 0 0.25rem;
+  color: #a0a0b0;
+  font-size: 0.75rem;
 }
 
 .loop-group-namer {
@@ -415,6 +423,11 @@
   max-width: 100%;
 }
 
+.loop-group-tappable,
+.loop-group-tappable .loop-group-header {
+  cursor: pointer;
+}
+
 .loop-group-title {
   display: flex;
   flex-direction: column;
@@ -509,10 +522,6 @@
   border-radius: 0.25rem;
   color: #e0e0e0;
   font-size: 0.9rem;
-}
-
-.palette-disabled {
-  opacity: 0.6;
 }
 
 .palette-item {
@@ -901,7 +910,7 @@
   margin-top: 0.125rem;
 }
 
-.palette-disabled {
+.palette-item.palette-disabled {
   opacity: 0.4;
   pointer-events: none;
 }

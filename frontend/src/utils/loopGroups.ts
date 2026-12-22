@@ -279,13 +279,17 @@ export function moveBack(nodes: Node[], pushes: RoomPushes): Node[] {
  * Makes room for every group that is open, noting in `pushes` how far each
  * group pushed each node, so that closing the group puts them back. For after
  * something has moved nodes under a group that is open: closing another group,
- * or Undo layout.
+ * or Undo layout. Given `only`, just those groups make room.
  */
-export function makeRoomForOpenGroups(nodes: Node[], pushes: Map<string, RoomPushes>): Node[] {
+export function makeRoomForOpenGroups(
+  nodes: Node[],
+  pushes: Map<string, RoomPushes>,
+  only?: ReadonlySet<string>,
+): Node[] {
   let result = nodes;
   for (const frame of groupNodesById(nodes).values()) {
     const data = frame.data as LoopGroupData;
-    if (data.collapsed) continue;
+    if (data.collapsed || (only && !only.has(data.groupId))) continue;
     const room = makeRoom(result, data.groupId);
     if (Object.keys(room.pushes).length === 0) continue;
     const merged: RoomPushes = { ...pushes.get(data.groupId) };
