@@ -597,10 +597,11 @@ describe("chat sidebar unread", () => {
     await renderChatBubble();
     await openPanel();
     expect(within(row("Alpha")).queryByRole("img", { name: "Unread reply" })).not.toBeNull();
-    expect(within(row("Alpha")).queryByRole("img", { name: /^Needs you:/ })).toBeNull();
-    expect(within(row("Beta")).queryByRole("img", { name: /^Needs you:/ })).not.toBeNull();
+    expect(within(row("Alpha")).queryByRole("button", { name: /^Needs you:/ })).toBeNull();
+    expect(within(row("Beta")).queryByRole("button", { name: /^Needs you:/ })).not.toBeNull();
     expect(within(row("Beta")).queryByRole("img", { name: "Unread reply" })).toBeNull();
     expect(within(row("Gamma")).queryAllByRole("img")).toHaveLength(0);
+    expect(within(row("Gamma")).queryByRole("button", { name: /^Needs you:/ })).toBeNull();
   });
 
   test("a chat a schedule started carries the clock naming the schedule", async () => {
@@ -659,11 +660,13 @@ describe("chat sidebar unread", () => {
     await openPanel();
     await pick("Beta");
 
-    const marks = within(row("Alpha")).getAllByRole("img");
+    const marks = [
+      ...row("Alpha").querySelectorAll<HTMLElement>('[role="img"], [aria-label^="Needs you"]'),
+    ];
     expect(marks.map((m) => m.getAttribute("aria-label"))).toEqual([
       "Unread reply",
       "Working…",
-      "Needs you: a request is waiting for your decision",
+      "Needs you: show the request waiting for your decision",
     ]);
     expect(marks.map((m) => m.title)).toEqual(marks.map((m) => m.getAttribute("aria-label")));
 

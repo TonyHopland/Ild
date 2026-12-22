@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vite-plus/test";
-import { placeActionRequests, placeChatRequests } from "./requestPlacement";
+import { nextPendingRequest, placeActionRequests, placeChatRequests } from "./requestPlacement";
 import { makeRequest } from "../test-support.requests";
 import type { AiRequest, ChatMessage, RunConversationMessage } from "../types";
 
@@ -127,5 +127,31 @@ describe("placeActionRequests", () => {
     ]);
 
     expect(ids(placed.afterTurn.get(0))).toEqual(["between"]);
+  });
+});
+
+describe("nextPendingRequest", () => {
+  const at = (id: string, minute: number, state: AiRequest["state"] = "pending"): AiRequest => ({
+    ...makeRequest({ id }),
+    createdAt: `2026-01-01T10:0${minute}:00Z`,
+    state,
+  });
+  const requests = [at("c", 3), at("b", 2), at("a", 1), at("done", 0, "approved")];
+
+  test("the oldest pending one first, then each newer one, starting over after the last", () => {
+    expect(nextPendingRequest(requests, null)?.id).toBe("a");
+    expect(nextPendingRequest(requests, requests[2])?.id).toBe("b");
+    expect(nextPendingRequest(requests, requests[1])?.id).toBe("c");
+    expect(nextPendingRequest(requests, requests[0])?.id).toBe("a");
+  });
+
+  test("carries on from where a since decided one stood, and by id within one instant", () => {
+    const decided = [at("a", 1), at("b", 2, "rejected"), at("c", 3)];
+    expect(nextPendingRequest(decided, at("b", 2))?.id).toBe("c");
+    expect(nextPendingRequest([at("y", 1), at("x", 1)], at("x", 1))?.id).toBe("y");
+  });
+
+  test("none when nothing is pending", () => {
+    expect(nextPendingRequest([at("a", 1, "stale")], null)).toBeUndefined();
   });
 });

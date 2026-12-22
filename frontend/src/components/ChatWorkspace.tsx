@@ -25,7 +25,8 @@ import { WorkingDot } from "./ChatMarks";
 import ChatSettings from "./ChatSettings";
 import ChatSidebar from "./ChatSidebar";
 import type { SidebarPlace } from "./chatPlacement";
-import ChatTranscript from "./ChatTranscript";
+import ChatTranscript, { type RequestReveal } from "./ChatTranscript";
+import type { RequestPosition } from "./requestPlacement";
 import { getOpenLoopDocument } from "../utils/openLoopDocument";
 import { byTranscriptOrder } from "../utils/transcriptOrder";
 import { setCurrentChatSessionId } from "../services/chatSessionStore";
@@ -271,6 +272,9 @@ function ChatConversation({
   streaming,
   retry,
   revealGlobalProposalId,
+  requestReveal,
+  onRequestShown,
+  scrollToCard,
   busy,
   stopping,
   preparing,
@@ -294,6 +298,9 @@ function ChatConversation({
   /** The agent is waiting to retry a temporary provider fault, until text arrives or the turn ends. */
   retry: { attempt: number; maxAttempts: number } | null;
   revealGlobalProposalId: string | null;
+  requestReveal: RequestReveal | null;
+  onRequestShown: (click: number, request: RequestPosition | null) => void;
+  scrollToCard: (card: HTMLElement) => void;
   busy: boolean;
   stopping: boolean;
   preparing: boolean;
@@ -350,6 +357,9 @@ function ChatConversation({
               streaming={streaming}
               settingChanges={settingChanges}
               revealGlobalProposalId={revealGlobalProposalId}
+              requestReveal={requestReveal}
+              onRequestShown={onRequestShown}
+              scrollToCard={scrollToCard}
             />
             {/* Visible for the whole turn — including while text streams — so it
               is clear the agent is still working rather than done. */}
@@ -420,6 +430,7 @@ export default function ChatWorkspace({
   routeContext,
   shown,
   covered,
+  chatHidden = false,
   sidebarShown,
   sidebarPlace,
   onActiveChatChange,
@@ -430,6 +441,7 @@ export default function ChatWorkspace({
   onOpenChat,
   sidebarExtras,
   revealGlobalProposalId = null,
+  initialShowRequest = false,
   children,
 }: {
   /** The chat opened on mount. Read once: later changes are not followed. */
@@ -443,6 +455,8 @@ export default function ChatWorkspace({
   shown: boolean;
   /** Whether the chat list fills the frame, so the chat behind it is not on screen. */
   covered: boolean;
+  /** Whether the frame keeps the open chat mounted but out of sight, so nothing is revealed in it yet. */
+  chatHidden?: boolean;
   sidebarShown: boolean;
   /** Which stored width the chat list uses. */
   sidebarPlace: SidebarPlace;
@@ -463,11 +477,13 @@ export default function ChatWorkspace({
   /** A chat picked from the list, or the start form, has been put on screen. */
   onChatShown?: () => void;
   /** Opens a chat picked from the list in place of opening it here. */
-  onOpenChat?: (chatSessionId: string) => void;
+  onOpenChat?: (chatSessionId: string, showRequest: boolean) => void;
   /** Entries the frame adds to the chat list. */
   sidebarExtras?: React.ReactNode;
   /** The global variable suggestion a link points at, scrolled to once its card shows. */
   revealGlobalProposalId?: string | null;
+  /** Whether the chat this view opens was picked by its "Needs you" mark. Read once. */
+  initialShowRequest?: boolean;
   children: (view: ChatWorkspaceView) => React.ReactNode;
 }) {
   const inbox = useChatInbox();
@@ -560,6 +576,32 @@ export default function ChatWorkspace({
     return ++visitRef.current;
   }, []);
   const busy = turn !== null;
+
+  // Held here, not in the transcript, which a narrow panel unmounts behind the chat list.
+  const [requestReveal, setRequestReveal] = useState<RequestReveal | null>(() =>
+    initialShowRequest && initialChatId !== null
+      ? { chatSessionId: initialChatId, click: 1, pending: true, shown: null }
+      : null,
+  );
+  const askForRequest = (chatSessionId: string) =>
+    setRequestReveal((last) => ({
+      chatSessionId,
+      click: (last?.click ?? 0) + 1,
+      pending: true,
+      shown: last?.chatSessionId === chatSessionId ? last.shown : null,
+    }));
+  /** Drops a click not yet answered; with a chat named, only one meant for that chat. */
+  const cancelRequestReveal = (chatSessionId?: string | null) =>
+    setRequestReveal((last) =>
+      last?.pending && (chatSessionId === undefined || last.chatSessionId === chatSessionId)
+        ? { ...last, pending: false }
+        : last,
+    );
+  const onRequestShown = useCallback((click: number, request: RequestPosition | null) => {
+    setRequestReveal((last) =>
+      last?.click === click ? { ...last, pending: false, shown: request ?? last.shown } : last,
+    );
+  }, []);
 
   // Start form
   const [providers, setProviders] = useState<AiProvider[]>([]);
@@ -914,10 +956,22 @@ export default function ChatWorkspace({
   // where they are and a button offers the way down. `contentChanged` also runs on every
   // change to the messages, for browsers without a `ResizeObserver` (jsdom).
   const contentRef = useRef<HTMLDivElement | null>(null);
-  const { showJump, jumpToBottom, contentChanged } = useFollowBottom(scrollRef, contentRef, {
-    active: onScreen && session !== null,
-    resetKey: session?.id,
-  });
+  // What the reader does in the open chat says nothing about a click on another chat still being opened.
+  const cancelOpenChatReveal = () => cancelRequestReveal(sessionIdRef.current);
+  const { showJump, jumpToBottom, contentChanged, reveal } = useFollowBottom(
+    scrollRef,
+    contentRef,
+    {
+      active: onScreen && session !== null,
+      resetKey: session?.id,
+      // A click still unanswered must not move a reader who has since gone elsewhere.
+      onReaderScroll: cancelOpenChatReveal,
+    },
+  );
+  const jumpToNewest = () => {
+    cancelOpenChatReveal();
+    jumpToBottom();
+  };
   useEffect(() => {
     contentChanged();
   }, [messages, streaming, contentChanged]);
@@ -1250,6 +1304,14 @@ export default function ChatWorkspace({
     onChatShown?.();
   };
 
+  const pickChat = (id: string, showRequest: boolean) => {
+    // The frame routes a pick to another chat and puts it on screen; the chat this view
+    // was mounted on, when it is not installed (its open failed), is retried here.
+    const retry = id === initialChat && sessionIdRef.current !== id;
+    onOpenChat?.(id, showRequest);
+    if (!onOpenChat || retry) void openChat(id);
+  };
+
   const newChat = () => {
     leaveChat();
     onChatShown?.();
@@ -1345,14 +1407,14 @@ export default function ChatWorkspace({
       currentChatId={session?.id ?? null}
       place={sidebarPlace}
       full={covered}
-      onOpen={(id) =>
-        // The frame routes a pick to another chat; the chat this view was mounted on,
-        // when it is not installed (its open failed), is retried here, as the frame
-        // already shows it.
-        onOpenChat && !(id === initialChat && sessionIdRef.current !== id)
-          ? onOpenChat(id)
-          : void openChat(id)
-      }
+      onOpen={(id) => {
+        cancelRequestReveal();
+        pickChat(id, false);
+      }}
+      onShowRequest={(id) => {
+        askForRequest(id);
+        pickChat(id, true);
+      }}
       onNewChat={newChat}
       onDelete={(id) => void deleteChat(id)}
       onDeleteMany={(ids) => void deleteChats(ids)}
@@ -1373,6 +1435,11 @@ export default function ChatWorkspace({
       streaming={streaming}
       retry={retry}
       revealGlobalProposalId={revealGlobalProposalId}
+      requestReveal={
+        !chatHidden && requestReveal?.chatSessionId === session.id ? requestReveal : null
+      }
+      onRequestShown={onRequestShown}
+      scrollToCard={reveal}
       busy={busy}
       stopping={stopping}
       preparing={session.preparing ?? false}
@@ -1429,7 +1496,7 @@ export default function ChatWorkspace({
       scrollRef={scrollRef}
       contentRef={contentRef}
       showJump={showJump}
-      onJumpToBottom={jumpToBottom}
+      onJumpToBottom={jumpToNewest}
       onSend={(content) => void send(content)}
       onStop={() => void stop()}
       restoredDraft={restoredDraft?.chatSessionId === session.id ? restoredDraft.draft : null}
