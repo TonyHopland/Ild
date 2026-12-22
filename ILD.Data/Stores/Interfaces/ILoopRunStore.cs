@@ -188,8 +188,9 @@ public interface ILoopRunStore
 
     /// <summary>
     /// The loop node that execution <paramref name="runNodeId"/> of the run is
-    /// of, while that execution waits on a person; null otherwise. Read from the
-    /// database, not from an instance this context already tracks.
+    /// of, while that execution waits on a person and is that node's latest; null
+    /// otherwise. Read from the database, not from an instance this context
+    /// already tracks.
     /// </summary>
     Task<Guid?> GetWaitingHumanLoopNodeIdAsync(Guid runId, Guid runNodeId);
 

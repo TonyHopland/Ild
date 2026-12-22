@@ -4,9 +4,9 @@ namespace ILD.Data.Enums;
 /// Canonical values written to <c>WorkItem.HumanFeedbackReason</c>. The
 /// frontend keys labels and the failed, dead-end and pull request views off
 /// these exact strings, so the backend MUST emit them verbatim. Whether a wait
-/// takes an answer is not read off the name: a run that waits for one has a
-/// waiting execution (<c>waitingRunNodeId</c> on its detail), which only a
-/// node's <c>WaitingAction</c> leaves.
+/// takes an answer is not read off the name: in a run that waits for one, the
+/// latest execution of the node it is at is waiting (<c>waitingRunNodeId</c> on
+/// its detail), as a node's <c>WaitingAction</c> leaves it.
 /// </summary>
 public static class HumanFeedbackReasons
 {
