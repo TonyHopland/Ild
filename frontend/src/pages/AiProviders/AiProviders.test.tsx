@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test, vi } from "vite-plus/test";
 import { act, render, screen, waitFor, fireEvent, cleanup, within } from "@testing-library/react";
-import { MemoryRouter } from "react-router";
+import { MemoryRouter, useLocation } from "react-router";
 import { AuthContext } from "../../hooks/useAuth";
 import { AdapterModelSupport, ConfigFieldType } from "../../types";
 import AiProviders from "./index";
@@ -544,7 +544,11 @@ function renderPage(mockFetchFn: ReturnType<typeof vi.fn>) {
   renderProviders();
 }
 
-function renderProviders() {
+function LocationSearch() {
+  return <output aria-label="query">{useLocation().search}</output>;
+}
+
+function renderProviders(path = "/settings/ai-providers") {
   const authValue = {
     user: { id: "1", username: "test", createdAt: "" },
     token: "test-token",
@@ -555,7 +559,8 @@ function renderProviders() {
   };
 
   render(
-    <MemoryRouter>
+    <MemoryRouter initialEntries={[path]}>
+      <LocationSearch />
       <AuthContext.Provider value={authValue}>
         <AiProviders />
       </AuthContext.Provider>
@@ -572,6 +577,20 @@ async function openAgentsPopover() {
 }
 
 describe("AI Providers page", () => {
+  test("?new=provider opens the new provider form, and closing it clears the query", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => respond(200, [])),
+    );
+    renderProviders("/settings/ai-providers?new=provider");
+
+    expect(await screen.findByRole("heading", { name: "New Provider" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+
+    expect(screen.queryByRole("heading", { name: "New Provider" })).toBeNull();
+    expect(screen.getByLabelText("query").textContent).toBe("");
+  });
+
   test("renders provider list with name, type, URL, and model", async () => {
     const providers = [
       {

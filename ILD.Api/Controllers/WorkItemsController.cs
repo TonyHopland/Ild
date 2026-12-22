@@ -265,7 +265,7 @@ public class WorkItemsController : ControllerBase
                 user, request.Title, request.Description,
                 repositoryId,
                 createdByLoopRunId: null,
-                forceBacklog: false,
+                forceBacklog: request.StartInBacklog == true,
                 tags: request.Tags,
                 branchNameOverride: branchNameOverride,
                 baseBranchOverride: baseBranchOverride,

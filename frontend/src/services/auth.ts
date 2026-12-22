@@ -324,7 +324,7 @@ export const workItemService = {
     return { ...(await request) };
   },
 
-  create: async (data: Partial<WorkItem>): Promise<WorkItem> => {
+  create: async (data: Partial<WorkItem> & { startInBacklog?: boolean }): Promise<WorkItem> => {
     return api.post<WorkItem>("/workitems", data);
   },
 

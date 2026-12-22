@@ -11,7 +11,7 @@ import type {
   NetworkStatus,
 } from "../../../types";
 import { WorkItemHubProvider } from "../../../hooks/useWorkItemHub";
-import { MemoryRouter } from "react-router";
+import { Link, MemoryRouter } from "react-router";
 import type { ReactNode } from "react";
 import { fakeHub, routeHubs } from "../../../test-support";
 
@@ -1879,19 +1879,45 @@ describe("Paging and filtering the traffic log", () => {
     expect(screen.queryByText("no-owner.example")).toBeNull();
   });
 
-  test("typing a work item id sets the filter and reloads the log", async () => {
+  test("typing a work item id sets the filter and reloads the log, without Enter", async () => {
     mockServices();
     const getLog = vi.spyOn(services.networkService, "getLog");
     renderAt();
     await screen.findByText("registry.npmjs.org");
 
     const input = screen.getByLabelText("Filter the traffic log by work item");
-    fireEvent.change(input, { target: { value: "WI-3" } });
-    fireEvent.keyDown(input, { key: "Enter" });
+    for (const typed of ["W", "WI", "WI-", "WI-3", "WI-3 "])
+      fireEvent.change(input, { target: { value: typed } });
 
     await waitFor(() =>
       expect(getLog).toHaveBeenLastCalledWith(expect.objectContaining({ workItemId: "WI-3" })),
     );
+    expect((input as HTMLInputElement).value).toBe("WI-3 ");
+  });
+
+  test.each([
+    ["typed", [["WI-7"]]],
+    ["typed, deleted and typed again before the URL follows", [["W", ""], ["W"]]],
+  ])("a link from elsewhere replaces what was %s in the work item filter", async (_, bursts) => {
+    mockServices();
+    render(<NetworkSettings />, {
+      wrapper: ({ children }) => (
+        <MemoryRouter initialEntries={["/settings/network"]}>
+          <Link to="/settings/network">Network</Link>
+          <WorkItemHubProvider>{children}</WorkItemHubProvider>
+        </MemoryRouter>
+      ),
+    });
+    const input = screen.getByLabelText<HTMLInputElement>("Filter the traffic log by work item");
+    // The URL sees only where each burst ends.
+    for (const burst of bursts)
+      act(() => {
+        for (const value of burst) fireEvent.change(input, { target: { value } });
+      });
+
+    fireEvent.click(screen.getByRole("link", { name: "Network" }));
+
+    await waitFor(() => expect(input.value).toBe(""));
   });
 
   test("a live row arriving as Load older resolves keeps both the older rows and the live row", async () => {

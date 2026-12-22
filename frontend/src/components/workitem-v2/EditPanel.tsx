@@ -394,7 +394,11 @@ export default function EditPanel({
           // This second save carries the form's values and nothing else.
           saved = await workItemService.update(createdId, data as Partial<WorkItem>);
         } else {
-          saved = await workItemService.create(data as Partial<WorkItem>);
+          // The buttons alone decide where it goes, not the repository's "New items start in".
+          saved = await workItemService.create({
+            ...(data as Partial<WorkItem>),
+            startInBacklog: true,
+          });
           setCreatedId(saved.id);
         }
         onSave(saved);

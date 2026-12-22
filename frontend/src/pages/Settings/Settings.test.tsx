@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test, vi } from "vite-plus/test";
 import { render, screen, cleanup, within, waitFor } from "@testing-library/react";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router";
 import Settings from "./index";
-import { adminPageRedirects, globalVariablesRedirect } from "../../utils/legacyRoutes";
+import { adminPageRedirects } from "../../utils/legacyRoutes";
 import * as useAuthHook from "../../hooks/useAuth";
 import * as signalRHook from "../../hooks/useSignalR";
 import * as services from "../../services/auth";
@@ -145,7 +145,7 @@ describe("the old Global Variables address", () => {
     render(
       <MemoryRouter initialEntries={["/global-variables"]}>
         <Routes>
-          {globalVariablesRedirect}
+          {adminPageRedirects}
           <Route path="/settings/:section" element={<Where />} />
         </Routes>
       </MemoryRouter>,

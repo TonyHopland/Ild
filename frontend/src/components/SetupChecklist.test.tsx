@@ -55,6 +55,13 @@ describe("SetupChecklist", () => {
     expect(screen.getByRole("heading", { name: /Connect a code host.*\(to do\)/ })).toBeTruthy();
   });
 
+  test("Add an AI provider leads to the open new-provider form", () => {
+    renderChecklist(FRESH);
+    expect(screen.getByRole("link", { name: "Add an AI provider" }).getAttribute("href")).toBe(
+      "/settings/ai-providers?new=provider",
+    );
+  });
+
   test("the ticks and the count follow the status", () => {
     renderChecklist({
       ...FRESH,

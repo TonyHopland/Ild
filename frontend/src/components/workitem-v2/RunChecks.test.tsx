@@ -496,7 +496,7 @@ describe("a test run card", () => {
     expect(screen.getByLabelText("Test run").classList).toContain("wiv2-check-card-failed");
   });
 
-  test("with several attempts counts a flaky test as flaky, as the check summary does, and adds up their time", () => {
+  test("with several attempts shows the latest counts and the flaky tests beside them, and adds up their time", () => {
     const flakyTests = [{ name: "probe", description: "failed 2/3", message: null }];
     card(
       [
@@ -534,7 +534,7 @@ describe("a test run card", () => {
       request([{ check: "unit", executionIds: ["exec-1", "exec-2", "exec-3"] }]),
     );
 
-    expect(screen.getByText("98 passed · 1 failed · 1 flaky")).toBeTruthy();
+    expect(screen.getByText("98 passed · 2 failed · 1 flaky")).toBeTruthy();
     expect(screen.getByText("12s")).toBeTruthy();
   });
 

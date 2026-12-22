@@ -22,19 +22,14 @@ public sealed record CheckTestSummary(string Name, CheckTestStatus Status, int R
 }
 
 /// <summary>
-/// The attempts at one key: <see cref="PassedAttempts"/> of <see cref="Attempts"/> passed. <see cref="Skipped"/> counts the
-/// tests that were skipped in every attempt that reported them; they are not in <see cref="Tests"/>.
+/// The attempts at one key: <see cref="PassedAttempts"/> of <see cref="Attempts"/> passed. <see cref="Tests"/> holds the
+/// tests that ran, by name. <see cref="Passed"/>, <see cref="Failed"/> and <see cref="Skipped"/> count every result of the
+/// latest finished attempt, so tests that share a name count each.
 /// </summary>
-public sealed record CheckSummary(int Attempts, int PassedAttempts, IReadOnlyList<CheckTestSummary> Tests, int Skipped = 0)
+public sealed record CheckSummary(int Attempts, int PassedAttempts, IReadOnlyList<CheckTestSummary> Tests, int Passed = 0, int Failed = 0, int Skipped = 0)
 {
-    /// <summary>Every distinct test the attempts reported, skipped ones included.</summary>
-    public int Total => Tests.Count + Skipped;
-
-    /// <summary>Tests that passed in every attempt that ran them.</summary>
-    public int Passing => Tests.Count(t => t.Status == CheckTestStatus.Passing);
-
-    /// <summary>Tests that failed in every attempt that ran them.</summary>
-    public int Failing => Tests.Count(t => t.Status == CheckTestStatus.Failing);
+    /// <summary>Every result of the latest finished attempt.</summary>
+    public int Total => Passed + Failed + Skipped;
 
     /// <summary>Tests that passed in some attempts and failed in others.</summary>
     public int Flaky => Tests.Count(t => t.Status == CheckTestStatus.Flaky);
@@ -61,10 +56,8 @@ public static class CheckResultAnalysis
     {
         var finished = executions.Where(e => e.State is CheckExecutionState.Passed or CheckExecutionState.Failed).ToList();
         var ran = new Dictionary<string, (int Ran, int Failed)>(StringComparer.Ordinal);
-        var skipped = new HashSet<string>(StringComparer.Ordinal);
         foreach (var execution in finished)
         {
-            skipped.UnionWith(execution.TestResults.Where(t => t.Outcome == CheckTestOutcome.Skipped).Select(t => t.Name));
             foreach (var test in execution.TestResults.Where(t => t.Outcome != CheckTestOutcome.Skipped).GroupBy(t => t.Name))
             {
                 var failed = test.Any(t => t.Outcome == CheckTestOutcome.Failed);
@@ -81,7 +74,14 @@ public static class CheckResultAnalysis
                 e.Value.Failed))
             .OrderBy(t => t.Name, StringComparer.Ordinal)
             .ToList();
-        return new CheckSummary(finished.Count, finished.Count(e => e.State == CheckExecutionState.Passed), tests, skipped.Count(n => !ran.ContainsKey(n)));
+        var latest = finished.OrderByDescending(e => e.EndedAt).ThenByDescending(e => e.Attempt).FirstOrDefault()?.TestResults ?? [];
+        return new CheckSummary(
+            finished.Count,
+            finished.Count(e => e.State == CheckExecutionState.Passed),
+            tests,
+            latest.Count(t => t.Outcome == CheckTestOutcome.Passed),
+            latest.Count(t => t.Outcome == CheckTestOutcome.Failed),
+            latest.Count(t => t.Outcome == CheckTestOutcome.Skipped));
     }
 
     /// <summary>

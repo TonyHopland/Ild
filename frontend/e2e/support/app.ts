@@ -8,6 +8,9 @@ import {
   type ContainerStats,
   type LoopRun,
   type LoopTemplate,
+  type NetworkLogEntry,
+  type NetworkLogPage,
+  type NetworkStatus,
   type RunHostInfo,
   type WorkItem,
   type WorkItemServerConfig,
@@ -35,6 +38,7 @@ export class FakeServer {
   versions: number[] = [];
   tags: string[] = [];
   requests: object[] = [];
+  networkLog: NetworkLogEntry[] = [];
   repositoryName: string = repository.name;
   setupChecklist = false;
   /** What every parked run was asked with, and what its agent last said. */
@@ -90,6 +94,25 @@ export class FakeServer {
     );
     this.get("/settings/run-host", () => ({ kind: "container" }) satisfies RunHostInfo);
     this.get("/settings/*", ({ params: [key] }) => ({ key, value: "" }));
+    this.get(
+      "/network/status",
+      () =>
+        ({
+          enforcement: "enforced",
+          reason: "",
+          contained: true,
+          proxyEnabled: true,
+          proxyPort: 3128,
+          directRoutes: [],
+        }) satisfies NetworkStatus,
+    );
+    this.get("/network/entries", () => []);
+    this.get("/network/forwards", () => []);
+    this.get("/network/protected", () => []);
+    this.get(
+      "/network/log",
+      () => ({ entries: this.networkLog, hasMore: false }) satisfies NetworkLogPage,
+    );
 
     this.get("/workitems", ({ url }) => slice(this.items, url));
     this.get("/workitems/page", ({ url }) => ({

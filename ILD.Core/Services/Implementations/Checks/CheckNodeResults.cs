@@ -13,7 +13,7 @@ namespace ILD.Core.Services.Implementations.Checks;
 /// <param name="DefinitionChanged">The check's definition differs from the one on the base branch.</param>
 /// <param name="DefinitionError">Why the definition could not be compared with the base branch's; null when it could. A warning, never a failure of the node.</param>
 /// <param name="AttemptCount">How many attempts finished at the tree.</param>
-/// <param name="TestCounts">How many tests the attempts reported; null when no report had test results.</param>
+/// <param name="TestCounts">The test counts of the latest finished attempt; null when its report had no test results.</param>
 /// <param name="ExecutionId">The execution the status is of; null when there is none at the tree.</param>
 /// <param name="Error">Why that execution could not be run, when it could not.</param>
 public sealed record CheckNodeResult(
@@ -238,7 +238,9 @@ public static class CheckNodeResults
             : $"{string.Join(", ", tests.Take(MaxListed))} and {tests.Count - MaxListed} more";
 }
 
-/// <summary>How many tests a check's reports hold at a tree. Flaky tests are counted apart from passed ones.</summary>
+/// <summary>
+/// The results of the latest finished attempt at a tree, and beside them the tests that are flaky across its attempts.
+/// </summary>
 public sealed record CheckTestCounts(int Total, int Passed, int Failed, int Flaky, int Skipped)
 {
     /// <summary>For example <c>7587 tests: 7580 passed, 2 failed, 5 skipped</c>; failed, flaky and skipped appear only when non-zero.</summary>
@@ -254,7 +256,7 @@ public sealed record CheckTestCounts(int Total, int Passed, int Failed, int Flak
         }
     }
 
-    /// <summary>Null when the summary holds no tests, so a check without test results says nothing about counts.</summary>
+    /// <summary>Null when the latest finished attempt reported no test results, so nothing is said about counts.</summary>
     public static CheckTestCounts? Of(CheckSummary summary)
-        => summary.Total == 0 ? null : new CheckTestCounts(summary.Total, summary.Passing, summary.Failing, summary.Flaky, summary.Skipped);
+        => summary.Total == 0 ? null : new CheckTestCounts(summary.Total, summary.Passed, summary.Failed, summary.Flaky, summary.Skipped);
 }

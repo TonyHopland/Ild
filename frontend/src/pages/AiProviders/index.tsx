@@ -1,5 +1,6 @@
 import { useState, useEffect } from "react";
 import Markdown from "react-markdown";
+import { useSearchParams } from "react-router";
 import {
   AdapterModelSupport,
   AgentAdapterDescriptor,
@@ -53,7 +54,9 @@ export default function AiProviders() {
   const [providers, setProviders] = useState<AiProvider[]>([]);
   const [adapters, setAdapters] = useState<AgentAdapterDescriptor[]>([]);
   const [isLoading, setIsLoading] = useState(true);
-  const [showModal, setShowModal] = useState(false);
+  const [searchParams, setSearchParams] = useSearchParams();
+  // The setup checklist links here with ?new=provider to open the new-provider form at once.
+  const [showModal, setShowModal] = useState(() => searchParams.get("new") === "provider");
   const [editingProvider, setEditingProvider] = useState<AiProvider | null>(null);
   const [terminalProvider, setTerminalProvider] = useState<AiProvider | null>(null);
   const [name, setName] = useState("");
@@ -113,6 +116,12 @@ export default function AiProviders() {
     } finally {
       setIsLoading(false);
     }
+  };
+
+  const closeModal = () => {
+    setShowModal(false);
+    setEditingProvider(null);
+    if (searchParams.has("new")) setSearchParams({}, { replace: true });
   };
 
   const openEdit = (provider: AiProvider) => {
@@ -235,8 +244,7 @@ export default function AiProviders() {
     }
 
     await loadData();
-    setShowModal(false);
-    setEditingProvider(null);
+    closeModal();
   };
 
   if (isLoading) {
@@ -353,23 +361,11 @@ export default function AiProviders() {
       )}
 
       {showModal && (
-        <div
-          className="modal-overlay"
-          onMouseDown={() => {
-            setShowModal(false);
-            setEditingProvider(null);
-          }}
-        >
+        <div className="modal-overlay" onMouseDown={closeModal}>
           <div className="modal-content" onMouseDown={(e) => e.stopPropagation()}>
             <div className="modal-header">
               <h2>{editingProvider ? "Edit Provider" : "New Provider"}</h2>
-              <button
-                className="btn-close"
-                onClick={() => {
-                  setShowModal(false);
-                  setEditingProvider(null);
-                }}
-              >
+              <button className="btn-close" onClick={closeModal}>
                 &times;
               </button>
             </div>
@@ -528,13 +524,7 @@ export default function AiProviders() {
               )}
             </div>
             <div className="modal-footer">
-              <button
-                className="btn btn-secondary"
-                onClick={() => {
-                  setShowModal(false);
-                  setEditingProvider(null);
-                }}
-              >
+              <button className="btn btn-secondary" onClick={closeModal}>
                 Cancel
               </button>
               <button className="btn btn-primary" onClick={handleSave}>
@@ -548,6 +538,8 @@ export default function AiProviders() {
       <style>{`
         .ap-header {
           display: flex;
+          flex-wrap: wrap;
+          gap: 0.6rem;
           justify-content: space-between;
           align-items: center;
           margin-bottom: 1rem;
@@ -561,8 +553,22 @@ export default function AiProviders() {
 
         .ap-header-actions {
           display: flex;
+          flex-wrap: wrap;
+          justify-content: flex-end;
           align-items: center;
           gap: 0.6rem;
+          margin-left: auto;
+        }
+
+        /* Hung from the whole button row on a phone: from its own button it would leave the screen. */
+        @media (max-width: 767px) {
+          .ap-header-actions {
+            position: relative;
+          }
+
+          .ap-header-actions .ap-agents-wrap {
+            position: static;
+          }
         }
 
         .ap-card {

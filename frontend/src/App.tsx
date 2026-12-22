@@ -17,7 +17,7 @@ const LoopEditor = lazy(() => import("./pages/LoopEditor"));
 import Analytics from "./pages/Analytics";
 import Chat from "./pages/Chat";
 import Settings from "./pages/Settings";
-import { adminPageRedirects, globalVariablesRedirect } from "./utils/legacyRoutes";
+import { adminPageRedirects } from "./utils/legacyRoutes";
 import "./App.css";
 
 /** Browser notifications for what waits for the user, from wherever in the app they are. */
@@ -161,11 +161,6 @@ function AppRoutes() {
               }
             />
             {adminPageRedirects}
-            {globalVariablesRedirect}
-            <Route
-              path="/work-item-server"
-              element={<Navigate to="/settings/work-item-server" replace />}
-            />
             <Route path="*" element={<Navigate to="/taskboard" replace />} />
           </Routes>
         </main>

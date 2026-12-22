@@ -72,8 +72,6 @@ test.describe("navigation", () => {
     ["/global-variables", ROUTES.GLOBAL_VARIABLES],
     ["/work-item-server", "/settings/work-item-server"],
   ]) {
-    const keepsQuery = !["/global-variables", "/work-item-server"].includes(from);
-
     test(`${from} redirects to ${to}`, async ({ page }) => {
       await page.goto(from);
       await expect(page).toHaveURL(to);
@@ -81,9 +79,18 @@ test.describe("navigation", () => {
     });
 
     test(`${from} keeps its query string`, async ({ page }) => {
-      test.fixme(!keepsQuery, `${from} drops the query string when it redirects`);
       await page.goto(`${from}?from=bookmark`);
       await expect(page).toHaveURL(`${to}?from=bookmark`);
     });
   }
+});
+
+test("the setup checklist's Add an AI provider opens the new provider form", async ({
+  server,
+  page,
+}) => {
+  server.setupChecklist = true;
+  await page.goto(ROUTES.TASKBOARD);
+  await page.getByRole("link", { name: "Add an AI provider" }).click();
+  await expect(page.getByRole("heading", { name: "New Provider" })).toBeVisible();
 });
