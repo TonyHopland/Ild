@@ -1,4 +1,5 @@
 import { expect, test } from "./support/app";
+import { DEFAULT_WORK_ITEM_PERMISSIONS } from "../src/utils/permissions";
 import { box, expectNoSidewaysScroll, expectOnScreen } from "./support/geometry";
 
 test.describe("work item form", () => {
@@ -48,6 +49,42 @@ test.describe("work item form", () => {
         },
       },
     ]);
+  });
+
+  test("a permission changed after queueing failed is saved before the item is queued", async ({
+    server,
+    page,
+  }) => {
+    server.defaultPermissions = { ...DEFAULT_WORK_ITEM_PERMISSIONS, merge: "allow" };
+    // The form took the repository's defaults when the page loaded.
+    await page.reload();
+    await page.getByRole("button", { name: "New work item" }).first().click();
+    await page.route(
+      "**/api/v1/workitems/*/transition",
+      (route) => route.fulfill({ status: 400, json: { error: "Limit reached." } }),
+      { times: 1 },
+    );
+    const dialog = page.getByRole("dialog", { name: "New work item" });
+    await dialog.getByLabel("Title").fill("Add the export button");
+    await dialog.getByLabel("Repository").selectOption("repo-1");
+    await dialog.getByRole("radio", { name: /^Feature loop/ }).check();
+    await dialog.getByRole("button", { name: "Create and queue" }).click();
+    await expect(dialog.getByRole("alert")).toContainText("Created, but not queued");
+
+    await dialog.getByRole("button", { name: "Change" }).click();
+    const merge = dialog.getByRole("radiogroup", { name: "Merge PR" });
+    await expect(merge.getByRole("radio", { name: "Allow" })).toBeChecked();
+    await merge.getByRole("radio", { name: "Ask" }).check();
+    await dialog.getByRole("button", { name: "Create and queue" }).click();
+    await expect(dialog).toBeHidden();
+
+    expect(server.writes.map((w) => w.call)).toEqual([
+      "POST /workitems",
+      "PUT /workitems/wi-new/permissions",
+      "PUT /workitems/wi-new",
+      "POST /workitems/wi-new/transition",
+    ]);
+    expect(server.writes[1].body).toMatchObject({ merge: "ask" });
   });
 
   test(

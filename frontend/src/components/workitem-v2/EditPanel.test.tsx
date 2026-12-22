@@ -11,6 +11,7 @@ import {
 } from "../../types";
 import * as authServices from "../../services/auth";
 import type { WorkItemDetail } from "./useWorkItemDetail";
+import { DEFAULT_WORK_ITEM_PERMISSIONS } from "../../utils/permissions";
 
 afterEach(() => {
   cleanup();
@@ -1030,6 +1031,9 @@ describe("EditPanel loop and tags", () => {
     const created = makeWorkItem({ id: "wi-new" });
     const create = vi.spyOn(authServices.workItemService, "create").mockResolvedValue(created);
     const update = vi.spyOn(authServices.workItemService, "update").mockResolvedValue(created);
+    vi.spyOn(authServices.workItemService, "setPermissions").mockResolvedValue(
+      DEFAULT_WORK_ITEM_PERMISSIONS,
+    );
     const moveTo = vi
       .spyOn(authServices.workItemService, "moveTo")
       .mockRejectedValueOnce({ status: 400, message: "limit reached" })
@@ -1052,6 +1056,146 @@ describe("EditPanel loop and tags", () => {
     expect(create).toHaveBeenCalledTimes(1);
     expect(update).toHaveBeenCalledWith("wi-new", expect.anything());
     expect(moveTo).toHaveBeenCalledTimes(2);
+  });
+
+  describe("pressing again after queueing failed", () => {
+    const press = async (name: string) => {
+      await act(async () => {
+        fireEvent.click(screen.getByRole("button", { name }));
+      });
+    };
+
+    const mergeAllowed = { ...DEFAULT_WORK_ITEM_PERMISSIONS, merge: "allow" as const };
+
+    function detailAllowingMerge() {
+      const detail = detailWithLoops(developer);
+      detail.repositories = [
+        { ...repo("repo-a", "alpha"), defaultWorkItemPermissions: mergeAllowed },
+      ];
+      return detail;
+    }
+
+    const askBeforeMerging = () => {
+      fireEvent.click(screen.getByRole("button", { name: "Change" }));
+      fireEvent.click(
+        within(screen.getByRole("radiogroup", { name: "Merge PR" })).getByRole("radio", {
+          name: "Ask",
+        }),
+      );
+    };
+
+    async function failToQueue(detail = detailWithLoops(developer), fill = () => {}) {
+      const created = makeWorkItem({ id: "wi-new" });
+      const services = authServices.workItemService;
+      const calls = {
+        create: vi.spyOn(services, "create").mockResolvedValue(created),
+        update: vi.spyOn(services, "update").mockResolvedValue(created),
+        setPermissions: vi
+          .spyOn(services, "setPermissions")
+          .mockResolvedValue(DEFAULT_WORK_ITEM_PERMISSIONS),
+        moveTo: vi
+          .spyOn(services, "moveTo")
+          .mockRejectedValueOnce({ status: 400, message: "limit reached" })
+          .mockResolvedValue(makeWorkItem({ id: "wi-new", status: WorkItemStatus.WorkQueue })),
+      };
+      const onDone = setup(null, detail);
+      fillRequired();
+      fill();
+      await press("Create and queue");
+      return { ...calls, onDone };
+    }
+
+    test("a changed permission is saved before the item is queued", async () => {
+      const { create, update, setPermissions, moveTo, onDone } =
+        await failToQueue(detailAllowingMerge());
+      askBeforeMerging();
+
+      await press("Create and queue");
+
+      await waitFor(() => expect(onDone).toHaveBeenCalled());
+      expect(setPermissions).toHaveBeenCalledWith("wi-new", {
+        ...mergeAllowed,
+        merge: "ask",
+      });
+      expect(update.mock.calls[0][1]).not.toHaveProperty("permissions");
+      expect(setPermissions.mock.invocationCallOrder[0]).toBeLessThan(
+        moveTo.mock.invocationCallOrder[1],
+      );
+      expect(create).toHaveBeenCalledTimes(1);
+    });
+
+    test.each([
+      ["Create and queue", "Created, but not queued: the permissions were not saved: refused"],
+      ["Save to backlog", "Created, but the permissions were not saved: refused"],
+    ])("when saving the permissions fails, %s stops and says why", async (button, message) => {
+      const { update, setPermissions, moveTo, onDone } = await failToQueue(detailAllowingMerge());
+      setPermissions.mockRejectedValueOnce({ status: 500, message: "refused" });
+      askBeforeMerging();
+
+      await press(button);
+
+      expect(screen.getByRole("alert").textContent).toBe(message);
+      expect(update).not.toHaveBeenCalled();
+      expect(moveTo).toHaveBeenCalledTimes(1);
+      expect(onDone).not.toHaveBeenCalled();
+
+      await press(button);
+      await waitFor(() => expect(onDone).toHaveBeenCalled());
+    });
+
+    test("a changed repository is saved, with its default permissions", async () => {
+      const detail = detailWithLoops(developer);
+      const betaDefaults = { ...DEFAULT_WORK_ITEM_PERMISSIONS, openPr: "ask" as const };
+      detail.repositories = [
+        repo("repo-a", "alpha"),
+        { ...repo("repo-b", "beta"), defaultWorkItemPermissions: betaDefaults },
+      ];
+      const { update, setPermissions, onDone } = await failToQueue(detail);
+      fireEvent.change(screen.getByLabelText("Repository"), { target: { value: "repo-b" } });
+
+      await press("Create and queue");
+
+      await waitFor(() => expect(onDone).toHaveBeenCalled());
+      expect(update).toHaveBeenCalledWith(
+        "wi-new",
+        expect.objectContaining({ repositoryId: "repo-b" }),
+      );
+      expect(setPermissions).toHaveBeenCalledWith("wi-new", betaDefaults);
+    });
+
+    test("a cleared linked issue is unlinked", async () => {
+      vi.spyOn(authServices.workItemService, "checkIssueUrl").mockResolvedValue({ error: null });
+      const link = (value: string) =>
+        fireEvent.change(screen.getByLabelText("Linked issue (optional)"), { target: { value } });
+      const { create, update, onDone } = await failToQueue(undefined, () =>
+        link("https://github.example.test/o/r/issues/7"),
+      );
+      expect(create.mock.calls[0][0]).toHaveProperty("issueUrl");
+      link("");
+
+      await press("Create and queue");
+
+      await waitFor(() => expect(onDone).toHaveBeenCalled());
+      expect(update.mock.calls[0][1]).toMatchObject({ issueUrl: "" });
+    });
+
+    test("the branch name is not checked against the item itself", async () => {
+      const check = vi
+        .spyOn(authServices.workItemService, "checkBranchName")
+        .mockResolvedValue({ error: null, warning: null });
+      await failToQueue(undefined, () =>
+        fireEvent.change(screen.getByLabelText("Branch name (optional)"), {
+          target: { value: "feature/export" },
+        }),
+      );
+
+      await waitFor(() =>
+        expect(check).toHaveBeenLastCalledWith(
+          "feature/export",
+          expect.objectContaining({ workItemId: "wi-new" }),
+        ),
+      );
+    });
   });
 
   test("Save to backlog does not queue the item", async () => {

@@ -4,6 +4,7 @@ import { MemoryRouter } from "react-router";
 import WorkItemModalV2 from "./WorkItemModalV2";
 import { WorkItem, WorkItemStatus } from "../../types";
 import { formatBytes } from "../../utils/attachments";
+import { DEFAULT_WORK_ITEM_PERMISSIONS } from "../../utils/permissions";
 import * as signalRHook from "../../hooks/useSignalR";
 import * as authServices from "../../services/auth";
 import { WorkItemHubProvider } from "../../hooks/useWorkItemHub";
@@ -346,6 +347,9 @@ describe("a half-failed upload batch", () => {
     const created = makeWorkItem({ id: "wi-new", title: "Fresh item" });
     const create = vi.spyOn(authServices.workItemService, "create").mockResolvedValue(created);
     const update = vi.spyOn(authServices.workItemService, "update").mockResolvedValue(created);
+    vi.spyOn(authServices.workItemService, "setPermissions").mockResolvedValue(
+      DEFAULT_WORK_ITEM_PERMISSIONS,
+    );
     const transition = vi
       .spyOn(authServices.workItemService, "transition")
       .mockResolvedValue(undefined);
