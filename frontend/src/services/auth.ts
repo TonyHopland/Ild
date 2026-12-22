@@ -283,7 +283,7 @@ export const workItemService = {
     return api.get<string[]>("/workitems/tags");
   },
 
-  /** The tags to offer on the work item form: those in use, most used first, without loop names. */
+  /** The tags to offer on the work item form: every item's, most recently used first, without loop names. */
   getTagSuggestions: async (): Promise<string[]> => {
     return api.get<string[]>("/workitems/tags?suggest=true");
   },

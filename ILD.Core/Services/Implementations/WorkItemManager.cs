@@ -548,13 +548,12 @@ public class WorkItemManager : IWorkItemManager
         var loops = _templates is null ? [] : await _templates.GetAllAsync(0, int.MaxValue, includeArchived: true);
         var loopNames = loops.Select(t => t.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
         return all
-            .Where(w => w.Status != RemoteWorkItemStatus.Done)
-            .SelectMany(w => w.Tags.Distinct(StringComparer.OrdinalIgnoreCase))
-            .Where(t => !loopNames.Contains(t))
-            .GroupBy(t => t, StringComparer.OrdinalIgnoreCase)
-            .OrderByDescending(g => g.Count())
+            .SelectMany(w => w.Tags.Select(tag => (Tag: tag, w.CreatedAt)))
+            .Where(use => !loopNames.Contains(use.Tag))
+            .GroupBy(use => use.Tag, StringComparer.OrdinalIgnoreCase)
+            .OrderByDescending(g => g.Max(use => use.CreatedAt))
             .ThenBy(g => g.Key, StringComparer.OrdinalIgnoreCase)
-            .Select(g => g.Min(StringComparer.Ordinal)!)
+            .Select(g => g.Select(use => use.Tag).Min(StringComparer.Ordinal)!)
             .ToList();
     }
 

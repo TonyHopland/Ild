@@ -36,7 +36,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- **The Tags field suggests only tags in use,** most used first, and never a loop's name.
+- **The Tags field suggests the most recently used tags first,** and never a loop's name.
 - **A refused move says why.**
 - **Needs you keeps a half-typed answer while you look at other items.**
 - **A link to an item that no longer waits says so instead of showing another item's question.**
