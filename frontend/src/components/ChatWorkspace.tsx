@@ -188,7 +188,7 @@ function ChatComposer({
  * Why a chat whose agent was deleted takes no message, with the agents that can
  * carry it on when there are any.
  */
-function ChatMissingAgent({
+export function ChatMissingAgent({
   providerType,
   replaceable,
   onPick,
@@ -363,6 +363,7 @@ function ChatConversation({
   onSend,
   onStop,
   restoredDraft,
+  onDraftRestored,
   missingAgent,
 }: {
   chatSessionId: string;
@@ -394,6 +395,8 @@ function ChatConversation({
   onStop: () => void;
   /** A message that could not be sent, put back into the box if it is empty. */
   restoredDraft: string | null;
+  /** The box has taken it, or holds something else: it is not to be put back again. */
+  onDraftRestored: () => void;
   /** Set when the chat's agent has been deleted, so that nothing can be sent. */
   missingAgent: React.ReactNode;
 }) {
@@ -401,8 +404,10 @@ function ChatConversation({
   const lastSent = useRef<string | null>(null);
 
   useEffect(() => {
-    if (restoredDraft !== null) setDraft((current) => (current === "" ? restoredDraft : current));
-  }, [restoredDraft]);
+    if (restoredDraft === null) return;
+    setDraft((current) => (current === "" ? restoredDraft : current));
+    onDraftRestored();
+  }, [restoredDraft, onDraftRestored]);
 
   // A message the failed preparation could not carry goes back into an empty box to be sent again.
   useEffect(() => {
@@ -697,6 +702,7 @@ export default function ChatWorkspace({
       ? { chatSessionId: initialChat, draft: initialFailure.draft }
       : null,
   );
+  const forgetRestoredDraft = useCallback(() => setRestoredDraft(null), []);
   const [startRepositories, setStartRepositories] = useState(false);
   const [startPermissions, setStartPermissions] = useState<ActorPermissions>(CHAT_PERMISSIONS);
   const [startItems, setStartItems] = useState<ChatListedItem[]>([]);
@@ -1057,13 +1063,10 @@ export default function ChatWorkspace({
     contentChanged();
   }, [messages, streaming, contentChanged]);
 
-  // Load the AI agents whenever the start form needs them — on first showing and
-  // again after ending a chat — so the list is never left empty waiting for a
-  // close/reopen (e.g. when the first load failed at startup). Tied to the start
-  // form being shown rather than to the open-from-closed click, and skipped once
-  // agents are loaded or a chat is active or on its way.
+  // Load the AI agents each time the start form is shown: a list kept from before
+  // could offer an agent deleted since, and a failed first load is tried again.
   useEffect(() => {
-    if (!shown || session || openingInitial || agents.length > 0) return;
+    if (!shown || session || openingInitial) return;
     let cancelled = false;
     void (async () => {
       try {
@@ -1071,9 +1074,12 @@ export default function ChatWorkspace({
         if (cancelled) return;
         setAgents(loaded);
         setAgentsLoaded(true);
-        // Pre-select the default agent so a new chat is ready to start.
-        const fallback = loaded.find((a) => a.isDefault);
-        if (fallback) setProviderId(fallback.id);
+        // Keeps the user's pick while it exists, and otherwise pre-selects the default agent.
+        setProviderId((picked) =>
+          loaded.some((a) => a.id === picked)
+            ? picked
+            : (loaded.find((a) => a.isDefault)?.id ?? ""),
+        );
       } catch {
         if (!cancelled) setError("Could not load AI agents.");
       }
@@ -1081,7 +1087,7 @@ export default function ChatWorkspace({
     return () => {
       cancelled = true;
     };
-  }, [shown, session, openingInitial, agents.length]);
+  }, [shown, session, openingInitial]);
 
   // What a message carries besides its text: the work item open on the taskboard and
   // the open Loop Editor's live, possibly-unsaved document, so the agent can read and
@@ -1582,6 +1588,7 @@ export default function ChatWorkspace({
       onSend={(content) => void send(content)}
       onStop={() => void stop()}
       restoredDraft={restoredDraft?.chatSessionId === session.id ? restoredDraft.draft : null}
+      onDraftRestored={forgetRestoredDraft}
       missingAgent={
         session.agentMissing ? (
           <ChatMissingAgent

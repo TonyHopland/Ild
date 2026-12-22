@@ -177,18 +177,29 @@ public static class ExtraCliArgs
 
     /// <summary>
     /// The own value that, merged over <paramref name="defaults"/>, gives <paramref name="effective"/>: the
-    /// flags used differently there, each with every use of it. A flag only the defaults have cannot be left out.
+    /// flags used differently there, each with every use of it, and those the defaults would put ahead of one they
+    /// were behind and can cancel. A flag only the defaults have cannot be left out.
     /// </summary>
     public static string? Rebase(ExtraCliArgsRules rules, string? effective, string? defaults)
     {
-        var inherited = ByFlag(rules, defaults);
-        var own = Units(rules, Tokenize(effective).Tokens)
-            .GroupBy(u => u.Flag ?? string.Empty)
-            .Where(g => !inherited.TryGetValue(g.Key, out var same) || !SameUses(rules, same, [.. g]))
-            .SelectMany(g => g)
-            .SelectMany(u => u.Tokens)
-            .ToList();
-        return own.Count == 0 ? null : Format(own);
+        var wanted = Units(rules, Tokenize(effective).Tokens);
+        var inherited = Units(rules, Tokenize(defaults).Tokens);
+        var wantedByFlag = ByFlag(rules, effective);
+        var inheritedByFlag = ByFlag(rules, defaults);
+        var own = wantedByFlag
+            .Where(f => !inheritedByFlag.TryGetValue(f.Key, out var same) || !SameUses(rules, same, f.Value))
+            .Select(f => f.Key)
+            .ToHashSet(StringComparer.Ordinal);
+
+        // A default ahead of one it was launched behind, and can cancel, has to follow with the own values.
+        int Default(string key) => inherited.FindIndex(u => Key(u) == key);
+        while (wanted.Select(Key).Where((key, i) => !own.Contains(key) && wanted.Take(i).Select(Key)
+                   .Any(earlier => CanCancel(earlier, key) && (own.Contains(earlier) || Default(earlier) > Default(key))))
+               .FirstOrDefault() is { } late)
+            own.Add(late);
+
+        var tokens = wanted.Where(u => own.Contains(Key(u))).SelectMany(u => u.Tokens).ToList();
+        return tokens.Count == 0 ? null : Format(tokens);
     }
 
     /// <summary>A line for each flag that <paramref name="after"/> uses differently from <paramref name="before"/>.</summary>
@@ -207,7 +218,22 @@ public static class ExtraCliArgs
     }
 
     private static Dictionary<string, List<(string? Flag, List<string> Tokens)>> ByFlag(ExtraCliArgsRules rules, string? raw)
-        => Units(rules, Tokenize(raw).Tokens).GroupBy(u => u.Flag ?? string.Empty).ToDictionary(g => g.Key, g => g.ToList());
+        => Units(rules, Tokenize(raw).Tokens).GroupBy(Key).ToDictionary(g => g.Key, g => g.ToList());
+
+    // Pairs where the later one wins: --x and --no-x, codex's --enable and --disable, and a config key and one inside it.
+    private static bool CanCancel(string a, string b)
+    {
+        return Negates(a, b) || Negates(b, a)
+            || (a, b) is ("--enable", "--disable") or ("--disable", "--enable")
+            || (a.StartsWith("--config ", StringComparison.Ordinal) && b.StartsWith("--config ", StringComparison.Ordinal)
+                && (a.StartsWith(b + ".", StringComparison.Ordinal) || b.StartsWith(a + ".", StringComparison.Ordinal)));
+
+        static bool Negates(string no, string flag)
+            => no.StartsWith("--no-", StringComparison.Ordinal) && flag == "--" + no["--no-".Length..];
+    }
+
+    // Arguments before the first flag belong to none.
+    private static string Key((string? Flag, List<string> Tokens) unit) => unit.Flag ?? string.Empty;
 
     private static bool SameUses(
         ExtraCliArgsRules rules, List<(string? Flag, List<string> Tokens)> a, List<(string? Flag, List<string> Tokens)> b)

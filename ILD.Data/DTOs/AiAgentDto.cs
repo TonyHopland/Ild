@@ -8,7 +8,7 @@ namespace ILD.Data.DTOs;
 /// </summary>
 public class AiAgentDto
 {
-    /// <summary>The provider the agent is created under. It cannot be changed afterwards.</summary>
+    /// <summary>The provider the agent is created under. Saving cannot change it; a move does.</summary>
     public Guid? AiProviderId { get; set; }
 
     [Required]

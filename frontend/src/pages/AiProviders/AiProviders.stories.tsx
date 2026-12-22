@@ -68,6 +68,10 @@ const meta = {
       ],
     });
     spyOn(aiAgentService, "getAll").mockResolvedValue(agents);
+    spyOn(aiAgentService, "getUsage").mockResolvedValue({
+      uses: ["Chats: 3, such as Release notes", "Loops naming one of its tags: Develop and review"],
+      notes: ["What names its tags (Fast, QA, Review) runs on the default agent afterwards"],
+    });
     spyOn(agentAdapterService, "getAdapters").mockResolvedValue([
       {
         type: "claude-code",
@@ -138,6 +142,18 @@ const moveDialog: Story["play"] = async ({ canvasElement }) => {
   await fitsWidth(canvasElement.querySelector(".modal-content")!);
 };
 
+const deleteDialog: Story["play"] = async ({ canvasElement }) => {
+  const canvas = within(canvasElement);
+  const row = await canvas.findByRole("group", { name: "Sonnet with the browser tools" });
+  await userEvent.click(within(row).getByRole("button", { name: "Delete" }));
+  await canvas.findByText("Chats: 3, such as Release notes");
+  const dialog = canvasElement.querySelector(".modal-content")!;
+  await fitsWidth(dialog);
+  // The bullets stay inside the dialog.
+  const list = dialog.querySelector("ul")!;
+  await expect(parseFloat(getComputedStyle(list).paddingLeft)).toBeGreaterThan(0);
+};
+
 export const List: Story = { ...viewport("desktop", 1440, 900), play: list };
 
 export const ListNarrow: Story = { ...viewport("phone", 390, 844), play: list };
@@ -149,3 +165,10 @@ export const AgentFormNarrow: Story = { ...viewport("phone", 390, 844), play: ag
 export const MoveConfirmation: Story = { ...viewport("desktop", 1440, 900), play: moveDialog };
 
 export const MoveConfirmationNarrow: Story = { ...viewport("phone", 390, 844), play: moveDialog };
+
+export const DeleteConfirmation: Story = { ...viewport("desktop", 1440, 900), play: deleteDialog };
+
+export const DeleteConfirmationNarrow: Story = {
+  ...viewport("phone", 390, 844),
+  play: deleteDialog,
+};

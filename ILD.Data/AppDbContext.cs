@@ -469,6 +469,8 @@ public class AppDbContext : DbContext
         {
             // Exactly one default agent: the store moves it, and this refuses a second.
             e.HasIndex(a => a.IsDefault).IsUnique().HasFilter("\"IsDefault\"");
+            // Only a move changes it: a save that read the agent before a move must not undo it.
+            e.Property(a => a.AiProviderId).IsConcurrencyToken();
         });
 
         modelBuilder.Entity<AiAgentTag>(e =>

@@ -51,6 +51,10 @@ public static class AiAgentTagSaving
             await save();
             return null;
         }
+        catch (DbUpdateConcurrencyException)
+        {
+            return new("The agent was moved or deleted at the same time. Reload and try again.", null);
+        }
         catch (DbUpdateException)
         {
             if (setsDefault && await DefaultAsync(db) is { } marked && marked.AgentId != agentId

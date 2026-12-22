@@ -70,4 +70,26 @@ describe("a chat whose agent was deleted", () => {
     expect(input().value).toBe("hello");
     expect(gone()).not.toBeNull();
   });
+
+  test("does not put a refused message back again once it has been sent", async () => {
+    await openResumedChat(chatSession());
+    await settle();
+    spies.chatService.sendMessage.mockRejectedValueOnce({
+      status: 409,
+      code: "agent-missing",
+      message: "gone",
+    });
+    fireEvent.change(input(), { target: { value: "hello" } });
+    fireEvent.click(screen.getByText("Send"));
+    await settle();
+
+    fireEvent.click(screen.getByText("Send"));
+    await settle();
+    fireEvent.click(screen.getByRole("button", { name: "Close chat" }));
+    await settle();
+    fireEvent.click(screen.getByRole("button", { name: "Open chat" }));
+    await settle();
+
+    expect(input().value).toBe("");
+  });
 });

@@ -90,8 +90,8 @@ public class ChatController : ControllerBase
             return NotFound(new { error = "Chat not found." });
 
         // Before the runner takes it: a message nothing can answer is not saved.
-        if (await _chat.IsAgentMissingAsync(id, ct))
-            return Conflict(new { error = ChatService.AgentDeletedMessage, code = "agent-missing" });
+        if (await _chat.AgentMissingMessageAsync(id, ct) is { } deleted)
+            return Conflict(new { error = deleted, code = "agent-missing" });
 
         // The turn id goes back with the acceptance, so the client that sent the
         // message knows which turn is in flight without waiting to be told over the

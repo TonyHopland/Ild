@@ -1060,8 +1060,8 @@ export const aiAgentService = {
   },
 
   /** What refers to the agent, for the question whether to delete it. */
-  getUsage: async (id: string): Promise<{ uses: string[] }> => {
-    return api.get<{ uses: string[] }>(`/aiagents/${id}/usage`);
+  getUsage: async (id: string): Promise<{ uses: string[]; notes: string[] }> => {
+    return api.get<{ uses: string[]; notes: string[] }>(`/aiagents/${id}/usage`);
   },
 
   delete: async (id: string): Promise<void> => {

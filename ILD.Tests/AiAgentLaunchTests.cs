@@ -55,6 +55,8 @@ public sealed class AiAgentLaunchTests : IDisposable
         var tracker = new AiProviderConcurrencyTracker();
         var adapter = new MovingAdapter(async () =>
         {
+            // The slot and the leases are held while the node runs, on the provider it started on.
+            Assert.False(tracker.HasCapacity(new AiSlot(old.Id, 1, old.Id, 1)));
             await MoveAsync(old.Id, target.Id);
             Assert.True(_leases.IsProviderInUse(old.Id));
             Assert.Null(_leases.TryReserveProvider(old.Id));
@@ -113,5 +115,35 @@ public sealed class AiAgentLaunchTests : IDisposable
 
         Assert.Null(await launching);
         Assert.False(_leases.IsProviderInUse(provider.Id));
+    }
+
+    [Fact]
+    public async Task A_launch_whose_second_read_fails_holds_nothing()
+    {
+        var provider = await SeedAsync("only");
+        var picked = (await _db.Providers.GetAiAgentByIdAsync(provider.Id))!;
+        var store = new Mock<IProviderStore>();
+        store.SetupSequence(s => s.ReadAiAgentAsync(picked.Id))
+            .ReturnsAsync(picked)
+            .ThrowsAsync(new InvalidOperationException("read failed"));
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => AiAgentLaunch.BeginAsync(store.Object, _leases, picked, Ct));
+
+        Assert.False(_leases.IsAgentInUse(provider.Id));
+        Assert.False(_leases.IsProviderInUse(provider.Id));
+    }
+
+    [Fact]
+    public async Task A_save_that_read_its_agent_before_a_move_does_not_undo_it()
+    {
+        var old = await SeedAsync("old");
+        var target = await SeedAsync("target");
+        var stale = (await _db.Providers.GetAiAgentByIdAsync(old.Id))!;
+        await MoveAsync(old.Id, target.Id);
+        stale.Name = "renamed";
+
+        await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => _db.Providers.UpdateAiAgentAsync(stale));
+
+        Assert.Equal(target.Id, (await _db.Fresh().AiAgents.AsNoTracking().SingleAsync(a => a.Id == old.Id, Ct)).AiProviderId);
     }
 }

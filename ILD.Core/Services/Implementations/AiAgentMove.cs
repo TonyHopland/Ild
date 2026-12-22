@@ -1,3 +1,4 @@
+using System.Text.Json.Nodes;
 using ILD.Core.Services.Implementations.Adapters;
 using ILD.Data.DTOs;
 using ILD.Data.Entities;
@@ -15,10 +16,30 @@ public sealed record AiAgentMove(AiAgent Moved, IReadOnlyList<string> Changes, S
         AiAgent agent, AiProvider target, ExtraCliArgsRules rules, IReadOnlyList<NetworkPolicyEntry> networkRules)
     {
         var (moved, settings) = AiAgentSettings.Rebase(agent, target, rules);
+        if (AiAgentSettings.Unreadable(agent, target, rules) is { } unreadable) return new(moved, [], unreadable);
         return new(
             moved,
-            [.. settings, .. ProviderChanges(agent.AiProvider!, target), .. NetworkChanges(agent.AiProviderId, target.Id, networkRules)],
+            [.. settings, .. OpenCodeIdChanges(agent, target, rules), .. ProviderChanges(agent.AiProvider!, target), .. NetworkChanges(agent.AiProviderId, target.Id, networkRules)],
             AiAgentSettings.Problem(target.Config, moved, rules));
+    }
+
+    // OpenCode knows the provider by an id made from its name, which the agent's own config may refer to.
+    private static IEnumerable<string> OpenCodeIdChanges(AiAgent agent, AiProvider to, ExtraCliArgsRules rules)
+    {
+        if (!string.Equals(to.Type, "opencode", StringComparison.OrdinalIgnoreCase)) yield break;
+        var oldId = OpenCodeAdapter.SanitizeProviderId(agent.AiProvider!.Name);
+        var newId = OpenCodeAdapter.SanitizeProviderId(to.Name);
+        var config = AiProviderConfig.Parse(AiAgentSettings.Merge(agent, rules).Config).OpencodeConfigJson;
+        if (oldId != newId && config is not null && Refers(JsonNode.Parse(config), oldId))
+            yield return $"OpenCode provider id: {oldId} → {newId}, so what the OpenCode config says about '{oldId}' no longer applies";
+
+        static bool Refers(JsonNode? node, string id) => node switch
+        {
+            JsonObject o => o.Any(p => (p.Key == "provider" && p.Value is JsonObject providers && providers.ContainsKey(id)) || Refers(p.Value, id)),
+            JsonArray a => a.Any(n => Refers(n, id)),
+            JsonValue v => v.TryGetValue<string>(out var text) && (text == id || text.StartsWith(id + "/", StringComparison.Ordinal)),
+            _ => false,
+        };
     }
 
     private static IEnumerable<string> ProviderChanges(AiProvider from, AiProvider to)

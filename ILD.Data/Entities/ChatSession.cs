@@ -34,7 +34,7 @@ public class ChatSession : IHasUpdatedAt
     // copy can never write a rename back over.
     public ChatTitleSource TitleSource { get; set; }
 
-    /// <summary>The chosen <see cref="AiAgent"/>; fixed for the session's life.</summary>
+    /// <summary>The chosen <see cref="AiAgent"/>; the session keeps it for as long as the agent exists.</summary>
     [Required]
     public Guid AiAgentId { get; set; }
 

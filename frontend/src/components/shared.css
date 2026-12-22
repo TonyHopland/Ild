@@ -172,6 +172,10 @@
   padding: 1rem;
 }
 
+.confirm-modal-content .modal-body ul {
+  padding-left: 1.25rem;
+}
+
 /* The × that closes a dialog. */
 .btn-close {
   padding: 0 var(--space-1);

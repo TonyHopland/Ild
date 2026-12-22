@@ -145,11 +145,19 @@ public sealed class AiAgentMoveAndDeleteApiTests : IAsyncDisposable
 
         Assert.True((await AgentAsync(busy)).GetProperty("inUse").GetBoolean());
         Assert.Equal(HttpStatusCode.Conflict, (await DeleteAgentAsync(busy)).Status);
-        Assert.Equal(HttpStatusCode.Conflict, (await DeleteProviderAsync(busy)).Status);
+        // Moved away mid-turn, its old provider has no agent left but is still in use by the turn.
+        var spare = await CreateProviderAsync("Spare");
+        var (_, preview) = await SendAsync(HttpMethod.Post, $"/api/v1/aiagents/{busy}/move/preview", new { targetProviderId = spare });
+        Assert.Equal(HttpStatusCode.OK, (await SendAsync(HttpMethod.Post, $"/api/v1/aiagents/{busy}/move",
+            new { targetProviderId = spare, changes = Strings(preview, "changes") })).Status);
+        var (heldStatus, held) = await DeleteProviderAsync(busy);
+        Assert.Equal(HttpStatusCode.Conflict, heldStatus);
+        Assert.DoesNotContain("agents", held.GetProperty("error").GetString());
 
         _host.Adapter.ReleaseHung();
         await _host.ChatIdleAsync(chat);
         Assert.Equal(HttpStatusCode.NoContent, (await DeleteAgentAsync(busy)).Status);
+        Assert.Equal(HttpStatusCode.NoContent, (await DeleteProviderAsync(busy)).Status);
     }
 
     [Fact]
@@ -219,6 +227,25 @@ public sealed class AiAgentMoveAndDeleteApiTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task A_chat_whose_type_cannot_resume_is_only_read_once_its_agent_is_deleted()
+    {
+        await StartAsync();
+        var keeper = await CreateProviderAsync("Keeper", new { type = "copilot", isDefault = true });
+        var gone = await CreateProviderAsync("Gone", new { type = "copilot" });
+        var chat = await StartChatAsync(gone);
+        Assert.Equal(HttpStatusCode.NoContent, (await DeleteAgentAsync(gone)).Status);
+
+        var view = await _host.ChatAsync(chat);
+        var (status, refusal) = await SayAsync(chat, "still there?");
+
+        Assert.True(view.GetProperty("agentMissing").GetBoolean());
+        Assert.False(view.GetProperty("agentReplaceable").GetBoolean());
+        Assert.Equal(HttpStatusCode.Conflict, status);
+        Assert.Equal("This chat's agent has been deleted. Start a new chat.", refusal.GetProperty("error").GetString());
+        Assert.Equal(HttpStatusCode.Conflict, (await SendAsync(HttpMethod.Put, $"/api/v1/chat/{chat}/agent", new { aiAgentId = keeper })).Status);
+    }
+
+    [Fact]
     public async Task Deleting_an_agent_says_what_uses_it()
     {
         await StartAsync();
@@ -241,10 +268,10 @@ public sealed class AiAgentMoveAndDeleteApiTests : IAsyncDisposable
         Assert.Equal(
             [
                 "Chats: 1, such as Release notes",
-                "Schedules: Nightly",
+                "Schedules: 1, such as Nightly",
                 "Work items overriding to it: Open item",
-                "What names its tags (Fast) runs on the default agent afterwards",
             ],
             Strings(body, "uses"));
+        Assert.Equal(["What names its tags (Fast) runs on the default agent afterwards"], Strings(body, "notes"));
     }
 }

@@ -320,11 +320,20 @@ public sealed class ChatService : IChatService
     public Task<string?> GetOwnerAsync(Guid sessionId, CancellationToken ct = default)
         => _db.ChatSessions.AsNoTracking().Where(c => c.Id == sessionId).Select(c => (string?)c.UserId).FirstOrDefaultAsync(ct);
 
-    public const string AgentDeletedMessage = "This chat's agent has been deleted. Pick another agent to carry on, or start a new chat.";
+    // Only a provider type that resumes a session can carry a chat on with another agent.
+    private string AgentDeletedMessage(string providerType)
+        => _registry.GetTraits(providerType).SupportsSessionResume
+            ? "This chat's agent has been deleted. Pick another agent to carry on, or start a new chat."
+            : "This chat's agent has been deleted. Start a new chat.";
 
-    public Task<bool> IsAgentMissingAsync(Guid sessionId, CancellationToken ct = default)
-        => _db.ChatSessions.AsNoTracking()
-            .AnyAsync(c => c.Id == sessionId && !_db.AiAgents.Any(a => a.Id == c.AiAgentId), ct);
+    public async Task<string?> AgentMissingMessageAsync(Guid sessionId, CancellationToken ct = default)
+    {
+        var type = await _db.ChatSessions.AsNoTracking()
+            .Where(c => c.Id == sessionId && !_db.AiAgents.Any(a => a.Id == c.AiAgentId))
+            .Select(c => c.ProviderType)
+            .FirstOrDefaultAsync(ct);
+        return type is null ? null : AgentDeletedMessage(type);
+    }
 
     public async Task<bool> ReplaceAgentAsync(string userId, Guid sessionId, Guid agentId, CancellationToken ct = default)
     {
@@ -333,7 +342,7 @@ public sealed class ChatService : IChatService
             .Select(c => new { c.AiAgentId, c.ProviderType })
             .FirstOrDefaultAsync(ct);
         if (session is null) return false;
-        if (!await IsAgentMissingAsync(sessionId, ct))
+        if (await AgentMissingMessageAsync(sessionId, ct) is null)
             throw new InvalidOperationException("A chat keeps its agent for as long as the agent exists.");
         var agent = await _providers.ReadAiAgentAsync(agentId)
             ?? throw new InvalidOperationException("That agent no longer exists.");
@@ -485,9 +494,10 @@ public sealed class ChatService : IChatService
             : null;
         if (launch is null)
         {
+            var deleted = AgentDeletedMessage(session.ProviderType);
             await FinalizeAssistantAsync(session, turnId, nextSeq + 1,
-                $"[chat-error] {AgentDeletedMessage}", interrupted: false, newSessionId: null, ct);
-            await EndScheduledFiringAsync(session, turnId, AgentDeletedMessage);
+                $"[chat-error] {deleted}", interrupted: false, newSessionId: null, ct);
+            await EndScheduledFiringAsync(session, turnId, deleted);
             return;
         }
         var agent = launch.Agent;

@@ -90,6 +90,29 @@ public static class AiAgentSettings
         return (moved, changes);
     }
 
+    /// <summary>
+    /// The first MCP or OpenCode setting a move cannot compare: one that runs under the old provider or is set on
+    /// the new one, and does not read as a JSON object. Read as empty, it would be lost with nothing listed.
+    /// </summary>
+    public static SettingProblem? Unreadable(AiAgent agent, AiProvider target, ExtraCliArgsRules rules)
+    {
+        var before = AiProviderConfig.Parse(Merge(agent, rules).Config);
+        var defaults = AiProviderConfig.Parse(target.Config);
+        (string Field, string Name, string? Running, string? Inherited)[] settings =
+        [
+            (McpServersKey, "Custom MCP servers", before.CustomMcpServersJson, defaults.CustomMcpServersJson),
+            (OpencodeConfigKey, "Custom OpenCode config", before.OpencodeConfigJson, defaults.OpencodeConfigJson),
+        ];
+        foreach (var (field, name, running, inherited) in settings)
+        {
+            if (Own(running) is not null && ParseObject(running) is null)
+                return new(field, $"{name} it runs with now cannot be read as a JSON object. Fix it first.");
+            if (Own(inherited) is not null && ParseObject(inherited) is null)
+                return new(field, $"{name} of '{target.Name}' cannot be read as a JSON object. Fix it first.");
+        }
+        return null;
+    }
+
     private static string ModelName(string model) => Own(model) ?? "the CLI's default";
 
     // The merge patch that turns the defaults into the wanted value; null when there is nothing to patch.

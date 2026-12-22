@@ -104,7 +104,7 @@ public class AiAgentsController : ControllerBase
         var agent = await _providerStore.GetAiAgentByIdAsync(id);
         if (agent is null) return NotFound();
         if (request.AiProviderId is { } providerId && providerId != agent.AiProviderId)
-            return BadRequest(new { error = "An agent cannot be moved to another provider." });
+            return BadRequest(new { error = "An agent cannot be moved to another provider by saving it. Use the move." });
         if (agent.IsDefault && request.IsDefault == false)
             return BadRequest(new { error = OnlyDefault });
         var (tags, tagsError) = AiAgentTagSaving.Normalize(request.Tags);
@@ -193,7 +193,7 @@ public class AiAgentsController : ControllerBase
         }
         catch (DbUpdateException)
         {
-            return Conflict(new { error = "The agent or the provider was deleted meanwhile." });
+            return Conflict(new { error = "The agent or the provider was changed or deleted meanwhile." });
         }
         return Ok(ToResponse(agent, target));
     }
@@ -218,7 +218,7 @@ public class AiAgentsController : ControllerBase
     [HttpGet("{id:guid}/usage")]
     public async Task<IActionResult> Usage(Guid id, [FromServices] AiAgentUses uses, CancellationToken ct)
         => await _providerStore.GetAiAgentByIdAsync(id) is { } agent
-            ? Ok(new { uses = await uses.OfAsync(agent, User?.Identity?.Name ?? string.Empty, ct) })
+            ? Ok(await uses.OfAsync(agent, User?.Identity?.Name ?? string.Empty, ct))
             : NotFound();
 
     [HttpDelete("{id:guid}")]

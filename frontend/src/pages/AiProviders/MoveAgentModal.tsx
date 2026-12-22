@@ -25,7 +25,7 @@ export default function MoveAgentModal({
   const load = useCallback(
     async (id: string) => {
       const result = await aiAgentService.previewMove(agent.id, id);
-      setPreview({ targetId: id, changes: result.changes });
+      return { targetId: id, changes: result.changes };
     },
     [agent.id],
   );
@@ -33,9 +33,16 @@ export default function MoveAgentModal({
   useEffect(() => {
     setError(null);
     if (!targetId) return;
-    load(targetId).catch((e: ApiError) =>
-      setError(e?.message ?? "Could not work out what the move changes."),
+    // An answer that comes after another provider was picked is dropped.
+    let current = true;
+    load(targetId).then(
+      (loaded) => current && setPreview(loaded),
+      (e: ApiError) =>
+        current && setError(e?.message ?? "Could not work out what the move changes."),
     );
+    return () => {
+      current = false;
+    };
   }, [targetId, load]);
 
   const move = async () => {
@@ -47,7 +54,7 @@ export default function MoveAgentModal({
     } catch (e) {
       setError((e as ApiError)?.message ?? "Moving the agent failed.");
       // What would change may be what failed it, so it is shown as it is now.
-      await load(targetId).catch(() => setPreview(null));
+      setPreview(await load(targetId).catch(() => null));
       setMoving(false);
       return;
     }
@@ -76,7 +83,12 @@ export default function MoveAgentModal({
           </p>
           <div className="form-group">
             <label htmlFor="moveTarget">Move from {agent.providerName} to</label>
-            <select id="moveTarget" value={targetId} onChange={(e) => setTargetId(e.target.value)}>
+            <select
+              id="moveTarget"
+              value={targetId}
+              disabled={moving}
+              onChange={(e) => setTargetId(e.target.value)}
+            >
               <option value="">Select provider…</option>
               {targets.map((p) => (
                 <option key={p.id} value={p.id}>

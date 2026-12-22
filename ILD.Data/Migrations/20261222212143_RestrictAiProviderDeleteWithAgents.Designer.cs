@@ -12,7 +12,7 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace ILD.Data.Migrations
 {
     [DbContext(typeof(AppDbContext))]
-    [Migration("20261222210217_RestrictAiProviderDeleteWithAgents")]
+    [Migration("20261222212143_RestrictAiProviderDeleteWithAgents")]
     partial class RestrictAiProviderDeleteWithAgents
     {
         /// <inheritdoc />
@@ -213,6 +213,7 @@ namespace ILD.Data.Migrations
                         .HasColumnType("uuid");
 
                     b.Property<Guid>("AiProviderId")
+                        .IsConcurrencyToken()
                         .HasColumnType("uuid");
 
                     b.Property<DateTime>("CreatedAt")

@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { useSearchParams } from "react-router";
 import type {
   AgentAdapterDescriptor,
@@ -50,8 +50,12 @@ export default function AiProviders() {
     title: string;
     message: string;
     items?: string[];
+    notes?: string[];
+    busy?: boolean;
     run: () => Promise<void>;
   } | null>(null);
+  // Which question to delete is the current one, so that a late answer about another is dropped.
+  const asked = useRef(0);
 
   const loadData = async () => {
     try {
@@ -92,27 +96,43 @@ export default function AiProviders() {
 
   const askToDeleteAgent = async (agent: AiAgent) => {
     setActionError(null);
+    const question = ++asked.current;
+    const ask = {
+      title: "Delete agent",
+      run: () => act(() => aiAgentService.delete(agent.id), "Deleting the agent failed."),
+    };
+    setDeletion({ ...ask, message: `Checking what uses ${agent.name}…`, busy: true });
     try {
-      const { uses } = await aiAgentService.getUsage(agent.id);
+      const { uses, notes } = await aiAgentService.getUsage(agent.id);
+      if (asked.current !== question) return;
       setDeletion({
-        title: "Delete agent",
+        ...ask,
         message: `Delete the agent ${agent.name}? ${
-          uses.length > 0 ? "It is used by:" : "Nothing uses it."
+          uses.length > 0 ? "It is used by:" : "Nothing was found that uses it."
         }`,
         items: uses,
-        run: () => act(() => aiAgentService.delete(agent.id), "Deleting the agent failed."),
+        notes,
       });
     } catch (error) {
+      if (asked.current !== question) return;
+      setDeletion(null);
       setActionError((error as ApiError)?.message ?? "Could not check what uses the agent.");
     }
   };
 
-  const askToDeleteProvider = (provider: AiProvider) =>
+  const askToDeleteProvider = (provider: AiProvider) => {
+    asked.current++;
     setDeletion({
       title: "Delete provider",
       message: `Delete the provider ${provider.name}? Its stored token is deleted with it and its network rules are removed. Network log entries stay.`,
       run: () => act(() => aiProviderService.delete(provider.id), "Deleting the provider failed."),
     });
+  };
+
+  const closeDeletion = () => {
+    asked.current++;
+    setDeletion(null);
+  };
 
   if (isLoading) {
     return <p className="settings-card-note">Loading...</p>;
@@ -369,7 +389,9 @@ export default function AiProviders() {
         title={deletion?.title ?? ""}
         message={deletion?.message ?? ""}
         items={deletion?.items}
-        onCancel={() => setDeletion(null)}
+        notes={deletion?.notes}
+        busy={deletion?.busy}
+        onCancel={closeDeletion}
         onConfirm={() => {
           const run = deletion?.run;
           setDeletion(null);

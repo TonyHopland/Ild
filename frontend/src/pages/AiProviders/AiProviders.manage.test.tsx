@@ -1,16 +1,18 @@
 import { afterEach, describe, expect, test, vi } from "vite-plus/test";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import AiProviders from "./index";
 import { reply, stubFetch } from "../../test-support";
 import { makeAgent } from "../../test-fixtures/aiAgents";
+import { aiAgentService } from "../../services/auth";
+import type { AiProvider } from "../../types";
 
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
 });
 
-const provider = (id: string, name: string, type = "claude-code") => ({
+const provider = (id: string, name: string, type = "claude-code"): AiProvider => ({
   id,
   name,
   type,
@@ -24,15 +26,20 @@ const provider = (id: string, name: string, type = "claude-code") => ({
 const opus = makeAgent({ id: "a-1", aiProviderId: "p-1", name: "Opus", isDefault: true });
 const sonnet = makeAgent({ id: "a-2", aiProviderId: "p-1", name: "Sonnet" });
 
-function serve(providers: ReturnType<typeof provider>[], refuseMove = false) {
+function serve(
+  providers: ReturnType<typeof provider>[],
+  refuseMove = false,
+  agents = [opus, sonnet],
+) {
   let moved = 0;
   return stubFetch(({ method, path }) => {
     const lower = path.toLowerCase();
     if (lower.endsWith("/agentadapters"))
       return reply(200, [{ type: "claude-code", displayName: "Claude Code", cliAuth: null }]);
     if (method === "GET" && lower.endsWith("/aiproviders")) return reply(200, providers);
-    if (method === "GET" && lower.endsWith("/aiagents")) return reply(200, [opus, sonnet]);
-    if (lower.endsWith("/usage")) return reply(200, { uses: ["Schedules: Nightly"] });
+    if (method === "GET" && lower.endsWith("/aiagents")) return reply(200, agents);
+    if (lower.endsWith("/usage"))
+      return reply(200, { uses: ["Schedules: Nightly"], notes: ["Overrides unchecked"] });
     if (lower.endsWith("/move/preview"))
       return reply(200, { changes: moved ? ["Base URL: a → b"] : [] });
     if (lower.endsWith("/move")) {
@@ -107,11 +114,88 @@ describe("AI Providers: moving and deleting", () => {
 
     fireEvent.click(button("Sonnet", "Delete"));
     const dialog = await screen.findByRole("dialog", { name: "Delete agent" });
-    expect(dialog.textContent).toContain("Schedules: Nightly");
+    await within(dialog).findByText("Schedules: Nightly");
+    expect(dialog.textContent).toContain("Overrides unchecked");
     expect(calls.some((c) => c.method === "DELETE")).toBe(false);
     fireEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
 
-    await waitFor(() => expect(calls.some((c) => c.method === "DELETE")).toBe(true));
+    await waitFor(() =>
+      expect(calls.find((c) => c.method === "DELETE")?.path).toMatch(/\/aiagents\/a-2$/),
+    );
+  });
+
+  test("an agent or provider a launch is using cannot be deleted, and says so", async () => {
+    serve([provider("p-1", "Claude"), { ...provider("p-2", "Empty"), inUse: true }], false, [
+      opus,
+      { ...sonnet, inUse: true },
+    ]);
+    await renderPage();
+
+    expect(reasonFor(button("Sonnet", "Delete"))).toBe("Delete: a run or chat turn is using it.");
+    const card = screen.getByRole("region", { name: "Empty" });
+    const deleteProvider = within(card).getByRole("button", { name: "Delete" });
+    expect(reasonFor(deleteProvider)).toBe("Delete: a run or chat turn is still using it.");
+  });
+
+  test("an answer about what uses one agent never replaces the question about another", async () => {
+    const usage = new Map<string, () => void>();
+    const answer = vi
+      .spyOn(aiAgentService, "getUsage")
+      .mockImplementation(
+        (id) =>
+          new Promise((resolve) =>
+            usage.set(id, () => resolve({ uses: [`Schedules: of ${id}`], notes: [] })),
+          ),
+      );
+    serve([provider("p-1", "Claude")], false, [
+      opus,
+      sonnet,
+      { ...sonnet, id: "a-3", name: "Haiku" },
+    ]);
+    await renderPage();
+
+    fireEvent.click(button("Sonnet", "Delete"));
+    const first = screen.getByRole("dialog", { name: "Delete agent" });
+    expect(
+      (within(first).getByRole("button", { name: "Delete" }) as HTMLButtonElement).disabled,
+    ).toBe(true);
+    fireEvent.click(within(first).getByRole("button", { name: "Cancel" }));
+    fireEvent.click(button("Haiku", "Delete"));
+    await act(async () => usage.get("a-3")!());
+    await act(async () => usage.get("a-2")!());
+
+    const dialog = screen.getByRole("dialog", { name: "Delete agent" });
+    expect(dialog.textContent).toContain("Delete the agent Haiku?");
+    expect(dialog.textContent).not.toContain("of a-2");
+    answer.mockRestore();
+  });
+
+  test("a late answer for a provider no longer picked does not replace the current one", async () => {
+    const previews = new Map<string, () => void>();
+    const answer = vi
+      .spyOn(aiAgentService, "previewMove")
+      .mockImplementation(
+        (_id, target) =>
+          new Promise((resolve) =>
+            previews.set(target, () => resolve({ changes: [`Base URL: a → ${target}`] })),
+          ),
+      );
+    serve([provider("p-1", "Claude"), provider("p-2", "Second"), provider("p-3", "Third")]);
+    await renderPage();
+
+    fireEvent.click(button("Sonnet", "Move"));
+    const dialog = screen.getByRole("dialog", { name: "Move agent" });
+    const picker = within(dialog).getByRole("combobox");
+    fireEvent.change(picker, { target: { value: "p-2" } });
+    fireEvent.change(picker, { target: { value: "p-3" } });
+    await act(async () => previews.get("p-3")!());
+    await act(async () => previews.get("p-2")!());
+
+    expect(dialog.textContent).toContain("Base URL: a → p-3");
+    expect(
+      (within(dialog).getByRole("button", { name: "Move" }) as HTMLButtonElement).disabled,
+    ).toBe(false);
+    answer.mockRestore();
   });
 
   test("deleting an empty provider says its token and network rules go", async () => {

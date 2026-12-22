@@ -1,4 +1,5 @@
 using System.Text.Json.Nodes;
+using ILD.Core.Services.Implementations;
 using ILD.Core.Services.Implementations.Adapters;
 using ILD.Data.Entities;
 
@@ -23,8 +24,12 @@ public sealed class AiAgentRebaseTests
     private static (AiAgent Moved, IReadOnlyList<string> Changes) Rebase(AiAgent agent, AiProvider target)
         => AiAgentSettings.Rebase(agent, target, DeclaredTraits.For(target.Type).ExtraCliArgs);
 
-    private static AiAgent Under(AiProvider provider, string? model = null, string? servers = null, string? args = null)
-        => new() { Id = Guid.NewGuid(), AiProvider = provider, Name = "a", Model = model, CustomMcpServersJson = servers, ExtraArgs = args };
+    private static AiAgent Under(AiProvider provider, string? model = null, string? servers = null, string? args = null, string? opencode = null)
+        => new()
+        {
+            Id = Guid.NewGuid(), AiProvider = provider, Name = "a", Model = model,
+            CustomMcpServersJson = servers, ExtraArgs = args, OpencodeConfigJson = opencode,
+        };
 
     private static AiProviderConfig Launch(AiAgent agent)
         => AiProviderConfig.Parse(AiAgentSettings.Merge(agent, DeclaredTraits.For(agent.AiProvider!.Type).ExtraCliArgs).Config);
@@ -92,5 +97,75 @@ public sealed class AiAgentRebaseTests
 
         Assert.Empty(changes);
         Assert.Equal("-c model_reasoning_effort=high", moved.ExtraArgs);
+    }
+
+    [Fact]
+    public void An_agents_own_null_entry_stays_only_where_the_new_provider_has_that_entry()
+    {
+        var old = Provider(servers: """{"docs":{"command":"docs-mcp"},"db":{"command":"db-mcp"}}""");
+        var agent = Under(old, servers: """{"db":null}""");
+
+        var (without, withoutChanges) = Rebase(agent, Provider(servers: """{"docs":{"command":"docs-mcp"}}"""));
+        var (with, withChanges) = Rebase(agent, old);
+
+        Assert.Empty(withoutChanges);
+        Assert.Null(without.CustomMcpServersJson);
+        Assert.Empty(withChanges);
+        SameJson("""{"db":null}""", with.CustomMcpServersJson);
+    }
+
+    [Fact]
+    public void OpenCode_config_is_carried_as_the_difference_from_the_new_providers()
+    {
+        var old = Provider("opencode", opencode: """{"theme":"dark","share":"disabled"}""");
+        var agent = Under(old, opencode: """{"share":null}""");
+
+        var (moved, changes) = Rebase(agent, Provider("opencode", opencode: """{"theme":"light","autoupdate":false}"""));
+
+        Assert.Empty(changes);
+        SameJson("""{"theme":"dark","autoupdate":null}""", moved.OpencodeConfigJson);
+    }
+
+    [Theory]
+    [InlineData("claude-code", "--no-chrome", "--chrome", "--chrome")]
+    [InlineData("claude-code", "--chrome --no-chrome", null, "--no-chrome --chrome")]
+    [InlineData("codex", "--disable web", "--enable web", "--enable web")]
+    public void Flags_that_cancel_each_other_keep_the_order_they_were_launched_in(string type, string defaults, string? own, string target)
+    {
+        var agent = Under(Provider(type, args: defaults), args: own);
+
+        var (moved, changes) = Rebase(agent, Provider(type, args: target));
+
+        Assert.Empty(changes);
+        Assert.Equal(Launch(agent).ExtraArgs, Launch(moved).ExtraArgs);
+    }
+
+    [Theory]
+    [InlineData("""{"a":{"command":"x"},"a":{"command":"y"}}""", null)]
+    [InlineData(null, "not json")]
+    public void Settings_that_cannot_be_read_are_named_and_stop_the_move(string? running, string? inherited)
+    {
+        var agent = Under(Provider(servers: running));
+
+        var move = AiAgentMove.Plan(agent, Provider(servers: inherited), DeclaredTraits.For("claude-code").ExtraCliArgs, []);
+
+        Assert.Equal("customMcpServersJson", move.Problem!.Field);
+        Assert.Contains("cannot be read", move.Problem.Message);
+    }
+
+    [Theory]
+    [InlineData("""{"provider":{"work-llm":{"options":{"timeout":1}}}}""", true)]
+    [InlineData("""{"agent":{"plan":{"model":"work-llm/small"}}}""", true)]
+    [InlineData("""{"theme":"dark"}""", false)]
+    public void An_OpenCode_config_that_names_the_old_providers_id_is_told_it_changes(string config, bool told)
+    {
+        var old = Provider("opencode", opencode: config);
+        old.Name = "Work LLM";
+        var target = Provider("opencode", opencode: config);
+        target.Name = "Other";
+
+        var move = AiAgentMove.Plan(Under(old), target, DeclaredTraits.For("opencode").ExtraCliArgs, []);
+
+        Assert.Equal(told, move.Changes.Any(c => c.StartsWith("OpenCode provider id: work-llm → other", StringComparison.Ordinal)));
     }
 }

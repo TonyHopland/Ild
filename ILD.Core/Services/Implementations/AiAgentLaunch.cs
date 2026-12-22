@@ -27,9 +27,18 @@ public sealed record AiAgentLaunch(AiAgent Agent, IDisposable? Lease) : IDisposa
                 await Task.Delay(Retry, ct);
                 continue;
             }
-            var current = await store.ReadAiAgentAsync(picked.Id);
-            if (current?.AiProviderId == agent.AiProviderId) return new(current, lease);
-            lease.Dispose();
+            AiAgent? current = null;
+            var kept = false;
+            try
+            {
+                current = await store.ReadAiAgentAsync(picked.Id);
+                kept = current?.AiProviderId == agent.AiProviderId;
+            }
+            finally
+            {
+                if (!kept) lease.Dispose();
+            }
+            if (kept) return new(current!, lease);
         }
     }
 

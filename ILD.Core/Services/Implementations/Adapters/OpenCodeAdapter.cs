@@ -829,7 +829,7 @@ public class OpenCodeAdapter : CliAgentAdapterBase
         return entry;
     }
 
-    private static string SanitizeProviderId(string name)
+    internal static string SanitizeProviderId(string name)
     {
         var sb = new StringBuilder();
         foreach (var c in name.ToLowerInvariant())

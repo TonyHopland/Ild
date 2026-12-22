@@ -210,6 +210,7 @@ namespace ILD.Data.Migrations
                         .HasColumnType("uuid");
 
                     b.Property<Guid>("AiProviderId")
+                        .IsConcurrencyToken()
                         .HasColumnType("uuid");
 
                     b.Property<DateTime>("CreatedAt")
