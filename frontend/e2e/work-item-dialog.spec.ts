@@ -80,7 +80,7 @@ test.describe("work item dialog, Runs", () => {
     await expectInside(map.locator(".loop-node"), map);
   });
 
-  test("a view the person panned stays put across tab switches", async ({ page }) => {
+  test("a view the person panned stays put across tab switches and resizes", async ({ page }) => {
     const map = page.getByRole("group", { name: "Loop map of this run" });
     await expectInside(map.locator(".loop-node"), map);
     const first = map.locator(".loop-node").first();
@@ -97,6 +97,20 @@ test.describe("work item dialog, Runs", () => {
     await page.getByRole("tab", { name: /^Runs \(1\)/ }).click();
     await expect(first).toBeVisible();
     expect(await box(first)).toEqual(panned);
+
+    // A resize is what would fit the map again.
+    const inMap = async () => {
+      const [node, frame] = [await box(first), await box(map)];
+      return { x: node.x - frame.x, y: node.y - frame.y, width: node.width, frame: frame.width };
+    };
+    const before = await inMap();
+    const screen = page.viewportSize()!;
+    await page.setViewportSize({ width: screen.width - 300, height: screen.height });
+    await expect.poll(async () => (await inMap()).frame).toBeLessThan(before.frame);
+    // Long enough for a fit to have been applied.
+    await page.waitForTimeout(500);
+    const after = await inMap();
+    expect(after).toEqual({ ...before, frame: after.frame });
   });
 
   test(

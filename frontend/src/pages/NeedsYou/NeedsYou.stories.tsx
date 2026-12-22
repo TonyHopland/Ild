@@ -91,6 +91,7 @@ function stage({ items, runs = {}, review = reviewNode, prompt, message }: Stage
     Human: [{ name: "OnSuccess" }, { name: "OnFailure" }],
     PR: [{ name: "OnSuccess" }, { name: "OnFailure" }],
     AI: [{ name: "OnSuccess" }, { name: "OnFailure" }],
+    Check: [{ name: "OnSuccess" }, { name: "OnFailure" }],
   });
   spyOn(loopTemplateService, "getEvery").mockResolvedValue([
     { id: TEMPLATE.loopTemplateId, name: "Feature loop" },
@@ -247,6 +248,102 @@ export const FailedNode: Story = {
     const canvas = within(canvasElement);
     await expect(await canvas.findByText("Develop failed")).toBeVisible();
     await expect(await canvas.findByText(/3 type errors/)).toBeVisible();
+    await staysInsideTheViewport(canvasElement);
+  },
+};
+
+const checkReport =
+  "The same checks (unit) failed again.\n\n- unit: failed\n    at Calc.Adds\n    Expected 3, got 2";
+
+export const CheckStopped: Story = {
+  beforeEach: () =>
+    stage({
+      items: [
+        item("96", {
+          title: "Round the totals",
+          humanFeedbackReason: "Checks Failing Unchanged",
+          currentNodeLabel: "Run checks",
+        }),
+      ],
+      review: node("checks", "Run checks", NodeType.Check),
+      runs: {
+        "96": {
+          nodes: [
+            ...visited("Triage", "Plan"),
+            {
+              ...visited("Run checks")[0],
+              id: "rn-waiting",
+              nodeId: "checks",
+              nodeType: NodeType.Check,
+              status: LoopRunNodeStatus.WaitingHuman,
+              output: checkReport,
+              startedAt: AGO(20),
+            },
+          ],
+        },
+      },
+    }),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(await canvas.findByText(/Expected 3, got 2/)).toBeVisible();
+    await expect(await canvas.findByRole("button", { name: "Approve" })).toBeVisible();
+    await expect(canvas.getByRole("button", { name: "Reject" })).toBeVisible();
+    await staysInsideTheViewport(canvasElement);
+  },
+};
+
+/** A run parked on the node that failed, which is retried or resumed where it stopped. */
+function stageParkedFailure(reason: string) {
+  stage({
+    items: [
+      item("97", {
+        title: "Wire up the exporter",
+        humanFeedbackReason: reason,
+        humanFeedbackActions: null,
+        currentNodeLabel: "Develop",
+      }),
+    ],
+    runs: {
+      "97": {
+        humanFeedbackReason: reason,
+        currentNodeId: "develop",
+        waitingRunNodeId: null,
+        nodes: [
+          ...visited("Triage", "Plan"),
+          {
+            ...visited("Develop")[0],
+            id: "rn-failed",
+            nodeId: "develop",
+            nodeType: NodeType.AI,
+            status: LoopRunNodeStatus.Failed,
+            canResume: true,
+            error: "The agent stopped before it finished.",
+            startedAt: AGO(20),
+          },
+        ],
+      },
+    },
+  });
+}
+
+export const ParkedFailedNode: Story = {
+  beforeEach: () => stageParkedFailure("Node Failed"),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(await canvas.findByText("“Develop” failed")).toBeVisible();
+    await expect(canvas.getByRole("button", { name: "Retry node" })).toBeVisible();
+    await expect(canvas.getByRole("button", { name: "Resume node" })).toBeVisible();
+    await staysInsideTheViewport(canvasElement);
+  },
+};
+
+export const OutOfMemory: Story = {
+  beforeEach: () => stageParkedFailure("Out of Memory"),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(await canvas.findByText("“Develop” ran out of memory")).toBeVisible();
+    await userEvent.click(canvas.getByRole("button", { name: "Retry node" }));
+    await expect(await canvas.findByText(/likely to run out of memory again/)).toBeVisible();
     await staysInsideTheViewport(canvasElement);
   },
 };
