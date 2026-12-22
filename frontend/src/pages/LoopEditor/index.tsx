@@ -178,7 +178,7 @@ type GroupPrompt = { kind: "name"; name: string } | { kind: "message" };
 /** Why Group cannot frame the selection yet, when `groupable` of its nodes are free. */
 function groupSelectionHelp(nodes: Node[], groupable: number): string {
   const grouped = nodes.some(
-    (node) => node.selected && !isGroupNode(node) && groupIdOf(node) !== undefined,
+    (node) => node.selected && !node.hidden && !isGroupNode(node) && groupIdOf(node) !== undefined,
   );
   const howTo = "Shift+click the nodes you want to group, or Shift+drag around them.";
   if (!grouped) return howTo;
@@ -1748,7 +1748,7 @@ export default function LoopEditor() {
                               className="palette-action"
                               onClick={handleTidyUp}
                               disabled={!canEdit || nodes.length === 0}
-                              title="Lay the graph out left to right"
+                              title={canEdit ? "Lay the graph out left to right" : readOnlyTitle}
                             >
                               Tidy up
                             </button>

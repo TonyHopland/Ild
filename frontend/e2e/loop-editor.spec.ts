@@ -93,6 +93,7 @@ test.describe("loop editor", () => {
     await page.getByRole("button", { name: "Create group" }).click();
     const frame = page.locator(".loop-group");
     await expect(frame).toContainText("Delivery");
+    await expect(frame).toContainText("2 nodes");
     await expect(page.locator(".loop-group-prompt")).toHaveCount(0);
   });
 
@@ -155,6 +156,10 @@ test.describe("loop editor", () => {
     await expect(selected(page)).toHaveCount(count - 1);
     await expect(node(page, "Plan")).not.toHaveClass(/selected/);
     await expect(page.getByRole("dialog")).toHaveCount(0);
+
+    await tool(page, "Group").click();
+    await expect(page.getByLabel("Group name")).toBeVisible();
+    await expect(page.locator(".loop-group-prompt")).toContainText(`${count - 1} nodes`);
   });
 
   test("the toolbar's buttons never move or change width", async ({ page }) => {
@@ -239,6 +244,11 @@ test.describe("loop editor", () => {
     await node(page, "Run tests").click({ modifiers: ["Shift"] });
     await expect(message).toHaveText(
       "Some selected nodes are already in a group. Shift+click the nodes you want to group, or Shift+drag around them.",
+    );
+    // Selected nodes a closed group hides are not spoken of.
+    await page.getByRole("button", { name: "Collapse group Delivery" }).click();
+    await expect(page.getByRole("status").filter({ hasText: "Shift+click the nodes" })).toHaveText(
+      "Shift+click the nodes you want to group, or Shift+drag around them.",
     );
   });
 

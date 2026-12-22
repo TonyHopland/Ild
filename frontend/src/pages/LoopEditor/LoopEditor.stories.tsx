@@ -250,7 +250,7 @@ export const GroupingWithNothingSelected: Story = {
     await userEvent.click(group);
     const message = await page.findByRole("status");
     await expect(message).toHaveTextContent("Shift+click the nodes you want to group");
-    await expect(group.getBoundingClientRect()).toEqual(before);
+    await expect(group.getBoundingClientRect().toJSON()).toEqual(before.toJSON());
     await expect(message.getBoundingClientRect().top).toBeGreaterThan(before.bottom);
   },
 };
