@@ -107,8 +107,10 @@ test.describe("work item dialog, Runs", () => {
     const screen = page.viewportSize()!;
     await page.setViewportSize({ width: screen.width - 300, height: screen.height });
     await expect.poll(async () => (await inMap()).frame).toBeLessThan(before.frame);
-    // Long enough for a fit to have been applied.
-    await page.waitForTimeout(500);
+    // The map learns its new size in one frame, so a fit would be drawn by the second.
+    await page.evaluate(
+      () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
+    );
     const after = await inMap();
     expect(after).toEqual({ ...before, frame: after.frame });
   });
