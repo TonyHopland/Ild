@@ -77,7 +77,13 @@ test.describe("loop editor", () => {
     for (const label of ["Plan", "Build", "Run tests"])
       await node(page, label).click({ modifiers: ["Shift"] });
     await expect(selected(page)).toHaveCount(3);
+    for (const label of ["Plan", "Build", "Run tests"]) {
+      const card = node(page, label).locator(".loop-node");
+      await expect(card).toHaveCSS("outline-style", "solid");
+      await expect(card).toHaveCSS("opacity", "1");
+    }
     await node(page, "Build").click({ modifiers: ["Shift"] });
+    await expect(node(page, "Build").locator(".loop-node")).toHaveCSS("outline-style", "none");
     await expect(selected(page)).toHaveCount(2);
     await expect(page.getByRole("dialog")).toHaveCount(0);
 

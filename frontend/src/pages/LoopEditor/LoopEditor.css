@@ -319,6 +319,13 @@
   font-size: 0.75rem;
 }
 
+/* The highlight follows one node only and dims the rest, selected ones included. */
+.loop-canvas-container .react-flow .react-flow__node.selected .loop-node {
+  outline: 2px solid #a5b4fc;
+  outline-offset: 3px;
+  opacity: 1;
+}
+
 /* React Flow lays this over box-selected nodes, where it would swallow their clicks. */
 .loop-canvas-container .react-flow__nodesselection-rect {
   pointer-events: none;
