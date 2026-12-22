@@ -119,9 +119,12 @@ describe("Taskboard filter options", () => {
 
     renderTaskboard();
 
-    const select = await screen.findByRole("combobox", { name: "Filter by repository" });
-    await waitFor(() => expect(within(select).getAllByRole("option")).toHaveLength(502));
-    expect(within(select).getByRole("option", { name: "Repo 0500" })).toBeTruthy();
+    const select = await screen.findByRole<HTMLSelectElement>("combobox", {
+      name: "Filter by repository",
+    });
+    // Role queries over this many options are slow enough in jsdom to time the test out.
+    await waitFor(() => expect(select.options).toHaveLength(502));
+    expect(select.options[501].textContent).toBe("Repo 0500");
     expect(getRepositories.mock.calls.map(([opts]) => opts)).toEqual([
       { skip: 0, take: 500 },
       { skip: 500, take: 500 },
