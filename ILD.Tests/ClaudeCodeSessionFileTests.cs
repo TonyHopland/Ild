@@ -389,11 +389,13 @@ public sealed class ClaudeCodeSessionFileTests : IAsyncLifetime
 
         File.AppendAllText(SessionPath, SyntheticTranscript.Lines(SessionId, 40 * 1024, seed: 34));
         var failAt = (before?.Length ?? 0) + 8192;
-        host.FailRange = offset => offset >= failAt;
+        // Only the save's third piece starts there: the tail hashes and the earlier-cost read count from other offsets.
+        Assert.NotEqual(0, (new FileInfo(SessionPath).Length - failAt) % 4096);
+        host.FailRange = offset => offset == failAt;
         host.Ranges.Clear();
         await RunAsync(services: services, pieceBytes: 4096);
 
-        Assert.Contains(host.Ranges, range => range.Offset >= failAt);
+        Assert.Contains(host.Ranges, range => range.Offset == failAt);
         Assert.Equal(before, await StoredAsync());
     }
 

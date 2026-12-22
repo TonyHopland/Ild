@@ -336,7 +336,7 @@ public sealed class CodexAdapterTests : IDisposable
     {
         const string sessionId = "0199a213-81c0-7800-8aa1-bbab2a035a53";
         var rollout = SeedRollout(sessionId,
-            [TaskStarted, .. Enumerable.Repeat(Json(new { type = "response_item", payload = new { text = "é€" } }), 500), TokenCount(250, 45)]);
+            [TaskStarted, .. Enumerable.Repeat("""{"type":"response_item","payload":{"text":"é€"}}""", 500), TokenCount(250, 45)]);
         var script = WriteCodex(
             Lines(ThreadStarted(sessionId), TurnStarted, AgentMessage("item_0", "Again."), TurnCompleted(400, 60)),
             appendRollout: (rollout, Lines(TaskStarted, TokenCount(400, 60))));
@@ -344,8 +344,6 @@ public sealed class CodexAdapterTests : IDisposable
         if (readFails) host.FailRange = _ => true;
         var services = new ServiceCollection();
         services.AddSingleton(host.Host);
-        using var store = new SnapshotDb();
-        store.Register(services);
         await using var provider = services.BuildServiceProvider();
         var adapter = new CodexAdapter(provider.GetRequiredService<IServiceScopeFactory>(), _logger, _environment, EgressProxyTests.Creds)
         {

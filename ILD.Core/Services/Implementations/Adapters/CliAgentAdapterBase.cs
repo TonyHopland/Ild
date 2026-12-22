@@ -607,24 +607,6 @@ public abstract class CliAgentAdapterBase : IAgentAdapter
         => SessionFileReader.ReadLinesFromEndAsync(RunHost, path, SessionPieceBytes, ct);
 
     /// <summary>
-    /// What <paramref name="parse"/> makes of the session file at <paramref name="path"/>,
-    /// read line by line through the run host without holding the file whole; the default when
-    /// there is no regular file there.
-    /// </summary>
-    protected async Task<T?> ParseSessionFileAsync<T>(string path, Func<TextReader, T> parse, CancellationToken ct)
-    {
-        if (await RunHost.GetFileLengthAsync(path, ct) is not { } length) return default;
-        T? result = default;
-        await RunHost.ReadFileRangeAsync(path, 0, length, content =>
-        {
-            using var reader = new StreamReader(content, Encoding.UTF8);
-            result = parse(reader);
-            return Task.CompletedTask;
-        });
-        return result;
-    }
-
-    /// <summary>
     /// Fork primitive shared by every CLI adapter: materialize a copy of the
     /// <paramref name="sourceSessionId"/> snapshot under <paramref name="destSessionId"/>,
     /// with the transcript's embedded session ids rewritten to the destination so each

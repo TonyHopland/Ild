@@ -109,7 +109,7 @@ public sealed class AgyAdapter : CliAgentAdapterBase
             var gate = ConfigGates.GetOrAdd(path, _ => new SemaphoreSlim(1, 1));
             await gate.WaitAsync(ctx.Cancel);
             _configGate = gate;
-            var existing = await adapter.ParseSessionFileAsync(path, reader => reader.ReadToEnd(), ctx.Cancel);
+            var existing = await adapter.ReadConfigAsync(path, ctx.Cancel);
             var merged = MergeMcpConfig(existing, servers);
             await adapter.RunHost.CreateDirectoryAsync(Path.GetDirectoryName(path)!, ctx.Cancel);
             await adapter.RunHost.WriteFileAsync(path, merged, ctx.Cancel);
@@ -266,6 +266,19 @@ public sealed class AgyAdapter : CliAgentAdapterBase
         psi.ArgumentList.Add("-p");
         psi.ArgumentList.Add(prompt);
         return psi;
+    }
+
+    /// <summary>The text of a small config file, read through the run host so never through a link; null when there is no regular file.</summary>
+    private async Task<string?> ReadConfigAsync(string path, CancellationToken ct)
+    {
+        if (await RunHost.GetFileLengthAsync(path, ct) is not { } length) return null;
+        string? text = null;
+        await RunHost.ReadFileRangeAsync(path, 0, length, async content =>
+        {
+            using var reader = new StreamReader(content, Encoding.UTF8);
+            text = await reader.ReadToEndAsync(ct);
+        });
+        return text;
     }
 
     /// <summary>

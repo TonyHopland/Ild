@@ -11,7 +11,7 @@ namespace ILD.Tests.Fakes;
 /// </summary>
 internal class RangeLimitedRunHost : DispatchProxy
 {
-    public long MaxRangeBytes { get; set; } = long.MaxValue;
+    public long MaxRangeBytes { get; private set; }
 
     /// <summary>Whether measuring a file fails.</summary>
     public bool FailLength { get; set; }
@@ -26,7 +26,7 @@ internal class RangeLimitedRunHost : DispatchProxy
 
     public IRunWorkspace Host => (IRunWorkspace)(object)this;
 
-    public static RangeLimitedRunHost Over(long maxRangeBytes = long.MaxValue)
+    public static RangeLimitedRunHost Over(long maxRangeBytes)
     {
         var proxy = (RangeLimitedRunHost)(object)Create<IRunWorkspace, RangeLimitedRunHost>();
         proxy.MaxRangeBytes = maxRangeBytes;

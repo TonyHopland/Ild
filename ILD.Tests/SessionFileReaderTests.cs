@@ -24,7 +24,6 @@ public sealed class SessionFileReaderTests : IDisposable
     {
         await File.WriteAllBytesAsync(FilePath, Encoding.UTF8.GetBytes(content), TestContext.Current.CancellationToken);
         var expected = content.TrimStart('\uFEFF').Split('\n').Reverse().ToArray();
-        if (content.Length == 0) expected = [""];
 
         for (var piece = 1; piece <= Encoding.UTF8.GetByteCount(content) + 1; piece++)
             Assert.Equal(expected, await LinesAsync(piece));
