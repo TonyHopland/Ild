@@ -106,6 +106,7 @@ export function useWorkItemDetail(
   const [repositoriesLoaded, setRepositoriesLoaded] = useState(false);
   const [templates, setTemplates] = useState<LoopTemplate[]>([]);
   const [templatesLoaded, setTemplatesLoaded] = useState(false);
+  const [templatesFailed, setTemplatesFailed] = useState(false);
   const [aiProviders, setAiProviders] = useState<AiProvider[]>([]);
 
   // Everything the dialog does that writes — creating or saving an edit and the
@@ -145,7 +146,7 @@ export function useWorkItemDetail(
         setTemplates(found);
         setTemplatesLoaded(true);
       })
-      .catch(() => {});
+      .catch(() => setTemplatesFailed(true));
     aiProviderService
       .getAll()
       .then(setAiProviders)
@@ -474,6 +475,7 @@ export function useWorkItemDetail(
     reloadRepositories,
     templates,
     templatesLoaded,
+    templatesFailed,
     aiProviders,
     ...answer,
     ...live,

@@ -64,6 +64,7 @@ const parts = (canvasElement: HTMLElement) => {
     main: rect(".wiv2-overview-main"),
     aside: rect(".wiv2-overview-aside"),
     footer: rect(".wiv2-footer"),
+    picker: () => rect(".loop-picker"),
     textarea: canvasElement.querySelector("textarea")!,
   };
 };
@@ -92,7 +93,8 @@ export const Edit: Story = {
   args: { workItem, onRequestDelete: () => {} },
   play: async (context) => {
     await sideBySide(context);
-    const { textarea } = parts(context.canvasElement);
+    const { textarea, picker, footer } = parts(context.canvasElement);
+    await expect(picker().bottom).toBeLessThanOrEqual(footer.top);
     await expect(textarea.scrollHeight).toBeGreaterThan(textarea.clientHeight);
   },
 };

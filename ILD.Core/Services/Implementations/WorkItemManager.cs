@@ -1076,21 +1076,23 @@ public class WorkItemManager : IWorkItemManager
         if (spot is not null && !queued) return false;
 
         if (await IsReadyAsync(workItemId))
-            await TransitionToReadyAsync(actor, workItemId);
+            // The move was allowed above and has been made, so a loop lost since then must not refuse it now.
+            await TransitionToReadyAsync(actor, workItemId, spot: null, requireLoop: false);
         return true;
     }
 
     public Task<bool> TransitionToReadyAsync(WorkItemActor actor, string workItemId)
         => TransitionToReadyAsync(actor, workItemId, spot: null);
 
-    private async Task<bool> TransitionToReadyAsync(WorkItemActor actor, string workItemId, DropSpot? spot)
+    private async Task<bool> TransitionToReadyAsync(WorkItemActor actor, string workItemId, DropSpot? spot,
+        bool requireLoop = true)
     {
         var wi = await GetWorkItemAsync(workItemId);
         if (wi == null) return false;
         if (!await IsReadyAsync(workItemId)) return false;
         if (wi.Status != RemoteWorkItemStatus.WorkQueue && wi.Status != RemoteWorkItemStatus.Backlog)
             return false;
-        RequireLoop(wi.Tags);
+        if (requireLoop) RequireLoop(wi.Tags);
         return await TransitionAsync(actor, workItemId, RemoteWorkItemStatus.Ready, spot: spot);
     }
 

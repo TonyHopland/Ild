@@ -10,6 +10,8 @@ interface LoopPickerProps {
   required?: boolean;
   /** Said under the cards when Create or Update is pressed with none chosen. */
   error?: string | null;
+  /** Why there is no list to choose from yet; said instead of the cards and the error. */
+  unavailable?: string | null;
   /** Names the group for the label above it. */
   labelId: string;
   /** Lets the form focus the picker when it reports a missing choice. */
@@ -26,6 +28,7 @@ export default function LoopPicker({
   onChange,
   required = false,
   error,
+  unavailable,
   labelId,
   firstInputId,
 }: LoopPickerProps) {
@@ -34,6 +37,18 @@ export default function LoopPicker({
       {error}
     </small>
   );
+  if (unavailable) {
+    return (
+      <small
+        id={firstInputId}
+        tabIndex={-1}
+        role="status"
+        className={error ? "form-hint is-error" : "form-hint"}
+      >
+        {unavailable}
+      </small>
+    );
+  }
   if (templates.length === 0) {
     return (
       <>

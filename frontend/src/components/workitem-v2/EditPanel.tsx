@@ -130,9 +130,13 @@ export default function EditPanel({
   // An item already queued or about to run cannot be left without a loop; any other may be saved without one.
   const queued =
     workItem?.status === WorkItemStatus.WorkQueue || workItem?.status === WorkItemStatus.Ready;
-  const otherLoops = splitTags(otherTags)
+  const typedLoops = splitTags(otherTags)
     .map((t) => loopNamedBy(t, templates))
-    .filter((t): t is NonNullable<typeof t> => !!t && !sameTag(t.name, loopName));
+    .filter((t): t is NonNullable<typeof t> => !!t);
+  // With no loop chosen, the one loop the field names is the one the item would run, so it becomes the choice.
+  const soleTypedLoop =
+    !loopName && new Set(typedLoops.map((t) => t.name)).size === 1 ? typedLoops[0].name : "";
+  const otherLoops = soleTypedLoop ? [] : typedLoops.filter((t) => !sameTag(t.name, loopName));
   const baseOtherTags = splitTags(baseTags)
     .filter((t) => !sameTag(t, baseLoop))
     .join(", ");
@@ -328,7 +332,8 @@ export default function EditPanel({
       return;
     }
     const queueIt = creating && queueAfterCreate.current;
-    const missingLoop = !loopName && (queueIt || (queued && detail.templatesLoaded));
+    const chosenLoop = loopName || soleTypedLoop;
+    const missingLoop = !chosenLoop && (queueIt || (queued && detail.templatesLoaded));
     setLoopError(missingLoop ? "Pick the loop that runs it." : null);
     if (missingLoop) {
       document.getElementById("wiv2-loop")?.focus();
@@ -338,8 +343,8 @@ export default function EditPanel({
     setSubmitError(null);
 
     // The loop's tag is what makes the engine run it; the rest are for filtering.
-    const parsedTags = loopName
-      ? [loopName, ...splitTags(withoutTag(otherTags, loopName))]
+    const parsedTags = chosenLoop
+      ? [chosenLoop, ...splitTags(withoutTag(otherTags, chosenLoop))]
       : splitTags(otherTags);
 
     const data = {
@@ -505,7 +510,14 @@ export default function EditPanel({
                     setLoopError(null);
                   }}
                   required={queued}
-                  error={loopError}
+                  error={loopName ? null : loopError}
+                  unavailable={
+                    detail.templatesLoaded
+                      ? null
+                      : detail.templatesFailed
+                        ? "The loops could not be loaded. Reload the page to try again."
+                        : "Loading the loops…"
+                  }
                   labelId="wiv2-loop-label"
                   firstInputId="wiv2-loop"
                 />
@@ -582,9 +594,14 @@ export default function EditPanel({
                 <div
                   onBlur={() => {
                     // Typed while it was still being written, so it is taken out once the field is left.
-                    const kept = withoutTag(otherTags, loopName);
+                    const loop = loopName || soleTypedLoop;
+                    const kept = withoutTag(otherTags, loop);
                     if (kept === otherTags) return;
-                    setLoopChoice(loopName);
+                    if (!loopName) {
+                      setLoopTouched(true);
+                      setLoopError(null);
+                    }
+                    setLoopChoice(loop);
                     setTags(kept);
                     setTagsEdited(true);
                   }}

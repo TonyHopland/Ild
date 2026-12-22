@@ -4,6 +4,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using ILD.Core.Services.Implementations;
 using ILD.Core.Services.Interfaces;
+using ILD.Core.Services.Remote;
 using ILD.Data;
 using ILD.Data.Entities;
 using ILD.Data.Enums;
@@ -28,12 +29,13 @@ public class WorkItemLoopRequiredApiTests
         public HttpClient Human { get; private set; } = null!;
         public Guid RepositoryId { get; } = Guid.NewGuid();
 
-        public Host()
+        public Host(ILoopTemplateResolver? resolver = null)
         {
             Factory = new ApiFactory(configureServices: services =>
             {
                 services.ReplaceSingleton(new Mock<IWorkItemNotifier>().Object);
                 services.ReplaceSingleton(Engine.Object);
+                if (resolver is not null) services.ReplaceSingleton(resolver);
             });
         }
 
@@ -98,6 +100,33 @@ public class WorkItemLoopRequiredApiTests
             new { belowId = await host.CreateAsync(), targetStatus = target }, Ct));
 
         Assert.Equal("Backlog", await host.StatusOfAsync(id));
+    }
+
+    [Fact]
+    public async Task A_parked_item_without_a_loop_is_not_queued_and_stays_parked()
+    {
+        await using var host = await new Host().StartAsync();
+        var id = await host.CreateAsync();
+        Assert.Equal(HttpStatusCode.OK, (await host.MoveAsync(id, "HumanFeedback")).StatusCode);
+
+        await AssertNeedsLoopAsync(await host.MoveAsync(id, "WorkQueue"));
+
+        Assert.Equal("HumanFeedback", await host.StatusOfAsync(id));
+    }
+
+    [Fact]
+    public async Task A_loop_lost_after_the_item_was_queued_does_not_refuse_the_move()
+    {
+        var resolver = new Mock<ILoopTemplateResolver>();
+        resolver.SetupSequence(r => r.Resolve(It.IsAny<IReadOnlyList<string>>()))
+            .Returns(new LoopTemplateResolution(LoopTemplateResolutionKind.Single, Guid.NewGuid(), Array.Empty<string>()))
+            .Returns(new LoopTemplateResolution(LoopTemplateResolutionKind.None, null, Array.Empty<string>()));
+        await using var host = await new Host(resolver.Object).StartAsync();
+        var id = await host.CreateAsync("Build");
+
+        Assert.Equal(HttpStatusCode.OK, (await host.MoveAsync(id, "WorkQueue")).StatusCode);
+
+        Assert.Equal("Ready", await host.StatusOfAsync(id));
     }
 
     [Fact]
