@@ -1325,6 +1325,7 @@ describe("reading the shown run's detail", () => {
 describe("a run stopped on a failed node", () => {
   const failedRun = (overrides: Partial<LoopRun> = {}) =>
     makeRun({
+      humanFeedbackReason: "Node Failed",
       nodes: [
         execution("exec-1", "Developer", "2026-09-24T09:00:00Z", "2026-09-24T09:10:00Z"),
         {
@@ -1382,6 +1383,42 @@ describe("a run stopped on a failed node", () => {
     await click(panel, "Confirm retry");
 
     expect(within(panel).getByText("The run is no longer parked.")).toBeTruthy();
+  });
+
+  const failedAiRun = () => {
+    const run = failedRun();
+    return {
+      ...run,
+      nodes: [run.nodes[0], { ...run.nodes[1], nodeType: NodeType.AI, canResume: true }],
+    };
+  };
+
+  test("a parked run resumes the node with the note", async () => {
+    mockServices(failedAiRun());
+    const resume = vi.spyOn(authServices.loopRunService, "resumeFailedNode").mockResolvedValue();
+    const panel = await openActionTab(failedItem());
+
+    fireEvent.change(within(panel).getByPlaceholderText(/Optional note for the agent/), {
+      target: { value: "the port is free now" },
+    });
+    await click(panel, "Resume node");
+    await click(panel, "Confirm resume");
+
+    expect(resume).toHaveBeenCalledWith("run-1", "the port is free now");
+  });
+
+  test("a refused resume says why", async () => {
+    mockServices(failedAiRun());
+    vi.spyOn(authServices.loopRunService, "resumeFailedNode").mockRejectedValue({
+      status: 409,
+      message: "The saved session is gone.",
+    });
+    const panel = await openActionTab(failedItem());
+
+    await click(panel, "Resume node");
+    await click(panel, "Confirm resume");
+
+    expect(within(panel).getByText("The saved session is gone.")).toBeTruthy();
   });
 
   test("a run parked out of memory is retried from the same card, with a warning", async () => {
@@ -1715,6 +1752,15 @@ describe("which waits take an answer", () => {
 
     expect(panel.querySelector("pre.wiv2-check-report")?.textContent).toBe(report);
     expect(within(panel).getByRole("button", { name: "Approve" })).toBeTruthy();
+  });
+
+  test("an item moved to Needs you before its run is parked offers no cleanup", async () => {
+    stageParkedNode();
+    mockServices(makeRun({ status: LoopRunStatus.Running, waitingRunNodeId: null }));
+    const panel = await openActionTab(item("Human Input Needed"));
+
+    expect(screen.queryByRole("button", { name: /Clean up →/ })).toBeNull();
+    expect(panel.querySelector(".wiv2-feedback")).toBeNull();
   });
 
   test.each([

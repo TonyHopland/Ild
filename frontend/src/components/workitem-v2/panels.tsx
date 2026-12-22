@@ -222,11 +222,12 @@ export function feedbackFor(
   }
   const reason = workItem.humanFeedbackReason;
   if (!runId || !reason || workItem.currentLoopRunId !== runId) return null;
-  if (waitsForAnswer(workItem, run)) return { kind: "answer", reason, runId };
-  // Answered, and the item not read again yet. A run that stopped some other way keeps the
-  // answers of its last question on the item, so the list alone does not make it stale.
-  const answered = run?.status === LoopRunStatus.Running && !!workItem.humanFeedbackActions;
-  return answered ? null : { kind: "reason", reason };
+  // Answered, or about to park, and one of the two not read again yet. A run that stopped some
+  // other way keeps the answers of its last question on the item, so the list alone does not say so.
+  if (run?.status === LoopRunStatus.Running && workItem.humanFeedbackActions) return null;
+  return waitsForAnswer(workItem, run)
+    ? { kind: "answer", reason, runId }
+    : { kind: "reason", reason };
 }
 
 /**

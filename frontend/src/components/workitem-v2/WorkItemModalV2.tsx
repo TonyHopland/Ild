@@ -355,10 +355,10 @@ export default function WorkItemModalV2({
   ];
   const enabledTabs = tabs.filter((t) => !t.disabledReason);
 
-  // A run that has ended (cancelled, say) answers nothing any more, whatever the
-  // item was waiting for when it ended: cleaning up is all that is left to do.
   const currentRunDetail =
     detail.currentRun?.id === workItem.currentLoopRunId ? detail.currentRun : null;
+  // A run that has ended (cancelled, say) answers nothing any more, whatever the
+  // item was waiting for when it ended: cleaning up is all that is left to do.
   const showCleanupButtons =
     workItem.status === WorkItemStatus.HumanFeedback &&
     (currentRunFinished || !waitsForAnswer(workItem, currentRunDetail));
