@@ -1553,6 +1553,26 @@ public sealed class ChatServiceTests : IDisposable
         Assert.Equal("p1", Assert.Single(overview.Providers).Provider);
     }
 
+    [Fact]
+    public async Task A_chat_runs_on_its_agents_settings_and_records_its_usage_under_the_agents_name()
+    {
+        var provider = await SeedProviderAsync();
+        var agent = await _db.Context.AiAgents.SingleAsync(a => a.Id == provider.Id, TestContext.Current.CancellationToken);
+        agent.Name = "Opus";
+        agent.Model = "opus";
+        await _db.Context.SaveChangesAsync(TestContext.Current.CancellationToken);
+        var adapter = new FakeAdapter(_ => Task.FromResult(NodeExecutionResult.Ok("reply", usage: new TokenUsage(1, 1, null))));
+        var svc = NewService(adapter);
+        var chat = await svc.StartAsync("alice", agent.Id, false, TestContext.Current.CancellationToken);
+
+        await svc.ExecuteTurnAsync(chat.Id, Guid.NewGuid(), "hi", TestContext.Current.CancellationToken);
+
+        Assert.Equal(("p1", "opus"), (adapter.LastContext!.Provider.Name, adapter.LastContext.Provider.Model));
+        using var ctx = _db.Fresh();
+        Assert.Equal("Opus", Assert.Single(ctx.ChatUsages.AsNoTracking()).AiProvider);
+        Assert.Equal("m", ctx.AiProviders.AsNoTracking().Single().Model);
+    }
+
     public enum NothingToRecord { AdapterFails, AdapterThrows, AdapterCancelled, ProviderGone, NoAdapter, NoUsage, ZeroUsage }
 
     [Theory]

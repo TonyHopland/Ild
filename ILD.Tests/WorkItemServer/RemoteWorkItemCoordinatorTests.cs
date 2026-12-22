@@ -915,6 +915,20 @@ public sealed class RemoteWorkItemCoordinatorTests
         Assert.Single((await free.RunPollCycleAsync(Opts, maxConcurrent: 5, ct: TestContext.Current.CancellationToken)).Resumed);
     }
 
+    [Theory]
+    [MemberData(nameof(AiNodeProviderResolutionScenarios.LimitCases), MemberType = typeof(AiNodeProviderResolutionScenarios))]
+    public async Task Resume_waits_on_either_limit_exactly_when_the_executor_does(
+        int providerLimit, int? agentLimit, int siblingRunning, int ownRunning, bool waits)
+    {
+        using var db = new TestDb();
+        var tracker = await AiNodeProviderResolutionScenarios.SeedLimitsAsync(db.Providers, providerLimit, agentLimit, siblingRunning, ownRunning);
+        var (sut, _) = BuildResumeGate("{}", RemoteAiProviderOverrideMode.None, null, tracker, db.Providers);
+
+        var result = await sut.RunPollCycleAsync(Opts, maxConcurrent: 5, ct: TestContext.Current.CancellationToken);
+
+        Assert.Equal(waits ? 0 : 1, result.Resumed.Count());
+    }
+
     [Fact]
     public async Task With_no_default_provider_and_nothing_resolvable_the_run_resumes_so_the_executor_reports_it()
     {
