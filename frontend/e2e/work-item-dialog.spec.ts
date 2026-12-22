@@ -1,7 +1,7 @@
 import { graph, visits, runOf, workItem } from "../src/test-fixtures/runs";
 import { LoopRunNodeStatus, LoopRunStatus, WorkItemStatus } from "../src/types";
 import { expect, test } from "./support/app";
-import { box, expectInside, expectNoSidewaysScroll } from "./support/geometry";
+import { box, expectInside, expectNoSidewaysScroll, expectOnScreen } from "./support/geometry";
 
 const description = `## Goal\n\n${"The export button downloads every row of the table. ".repeat(20)}`;
 
@@ -98,6 +98,21 @@ test.describe("work item dialog, Runs", () => {
     await expect(first).toBeVisible();
     expect(await box(first)).toEqual(panned);
   });
+
+  test(
+    "the open ••• menu of a run lies inside the screen",
+    { tag: "@phone" },
+    async ({ server, page }) => {
+      // A parked run has the buttons that wrap ••• towards the left of a phone.
+      server.runs[0] = { ...server.runs[0], status: LoopRunStatus.WaitingHuman, completedAt: null };
+      await page.reload();
+      await page.getByRole("tab", { name: /^Runs \(1\)/ }).click();
+      await page.getByRole("button", { name: "Run actions" }).click();
+      const menu = page.getByRole("menu", { name: "Run actions" });
+      await expectOnScreen(page, menu);
+      await expectOnScreen(page, menu.getByRole("menuitem"));
+    },
+  );
 
   test("Expand opens and closes the large map", async ({ page }) => {
     const enlarged = page.getByRole("dialog", { name: "Loop map of this run, enlarged" });
