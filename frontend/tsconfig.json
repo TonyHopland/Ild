@@ -19,6 +19,6 @@
       "@/*": ["./src/*"]
     }
   },
-  "include": ["src", ".storybook/**/*", "e2e", "playwright.config.ts"],
+  "include": ["src", ".storybook/**/*", "e2e"],
   "references": [{ "path": "./tsconfig.node.json" }]
 }

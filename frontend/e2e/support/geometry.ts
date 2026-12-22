@@ -27,7 +27,15 @@ export async function expectInside(inner: Locator, outer: Locator): Promise<void
     .toEqual([]);
 }
 
-export async function expectOnScreen(page: Page, elements: Locator): Promise<void> {
+/**
+ * Each of `elements` lies within the screen's width, and, unless it sits in a part that the reader
+ * scrolls (`scrolled`), within its height.
+ */
+export async function expectOnScreen(
+  page: Page,
+  elements: Locator,
+  { scrolled = false } = {},
+): Promise<void> {
   const screen = page.viewportSize()!;
   await expect(elements.first()).toBeVisible();
   // Not scrolled into view first: that would pull a button in from the side.
@@ -36,12 +44,17 @@ export async function expectOnScreen(page: Page, elements: Locator): Promise<voi
     const name = (await element.textContent()) ?? "";
     expect(b.x, name).toBeGreaterThanOrEqual(0);
     expect(b.x + b.width, name).toBeLessThanOrEqual(screen.width + 1);
+    if (scrolled) continue;
+    expect(b.y, name).toBeGreaterThanOrEqual(0);
+    expect(b.y + b.height, name).toBeLessThanOrEqual(screen.height + 1);
   }
 }
 
 /** Neither the page nor any vertically scrolling part of `root` scrolls sideways. */
 export async function expectNoSidewaysScroll(page: Page, root: Locator): Promise<void> {
-  await expect(root).toBeVisible();
+  const frame = await box(root);
+  expect(frame.x).toBeGreaterThanOrEqual(0);
+  expect(frame.x + frame.width).toBeLessThanOrEqual(page.viewportSize()!.width + 1);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
     page.viewportSize()!.width,
   );
@@ -63,7 +76,7 @@ export async function expectNoSidewaysScroll(page: Page, root: Locator): Promise
 
 /**
  * Every enabled button in `root` has text, or an icon drawn in its text colour, that stands out
- * from what is behind it: at least 3:1 against its composited backgrounds.
+ * from what is behind it: at least 3:1 for each element that holds some of it.
  */
 export async function expectReadableButtons(root: Locator): Promise<void> {
   await expect(root.locator("button:visible").first()).toBeVisible();
@@ -72,8 +85,9 @@ export async function expectReadableButtons(root: Locator): Promise<void> {
       willReadFrequently: true,
     })!;
     // Painting lets the browser resolve every colour syntax and do the compositing.
-    const painted = (colors: string[]) => {
-      for (const color of colors) {
+    const painted = (layers: [color: string, opacity: number][]) => {
+      for (const [color, opacity] of [["white", 1] as const, ...layers]) {
+        context.globalAlpha = opacity;
         context.fillStyle = color;
         context.fillRect(0, 0, 1, 1);
       }
@@ -84,17 +98,34 @@ export async function expectReadableButtons(root: Locator): Promise<void> {
         c <= 10 ? c / 3294.6 : Math.pow((c / 255 + 0.055) / 1.055, 2.4);
       return 0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b);
     };
+    const contrast = (holder: Element) => {
+      const chain: CSSStyleDeclaration[] = [];
+      for (let e: Element | null = holder; e; e = e.parentElement)
+        chain.unshift(getComputedStyle(e));
+      let opacity = 1;
+      const behind = chain.map((style): [string, number] => {
+        opacity *= Number(style.opacity);
+        return [style.backgroundColor, opacity];
+      });
+      const background = luminance(painted(behind));
+      const text = luminance(painted([...behind, [chain[chain.length - 1].color, opacity]]));
+      return (Math.max(text, background) + 0.05) / (Math.min(text, background) + 0.05);
+    };
+    // Text kept for screen readers alone is a pixel wide, and is not looked at.
+    const holdsText = (e: Element) =>
+      [...e.childNodes].some((n) => n.nodeType === Node.TEXT_NODE && n.textContent!.trim()) &&
+      e.checkVisibility() &&
+      e.getBoundingClientRect().width > 1;
     return [...element.querySelectorAll("button")]
       .filter((button) => !button.disabled && button.checkVisibility())
       .flatMap((button) => {
-        const behind: string[] = [];
-        for (let e: Element | null = button; e; e = e.parentElement)
-          behind.unshift(getComputedStyle(e).backgroundColor);
-        const background = luminance(painted(["white", ...behind]));
-        const text = luminance(painted(["white", ...behind, getComputedStyle(button).color]));
-        const ratio = (Math.max(text, background) + 0.05) / (Math.min(text, background) + 0.05);
-        const name = button.textContent!.trim() || button.getAttribute("aria-label");
-        return ratio < 3 ? [`${name} (${ratio.toFixed(2)}:1)`] : [];
+        const holders = [button, ...button.querySelectorAll("*")].filter(holdsText);
+        if (holders.length === 0) holders.push(button.querySelector("svg") ?? button);
+        return holders.flatMap((holder) => {
+          const ratio = contrast(holder);
+          const name = holder.textContent!.trim() || button.getAttribute("aria-label");
+          return ratio < 3 ? [`${name} (${ratio.toFixed(2)}:1)`] : [];
+        });
       });
   });
   expect(faint).toEqual([]);

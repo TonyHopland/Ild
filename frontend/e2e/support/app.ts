@@ -3,6 +3,7 @@ import { FIXED_NODE_OUTPUTS } from "../../src/test-fixtures/parkedNode";
 import {
   WorkItemStatus,
   type AttachmentLimits,
+  type ChatScheduleList,
   type ChatSession,
   type ContainerStats,
   type LoopRun,
@@ -10,6 +11,7 @@ import {
   type RunHostInfo,
   type WorkItem,
   type WorkItemServerConfig,
+  type WorktreeFiles,
   type WorktreePreview,
 } from "../../src/types";
 import { aiProvider, loops, repository } from "./data";
@@ -29,6 +31,18 @@ export class FakeServer {
   loops: LoopTemplate[] = loops();
   chats: ChatSession[] = [];
   tags: string[] = [];
+  preview: WorktreePreview = {
+    configured: false,
+    state: "stopped",
+    worktreePath: "/work/tree",
+    configPath: null,
+    profileName: null,
+    publicHost: null,
+    stateDirectory: null,
+    message: null,
+    services: [],
+  };
+  files: WorktreeFiles = { worktreePath: "/work/tree", files: [] };
   /** Requests nothing here answers; a test that makes one fails. */
   readonly unanswered: string[] = [];
   /** The body of every write, by `METHOD /path`. */
@@ -42,7 +56,7 @@ export class FakeServer {
     const run = (id: string) => this.runs.find((r) => r.id === id);
     const template = (id: string) => this.loops.find((t) => t.id === id);
     const inStatuses = (url: URL) => {
-      const statuses = url.searchParams.getAll("statuses").join(",").split(",").filter(Boolean);
+      const statuses: string[] = url.searchParams.getAll("status");
       return statuses.length ? this.items.filter((i) => statuses.includes(i.status)) : this.items;
     };
     const slice = <T>(all: T[], url: URL) => {
@@ -101,21 +115,8 @@ export class FakeServer {
     this.get("/workitems/*/dependencies", () => []);
     this.get("/workitems/*/turn-variables", () => []);
     this.get("/workitems/*/history", () => []);
-    this.get(
-      "/workitems/*/preview",
-      () =>
-        ({
-          configured: false,
-          state: "stopped",
-          worktreePath: "/work/tree",
-          configPath: null,
-          profileName: null,
-          publicHost: null,
-          stateDirectory: null,
-          services: [],
-        }) as Partial<WorktreePreview>,
-    );
-    this.get("/workitems/*/files", () => ({ files: [], changes: [] }));
+    this.get("/workitems/*/preview", () => this.preview);
+    this.get("/workitems/*/files", () => this.files);
     this.get("/workitems/*/files/commits", () => ({ commits: [] }));
 
     this.get("/loopruns/*", ({ params: [id] }) => run(id));
@@ -182,15 +183,18 @@ export class FakeServer {
     this.get("/chat/history", () =>
       this.chats.map((c) => ({ id: c.id, name: c.name, createdAt: c.createdAt, updatedAt: null })),
     );
-    this.get("/chat/schedules", () => ({ schedules: [], paused: false }));
+    this.get(
+      "/chat/schedules",
+      () => ({ schedules: [], schedulerPaused: false }) satisfies ChatScheduleList,
+    );
     this.get("/chat/*", ({ params: [id] }) => this.chats.find((c) => c.id === id));
     this.post("/chat/*/read", () => null);
   }
 
-  /** Answers `path` (`*` stands for one segment); the latest registered answer wins. */
+  /** Answers `path`, where `*` stands for one segment. */
   private on(method: string, path: string, answer: Answer): void {
     const pattern = new RegExp(`^${path.split("*").join("([^/]+)")}$`);
-    this.answers.unshift([method, pattern, answer]);
+    this.answers.push([method, pattern, answer]);
   }
 
   private get(path: string, answer: Answer) {
@@ -284,6 +288,10 @@ export const test = base.extend<{ server: FakeServer }>({
       const server = new FakeServer();
       const errors: string[] = [];
       page.on("pageerror", (error) => errors.push(error.message));
+      // A render error stops at an error boundary, which only logs it.
+      page.on("console", (message) => {
+        if (message.text().startsWith("ErrorBoundary caught:")) errors.push(message.text());
+      });
       await server.install(page);
       await use(server);
       expect(server.unanswered, "requests the mocked API does not answer").toEqual([]);

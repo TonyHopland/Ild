@@ -21,8 +21,17 @@ test.describe("work item form", () => {
   });
 
   test("the Tags field offers the tags in use, without loop names", async ({ page }) => {
-    await page.getByLabel("Tags").click();
-    await expect(page.locator(".prompt-suggestion-item")).toHaveText(["frontend", "urgent"]);
+    // Which tags name a loop is known once the loops are.
+    await expect(page.getByRole("radiogroup", { name: "Loop" })).toBeVisible();
+    const field = page.getByLabel("Tags");
+    // The field takes its suggestions when it is typed in, so ask again until the tags have loaded.
+    await expect(async () => {
+      await field.fill("u");
+      await field.fill("");
+      await expect(page.locator(".prompt-suggestion-item")).toHaveText(["frontend", "urgent"], {
+        timeout: 500,
+      });
+    }).toPass();
   });
 
   test("Save to backlog creates the item", { tag: "@phone" }, async ({ server, page }) => {
@@ -52,10 +61,11 @@ test.describe("work item form", () => {
         "#109 finding 6: the form's actions do not fit a phone",
       );
       const dialog = page.getByRole("dialog", { name: "New work item" });
-      await expectOnScreen(
-        page,
-        dialog.getByRole("button", { name: /^(Cancel|Save to backlog|Create and queue)$/ }),
-      );
+      const actions = dialog.getByRole("button", {
+        name: /^(Cancel|Save to backlog|Create and queue)$/,
+      });
+      await expect(actions).toHaveCount(3);
+      await expectOnScreen(page, actions);
       await expectNoSidewaysScroll(page, dialog);
     },
   );

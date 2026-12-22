@@ -63,6 +63,8 @@ test.describe("work item dialog, Runs", () => {
       "aria-selected",
       "true",
     );
+    // The map is there, hidden, before the tab is opened.
+    await expect(page.locator(".wiv2-run-map .loop-node")).toHaveCount(graph.nodes.length);
     await page.getByRole("tab", { name: /^Runs \(1\)/ }).click();
   });
 

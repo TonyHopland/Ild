@@ -66,10 +66,10 @@ test.describe("needs you", () => {
       await page.goto("/needs-you?item=parked:92");
       const detail = page.getByRole("region", { name: /Proposal 92/ });
       await expect(detail.getByRole("button", { name: "Needs Work" })).toBeVisible();
-      await expectOnScreen(
-        page,
-        detail.getByRole("button", { name: /^(Approve|Needs Work|Reject)$/ }),
-      );
+      const answers = detail.getByRole("button", { name: /^(Approve|Needs Work|Reject)$/ });
+      await expect(answers).toHaveCount(3);
+      // The detail scrolls, so only the width has to hold them.
+      await expectOnScreen(page, answers, { scrolled: true });
     },
   );
 });

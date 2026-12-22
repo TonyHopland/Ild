@@ -10,7 +10,7 @@ import {
 } from "../types";
 import type { VersionGraph } from "../components/workitem-v2/useWorkItemDetail";
 
-export const RUN_ID = "11111111-aaaa-bbbb-cccc-000000000001";
+const RUN_ID = "11111111-aaaa-bbbb-cccc-000000000001";
 
 // start → plan → build → test; a failed test goes back to build, a passed one to cleanup.
 export const graph: VersionGraph = {

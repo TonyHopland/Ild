@@ -19,7 +19,7 @@ export const node = (id: string, label: string, type = NodeType.AI, config = {})
   type,
   config,
 });
-export const edge = (
+const edge = (
   id: string,
   from: string,
   to: string,

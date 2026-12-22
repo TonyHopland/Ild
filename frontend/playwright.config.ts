@@ -3,7 +3,7 @@ import { chromeLaunchOptions } from "./chrome";
 
 const env =
   (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env ?? {};
-const port = Number(env.E2E_PORT ?? 4173);
+const port = 4173;
 const baseURL = `http://127.0.0.1:${port}`;
 
 export default defineConfig({
