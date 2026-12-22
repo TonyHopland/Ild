@@ -42,12 +42,14 @@ public interface IRemoteWorkItemCoordinator
 
 public enum HandStartResult
 {
-    /// <summary>The item left Ready: it is Running, or in HumanFeedback because no single loop matched or its run failed to start.</summary>
+    /// <summary>The item left Ready: it is Running, or in HumanFeedback because several loops matched or its run failed to start.</summary>
     Started,
     NotFound,
     NotReady,
     AtConcurrencyLimit,
     ShuttingDown,
+    /// <summary>No tag of the item names a loop; it stays Ready.</summary>
+    NoLoop,
 }
 
 public sealed class PollCycleResult
@@ -303,6 +305,7 @@ public sealed class RemoteWorkItemCoordinator : IRemoteWorkItemCoordinator
         var item = await _client.GetAsync(opts, workItemId, CancellationToken.None);
         if (item is null) return HandStartResult.NotFound;
         if (item.Status != RemoteWorkItemStatus.Ready) return HandStartResult.NotReady;
+        if (_resolver.Resolve(item.Tags).Kind == LoopTemplateResolutionKind.None) return HandStartResult.NoLoop;
         // The same measure of the cap as a pass's slot ledger starts from.
         if ((await _loopRunStore.GetActiveWorkItemIdsAsync()).Count >= maxConcurrent)
             return HandStartResult.AtConcurrencyLimit;

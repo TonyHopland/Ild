@@ -51,6 +51,8 @@ public class WorkItemManager : IWorkItemManager
 
     private readonly IWorkItemChangeFeed? _changeFeed;
     private readonly IRunChecks? _runChecks;
+    private readonly ILoopTemplateResolver? _loopResolver;
+    private readonly ILoopTemplateStore? _templates;
 
     public WorkItemManager(
         IRepositoryManager repoManager,
@@ -78,8 +80,12 @@ public class WorkItemManager : IWorkItemManager
         IRunChecks? runChecks = null,
         IRequestEvents? requestEvents = null,
         IWorkItemDefaultsWriter? defaultsWriter = null,
-        WorkItemPermissionCutoff? carryOverCutoff = null)
+        WorkItemPermissionCutoff? carryOverCutoff = null,
+        ILoopTemplateResolver? loopResolver = null,
+        ILoopTemplateStore? templates = null)
     {
+        _loopResolver = loopResolver;
+        _templates = templates;
         _defaultsWriter = defaultsWriter;
         _carryOverCutoff = carryOverCutoff;
         _issueLinks = issueLinks;
@@ -532,6 +538,23 @@ public class WorkItemManager : IWorkItemManager
             .Order(StringComparer.OrdinalIgnoreCase)
             .ThenBy(t => t, StringComparer.Ordinal)
             .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+    }
+
+    public async Task<IReadOnlyList<string>> SuggestTagsAsync()
+    {
+        var opts = await _options.ResolveForRepositoryAsync(null);
+        var all = await _server.ListAsync(opts, status: null, tags: null);
+        var loops = _templates is null ? [] : await _templates.GetAllAsync(0, int.MaxValue, includeArchived: true);
+        var loopNames = loops.Select(t => t.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        return all
+            .Where(w => w.Status != RemoteWorkItemStatus.Done)
+            .SelectMany(w => w.Tags.Distinct(StringComparer.OrdinalIgnoreCase))
+            .Where(t => !loopNames.Contains(t))
+            .GroupBy(t => t, StringComparer.OrdinalIgnoreCase)
+            .OrderByDescending(g => g.Count())
+            .ThenBy(g => g.Key, StringComparer.OrdinalIgnoreCase)
+            .Select(g => g.Min(StringComparer.Ordinal)!)
             .ToList();
     }
 
@@ -1047,6 +1070,7 @@ public class WorkItemManager : IWorkItemManager
         if (wi == null) return false;
         if (wi.Status != RemoteWorkItemStatus.Backlog && wi.Status != RemoteWorkItemStatus.HumanFeedback)
             return false;
+        RequireLoop(wi.Tags);
 
         var queued = await TransitionAsync(actor, workItemId, RemoteWorkItemStatus.WorkQueue, spot: spot);
         // A drop the server could not place leaves the item where it was.
@@ -1067,7 +1091,14 @@ public class WorkItemManager : IWorkItemManager
         if (!await IsReadyAsync(workItemId)) return false;
         if (wi.Status != RemoteWorkItemStatus.WorkQueue && wi.Status != RemoteWorkItemStatus.Backlog)
             return false;
+        RequireLoop(wi.Tags);
         return await TransitionAsync(actor, workItemId, RemoteWorkItemStatus.Ready, spot: spot);
+    }
+
+    private void RequireLoop(IReadOnlyList<string> tags)
+    {
+        if (_loopResolver?.Resolve(tags).Kind == LoopTemplateResolutionKind.None)
+            throw new LoopRequiredException();
     }
 
     public Task<bool> TransitionToRunningAsync(WorkItemActor actor, string workItemId)

@@ -52,6 +52,7 @@ public class WorkItemPageApiTests
             Factory = new ApiFactory(configureServices: services =>
             {
                 services.ReplaceSingleton(Server.Client);
+                services.ReplaceSingleton<ILoopTemplateResolver>(new EveryItemHasALoop());
                 services.ReplaceSingleton<ILD.Core.Services.Implementations.IWorkItemDefaultsWriter>(Defaults);
             });
         }
@@ -522,6 +523,29 @@ public class WorkItemPageApiTests
         var tags = await GetJsonAsync(host.Human, "/api/v1/workitems/tags");
 
         Assert.Equal(["api", "FRONTEND"], tags.EnumerateArray().Select(t => t.GetString()).ToArray());
+    }
+
+    [Fact]
+    public async Task Suggested_tags_are_those_of_items_in_use_most_used_first_without_loop_names()
+    {
+        await using var host = await StartHostAsync();
+        using (var scope = host.Factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            db.LoopTemplates.Add(new LoopTemplate { Id = Guid.NewGuid(), Name = "Developer" });
+            db.LoopTemplates.Add(new LoopTemplate { Id = Guid.NewGuid(), Name = "Retired loop", IsArchived = true });
+            await db.SaveChangesAsync(TestContext.Current.CancellationToken);
+        }
+        await host.SeedAsync("done", WiStatus.Done, createdAt: Epoch, tags: ["HIL", "urgent"]);
+        await host.SeedAsync("one", createdAt: Epoch.AddDays(1), tags: ["urgent", "developer", "retired loop"]);
+        await host.SeedAsync("two", WiStatus.Ready, createdAt: Epoch.AddDays(2), tags: ["Urgent", "beta"]);
+        await host.SeedAsync("three", WiStatus.HumanFeedback, createdAt: Epoch.AddDays(3), tags: ["urgent", "Alpha", "alpha"]);
+        var deleted = await host.SeedAsync("gone", createdAt: Epoch.AddDays(4), tags: ["deleted-only"]);
+        Assert.True((await host.Human.DeleteAsync($"/api/v1/workitems/{deleted}", TestContext.Current.CancellationToken)).IsSuccessStatusCode);
+
+        var tags = await GetJsonAsync(host.Human, "/api/v1/workitems/tags?suggest=true");
+
+        Assert.Equal(["Urgent", "Alpha", "beta"], tags.EnumerateArray().Select(t => t.GetString()).ToArray());
     }
 
     [Fact]

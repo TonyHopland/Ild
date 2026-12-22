@@ -1843,6 +1843,10 @@ public class AgentController : ControllerBase, IAsyncActionFilter
                 ? Ok()
                 : BadRequest(new { error = "Transition not allowed" });
         }
+        catch (LoopRequiredException ex)
+        {
+            return BadRequest(new { error = ex.Message });
+        }
         catch (HttpRequestException ex)
         {
             return WorkItemServerUnreachable(ex);

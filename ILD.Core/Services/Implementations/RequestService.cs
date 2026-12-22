@@ -588,6 +588,10 @@ public sealed class RequestService : IRequestService
                 var refused => new(refused.Error ?? $"The {payload.Action} was refused."),
             };
         }
+        catch (LoopRequiredException ex)
+        {
+            return new(ex.Message);
+        }
         catch (Exception ex) when (IsOutage(ex))
         {
             return new(WorkItemServerUnreachable, KeepPending: true);

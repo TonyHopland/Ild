@@ -628,20 +628,16 @@ public sealed class RepositoryParallelismTests : IDisposable
         Assert.Equal(new[] { c }, Ids((await PassAsync()).Claimed));
     }
 
-    [Theory]
-    [InlineData(false, "No loop found for existing tags")]
-    [InlineData(true, "Failed to start run: boom")]
-    public async Task Start_anyway_hands_an_item_to_needs_you_the_way_the_scheduler_does(bool runFailsToStart, string reason)
+    [Fact]
+    public async Task Start_anyway_hands_an_item_whose_run_fails_to_start_to_needs_you()
     {
+        const string reason = "Failed to start run: boom";
         var repo = AddRepo(parallelism: 1);
         await AddItemAsync(repo, RemoteWorkItemStatus.Running, "busy");
-        var held = runFailsToStart
-            ? await AddItemAsync(repo, RemoteWorkItemStatus.Ready, "held")
-            : await AddItemAsync(repo, RemoteWorkItemStatus.Ready, "held", tags: NoLoopTag);
+        var held = await AddItemAsync(repo, RemoteWorkItemStatus.Ready, "held");
         await PassAsync();
-        if (runFailsToStart)
-            _engine.Setup(e => e.StartRunAsync(held, It.IsAny<CancellationToken>()))
-                   .ThrowsAsync(new InvalidOperationException("boom"));
+        _engine.Setup(e => e.StartRunAsync(held, It.IsAny<CancellationToken>()))
+               .ThrowsAsync(new InvalidOperationException("boom"));
 
         var result = await StartAnywayAsync(held);
 
@@ -652,7 +648,19 @@ public sealed class RepositoryParallelismTests : IDisposable
             .First(e => e.Field == "status");
         Assert.Equal(nameof(RemoteWorkItemStatus.HumanFeedback), parked.NewValue);
         Assert.Equal(reason, parked.Reason);
-        _engine.Verify(e => e.StartRunAsync(held, It.IsAny<CancellationToken>()), Times.Exactly(runFailsToStart ? 1 : 0));
+        _engine.Verify(e => e.StartRunAsync(held, It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task Start_anyway_leaves_an_item_without_a_loop_ready()
+    {
+        var repo = AddRepo(parallelism: 1);
+        var held = await AddItemAsync(repo, RemoteWorkItemStatus.Ready, "held", tags: NoLoopTag);
+
+        Assert.Equal(HandStartResult.NoLoop, await StartAnywayAsync(held));
+
+        Assert.Equal(RemoteWorkItemStatus.Ready, await StatusOfAsync(held));
+        _engine.Verify(e => e.StartRunAsync(held, It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]
