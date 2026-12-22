@@ -21,7 +21,8 @@ import type { VersionGraph } from "./useWorkItemDetail";
 
 const nodeTypes = { loopNode: LoopNodeComponent };
 const edgeTypes = { [LOOP_EDGE_TYPE]: LoopEdgeComponent };
-const MIN_ZOOM = 0.5;
+// Low enough that the visited part of a wide loop still fits the map on a phone.
+const MIN_ZOOM = 0.2;
 
 /** How many times each node was visited: the entries the run recorded, or the count an entry carries if higher. */
 export function visitCounts(runNodes: readonly LoopRunNode[]): Map<string, number> {

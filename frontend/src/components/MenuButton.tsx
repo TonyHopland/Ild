@@ -10,8 +10,8 @@ import {
 } from "react";
 import Icon from "./Icon";
 
-/** The least room an open menu keeps to either side of the screen. */
-const SCREEN_MARGIN = 8;
+/** The least room an open menu keeps to either side of the screen: the padding of a phone dialog, which clips what reaches into it. */
+const SCREEN_MARGIN = 16;
 
 export interface MenuItem {
   /** Stable across renders and unique in its menu: the item's key. */

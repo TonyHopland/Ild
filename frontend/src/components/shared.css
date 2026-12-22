@@ -906,7 +906,7 @@
   position: absolute;
   z-index: var(--z-menu);
   min-width: 220px;
-  max-width: calc(100vw - 16px);
+  max-width: calc(100vw - 32px);
   padding: 6px;
   background: var(--surface-2);
   border: 1px solid var(--border);

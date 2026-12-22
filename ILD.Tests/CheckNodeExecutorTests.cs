@@ -628,7 +628,8 @@ public class CheckNodeExecutorTests
     {
         var data = new TheoryData<string, string>();
         foreach (var reason in new[] { HumanFeedbackReasons.ChecksFailingUnchanged, HumanFeedbackReasons.ChecksWithoutResult })
-            foreach (var output in new[] { "OnSuccess", "OnFailure", "Needs Work" })
+            // A Check node has no named outputs, so these two are every answer it offers.
+            foreach (var output in new[] { "OnSuccess", "OnFailure" })
                 data.Add(reason, output);
         return data;
     }
@@ -652,12 +653,10 @@ public class CheckNodeExecutorTests
         h.AddNode("check", NodeType.Check, "Run checks");
         h.AddNode("fix", NodeType.AI);
         h.AddNode("approved", NodeType.Cmd);
-        h.AddNode("rework", NodeType.Cmd);
         h.AddEdge("check", "approved", EdgeType.OnSuccess);
         // The first failure goes round through "fix", which changes nothing, so the second stops for a person.
         h.AddEdge("check", "fix", EdgeType.OnFailure);
         h.AddEdge("fix", "check", EdgeType.OnSuccess);
-        h.AddEdge("check", "rework", EdgeType.Custom, "Needs Work");
         NodeOutcome[] fix = [new NodeOutcome.NodeStarting("fix"), new NodeOutcome.Success(EdgeType.OnSuccess, "no change")];
         h.Registry.Register(new ScriptedExecutor(NodeType.AI, fix).Then(fix));
         h.Registry.Register(new CheckNodeExecutor());
@@ -675,25 +674,19 @@ public class CheckNodeExecutorTests
         Assert.Contains("- unit:", waiting.Output);
         var started = fixture.Started.Count;
 
-        // "OnFailure" of this node leads to "fix", the other two to their own node.
-        var target = output switch { "OnSuccess" => "approved", "OnFailure" => "fix", _ => "rework" };
-        var signal = output switch
-        {
-            "OnSuccess" => NodeSignal.Success("carry on"),
-            "OnFailure" => NodeSignal.Reject(NodeSignal.RejectedByUser, "carry on"),
-            _ => NodeSignal.Custom(output, "carry on"),
-        };
-        await h.Engine.DeliverHumanFeedbackAsync(h.RunId, waiting.Id, signal, "carry on", output == "Needs Work" ? output : null, null);
-        if (output != "OnFailure")
+        var approve = output == "OnSuccess";
+        var signal = approve ? NodeSignal.Success("carry on") : NodeSignal.Reject(NodeSignal.RejectedByUser, "carry on");
+        await h.Engine.DeliverHumanFeedbackAsync(h.RunId, waiting.Id, signal, "carry on", null, null);
+        if (approve)
             await reached.Entered.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
         else
             await h.WaitUntilIdleAsync();
 
         var visited = h.ReloadRunNodes();
-        Assert.Contains(visited, n => n.LoopNodeId == h.NodesById[target].Id && n.StartedAt > waiting.StartedAt);
-        var answered = output == "OnFailure" ? LoopRunNodeStatus.Failed : LoopRunNodeStatus.Succeeded;
+        Assert.Contains(visited, n => n.LoopNodeId == h.NodesById[approve ? "approved" : "fix"].Id && n.StartedAt > waiting.StartedAt);
+        var answered = approve ? LoopRunNodeStatus.Succeeded : LoopRunNodeStatus.Failed;
         Assert.Equal(answered, visited.Single(n => n.Id == waiting.Id).Status);
-        if (output != "OnFailure")
+        if (approve)
         {
             // The answer routes without the checks running again; stop the node it led to.
             Assert.Equal(started, fixture.Started.Count);

@@ -74,7 +74,7 @@ test.describe("work item dialog, Runs", () => {
     expect((await box(map)).height).toBeGreaterThanOrEqual(200);
   });
 
-  test("every node lies inside the map's visible area", async ({ page }) => {
+  test("every node lies inside the map's visible area", { tag: "@phone" }, async ({ page }) => {
     const map = page.getByRole("group", { name: "Loop map of this run" });
     await expect(map.locator(".loop-node")).toHaveCount(graph.nodes.length);
     await expectInside(map.locator(".loop-node"), map);
