@@ -986,7 +986,8 @@ export default function NetworkSettings() {
                       {group.entry.installer
                         ? `Installer: ${group.entry.installer}`
                         : group.entry.aiProviderId
-                          ? (providers.find((p) => p.id === group.entry.aiProviderId)?.name ?? "—")
+                          ? (providers.find((p) => p.id === group.entry.aiProviderId)?.name ??
+                            "Deleted provider")
                           : "—"}
                       {group.entry.via === "gateway" && (
                         <span className="net-sub"> · via model gateway</span>

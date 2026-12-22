@@ -1017,6 +1017,10 @@ export const aiProviderService = {
   update: async (id: string, data: Partial<AiProvider>): Promise<AiProvider> => {
     return api.put<AiProvider>(`/aiproviders/${id}`, data);
   },
+
+  delete: async (id: string): Promise<void> => {
+    return api.delete<void>(`/aiproviders/${id}`);
+  },
 };
 
 export const aiAgentService = {
@@ -1043,6 +1047,25 @@ export const aiAgentService = {
     data: Pick<AiAgentInput, "aiProviderId" | AiAgentSettingName>,
   ): Promise<AiAgentPreview> => {
     return api.post<AiAgentPreview>("/aiagents/preview", data);
+  },
+
+  /** What will be different for the agent under another provider, as the server works it out. */
+  previewMove: async (id: string, targetProviderId: string): Promise<{ changes: string[] }> => {
+    return api.post<{ changes: string[] }>(`/aiagents/${id}/move/preview`, { targetProviderId });
+  },
+
+  /** Refused with 409 when the changes are no longer the ones the preview listed. */
+  move: async (id: string, targetProviderId: string, changes: string[]): Promise<AiAgent> => {
+    return api.post<AiAgent>(`/aiagents/${id}/move`, { targetProviderId, changes });
+  },
+
+  /** What refers to the agent, for the question whether to delete it. */
+  getUsage: async (id: string): Promise<{ uses: string[] }> => {
+    return api.get<{ uses: string[] }>(`/aiagents/${id}/usage`);
+  },
+
+  delete: async (id: string): Promise<void> => {
+    return api.delete<void>(`/aiagents/${id}`);
   },
 };
 
@@ -1081,6 +1104,11 @@ export const chatService = {
       selectedWorkItemIds,
       overrideWorkItemPermissions,
     });
+  },
+
+  /** Give a chat whose agent was deleted another of the same provider type. */
+  setAgent: async (id: string, aiAgentId: string): Promise<void> => {
+    await api.put<void>(`/chat/${id}/agent`, { aiAgentId });
   },
 
   /**

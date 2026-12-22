@@ -711,6 +711,12 @@ export default function EditPanel({
                     onChange={(e) => setAiProviderOverrideId(e.target.value)}
                   >
                     <option value="">Select agent...</option>
+                    {overridesProvider &&
+                      aiProviderOverrideId &&
+                      detail.aiAgents.length > 0 &&
+                      !detail.aiAgents.some((a) => a.id === aiProviderOverrideId) && (
+                        <option value={aiProviderOverrideId}>Deleted agent</option>
+                      )}
                     {detail.aiAgents.map((a) => (
                       <option key={a.id} value={a.id}>
                         {agentLabel(a)}
