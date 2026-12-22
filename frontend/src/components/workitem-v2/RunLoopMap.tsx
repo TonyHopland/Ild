@@ -1,5 +1,12 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import { ReactFlow, ReactFlowProvider } from "@xyflow/react";
+import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
+import {
+  ReactFlow,
+  ReactFlowProvider,
+  useNodesStore,
+  useReactFlow,
+  useViewportStore,
+  getViewportForBounds,
+} from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
 import "../../pages/LoopEditor/LoopEditor.css";
 import type { LoopRunNode } from "../../types";
@@ -14,6 +21,7 @@ import type { VersionGraph } from "./useWorkItemDetail";
 
 const nodeTypes = { loopNode: LoopNodeComponent };
 const edgeTypes = { [LOOP_EDGE_TYPE]: LoopEdgeComponent };
+const MIN_ZOOM = 0.5;
 
 /** How many times each node was visited: the entries the run recorded, or the count an entry carries if higher. */
 export function visitCounts(runNodes: readonly LoopRunNode[]): Map<string, number> {
@@ -24,6 +32,34 @@ export function visitCounts(runNodes: readonly LoopRunNode[]): Map<string, numbe
     counts.set(node.nodeId, Math.max(entries.get(node.nodeId)!, node.executionCount ?? 0));
   }
   return counts;
+}
+
+/**
+ * Fits the visited nodes once the map has a size and its nodes are measured, and again whenever
+ * either changes. The Runs tab mounts its map while still hidden, and `fitView` cannot be asked
+ * again later: it waits for a node change, which this read-only map never makes.
+ */
+function FitWhenShown({
+  visited,
+  moved,
+}: {
+  visited: readonly string[];
+  /** The person has zoomed or panned, so the view is theirs. */
+  moved: RefObject<boolean>;
+}) {
+  const width = useViewportStore((state) => state.width);
+  const height = useViewportStore((state) => state.height);
+  // Not useNodesInitialized: it is only worked out again when the nodes themselves change.
+  const measured = useNodesStore((state) =>
+    visited.every((id) => !!state.nodeLookup.get(id)?.measured.width),
+  );
+  const { getNodesBounds, setViewport } = useReactFlow();
+  useEffect(() => {
+    if (moved.current || !measured || width === 0 || height === 0) return;
+    const bounds = getNodesBounds([...visited]);
+    void setViewport(getViewportForBounds(bounds, width, height, MIN_ZOOM, 1, "40px"));
+  }, [visited, moved, measured, width, height, getNodesBounds, setViewport]);
+  return null;
 }
 
 function Canvas({
@@ -61,14 +97,8 @@ function Canvas({
       current: currentNodeId && counts.has(currentNodeId) ? currentNodeId : null,
     };
   }, [edges, counts, runNodes, currentNodeId]);
-  const fitViewOptions = useMemo(
-    () => ({
-      nodes: [...counts.keys()].map((id) => ({ id })),
-      padding: "40px" as const,
-      maxZoom: 1,
-    }),
-    [counts],
-  );
+  const visited = useMemo(() => [...counts.keys()], [counts]);
+  const moved = useRef(false);
 
   return (
     <ReactFlowProvider>
@@ -78,8 +108,11 @@ function Canvas({
           edges={edges}
           nodeTypes={nodeTypes}
           edgeTypes={edgeTypes}
-          fitView
-          fitViewOptions={fitViewOptions}
+          minZoom={MIN_ZOOM}
+          // Programmatic moves carry no event.
+          onMove={(event) => {
+            if (event) moved.current = true;
+          }}
           nodesDraggable={false}
           nodesConnectable={false}
           elementsSelectable={false}
@@ -89,6 +122,7 @@ function Canvas({
             if (counts.has(node.id)) onSelectNode(node.id);
           }}
         >
+          <FitWhenShown visited={visited} moved={moved} />
           <LoopHighlightLayer path={path} />
         </ReactFlow>
       </LoopHighlightProvider>

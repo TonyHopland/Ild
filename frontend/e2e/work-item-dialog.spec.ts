@@ -75,10 +75,28 @@ test.describe("work item dialog, Runs", () => {
   });
 
   test("every node lies inside the map's visible area", async ({ page }) => {
-    test.fixme(true, "#109 finding 2: the nodes are cut off in the map's top-left corner");
     const map = page.getByRole("group", { name: "Loop map of this run" });
     await expect(map.locator(".loop-node")).toHaveCount(graph.nodes.length);
     await expectInside(map.locator(".loop-node"), map);
+  });
+
+  test("a view the person panned stays put across tab switches", async ({ page }) => {
+    const map = page.getByRole("group", { name: "Loop map of this run" });
+    await expectInside(map.locator(".loop-node"), map);
+    const first = map.locator(".loop-node").first();
+    const fitted = await box(first);
+    const area = await box(map);
+    // An empty corner of the map, so the drag takes the view and not a node.
+    await page.mouse.move(area.x + 10, area.y + area.height - 10);
+    await page.mouse.down();
+    await page.mouse.move(area.x + 90, area.y + area.height - 40, { steps: 5 });
+    await page.mouse.up();
+    const panned = await box(first);
+    expect(panned.x).toBeGreaterThan(fitted.x + 50);
+    await page.getByRole("tab", { name: "Overview" }).click();
+    await page.getByRole("tab", { name: /^Runs \(1\)/ }).click();
+    await expect(first).toBeVisible();
+    expect(await box(first)).toEqual(panned);
   });
 
   test("Expand opens and closes the large map", async ({ page }) => {
