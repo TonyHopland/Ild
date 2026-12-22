@@ -11,10 +11,16 @@ const clientHeight = 300;
 function Harness({ active = true, resetKey }: { active?: boolean; resetKey?: string }) {
   const scrollerRef = useRef<HTMLDivElement | null>(null);
   const contentRef = useRef<HTMLDivElement | null>(null);
-  const { showJump, jumpToBottom } = useFollowBottom(scrollerRef, contentRef, { active, resetKey });
+  const { showJump, jumpToBottom, reveal } = useFollowBottom(scrollerRef, contentRef, {
+    active,
+    resetKey,
+  });
+  const cardRef = useRef<HTMLDivElement | null>(null);
   return (
     <div data-testid="scroller" ref={scrollerRef}>
       <div ref={contentRef}>content</div>
+      <div ref={cardRef} />
+      <button onClick={() => reveal(cardRef.current!)}>Reveal</button>
       {showJump && <button onClick={jumpToBottom}>↓ New messages</button>}
     </div>
   );
@@ -188,6 +194,30 @@ describe("useFollowBottom", () => {
     viewResizes();
     expect(scrollTo).not.toHaveBeenCalled();
     expect(screen.queryByText("↓ New messages")).toBeNull();
+  });
+
+  test.each([
+    ["near the bottom", 20, true],
+    ["at the bottom", 0, false],
+  ])("a revealed element %s is not scrolled away from", (_, below, jump) => {
+    setup();
+    scrollToTop(scrollHeight - clientHeight);
+    // What scrolling the element into view does to the scroller.
+    HTMLElement.prototype.scrollIntoView = () => {
+      scroller.scrollTop = scrollHeight - clientHeight - below;
+    };
+    try {
+      fireEvent.click(screen.getByText("Reveal"));
+    } finally {
+      delete (HTMLElement.prototype as Partial<HTMLElement>).scrollIntoView;
+    }
+    fireEvent.scroll(scroller);
+    expect(screen.queryByText("↓ New messages") !== null).toBe(jump);
+    scrollTo.mockClear();
+    viewResizes();
+    contentGrows();
+    expect(scrollTo).not.toHaveBeenCalled();
+    expect(screen.getByText("↓ New messages")).toBeTruthy();
   });
 
   test("a new reset key follows again", () => {

@@ -2,7 +2,10 @@ import type { AiRequest, ChatMessage, RunConversationMessage } from "../types";
 import { compareCreatedAt } from "../utils/createdAt";
 
 /** Oldest first, by the server's clock, then by id. */
-function byCreation(a: AiRequest, b: AiRequest): number {
+function byCreation(
+  a: Pick<AiRequest, "id" | "createdAt">,
+  b: Pick<AiRequest, "id" | "createdAt">,
+): number {
   return compareCreatedAt(a.createdAt, b.createdAt) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 }
 
@@ -111,4 +114,16 @@ export function placeActionRequests(
   }
   sortSlots(afterTurn);
   return { head: head.sort(byCreation), afterTurn, live: live.sort(byCreation) };
+}
+
+/** Where a request stands among a chat's requests by age, kept once it has been decided. */
+export type RequestPosition = Pick<AiRequest, "id" | "createdAt">;
+
+/** The oldest pending request newer than `after`, starting over at the oldest one past the last. */
+export function nextPendingRequest(
+  requests: AiRequest[],
+  after: RequestPosition | null,
+): AiRequest | undefined {
+  const pending = requests.filter((r) => r.state === "pending").sort(byCreation);
+  return pending.find((r) => after === null || byCreation(r, after) > 0) ?? pending[0];
 }

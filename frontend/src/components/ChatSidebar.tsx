@@ -6,7 +6,7 @@ import type { ChatSessionSummary } from "../types";
 import { formatRelativeTime } from "../utils/relativeTime";
 import Icon from "./Icon";
 import ChatStatusIcons from "./ChatStatusIcons";
-import { NeedsYouMark, UnreadDot, WorkingDot } from "./ChatMarks";
+import { NeedsYouButton, NeedsYouMark, UnreadDot, WorkingDot } from "./ChatMarks";
 import { RenameForm, useTitleEdit, type RenameChat } from "./ChatRename";
 import {
   DEFAULT_SIDEBAR_WIDTH,
@@ -32,6 +32,7 @@ function ChatSessionRow({
   menuOpen,
   onMenu,
   onOpen,
+  onShowRequest,
   onDelete,
   renameChat,
   renaming,
@@ -50,6 +51,7 @@ function ChatSessionRow({
   menuOpen: boolean;
   onMenu: (chatSessionId: string, open: boolean) => void;
   onOpen: () => void;
+  onShowRequest: () => void;
   onDelete: () => void;
   renameChat: RenameChat;
   renaming: boolean;
@@ -98,7 +100,7 @@ function ChatSessionRow({
         <span className="chat-history-name">{name}</span>
         {chat.hasUnread && <UnreadDot />}
         {chat.isBusy && (!current || full) && <WorkingDot />}
-        {chat.needsYou && <NeedsYouMark />}
+        {selecting && chat.needsYou && <NeedsYouMark />}
       </span>
       <span className="chat-history-meta">
         <span className="chat-history-date" title={new Date(lastActivity).toLocaleString()}>
@@ -156,6 +158,7 @@ function ChatSessionRow({
           >
             {content}
           </button>
+          {chat.needsYou && <NeedsYouButton onClick={onShowRequest} />}
           <div
             className="chat-row-actions"
             ref={actionsRef}
@@ -318,6 +321,7 @@ export default function ChatSidebar({
   currentChatId,
   full,
   onOpen,
+  onShowRequest,
   onNewChat,
   onDelete,
   onDeleteMany,
@@ -334,6 +338,8 @@ export default function ChatSidebar({
   /** Fills the panel rather than sitting beside the chat. */
   full: boolean;
   onOpen: (chatSessionId: string) => void;
+  /** The "Needs you" mark was clicked: open the chat at its pending request. */
+  onShowRequest: (chatSessionId: string) => void;
   onNewChat: () => void;
   onDelete: (chatSessionId: string) => void;
   onDeleteMany: (chatSessionIds: string[]) => void;
@@ -545,6 +551,7 @@ export default function ChatSidebar({
                 menuOpen={menuFor === c.id}
                 onMenu={onMenu}
                 onOpen={() => onOpen(c.id)}
+                onShowRequest={() => onShowRequest(c.id)}
                 onDelete={() => onDelete(c.id)}
                 renameChat={renameChat}
                 renaming={renamesInFlight.has(c.id)}

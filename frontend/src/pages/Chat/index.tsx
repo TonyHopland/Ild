@@ -39,17 +39,18 @@ export default function Chat({ view = "chat" }: { view?: "chat" | "schedules" })
     fromTab?: boolean;
     failure?: StartFailure;
     draft?: string;
+    showRequest?: boolean;
   } | null;
   const startForm = visit?.startForm === true;
 
-  // The failure is read once, by the view it opens: dropped from the visit so a reload or
-  // a return to this chat does not show it again.
-  const failureShown = visit?.failure !== undefined;
+  // A failure, and a wish to see the pending request, are read once, by the view they open:
+  // dropped from the visit so a reload or a return to this chat does not repeat them.
+  const readOnce = visit?.failure !== undefined || visit?.showRequest !== undefined;
   useEffect(() => {
-    if (!failureShown) return;
-    const { failure: _failure, ...rest } = visit ?? {};
+    if (!readOnce) return;
+    const { failure: _failure, showRequest: _showRequest, ...rest } = visit ?? {};
     void navigate(`${location.pathname}${location.search}`, { replace: true, state: rest });
-  }, [failureShown, location.key]);
+  }, [readOnce, location.key]);
   // A phone shows the chat list or the open chat, one at a time. The list shows
   // for a visit to the tab itself, and when asked for with Chats; picking a chat
   // from it, or starting one, shows that chat.
@@ -98,9 +99,10 @@ export default function Chat({ view = "chat" }: { view?: "chat" | "schedules" })
   );
 
   const openChat = useCallback(
-    (id: string) => {
+    (id: string, showRequest: boolean) => {
       setListShown(false);
-      if (id !== chatId) void navigate(chatPath(id));
+      if (id !== chatId)
+        void navigate(chatPath(id), showRequest ? { state: { showRequest } } : undefined);
     },
     [chatId, navigate],
   );
@@ -127,6 +129,7 @@ export default function Chat({ view = "chat" }: { view?: "chat" | "schedules" })
       routesStartedChat
       initialFailure={visit?.failure ?? null}
       initialDraft={visit?.draft}
+      initialShowRequest={visit?.showRequest}
       onChatShown={schedules ? showStartForm : undefined}
       onOpenChat={openChat}
       sidebarExtras={

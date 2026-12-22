@@ -41,3 +41,33 @@
   font-weight: 800;
   line-height: 1;
 }
+
+/* As tall as its row without adding to it. */
+.chat-needs-you-btn {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  align-self: stretch;
+  min-width: 1.75rem;
+  padding: 0;
+  background: transparent;
+  border: none;
+  border-radius: 0.35rem;
+  cursor: pointer;
+}
+
+.chat-needs-you-btn:hover {
+  background: #2a2a40;
+}
+
+.chat-needs-you-btn:focus-visible {
+  outline: 2px solid #6366f1;
+  outline-offset: -2px;
+}
+
+@media (any-pointer: coarse) {
+  .chat-needs-you-btn {
+    min-width: 44px;
+  }
+}

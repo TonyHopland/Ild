@@ -22,8 +22,10 @@ export interface RequestCardProps {
    * suggested answer to a question the run has since left, which could only be refused.
    */
   decidable?: boolean;
-  /** Given while this card is the one a link points at: called with the card once it is shown. */
+  /** Given while this card is the one to show: called with the card once it is on the page. */
   reveal?: (card: HTMLElement) => void;
+  /** A new value calls `reveal` again. */
+  revealKey?: number;
   /** The repositories the owner has already read, for a card that names one; it reads them itself without. */
   repositories?: RepositoryLookup;
   /** Whether the work item is already the page's subject (its Action tab): the type leads and the item is not named. */
@@ -98,6 +100,7 @@ export default function RequestCard({
   request,
   onSettled,
   reveal,
+  revealKey,
   decidable = true,
   repositories,
   itemKnown = false,
@@ -124,18 +127,20 @@ export default function RequestCard({
     editing !== null &&
     (editing.title !== (asked?.title ?? "") || editing.description !== (asked?.body ?? ""));
 
-  // Once each time a link starts pointing at this card, not on every render.
+  // Once each time the card starts being the one to show, and per new key, not on every render.
   const cardRef = useRef<HTMLDivElement>(null);
-  const revealedRef = useRef(false);
+  const revealedRef = useRef<{ key: number | undefined } | null>(null);
   useEffect(() => {
     if (!reveal) {
-      revealedRef.current = false;
+      revealedRef.current = null;
       return;
     }
-    if (revealedRef.current || !cardRef.current) return;
-    revealedRef.current = true;
+    const revealed = revealedRef.current;
+    if (!cardRef.current || (revealed && (revealKey === undefined || revealKey === revealed.key)))
+      return;
+    revealedRef.current = { key: revealKey };
     reveal(cardRef.current);
-  }, [reveal]);
+  }, [reveal, revealKey]);
 
   return (
     <div

@@ -1,0 +1,181 @@
+import { afterEach, beforeEach, describe, expect, test, vi } from "vite-plus/test";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { PANEL_SIZE_KEY } from "./chatPlacement";
+import { deferred, makeEditProposal, requestCardAround, signalRHub } from "../test-support";
+import {
+  chatMessage,
+  chatServer,
+  chatSession,
+  chatSummary,
+  openChatPanel,
+  renderChatBubble,
+  stubChatServices,
+} from "../test-support.chatBubble";
+import { requestOfEdit } from "../test-support.requests";
+import type { AiRequest } from "../types";
+import { setPreference } from "../utils/userPreferences";
+
+vi.mock("../hooks/useSignalR", async () => (await import("../test-support")).fakeSignalRModule());
+
+const services = stubChatServices();
+const server = chatServer(services);
+
+function request(title: string, minute: number, status: "Pending" | "Approved" = "Pending") {
+  return requestOfEdit(
+    makeEditProposal({
+      id: title,
+      status,
+      proposed: { title },
+      createdByChatSessionId: "a",
+      chatReplySequence: 1,
+      createdAt: `2026-01-01T10:0${minute}:00Z`,
+    }),
+  );
+}
+
+/** The titles of the cards scrolled to, in turn. */
+let scrolled: string[] = [];
+let original: PropertyDescriptor | undefined;
+
+beforeEach(() => {
+  scrolled = [];
+  original = Object.getOwnPropertyDescriptor(Element.prototype, "scrollIntoView");
+  Element.prototype.scrollIntoView = function (this: Element) {
+    const title = this.textContent?.match(/(Oldest|Middle|Newest|Decided) change/)?.[0];
+    if (this.matches('[data-testid="request-card"]') && title) scrolled.push(title);
+  };
+  server.chats = [chatSummary("a", "Alpha", { needsYou: true }), chatSummary("b", "Beta")];
+  server.sessions.a = chatSession({
+    id: "a",
+    name: "Alpha",
+    messages: [chatMessage({ id: "a1", sequence: 1, content: "A reply in Alpha." })],
+  });
+  server.sessions.b = chatSession({ id: "b", name: "Beta" });
+  serve([
+    request("Newest change", 3),
+    request("Middle change", 2),
+    request("Oldest change", 1),
+    request("Decided change", 0, "Approved"),
+  ]);
+});
+
+afterEach(() => {
+  if (original) Object.defineProperty(Element.prototype, "scrollIntoView", original);
+  else delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView;
+  signalRHub.reset();
+  localStorage.clear();
+});
+
+function serve(requests: AiRequest[]) {
+  services.requestService.list.mockImplementation((filter) =>
+    Promise.resolve(filter?.chatSessionId === "a" ? requests : []),
+  );
+}
+
+const list = () => screen.getByRole("complementary", { name: "Chats" });
+const row = (name: string) => within(list()).getByText(name).closest("li") as HTMLElement;
+const mark = () =>
+  within(row("Alpha")).getByRole("button", {
+    name: "Needs you: show the request waiting for your decision",
+  });
+const cardOf = (title: string) => requestCardAround(screen.getByText(title));
+
+/** The panel, wide enough for the list beside the chat unless `narrow`. */
+async function openPanel({ narrow = false } = {}) {
+  if (!narrow) setPreference(PANEL_SIZE_KEY, JSON.stringify({ width: 800, height: 600 }));
+  await renderChatBubble();
+  await openChatPanel();
+  if (narrow) fireEvent.click(screen.getByRole("button", { name: "Chat list" }));
+  await waitFor(() => expect(within(list()).getByText("Alpha")).toBeTruthy());
+}
+
+async function openFromRow(name: string) {
+  fireEvent.click(within(list()).getByText(name));
+  await screen.findByLabelText("Chat message");
+}
+
+describe("the chat list's Needs you mark", () => {
+  test("opens the chat at its oldest pending request, then each next one, and starts over", async () => {
+    await openPanel();
+
+    fireEvent.click(mark());
+    await waitFor(() => expect(scrolled).toEqual(["Oldest change"]));
+    expect(cardOf("Oldest change").hasAttribute("data-revealed")).toBe(true);
+
+    for (const count of [2, 3, 4]) {
+      fireEvent.click(mark());
+      await waitFor(() => expect(scrolled).toHaveLength(count));
+    }
+    expect(scrolled).toEqual(["Oldest change", "Middle change", "Newest change", "Oldest change"]);
+  });
+
+  test("works on the chat already open, and scrolls again on each click", async () => {
+    serve([request("Oldest change", 1)]);
+    await openPanel();
+    await openFromRow("Alpha");
+    await screen.findByText("Oldest change");
+    expect(scrolled).toEqual([]);
+
+    const reads = services.chatService.getById.mock.calls.length;
+
+    fireEvent.click(mark());
+    await waitFor(() => expect(scrolled).toEqual(["Oldest change"]));
+    fireEvent.click(mark());
+    await waitFor(() => expect(scrolled).toEqual(["Oldest change", "Oldest change"]));
+    expect(services.chatService.getById).toHaveBeenCalledTimes(reads);
+  });
+
+  test("a click on the rest of the row only opens the chat", async () => {
+    await openPanel();
+    await openFromRow("Alpha");
+    await screen.findByText("Oldest change");
+    expect(scrolled).toEqual([]);
+    expect(cardOf("Oldest change").hasAttribute("data-revealed")).toBe(false);
+  });
+
+  test("opens the chat as usual when the request has been decided", async () => {
+    serve([request("Decided change", 0, "Approved")]);
+    await openPanel();
+    fireEvent.click(mark());
+    await screen.findByText("Decided change");
+    expect(screen.getByText("A reply in Alpha.")).toBeTruthy();
+    expect(scrolled).toEqual([]);
+  });
+
+  test("a narrow panel folds its list and shows the card, once", async () => {
+    await openPanel({ narrow: true });
+    fireEvent.click(mark());
+    await waitFor(() => expect(scrolled).toEqual(["Oldest change"]));
+    expect(screen.queryByRole("complementary", { name: "Chats" })).toBeNull();
+
+    // Behind the list the transcript is unmounted; coming back must not reveal again.
+    const toggle = screen.getByRole("button", { name: "Chat list" });
+    fireEvent.click(toggle);
+    fireEvent.click(toggle);
+    await screen.findByText("Oldest change");
+    expect(scrolled).toEqual(["Oldest change"]);
+
+    fireEvent.click(toggle);
+    fireEvent.click(mark());
+    await waitFor(() => expect(scrolled).toEqual(["Oldest change", "Middle change"]));
+  });
+
+  test("a click on the row calls off a reveal still waiting for the requests", async () => {
+    const held = deferred<AiRequest[]>();
+    services.requestService.list.mockReturnValue(held.promise);
+    await openPanel();
+    fireEvent.click(mark());
+    await screen.findByText("A reply in Alpha.");
+    fireEvent.click(within(list()).getByText("Alpha"));
+    held.resolve([request("Oldest change", 1)]);
+    await screen.findByText("Oldest change");
+    expect(scrolled).toEqual([]);
+  });
+
+  test("is not a button while chats are being selected", async () => {
+    await openPanel();
+    fireEvent.click(within(list()).getByRole("button", { name: "Select" }));
+    expect(within(row("Alpha")).queryByRole("button", { name: /^Needs you:/ })).toBeNull();
+    expect(within(row("Alpha")).getByRole("img", { name: /^Needs you:/ })).toBeTruthy();
+  });
+});

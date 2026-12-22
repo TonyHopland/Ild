@@ -4,13 +4,15 @@ import type { RefObject } from "react";
 /** How close to the bottom, in pixels, still counts as being at the bottom. */
 const BOTTOM_MARGIN = 40;
 
+const distanceFromBottom = (el: HTMLElement) => el.scrollHeight - el.scrollTop - el.clientHeight;
+
 /**
  * Keeps a scrolling view on its newest content, but only while the reader is at the bottom.
  * Scrolling up stops it following, so streaming content no longer drags the reader back down;
  * only a scroll that lowers `scrollTop` (the reader moving up) counts, never content growing
  * under the view;
  * `showJump` then says there is something below, and `jumpToBottom` (or scrolling back down)
- * turns following on again.
+ * turns following on again. `reveal` shows one element of the content and leaves the view there.
  *
  * `scrollerRef` is the element that scrolls and `contentRef` the one inside it that grows. While
  * `active` is false (a hidden tab or panel) nothing is followed; on becoming active the view
@@ -41,9 +43,11 @@ export function useFollowBottom(
   // Call when the content changed: follows it if the reader is at the bottom, otherwise flags
   // that there is more below.
   const contentChanged = useCallback(() => {
+    const scroller = scrollerRef.current;
     if (followingRef.current) toBottom();
-    else setShowJump(true);
-  }, [toBottom]);
+    // A revealed element can be at the bottom while not following, with nothing below to jump to.
+    else setShowJump(!scroller || scroller.clientHeight === 0 || distanceFromBottom(scroller) >= 1);
+  }, [scrollerRef, toBottom]);
 
   const jumpToBottom = useCallback(() => {
     followingRef.current = true;
@@ -55,6 +59,23 @@ export function useFollowBottom(
     followingRef.current = false;
   }, []);
 
+  // Centred, or from its top when it is taller than the view.
+  const reveal = useCallback(
+    (target: HTMLElement) => {
+      const scroller = scrollerRef.current;
+      if (!scroller) return;
+      followingRef.current = false;
+      // `scrollIntoView` is absent in jsdom.
+      target.scrollIntoView?.({
+        block: target.offsetHeight > scroller.clientHeight ? "start" : "center",
+      });
+      lastScrollTop.current = scroller.scrollTop;
+      savedScrollTop.current = scroller.scrollTop;
+      setShowJump(distanceFromBottom(scroller) >= 1);
+    },
+    [scrollerRef],
+  );
+
   useEffect(() => {
     followingRef.current = true;
     setShowJump(false);
@@ -65,7 +86,9 @@ export function useFollowBottom(
     const content = contentRef.current;
     if (!active || !scroller) return;
     const onScroll = () => {
-      const gap = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight;
+      // The event of a `reveal`'s own scroll, which must not resume following at the bottom.
+      if (!followingRef.current && scroller.scrollTop === lastScrollTop.current) return;
+      const gap = distanceFromBottom(scroller);
       // Content growing never lowers `scrollTop`, so only a lower value means the reader scrolled
       // up, even by a few pixels. Landing exactly on the bottom comes first: a shrinking view
       // clamps `scrollTop` down to the bottom, which is not the reader moving up.
@@ -101,5 +124,5 @@ export function useFollowBottom(
     };
   }, [active, resetKey, scrollerRef, contentRef, toBottom, contentChanged]);
 
-  return { showJump, jumpToBottom, stopFollowing, contentChanged };
+  return { showJump, jumpToBottom, stopFollowing, contentChanged, reveal };
 }
