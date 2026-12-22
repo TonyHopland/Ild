@@ -61,8 +61,13 @@ export default function MoveAgentModal({
     await onMoved();
   };
 
+  // A move under way reports here: closed, its end would close whichever dialog is open by then.
+  const close = () => {
+    if (!moving) onClose();
+  };
+
   return (
-    <div className="modal-overlay" onMouseDown={onClose}>
+    <div className="modal-overlay" onMouseDown={close}>
       <div
         className="modal-content"
         role="dialog"
@@ -72,7 +77,7 @@ export default function MoveAgentModal({
       >
         <div className="modal-header">
           <h2>Move {agent.name}</h2>
-          <button className="btn-close" aria-label="Close" onClick={onClose}>
+          <button className="btn-close" aria-label="Close" disabled={moving} onClick={close}>
             &times;
           </button>
         </div>
@@ -120,7 +125,7 @@ export default function MoveAgentModal({
           )}
         </div>
         <div className="modal-footer">
-          <button className="btn btn-secondary" onClick={onClose}>
+          <button className="btn btn-secondary" disabled={moving} onClick={close}>
             Cancel
           </button>
           <button

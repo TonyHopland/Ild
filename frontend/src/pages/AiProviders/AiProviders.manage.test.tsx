@@ -108,6 +108,31 @@ describe("AI Providers: moving and deleting", () => {
     ]);
   });
 
+  test("the move dialog stays while the move is under way", async () => {
+    let finish = () => {};
+    const answer = vi
+      .spyOn(aiAgentService, "move")
+      .mockImplementation(() => new Promise((resolve) => (finish = () => resolve(sonnet))));
+    serve([provider("p-1", "Claude"), provider("p-2", "Other")]);
+    await renderPage();
+
+    fireEvent.click(button("Sonnet", "Move"));
+    const dialog = screen.getByRole("dialog", { name: "Move agent" });
+    await within(dialog).findByText("Nothing changes for this agent.");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Move" }));
+
+    for (const name of ["Cancel", "Close"])
+      expect((within(dialog).getByRole("button", { name }) as HTMLButtonElement).disabled).toBe(
+        true,
+      );
+    fireEvent.mouseDown(dialog.parentElement!);
+    expect(screen.queryByRole("dialog")).not.toBeNull();
+
+    await act(async () => finish());
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    answer.mockRestore();
+  });
+
   test("deleting an agent says what uses it before it is deleted", async () => {
     const calls = serve([provider("p-1", "Claude")]);
     await renderPage();

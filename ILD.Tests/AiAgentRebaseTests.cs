@@ -157,6 +157,8 @@ public sealed class AiAgentRebaseTests
     [InlineData("""{"provider":{"work-llm":{"options":{"timeout":1}}}}""", true)]
     [InlineData("""{"agent":{"plan":{"model":"work-llm/small"}}}""", true)]
     [InlineData("""{"theme":"dark"}""", false)]
+    [InlineData("""{"model":"work-llm/big","small_model":"work-llm/small"}""", false)]
+    [InlineData("""{"theme":"work-llm"}""", false)]
     public void An_OpenCode_config_that_names_the_old_providers_id_is_told_it_changes(string config, bool told)
     {
         var old = Provider("opencode", opencode: config);

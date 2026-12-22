@@ -30,14 +30,20 @@ public sealed record AiAgentMove(AiAgent Moved, IReadOnlyList<string> Changes, S
         var oldId = OpenCodeAdapter.SanitizeProviderId(agent.AiProvider!.Name);
         var newId = OpenCodeAdapter.SanitizeProviderId(to.Name);
         var config = AiProviderConfig.Parse(AiAgentSettings.Merge(agent, rules).Config).OpencodeConfigJson;
-        if (oldId != newId && config is not null && Refers(JsonNode.Parse(config), oldId))
+        if (oldId != newId && config is not null && JsonNode.Parse(config) is JsonObject root && Refers(root, oldId))
             yield return $"OpenCode provider id: {oldId} → {newId}, so what the OpenCode config says about '{oldId}' no longer applies";
 
-        static bool Refers(JsonNode? node, string id) => node switch
+        // Its own entry under "provider", or a model named "id/model". ILD always writes the top-level models itself.
+        static bool Refers(JsonObject config, string id)
+            => (config["provider"] is JsonObject providers && providers.ContainsKey(id))
+               || config.Any(p => p.Key is not ("model" or "small_model") && NamesModelOf(p.Key, p.Value, id));
+
+        static bool NamesModelOf(string key, JsonNode? node, string id) => node switch
         {
-            JsonObject o => o.Any(p => (p.Key == "provider" && p.Value is JsonObject providers && providers.ContainsKey(id)) || Refers(p.Value, id)),
-            JsonArray a => a.Any(n => Refers(n, id)),
-            JsonValue v => v.TryGetValue<string>(out var text) && (text == id || text.StartsWith(id + "/", StringComparison.Ordinal)),
+            JsonObject o => o.Any(p => NamesModelOf(p.Key, p.Value, id)),
+            JsonArray a => a.Any(n => NamesModelOf(key, n, id)),
+            JsonValue v => key is "model" or "small_model"
+                && v.TryGetValue<string>(out var text) && text.StartsWith(id + "/", StringComparison.Ordinal),
             _ => false,
         };
     }

@@ -33,7 +33,7 @@ public static class AiAgentTagSaving
 
     /// <summary>
     /// Runs <paramref name="save"/> and returns the conflict message when the
-    /// database refused it because a concurrent save gave one of
+    /// database refused it because the agent was moved or deleted since it was read, or because a concurrent save gave one of
     /// <paramref name="tags"/> to another agent (the unique tag index), or made
     /// another agent the default while this one was doing so
     /// (<paramref name="setsDefault"/>, the one-default index), or
@@ -51,7 +51,8 @@ public static class AiAgentTagSaving
             await save();
             return null;
         }
-        catch (DbUpdateConcurrencyException)
+        // A tag row another save has just taken is refused the same way, and is for the tag check below.
+        catch (DbUpdateConcurrencyException ex) when (ex.Entries.Any(e => e.Entity is AiAgent agent && agent.Id == agentId))
         {
             return new("The agent was moved or deleted at the same time. Reload and try again.", null);
         }
