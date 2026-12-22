@@ -396,56 +396,6 @@ public class AiProvidersControllerTests : IDisposable
     }
 
     [Fact]
-    public async Task SetDefault_promotes_provider_and_demotes_previous_default()
-    {
-        var firstId = Guid.NewGuid();
-        var secondId = Guid.NewGuid();
-        _db.AiAgents.Add(new AiProvider
-        {
-            Id = firstId,
-            Name = "first",
-            Type = "pi",
-            BaseUrl = "https://a",
-            Model = "m",
-        }.Agent(isDefault: true));
-        _db.AiAgents.Add(new AiProvider
-        {
-            Id = secondId,
-            Name = "second",
-            Type = "pi",
-            BaseUrl = "https://b",
-            Model = "m",
-        }.Agent());
-        await _db.SaveChangesAsync(TestContext.Current.CancellationToken);
-
-        var controller = CreateController();
-        var result = await controller.SetDefault(secondId.ToString()) as OkObjectResult;
-
-        Assert.NotNull(result);
-        _db.ChangeTracker.Clear();
-        var reloadedFirst = await _db.AiAgents.FindAsync([firstId], TestContext.Current.CancellationToken);
-        var reloadedSecond = await _db.AiAgents.FindAsync([secondId], TestContext.Current.CancellationToken);
-        Assert.False(reloadedFirst!.IsDefault);
-        Assert.True(reloadedSecond!.IsDefault);
-    }
-
-    [Fact]
-    public async Task SetDefault_unknown_id_returns_NotFound()
-    {
-        var controller = CreateController();
-        var result = await controller.SetDefault(Guid.NewGuid().ToString());
-        Assert.IsType<NotFoundResult>(result);
-    }
-
-    [Fact]
-    public async Task SetDefault_invalid_id_returns_BadRequest()
-    {
-        var controller = CreateController();
-        var result = await controller.SetDefault("not-a-guid");
-        Assert.IsType<BadRequestResult>(result);
-    }
-
-    [Fact]
     public async Task Update_rejects_unsupported_provider_type()
     {
         var id = Guid.NewGuid();
@@ -487,7 +437,20 @@ public class AiProvidersControllerTests : IDisposable
         return CreateController();
     }
 
+    private AiAgentsController Agents()
+    {
+        _db.ChangeTracker.Clear();
+        return new(_registry.Object, _db, new ProviderStore(_db));
+    }
+
     // Marked as the default throughout: an update may not take the mark off the only default.
+    private static AiAgentDto AgentDto(string name, IEnumerable<string>? tags) => new()
+    {
+        Name = name,
+        IsDefault = true,
+        Tags = tags?.ToList(),
+    };
+
     private static AiProviderDto TagDto(string name, IEnumerable<string>? tags) => new()
     {
         Name = name,
@@ -520,27 +483,20 @@ public class AiProvidersControllerTests : IDisposable
     }
 
     private async Task<string[]> StoredTagsAsync(Guid id)
-        => TagsOf(await Request().GetById(id.ToString()));
+        => TagsOf(await Agents().GetById(id));
 
     [Fact]
-    public async Task Every_provider_response_carries_its_tags_in_case_insensitive_order()
+    public async Task The_first_agent_carries_the_tags_in_case_insensitive_order_and_the_provider_none()
     {
-        var created = await Request().Create(TagDto("tagged", ["Zeta", "alpha", "beta"]));
-        Assert.Equal(["alpha", "beta", "Zeta"], TagsOf(created));
-        var id = Body(created).GetProperty("id").GetGuid();
+        var id = await CreateTaggedAsync("tagged", "Zeta", "alpha", "beta");
+        var untagged = await CreateTaggedAsync("untagged");
 
-        var untagged = await Request().Create(TagDto("untagged", null));
-        Assert.Empty(TagsOf(untagged));
-
-        var all = Body(await Request().GetAll()).EnumerateArray().ToList();
-        Assert.Equal(["alpha", "beta", "Zeta"], TagsOf(all.Single(p => p.GetProperty("name").GetString() == "tagged")));
-        Assert.Empty(TagsOf(all.Single(p => p.GetProperty("name").GetString() == "untagged")));
-
-        Assert.Equal(["alpha", "beta", "Zeta"], TagsOf(await Request().GetById(id.ToString())));
-        Assert.Equal(["alpha", "beta", "Zeta"], TagsOf(await Request().SetDefault(id.ToString())));
+        Assert.Equal(["alpha", "beta", "Zeta"], await StoredTagsAsync(id));
+        Assert.Empty(await StoredTagsAsync(untagged));
+        Assert.False(Body(await Request().GetById(id.ToString())).TryGetProperty("tags", out _));
 
         // Omitting tags on update leaves them as they were.
-        var updated = await Request().Update(id.ToString(), TagDto("tagged renamed", null));
+        var updated = await Agents().Update(id, AgentDto("tagged renamed", null));
         Assert.Equal(["alpha", "beta", "Zeta"], TagsOf(updated));
         Assert.Equal(["alpha", "beta", "Zeta"], await StoredTagsAsync(id));
     }
@@ -550,7 +506,6 @@ public class AiProvidersControllerTests : IDisposable
     {
         var created = await Request().Create(TagDto("p", [" QA ", "", "   ", "qa", "Fast", "FAST"]));
 
-        Assert.Equal(["Fast", "QA"], TagsOf(created));
         Assert.Equal(["Fast", "QA"], await StoredTagsAsync(Body(created).GetProperty("id").GetGuid()));
     }
 
@@ -592,13 +547,13 @@ public class AiProvidersControllerTests : IDisposable
     {
         var id = await CreateTaggedAsync("before", "keep");
 
-        var result = await Request().Update(id.ToString(), TagDto("after", tags));
+        var result = await Agents().Update(id, AgentDto("after", tags));
 
         var error = ErrorOf(result);
         if (named is not null) Assert.Contains(named, error);
         Assert.Equal(["keep"], await StoredTagsAsync(id));
         _db.ChangeTracker.Clear();
-        Assert.Equal("before", (await _db.AiProviders.FindAsync([id], TestContext.Current.CancellationToken))!.Name);
+        Assert.Equal("before", (await _db.AiAgents.FindAsync([id], TestContext.Current.CancellationToken))!.Name);
     }
 
     [Fact]
@@ -606,11 +561,11 @@ public class AiProvidersControllerTests : IDisposable
     {
         var id = await CreateTaggedAsync("p", "one", "two");
 
-        var replaced = await Request().Update(id.ToString(), TagDto("p", ["two", "three"]));
+        var replaced = await Agents().Update(id, AgentDto("p", ["two", "three"]));
         Assert.Equal(["three", "two"], TagsOf(replaced));
         Assert.Equal(["three", "two"], await StoredTagsAsync(id));
 
-        var cleared = await Request().Update(id.ToString(), TagDto("p", []));
+        var cleared = await Agents().Update(id, AgentDto("p", []));
         Assert.Empty(TagsOf(cleared));
         Assert.Empty(await StoredTagsAsync(id));
     }
@@ -626,7 +581,7 @@ public class AiProvidersControllerTests : IDisposable
         Assert.Equal(["Fast", "Thinking"], await StoredTagsAsync(a));
 
         // On update.
-        var moved = await Request().Update(b.ToString(), TagDto("B", ["qa", "FAST"]));
+        var moved = await Agents().Update(b, AgentDto("B", ["qa", "FAST"]));
         Assert.Equal(["FAST", "qa"], TagsOf(moved));
         Assert.Equal(["Thinking"], await StoredTagsAsync(a));
     }
@@ -636,7 +591,7 @@ public class AiProvidersControllerTests : IDisposable
     {
         var id = await CreateTaggedAsync("p", "qa", "fast");
 
-        var updated = await Request().Update(id.ToString(), TagDto("p", ["QA", "fast"]));
+        var updated = await Agents().Update(id, AgentDto("p", ["QA", "fast"]));
 
         Assert.Equal(["fast", "QA"], TagsOf(updated));
         Assert.Equal(["fast", "QA"], await StoredTagsAsync(id));

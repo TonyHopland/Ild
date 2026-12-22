@@ -30,7 +30,7 @@ public static class AiNodeProviderResolver
         {
             var overrideAgent = await store.GetAiAgentByIdAsync(overrideId!.Value);
             return overrideAgent is null
-                ? (null, $"Work item AI provider override {overrideId} not found")
+                ? (null, $"Work item agent override {overrideId} not found")
                 : (overrideAgent, null);
         }
 
@@ -38,8 +38,8 @@ public static class AiNodeProviderResolver
         if (agent is null)
         {
             return (null, string.IsNullOrEmpty(trimmedTag)
-                ? "AI node has no provider: no default provider is configured"
-                : $"AI node has no provider: no default provider is configured and no provider has tag '{trimmedTag}'");
+                ? "AI node has no agent: no default agent is configured"
+                : $"AI node has no agent: no default agent is configured and no agent has tag '{trimmedTag}'");
         }
 
         return (agent, null);

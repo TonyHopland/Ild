@@ -7,6 +7,9 @@ namespace ILD.Api.Services;
 /// <summary>The tag and default-mark handling of the routes that save an agent.</summary>
 public static class AiAgentTagSaving
 {
+    /// <summary>The body of the 409: <paramref name="Field"/> is null when no one input caused it.</summary>
+    public sealed record Conflict(string Error, string? Field);
+
     /// <summary>
     /// Trims the requested tags, drops blank ones and collapses case-duplicates
     /// to their first spelling. Null stays null: the caller isn't managing tags.
@@ -38,7 +41,7 @@ public static class AiAgentTagSaving
     /// tag or the mark this save was moving back on its old holder, so only a holder that
     /// changed since before the save means another save took it.
     /// </summary>
-    public static async Task<string?> SaveReportingConflictAsync(
+    public static async Task<Conflict?> SaveReportingConflictAsync(
         AppDbContext db, Guid agentId, bool setsDefault, IReadOnlyList<string>? tags, string holder, Func<Task> save)
     {
         var holdersBefore = tags is null ? null : await HoldersAsync(db, tags);
@@ -52,7 +55,7 @@ public static class AiAgentTagSaving
         {
             if (setsDefault && await DefaultAsync(db) is { } marked && marked.AgentId != agentId
                 && marked.AgentId != defaultBefore?.AgentId)
-                return $"'{marked.AgentName}' was made the default {holder} at the same time. Reload and try again.";
+                return new($"'{marked.AgentName}' was made the default {holder} at the same time. Reload and try again.", null);
             if (tags is null) throw;
             var holdersAfter = await HoldersAsync(db, tags);
             foreach (var tag in tags)
@@ -60,7 +63,7 @@ public static class AiAgentTagSaving
                 var key = AiAgentTag.Normalize(tag);
                 if (holdersAfter.GetValueOrDefault(key) is { } taken && taken.AgentId != agentId
                     && taken.AgentId != holdersBefore!.GetValueOrDefault(key)?.AgentId)
-                    return $"Tag '{tag}' was saved on {holder} '{taken.AgentName}' at the same time. Reload and try again.";
+                    return new($"Tag '{tag}' was saved on {holder} '{taken.AgentName}' at the same time. Reload and try again.", "tags");
             }
             throw;
         }

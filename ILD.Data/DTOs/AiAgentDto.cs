@@ -33,3 +33,17 @@ public class AiAgentDto
     /// <summary>The agent's tags. Null on update leaves them unchanged.</summary>
     public List<string>? Tags { get; set; }
 }
+
+/// <summary>Own values not saved yet, to see what an agent of the provider would get.</summary>
+public class AiAgentPreviewDto
+{
+    public Guid AiProviderId { get; set; }
+
+    public string? Model { get; set; }
+
+    public string? CustomMcpServersJson { get; set; }
+
+    public string? ExtraArgs { get; set; }
+
+    public string? OpencodeConfigJson { get; set; }
+}

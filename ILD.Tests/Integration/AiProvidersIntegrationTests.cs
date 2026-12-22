@@ -27,7 +27,7 @@ public class AiProvidersIntegrationTests(SharedApiFactory factory) : IClassFixtu
     }
 
     [Fact]
-    public async Task SetDefault_endpoint_promotes_provider_and_demotes_previous_default()
+    public async Task SetDefault_endpoint_promotes_an_agent_and_demotes_the_previous_default()
     {
         var client = await factory.CreateAuthenticatedClientAsync();
 
@@ -53,10 +53,10 @@ public class AiProvidersIntegrationTests(SharedApiFactory factory) : IClassFixtu
         Assert.Equal(HttpStatusCode.Created, bResponse.StatusCode);
         var b = (await bResponse.Content.ReadFromJsonAsync<JsonElement>(TestContext.Current.CancellationToken)).GetProperty("id").GetString()!;
 
-        var promoteResponse = await client.PostAsync($"/api/v1/aiproviders/{b}/set-default", null, TestContext.Current.CancellationToken);
+        var promoteResponse = await client.PostAsync($"/api/v1/aiagents/{b}/set-default", null, TestContext.Current.CancellationToken);
         Assert.Equal(HttpStatusCode.OK, promoteResponse.StatusCode);
 
-        var listResponse = await client.GetAsync("/api/v1/aiproviders", TestContext.Current.CancellationToken);
+        var listResponse = await client.GetAsync("/api/v1/aiagents", TestContext.Current.CancellationToken);
         var items = await listResponse.Content.ReadFromJsonAsync<JsonElement[]>(TestContext.Current.CancellationToken);
         Assert.NotNull(items);
 
@@ -167,14 +167,12 @@ public class AiProvidersIntegrationTests(SharedApiFactory factory) : IClassFixtu
     {
         var client = await factory.CreateAuthenticatedClientAsync();
         var ct = TestContext.Current.CancellationToken;
-        var isDefault = false;
         object Body(string? extraArgs) => new
         {
             name = "Thinking",
             type = "claude-code",
             baseUrl = "",
             model = "",
-            isDefault,
             customMcpServersJson = "{\"a\":{\"command\":[\"npx\"]}}",
             extraArgs,
         };
@@ -192,7 +190,6 @@ public class AiProvidersIntegrationTests(SharedApiFactory factory) : IClassFixtu
         Assert.Equal(HttpStatusCode.Created, createResponse.StatusCode);
         var created = await createResponse.Content.ReadFromJsonAsync<JsonElement>(ct);
         var id = created.GetProperty("id").GetString()!;
-        isDefault = created.GetProperty("isDefault").GetBoolean();
         Assert.Equal("--effort high", created.GetProperty("extraArgs").GetString());
         Assert.False(created.TryGetProperty("config", out _));
 

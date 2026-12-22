@@ -44,14 +44,11 @@ public class ProviderStore : IProviderStore
             _db.AiAgents.Add(agent);
         }, agent, tags);
 
-    public Task UpdateAiProviderAsync(AiProvider provider, AiAgent? agent = null, IReadOnlyList<string>? tags = null)
-        => SaveAsync(() =>
-        {
-            // Only these two rows: marking the agent's loaded tag rows modified too would
-            // fail the save when a concurrent save has moved one of them away.
-            _db.Entry(provider).State = EntityState.Modified;
-            if (agent is not null) StageAgent(agent);
-        }, agent, tags);
+    public Task UpdateAiProviderAsync(AiProvider provider)
+    {
+        _db.Entry(provider).State = EntityState.Modified;
+        return _db.SaveChangesAsync();
+    }
 
     public Task CreateAiAgentAsync(AiAgent agent, IReadOnlyList<string>? tags = null)
         => SaveAsync(() => _db.AiAgents.Add(agent), agent, tags);

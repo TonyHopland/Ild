@@ -177,7 +177,7 @@ public class AiAgentSettingsTests
     {
         var agent = Agent(own: a => { a.CustomMcpServersJson = servers; a.OpencodeConfigJson = opencode; a.ExtraArgs = extraArgs; });
 
-        Assert.Contains(expected, AiAgentSettings.Problem(config, agent, Claude));
+        Assert.Contains(expected, AiAgentSettings.Problem(config, agent, Claude)!.Message);
     }
 
     [Fact]

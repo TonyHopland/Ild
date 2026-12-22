@@ -369,7 +369,7 @@ public sealed class ChatScheduleFiringTests
         var chatsBefore = (await host.ChatHistoryAsync()).Length;
         var unresolved = await host.RunNowAsync(id);
         Assert.True(IsOutcome(unresolved, "Failed"), unresolved.ToString());
-        Assert.Contains("no provider has tag 'nightly'", Reason(unresolved));
+        Assert.Contains("no agent has tag 'nightly'", Reason(unresolved));
         Assert.Equal(JsonValueKind.Null, unresolved.GetProperty("chatSessionId").ValueKind);
         Assert.Equal(chatsBefore, (await host.ChatHistoryAsync()).Length);
         Assert.Equal(1, host.Adapter.ChatTurns);

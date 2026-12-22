@@ -5,6 +5,9 @@ using ILD.Data.Entities;
 
 namespace ILD.Core.Services.Implementations.Adapters;
 
+/// <summary>A setting the API names by <paramref name="Field"/>, and what is wrong with it.</summary>
+public sealed record SettingProblem(string Field, string Message);
+
 /// <summary>
 /// The one place an agent's own values are laid over its provider's defaults (ADR-0054).
 /// Adapters are given the result and know nothing of the two tiers.
@@ -55,40 +58,56 @@ public static class AiAgentSettings
     }
 
     /// <summary>
-    /// What is wrong with <paramref name="agent"/>'s own values, or with what they make of the
-    /// provider defaults in <paramref name="providerConfig"/>; null when both are fine.
+    /// The first thing wrong with <paramref name="agent"/>'s own values, or with what they make of
+    /// the provider defaults in <paramref name="providerConfig"/>; null when both are fine.
     /// </summary>
-    public static string? Problem(string? providerConfig, AiAgent agent, ExtraCliArgsRules rules)
+    public static SettingProblem? Problem(string? providerConfig, AiAgent agent, ExtraCliArgsRules rules)
+        => Problems(providerConfig, agent, rules).FirstOrDefault();
+
+    /// <summary>The first problem of each setting that has one.</summary>
+    public static IEnumerable<SettingProblem> Problems(string? providerConfig, AiAgent agent, ExtraCliArgsRules rules)
     {
         var defaults = AiProviderConfig.Parse(providerConfig);
 
-        if (Own(agent.CustomMcpServersJson) is { } servers)
-        {
-            if (JsonProblem("Custom MCP servers", defaults.CustomMcpServersJson, servers) is { } problem) return problem;
-            var merged = ParseObject(MergeJson(defaults.CustomMcpServersJson, servers))!;
-            // Only the servers the agent names: a broken one it leaves alone is the provider's.
-            foreach (var (name, _) in ParseObject(servers)!)
-            {
-                if (!merged.ContainsKey(name) || string.Equals(name, "ild", StringComparison.OrdinalIgnoreCase)) continue;
-                if (CustomMcpServers.Parse(new JsonObject { [name] = merged[name]?.DeepClone() }.ToJsonString()).Count == 0)
-                    return $"Custom MCP servers: '{name}' would have no command.";
-            }
-        }
+        if (Own(agent.CustomMcpServersJson) is { } servers && McpServersProblem(defaults.CustomMcpServersJson, servers) is { } serversProblem)
+            yield return new(McpServersKey, serversProblem);
 
         if (Own(agent.OpencodeConfigJson) is { } opencode
             && JsonProblem("Custom OpenCode config", defaults.OpencodeConfigJson, opencode) is { } opencodeProblem)
-            return opencodeProblem;
+            yield return new(OpencodeConfigKey, opencodeProblem);
 
-        if (Own(agent.ExtraArgs) is { } extraArgs)
+        if (Own(agent.ExtraArgs) is { } extraArgs && ExtraArgsProblem(rules, defaults.ExtraArgs, extraArgs) is { } argsProblem)
+            yield return new(ExtraArgsKey, argsProblem);
+    }
+
+    private static string? McpServersProblem(string? defaults, string own)
+    {
+        if (JsonProblem("Custom MCP servers", defaults, own) is { } problem) return problem;
+        var merged = ParseObject(MergeJson(defaults, own))!;
+        // Only the servers the agent names: a broken one it leaves alone is the provider's.
+        foreach (var (name, _) in ParseObject(own)!)
         {
-            if (ExtraCliArgs.Validate(rules, extraArgs) is { } own) return own;
-            if (ExtraCliArgs.Tokenize(defaults.ExtraArgs).Error is { } unreadable)
-                return "Extra CLI arguments of the provider: " + unreadable;
-            return ExtraCliArgs.Validate(rules, ExtraCliArgs.Merge(rules, defaults.ExtraArgs, extraArgs));
+            if (!merged.ContainsKey(name) || string.Equals(name, "ild", StringComparison.OrdinalIgnoreCase)) continue;
+            if (CustomMcpServers.Parse(new JsonObject { [name] = merged[name]?.DeepClone() }.ToJsonString()).Count == 0)
+                return $"Custom MCP servers: '{name}' would have no command.";
         }
-
         return null;
     }
+
+    private static string? ExtraArgsProblem(ExtraCliArgsRules rules, string? defaults, string own)
+    {
+        if (ExtraCliArgs.Validate(rules, own) is { } problem) return problem;
+        if (ExtraCliArgs.Tokenize(defaults).Error is { } unreadable)
+            return "Extra CLI arguments of the provider: " + unreadable;
+        return ExtraCliArgs.Validate(rules, ExtraCliArgs.Merge(rules, defaults, own));
+    }
+
+    /// <summary>The model a launch of <paramref name="agent"/> ends up with; blank leaves it to the CLI.</summary>
+    public static string EffectiveModel(AiAgent agent, AiProvider provider)
+        => Own(agent.Model)
+            // Pi takes a model from the config blob over the provider's.
+            ?? (string.Equals(provider.Type, "pi", StringComparison.OrdinalIgnoreCase) ? AiProviderConfig.Parse(provider.Config).Model : null)
+            ?? provider.Model;
 
     /// <summary>An agent's own value as stored: blank means it has none.</summary>
     public static string? Own(string? value) => string.IsNullOrWhiteSpace(value) ? null : value;

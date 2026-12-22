@@ -1,6 +1,7 @@
 using System.Text.Json;
 using ILD.Api.Controllers;
 using ILD.Api.Services;
+using ILD.Core.Services.Implementations.Adapters;
 using ILD.Core.Services.Interfaces;
 using ILD.Data.DTOs;
 using ILD.Data.Entities;
@@ -114,17 +115,12 @@ public sealed class AiAgentsControllerTests : IDisposable
         var agents = await StoredAsync();
         Assert.Equal(agent, Assert.Single(agents, a => a.IsDefault).Id);
         Assert.Equal(agent, Assert.Single(agents, a => a.Tags.Count > 0).Id);
-        Assert.False(Body(await Providers().GetById(provider.ToString())).GetProperty("isDefault").GetBoolean());
     }
 
     [Fact]
     public async Task The_mark_cannot_be_taken_off_the_only_default()
     {
         var provider = await CreateProviderAsync();
-        var dto = ProviderDto();
-        dto.IsDefault = false;
-
-        Assert.Contains("another default first", Error<BadRequestObjectResult>(await Providers().Update(provider.ToString(), dto)));
         Assert.Contains("another default first", Error<BadRequestObjectResult>(await Agents().Update(provider, new() { Name = "Claude" })));
         Assert.True(Assert.Single(await StoredAsync()).IsDefault);
     }
@@ -145,14 +141,109 @@ public sealed class AiAgentsControllerTests : IDisposable
     }
 
     [Fact]
-    public async Task Saving_a_provider_renames_the_agent_that_shares_its_id()
+    public async Task Saving_a_provider_leaves_its_agents_as_they_are()
     {
         var provider = await CreateProviderAsync();
         var sibling = await CreateAgentAsync(new() { AiProviderId = provider, Name = "Sibling" });
 
-        Assert.IsType<OkObjectResult>(await Providers().Update(provider.ToString(), ProviderDto("Renamed")));
+        var dto = ProviderDto("Renamed");
+        dto.IsDefault = false;
+        dto.Tags = ["QA"];
+        dto.AgentName = "Ignored";
+        var saved = Body(Assert.IsType<OkObjectResult>(await Providers().Update(provider.ToString(), dto)));
 
-        Assert.Equal([(provider, "Renamed"), (sibling, "Sibling")], (await StoredAsync()).Select(a => (a.Id, a.Name)));
+        Assert.Equal("Renamed", saved.GetProperty("name").GetString());
+        Assert.Equal([(provider, "Claude", true, 0), (sibling, "Sibling", false, 0)],
+            (await StoredAsync()).Select(a => (a.Id, a.Name, a.IsDefault, a.Tags.Count)));
+    }
+
+    [Theory]
+    [InlineData("Opus", "Opus")]
+    [InlineData(" ", "Claude")]
+    [InlineData(null, "Claude")]
+    public async Task The_first_agent_is_named_as_asked_or_after_its_provider(string? agentName, string expected)
+    {
+        var dto = ProviderDto();
+        dto.AgentName = agentName;
+
+        var id = await CreateProviderAsync(dto);
+
+        Assert.Equal(expected, Assert.Single(await StoredAsync()).Name);
+        Assert.Equal("Claude", Body(await Providers().GetById(id.ToString())).GetProperty("name").GetString());
+    }
+
+    [Fact]
+    public async Task An_agent_is_read_with_its_providers_name_type_and_the_model_it_ends_up_with()
+    {
+        var dto = ProviderDto();
+        dto.Model = "opus";
+        var provider = await CreateProviderAsync(dto);
+        var own = await CreateAgentAsync(new() { AiProviderId = provider, Name = "Own", Model = "sonnet" });
+
+        var agents = Body(await Agents().GetAll()).EnumerateArray().ToDictionary(a => a.GetProperty("id").GetGuid());
+
+        Assert.Equal(("Claude", "claude-code", "opus"), (agents[provider].GetProperty("providerName").GetString(),
+            agents[provider].GetProperty("providerType").GetString(), agents[provider].GetProperty("effectiveModel").GetString()));
+        Assert.Equal("sonnet", agents[own].GetProperty("effectiveModel").GetString());
+    }
+
+    [Fact]
+    public void Pis_model_in_the_config_wins_over_the_providers_but_not_over_the_agents()
+    {
+        var provider = new AiProvider { Type = "pi", Model = "base", Config = """{"model":"from-config"}""" };
+
+        Assert.Equal("from-config", AiAgentSettings.EffectiveModel(new(), provider));
+        Assert.Equal("own", AiAgentSettings.EffectiveModel(new() { Model = "own" }, provider));
+        Assert.Equal("base", AiAgentSettings.EffectiveModel(new(), new AiProvider { Type = "claude-code", Model = "base", Config = provider.Config }));
+    }
+
+    [Fact]
+    public async Task A_preview_shows_what_a_launch_would_get_and_saves_nothing()
+    {
+        var dto = ProviderDto(extraArgs: "--effort high", servers: """{"docs":{"command":"docs"}}""");
+        dto.Model = "opus";
+        var provider = await CreateProviderAsync(dto);
+        var own = new AiAgentPreviewDto
+        {
+            AiProviderId = provider, ExtraArgs = "--effort low", CustomMcpServersJson = """{"web":{"command":"web"}}""",
+        };
+        var expected = AiProviderConfig.Parse(AiAgentSettings.Merge(new AiAgent
+        {
+            AiProvider = await _db.Fresh().AiProviders.SingleAsync(Ct),
+            ExtraArgs = own.ExtraArgs,
+            CustomMcpServersJson = own.CustomMcpServersJson,
+        }, DeclaredTraits.For("claude-code").ExtraCliArgs).Config);
+
+        var preview = Body(await Agents().Preview(own));
+
+        Assert.Equal("opus", preview.GetProperty("model").GetString());
+        Assert.Equal(expected.ExtraArgs, preview.GetProperty("extraArgs").GetString());
+        Assert.Equal(expected.CustomMcpServersJson, preview.GetProperty("customMcpServersJson").GetString());
+        Assert.Contains("docs", expected.CustomMcpServersJson);
+        Assert.Contains("web", expected.CustomMcpServersJson);
+        Assert.Empty(preview.GetProperty("problems").EnumerateArray());
+        Assert.Null(Assert.Single(await StoredAsync()).ExtraArgs);
+    }
+
+    [Fact]
+    public async Task Refusals_name_the_setting_they_are_about_and_a_preview_names_every_one()
+    {
+        var provider = await CreateProviderAsync();
+        const string servers = """{"x":{}}""";
+
+        var preview = Body(await Agents().Preview(new() { AiProviderId = provider, CustomMcpServersJson = servers, ExtraArgs = "--model x" }));
+        var saved = Body(Assert.IsType<BadRequestObjectResult>(
+            await Agents().Create(new() { AiProviderId = provider, Name = "a", ExtraArgs = "--model x" })));
+        var tags = Body(Assert.IsType<BadRequestObjectResult>(
+            await Agents().Create(new() { AiProviderId = provider, Name = "a", Tags = ["a,b"] })));
+        var broken = ProviderDto(extraArgs: "--print");
+        var providerSaved = Body(Assert.IsType<BadRequestObjectResult>(await Providers().Update(provider.ToString(), broken)));
+
+        Assert.Equal(["customMcpServersJson", "extraArgs"],
+            preview.GetProperty("problems").EnumerateArray().Select(p => p.GetProperty("field").GetString()));
+        Assert.Equal("extraArgs", saved.GetProperty("field").GetString());
+        Assert.Equal("tags", tags.GetProperty("field").GetString());
+        Assert.Equal("extraArgs", providerSaved.GetProperty("field").GetString());
     }
 
     [Theory]

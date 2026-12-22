@@ -450,8 +450,8 @@ public sealed class ChatService : IChatService
         if (agent is null)
         {
             await FinalizeAssistantAsync(session, turnId, nextSeq + 1,
-                $"[chat-error] AI provider {session.AiAgentId} is no longer configured.", interrupted: false, newSessionId: null, ct);
-            await EndScheduledFiringAsync(session, turnId, $"AI provider {session.AiAgentId} is no longer configured.");
+                $"[chat-error] AI agent {session.AiAgentId} is no longer configured.", interrupted: false, newSessionId: null, ct);
+            await EndScheduledFiringAsync(session, turnId, $"AI agent {session.AiAgentId} is no longer configured.");
             return;
         }
         var provider = AiAgentSettings.Merge(agent, _registry.GetTraits(agent.AiProvider!.Type).ExtraCliArgs);
