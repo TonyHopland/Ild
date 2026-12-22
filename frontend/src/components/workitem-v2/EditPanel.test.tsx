@@ -1065,6 +1065,16 @@ describe("EditPanel loop and tags", () => {
       });
     };
 
+    const mergeAllowed = { ...DEFAULT_WORK_ITEM_PERMISSIONS, merge: "allow" as const };
+
+    function detailAllowingMerge() {
+      const detail = detailWithLoops(developer);
+      detail.repositories = [
+        { ...repo("repo-a", "alpha"), defaultWorkItemPermissions: mergeAllowed },
+      ];
+      return detail;
+    }
+
     const askBeforeMerging = () => {
       fireEvent.click(screen.getByRole("button", { name: "Change" }));
       fireEvent.click(
@@ -1096,16 +1106,18 @@ describe("EditPanel loop and tags", () => {
     }
 
     test("a changed permission is saved before the item is queued", async () => {
-      const { create, setPermissions, moveTo, onDone } = await failToQueue();
+      const { create, update, setPermissions, moveTo, onDone } =
+        await failToQueue(detailAllowingMerge());
       askBeforeMerging();
 
       await press("Create and queue");
 
       await waitFor(() => expect(onDone).toHaveBeenCalled());
       expect(setPermissions).toHaveBeenCalledWith("wi-new", {
-        ...DEFAULT_WORK_ITEM_PERMISSIONS,
+        ...mergeAllowed,
         merge: "ask",
       });
+      expect(update.mock.calls[0][1]).not.toHaveProperty("permissions");
       expect(setPermissions.mock.invocationCallOrder[0]).toBeLessThan(
         moveTo.mock.invocationCallOrder[1],
       );
@@ -1116,7 +1128,7 @@ describe("EditPanel loop and tags", () => {
       ["Create and queue", "Created, but not queued: the permissions were not saved: refused"],
       ["Save to backlog", "Created, but the permissions were not saved: refused"],
     ])("when saving the permissions fails, %s stops and says why", async (button, message) => {
-      const { update, setPermissions, moveTo, onDone } = await failToQueue();
+      const { update, setPermissions, moveTo, onDone } = await failToQueue(detailAllowingMerge());
       setPermissions.mockRejectedValueOnce({ status: 500, message: "refused" });
       askBeforeMerging();
 

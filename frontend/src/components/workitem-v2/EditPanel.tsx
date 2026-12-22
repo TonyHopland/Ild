@@ -369,7 +369,9 @@ export default function EditPanel({
       // An item an earlier press created may hold a link the field no longer does, so it is always sent then.
       ...(createdId || issueUrl.trim() !== baseIssueUrl ? { issueUrl: issueUrl.trim() } : {}),
       // Only a new item takes them here: sent with it, so no run can start under other ones in between.
-      ...(creating && hasChangedPermissions ? { permissions: chosenPermissions } : {}),
+      ...(creating && !createdId && hasChangedPermissions
+        ? { permissions: chosenPermissions }
+        : {}),
     };
 
     try {

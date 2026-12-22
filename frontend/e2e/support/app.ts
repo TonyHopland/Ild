@@ -16,6 +16,7 @@ import {
   type NetworkStatus,
   type RunHostInfo,
   type WorkItem,
+  type WorkItemPermissions,
   type WorkItemServerConfig,
   type WorktreeCommits,
   type WorktreeFiles,
@@ -44,6 +45,7 @@ export class FakeServer {
   requests: object[] = [];
   networkLog: NetworkLogEntry[] = [];
   repositoryName: string = repository.name;
+  defaultPermissions: WorkItemPermissions | undefined;
   providers: AiProvider[] = [aiProvider];
   agents: AiAgent[] = [aiAgent];
   setupChecklist = false;
@@ -220,7 +222,11 @@ export class FakeServer {
       return { id: "tmpl-new" };
     });
 
-    const repositoryNow = () => ({ ...repository, name: this.repositoryName });
+    const repositoryNow = () => ({
+      ...repository,
+      name: this.repositoryName,
+      defaultWorkItemPermissions: this.defaultPermissions,
+    });
     this.get("/repositories", ({ url }) => slice([repositoryNow()], url));
     this.get("/repositories/*", repositoryNow);
     this.get("/remoteproviders", () => []);

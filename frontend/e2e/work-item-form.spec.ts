@@ -1,4 +1,5 @@
 import { expect, test } from "./support/app";
+import { DEFAULT_WORK_ITEM_PERMISSIONS } from "../src/utils/permissions";
 import { box, expectNoSidewaysScroll, expectOnScreen } from "./support/geometry";
 
 test.describe("work item form", () => {
@@ -54,6 +55,10 @@ test.describe("work item form", () => {
     server,
     page,
   }) => {
+    server.defaultPermissions = { ...DEFAULT_WORK_ITEM_PERMISSIONS, merge: "allow" };
+    // The form took the repository's defaults when the page loaded.
+    await page.reload();
+    await page.getByRole("button", { name: "New work item" }).first().click();
     await page.route(
       "**/api/v1/workitems/*/transition",
       (route) => route.fulfill({ status: 400, json: { error: "Limit reached." } }),
@@ -67,10 +72,9 @@ test.describe("work item form", () => {
     await expect(dialog.getByRole("alert")).toContainText("Created, but not queued");
 
     await dialog.getByRole("button", { name: "Change" }).click();
-    await dialog
-      .getByRole("radiogroup", { name: "Merge PR" })
-      .getByRole("radio", { name: "Ask" })
-      .check();
+    const merge = dialog.getByRole("radiogroup", { name: "Merge PR" });
+    await expect(merge.getByRole("radio", { name: "Allow" })).toBeChecked();
+    await merge.getByRole("radio", { name: "Ask" }).check();
     await dialog.getByRole("button", { name: "Create and queue" }).click();
     await expect(dialog).toBeHidden();
 
