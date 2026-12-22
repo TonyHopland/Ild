@@ -690,7 +690,12 @@
   border: 0;
   font-size: var(--fs-md);
   color: var(--text);
-  max-width: 78ch;
+}
+
+/* Words stay whole, so a table too wide for the description scrolls instead of crushing its cells. */
+.wiv2-description :is(th, td) {
+  word-break: normal;
+  overflow-wrap: break-word;
 }
 
 /* ---------- metadata ---------- */
