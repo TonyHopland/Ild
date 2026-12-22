@@ -10,10 +10,10 @@ A loop is a versioned, visual template made of `Start`, `Cmd`, `AI`, `Human`, `P
 
 - **A shared board.** Work items from Backlog to Done, with dependencies, tags and linked pull requests, on a WorkItem Server that lets several ILD instances claim work without stepping on each other.
 - **Loops you design.** Versioned templates with retries, failure routing, human gates and pull request handling, built by hand or with the AI chat. A run survives a crash or restart.
-- **The agents you choose.** Each AI node picks its provider by tag, so one loop can plan with one model and review with another.
+- **The agents you choose.** Each AI node picks its agent by tag, so one loop can plan with one model and review with another.
 - **A container per run.** Every run gets its own container (a pod on Kubernetes) and its own branch against a GitHub, Forgejo or Azure DevOps repository, and a live preview of the project's own services to test before merging.
 - **An AI chat on every page**, which knows the work item you have open, plus scheduled chats for retros and recurring checks.
-- **Guardrails and numbers.** Agents reach the network through an allow/block list with a traffic log; analytics show what each provider, loop and chat costs.
+- **Guardrails and numbers.** Agents reach the network through an allow/block list with a traffic log; analytics show what each agent, loop and chat costs.
 - **Hands off or hands on.** Items start themselves from the Work queue or by hand, the UI updates live, and it works on a phone.
 
 ## Quickstart
@@ -39,7 +39,7 @@ See [docs/deployment.md](docs/deployment.md) for volumes, bind mounts, and first
 
 ### Getting started
 
-**1. Add an agent** — on **AI Providers**, pick the coding agent CLI to run (`opencode`, `pi`, `claude-code`, `copilot`, `codex` or `agy`), optionally a model and extra arguments, and give it tags. An AI node whose tag matches runs on this provider; the rest run on the default one. CLIs that sign in with a subscription, like Claude Code, are logged in once from the provider's **Open terminal**.
+**1. Add a provider and its agents** — on **AI Providers**, pick the coding agent CLI to run (`opencode`, `pi`, `claude-code`, `copilot`, `codex` or `agy`) and optionally a default model and extra arguments. The provider gets its first agent; add more with their own model or MCP servers, and give them tags. An AI node whose tag matches runs on that agent; the rest run on the default one. CLIs that sign in with a subscription, like Claude Code, are logged in once from the provider's **Open terminal**.
 
 ![Add an agent](docs/screenshots/AddAgent.png)
 
@@ -65,7 +65,7 @@ See [docs/deployment.md](docs/deployment.md) for volumes, bind mounts, and first
 
 ![Scheduled weekly retro](docs/screenshots/ScheduledChatRetro.png)
 
-**Loop Editor** — build loop templates visually by wiring together `Start`, `Prompt`, `Set Variable`, `AI`, `PR`, `Condition`, `Human`, and `Cleanup` nodes. New installs come with three loops: `Develop`, which plans, develops, reviews, summarizes, opens a pull request and runs a retro (under the work item's Open PR permission set to Ask it pauses for your approval before the pull request is opened), stopping to ask you only when an agent needs a decision, with named edges — `needs_human`, `changes_requested`, `send_back` — carrying the work back to whichever step should handle it; `Prototype`, which builds a prototype and refines it with you in a live preview; and `Q&A`, a back-and-forth question round between an agent and you. The `AI` nodes of `Develop` and `Prototype` use the provider tags `Planner`, `Developer` and `Reviewer`, so each role can be routed to a different provider; with no provider holding a tag, the node runs on the default provider and the loops work without setup (`Q&A` always runs on the default provider). The screenshot shows `Develop` open in the editor. You don't have to wire it by hand: open the AI chat on the Loop Editor and it can read the loop on the canvas and build or change it with you. It edits the canvas, and saving stays with you.
+**Loop Editor** — build loop templates visually by wiring together `Start`, `Prompt`, `Set Variable`, `AI`, `PR`, `Condition`, `Human`, and `Cleanup` nodes. New installs come with three loops: `Develop`, which plans, develops, reviews, summarizes, opens a pull request and runs a retro (under the work item's Open PR permission set to Ask it pauses for your approval before the pull request is opened), stopping to ask you only when an agent needs a decision, with named edges — `needs_human`, `changes_requested`, `send_back` — carrying the work back to whichever step should handle it; `Prototype`, which builds a prototype and refines it with you in a live preview; and `Q&A`, a back-and-forth question round between an agent and you. The `AI` nodes of `Develop` and `Prototype` use the agent tags `Planner`, `Developer` and `Reviewer`, so each role can be routed to a different agent; with no agent holding a tag, the node runs on the default agent and the loops work without setup (`Q&A` always runs on the default agent). The screenshot shows `Develop` open in the editor. You don't have to wire it by hand: open the AI chat on the Loop Editor and it can read the loop on the canvas and build or change it with you. It edits the canvas, and saving stays with you.
 
 ![Loop Editor](docs/screenshots/LoopEditorExample.png)
 
@@ -91,7 +91,7 @@ See [docs/deployment.md](docs/deployment.md) for volumes, bind mounts, and first
 
 ![Network](docs/screenshots/SettingsNetwork.png)
 
-**Run analytics** — what the loops and chats actually cost. Totals and per-day spend, broken down by agent provider, by loop template and by chat, so an expensive template is visible before the bill is.
+**Run analytics** — what the loops and chats actually cost. Totals and per-day spend, broken down by agent, by loop template and by chat, so an expensive template is visible before the bill is.
 
 ![Run analytics](docs/screenshots/AnalyticsCost.png)
 

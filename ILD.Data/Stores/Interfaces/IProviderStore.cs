@@ -14,8 +14,7 @@ public interface IProviderStore
     Task<IReadOnlyList<AiAgent>> GetAiAgentsOfProviderAsync(Guid providerId);
     /// <summary>Saves a new provider and its first agent together.</summary>
     Task CreateAiProviderAsync(AiProvider provider, AiAgent agent, IReadOnlyList<string>? tags = null);
-    /// <summary>Saves the provider, and with it <paramref name="agent"/> when given.</summary>
-    Task UpdateAiProviderAsync(AiProvider provider, AiAgent? agent = null, IReadOnlyList<string>? tags = null);
+    Task UpdateAiProviderAsync(AiProvider provider);
     /// <param name="tags">
     /// The agent's tags, trimmed and without case-duplicates; a tag another
     /// agent holds moves to this one. Null leaves the tags as they are.

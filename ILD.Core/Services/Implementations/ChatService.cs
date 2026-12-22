@@ -324,7 +324,7 @@ public sealed class ChatService : IChatService
         var selectedIds = await ActorSelectedLists.ValidIdsAsync(_workItems, selectedWorkItemIds);
 
         var agent = await _providers.GetAiAgentByIdAsync(aiProviderId)
-            ?? throw new InvalidOperationException($"AiProvider {aiProviderId} not found");
+            ?? throw new InvalidOperationException($"AI agent {aiProviderId} not found");
         var provider = agent.AiProvider!;
 
         // Fail fast if no adapter handles the provider type.
@@ -450,8 +450,8 @@ public sealed class ChatService : IChatService
         if (agent is null)
         {
             await FinalizeAssistantAsync(session, turnId, nextSeq + 1,
-                $"[chat-error] AI provider {session.AiAgentId} is no longer configured.", interrupted: false, newSessionId: null, ct);
-            await EndScheduledFiringAsync(session, turnId, $"AI provider {session.AiAgentId} is no longer configured.");
+                $"[chat-error] AI agent {session.AiAgentId} is no longer configured.", interrupted: false, newSessionId: null, ct);
+            await EndScheduledFiringAsync(session, turnId, $"AI agent {session.AiAgentId} is no longer configured.");
             return;
         }
         var provider = AiAgentSettings.Merge(agent, _registry.GetTraits(agent.AiProvider!.Type).ExtraCliArgs);

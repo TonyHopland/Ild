@@ -3,9 +3,9 @@ import { Link, useMatch } from "react-router";
 import JumpToBottomButton from "./JumpToBottomButton";
 import { useFollowBottom } from "../hooks/useFollowBottom";
 import { useSignalR } from "../hooks/useSignalR";
-import { aiProviderService, chatService, type ChatSettingsChange } from "../services/auth";
+import { aiAgentService, chatService, type ChatSettingsChange } from "../services/auth";
 import type {
-  AiProvider,
+  AiAgent,
   ChatMessage,
   ChatSession,
   ChatSettingChange,
@@ -27,6 +27,7 @@ import ChatSidebar from "./ChatSidebar";
 import type { SidebarPlace } from "./chatPlacement";
 import ChatTranscript, { type RequestReveal } from "./ChatTranscript";
 import type { RequestPosition } from "./requestPlacement";
+import { agentLabel } from "../utils/agentLabel";
 import { getOpenLoopDocument } from "../utils/openLoopDocument";
 import { byTranscriptOrder } from "../utils/transcriptOrder";
 import { setCurrentChatSessionId } from "../services/chatSessionStore";
@@ -124,7 +125,7 @@ function ChatComposer({
   /** Called with the trimmed message; the caller decides what becomes of the draft. */
   onSend: (content: string) => void;
   sendDisabled?: boolean;
-  /** Something small before the box, such as the provider picker of a new chat. */
+  /** Something small before the box, such as the agent picker of a new chat. */
   leading?: React.ReactNode;
   /** The Stop button, offered only while a turn is in flight. */
   stop?: { stopping: boolean; onStop: () => void };
@@ -188,8 +189,8 @@ function ChatComposer({
  */
 export function ChatStart({
   settings,
-  providers,
-  providersLoaded,
+  agents,
+  agentsLoaded,
   providerId,
   onProviderChange,
   error,
@@ -198,9 +199,9 @@ export function ChatStart({
   initialDraft = "",
 }: {
   settings: React.ReactNode;
-  providers: AiProvider[];
-  /** Whether the providers have been fetched, so an empty list means none are set up. */
-  providersLoaded: boolean;
+  agents: AiAgent[];
+  /** Whether the agents have been fetched, so an empty list means none are set up. */
+  agentsLoaded: boolean;
   providerId: string;
   onProviderChange: (id: string) => void;
   error: string | null;
@@ -211,7 +212,7 @@ export function ChatStart({
   initialDraft?: string;
 }) {
   const [draft, setDraft] = useState(initialDraft);
-  const noProviders = providersLoaded && providers.length === 0;
+  const noAgents = agentsLoaded && agents.length === 0;
 
   return (
     <div className="chat-panel-content" role="group" aria-label="New chat">
@@ -223,10 +224,9 @@ export function ChatStart({
           {error}
         </div>
       )}
-      {noProviders ? (
+      {noAgents ? (
         <div className="chat-muted chat-start-hint">
-          No AI providers configured. <Link to={ROUTES.AI_PROVIDERS}>Set one up</Link> to start a
-          chat.
+          No AI agents configured. <Link to={ROUTES.AI_PROVIDERS}>Set one up</Link> to start a chat.
         </div>
       ) : (
         <ChatComposer
@@ -241,14 +241,14 @@ export function ChatStart({
           leading={
             <select
               className="chat-select chat-provider-select"
-              aria-label="AI provider"
+              aria-label="AI agent"
               value={providerId}
               onChange={(e) => onProviderChange(e.target.value)}
             >
-              <option value="">Provider…</option>
-              {providers.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name}
+              <option value="">Agent…</option>
+              {agents.map((a) => (
+                <option key={a.id} value={a.id}>
+                  {agentLabel(a)}
                 </option>
               ))}
             </select>
@@ -604,8 +604,8 @@ export default function ChatWorkspace({
   }, []);
 
   // Start form
-  const [providers, setProviders] = useState<AiProvider[]>([]);
-  const [providersLoaded, setProvidersLoaded] = useState(false);
+  const [agents, setAgents] = useState<AiAgent[]>([]);
+  const [agentsLoaded, setAgentsLoaded] = useState(false);
   const [providerId, setProviderId] = useState("");
   const [startError, setStartError] = useState<string | null>(null);
   const [starting, setStarting] = useState(false);
@@ -976,31 +976,31 @@ export default function ChatWorkspace({
     contentChanged();
   }, [messages, streaming, contentChanged]);
 
-  // Load the AI providers whenever the start form needs them — on first showing and
+  // Load the AI agents whenever the start form needs them — on first showing and
   // again after ending a chat — so the list is never left empty waiting for a
   // close/reopen (e.g. when the first load failed at startup). Tied to the start
   // form being shown rather than to the open-from-closed click, and skipped once
-  // providers are loaded or a chat is active or on its way.
+  // agents are loaded or a chat is active or on its way.
   useEffect(() => {
-    if (!shown || session || openingInitial || providers.length > 0) return;
+    if (!shown || session || openingInitial || agents.length > 0) return;
     let cancelled = false;
     void (async () => {
       try {
-        const loaded = await aiProviderService.getAll();
+        const loaded = await aiAgentService.getAll();
         if (cancelled) return;
-        setProviders(loaded);
-        setProvidersLoaded(true);
-        // Pre-select the default provider so a new chat is ready to start.
-        const fallback = loaded.find((p) => p.isDefault);
+        setAgents(loaded);
+        setAgentsLoaded(true);
+        // Pre-select the default agent so a new chat is ready to start.
+        const fallback = loaded.find((a) => a.isDefault);
         if (fallback) setProviderId(fallback.id);
       } catch {
-        if (!cancelled) setError("Could not load AI providers.");
+        if (!cancelled) setError("Could not load AI agents.");
       }
     })();
     return () => {
       cancelled = true;
     };
-  }, [shown, session, openingInitial, providers.length]);
+  }, [shown, session, openingInitial, agents.length]);
 
   // What a message carries besides its text: the work item open on the taskboard and
   // the open Loop Editor's live, possibly-unsaved document, so the agent can read and
@@ -1020,7 +1020,7 @@ export default function ChatWorkspace({
   const startChat = async (content: string): Promise<boolean> => {
     if (startingRef.current) return false;
     if (!providerId) {
-      setStartError("Pick an AI provider first.");
+      setStartError("Pick an AI agent first.");
       return false;
     }
     startingRef.current = true;
@@ -1503,8 +1503,8 @@ export default function ChatWorkspace({
     !covered &&
     !openingInitial && (
       <ChatStart
-        providers={providers}
-        providersLoaded={providersLoaded}
+        agents={agents}
+        agentsLoaded={agentsLoaded}
         providerId={providerId}
         onProviderChange={setProviderId}
         error={startError}

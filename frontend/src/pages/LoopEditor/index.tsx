@@ -26,7 +26,7 @@ import { LoopEdgeInteractionContext } from "../../components/loopEdgeInteraction
 import { LoopHighlightLayer, LoopHighlightProvider } from "../../components/LoopHighlightLayer";
 import ConfirmModal from "../../components/ConfirmModal";
 import ErrorBanner from "../../components/ErrorBanner";
-import { loopTemplateService, aiProviderService, globalVariableService } from "../../services/auth";
+import { loopTemplateService, aiAgentService, globalVariableService } from "../../services/auth";
 import { useSignalR } from "../../hooks/useSignalR";
 import { useSharedWorkItemHub } from "../../hooks/useWorkItemHub";
 import { usePendingLoopTemplateProposalCounts } from "../../hooks/usePendingLoopTemplateProposalCounts";
@@ -91,7 +91,7 @@ import {
 } from "../../utils/nodeOutputs";
 import {
   type AiToolDefinition,
-  type AiProvider,
+  type AiAgent,
   type LoopNode,
   type LoopNodeEdge,
   type LoopTemplate,
@@ -268,9 +268,9 @@ export default function LoopEditor() {
   const [edgeError, setEdgeError] = useState<string | null>(null);
   const [showEdgeDeletePanel, setShowEdgeDeletePanel] = useState(false);
   const [showNodeSettingsModal, setShowNodeSettingsModal] = useState(false);
-  const [aiProviders, setAiProviders] = useState<AiProvider[]>([]);
+  const [aiAgents, setAiAgents] = useState<AiAgent[]>([]);
   const [fixedOutputs, setFixedOutputs] = useState<FixedOutputs>(new Map());
-  const draft = useNodeSettingsDraft(aiProviders, fixedOutputs);
+  const draft = useNodeSettingsDraft(aiAgents, fixedOutputs);
   const {
     nodeLabel,
     setNodeLabel,
@@ -314,7 +314,7 @@ export default function LoopEditor() {
     checkNames,
     setAssignments,
     setCheckNames,
-    resolvedAiProvider,
+    resolvedAiAgent,
   } = draft;
   const [labelError, setLabelError] = useState<string | null>(null);
   const [saveSuccess, setSaveSuccess] = useState(false);
@@ -365,11 +365,11 @@ export default function LoopEditor() {
   const selectedPlaceholderUsage = sessionPlaceholderUsages.find(
     (entry) => entry.name === aiSessionPlaceholder.trim(),
   );
-  const availableAiTools: AiToolDefinition[] = resolvedAiProvider?.supportedTools ?? [];
+  const availableAiTools: AiToolDefinition[] = resolvedAiAgent?.supportedTools ?? [];
 
   useEffect(() => {
     void loadTemplates();
-    void loadAiProviders();
+    void loadAiAgents();
   }, []);
 
   // Without the fixed outputs the editor still works: a node lists only what it
@@ -484,12 +484,12 @@ export default function LoopEditor() {
     return templatesRef.current;
   }, []);
 
-  const loadAiProviders = async () => {
+  const loadAiAgents = async () => {
     try {
-      const data = await aiProviderService.getAll();
-      setAiProviders(Array.isArray(data) ? data : []);
+      const data = await aiAgentService.getAll();
+      setAiAgents(Array.isArray(data) ? data : []);
     } catch (error) {
-      setErrorText(loadErrorMessage(error, "Failed to load AI providers."));
+      setErrorText(loadErrorMessage(error, "Failed to load AI agents."));
     }
   };
 
@@ -1932,7 +1932,7 @@ export default function LoopEditor() {
                           conditionOutput={conditionOutput}
                           assignments={assignments}
                           checkNames={checkNames}
-                          aiProviders={aiProviders}
+                          aiAgents={aiAgents}
                           availableAiTools={availableAiTools}
                           globalNames={globalNames}
                           sessionPlaceholderUsages={sessionPlaceholderUsages}

@@ -62,7 +62,7 @@ function makeDetail(): WorkItemDetail {
     repositories: [repo("repo-a", "alpha"), repo("repo-b", "beta")],
     templates: [],
     templatesLoaded: true,
-    aiProviders: [],
+    aiAgents: [],
     whileBusy: async (fn: () => Promise<void>) => fn(),
     editAttachments: {
       staged: [],
@@ -953,7 +953,7 @@ describe("EditPanel loop and tags", () => {
   });
 
   test.each<[string, Partial<WorkItem>]>([
-    ["AI provider override", { aiProviderOverride: AiProviderOverrideMode.OverrideAll }],
+    ["AI agent override", { aiProviderOverride: AiProviderOverrideMode.OverrideAll }],
     ["branch name", { branchNameOverride: "feature/export" }],
     ["existing branch", { useExistingBranch: true }],
   ])("More opens by itself for an item that sets the %s", (_, field) => {

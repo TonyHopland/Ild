@@ -68,7 +68,7 @@ export default function InstalledAgentsMenu() {
       );
     } catch (error) {
       console.error("Failed to load coding agents:", error);
-      if (seq === readSeq.current) setLoadError("Could not load the installed agents.");
+      if (seq === readSeq.current) setLoadError("Could not load the installed agent CLIs.");
     }
   }, []);
 
@@ -187,7 +187,7 @@ export default function InstalledAgentsMenu() {
         aria-expanded={open}
         onClick={() => setOpen((v) => !v)}
       >
-        Installed agents
+        Installed agent CLIs
         <Icon
           name="chevronDown"
           size={14}
@@ -197,7 +197,7 @@ export default function InstalledAgentsMenu() {
       {open && (
         <>
           <div className="ap-popover-backdrop" onClick={() => setOpen(false)} />
-          <div className="ap-popover" role="dialog" aria-label="Installed agents">
+          <div className="ap-popover" role="dialog" aria-label="Installed agent CLIs">
             <p className="ap-popover-note">
               Pi, OpenCode, Claude Code, GitHub Copilot, Codex and Antigravity live on the
               persistent <code>/data</code> volume. All but Antigravity update themselves once a

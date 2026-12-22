@@ -9,6 +9,7 @@ import {
   RunBranchRenameState,
 } from "../../types";
 import { workItemService, loopRunService } from "../../services/auth";
+import { agentLabel } from "../../utils/agentLabel";
 import { parseTags } from "../../utils/workItemJson";
 import TagAutocomplete from "../TagAutocomplete";
 import AttachmentPicker from "./AttachmentPicker";
@@ -684,9 +685,9 @@ export default function EditPanel({
               )}
               {/* Rarely needed, so folded; open when the item already uses any of them. */}
               <details className="wiv2-edit-advanced" open={hasAdvanced}>
-                <summary>More: AI provider, branch name, existing branch</summary>
+                <summary>More: AI agent, branch name, existing branch</summary>
                 <div className="form-group">
-                  <label htmlFor="wiv2-ai-override">AI provider override</label>
+                  <label htmlFor="wiv2-ai-override">AI agent override</label>
                   <select
                     id="wiv2-ai-override"
                     value={aiProviderOverride}
@@ -696,30 +697,27 @@ export default function EditPanel({
                   >
                     <option value={AiProviderOverrideMode.None}>Default (no override)</option>
                     <option value={AiProviderOverrideMode.OverrideDefault}>
-                      Override default provider only
+                      Override default agent only
                     </option>
-                    <option value={AiProviderOverrideMode.OverrideAll}>
-                      Override all providers
-                    </option>
+                    <option value={AiProviderOverrideMode.OverrideAll}>Override all agents</option>
                   </select>
                 </div>
-                {overridesProvider && (
-                  <div className="form-group">
-                    <label htmlFor="wiv2-ai-override-provider">Provider</label>
-                    <select
-                      id="wiv2-ai-override-provider"
-                      value={aiProviderOverrideId}
-                      onChange={(e) => setAiProviderOverrideId(e.target.value)}
-                    >
-                      <option value="">Select provider...</option>
-                      {detail.aiProviders.map((p) => (
-                        <option key={p.id} value={p.id}>
-                          {p.name}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                )}
+                <div className="form-group">
+                  <label htmlFor="wiv2-ai-override-agent">Agent</label>
+                  <select
+                    id="wiv2-ai-override-agent"
+                    value={overridesProvider ? aiProviderOverrideId : ""}
+                    disabled={!overridesProvider}
+                    onChange={(e) => setAiProviderOverrideId(e.target.value)}
+                  >
+                    <option value="">Select agent...</option>
+                    {detail.aiAgents.map((a) => (
+                      <option key={a.id} value={a.id}>
+                        {agentLabel(a)}
+                      </option>
+                    ))}
+                  </select>
+                </div>
                 <div className="form-group">
                   <label htmlFor="wiv2-branch-name">Branch name (optional)</label>
                   <input

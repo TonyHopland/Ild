@@ -1,10 +1,10 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vite-plus/test";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router";
-import type { AiProvider, ChatSessionSummary, User } from "../../types";
+import type { ChatSessionSummary, User } from "../../types";
 import { signalRHub } from "../../test-support";
 
-const { chatService, aiProviderService } = vi.hoisted(() => ({
+const { chatService, aiAgentService } = vi.hoisted(() => ({
   chatService: {
     listHistory: vi.fn(),
     getById: vi.fn(),
@@ -18,7 +18,7 @@ const { chatService, aiProviderService } = vi.hoisted(() => ({
     rename: vi.fn(() => Promise.resolve()),
     setFavorite: vi.fn(() => Promise.resolve()),
   },
-  aiProviderService: { getAll: vi.fn() },
+  aiAgentService: { getAll: vi.fn() },
 }));
 
 vi.mock("../../hooks/useSignalR", async () =>
@@ -27,7 +27,7 @@ vi.mock("../../hooks/useSignalR", async () =>
 vi.mock("../../services/auth", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../services/auth")>()),
   chatService,
-  aiProviderService,
+  aiAgentService,
 }));
 vi.mock("../../utils/openLoopDocument", () => ({ getOpenLoopDocument: vi.fn() }));
 
@@ -36,22 +36,13 @@ import { AuthContext } from "../../hooks/useAuth";
 import { WorkItemHubProvider } from "../../hooks/useWorkItemHub";
 import { getPreference, setPreference } from "../../utils/userPreferences";
 import ChatPage from ".";
+import { makeAgent } from "../../test-fixtures/aiAgents";
 
 const KEY = "chat.sidebar-width.page";
 const BUBBLE_KEY = "chat.sidebar-width.bubble";
 
 const user: User = { id: "1", username: "test", createdAt: "" };
-const provider: AiProvider = {
-  id: "p1",
-  name: "Claude",
-  type: "claude-code",
-  baseUrl: "",
-  apiKey: "",
-  model: "",
-  isDefault: true,
-  parallelism: 1,
-  createdAt: "2026-01-01T00:00:00Z",
-};
+const provider = makeAgent({ isDefault: true });
 
 /** What the page measures; jsdom measures every box as 0. */
 let containerWidth = 1000;
@@ -80,7 +71,7 @@ beforeEach(() => {
     messages: [],
     activeTurnId: null,
   });
-  aiProviderService.getAll.mockResolvedValue([provider]);
+  aiAgentService.getAll.mockResolvedValue([provider]);
   vi.stubGlobal(
     "fetch",
     vi.fn(() => Promise.reject(new Error("offline"))),

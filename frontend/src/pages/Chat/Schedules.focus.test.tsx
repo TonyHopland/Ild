@@ -25,7 +25,7 @@ vi.mock("../../hooks/useSignalR", () => ({
 vi.mock("../../services/auth", () => ({
   chatScheduleService,
   repositoryService: { getEvery: () => Promise.resolve([]) },
-  aiProviderService: { getAll: () => Promise.resolve([]) },
+  aiAgentService: { getAll: () => Promise.resolve([]) },
 }));
 
 import Schedules from "./Schedules";

@@ -4,12 +4,15 @@ interface AdapterConfigFieldsProps {
   schema: ConfigFieldDescriptor[];
   values: Record<string, string | number | boolean>;
   onChange: (name: string, value: string | number | boolean) => void;
+  /** What is wrong, by field name, shown under that field. */
+  errors?: Record<string, string>;
 }
 
 export default function AdapterConfigFields({
   schema,
   values,
   onChange,
+  errors,
 }: AdapterConfigFieldsProps) {
   return (
     <>
@@ -67,6 +70,11 @@ export default function AdapterConfigFields({
                 </select>
               )}
             </>
+          )}
+          {errors?.[field.name] && (
+            <div role="alert" className="ap-form-error">
+              {errors[field.name]}
+            </div>
           )}
           {field.description && <small className="config-help-text">{field.description}</small>}
         </div>

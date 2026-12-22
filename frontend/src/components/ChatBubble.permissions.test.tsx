@@ -146,7 +146,7 @@ describe("chat permissions", () => {
   });
 
   test("a chat is started with the chosen permissions and the picked work items", async () => {
-    services.aiProviderService.getAll.mockResolvedValue([
+    services.aiAgentService.getAll.mockResolvedValue([
       { id: "p1", name: "Claude", type: "claude-code", isDefault: true },
     ] as never);
     vi.spyOn(workItemService, "getPage").mockResolvedValue({
@@ -291,7 +291,7 @@ describe("chat permissions", () => {
   });
 
   test("a new chat starts with the new-chat defaults, and each permission and the scope can be set before starting", async () => {
-    services.aiProviderService.getAll.mockResolvedValue([
+    services.aiAgentService.getAll.mockResolvedValue([
       { id: "p1", name: "Claude", type: "claude-code", isDefault: true },
     ] as never);
     chatService.start.mockResolvedValue(chatSession({ id: "n", name: null }));
@@ -325,7 +325,7 @@ describe("chat permissions", () => {
   });
 
   test("the new chat form shows the override off, and starting with Allow sends it with the request", async () => {
-    services.aiProviderService.getAll.mockResolvedValue([
+    services.aiAgentService.getAll.mockResolvedValue([
       { id: "p1", name: "Claude", type: "claude-code", isDefault: true },
     ] as never);
     chatService.start.mockResolvedValue(chatSession({ id: "n", name: null }));

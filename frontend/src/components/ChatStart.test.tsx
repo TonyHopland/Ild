@@ -7,8 +7,8 @@ afterEach(cleanup);
 
 const props = {
   settings: null,
-  providers: [],
-  providersLoaded: false,
+  agents: [],
+  agentsLoaded: false,
   providerId: "",
   onProviderChange: vi.fn(),
   error: null,

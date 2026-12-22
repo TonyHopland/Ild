@@ -26,7 +26,12 @@ import {
   RemoteProvider,
   RemoteProviderTypeOption,
   ConnectionTestResult,
+  AiAgent,
+  AiAgentInput,
+  AiAgentPreview,
+  AiAgentSettingName,
   AiProvider,
+  NewAiProvider,
   ChatSession,
   ChatSendAccepted,
   ChatSessionSummary,
@@ -998,10 +1003,6 @@ export const remoteProviderService = {
 };
 
 export const aiProviderService = {
-  /**
-   * Every provider. Tag holders and the default provider can be anywhere in
-   * the list, so callers resolving a tag need all of it, not the first page.
-   */
   getAll: async (): Promise<AiProvider[]> =>
     readEveryPage((opts) => api.get<AiProvider[]>(`/aiproviders${pageQuery(opts)}`)),
 
@@ -1009,16 +1010,39 @@ export const aiProviderService = {
     return api.get<AiProvider>(`/aiproviders/${id}`);
   },
 
-  create: async (data: Partial<AiProvider>): Promise<AiProvider> => {
+  create: async (data: NewAiProvider): Promise<AiProvider> => {
     return api.post<AiProvider>("/aiproviders", data);
   },
 
   update: async (id: string, data: Partial<AiProvider>): Promise<AiProvider> => {
     return api.put<AiProvider>(`/aiproviders/${id}`, data);
   },
+};
 
-  setDefault: async (id: string): Promise<AiProvider> => {
-    return api.post<AiProvider>(`/aiproviders/${id}/set-default`, {});
+export const aiAgentService = {
+  /**
+   * Every agent. Tag holders and the default agent can be anywhere in the
+   * list, so callers resolving a tag need all of it, not the first page.
+   */
+  getAll: async (): Promise<AiAgent[]> =>
+    readEveryPage((opts) => api.get<AiAgent[]>(`/aiagents${pageQuery(opts)}`)),
+
+  create: async (data: AiAgentInput): Promise<AiAgent> => {
+    return api.post<AiAgent>("/aiagents", data);
+  },
+
+  update: async (id: string, data: AiAgentInput): Promise<AiAgent> => {
+    return api.put<AiAgent>(`/aiagents/${id}`, data);
+  },
+
+  setDefault: async (id: string): Promise<AiAgent> => {
+    return api.post<AiAgent>(`/aiagents/${id}/set-default`, {});
+  },
+
+  preview: async (
+    data: Pick<AiAgentInput, "aiProviderId" | AiAgentSettingName>,
+  ): Promise<AiAgentPreview> => {
+    return api.post<AiAgentPreview>("/aiagents/preview", data);
   },
 };
 
@@ -1253,7 +1277,7 @@ export const SchedulerSettingKeys = {
   ThrottleMaxRetries: "throttle.maxRetries",
 } as const;
 
-/** Smart chat session titles, and the provider tag they run on (resolved like an AI node's). */
+/** Smart chat session titles, and the agent tag they run on (resolved like an AI node's). */
 export const ChatTitleSettingKeys = {
   SmartTitles: "chat.smartTitles",
   TitleProviderTag: "chat.titleProviderTag",

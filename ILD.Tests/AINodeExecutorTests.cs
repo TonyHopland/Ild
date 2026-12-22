@@ -538,7 +538,7 @@ public class AINodeExecutorTests
 
         Assert.Null(resolved);
         var fail = Assert.IsType<NodeOutcome.Fail>(last);
-        Assert.Contains("no default provider", fail.Reason, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("no default agent", fail.Reason, StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]

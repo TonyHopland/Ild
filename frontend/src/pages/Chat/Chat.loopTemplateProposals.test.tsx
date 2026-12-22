@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vite-plus/test";
 import { render, screen, cleanup } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router";
-import type { AiProvider, ChatMessage, ChatSession, LoopTemplateProposal, User } from "../../types";
+import type { ChatMessage, ChatSession, LoopTemplateProposal, User } from "../../types";
 
-const { chatService, aiProviderService, authService } = vi.hoisted(() => ({
+const { chatService, aiAgentService, authService } = vi.hoisted(() => ({
   chatService: {
     listHistory: vi.fn(),
     getById: vi.fn(),
@@ -17,7 +17,7 @@ const { chatService, aiProviderService, authService } = vi.hoisted(() => ({
     rename: vi.fn(() => Promise.resolve()),
     setFavorite: vi.fn(() => Promise.resolve()),
   },
-  aiProviderService: { getAll: vi.fn() },
+  aiAgentService: { getAll: vi.fn() },
   authService: {
     getUser: vi.fn(),
     getToken: vi.fn(() => "test-token"),
@@ -35,7 +35,7 @@ vi.mock("../../hooks/useSignalR", async () =>
 vi.mock("../../services/auth", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../services/auth")>()),
   chatService,
-  aiProviderService,
+  aiAgentService,
   authService,
 }));
 vi.mock("../../utils/openLoopDocument", () => ({ getOpenLoopDocument: vi.fn(() => null) }));
@@ -52,20 +52,11 @@ import {
 } from "../../test-support";
 import { requestOfLoopTemplate } from "../../test-support.requests";
 import { WorkItemHubProvider } from "../../hooks/useWorkItemHub";
+import { makeAgent } from "../../test-fixtures/aiAgents";
 
 const user: User = { id: "1", username: "test", createdAt: "" };
 
-const provider: AiProvider = {
-  id: "p1",
-  name: "Claude",
-  type: "claude-code",
-  baseUrl: "",
-  apiKey: "",
-  model: "",
-  isDefault: true,
-  parallelism: 1,
-  createdAt: "2026-01-01T00:00:00Z",
-};
+const provider = makeAgent({ isDefault: true });
 
 function msg(sequence: number, role: "user" | "assistant", content: string): ChatMessage {
   return {
@@ -127,7 +118,7 @@ beforeEach(() => {
     },
   ]);
   chatService.getById.mockImplementation(() => Promise.resolve(structuredClone(chat)));
-  aiProviderService.getAll.mockResolvedValue([provider]);
+  aiAgentService.getAll.mockResolvedValue([provider]);
   authService.getUser.mockReturnValue(user);
   authService.getMe.mockResolvedValue(user);
   stubFetch((call) => {

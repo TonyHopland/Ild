@@ -107,7 +107,7 @@ public sealed class AINodeExecutor : INodeExecutor
         var slot = AiSlot.For(agent);
         if (concurrency is not null && !concurrency.TryEnter(slot))
         {
-            yield return new NodeOutcome.WaitingIld($"AI provider '{agent.Name}' at capacity");
+            yield return new NodeOutcome.WaitingIld($"AI agent '{agent.Name}' at capacity");
             yield break;
         }
         // Released as soon as the launch ends; the using covers every way out before that.

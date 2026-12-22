@@ -237,7 +237,8 @@ public sealed class SetupControllerTests : IDisposable
             var response = await client.PostAsJsonAsync("/api/v1/aiproviders",
                 new { name, type = "opencode", baseUrl = "https://a.example.com", model = "m", isDefault = false }, Ct);
             Assert.Equal(HttpStatusCode.Created, response.StatusCode);
-            return (await response.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("isDefault").GetBoolean();
+            var id = (await response.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("id").GetString();
+            return (await client.GetFromJsonAsync<JsonElement>($"/api/v1/aiagents/{id}", Ct)).GetProperty("isDefault").GetBoolean();
         }
 
         Assert.True(await CreateAsync("first"));

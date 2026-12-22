@@ -1,25 +1,26 @@
-import type { AiProvider } from "../types";
-import { resolveProviderForTag } from "../utils/providerTags";
+import type { AiAgent } from "../types";
+import { agentLabel } from "../utils/agentLabel";
+import { resolveAgentForTag } from "../utils/providerTags";
 
-/** States the provider the backend will run on for `tag`. */
-function describeProviderForTag(providers: AiProvider[], tag: string, cannotRun: string): string {
-  const { provider, byTag } = resolveProviderForTag(providers, tag);
+/** States the agent the backend will run on for `tag`. */
+function describeAgentForTag(agents: AiAgent[], tag: string, cannotRun: string): string {
+  const { agent, byTag } = resolveAgentForTag(agents, tag);
   const tagSet = tag.trim() !== "";
-  if (byTag && provider) return `Runs on ${provider.name}`;
-  if (provider) {
+  if (byTag && agent) return `Runs on ${agentLabel(agent)}`;
+  if (agent) {
     return tagSet
-      ? `No provider has this tag — runs on the default provider (${provider.name})`
-      : `Runs on the default provider (${provider.name})`;
+      ? `No agent has this tag — runs on the default agent (${agentLabel(agent)})`
+      : `Runs on the default agent (${agentLabel(agent)})`;
   }
   return tagSet
-    ? `No provider has this tag and no default provider is configured, so ${cannotRun}.`
-    : `No default provider is configured, so ${cannotRun}.`;
+    ? `No agent has this tag and no default agent is configured, so ${cannotRun}.`
+    : `No default agent is configured, so ${cannotRun}.`;
 }
 
-/** A provider tag, resolved as an AI node's is; with `providers` null it states nothing. */
+/** An agent tag, resolved as an AI node's is; with `agents` null it states nothing. */
 export function AiProviderTagField({
   tag,
-  providers,
+  agents,
   onChange,
   id = "ai-provider-tag",
   disabled = false,
@@ -28,7 +29,7 @@ export function AiProviderTagField({
   hintClassName = "config-help-text",
 }: {
   tag: string;
-  providers: AiProvider[] | null;
+  agents: AiAgent[] | null;
   onChange: (value: string) => void;
   id?: string;
   disabled?: boolean;
@@ -37,19 +38,19 @@ export function AiProviderTagField({
   fieldClassName?: string;
   hintClassName?: string;
 }) {
-  const suggestions = [
-    ...new Set((providers ?? []).flatMap((provider) => provider.tags ?? [])),
-  ].sort((a, b) => a.localeCompare(b, undefined, { sensitivity: "base" }));
+  const suggestions = [...new Set((agents ?? []).flatMap((agent) => agent.tags))].sort((a, b) =>
+    a.localeCompare(b, undefined, { sensitivity: "base" }),
+  );
   return (
     <div className={fieldClassName}>
-      <label htmlFor={id}>Provider tag</label>
+      <label htmlFor={id}>Agent tag</label>
       <input
         id={id}
         type="text"
         list={`${id}-suggestions`}
         value={tag}
         onChange={(event) => onChange(event.target.value)}
-        placeholder="Default provider"
+        placeholder="Default agent"
         disabled={disabled}
       />
       <datalist id={`${id}-suggestions`}>
@@ -57,8 +58,8 @@ export function AiProviderTagField({
           <option key={suggestion} value={suggestion} />
         ))}
       </datalist>
-      {providers && (
-        <small className={hintClassName}>{describeProviderForTag(providers, tag, cannotRun)}</small>
+      {agents && (
+        <small className={hintClassName}>{describeAgentForTag(agents, tag, cannotRun)}</small>
       )}
     </div>
   );

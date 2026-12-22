@@ -2,7 +2,7 @@ import type { Decorator, Meta, StoryObj } from "@storybook/react-vite";
 import { expect, spyOn, userEvent, within } from "storybook/test";
 import NeedsYou from "./index";
 import {
-  aiProviderService,
+  aiAgentService,
   loopRunService,
   loopTemplateService,
   repositoryService,
@@ -96,7 +96,7 @@ function stage({ items, runs = {}, review = reviewNode, prompt, message }: Stage
   spyOn(loopTemplateService, "getEvery").mockResolvedValue([
     { id: TEMPLATE.loopTemplateId, name: "Feature loop" },
   ] as never);
-  spyOn(aiProviderService, "getAll").mockResolvedValue([]);
+  spyOn(aiAgentService, "getAll").mockResolvedValue([]);
   spyOn(workItemService, "getRuns").mockResolvedValue([]);
   spyOn(workItemService, "getDependencies").mockResolvedValue([]);
   spyOn(workItemService, "getEvery").mockResolvedValue([]);

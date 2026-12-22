@@ -7,7 +7,7 @@ import {
   LoopRun,
   LoopNode,
   LoopNodeEdge,
-  AiProvider,
+  AiAgent,
 } from "../../types";
 import type { TypedSignalRMessage } from "../../types/signalr";
 import {
@@ -15,7 +15,7 @@ import {
   repositoryService,
   loopTemplateService,
   loopRunService,
-  aiProviderService,
+  aiAgentService,
 } from "../../services/auth";
 import { useSharedWorkItemHub } from "../../hooks/useWorkItemHub";
 import { useWorktreePreview } from "./useWorktreePreview";
@@ -107,7 +107,7 @@ export function useWorkItemDetail(
   const [templates, setTemplates] = useState<LoopTemplate[]>([]);
   const [templatesLoaded, setTemplatesLoaded] = useState(false);
   const [templatesFailed, setTemplatesFailed] = useState(false);
-  const [aiProviders, setAiProviders] = useState<AiProvider[]>([]);
+  const [aiAgents, setAiAgents] = useState<AiAgent[]>([]);
 
   // Everything the dialog does that writes — creating or saving an edit and the
   // uploads inside it, and answering the run — runs through whileBusy, so
@@ -147,9 +147,9 @@ export function useWorkItemDetail(
         setTemplatesLoaded(true);
       })
       .catch(() => setTemplatesFailed(true));
-    aiProviderService
+    aiAgentService
       .getAll()
-      .then(setAiProviders)
+      .then(setAiAgents)
       .catch(() => {});
   }, [reloadRepositories]);
 
@@ -476,7 +476,7 @@ export function useWorkItemDetail(
     templates,
     templatesLoaded,
     templatesFailed,
-    aiProviders,
+    aiAgents,
     ...answer,
     ...live,
     ...preview,

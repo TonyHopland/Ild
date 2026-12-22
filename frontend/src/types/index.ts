@@ -24,10 +24,10 @@ export enum WorkItemStatus {
 }
 
 /**
- * How a work item overrides the AI provider its AI nodes run against.
- * {@link None} leaves each node's own provider choice untouched;
+ * How a work item overrides the AI agent its AI nodes run against.
+ * {@link None} leaves each node's own agent choice untouched;
  * {@link OverrideDefault} swaps only nodes that fell back to the default
- * provider; {@link OverrideAll} swaps every AI node regardless of what the
+ * agent; {@link OverrideAll} swaps every AI node regardless of what the
  * loop pinned. Mirrors the backend's AiProviderOverrideMode.
  */
 export enum AiProviderOverrideMode {
@@ -69,9 +69,9 @@ export interface WorkItem {
    */
   runRepositoryId?: string | null;
   /**
-   * AI provider override for this item's AI nodes. Defaults to
+   * AI agent override for this item's AI nodes. Defaults to
    * {@link AiProviderOverrideMode.None}. {@link aiProviderOverrideId} names the
-   * provider the override targets.
+   * agent the override targets.
    */
   aiProviderOverride?: AiProviderOverrideMode;
   aiProviderOverrideId?: string | null;
@@ -1315,7 +1315,7 @@ export interface AiProvider {
   apiKey: string;
   hasApiKey?: boolean;
   model: string;
-  isDefault: boolean;
+  /** Counts all the provider's agents together; 0 is unlimited. */
   parallelism: number;
   /**
    * The non-secret "Custom MCP servers (JSON)" value extracted from the
@@ -1331,17 +1331,6 @@ export interface AiProvider {
   extraArgs?: string | null;
   /** The "Custom OpenCode config (JSON)" value (opencode providers), round-tripped like {@link extraArgs}. */
   opencodeConfigJson?: string | null;
-  /** Labels AI nodes name to run on this provider; each is held by at most one provider. */
-  tags?: string[];
-  supportedTools?: AiToolDefinition[];
-  /**
-   * What the provider's type declares, from its adapter: whether a saved tool
-   * selection left empty means "no tools" rather than the defaults, whether it
-   * can run a call with no tools at all, and its name in user-facing text.
-   */
-  emptyToolSelectionMeansNone?: boolean;
-  supportsNoTools?: boolean;
-  typeDisplayName?: string;
   /**
    * How a run reaches this provider's model credential, from its adapter:
    * `gateway` means the agent holds only a placeholder, `read-only-copy` that it
@@ -1349,6 +1338,68 @@ export interface AiProvider {
    */
   credentialPath?: CredentialPath | null;
   createdAt: string;
+}
+
+/** What `POST /aiproviders` takes beside the provider's own fields, for its first agent. */
+export type NewAiProvider = Partial<AiProvider> & { agentName?: string };
+
+/** The settings an agent can have its own value for. */
+export type AiAgentSettingName =
+  | "model"
+  | "customMcpServersJson"
+  | "extraArgs"
+  | "opencodeConfigJson";
+
+/** What work runs on: an entry under an {@link AiProvider}. A null setting is the provider's. */
+export interface AiAgent {
+  id: string;
+  aiProviderId: string;
+  providerName: string;
+  providerType: string;
+  name: string;
+  isDefault: boolean;
+  parallelism: number | null;
+  model: string | null;
+  /** The model a launch ends up with; blank leaves it to the CLI. */
+  effectiveModel: string;
+  customMcpServersJson: string | null;
+  extraArgs: string | null;
+  opencodeConfigJson: string | null;
+  /** Labels AI nodes name to run on this agent; each is held by at most one agent. */
+  tags: string[];
+  /**
+   * What the provider's type declares, from its adapter: the tools it offers,
+   * whether a saved tool selection left empty means "no tools" rather than the
+   * defaults, whether it can run a call with no tools at all, and its name in
+   * user-facing text.
+   */
+  supportedTools?: AiToolDefinition[];
+  emptyToolSelectionMeansNone?: boolean;
+  supportsNoTools?: boolean;
+  typeDisplayName?: string;
+}
+
+/** An agent as saved: a blank setting means it has no value of its own. */
+export interface AiAgentInput {
+  aiProviderId: string;
+  name: string;
+  /** True moves the default mark here; left out, a save leaves it where it is. */
+  isDefault?: boolean;
+  tags: string[];
+  parallelism: number;
+  model: string;
+  customMcpServersJson: string;
+  extraArgs: string;
+  opencodeConfigJson: string;
+}
+
+/** What an agent with some unsaved own values would launch with, merged by the server. */
+export interface AiAgentPreview {
+  model: string | null;
+  customMcpServersJson: string | null;
+  extraArgs: string | null;
+  opencodeConfigJson: string | null;
+  problems: { field: AiAgentSettingName; message: string }[];
 }
 
 export type CredentialPath = "gateway" | "read-only-copy";
@@ -1717,7 +1768,7 @@ export interface ChatSessionSummary {
 /** Which repositories a scheduled chat may use. */
 export type ChatScheduleRepositoryScope = "All" | "Selected" | "None";
 
-/** A chat schedule as its owner saves it. An empty AI tag means the default provider. Mirrors ILD.Data.DTOs.ChatScheduleRequest. */
+/** A chat schedule as its owner saves it. An empty AI tag means the default agent. Mirrors ILD.Data.DTOs.ChatScheduleRequest. */
 export interface ChatScheduleInput {
   name: string;
   prompt: string;
@@ -1731,7 +1782,7 @@ export interface ChatScheduleInput {
   repositoryIds: string[];
   /**
    * On, every firing is a new turn in the schedule's chat, until that chat is deleted or the AI tag
-   * picks another provider; off, every firing starts a new chat.
+   * picks another agent; off, every firing starts a new chat.
    */
   continueSession: boolean;
   /** What each chat the schedule starts may do; left out, a saved schedule keeps its own. */
@@ -2020,7 +2071,7 @@ export interface ChatAnalytics {
   totalCostUsd: number;
 }
 
-/** Per agent-provider rollup (mirrors ILD.Data.DTOs.ProviderAnalytics). */
+/** Per-agent rollup (mirrors ILD.Data.DTOs.ProviderAnalytics). */
 export interface ProviderAnalytics {
   provider: string;
   totalRuns: number;

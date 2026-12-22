@@ -39,7 +39,7 @@ public class AiNodeProviderResolverTests
 
         Assert.Null(provider);
         Assert.NotNull(error);
-        Assert.Contains("no default provider", error, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("no default agent", error, StringComparison.OrdinalIgnoreCase);
         if (!string.IsNullOrWhiteSpace(tag))
             Assert.Contains(tag, error);
     }

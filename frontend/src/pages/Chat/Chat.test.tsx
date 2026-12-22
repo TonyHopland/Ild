@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vite-plus/test";
 import { render, screen, fireEvent, cleanup, waitFor, act, within } from "@testing-library/react";
 import { MemoryRouter, Route, Routes, useLocation, useNavigate } from "react-router";
-import type { AiProvider, ChatMessage, ChatSession, ChatSessionSummary, User } from "../../types";
+import type { ChatMessage, ChatSession, ChatSessionSummary, User } from "../../types";
 import {
   emitHubEvent,
   openChatFromList,
@@ -13,7 +13,7 @@ import {
   type ChatHubEvents,
 } from "../../test-support";
 
-const { chatService, aiProviderService, authService, getOpenLoopDocument } = vi.hoisted(() => ({
+const { chatService, aiAgentService, authService, getOpenLoopDocument } = vi.hoisted(() => ({
   chatService: {
     listHistory: vi.fn(),
     getById: vi.fn(),
@@ -27,7 +27,7 @@ const { chatService, aiProviderService, authService, getOpenLoopDocument } = vi.
     rename: vi.fn(() => Promise.resolve()),
     setFavorite: vi.fn(() => Promise.resolve()),
   },
-  aiProviderService: { getAll: vi.fn() },
+  aiAgentService: { getAll: vi.fn() },
   workItemService: { listEditProposalsFor: vi.fn(() => Promise.resolve([])) },
   authService: {
     getUser: vi.fn(),
@@ -49,7 +49,7 @@ vi.mock("../../hooks/useSignalR", async () =>
 vi.mock("../../services/auth", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../services/auth")>()),
   chatService,
-  aiProviderService,
+  aiAgentService,
   authService,
 }));
 vi.mock("../../utils/openLoopDocument", () => ({ getOpenLoopDocument }));
@@ -62,23 +62,14 @@ import { AuthContext } from "../../hooks/useAuth";
 import { setChatEnabled } from "../../hooks/useChatEnabled";
 import ChatPage from ".";
 import { NeedsYouProviders } from "../../test-support.needsYou";
+import { makeAgent } from "../../test-fixtures/aiAgents";
 
 // The page does not explain that it sends no context: a reviewer asked for the line to go.
 const NO_CONTEXT = "No work item or loop open: the agent only sees this conversation";
 
 const user: User = { id: "1", username: "test", createdAt: "" };
 
-const provider: AiProvider = {
-  id: "p1",
-  name: "Claude",
-  type: "claude-code",
-  baseUrl: "",
-  apiKey: "",
-  model: "",
-  isDefault: true,
-  parallelism: 1,
-  createdAt: "2026-01-01T00:00:00Z",
-};
+const provider = makeAgent({ isDefault: true });
 
 // What the server holds: the history GET /chat/history answers with (in the
 // server's own order, newest activity first), and each chat GET /chat/{id} answers
@@ -176,7 +167,7 @@ beforeEach(() => {
   });
   chatService.sendMessage.mockResolvedValue("t-sent");
   chatService.interrupt.mockResolvedValue(undefined);
-  aiProviderService.getAll.mockResolvedValue([provider]);
+  aiAgentService.getAll.mockResolvedValue([provider]);
   authService.getUser.mockReturnValue(user);
   authService.getMe.mockResolvedValue(user);
   getOpenLoopDocument.mockReturnValue(null);
@@ -441,7 +432,7 @@ describe("Opening the Chat tab", () => {
     expect(screen.getByRole("group", { name: "New chat" })).toBeTruthy();
     expect(screen.queryByText(NO_CONTEXT)).toBeNull();
     await waitFor(() =>
-      expect((screen.getByLabelText("AI provider") as HTMLSelectElement).value).toBe("p1"),
+      expect((screen.getByLabelText("AI agent") as HTMLSelectElement).value).toBe("p1"),
     );
     expect(currentPath()).toBe("/chat");
 
@@ -769,7 +760,7 @@ describe("The open chat and what is shown", () => {
 
     await screen.findByRole("group", { name: "New chat" });
     await waitFor(() =>
-      expect((screen.getByLabelText("AI provider") as HTMLSelectElement).value).toBe("p1"),
+      expect((screen.getByLabelText("AI agent") as HTMLSelectElement).value).toBe("p1"),
     );
     sendFirstMessage();
 
@@ -796,7 +787,7 @@ describe("The open chat and what is shown", () => {
 
     expect(await screen.findByRole("group", { name: "New chat" })).toBeTruthy();
     await waitFor(() =>
-      expect((screen.getByLabelText("AI provider") as HTMLSelectElement).value).toBe("p1"),
+      expect((screen.getByLabelText("AI agent") as HTMLSelectElement).value).toBe("p1"),
     );
   });
 
@@ -810,7 +801,7 @@ describe("The open chat and what is shown", () => {
 
     await screen.findByRole("group", { name: "New chat" });
     await waitFor(() =>
-      expect((screen.getByLabelText("AI provider") as HTMLSelectElement).value).toBe("p1"),
+      expect((screen.getByLabelText("AI agent") as HTMLSelectElement).value).toBe("p1"),
     );
     sendFirstMessage();
     expect(await screen.findByText("Hello there")).toBeTruthy();
@@ -847,7 +838,7 @@ describe("The open chat and what is shown", () => {
     );
     await screen.findByRole("group", { name: "New chat" });
     await waitFor(() =>
-      expect((screen.getByLabelText("AI provider") as HTMLSelectElement).value).toBe("p1"),
+      expect((screen.getByLabelText("AI agent") as HTMLSelectElement).value).toBe("p1"),
     );
     sendFirstMessage();
     await waitFor(() => expect(chatService.start).toHaveBeenCalledTimes(1));
@@ -915,7 +906,7 @@ describe("The open chat and what is shown", () => {
 
     await screen.findByRole("group", { name: "New chat" });
     await waitFor(() =>
-      expect((screen.getByLabelText("AI provider") as HTMLSelectElement).value).toBe("p1"),
+      expect((screen.getByLabelText("AI agent") as HTMLSelectElement).value).toBe("p1"),
     );
     sendFirstMessage();
 
@@ -935,7 +926,7 @@ describe("The open chat and what is shown", () => {
 
     await screen.findByRole("group", { name: "New chat" });
     await waitFor(() =>
-      expect((screen.getByLabelText("AI provider") as HTMLSelectElement).value).toBe("p1"),
+      expect((screen.getByLabelText("AI agent") as HTMLSelectElement).value).toBe("p1"),
     );
     sendFirstMessage("Do not lose me");
 
@@ -959,7 +950,7 @@ describe("The open chat and what is shown", () => {
 
     await screen.findByRole("group", { name: "New chat" });
     await waitFor(() =>
-      expect((screen.getByLabelText("AI provider") as HTMLSelectElement).value).toBe("p1"),
+      expect((screen.getByLabelText("AI agent") as HTMLSelectElement).value).toBe("p1"),
     );
     sendFirstMessage("Do not lose me");
     expect(await screen.findByText("Runner unavailable.")).toBeTruthy();
@@ -1044,7 +1035,7 @@ describe("The open chat and what is shown", () => {
 
     await screen.findByRole("group", { name: "New chat" });
     await waitFor(() =>
-      expect((screen.getByLabelText("AI provider") as HTMLSelectElement).value).toBe("p1"),
+      expect((screen.getByLabelText("AI agent") as HTMLSelectElement).value).toBe("p1"),
     );
     sendFirstMessage();
     await waitFor(() => expect(chatService.start).toHaveBeenCalledTimes(1));

@@ -127,7 +127,7 @@ A login to one provider type (sign-in or token, base URL, binary path) with the 
 _Avoid_: account, connection
 
 **AI Agent**:
-A configured entry under an **AI Provider** that work runs on: a required name, tags, an optional parallel limit, and its own values for any default setting. What it has no value for is the provider's, read at each launch; its own value changes only what it names. Exactly one is the default. Until the app lists agents, its pages call an agent with its provider's id "the provider".
+A configured entry under an **AI Provider** that work runs on: a required name, tags, an optional parallel limit, and its own values for any default setting. What it has no value for is the provider's, read at each launch; its own value changes only what it names. Exactly one is the default.
 _Avoid_: model, profile
 
 **Agent CLI**:
@@ -135,7 +135,7 @@ The coding-agent program a launch runs (`claude`, `codex`, `opencode`, …). Whe
 _Avoid_: agent (alone, for the program)
 
 **Installed Agent CLI**:
-An Agent CLI ILD installs and keeps up to date for the provider types in use (the **Installed agents** menu on the AI Providers page). Installed per type, not per **AI Agent**.
+An Agent CLI ILD installs and keeps up to date for the provider types in use (the **Installed agent CLIs** menu on the AI Providers page). Installed per type, not per **AI Agent**.
 _Avoid_: installed agent
 
 **Agent Adapter**:

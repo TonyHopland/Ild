@@ -27,6 +27,7 @@ public class AiProviderDto
     [StringLength(4096)]
     public string? ApiKey { get; set; }
 
+    /// <summary>Of the first agent; only read on create.</summary>
     public bool IsDefault { get; set; }
 
     /// <summary>0 = unlimited.</summary>
@@ -53,8 +54,12 @@ public class AiProviderDto
     /// <summary>The UI-managed "Custom OpenCode config (JSON)" value, folded into <see cref="Config"/> like <see cref="ExtraArgs"/>.</summary>
     public string? OpencodeConfigJson { get; set; }
 
-    /// <summary>The provider's tags. Null on update leaves them unchanged.</summary>
+    /// <summary>Of the first agent; only read on create.</summary>
     public List<string>? Tags { get; set; }
+
+    /// <summary>The first agent's name; blank means the provider's. Only read on create.</summary>
+    [StringLength(128)]
+    public string? AgentName { get; set; }
 
     public DateTime CreatedAt { get; set; }
 }

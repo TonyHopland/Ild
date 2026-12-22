@@ -24,13 +24,13 @@ vi.mock("../utils/openLoopDocument", () => ({ getOpenLoopDocument: vi.fn() }));
 vi.mock("../services/chatSessionStore", () => ({ setCurrentChatSessionId: vi.fn() }));
 
 const services = stubChatServices();
-const { chatService, aiProviderService } = services;
+const { chatService, aiAgentService } = services;
 
 /** Open the bubble on the chat list, with the given chats in the history. */
 async function openList(...chats: ChatSessionSummary[]) {
   chatService.listHistory.mockResolvedValue(chats);
   // The start form loads them behind the list; none of these tests start a chat.
-  aiProviderService.getAll.mockResolvedValue([]);
+  aiAgentService.getAll.mockResolvedValue([]);
   return renderChatBubble();
 }
 

@@ -1,6 +1,12 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, test, vi } from "vite-plus/test";
-import { aiProviderService, loopTemplateService, repositoryService, workItemService } from "./auth";
+import {
+  aiAgentService,
+  aiProviderService,
+  loopTemplateService,
+  repositoryService,
+  workItemService,
+} from "./auth";
 
 const okJsonResponse = (body: unknown): Response =>
   new Response(JSON.stringify(body), {
@@ -26,6 +32,7 @@ describe.each([
   ["loopTemplateService.getEvery", () => loopTemplateService.getEvery(), "/api/v1/looptemplates"],
   ["workItemService.getEvery", () => workItemService.getEvery(), "/api/v1/workitems"],
   ["aiProviderService.getAll", () => aiProviderService.getAll(), "/api/v1/aiproviders"],
+  ["aiAgentService.getAll", () => aiAgentService.getAll(), "/api/v1/aiagents"],
 ])("%s", (_, getEvery, path) => {
   test("pages past the API's per-request cap until a short page", async () => {
     fetchSpy

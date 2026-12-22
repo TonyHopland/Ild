@@ -11,7 +11,6 @@ import {
   LoopRunNodeStatus,
   LoopTemplate,
   RecoveryPolicy,
-  AiProvider,
   type ApiError,
 } from "../../types";
 import * as signalRHook from "../../hooks/useSignalR";
@@ -20,6 +19,7 @@ import { requestService } from "../../services/requests";
 import { stageParkedNode } from "../../test-support.parkedNode";
 import { WorkItemHubProvider } from "../../hooks/useWorkItemHub";
 import { openAppLink, vscodeAttachUri } from "../../utils/vscodeAttachUri";
+import { makeAgent } from "../../test-fixtures/aiAgents";
 
 // The real terminal spins up an xterm instance and a WebSocket, neither of which
 // jsdom provides. Stub it with a marker that echoes the props the modal passes so
@@ -154,7 +154,7 @@ function mockServices(runs: LoopRun[] = [makeRun()]) {
     },
   ]);
   vi.spyOn(authServices.loopTemplateService, "getAll").mockResolvedValue([]);
-  vi.spyOn(authServices.aiProviderService, "getAll").mockResolvedValue([]);
+  vi.spyOn(authServices.aiAgentService, "getAll").mockResolvedValue([]);
   vi.spyOn(authServices.workItemService, "getRuns").mockResolvedValue(runs);
   vi.spyOn(authServices.workItemService, "getDependencies").mockResolvedValue([]);
   vi.spyOn(authServices.workItemService, "getHistory").mockResolvedValue([]);
@@ -1517,18 +1517,8 @@ describe("WorkItemModalV2", () => {
 
   test("editing sends the chosen AI provider override mode and target to update", async () => {
     mockServices();
-    const provider: AiProvider = {
-      id: "ai-2",
-      name: "gpt-fast",
-      type: "openai",
-      baseUrl: "",
-      apiKey: "",
-      model: "gpt",
-      isDefault: false,
-      parallelism: 0,
-      createdAt: "2025-01-01T00:00:00Z",
-    };
-    vi.spyOn(authServices.aiProviderService, "getAll").mockResolvedValue([provider]);
+    const provider = makeAgent({ id: "ai-2", name: "gpt-fast" });
+    vi.spyOn(authServices.aiAgentService, "getAll").mockResolvedValue([provider]);
     const updateSpy = vi
       .spyOn(authServices.workItemService, "update")
       .mockImplementation(async (_id, data) => makeWorkItem(data as Partial<WorkItem>));
@@ -1540,19 +1530,19 @@ describe("WorkItemModalV2", () => {
       await Promise.resolve();
     });
 
-    // Default is "no override"; the provider picker only appears once a real
+    // Default is "no override"; the agent picker is there but shut until a real
     // override mode is chosen.
-    expect(screen.queryByLabelText("Provider")).toBeNull();
+    expect((screen.getByLabelText("Agent") as HTMLSelectElement).disabled).toBe(true);
 
     await act(async () => {
-      fireEvent.change(screen.getByLabelText("AI provider override"), {
+      fireEvent.change(screen.getByLabelText("AI agent override"), {
         target: { value: "OverrideAll" },
       });
       await Promise.resolve();
     });
 
     await act(async () => {
-      fireEvent.change(screen.getByLabelText("Provider"), { target: { value: "ai-2" } });
+      fireEvent.change(screen.getByLabelText("Agent"), { target: { value: "ai-2" } });
       await Promise.resolve();
     });
 

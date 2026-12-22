@@ -105,10 +105,8 @@ public class AiAgentStoreDefaultEnforcementTests
         Assert.Single(verify.AiAgents.Where(p => p.IsDefault));
     }
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task A_save_read_before_the_agent_became_the_default_does_not_take_the_mark_off(bool throughItsProvider)
+    [Fact]
+    public async Task A_save_read_before_the_agent_became_the_default_does_not_take_the_mark_off()
     {
         using var db = new TestDb();
         var store = new ProviderStore(db.Context);
@@ -125,8 +123,7 @@ public class AiAgentStoreDefaultEnforcementTests
             await otherStore.UpdateAiAgentAsync(promoted);
         }
         stale.Name = "renamed";
-        if (throughItsProvider) await store.UpdateAiProviderAsync(stale.AiProvider!, stale);
-        else await store.UpdateAiAgentAsync(stale);
+        await store.UpdateAiAgentAsync(stale);
 
         using var verify = db.Fresh();
         var marked = Assert.Single(verify.AiAgents.Where(a => a.IsDefault));

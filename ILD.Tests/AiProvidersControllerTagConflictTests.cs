@@ -58,8 +58,6 @@ public class AiProvidersControllerTagConflictTests
 
     [Theory]
     [InlineData("providers", "create")]
-    [InlineData("providers", "update")]
-    [InlineData("providers", "set-default")]
     [InlineData("agents", "create")]
     [InlineData("agents", "update")]
     [InlineData("agents", "set-default")]
@@ -69,7 +67,9 @@ public class AiProvidersControllerTagConflictTests
         var real = new ProviderStore(db.Context);
         var mine = new AiProvider { Id = Guid.NewGuid(), Name = "mine", Type = "claude-code", Model = "m" };
         var rival = new AiProvider { Id = Guid.NewGuid(), Name = "Rival", Type = "claude-code", Model = "m" };
-        await real.CreateWithAgentAsync(new AiProvider { Id = Guid.NewGuid(), Name = "Old", Type = "claude-code", Model = "m" }, isDefault: true);
+        // "Old" holds the mark for the agent routes only: a first agent asks for it when the
+        // request sends IsDefault, as below, or when no agent holds it.
+        await real.CreateWithAgentAsync(new AiProvider { Id = Guid.NewGuid(), Name = "Old", Type = "claude-code", Model = "m" }, isDefault: route == "agents");
         await real.CreateWithAgentAsync(mine);
         await real.CreateWithAgentAsync(rival);
 
@@ -86,7 +86,6 @@ public class AiProvidersControllerTagConflictTests
         store.Setup(s => s.GetAiAgentByIdAsync(It.IsAny<Guid>())).Returns((Guid id) => real.GetAiAgentByIdAsync(id));
         store.Setup(s => s.GetAiAgentsOfProviderAsync(It.IsAny<Guid>())).Returns((Guid id) => real.GetAiAgentsOfProviderAsync(id));
         store.Setup(s => s.CreateAiProviderAsync(It.IsAny<AiProvider>(), It.IsAny<AiAgent>(), It.IsAny<IReadOnlyList<string>?>())).Returns(RivalWins);
-        store.Setup(s => s.UpdateAiProviderAsync(It.IsAny<AiProvider>(), It.IsAny<AiAgent?>(), It.IsAny<IReadOnlyList<string>?>())).Returns(RivalWins);
         store.Setup(s => s.CreateAiAgentAsync(It.IsAny<AiAgent>(), It.IsAny<IReadOnlyList<string>?>())).Returns(RivalWins);
         store.Setup(s => s.UpdateAiAgentAsync(It.IsAny<AiAgent>(), It.IsAny<IReadOnlyList<string>?>())).Returns(RivalWins);
         var providers = Controller(db, store.Object);
@@ -98,8 +97,6 @@ public class AiProvidersControllerTagConflictTests
         var result = (route, action) switch
         {
             ("providers", "create") => await providers.Create(providerDto),
-            ("providers", "update") => await providers.Update(mine.Id.ToString(), providerDto),
-            ("providers", _) => await providers.SetDefault(mine.Id.ToString()),
             (_, "create") => await agents.Create(agentDto),
             (_, "update") => await agents.Update(mine.Id, agentDto),
             _ => await agents.SetDefault(mine.Id),
