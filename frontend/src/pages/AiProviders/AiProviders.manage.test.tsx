@@ -9,6 +9,7 @@ import type { AiProvider } from "../../types";
 
 afterEach(() => {
   cleanup();
+  vi.useRealTimers();
   vi.unstubAllGlobals();
 });
 
@@ -160,6 +161,37 @@ describe("AI Providers: moving and deleting", () => {
     const card = screen.getByRole("region", { name: "Empty" });
     const deleteProvider = within(card).getByRole("button", { name: "Delete" });
     expect(reasonFor(deleteProvider)).toBe("Delete: a run or chat turn is still using it.");
+  });
+
+  test("Delete comes back once a run has ended, and the reading stops", async () => {
+    vi.useFakeTimers();
+    const providers = [provider("p-1", "Claude"), { ...provider("p-2", "Empty"), inUse: true }];
+    const agents = [opus, { ...sonnet, inUse: true }];
+    const calls = serve(providers, false, agents);
+    const pass = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
+    const reads = () => calls.filter((c) => c.method === "GET").length;
+    const deleteProvider = () =>
+      within(screen.getByRole("region", { name: "Empty" })).getByRole("button", {
+        name: "Delete",
+      }) as HTMLButtonElement;
+    render(
+      <MemoryRouter>
+        <AiProviders />
+      </MemoryRouter>,
+    );
+    await pass(0);
+    expect(button("Sonnet", "Delete").disabled).toBe(true);
+    expect(deleteProvider().disabled).toBe(true);
+
+    providers[1] = provider("p-2", "Empty");
+    agents[1] = sonnet;
+    await pass(5000);
+
+    expect(button("Sonnet", "Delete").disabled).toBe(false);
+    expect(deleteProvider().disabled).toBe(false);
+    const after = reads();
+    await pass(60_000);
+    expect(reads()).toBe(after);
   });
 
   test("an answer about what uses one agent never replaces the question about another", async () => {

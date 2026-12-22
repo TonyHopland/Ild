@@ -29,6 +29,9 @@ const CREDENTIAL_PATH_HINTS: Record<CredentialPath, string> = {
     "Each run gets a copy of the credential that the agent can read, but not change or share with other runs.",
 };
 
+/** How often the lists are read again while something on them is in use. */
+const IN_USE_REREAD_MS = 3000;
+
 export default function AiProviders() {
   const [providers, setProviders] = useState<AiProvider[]>([]);
   const [agents, setAgents] = useState<AiAgent[]>([]);
@@ -57,15 +60,26 @@ export default function AiProviders() {
   // Which question to delete is the current one, so that a late answer about another is dropped.
   const asked = useRef(0);
 
+  // Reads are numbered as they are asked, so that an older answer never replaces a newer one.
+  const reads = useRef({ asked: 0, shown: 0 });
+  const readLists = async () => {
+    const read = ++reads.current.asked;
+    const [providersResult, agentsResult] = await Promise.all([
+      aiProviderService.getAll(),
+      aiAgentService.getAll(),
+    ]);
+    if (read < reads.current.shown) return;
+    reads.current.shown = read;
+    setProviders(providersResult);
+    setAgents(agentsResult);
+  };
+
   const loadData = async () => {
     try {
-      const [providersResult, agentsResult, adaptersResult] = await Promise.all([
-        aiProviderService.getAll(),
-        aiAgentService.getAll(),
+      const [, adaptersResult] = await Promise.all([
+        readLists(),
         agentAdapterService.getAdapters(),
       ]);
-      setProviders(providersResult);
-      setAgents(agentsResult);
       setAdapters(adaptersResult);
     } catch (error) {
       console.error("Failed to load AI providers:", error);
@@ -77,6 +91,25 @@ export default function AiProviders() {
   useEffect(() => {
     void loadData();
   }, []);
+
+  // Nothing says when a run ends, so while something is shown as in use the lists are read again.
+  const anyInUse = providers.some((p) => p.inUse) || agents.some((a) => a.inUse);
+  useEffect(() => {
+    if (!anyInUse) return;
+    let stopped = false;
+    let timer: ReturnType<typeof setTimeout>;
+    const readLater = () => {
+      timer = setTimeout(async () => {
+        await readLists().catch((error) => console.error("Failed to load AI providers:", error));
+        if (!stopped) readLater();
+      }, IN_USE_REREAD_MS);
+    };
+    readLater();
+    return () => {
+      stopped = true;
+      clearTimeout(timer);
+    };
+  }, [anyInUse]);
 
   const closeProviderForm = () => {
     setProviderForm(null);
