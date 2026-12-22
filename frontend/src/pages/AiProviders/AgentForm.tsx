@@ -315,7 +315,10 @@ export default function AgentForm({
               <FieldError message={settingError(field)} />
               <small>{MERGE_NOTES[field]}</small>
               <span className="ap-result-label">The agent gets</span>
-              <pre className="ap-result" data-testid={`result-${field}`}>
+              <pre
+                className={field === "extraArgs" ? "ap-result" : "ap-result ap-result-json"}
+                data-testid={`result-${field}`}
+              >
                 {resultOf(field)}
               </pre>
             </Setting>

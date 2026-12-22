@@ -481,6 +481,16 @@ export default function AiProviders() {
           width: 8rem;
         }
 
+        @media (max-width: 767px) {
+          .ap-setting-head {
+            flex-wrap: wrap;
+          }
+
+          .ap-setting-head label {
+            flex-basis: 100%;
+          }
+        }
+
         .modal-body .ap-setting input[readonly],
         .modal-body .ap-setting textarea[readonly] {
           background-color: transparent;
@@ -509,6 +519,10 @@ export default function AiProviders() {
           font-size: 0.75rem;
           white-space: pre-wrap;
           overflow-wrap: anywhere;
+        }
+
+        .ap-result-json {
+          height: 21rem;
         }
       `}</style>
     </>
