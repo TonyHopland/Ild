@@ -653,7 +653,7 @@ describe("Several chats busy at once", () => {
 
     await waitFor(() =>
       expect(
-        within(rowOf(pageSidebar(), "First")).queryByRole("img", { name: "New messages" }),
+        within(rowOf(pageSidebar(), "First")).queryByRole("img", { name: "Unread reply" }),
       ).toBeTruthy(),
     );
     await waitFor(() => expect(description(chatLink())).toMatch(/\b1\b/));
@@ -668,7 +668,7 @@ describe("Several chats busy at once", () => {
     expect(screen.queryByText("A background text")).toBeNull();
     expect(screen.queryByText("A finished reply")).toBeNull();
     expect(
-      within(rowOf(pageSidebar(), "Second")).queryByRole("img", { name: "New messages" }),
+      within(rowOf(pageSidebar(), "Second")).queryByRole("img", { name: "Unread reply" }),
     ).toBeNull();
     expect(chatService.markRead.mock.calls).toEqual([["s2", 1]]);
   });

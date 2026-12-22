@@ -23,15 +23,6 @@
   cursor: grabbing;
 }
 
-.chat-unread-dot {
-  display: inline-block;
-  flex-shrink: 0;
-  width: 0.55rem;
-  height: 0.55rem;
-  border-radius: 50%;
-  background: #ef4444;
-}
-
 .chat-bubble-fab .chat-unread-dot {
   position: absolute;
   top: 0.1rem;
@@ -257,34 +248,6 @@
   gap: 0.35rem;
   align-self: flex-start;
   font-style: italic;
-}
-
-/* A pulsing dot that animates while the turn is in progress, signalling the
-   agent is still working. */
-.chat-typing-dots {
-  display: inline-block;
-  width: 0.4rem;
-  height: 0.4rem;
-  border-radius: 50%;
-  background: currentColor;
-  animation: chat-typing-pulse 1s ease-in-out infinite;
-}
-
-@keyframes chat-typing-pulse {
-  0%,
-  100% {
-    opacity: 0.25;
-  }
-  50% {
-    opacity: 1;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .chat-typing-dots {
-    animation: none;
-    opacity: 0.7;
-  }
 }
 
 .chat-input-row {
@@ -524,33 +487,6 @@
 .chat-row-menu-item:disabled {
   cursor: wait;
   opacity: 0.5;
-}
-
-/* Waiting on the user: an amber ring, unlike the solid red unread dot. */
-.chat-needs-you {
-  display: inline-block;
-  flex-shrink: 0;
-  width: 0.55rem;
-  height: 0.55rem;
-  border-radius: 50%;
-  border: 2px solid #f59e0b;
-}
-
-/* A chat with a turn running that is not the open one. */
-.chat-busy {
-  display: inline-block;
-  flex-shrink: 0;
-  width: 0.55rem;
-  height: 0.55rem;
-  border-radius: 50%;
-  background: #6366f1;
-  animation: chat-typing-pulse 1s ease-in-out infinite;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .chat-busy {
-    animation: none;
-  }
 }
 
 .chat-history-row .chat-history-open.chat-history-select {

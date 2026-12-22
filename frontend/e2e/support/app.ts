@@ -5,6 +5,7 @@ import {
   type AttachmentLimits,
   type ChatScheduleList,
   type ChatSession,
+  type ChatSessionSummary,
   type ContainerStats,
   type LoopRun,
   type LoopTemplate,
@@ -33,7 +34,7 @@ export class FakeServer {
   items: WorkItem[] = [];
   runs: LoopRun[] = [];
   loops: LoopTemplate[] = loops();
-  chats: ChatSession[] = [];
+  chats: (ChatSession & Pick<ChatSessionSummary, "hasUnread" | "isBusy" | "needsYou">)[] = [];
   /** The numbers of each loop's saved versions; each holds the graph the loop has now. */
   versions: number[] = [];
   tags: string[] = [];
@@ -236,7 +237,15 @@ export class FakeServer {
     );
 
     this.get("/chat/history", () =>
-      this.chats.map((c) => ({ id: c.id, name: c.name, createdAt: c.createdAt, updatedAt: null })),
+      this.chats.map(({ id, name, createdAt, hasUnread, isBusy, needsYou }) => ({
+        id,
+        name,
+        createdAt,
+        updatedAt: null,
+        hasUnread,
+        isBusy,
+        needsYou,
+      })),
     );
     this.get(
       "/chat/schedules",

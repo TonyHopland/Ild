@@ -596,10 +596,10 @@ describe("chat sidebar unread", () => {
     ];
     await renderChatBubble();
     await openPanel();
-    expect(within(row("Alpha")).queryByRole("img", { name: "New messages" })).not.toBeNull();
-    expect(within(row("Alpha")).queryByRole("img", { name: "Needs you" })).toBeNull();
-    expect(within(row("Beta")).queryByRole("img", { name: "Needs you" })).not.toBeNull();
-    expect(within(row("Beta")).queryByRole("img", { name: "New messages" })).toBeNull();
+    expect(within(row("Alpha")).queryByRole("img", { name: "Unread reply" })).not.toBeNull();
+    expect(within(row("Alpha")).queryByRole("img", { name: /^Needs you:/ })).toBeNull();
+    expect(within(row("Beta")).queryByRole("img", { name: /^Needs you:/ })).not.toBeNull();
+    expect(within(row("Beta")).queryByRole("img", { name: "Unread reply" })).toBeNull();
     expect(within(row("Gamma")).queryAllByRole("img")).toHaveLength(0);
   });
 
@@ -648,6 +648,31 @@ describe("chat sidebar unread", () => {
     await waitFor(() => expect(chatService.markRead).toHaveBeenCalledWith("a", 3));
   });
 
+  test("a row that is working, unread and needs you shows all three marks, and the open chat's status the same working dot", async () => {
+    widePanel();
+    server.chats = [
+      chatSummary("a", "Alpha", { isBusy: true, hasUnread: true, needsYou: true }),
+      chatSummary("b", "Beta"),
+    ];
+    server.sessions.b = chatSession({ id: "b", name: "Beta", activeTurnId: "t1" });
+    await renderChatBubble();
+    await openPanel();
+    await pick("Beta");
+
+    const marks = within(row("Alpha")).getAllByRole("img");
+    expect(marks.map((m) => m.getAttribute("aria-label"))).toEqual([
+      "Unread reply",
+      "Working…",
+      "Needs you: a request is waiting for your decision",
+    ]);
+    expect(marks.map((m) => m.title)).toEqual(marks.map((m) => m.getAttribute("aria-label")));
+
+    const status = await screen.findByRole("status");
+    const inline = status.querySelector(".chat-working-dot");
+    expect(inline?.getAttribute("aria-hidden")).toBe("true");
+    expect(inline?.className).toBe(marks[1].className);
+  });
+
   test("wide: a reply in another chat lights its row live, and a reply in the chat beside the list is read", async () => {
     widePanel();
     server.chats = [chatSummary("a", "Alpha"), chatSummary("b", "Beta")];
@@ -660,9 +685,9 @@ describe("chat sidebar unread", () => {
     server.update("b", { hasUnread: true });
     emitUnreadChanged("b");
     await waitFor(() =>
-      expect(within(row("Beta")).queryByRole("img", { name: "New messages" })).not.toBeNull(),
+      expect(within(row("Beta")).queryByRole("img", { name: "Unread reply" })).not.toBeNull(),
     );
-    expect(within(row("Alpha")).queryByRole("img", { name: "New messages" })).toBeNull();
+    expect(within(row("Alpha")).queryByRole("img", { name: "Unread reply" })).toBeNull();
 
     emitAppended("a", msg("a", 1, "assistant"));
     await waitFor(() => expect(chatService.markRead).toHaveBeenCalledWith("a", 1));
@@ -691,8 +716,8 @@ describe("chat sidebar unread", () => {
     fireEvent.click(toggle());
     expect(toggle().getAttribute("aria-describedby")).toBeNull();
     expect(within(header()).queryByText(/^\d+$/)).toBeNull();
-    expect(within(row("Alpha")).queryByRole("img", { name: "New messages" })).not.toBeNull();
-    expect(within(row("Beta")).queryByRole("img", { name: "New messages" })).not.toBeNull();
+    expect(within(row("Alpha")).queryByRole("img", { name: "Unread reply" })).not.toBeNull();
+    expect(within(row("Beta")).queryByRole("img", { name: "Unread reply" })).not.toBeNull();
 
     fireEvent.click(toggle());
     expect(screen.getByRole("button", { name: "Chat list", description: "2" })).toBe(toggle());

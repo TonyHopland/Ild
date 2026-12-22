@@ -68,3 +68,29 @@ test.describe("chat", () => {
     await expect(newMessages(page)).toBeHidden();
   });
 });
+
+test("working, unread and needs you are three different marks in the chat list", async ({
+  server,
+  page,
+}) => {
+  server.chats = [
+    { ...chatSession(), id: "chat-1", name: "Working chat", isBusy: true },
+    { ...chatSession(), id: "chat-2", name: "Unread chat", hasUnread: true },
+    { ...chatSession(), id: "chat-3", name: "Waiting chat", needsYou: true },
+    { ...chatSession(), id: "chat-4", name: "Open chat" },
+  ];
+  await page.goto("/chat/chat-4");
+  const list = page.getByRole("complementary", { name: "Chats" });
+  const row = (name: string) => list.getByRole("listitem").filter({ hasText: name });
+  const working = row("Working chat").getByRole("img", { name: "Working…" });
+  const unread = row("Unread chat").getByRole("img", { name: "Unread reply" });
+  const needsYou = row("Waiting chat").getByRole("img", { name: /^Needs you:/ });
+
+  await expect(working).toHaveCSS("background-color", "rgb(112, 112, 144)");
+  await expect(working).toHaveCSS("animation-name", "chat-working-pulse");
+  await expect(unread).toHaveCSS("background-color", "rgb(239, 68, 68)");
+  await expect(unread).toHaveCSS("animation-name", "none");
+  await expect(needsYou).toHaveText("!");
+  await expect(needsYou).toHaveCSS("color", "rgb(245, 158, 11)");
+  for (const mark of [working, unread, needsYou]) await expectInside(mark, list);
+});
