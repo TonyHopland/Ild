@@ -84,7 +84,7 @@ public sealed class ClaudeCodeAdapter : CliAgentAdapterBase
     private sealed class Turn(ClaudeCodeAdapter adapter, AgentExecutionContext ctx, string worktreePath, Lazy<ModelGatewayLease?> gateway) : CliAgentTurn
     {
         private string? _mcpConfigPath;
-        private decimal _sessionCostBefore;
+        private decimal? _sessionCostBefore = 0m;
         private StreamResult? _stdout;
 
         public override string BinaryPath { get; } = AiProviderConfig.Parse(ctx.Provider.Config)
@@ -588,20 +588,20 @@ public sealed class ClaudeCodeAdapter : CliAgentAdapterBase
         }
     }
 
-    /// <summary>The cost the session's transcript says it reached, or zero when there is none or it cannot be read (logged).</summary>
-    private async Task<decimal> ReadSessionCostBeforeAsync(string sessionId, string worktreePath, CancellationToken ct)
+    /// <summary>The cost the session's transcript says it reached, zero when it has none; null when it cannot be read (logged).</summary>
+    private async Task<decimal?> ReadSessionCostBeforeAsync(string sessionId, string worktreePath, CancellationToken ct)
     {
         var path = SessionFilePath(worktreePath, sessionId);
-        if (path is null) return 0m;
+        if (path is null) return null;
 
         try
         {
-            return await ParseSessionFileAsync(path, transcript => AdapterUsageParser.ParseClaudeSessionCostBefore(transcript, sessionId), ct);
+            return await AdapterUsageParser.ParseClaudeSessionCostBeforeAsync(SessionLinesFromEnd(path, ct), sessionId);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            _logger.LogWarning(ex, "Could not read the cost of Claude session {SessionId}, so its total is recorded as it is: {Reason}", sessionId, ex.Message);
-            return 0m;
+            _logger.LogWarning(ex, "Could not read the cost of Claude session {SessionId}, so this turn's cost is recorded as unknown: {Reason}", sessionId, ex.Message);
+            return null;
         }
     }
 

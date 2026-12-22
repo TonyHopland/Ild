@@ -1,4 +1,5 @@
 using ILD.Data;
+using ILD.Data.DTOs;
 using ILD.Core.Services.Implementations.Adapters;
 
 namespace ILD.Tests;
@@ -255,7 +256,7 @@ public class AdapterUsageParserTests
             $"{{\"type\":\"result\",\"subtype\":\"success\",\"session_id\":\"{sessionId}\",\"total_cost_usd\":{totalCostUsd},\"usage\":{{\"input_tokens\":100,\"cache_creation_input_tokens\":5,\"cache_read_input_tokens\":50,\"output_tokens\":40}}}}");
 
     [Fact]
-    public void Claude_session_cost_before_is_the_last_valid_cost_state_of_that_session_not_a_sum()
+    public async Task Claude_session_cost_before_is_the_last_valid_cost_state_of_that_session_not_a_sum()
     {
         var transcript = string.Join('\n',
             "{\"type\":\"user\",\"sessionId\":\"s1\",\"message\":{\"role\":\"user\",\"content\":\"go\"}}",
@@ -267,23 +268,85 @@ public class AdapterUsageParserTests
             "{\"type\":\"cost-state\",\"sessionId\":\"s1\",\"totalCostUSD\":",
             "not json");
 
-        Assert.Equal(3.50m, AdapterUsageParser.ParseClaudeSessionCostBefore(new StringReader(transcript), "s1"));
-        Assert.Equal(9.75m, AdapterUsageParser.ParseClaudeSessionCostBefore(new StringReader(transcript), "other"));
+        Assert.Equal(3.50m, await CostBefore(transcript, "s1"));
+        Assert.Equal(9.75m, await CostBefore(transcript, "other"));
     }
 
     [Fact]
-    public void Claude_session_cost_before_is_zero_when_the_transcript_restores_nothing_for_that_session()
+    public async Task Claude_session_cost_before_is_zero_when_the_transcript_restores_nothing_for_that_session()
     {
-        Assert.Equal(0m, AdapterUsageParser.ParseClaudeSessionCostBefore(new StringReader(""), "s1"));
-        Assert.Equal(0m, AdapterUsageParser.ParseClaudeSessionCostBefore(new StringReader("  \n "), "s1"));
-        Assert.Equal(0m, AdapterUsageParser.ParseClaudeSessionCostBefore(new StringReader(ClaudeCostState("other", "3.50")), "s1"));
-        Assert.Equal(0m, AdapterUsageParser.ParseClaudeSessionCostBefore(new StringReader(string.Join('\n',
+        Assert.Equal(0m, await CostBefore("", "s1"));
+        Assert.Equal(0m, await CostBefore("  \n ", "s1"));
+        Assert.Equal(0m, await CostBefore(ClaudeCostState("other", "3.50"), "s1"));
+        Assert.Equal(0m, await CostBefore(string.Join('\n',
             "{\"type\":\"user\",\"sessionId\":\"s1\",\"totalCostUSD\":3.5}",
             "{\"type\":\"cost-state\",\"sessionId\":\"s1\",\"totalCostUSD\":\"3.5\"}",
             "{\"type\":\"cost-state\",\"sessionId\":\"s1\",\"totalCostUSD\":null}",
             "{\"type\":\"cost-state\",\"sessionId\":\"s1\",\"totalCostUSD\":3.5",
-            "not json")), "s1"));
+            "not json"), "s1"));
     }
+
+    [Fact]
+    public async Task Claude_session_cost_before_skips_a_cut_off_last_line_and_reads_no_further_than_the_answer()
+    {
+        IEnumerable<string> FromEnd()
+        {
+            yield return "{\"type\":\"cost-state\",\"sessionId\":\"s1\",\"totalCostUSD\":";
+            yield return ClaudeCostState("s1", "3.50");
+            throw new InvalidOperationException("read past the answer");
+        }
+
+        Assert.Equal(3.50m, await AdapterUsageParser.ParseClaudeSessionCostBeforeAsync(FromEnd().ToAsyncEnumerable(), "s1"));
+    }
+
+    [Fact]
+    public async Task Codex_total_before_the_last_turn_is_the_last_one_before_it_opened()
+    {
+        IEnumerable<string> FromEnd()
+        {
+            yield return "{\"type\":\"event_msg\",\"payload\":{\"type\":";
+            yield return CodexTokenCount(400, 60);
+            yield return CodexTaskStarted;
+            yield return "{\"type\":\"event_msg\",\"payload\":{\"type\":\"token_count\",\"info\":null}}";
+            yield return CodexTaskStarted;
+            yield return CodexTokenCount(250, 45);
+            throw new InvalidOperationException("read past the answer");
+        }
+
+        var total = await AdapterUsageParser.ParseCodexTotalBeforeLastTurnAsync(FromEnd().ToAsyncEnumerable());
+
+        Assert.Equal(new TokenUsage(250, 45, null), total);
+    }
+
+    [Fact]
+    public async Task Codex_total_before_a_first_turn_is_zero_and_without_a_turn_is_unknown()
+    {
+        Assert.Equal(new TokenUsage(0, 0, null), await AdapterUsageParser.ParseCodexTotalBeforeLastTurnAsync(
+            new[] { CodexTokenCount(400, 60), CodexTaskStarted }.ToAsyncEnumerable()));
+        Assert.Null(await AdapterUsageParser.ParseCodexTotalBeforeLastTurnAsync(new[] { CodexTokenCount(400, 60) }.ToAsyncEnumerable()));
+        Assert.Null(await AdapterUsageParser.ParseCodexTotalBeforeLastTurnAsync(Array.Empty<string>().ToAsyncEnumerable()));
+    }
+
+    [Fact]
+    public void Claude_unknown_earlier_cost_records_an_unknown_cost_and_the_tokens_of_the_usage_objects()
+    {
+        var stdout = "{\"type\":\"result\",\"total_cost_usd\":68.2,\"usage\":{\"input_tokens\":100,\"output_tokens\":40},"
+            + "\"modelUsage\":{\"claude-x\":{\"inputTokens\":9000,\"outputTokens\":800,\"costUSD\":68.2}}}";
+
+        var usage = AdapterUsageParser.ParseClaude(stdout, null)!;
+
+        Assert.Null(usage.CostUsd);
+        Assert.Equal(100, usage.InputTokens);
+        Assert.Equal(40, usage.OutputTokens);
+    }
+
+    private const string CodexTaskStarted = "{\"type\":\"event_msg\",\"payload\":{\"type\":\"task_started\"}}";
+
+    private static string CodexTokenCount(long input, long output)
+        => $"{{\"type\":\"event_msg\",\"payload\":{{\"type\":\"token_count\",\"info\":{{\"total_token_usage\":{{\"input_tokens\":{input},\"output_tokens\":{output}}}}}}}}}";
+
+    private static Task<decimal> CostBefore(string transcript, string sessionId)
+        => AdapterUsageParser.ParseClaudeSessionCostBeforeAsync(transcript.Split('\n').Reverse().ToAsyncEnumerable(), sessionId);
 
     [Fact]
     public void Claude_new_session_records_the_streams_total_and_its_result_tokens()

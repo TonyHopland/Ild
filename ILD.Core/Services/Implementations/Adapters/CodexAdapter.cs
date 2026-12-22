@@ -650,11 +650,11 @@ public sealed class CodexAdapter : CliAgentAdapterBase
         if (rollout is null) return null;
         try
         {
-            return await ParseSessionFileAsync(rollout, AdapterUsageParser.ParseCodexTotalBeforeLastTurn, ct);
+            return await AdapterUsageParser.ParseCodexTotalBeforeLastTurnAsync(SessionLinesFromEnd(rollout, ct));
         }
         catch (Exception ex)
         {
-            _logger.LogWarning(ex, "Could not read the codex session {SessionId}: {Reason}", sessionId, ex.Message);
+            _logger.LogWarning(ex, "Could not read the codex session {SessionId}, so this turn's usage is not recorded: {Reason}", sessionId, ex.Message);
             return null;
         }
     }

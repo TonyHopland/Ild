@@ -75,6 +75,35 @@ public sealed class RunReadLimitsTests
         Assert.InRange(exec.Produced, 100 * 1024, 100 * 1024 + 2 * Chunk);
     }
 
+    [Theory]
+    [InlineData(0, "12\n", 12L)]
+    [InlineData(3, "", null)]
+    public async Task A_file_length_is_the_answer_or_no_file(int exit, string printed, long? length)
+    {
+        var host = NewHost(new FinishedExec(exit, printed), 100 * 1024);
+
+        Assert.Equal(length, await host.GetFileLengthAsync(host.Path, TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
+    public async Task A_length_that_cannot_be_measured_is_a_failure_not_a_missing_file()
+    {
+        var host = NewHost(new FinishedExec(1, ""), 100 * 1024);
+
+        await Assert.ThrowsAsync<IOException>(() => host.GetFileLengthAsync(host.Path, TestContext.Current.CancellationToken));
+    }
+
+    private sealed class FinishedExec(int exit, string printed) : IExecStream
+    {
+        public Stream Stdout { get; } = new MemoryStream(System.Text.Encoding.UTF8.GetBytes(printed));
+        public Stream? Stderr { get; } = new MemoryStream();
+        public Task<int?> Status { get; } = Task.FromResult<int?>(exit);
+        public Task WriteStdinAsync(ReadOnlyMemory<byte> data, CancellationToken ct) => Task.CompletedTask;
+        public Task CloseStdinAsync(CancellationToken ct = default) => Task.CompletedTask;
+        public Task ResizeAsync(int cols, int rows, CancellationToken ct = default) => Task.CompletedTask;
+        public void Dispose() { }
+    }
+
     [Fact]
     public async Task A_bundle_sink_that_caps_itself_stops_the_command_at_its_cap()
     {

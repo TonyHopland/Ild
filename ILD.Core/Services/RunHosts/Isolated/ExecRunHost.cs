@@ -1591,7 +1591,10 @@ public abstract class ExecRunHost(IProcessRunner runner, ILogger? logger) : IRun
     public async Task<long?> GetFileLengthAsync(string path, CancellationToken ct = default)
     {
         var result = await RunScriptAsync(OwnerFor(path), "[ -f \"$1\" ] || exit 3; stat -c %s -- \"$1\"", [path], ct);
-        return result.Success && long.TryParse(result.StdOut.Trim(), out var length) ? length : null;
+        if (result.ExitCode == 3) return null;
+        if (!result.Success || !long.TryParse(result.StdOut.Trim(), out var length))
+            throw new IOException($"could not measure {path} in the run's {Noun}: {result.StdErr.Trim()} (exit {result.ExitCode})");
+        return length;
     }
 
     private async Task<Stream?> ReadRangeAsync(string path, long offset, long count, CancellationToken ct = default)

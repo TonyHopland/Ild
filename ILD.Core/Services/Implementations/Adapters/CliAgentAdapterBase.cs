@@ -451,6 +451,9 @@ public abstract class CliAgentAdapterBase : IAgentAdapter
 
     private IRunWorkspace? _runHost;
 
+    /// <summary>How much of a session file is read at a time: the smallest read limit a host can be configured with.</summary>
+    internal int SessionPieceBytes { get; init; } = (int)RunReadLimits.Megabyte;
+
     /// <summary>
     /// Where the agent's processes and files live: the run host registered with DI, which an adapter built with
     /// services must find. Only one built without services (a unit test's) runs on the local host.
@@ -560,13 +563,12 @@ public abstract class CliAgentAdapterBase : IAgentAdapter
             if (length == stored.ByteLength) return true;
 
             var tailHash = await TailHashAsync(path, length, ct);
-            var result = SessionSnapshotAppendResult.Conflict;
-            await RunHost.ReadFileRangeAsync(path, stored.ByteLength, length - stored.ByteLength,
-                async added => result = await store.AppendAsync(key, format, added, stored.ByteLength, tailHash, ct));
-            return result == SessionSnapshotAppendResult.Appended;
+            await using var added = SessionFileReader.OpenRange(RunHost, path, stored.ByteLength, length - stored.ByteLength, SessionPieceBytes);
+            return await store.AppendAsync(key, format, added, stored.ByteLength, tailHash, ct) == SessionSnapshotAppendResult.Appended;
         }
 
-        await RunHost.ReadFileRangeAsync(path, 0, length, whole => store.ReplaceAsync(key, format, whole, ct));
+        await using var whole = SessionFileReader.OpenRange(RunHost, path, 0, length, SessionPieceBytes);
+        await store.ReplaceAsync(key, format, whole, ct);
         return true;
     }
 
@@ -599,6 +601,10 @@ public abstract class CliAgentAdapterBase : IAgentAdapter
         await RunHost.WriteFileAsync(path, content, ctx.Cancel);
         return true;
     }
+
+    /// <summary>The lines of the session file at <paramref name="path"/>, last first; none when there is no regular file there.</summary>
+    protected IAsyncEnumerable<string> SessionLinesFromEnd(string path, CancellationToken ct)
+        => SessionFileReader.ReadLinesFromEndAsync(RunHost, path, SessionPieceBytes, ct);
 
     /// <summary>
     /// What <paramref name="parse"/> makes of the session file at <paramref name="path"/>,
