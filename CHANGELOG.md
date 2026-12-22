@@ -20,6 +20,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Needs you keeps the same layout when nothing is waiting.**
+- **A pull request is called ready to merge only when ILD knows nothing that would stop the merge, and Needs you links to it.**
 - **The Loop Editor has a header bar with the loop's name, version, "Unsaved changes", Save, Versions and Export, and a floating toolbar for the nodes.** In the loops list, Archive, Clone and Versions are in a ••• menu.
 - **Chat and the Action thread no longer pull you to the bottom while you read earlier messages.** Scrolled up, you stay put and a "↓ New messages" button takes you back down.
 - **Needs you is an inbox: pick an item on the left and answer it on the right, with each answer saying where the run goes next.** J/K move through the list and the number keys press the answers.
@@ -32,6 +34,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Needs you keeps a half-typed answer while you look at other items.**
+- **A link to an item that no longer waits says so instead of showing another item's question.**
+- **Needs you shows an agent's question and a long reason once.**
+- **On a phone, the chat button no longer covers answers, and a long repository name no longer pushes the filter off screen.**
 - **A run its Check node stopped can be answered.** Needs you and the Action tab show which checks failed, with the end of their logs, and the node's outputs as buttons.
 - **A failed node shows one set of Retry and Resume buttons in the Action tab,** also for a run that ran out of memory, and a refused retry or resume says why.
 - **The Runs tab's loop map is fitted to the nodes the run visited** instead of being cut off in a corner, and a view you zoomed or panned is left alone.

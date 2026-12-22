@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useSearchParams } from "react-router";
+import { AnswerDrafts } from "../../components/workitem-v2/answerDrafts";
 import {
   RenderedPromptCacheContext,
   type RenderedPromptCache,
@@ -8,7 +9,7 @@ import { useNeedsYou, type NeedsYouEntry } from "../../hooks/useNeedsYou";
 import { repositoryService } from "../../services/auth";
 import type { Repository } from "../../types";
 import { isShortcutEvent } from "../../utils/keyboard";
-import { requestKindLabel } from "../../utils/requests";
+import { parksItem, requestKindLabel } from "../../utils/requests";
 import { repositoryName } from "../../utils/repositoryName";
 import InboxDetail, { type RequestSettled } from "./InboxDetail";
 import InboxList from "./InboxList";
@@ -35,6 +36,8 @@ export default function NeedsYou() {
   const [refusals, setRefusals] = useState<Record<string, string>>({});
   // One read of each parked run's prompt serves its row and its detail, and goes once the run is no longer waiting.
   const [prompts] = useState<RenderedPromptCache>(() => new Map());
+  const [drafts] = useState(() => new AnswerDrafts());
+  const undelivered = useSyncExternalStore(drafts.subscribe, drafts.movedOn);
   const [params, setParams] = useSearchParams();
   const requested = params.get("item");
   const listed = new Set(
@@ -69,17 +72,38 @@ export default function NeedsYou() {
   ];
   const ordered = sections.flatMap((section) => section.entries);
 
-  // An entry that is gone (it was answered) hands the selection to the one now in its place.
+  // An entry that was listed here and is gone (it was answered) hands the selection to the one now in
+  // its place. An address that names one never listed is a stale link, and selects nothing.
   const lastIndex = useRef(0);
-  const selected =
-    ordered.find((e) => e.id === requested) ??
-    ordered[requested === null ? 0 : Math.min(lastIndex.current, ordered.length - 1)] ??
-    null;
+  const seen = useRef(new Set<string>());
+  const all = Array.isArray(entries) ? entries : [];
+  const unseen =
+    requested !== null && !seen.current.has(requested) && !all.some((e) => e.id === requested);
+  // A link to a parked item that a request now stands for leads to the request.
+  const standIn = unseen
+    ? ordered.find(
+        (e) =>
+          e.type === "request" &&
+          parksItem(e.request) &&
+          `parked:${e.request.workItemId}` === requested,
+      )
+    : undefined;
+  const staleId = unseen && !standIn && Array.isArray(entries) ? requested : null;
+  const selected = staleId
+    ? null
+    : (standIn ??
+      ordered.find((e) => e.id === requested) ??
+      ordered[requested === null ? 0 : Math.min(lastIndex.current, ordered.length - 1)] ??
+      null);
+  useEffect(() => {
+    for (const entry of all) seen.current.add(entry.id);
+  });
   const selectedIndex = selected ? ordered.indexOf(selected) : -1;
   useEffect(() => {
     if (selectedIndex >= 0) lastIndex.current = selectedIndex;
   }, [selectedIndex]);
-  const gone = requested !== null && Array.isArray(entries) && selected?.id !== requested;
+  const gone =
+    requested !== null && !staleId && Array.isArray(entries) && selected?.id !== requested;
   useEffect(() => {
     if (gone) setParams(selected ? { item: selected.id } : {}, { replace: true });
   }, [gone, selected?.id, setParams]);
@@ -123,6 +147,21 @@ export default function NeedsYou() {
     loaded: repositoriesLoaded,
     failed: repositoriesFailed,
   };
+  const emptyNote =
+    entries === "failed"
+      ? null
+      : entries === null
+        ? "Loading..."
+        : entries.length > 0
+          ? "Nothing for this repository needs you right now"
+          : "Nothing needs you right now";
+  // A link's item is not yet known to wait or not while the list loads.
+  const unselectedNote =
+    entries === "failed"
+      ? null
+      : entries === null && requested !== null
+        ? "Loading..."
+        : "Select an item";
   const onRequestSettled: RequestSettled = (request, refusal, decided, stillPending) => {
     const id = request.id;
     if (decided || !refusal || stillPending) {
@@ -174,33 +213,48 @@ export default function NeedsYou() {
             </button>
           </p>
         ))}
-      {entries === "failed" ? (
+      {undelivered.map((answer, i) => (
+        <div key={i} className="needs-you-error" role="alert">
+          <p>
+            #{answer.workItemId}: the run moved on before your feedback was sent, so it was not
+            delivered.
+          </p>
+          {answer.text && <blockquote className="needs-you-undelivered">{answer.text}</blockquote>}
+          <button
+            type="button"
+            className="btn btn-sm btn-ghost"
+            onClick={() => drafts.dismissMovedOn(answer)}
+          >
+            Dismiss
+          </button>
+        </div>
+      ))}
+      {entries === "failed" && (
         <p className="needs-you-error" role="alert">
           What is waiting for you could not be read. It tries again when something changes.
         </p>
-      ) : entries === null ? (
-        <p>Loading...</p>
-      ) : !selected ? (
-        <p className="needs-you-empty">Nothing is waiting for you.</p>
-      ) : (
-        <RenderedPromptCacheContext value={prompts}>
-          <div className="needs-you-inbox" data-detail={requested === null ? "closed" : "open"}>
-            <InboxList
-              sections={sections}
-              selectedId={selected.id}
-              repositoryNameOf={repositoryNameOf}
-              onSelect={select}
-            />
-            <InboxDetail
-              entry={selected}
-              repository={repositoryNameOf(selected)}
-              repositories={repositoryLookup}
-              onRequestSettled={onRequestSettled}
-              onBack={() => select(null)}
-            />
-          </div>
-        </RenderedPromptCacheContext>
       )}
+      <RenderedPromptCacheContext value={prompts}>
+        <div className="needs-you-inbox" data-detail={requested === null ? "closed" : "open"}>
+          <InboxList
+            sections={sections}
+            emptyNote={emptyNote}
+            selectedId={selected?.id ?? null}
+            repositoryNameOf={repositoryNameOf}
+            onSelect={select}
+          />
+          <InboxDetail
+            entry={selected}
+            staleId={staleId}
+            unselectedNote={unselectedNote}
+            repository={selected && repositoryNameOf(selected)}
+            repositories={repositoryLookup}
+            drafts={drafts}
+            onRequestSettled={onRequestSettled}
+            onBack={() => select(null)}
+          />
+        </div>
+      </RenderedPromptCacheContext>
     </div>
   );
 }

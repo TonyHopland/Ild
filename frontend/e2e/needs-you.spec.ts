@@ -1,5 +1,13 @@
-import type { Page } from "playwright/test";
-import { graph, item, node, TEMPLATE, visited } from "../src/test-fixtures/needsYou";
+import type { Locator, Page } from "playwright/test";
+import {
+  AGO,
+  graph,
+  item,
+  node,
+  reviewNode,
+  TEMPLATE,
+  visited,
+} from "../src/test-fixtures/needsYou";
 import { parkedRun } from "../src/test-fixtures/parkedNode";
 import { LoopRunNodeStatus, NodeType, type WorkItem } from "../src/types";
 import { expect, test, type FakeServer } from "./support/app";
@@ -8,6 +16,49 @@ import { box, expectOnScreen } from "./support/geometry";
 const check = node("review", "Run checks", NodeType.Check, {
   outputs: [{ name: "OnSuccess" }, { name: "Needs Work" }],
 });
+
+const PLAN = "I drafted the plan. Is this the scope you want?";
+
+/** The item's run waits at a Human node that asks with the agent's last message. */
+function ask(server: FakeServer, ...parked: WorkItem[]) {
+  server.items = parked;
+  server.loops[0] = { ...server.loops[0], ...graph(reviewNode) };
+  server.runs = parked.map((i) =>
+    parkedRun("review", {
+      id: i.currentLoopRunId!,
+      workItemId: i.id,
+      ...TEMPLATE,
+      loopTemplateId: "tmpl-1",
+      waitingRunNodeId: "exec-review",
+      nodes: [
+        ...visited("Triage", "Plan"),
+        {
+          ...visited("Review Proposal")[0],
+          id: "exec-review",
+          status: LoopRunNodeStatus.WaitingHuman,
+        },
+      ],
+    }),
+  );
+  server.prompt = `Review this:\n\n${PLAN}`;
+  server.message = PLAN;
+}
+
+/** The chat button covers none of `controls`, once each is scrolled into view. */
+async function expectClearOfChat(page: Page, controls: Locator) {
+  const chat = await box(page.getByRole("button", { name: "Open chat" }));
+  await expect(controls.first()).toBeVisible();
+  for (const control of await controls.all()) {
+    await control.scrollIntoViewIfNeeded();
+    const b = await box(control);
+    const apart =
+      b.x + b.width <= chat.x ||
+      chat.x + chat.width <= b.x ||
+      b.y + b.height <= chat.y ||
+      chat.y + chat.height <= b.y;
+    expect(apart, `${await control.textContent()} is under the chat button`).toBe(true);
+  }
+}
 
 function park(server: FakeServer, parked: WorkItem) {
   server.items = [parked];
@@ -48,7 +99,6 @@ test.describe("needs you", () => {
     "the layout is the same with zero items and with one",
     { tag: "@phone" },
     async ({ server, page }) => {
-      test.fixme(true, "#105: with nothing waiting, a message replaces the list and detail areas");
       park(server, item("92"));
       await page.goto("/needs-you");
       await expect(page.getByTestId("inbox-row")).toBeVisible();
@@ -83,4 +133,136 @@ test.describe("needs you", () => {
       await expectOnScreen(page, answers, { scrolled: true });
     },
   );
+
+  test("a draft survives switching rows, and is gone once answered", async ({ server, page }) => {
+    ask(server, item("92"), item("93", { statusReasonAt: AGO(30) }));
+    await page.goto("/needs-you?item=parked:92");
+    const field = page.locator(".needs-you-detail textarea");
+    await field.fill("Split the second step");
+    await page.locator('[data-entry-id="parked:93"]').click();
+    await expect(field).toHaveValue("");
+    await page.locator('[data-entry-id="parked:92"]').click();
+    await expect(field).toHaveValue("Split the second step");
+
+    await page.getByRole("button", { name: "Approve" }).click();
+    await expect
+      .poll(() => server.writes.map((w) => w.body?.input))
+      .toContain("Split the second step");
+    // Still listed until the board says otherwise, with nothing left of what was sent.
+    await expect(field).toHaveValue("");
+    await page.locator('[data-entry-id="parked:93"]').click();
+    await page.locator('[data-entry-id="parked:92"]').click();
+    await expect(field).toHaveValue("");
+  });
+
+  test("an answer the run had moved on from is shown as not delivered", async ({
+    server,
+    page,
+  }) => {
+    ask(server, item("92"));
+    await page.route("**/api/v1/workitems/92/human-feedback/input", (route) =>
+      route.fulfill({ status: 409, json: { error: "Nothing is waiting" } }),
+    );
+    await page.goto("/needs-you");
+    const field = page.locator(".needs-you-detail textarea");
+    await field.fill("Split the second step");
+    await page.getByRole("button", { name: "Approve" }).click();
+    const notice = page.getByRole("alert");
+    await expect(notice).toContainText("#92: the run moved on");
+    await expect(notice).toContainText("Split the second step");
+    await expect(field).toHaveValue("");
+    await notice.getByRole("button", { name: "Dismiss" }).click();
+    await expect(notice).toHaveCount(0);
+  });
+
+  test("the agent's message shows once, above the answer field", async ({ server, page }) => {
+    ask(server, item("92"));
+    await page.goto("/needs-you");
+    const detail = page.getByRole("region", { name: /Proposal 92/ });
+    await expect(detail.getByRole("button", { name: "Approve" })).toBeVisible();
+    await expect(detail.getByText(PLAN)).toHaveCount(1);
+    const asked = await box(detail.getByText(PLAN));
+    const field = await box(detail.locator("textarea"));
+    expect(asked.y + asked.height).toBeLessThanOrEqual(field.y);
+    expect(field.y - (asked.y + asked.height)).toBeLessThan(60);
+    await expect(detail.getByRole("button", { name: /Back to the list/ })).toHaveCount(0);
+  });
+
+  test("a link to an item that no longer waits says so and offers no answer", async ({
+    server,
+    page,
+  }) => {
+    ask(server, item("92"));
+    await page.goto("/needs-you?item=parked:41");
+    const detail = page.locator(".needs-you-detail");
+    await expect(detail).toContainText("This item is no longer waiting for you.");
+    await expect(detail.getByRole("link", { name: "Open #41" })).toHaveAttribute(
+      "href",
+      "/taskboard/41",
+    );
+    await expect(page.getByTestId("inbox-row")).toHaveCount(1);
+    await expect(page.locator("[aria-current=true][data-testid=inbox-row]")).toHaveCount(0);
+    await expect(detail.getByRole("button", { name: "Approve" })).toHaveCount(0);
+    expect(page.url()).toContain("item=parked");
+  });
+
+  test(
+    "on a phone the filter and the answers lie on screen, clear of the chat button",
+    { tag: "@phone" },
+    async ({ server, page }) => {
+      test.skip(page.viewportSize()!.width >= 768, "a phone layout");
+      server.repositoryName = "an-extraordinarily-long-repository-name-that-goes-on-and-on-and-on";
+      ask(server, item("92"));
+      await page.goto("/needs-you?item=parked:92");
+      const detail = page.getByRole("region", { name: /Proposal 92/ });
+      const answers = detail.getByRole("button", { name: /^(Approve|Needs Work|Reject)$/ });
+      await expect(answers).toHaveCount(3);
+      const filter = page.locator(".needs-you-filter select");
+      await expect(filter).toContainText("extraordinarily");
+      await expectOnScreen(page, filter);
+      await expectOnScreen(page, answers, { scrolled: true });
+      await expectClearOfChat(page, answers);
+      await expectClearOfChat(page, detail.locator("textarea"));
+      await expect(detail.locator("kbd:visible")).toHaveCount(0);
+      await expect(detail.getByRole("button", { name: /Back to the list/ })).toBeVisible();
+    },
+  );
+
+  test(
+    "on a phone the setup checklist's Dismiss scrolls clear of the chat button",
+    { tag: "@phone" },
+    async ({ server, page }) => {
+      test.skip(page.viewportSize()!.width >= 768, "a phone layout");
+      server.setupChecklist = true;
+      await page.goto("/taskboard");
+      const dismiss = page.getByRole("button", { name: /^Dismiss/ });
+      await dismiss.evaluate((e) => {
+        for (let p = e.parentElement; p; p = p.parentElement) p.scrollTop = p.scrollHeight;
+      });
+      await expectClearOfChat(page, dismiss);
+    },
+  );
+
+  test("the rejection reason has the app's field style", async ({ server, page }) => {
+    server.requests = [
+      {
+        id: "gv",
+        kind: "globalVariable",
+        state: "pending",
+        requester: { kind: "externalGrant", id: "g", grantName: "Example" },
+        workItemId: null,
+        workItemTitle: null,
+        repositoryId: null,
+        payload: { name: "STYLE", value: "x" },
+        details: null,
+        createdAt: AGO(5),
+      },
+    ];
+    await page.goto("/needs-you");
+    await page.getByTestId("request-card").getByRole("button", { name: "Reject" }).click();
+    await expect(page.getByRole("textbox", { name: /Rejection reason/ })).toHaveCSS(
+      "background-color",
+      "rgb(42, 42, 64)",
+    );
+  });
 });

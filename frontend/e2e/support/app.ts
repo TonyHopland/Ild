@@ -32,6 +32,12 @@ export class FakeServer {
   loops: LoopTemplate[] = loops();
   chats: ChatSession[] = [];
   tags: string[] = [];
+  requests: object[] = [];
+  repositoryName: string = repository.name;
+  setupChecklist = false;
+  /** What every parked run was asked with, and what its agent last said. */
+  prompt: string | null = null;
+  message: string | null = null;
   preview: WorktreePreview = {
     configured: false,
     state: "stopped",
@@ -69,7 +75,7 @@ export class FakeServer {
     this.get("/auth/me", () => ({ id: "operator", username: "operator", createdAt: "" }));
     this.get("/preferences", () => ({}));
     this.put("/preferences/*", () => null);
-    this.get("/setup", () => ({ canRun: true, showChecklist: false }));
+    this.get("/setup", () => ({ canRun: true, showChecklist: this.setupChecklist }));
     this.get("/settings", () => []);
     this.get(
       "/settings/attachments",
@@ -124,10 +130,18 @@ export class FakeServer {
     );
 
     this.get("/loopruns/*", ({ params: [id] }) => run(id));
-    this.get("/loopruns/*/events", () => ({ entries: [], nextCursor: 0, hasMore: false }));
+    this.get("/loopruns/*/events", ({ params: [runId] }) => ({
+      entries: this.prompt
+        ? [{ id: 1, runId, eventType: "NodeStarted", payload: this.prompt }]
+        : [],
+      nextCursor: 0,
+      hasMore: false,
+    }));
     this.get("/loopruns/*/conversation", ({ params: [runId] }) => ({
       runId,
-      messages: [],
+      messages: this.message
+        ? [{ id: 1, runId, runNodeId: null, role: "ai", name: "Planner", text: this.message }]
+        : [],
       lastEventId: 0,
     }));
     this.get("/loopruns/*/checks", () => ({
@@ -151,14 +165,16 @@ export class FakeServer {
       return { id: "tmpl-new" };
     });
 
-    this.get("/repositories", ({ url }) => slice([repository], url));
-    this.get("/repositories/*", () => repository);
+    const repositoryNow = () => ({ ...repository, name: this.repositoryName });
+    this.get("/repositories", ({ url }) => slice([repositoryNow()], url));
+    this.get("/repositories/*", repositoryNow);
     this.get("/remoteproviders", () => []);
     this.get("/remoteproviders/types", () => []);
     this.get("/aiproviders", ({ url }) => slice([aiProvider], url));
     this.get("/AgentAdapters", () => []);
     this.get("/managedagents", () => []);
-    this.get("/requests", () => []);
+    this.get("/requests", () => this.requests);
+    this.post("/workitems/*/human-feedback/input", () => null);
     this.get("/global-variables", () => []);
     this.get("/package-feeds", () => []);
     this.get("/analytics", () => ({

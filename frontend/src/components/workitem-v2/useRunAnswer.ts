@@ -1,27 +1,24 @@
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, useSyncExternalStore } from "react";
 import type { WorkItem } from "../../types";
 import { workItemService } from "../../services/auth";
+import { IDLE_REPLY, type AnswerDrafts, type DraftReply } from "./answerDrafts";
 
 /** A person's answer to one run: what they typed, whether it is on its way, and why it was refused. */
-export interface Reply {
+export interface Reply extends DraftReply {
   forRun: string | null;
-  input: string;
-  loading: boolean;
-  error: string | null;
 }
 
-const idleReply = (forRun: string | null): Reply => ({
-  forRun,
-  input: "",
-  loading: false,
-  error: null,
-});
+const idleReply = (forRun: string | null): Reply => ({ forRun, ...IDLE_REPLY });
+
+const unchanging = () => () => {};
+const noVersion = () => 0;
 
 /** A person's answer to the run a work item is parked on. Each answer is sent once and settles only the run it was sent to. */
 export function useRunAnswer(
   workItem: WorkItem | null,
   whileBusy: <T>(act: () => Promise<T>) => Promise<T>,
   refetchWorkItem: () => Promise<boolean>,
+  drafts?: AnswerDrafts,
 ) {
   // A reply belongs to the run it answers: its draft, wait and error are kept
   // with that run's id and shown for no other. A new latest run starts afresh.
@@ -36,13 +33,24 @@ export function useRunAnswer(
     setReply((r) => (r.forRun === latestRunId ? { ...r, input: "" } : idleReply(latestRunId)));
   }, [workItem?.id, workItem?.status, latestRunId]);
 
-  const replyFor = (runId: string | null): Reply =>
-    reply.forRun === runId ? reply : idleReply(runId);
+  // With `drafts` the replies are kept there instead, beyond this view's life.
+  useSyncExternalStore(drafts?.subscribe ?? unchanging, drafts?.version ?? noVersion);
 
-  const updateReply = (runId: string, change: Partial<Reply>) =>
-    setReply((r) => (r.forRun === runId ? { ...r, ...change } : r));
+  const replyFor = (runId: string | null): Reply => {
+    if (drafts && runId) return { forRun: runId, ...drafts.read(runId) };
+    return reply.forRun === runId ? reply : idleReply(runId);
+  };
 
-  const setReplyInput = (runId: string, input: string) => updateReply(runId, { input });
+  /** Settles the question the run waits at now, whatever it waits at when called. */
+  const updaterOf = (runId: string) => {
+    const question = drafts?.questionOf(runId);
+    return (change: Partial<Reply>) => {
+      if (drafts && question) drafts.update(question, change);
+      else setReply((r) => (r.forRun === runId ? { ...r, ...change } : r));
+    };
+  };
+
+  const setReplyInput = (runId: string, input: string) => updaterOf(runId)({ input });
 
   // An answer the server refused because the run had moved on. It belongs to
   // the work item, not to a run: the refusal usually comes with a newer run.
@@ -56,10 +64,13 @@ export function useRunAnswer(
     runId: string,
     submit: (id: string, runId: string, input: string) => Promise<unknown>,
   ) => {
-    if (!workItem || responding.current.has(runId)) return;
-    const { input } = replyFor(runId);
-    responding.current.add(runId);
-    updateReply(runId, { loading: true, error: null });
+    const { input, loading } = replyFor(runId);
+    // What one press holds: the run, or with `drafts` the question, which a run can follow with another.
+    const held = drafts?.questionOf(runId) ?? runId;
+    if (!workItem || loading || responding.current.has(held)) return;
+    const update = updaterOf(runId);
+    responding.current.add(held);
+    update({ loading: true, error: null });
     // Set when the server has settled the answer (taken or refused) but the
     // dialog could not be brought up to date: the controls stay held rather than
     // offering again a question this view can no longer vouch for.
@@ -70,7 +81,7 @@ export function useRunAnswer(
           await submit(workItem.id, runId, input);
         } catch (error) {
           if ((error as { status?: number })?.status !== 409) {
-            updateReply(runId, {
+            update({
               error: (error as { message?: string })?.message ?? "Failed to submit the answer.",
             });
             return;
@@ -78,17 +89,20 @@ export function useRunAnswer(
           // Nothing was waiting for this answer. The text is set aside with a
           // notice rather than left in a box that may outlive the refusal, and
           // the controls stay held until the dialog shows where the run is now.
-          setMovedOn({ text: input });
-          updateReply(runId, { input: "" });
+          if (drafts) drafts.addMovedOn({ workItemId: workItem.id, text: input });
+          else setMovedOn({ text: input });
+          update({ input: "" });
           if (!(await refetchWorkItem())) {
             heldUntilReload = true;
-            updateReply(runId, {
+            update({
               error:
                 "Your feedback was not sent, and this view could not be refreshed — reload the page to see where the run is now.",
             });
           }
           return;
         }
+        // A view that is left and come back to must not offer what was sent.
+        if (drafts) update({ input: "" });
         // The answer is in, and the run has moved on: the controls stay held
         // until the dialog is showing that, so a second press cannot answer a
         // question that has already been answered. If the item cannot be read
@@ -96,7 +110,7 @@ export function useRunAnswer(
         // honest thing it can do is say so and stay held.
         if (!(await refetchWorkItem())) {
           heldUntilReload = true;
-          updateReply(runId, {
+          update({
             error:
               "Your answer was accepted, but this view could not be refreshed — reload the page to see where the run is now.",
           });
@@ -104,8 +118,8 @@ export function useRunAnswer(
       });
     } finally {
       if (!heldUntilReload) {
-        responding.current.delete(runId);
-        updateReply(runId, { loading: false });
+        responding.current.delete(held);
+        update({ loading: false });
       }
     }
   };

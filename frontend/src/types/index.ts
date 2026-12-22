@@ -292,7 +292,8 @@ export interface WorkItemPullRequest {
 
 /**
  * Compact PR status carried on a {@link WorkItem} (mirrors the backend's
- * WorkItemPrStatus). A badge-relevant subset of {@link RemotePrSnapshot}.
+ * WorkItemPrStatus): the badge-relevant subset of {@link RemotePrSnapshot}, and
+ * the merge gate's verdict on it.
  */
 export interface WorkItemPrStatus {
   state: string;
@@ -302,6 +303,8 @@ export interface WorkItemPrStatus {
   ci: RemotePrCiStatus;
   approved: boolean;
   changesRequested: boolean;
+  /** Why ILD would refuse to merge it; null when nothing it knows of stands in the way. */
+  mergeRefusal?: string | null;
 }
 
 export interface WorktreePreviewProfile {

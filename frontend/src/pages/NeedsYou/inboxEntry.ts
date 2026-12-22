@@ -1,10 +1,11 @@
-import type { AiRequest, LoopRun, WorkItem } from "../../types";
+import type { LoopRun, WorkItem, WorkItemPrStatus } from "../../types";
 import { compareCreatedAt } from "../../utils/createdAt";
 import type { NeedsYouEntry } from "../../utils/needsYou";
 import {
   FEEDBACK_REASON,
   feedbackReasonLabel,
   feedbackReasonTone,
+  isFeedbackReason,
   workItemStatusLabel,
   type Tone,
 } from "../../utils/labels";
@@ -18,23 +19,36 @@ export function isAgentRequest(entry: NeedsYouEntry): boolean {
 
 const reasonOf = (item: WorkItem) => item.humanFeedbackReason ?? item.statusReason ?? null;
 
-function requestKind(request: AiRequest): string {
-  if (request.kind === "merge") return "PR ready to merge";
+/** "Ready" only for a pull request whose state is known and that nothing known keeps from merging. */
+function mergeLabel(status: WorkItemPrStatus | null | undefined): string {
+  return status && !status.mergeRefusal ? "PR ready to merge" : "PR waiting for merge";
+}
+
+function requestKind({ request, item }: Extract<NeedsYouEntry, { type: "request" }>): string {
+  if (request.kind === "merge") return mergeLabel(item?.prStatus);
   if (request.kind === "answerRun") return "Question";
   return requestKindLabel(request.kind);
+}
+
+/** A parked item's reason when it is free text, too long for a pill. */
+export function freeReasonOf(entry: NeedsYouEntry): string | null {
+  if (entry.type !== "parked") return null;
+  const reason = reasonOf(entry.item);
+  return reason && !isFeedbackReason(reason) ? reason : null;
 }
 
 /** What kind of wait this is, in a word or two: Question, PR ready to merge, Node failed. */
 export function kindOf(entry: NeedsYouEntry): { label: string; tone: Tone } {
   if (entry.type === "request")
-    return { label: requestKind(entry.request), tone: isAgentRequest(entry) ? "accent" : "info" };
+    return { label: requestKind(entry), tone: isAgentRequest(entry) ? "accent" : "info" };
   const reason = reasonOf(entry.item);
   if (reason === FEEDBACK_REASON.HumanInputNeeded) return { label: "Question", tone: "attention" };
   if (reason === FEEDBACK_REASON.PrAwaitingMerge)
-    return { label: "PR ready to merge", tone: "info" };
-  return reason
-    ? { label: feedbackReasonLabel(reason), tone: feedbackReasonTone(reason) }
-    : { label: workItemStatusLabel(entry.item.status), tone: "muted" };
+    return { label: mergeLabel(entry.item.prStatus), tone: "info" };
+  if (!reason) return { label: workItemStatusLabel(entry.item.status), tone: "muted" };
+  return freeReasonOf(entry)
+    ? { label: "Waiting for you", tone: "attention" }
+    : { label: feedbackReasonLabel(reason), tone: feedbackReasonTone(reason) };
 }
 
 export function titleOf(entry: NeedsYouEntry): string {
@@ -59,13 +73,16 @@ function firstLine(text: string): string | null {
 
 /**
  * One line saying what is asked: the parked node's prompt, the pull request's state,
- * or when neither is known, why the item waits.
+ * or when neither is known, why the item waits. A free-text reason is given whole.
+ * Null when there is nothing to add to the kind of wait.
  */
-export function summaryOf(entry: NeedsYouEntry, prompt: string | null): string {
+export function summaryOf(entry: NeedsYouEntry, prompt: string | null): string | null {
   if (entry.type === "request") {
     const { request } = entry;
     return `${requestKindLabel(request.kind)}, asked by ${requesterOf(request).text}`;
   }
+  const free = freeReasonOf(entry);
+  if (free) return free;
   const { item } = entry;
   const reason = reasonOf(item);
   if (reason === FEEDBACK_REASON.PrAwaitingMerge && item.prStatus)
@@ -76,7 +93,9 @@ export function summaryOf(entry: NeedsYouEntry, prompt: string | null): string {
   if (line) return line;
   if (reason === FEEDBACK_REASON.NodeFailed && item.currentNodeLabel)
     return `${item.currentNodeLabel} failed`;
-  return reason ? feedbackReasonLabel(reason) : workItemStatusLabel(item.status);
+  if (reason === FEEDBACK_REASON.PrAwaitingMerge) return null;
+  const why = reason ? feedbackReasonLabel(reason) : workItemStatusLabel(item.status);
+  return why === kindOf(entry).label ? null : why;
 }
 
 const SHOWN_STEPS = 4;

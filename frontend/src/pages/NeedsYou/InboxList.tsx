@@ -3,11 +3,14 @@ import RelativeTime from "../../components/RelativeTime";
 import { useFeedbackPrompt } from "../../hooks/useRenderedPrompt";
 import type { NeedsYouEntry } from "../../utils/needsYou";
 import { pillClass } from "../../utils/labels";
-import { idOf, kindOf, summaryOf, titleOf } from "./inboxEntry";
+import { freeReasonOf, idOf, kindOf, summaryOf, titleOf } from "./inboxEntry";
 
 function Summary({ entry }: { entry: NeedsYouEntry }) {
   const prompt = useFeedbackPrompt(entry.type === "parked" ? entry.item : null);
-  return <span className="needs-you-row-summary">{summaryOf(entry, prompt)}</span>;
+  const summary = summaryOf(entry, prompt);
+  if (!summary) return null;
+  const whole = freeReasonOf(entry) ? " needs-you-row-summary--whole" : "";
+  return <span className={`needs-you-row-summary${whole}`}>{summary}</span>;
 }
 
 function Row({
@@ -60,10 +63,13 @@ export interface InboxSection {
 /** What waits for the person, one row each, in sections, with the keys that move through it. */
 export default function InboxList({
   sections,
+  emptyNote,
   selectedId,
   repositoryNameOf,
   onSelect,
 }: {
+  /** Said in place of the rows when there are none. */
+  emptyNote: string | null;
   sections: InboxSection[];
   selectedId: string | null;
   repositoryNameOf: (entry: NeedsYouEntry) => string | null;
@@ -72,6 +78,9 @@ export default function InboxList({
   return (
     <nav className="needs-you-list" aria-label="Waiting for you">
       <div className="needs-you-scroll">
+        {sections.every((section) => section.entries.length === 0) && emptyNote && (
+          <p className="needs-you-empty">{emptyNote}</p>
+        )}
         {sections
           .filter((section) => section.entries.length > 0)
           .map((section) => (

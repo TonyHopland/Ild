@@ -1,13 +1,16 @@
+import { useEffect, useState } from "react";
 import { Link } from "react-router";
 import { ClippedText } from "../../components/ClippedText";
 import MarkdownRenderer from "../../components/MarkdownRenderer";
 import RequestCard from "../../components/RequestCard";
 import type { RepositoryLookup } from "../../components/RequestContent";
-import { FeedbackBanner } from "../../components/workitem-v2/panels";
+import type { AnswerDrafts } from "../../components/workitem-v2/answerDrafts";
+import { askedMessageOf, FeedbackBanner } from "../../components/workitem-v2/panels";
 import { useRunView } from "../../components/workitem-v2/useRunView";
 import { useWorkItemDetail } from "../../components/workitem-v2/useWorkItemDetail";
 import { useNow } from "../../hooks/useNow";
 import { useFeedbackPrompt } from "../../hooks/useRenderedPrompt";
+import { requestService } from "../../services/requests";
 import type { AiRequest, WorkItem } from "../../types";
 import { ROUTES } from "../../utils/constants";
 import { formatCost } from "../../utils/cost";
@@ -49,8 +52,18 @@ function RunPath({ path }: { path: string[] }) {
   );
 }
 
-function ParkedDetail({ item, repository }: { item: WorkItem; repository: string | null }) {
-  const detail = useWorkItemDetail(item, noop);
+function ParkedDetail({
+  item,
+  repository,
+  drafts,
+  onRetry,
+}: {
+  item: WorkItem;
+  repository: string | null;
+  drafts: AnswerDrafts;
+  onRetry: () => void;
+}) {
+  const detail = useWorkItemDetail(item, noop, drafts);
   const runId = item.currentLoopRunId ?? null;
   const view = useRunView(runId, detail.runLock.settledOf(runId), {
     isCurrent: true,
@@ -58,6 +71,14 @@ function ParkedDetail({ item, repository }: { item: WorkItem; repository: string
   });
   const prompt = useFeedbackPrompt(item);
   const { run } = view;
+  if (run?.waitingRunNodeId) drafts.waitsAt(run.id, run.waitingRunNodeId);
+  // The run on screen may be older than the item: the answers are held until it is read again, or
+  // text typed would go to the question before. A refresh that leaves the run where it was holds nothing.
+  const asOf = JSON.stringify([item.currentLoopRunId, item.updatedAt, item.statusReasonAt]);
+  const [readAsOf, setReadAsOf] = useState<string | null>(null);
+  const justRead = detail.feedbackOutputs?.status !== "loading";
+  if (justRead && readAsOf !== asOf) setReadAsOf(asOf);
+  const runIsCurrent = justRead || readAsOf === asOf;
   const latest = [...view.messages].reverse().find((message) => message.role === "ai");
   const loop = detail.templates.find((template) => template.id === run?.loopTemplateId);
   const branch = item.branchName ?? run?.branchName;
@@ -66,6 +87,8 @@ function ParkedDetail({ item, repository }: { item: WorkItem; repository: string
   const running = run ? formatDurationMs(now - Date.parse(run.startedAt)) : null;
   const chatDraft = `About #${item.id} ${item.title}: `;
   const previewState = item.previewState ?? "stopped";
+  // The banner below already shows a message the waiting node's prompt repeats.
+  const repeated = latest && askedMessageOf(item, runId, run, prompt)?.includes(latest.text.trim());
 
   return (
     <>
@@ -82,20 +105,14 @@ function ParkedDetail({ item, repository }: { item: WorkItem; repository: string
           )}
           {branch && <code>{branch}</code>}
           <Link to={itemPath(item.id)}>Open</Link>
+          {item.prUrl && (
+            <a href={item.prUrl} target="_blank" rel="noopener noreferrer">
+              Open PR
+            </a>
+          )}
         </p>
       </header>
       {run && <RunPath path={pathOf(run)} />}
-      {latest && (
-        <div className="needs-you-message">
-          <span className="needs-you-label">{latest.name || "Agent"} said</span>
-          <div className="conversation-message-content">
-            <ClippedText
-              text={latest.text}
-              render={(shown) => <MarkdownRenderer content={shown} />}
-            />
-          </div>
-        </div>
-      )}
       <div className="needs-you-chips">
         {cost && <Chip>{cost} so far</Chip>}
         {running && <Chip>{running} running</Chip>}
@@ -117,15 +134,37 @@ function ParkedDetail({ item, repository }: { item: WorkItem; repository: string
           Ask about this in chat
         </Link>
       </div>
+      {latest && !repeated && (
+        <div className="needs-you-message">
+          <span className="needs-you-label">{latest.name || "Agent"} said</span>
+          <div className="conversation-message-content">
+            <ClippedText
+              text={latest.text}
+              render={(shown) => <MarkdownRenderer content={shown} />}
+            />
+          </div>
+        </div>
+      )}
       <div className="needs-you-answer">
-        <FeedbackBanner
-          workItem={item}
-          runId={runId}
-          run={run}
-          detail={detail}
-          prompt={prompt}
-          shortcuts
-        />
+        {!runId || (run && runIsCurrent) ? (
+          <FeedbackBanner
+            workItem={item}
+            runId={runId}
+            run={run}
+            detail={detail}
+            prompt={prompt}
+            shortcuts
+          />
+        ) : !run && detail.feedbackOutputs.status === "error" ? (
+          <div className="needs-you-error" role="alert">
+            <p>The run could not be read, so it cannot be answered here.</p>
+            <button type="button" className="btn btn-sm btn-secondary" onClick={onRetry}>
+              Try again
+            </button>
+          </div>
+        ) : (
+          <p className="needs-you-empty">Loading...</p>
+        )}
       </div>
     </>
   );
@@ -162,28 +201,86 @@ function RequestDetail({
   );
 }
 
-/** The selected row in full: what is asked, where the run is, and the buttons that answer it. */
+/** A link to something that is not on the list: says so, and leads to the item it was about. */
+function NoLongerWaiting({ id }: { id: string }) {
+  const separator = id.indexOf(":");
+  const kind = id.slice(0, separator);
+  const key = id.slice(separator + 1);
+  const [workItemId, setWorkItemId] = useState(kind === "parked" ? key : null);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    if (kind !== "request") return;
+    let active = true;
+    requestService
+      .get(key)
+      .then((request) => {
+        if (active) setWorkItemId(request.workItemId);
+      })
+      // A request that does not exist has no item to lead to.
+      .catch((error: { status?: number }) => {
+        if (active && error.status !== 404) setFailed(true);
+      });
+    return () => {
+      active = false;
+    };
+  }, [kind, key]);
+  return (
+    <p className="needs-you-empty">
+      This item is no longer waiting for you.{" "}
+      {workItemId && <Link to={itemPath(workItemId)}>Open #{workItemId}</Link>}
+      {failed && "Which item it was about could not be read."}
+    </p>
+  );
+}
+
+/**
+ * The selected row in full: what is asked, where the run is, and the buttons that answer it.
+ * With nothing selected, what to do about that.
+ */
 export default function InboxDetail({
   entry,
+  staleId,
+  unselectedNote,
   repository,
   repositories,
+  drafts,
   onRequestSettled,
   onBack,
 }: {
-  entry: NeedsYouEntry;
+  entry: NeedsYouEntry | null;
+  /** The address's item, when it is not waiting. */
+  staleId: string | null;
+  /** Said when nothing is selected. */
+  unselectedNote: string | null;
   repository: string | null;
   repositories: RepositoryLookup;
+  drafts: AnswerDrafts;
   onRequestSettled: RequestSettled;
   onBack: () => void;
 }) {
+  // A new view reads the run again; the drafts are the page's and stay.
+  const [attempt, setAttempt] = useState(0);
   return (
-    <section className="needs-you-detail" aria-label={`${kindOf(entry).label}: ${titleOf(entry)}`}>
+    <section
+      className="needs-you-detail"
+      aria-label={entry ? `${kindOf(entry).label}: ${titleOf(entry)}` : "Selected item"}
+    >
       <div className="needs-you-scroll">
         <button type="button" className="btn btn-sm btn-ghost needs-you-back" onClick={onBack}>
           ← Back to the list
         </button>
-        {entry.type === "parked" ? (
-          <ParkedDetail key={entry.id} item={entry.item} repository={repository} />
+        {staleId ? (
+          <NoLongerWaiting key={staleId} id={staleId} />
+        ) : !entry ? (
+          unselectedNote && <p className="needs-you-empty">{unselectedNote}</p>
+        ) : entry.type === "parked" ? (
+          <ParkedDetail
+            key={`${entry.id}:${attempt}`}
+            item={entry.item}
+            repository={repository}
+            drafts={drafts}
+            onRetry={() => setAttempt((n) => n + 1)}
+          />
         ) : (
           <RequestDetail
             key={entry.id}
