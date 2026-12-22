@@ -505,7 +505,7 @@ export default function AiProviders() {
 
         .ap-result {
           margin: 0;
-          height: 5.5rem;
+          max-height: 5.5rem;
           overflow: auto;
           padding: 0.5rem;
           border-radius: 0.375rem;
@@ -517,7 +517,7 @@ export default function AiProviders() {
         }
 
         .ap-result-json {
-          height: 21rem;
+          max-height: 21rem;
         }
       `}</style>
     </>

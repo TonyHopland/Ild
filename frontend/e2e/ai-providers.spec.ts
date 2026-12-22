@@ -78,4 +78,38 @@ test.describe("AI providers and their agents", () => {
       await expectNoSidewaysScroll(page, page.locator(".modal-content"));
     },
   );
+
+  test("the result box follows its content up to its limit", async ({ page }) => {
+    await page.goto("/settings/ai-providers");
+    await page.getByRole("button", { name: "+ Add agent" }).click();
+
+    for (const [name, label, field, limit, long] of [
+      [
+        "Custom MCP servers (JSON)",
+        "Custom MCP servers (JSON)",
+        "customMcpServersJson",
+        336,
+        JSON.stringify({ docs: { command: "docs", args: Array(30).fill("--flag") } }),
+      ],
+      [
+        "Extra CLI arguments",
+        "Extra CLI arguments",
+        "extraArgs",
+        88,
+        Array(30).fill("--flag").join("\n"),
+      ],
+    ] as const) {
+      const setting = page.getByRole("group", { name });
+      const result = setting.getByTestId(`result-${field}`);
+      const height = async () => (await box(result)).height;
+
+      await expect(result).toHaveText("Nothing");
+      expect(await height()).toBeLessThan(40);
+
+      await setting.getByRole("button", { name: "Set own value" }).click();
+      await setting.getByRole("textbox", { name: label }).fill(long);
+      await expect.poll(height).toBe(limit);
+      expect(await result.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true);
+    }
+  });
 });
