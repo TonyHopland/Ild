@@ -14,7 +14,10 @@ import {
   GRANT_PRESETS,
   mergedListChange,
   sameActorPermissions,
+  saveErrorText,
+  withSaveError,
   type ListChange,
+  type SaveErrors,
 } from "../../../utils/actorPermissions";
 import type {
   ActorPermissions,
@@ -372,8 +375,9 @@ function GrantRow({
   const [detail, setDetail] = useState<ExternalAgentGrantDetail | null>(null);
   // Why loading failed: the poll clears it when a load succeeds.
   const [error, setError] = useState<string | null>(null);
-  // Why a save failed: kept until dismissed or the same switch is saved, so the poll and a save of another switch leave it.
-  const [saveErrors, setSaveErrors] = useState<Readonly<Record<string, string>>>({});
+  // Why a save failed: kept until dismissed or the same switch is saved, so the poll and a save of another switch leave
+  // it. A list change that was already waiting when a list save failed leaves it too.
+  const [saveErrors, setSaveErrors] = useState<SaveErrors>({});
   const [held, setHeld] = useState<Held>();
 
   /** Reads what the grant holds; the items keep what is known of them and the rest are looked up. */
@@ -420,12 +424,12 @@ function GrantRow({
       return;
     }
     inFlight.current = true;
-    // Set for the change that was waiting when a list save failed: saving it leaves that message.
-    let keepListError = false;
+    // Set for the change that was waiting when a save failed, saying whether that save carried the list.
+    let failure: { list: boolean } | null = null;
     for (let current: GrantChange | null = next; current; current = queued.current) {
       queued.current = null;
-      const kept = keepListError ? "selected" : null;
-      keepListError = false;
+      const waitedOn: { list: boolean } | null = failure;
+      failure = null;
       try {
         const view = await externalGrantService.setPermissions(
           grant.id,
@@ -435,7 +439,9 @@ function GrantRow({
         );
         confirmed.current = view;
         if (!queued.current) readHeld(view);
-        const saved = keysOfChange(current).filter((key) => key !== kept);
+        const saved = keysOfChange(current).filter(
+          (key) => !(waitedOn?.list && key === "selected"),
+        );
         setSaveErrors((held) => {
           const next = { ...held };
           for (const key of saved) delete next[key];
@@ -445,10 +451,10 @@ function GrantRow({
       } catch (err) {
         const keys = keysOfChange(current);
         const failed = errorMessage(err, "Failed to change the grant's permissions.");
-        setSaveErrors((held) => ({ ...held, ...Object.fromEntries(keys.map((k) => [k, failed])) }));
+        setSaveErrors((held) => withSaveError(held, keys, failed, waitedOn !== null));
         // A waiting change is still sent; what the server holds is shown once it has ended.
         if (queued.current) {
-          keepListError = keys.includes("selected");
+          failure = { list: keys.includes("selected") };
           continue;
         }
         try {
@@ -456,10 +462,12 @@ function GrantRow({
         } catch {
           if (confirmed.current) readHeld(confirmed.current);
           const message = `${failed} The grant could not be read back, so the last saved settings are shown.`;
-          setSaveErrors((held) => ({
-            ...held,
-            ...Object.fromEntries(keys.map((k) => [k, message])),
-          }));
+          setSaveErrors((held) => {
+            const next = { ...held };
+            for (const key of keys)
+              next[key] = [...(held[key] ?? []).filter((m) => m !== failed), message];
+            return next;
+          });
         }
       }
     }
@@ -544,7 +552,7 @@ function GrantRow({
       {open && error && <div className="settings-error">{error}</div>}
       {open && Object.keys(saveErrors).length > 0 && (
         <div className="settings-error" role="alert">
-          {[...new Set(Object.values(saveErrors))].join(" ")}{" "}
+          {saveErrorText(saveErrors)}{" "}
           <button type="button" className="btn btn-sm btn-ghost" onClick={() => setSaveErrors({})}>
             Dismiss
           </button>

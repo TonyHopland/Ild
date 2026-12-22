@@ -218,3 +218,23 @@ export function mergedListChange(first: ListChange, next: ListChange): ListChang
     remove: [...without(first.remove, next.add), ...without(next.remove, first.remove)],
   };
 }
+
+/** Why saves failed, per switch. */
+export type SaveErrors = Readonly<Record<string, readonly string[]>>;
+
+/** The errors with a failed save's message on its switches, after the ones there when `keepEarlier`. */
+export function withSaveError(
+  errors: SaveErrors,
+  keys: string[],
+  message: string,
+  keepEarlier: boolean,
+): SaveErrors {
+  const next = { ...errors };
+  for (const key of keys)
+    next[key] = [...new Set([...((keepEarlier && errors[key]) || []), message])];
+  return next;
+}
+
+/** Every distinct message, as one line. */
+export const saveErrorText = (errors: SaveErrors) =>
+  [...new Set(Object.values(errors).flat())].join(" ");

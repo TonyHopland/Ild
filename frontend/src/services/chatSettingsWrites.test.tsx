@@ -3,6 +3,7 @@ import { afterEach, describe, expect, test, vi } from "vite-plus/test";
 import { authService } from "./auth";
 import {
   changeChatSettings,
+  onChatSettingsWritten,
   useChatSettingsWrites,
   writeChatSettings,
   type ChatSettingsIo,
@@ -86,8 +87,51 @@ describe("follows and settings changes made while a write is under way", () => {
 
     await authService.logout();
     settle();
-    await Promise.resolve();
+    // A macrotask, so everything the settled write leads to has run.
+    await new Promise((resolve) => setTimeout(resolve));
 
     expect(follow).not.toHaveBeenCalled();
+  });
+
+  test("both failures are told when the write that was waiting fails too", async () => {
+    const { io, settle } = pendingIo();
+    const { result } = renderHook(() => useChatSettingsWrites());
+
+    act(() => {
+      void changeChatSettings("chat-2", { repositories: true }, io);
+      void writeChatSettings("chat-2", () => Promise.reject(new Error("No such item.")), io);
+    });
+    await act(async () => {
+      settle(new Error("Forbidden."));
+      await new Promise((resolve) => setTimeout(resolve));
+    });
+
+    expect(result.current.errors["chat-2"]).toEqual({ settings: ["Forbidden.", "No such item."] });
+  });
+
+  test("a choice made after the failure, joining a waiting one, clears the message when saved", async () => {
+    const { io, update, settle } = pendingIo();
+    const { result } = renderHook(() => useChatSettingsWrites());
+    let readBack: () => void = () => {};
+    const stop = onChatSettingsWritten(() => new Promise<void>((resolve) => (readBack = resolve)));
+    const tick = () => act(() => new Promise<void>((resolve) => setTimeout(resolve)));
+
+    act(() => {
+      void changeChatSettings("chat-3", { addWorkItemIds: ["1"] }, io);
+      void changeChatSettings("chat-3", { addWorkItemIds: ["2"] }, io);
+    });
+    settle(new Error("Forbidden."));
+    await tick();
+    act(() => void changeChatSettings("chat-3", { addWorkItemIds: ["3"] }, io));
+    readBack();
+    await tick();
+    expect(update).toHaveBeenLastCalledWith("chat-3", { addWorkItemIds: ["2", "3"] });
+    settle();
+    await tick();
+    readBack();
+    await tick();
+
+    expect(result.current.errors["chat-3"]).toEqual({});
+    stop();
   });
 });

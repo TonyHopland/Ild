@@ -21,19 +21,22 @@ function renderPicker() {
   const onPick = vi.fn();
   const onSubmit = vi.fn((e: { preventDefault: () => void }) => e.preventDefault());
   const onOuterKey = vi.fn();
-  render(
+  const picker = (exclude: string[]) => (
     <div onKeyDown={onOuterKey}>
       <form onSubmit={onSubmit}>
-        <WorkItemPicker exclude={new Set()} onPick={onPick} />
+        <WorkItemPicker exclude={new Set(exclude)} onPick={onPick} />
       </form>
-    </div>,
+    </div>
   );
+  const { rerender } = render(picker([]));
+  /** The list as it is once these have been saved. */
+  const listed = (...ids: string[]) => rerender(picker(ids));
   const box = screen.getByRole<HTMLInputElement>("combobox");
   box.focus();
   const type = (value: string) => fireEvent.change(box, { target: { value } });
   /** Returns false when the key's default action was prevented. */
   const press = (key: string, init: object = {}) => fireEvent.keyDown(box, { key, ...init });
-  return { box, type, press, onPick, onSubmit, onOuterKey };
+  return { box, type, press, listed, onPick, onSubmit, onOuterKey };
 }
 
 const highlighted = () => screen.getByRole("option", { selected: true }).textContent;
@@ -63,6 +66,56 @@ describe("WorkItemPicker", () => {
     expect(onPick).toHaveBeenCalledExactlyOnceWith(items[1]);
     expect(box.value).toBe("");
     expect(document.activeElement).toBe(box);
+  });
+
+  test("the highlight stays on its item as saved ones leave the results", async () => {
+    const { type, press, listed, onPick } = renderPicker();
+    type("WI");
+    await results();
+    press("ArrowDown");
+
+    listed("WI-1");
+    expect(highlighted()).toContain("WI-2");
+
+    // Gone itself, the next one takes over, and at the end the one before.
+    listed("WI-1", "WI-2");
+    expect(highlighted()).toContain("WI-3");
+    listed("WI-3");
+    press("ArrowDown");
+    listed("WI-2", "WI-3");
+    expect(highlighted()).toContain("WI-1");
+
+    press("Enter");
+    expect(onPick).toHaveBeenCalledExactlyOnceWith(items[0]);
+  });
+
+  test("each new search highlights its first result", async () => {
+    const { type, press } = renderPicker();
+    type("WI");
+    await results();
+    press("ArrowDown");
+    press("Enter");
+
+    type("WI");
+    await results();
+    expect(highlighted()).toContain("WI-1");
+  });
+
+  test("the highlighted result is scrolled into view when the list is reopened", async () => {
+    const scrolled = vi.fn();
+    Element.prototype.scrollIntoView = function (this: Element) {
+      scrolled(this.textContent);
+    };
+    const { type, press } = renderPicker();
+    type("WI");
+    await results();
+    press("ArrowUp");
+    press("Escape");
+    scrolled.mockClear();
+
+    press("ArrowDown");
+    expect(scrolled).toHaveBeenCalledExactlyOnceWith(expect.stringContaining("WI-3"));
+    Reflect.deleteProperty(Element.prototype, "scrollIntoView");
   });
 
   test("Enter before the results have arrived picks nothing and does not submit the form", async () => {

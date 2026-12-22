@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from "react";
 import type { ChatSettingsChange } from "./auth";
 import type { ChatListedItem } from "../types";
-import { mergedListChange } from "../utils/actorPermissions";
+import { mergedListChange, withSaveError, type SaveErrors } from "../utils/actorPermissions";
 
 /**
  * The settings writes of every chat, kept for the whole page rather than by the view that started them:
@@ -23,14 +23,17 @@ interface QueuedWrite {
   carrier?: number;
   /** A follow or unfollow; a settings change is sent with the io's update. */
   write?: () => Promise<void>;
-  // It was waiting when a write failed, so saving it leaves that failure's "settings" message.
+  // It was waiting when a write failed, so its own failure is told after that one.
+  waitedOnFailure?: boolean;
+  // The failure it waited on was of "settings", so saving it leaves that message.
   keepsError?: boolean;
 }
 
 export interface ChatSettingsWrites {
-  // Why a settings change failed, kept per switch (a permission key, or "settings" for the repositories permission and lists) until the person has dismissed it
-  // or that same switch is saved: a later save of another switch does not clear it.
-  errors: Readonly<Record<string, Readonly<Record<string, string>>>>;
+  // Why a settings change failed, kept per switch (a permission key, or "settings" for the repositories permission, lists
+  // and follows) until the person has dismissed it or that same switch is saved: a later save of another switch does not
+  // clear it, and neither does a "settings" write that was already waiting when it failed.
+  errors: Readonly<Record<string, SaveErrors>>;
   // Permission choices made and not yet read back or failed, shown as made so the panel never shows the old value while a save runs.
   // Each is held by the write that carries it, and only the end of that write lets it go.
   chosen: Readonly<Record<string, Readonly<Record<string, HeldChoice>>>>;
@@ -132,7 +135,7 @@ function keysOf(change: ChatSettingsChange): string[] {
   return keys;
 }
 
-function without(errors: Readonly<Record<string, string>>, keys: string[]) {
+function without(errors: SaveErrors, keys: string[]) {
   const next = { ...errors };
   for (const key of keys) delete next[key];
   return next;
@@ -165,17 +168,14 @@ function releaseChoices(id: string, carrier: number) {
 }
 
 /** Two settings changes made one after the other as one: the later choice wins, an id added then removed is not sent. */
-function mergedSettings(
-  first: ChatSettingsChange | undefined,
-  next: ChatSettingsChange,
-): ChatSettingsChange {
+function mergedSettings(first: ChatSettingsChange, next: ChatSettingsChange): ChatSettingsChange {
   const list = mergedListChange(
-    { add: first?.addWorkItemIds ?? [], remove: first?.removeWorkItemIds ?? [] },
+    { add: first.addWorkItemIds ?? [], remove: first.removeWorkItemIds ?? [] },
     { add: next.addWorkItemIds ?? [], remove: next.removeWorkItemIds ?? [] },
   );
   const merged: ChatSettingsChange = { ...first, ...next };
-  if (first?.permissions || next.permissions)
-    merged.permissions = { ...first?.permissions, ...next.permissions };
+  if (first.permissions || next.permissions)
+    merged.permissions = { ...first.permissions, ...next.permissions };
   if (list.add.length > 0) merged.addWorkItemIds = list.add;
   else delete merged.addWorkItemIds;
   if (list.remove.length > 0) merged.removeWorkItemIds = list.remove;
@@ -239,8 +239,8 @@ export function writeChatSettings(id: string, write: () => Promise<void>, io: Ch
 
 async function runWrite(id: string, entry: QueuedWrite, io: ChatSettingsIo): Promise<void> {
   const { change, carrier } = entry;
-  // The controls are off until the change has been read back, so two quick changes cannot
-  // each be built from the same stale settings. What is chosen meanwhile waits.
+  // The chat stays busy until the change has been read back, and what is chosen meanwhile waits,
+  // so two quick changes are not each built from the same stale settings.
   const started = session;
   const current = () => started === session;
   update(({ busy }) => ({ busy: new Set(busy).add(id) }));
@@ -257,15 +257,15 @@ async function runWrite(id: string, entry: QueuedWrite, io: ChatSettingsIo): Pro
       const message =
         (e as { message?: string })?.message ?? "Could not change the chat's settings.";
       if (current()) {
-        if (keysOf(change).includes("settings"))
-          for (const waiting of queued.get(id) ?? []) waiting.keepsError = true;
+        const keys = keysOf(change);
+        for (const waiting of queued.get(id) ?? []) {
+          waiting.waitedOnFailure = true;
+          if (keys.includes("settings")) waiting.keepsError = true;
+        }
         update(({ errors }) => ({
           errors: {
             ...errors,
-            [id]: {
-              ...errors[id],
-              ...Object.fromEntries(keysOf(change).map((key) => [key, message])),
-            },
+            [id]: withSaveError(errors[id] ?? {}, keys, message, !!entry.waitedOnFailure),
           },
         }));
       }

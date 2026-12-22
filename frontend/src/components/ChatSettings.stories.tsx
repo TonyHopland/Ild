@@ -120,6 +120,14 @@ export const HighlightedResult: Story = {
     const list = results.getBoundingClientRect();
     await expect(last.getBoundingClientRect().bottom).toBeLessThanOrEqual(list.bottom + 1);
     await expect(last.getBoundingClientRect().top).toBeGreaterThanOrEqual(list.top);
+    // Reopened, the list is mounted anew and still shows the highlight.
+    await userEvent.keyboard("{Escape}{ArrowDown}");
+    const reopened = canvas.getByRole("listbox", { name: "Matching work items" });
+    const again = within(reopened).getByRole("option", { selected: true });
+    await expect(again.getBoundingClientRect().bottom).toBeLessThanOrEqual(
+      reopened.getBoundingClientRect().bottom + 1,
+    );
+    await expect(reopened.scrollTop).toBeGreaterThan(0);
   },
 };
 

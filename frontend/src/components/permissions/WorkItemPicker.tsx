@@ -59,7 +59,8 @@ export function WorkItemPicker({
   const [query, setQuery] = useState("");
   const [found, setFound] = useState<{ search: string; items: WorkItem[] } | null>(null);
   const [failed, setFailed] = useState(false);
-  const [highlight, setHighlight] = useState(0);
+  // The work item moved to with the arrows; null is the first result.
+  const [highlighted, setHighlighted] = useState<string | null>(null);
   // Closed with Escape, until the person types or presses Down.
   const [dismissed, setDismissed] = useState(false);
   const latest = useRef(0);
@@ -80,7 +81,7 @@ export function WorkItemPicker({
         .then((page) => {
           if (latest.current !== request) return;
           setFound({ search, items: page.items });
-          setHighlight(0);
+          setHighlighted(null);
         })
         .catch(() => {
           if (latest.current === request) setFailed(true);
@@ -93,7 +94,17 @@ export function WorkItemPicker({
   const results = found?.search === query.trim() ? found.items : null;
   const offered = results?.filter((w) => !exclude.has(w.id)) ?? [];
   const showing = !dismissed && offered.length > 0;
-  const active = Math.min(highlight, offered.length - 1);
+  // Followed by id, as the list shrinks under it when a save is read back. Gone itself, the next one takes over.
+  const from = Math.max(0, results?.findIndex((w) => w.id === highlighted) ?? 0);
+  const active =
+    results?.slice(from).find((w) => !exclude.has(w.id)) ?? offered[offered.length - 1];
+  const activeIndex = active ? offered.indexOf(active) : -1;
+  const activeOptionId = showing ? optionId(activeIndex) : undefined;
+
+  useEffect(() => {
+    if (activeOptionId)
+      document.getElementById(activeOptionId)?.scrollIntoView?.({ block: "nearest" });
+  }, [activeOptionId]);
 
   const pick = (item: WorkItem) => {
     if (disabled) return;
@@ -109,7 +120,7 @@ export function WorkItemPicker({
     if (e.key === "Enter") {
       // Never submits a surrounding form, results or not.
       e.preventDefault();
-      if (showing) pick(offered[active]);
+      if (showing) pick(active!);
     } else if (e.key === "Escape" && showing) {
       // Closes the results only: not the chat or the settings around the box.
       e.preventDefault();
@@ -121,9 +132,7 @@ export function WorkItemPicker({
     } else if ((e.key === "ArrowDown" || e.key === "ArrowUp") && showing) {
       e.preventDefault();
       const step = e.key === "ArrowDown" ? 1 : -1;
-      const next = (active + step + offered.length) % offered.length;
-      setHighlight(next);
-      document.getElementById(optionId(next))?.scrollIntoView?.({ block: "nearest" });
+      setHighlighted(offered[(activeIndex + step + offered.length) % offered.length].id);
     }
   };
 
@@ -135,7 +144,7 @@ export function WorkItemPicker({
         role="combobox"
         aria-expanded={showing}
         aria-controls={showing ? listId : undefined}
-        aria-activedescendant={showing ? optionId(active) : undefined}
+        aria-activedescendant={activeOptionId}
         aria-autocomplete="list"
         autoComplete="off"
         className="chat-input"
@@ -167,7 +176,7 @@ export function WorkItemPicker({
               key={w.id}
               id={optionId(index)}
               role="option"
-              aria-selected={index === active}
+              aria-selected={index === activeIndex}
               aria-disabled={disabled || undefined}
               className="chat-picker-result"
               // The press must not take the focus from the search box.
