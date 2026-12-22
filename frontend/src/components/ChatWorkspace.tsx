@@ -21,6 +21,7 @@ import type {
 } from "../types";
 import type { RenameChat } from "./ChatRename";
 import { useChatInbox } from "./ChatInbox";
+import { WorkingDot } from "./ChatMarks";
 import ChatSettings from "./ChatSettings";
 import ChatSidebar from "./ChatSidebar";
 import type { SidebarPlace } from "./chatPlacement";
@@ -355,7 +356,7 @@ function ChatConversation({
             {preparing && (
               <div className="chat-muted chat-typing" role="status">
                 Preparing container…
-                <span className="chat-typing-dots" aria-hidden="true" />
+                <WorkingDot decorative />
               </div>
             )}
             {preparationError !== null && (
@@ -370,7 +371,7 @@ function ChatConversation({
                   : retry
                     ? `Provider error, retrying (${retry.attempt} of ${retry.maxAttempts})`
                     : "Thinking"}
-                <span className="chat-typing-dots" aria-hidden="true" />
+                <WorkingDot decorative />
               </div>
             )}
           </div>

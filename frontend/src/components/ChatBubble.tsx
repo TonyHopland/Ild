@@ -24,7 +24,7 @@ import {
   type Size,
 } from "./chatPlacement";
 import { useChatInbox } from "./ChatInbox";
-import { UnreadDot } from "./ChatRename";
+import { UnreadDot } from "./ChatMarks";
 import ChatWorkspace from "./ChatWorkspace";
 import ChatStatusIcons from "./ChatStatusIcons";
 import Icon from "./Icon";

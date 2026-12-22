@@ -6,7 +6,8 @@ import type { ChatSessionSummary } from "../types";
 import { formatRelativeTime } from "../utils/relativeTime";
 import Icon from "./Icon";
 import ChatStatusIcons from "./ChatStatusIcons";
-import { RenameForm, UnreadDot, useTitleEdit, type RenameChat } from "./ChatRename";
+import { NeedsYouMark, UnreadDot, WorkingDot } from "./ChatMarks";
+import { RenameForm, useTitleEdit, type RenameChat } from "./ChatRename";
 import {
   DEFAULT_SIDEBAR_WIDTH,
   MIN_SIDEBAR_WIDTH,
@@ -96,10 +97,8 @@ function ChatSessionRow({
         )}
         <span className="chat-history-name">{name}</span>
         {chat.hasUnread && <UnreadDot />}
-        {chat.isBusy && (!current || full) && (
-          <span className="chat-busy" role="img" aria-label="Working" />
-        )}
-        {chat.needsYou && <span className="chat-needs-you" role="img" aria-label="Needs you" />}
+        {chat.isBusy && (!current || full) && <WorkingDot />}
+        {chat.needsYou && <NeedsYouMark />}
       </span>
       <span className="chat-history-meta">
         <span className="chat-history-date" title={new Date(lastActivity).toLocaleString()}>

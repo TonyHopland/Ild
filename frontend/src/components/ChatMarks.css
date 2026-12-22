@@ -1,0 +1,43 @@
+.chat-working-dot {
+  display: inline-block;
+  flex-shrink: 0;
+  width: 0.4rem;
+  height: 0.4rem;
+  border-radius: 50%;
+  background: #707090;
+  animation: chat-working-pulse 1s ease-in-out infinite;
+}
+
+@keyframes chat-working-pulse {
+  0%,
+  100% {
+    opacity: 0.25;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chat-working-dot {
+    animation: none;
+    opacity: 0.7;
+  }
+}
+
+.chat-unread-dot {
+  display: inline-block;
+  flex-shrink: 0;
+  width: 0.55rem;
+  height: 0.55rem;
+  border-radius: 50%;
+  background: #ef4444;
+}
+
+.chat-needs-you {
+  flex-shrink: 0;
+  color: #f59e0b;
+  font-size: 0.9rem;
+  font-weight: 800;
+  line-height: 1;
+}
