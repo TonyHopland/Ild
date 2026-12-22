@@ -16,9 +16,15 @@ export interface HeldChoice {
   carrier: number;
 }
 
-interface QueuedChange {
-  carrier: number;
+/** A write waiting for the chat's one in flight: a settings change, or a follow or unfollow. */
+interface QueuedWrite {
   change: ChatSettingsChange;
+  /** Names the permission choices a settings change holds. */
+  carrier?: number;
+  /** A follow or unfollow; a settings change is sent with the io's update. */
+  write?: () => Promise<void>;
+  // It was waiting when a write failed, so saving it leaves that failure's "settings" message.
+  keepsError?: boolean;
 }
 
 export interface ChatSettingsWrites {
@@ -28,8 +34,8 @@ export interface ChatSettingsWrites {
   // Permission choices made and not yet read back or failed, shown as made so the panel never shows the old value while a save runs.
   // Each is held by the write that carries it, and only the end of that write lets it go.
   chosen: Readonly<Record<string, Readonly<Record<string, HeldChoice>>>>;
-  // The chats with a write in flight. A permission or list choice made meanwhile waits, one change per chat,
-  // and is sent once that chat's write has been read back.
+  // The chats with a write in flight. What is chosen meanwhile waits and is sent, one write at a time and in the
+  // order chosen, once that chat's write has been read back. `waiting` is the settings changes still to be sent.
   busy: ReadonlySet<string>;
   waiting: Readonly<Record<string, ChatSettingsChange>>;
 }
@@ -47,7 +53,7 @@ let carriers = 0;
 let session = 0;
 // How many of each chat's writes have ended, so an open that overlapped one knows its answer may predate it.
 const ended = new Map<string, number>();
-const queued = new Map<string, QueuedChange>();
+const queued = new Map<string, QueuedWrite[]>();
 const waitingItems = new Map<string, ChatListedItem>();
 const listeners = new Set<() => void>();
 const readers = new Set<(id: string) => Promise<void>>();
@@ -158,36 +164,57 @@ function releaseChoices(id: string, carrier: number) {
   });
 }
 
-/** Merges the change into the chat's waiting one, and returns the carrier the waiting change is written with. */
-function queueSettings(id: string, change: ChatSettingsChange) {
-  const first = queued.get(id);
+/** Two settings changes made one after the other as one: the later choice wins, an id added then removed is not sent. */
+function mergedSettings(
+  first: ChatSettingsChange | undefined,
+  next: ChatSettingsChange,
+): ChatSettingsChange {
   const list = mergedListChange(
-    { add: first?.change.addWorkItemIds ?? [], remove: first?.change.removeWorkItemIds ?? [] },
-    { add: change.addWorkItemIds ?? [], remove: change.removeWorkItemIds ?? [] },
+    { add: first?.addWorkItemIds ?? [], remove: first?.removeWorkItemIds ?? [] },
+    { add: next.addWorkItemIds ?? [], remove: next.removeWorkItemIds ?? [] },
   );
-  const merged: ChatSettingsChange = { ...first?.change, ...change };
-  if (first?.change.permissions || change.permissions)
-    merged.permissions = { ...first?.change.permissions, ...change.permissions };
+  const merged: ChatSettingsChange = { ...first, ...next };
+  if (first?.permissions || next.permissions)
+    merged.permissions = { ...first?.permissions, ...next.permissions };
   if (list.add.length > 0) merged.addWorkItemIds = list.add;
   else delete merged.addWorkItemIds;
   if (list.remove.length > 0) merged.removeWorkItemIds = list.remove;
   else delete merged.removeWorkItemIds;
-  const carrier = first?.carrier ?? ++carriers;
-  queued.set(id, { carrier, change: merged });
-  update(({ waiting }) => ({ waiting: { ...waiting, [id]: merged } }));
-  return carrier;
+  return merged;
 }
 
-function takeQueuedSettings(id: string) {
-  const waiting = queued.get(id);
-  if (!waiting) return null;
-  queued.delete(id);
+function showWaiting(id: string) {
+  const changes = (queued.get(id) ?? []).filter((w) => !w.write).map((w) => w.change);
   update((s) => {
     const next = { ...s.waiting };
-    delete next[id];
+    if (changes.length > 0) next[id] = changes.reduce(mergedSettings, {});
+    else delete next[id];
     return { waiting: next };
   });
-  return waiting;
+}
+
+/** Adds the change to the chat's last waiting write if that is a settings change, and returns the carrier it is written with. */
+function queueSettings(id: string, change: ChatSettingsChange) {
+  const queue = queued.get(id) ?? [];
+  let last = queue[queue.length - 1];
+  if (!last || last.write) {
+    last = { carrier: ++carriers, change: {} };
+    queue.push(last);
+    queued.set(id, queue);
+  }
+  last.change = mergedSettings(last.change, change);
+  // A choice made after the failure clears its message when saved.
+  if (keysOf(change).includes("settings")) last.keepsError = false;
+  showWaiting(id);
+  return last.carrier!;
+}
+
+function takeQueued(id: string) {
+  const queue = queued.get(id);
+  const first = queue?.shift();
+  if (queue?.length === 0) queued.delete(id);
+  if (first) showWaiting(id);
+  return first;
 }
 
 export function changeChatSettings(id: string, change: ChatSettingsChange, io: ChatSettingsIo) {
@@ -197,35 +224,41 @@ export function changeChatSettings(id: string, change: ChatSettingsChange, io: C
   }
   const carrier = ++carriers;
   holdChoices(id, change, carrier);
-  return writeChatSettings(id, () => io.update(id, change), io, change, carrier);
+  return runWrite(id, { change, carrier }, io);
 }
 
-// `change` names what the write carries, for the errors it sets and clears; a follow or unfollow carries none.
-// `carrier` names the permission choices it holds.
-export async function writeChatSettings(
-  id: string,
-  write: () => Promise<void>,
-  io: ChatSettingsIo,
-  change: ChatSettingsChange = {},
-  carrier?: number,
-): Promise<void> {
+/** A follow or unfollow: a write that is no settings change, run in turn with them. */
+export function writeChatSettings(id: string, write: () => Promise<void>, io: ChatSettingsIo) {
+  const entry: QueuedWrite = { change: {}, write };
+  if (state.busy.has(id)) {
+    queued.set(id, [...(queued.get(id) ?? []), entry]);
+    return Promise.resolve();
+  }
+  return runWrite(id, entry, io);
+}
+
+async function runWrite(id: string, entry: QueuedWrite, io: ChatSettingsIo): Promise<void> {
+  const { change, carrier } = entry;
   // The controls are off until the change has been read back, so two quick changes cannot
-  // each be built from the same stale settings. A permission or list choice made meanwhile waits.
+  // each be built from the same stale settings. What is chosen meanwhile waits.
   const started = session;
   const current = () => started === session;
   update(({ busy }) => ({ busy: new Set(busy).add(id) }));
   try {
     try {
-      await write();
+      await (entry.write ? entry.write() : io.update(id, change));
       // Saved: the errors of the switches this write carried are out of date; the others stay until dismissed.
+      const saved = keysOf(change).filter((key) => !(entry.keepsError && key === "settings"));
       if (current())
         update(({ errors }) =>
-          errors[id] ? { errors: { ...errors, [id]: without(errors[id], keysOf(change)) } } : {},
+          errors[id] ? { errors: { ...errors, [id]: without(errors[id], saved) } } : {},
         );
     } catch (e) {
       const message =
         (e as { message?: string })?.message ?? "Could not change the chat's settings.";
-      if (current())
+      if (current()) {
+        if (keysOf(change).includes("settings"))
+          for (const waiting of queued.get(id) ?? []) waiting.keepsError = true;
         update(({ errors }) => ({
           errors: {
             ...errors,
@@ -235,6 +268,7 @@ export async function writeChatSettings(
             },
           },
         }));
+      }
     }
     if (!current()) return;
     await Promise.all(
@@ -254,13 +288,6 @@ export async function writeChatSettings(
     }
   }
   if (!current()) return;
-  const waiting = takeQueuedSettings(id);
-  if (waiting)
-    await writeChatSettings(
-      id,
-      () => io.update(id, waiting.change),
-      io,
-      waiting.change,
-      waiting.carrier,
-    );
+  const next = takeQueued(id);
+  if (next) await runWrite(id, next, io);
 }

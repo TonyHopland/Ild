@@ -81,7 +81,6 @@ export default function ChatSettings({
           <WorkItemPicker
             exclude={new Set(followed.map((i) => i.workItemId))}
             onPick={onFollow}
-            disabled={disabled}
             label="Search work items to follow"
           />
         </>

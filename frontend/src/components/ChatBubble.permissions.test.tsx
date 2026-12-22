@@ -167,7 +167,7 @@ describe("chat permissions", () => {
     fireEvent.change(screen.getByLabelText("Search work items to add"), {
       target: { value: "login" },
     });
-    fireEvent.click(await screen.findByRole("button", { name: /WI-7/ }));
+    fireEvent.click(await screen.findByRole("option", { name: /WI-7/ }));
     sendFirstMessage();
 
     await waitFor(() =>
@@ -202,10 +202,10 @@ describe("chat permissions", () => {
 
     fireEvent.change(box, { target: { value: "login" } });
     expect(screen.queryByText("No matching work items.")).toBeNull();
-    await screen.findByRole("button", { name: /Fix login/ });
+    await screen.findByRole("option", { name: /Fix login/ });
     expect(getPage).toHaveBeenLastCalledWith({ statuses: [], search: "login", skip: 0, take: 20 });
     fireEvent.change(box, { target: { value: "WI-7" } });
-    fireEvent.click(await screen.findByRole("button", { name: /Fix login/ }));
+    fireEvent.click(await screen.findByRole("option", { name: /Fix login/ }));
     expect(getPage).toHaveBeenLastCalledWith({ statuses: [], search: "WI-7", skip: 0, take: 20 });
 
     expect(everyItem).not.toHaveBeenCalled();
@@ -437,7 +437,7 @@ describe("chat permissions", () => {
     fireEvent.change(screen.getByLabelText("Search work items to add"), {
       target: { value: "login" },
     });
-    fireEvent.click(await screen.findByRole("button", { name: /Fix login/ }));
+    fireEvent.click(await screen.findByRole("option", { name: /Fix login/ }));
 
     expect(
       await within(panel()).findByRole("button", { name: "Remove WI-7 from the list" }),
@@ -786,12 +786,136 @@ describe("chat permissions", () => {
 
     const box = within(panel()).getByLabelText("Search work items to follow");
     fireEvent.change(box, { target: { value: "login" } });
-    fireEvent.click(await within(panel()).findByRole("button", { name: /WI-7/ }));
+    fireEvent.click(await within(panel()).findByRole("option", { name: /WI-7/ }));
 
     await waitFor(() =>
       expect(within(panel()).getByRole("button", { name: "Stop following WI-7" })).toBeTruthy(),
     );
     expect(within(panel()).queryByText("Nothing followed.")).toBeNull();
+  });
+
+  const titles: Record<string, string> = { "WI-7": "Fix login", "WI-8": "Add a report" };
+  const listedItem = (id: string) => ({
+    workItemId: id,
+    title: titles[id],
+    status: "Ready",
+    gone: false,
+  });
+
+  /** Searching finds the item whose id is typed. */
+  function searchById() {
+    vi.spyOn(workItemService, "getPage").mockImplementation(async ({ search }) => ({
+      items: [workItem(search!, titles[search!])],
+      total: 1,
+    }));
+  }
+
+  async function pickByKeyboard(label: string, id: string) {
+    const box = within(panel()).getByRole("combobox", { name: label });
+    box.focus();
+    fireEvent.change(box, { target: { value: id } });
+    await within(panel()).findByRole("option", { name: new RegExp(id) });
+    fireEvent.keyDown(box, { key: "Enter" });
+    return box as HTMLInputElement;
+  }
+
+  test("two items picked while the first save is under way both end up on the list, and the box keeps the focus", async () => {
+    openChatAt(controlsSelected, { selectedItems: [] });
+    searchById();
+    const first = deferred<void>();
+    const save = (ids: string[]) => {
+      server.sessions.a = {
+        ...server.sessions.a,
+        selectedItems: [...(server.sessions.a.selectedItems ?? []), ...ids.map(listedItem)],
+      };
+    };
+    chatService.updateSettings.mockImplementationOnce(() =>
+      first.promise.then(() => save(["WI-7"])),
+    );
+    chatService.updateSettings.mockImplementation(async (_, change) => {
+      save(change.addWorkItemIds ?? []);
+    });
+    await renderChatBubble();
+    await openChatPanel();
+    await resumeChat("Alpha");
+
+    const box = await pickByKeyboard("Search work items to add", "WI-7");
+    await pickByKeyboard("Search work items to add", "WI-8");
+    expect(box.value).toBe("");
+    expect(box.disabled).toBe(false);
+    expect(document.activeElement).toBe(box);
+    expect(chatService.updateSettings).toHaveBeenCalledTimes(1);
+
+    first.resolve();
+    for (const id of ["WI-7", "WI-8"])
+      await within(panel()).findByRole("button", { name: `Remove ${id} from the list` });
+    await waitFor(() => expect(chatService.updateSettings).toHaveBeenCalledTimes(2));
+    expect(chatService.updateSettings).toHaveBeenLastCalledWith("a", {
+      addWorkItemIds: ["WI-8"],
+    });
+    expect(document.activeElement).toBe(box);
+  });
+
+  test("two follows picked quickly are sent one after the other, and the box keeps the focus", async () => {
+    openChatAt(controlsAll, { followedItems: [] });
+    searchById();
+    const first = deferred<void>();
+    const follow = (id: string) => {
+      server.sessions.a = {
+        ...server.sessions.a,
+        followedItems: [...(server.sessions.a.followedItems ?? []), listedItem(id)],
+      };
+    };
+    chatService.follow.mockImplementationOnce((_, id) => first.promise.then(() => follow(id)));
+    chatService.follow.mockImplementation(async (_, id) => follow(id));
+    await renderChatBubble();
+    await openChatPanel();
+    await resumeChat("Alpha");
+
+    const box = await pickByKeyboard("Search work items to follow", "WI-7");
+    await pickByKeyboard("Search work items to follow", "WI-8");
+    expect(box.disabled).toBe(false);
+    expect(document.activeElement).toBe(box);
+    expect(chatService.follow).toHaveBeenCalledTimes(1);
+
+    first.resolve();
+    for (const id of ["WI-7", "WI-8"])
+      await within(panel()).findByRole("button", { name: `Stop following ${id}` });
+    expect(chatService.follow.mock.calls).toEqual([
+      ["a", "WI-7"],
+      ["a", "WI-8"],
+    ]);
+  });
+
+  test("the message of a failed add stays when the add waiting behind it is saved, and goes with a later one", async () => {
+    openChatAt(controlsSelected, { selectedItems: [] });
+    searchById();
+    const first = deferred<void>();
+    chatService.updateSettings.mockImplementationOnce(() =>
+      first.promise.then(() => {
+        throw new Error("The chat refused it.");
+      }),
+    );
+    chatService.updateSettings.mockImplementation(async (_, change) => {
+      server.sessions.a = {
+        ...server.sessions.a,
+        selectedItems: (change.addWorkItemIds ?? []).map(listedItem),
+      };
+    });
+    await renderChatBubble();
+    await openChatPanel();
+    await resumeChat("Alpha");
+
+    await pickByKeyboard("Search work items to add", "WI-7");
+    await pickByKeyboard("Search work items to add", "WI-8");
+    first.resolve();
+
+    await within(panel()).findByRole("button", { name: "Remove WI-8 from the list" });
+    expect(within(panel()).getByRole("alert").textContent).toContain("The chat refused it.");
+    expect(within(panel()).queryByRole("button", { name: "Remove WI-7 from the list" })).toBeNull();
+
+    await pickByKeyboard("Search work items to add", "WI-7");
+    await waitFor(() => expect(within(panel()).queryByRole("alert")).toBeNull());
   });
 
   test("a failed settings change is announced outside the folded settings", async () => {

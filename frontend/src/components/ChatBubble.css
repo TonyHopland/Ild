@@ -826,9 +826,7 @@ textarea.chat-input {
   display: flex;
   align-items: baseline;
   gap: 0.5rem;
-  width: 100%;
   background: #2a2a40;
-  border: none;
   color: #e0e0e0;
   padding: 0.35rem 0.5rem;
   text-align: left;
@@ -838,6 +836,17 @@ textarea.chat-input {
 
 .chat-picker-result:hover {
   background: #3a3a5c;
+}
+
+/* The result Enter picks. */
+.chat-picker-result[aria-selected="true"] {
+  background: #4b4b8f;
+  box-shadow: inset 3px 0 0 #a5b4fc;
+  color: #fff;
+}
+
+.chat-picker-result[aria-selected="true"] .chat-picker-status {
+  color: #e0e0e0;
 }
 
 .chat-picker-id {
