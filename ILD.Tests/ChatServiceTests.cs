@@ -163,6 +163,32 @@ public sealed class ChatServiceTests : IDisposable
         return ctx.ChatSessions.AsNoTracking().Single(c => c.Id == id);
     }
 
+    [Fact]
+    public async Task An_agent_is_in_use_while_its_turn_waits_for_the_container()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var provider = await SeedProviderAsync();
+        var preparations = new ChatPreparations(_notifier);
+        var leases = new AiUsageLeases();
+        var svc = new ChatService(_db.Context, _db.Providers,
+            RegistryFor(new FakeAdapter(_ => Task.FromResult(NodeExecutionResult.Ok("reply")))),
+            _notifier, Options, _db.LoopRuns, _loopScratchpad, _chatClones, claudeProjects: TestClaudeProjectFolders.Instance,
+            runHost: LocalRunHost.Shared, preparations: preparations, leases: leases);
+        var chat = await svc.StartAsync("alice", provider.Id, false, ct);
+        await preparations.SettleAsync(chat.Id);
+        var ready = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        preparations.Begin(chat.Id, _ => ready.Task);
+
+        var turn = svc.ExecuteTurnAsync(chat.Id, Guid.NewGuid(), "hello", ct);
+        for (var i = 0; i < 500 && !leases.IsAgentInUse(provider.Id); i++) await Task.Delay(10, ct);
+
+        Assert.False(turn.IsCompleted);
+        Assert.Null(leases.TryReserveAgent(provider.Id));
+        ready.SetResult();
+        await turn;
+        Assert.False(leases.IsAgentInUse(provider.Id));
+    }
+
     private static IAgentAdapterRegistry RegistryFor(IAgentAdapter adapter)
         => Mock.Of<IAgentAdapterRegistry>(r =>
             r.ResolveForProvider(It.IsAny<AiProvider>()) == (Func<IAgentAdapter>)(() => adapter)).WithDeclaredTraits();

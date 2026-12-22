@@ -6,7 +6,7 @@ namespace ILD.Tests.Integration;
 
 /// <summary>
 /// A continued schedule runs on the agent its tag picks at each firing. A chat
-/// keeps its agent for life, so when the tag has moved, the next firing starts
+/// keeps its agent for as long as it exists, so when the tag has moved, the next firing starts
 /// a new chat, as editing the tag does.
 /// </summary>
 public sealed class ChatScheduleProviderTests

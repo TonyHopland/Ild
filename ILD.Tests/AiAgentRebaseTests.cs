@@ -114,6 +114,25 @@ public sealed class AiAgentRebaseTests
         SameJson("""{"db":null}""", with.CustomMcpServersJson);
     }
 
+    [Theory]
+    [InlineData("""{"web":{"url":"https://mcp.example.com"}}""", null)]
+    [InlineData(null, """{"web":{"url":"https://mcp.example.com"}}""")]
+    [InlineData("""{"web":{"url":"https://mcp.example.com"}}""", """{"web":{"command":"web-mcp"}}""")]
+    [InlineData("""{"web":{"command":"web-mcp"}}""", """{"web":{"url":"https://mcp.example.com"}}""")]
+    public void An_entry_launches_skip_never_stops_a_move(string? running, string? inherited)
+    {
+        var agent = Under(Provider(servers: running));
+        var rules = DeclaredTraits.For("claude-code").ExtraCliArgs;
+
+        var move = AiAgentMove.Plan(agent, Provider(servers: inherited), rules, []);
+
+        Assert.Null(move.Problem);
+        Assert.Empty(move.Changes);
+        Assert.Equal(
+            CustomMcpServers.Parse(Launch(agent).CustomMcpServersJson).Select(s => s.Command.Single()),
+            CustomMcpServers.Parse(Launch(move.Moved).CustomMcpServersJson).Select(s => s.Command.Single()));
+    }
+
     [Fact]
     public void OpenCode_config_is_carried_as_the_difference_from_the_new_providers()
     {

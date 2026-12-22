@@ -143,6 +143,10 @@
   min-width: 10rem;
 }
 
+.chat-agent-gone .btn {
+  align-self: stretch;
+}
+
 .chat-agent-gone-error {
   color: #ef4444;
 }

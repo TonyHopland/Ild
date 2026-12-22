@@ -28,6 +28,7 @@ const says =
     const notice = canvas.getByRole("status");
     await waitFor(() => expect(notice).toHaveTextContent(advice));
     await expect(canvas.queryByRole("combobox") !== null).toBe(picker);
+    await expect(canvas.queryByRole("button", { name: "Carry on" }) !== null).toBe(picker);
     await expect(notice.scrollWidth).toBeLessThanOrEqual(notice.clientWidth);
   };
 

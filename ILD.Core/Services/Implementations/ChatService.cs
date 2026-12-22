@@ -465,6 +465,10 @@ public sealed class ChatService : IChatService
             await _notifier.UnreadChangedAsync(session.UserId, chatSessionId);
         await _notifier.MessageAppendedAsync(chatSessionId, turnId, ToView(userEntry));
 
+        // Claimed before the wait, so that the agent of an accepted turn is not deleted under it.
+        using var launch = await _providers.GetAiAgentByIdAsync(session.AiAgentId) is { } bound
+            ? await AiAgentLaunch.BeginAsync(_providers, _leases, bound, ct)
+            : null;
         try
         {
             await _preparations.WaitAsync(chatSessionId, ct);
@@ -489,9 +493,6 @@ public sealed class ChatService : IChatService
             return;
         }
 
-        using var launch = await _providers.GetAiAgentByIdAsync(session.AiAgentId) is { } bound
-            ? await AiAgentLaunch.BeginAsync(_providers, _leases, bound, ct)
-            : null;
         if (launch is null)
         {
             var deleted = AgentDeletedMessage(session.ProviderType);

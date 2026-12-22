@@ -67,6 +67,8 @@ public static class AiAgentSettings
         var defaults = AiProviderConfig.Parse(target.Config);
         var model = EffectiveModel(agent, agent.AiProvider!);
         var inheritedModel = EffectiveModel(new AiAgent(), target);
+        // An entry a launch skips is nothing the agent runs with: carried along, it could only refuse the move.
+        var runs = Launched(before.CustomMcpServersJson);
         var moved = new AiAgent
         {
             Id = agent.Id,
@@ -74,7 +76,8 @@ public static class AiAgentSettings
             AiProvider = target,
             Name = agent.Name,
             Model = model == inheritedModel ? null : Own(model),
-            CustomMcpServersJson = Diff(defaults.CustomMcpServersJson, before.CustomMcpServersJson),
+            CustomMcpServersJson = Diff(
+                Launched(defaults.CustomMcpServersJson, keeping: runs), runs),
             OpencodeConfigJson = Diff(defaults.OpencodeConfigJson, before.OpencodeConfigJson),
             ExtraArgs = ExtraCliArgs.Rebase(rules, before.ExtraArgs, defaults.ExtraArgs),
         };
@@ -84,7 +87,7 @@ public static class AiAgentSettings
         var movedModel = EffectiveModel(moved, target);
         if (movedModel != model)
             changes.Add($"Model: {ModelName(model)} → {ModelName(movedModel)}");
-        changes.AddRange(EntryChanges("MCP server", before.CustomMcpServersJson, after.CustomMcpServersJson));
+        changes.AddRange(EntryChanges("MCP server", runs, Launched(after.CustomMcpServersJson)));
         changes.AddRange(EntryChanges("OpenCode config entry", before.OpencodeConfigJson, after.OpencodeConfigJson));
         changes.AddRange(ExtraCliArgs.Changes(rules, before.ExtraArgs, after.ExtraArgs));
         return (moved, changes);
@@ -111,6 +114,18 @@ public static class AiAgentSettings
                 return new(field, $"{name} of '{target.Name}' cannot be read as a JSON object. Fix it first.");
         }
         return null;
+    }
+
+    // The servers without the entries a launch skips; one that keeping also names stays, to be patched over.
+    private static string? Launched(string? servers, string? keeping = null)
+    {
+        if (ParseObject(servers) is not { } entries) return servers;
+        var kept = ParseObject(keeping);
+        foreach (var (name, entry) in entries.ToList())
+            if (kept?.ContainsKey(name) != true
+                && CustomMcpServers.Parse(new JsonObject { [name] = entry?.DeepClone() }.ToJsonString()).Count == 0)
+                entries.Remove(name);
+        return entries.ToJsonString();
     }
 
     private static string ModelName(string model) => Own(model) ?? "the CLI's default";

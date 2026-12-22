@@ -200,6 +200,9 @@ export function ChatMissingAgent({
   // Null until fetched, so the notice never claims there is no agent before it knows.
   const [agents, setAgents] = useState<AiAgent[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // Picked, then confirmed: it cannot be undone, and arrow keys change a closed select.
+  const [picked, setPicked] = useState("");
+  const [changing, setChanging] = useState(false);
 
   useEffect(() => {
     if (!replaceable) return;
@@ -225,25 +228,38 @@ export function ChatMissingAgent({
         {canPick ? "Pick another agent to carry on." : "Start a new chat to carry on."}
       </span>
       {canPick && (
-        <select
-          className="chat-select"
-          aria-label="Carry on with agent"
-          value=""
-          disabled={agents === null}
-          onChange={(e) => {
-            setError(null);
-            onPick(e.target.value).catch((err: ApiError) =>
-              setError(err?.message ?? "Could not change the agent."),
-            );
-          }}
-        >
-          <option value="">Agent…</option>
-          {agents?.map((a) => (
-            <option key={a.id} value={a.id}>
-              {agentLabel(a)}
-            </option>
-          ))}
-        </select>
+        <>
+          <select
+            className="chat-select"
+            aria-label="Carry on with agent"
+            value={picked}
+            disabled={agents === null || changing}
+            onChange={(e) => {
+              setError(null);
+              setPicked(e.target.value);
+            }}
+          >
+            <option value="">Agent…</option>
+            {agents?.map((a) => (
+              <option key={a.id} value={a.id}>
+                {agentLabel(a)}
+              </option>
+            ))}
+          </select>
+          <button
+            type="button"
+            className="btn btn-primary"
+            disabled={!picked || changing}
+            onClick={() => {
+              setChanging(true);
+              onPick(picked)
+                .catch((err: ApiError) => setError(err?.message ?? "Could not change the agent."))
+                .finally(() => setChanging(false));
+            }}
+          >
+            Carry on
+          </button>
+        </>
       )}
       {error && (
         <span className="chat-agent-gone-error" role="alert">

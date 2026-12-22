@@ -39,6 +39,10 @@ describe("a chat whose agent was deleted", () => {
     spies.chatService.getById.mockResolvedValue(chatSession({ aiProviderId: "a2" }));
     fireEvent.change(picker, { target: { value: "a2" } });
     await settle();
+    // Picking alone changes nothing.
+    expect(setAgent).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Carry on" }));
+    await settle();
 
     expect(setAgent).toHaveBeenCalledWith("s1", "a2");
     expect(gone()).toBeNull();
