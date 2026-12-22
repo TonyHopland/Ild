@@ -21,13 +21,13 @@ public sealed class WorkItemControlTools
 
     [McpServerTool(Name = "start_workitem")]
     [ToolPermission(ToolPermissions.Manage)]
-    [Description("Start a Ready work item now instead of waiting for the scheduler, as the operator's Start button does. Needs the manage runs permission: allowed, it acts on a work item inside your scope; set to ask, or on a work item outside your scope, it makes a request the operator decides and answers that it did; off, it is refused. Starting spends AI provider budget. Refused when the item is not Ready or ILD is already running as many items as it is allowed to. Returns the work item.")]
+    [Description("Start a Ready work item now instead of waiting for the scheduler, as the operator's Start button does. Needs the manage runs permission: allowed, it acts on a work item inside your scope; set to ask, or on a work item outside your scope, it makes a request the operator decides and answers that it did; off, it is refused. Starting spends AI provider budget. Refused when the item is not Ready, when no tag of it names a loop, or when ILD is already running as many items as it is allowed to. Returns the work item.")]
     public Task<string> StartWorkItem([Description("The work item to start.")] string workItemId)
         => _ild.PostJsonAsync(Route(workItemId, "start"), new { });
 
     [McpServerTool(Name = "queue_workitem")]
     [ToolPermission(ToolPermissions.Manage)]
-    [Description("Move a work item into the work queue, where the scheduler picks it up when it is ready to run. Needs the manage runs permission: allowed, it acts on a work item inside your scope; set to ask, or on a work item outside your scope, it makes a request the operator decides and answers that it did; off, it is refused. Queueing keeps the item's place: a new item sits above every other one, so items queued in creation order run newest first; use reorder_workitem to set the order. The lowest priority runs first. No other status change is available.")]
+    [Description("Move a work item into the work queue, where the scheduler picks it up when it is ready to run. Needs the manage runs permission: allowed, it acts on a work item inside your scope; set to ask, or on a work item outside your scope, it makes a request the operator decides and answers that it did; off, it is refused. Refused when no tag of the item names a loop. Queueing keeps the item's place: a new item sits above every other one, so items queued in creation order run newest first; use reorder_workitem to set the order. The lowest priority runs first. No other status change is available.")]
     public Task<string> QueueWorkItem([Description("The work item to queue.")] string workItemId)
         => _ild.PostJsonAsync(Route(workItemId, "queue"), new { });
 

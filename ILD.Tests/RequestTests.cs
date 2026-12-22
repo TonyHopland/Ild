@@ -1203,6 +1203,18 @@ public sealed class RequestTests : IDisposable
     }
 
     [Fact]
+    public async Task Approving_a_queue_request_for_an_item_without_a_loop_goes_stale_with_the_reason()
+    {
+        var created = (await AskAsync(RequestKinds.ControlRun, new RequestPayloads.ControlRun(RequestPayloads.ControlRunActions.Queue, null, null, null).ToJson(), RequesterKinds.Grant)).Request!;
+        _manager.Setup(m => m.MoveAsync(It.IsAny<WorkItemActor>(), Item, RemoteWorkItemStatus.WorkQueue)).ThrowsAsync(new LoopRequiredException());
+
+        await _service.ApproveAsync(created.Id, TestActors.Human, Ct);
+
+        var stored = await StoredAsync(created.Id);
+        Assert.Equal((RequestStates.Stale, LoopRequiredException.Text), (stored.State, stored.FailureMessage));
+    }
+
+    [Fact]
     public async Task Approving_a_start_request_starts_the_work_item_through_run_control()
     {
         var runControl = new Mock<IRunControl>();

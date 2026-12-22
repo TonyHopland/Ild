@@ -791,6 +791,22 @@ describe("EditPanel loop and tags", () => {
     expect(tagsField().value).toBe("frontend");
   });
 
+  test("a loop preselected after its name was typed as a tag takes it out of Tags", async () => {
+    setup(null, detailWithLoops(developer, reviewer));
+    vi.spyOn(authServices.workItemService, "getPage").mockResolvedValue({
+      items: [makeWorkItem({ tags: ["Developer"] })],
+      total: 1,
+    } as never);
+    fireEvent.change(tagsField(), { target: { value: "frontend, developer" } });
+    fireEvent.blur(tagsField());
+    expect(tagsField().value).toBe("frontend, developer");
+
+    fireEvent.change(screen.getByLabelText("Repository"), { target: { value: "repo-a" } });
+
+    await waitFor(() => expect(tagsField().value).toBe("frontend"));
+    expect((loopCard("Developer") as HTMLInputElement).checked).toBe(true);
+  });
+
   test("the chosen loop's name typed as a tag is taken out on leaving the field", async () => {
     const create = vi
       .spyOn(authServices.workItemService, "create")

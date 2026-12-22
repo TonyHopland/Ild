@@ -232,6 +232,13 @@ export default function EditPanel({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [repositoryId, workItem, detail.templates]);
 
+  // A loop preselected after the Tags field was edited takes its name out of the field, as a picked one does.
+  useEffect(() => {
+    if (tagsEdited) setTags((typed) => withoutTag(typed, loopName));
+    // Only when the loop changes: typing its name is left alone until the field is left.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loopName]);
+
   // Advice on the branch name, debounced while typing. Deliberately never gates
   // the submit button: a warning means the name is taken *right now*, and the
   // binding check is the one the engine takes when the run starts.
@@ -569,7 +576,7 @@ export default function EditPanel({
                 <label htmlFor="wiv2-tags">Tags</label>
                 {loopName && (
                   <span className="wiv2-loop-tag">
-                    {loopName} <small>(set by the loop above)</small>
+                    {loopName} <small>(set by the chosen loop)</small>
                   </span>
                 )}
                 <div
@@ -598,7 +605,7 @@ export default function EditPanel({
                 {otherLoops.map((t) => (
                   <small key={t.id} role="alert" className="form-hint is-problem">
                     “{t.name}” is also a loop. Two loops match, so neither runs and the item is
-                    parked. Remove the tag or pick that loop above.
+                    parked. Remove the tag or pick that loop instead.
                   </small>
                 ))}
                 <small className="form-hint">Other tags, used for filtering on the board.</small>
