@@ -129,6 +129,24 @@
         "path": "frontend/storybook-results.xml"
       }
     },
+    "e2e": {
+      "cwd": "frontend",
+      "command": "pnpm install --frozen-lockfile --prefer-offline --ignore-scripts && ../node_modules/.bin/vp run e2e",
+      "paths": [
+        "frontend/**",
+        "package.json",
+        "pnpm-lock.yaml",
+        "pnpm-workspace.yaml",
+        "vite.config.ts"
+      ],
+      "aliases": [
+        "vp run e2e"
+      ],
+      "report": {
+        "format": "junit",
+        "path": "frontend/e2e-results.xml"
+      }
+    },
     "lint": {
       "cwd": "frontend",
       "command": "pnpm install --frozen-lockfile --prefer-offline --ignore-scripts && ../node_modules/.bin/vp check",

@@ -1,0 +1,94 @@
+import { graph, visits, runOf, workItem } from "../src/test-fixtures/runs";
+import { LoopRunNodeStatus, LoopRunStatus, WorkItemStatus } from "../src/types";
+import { expect, test } from "./support/app";
+import { box, expectInside, expectNoSidewaysScroll } from "./support/geometry";
+
+const description = `## Goal\n\n${"The export button downloads every row of the table. ".repeat(20)}`;
+
+test.describe("work item dialog, Overview", () => {
+  test.beforeEach(async ({ server, page }) => {
+    server.items = [
+      workItem({
+        status: WorkItemStatus.Backlog,
+        description,
+        currentLoopRunId: null,
+        latestLoopRunId: null,
+      }),
+    ];
+    await page.goto("/taskboard/wi-1");
+  });
+
+  test("the description fills its container's width", { tag: "@phone" }, async ({ page }) => {
+    const panel = page.getByRole("tabpanel", { name: "Overview" });
+    const container = await box(panel.locator(".wiv2-overview-main"));
+    const text = await box(panel.locator(".wiv2-description p"));
+    expect(text.width).toBeGreaterThan(container.width * 0.95);
+  });
+
+  test("Edit sits in the footer with the other actions", { tag: "@phone" }, async ({ page }) => {
+    test.fixme(true, "#104: Edit is in the dialog header, not the footer");
+    const footer = page.locator(".wiv2-footer");
+    const edit = footer.getByRole("button", { name: "Edit" });
+    await expect(edit).toBeVisible();
+    await expectInside(edit, footer);
+    await expectInside(footer, page.getByRole("dialog", { name: "Work item details" }));
+  });
+
+  test("nothing overflows horizontally", { tag: "@phone" }, async ({ page }) => {
+    const dialog = page.getByRole("dialog", { name: "Work item details" });
+    await expect(dialog.locator(".wiv2-description")).toBeVisible();
+    await expectNoSidewaysScroll(page, dialog);
+  });
+});
+
+test.describe("work item dialog, Runs", () => {
+  test.beforeEach(async ({ server, page }) => {
+    // The map is fitted to the nodes the run visited, so the run visits every one.
+    const steps = ["start", "plan", "unused", "build", "test", "cleanup"];
+    server.items = [workItem({ status: WorkItemStatus.Done, description })];
+    server.loops[0] = { ...server.loops[0], ...graph };
+    server.runs = [
+      runOf({
+        status: LoopRunStatus.Completed,
+        completedAt: "2026-06-01T11:00:00Z",
+        currentNodeId: "cleanup",
+        nodes: visits(
+          ...steps.map((id): [string, LoopRunNodeStatus] => [id, LoopRunNodeStatus.Succeeded]),
+        ),
+      }),
+    ];
+    // As an operator does: the dialog opens on another tab, then Runs.
+    await page.goto("/taskboard/wi-1");
+    await expect(page.getByRole("tab", { name: "Overview" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    // The map is there, hidden, before the tab is opened.
+    await expect(page.locator(".wiv2-run-map .loop-node")).toHaveCount(graph.nodes.length);
+    await page.getByRole("tab", { name: /^Runs \(1\)/ }).click();
+  });
+
+  test("the run loop map is at least 200px high", async ({ page }) => {
+    const map = page.getByRole("group", { name: "Loop map of this run" });
+    await expect(map.locator(".loop-node")).toHaveCount(graph.nodes.length);
+    expect((await box(map)).height).toBeGreaterThanOrEqual(200);
+  });
+
+  test("every node lies inside the map's visible area", async ({ page }) => {
+    test.fixme(true, "#109 finding 2: the nodes are cut off in the map's top-left corner");
+    const map = page.getByRole("group", { name: "Loop map of this run" });
+    await expect(map.locator(".loop-node")).toHaveCount(graph.nodes.length);
+    await expectInside(map.locator(".loop-node"), map);
+  });
+
+  test("Expand opens and closes the large map", async ({ page }) => {
+    const enlarged = page.getByRole("dialog", { name: "Loop map of this run, enlarged" });
+    await page.getByRole("button", { name: "Expand" }).click();
+    const large = await box(enlarged);
+    expect(large.width).toBeGreaterThan(page.viewportSize()!.width * 0.8);
+    expect(large.height).toBeGreaterThan(page.viewportSize()!.height * 0.8);
+    await expect(enlarged.locator(".loop-node")).toHaveCount(graph.nodes.length);
+    await enlarged.getByRole("button", { name: "Close map" }).click();
+    await expect(enlarged).toBeHidden();
+  });
+});

@@ -38,6 +38,7 @@ dotnet test ILD.Tests/ILD.Tests.csproj
 cd frontend
 vp check          # format + lint + type-check; a lint warning fails it
 vp test --run     # one-shot test run
+vp run e2e        # end-to-end tests of the built app in a browser
 ```
 
 A compiler or analyzer warning fails the build in every configuration (`TreatWarningsAsErrors`), locally and in CI, so fix its cause instead of suppressing it.

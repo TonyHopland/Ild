@@ -12,6 +12,8 @@ TestResults/
 frontend/test-results.xml
 frontend/storybook-results.xml
 frontend/storybook-static/
+frontend/e2e-results.xml
+frontend/e2e-artifacts/
 
 ## Node
 node_modules/
