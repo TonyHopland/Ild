@@ -8,7 +8,7 @@ import {
   repositoryService,
   loopTemplateService,
   workItemService,
-  aiProviderService,
+  aiAgentService,
 } from "../../services/auth";
 import { WorkItemHubProvider } from "../../hooks/useWorkItemHub";
 import { fakeHub, routeEveryHub, type HubConnectionState } from "../../test-support";
@@ -71,7 +71,7 @@ const flush = () =>
 async function mountWithStoppedPreview(hubState: HubConnectionState = "connected") {
   vi.spyOn(repositoryService, "getAll").mockResolvedValue([]);
   vi.spyOn(loopTemplateService, "getAll").mockResolvedValue([]);
-  vi.spyOn(aiProviderService, "getAll").mockResolvedValue([]);
+  vi.spyOn(aiAgentService, "getAll").mockResolvedValue([]);
   vi.spyOn(workItemService, "getRuns").mockResolvedValue([]);
   vi.spyOn(workItemService, "getDependencies").mockResolvedValue([]);
   vi.spyOn(workItemService, "getAll").mockResolvedValue([]);

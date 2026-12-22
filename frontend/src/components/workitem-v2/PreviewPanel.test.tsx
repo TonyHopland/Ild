@@ -154,7 +154,7 @@ describe("PreviewPanel against the services", () => {
       { ...repo("repo-1", "my-repo"), hasPreviewEnv: false },
     ]);
     vi.spyOn(authServices.loopTemplateService, "getAll").mockResolvedValue([]);
-    vi.spyOn(authServices.aiProviderService, "getAll").mockResolvedValue([]);
+    vi.spyOn(authServices.aiAgentService, "getAll").mockResolvedValue([]);
     vi.spyOn(authServices.workItemService, "getRuns").mockResolvedValue([]);
     vi.spyOn(authServices.workItemService, "getDependencies").mockResolvedValue([]);
     vi.spyOn(authServices.workItemService, "getAll").mockResolvedValue([]);

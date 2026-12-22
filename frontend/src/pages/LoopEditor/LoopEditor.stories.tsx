@@ -2,7 +2,7 @@ import type { Decorator, Meta, StoryObj } from "@storybook/react-vite";
 import { Navigate, Route, Routes } from "react-router";
 import { expect, spyOn, userEvent, waitFor, within } from "storybook/test";
 import LoopEditor from "./index";
-import { aiProviderService, globalVariableService, loopTemplateService } from "../../services/auth";
+import { aiAgentService, globalVariableService, loopTemplateService } from "../../services/auth";
 import { templateToNodes, nodesToLoopNodes } from "../../utils/loopGraphConverter";
 import { tidyUp } from "../../utils/autoLayout";
 import { templateToEdges } from "../../utils/loopGraphConverter";
@@ -116,7 +116,7 @@ const atTheLoop: Decorator = (Story) => (
 const withLoop = (collapsed: boolean) => () => {
   spyOn(loopTemplateService, "getAll").mockResolvedValue([sampleLoop(collapsed), other]);
   spyOn(loopTemplateService, "getNodeOutputs").mockResolvedValue({});
-  spyOn(aiProviderService, "getAll").mockResolvedValue([]);
+  spyOn(aiAgentService, "getAll").mockResolvedValue([]);
   spyOn(globalVariableService, "getAll").mockResolvedValue([]);
 };
 

@@ -201,7 +201,7 @@ describe("the Repositories and AI Providers sections", () => {
   });
 
   test("shows the AI Providers section", async () => {
-    vi.spyOn(services.aiProviderService, "getAll").mockResolvedValue([]);
+    vi.spyOn(services.aiAgentService, "getAll").mockResolvedValue([]);
     vi.spyOn(services.agentAdapterService, "getAdapters").mockResolvedValue([]);
     renderAt("/settings/ai-providers");
     await screen.findByRole("button", { name: "+ New Provider" });

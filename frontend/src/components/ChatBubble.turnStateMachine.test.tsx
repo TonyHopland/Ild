@@ -29,7 +29,7 @@ vi.mock("../utils/openLoopDocument", () => ({ getOpenLoopDocument: vi.fn() }));
 vi.mock("../services/chatSessionStore", () => ({ setCurrentChatSessionId: vi.fn() }));
 
 const services = stubChatServices();
-const { chatService, aiProviderService } = services;
+const { chatService, aiAgentService } = services;
 
 const CHAT = "s1";
 
@@ -295,7 +295,7 @@ describe("ChatBubble turn state machine", () => {
     chatService.listHistory.mockResolvedValue([
       chatSummary(CHAT, "Past chat", { updatedAt: null }),
     ]);
-    aiProviderService.getAll.mockResolvedValue([]);
+    aiAgentService.getAll.mockResolvedValue([]);
     chatService.sendMessage.mockResolvedValue(null);
     chatService.interrupt.mockResolvedValue(undefined);
     // Every read answers with whatever the server would say at that moment, unless

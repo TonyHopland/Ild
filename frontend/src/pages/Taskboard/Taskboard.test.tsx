@@ -990,7 +990,7 @@ describe("Taskboard server-paged columns", () => {
 describe("Taskboard live changes keep server order", () => {
   test("creating a work item puts its card at the top of Backlog at once and counts it", async () => {
     const server = mockBoard(Array.from({ length: 25 }, (_, n) => boardItem(`b${n}`, n)));
-    vi.spyOn(authServices.aiProviderService, "getAll").mockResolvedValue([]);
+    vi.spyOn(authServices.aiAgentService, "getAll").mockResolvedValue([]);
     vi.spyOn(authServices.workItemService, "getRuns").mockResolvedValue([]);
     vi.spyOn(authServices.workItemService, "getDependencies").mockResolvedValue([]);
     vi.spyOn(authServices.settingsService, "getAttachmentLimits").mockResolvedValue({

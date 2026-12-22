@@ -6,7 +6,7 @@ import { WorkItemHubProvider } from "./useWorkItemHub";
 import { useRequests } from "./useRequests";
 import { useWorkItemDetail } from "../components/workitem-v2/useWorkItemDetail";
 import {
-  aiProviderService,
+  aiAgentService,
   loopRunService,
   loopTemplateService,
   repositoryService,
@@ -76,7 +76,7 @@ describe("the work item detail on the shared work-item hub", () => {
     const { shared, asked } = hubs();
     vi.spyOn(repositoryService, "getAll").mockResolvedValue([]);
     vi.spyOn(loopTemplateService, "getAll").mockResolvedValue([]);
-    vi.spyOn(aiProviderService, "getAll").mockResolvedValue([]);
+    vi.spyOn(aiAgentService, "getAll").mockResolvedValue([]);
     vi.spyOn(workItemService, "getRuns").mockResolvedValue([]);
     vi.spyOn(workItemService, "getDependencies").mockResolvedValue([]);
     vi.spyOn(workItemService, "getAll").mockResolvedValue([]);

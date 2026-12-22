@@ -4,7 +4,7 @@ import { createElement, type ReactElement } from "react";
 import { MemoryRouter } from "react-router";
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { beforeEach, vi, type MockInstance } from "vite-plus/test";
-import { aiProviderService, chatService } from "./services/auth";
+import { aiAgentService, chatService } from "./services/auth";
 import { requestService } from "./services/requests";
 import type { ChatMessage, ChatSession, ChatSessionSummary } from "./types";
 import {
@@ -94,8 +94,8 @@ function spyOnChatServices() {
       deleteOne: vi.spyOn(chatService, "deleteOne"),
       deleteMany: vi.spyOn(chatService, "deleteMany"),
     },
-    aiProviderService: {
-      getAll: vi.spyOn(aiProviderService, "getAll"),
+    aiAgentService: {
+      getAll: vi.spyOn(aiAgentService, "getAll"),
     },
     requestService: {
       list: vi.spyOn(requestService, "list"),
@@ -120,7 +120,7 @@ export function stubChatServices() {
     const listReads: MockInstance[] = [
       fresh.chatService.listHistory,
       fresh.chatService.searchChats,
-      fresh.aiProviderService.getAll,
+      fresh.aiAgentService.getAll,
       fresh.requestService.list,
     ];
     for (const group of Object.keys(fresh) as (keyof typeof fresh)[]) {

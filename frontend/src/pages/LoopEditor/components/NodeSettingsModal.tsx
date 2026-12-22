@@ -4,7 +4,7 @@ import PromptEditor from "../../../components/PromptEditor";
 import {
   NodeType,
   type AiMatchRule,
-  type AiProvider,
+  type AiAgent,
   type AiToolDefinition,
   type ConditionCase,
   type NodeOutput,
@@ -77,7 +77,7 @@ interface NodeSettingsModalProps {
   conditionOutput: string;
   assignments: VariableAssignment[];
   checkNames: string;
-  aiProviders: AiProvider[];
+  aiAgents: AiAgent[];
   availableAiTools: AiToolDefinition[];
   /** Existing global variables, offered by every prompt field. */
   globalNames: string[];
@@ -828,7 +828,7 @@ export function NodeSettingsModal({
   conditionOutput,
   assignments,
   checkNames,
-  aiProviders,
+  aiAgents,
   availableAiTools,
   globalNames,
   sessionPlaceholderUsages,
@@ -1005,7 +1005,7 @@ export function NodeSettingsModal({
               <ConfigSection title="Model & tools">
                 <AiProviderTagField
                   tag={aiProviderTag}
-                  providers={aiProviders}
+                  agents={aiAgents}
                   onChange={onAiProviderTagChange}
                 />
 

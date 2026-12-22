@@ -1,22 +1,23 @@
 import { useEffect, useState } from "react";
 import { AiProviderTagField } from "../../../components/AiProviderTagField";
-import { aiProviderService, ChatTitleSettingKeys, settingsService } from "../../../services/auth";
-import type { AiProvider } from "../../../types";
-import { resolveProviderForTag } from "../../../utils/providerTags";
+import { aiAgentService, ChatTitleSettingKeys, settingsService } from "../../../services/auth";
+import type { AiAgent } from "../../../types";
+import { agentLabel } from "../../../utils/agentLabel";
+import { resolveAgentForTag } from "../../../utils/providerTags";
 import { NumericSettingField, SettingRow, Switch, useToggleSetting } from "../controls";
 
 const SmartTitlesLabel = "Smart session titles";
 
 // The backend never asks a provider whose type cannot run without tools for a
 // title. A provider that does not report it is not assumed to be one.
-const cannotTitle = (provider: AiProvider) => provider.supportsNoTools === false;
+const cannotTitle = (agent: AiAgent) => agent.supportsNoTools === false;
 
 /** The smart chat titles switch and the provider tag its titles run on. */
 export default function ChatTitlesSettings() {
   const smartTitles = useToggleSetting(ChatTitleSettingKeys.SmartTitles);
   // Null until read: the field states which provider a tag runs on, and edits the
   // stored tag, only once it knows both.
-  const [providers, setProviders] = useState<AiProvider[] | null>(null);
+  const [agents, setAgents] = useState<AiAgent[] | null>(null);
   const [saved, setSaved] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
   const [loadErrors, setLoadErrors] = useState<string[]>([]);
@@ -30,12 +31,12 @@ export default function ChatTitlesSettings() {
       const reason = err instanceof Error ? err.message : "request failed";
       setLoadErrors((current) => [...current, `Could not load ${what}: ${reason}`]);
     };
-    void aiProviderService
+    void aiAgentService
       .getAll()
       .then((loaded) => {
-        if (!cancelled) setProviders(loaded);
+        if (!cancelled) setAgents(loaded);
       })
-      .catch(failed("the AI providers"));
+      .catch(failed("the AI agents"));
     void settingsService
       .get(ChatTitleSettingKeys.TitleProviderTag)
       .then((s) => {
@@ -43,7 +44,7 @@ export default function ChatTitlesSettings() {
         setSaved(s.value);
         setDraft(s.value);
       })
-      .catch(failed("the stored provider tag"));
+      .catch(failed("the stored agent tag"));
     return () => {
       cancelled = true;
     };
@@ -66,11 +67,11 @@ export default function ChatTitlesSettings() {
   };
 
   const off = !smartTitles.checked;
-  const loaded = providers !== null && saved !== null;
+  const loaded = agents !== null && saved !== null;
   // An unread tag is not the empty tag: until both reads are back, the card says
   // nothing about where titles run.
-  const known = loaded ? providers : null;
-  const resolved = known ? resolveProviderForTag(known, draft).provider : null;
+  const known = loaded ? agents : null;
+  const resolved = known ? resolveAgentForTag(known, draft).agent : null;
 
   return (
     <section className="settings-card">
@@ -106,15 +107,15 @@ export default function ChatTitlesSettings() {
           <AiProviderTagField
             id="chat-title-provider-tag"
             tag={draft}
-            providers={known}
+            agents={known}
             onChange={setDraft}
             disabled={off || !loaded}
             cannotRun="no title can be generated"
           />
           {resolved && cannotTitle(resolved) && (
             <span className="settings-error">
-              {resolved.name} is a {resolved.typeDisplayName} provider, which cannot run without its
-              tools, so it makes no titles: chats keep the start of their first message.
+              {agentLabel(resolved)} runs on {resolved.typeDisplayName}, which cannot run without
+              its tools, so it makes no titles: chats keep the start of their first message.
             </span>
           )}
           {loadErrors.map((message) => (

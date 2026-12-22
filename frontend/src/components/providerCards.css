@@ -1,0 +1,152 @@
+/* A provider with what is listed under it: repositories, or AI agents. */
+.provider-list {
+  display: flex;
+  flex-direction: column;
+  gap: 1.5rem;
+}
+
+.provider-card {
+  background-color: #1e1e30;
+  border-radius: 0.5rem;
+  border: 1px solid #2d2d44;
+  overflow: hidden;
+}
+
+.provider-card-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 1rem 1.25rem;
+  border-bottom: 1px solid #2d2d44;
+}
+
+.provider-name {
+  display: flex;
+  align-items: baseline;
+  gap: 0.6rem;
+  font-size: 0.95rem;
+  font-weight: 600;
+  color: #e0e0e0;
+}
+
+.provider-type {
+  font-size: 0.7rem;
+  font-weight: 600;
+  color: #a0a0b0;
+  background-color: #2d2d44;
+  padding: 0.1rem 0.45rem;
+  border-radius: 0.25rem;
+}
+
+.provider-facts {
+  display: flex;
+  gap: 2.5rem;
+  flex-wrap: wrap;
+  padding: 0.9rem 1.25rem 1rem;
+  font-size: 0.85rem;
+  color: #a0a0b0;
+}
+
+.provider-outcome,
+.repo-outcome {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding: 0 1.25rem 0.9rem;
+}
+
+.provider-repos-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 0.85rem 1.25rem;
+  border-top: 1px solid #2d2d44;
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: #c0c0d0;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+.provider-repos {
+  padding-bottom: 0.75rem;
+}
+
+.provider-repos-empty {
+  padding: 1rem 1.25rem;
+  border-top: 1px solid #25253a;
+  font-size: 0.82rem;
+  color: #707090;
+}
+
+.repo-row {
+  border-top: 1px solid #25253a;
+}
+
+.repo-row-line {
+  display: grid;
+  grid-template-columns: 1fr auto auto;
+  gap: 1.5rem;
+  align-items: center;
+  padding: 0.85rem 1.25rem;
+}
+
+/* Phone: the longer badge label would squeeze the name, so the name
+   takes a row and the badge and actions share the one under it. */
+@media (max-width: 767px) {
+  .repo-row-line {
+    grid-template-columns: 1fr auto;
+    gap: 0.75rem;
+  }
+
+  .repo-id {
+    grid-column: 1 / -1;
+  }
+}
+
+.repo-id {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  min-width: 0;
+}
+
+.repo-name {
+  font-size: 1rem;
+  font-weight: 600;
+  color: #e8e8f0;
+}
+
+.repo-url {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.75rem;
+  color: #5c5c78;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.repo-url-warning {
+  font-size: 0.75rem;
+  color: #e0a84a;
+}
+
+.repo-actions {
+  display: flex;
+  gap: 0.6rem;
+  align-items: center;
+}
+
+.repo-masked {
+  letter-spacing: 0.125rem;
+  user-select: none;
+}
+
+.repo-label {
+  color: #707090;
+  margin-right: 0.5rem;
+}
+
+.repo-value {
+  color: #c0c0d0;
+}

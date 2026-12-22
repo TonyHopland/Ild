@@ -1,25 +1,15 @@
 import { useState } from "react";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, fn, userEvent, waitFor, within } from "storybook/test";
-import type { AiProvider } from "../types";
+import { makeAgent } from "../test-fixtures/aiAgents";
 import { CHAT_PERMISSIONS } from "../utils/actorPermissions";
 import ChatSettings from "./ChatSettings";
 import { ChatStart } from "./ChatWorkspace";
 import "./ChatBubble.css";
 
-const provider = (id: string, name: string, isDefault = false): AiProvider => ({
-  id,
-  name,
-  type: "OpenAI",
-  baseUrl: "",
-  apiKey: "",
-  model: "gpt",
-  isDefault,
-  parallelism: 1,
-  createdAt: "2026-01-01T00:00:00Z",
-});
+const agent = (id: string, name: string, isDefault = false) => makeAgent({ id, name, isDefault });
 
-const providers = [provider("p1", "Primary provider", true), provider("p2", "Backup")];
+const agents = [agent("p1", "Primary agent", true), agent("p2", "Backup")];
 
 const settings = (
   <ChatSettings
@@ -47,8 +37,8 @@ const meta = {
   decorators: [framed(420)],
   args: {
     settings,
-    providers,
-    providersLoaded: true,
+    agents,
+    agentsLoaded: true,
     providerId: "p1",
     onProviderChange: fn(),
     error: null,
@@ -78,7 +68,7 @@ export const Empty: Story = {
     await expect(
       canvasElement.querySelector<HTMLDetailsElement>("details.chat-settings")!.open,
     ).toBe(false);
-    await expect(canvas.getByRole("combobox", { name: "AI provider" })).toHaveValue("p1");
+    await expect(canvas.getByRole("combobox", { name: "AI agent" })).toHaveValue("p1");
     await expect(canvas.queryByRole("button", { name: "Start chat" })).toBeNull();
     await composerInViewport(canvasElement);
   },
@@ -103,7 +93,7 @@ export const SettingsOpen: Story = {
 
 /** Without providers there is no message box, only a way to set one up. */
 export const NoProviders: Story = {
-  args: { providers: [], providerId: "" },
+  args: { agents: [], providerId: "" },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await expect(canvas.getByRole("link", { name: "Set one up" })).toBeVisible();

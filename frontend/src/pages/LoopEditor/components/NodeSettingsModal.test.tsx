@@ -42,7 +42,7 @@ function renderModal(overrides: Partial<Parameters<typeof NodeSettingsModal>[0]>
     conditionOutput: "{{Node.Input}}",
     assignments: [],
     checkNames: "",
-    aiProviders: [],
+    aiAgents: [],
     globalNames: [],
     availableAiTools: [],
     sessionPlaceholderUsages: [],

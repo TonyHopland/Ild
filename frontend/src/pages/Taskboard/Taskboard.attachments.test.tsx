@@ -73,7 +73,7 @@ function mockServices(items: WorkItem[]) {
     },
   ]);
   vi.spyOn(authServices.loopTemplateService, "getAll").mockResolvedValue([]);
-  vi.spyOn(authServices.aiProviderService, "getAll").mockResolvedValue([]);
+  vi.spyOn(authServices.aiAgentService, "getAll").mockResolvedValue([]);
   vi.spyOn(authServices.settingsService, "get").mockResolvedValue({
     key: "scheduler.isPaused",
     value: "false",

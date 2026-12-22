@@ -16,7 +16,7 @@ const detail = {
   repositoriesLoaded: true,
   templates: [loop("Feature loop"), loop("Docs loop")],
   templatesLoaded: true,
-  aiProviders: [],
+  aiAgents: [],
   whileBusy: async <T,>(act: () => Promise<T>) => act(),
   editAttachments: {
     staged: [],

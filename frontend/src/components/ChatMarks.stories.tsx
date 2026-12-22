@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, fn, spyOn, userEvent, waitFor, within } from "storybook/test";
-import { aiProviderService, chatService } from "../services/auth";
+import { aiAgentService, chatService } from "../services/auth";
 import { requestService } from "../services/requests";
 import { makeRequest } from "../test-support.requests";
 import type { ChatSession, ChatSessionSummary } from "../types";
@@ -131,7 +131,7 @@ export const Inline: Story = {
       chat("working", "Working chat", { isBusy: true }),
     ]);
     spyOn(chatService, "getById").mockResolvedValue(openChat);
-    spyOn(aiProviderService, "getAll").mockResolvedValue([]);
+    spyOn(aiAgentService, "getAll").mockResolvedValue([]);
   },
   render: () => (
     <ChatWorkspace
@@ -188,7 +188,7 @@ export const AtThePendingRequest: Story = {
       chat("plain", "Plain chat"),
     ]);
     spyOn(chatService, "getById").mockResolvedValue(waiting);
-    spyOn(aiProviderService, "getAll").mockResolvedValue([]);
+    spyOn(aiAgentService, "getAll").mockResolvedValue([]);
     spyOn(requestService, "list").mockResolvedValue([
       { ...request, requester: { ...request.requester, kind: "chat", chatReplySequence: 3 } },
     ]);

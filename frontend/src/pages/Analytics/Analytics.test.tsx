@@ -112,7 +112,7 @@ describe("Analytics page", () => {
 
     // Provider breakdown and time series sections render. "claude" appears both
     // as a chart bar label and a filter <option>, so assert at least one.
-    expect(screen.getByText("By agent provider")).toBeTruthy();
+    expect(screen.getByText("By agent")).toBeTruthy();
     expect(screen.getByText("Cost per day")).toBeTruthy();
     expect(screen.getByRole("list", { name: "Cost over time" })).toBeTruthy();
     expect(screen.getAllByText("claude").length).toBeGreaterThan(0);

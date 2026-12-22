@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vite-plus/test";
-import type { AiProvider, AiToolDefinition } from "../../../types";
+import type { AiAgent, AiToolDefinition } from "../../../types";
+import { makeAgent } from "../../../test-fixtures/aiAgents";
 import { resolveToolSelection } from "./toolSelection";
 
 const tool = (key: string): AiToolDefinition => ({
@@ -12,20 +13,9 @@ const tool = (key: string): AiToolDefinition => ({
 const provider = (
   type: string,
   supportedTools: AiToolDefinition[],
-  declared: Partial<AiProvider> = {},
-): AiProvider => ({
-  id: `${type}-1`,
-  name: type,
-  type,
-  baseUrl: "",
-  apiKey: "",
-  model: "",
-  isDefault: false,
-  parallelism: 1,
-  supportedTools,
-  createdAt: "2026-09-15T00:00:00Z",
-  ...declared,
-});
+  declared: Partial<AiAgent> = {},
+): AiAgent =>
+  makeAgent({ id: `${type}-1`, name: type, providerType: type, supportedTools, ...declared });
 
 describe("resolveToolSelection matches saved keys like the backend does", () => {
   test("a saved key in another case ticks the tool under its canonical key", () => {

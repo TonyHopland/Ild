@@ -1,0 +1,28 @@
+import type { ApiError } from "../../types";
+
+export interface SaveProblem {
+  /** The request's name for the input the refusal is about; null when it is about none. */
+  field: string | null;
+  message: string;
+}
+
+export function saveProblem(error: unknown, fallback: string): SaveProblem {
+  const failed = error as ApiError | undefined;
+  const details = failed?.details as
+    | { field?: string | null; errors?: Record<string, string[]> }
+    | undefined;
+  // What the framework's own model validation answers, keyed by property name.
+  const [key, messages] = Object.entries(details?.errors ?? {})[0] ?? [];
+  if (key && messages?.length) {
+    return { field: key.charAt(0).toLowerCase() + key.slice(1), message: messages[0] };
+  }
+  return { field: details?.field ?? null, message: failed?.message || fallback };
+}
+
+export function FieldError({ message }: { message: string | null | undefined }) {
+  return message ? (
+    <div role="alert" className="ap-form-error">
+      {message}
+    </div>
+  ) : null;
+}

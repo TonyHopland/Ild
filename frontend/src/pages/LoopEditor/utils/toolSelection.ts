@@ -1,17 +1,14 @@
-import type { AiProvider } from "../../../types";
+import type { AiAgent } from "../../../types";
 
 /**
  * The tool keys an AI node starts with, given its saved `toolAllowlist`.
  * Mirrors the backend's `AiToolCatalog.NormalizeSelectedToolKeys`: unsupported
- * keys are dropped and an empty result means the provider defaults — except where
- * the provider reports `emptyToolSelectionMeansNone` (a type whose only tool is
+ * keys are dropped and an empty result means the adapter defaults — except where
+ * the type reports `emptyToolSelectionMeansNone` (a type whose only tool is
  * "ild"), where a saved list without it means ILD off.
  */
-export function resolveToolSelection(
-  provider: AiProvider | null,
-  configuredTools: unknown,
-): string[] {
-  const supportedTools = provider?.supportedTools ?? [];
+export function resolveToolSelection(agent: AiAgent | null, configuredTools: unknown): string[] {
+  const supportedTools = agent?.supportedTools ?? [];
   if (supportedTools.length === 0) return [];
 
   // The backend matches saved keys case-insensitively, so "ILD" must tick ILD here too.
@@ -29,7 +26,7 @@ export function resolveToolSelection(
     : [];
 
   if (explicitTools.length > 0) return explicitTools;
-  if (provider?.emptyToolSelectionMeansNone === true && Array.isArray(configuredTools))
+  if (agent?.emptyToolSelectionMeansNone === true && Array.isArray(configuredTools))
     return explicitTools;
 
   return supportedTools.filter((tool) => tool.defaultEnabled).map((tool) => tool.key);

@@ -5,9 +5,9 @@ import { Link } from "react-router";
 import { AiProviderTagField } from "../../components/AiProviderTagField";
 import { useSignalR } from "../../hooks/useSignalR";
 import { useSharedWorkItemHub } from "../../hooks/useWorkItemHub";
-import { aiProviderService, chatScheduleService, repositoryService } from "../../services/auth";
+import { aiAgentService, chatScheduleService, repositoryService } from "../../services/auth";
 import type {
-  AiProvider,
+  AiAgent,
   ChatSchedule,
   ChatScheduleFiring,
   ChatScheduleInput,
@@ -125,7 +125,7 @@ function ScheduleRow({
 
   const facts: [string, React.ReactNode][] = [
     ["When", `${describeCron(schedule.cronExpression)} (${schedule.timeZone})`],
-    ["AI tag", schedule.aiTag || "Default provider"],
+    ["AI tag", schedule.aiTag || "Default agent"],
     ["Repositories", repositoriesText(schedule, repositories)],
     ["Next firing", schedule.nextFireAt ? formatTime(schedule.nextFireAt) : "None"],
     ["Last firing", <LastFiring firing={schedule.lastFiring} />],
@@ -261,13 +261,13 @@ function ScheduleRow({
 /** Creates a schedule, or edits the one it was opened on. Keyed by each opening. */
 function ScheduleForm({
   schedule,
-  providers,
+  agents,
   repositories,
   onClose,
   onSave,
 }: {
   schedule: ChatSchedule | null;
-  providers: AiProvider[] | null;
+  agents: AiAgent[] | null;
   repositories: Repository[] | null;
   onClose: () => void;
   /** Saves the form; rejects with the server's error, and the form stays open. */
@@ -376,7 +376,7 @@ function ScheduleForm({
           <AiProviderTagField
             id="schedule-ai-tag"
             tag={input.aiTag}
-            providers={providers}
+            agents={agents}
             onChange={(aiTag) => set({ aiTag })}
             cannotRun="this schedule cannot run"
             fieldClassName="form-group"
@@ -462,7 +462,7 @@ function ScheduleForm({
               onChange={(e) => set({ continueSession: e.target.checked })}
             />
             Continue its chat: each firing is a new turn in the schedule's chat, until that chat is
-            deleted or the AI tag picks another provider
+            deleted or the AI tag picks another agent
           </label>
           <label className="chat-schedule-check">
             <input
@@ -504,7 +504,7 @@ export default function Schedules({ onShowList }: { onShowList?: () => void } = 
   const [list, setList] = useState<ChatScheduleList | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [repositories, setRepositories] = useState<Repository[] | null>(null);
-  const [providers, setProviders] = useState<AiProvider[] | null>(null);
+  const [agents, setAgents] = useState<AiAgent[] | null>(null);
   const [form, setForm] = useState<{ opening: number; schedule: ChatSchedule | null } | null>(null);
   const openingsRef = useRef(0);
   const openForm = (schedule: ChatSchedule | null) =>
@@ -561,7 +561,7 @@ export default function Schedules({ onShowList }: { onShowList?: () => void } = 
   useEffect(() => {
     void reload();
     repositoryService.getEvery().then(setRepositories, (e: unknown) => console.error(e));
-    aiProviderService.getAll().then(setProviders, (e: unknown) => console.error(e));
+    aiAgentService.getAll().then(setAgents, (e: unknown) => console.error(e));
   }, [reload]);
 
   const chatHub = useSignalR("/hubs/chat");
@@ -637,7 +637,7 @@ export default function Schedules({ onShowList }: { onShowList?: () => void } = 
         <ScheduleForm
           key={form.opening}
           schedule={form.schedule}
-          providers={providers}
+          agents={agents}
           repositories={repositories}
           onClose={() => setForm(null)}
           onSave={async (input) => {

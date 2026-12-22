@@ -18,14 +18,14 @@ import {
 } from "../../utils/nodeOutputs";
 import {
   type AiMatchRule,
-  type AiProvider,
+  type AiAgent,
   type ConditionCase,
   type VariableAssignment,
   NodeType,
 } from "../../types";
 import type { NodeSettingsSnapshot } from "./types";
 import { sessionPlaceholderError } from "./utils/sessionPlaceholder";
-import { resolveProviderForTag } from "../../utils/providerTags";
+import { resolveAgentForTag } from "../../utils/providerTags";
 import { resolveToolSelection } from "./utils/toolSelection";
 
 /** Pass-through default for a Condition node's Subject and Output templates. */
@@ -126,7 +126,7 @@ export type NodeSettingsSave =
  * The draft of one node's settings while its form is open: read from the node when the form opens, edited field by
  * field, and turned into the node's new label and config, with the output renames and deletions its edges follow.
  */
-export function useNodeSettingsDraft(aiProviders: AiProvider[], fixedOutputs: FixedOutputs) {
+export function useNodeSettingsDraft(aiAgents: AiAgent[], fixedOutputs: FixedOutputs) {
   const [nodeLabel, setNodeLabel] = useState("");
   const [cmdCommand, setCmdCommand] = useState("");
   const [aiPrompt, setAiPrompt] = useState("");
@@ -153,9 +153,9 @@ export function useNodeSettingsDraft(aiProviders: AiProvider[], fixedOutputs: Fi
   const [checkNames, setCheckNames] = useState("");
   const [original, setOriginal] = useState<NodeSettingsSnapshot | null>(null);
 
-  const resolvedAiProvider = useMemo(
-    () => resolveProviderForTag(aiProviders, aiProviderTag).provider,
-    [aiProviders, aiProviderTag],
+  const resolvedAiAgent = useMemo(
+    () => resolveAgentForTag(aiAgents, aiProviderTag).agent,
+    [aiAgents, aiProviderTag],
   );
 
   const open = useCallback(
@@ -167,8 +167,8 @@ export function useNodeSettingsDraft(aiProviders: AiProvider[], fixedOutputs: Fi
       };
       const config = data.config || {};
       const nodeAiProviderTag = (config.aiProviderTag as string) || "";
-      const activeProvider = resolveProviderForTag(aiProviders, nodeAiProviderTag).provider;
-      const resolvedAiTools = resolveToolSelection(activeProvider, config.toolAllowlist);
+      const activeAgent = resolveAgentForTag(aiAgents, nodeAiProviderTag).agent;
+      const resolvedAiTools = resolveToolSelection(activeAgent, config.toolAllowlist);
       const nodeOutputRows = outputRowsOf(data.type as NodeType, config);
 
       setNodeLabel(data.label || "");
@@ -218,19 +218,19 @@ export function useNodeSettingsDraft(aiProviders: AiProvider[], fixedOutputs: Fi
         checkNames: readCheckNames(config),
       });
     },
-    [aiProviders],
+    [aiAgents],
   );
 
-  // A keystroke that still resolves to the same provider keeps the node's
-  // allowlist; only a change of provider resets it.
+  // A keystroke that still resolves to the same agent keeps the node's
+  // allowlist; only a change of agent resets it.
   const changeAiProviderTag = useCallback(
     (nextTag: string) => {
       setAiProviderTag(nextTag);
-      const next = resolveProviderForTag(aiProviders, nextTag).provider;
-      if (next?.id === resolvedAiProvider?.id) return;
+      const next = resolveAgentForTag(aiAgents, nextTag).agent;
+      if (next?.id === resolvedAiAgent?.id) return;
       setAiTools(resolveToolSelection(next, undefined));
     },
-    [aiProviders, resolvedAiProvider],
+    [aiAgents, resolvedAiAgent],
   );
 
   const changeOutputChoice = (name: string, choice: OutputChoice) =>
@@ -459,7 +459,7 @@ export function useNodeSettingsDraft(aiProviders: AiProvider[], fixedOutputs: Fi
     setAssignments,
     checkNames,
     setCheckNames,
-    resolvedAiProvider,
+    resolvedAiAgent,
     open,
     save,
     discard,

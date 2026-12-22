@@ -66,7 +66,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe("the Installed agents menu", () => {
+describe("the Installed agent CLIs menu", () => {
   const status = (over: Record<string, unknown> = {}) =>
     piAgent({
       installedVersion: "0.80.2",
@@ -81,7 +81,7 @@ describe("the Installed agents menu", () => {
   test("reads the agents when it opens and not before, and again on every opening", async () => {
     const { calls } = serveProviders({ agents: [status()] });
     renderProviders();
-    await screen.findByRole("button", { name: "Installed agents" });
+    await screen.findByRole("button", { name: "Installed agent CLIs" });
     expect(
       calls.filter((c) => c.method === "GET" && c.path.toLowerCase().endsWith("/managedagents")),
     ).toHaveLength(0);
@@ -92,7 +92,7 @@ describe("the Installed agents menu", () => {
       calls.filter((c) => c.method === "GET" && c.path.toLowerCase().endsWith("/managedagents")),
     ).toHaveLength(1);
 
-    fireEvent.click(screen.getByRole("button", { name: "Installed agents" }));
+    fireEvent.click(screen.getByRole("button", { name: "Installed agent CLIs" }));
     await openAgentsPopover();
     await waitFor(() =>
       expect(
@@ -105,7 +105,7 @@ describe("the Installed agents menu", () => {
     serveProviders({ agents: [piAgent()] });
     renderProviders();
 
-    const button = await screen.findByRole("button", { name: "Installed agents" });
+    const button = await screen.findByRole("button", { name: "Installed agent CLIs" });
     const chevron = button.querySelector(".ap-agents-chevron");
     expect(chevron).not.toBeNull();
     expect(chevron?.classList.contains("is-open")).toBe(false);
@@ -122,7 +122,7 @@ describe("the Installed agents menu", () => {
     serveProviders({ agents: [piAgent()] });
     renderProviders();
 
-    await screen.findByRole("button", { name: "Installed agents" });
+    await screen.findByRole("button", { name: "Installed agent CLIs" });
 
     expect(screen.queryByRole("button", { name: /Coding agents/i })).toBeNull();
     expect(screen.queryByText("🔔")).toBeNull();
@@ -335,7 +335,7 @@ describe("the Installed agents menu", () => {
           .closest(".ap-agent-row") as HTMLElement,
       ).getByRole("button"),
     );
-    const menu = screen.getByRole("button", { name: "Installed agents" });
+    const menu = screen.getByRole("button", { name: "Installed agent CLIs" });
     fireEvent.click(menu);
     fireEvent.click(menu);
     await waitFor(() => expect(reads).toBe(2));
@@ -429,6 +429,7 @@ function routingFetch(options: {
       return ok(adapters ?? adapterList(types));
     if (method === "GET" && url.includes("managedagents")) return ok(agents);
     if (method === "GET" && url.includes("aiproviders")) return ok(providers);
+    if (method === "GET" && url.includes("/aiagents")) return ok([]);
     if (method === "POST" || method === "PUT") return ok(onWrite?.(url, init!) ?? {}, writeStatus);
     return ok(null);
   });
@@ -469,7 +470,7 @@ interface Backend {
   rollbackAgent: (key: string) => Response;
 }
 
-/** A backend holding `providers` and `agents`, applying each create, update and set-default to them. */
+/** A backend holding `providers` and `agents`, applying each create and update to them. */
 function serveProviders(init: Partial<Backend> = {}) {
   const backend: Backend = {
     providers: [],
@@ -481,13 +482,14 @@ function serveProviders(init: Partial<Backend> = {}) {
   };
   const calls = stubFetch(({ method, path, body }) => {
     const lower = path.toLowerCase();
-    const provider = /\/aiproviders\/([^/]+)(\/set-default)?$/.exec(lower);
+    const provider = /\/aiproviders\/([^/]+)$/.exec(lower);
     const agent = /\/managedagents\/([^/]+)\/(update|rollback)$/.exec(lower);
     if (method === "GET" && lower.includes("config-schema")) return respond(200, []);
     if (method === "GET" && lower.endsWith("/agentadapters"))
       return respond(200, adapterList(backend.types));
     if (method === "GET" && lower.endsWith("/managedagents")) return respond(200, backend.agents);
     if (method === "GET" && lower.endsWith("/aiproviders")) return respond(200, backend.providers);
+    if (method === "GET" && lower.endsWith("/aiagents")) return respond(200, []);
     if (method === "POST" && agent)
       return agent[2] === "rollback"
         ? backend.rollbackAgent(agent[1])
@@ -495,22 +497,11 @@ function serveProviders(init: Partial<Backend> = {}) {
     if (method === "POST" && lower.endsWith("/aiproviders")) {
       const created = {
         id: "ai-new-1",
-        isDefault: false,
         createdAt: "2025-03-01T00:00:00Z",
         ...body,
       };
       backend.providers = [...backend.providers, created];
       return respond(201, created);
-    }
-    if (method === "POST" && provider?.[2]) {
-      backend.providers = backend.providers.map((p) => ({
-        ...p,
-        isDefault: p.id === path.split("/")[4],
-      }));
-      return respond(
-        200,
-        backend.providers.find((p) => p.isDefault),
-      );
     }
     if (method === "PUT" && provider) {
       const id = path.split("/")[4];
@@ -571,7 +562,7 @@ function renderProviders(path = "/settings/ai-providers") {
 // The installed coding agents live behind a menu in the header; the agents are read, and
 // their version details and actions rendered, only once it is opened.
 async function openAgentsPopover() {
-  const menu = await screen.findByRole("button", { name: "Installed agents" });
+  const menu = await screen.findByRole("button", { name: "Installed agent CLIs" });
   fireEvent.click(menu);
   await waitFor(() => expect(screen.queryByText("Loading…")).toBeNull());
 }
@@ -790,49 +781,6 @@ describe("AI Providers page", () => {
     });
   });
 
-  test("Set as default button only shows on non-default providers and calls API", async () => {
-    const providers = [
-      {
-        id: "ai-1",
-        name: "Pi",
-        type: "pi",
-        baseUrl: "http://pi.local",
-        apiKey: "key",
-        model: "gpt-4",
-        isDefault: true,
-        createdAt: "2025-01-01T00:00:00Z",
-      },
-      {
-        id: "ai-2",
-        name: "OpenCode",
-        type: "opencode",
-        baseUrl: "http://opencode.local",
-        apiKey: "key",
-        model: "claude-3",
-        isDefault: false,
-        createdAt: "2025-02-01T00:00:00Z",
-      },
-    ];
-
-    const { calls } = serveProviders({ providers });
-    renderProviders();
-
-    await waitFor(() => {
-      expect(screen.getByText("AI Providers")).toBeTruthy();
-    });
-
-    // Exactly one "Set as default" button (only on the non-default OpenCode card).
-    const buttons = screen.getAllByText("Set as default");
-    expect(buttons.length).toBe(1);
-
-    fireEvent.click(buttons[0]);
-
-    await waitFor(() =>
-      expect(writesTo(calls, "POST", "/aiproviders/ai-2/set-default")).toHaveLength(1),
-    );
-    expect(writesTo(calls, "POST", "/aiproviders/ai-2/set-default")[0].body).toEqual({});
-  });
-
   test("shows installed + latest version and an enabled Update button when behind", async () => {
     const agents = [
       {
@@ -978,40 +926,6 @@ describe("AI Providers page", () => {
 
     // The previous version is intact; the button is still offering the same update.
     expect(screen.getByText("Update to 0.80.2")).toBeTruthy();
-  });
-
-  test("shows default badge for default provider", async () => {
-    const providers = [
-      {
-        id: "ai-1",
-        name: "Pi",
-        type: "pi",
-        baseUrl: "http://pi.local",
-        apiKey: "key",
-        model: "gpt-4",
-        isDefault: true,
-        createdAt: "2025-01-01T00:00:00Z",
-      },
-      {
-        id: "ai-2",
-        name: "OpenCode",
-        type: "opencode",
-        baseUrl: "http://opencode.local",
-        apiKey: "key",
-        model: "claude-3",
-        isDefault: false,
-        createdAt: "2025-02-01T00:00:00Z",
-      },
-    ];
-
-    serveProviders({ providers });
-    renderProviders();
-
-    await waitFor(() => {
-      expect(screen.getByText("AI Providers")).toBeTruthy();
-    });
-
-    expect(screen.getByText("Default")).toBeTruthy();
   });
 
   test("edit modal renders the Custom MCP servers field for an opencode provider and seeds its value", async () => {
@@ -1597,175 +1511,6 @@ describe("AI Providers page", () => {
   });
 });
 
-describe("AI provider tags", () => {
-  const taggedProviders = () => [
-    {
-      id: "ai-alpha",
-      name: "Alpha",
-      type: "claude-code",
-      baseUrl: "",
-      apiKey: "",
-      model: "",
-      isDefault: true,
-      parallelism: 0,
-      tags: ["Fast"],
-      createdAt: "2025-01-01T00:00:00Z",
-    },
-    {
-      id: "ai-beta",
-      name: "Beta",
-      type: "claude-code",
-      baseUrl: "",
-      apiKey: "",
-      model: "",
-      isDefault: false,
-      parallelism: 0,
-      tags: ["QA", "Thinking"],
-      createdAt: "2025-01-02T00:00:00Z",
-    },
-  ];
-
-  const splitTags = (value: string) =>
-    value
-      .split(",")
-      .map((tag) => tag.trim())
-      .filter((tag) => tag !== "");
-
-  async function openEdit(providerName: string) {
-    await waitFor(() => expect(screen.getByText(providerName)).toBeTruthy());
-    const card = screen.getByText(providerName).closest(".ap-card") as HTMLElement;
-    fireEvent.click(within(card).getByText("Edit"));
-    await screen.findByText("Edit Provider");
-    return screen.getByLabelText(/^Tags/) as HTMLInputElement;
-  }
-
-  test("each provider card shows its tags", async () => {
-    const requests: Array<{ url: string; method: string; body: unknown }> = [];
-    renderRouted(routingFetch({ providers: taggedProviders(), types: ["claude-code"], requests }));
-
-    await waitFor(() => expect(screen.getByText("Beta")).toBeTruthy());
-
-    const alpha = screen.getByText("Alpha").closest(".ap-card") as HTMLElement;
-    const beta = screen.getByText("Beta").closest(".ap-card") as HTMLElement;
-    expect(within(alpha).getByText("Fast")).toBeTruthy();
-    expect(within(beta).getByText("QA")).toBeTruthy();
-    expect(within(beta).getByText("Thinking")).toBeTruthy();
-    expect(within(alpha).queryByText("QA")).toBeNull();
-  });
-
-  test("the edit form seeds the provider's tags and saves the edited list", async () => {
-    const providers = taggedProviders();
-    const requests: Array<{ url: string; method: string; body: unknown }> = [];
-    renderRouted(
-      routingFetch({
-        providers,
-        types: ["claude-code"],
-        onWrite: () => providers[1],
-        requests,
-      }),
-    );
-
-    const input = await openEdit("Beta");
-    expect(splitTags(input.value)).toEqual(["QA", "Thinking"]);
-
-    fireEvent.change(input, { target: { value: " QA , Review,, " } });
-    fireEvent.click(screen.getByText("Update"));
-    await waitFor(() => expect(screen.queryByText("Edit Provider")).toBeFalsy());
-
-    const put = requests.find((r) => r.method === "PUT" && r.url.includes("/aiproviders/ai-beta"));
-    expect((put!.body as { tags?: string[] }).tags).toEqual(["QA", "Review"]);
-  });
-
-  test("clearing the tags field saves an empty list", async () => {
-    const providers = taggedProviders();
-    const requests: Array<{ url: string; method: string; body: unknown }> = [];
-    renderRouted(
-      routingFetch({ providers, types: ["claude-code"], onWrite: () => providers[1], requests }),
-    );
-
-    const input = await openEdit("Beta");
-    fireEvent.change(input, { target: { value: "" } });
-    fireEvent.click(screen.getByText("Update"));
-    await waitFor(() => expect(screen.queryByText("Edit Provider")).toBeFalsy());
-
-    const put = requests.find((r) => r.method === "PUT" && r.url.includes("/aiproviders/ai-beta"));
-    expect((put!.body as { tags?: string[] }).tags).toEqual([]);
-  });
-
-  test("a new provider is created with the tags typed into the form", async () => {
-    const requests: Array<{ url: string; method: string; body: unknown }> = [];
-    renderRouted(
-      routingFetch({
-        providers: taggedProviders(),
-        types: ["claude-code"],
-        onWrite: () => ({}),
-        requests,
-      }),
-    );
-
-    await waitFor(() => expect(screen.getByText("Beta")).toBeTruthy());
-    fireEvent.click(screen.getByText("+ New Provider"));
-    await screen.findByText("New Provider");
-    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Gamma" } });
-    fireEvent.change(screen.getByLabelText("Type"), { target: { value: "claude-code" } });
-    fireEvent.change(screen.getByLabelText(/^Tags/), { target: { value: "Nightly, Docs" } });
-    fireEvent.click(screen.getByText("Create"));
-    await waitFor(() => expect(screen.queryByText("New Provider")).toBeFalsy());
-
-    const post = requests.find((r) => r.method === "POST" && r.url.endsWith("/aiproviders"));
-    expect((post!.body as { tags?: string[] }).tags).toEqual(["Nightly", "Docs"]);
-  });
-
-  test("warns before saving that a tag held by another provider will move from it", async () => {
-    const requests: Array<{ url: string; method: string; body: unknown }> = [];
-    renderRouted(routingFetch({ providers: taggedProviders(), types: ["claude-code"], requests }));
-
-    const input = await openEdit("Beta");
-    expect(screen.queryByText(/Saving moves/i)).toBeNull();
-
-    // Held by Alpha, matched case-insensitively.
-    fireEvent.change(input, { target: { value: "QA, Thinking, fast" } });
-
-    expect(screen.getByText(/Saving moves fast from Alpha/i)).toBeTruthy();
-    expect(requests.some((r) => r.method === "PUT")).toBe(false);
-  });
-
-  test("does not warn about tags the provider already holds or nobody holds", async () => {
-    const requests: Array<{ url: string; method: string; body: unknown }> = [];
-    renderRouted(routingFetch({ providers: taggedProviders(), types: ["claude-code"], requests }));
-
-    const input = await openEdit("Alpha");
-    fireEvent.change(input, { target: { value: "FAST, Brand-new" } });
-
-    expect(screen.queryByText(/Saving moves/i)).toBeNull();
-  });
-
-  test.each([400, 409])("shows the server's %i error and keeps the form open", async (status) => {
-    const message =
-      status === 400
-        ? "Tag 'a,b' must not contain a comma."
-        : "Tag 'QA' was just taken by another provider.";
-    const requests: Array<{ url: string; method: string; body: unknown }> = [];
-    renderRouted(
-      routingFetch({
-        providers: taggedProviders(),
-        types: ["claude-code"],
-        onWrite: () => ({ error: message }),
-        writeStatus: status,
-        requests,
-      }),
-    );
-
-    const input = await openEdit("Beta");
-    fireEvent.change(input, { target: { value: "QA" } });
-    fireEvent.click(screen.getByText("Update"));
-
-    const escaped = message.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    expect(await screen.findByText(new RegExp(escaped))).toBeTruthy();
-    expect(screen.getByText("Edit Provider")).toBeTruthy();
-  });
-});
-
 describe("a Codex provider", () => {
   test("signs in through its terminal, offers its MCP and CLI fields, and saves without a URL or key", async () => {
     const extraArgsField = {
@@ -2046,7 +1791,7 @@ describe("updating several coding agents at once", () => {
     expectBusy("Codex", "Installing…");
 
     // Closing and reopening the menu keeps the updates still in flight.
-    const menu = screen.getByRole("button", { name: "Installed agents" });
+    const menu = screen.getByRole("button", { name: "Installed agent CLIs" });
     fireEvent.click(menu);
     expect(screen.queryByText("OpenCode", { selector: ".ap-agent-name" })).toBeNull();
     fireEvent.click(menu);

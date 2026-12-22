@@ -1315,7 +1315,7 @@ export interface AiProvider {
   apiKey: string;
   hasApiKey?: boolean;
   model: string;
-  isDefault: boolean;
+  /** Counts all the provider's agents together; 0 is unlimited. */
   parallelism: number;
   /**
    * The non-secret "Custom MCP servers (JSON)" value extracted from the
@@ -1331,17 +1331,6 @@ export interface AiProvider {
   extraArgs?: string | null;
   /** The "Custom OpenCode config (JSON)" value (opencode providers), round-tripped like {@link extraArgs}. */
   opencodeConfigJson?: string | null;
-  /** Labels AI nodes name to run on this provider; each is held by at most one provider. */
-  tags?: string[];
-  supportedTools?: AiToolDefinition[];
-  /**
-   * What the provider's type declares, from its adapter: whether a saved tool
-   * selection left empty means "no tools" rather than the defaults, whether it
-   * can run a call with no tools at all, and its name in user-facing text.
-   */
-  emptyToolSelectionMeansNone?: boolean;
-  supportsNoTools?: boolean;
-  typeDisplayName?: string;
   /**
    * How a run reaches this provider's model credential, from its adapter:
    * `gateway` means the agent holds only a placeholder, `read-only-copy` that it
@@ -1349,6 +1338,67 @@ export interface AiProvider {
    */
   credentialPath?: CredentialPath | null;
   createdAt: string;
+}
+
+/** What `POST /aiproviders` takes beside the provider's own fields, for its first agent. */
+export type NewAiProvider = Partial<AiProvider> & { agentName?: string };
+
+/** The settings an agent can have its own value for. */
+export type AiAgentSettingName =
+  | "model"
+  | "customMcpServersJson"
+  | "extraArgs"
+  | "opencodeConfigJson";
+
+/** What work runs on: an entry under an {@link AiProvider}. A null setting is the provider's. */
+export interface AiAgent {
+  id: string;
+  aiProviderId: string;
+  providerName: string;
+  providerType: string;
+  name: string;
+  isDefault: boolean;
+  parallelism: number | null;
+  model: string | null;
+  /** The model a launch ends up with; blank leaves it to the CLI. */
+  effectiveModel: string;
+  customMcpServersJson: string | null;
+  extraArgs: string | null;
+  opencodeConfigJson: string | null;
+  /** Labels AI nodes name to run on this agent; each is held by at most one agent. */
+  tags: string[];
+  /**
+   * What the provider's type declares, from its adapter: the tools it offers,
+   * whether a saved tool selection left empty means "no tools" rather than the
+   * defaults, whether it can run a call with no tools at all, and its name in
+   * user-facing text.
+   */
+  supportedTools?: AiToolDefinition[];
+  emptyToolSelectionMeansNone?: boolean;
+  supportsNoTools?: boolean;
+  typeDisplayName?: string;
+}
+
+/** An agent as saved: a blank setting means it has no value of its own. */
+export interface AiAgentInput {
+  aiProviderId: string;
+  name: string;
+  isDefault: boolean;
+  tags: string[];
+  parallelism: number;
+  model: string;
+  customMcpServersJson: string;
+  extraArgs: string;
+  opencodeConfigJson: string;
+}
+
+/** What an agent with some unsaved own values would launch with, merged by the server. */
+export interface AiAgentPreview {
+  model: string | null;
+  customMcpServersJson: string | null;
+  extraArgs: string | null;
+  opencodeConfigJson: string | null;
+  problems: { field: AiAgentSettingName; message: string }[];
 }
 
 export type CredentialPath = "gateway" | "read-only-copy";
