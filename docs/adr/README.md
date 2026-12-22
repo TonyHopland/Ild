@@ -54,6 +54,7 @@ Short records of architectural decisions that are **hard to reverse, surprising 
 | [0051](./0051-three-actor-switches-and-settings-always-ask.md) | Three actor switches, five item switches, and settings always ask _(amended by 0052)_ |
 | [0052](./0052-a-chat-can-override-an-items-ask.md) | A chat can override an item's Ask: an operator-set chat setting that merges and comments without a request |
 | [0053](./0053-pr-images-are-hosted-by-the-provider-never-committed.md) | PR images are hosted by the provider, never committed |
+| [0054](./0054-ai-providers-have-agents.md) | AI providers have two tiers: a provider with its login, and agents under it |
 
 New ADRs use the next sequential number; see the format in `.agents/skills/grill-with-docs/ADR-FORMAT.md`.
 

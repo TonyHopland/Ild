@@ -69,6 +69,12 @@ The ILD application API is mounted under `/api/v1/...`; the standalone WorkItem 
 
 A representative slice of the ILD API: `POST /api/v1/auth/login`, `GET /api/v1/workitems`, `POST /api/v1/workitems/{id}/transition`, `POST /api/v1/workitems/{id}/start` (see Repository parallelism), `GET /api/v1/loopruns/{id}/events`. Controllers live under `ILD.Api/Controllers`; consult them for the exhaustive route list rather than duplicating it here.
 
+## AI providers and agents
+
+Both are user-only. `/api/v1/aiproviders` lists and saves providers; the `name`, `tags` and `isDefault` it reads and writes are those of the agent sharing the provider's id, which creating a provider creates. A save that would break one of the provider's agents is a 400 naming the agent.
+
+`GET /api/v1/aiagents` (`skip`/`take`), `GET /api/v1/aiagents/{id}`, `POST /api/v1/aiagents`, `PUT /api/v1/aiagents/{id}` and `POST /api/v1/aiagents/{id}/set-default` manage agents: `{ aiProviderId, name, isDefault, parallelism?, model?, customMcpServersJson?, extraArgs?, opencodeConfigJson?, tags? }`. Only `name` (and `aiProviderId` on create) is required. A setting that is null or blank is the provider's, on `PUT` too; `tags` null leaves them. The provider cannot be changed, and a bad own or merged value is a 400. Exactly one agent is the default, so unticking it on either route is a 400: choose another default first. Wherever another route takes `aiProviderId`, or an item holds `aiProviderOverrideId`, the id is an agent's.
+
 ## Realtime channel
 
 Two SignalR hubs broadcast state changes, both emitting `{ type, payload, timestamp }`:

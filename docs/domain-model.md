@@ -8,8 +8,9 @@
 | `LoopRunNode`              | One visited node execution within a run                                                                                   |
 | `RemoteProvider`           | Git provider settings                                                                                                     |
 | WorkItem Server connection | App-wide URL, API key, and poll/grace cadence for reaching the WorkItem Server (stored in app settings, not per provider) |
-| `AiProvider`               | Adapter-resolved AI provider configuration                                                                                |
-| `AiProviderTag`            | User-chosen label on at most one `AiProvider`; an AI node's `aiProviderTag` runs it there, else on the default provider   |
+| `AiProvider`               | A login (type, sign-in or token, base URL) with the default settings and the parallel limit of its agents                 |
+| `AiAgent`                  | What work runs on: a name, tags, an optional default mark, limit and settings of its own, under one `AiProvider`          |
+| `AiAgentTag`               | User-chosen label on at most one `AiAgent`; an AI node's `aiProviderTag` runs it there, else on the default agent         |
 | `RecoveryPolicy`           | `AutoResume`, `NeedsReview`, or `Cancel` after restart                                                                    |
 | `UserSession`              | One signed-in device. Distinct from a Chat Session (a transcript) and from an agent/adapter session                       |
 | Active Work Item Set       | Work items behind this instance's live runs; derived per poll pass, and both the heartbeat list and the concurrency gate  |
@@ -32,7 +33,7 @@ Loop templates are directed graphs built from these node types:
 
 ## AI execution model
 
-AI nodes resolve an `IAgentAdapter` from the configured `AiProvider.Type`. The currently registered provider types are **`opencode`**, **`pi`**, **`claude-code`**, **`copilot`**, **`codex`**, and **`agy`** (Google Antigravity) — all are CLI-backed: the adapter spawns the provider's CLI inside the worktree and reads its structured output. The adapter, not the node executor, owns the provider-specific execution lifecycle, including multi-turn loops and session handling.
+An AI node picks an `AiAgent` (by tag, the default, or the work item's override) and resolves an `IAgentAdapter` from its `AiProvider.Type`. The adapter is given one finished set of settings: the agent's own laid over the provider's ([ADR-0054](./adr/0054-ai-providers-have-agents.md)). The currently registered provider types are **`opencode`**, **`pi`**, **`claude-code`**, **`copilot`**, **`codex`**, and **`agy`** (Google Antigravity) — all are CLI-backed: the adapter spawns the provider's CLI inside the worktree and reads its structured output. The adapter, not the node executor, owns the provider-specific execution lifecycle, including multi-turn loops and session handling.
 
 Each AI node has a single `prompt` field. When first-turn and follow-up prompts need to differ, model that explicitly with an upstream `Prompt` node.
 
