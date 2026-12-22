@@ -3,8 +3,8 @@ namespace ILD.Core.Services.RunHosts;
 /// <summary>The git identity agents commit under in a run's or chat's pod or container, which has no <c>.gitconfig</c> to take one from.</summary>
 public static class GitIdentity
 {
-    public const string DefaultName = "ILD Developer";
-    public const string DefaultEmail = "ild@localhost";
+    private const string DefaultName = "ILD Developer";
+    private const string DefaultEmail = "ild@localhost";
 
     public static IReadOnlyDictionary<string, string> From(Func<string, string?> setting)
     {
