@@ -48,9 +48,14 @@ export const ScrolledUp: StoryObj<typeof meta> = {
     await waitFor(() =>
       expect(body.scrollHeight - body.scrollTop - body.clientHeight).toBeLessThan(2),
     );
+    // The scroll event of that move down arrives with the next frame; the hook must hear it, so it
+    // knows where the reader was, before the reader scrolls up.
+    const nextFrames = () =>
+      new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    await nextFrames();
     body.scrollTop = 0;
-    // The scroll event arrives with the next frame; the hook must hear it before the content grows.
-    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    // Likewise it must hear this scroll before the content grows.
+    await nextFrames();
     await userEvent.click(canvas.getByRole("button", { name: "Stream a line" }));
     await expect(body.scrollTop).toBeLessThan(2);
     const button = await canvas.findByRole("button", { name: "↓ New messages" });
