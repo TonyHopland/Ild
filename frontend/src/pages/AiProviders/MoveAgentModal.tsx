@@ -85,19 +85,22 @@ export default function MoveAgentModal({
               ))}
             </select>
           </div>
-          {changes &&
-            (changes.length === 0 ? (
-              <p>Nothing changes for this agent.</p>
-            ) : (
-              <>
-                <p>This changes for the agent:</p>
-                <ul className="ap-changes">
-                  {changes.map((change) => (
-                    <li key={change}>{change}</li>
-                  ))}
-                </ul>
-              </>
-            ))}
+          {changes && (
+            <div className="ap-changes">
+              {changes.length === 0 ? (
+                <p>Nothing changes for this agent.</p>
+              ) : (
+                <>
+                  <p>This changes for the agent:</p>
+                  <ul>
+                    {changes.map((change) => (
+                      <li key={change}>{change}</li>
+                    ))}
+                  </ul>
+                </>
+              )}
+            </div>
+          )}
           {error && (
             <div role="alert" className="ap-form-error">
               {error}

@@ -581,6 +581,11 @@ export default function AiProviders() {
             gap: 0.6rem;
           }
 
+          /* Beside a short name only, the buttons would move from card to card. */
+          .provider-list .provider-card-header .repo-actions {
+            flex-basis: 100%;
+          }
+
           .provider-list .ap-why {
             justify-content: flex-start;
           }
@@ -596,6 +601,21 @@ export default function AiProviders() {
           font-size: 0.8rem;
           color: #a0a0b0;
           line-height: 1.4;
+        }
+
+        .ap-changes {
+          font-size: 0.8rem;
+          line-height: 1.4;
+          overflow-wrap: anywhere;
+        }
+
+        .ap-changes p {
+          margin: 0 0 0.25rem;
+        }
+
+        .ap-changes ul {
+          margin: 0;
+          padding-left: 1.25rem;
         }
 
         .modal-body .form-group small {
