@@ -78,11 +78,10 @@ public sealed class ChatTitleRetryTests : IDisposable
             Type = "claude-code",
             BaseUrl = "http://localhost",
             Model = "m",
-            IsDefault = true,
             Parallelism = 1,
             CreatedAt = DateTime.UtcNow,
         };
-        await _db.Providers.CreateAiProviderAsync(provider, []);
+        await _db.Providers.CreateWithAgentAsync(provider, [], isDefault: true);
         return provider;
     }
 

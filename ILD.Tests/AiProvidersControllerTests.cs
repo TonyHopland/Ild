@@ -294,6 +294,7 @@ public class AiProvidersControllerTests : IDisposable
         Assert.IsType<OkObjectResult>(await controller.Update(id.ToString(), new AiProviderDto
         {
             Name = "claude",
+            IsDefault = true,
             Type = "claude-code",
             BaseUrl = string.Empty,
             Model = string.Empty,
@@ -335,6 +336,7 @@ public class AiProvidersControllerTests : IDisposable
         await controller.Update(id.ToString(), new AiProviderDto
         {
             Name = "claude-opus renamed",
+            IsDefault = true,
             Type = "claude-code",
             BaseUrl = string.Empty,
             Model = "sonnet",
@@ -364,6 +366,7 @@ public class AiProvidersControllerTests : IDisposable
         Assert.IsType<OkObjectResult>(await controller.Update(id.ToString(), new AiProviderDto
         {
             Name = "codex renamed",
+            IsDefault = true,
             Type = type,
             BaseUrl = string.Empty,
             Model = model,
@@ -397,24 +400,22 @@ public class AiProvidersControllerTests : IDisposable
     {
         var firstId = Guid.NewGuid();
         var secondId = Guid.NewGuid();
-        _db.AiProviders.Add(new AiProvider
+        _db.AiAgents.Add(new AiProvider
         {
             Id = firstId,
             Name = "first",
             Type = "pi",
             BaseUrl = "https://a",
             Model = "m",
-            IsDefault = true,
-        });
-        _db.AiProviders.Add(new AiProvider
+        }.Agent(isDefault: true));
+        _db.AiAgents.Add(new AiProvider
         {
             Id = secondId,
             Name = "second",
             Type = "pi",
             BaseUrl = "https://b",
             Model = "m",
-            IsDefault = false,
-        });
+        }.Agent());
         await _db.SaveChangesAsync(TestContext.Current.CancellationToken);
 
         var controller = CreateController();
@@ -422,8 +423,8 @@ public class AiProvidersControllerTests : IDisposable
 
         Assert.NotNull(result);
         _db.ChangeTracker.Clear();
-        var reloadedFirst = await _db.AiProviders.FindAsync([firstId], TestContext.Current.CancellationToken);
-        var reloadedSecond = await _db.AiProviders.FindAsync([secondId], TestContext.Current.CancellationToken);
+        var reloadedFirst = await _db.AiAgents.FindAsync([firstId], TestContext.Current.CancellationToken);
+        var reloadedSecond = await _db.AiAgents.FindAsync([secondId], TestContext.Current.CancellationToken);
         Assert.False(reloadedFirst!.IsDefault);
         Assert.True(reloadedSecond!.IsDefault);
     }
@@ -486,9 +487,11 @@ public class AiProvidersControllerTests : IDisposable
         return CreateController();
     }
 
+    // Marked as the default throughout: an update may not take the mark off the only default.
     private static AiProviderDto TagDto(string name, IEnumerable<string>? tags) => new()
     {
         Name = name,
+        IsDefault = true,
         Type = "claude-code",
         BaseUrl = string.Empty,
         Model = string.Empty,

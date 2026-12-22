@@ -55,14 +55,13 @@ public class AINodeExecutorThrottleParkTests
     private static IServiceProvider BuildServices(TestDb db, IAgentAdapter adapter)
     {
         var providerStore = new Mock<IProviderStore>();
-        providerStore.Setup(s => s.GetDefaultAiProviderAsync()).ReturnsAsync(new AiProvider
+        providerStore.Setup(s => s.GetDefaultAiAgentAsync()).ReturnsAsync(new AiProvider
         {
             Id = Guid.NewGuid(),
             Name = "default",
             Type = "claude-code",
-            IsDefault = true,
             CreatedAt = DateTime.UtcNow,
-        });
+        }.Agent(isDefault: true));
 
         var wim = Mock.Of<IWorkItemManager>(m =>
             m.GetWorkItemAsync(It.IsAny<string>())

@@ -3,22 +3,22 @@ using System.ComponentModel.DataAnnotations;
 namespace ILD.Data.Entities;
 
 /// <summary>
-/// A user-chosen label on an AI provider (QA, Fast, Thinking…) that an AI node
-/// names to run on that provider. A tag has at most one holder: the unique
+/// A user-chosen label on an AI agent (QA, Fast, Thinking…) that an AI node
+/// names to run on that agent. A tag has at most one holder: the unique
 /// index on <see cref="NormalizedName"/> makes "qa" and "QA" the same tag
-/// across every provider.
+/// across every agent.
 /// </summary>
-public class AiProviderTag
+public class AiAgentTag
 {
     public const int MaxNameLength = 64;
-    public const int MaxPerProvider = 32;
+    public const int MaxPerAgent = 32;
 
     [Key]
     public Guid Id { get; set; }
 
-    public Guid AiProviderId { get; set; }
+    public Guid AiAgentId { get; set; }
 
-    public AiProvider? AiProvider { get; set; }
+    public AiAgent? AiAgent { get; set; }
 
     /// <summary>The spelling the user last saved it with.</summary>
     [Required]

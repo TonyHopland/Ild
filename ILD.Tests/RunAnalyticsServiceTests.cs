@@ -697,7 +697,7 @@ public class RunAnalyticsServiceTests
         {
             Id = Guid.NewGuid(),
             UserId = "alice",
-            AiProviderId = Guid.NewGuid(),
+            AiAgentId = Guid.NewGuid(),
             ProviderType = "claude-code",
             ScheduleId = scheduleId,
             CreatedAt = DateTime.UtcNow,

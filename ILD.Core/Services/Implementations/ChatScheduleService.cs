@@ -137,7 +137,7 @@ public sealed class ChatScheduleService
     /// Saves the owner's edit. Turning the schedule off clears its next firing and
     /// any it owes; turning it on, or changing its cron or zone, counts the next
     /// firing from now. A changed AI tag makes the next firing start a new chat,
-    /// since a chat keeps its provider for life.
+    /// since a chat keeps its agent for life.
     /// </summary>
     public async Task<ChatScheduleResult<ChatScheduleView>> UpdateAsync(string userId, Guid id, ChatScheduleRequest request, CancellationToken ct = default)
     {
@@ -412,28 +412,28 @@ public sealed class ChatScheduleService
     }
 
     /// <summary>
-    /// The chat the firing's turn runs in, on the provider its tag picks now: the
-    /// schedule's own when it continues one that still exists on that provider,
+    /// The chat the firing's turn runs in, on the agent its tag picks now: the
+    /// schedule's own when it continues one that still exists on that agent,
     /// otherwise a new chat of the owner's with every tool group, named after the
-    /// schedule. A chat keeps its provider for life, so a tag that has moved to
-    /// another provider starts a new chat, as editing the tag does. Or why there is none.
+    /// schedule. A chat keeps its agent for life, so a tag that has moved to
+    /// another agent starts a new chat, as editing the tag does. Or why there is none.
     /// </summary>
     private async Task<(Guid? ChatId, string? Error)> ChatForFiringAsync(ChatSchedule schedule, CancellationToken ct)
     {
-        var (provider, error) = await AiNodeProviderResolver.ResolveAsync(
+        var (agent, error) = await AiNodeProviderResolver.ResolveAsync(
             _providers, schedule.AiTag, RemoteAiProviderOverrideMode.None, overrideId: null);
-        if (provider is null) return (null, error);
+        if (agent is null) return (null, error);
 
         if (schedule.ContinueSession && schedule.ContinueChatSessionId is { } continued
             && await _db.ChatSessions.AsNoTracking().AnyAsync(c => c.Id == continued
-                && c.UserId == schedule.UserId && c.AiProviderId == provider.Id, ct))
+                && c.UserId == schedule.UserId && c.AiAgentId == agent.Id, ct))
             return (continued, null);
 
         ChatSessionView chat;
         try
         {
             // A schedule's chats start with the permissions the schedule holds, which are all off unless it was given some (ADR-0050).
-            chat = await _chat.StartAsync(schedule.UserId, provider.Id, false, schedule.Permissions, null, false, ct);
+            chat = await _chat.StartAsync(schedule.UserId, agent.Id, false, schedule.Permissions, null, false, ct);
         }
         catch (InvalidOperationException ex)
         {
@@ -524,7 +524,7 @@ public sealed class ChatScheduleService
 
         var tag = request.AiTag is null ? null : ChatTitles.WithoutNul(request.AiTag).Trim();
         if (string.IsNullOrEmpty(tag)) tag = null;
-        else if (AiProviderTag.Problem(tag) is { } tagProblem) return (null, $"The AI tag {tagProblem}.");
+        else if (AiAgentTag.Problem(tag) is { } tagProblem) return (null, $"The AI tag {tagProblem}.");
 
         var cronExpression = request.CronExpression?.Trim() ?? string.Empty;
         if (cronExpression.Length > 256) return (null, "The cron expression is too long.");

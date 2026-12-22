@@ -81,7 +81,7 @@ public sealed class ChatInactivitySweeperTests : IDisposable
         {
             Id = id,
             UserId = owner,
-            AiProviderId = Guid.NewGuid(),
+            AiAgentId = Guid.NewGuid(),
             ProviderType = "claude-code",
             ToolAllowlistCsv = "ild",
             ScratchPath = scratch,
@@ -203,7 +203,7 @@ public sealed class ChatInactivitySweeperTests : IDisposable
                 {
                     Id = Guid.NewGuid(),
                     UserId = "alice",
-                    AiProviderId = Guid.NewGuid(),
+                    AiAgentId = Guid.NewGuid(),
                     ProviderType = "claude-code",
                     ToolAllowlistCsv = "ild",
                     ScratchPath = Path.Combine(_scratchRoot, Guid.NewGuid().ToString("N")),

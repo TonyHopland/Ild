@@ -1264,10 +1264,22 @@ Known limits:
 
 ## AI provider configuration
 
+A **provider** holds the login (type, sign-in or token, base URL, binary path), the default settings, the parallel limit and the network rules. Work runs on the **agents** under it: each has a name and tags and may have its own model, custom MCP servers, custom OpenCode config, extra CLI arguments and parallel limit ([ADR-0054](adr/0054-ai-providers-have-agents.md)). Creating a provider creates an agent with its name; more agents, and their own values, are set through the [agents API](api.md#ai-providers-and-agents).
+
+What an agent has no value for comes from its provider at each launch. Its own value changes only what it names:
+
+| Setting | An agent's own value |
+| --- | --- |
+| Model | Replaces the provider's |
+| Custom MCP servers, OpenCode config | Merged as [JSON Merge Patch](https://www.rfc-editor.org/rfc/rfc7396): objects merge key by key, `null` removes, anything else (arrays included) is replaced |
+| Extra CLI arguments | Merged per flag: a flag (with the values after it) replaces every use of it on the provider, the provider's other arguments stay ahead of the agent's. `--flag value` equals `--flag=value`, and a short flag equals its long form (`-p` and `--profile` on Codex); Codex `-c`/`--config` count per config key. A provider's flag cannot be removed |
+| Parallel limit | Applies beside the provider's, which counts all its agents together; a launch needs room under both |
+
 Each AI provider stores a free-form JSON config blob (`AiProvider.Config`) that
 tunes the adapter it runs. Fields are schema-driven — every adapter advertises
-its own set — and apply to **every repository** that provider runs in, because
-the config lives on the provider, not in a target repo.
+its own set — and apply to **every repository** that provider's agents run in,
+because the config lives in ILD, not in a target repo. An agent's own values are
+laid over it as described above.
 
 ### Custom MCP servers (JSON)
 
@@ -1395,7 +1407,7 @@ The provider key is the provider's name in lowercase, with spaces and dots turne
 Every agent provider (**Claude Code**, **GitHub Copilot**, **Codex**, **OpenCode** and **Pi**)
 has an **Extra CLI arguments** field (`extraArgs`) for flags ILD itself doesn't
 pass, such as `--effort high` for Claude Code. Combined with tags, this lets two
-providers run the same CLI differently — e.g. one tagged `Fast` with no extra
+agents run the same CLI differently — e.g. one tagged `Fast` with no extra
 arguments and one tagged `Thinking` with `--effort high` — and each AI node picks
 one by tag.
 
@@ -1421,7 +1433,8 @@ launch of the agent: loop AI nodes and chat turns. The provider's terminal on th
 AI Providers page opens the CLI with them too (and with none of a run's flags),
 shows `Launched with: …` above the CLI's output, and keeps the CLI's error output
 and exit code on screen if it rejects them — so open the terminal after saving to
-check that the CLI accepts them. Helper calls such as OpenCode's session
+check that the CLI accepts them. The terminal has only the provider's
+arguments, so an agent's own are not checked there. Helper calls such as OpenCode's session
 export/import and the install and version checks don't get them.
 A changed value applies to the next launch.
 

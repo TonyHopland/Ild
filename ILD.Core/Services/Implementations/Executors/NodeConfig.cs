@@ -53,7 +53,7 @@ internal static class NodeConfig
     public sealed record Ai
     {
         /// <summary>
-        /// The provider tag this node runs on; see <see cref="Remote.AiNodeProviderResolver"/>.
+        /// The agent tag this node runs on; see <see cref="Remote.AiNodeProviderResolver"/>.
         /// </summary>
         public string? AiProviderTag { get; init; }
         public bool? UseSession { get; init; }

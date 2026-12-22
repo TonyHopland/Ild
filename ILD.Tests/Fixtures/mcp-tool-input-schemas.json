@@ -701,7 +701,7 @@
         "default": null
       },
       "provider": {
-        "description": "Optional agent provider name (the run's primary AI provider, case-insensitive).",
+        "description": "Optional AI agent name (the run's primary agent, case-insensitive).",
         "type": [
           "string",
           "null"

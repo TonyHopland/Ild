@@ -382,7 +382,7 @@ public class ChatControllerTests
                 {
                     Id = id,
                     UserId = owner,
-                    AiProviderId = Guid.NewGuid(),
+                    AiAgentId = Guid.NewGuid(),
                     ProviderType = "claude-code",
                     ToolAllowlistCsv = "ild",
                     ScratchPath = scratch,

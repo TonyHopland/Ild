@@ -613,7 +613,7 @@ public class AgentDependencyApiTests : IClassFixture<AgentDependencyApiTests.Hos
         {
             Id = Guid.NewGuid(),
             UserId = "dependency-tester",
-            AiProviderId = Guid.NewGuid(),
+            AiAgentId = Guid.NewGuid(),
             ProviderType = "claude-code",
             ToolAllowlistCsv = "ild",
             ScratchPath = "/tmp/ild-test-chat-session",

@@ -4,7 +4,7 @@ using ILD.Data.Enums;
 namespace ILD.Data.Entities;
 
 /// <summary>
-/// A standalone interactive chat with a configured <see cref="AiProvider"/>,
+/// A standalone interactive chat with a configured <see cref="AiAgent"/>,
 /// opened from the in-app chat bubble. Deliberately NOT a <c>LoopRun</c> (see
 /// ADR-0010): it has no WorkItem, worktree, branch, or PR, but reuses the loop's
 /// agent-adapter execution layer and the same <see cref="AdapterSessionSnapshot"/>
@@ -34,9 +34,9 @@ public class ChatSession : IHasUpdatedAt
     // copy can never write a rename back over.
     public ChatTitleSource TitleSource { get; set; }
 
-    /// <summary>The chosen <see cref="AiProvider"/>; fixed for the session's life.</summary>
+    /// <summary>The chosen <see cref="AiAgent"/>; fixed for the session's life.</summary>
     [Required]
-    public Guid AiProviderId { get; set; }
+    public Guid AiAgentId { get; set; }
 
     /// <summary>The provider type (e.g. <c>claude-code</c>) captured at start for display/recovery.</summary>
     [Required]

@@ -167,13 +167,14 @@ public class AiProvidersIntegrationTests(SharedApiFactory factory) : IClassFixtu
     {
         var client = await factory.CreateAuthenticatedClientAsync();
         var ct = TestContext.Current.CancellationToken;
+        var isDefault = false;
         object Body(string? extraArgs) => new
         {
             name = "Thinking",
             type = "claude-code",
             baseUrl = "",
             model = "",
-            isDefault = false,
+            isDefault,
             customMcpServersJson = "{\"a\":{\"command\":[\"npx\"]}}",
             extraArgs,
         };
@@ -191,6 +192,7 @@ public class AiProvidersIntegrationTests(SharedApiFactory factory) : IClassFixtu
         Assert.Equal(HttpStatusCode.Created, createResponse.StatusCode);
         var created = await createResponse.Content.ReadFromJsonAsync<JsonElement>(ct);
         var id = created.GetProperty("id").GetString()!;
+        isDefault = created.GetProperty("isDefault").GetBoolean();
         Assert.Equal("--effort high", created.GetProperty("extraArgs").GetString());
         Assert.False(created.TryGetProperty("config", out _));
 

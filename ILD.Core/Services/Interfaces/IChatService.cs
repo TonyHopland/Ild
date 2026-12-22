@@ -59,10 +59,10 @@ public interface IChatService
     Task<bool> SetFavoriteAsync(string userId, Guid sessionId, bool favorite, CancellationToken ct = default);
 
     /// <summary>
-    /// Start a new chat session for the user, with the permissions of a new chat. The provider is fixed for its life; the repositories
+    /// Start a new chat session for the user, with the permissions of a new chat. The agent (<paramref name="aiProviderId"/> is its id) is fixed for its life; the repositories
     /// permission, the permissions and the selected list can be changed with <see cref="UpdateSettingsAsync"/>. A user may hold many retained chats (ADR-0013), so this no longer
     /// rejects a second session. Throws <see cref="InvalidOperationException"/>
-    /// when the provider is unknown or no adapter handles the provider type.
+    /// when the agent is unknown or no adapter handles its provider type.
     /// Every chat gets the read, write, execute and ild tools its provider type supports; <paramref name="repositories"/> adds the repositories permission.
     /// </summary>
     Task<ChatSessionView> StartAsync(string userId, Guid aiProviderId, bool repositories, CancellationToken ct = default);

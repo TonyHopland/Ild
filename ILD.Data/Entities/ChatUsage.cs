@@ -24,7 +24,7 @@ public class ChatUsage
 
     public ChatUsageKind Kind { get; set; }
 
-    /// <summary>The name of the provider that made the call.</summary>
+    /// <summary>The name of the agent that made the call.</summary>
     [Required]
     [MaxLength(256)]
     public string AiProvider { get; set; } = string.Empty;

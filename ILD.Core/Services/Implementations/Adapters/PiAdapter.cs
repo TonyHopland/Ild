@@ -147,6 +147,23 @@ public sealed class PiAdapter : CliAgentAdapterBase
     internal static readonly string[] ReservedCliFlags =
         ["--mode", "--session-dir", "--no-tools", "-nt", "--tools", "-t", "--no-extensions", "-ne", "--extension", "-e", "--provider", "--api-key", "--session"];
 
+    private static readonly Dictionary<string, string> LongFlagForms = new()
+    {
+        ["-a"] = "--approve",
+        ["-c"] = "--continue",
+        ["-h"] = "--help",
+        ["-n"] = "--name",
+        ["-na"] = "--no-approve",
+        ["-nbt"] = "--no-builtin-tools",
+        ["-nc"] = "--no-context-files",
+        ["-np"] = "--no-prompt-templates",
+        ["-ns"] = "--no-skills",
+        ["-p"] = "--print",
+        ["-r"] = "--resume",
+        ["-v"] = "--version",
+        ["-xt"] = "--exclude-tools",
+    };
+
     /// <summary>
     /// Pi connects with a Base URL and API key and offers every workspace tool.
     /// Declared after <see cref="ReservedCliFlags"/>, which it reads.
@@ -158,7 +175,7 @@ public sealed class PiAdapter : CliAgentAdapterBase
         EmptyToolSelectionMeansNone = false,
         SupportsNoTools = true,
         SupportsSessionResume = true,
-        ExtraCliArgs = ExtraCliArgsRules.None with { ReservedFlags = ReservedCliFlags },
+        ExtraCliArgs = ExtraCliArgsRules.None with { ReservedFlags = ReservedCliFlags, LongForms = LongFlagForms },
     };
 
     /// <summary>What pi is launched with: no update check or telemetry, its session and agent directories, and the provider's API key under the name its config reads.</summary>

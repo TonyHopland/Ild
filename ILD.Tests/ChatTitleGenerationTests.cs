@@ -158,11 +158,10 @@ public sealed class ChatTitleGenerationTests : IDisposable
             Type = type,
             BaseUrl = "http://localhost",
             Model = "m",
-            IsDefault = isDefault,
             Parallelism = 1,
             CreatedAt = DateTime.UtcNow,
         };
-        await _db.Providers.CreateAiProviderAsync(provider, tags);
+        await _db.Providers.CreateWithAgentAsync(provider, tags, isDefault);
         return provider;
     }
 
@@ -184,7 +183,7 @@ public sealed class ChatTitleGenerationTests : IDisposable
             UserId = "alice",
             Name = name,
             TitleSource = titleSource,
-            AiProviderId = Guid.NewGuid(),
+            AiAgentId = Guid.NewGuid(),
             ProviderType = "claude-code",
             ToolAllowlistCsv = "ild,read,write",
             ScratchPath = scratch,
@@ -291,6 +290,25 @@ public sealed class ChatTitleGenerationTests : IDisposable
         Assert.Equal("Login page fix", session.Name);
         Assert.Equal(ChatTitleSource.Auto, session.TitleSource);
         Assert.Equal(new[] { ("alice", id) }, _notifier.TitleChanged);
+    }
+
+    [Fact]
+    public async Task The_title_runs_on_the_tagged_agents_settings_and_its_usage_is_recorded_under_the_agents_name()
+    {
+        var provider = await SeedProviderAsync("Main", isDefault: true);
+        await _db.Providers.CreateSiblingAsync(provider, "Haiku", "haiku", "Fast");
+        await SmartTitlesAsync(on: true, tag: "Fast");
+        var id = await SeedChatAsync();
+        _titleModel = _ => Task.FromResult(NodeExecutionResult.Ok("Login page fix", usage: new TokenUsage(1, 1, null)));
+        using var services = BuildServices();
+        using var scheduler = NewScheduler(services);
+
+        await RunAsync(scheduler, id);
+
+        var launched = Assert.Single(_modelCalls).Provider;
+        Assert.Equal((provider.Id, "Main", "haiku"), (launched.Id, launched.Name, launched.Model));
+        using var ctx = _db.Fresh();
+        Assert.Equal("Haiku", Assert.Single(ctx.ChatUsages.AsNoTracking()).AiProvider);
     }
 
     [Theory]

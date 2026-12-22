@@ -861,10 +861,10 @@ public sealed partial class LoopEngine : ILoopEngine
         var wi = await sp.GetRequiredService<IWorkItemManager>().GetWorkItemAsync(run.WorkItemId);
         if (wi is null) return "work item not found";
         var cfg = NodeConfig.Parse<NodeConfig.Ai>(node.Config);
-        var (provider, providerError) = await AiNodeProviderResolver.ResolveAsync(
+        var (agent, agentError) = await AiNodeProviderResolver.ResolveAsync(
             sp.GetRequiredService<IProviderStore>(), cfg.AiProviderTag, wi.AiProviderOverride, wi.AiProviderOverrideId);
-        if (provider is null) return providerError;
-        var traits = sp.GetRequiredService<IAgentAdapterRegistry>().GetTraits(provider.Type);
+        if (agent is null) return agentError;
+        var traits = sp.GetRequiredService<IAgentAdapterRegistry>().GetTraits(agent.AiProvider!.Type);
         return traits.SupportsSessionResume ? null : $"{traits.DisplayName} can't resume sessions";
     }
 

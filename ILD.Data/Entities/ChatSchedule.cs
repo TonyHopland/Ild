@@ -28,8 +28,8 @@ public class ChatSchedule : IHasUpdatedAt
     [Required]
     public string Prompt { get; set; } = string.Empty;
 
-    /// <summary>The provider tag; null means the default provider.</summary>
-    [MaxLength(AiProviderTag.MaxNameLength)]
+    /// <summary>The agent tag; null means the default agent.</summary>
+    [MaxLength(AiAgentTag.MaxNameLength)]
     public string? AiTag { get; set; }
 
     [Required]
@@ -54,15 +54,15 @@ public class ChatSchedule : IHasUpdatedAt
 
     /// <summary>
     /// Every firing is a new turn in the schedule's chat (<see cref="ContinueChatSessionId"/>)
-    /// rather than a new chat, until that chat is deleted or no longer on the provider the AI tag picks.
+    /// rather than a new chat, until that chat is deleted or no longer on the agent the AI tag picks.
     /// </summary>
     public bool ContinueSession { get; set; }
 
     /// <summary>
     /// The chat a continued firing goes to: the schedule's newest chat, cleared when
-    /// its AI tag changes, since a chat keeps its provider for life. Not a foreign
+    /// its AI tag changes, since a chat keeps its agent for life. Not a foreign
     /// key, which would make a cycle with <see cref="ChatSession.ScheduleId"/>; a
-    /// firing checks that the chat still exists, is the owner's, and is on the provider the tag picks now.
+    /// firing checks that the chat still exists, is the owner's, and is on the agent the tag picks now.
     /// </summary>
     public Guid? ContinueChatSessionId { get; set; }
 

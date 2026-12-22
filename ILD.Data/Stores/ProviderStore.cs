@@ -15,71 +15,89 @@ public class ProviderStore : IProviderStore
     }
 
     public async Task<AiProvider?> GetAiProviderByIdAsync(Guid id)
-        => await _db.AiProviders.Include(p => p.Tags).FirstOrDefaultAsync(p => p.Id == id);
-
-    public async Task<AiProvider?> GetAiProviderByNameAsync(string name)
-        => await _db.AiProviders.FirstOrDefaultAsync(p => p.Name == name);
-
-    public async Task<AiProvider?> GetDefaultAiProviderAsync()
-        => await _db.AiProviders.FirstOrDefaultAsync(p => p.IsDefault);
-
-    public async Task<AiProvider?> GetAiProviderByTagAsync(string tag)
-    {
-        var normalized = AiProviderTag.Normalize(tag);
-        return await _db.AiProviders.FirstOrDefaultAsync(p => p.Tags.Any(t => t.NormalizedName == normalized));
-    }
-
-    public async Task<AiProvider?> GetFirstAiProviderAsync()
-        => await _db.AiProviders.FirstOrDefaultAsync();
-
-    public async Task<IReadOnlyList<string>> GetAiProviderNamesAsync()
-        => await _db.AiProviders.Select(p => p.Name).ToListAsync();
+        => await _db.AiProviders.FirstOrDefaultAsync(p => p.Id == id);
 
     public async Task<IReadOnlyList<AiProvider>> GetAllAiProvidersAsync()
-        => await _db.AiProviders.Include(p => p.Tags).ToListAsync();
+        => await _db.AiProviders.ToListAsync();
 
-    public async Task CreateAiProviderAsync(AiProvider provider, IReadOnlyList<string>? tags = null)
+    private IQueryable<AiAgent> Agents => _db.AiAgents.Include(a => a.AiProvider).Include(a => a.Tags);
+
+    public async Task<AiAgent?> GetAiAgentByIdAsync(Guid id)
+        => await Agents.FirstOrDefaultAsync(a => a.Id == id);
+
+    public async Task<AiAgent?> GetDefaultAiAgentAsync()
+        => await Agents.FirstOrDefaultAsync(a => a.IsDefault);
+
+    public async Task<AiAgent?> GetAiAgentByTagAsync(string tag)
     {
-        await SaveAsync(provider, () => _db.AiProviders.Add(provider), tags);
+        var normalized = AiAgentTag.Normalize(tag);
+        return await Agents.FirstOrDefaultAsync(a => a.Tags.Any(t => t.NormalizedName == normalized));
     }
 
-    public async Task UpdateAiProviderAsync(AiProvider provider, IReadOnlyList<string>? tags = null)
+    public async Task<IReadOnlyList<AiAgent>> GetAiAgentsOfProviderAsync(Guid providerId)
+        => await Agents.Where(a => a.AiProviderId == providerId).OrderBy(a => a.Name).ThenBy(a => a.Id).ToListAsync();
+
+    public Task CreateAiProviderAsync(AiProvider provider, AiAgent agent, IReadOnlyList<string>? tags = null)
+        => SaveAsync(() =>
+        {
+            _db.AiProviders.Add(provider);
+            _db.AiAgents.Add(agent);
+        }, agent, tags);
+
+    public Task UpdateAiProviderAsync(AiProvider provider, AiAgent? agent = null, IReadOnlyList<string>? tags = null)
+        => SaveAsync(() =>
+        {
+            // Only these two rows: marking the agent's loaded tag rows modified too would
+            // fail the save when a concurrent save has moved one of them away.
+            _db.Entry(provider).State = EntityState.Modified;
+            if (agent is not null) StageAgent(agent);
+        }, agent, tags);
+
+    public Task CreateAiAgentAsync(AiAgent agent, IReadOnlyList<string>? tags = null)
+        => SaveAsync(() => _db.AiAgents.Add(agent), agent, tags);
+
+    public Task UpdateAiAgentAsync(AiAgent agent, IReadOnlyList<string>? tags = null)
+        => SaveAsync(() => StageAgent(agent), agent, tags);
+
+    // The mark is only ever written to set it: a save holding an old "not default" must
+    // not take it off an agent another save has just made the default.
+    private void StageAgent(AiAgent agent)
     {
-        // Only the provider row: marking its loaded tag rows modified too would
-        // fail the save when a concurrent save has moved one of them away.
-        await SaveAsync(provider, () => _db.Entry(provider).State = EntityState.Modified, tags);
+        var entry = _db.Entry(agent);
+        entry.State = EntityState.Modified;
+        if (!agent.IsDefault) entry.Property(a => a.IsDefault).IsModified = false;
     }
 
     /// <summary>
-    /// Saves the provider in one transaction with the moves that keep a single
-    /// default and a single holder per tag, so a failed save leaves the other
-    /// providers' default flag and tags where they were.
+    /// Saves in one transaction with the moves that keep a single default agent and a
+    /// single holder per tag, so a failed save leaves the other agents' default mark
+    /// and tags where they were.
     /// </summary>
-    private async Task SaveAsync(AiProvider provider, Action stage, IReadOnlyList<string>? tags)
+    private async Task SaveAsync(Action stage, AiAgent? agent, IReadOnlyList<string>? tags)
     {
         await using var tx = await _db.Database.BeginTransactionAsync();
-        if (provider.IsDefault)
+        if (agent is { IsDefault: true })
         {
-            await _db.AiProviders
-                .Where(p => p.IsDefault && p.Id != provider.Id)
-                .ExecuteUpdateAsync(s => s.SetProperty(p => p.IsDefault, false));
+            await _db.AiAgents
+                .Where(a => a.IsDefault && a.Id != agent.Id)
+                .ExecuteUpdateAsync(s => s.SetProperty(a => a.IsDefault, false));
         }
         stage();
-        if (tags is not null)
-            await StageTagsAsync(provider, tags);
+        if (agent is not null && tags is not null)
+            await StageTagsAsync(agent, tags);
         await _db.SaveChangesAsync();
         await tx.CommitAsync();
     }
 
-    private async Task StageTagsAsync(AiProvider provider, IReadOnlyList<string> tags)
+    private async Task StageTagsAsync(AiAgent agent, IReadOnlyList<string> tags)
     {
-        var wanted = tags.ToDictionary(AiProviderTag.Normalize, t => t, StringComparer.Ordinal);
+        var wanted = tags.ToDictionary(AiAgentTag.Normalize, t => t, StringComparer.Ordinal);
         var wantedNames = wanted.Keys.ToList();
-        await _db.AiProviderTags
-            .Where(t => t.AiProviderId != provider.Id && wantedNames.Contains(t.NormalizedName))
+        await _db.AiAgentTags
+            .Where(t => t.AiAgentId != agent.Id && wantedNames.Contains(t.NormalizedName))
             .ExecuteDeleteAsync();
 
-        var own = await _db.AiProviderTags.Where(t => t.AiProviderId == provider.Id).ToListAsync();
+        var own = await _db.AiAgentTags.Where(t => t.AiAgentId == agent.Id).ToListAsync();
         foreach (var tag in own)
         {
             if (wanted.Remove(tag.NormalizedName, out var spelling))
@@ -88,16 +106,16 @@ public class ProviderStore : IProviderStore
             }
             else
             {
-                provider.Tags.Remove(tag);
-                _db.AiProviderTags.Remove(tag);
+                agent.Tags.Remove(tag);
+                _db.AiAgentTags.Remove(tag);
             }
         }
         foreach (var (normalized, name) in wanted)
         {
-            _db.AiProviderTags.Add(new AiProviderTag
+            _db.AiAgentTags.Add(new AiAgentTag
             {
                 Id = Guid.NewGuid(),
-                AiProviderId = provider.Id,
+                AiAgentId = agent.Id,
                 Name = name,
                 NormalizedName = normalized,
                 CreatedAt = DateTime.UtcNow,

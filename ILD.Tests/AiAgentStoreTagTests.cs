@@ -4,7 +4,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace ILD.Tests;
 
-public class ProviderStoreTagTests
+public class AiAgentStoreTagTests
 {
     private static AiProvider MakeProvider(string name) => new()
     {
@@ -15,8 +15,8 @@ public class ProviderStoreTagTests
         CreatedAt = DateTime.UtcNow,
     };
 
-    private static List<string> TagsOf(AppDbContext db, Guid providerId)
-        => db.Set<AiProviderTag>().Where(t => t.AiProviderId == providerId).Select(t => t.Name).ToList();
+    private static List<string> TagsOf(AppDbContext db, Guid agentId)
+        => db.Set<AiAgentTag>().Where(t => t.AiAgentId == agentId).Select(t => t.Name).ToList();
 
     [Fact]
     public async Task The_database_refuses_a_second_holder_of_the_same_tag_whatever_its_case()
@@ -24,19 +24,19 @@ public class ProviderStoreTagTests
         using var db = new TestDb();
         var a = MakeProvider("a");
         var b = MakeProvider("b");
-        db.Context.AiProviders.AddRange(a, b);
+        db.Context.AiAgents.AddRange(a.Agent(), b.Agent());
         await db.Context.SaveChangesAsync(TestContext.Current.CancellationToken);
 
         // Straight past the store: the invariant has to hold for any writer.
         await using var raw = db.Fresh();
-        raw.Set<AiProviderTag>().Add(new AiProviderTag
+        raw.Set<AiAgentTag>().Add(new AiAgentTag
         {
-            Id = Guid.NewGuid(), AiProviderId = a.Id, Name = "qa", NormalizedName = "QA", CreatedAt = DateTime.UtcNow,
+            Id = Guid.NewGuid(), AiAgentId = a.Id, Name = "qa", NormalizedName = "QA", CreatedAt = DateTime.UtcNow,
         });
         await raw.SaveChangesAsync(TestContext.Current.CancellationToken);
-        raw.Set<AiProviderTag>().Add(new AiProviderTag
+        raw.Set<AiAgentTag>().Add(new AiAgentTag
         {
-            Id = Guid.NewGuid(), AiProviderId = b.Id, Name = "QA", NormalizedName = "QA", CreatedAt = DateTime.UtcNow,
+            Id = Guid.NewGuid(), AiAgentId = b.Id, Name = "QA", NormalizedName = "QA", CreatedAt = DateTime.UtcNow,
         });
 
         await Assert.ThrowsAsync<DbUpdateException>(() => raw.SaveChangesAsync(TestContext.Current.CancellationToken));
@@ -49,18 +49,18 @@ public class ProviderStoreTagTests
         var store = new ProviderStore(db.Context);
         var holder = MakeProvider("holder");
         var victim = MakeProvider("victim");
-        await store.CreateAiProviderAsync(holder, ["QA", "Fast"]);
-        await store.CreateAiProviderAsync(victim);
+        await store.CreateWithAgentAsync(holder, ["QA", "Fast"]);
+        await store.CreateWithAgentAsync(victim);
 
         // Collide with `victim`'s id so the save fails after the move has been
         // staged — without one transaction around both, holder loses "QA".
         var collision = MakeProvider("collision");
         collision.Id = victim.Id;
-        await Assert.ThrowsAnyAsync<Exception>(() => store.CreateAiProviderAsync(collision, ["qa"]));
+        await Assert.ThrowsAnyAsync<Exception>(() => store.CreateWithAgentAsync(collision, ["qa"]));
 
         await using var verify = db.Fresh();
         Assert.Equal(["Fast", "QA"], TagsOf(verify, holder.Id).Order(StringComparer.OrdinalIgnoreCase));
-        Assert.Single(verify.Set<AiProviderTag>().AsEnumerable(),
+        Assert.Single(verify.Set<AiAgentTag>().AsEnumerable(),
             t => string.Equals(t.Name, "qa", StringComparison.OrdinalIgnoreCase));
     }
 
@@ -69,7 +69,7 @@ public class ProviderStoreTagTests
     {
         using var db = new TestDb();
         var gone = MakeProvider("gone");
-        await new ProviderStore(db.Context).CreateAiProviderAsync(gone, ["QA", "Fast"]);
+        await new ProviderStore(db.Context).CreateWithAgentAsync(gone, ["QA", "Fast"]);
 
         await using (var other = db.Fresh())
         {
@@ -78,11 +78,11 @@ public class ProviderStoreTagTests
         }
 
         await using (var verify = db.Fresh())
-            Assert.Empty(verify.Set<AiProviderTag>());
+            Assert.Empty(verify.Set<AiAgentTag>());
 
         var next = MakeProvider("next");
         await using (var other = db.Fresh())
-            await new ProviderStore(other).CreateAiProviderAsync(next, ["qa"]);
+            await new ProviderStore(other).CreateWithAgentAsync(next, ["qa"]);
 
         await using var check = db.Fresh();
         Assert.Equal(["qa"], TagsOf(check, next.Id));

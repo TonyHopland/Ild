@@ -171,7 +171,7 @@ public class AnalyticsCleanupServiceTests
         {
             Id = id,
             UserId = "tony",
-            AiProviderId = Guid.NewGuid(),
+            AiAgentId = Guid.NewGuid(),
             ProviderType = "claude-code",
             ToolAllowlistCsv = "ild",
             ScratchPath = Path.Combine(Path.GetTempPath(), $"ild-cleanup-{id:N}"),

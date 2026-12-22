@@ -402,12 +402,11 @@ public sealed class PackageFeedRunDeliveryTests : IDisposable
             Id = Guid.NewGuid(),
             Name = "default",
             Type = "stub",
-            IsDefault = true,
             Parallelism = 1,
             CreatedAt = DateTime.UtcNow,
         };
         var providerStore = new Mock<IProviderStore>();
-        providerStore.Setup(s => s.GetDefaultAiProviderAsync()).ReturnsAsync(provider);
+        providerStore.Setup(s => s.GetDefaultAiAgentAsync()).ReturnsAsync(provider.Agent(isDefault: true));
         var workItems = new Mock<IWorkItemManager>();
         workItems.Setup(m => m.GetWorkItemAsync(It.IsAny<string>()))
             .ReturnsAsync(new WorkItemView { Id = "WI-1", Title = "T", RepositoryId = workItemRepositoryId });
@@ -415,7 +414,8 @@ public sealed class PackageFeedRunDeliveryTests : IDisposable
             m.GetByIdAsync(It.IsAny<Guid>()) == Task.FromResult<LoopRun?>(null) &&
             m.GetRunNodesAsync(It.IsAny<Guid>()) == Task.FromResult<IReadOnlyList<LoopRunNode>>(Array.Empty<LoopRunNode>()));
         var registry = Mock.Of<IAgentAdapterRegistry>(r =>
-            r.ResolveForProvider(It.IsAny<AiProvider>()) == (Func<IAgentAdapter>)(() => adapter));
+            r.ResolveForProvider(It.IsAny<AiProvider>()) == (Func<IAgentAdapter>)(() => adapter)
+            && r.GetTraits(It.IsAny<string?>()) == AgentAdapterTraits.None);
 
         var services = new ServiceCollection();
         services.AddSingleton(providerStore.Object);

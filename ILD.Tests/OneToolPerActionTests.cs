@@ -64,7 +64,7 @@ public sealed class OneToolPerActionTests : IDisposable
 
     private async Task<AgentController> AsChatAsync(ActorPermissionState state)
     {
-        var chat = new ChatSession { Id = Guid.NewGuid(), UserId = "user", AiProviderId = Guid.NewGuid(), ProviderType = "claude-code", Permissions = Permissions(state) };
+        var chat = new ChatSession { Id = Guid.NewGuid(), UserId = "user", AiAgentId = Guid.NewGuid(), ProviderType = "claude-code", Permissions = Permissions(state) };
         _db.Context.ChatSessions.Add(chat);
         await _db.Context.SaveChangesAsync(Ct);
         return AgentAs(AgentTokenSource.Chat, chat.Id);

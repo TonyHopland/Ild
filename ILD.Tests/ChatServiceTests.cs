@@ -180,7 +180,7 @@ public sealed class ChatServiceTests : IDisposable
             Config = config,
             CreatedAt = DateTime.UtcNow,
         };
-        _db.Context.AiProviders.Add(provider);
+        _db.Context.AiAgents.Add(provider.Agent());
         await _db.Context.SaveChangesAsync();
         return provider;
     }
@@ -1259,7 +1259,7 @@ public sealed class ChatServiceTests : IDisposable
         {
             Id = Guid.NewGuid(),
             UserId = "alice",
-            AiProviderId = provider.Id,
+            AiAgentId = provider.Id,
             ProviderType = provider.Type,
             ToolAllowlistCsv = "ild",
             ScratchPath = Path.Combine(_scratchRoot, "legacy"),
@@ -1551,6 +1551,24 @@ public sealed class ChatServiceTests : IDisposable
         var overview = await AnalyticsAsync();
         Assert.Equal(new ChatAnalytics(null, null, 1, 120, 30, costUsd ?? 0m), Assert.Single(overview.Chats));
         Assert.Equal("p1", Assert.Single(overview.Providers).Provider);
+    }
+
+    [Fact]
+    public async Task A_chat_runs_on_its_agents_settings_and_records_its_usage_under_the_agents_name()
+    {
+        var provider = await SeedProviderAsync();
+        var agent = await _db.Providers.CreateSiblingAsync(provider, "Opus", "opus");
+        var adapter = new FakeAdapter(_ => Task.FromResult(NodeExecutionResult.Ok("reply", usage: new TokenUsage(1, 1, null))));
+        var svc = NewService(adapter);
+        var chat = await svc.StartAsync("alice", agent.Id, false, TestContext.Current.CancellationToken);
+
+        await svc.ExecuteTurnAsync(chat.Id, Guid.NewGuid(), "hi", TestContext.Current.CancellationToken);
+
+        Assert.Equal((provider.Id, "p1", "opus"), (adapter.LastContext!.Provider.Id, adapter.LastContext.Provider.Name, adapter.LastContext.Provider.Model));
+        using var ctx = _db.Fresh();
+        Assert.Equal(agent.Id, ctx.ChatSessions.AsNoTracking().Single().AiAgentId);
+        Assert.Equal("Opus", Assert.Single(ctx.ChatUsages.AsNoTracking()).AiProvider);
+        Assert.Equal("m", ctx.AiProviders.AsNoTracking().Single().Model);
     }
 
     public enum NothingToRecord { AdapterFails, AdapterThrows, AdapterCancelled, ProviderGone, NoAdapter, NoUsage, ZeroUsage }

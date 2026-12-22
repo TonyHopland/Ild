@@ -30,7 +30,8 @@ public class AppDbContext : DbContext
     public DbSet<EventLog> EventLogs => Set<EventLog>();
     public DbSet<WorkItemStatusReason> WorkItemStatusReasons => Set<WorkItemStatusReason>();
     public DbSet<AiProvider> AiProviders => Set<AiProvider>();
-    public DbSet<AiProviderTag> AiProviderTags => Set<AiProviderTag>();
+    public DbSet<AiAgent> AiAgents => Set<AiAgent>();
+    public DbSet<AiAgentTag> AiAgentTags => Set<AiAgentTag>();
     public DbSet<User> Users => Set<User>();
     public DbSet<UserSession> UserSessions => Set<UserSession>();
     public DbSet<AgentToken> AgentTokens => Set<AgentToken>();
@@ -464,9 +465,15 @@ public class AppDbContext : DbContext
             e.HasIndex(a => a.Name);
         });
 
-        modelBuilder.Entity<AiProviderTag>(e =>
+        modelBuilder.Entity<AiAgent>(e =>
         {
-            // One holder per tag, enforced where the race is: two providers
+            // Exactly one default agent: the store moves it, and this refuses a second.
+            e.HasIndex(a => a.IsDefault).IsUnique().HasFilter("\"IsDefault\"");
+        });
+
+        modelBuilder.Entity<AiAgentTag>(e =>
+        {
+            // One holder per tag, enforced where the race is: two agents
             // saved at once with the same tag must not both keep it.
             e.HasIndex(t => t.NormalizedName).IsUnique();
         });
@@ -629,7 +636,12 @@ public class AppDbContext : DbContext
             e.Property(a => a.CreatedAt).HasDefaultValueSql("CURRENT_TIMESTAMP");
         });
 
-        modelBuilder.Entity<AiProviderTag>(e =>
+        modelBuilder.Entity<AiAgent>(e =>
+        {
+            e.Property(a => a.CreatedAt).HasDefaultValueSql("CURRENT_TIMESTAMP");
+        });
+
+        modelBuilder.Entity<AiAgentTag>(e =>
         {
             e.Property(t => t.CreatedAt).HasDefaultValueSql("CURRENT_TIMESTAMP");
         });
@@ -785,10 +797,16 @@ public class AppDbContext : DbContext
             .HasForeignKey(s => s.RepositoryId)
             .OnDelete(DeleteBehavior.Cascade);
 
-        modelBuilder.Entity<AiProvider>()
-            .HasMany(p => p.Tags)
-            .WithOne(t => t.AiProvider)
-            .HasForeignKey(t => t.AiProviderId)
+        modelBuilder.Entity<AiAgent>()
+            .HasOne(a => a.AiProvider)
+            .WithMany()
+            .HasForeignKey(a => a.AiProviderId)
+            .OnDelete(DeleteBehavior.Cascade);
+
+        modelBuilder.Entity<AiAgent>()
+            .HasMany(a => a.Tags)
+            .WithOne(t => t.AiAgent)
+            .HasForeignKey(t => t.AiAgentId)
             .OnDelete(DeleteBehavior.Cascade);
     }
 

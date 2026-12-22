@@ -340,7 +340,7 @@ public sealed class EgressProxyTests : IAsyncLifetime
     public async Task A_provider_scoped_whitelist_entry_admits_only_that_provider()
     {
         var mine = Guid.NewGuid();
-        await _db.Providers.CreateAiProviderAsync(new AiProvider { Id = mine, Name = "mine", Type = "claude-code", BaseUrl = "", Model = "" });
+        await _db.Providers.CreateWithAgentAsync(new AiProvider { Id = mine, Name = "mine", Type = "claude-code", BaseUrl = "", Model = "" });
         await SetModeAsync(NetworkMode.Whitelist);
         await ListAsync("localhost", NetworkListKind.Whitelist, mine);
 
@@ -1369,7 +1369,7 @@ public sealed class EgressProxyTests : IAsyncLifetime
     {
         // What the proxy used to believe: the provider's id or an installer zone, in the clear.
         var victim = Guid.NewGuid();
-        await _db.Providers.CreateAiProviderAsync(new AiProvider { Id = victim, Name = "victim", Type = "claude-code", BaseUrl = "", Model = "" });
+        await _db.Providers.CreateWithAgentAsync(new AiProvider { Id = victim, Name = "victim", Type = "claude-code", BaseUrl = "", Model = "" });
         var claim = kind == "provider" ? $"provider:{victim}" : "installer:agents";
         await ListAsync("api.example", NetworkListKind.Whitelist, kind == "provider" ? victim : null);
 
@@ -1399,7 +1399,7 @@ public sealed class EgressProxyTests : IAsyncLifetime
             var keyFile = Path.Combine(directory, "proxy.key");
             var provider = Guid.NewGuid();
             await SetModeAsync(NetworkMode.Whitelist);
-            await _db.Providers.CreateAiProviderAsync(new AiProvider { Id = provider, Name = "mine", Type = "claude-code", BaseUrl = "", Model = "" });
+            await _db.Providers.CreateWithAgentAsync(new AiProvider { Id = provider, Name = "mine", Type = "claude-code", BaseUrl = "", Model = "" });
             await ListAsync("api.example", NetworkListKind.Whitelist, provider);
 
             var token = EgressCredentials.Load(keyFile).Mint(new LaunchScope(Provider: provider));

@@ -3,6 +3,7 @@ using System.ComponentModel.DataAnnotations.Schema;
 
 namespace ILD.Data.Entities;
 
+/// <summary>The login and the default settings of the <see cref="AiAgent"/>s under it.</summary>
 public class AiProvider : IHasUpdatedAt
 {
     [Key]
@@ -27,17 +28,13 @@ public class AiProvider : IHasUpdatedAt
     [MaxLength(256)]
     public string Model { get; set; } = string.Empty;
 
-    public bool IsDefault { get; set; }
-
     /// <summary>
-    /// Max concurrent AI node executions allowed against this provider.
+    /// Max concurrent AI node executions across all this provider's agents.
     /// 0 means unlimited.
     /// </summary>
     public int Parallelism { get; set; }
 
     public string? Config { get; set; }
-
-    public List<AiProviderTag> Tags { get; set; } = new();
 
     public DateTime CreatedAt { get; set; }
 

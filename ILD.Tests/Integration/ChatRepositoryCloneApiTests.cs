@@ -682,7 +682,7 @@ public class ChatRepositoryCloneApiTests
             {
                 Id = Guid.NewGuid(),
                 UserId = "scheduler",
-                AiProviderId = Guid.NewGuid(),
+                AiAgentId = Guid.NewGuid(),
                 ProviderType = "claude-code",
                 ToolAllowlistCsv = tools,
                 ScratchPath = Path.Combine(_root, "scratch", Guid.NewGuid().ToString("N")),

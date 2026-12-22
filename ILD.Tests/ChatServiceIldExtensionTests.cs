@@ -175,7 +175,7 @@ public sealed class ChatServiceIldExtensionTests : IDisposable
             Parallelism = 1,
             CreatedAt = DateTime.UtcNow,
         };
-        _db.Context.AiProviders.Add(provider);
+        _db.Context.AiAgents.Add(provider.Agent());
         await _db.Context.SaveChangesAsync();
         return (await svc.StartAsync("alice", provider.Id, false)).Id;
     }

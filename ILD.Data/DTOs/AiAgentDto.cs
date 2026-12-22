@@ -1,0 +1,35 @@
+using System.ComponentModel.DataAnnotations;
+
+namespace ILD.Data.DTOs;
+
+/// <summary>
+/// An AI agent as written by the API. The settings are the agent's own values: a null or blank
+/// one means it has none and runs with its provider's.
+/// </summary>
+public class AiAgentDto
+{
+    /// <summary>The provider the agent is created under. It cannot be changed afterwards.</summary>
+    public Guid? AiProviderId { get; set; }
+
+    [Required]
+    [StringLength(128, MinimumLength = 1)]
+    public string Name { get; set; } = string.Empty;
+
+    public bool IsDefault { get; set; }
+
+    /// <summary>The agent's own limit; null or 0 = none beyond the provider's.</summary>
+    [Range(0, 1000)]
+    public int? Parallelism { get; set; }
+
+    [StringLength(128)]
+    public string? Model { get; set; }
+
+    public string? CustomMcpServersJson { get; set; }
+
+    public string? ExtraArgs { get; set; }
+
+    public string? OpencodeConfigJson { get; set; }
+
+    /// <summary>The agent's tags. Null on update leaves them unchanged.</summary>
+    public List<string>? Tags { get; set; }
+}

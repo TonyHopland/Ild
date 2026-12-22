@@ -357,6 +357,15 @@ public class OpenCodeAdapter : CliAgentAdapterBase
     /// <summary>The flags <see cref="BuildRunProcessStartInfo"/> sets, which a provider's extra CLI arguments may not repeat.</summary>
     internal static readonly string[] ReservedCliFlags = ["--standalone", "--format", "--session", "-s"];
 
+    private static readonly Dictionary<string, string> LongFlagForms = new()
+    {
+        ["-c"] = "--continue",
+        ["-f"] = "--file",
+        ["-h"] = "--help",
+        ["-v"] = "--version",
+        ["-w"] = "--worktree",
+    };
+
     /// <summary>
     /// OpenCode connects with a Base URL and API key, offers every workspace tool,
     /// and takes <c>-m</c> as its model flag. Declared after
@@ -369,7 +378,7 @@ public class OpenCodeAdapter : CliAgentAdapterBase
         EmptyToolSelectionMeansNone = false,
         SupportsNoTools = true,
         SupportsSessionResume = true,
-        ExtraCliArgs = ExtraCliArgsRules.None with { ReservedFlags = ReservedCliFlags, ModelHasShortFlag = true },
+        ExtraCliArgs = ExtraCliArgsRules.None with { ReservedFlags = ReservedCliFlags, LongForms = LongFlagForms, ModelHasShortFlag = true },
     };
 
     /// <summary>What opencode is launched with: its config, in the variable it reads it from.</summary>

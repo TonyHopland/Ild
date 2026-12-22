@@ -24,7 +24,7 @@ public class AnalyticsController : ControllerBase
     /// per-provider breakdowns and a time series — the data the run analytics
     /// dashboard renders. Optional filters: <c>from</c>/<c>to</c> (yyyy-MM-dd,
     /// inclusive, on the run's start day or the day a chat's usage was recorded),
-    /// <c>provider</c> (agent provider name), and
+    /// <c>provider</c> (AI agent name), and
     /// <c>granularity</c> (day|week|month|year) for the series buckets.
     /// </summary>
     [HttpGet]

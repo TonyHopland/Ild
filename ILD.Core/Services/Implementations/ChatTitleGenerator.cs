@@ -1,3 +1,4 @@
+using ILD.Core.Services.Implementations.Adapters;
 using ILD.Core.Services.Implementations.Network;
 using ILD.Core.Services.Interfaces;
 using ILD.Core.Services.Remote;
@@ -77,18 +78,19 @@ public sealed class ChatTitleGenerator
         }
 
         var tag = (await _settings.GetByKeyAsync(AppSettingKeys.ChatTitleProviderTag, ct))?.Value;
-        var (provider, providerError) = await AiNodeProviderResolver.ResolveAsync(
+        var (agent, agentError) = await AiNodeProviderResolver.ResolveAsync(
             _providers, tag, RemoteAiProviderOverrideMode.None, overrideId: null);
-        if (provider is null)
+        if (agent is null)
         {
-            _log.LogWarning("Chat {ChatSessionId} keeps its title: {Error}", chatSessionId, providerError);
+            _log.LogWarning("Chat {ChatSessionId} keeps its title: {Error}", chatSessionId, agentError);
             return;
         }
+        var provider = AiAgentSettings.Merge(agent, _registry.GetTraits(agent.AiProvider!.Type).ExtraCliArgs);
         if (!_registry.GetTraits(provider.Type).SupportsNoTools)
         {
             _log.LogWarning(
                 "Chat {ChatSessionId} keeps its title: provider {Provider} ({ProviderType}) cannot run a call without tools",
-                chatSessionId, provider.Name, provider.Type);
+                chatSessionId, agent.Name, provider.Type);
             return;
         }
 
@@ -99,12 +101,12 @@ public sealed class ChatTitleGenerator
         if (!result.Success)
         {
             _log.LogWarning("The title model for chat {ChatSessionId} failed on provider {Provider}: {Error}",
-                chatSessionId, provider.Name, result.Error);
+                chatSessionId, agent.Name, result.Error);
             return;
         }
         // Spent whether or not the answer makes a title, and kept even if the job is cancelled now.
         if (result.Usage is { HasData: true } usage)
-            await ChatUsageLedger.RecordTitleAsync(_db, chatSessionId, usage, provider.Name, CancellationToken.None);
+            await ChatUsageLedger.RecordTitleAsync(_db, chatSessionId, usage, agent.Name, CancellationToken.None);
         if (ChatTitles.CleanGenerated(result.Output ?? string.Empty) is not { } title)
         {
             _log.LogWarning("The title model for chat {ChatSessionId} answered with no usable title", chatSessionId);

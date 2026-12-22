@@ -23,8 +23,8 @@ public enum RemoteWorkItemStatus
 /// <summary>
 /// Mirrors the WorkItem server's AiProviderOverrideMode. Kept independent so
 /// ILD.Core does not reference the server assembly (see <see cref="RemoteWorkItemStatus"/>).
-/// <c>None</c> leaves each AI node's provider untouched; <c>OverrideDefault</c>
-/// swaps only nodes that fell back to the configured default provider;
+/// <c>None</c> leaves each AI node's agent untouched; <c>OverrideDefault</c>
+/// swaps only nodes that fell back to the configured default agent;
 /// <c>OverrideAll</c> swaps every AI node regardless of what the loop pinned.
 /// </summary>
 public enum RemoteAiProviderOverrideMode

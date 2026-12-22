@@ -41,7 +41,8 @@ public class AINodeExecutorTests
         WorkItemView? workItem = null,
         IAiProviderConcurrencyTracker? concurrency = null,
         IEgressPolicy? egressPolicy = null,
-        IAgentTokenService? agentTokens = null)
+        IAgentTokenService? agentTokens = null,
+        IPromptRenderingService? rendering = null)
     {
         var wi = workItem ?? new WorkItemView { Id = "WI-1", RepositoryId = null };
         var wimMock = workItemManager ?? Mock.Of<IWorkItemManager>(m =>
@@ -64,6 +65,8 @@ public class AINodeExecutorTests
             services.AddSingleton(registry);
         if (concurrency is not null)
             services.AddSingleton(concurrency);
+        if (rendering is not null)
+            services.AddSingleton(rendering);
         if (egressPolicy is not null)
             services.AddSingleton(egressPolicy);
         if (agentTokens is not null)
@@ -86,7 +89,8 @@ public class AINodeExecutorTests
     {
         var adapter = new StubAdapter(result);
         return Mock.Of<IAgentAdapterRegistry>(r =>
-            r.ResolveForProvider(It.IsAny<AiProvider>()) == (Func<IAgentAdapter>)(() => adapter));
+            r.ResolveForProvider(It.IsAny<AiProvider>()) == (Func<IAgentAdapter>)(() => adapter)
+            && r.GetTraits(It.IsAny<string?>()) == AgentAdapterTraits.None);
     }
 
     private static (IServiceProvider sp, Mock<IProviderStore> store) BuildServicesWithDefaultProvider(
@@ -97,12 +101,11 @@ public class AINodeExecutorTests
             Id = Guid.NewGuid(),
             Name = "default",
             Type = "stub",
-            IsDefault = true,
             Parallelism = 1,
             CreatedAt = DateTime.UtcNow,
         };
         var providerStore = new Mock<IProviderStore>();
-        providerStore.Setup(s => s.GetDefaultAiProviderAsync()).ReturnsAsync(provider);
+        providerStore.Setup(s => s.GetDefaultAiAgentAsync()).ReturnsAsync(provider.Agent(isDefault: true));
         var sp = BuildServices(providerStore.Object, registry: RegistryReturning(adapterResult));
         return (sp, providerStore);
     }
@@ -138,11 +141,12 @@ public class AINodeExecutorTests
     private static async Task<NetworkMode> LaunchModeOfAsync(IEgressPolicy? policy)
     {
         var adapter = new CapturingAdapter();
-        var provider = new AiProvider { Id = Guid.NewGuid(), Name = "default", Type = "stub", IsDefault = true, Parallelism = 1, CreatedAt = DateTime.UtcNow };
+        var provider = new AiProvider { Id = Guid.NewGuid(), Name = "default", Type = "stub", Parallelism = 1, CreatedAt = DateTime.UtcNow };
         var providerStore = new Mock<IProviderStore>();
-        providerStore.Setup(s => s.GetDefaultAiProviderAsync()).ReturnsAsync(provider);
+        providerStore.Setup(s => s.GetDefaultAiAgentAsync()).ReturnsAsync(provider.Agent(isDefault: true));
         var registry = Mock.Of<IAgentAdapterRegistry>(r =>
-            r.ResolveForProvider(It.IsAny<AiProvider>()) == (Func<IAgentAdapter>)(() => adapter));
+            r.ResolveForProvider(It.IsAny<AiProvider>()) == (Func<IAgentAdapter>)(() => adapter)
+            && r.GetTraits(It.IsAny<string?>()) == AgentAdapterTraits.None);
         var sp = BuildServices(providerStore.Object, registry: registry, egressPolicy: policy);
 
         await foreach (var _ in new AINodeExecutor().ExecuteAsync(BuildCtx(MakeNode("{}"), MakeRun(), sp))) { }
@@ -194,11 +198,12 @@ public class AINodeExecutorTests
 
     private static (IServiceProvider Sp, RecordingTokens Tokens) BuildTokenServices(IAgentAdapter adapter)
     {
-        var provider = new AiProvider { Id = Guid.NewGuid(), Name = "default", Type = "stub", IsDefault = true, Parallelism = 1, CreatedAt = DateTime.UtcNow };
+        var provider = new AiProvider { Id = Guid.NewGuid(), Name = "default", Type = "stub", Parallelism = 1, CreatedAt = DateTime.UtcNow };
         var providerStore = new Mock<IProviderStore>();
-        providerStore.Setup(s => s.GetDefaultAiProviderAsync()).ReturnsAsync(provider);
+        providerStore.Setup(s => s.GetDefaultAiAgentAsync()).ReturnsAsync(provider.Agent(isDefault: true));
         var registry = Mock.Of<IAgentAdapterRegistry>(r =>
-            r.ResolveForProvider(It.IsAny<AiProvider>()) == (Func<IAgentAdapter>)(() => adapter));
+            r.ResolveForProvider(It.IsAny<AiProvider>()) == (Func<IAgentAdapter>)(() => adapter)
+            && r.GetTraits(It.IsAny<string?>()) == AgentAdapterTraits.None);
         var tokens = new RecordingTokens();
         return (BuildServices(providerStore.Object, registry: registry, agentTokens: tokens), tokens);
     }
@@ -445,6 +450,7 @@ public class AINodeExecutorTests
         var adapter = new StubAdapter(NodeExecutionResult.Ok("done"));
         AiProvider? captured = null;
         var reg = new Mock<IAgentAdapterRegistry>();
+        reg.Setup(r => r.GetTraits(It.IsAny<string?>())).Returns(AgentAdapterTraits.None);
         reg.Setup(r => r.ResolveForProvider(It.IsAny<AiProvider>()))
             .Returns((AiProvider p) => { captured = p; return () => adapter; });
         return (reg.Object, () => captured);
@@ -471,13 +477,12 @@ public class AINodeExecutorTests
         AiProviderOverrideId = overrideId,
     };
 
-    private static AiProvider Provider(string name, bool isDefault = false) => new()
+    private static AiProvider Provider(string name) => new()
     {
         Id = Guid.NewGuid(),
         Name = name,
         Type = "stub",
         Model = "m",
-        IsDefault = isDefault,
         Parallelism = 1,
         CreatedAt = DateTime.UtcNow,
     };
@@ -516,7 +521,7 @@ public class AINodeExecutorTests
 
         // The slot claimed is the chosen provider's: with it full, the node waits.
         var targetFull = new AiProviderConcurrencyTracker();
-        Assert.True(targetFull.TryEnter(target.Id, target.Parallelism));
+        Assert.True(targetFull.TryEnter(target.Slot()));
         var (_, waited) = await RunAsync(db.Providers, nodeConfig, workItem, targetFull);
         var waiting = Assert.IsType<NodeOutcome.WaitingIld>(waited);
         Assert.Contains(expected, waiting.Reason);
@@ -527,7 +532,7 @@ public class AINodeExecutorTests
     {
         using var db = new TestDb();
         var legacy = Provider("legacy");
-        await db.Providers.CreateAiProviderAsync(legacy);
+        await db.Providers.CreateWithAgentAsync(legacy);
 
         var (resolved, last) = await RunAsync(db.Providers, $@"{{""aiProviderId"":""{legacy.Id}""}}");
 
@@ -555,12 +560,12 @@ public class AINodeExecutorTests
     public async Task A_tag_moved_or_removed_between_runs_takes_effect_on_the_next_run()
     {
         using var db = new TestDb();
-        var dflt = Provider("dflt", isDefault: true);
+        var dflt = Provider("dflt");
         var first = Provider("first");
         var second = Provider("second");
-        await db.Providers.CreateAiProviderAsync(dflt);
-        await db.Providers.CreateAiProviderAsync(first, ["Fast"]);
-        await db.Providers.CreateAiProviderAsync(second);
+        await db.Providers.CreateWithAgentAsync(dflt, isDefault: true);
+        await db.Providers.CreateWithAgentAsync(first, ["Fast"]);
+        await db.Providers.CreateWithAgentAsync(second);
         const string config = @"{""aiProviderTag"":""fast""}";
 
         Assert.Equal("first", (await RunAsync(db.Providers, config)).resolved?.Name);
@@ -569,16 +574,16 @@ public class AINodeExecutorTests
         await using (var api = db.Fresh())
         {
             var apiStore = new ProviderStore(api);
-            var loaded = (await apiStore.GetAiProviderByIdAsync(second.Id))!;
-            await apiStore.UpdateAiProviderAsync(loaded, ["FAST"]);
+            var loaded = (await apiStore.GetAiAgentByIdAsync(second.Id))!;
+            await apiStore.UpdateAiAgentAsync(loaded, ["FAST"]);
         }
         Assert.Equal("second", (await RunAsync(db.Providers, config)).resolved?.Name);
 
         await using (var api = db.Fresh())
         {
             var apiStore = new ProviderStore(api);
-            var loaded = (await apiStore.GetAiProviderByIdAsync(second.Id))!;
-            await apiStore.UpdateAiProviderAsync(loaded, []);
+            var loaded = (await apiStore.GetAiAgentByIdAsync(second.Id))!;
+            await apiStore.UpdateAiAgentAsync(loaded, []);
         }
         Assert.Equal("dflt", (await RunAsync(db.Providers, config)).resolved?.Name);
     }
@@ -595,14 +600,14 @@ public class AINodeExecutorTests
         using var db = new TestDb();
         var seeded = await AiNodeProviderResolutionScenarios.SeedAsync(db.Providers);
         var tracker = new AiProviderConcurrencyTracker();
-        Assert.True(tracker.TryEnter(seeded.Alpha.Id, seeded.Alpha.Parallelism));
+        Assert.True(tracker.TryEnter(seeded.Alpha.Slot()));
 
         var (_, last) = await RunAsync(
             db.Providers, @"{""aiProviderTag"":""QA""}", concurrency: tracker);
 
         var waiting = Assert.IsType<NodeOutcome.WaitingIld>(last);
         Assert.Contains(seeded.Alpha.Name, waiting.Reason);
-        Assert.Equal(0, tracker.ActiveCount(seeded.Dflt.Id));
+        Assert.True(tracker.HasCapacity(seeded.Dflt.Slot()));
     }
 
     [Fact]
@@ -611,7 +616,7 @@ public class AINodeExecutorTests
         using var db = new TestDb();
         var seeded = await AiNodeProviderResolutionScenarios.SeedAsync(db.Providers);
         var tracker = new AiProviderConcurrencyTracker();
-        Assert.True(tracker.TryEnter(seeded.Bravo.Id, seeded.Bravo.Parallelism));
+        Assert.True(tracker.TryEnter(seeded.Bravo.Slot()));
 
         var (_, last) = await RunAsync(
             db.Providers, @"{""aiProviderTag"":""QA""}",
@@ -619,7 +624,7 @@ public class AINodeExecutorTests
 
         var waiting = Assert.IsType<NodeOutcome.WaitingIld>(last);
         Assert.Contains(seeded.Bravo.Name, waiting.Reason);
-        Assert.Equal(0, tracker.ActiveCount(seeded.Alpha.Id));
+        Assert.True(tracker.HasCapacity(seeded.Alpha.Slot()));
     }
 
     [Fact]
@@ -628,7 +633,7 @@ public class AINodeExecutorTests
         using var db = new TestDb();
         var seeded = await AiNodeProviderResolutionScenarios.SeedAsync(db.Providers);
         var tracker = new AiProviderConcurrencyTracker();
-        Assert.True(tracker.TryEnter(seeded.Alpha.Id, seeded.Alpha.Parallelism));
+        Assert.True(tracker.TryEnter(seeded.Alpha.Slot()));
 
         var (resolved, last) = await RunAsync(
             db.Providers, @"{""aiProviderTag"":""QA""}",
@@ -637,7 +642,112 @@ public class AINodeExecutorTests
         Assert.IsNotType<NodeOutcome.WaitingIld>(last);
         Assert.Equal(seeded.Bravo.Id, resolved!.Id);
         // The override's slot was claimed and released around the adapter call.
-        Assert.Equal(0, tracker.ActiveCount(seeded.Bravo.Id));
+        Assert.True(tracker.HasCapacity(seeded.Bravo.Slot()));
+    }
+
+    [Theory]
+    [MemberData(nameof(AiNodeProviderResolutionScenarios.LimitCases), MemberType = typeof(AiNodeProviderResolutionScenarios))]
+    public async Task Waits_when_either_limit_is_full(
+        int providerLimit, int? agentLimit, int siblingRunning, int ownRunning, bool waits)
+    {
+        using var db = new TestDb();
+        var tracker = await AiNodeProviderResolutionScenarios.SeedLimitsAsync(db.Providers, providerLimit, agentLimit, siblingRunning, ownRunning);
+
+        var (_, last) = await RunAsync(db.Providers, "{}", concurrency: tracker);
+
+        Assert.Equal(waits, last is NodeOutcome.WaitingIld);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Both_slots_are_released_after_a_failed_launch(bool throws)
+    {
+        using var db = new TestDb();
+        var tracker = await AiNodeProviderResolutionScenarios.SeedLimitsAsync(db.Providers, providerLimit: 1, agentLimit: 1, siblingRunning: 0, ownRunning: 0);
+        var adapter = new Mock<IAgentAdapter>();
+        var launch = adapter.Setup(a => a.ExecuteAsync(It.IsAny<AgentExecutionContext>()));
+        if (throws) launch.ThrowsAsync(new InvalidOperationException("boom"));
+        else launch.ReturnsAsync(NodeExecutionResult.Fail("boom"));
+        var registry = Mock.Of<IAgentAdapterRegistry>(r =>
+            r.ResolveForProvider(It.IsAny<AiProvider>()) == (Func<IAgentAdapter>)(() => adapter.Object)).WithDeclaredTraits();
+
+        var own = AiSlot.For((await db.Providers.GetDefaultAiAgentAsync())!);
+
+        var freedWithTheFailure = false;
+        await foreach (var o in new AINodeExecutor().ExecuteAsync(BuildCtx(MakeNode("{}"), MakeRun(), BuildServices(db.Providers, registry: registry, concurrency: tracker))))
+        {
+            // Freed by the end of the launch, so the next node can claim it while this one is still being routed.
+            if (o is NodeOutcome.Fail) freedWithTheFailure = tracker.HasCapacity(own);
+        }
+
+        Assert.True(freedWithTheFailure);
+    }
+
+    [Fact]
+    public async Task Both_slots_are_released_when_the_prompt_cannot_be_rendered()
+    {
+        using var db = new TestDb();
+        var tracker = await AiNodeProviderResolutionScenarios.SeedLimitsAsync(db.Providers, providerLimit: 1, agentLimit: 1, siblingRunning: 0, ownRunning: 0);
+        var rendering = new Mock<IPromptRenderingService>();
+        rendering.Setup(r => r.RenderAsync(It.IsAny<string?>(), It.IsAny<Guid>(), It.IsAny<WorkItemView>(), It.IsAny<string?>()))
+            .ThrowsAsync(new InvalidOperationException("boom"));
+        var sp = BuildServices(db.Providers, registry: RegistryReturning(NodeExecutionResult.Ok("done")), concurrency: tracker, rendering: rendering.Object);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(async () =>
+        {
+            await foreach (var _ in new AINodeExecutor().ExecuteAsync(BuildCtx(MakeNode("{}"), MakeRun(), sp))) { }
+        });
+
+        Assert.True(tracker.HasCapacity(AiSlot.For((await db.Providers.GetDefaultAiAgentAsync())!)));
+    }
+
+    // The engine drops the node here when the run was stopped or paused meanwhile.
+    [Fact]
+    public async Task Both_slots_are_released_when_the_node_is_abandoned_before_its_launch()
+    {
+        using var db = new TestDb();
+        var tracker = await AiNodeProviderResolutionScenarios.SeedLimitsAsync(db.Providers, providerLimit: 1, agentLimit: 1, siblingRunning: 0, ownRunning: 0);
+        var own = AiSlot.For((await db.Providers.GetDefaultAiAgentAsync())!);
+        var sp = BuildServices(db.Providers, registry: RegistryReturning(NodeExecutionResult.Ok("done")), concurrency: tracker);
+
+        await using (var outcomes = new AINodeExecutor().ExecuteAsync(BuildCtx(MakeNode("{}"), MakeRun(), sp)).GetAsyncEnumerator(TestContext.Current.CancellationToken))
+        {
+            Assert.True(await outcomes.MoveNextAsync());
+            Assert.IsType<NodeOutcome.NodeStarting>(outcomes.Current);
+            Assert.False(tracker.HasCapacity(own));
+        }
+
+        Assert.True(tracker.HasCapacity(own));
+    }
+
+    [Fact]
+    public async Task An_agents_own_settings_reach_the_launch_its_name_is_recorded_and_the_provider_is_left_alone()
+    {
+        using var db = new TestDb();
+        const string config = @"{""extraArgs"":""--effort high""}";
+        var provider = new AiProvider { Id = Guid.NewGuid(), Name = "Claude", Type = "stub", Model = "sonnet", Config = config };
+        var agent = provider.Agent(isDefault: true);
+        agent.Name = "Opus";
+        agent.Model = "opus";
+        agent.ExtraArgs = "--verbose";
+        await db.Providers.CreateAiProviderAsync(provider, agent);
+        var adapter = new CapturingAdapter();
+        var registry = Mock.Of<IAgentAdapterRegistry>(r =>
+            r.ResolveForProvider(It.IsAny<AiProvider>()) == (Func<IAgentAdapter>)(() => adapter)).WithDeclaredTraits();
+
+        NodeOutcome? last = null;
+        await foreach (var o in new AINodeExecutor().ExecuteAsync(BuildCtx(MakeNode("{}"), MakeRun(), BuildServices(db.Providers, registry: registry))))
+            last = o;
+        await db.Context.SaveChangesAsync(TestContext.Current.CancellationToken);
+
+        var launched = adapter.Seen!.Provider;
+        Assert.Equal((provider.Id, "Claude", "opus"), (launched.Id, launched.Name, launched.Model));
+        Assert.Contains("--effort high --verbose", launched.Config);
+        Assert.Equal("Opus", Assert.IsType<NodeOutcome.Success>(last).Usage!.AiProvider);
+        await using var fresh = db.Fresh();
+        var stored = fresh.AiProviders.Single();
+        Assert.Equal(("sonnet", config), (stored.Model, stored.Config));
     }
 
     [Fact]

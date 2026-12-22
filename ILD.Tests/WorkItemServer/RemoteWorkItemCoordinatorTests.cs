@@ -881,14 +881,14 @@ public sealed class RemoteWorkItemCoordinatorTests
 
         // Only the provider the node runs on is full: the run must stay parked.
         var targetFull = new AiProviderConcurrencyTracker();
-        Assert.True(targetFull.TryEnter(target.Id, target.Parallelism));
+        Assert.True(targetFull.TryEnter(target.Slot()));
         var (blocked, _) = BuildResumeGate(config, mode, overrideId, targetFull, db.Providers);
         Assert.Empty((await blocked.RunPollCycleAsync(Opts, maxConcurrent: 5, ct: TestContext.Current.CancellationToken)).Resumed);
 
         // Every other provider is full but that one is idle: the run resumes.
         var othersFull = new AiProviderConcurrencyTracker();
         foreach (var other in seeded.All.Where(p => p.Id != target.Id))
-            Assert.True(othersFull.TryEnter(other.Id, other.Parallelism));
+            Assert.True(othersFull.TryEnter(other.Slot()));
         var (free, _) = BuildResumeGate(config, mode, overrideId, othersFull, db.Providers);
         Assert.Single((await free.RunPollCycleAsync(Opts, maxConcurrent: 5, ct: TestContext.Current.CancellationToken)).Resumed);
     }
@@ -904,15 +904,29 @@ public sealed class RemoteWorkItemCoordinatorTests
         var target = seeded.ByName(expected);
 
         var targetFull = new AiProviderConcurrencyTracker();
-        Assert.True(targetFull.TryEnter(target.Id, target.Parallelism));
+        Assert.True(targetFull.TryEnter(target.Slot()));
         var (blocked, _) = BuildResumeGate(nodeConfig, mode, overrideId, targetFull, db.Providers);
         Assert.Empty((await blocked.RunPollCycleAsync(Opts, maxConcurrent: 5, ct: TestContext.Current.CancellationToken)).Resumed);
 
         var othersFull = new AiProviderConcurrencyTracker();
         foreach (var other in seeded.All.Where(p => p.Id != target.Id))
-            Assert.True(othersFull.TryEnter(other.Id, other.Parallelism));
+            Assert.True(othersFull.TryEnter(other.Slot()));
         var (free, _) = BuildResumeGate(nodeConfig, mode, overrideId, othersFull, db.Providers);
         Assert.Single((await free.RunPollCycleAsync(Opts, maxConcurrent: 5, ct: TestContext.Current.CancellationToken)).Resumed);
+    }
+
+    [Theory]
+    [MemberData(nameof(AiNodeProviderResolutionScenarios.LimitCases), MemberType = typeof(AiNodeProviderResolutionScenarios))]
+    public async Task Resume_waits_on_either_limit_exactly_when_the_executor_does(
+        int providerLimit, int? agentLimit, int siblingRunning, int ownRunning, bool waits)
+    {
+        using var db = new TestDb();
+        var tracker = await AiNodeProviderResolutionScenarios.SeedLimitsAsync(db.Providers, providerLimit, agentLimit, siblingRunning, ownRunning);
+        var (sut, _) = BuildResumeGate("{}", RemoteAiProviderOverrideMode.None, null, tracker, db.Providers);
+
+        var result = await sut.RunPollCycleAsync(Opts, maxConcurrent: 5, ct: TestContext.Current.CancellationToken);
+
+        Assert.Equal(waits ? 0 : 1, result.Resumed.Count());
     }
 
     [Fact]
@@ -922,7 +936,7 @@ public sealed class RemoteWorkItemCoordinatorTests
         var seeded = await AiNodeProviderResolutionScenarios.SeedAsync(db.Providers, withDefault: false);
         var allFull = new AiProviderConcurrencyTracker();
         foreach (var p in seeded.All)
-            Assert.True(allFull.TryEnter(p.Id, p.Parallelism));
+            Assert.True(allFull.TryEnter(p.Slot()));
 
         var (sut, _) = BuildResumeGate(
             @"{""aiProviderTag"":""Nightly""}", RemoteAiProviderOverrideMode.None, null, allFull, db.Providers);
@@ -938,11 +952,11 @@ public sealed class RemoteWorkItemCoordinatorTests
         using var db = new TestDb();
         var tagged = new AiProvider { Id = Guid.NewGuid(), Name = "A", Type = "claude", Model = "m", Parallelism = 1 };
         var unlimited = new AiProvider { Id = Guid.NewGuid(), Name = "B", Type = "claude", Model = "m", Parallelism = 0 };
-        await db.Providers.CreateAiProviderAsync(tagged, ["QA"]);
-        await db.Providers.CreateAiProviderAsync(unlimited);
+        await db.Providers.CreateWithAgentAsync(tagged, ["QA"]);
+        await db.Providers.CreateWithAgentAsync(unlimited);
         var tracker = new AiProviderConcurrencyTracker();
-        Assert.True(tracker.TryEnter(tagged.Id, tagged.Parallelism));
-        for (var i = 0; i < 5; i++) tracker.TryEnter(unlimited.Id, unlimited.Parallelism);
+        Assert.True(tracker.TryEnter(tagged.Slot()));
+        for (var i = 0; i < 5; i++) tracker.TryEnter(unlimited.Slot());
 
         var (sut, _) = BuildResumeGate(
             @"{""aiProviderTag"":""QA""}",

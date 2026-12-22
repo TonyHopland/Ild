@@ -1,3 +1,4 @@
+using ILD.Core.Services.Interfaces;
 using ILD.Core.Services.Remote;
 using ILD.Data.Entities;
 using ILD.Data.Stores.Interfaces;
@@ -61,6 +62,41 @@ public static class AiNodeProviderResolutionScenarios
         { @"{""aiProviderTag"":""QA""}", RemoteAiProviderOverrideMode.None, true, Alpha },
     };
 
+    /// <summary>
+    /// The default agent and a sibling under one provider: each limit, how many launches
+    /// of each agent are already running, and whether the default agent's next one waits.
+    /// </summary>
+    public static TheoryData<int, int?, int, int, bool> LimitCases => new()
+    {
+        // Agents that together reach the provider's limit wait.
+        { 2, null, 1, 1, true },
+        { 2, null, 2, 0, true },
+        { 2, null, 1, 0, false },
+        // The default agent shares its provider's id and must not count twice against it.
+        { 2, null, 0, 1, false },
+        // An agent at its own limit waits while a sibling runs.
+        { 0, 1, 0, 1, true },
+        { 3, 1, 1, 1, true },
+        { 0, 1, 5, 0, false },
+        { 3, 1, 2, 0, false },
+    };
+
+    public static async Task<AiProviderConcurrencyTracker> SeedLimitsAsync(
+        IProviderStore store, int providerLimit, int? agentLimit, int siblingRunning, int ownRunning)
+    {
+        var provider = new AiProvider { Id = Guid.NewGuid(), Name = "Shared", Type = "stub", Model = "m", Parallelism = providerLimit };
+        var own = provider.Agent(isDefault: true);
+        own.Parallelism = agentLimit;
+        await store.CreateAiProviderAsync(provider, own);
+        var sibling = new AiAgent { Id = Guid.NewGuid(), AiProviderId = provider.Id, AiProvider = provider, Name = "Sibling" };
+        await store.CreateAiAgentAsync(sibling);
+
+        var tracker = new AiProviderConcurrencyTracker();
+        for (var i = 0; i < siblingRunning; i++) Assert.True(tracker.TryEnter(AiSlot.For(sibling)));
+        for (var i = 0; i < ownRunning; i++) Assert.True(tracker.TryEnter(AiSlot.For(own)));
+        return tracker;
+    }
+
     public sealed record Seeded(AiProvider Alpha, AiProvider Dflt, AiProvider Bravo)
     {
         public IReadOnlyList<AiProvider> All => [Alpha, Dflt, Bravo];
@@ -79,23 +115,22 @@ public static class AiNodeProviderResolutionScenarios
     /// </summary>
     public static async Task<Seeded> SeedAsync(IProviderStore store, string providerType = "stub", bool withDefault = true)
     {
-        AiProvider Make(string name, bool isDefault) => new()
+        AiProvider Make(string name) => new()
         {
             Id = Guid.NewGuid(),
             Name = name,
             Type = providerType,
             Model = "m",
-            IsDefault = isDefault,
             Parallelism = 1,
             CreatedAt = DateTime.UtcNow,
         };
 
-        var alpha = Make(Alpha, isDefault: false);
-        var dflt = Make(Dflt, isDefault: withDefault);
-        var bravo = Make(Bravo, isDefault: false);
-        await store.CreateAiProviderAsync(alpha, ["QA"]);
-        await store.CreateAiProviderAsync(dflt);
-        await store.CreateAiProviderAsync(bravo);
+        var alpha = Make(Alpha);
+        var dflt = Make(Dflt);
+        var bravo = Make(Bravo);
+        await store.CreateWithAgentAsync(alpha, ["QA"]);
+        await store.CreateWithAgentAsync(dflt, isDefault: withDefault);
+        await store.CreateWithAgentAsync(bravo);
         return new Seeded(alpha, dflt, bravo);
     }
 }

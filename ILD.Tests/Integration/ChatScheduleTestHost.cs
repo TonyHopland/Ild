@@ -155,11 +155,10 @@ internal sealed class ChatScheduleTestHost : IAsyncDisposable
             Type = "claude-code",
             BaseUrl = string.Empty,
             Model = string.Empty,
-            IsDefault = isDefault,
             Parallelism = 1,
             CreatedAt = DateTime.UtcNow,
         };
-        await store.CreateAiProviderAsync(provider, tags);
+        await store.CreateWithAgentAsync(provider, tags, isDefault);
         return provider.Id;
     }
 

@@ -119,7 +119,7 @@ public class ChatActorRoutesTests(ChatActorRoutesTests.Host host) : IClassFixtur
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         var chat = new ChatSession
         {
-            Id = Guid.NewGuid(), UserId = "alice", Name = name, AiProviderId = Guid.NewGuid(), ProviderType = "claude-code",
+            Id = Guid.NewGuid(), UserId = "alice", Name = name, AiAgentId = Guid.NewGuid(), ProviderType = "claude-code",
             ToolAllowlistCsv = "ild", ScratchPath = "/tmp/ild-test-chat-control", CreatedAt = DateTime.UtcNow, Permissions = Permitting(reach),
         };
         db.ChatSessions.Add(chat);

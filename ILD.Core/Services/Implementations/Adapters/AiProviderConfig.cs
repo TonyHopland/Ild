@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 
 namespace ILD.Core.Services.Implementations.Adapters;
 
@@ -45,6 +46,40 @@ public sealed record AiProviderConfig
         {
             return Empty;
         }
+    }
+
+    /// <summary>
+    /// <paramref name="configJson"/> with <paramref name="value"/> under <paramref name="key"/>,
+    /// preserving every other key of a well-formed JSON object (including secrets the UI never
+    /// sees, such as an embedded <c>apiKey</c>). A null <paramref name="value"/> means the caller
+    /// isn't managing the field, so the blob is returned unchanged. Every spelling of the key is
+    /// replaced, since keys are read case-insensitively, and a blank value clears it. A blob that
+    /// is malformed or not a JSON object can't be merged into, so it fails open to a fresh object
+    /// holding just this key (mirroring <see cref="Parse"/>) — the only case where other keys are
+    /// not carried over. The key is camelCase to match the shape <see cref="Parse"/> reads.
+    /// </summary>
+    public static string? WithField(string? configJson, string key, string? value)
+    {
+        if (value is null) return configJson;
+
+        JsonObject obj;
+        try
+        {
+            obj = (string.IsNullOrWhiteSpace(configJson)
+                ? null
+                : JsonNode.Parse(configJson) as JsonObject) ?? new JsonObject();
+        }
+        catch (JsonException)
+        {
+            obj = new JsonObject();
+        }
+
+        foreach (var spelling in obj.Select(p => p.Key).Where(k => string.Equals(k, key, StringComparison.OrdinalIgnoreCase)).ToList())
+            obj.Remove(spelling);
+        if (!string.IsNullOrWhiteSpace(value))
+            obj[key] = value;
+
+        return obj.Count == 0 ? null : obj.ToJsonString();
     }
 
     /// <summary>The configured binary path, or <paramref name="fallback"/> when none is set.</summary>

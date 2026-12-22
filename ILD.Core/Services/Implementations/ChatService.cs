@@ -323,8 +323,9 @@ public sealed class ChatService : IChatService
     {
         var selectedIds = await ActorSelectedLists.ValidIdsAsync(_workItems, selectedWorkItemIds);
 
-        var provider = await _providers.GetAiProviderByIdAsync(aiProviderId)
+        var agent = await _providers.GetAiAgentByIdAsync(aiProviderId)
             ?? throw new InvalidOperationException($"AiProvider {aiProviderId} not found");
+        var provider = agent.AiProvider!;
 
         // Fail fast if no adapter handles the provider type.
         _ = _registry.ResolveForProvider(provider);
@@ -341,7 +342,7 @@ public sealed class ChatService : IChatService
         {
             Id = id,
             UserId = userId,
-            AiProviderId = provider.Id,
+            AiAgentId = agent.Id,
             ProviderType = provider.Type,
             ToolAllowlistCsv = string.Join(',', normalizedTools),
             Permissions = permissions.Copy(),
@@ -445,14 +446,15 @@ public sealed class ChatService : IChatService
             return;
         }
 
-        var provider = await _providers.GetAiProviderByIdAsync(session.AiProviderId);
-        if (provider is null)
+        var agent = await _providers.GetAiAgentByIdAsync(session.AiAgentId);
+        if (agent is null)
         {
             await FinalizeAssistantAsync(session, turnId, nextSeq + 1,
-                $"[chat-error] AI provider {session.AiProviderId} is no longer configured.", interrupted: false, newSessionId: null, ct);
-            await EndScheduledFiringAsync(session, turnId, $"AI provider {session.AiProviderId} is no longer configured.");
+                $"[chat-error] AI provider {session.AiAgentId} is no longer configured.", interrupted: false, newSessionId: null, ct);
+            await EndScheduledFiringAsync(session, turnId, $"AI provider {session.AiAgentId} is no longer configured.");
             return;
         }
+        var provider = AiAgentSettings.Merge(agent, _registry.GetTraits(agent.AiProvider!.Type).ExtraCliArgs);
 
         IAgentAdapter adapter;
         try
@@ -590,7 +592,7 @@ public sealed class ChatService : IChatService
                 session.DeliveredBriefings, SessionBriefings.LoopAuthoring, boundThisTurn);
 
         // An interrupted turn's usage still counts: the provider billed what it ran.
-        (TokenUsage, string)? spent = result is { Success: true, Usage: { HasData: true } usage } ? (usage, provider.Name) : null;
+        (TokenUsage, string)? spent = result is { Success: true, Usage: { HasData: true } usage } ? (usage, agent.Name) : null;
         await FinalizeAssistantAsync(session, turnId, nextSeq + 1, content, interrupted, newSessionId, ct, spent);
 
         // A stopped turn is recorded by whoever started it, which the runner tells.
@@ -940,7 +942,7 @@ public sealed class ChatService : IChatService
         => new(
             session.Id,
             session.Name,
-            session.AiProviderId,
+            session.AiAgentId,
             session.ProviderType,
             AiToolCatalog.ParseAllowlist(session.ToolAllowlistCsv),
             session.CreatedAt,
