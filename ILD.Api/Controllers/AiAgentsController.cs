@@ -14,7 +14,7 @@ namespace ILD.Api.Controllers;
 [Route("api/v1/[controller]")]
 public class AiAgentsController : ControllerBase
 {
-    private const string OnlyDefault = "Choose another default first.";
+    internal const string OnlyDefault = "Choose another default first.";
 
     private readonly IAgentAdapterRegistry _adapterRegistry;
     private readonly AppDbContext _db;
@@ -124,13 +124,11 @@ public class AiAgentsController : ControllerBase
     {
         agent.Name = request.Name;
         agent.Parallelism = request.Parallelism is > 0 ? request.Parallelism : null;
-        agent.Model = Own(request.Model);
-        agent.CustomMcpServersJson = Own(request.CustomMcpServersJson);
-        agent.ExtraArgs = Own(request.ExtraArgs);
-        agent.OpencodeConfigJson = Own(request.OpencodeConfigJson);
+        agent.Model = AiAgentSettings.Own(request.Model);
+        agent.CustomMcpServersJson = AiAgentSettings.Own(request.CustomMcpServersJson);
+        agent.ExtraArgs = AiAgentSettings.Own(request.ExtraArgs);
+        agent.OpencodeConfigJson = AiAgentSettings.Own(request.OpencodeConfigJson);
     }
-
-    private static string? Own(string? value) => string.IsNullOrWhiteSpace(value) ? null : value;
 
     private string? Problem(AiProvider provider, AiAgent agent)
         => AiAgentSettings.Problem(provider.Config, agent, _adapterRegistry.GetTraits(provider.Type).ExtraCliArgs);

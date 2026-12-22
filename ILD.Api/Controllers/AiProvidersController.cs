@@ -244,7 +244,7 @@ public class AiProvidersController : ControllerBase
             return BadRequest(new { error = broken });
         var agent = await _providerStore.GetAiAgentByIdAsync(guid);
         if (agent is { IsDefault: true } && !request.IsDefault)
-            return BadRequest(new { error = "Choose another default first." });
+            return BadRequest(new { error = AiAgentsController.OnlyDefault });
         p.Name = request.Name;
         p.Type = request.Type;
         p.BaseUrl = request.BaseUrl;

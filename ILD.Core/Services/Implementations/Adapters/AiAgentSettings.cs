@@ -90,7 +90,8 @@ public static class AiAgentSettings
         return null;
     }
 
-    private static string? Own(string? value) => string.IsNullOrWhiteSpace(value) ? null : value;
+    /// <summary>An agent's own value as stored: blank means it has none.</summary>
+    public static string? Own(string? value) => string.IsNullOrWhiteSpace(value) ? null : value;
 
     private static string? JsonProblem(string field, string? defaults, string own)
     {

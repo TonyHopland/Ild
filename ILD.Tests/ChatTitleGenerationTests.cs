@@ -292,6 +292,25 @@ public sealed class ChatTitleGenerationTests : IDisposable
         Assert.Equal(new[] { ("alice", id) }, _notifier.TitleChanged);
     }
 
+    [Fact]
+    public async Task The_title_runs_on_the_tagged_agents_settings_and_its_usage_is_recorded_under_the_agents_name()
+    {
+        var provider = await SeedProviderAsync("Main", isDefault: true);
+        await _db.Providers.CreateSiblingAsync(provider, "Haiku", "haiku", "Fast");
+        await SmartTitlesAsync(on: true, tag: "Fast");
+        var id = await SeedChatAsync();
+        _titleModel = _ => Task.FromResult(NodeExecutionResult.Ok("Login page fix", usage: new TokenUsage(1, 1, null)));
+        using var services = BuildServices();
+        using var scheduler = NewScheduler(services);
+
+        await RunAsync(scheduler, id);
+
+        var launched = Assert.Single(_modelCalls).Provider;
+        Assert.Equal((provider.Id, "Main", "haiku"), (launched.Id, launched.Name, launched.Model));
+        using var ctx = _db.Fresh();
+        Assert.Equal("Haiku", Assert.Single(ctx.ChatUsages.AsNoTracking()).AiProvider);
+    }
+
     [Theory]
     [InlineData("", "Main")]
     [InlineData("Nobody", "Main")]

@@ -144,11 +144,21 @@ public sealed class AiAgentsControllerTests : IDisposable
         Assert.Null((await StoredAsync()).Single(a => a.Id == agent).CustomMcpServersJson);
     }
 
+    [Fact]
+    public async Task Saving_a_provider_renames_the_agent_that_shares_its_id()
+    {
+        var provider = await CreateProviderAsync();
+        var sibling = await CreateAgentAsync(new() { AiProviderId = provider, Name = "Sibling" });
+
+        Assert.IsType<OkObjectResult>(await Providers().Update(provider.ToString(), ProviderDto("Renamed")));
+
+        Assert.Equal([(provider, "Renamed"), (sibling, "Sibling")], (await StoredAsync()).Select(a => (a.Id, a.Name)));
+    }
+
     [Theory]
-    [InlineData(null, """{"other":{"command":"o"}}""", "claude-code", "no command")]
-    [InlineData(null, "not json", "claude-code", "not a JSON object")]
-    [InlineData("--say 'open", null, "claude-code", "quote")]
-    public async Task A_provider_save_that_would_break_an_agent_is_refused_and_names_it(string? extraArgs, string? servers, string type, string expected)
+    [InlineData("""{"other":{"command":"o"}}""", "no command")]
+    [InlineData("not json", "not a JSON object")]
+    public async Task A_provider_save_that_would_break_an_agent_is_refused_and_names_it(string servers, string expected)
     {
         const string before = """{"docs":{"command":"docs"}}""";
         var provider = await CreateProviderAsync(ProviderDto(servers: before));
@@ -158,10 +168,10 @@ public sealed class AiAgentsControllerTests : IDisposable
             CustomMcpServersJson = """{"docs":{"env":{"A":"1"}}}""",
         });
 
-        var error = Error<BadRequestObjectResult>(await Providers().Update(provider.ToString(), ProviderDto(extraArgs: extraArgs, servers: servers, type: type)));
+        var error = Error<BadRequestObjectResult>(await Providers().Update(provider.ToString(), ProviderDto(servers: servers)));
 
         Assert.Contains(expected, error);
-        if (extraArgs is null) Assert.Contains("'Picky'", error);
+        Assert.Contains("'Picky'", error);
         Assert.Contains("docs", (await _db.Fresh().AiProviders.SingleAsync(Ct)).Config);
     }
 

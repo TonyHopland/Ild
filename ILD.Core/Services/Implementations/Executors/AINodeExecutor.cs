@@ -110,6 +110,8 @@ public sealed class AINodeExecutor : INodeExecutor
             yield return new NodeOutcome.WaitingIld($"AI provider '{agent.Name}' at capacity");
             yield break;
         }
+        // Released as soon as the launch ends; the using covers every way out before that.
+        using var held = new HeldSlot(concurrency, slot);
 
         // The session-id capture and note-clear writes run in their own DI
         // scopes: the first fires on the adapter's stream task (concurrent with
@@ -257,10 +259,10 @@ public sealed class AINodeExecutor : INodeExecutor
         }
         finally
         {
+            held.Dispose();
+            feeds.Dispose();
             if (agentToken is not null)
                 await sp.GetRequiredService<IAgentTokenService>().RevokeAsync(agentToken.TokenId, CancellationToken.None);
-            feeds.Dispose();
-            concurrency?.Exit(slot);
         }
 
         if (fellBackReason is not null)
@@ -337,6 +339,13 @@ public sealed class AINodeExecutor : INodeExecutor
                 : result.Error ?? "AI adapter failed";
             yield return new NodeOutcome.Fail(EdgeType.OnFailure, error, result.Output, result.Termination);
         }
+    }
+
+    private sealed class HeldSlot(IAiProviderConcurrencyTracker? tracker, AiSlot slot) : IDisposable
+    {
+        private IAiProviderConcurrencyTracker? _tracker = tracker;
+
+        public void Dispose() => Interlocked.Exchange(ref _tracker, null)?.Exit(slot);
     }
 
     private static async Task<IReadOnlyList<PromptVariableSize>?> PromptVariableSizesAsync(IServiceProvider sp, Guid runId, string? template)

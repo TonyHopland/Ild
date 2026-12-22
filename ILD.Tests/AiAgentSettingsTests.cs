@@ -26,6 +26,7 @@ public class AiAgentSettingsTests
             Parallelism = 3,
             Config = config,
         }.Agent();
+        agent.Id = Guid.NewGuid();
         agent.Name = "Opus";
         own?.Invoke(agent);
         return agent;
@@ -151,6 +152,8 @@ public class AiAgentSettingsTests
         { Config("customMcpServersJson", """{"a":{"command":"a"}}"""), """{"a":{"command":null}}""", null, null, "'a' would have no command" },
         { null, null, null, "--model opus", "--model is not allowed" },
         { Config("extraArgs", "--say 'open"), null, null, "--debug", "of the provider" },
+        // The agent's value is fine by itself; what it is merged into is not.
+        { Config("extraArgs", "--model x"), null, null, "--debug", "--model is not allowed" },
     };
 
     [Theory]

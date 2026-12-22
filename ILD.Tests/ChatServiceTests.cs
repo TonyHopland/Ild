@@ -1557,18 +1557,16 @@ public sealed class ChatServiceTests : IDisposable
     public async Task A_chat_runs_on_its_agents_settings_and_records_its_usage_under_the_agents_name()
     {
         var provider = await SeedProviderAsync();
-        var agent = await _db.Context.AiAgents.SingleAsync(a => a.Id == provider.Id, TestContext.Current.CancellationToken);
-        agent.Name = "Opus";
-        agent.Model = "opus";
-        await _db.Context.SaveChangesAsync(TestContext.Current.CancellationToken);
+        var agent = await _db.Providers.CreateSiblingAsync(provider, "Opus", "opus");
         var adapter = new FakeAdapter(_ => Task.FromResult(NodeExecutionResult.Ok("reply", usage: new TokenUsage(1, 1, null))));
         var svc = NewService(adapter);
         var chat = await svc.StartAsync("alice", agent.Id, false, TestContext.Current.CancellationToken);
 
         await svc.ExecuteTurnAsync(chat.Id, Guid.NewGuid(), "hi", TestContext.Current.CancellationToken);
 
-        Assert.Equal(("p1", "opus"), (adapter.LastContext!.Provider.Name, adapter.LastContext.Provider.Model));
+        Assert.Equal((provider.Id, "p1", "opus"), (adapter.LastContext!.Provider.Id, adapter.LastContext.Provider.Name, adapter.LastContext.Provider.Model));
         using var ctx = _db.Fresh();
+        Assert.Equal(agent.Id, ctx.ChatSessions.AsNoTracking().Single().AiAgentId);
         Assert.Equal("Opus", Assert.Single(ctx.ChatUsages.AsNoTracking()).AiProvider);
         Assert.Equal("m", ctx.AiProviders.AsNoTracking().Single().Model);
     }

@@ -41,7 +41,8 @@ public class AINodeExecutorTests
         WorkItemView? workItem = null,
         IAiProviderConcurrencyTracker? concurrency = null,
         IEgressPolicy? egressPolicy = null,
-        IAgentTokenService? agentTokens = null)
+        IAgentTokenService? agentTokens = null,
+        IPromptRenderingService? rendering = null)
     {
         var wi = workItem ?? new WorkItemView { Id = "WI-1", RepositoryId = null };
         var wimMock = workItemManager ?? Mock.Of<IWorkItemManager>(m =>
@@ -64,6 +65,8 @@ public class AINodeExecutorTests
             services.AddSingleton(registry);
         if (concurrency is not null)
             services.AddSingleton(concurrency);
+        if (rendering is not null)
+            services.AddSingleton(rendering);
         if (egressPolicy is not null)
             services.AddSingleton(egressPolicy);
         if (agentTokens is not null)
@@ -674,8 +677,46 @@ public class AINodeExecutorTests
             last = o;
 
         Assert.IsType<NodeOutcome.Fail>(last);
+        // Freed by the end of the launch, so the next node can claim it.
         var own = (await db.Providers.GetDefaultAiAgentAsync())!;
         Assert.True(tracker.HasCapacity(AiSlot.For(own)));
+    }
+
+    [Fact]
+    public async Task Both_slots_are_released_when_the_prompt_cannot_be_rendered()
+    {
+        using var db = new TestDb();
+        var tracker = await AiNodeProviderResolutionScenarios.SeedLimitsAsync(db.Providers, providerLimit: 1, agentLimit: 1, siblingRunning: 0, ownRunning: 0);
+        var rendering = new Mock<IPromptRenderingService>();
+        rendering.Setup(r => r.RenderAsync(It.IsAny<string?>(), It.IsAny<Guid>(), It.IsAny<WorkItemView>(), It.IsAny<string?>()))
+            .ThrowsAsync(new InvalidOperationException("boom"));
+        var sp = BuildServices(db.Providers, registry: RegistryReturning(NodeExecutionResult.Ok("done")), concurrency: tracker, rendering: rendering.Object);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(async () =>
+        {
+            await foreach (var _ in new AINodeExecutor().ExecuteAsync(BuildCtx(MakeNode("{}"), MakeRun(), sp))) { }
+        });
+
+        Assert.True(tracker.HasCapacity(AiSlot.For((await db.Providers.GetDefaultAiAgentAsync())!)));
+    }
+
+    // The engine drops the node here when the run was stopped or paused meanwhile.
+    [Fact]
+    public async Task Both_slots_are_released_when_the_node_is_abandoned_before_its_launch()
+    {
+        using var db = new TestDb();
+        var tracker = await AiNodeProviderResolutionScenarios.SeedLimitsAsync(db.Providers, providerLimit: 1, agentLimit: 1, siblingRunning: 0, ownRunning: 0);
+        var own = AiSlot.For((await db.Providers.GetDefaultAiAgentAsync())!);
+        var sp = BuildServices(db.Providers, registry: RegistryReturning(NodeExecutionResult.Ok("done")), concurrency: tracker);
+
+        await using (var outcomes = new AINodeExecutor().ExecuteAsync(BuildCtx(MakeNode("{}"), MakeRun(), sp)).GetAsyncEnumerator(TestContext.Current.CancellationToken))
+        {
+            Assert.True(await outcomes.MoveNextAsync());
+            Assert.IsType<NodeOutcome.NodeStarting>(outcomes.Current);
+            Assert.False(tracker.HasCapacity(own));
+        }
+
+        Assert.True(tracker.HasCapacity(own));
     }
 
     [Fact]
