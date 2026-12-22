@@ -85,7 +85,6 @@ public class AiProvidersController : ControllerBase
 
     private object ToResponse(AiProvider p)
     {
-        var traits = _adapterRegistry.GetTraits(p.Type);
         return new
         {
             id = p.Id,
@@ -105,12 +104,6 @@ public class AiProvidersController : ControllerBase
             customMcpServersJson = AiProviderConfig.Parse(p.Config).CustomMcpServersJson,
             extraArgs = AiProviderConfig.Parse(p.Config).ExtraArgs,
             opencodeConfigJson = AiProviderConfig.Parse(p.Config).OpencodeConfigJson,
-            // What the type declares about tools, so the loop editor and the chat
-            // titles card read the same answer as the backend.
-            supportedTools = traits.SupportedTools,
-            emptyToolSelectionMeansNone = traits.EmptyToolSelectionMeansNone,
-            supportsNoTools = traits.SupportsNoTools,
-            typeDisplayName = traits.DisplayName,
             // How a run reaches its model credential, from the adapter; absent when it does not say.
             credentialPath = _adapterRegistry.GetCredentialPath(p) switch
             {
@@ -150,7 +143,7 @@ public class AiProvidersController : ControllerBase
             return BadRequest(new { error = $"Unsupported AI provider type '{request.Type}'." });
         if (ValidateConnectionFields(request) is { } validationError)
             return Refused(validationError);
-        var (tags, tagsError) = AiAgentTagSaving.Normalize(request.Tags, "An agent");
+        var (tags, tagsError) = AiAgentTagSaving.Normalize(request.Tags);
         if (tagsError is not null)
             return BadRequest(new { error = tagsError, field = "tags" });
         var config = ApplyManagedConfigFields(request.Config, request);
@@ -179,7 +172,7 @@ public class AiProvidersController : ControllerBase
             IsDefault = request.IsDefault || !await _db.AiAgents.AnyAsync(a => a.IsDefault),
             CreatedAt = p.CreatedAt,
         };
-        if (await AiAgentTagSaving.SaveReportingConflictAsync(_db, agent.Id, agent.IsDefault, tags, "agent", () => _providerStore.CreateAiProviderAsync(p, agent, tags)) is { } conflict)
+        if (await AiAgentTagSaving.SaveReportingConflictAsync(_db, agent.Id, agent.IsDefault, tags, () => _providerStore.CreateAiProviderAsync(p, agent, tags)) is { } conflict)
             return Conflict(new { error = conflict.Error, field = conflict.Field });
         // Agents aren't baked into the image; if this provider uses a managed
         // agent that isn't installed yet, install it in the background so the

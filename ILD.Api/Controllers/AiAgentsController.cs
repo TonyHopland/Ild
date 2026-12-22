@@ -75,7 +75,7 @@ public class AiAgentsController : ControllerBase
         if (request.AiProviderId is not { } providerId
             || await _providerStore.GetAiProviderByIdAsync(providerId) is not { } provider)
             return BadRequest(new { error = "An existing aiProviderId is required." });
-        var (tags, tagsError) = AiAgentTagSaving.Normalize(request.Tags, "An agent");
+        var (tags, tagsError) = AiAgentTagSaving.Normalize(request.Tags);
         if (tagsError is not null)
             return BadRequest(new { error = tagsError, field = "tags" });
 
@@ -83,13 +83,13 @@ public class AiAgentsController : ControllerBase
         {
             Id = Guid.NewGuid(),
             AiProviderId = provider.Id,
-            IsDefault = request.IsDefault || !await _db.AiAgents.AnyAsync(a => a.IsDefault),
+            IsDefault = request.IsDefault == true || !await _db.AiAgents.AnyAsync(a => a.IsDefault),
             CreatedAt = DateTime.UtcNow,
         };
         Apply(agent, request);
         if (Problem(provider, agent) is { } problem)
             return BadRequest(new { error = problem.Message, field = problem.Field });
-        if (await AiAgentTagSaving.SaveReportingConflictAsync(_db, agent.Id, agent.IsDefault, tags, "agent", () => _providerStore.CreateAiAgentAsync(agent, tags)) is { } conflict)
+        if (await AiAgentTagSaving.SaveReportingConflictAsync(_db, agent.Id, agent.IsDefault, tags, () => _providerStore.CreateAiAgentAsync(agent, tags)) is { } conflict)
             return Conflict(new { error = conflict.Error, field = conflict.Field });
         return CreatedAtAction(nameof(GetById), new { id = agent.Id }, ToResponse(agent, provider));
     }
@@ -101,9 +101,9 @@ public class AiAgentsController : ControllerBase
         if (agent is null) return NotFound();
         if (request.AiProviderId is { } providerId && providerId != agent.AiProviderId)
             return BadRequest(new { error = "An agent cannot be moved to another provider." });
-        if (agent.IsDefault && !request.IsDefault)
+        if (agent.IsDefault && request.IsDefault == false)
             return BadRequest(new { error = OnlyDefault });
-        var (tags, tagsError) = AiAgentTagSaving.Normalize(request.Tags, "An agent");
+        var (tags, tagsError) = AiAgentTagSaving.Normalize(request.Tags);
         if (tagsError is not null)
             return BadRequest(new { error = tagsError, field = "tags" });
 
@@ -113,9 +113,9 @@ public class AiAgentsController : ControllerBase
         if (Problem(agent.AiProvider!, changed) is { } problem)
             return BadRequest(new { error = problem.Message, field = problem.Field });
         Apply(agent, request);
-        agent.IsDefault = request.IsDefault;
+        if (request.IsDefault == true) agent.IsDefault = true;
         agent.UpdatedAt = DateTime.UtcNow;
-        if (await AiAgentTagSaving.SaveReportingConflictAsync(_db, agent.Id, agent.IsDefault, tags, "agent", () => _providerStore.UpdateAiAgentAsync(agent, tags)) is { } conflict)
+        if (await AiAgentTagSaving.SaveReportingConflictAsync(_db, agent.Id, request.IsDefault == true, tags, () => _providerStore.UpdateAiAgentAsync(agent, tags)) is { } conflict)
             return Conflict(new { error = conflict.Error, field = conflict.Field });
         return Ok(ToResponse(agent, agent.AiProvider!));
     }
@@ -128,7 +128,7 @@ public class AiAgentsController : ControllerBase
         if (agent.IsDefault) return Ok(ToResponse(agent, agent.AiProvider!));
         agent.IsDefault = true;
         agent.UpdatedAt = DateTime.UtcNow;
-        if (await AiAgentTagSaving.SaveReportingConflictAsync(_db, agent.Id, setsDefault: true, tags: null, "agent", () => _providerStore.UpdateAiAgentAsync(agent)) is { } conflict)
+        if (await AiAgentTagSaving.SaveReportingConflictAsync(_db, agent.Id, setsDefault: true, tags: null, () => _providerStore.UpdateAiAgentAsync(agent)) is { } conflict)
             return Conflict(new { error = conflict.Error, field = conflict.Field });
         return Ok(ToResponse(agent, agent.AiProvider!));
     }

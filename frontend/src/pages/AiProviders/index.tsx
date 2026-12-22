@@ -329,11 +329,6 @@ export default function AiProviders() {
           color: #ef4444;
         }
 
-        .ap-masked {
-          letter-spacing: 0.125rem;
-          user-select: none;
-        }
-
         .modal-body .form-group {
           display: flex;
           flex-direction: column;

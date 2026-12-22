@@ -1277,7 +1277,7 @@ export const SchedulerSettingKeys = {
   ThrottleMaxRetries: "throttle.maxRetries",
 } as const;
 
-/** Smart chat session titles, and the provider tag they run on (resolved like an AI node's). */
+/** Smart chat session titles, and the agent tag they run on (resolved like an AI node's). */
 export const ChatTitleSettingKeys = {
   SmartTitles: "chat.smartTitles",
   TitleProviderTag: "chat.titleProviderTag",

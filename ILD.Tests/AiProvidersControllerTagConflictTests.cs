@@ -67,7 +67,8 @@ public class AiProvidersControllerTagConflictTests
         var real = new ProviderStore(db.Context);
         var mine = new AiProvider { Id = Guid.NewGuid(), Name = "mine", Type = "claude-code", Model = "m" };
         var rival = new AiProvider { Id = Guid.NewGuid(), Name = "Rival", Type = "claude-code", Model = "m" };
-        // A provider's first agent only asks for the mark while no agent holds it.
+        // "Old" holds the mark for the agent routes only: a first agent asks for it when the
+        // request sends IsDefault, as below, or when no agent holds it.
         await real.CreateWithAgentAsync(new AiProvider { Id = Guid.NewGuid(), Name = "Old", Type = "claude-code", Model = "m" }, isDefault: route == "agents");
         await real.CreateWithAgentAsync(mine);
         await real.CreateWithAgentAsync(rival);

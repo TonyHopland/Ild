@@ -271,7 +271,7 @@ The days run from 1 to 3650. A chat's last activity is its newest message, from 
 
 ## AI provider updates
 
-The coding-agent CLIs behind the AI providers (Pi, OpenCode, Claude Code, GitHub Copilot, Codex) keep themselves up to date (Antigravity does not: see [Antigravity](#antigravity-agy)); there is no switch for it. If a release turns out to be a problem, roll back to the version before it, or update by hand, from the **Installed agents** menu on the AI Providers page.
+The coding-agent CLIs behind the AI providers (Pi, OpenCode, Claude Code, GitHub Copilot, Codex) keep themselves up to date (Antigravity does not: see [Antigravity](#antigravity-agy)); there is no switch for it. If a release turns out to be a problem, roll back to the version before it, or update by hand, from the **Installed agent CLIs** menu on the AI Providers page.
 
 `ILD_AGENT_UPDATE_COOLDOWN_DAYS` is how many days a release must have been published before it is installed automatically: a whole number from 0 to 365, default `1`, `0` installing the newest release at once. It is read once when ILD starts, so changing it needs a restart. A missing or invalid value falls back to `1` with a warning in the log. Compose passes it to the `ild` container from `.env`.
 

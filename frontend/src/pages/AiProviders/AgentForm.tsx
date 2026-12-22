@@ -110,6 +110,7 @@ export default function AgentForm({
     sentModel: string;
   } | null>(null);
   const [previewFailed, setPreviewFailed] = useState(false);
+  const [schemaFailed, setSchemaFailed] = useState(false);
   const [problem, setProblem] = useState<SaveProblem | null>(null);
   const [saving, setSaving] = useState(false);
 
@@ -123,7 +124,9 @@ export default function AgentForm({
       .then((found) => {
         if (!cancelled) setSchema(Array.isArray(found) ? found : []);
       })
-      .catch(() => {});
+      .catch(() => {
+        if (!cancelled) setSchemaFailed(true);
+      });
     return () => {
       cancelled = true;
     };
@@ -173,7 +176,10 @@ export default function AgentForm({
   ];
   const saveErrorAt = (field: string) => (problem?.field === field ? problem.message : null);
   const settingError = (field: AiAgentSettingName) =>
-    saveErrorAt(field) ?? preview?.result.problems.find((p) => p.field === field)?.message ?? null;
+    saveErrorAt(field) ??
+    // After a failed preview the last answer is about values no longer in the form.
+    (previewFailed ? null : preview?.result.problems.find((p) => p.field === field)?.message) ??
+    null;
 
   const change = (field: AiAgentSettingName, value: string) => {
     setValues((current) => ({ ...current, [field]: value }));
@@ -199,8 +205,6 @@ export default function AgentForm({
     const data: AiAgentInput = {
       aiProviderId: provider.id,
       name,
-      // The mark is only moved with "Set as default".
-      isDefault: agent?.isDefault ?? false,
       tags: parseTags(tagsText),
       parallelism: own.parallelism ? limit : 0,
       model: sent("model"),
@@ -295,6 +299,13 @@ export default function AgentForm({
               <FieldError message={settingError("model")} />
             </Setting>
           )}
+          <FieldError
+            message={
+              schemaFailed
+                ? "Could not load the other settings of this provider type. Close the form and try again."
+                : null
+            }
+          />
           {settingFields.map(({ name: field, label }) => (
             <Setting
               key={field}

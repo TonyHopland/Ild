@@ -8,14 +8,14 @@ import { NumericSettingField, SettingRow, Switch, useToggleSetting } from "../co
 
 const SmartTitlesLabel = "Smart session titles";
 
-// The backend never asks a provider whose type cannot run without tools for a
-// title. A provider that does not report it is not assumed to be one.
+// The backend never asks an agent whose provider type cannot run without tools
+// for a title. An agent that does not report it is not assumed to be one.
 const cannotTitle = (agent: AiAgent) => agent.supportsNoTools === false;
 
-/** The smart chat titles switch and the provider tag its titles run on. */
+/** The smart chat titles switch and the agent tag its titles run on. */
 export default function ChatTitlesSettings() {
   const smartTitles = useToggleSetting(ChatTitleSettingKeys.SmartTitles);
-  // Null until read: the field states which provider a tag runs on, and edits the
+  // Null until read: the field states which agent a tag runs on, and edits the
   // stored tag, only once it knows both.
   const [agents, setAgents] = useState<AiAgent[] | null>(null);
   const [saved, setSaved] = useState<string | null>(null);

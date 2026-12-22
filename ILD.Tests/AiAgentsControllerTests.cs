@@ -121,8 +121,55 @@ public sealed class AiAgentsControllerTests : IDisposable
     public async Task The_mark_cannot_be_taken_off_the_only_default()
     {
         var provider = await CreateProviderAsync();
-        Assert.Contains("another default first", Error<BadRequestObjectResult>(await Agents().Update(provider, new() { Name = "Claude" })));
+        Assert.Contains("another default first", Error<BadRequestObjectResult>(await Agents().Update(provider, new() { Name = "Claude", IsDefault = false })));
         Assert.True(Assert.Single(await StoredAsync()).IsDefault);
+    }
+
+    [Fact]
+    public async Task An_update_that_leaves_out_the_mark_leaves_it_where_it_is_and_true_moves_it()
+    {
+        var first = await CreateProviderAsync();
+        var second = await CreateAgentAsync(new() { AiProviderId = first, Name = "Second" });
+
+        Assert.IsType<OkObjectResult>(await Agents().Update(first, new() { Name = "Renamed" }));
+        Assert.IsType<OkObjectResult>(await Agents().Update(second, new() { Name = "Second" }));
+        Assert.Equal(first, Assert.Single(await StoredAsync(), a => a.IsDefault).Id);
+
+        Assert.IsType<OkObjectResult>(await Agents().Update(second, new() { Name = "Second", IsDefault = true }));
+        Assert.Equal(second, Assert.Single(await StoredAsync(), a => a.IsDefault).Id);
+    }
+
+    [Fact]
+    public async Task Setting_an_unknown_agent_as_default_is_not_found()
+    {
+        var provider = await CreateProviderAsync();
+
+        Assert.IsType<NotFoundResult>(await Agents().SetDefault(Guid.NewGuid()));
+        Assert.Equal(provider, Assert.Single(await StoredAsync(), a => a.IsDefault).Id);
+    }
+
+    [Fact]
+    public async Task Every_agent_is_read_with_what_its_providers_type_declares_about_tools_and_its_display_name()
+    {
+        foreach (var (name, type) in new[] { ("Gh", "copilot"), ("Cx", "codex"), ("Pi", "pi"), ("Other", "OpenAI") })
+            await _db.Providers.CreateWithAgentAsync(new AiProvider { Id = Guid.NewGuid(), Name = name, Type = type, BaseUrl = "https://x", Model = "m" });
+
+        var listed = Body(await Agents().GetAll()).EnumerateArray().ToDictionary(a => a.GetProperty("name").GetString()!);
+
+        foreach (var (name, displayName, emptyMeansNone, noTools, tools) in new[]
+                 {
+                     ("Gh", "Copilot", true, false, new[] { "ild" }),
+                     ("Cx", "Codex", true, false, new[] { "ild" }),
+                     ("Pi", "Pi", false, true, new[] { "read", "write", "execute", "ild" }),
+                     ("Other", "", false, true, Array.Empty<string>()),
+                 })
+        {
+            var agent = listed[name];
+            Assert.Equal(displayName, agent.GetProperty("typeDisplayName").GetString());
+            Assert.Equal(emptyMeansNone, agent.GetProperty("emptyToolSelectionMeansNone").GetBoolean());
+            Assert.Equal(noTools, agent.GetProperty("supportsNoTools").GetBoolean());
+            Assert.Equal(tools, agent.GetProperty("supportedTools").EnumerateArray().Select(t => t.GetProperty("Key").GetString()));
+        }
     }
 
     [Fact]

@@ -21,8 +21,8 @@ public sealed class WorkItemView
     public string? HumanFeedbackActions { get; set; }
 
     /// <summary>
-    /// How this work item overrides the AI provider its AI nodes run against,
-    /// and which provider the override targets. Read by the AI node executor.
+    /// How this work item overrides the AI agent its AI nodes run against,
+    /// and which agent the override targets. Read by the AI node executor.
     /// </summary>
     public RemoteAiProviderOverrideMode AiProviderOverride { get; set; }
     public Guid? AiProviderOverrideId { get; set; }

@@ -24,10 +24,10 @@ export enum WorkItemStatus {
 }
 
 /**
- * How a work item overrides the AI provider its AI nodes run against.
- * {@link None} leaves each node's own provider choice untouched;
+ * How a work item overrides the AI agent its AI nodes run against.
+ * {@link None} leaves each node's own agent choice untouched;
  * {@link OverrideDefault} swaps only nodes that fell back to the default
- * provider; {@link OverrideAll} swaps every AI node regardless of what the
+ * agent; {@link OverrideAll} swaps every AI node regardless of what the
  * loop pinned. Mirrors the backend's AiProviderOverrideMode.
  */
 export enum AiProviderOverrideMode {
@@ -69,9 +69,9 @@ export interface WorkItem {
    */
   runRepositoryId?: string | null;
   /**
-   * AI provider override for this item's AI nodes. Defaults to
+   * AI agent override for this item's AI nodes. Defaults to
    * {@link AiProviderOverrideMode.None}. {@link aiProviderOverrideId} names the
-   * provider the override targets.
+   * agent the override targets.
    */
   aiProviderOverride?: AiProviderOverrideMode;
   aiProviderOverrideId?: string | null;
@@ -1383,7 +1383,8 @@ export interface AiAgent {
 export interface AiAgentInput {
   aiProviderId: string;
   name: string;
-  isDefault: boolean;
+  /** True moves the default mark here; left out, a save leaves it where it is. */
+  isDefault?: boolean;
   tags: string[];
   parallelism: number;
   model: string;
@@ -1767,7 +1768,7 @@ export interface ChatSessionSummary {
 /** Which repositories a scheduled chat may use. */
 export type ChatScheduleRepositoryScope = "All" | "Selected" | "None";
 
-/** A chat schedule as its owner saves it. An empty AI tag means the default provider. Mirrors ILD.Data.DTOs.ChatScheduleRequest. */
+/** A chat schedule as its owner saves it. An empty AI tag means the default agent. Mirrors ILD.Data.DTOs.ChatScheduleRequest. */
 export interface ChatScheduleInput {
   name: string;
   prompt: string;
@@ -1781,7 +1782,7 @@ export interface ChatScheduleInput {
   repositoryIds: string[];
   /**
    * On, every firing is a new turn in the schedule's chat, until that chat is deleted or the AI tag
-   * picks another provider; off, every firing starts a new chat.
+   * picks another agent; off, every firing starts a new chat.
    */
   continueSession: boolean;
   /** What each chat the schedule starts may do; left out, a saved schedule keeps its own. */
@@ -2070,7 +2071,7 @@ export interface ChatAnalytics {
   totalCostUsd: number;
 }
 
-/** Per agent-provider rollup (mirrors ILD.Data.DTOs.ProviderAnalytics). */
+/** Per-agent rollup (mirrors ILD.Data.DTOs.ProviderAnalytics). */
 export interface ProviderAnalytics {
   provider: string;
   totalRuns: number;

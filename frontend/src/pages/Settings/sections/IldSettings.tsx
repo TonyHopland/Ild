@@ -94,8 +94,8 @@ export default function IldSettings() {
           max={1000}
           fallback={5}
         >
-          Caps how many work items the scheduler will run at once. Per-provider parallelism is
-          configured on each AI provider.
+          Caps how many work items the scheduler will run at once. Parallel limits for AI work are
+          set on each AI provider and, optionally, on each of its agents.
         </NumericSettingField>
       </section>
 

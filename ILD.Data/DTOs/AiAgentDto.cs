@@ -15,7 +15,8 @@ public class AiAgentDto
     [StringLength(128, MinimumLength = 1)]
     public string Name { get; set; } = string.Empty;
 
-    public bool IsDefault { get; set; }
+    /// <summary>True makes the agent the default. Null on update leaves the mark as it is.</summary>
+    public bool? IsDefault { get; set; }
 
     /// <summary>The agent's own limit; null or 0 = none beyond the provider's.</summary>
     [Range(0, 1000)]

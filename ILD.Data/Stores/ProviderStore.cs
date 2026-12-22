@@ -70,17 +70,17 @@ public class ProviderStore : IProviderStore
     /// single holder per tag, so a failed save leaves the other agents' default mark
     /// and tags where they were.
     /// </summary>
-    private async Task SaveAsync(Action stage, AiAgent? agent, IReadOnlyList<string>? tags)
+    private async Task SaveAsync(Action stage, AiAgent agent, IReadOnlyList<string>? tags)
     {
         await using var tx = await _db.Database.BeginTransactionAsync();
-        if (agent is { IsDefault: true })
+        if (agent.IsDefault)
         {
             await _db.AiAgents
                 .Where(a => a.IsDefault && a.Id != agent.Id)
                 .ExecuteUpdateAsync(s => s.SetProperty(a => a.IsDefault, false));
         }
         stage();
-        if (agent is not null && tags is not null)
+        if (tags is not null)
             await StageTagsAsync(agent, tags);
         await _db.SaveChangesAsync();
         await tx.CommitAsync();

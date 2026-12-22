@@ -52,9 +52,22 @@ const sonnet = makeAgent({
   effectiveModel: "sonnet",
 });
 
-/** A backend whose preview merges nothing: it adds the own servers to the provider's by name. */
-function serve(refusal?: { error: string; field: string }) {
-  const calls = stubFetch(({ method, path, body }) => {
+type Call = ReturnType<typeof stubFetch>[number];
+
+/** Answers a call in the backend's place when it returns something. */
+type Override = (call: Call) => Response | undefined;
+
+const refusing =
+  (body: object): Override =>
+  ({ method, path }) =>
+    method !== "GET" && !path.toLowerCase().endsWith("/preview") ? reply(400, body) : undefined;
+
+/** A stand-in backend whose preview only adds the own servers to the provider's, by name. */
+function serve(override?: Override) {
+  const calls = stubFetch((call) => {
+    const answered = override?.(call);
+    if (answered) return answered;
+    const { method, path, body } = call;
     const lower = path.toLowerCase();
     if (lower.endsWith("/config-schema"))
       return reply(200, [
@@ -78,7 +91,6 @@ function serve(refusal?: { error: string; field: string }) {
         problems: [],
       });
     }
-    if (refusal) return reply(400, refusal);
     return reply(200, {});
   });
   render(
@@ -140,7 +152,6 @@ describe("agents on the AI Providers page", () => {
     expect(writes("POST", "/aiagents")[0].body).toEqual({
       aiProviderId: "ai-1",
       name: "Plain",
-      isDefault: false,
       tags: [],
       parallelism: 0,
       model: "",
@@ -195,7 +206,7 @@ describe("agents on the AI Providers page", () => {
   });
 
   test("a refused save shows its error at the setting it is about", async () => {
-    serve({ error: "Extra CLI arguments: --model is not allowed.", field: "extraArgs" });
+    serve(refusing({ error: "Extra CLI arguments: --model is not allowed.", field: "extraArgs" }));
     await openNewAgent();
 
     fireEvent.click(setting("Extra CLI arguments").getByRole("button", { name: "Set own value" }));
@@ -207,6 +218,131 @@ describe("agents on the AI Providers page", () => {
     const alert = await setting("Extra CLI arguments").findByRole("alert");
     expect(alert.textContent).toBe("Extra CLI arguments: --model is not allowed.");
     expect(screen.getAllByRole("alert")).toHaveLength(1);
+    expect(screen.getByRole("heading", { name: "New Agent" })).toBeTruthy();
+  });
+
+  const previewOf = (extraArgs: string | null, problems: object[] = []) =>
+    reply(200, {
+      model: "opus",
+      customMcpServersJson: null,
+      extraArgs,
+      opencodeConfigJson: null,
+      problems,
+    });
+
+  const typeArguments = (value: string) =>
+    fireEvent.change(screen.getByRole("textbox", { name: "Extra CLI arguments" }), {
+      target: { value },
+    });
+
+  test("shows a preview's problem at its setting, and drops it when the next preview fails", async () => {
+    serve(({ path, body }) => {
+      if (!path.toLowerCase().endsWith("/preview")) return undefined;
+      const own = (body as Record<string, string>).extraArgs;
+      if (own === "--effort low") return reply(500, {});
+      return previewOf(
+        own,
+        own ? [{ field: "extraArgs", message: "--model is not allowed." }] : [],
+      );
+    });
+    await openNewAgent();
+    const args = setting("Extra CLI arguments");
+    fireEvent.click(args.getByRole("button", { name: "Set own value" }));
+
+    typeArguments("--model x");
+    expect((await args.findByRole("alert")).textContent).toBe("--model is not allowed.");
+    expect(screen.getByTestId("result-extraArgs").textContent).toBe("—");
+
+    typeArguments("--effort low");
+    await waitFor(() =>
+      expect(screen.getByTestId("result-extraArgs").textContent).toBe(
+        "Could not work out the result.",
+      ),
+    );
+    expect(args.queryByRole("alert")).toBeNull();
+  });
+
+  test("says so when the type's settings cannot be loaded", async () => {
+    serve(({ path }) =>
+      path.toLowerCase().endsWith("/config-schema") ? reply(500, {}) : undefined,
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "+ Add agent" }));
+
+    expect((await screen.findByRole("alert")).textContent).toMatch(
+      /Could not load the other settings/,
+    );
+    expect(screen.queryByRole("group", { name: "Extra CLI arguments" })).toBeNull();
+  });
+
+  test("sends back a stored setting the form does not offer", async () => {
+    const stored = { ...sonnet, opencodeConfigJson: '{"theme":"dark"}' };
+    const { writes } = serve(({ method, path }) =>
+      method === "GET" && path.toLowerCase().endsWith("/aiagents")
+        ? reply(200, [opus, stored])
+        : undefined,
+    );
+    await editAgent("Sonnet");
+
+    expect(screen.queryByRole("group", { name: /OpenCode/ })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Update" }));
+
+    await waitFor(() => expect(writes("PUT", "/aiagents/a-2")).toHaveLength(1));
+    expect(writes("PUT", "/aiagents/a-2")[0].body).toMatchObject({
+      opencodeConfigJson: '{"theme":"dark"}',
+    });
+    expect(writes("PUT", "/aiagents/a-2")[0].body).not.toHaveProperty("isDefault");
+  });
+
+  test("shows the framework's own validation at the field it names", async () => {
+    serve(refusing({ errors: { Name: ["The Name field is required."] } }));
+    await openNewAgent();
+
+    fireEvent.click(screen.getByRole("button", { name: "Create" }));
+
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toBe("The Name field is required.");
+    expect(alert.parentElement?.contains(screen.getByLabelText("Name"))).toBe(true);
+  });
+
+  test.each([
+    ["name", "Name"],
+    // Drawn by the type's own config fields rather than by the form.
+    ["extraArgs", "Extra CLI arguments"],
+  ])("a refused provider save shows its error at %s", async (name, label) => {
+    serve(refusing({ error: "Refused.", field: name }));
+    const card = within(await screen.findByRole("region", { name: "Claude" }));
+    fireEvent.click(card.getAllByRole("button", { name: "Edit" })[0]);
+    await screen.findByLabelText("Extra CLI arguments");
+
+    fireEvent.click(screen.getByRole("button", { name: "Update" }));
+
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toBe("Refused.");
+    expect(alert.parentElement?.contains(screen.getByLabelText(label))).toBe(true);
+    expect(screen.getByRole("heading", { name: "Edit Provider" })).toBeTruthy();
+  });
+
+  test("a refused Set as default shows why", async () => {
+    serve(refusing({ error: "Another agent was made the default." }));
+
+    fireEvent.click((await row("Sonnet")).getByRole("button", { name: "Set as default" }));
+
+    expect((await screen.findByRole("alert")).textContent).toBe(
+      "Another agent was made the default.",
+    );
+  });
+
+  test("clearing the tags saves none, and an agent's own tag moves from nobody", async () => {
+    const { writes } = serve();
+    await editAgent("Opus");
+
+    fireEvent.change(screen.getByLabelText(/^Tags/), { target: { value: "fast" } });
+    expect(screen.queryByText(/Saving moves/)).toBeNull();
+    fireEvent.change(screen.getByLabelText(/^Tags/), { target: { value: "" } });
+    fireEvent.click(screen.getByRole("button", { name: "Update" }));
+
+    await waitFor(() => expect(writes("PUT", "/aiagents/ai-1")).toHaveLength(1));
+    expect(writes("PUT", "/aiagents/ai-1")[0].body).toMatchObject({ tags: [] });
   });
 
   test("saves the edited tags, and says whom a tag would move from", async () => {

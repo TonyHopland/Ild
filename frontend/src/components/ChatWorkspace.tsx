@@ -125,7 +125,7 @@ function ChatComposer({
   /** Called with the trimmed message; the caller decides what becomes of the draft. */
   onSend: (content: string) => void;
   sendDisabled?: boolean;
-  /** Something small before the box, such as the provider picker of a new chat. */
+  /** Something small before the box, such as the agent picker of a new chat. */
   leading?: React.ReactNode;
   /** The Stop button, offered only while a turn is in flight. */
   stop?: { stopping: boolean; onStop: () => void };

@@ -324,7 +324,7 @@ public sealed class ChatService : IChatService
         var selectedIds = await ActorSelectedLists.ValidIdsAsync(_workItems, selectedWorkItemIds);
 
         var agent = await _providers.GetAiAgentByIdAsync(aiProviderId)
-            ?? throw new InvalidOperationException($"AiProvider {aiProviderId} not found");
+            ?? throw new InvalidOperationException($"AI agent {aiProviderId} not found");
         var provider = agent.AiProvider!;
 
         // Fail fast if no adapter handles the provider type.

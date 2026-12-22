@@ -14,7 +14,7 @@ public static class AiAgentTagSaving
     /// Trims the requested tags, drops blank ones and collapses case-duplicates
     /// to their first spelling. Null stays null: the caller isn't managing tags.
     /// </summary>
-    public static (List<string>? Tags, string? Error) Normalize(List<string>? requested, string holder)
+    public static (List<string>? Tags, string? Error) Normalize(List<string>? requested)
     {
         if (requested is null) return (null, null);
         var tags = new List<string>();
@@ -27,7 +27,7 @@ public static class AiAgentTagSaving
             tags.Add(tag);
         }
         if (tags.Count > AiAgentTag.MaxPerAgent)
-            return (null, $"{holder} can have at most {AiAgentTag.MaxPerAgent} tags; got {tags.Count}.");
+            return (null, $"An agent can have at most {AiAgentTag.MaxPerAgent} tags; got {tags.Count}.");
         return (tags, null);
     }
 
@@ -42,7 +42,7 @@ public static class AiAgentTagSaving
     /// changed since before the save means another save took it.
     /// </summary>
     public static async Task<Conflict?> SaveReportingConflictAsync(
-        AppDbContext db, Guid agentId, bool setsDefault, IReadOnlyList<string>? tags, string holder, Func<Task> save)
+        AppDbContext db, Guid agentId, bool setsDefault, IReadOnlyList<string>? tags, Func<Task> save)
     {
         var holdersBefore = tags is null ? null : await HoldersAsync(db, tags);
         var defaultBefore = setsDefault ? await DefaultAsync(db) : null;
@@ -55,7 +55,7 @@ public static class AiAgentTagSaving
         {
             if (setsDefault && await DefaultAsync(db) is { } marked && marked.AgentId != agentId
                 && marked.AgentId != defaultBefore?.AgentId)
-                return new($"'{marked.AgentName}' was made the default {holder} at the same time. Reload and try again.", null);
+                return new($"'{marked.AgentName}' was made the default agent at the same time. Reload and try again.", null);
             if (tags is null) throw;
             var holdersAfter = await HoldersAsync(db, tags);
             foreach (var tag in tags)
@@ -63,7 +63,7 @@ public static class AiAgentTagSaving
                 var key = AiAgentTag.Normalize(tag);
                 if (holdersAfter.GetValueOrDefault(key) is { } taken && taken.AgentId != agentId
                     && taken.AgentId != holdersBefore!.GetValueOrDefault(key)?.AgentId)
-                    return new($"Tag '{tag}' was saved on {holder} '{taken.AgentName}' at the same time. Reload and try again.", "tags");
+                    return new($"Tag '{tag}' was saved on agent '{taken.AgentName}' at the same time. Reload and try again.", "tags");
             }
             throw;
         }
