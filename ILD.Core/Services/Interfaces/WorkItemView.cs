@@ -218,7 +218,8 @@ public sealed record WorkItemPrStatus(
     string? MergeableState,
     RemotePrCiStatus Ci,
     bool Approved,
-    bool ChangesRequested)
+    bool ChangesRequested,
+    string? MergeRefusal)
 {
     /// <summary>The badge subset of <paramref name="snapshot"/>; null when there is no snapshot.</summary>
     public static WorkItemPrStatus? From(RemotePrSnapshot? snapshot)
@@ -231,5 +232,6 @@ public sealed record WorkItemPrStatus(
                 snapshot.MergeableState,
                 snapshot.Ci,
                 snapshot.Approved,
-                snapshot.ChangesRequested);
+                snapshot.ChangesRequested,
+                PrMergeGate.Refusal(snapshot));
 }

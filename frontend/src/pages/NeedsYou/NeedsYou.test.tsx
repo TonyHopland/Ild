@@ -29,7 +29,7 @@ const parkedItem = (id: string, repositoryId: string): WorkItem =>
     createdAt: "2026-10-01T08:00:00Z",
   }) as WorkItem;
 
-function renderPage() {
+function renderPage(address = "/needs-you") {
   routeEveryHub(signalRHook, fakeHub());
   stubFetch((call) => {
     if (call.path === "/api/v1/requests")
@@ -70,7 +70,7 @@ function renderPage() {
     return reply(404, { error: "not stubbed" });
   });
   render(
-    <MemoryRouter>
+    <MemoryRouter initialEntries={[address]}>
       <NeedsYou />
       <LocationProbe />
     </MemoryRouter>,
@@ -385,6 +385,15 @@ describe("answering in the inbox", () => {
   });
 });
 
+describe("a link to a parked item a request now stands for", () => {
+  test("selects the request", async () => {
+    renderPage("/needs-you?item=parked:wi-2");
+
+    await waitFor(() => expect(screen.getByTestId("search").textContent).toBe("?item=request:pr"));
+    expect(screen.queryByText(/no longer waiting/)).toBeNull();
+  });
+});
+
 describe("when something cannot be read", () => {
   function renderFailing(failing: string) {
     routeEveryHub(signalRHook, fakeHub());
@@ -415,6 +424,6 @@ describe("when something cannot be read", () => {
     renderFailing("/api/v1/repositories");
 
     expect((await screen.findByRole("alert")).textContent).toContain("repositories");
-    expect(await screen.findByText("Nothing is waiting for you.")).toBeTruthy();
+    expect(await screen.findByText("Nothing needs you right now")).toBeTruthy();
   });
 });

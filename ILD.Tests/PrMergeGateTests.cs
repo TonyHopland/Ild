@@ -1,3 +1,4 @@
+using ILD.Core.Services.Interfaces;
 using ILD.Core.Services.Remote;
 using ILD.Data.DTOs;
 
@@ -16,6 +17,16 @@ public class PrMergeGateTests
     {
         Assert.Null(PrMergeGate.Refusal(Green()));
         Assert.True(PrMergeGate.MayMerge(Green()));
+    }
+
+    [Fact]
+    public void A_work_items_pull_request_status_carries_why_it_may_not_be_merged()
+    {
+        Assert.Null(WorkItemPrStatus.From(Green())!.MergeRefusal);
+
+        var noCi = Green() with { Ci = RemotePrCiStatus.None };
+
+        Assert.Equal(PrMergeGate.Refusal(noCi), WorkItemPrStatus.From(noCi)!.MergeRefusal);
     }
 
     [Fact]

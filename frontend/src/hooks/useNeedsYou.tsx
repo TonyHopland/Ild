@@ -20,7 +20,12 @@ export { needsYouEntries, type NeedsYouEntry } from "../utils/needsYou";
 export type { NeedsYou } from "./needsYouStore";
 
 /** The board events that make what waits for a person worth reading again. */
-const HINTS: SignalREventName[] = ["RequestCreated", "RequestDecided", "WorkItemStateChanged"];
+const HINTS: SignalREventName[] = [
+  "RequestCreated",
+  "RequestDecided",
+  "WorkItemStateChanged",
+  "WorkItemPrStatusChanged",
+];
 
 /** The server's answer to what waits for a person: all of it for the page, or only what the number needs. */
 async function readNeedsYou(full: boolean): Promise<NeedsYouRead> {

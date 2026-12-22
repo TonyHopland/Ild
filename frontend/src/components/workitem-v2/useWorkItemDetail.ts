@@ -22,6 +22,7 @@ import { useWorktreePreview } from "./useWorktreePreview";
 import { useBranchSync } from "./useBranchSync";
 import { usePullRequestMerge } from "./usePullRequestMerge";
 import { useRunAnswer } from "./useRunAnswer";
+import type { AnswerDrafts } from "./answerDrafts";
 import { useRunLiveView } from "./useRunLiveView";
 import { useAttachmentLimits, useAttachmentStaging } from "./useAttachmentStaging";
 import { sameData } from "../../utils/sameData";
@@ -79,7 +80,12 @@ interface VersionOutputs {
  * (the creation form), where it loads only the repositories and templates the form
  * offers and leaves the item-specific state empty.
  */
-export function useWorkItemDetail(workItem: WorkItem | null, onSave: (wi: WorkItem) => void) {
+export function useWorkItemDetail(
+  workItem: WorkItem | null,
+  onSave: (wi: WorkItem) => void,
+  /** Keeps half-typed answers beyond this view's life. */
+  drafts?: AnswerDrafts,
+) {
   const [runs, setRuns] = useState<LoopRun[]>([]);
   const [currentRun, setCurrentRun] = useState<LoopRun | null>(null);
   // Kept with the work item object it was read for: the item's actions are only
@@ -287,7 +293,7 @@ export function useWorkItemDetail(workItem: WorkItem | null, onSave: (wi: WorkIt
       .catch(() => false);
   }, [workItem?.id, onSave]);
 
-  const answer = useRunAnswer(workItem, whileBusy, refetchWorkItem);
+  const answer = useRunAnswer(workItem, whileBusy, refetchWorkItem, drafts);
   const preview = useWorktreePreview(workItem);
   const branch = useBranchSync(workItem);
   const merge = usePullRequestMerge(workItem, onSave);

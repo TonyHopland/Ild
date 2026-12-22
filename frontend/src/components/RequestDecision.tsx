@@ -169,6 +169,7 @@ export default function RequestDecision({
           </p>
           <textarea
             ref={confirmRef}
+            className="feedback-textarea"
             aria-label="Rejection reason (optional)"
             placeholder={rejectPlaceholder}
             value={reasonDraft}

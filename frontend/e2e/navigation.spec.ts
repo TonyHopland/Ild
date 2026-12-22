@@ -14,7 +14,7 @@ const PAGES: Record<string, ((page: Page) => Locator)[]> = {
     (page) => page.getByRole("button", { name: "New work item" }).first(),
     text("Add the export button"),
   ],
-  [ROUTES.NEEDS_YOU]: [heading("Needs you"), text("Nothing is waiting for you.")],
+  [ROUTES.NEEDS_YOU]: [heading("Needs you"), text("Nothing needs you right now")],
   [ROUTES.CHAT]: [
     heading("AI Chat"),
     // The select that offers the providers; its closed options are never visible themselves.

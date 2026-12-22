@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vite-plus/test";
 import { act, cleanup, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
+import { AnswerDrafts } from "../../components/workitem-v2/answerDrafts";
 import { WorkItemStatus, type WorkItem } from "../../types";
 
 // The detail's own hooks read the server: stood in for, so only the running chip is under test.
@@ -14,7 +15,10 @@ vi.mock("../../components/workitem-v2/useRunView", () => ({
   }),
 }));
 vi.mock("../../hooks/useRenderedPrompt", () => ({ useFeedbackPrompt: () => null }));
-vi.mock("../../components/workitem-v2/panels", () => ({ FeedbackBanner: () => null }));
+vi.mock("../../components/workitem-v2/panels", () => ({
+  FeedbackBanner: () => null,
+  askedMessageOf: () => null,
+}));
 
 const { default: InboxDetail } = await import("./InboxDetail");
 
@@ -42,8 +46,10 @@ describe("the parked detail's running chip", () => {
       <MemoryRouter>
         <InboxDetail
           entry={{ type: "parked", id: "parked:wi-1", item } as never}
+          staleId={null}
           repository={null}
           repositories={{} as never}
+          drafts={new AnswerDrafts()}
           onRequestSettled={vi.fn()}
           onBack={vi.fn()}
         />

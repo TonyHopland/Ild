@@ -35,6 +35,8 @@ export type NeedsYouEntry<
       /** Null when the request concerns no work item (a global variable or loop template change a chat or grant asked for). */
       repositoryId: string | null;
       request: R;
+      /** The parked item this request is the entry for. */
+      item?: P;
     }
   | { type: "parked"; id: string; at: string; repositoryId: string; item: P };
 
@@ -51,12 +53,10 @@ export function needsYouEntries<R extends NeedsYouRequest, P extends NeedsYouPar
 ): NeedsYouEntry<R, P>[] {
   const parking = requests.filter(parksItem);
   // A merge request explains only the merge wait; the run may have gone on to another wait (a Human node) that it does not.
-  const explained = (item: P) =>
-    parking.some(
-      (r) =>
-        r.workItemId === item.id &&
-        (r.kind !== "merge" || item.humanFeedbackReason === FEEDBACK_REASON.PrAwaitingMerge),
-    );
+  const explains = (r: R, item: P) =>
+    r.workItemId === item.id &&
+    (r.kind !== "merge" || item.humanFeedbackReason === FEEDBACK_REASON.PrAwaitingMerge);
+  const explained = (item: P) => parking.some((r) => explains(r, item));
   const entries: NeedsYouEntry<R, P>[] = [
     ...requests.map((request) => ({
       type: "request" as const,
@@ -64,6 +64,7 @@ export function needsYouEntries<R extends NeedsYouRequest, P extends NeedsYouPar
       at: request.createdAt,
       repositoryId: request.repositoryId ?? null,
       request,
+      item: parksItem(request) ? parked.find((item) => explains(request, item)) : undefined,
     })),
     ...parked
       .filter((item) => !explained(item))

@@ -141,7 +141,27 @@ export const Empty: Story = {
   beforeEach: () => stage({ items: [] }),
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    await expect(await canvas.findByText("Nothing is waiting for you.")).toBeVisible();
+    await expect(await canvas.findByText("Nothing needs you right now")).toBeVisible();
+    await expect(canvas.getByText("Select an item")).toBeVisible();
+    await staysInsideTheViewport(canvasElement);
+  },
+};
+
+export const LongReason: Story = {
+  beforeEach: () =>
+    stage({
+      items: [
+        item("98", {
+          humanFeedbackReason: null,
+          statusReason: `The run stopped: ${"the provider refused the request again. ".repeat(6)}`,
+        }),
+      ],
+    }),
+  play: async ({ canvasElement }) => {
+    const row = await within(canvasElement).findByTestId("inbox-row");
+    await expect(within(row).getByText("Waiting for you")).toBeVisible();
+    await expect(row.scrollWidth).toBeLessThanOrEqual(row.clientWidth);
+    await staysInsideTheViewport(canvasElement);
   },
 };
 
@@ -192,6 +212,7 @@ export const PrAwaitingMerge: Story = {
           title: "Tidy the request cards",
           humanFeedbackReason: "PR Awaiting Merge",
           humanFeedbackActions: "OnSuccess,OnFailure",
+          prUrl: "https://forge.example/o/r/pull/7",
           prStatus: {
             state: "open",
             merged: false,
@@ -209,6 +230,10 @@ export const PrAwaitingMerge: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await expect(await canvas.findByText("Open · CI passed · Approved")).toBeVisible();
+    await expect(await canvas.findByRole("link", { name: "Open PR" })).toHaveAttribute(
+      "href",
+      "https://forge.example/o/r/pull/7",
+    );
     const merge = await canvas.findByRole("button", { name: "Merge" });
     await expect(merge).toHaveAccessibleDescription("→ continues to Develop");
     await staysInsideTheViewport(canvasElement);

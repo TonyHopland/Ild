@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef } from "react";
 import type { WorkItem } from "../../types";
 import { workItemService } from "../../services/auth";
+import type { AnswerDrafts } from "./answerDrafts";
 
 /** A person's answer to one run: what they typed, whether it is on its way, and why it was refused. */
 export interface Reply {
@@ -22,6 +23,7 @@ export function useRunAnswer(
   workItem: WorkItem | null,
   whileBusy: <T>(act: () => Promise<T>) => Promise<T>,
   refetchWorkItem: () => Promise<boolean>,
+  drafts?: AnswerDrafts,
 ) {
   // A reply belongs to the run it answers: its draft, wait and error are kept
   // with that run's id and shown for no other. A new latest run starts afresh.
@@ -36,13 +38,18 @@ export function useRunAnswer(
     setReply((r) => (r.forRun === latestRunId ? { ...r, input: "" } : idleReply(latestRunId)));
   }, [workItem?.id, workItem?.status, latestRunId]);
 
-  const replyFor = (runId: string | null): Reply =>
-    reply.forRun === runId ? reply : idleReply(runId);
+  const replyFor = (runId: string | null): Reply => {
+    const own = reply.forRun === runId ? reply : idleReply(runId);
+    return drafts && runId ? { ...own, input: drafts.read(runId) } : own;
+  };
 
   const updateReply = (runId: string, change: Partial<Reply>) =>
     setReply((r) => (r.forRun === runId ? { ...r, ...change } : r));
 
-  const setReplyInput = (runId: string, input: string) => updateReply(runId, { input });
+  const setReplyInput = (runId: string, input: string) => {
+    drafts?.write(runId, input);
+    updateReply(runId, { input });
+  };
 
   // An answer the server refused because the run had moved on. It belongs to
   // the work item, not to a run: the refusal usually comes with a newer run.
@@ -58,6 +65,7 @@ export function useRunAnswer(
   ) => {
     if (!workItem || responding.current.has(runId)) return;
     const { input } = replyFor(runId);
+    const dropDraft = drafts?.dropper(runId);
     responding.current.add(runId);
     updateReply(runId, { loading: true, error: null });
     // Set when the server has settled the answer (taken or refused) but the
@@ -79,6 +87,7 @@ export function useRunAnswer(
           // notice rather than left in a box that may outlive the refusal, and
           // the controls stay held until the dialog shows where the run is now.
           setMovedOn({ text: input });
+          dropDraft?.();
           updateReply(runId, { input: "" });
           if (!(await refetchWorkItem())) {
             heldUntilReload = true;
@@ -89,6 +98,7 @@ export function useRunAnswer(
           }
           return;
         }
+        dropDraft?.();
         // The answer is in, and the run has moved on: the controls stay held
         // until the dialog is showing that, so a second press cannot answer a
         // question that has already been answered. If the item cannot be read

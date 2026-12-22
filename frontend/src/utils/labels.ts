@@ -75,6 +75,11 @@ const FEEDBACK_REASON_DISPLAY: Record<string, { label: string; tone: Tone }> = {
   "Waiting for ILD": { label: "Waiting for ILD", tone: "info" },
 };
 
+/** Whether the reason is one of the fixed set, as against free text. */
+export function isFeedbackReason(reason: string): boolean {
+  return Object.prototype.hasOwnProperty.call(FEEDBACK_REASON_DISPLAY, reason);
+}
+
 export function feedbackReasonLabel(reason: string): string {
   return FEEDBACK_REASON_DISPLAY[reason]?.label ?? reason;
 }

@@ -240,6 +240,27 @@ function failedNodeOf(run: LoopRun | null): LoopRunNode | null {
   return last?.status === LoopRunNodeStatus.Failed ? last : null;
 }
 
+/** The node visit the run waits at, once the run is read. */
+const waitingVisitOf = (run: LoopRun | null) =>
+  run?.nodes.find((node) => node.id === run.waitingRunNodeId);
+
+/**
+ * What the banner shows the waiting node as saying: its prompt, or for a wait with no prompt of its own
+ * what the node put out. A pull request's is shown in PR details. Null when the banner offers no answer.
+ */
+export function askedMessageOf(
+  workItem: WorkItem,
+  runId: string | null,
+  run: LoopRun | null,
+  prompt: string | null,
+): string | null {
+  const feedback = feedbackFor(workItem, runId, run);
+  if (feedback?.kind !== "answer") return null;
+  if (prompt !== null) return prompt;
+  if (feedback.reason === FEEDBACK_REASON.PrAwaitingMerge) return null;
+  return waitingVisitOf(run)?.output ?? null;
+}
+
 /**
  * A run stopped on a failed node: which node, what it recorded when it failed,
  * and the ways on from here, so the human does not have to hunt for them on the
@@ -468,9 +489,8 @@ export function FeedbackBanner({
   // Answers are offered once the run has been read to be waiting for one, and
   // the parked node's outputs are known.
   const outputs = run?.waitingRunNodeId ? detail.feedbackOutputs : null;
-  // What the waiting node said, for a wait with no prompt of its own. A pull request's is shown in PR details.
-  const visit = run?.nodes.find((node) => node.id === run.waitingRunNodeId);
-  const message = prompt ?? (isPr ? null : visit?.output);
+  const visit = waitingVisitOf(run);
+  const message = askedMessageOf(workItem, runId, run, prompt);
 
   return (
     <div className="wiv2-feedback">
