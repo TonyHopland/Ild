@@ -42,13 +42,15 @@ export default function AiProviders() {
   const [providerForm, setProviderForm] = useState<{ provider: AiProvider | null } | null>(() =>
     searchParams.get("new") === "provider" ? { provider: null } : null,
   );
+  // The dialogs hold the lists as they were when opened, so that a background read changes nothing in them.
   const [agentForm, setAgentForm] = useState<{
     provider: AiProvider;
     agent: AiAgent | null;
+    agents: AiAgent[];
   } | null>(null);
   const [terminalProvider, setTerminalProvider] = useState<AiProvider | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
-  const [moving, setMoving] = useState<AiAgent | null>(null);
+  const [moving, setMoving] = useState<{ agent: AiAgent; targets: AiProvider[] } | null>(null);
   const [deletion, setDeletion] = useState<{
     title: string;
     message: string;
@@ -93,7 +95,10 @@ export default function AiProviders() {
   }, []);
 
   // Nothing says when a run ends, so while something is shown as in use the lists are read again.
-  const anyInUse = providers.some((p) => p.inUse) || agents.some((a) => a.inUse);
+  // Only where that is what a Delete says: another reason would stay when the run ends.
+  const anyInUse =
+    providers.some((p) => p.inUse && !agents.some((a) => a.aiProviderId === p.id)) ||
+    agents.some((a) => a.inUse && !a.isDefault);
   useEffect(() => {
     if (!anyInUse) return;
     let stopped = false;
@@ -291,7 +296,7 @@ export default function AiProviders() {
                 <span>Agents ({own.length})</span>
                 <button
                   className="btn btn-primary btn-small"
-                  onClick={() => setAgentForm({ provider, agent: null })}
+                  onClick={() => setAgentForm({ provider, agent: null, agents })}
                 >
                   + Add agent
                 </button>
@@ -357,7 +362,7 @@ export default function AiProviders() {
                             </button>
                             <button
                               className="btn btn-secondary btn-small"
-                              onClick={() => setAgentForm({ provider, agent })}
+                              onClick={() => setAgentForm({ provider, agent, agents })}
                             >
                               Edit
                             </button>
@@ -365,7 +370,16 @@ export default function AiProviders() {
                               className="btn btn-secondary btn-small"
                               disabled={!!moveBlocked}
                               aria-describedby={moveBlocked}
-                              onClick={() => setMoving(agent)}
+                              onClick={() =>
+                                setMoving({
+                                  agent,
+                                  targets: providers.filter(
+                                    (p) =>
+                                      p.id !== agent.aiProviderId &&
+                                      p.type.toLowerCase() === agent.providerType.toLowerCase(),
+                                  ),
+                                })
+                              }
                             >
                               Move
                             </button>
@@ -403,12 +417,8 @@ export default function AiProviders() {
 
       {moving && (
         <MoveAgentModal
-          agent={moving}
-          targets={providers.filter(
-            (p) =>
-              p.id !== moving.aiProviderId &&
-              p.type.toLowerCase() === moving.providerType.toLowerCase(),
-          )}
+          agent={moving.agent}
+          targets={moving.targets}
           onClose={() => setMoving(null)}
           onMoved={async () => {
             await loadData();
@@ -456,7 +466,7 @@ export default function AiProviders() {
         <AgentForm
           provider={agentForm.provider}
           agent={agentForm.agent}
-          agents={agents}
+          agents={agentForm.agents}
           adapters={adapters}
           onClose={() => setAgentForm(null)}
           onSaved={async () => {

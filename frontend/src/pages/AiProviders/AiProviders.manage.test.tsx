@@ -194,6 +194,45 @@ describe("AI Providers: moving and deleting", () => {
     expect(reads()).toBe(after);
   });
 
+  test("nothing is read again for a run whose Delete says something else", async () => {
+    vi.useFakeTimers();
+    const calls = serve([{ ...provider("p-1", "Claude"), inUse: true }], false, [
+      { ...opus, inUse: true },
+    ]);
+    render(
+      <MemoryRouter>
+        <AiProviders />
+      </MemoryRouter>,
+    );
+    await act(() => vi.advanceTimersByTimeAsync(0));
+    const reads = calls.length;
+
+    await act(() => vi.advanceTimersByTimeAsync(60_000));
+
+    expect(calls.length).toBe(reads);
+  });
+
+  test("a background read changes nothing in an open move dialog", async () => {
+    vi.useFakeTimers();
+    const providers = [provider("p-1", "Claude"), provider("p-2", "Other")];
+    serve(providers, false, [opus, { ...sonnet, inUse: true }]);
+    render(
+      <MemoryRouter>
+        <AiProviders />
+      </MemoryRouter>,
+    );
+    await act(() => vi.advanceTimersByTimeAsync(0));
+    fireEvent.click(button("Sonnet", "Move"));
+    await act(() => vi.advanceTimersByTimeAsync(0));
+
+    providers.splice(1, 1);
+    await act(() => vi.advanceTimersByTimeAsync(5000));
+
+    const dialog = screen.getByRole("dialog", { name: "Move agent" });
+    expect(screen.queryByRole("region", { name: "Other" })).toBeNull();
+    expect((within(dialog).getByRole("combobox") as HTMLSelectElement).value).toBe("p-2");
+  });
+
   test("an answer about what uses one agent never replaces the question about another", async () => {
     const usage = new Map<string, () => void>();
     const answer = vi
