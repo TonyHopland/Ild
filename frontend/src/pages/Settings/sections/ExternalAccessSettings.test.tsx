@@ -162,7 +162,7 @@ describe("Share access with an AI", () => {
     fireEvent.change(screen.getByLabelText("Search work items to add"), {
       target: { value: "login" },
     });
-    fireEvent.click(await screen.findByRole("button", { name: /WI-7/ }));
+    fireEvent.click(await screen.findByRole("option", { name: /WI-7/ }));
     expect(screen.getByRole("button", { name: "Remove WI-7 from the list" })).toBeTruthy();
     fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Lister" } });
     fireEvent.click(screen.getByRole("button", { name: "Create access" }));
@@ -187,7 +187,7 @@ describe("Share access with an AI", () => {
     fireEvent.change(screen.getByLabelText("Search work items to add"), {
       target: { value: "login" },
     });
-    fireEvent.click(await screen.findByRole("button", { name: /WI-7/ }));
+    fireEvent.click(await screen.findByRole("option", { name: /WI-7/ }));
     fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Lister" } });
     fireEvent.click(screen.getByRole("button", { name: "Create access" }));
 
@@ -351,10 +351,64 @@ describe("Share access with an AI", () => {
     fireEvent.change(screen.getByLabelText("Search work items to add"), {
       target: { value: "report" },
     });
-    fireEvent.click(await screen.findByRole("button", { name: /WI-5/ }));
+    fireEvent.click(await screen.findByRole("option", { name: /WI-5/ }));
     await screen.findByText("refused");
     await waitFor(() => expect(getPermissions).toHaveBeenCalled());
     await waitFor(() => expect(screen.queryByText("Add a report")).toBeNull());
+  });
+
+  test.each([
+    ["is still saved, with the message kept", undefined, "refused"],
+    ["fails too, with both messages told", "unknown item", "refused unknown item"],
+  ])("an item picked while a save that fails is under way %s", async (_, second, message) => {
+    const selected: ActorPermissions = { ...createsAndAsks, scope: "selected" };
+    vi.spyOn(externalGrantService, "list").mockResolvedValue([grant({ permissions: selected })]);
+    vi.spyOn(externalGrantService, "get").mockResolvedValue({
+      grant: grant({ permissions: selected }),
+      pendingRequests: [],
+      activity: [],
+    });
+    vi.spyOn(externalGrantService, "getPermissions").mockResolvedValue({
+      permissions: selected,
+      selectedWorkItemIds: [],
+    });
+    vi.spyOn(workItemService, "getById").mockImplementation(
+      async (id) => ({ id, title: `Item ${id}`, status: WorkItemStatus.Ready }) as WorkItem,
+    );
+    vi.spyOn(workItemService, "getPage").mockImplementation(async ({ search }) => ({
+      items: [{ id: search, title: `Item ${search}`, status: WorkItemStatus.Ready } as WorkItem],
+      total: 1,
+    }));
+    let fail: () => void = () => {};
+    const setPermissions = vi
+      .spyOn(externalGrantService, "setPermissions")
+      .mockImplementationOnce(
+        () => new Promise((_, reject) => (fail = () => reject(new Error("refused")))),
+      )
+      .mockImplementation(async () => {
+        if (second) throw new Error(second);
+        return { permissions: selected, selectedWorkItemIds: ["WI-5"] };
+      });
+    renderPage();
+    await screen.findByText("Claude Code");
+    fireEvent.click(screen.getByRole("button", { name: "Details" }));
+    const box = await screen.findByRole("combobox", { name: "Search work items to add" });
+
+    for (const id of ["WI-3", "WI-5"]) {
+      fireEvent.change(box, { target: { value: id } });
+      await screen.findByRole("option", { name: new RegExp(id) });
+      fireEvent.keyDown(box, { key: "Enter" });
+    }
+    expect(setPermissions).toHaveBeenCalledTimes(1);
+    await act(async () => fail());
+
+    await waitFor(() => expect(setPermissions).toHaveBeenLastCalledWith("g1", {}, ["WI-5"], []));
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: "Remove WI-3 from the list" })).toBeNull(),
+    );
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toContain(message));
+    if (!second)
+      expect(screen.getByRole("button", { name: "Remove WI-5 from the list" })).toBeTruthy();
   });
 
   describe("a failed save's message", () => {
@@ -384,6 +438,26 @@ describe("Share access with an AI", () => {
       fireEvent.click(within(detailGroup(group)).getByLabelText(label));
       await waitFor(() => expect(externalGrantService.setPermissions).toHaveBeenCalledTimes(calls));
     };
+
+    test("is replaced when its switch fails again behind a failure of another switch", async () => {
+      await openWithSaves(["old"]);
+      await choose("Create new work items", "Off", 1);
+      expect(await screen.findByText(/old/)).toBeTruthy();
+
+      let fail: () => void = () => {};
+      vi.mocked(externalGrantService.setPermissions)
+        .mockImplementationOnce(
+          () => new Promise((_, reject) => (fail = () => reject(new Error("runs")))),
+        )
+        .mockRejectedValueOnce(new Error("new"));
+      await choose("Manage runs", "Allow", 2);
+      fireEvent.click(within(detailGroup("Create new work items")).getByLabelText("Ask"));
+      await act(async () => fail());
+
+      await waitFor(() => expect(screen.getByRole("alert").textContent).toContain("new"));
+      expect(screen.getByRole("alert").textContent).toContain("runs");
+      expect(screen.getByRole("alert").textContent).not.toContain("old");
+    });
 
     test("stays across a poll that succeeds and a save of another switch, and goes on Dismiss", async () => {
       vi.useFakeTimers({ shouldAdvanceTime: true });

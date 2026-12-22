@@ -43,7 +43,7 @@ import {
 } from "../services/chatSettingsWrites";
 import { ROUTES } from "../utils/constants";
 import { addedItem } from "./permissions/WorkItemPicker";
-import { CHAT_PERMISSIONS, changedActorParts } from "../utils/actorPermissions";
+import { CHAT_PERMISSIONS, changedActorParts, saveErrorText } from "../utils/actorPermissions";
 import "./ChatBubble.css";
 
 // Stands in for the turn a message has just started, between posting it and the
@@ -1445,9 +1445,7 @@ export default function ChatWorkspace({
       preparing={session.preparing ?? false}
       preparationError={session.preparationError ?? null}
       settingChanges={session.settingChanges ?? []}
-      settingsError={
-        [...new Set(Object.values(settingsWrites.errors[session.id] ?? {}))].join(" ") || null
-      }
+      settingsError={saveErrorText(settingsWrites.errors[session.id] ?? {}) || null}
       onDismissSettingsError={() => dismissChatSettingsErrors(session.id)}
       settings={
         <ChatSettings

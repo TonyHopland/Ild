@@ -3,7 +3,9 @@ import { afterEach, describe, expect, test, vi } from "vite-plus/test";
 import { authService } from "./auth";
 import {
   changeChatSettings,
+  onChatSettingsWritten,
   useChatSettingsWrites,
+  writeChatSettings,
   type ChatSettingsIo,
 } from "./chatSettingsWrites";
 
@@ -55,4 +57,105 @@ describe("chat settings writes on sign-out", () => {
       expect(result.current).toEqual({ errors: {}, chosen: {}, busy: new Set(), waiting: {} });
     },
   );
+});
+
+describe("follows and settings changes made while a write is under way", () => {
+  test("are sent one at a time, in the order they were made", async () => {
+    const { io, update } = pendingIo();
+    const sent: unknown[] = [];
+    let settle: () => void = () => {};
+    update.mockImplementationOnce(() => new Promise<void>((resolve) => (settle = resolve)));
+    update.mockImplementation(async (_, change) => void sent.push(change));
+
+    void changeChatSettings("chat-1", { repositories: true }, io);
+    void changeChatSettings("chat-1", { addWorkItemIds: ["1"] }, io);
+    void writeChatSettings("chat-1", async () => void sent.push("follow"), io);
+    void changeChatSettings("chat-1", { addWorkItemIds: ["2"] }, io);
+    settle();
+
+    await vi.waitFor(() =>
+      expect(sent).toEqual([{ addWorkItemIds: ["1"] }, "follow", { addWorkItemIds: ["2"] }]),
+    );
+  });
+
+  test("a waiting follow is not sent after sign-out", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response("", { status: 200 }));
+    const { io, settle } = pendingIo();
+    const follow = vi.fn(() => Promise.resolve());
+    void changeChatSettings("chat-1", { repositories: true }, io);
+    void writeChatSettings("chat-1", follow, io);
+
+    await authService.logout();
+    settle();
+    // A macrotask, so everything the settled write leads to has run.
+    await new Promise((resolve) => setTimeout(resolve));
+
+    expect(follow).not.toHaveBeenCalled();
+  });
+
+  test("both failures are told when the write that was waiting fails too", async () => {
+    const { io, settle } = pendingIo();
+    const { result } = renderHook(() => useChatSettingsWrites());
+
+    act(() => {
+      void changeChatSettings("chat-2", { repositories: true }, io);
+      void writeChatSettings("chat-2", () => Promise.reject(new Error("No such item.")), io);
+    });
+    await act(async () => {
+      settle(new Error("Forbidden."));
+      await new Promise((resolve) => setTimeout(resolve));
+    });
+
+    expect(result.current.errors["chat-2"]).toEqual({ settings: ["Forbidden.", "No such item."] });
+  });
+
+  test("a choice made after the failure, joining a waiting one, clears the message when saved", async () => {
+    const { io, update, settle } = pendingIo();
+    const { result } = renderHook(() => useChatSettingsWrites());
+    let readBack: () => void = () => {};
+    const stop = onChatSettingsWritten(() => new Promise<void>((resolve) => (readBack = resolve)));
+    const tick = () => act(() => new Promise<void>((resolve) => setTimeout(resolve)));
+
+    act(() => {
+      void changeChatSettings("chat-3", { addWorkItemIds: ["1"] }, io);
+      void changeChatSettings("chat-3", { addWorkItemIds: ["2"] }, io);
+    });
+    settle(new Error("Forbidden."));
+    await tick();
+    act(() => void changeChatSettings("chat-3", { addWorkItemIds: ["3"] }, io));
+    readBack();
+    await tick();
+    expect(update).toHaveBeenLastCalledWith("chat-3", { addWorkItemIds: ["2", "3"] });
+    settle();
+    await tick();
+    readBack();
+    await tick();
+
+    expect(result.current.errors["chat-3"]).toEqual({});
+    stop();
+  });
+
+  test("a failure waited behind keeps earlier messages only on the switches it touched", async () => {
+    const { io, settle } = pendingIo();
+    const { result } = renderHook(() => useChatSettingsWrites());
+    const fail = (message: string) =>
+      act(async () => {
+        settle(new Error(message));
+        await new Promise((resolve) => setTimeout(resolve));
+      });
+
+    act(() => void changeChatSettings("chat-4", { permissions: { createWorkItems: "off" } }, io));
+    await fail("Old.");
+    act(() => {
+      void changeChatSettings("chat-4", { permissions: { manageRuns: "allow" } }, io);
+      void changeChatSettings("chat-4", { permissions: { createWorkItems: "ask" } }, io);
+    });
+    await fail("Runs.");
+    await fail("New.");
+
+    expect(result.current.errors["chat-4"]).toEqual({
+      createWorkItems: ["New."],
+      manageRuns: ["Runs."],
+    });
+  });
 });

@@ -92,8 +92,8 @@ export const SearchResultsOverflow: Story = {
   args: { items: listed(25, "ctl"), followed: listed(25, "fol") },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    await userEvent.type(canvas.getByRole("searchbox", { name: "Search work items to add" }), "m");
-    const results = await canvas.findByRole("list", { name: "Matching work items" });
+    await userEvent.type(canvas.getByRole("combobox", { name: "Search work items to add" }), "m");
+    const results = await canvas.findByRole("listbox", { name: "Matching work items" });
     await waitFor(() => expect(results.children).toHaveLength(40));
     await expect(results.scrollHeight).toBeGreaterThan(results.clientHeight);
     const rect = results.getBoundingClientRect();
@@ -101,6 +101,33 @@ export const SearchResultsOverflow: Story = {
     await expect(rect.right).toBeLessThanOrEqual(window.innerWidth);
     await expect(rect.height).toBeLessThan(window.innerHeight / 2);
     await expect(results.scrollWidth).toBeLessThanOrEqual(results.clientWidth);
+  },
+};
+
+/** Arrows move the highlight, which scrolls into view, while the focus stays in the search box. */
+export const HighlightedResult: Story = {
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const box = canvas.getByRole("combobox", { name: "Search work items to add" });
+    await userEvent.type(box, "m");
+    const results = await canvas.findByRole("listbox", { name: "Matching work items" });
+    // Up from the first result wraps to the last.
+    await userEvent.keyboard("{ArrowUp}");
+    const last = within(results).getAllByRole("option")[39];
+    await expect(last).toHaveAttribute("aria-selected", "true");
+    await expect(box).toHaveAttribute("aria-activedescendant", last.id);
+    await expect(box).toHaveFocus();
+    const list = results.getBoundingClientRect();
+    await expect(last.getBoundingClientRect().bottom).toBeLessThanOrEqual(list.bottom + 1);
+    await expect(last.getBoundingClientRect().top).toBeGreaterThanOrEqual(list.top);
+    // Reopened, the list is mounted anew and still shows the highlight.
+    await userEvent.keyboard("{Escape}{ArrowDown}");
+    const reopened = canvas.getByRole("listbox", { name: "Matching work items" });
+    const again = within(reopened).getByRole("option", { selected: true });
+    await expect(again.getBoundingClientRect().bottom).toBeLessThanOrEqual(
+      reopened.getBoundingClientRect().bottom + 1,
+    );
+    await expect(reopened.scrollTop).toBeGreaterThan(0);
   },
 };
 

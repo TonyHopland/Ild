@@ -30,7 +30,7 @@ interface ActorPermissionsPanelProps {
   disabled?: boolean;
   /**
    * A save is in flight: a choice is ignored and marked aria-disabled, but nothing is disabled, so
-   * keyboard focus stays where it is.
+   * keyboard focus stays where it is. Picking a work item still works; the owner queues it.
    */
   busy?: boolean;
   /** The selected list, shown with its picker when the scope is Selected. */
@@ -243,11 +243,7 @@ export default function ActorPermissionsPanel({
                 />
               ))}
             </div>
-            <WorkItemPicker
-              exclude={listed}
-              onPick={(item) => !busy && onAddItem(item)}
-              disabled={disabled}
-            />
+            <WorkItemPicker exclude={listed} onPick={onAddItem} disabled={disabled} />
           </>
         ) : (
           selectedNote && <span className="chat-muted">{selectedNote}</span>
