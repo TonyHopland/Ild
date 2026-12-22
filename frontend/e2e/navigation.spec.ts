@@ -17,19 +17,27 @@ const PAGES: Record<string, ((page: Page) => Locator)[]> = {
   [ROUTES.NEEDS_YOU]: [heading("Needs you"), text("Nothing is waiting for you.")],
   [ROUTES.CHAT]: [
     heading("AI Chat"),
-    (page) => page.getByRole("option", { name: /Example provider/ }),
+    // The select that offers the providers; its closed options are never visible themselves.
+    (page) =>
+      page
+        .getByRole("combobox")
+        .filter({ has: page.getByRole("option", { name: /Example provider/ }) }),
   ],
   [ROUTES.LOOP_EDITOR]: [heading("Loop Editor"), text("Feature loop")],
-  [ROUTES.ANALYTICS]: [heading("Analytics")],
-  [ROUTES.SETTINGS]: [heading("General")],
+  [ROUTES.ANALYTICS]: [heading("Analytics"), text("Total runs")],
+  // The version from the health read; scoped, as the footer shows it too.
+  [ROUTES.SETTINGS]: [
+    heading("General"),
+    (page) => page.locator(".settings-pane").getByText("ve2e-beta"),
+  ],
   [ROUTES.REPOSITORIES]: [heading("Repositories"), text("ild-web")],
   [ROUTES.AI_PROVIDERS]: [heading("AI Providers"), text("Example provider")],
   [ROUTES.GLOBAL_VARIABLES]: [heading("Global variables")],
-  "/settings/work-item-server": [heading("WorkItem Server")],
+  "/settings/work-item-server": [heading("WorkItem Server"), heading("Connection")],
 };
 
 async function expectPage(page: Page, path: string) {
-  for (const shown of PAGES[path]) await expect(shown(page)).toBeAttached();
+  for (const shown of PAGES[path]) await expect(shown(page)).toBeVisible();
   await expect(page.locator(".route-error")).toHaveCount(0);
 }
 

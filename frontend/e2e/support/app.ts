@@ -11,6 +11,7 @@ import {
   type RunHostInfo,
   type WorkItem,
   type WorkItemServerConfig,
+  type WorktreeCommits,
   type WorktreeFiles,
   type WorktreePreview,
 } from "../../src/types";
@@ -117,7 +118,10 @@ export class FakeServer {
     this.get("/workitems/*/history", () => []);
     this.get("/workitems/*/preview", () => this.preview);
     this.get("/workitems/*/files", () => this.files);
-    this.get("/workitems/*/files/commits", () => ({ commits: [] }));
+    this.get(
+      "/workitems/*/files/commits",
+      () => ({ baseSha: null, commits: [] }) satisfies WorktreeCommits,
+    );
 
     this.get("/loopruns/*", ({ params: [id] }) => run(id));
     this.get("/loopruns/*/events", () => ({ entries: [], nextCursor: 0, hasMore: false }));
