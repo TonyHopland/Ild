@@ -18,7 +18,8 @@ import { BranchRenameOffer } from "./BranchRename";
 import LoopPicker from "./LoopPicker";
 import { DEFAULT_WORK_ITEM_PERMISSIONS, summarizePermissions } from "../../utils/permissions";
 import { WORK_ITEM_STATUS_ORDER } from "../../utils/labels";
-import { loopNamedBy, pickableTemplates, splitTags } from "../../utils/loopTags";
+import { loopNamedBy, pickableTemplates, splitTags, withoutTag } from "../../utils/loopTags";
+import { errorMessage } from "../../utils/errorMessage";
 import { sameTag } from "../../utils/taskboardFilter";
 
 interface EditPanelProps {
@@ -126,6 +127,9 @@ export default function EditPanel({
     : splitTags(tags)
         .filter((t) => !sameTag(t, loopName))
         .join(", ");
+  // An item already queued or about to run cannot be left without a loop; any other may be saved without one.
+  const queued =
+    workItem?.status === WorkItemStatus.WorkQueue || workItem?.status === WorkItemStatus.Ready;
   const otherLoops = splitTags(otherTags)
     .map((t) => loopNamedBy(t, templates))
     .filter((t): t is NonNullable<typeof t> => !!t && !sameTag(t.name, loopName));
@@ -135,10 +139,8 @@ export default function EditPanel({
   const overridesProvider = aiProviderOverride !== AiProviderOverrideMode.None;
   // Whether the item already sets any of the folded fields, so they open shown.
   const hasAdvanced =
-    baseIssueUrl !== "" ||
     baseAiProviderOverride !== AiProviderOverrideMode.None ||
     baseBranchNameOverride !== "" ||
-    baseBaseBranchOverride !== "" ||
     baseUseExistingBranch;
   const attachments = detail.editAttachments;
   const repositoryDefaults =
@@ -178,12 +180,12 @@ export default function EditPanel({
     };
   }, [currentRunId]);
 
-  // The tags already in use, offered as the Tags field's suggestions.
+  // The tags in use, offered as the Tags field's suggestions.
   const [knownTags, setKnownTags] = useState<string[]>([]);
   useEffect(() => {
     let cancelled = false;
     Promise.resolve()
-      .then(() => workItemService.getTags())
+      .then(() => workItemService.getTagSuggestions())
       .then((found) => {
         if (!cancelled) setKnownTags(found);
       })
@@ -318,18 +320,20 @@ export default function EditPanel({
       document.getElementById(missingTitle ? "wiv2-title" : "wiv2-repository")?.focus();
       return;
     }
-    const missingLoop = templates.length > 0 && !loopName;
+    const queueIt = creating && queueAfterCreate.current;
+    const missingLoop = !loopName && (queueIt || (queued && detail.templatesLoaded));
     setLoopError(missingLoop ? "Pick the loop that runs it." : null);
     if (missingLoop) {
       document.getElementById("wiv2-loop")?.focus();
       return;
     }
-    const queueIt = creating && queueAfterCreate.current;
     setSubmitting(true);
     setSubmitError(null);
 
     // The loop's tag is what makes the engine run it; the rest are for filtering.
-    const parsedTags = [...(loopName ? [loopName] : []), ...splitTags(otherTags)];
+    const parsedTags = loopName
+      ? [loopName, ...splitTags(withoutTag(otherTags, loopName))]
+      : splitTags(otherTags);
 
     const data = {
       title,
@@ -369,7 +373,7 @@ export default function EditPanel({
             } catch (err) {
               onSave(saved);
               setSubmitError(
-                `Saved, but the current run's branch was not renamed: ${err instanceof Error ? err.message : "Unknown error"}`,
+                `Saved, but the current run's branch was not renamed: ${errorMessage(err, "Unknown error")}`,
               );
               return;
             }
@@ -414,9 +418,7 @@ export default function EditPanel({
           try {
             saved = await workItemService.moveTo(saved.id, WorkItemStatus.WorkQueue);
           } catch (err) {
-            setSubmitError(
-              `Created, but not queued: ${err instanceof Error ? err.message : "Unknown error"}`,
-            );
+            setSubmitError(`Created, but not queued: ${errorMessage(err, "Unknown error")}`);
             return;
           }
           onSave(saved);
@@ -440,295 +442,320 @@ export default function EditPanel({
       className="wiv2-edit-form"
       noValidate
     >
-      <div className="form-group">
-        <label htmlFor="wiv2-title" className="is-required">
-          Title
-        </label>
-        <input
-          id="wiv2-title"
-          type="text"
-          value={title}
-          onChange={(e) => {
-            setTitle(e.target.value);
-            if (titleError && e.target.value.trim()) setTitleError(null);
-          }}
-          placeholder="What should change?"
-          required
-          aria-invalid={titleError ? true : undefined}
-          aria-describedby={titleError ? "wiv2-title-error" : undefined}
-        />
-        {titleError && (
-          <small id="wiv2-title-error" className="form-hint is-error">
-            {titleError}
-          </small>
-        )}
-      </div>
-      <div className="form-group">
-        <label htmlFor="wiv2-description">Description</label>
-        <textarea
-          id="wiv2-description"
-          value={description}
-          onChange={(e) => setDescription(e.target.value)}
-          rows={8}
-          placeholder="Context, acceptance criteria, links. Markdown works."
-        />
-      </div>
-      <AttachmentPicker staging={attachments} inputId="wiv2-attachments" />
-      <div className="form-row">
-        <div className="form-group">
-          <label htmlFor="wiv2-repository" className="is-required">
-            Repository
-          </label>
-          <select
-            id="wiv2-repository"
-            value={repositoryId}
-            onChange={(e) => {
-              setRepositoryId(e.target.value);
-              if (e.target.value) setRepositoryError(null);
-            }}
-            aria-describedby={
-              repositoryError
-                ? "wiv2-repository-error"
-                : workItem
-                  ? "wiv2-repository-hint"
-                  : undefined
-            }
-            aria-invalid={repositoryError ? true : undefined}
-            required
-          >
-            <option value="">Select repository...</option>
-            {detail.repositories.map((r) => (
-              <option key={r.id} value={r.id}>
-                {r.name}
-              </option>
-            ))}
-          </select>
-          {repositoryError ? (
-            <small id="wiv2-repository-error" className="form-hint is-error">
-              {repositoryError}
-            </small>
-          ) : (
-            workItem && (
-              <small id="wiv2-repository-hint" className="form-hint">
-                Only the next run is affected.
-              </small>
-            )
-          )}
-          {detail.repositoriesLoaded && detail.repositories.length === 0 && (
-            <small className="form-hint">
-              <Link to="/settings/repositories">Add a repository</Link>
-            </small>
-          )}
-        </div>
-      </div>
-      <div className="form-group">
-        <span
-          id="wiv2-loop-label"
-          className={templates.length > 0 ? "detail-label is-required" : "detail-label"}
-        >
-          Loop
-        </span>
-        <LoopPicker
-          templates={templates}
-          value={loopName}
-          onChange={(name) => {
-            // The old loop's tag leaves with the choice: fix the other tags as they are shown now.
-            setTags(otherTags);
-            setTagsEdited(true);
-            setLoopChoice(name);
-            setLoopTouched(true);
-            setLoopError(null);
-          }}
-          error={loopError}
-          labelId="wiv2-loop-label"
-          firstInputId="wiv2-loop"
-        />
-      </div>
-      <div className="form-group">
-        <label htmlFor="wiv2-tags">Tags</label>
-        {loopName && (
-          <span className="wiv2-loop-tag">
-            {loopName} <small>(set by the loop above)</small>
-          </span>
-        )}
-        <TagAutocomplete
-          id="wiv2-tags"
-          value={otherTags}
-          onChange={(text) => {
-            // Pin the loop first: it was read out of the tags that are about to be replaced.
-            setLoopChoice(loopName || null);
-            setTags(text);
-            setTagsEdited(true);
-          }}
-          options={knownTags.filter((t) => !loopNamedBy(t, detail.templates))}
-          placeholder="Comma between tags, e.g. frontend, urgent"
-        />
-        {otherLoops.map((t) => (
-          <small key={t.id} role="alert" className="form-hint is-problem">
-            “{t.name}” is also a loop. Two loops match, so neither runs and the item is parked.
-            Remove the tag or pick that loop above.
-          </small>
-        ))}
-        <small className="form-hint">Other tags, used for filtering on the board.</small>
-      </div>
-      {creating && (
-        <div className="form-group">
-          <span className="detail-label">
-            {hasChangedPermissions ? "Changed from repository defaults" : "Repository defaults"}
-          </span>
-          <div className="wiv2-permissions-summary">
-            <p>{summarizePermissions(chosenPermissions)}</p>
-            <button
-              type="button"
-              className="btn btn-sm btn-secondary"
-              aria-expanded={showPermissions}
-              onClick={() => setShowPermissions((open) => !open)}
-            >
-              {showPermissions ? "Hide" : "Change"}
-            </button>
-          </div>
-          {showPermissions && (
-            <>
-              <PermissionsPanel value={chosenPermissions} onChange={changePermissions} />
-              <small className="form-hint">
-                Filled from the repository's defaults. Change them any time on the work item.
-              </small>
-            </>
-          )}
-        </div>
-      )}
-      {/* Rarely needed, so folded; open when the item already uses any of them. */}
-      <details className="wiv2-edit-advanced" open={hasAdvanced}>
-        <summary>More: linked issue, AI provider, branch, base branch</summary>
-        <div className="form-group">
-          <label htmlFor="wiv2-issue-url">Linked issue (optional)</label>
-          <input
-            id="wiv2-issue-url"
-            type="url"
-            value={issueUrl}
-            onChange={(e) => setIssueUrl(e.target.value)}
-            placeholder="Paste the address of an issue on the repository's provider"
-            aria-invalid={issueUrlError ? true : undefined}
-            aria-describedby="wiv2-issue-url-hint"
-          />
-          <small
-            id="wiv2-issue-url-hint"
-            className={issueUrlError ? "form-hint is-problem" : "form-hint"}
-            role={issueUrlError ? "alert" : undefined}
-          >
-            {issueUrlError ??
-              "Agents can read this issue and suggest comments on it, which you approve before anything is posted. Clear it to unlink."}
-          </small>
-        </div>
-
-        <div className="form-row">
-          <div className="form-group">
-            <label htmlFor="wiv2-ai-override">AI provider override</label>
-            <select
-              id="wiv2-ai-override"
-              value={aiProviderOverride}
-              onChange={(e) => setAiProviderOverride(e.target.value as AiProviderOverrideMode)}
-            >
-              <option value={AiProviderOverrideMode.None}>Default (no override)</option>
-              <option value={AiProviderOverrideMode.OverrideDefault}>
-                Override default provider only
-              </option>
-              <option value={AiProviderOverrideMode.OverrideAll}>Override all providers</option>
-            </select>
-          </div>
-          {overridesProvider && (
-            <div className="form-group">
-              <label htmlFor="wiv2-ai-override-provider">Provider</label>
-              <select
-                id="wiv2-ai-override-provider"
-                value={aiProviderOverrideId}
-                onChange={(e) => setAiProviderOverrideId(e.target.value)}
-              >
-                <option value="">Select provider...</option>
-                {detail.aiProviders.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.name}
-                  </option>
-                ))}
-              </select>
+      {/* The Overview tab's own wrappers, so each column is where it was read. */}
+      <div className="wiv2-content">
+        <div className="wiv2-tabpanel">
+          <div className="wiv2-overview wiv2-overview-cols">
+            <div className="wiv2-overview-main">
+              <div className="form-group">
+                <label htmlFor="wiv2-title" className="is-required">
+                  Title
+                </label>
+                <input
+                  id="wiv2-title"
+                  type="text"
+                  value={title}
+                  onChange={(e) => {
+                    setTitle(e.target.value);
+                    if (titleError && e.target.value.trim()) setTitleError(null);
+                  }}
+                  placeholder="What should change?"
+                  required
+                  aria-invalid={titleError ? true : undefined}
+                  aria-describedby={titleError ? "wiv2-title-error" : undefined}
+                />
+                {titleError && (
+                  <small id="wiv2-title-error" className="form-hint is-error">
+                    {titleError}
+                  </small>
+                )}
+              </div>
+              <div className="form-group wiv2-edit-description">
+                <label htmlFor="wiv2-description">Description</label>
+                <textarea
+                  id="wiv2-description"
+                  value={description}
+                  onChange={(e) => setDescription(e.target.value)}
+                  placeholder="Context, acceptance criteria, links. Markdown works."
+                />
+              </div>
+              <div className="form-group">
+                <span
+                  id="wiv2-loop-label"
+                  className={queued ? "detail-label is-required" : "detail-label"}
+                >
+                  Loop{!queued && <small> (needed to queue)</small>}
+                </span>
+                <LoopPicker
+                  templates={templates}
+                  value={loopName}
+                  onChange={(name) => {
+                    // The old loop's tag leaves with the choice, and so does the new one's if it was typed as a tag.
+                    setTags(withoutTag(otherTags, name));
+                    setTagsEdited(true);
+                    setLoopChoice(name);
+                    setLoopTouched(true);
+                    setLoopError(null);
+                  }}
+                  required={queued}
+                  error={loopError}
+                  labelId="wiv2-loop-label"
+                  firstInputId="wiv2-loop"
+                />
+              </div>
             </div>
-          )}
+            <aside className="wiv2-overview-aside">
+              <div className="form-group">
+                <label htmlFor="wiv2-repository" className="is-required">
+                  Repository
+                </label>
+                <select
+                  id="wiv2-repository"
+                  value={repositoryId}
+                  onChange={(e) => {
+                    setRepositoryId(e.target.value);
+                    if (e.target.value) setRepositoryError(null);
+                  }}
+                  aria-describedby={
+                    repositoryError
+                      ? "wiv2-repository-error"
+                      : workItem
+                        ? "wiv2-repository-hint"
+                        : undefined
+                  }
+                  aria-invalid={repositoryError ? true : undefined}
+                  required
+                >
+                  <option value="">Select repository...</option>
+                  {detail.repositories.map((r) => (
+                    <option key={r.id} value={r.id}>
+                      {r.name}
+                    </option>
+                  ))}
+                </select>
+                {repositoryError ? (
+                  <small id="wiv2-repository-error" className="form-hint is-error">
+                    {repositoryError}
+                  </small>
+                ) : (
+                  workItem && (
+                    <small id="wiv2-repository-hint" className="form-hint">
+                      Only the next run is affected.
+                    </small>
+                  )
+                )}
+                {detail.repositoriesLoaded && detail.repositories.length === 0 && (
+                  <small className="form-hint">
+                    <Link to="/settings/repositories">Add a repository</Link>
+                  </small>
+                )}
+              </div>
+              <div className="form-group">
+                <label htmlFor="wiv2-base-branch">Base branch (optional)</label>
+                <input
+                  id="wiv2-base-branch"
+                  type="text"
+                  value={baseBranchOverride}
+                  onChange={(e) => setBaseBranchOverride(e.target.value)}
+                  placeholder="Empty: the default branch"
+                  aria-describedby="wiv2-base-branch-hint"
+                />
+                <small id="wiv2-base-branch-hint" className="form-hint">
+                  Runs start from this branch and open their PR against it. It must exist on the
+                  remote when the run starts, or the run fails. Only the next run is affected.
+                </small>
+              </div>
+              <div className="form-group">
+                <label htmlFor="wiv2-tags">Tags</label>
+                {loopName && (
+                  <span className="wiv2-loop-tag">
+                    {loopName} <small>(set by the loop above)</small>
+                  </span>
+                )}
+                <div
+                  onBlur={() => {
+                    // Typed while it was still being written, so it is taken out once the field is left.
+                    const kept = withoutTag(otherTags, loopName);
+                    if (kept === otherTags) return;
+                    setLoopChoice(loopName);
+                    setTags(kept);
+                    setTagsEdited(true);
+                  }}
+                >
+                  <TagAutocomplete
+                    id="wiv2-tags"
+                    value={otherTags}
+                    onChange={(text) => {
+                      // Pin the loop first: it was read out of the tags that are about to be replaced.
+                      setLoopChoice(loopName || null);
+                      setTags(text);
+                      setTagsEdited(true);
+                    }}
+                    options={knownTags}
+                    placeholder="e.g. frontend, urgent"
+                  />
+                </div>
+                {otherLoops.map((t) => (
+                  <small key={t.id} role="alert" className="form-hint is-problem">
+                    “{t.name}” is also a loop. Two loops match, so neither runs and the item is
+                    parked. Remove the tag or pick that loop above.
+                  </small>
+                ))}
+                <small className="form-hint">Other tags, used for filtering on the board.</small>
+              </div>
+              <div className="form-group">
+                <label htmlFor="wiv2-issue-url">Linked issue (optional)</label>
+                <input
+                  id="wiv2-issue-url"
+                  type="url"
+                  value={issueUrl}
+                  onChange={(e) => setIssueUrl(e.target.value)}
+                  placeholder="Paste an issue's address"
+                  aria-invalid={issueUrlError ? true : undefined}
+                  aria-describedby="wiv2-issue-url-hint"
+                />
+                <small
+                  id="wiv2-issue-url-hint"
+                  className={issueUrlError ? "form-hint is-problem" : "form-hint"}
+                  role={issueUrlError ? "alert" : undefined}
+                >
+                  {issueUrlError ??
+                    "Agents can read this issue and suggest comments on it, which you approve before anything is posted. Clear it to unlink."}
+                </small>
+              </div>
+
+              <AttachmentPicker staging={attachments} inputId="wiv2-attachments" />
+              {creating && (
+                <div className="form-group">
+                  <span className="detail-label">
+                    {hasChangedPermissions
+                      ? "Changed from repository defaults"
+                      : "Repository defaults"}
+                  </span>
+                  <div className="wiv2-permissions-summary">
+                    <p>{summarizePermissions(chosenPermissions)}</p>
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-secondary"
+                      aria-expanded={showPermissions}
+                      onClick={() => setShowPermissions((open) => !open)}
+                    >
+                      {showPermissions ? "Hide" : "Change"}
+                    </button>
+                  </div>
+                  {showPermissions && (
+                    <>
+                      <PermissionsPanel value={chosenPermissions} onChange={changePermissions} />
+                      <small className="form-hint">
+                        Filled from the repository's defaults. Change them any time on the work
+                        item.
+                      </small>
+                    </>
+                  )}
+                </div>
+              )}
+              {/* Rarely needed, so folded; open when the item already uses any of them. */}
+              <details className="wiv2-edit-advanced" open={hasAdvanced}>
+                <summary>More: AI provider, branch name, existing branch</summary>
+                <div className="form-group">
+                  <label htmlFor="wiv2-ai-override">AI provider override</label>
+                  <select
+                    id="wiv2-ai-override"
+                    value={aiProviderOverride}
+                    onChange={(e) =>
+                      setAiProviderOverride(e.target.value as AiProviderOverrideMode)
+                    }
+                  >
+                    <option value={AiProviderOverrideMode.None}>Default (no override)</option>
+                    <option value={AiProviderOverrideMode.OverrideDefault}>
+                      Override default provider only
+                    </option>
+                    <option value={AiProviderOverrideMode.OverrideAll}>
+                      Override all providers
+                    </option>
+                  </select>
+                </div>
+                {overridesProvider && (
+                  <div className="form-group">
+                    <label htmlFor="wiv2-ai-override-provider">Provider</label>
+                    <select
+                      id="wiv2-ai-override-provider"
+                      value={aiProviderOverrideId}
+                      onChange={(e) => setAiProviderOverrideId(e.target.value)}
+                    >
+                      <option value="">Select provider...</option>
+                      {detail.aiProviders.map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+                <div className="form-group">
+                  <label htmlFor="wiv2-branch-name">Branch name (optional)</label>
+                  <input
+                    id="wiv2-branch-name"
+                    type="text"
+                    value={branchNameOverride}
+                    onChange={(e) => setBranchNameOverride(e.target.value)}
+                    placeholder="Empty: a new branch per run"
+                    aria-describedby="wiv2-branch-name-hint"
+                  />
+                  <small
+                    id="wiv2-branch-name-hint"
+                    className={branchNameProblem ? "form-hint is-problem" : "form-hint"}
+                  >
+                    {branchNameProblem ??
+                      (runBranch?.eligible
+                        ? "Used verbatim by every run of this item. Later runs use it; tick the box below to rename the current run's branch too."
+                        : "Used verbatim by every run of this item. Only the next run is affected.")}
+                  </small>
+                  <BranchRenameOffer
+                    state={runBranch}
+                    checked={renameRunBranch}
+                    onChange={setRenameRunBranch}
+                  />
+                </div>
+                <div className="form-group">
+                  <label htmlFor="wiv2-use-existing-branch">
+                    <input
+                      id="wiv2-use-existing-branch"
+                      type="checkbox"
+                      checked={useExistingBranch}
+                      onChange={(e) => setUseExistingBranch(e.target.checked)}
+                      aria-describedby="wiv2-use-existing-branch-hint"
+                    />{" "}
+                    Continue an existing branch
+                  </label>
+                  <small id="wiv2-use-existing-branch-hint" className="form-hint">
+                    The branch name above must already exist on the remote. Runs check it out,
+                    commit on top of it and push to it, never force-pushing; the base branch is only
+                    where the PR points. Only the next run is affected.
+                  </small>
+                </div>
+              </details>
+            </aside>
+          </div>
         </div>
-        <div className="form-group">
-          <label htmlFor="wiv2-branch-name">Branch name (optional)</label>
-          <input
-            id="wiv2-branch-name"
-            type="text"
-            value={branchNameOverride}
-            onChange={(e) => setBranchNameOverride(e.target.value)}
-            placeholder="Leave empty for a generated branch per run"
-            aria-describedby="wiv2-branch-name-hint"
-          />
-          <small
-            id="wiv2-branch-name-hint"
-            className={branchNameProblem ? "form-hint is-problem" : "form-hint"}
-          >
-            {branchNameProblem ??
-              (runBranch?.eligible
-                ? "Used verbatim by every run of this item. Later runs use it; tick the box below to rename the current run's branch too."
-                : "Used verbatim by every run of this item. Only the next run is affected.")}
-          </small>
-          <BranchRenameOffer
-            state={runBranch}
-            checked={renameRunBranch}
-            onChange={setRenameRunBranch}
-          />
-        </div>
-        <div className="form-group">
-          <label htmlFor="wiv2-use-existing-branch">
-            <input
-              id="wiv2-use-existing-branch"
-              type="checkbox"
-              checked={useExistingBranch}
-              onChange={(e) => setUseExistingBranch(e.target.checked)}
-              aria-describedby="wiv2-use-existing-branch-hint"
-            />{" "}
-            Continue an existing branch
-          </label>
-          <small id="wiv2-use-existing-branch-hint" className="form-hint">
-            The branch name above must already exist on the remote. Runs check it out, commit on top
-            of it and push to it, never force-pushing; the base branch is only where the PR points.
-            Only the next run is affected.
-          </small>
-        </div>
-        <div className="form-group">
-          <label htmlFor="wiv2-base-branch">Base branch (optional)</label>
-          <input
-            id="wiv2-base-branch"
-            type="text"
-            value={baseBranchOverride}
-            onChange={(e) => setBaseBranchOverride(e.target.value)}
-            placeholder="Leave empty for the repository's default branch"
-            aria-describedby="wiv2-base-branch-hint"
-          />
-          <small id="wiv2-base-branch-hint" className="form-hint">
-            Runs start from this branch and open their PR against it. It must exist on the remote
-            when the run starts, or the run fails. Only the next run is affected.
-          </small>
-        </div>
-      </details>
-      {submitError && (
-        <div role="alert" className="form-error">
-          {submitError}
-        </div>
-      )}
-      <div className="wiv2-edit-actions">
+      </div>
+      <div className="wiv2-footer">
         {workItem && onRequestDelete && (
           <button
             type="button"
-            className="btn btn-sm btn-danger"
+            className="btn btn-danger"
             onClick={onRequestDelete}
             disabled={submitting}
           >
             Delete
           </button>
         )}
-        <span className="wiv2-edit-actions-spacer" />
+        {submitError && (
+          <span role="alert" className="wiv2-footer-error">
+            {submitError}
+          </span>
+        )}
+        <span className="wiv2-footer-spacer" />
         <button type="button" className="btn btn-secondary" onClick={onDone} disabled={submitting}>
           Cancel
         </button>

@@ -105,6 +105,7 @@ export function useWorkItemDetail(
   // Whether the list has been read, so a repository missing from it is known missing.
   const [repositoriesLoaded, setRepositoriesLoaded] = useState(false);
   const [templates, setTemplates] = useState<LoopTemplate[]>([]);
+  const [templatesLoaded, setTemplatesLoaded] = useState(false);
   const [aiProviders, setAiProviders] = useState<AiProvider[]>([]);
 
   // Everything the dialog does that writes — creating or saving an edit and the
@@ -140,7 +141,10 @@ export function useWorkItemDetail(
     void reloadRepositories();
     loopTemplateService
       .getEvery()
-      .then(setTemplates)
+      .then((found) => {
+        setTemplates(found);
+        setTemplatesLoaded(true);
+      })
       .catch(() => {});
     aiProviderService
       .getAll()
@@ -469,6 +473,7 @@ export function useWorkItemDetail(
     repositoriesLoaded,
     reloadRepositories,
     templates,
+    templatesLoaded,
     aiProviders,
     ...answer,
     ...live,

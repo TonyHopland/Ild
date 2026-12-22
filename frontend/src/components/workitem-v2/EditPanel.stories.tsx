@@ -1,0 +1,117 @@
+import type { Meta, StoryObj } from "@storybook/react-vite";
+import { expect, spyOn, within } from "storybook/test";
+import "./workitem-v2.css";
+import EditPanel from "./EditPanel";
+import type { WorkItemDetail } from "./useWorkItemDetail";
+import { workItemService } from "../../services/auth";
+import { WorkItemStatus, type LoopTemplate, type Repository, type WorkItem } from "../../types";
+
+const repository = { id: "repo-1", name: "example-web" } as Repository;
+
+const loop = (name: string) =>
+  ({ id: name, name, description: `The ${name.toLowerCase()}`, isArchived: false }) as LoopTemplate;
+
+const detail = {
+  repositories: [repository],
+  repositoriesLoaded: true,
+  templates: [loop("Feature loop"), loop("Docs loop")],
+  templatesLoaded: true,
+  aiProviders: [],
+  whileBusy: async <T,>(act: () => Promise<T>) => act(),
+  editAttachments: {
+    staged: [],
+    limits: null,
+    stagingError: null,
+    uploading: false,
+    add: () => {},
+    remove: () => {},
+    hasPending: () => false,
+    handlePaste: () => {},
+  },
+} as unknown as WorkItemDetail;
+
+const workItem = {
+  id: "wi-1",
+  title: "Add the export button",
+  description: "Export every row of the table.\n\n".repeat(60),
+  status: WorkItemStatus.Backlog,
+  tags: ["Feature loop", "frontend"],
+  repositoryId: repository.id,
+} as WorkItem;
+
+const meta = {
+  title: "WorkItem/EditPanel",
+  component: EditPanel,
+  args: { workItem: null, detail, onSave: () => {}, onDone: () => {} },
+  render: (args) => (
+    <div className="wiv2-body" style={{ height: "90vh" }}>
+      <EditPanel {...args} />
+    </div>
+  ),
+  beforeEach: () => {
+    spyOn(workItemService, "getTagSuggestions").mockResolvedValue(["frontend", "urgent"]);
+    spyOn(workItemService, "getPage").mockResolvedValue({ items: [], total: 0 });
+  },
+} satisfies Meta<typeof EditPanel>;
+
+export default meta;
+type Story = StoryObj<typeof meta>;
+
+const parts = (canvasElement: HTMLElement) => {
+  const rect = (selector: string) =>
+    canvasElement.querySelector<HTMLElement>(selector)!.getBoundingClientRect();
+  return {
+    main: rect(".wiv2-overview-main"),
+    aside: rect(".wiv2-overview-aside"),
+    footer: rect(".wiv2-footer"),
+    textarea: canvasElement.querySelector("textarea")!,
+  };
+};
+
+const sideBySide: Story["play"] = async ({ canvasElement }) => {
+  await within(canvasElement).findByRole("radio", { name: /Docs loop/ });
+  const { main, aside, textarea } = parts(canvasElement);
+  await expect(aside.left).toBeGreaterThanOrEqual(main.right);
+  await expect(aside.width).toBe(320);
+  await expect(textarea.getBoundingClientRect().height).toBeGreaterThanOrEqual(150);
+};
+
+export const New: Story = {
+  globals: { viewport: { value: "desktop" } },
+  parameters: {
+    viewport: {
+      options: { desktop: { name: "Desktop", styles: { width: "1440px", height: "900px" } } },
+    },
+  },
+  play: sideBySide,
+};
+
+/** A long description scrolls inside its box instead of pushing the loop picker away. */
+export const Edit: Story = {
+  ...New,
+  args: { workItem, onRequestDelete: () => {} },
+  play: async (context) => {
+    await sideBySide(context);
+    const { textarea } = parts(context.canvasElement);
+    await expect(textarea.scrollHeight).toBeGreaterThan(textarea.clientHeight);
+  },
+};
+
+/** One column, in the order main then right column, with the buttons on the screen. */
+export const Narrow: Story = {
+  globals: { viewport: { value: "phone" } },
+  parameters: {
+    viewport: {
+      options: { phone: { name: "Phone", styles: { width: "390px", height: "844px" } } },
+    },
+  },
+  play: async ({ canvasElement }) => {
+    const { main, aside } = parts(canvasElement);
+    await expect(aside.top).toBeGreaterThanOrEqual(main.bottom);
+    for (const button of canvasElement.querySelectorAll(".wiv2-footer button")) {
+      const box = button.getBoundingClientRect();
+      await expect(box.left).toBeGreaterThanOrEqual(0);
+      await expect(box.right).toBeLessThanOrEqual(window.innerWidth);
+    }
+  },
+};

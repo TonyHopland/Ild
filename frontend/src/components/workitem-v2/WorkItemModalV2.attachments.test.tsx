@@ -24,7 +24,7 @@ function makeWorkItem(overrides: Partial<WorkItem> = {}): WorkItem {
     id: "wi-1",
     title: "Test Work Item",
     description: "",
-    status: WorkItemStatus.Ready,
+    status: WorkItemStatus.Backlog,
     priority: 0,
     tags: [],
     loopTemplateId: "tmpl-1",

@@ -10,16 +10,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - **Five everyday tabs; admin pages move under an Admin menu.** The header shows Taskboard, Needs you, Chat, Loop Editor and Analytics. Settings, Repositories, AI Providers and Log out are in the Admin menu; Repositories and AI Providers are now Settings sections, and the old addresses redirect. Global variables open from the Loop Editor. A crash in one page or Settings section no longer replaces the whole app, and the Chat button shows a chat icon.
-- **The new-item and edit form picks the loop from cards instead of a tag, keeps Tags for filtering, folds the permissions into one sentence, and offers Save to backlog and Create and queue.** A tag that names a second loop is flagged. Linked issue moved under More.
+- **The new-item and edit form picks the loop from cards instead of a tag, keeps Tags for filtering, folds the permissions into one sentence, and offers Save to backlog and Create and queue.** A tag that names a second loop is flagged. Linked issue stays in view.
 - **A new instance shows a "Set up ILD" checklist in place of the empty taskboard** (repository, AI provider, loop, first work item), which goes away for good once set up or dismissed. The scheduler chip reads "idle" until something can run, and the first AI provider becomes the default.
 - **Large loops are readable in the Loop Editor: frame nodes in named groups that collapse to one box, find a node with Ctrl+F, see a minimap, and lay the graph out with Tidy up.** The Develop example ships with its sections collapsed.
-- **The Runs tab opens with a map of the loop showing the path the run took, and Retry appears only on the node a run can go on from.** The network logs and Abandon are in the run's ••• menu, and Edit moved to the header.
+- **The Runs tab opens with a map of the loop showing the path the run took, and Retry appears only on the node a run can go on from.** The network logs and Abandon are in the run's ••• menu, and Edit sits with the dialog's other actions.
 - **Page back through the whole network log and filter it by work item, run or chat.**
 - **The runner image has `python3` and the `dotnet-ef` tool,** so agents can script edits and check migrations in a run. Rebuild or pull the runner image to get them.
 - **Agents can put screenshots and other visual evidence on their pull request without committing any image.**
 
 ### Changed
 
+- **New and Edit use the Overview's layout,** and Edit sits with the dialog's other actions.
+- **A work item needs a loop only to be queued or started.**
 - **Needs you keeps the same layout when nothing is waiting.**
 - **A pull request is called ready to merge only when ILD knows nothing that would stop the merge, and Needs you links to it.**
 - **The Loop Editor has a header bar with the loop's name, version, "Unsaved changes", Save, Versions and Export, and a floating toolbar for the nodes.** In the loops list, Archive, Clone and Versions are in a ••• menu.
@@ -34,6 +36,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **The Tags field suggests only tags in use,** most used first, and never a loop's name.
+- **A refused move says why.**
 - **Needs you keeps a half-typed answer while you look at other items.**
 - **A link to an item that no longer waits says so instead of showing another item's question.**
 - **Needs you shows an agent's question and a long reason once.**

@@ -23,7 +23,7 @@ function makeItem(id: string, title: string, overrides: Partial<WorkItem> = {}):
     id,
     title,
     description: "",
-    status: WorkItemStatus.Ready,
+    status: WorkItemStatus.Backlog,
     priority: 0,
     tags: [],
     loopTemplateId: "tmpl-1",

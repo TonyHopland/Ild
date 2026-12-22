@@ -1465,15 +1465,16 @@ describe("WorkItemModalV2", () => {
     expectOnTab("Files");
   });
 
-  test("Edit sits in the header next to ×, which is the only close, there is no empty footer, and Delete is not in the detail view", async () => {
+  test("Edit sits in the footer, which is drawn even with no other action, and Delete is not in the detail view", async () => {
     mockServices();
-    await renderDialog(makeWorkItem());
+    await renderDialog(makeWorkItem({ status: WorkItemStatus.Done }));
 
     const editButton = screen.getByRole("button", { name: "Edit" });
-    expect(editButton.closest(".wiv2-header-actions")).not.toBeNull();
+    expect(editButton.closest(".wiv2-footer")).not.toBeNull();
+    expect(document.querySelectorAll(".wiv2-footer button")).toHaveLength(1);
+    expect(document.querySelector(".wiv2-header")!.textContent).not.toContain("Edit");
     expect(screen.getAllByRole("button", { name: "Close" })).toHaveLength(1);
     expect(screen.getByRole("button", { name: "Close" }).closest(".wiv2-header")).not.toBeNull();
-    expect(document.querySelector(".wiv2-footer")).toBeNull();
     expect(screen.queryByRole("button", { name: "Delete" })).toBeNull();
   });
 
@@ -1493,7 +1494,7 @@ describe("WorkItemModalV2", () => {
     });
 
     const deleteButton = screen.getByRole("button", { name: "Delete" });
-    expect(deleteButton.closest(".wiv2-edit-actions")).not.toBeNull();
+    expect(deleteButton.closest(".wiv2-footer")).not.toBeNull();
 
     await act(async () => {
       fireEvent.click(deleteButton);
@@ -1532,7 +1533,7 @@ describe("WorkItemModalV2", () => {
       .spyOn(authServices.workItemService, "update")
       .mockImplementation(async (_id, data) => makeWorkItem(data as Partial<WorkItem>));
 
-    await renderDialog(makeWorkItem());
+    await renderDialog(makeWorkItem({ status: WorkItemStatus.Backlog }));
 
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "Edit" }));
@@ -1577,7 +1578,7 @@ describe("WorkItemModalV2", () => {
       warning: "Branch `feature/foo` already exists on origin.",
     });
 
-    await renderDialog(makeWorkItem());
+    await renderDialog(makeWorkItem({ status: WorkItemStatus.Backlog }));
 
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "Edit" }));
@@ -1615,7 +1616,9 @@ describe("WorkItemModalV2", () => {
       .spyOn(authServices.workItemService, "update")
       .mockImplementation(async (_id, data) => makeWorkItem(data as Partial<WorkItem>));
 
-    await renderDialog(makeWorkItem({ baseBranchOverride: "release/1.0" }));
+    await renderDialog(
+      makeWorkItem({ status: WorkItemStatus.Backlog, baseBranchOverride: "release/1.0" }),
+    );
 
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "Edit" }));
@@ -2018,7 +2021,7 @@ describe("WorkItemModalV2", () => {
 
   test("an edit whose reread fails after the uploads is not reported as a failed save", async () => {
     mockServices();
-    const item = makeWorkItem();
+    const item = makeWorkItem({ status: WorkItemStatus.Backlog });
     vi.spyOn(authServices.workItemService, "update").mockResolvedValue(item);
     vi.spyOn(authServices.workItemService, "getById").mockRejectedValue({
       message: "WorkItemServer unreachable",
@@ -2050,7 +2053,7 @@ describe("WorkItemModalV2", () => {
 
   test("a file staged while the save is in flight is uploaded, not discarded", async () => {
     mockServices();
-    const item = makeWorkItem();
+    const item = makeWorkItem({ status: WorkItemStatus.Backlog });
     let releaseUpdate!: (value: WorkItem) => void;
     const updating = new Promise<WorkItem>((resolve) => {
       releaseUpdate = resolve;
