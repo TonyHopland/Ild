@@ -131,31 +131,13 @@ function StateBadge({ state }: { state: string }) {
 }
 
 /** `12 passed · 1 failed · 2 skipped`, from the execution's test report. */
-function testCounts(execution: RunCheckExecution): string | null {
+function testCounts(execution: RunCheckExecution, flaky = 0): string | null {
   const counts = execution.testCounts;
   if (!counts) return null;
   return [
     `${counts.passed} passed`,
     counts.failed > 0 && `${counts.failed} failed`,
-    counts.skipped > 0 && `${counts.skipped} skipped`,
-  ]
-    .filter(Boolean)
-    .join(" · ");
-}
-
-/**
- * Where the tests stand across a request's attempts at one tree, as the check summary words it:
- * a flaky test (one that both passed and failed there) counts as flaky, not as passed or failed.
- */
-function attemptsCounts(execution: RunCheckExecution): string | null {
-  const counts = execution.testCounts;
-  if (!counts || execution.flakyTests.length === 0) return testCounts(execution);
-  const flaky = new Set(execution.flakyTests.map((t) => t.name));
-  const flakyFailed = execution.failedTests.filter((t) => flaky.has(t.name)).length;
-  return [
-    `${Math.max(0, counts.passed - (flaky.size - flakyFailed))} passed`,
-    counts.failed - flakyFailed > 0 && `${counts.failed - flakyFailed} failed`,
-    `${flaky.size} flaky`,
+    flaky > 0 && `${flaky} flaky`,
     counts.skipped > 0 && `${counts.skipped} skipped`,
   ]
     .filter(Boolean)
@@ -434,7 +416,7 @@ function CheckSummaryLine({ check }: { check: RequestedCheck }) {
       </div>
     );
   const running = execution.state === "running";
-  const counts = attemptsCounts(execution);
+  const counts = testCounts(execution, execution.flakyTests.length);
   const attempts = execution.attemptCount > 1 ? execution.attempts : null;
   const took = isPending(execution) ? "" : totalDuration(check.executions);
   return (

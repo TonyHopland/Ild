@@ -152,12 +152,12 @@ public class CheckNodeExecutorTests
     {
         var fixture = new Fixture("unit")
             .Ended("unit", CheckExecutionState.Passed, new CheckTestSummary("Calc.Rounds", CheckTestStatus.Flaky, 5, 1));
-        fixture.Summaries["unit"] = new CheckSummary(5, 4, fixture.Summaries["unit"].Tests);
+        fixture.Summaries["unit"] = new CheckSummary(5, 4, fixture.Summaries["unit"].Tests, Passed: 1);
 
         var output = Succeeded(await RunAsync(fixture)).Output;
 
         Assert.Contains("Checks: passed", output);
-        Assert.Contains("(1 test: 0 passed, 1 flaky; attempts: passed 4/5; tree", output);
+        Assert.Contains("(1 test: 1 passed, 1 flaky; attempts: passed 4/5; tree", output);
         Assert.Contains("Flaky tests: Calc.Rounds (failed 1/5)", output);
     }
 

@@ -17,7 +17,13 @@ public class CheckResultAnalysisTests
             TestResults = tests.Select(t => new CheckTestResult { Name = t.Name, Outcome = t.Outcome }).ToList(),
         };
 
-    private static CheckSummary Summary(params CheckExecution[] attempts) => CheckResultAnalysis.Summarize(attempts);
+    /// <summary>The attempts in the order given, the last one latest.</summary>
+    private static CheckSummary Summary(params CheckExecution[] attempts)
+    {
+        for (var i = 0; i < attempts.Length; i++)
+            attempts[i].Attempt = i + 1;
+        return CheckResultAnalysis.Summarize(attempts);
+    }
 
     private static CheckTestSummary Test(CheckSummary summary, string name) => summary.Tests.Single(t => t.Name == name);
 
@@ -86,13 +92,42 @@ public class CheckResultAnalysisTests
     }
 
     [Fact]
-    public void Counts_cover_passing_failing_flaky_and_skipped_tests()
+    public void Counts_are_the_latest_attempts_results_with_flaky_tests_beside_them()
     {
         var summary = Summary(
             Attempt(("ok", P), ("bad", F), ("sometimes", P), ("skip", S), ("ranonce", S)),
             Attempt(("ok", P), ("bad", F), ("sometimes", F), ("skip", S), ("ranonce", P)));
 
-        Assert.Equal((5, 2, 1, 1, 1), (summary.Total, summary.Passing, summary.Failing, summary.Flaky, summary.Skipped));
+        Assert.Equal((5, 2, 2, 1, 1), (summary.Total, summary.Passed, summary.Failed, summary.Flaky, summary.Skipped));
+    }
+
+    [Fact]
+    public void Results_that_share_a_name_are_counted_each()
+    {
+        var summary = Summary(Attempt(("a", P), ("a", P), ("b", P), ("b", S), ("c", S), ("c", S)));
+
+        Assert.Equal((6, 3, 0, 3), (summary.Total, summary.Passed, summary.Failed, summary.Skipped));
+        Assert.Equal(["a", "b"], summary.Tests.Select(t => t.Name));
+    }
+
+    [Fact]
+    public void Tests_that_share_a_name_are_still_found_flaky_across_attempts()
+    {
+        var summary = Summary(Attempt(("a", P), ("a", P)), Attempt(("a", P), ("a", F)));
+
+        Assert.Equal(CheckTestStatus.Flaky, Test(summary, "a").Status);
+        Assert.Equal((1, 1, 1), (summary.Passed, summary.Failed, summary.Flaky));
+    }
+
+    [Fact]
+    public void The_latest_attempt_is_the_one_that_ended_last()
+    {
+        var later = Attempt(("a", P), ("b", P));
+        later.EndedAt = new DateTime(2026, 1, 2);
+        var earlier = Attempt(("a", P));
+        earlier.EndedAt = new DateTime(2026, 1, 1);
+
+        Assert.Equal(2, CheckResultAnalysis.Summarize([later, earlier]).Passed);
     }
 
     [Fact]
